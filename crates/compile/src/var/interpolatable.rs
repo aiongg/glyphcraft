@@ -79,7 +79,6 @@ fn designspace(font: &Font, at: &[f64]) -> Result<Designspace, CompileError> {
     if !designspace.axes().iter().any(|a| a.external.minimum < a.external.maximum) || designspace.masters().len() < 2 {
         return Err(CompileError::Table { table: "glyf", message: "interpolatable masters need two masters and an axis with a range".into() });
     }
-    designspace.check_variable_origin()?;
     Ok(designspace)
 }
 
@@ -154,7 +153,8 @@ fn master_fonts(font: &Font, flavour: Flavour, options: &Options) -> Result<Vec<
 fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Options) -> Result<Vec<MasterFont>, CompileError> {
     let mut notes: Vec<String> = Vec::new();
     let designspace = designspace(font, at)?;
-    notes.extend(designspace.warnings().iter().cloned());
+    notes.extend(designspace.warnings().iter().cloned().chain(designspace.origin_gap()));
+    notes.extend(designspace.past_masters(font).into_iter().map(|(_, warning)| warning));
     let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
     // As in the variable compile: an inactive master layer is drawn as its glyph interpolates
     // there, also where another glyph uses it as a component.

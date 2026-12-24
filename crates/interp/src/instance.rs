@@ -392,7 +392,7 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
     }
     if declared.is_some() {
         notes.push(format!(
-            "no variable font can start from the origin `{}`, so instance `{label}` is interpolated from `{}`",
+            "no master differs from the origin `{}` on some axis alone, so instance `{label}` is interpolated from `{}`",
             origin.name, anchor.name
         ));
     }
@@ -2246,7 +2246,7 @@ mod tests {
         let (ds, declared) = Designspace::for_static(&diagonal, &[650.0, 60.0]).unwrap();
         assert_eq!((ds.origin().unwrap().id.as_str(), declared), ("black", None));
         let (_, notes) = instance_font_with_notes(&diagonal, 0, &options).unwrap();
-        assert!(!notes.iter().any(|n| n.contains("variable font")), "{notes:?}");
+        assert!(!notes.iter().any(|n| n.contains("is interpolated from")), "{notes:?}");
     }
 
     #[test]

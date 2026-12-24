@@ -33,8 +33,10 @@ pub const AXIS_WITHOUT_RANGE: &str = "axis-without-range";
 pub const MAPPING_IGNORED: &str = "axis-mapping-ignored";
 /// An axis mapping whose internal values fall as the external ones rise.
 pub const MAPPING_FALLS: &str = "axis-mapping-falls";
-/// A variable font cannot start from the origin master.
+/// Masters differ from the origin on an axis, but none on that axis alone ([`Designspace::origin_gap`]).
 pub const ORIGIN_NOT_MINIMAL: &str = "origin-not-minimal";
+/// An axis goes on past its last master, where the drawing goes back ([`Designspace::past_masters`]).
+pub const AXIS_PAST_MASTERS: &str = "axis-past-masters";
 /// Every variable font setting disables a master.
 pub const MASTER_NOT_EXPORTED: &str = "master-not-exported";
 /// Disable Masters names a master the font does not have.
@@ -52,7 +54,7 @@ pub const ALTERNATE_SET_INCOMPLETE: &str = "alternate-set-incomplete";
 pub const DUPLICATE_INSTANCE: &str = "duplicate-instance";
 
 /// Every code.
-pub const CODES: [&str; 15] = [
+pub const CODES: [&str; 16] = [
     UNUSABLE,
     SHARED_LOCATION,
     VIRTUAL_SHARES_LOCATION,
@@ -61,6 +63,7 @@ pub const CODES: [&str; 15] = [
     MAPPING_IGNORED,
     MAPPING_FALLS,
     ORIGIN_NOT_MINIMAL,
+    AXIS_PAST_MASTERS,
     MASTER_NOT_EXPORTED,
     UNKNOWN_DISABLED_MASTER,
     INSTANCE_EXTRAPOLATED,
@@ -151,7 +154,7 @@ pub fn problems(font: &Font) -> Vec<Problem> {
     out
 }
 
-/// Whether each sub-space of the discrete axes can be built as a variable font.
+/// Whether each sub-space of the discrete axes can be built as a variable font, and what its origin cannot show.
 fn origins(font: &Font, out: &mut Vec<Problem>) {
     for at in crate::regions::sub_space_locations(font).unwrap_or_default() {
         if out.len() >= MAX_PROBLEMS {
@@ -160,12 +163,11 @@ fn origins(font: &Font, out: &mut Vec<Problem>) {
         match Designspace::for_discrete(font, &at) {
             Err(e) => out.push(Problem::new(UNUSABLE, format!("A variable font cannot be built: {}.", reason(&e)))),
             Ok(ds) => {
-                if ds.masters().len() > 1
-                    && let Err(e) = ds.check_variable_origin()
-                {
+                if let Some(gap) = ds.origin_gap() {
                     let origin = ds.origin().map(|m| m.index).into_iter().collect();
-                    out.push(Problem::new(ORIGIN_NOT_MINIMAL, format!("A variable font cannot be built: {}.", reason(&e))).masters(origin));
+                    out.push(Problem::new(ORIGIN_NOT_MINIMAL, format!("In a variable font {gap}.")).masters(origin));
                 }
+                out.extend(ds.past_masters(font).iter().map(|(axis, w)| Problem::new(AXIS_PAST_MASTERS, sentence(w)).axis(*axis)));
             }
         }
     }
@@ -208,14 +210,19 @@ fn shared_locations(font: &Font) -> Vec<Problem> {
 }
 
 fn axes_without_range(ds: &Designspace, out: &mut Vec<Problem>) {
-    for a in ds.axes().iter().filter(|a| same(a.internal.minimum, a.internal.maximum)) {
-        let message = format!("The {} axis has no range: every master sits at {}.", a.name, number(a.internal.default));
+    for (k, a) in ds.axes().iter().enumerate() {
+        let sources = ds.masters().iter().map(|m| &m.location).chain(ds.virtual_masters().iter().map(|v| &v.location));
+        if sources.filter_map(|l| l.0.get(k)).any(|v| !same(*v, a.internal.default)) {
+            continue;
+        }
+        let what = if same(a.internal.minimum, a.internal.maximum) { "has no range" } else { "moves no master" };
+        let message = format!("The {} axis {what}: every master sits at {}.", a.name, number(a.internal.default));
         out.push(Problem::new(AXIS_WITHOUT_RANGE, message).axis(a.font_axis));
     }
 }
 
 /// A number in its shortest form, rounded to three decimals.
-fn number(v: f64) -> String {
+pub(crate) fn number(v: f64) -> String {
     let r = (v * 1000.0).round() / 1000.0;
     format!("{}", if r == 0.0 { 0.0 } else { r })
 }
@@ -241,7 +248,8 @@ fn settings(font: &Font, out: &mut Vec<Problem>) {
     let all = variable_settings(font);
     let disabled: Vec<(usize, Vec<String>)> =
         all.iter().filter_map(|&i| Some((i, params::disabled_masters(font.instances.get(i)?)))).take(MAX_INSTANCES).collect();
-    for (i, names) in disabled.iter().filter(|(_, names)| !names.is_empty()) {
+    let maps_its_axes = |i: usize| font.instances.get(i).is_some_and(|s| s.params.get(params::AXIS_MAPPINGS).is_some());
+    for (i, names) in disabled.iter().filter(|(i, names)| !names.is_empty() || maps_its_axes(*i)) {
         if out.len() >= MAX_PROBLEMS {
             return;
         }
@@ -250,14 +258,21 @@ fn settings(font: &Font, out: &mut Vec<Problem>) {
             let message = format!("{setting}: Disable Masters names {name}, which is not a master.");
             out.push(Problem::new(UNKNOWN_DISABLED_MASTER, message).instances(vec![*i]));
         }
+        // What a setting that keeps every master cannot show or build is said of the whole font.
+        let keeps_all = names.is_empty();
         match Designspace::for_setting(font, *i) {
+            Err(_) if keeps_all => {}
             Err(e) => out.push(Problem::new(UNUSABLE, format!("{setting} cannot be built: {}.", reason(&e))).instances(vec![*i])),
             Ok(ds) => {
-                if ds.masters().len() > 1
-                    && let Err(e) = ds.check_variable_origin()
-                {
-                    let message = format!("{setting} cannot be built as a variable font: {}.", reason(&e));
+                if let Some(gap) = ds.origin_gap().filter(|_| !keeps_all) {
+                    let message = format!("{setting}: {gap}.");
                     out.push(Problem::new(ORIGIN_NOT_MINIMAL, message).instances(vec![*i]));
+                }
+                for (axis, w) in ds.past_masters(font) {
+                    let said = sentence(&w);
+                    if !out.iter().any(|p| p.code == AXIS_PAST_MASTERS && p.message == said) {
+                        out.push(Problem::new(AXIS_PAST_MASTERS, format!("{setting}: {w}.")).axis(axis).instances(vec![*i]));
+                    }
                 }
             }
         }
@@ -505,6 +520,27 @@ mod tests {
         assert!(CODES.contains(&MAPPING_FALLS) && found[0].message.starts_with("The mapping of axis Weight falls"), "{found:?}");
         map(&mut f, &[(300.0, 50.0), (700.0, 100.0)]);
         assert_eq!(codes(&f), [] as [&str; 0]);
+    }
+
+    /// An axis that goes on past its last master is named once for the font, and for a setting whose own mapping does it.
+    #[test]
+    fn an_axis_past_its_masters_is_a_problem_of_its_axis() {
+        let mut f = font(&[("Width", "wdth"), ("Weight", "wght")], &[("Regular", &[80.0, 50.0]), ("Bold", &[80.0, 100.0]), ("Wide", &[120.0, 50.0])]);
+        let map = |params: &glyphcraft_model::Params, points: &[(f64, f64)]| params::set_axis_mappings(params, "wght", points).unwrap();
+        let past = [(400.0, 50.0), (700.0, 100.0), (900.0, 120.0)];
+        f.instances = Arc::new(vec![Instance { name: "VF".into(), kind: Some("variable".into()), exports: true, ..Instance::default() }]);
+        Arc::make_mut(&mut f.info).params = map(&f.info.params, &past);
+        let found = problems(&f);
+        assert_eq!(found.iter().map(|p| (p.code, p.axis)).collect::<Vec<_>>(), [(AXIS_PAST_MASTERS, Some(1))], "{found:?}");
+        assert!(CODES.contains(&AXIS_PAST_MASTERS) && found[0].message.starts_with("The last master on the Weight axis stands at 700"), "{found:?}");
+
+        Arc::make_mut(&mut f.info).params = map(&f.info.params, &past[..2]);
+        assert_eq!(codes(&f), [] as [&str; 0]);
+        let setting = &mut Arc::make_mut(&mut f.instances)[0];
+        setting.params = map(&setting.params, &past);
+        let found = problems(&f);
+        assert_eq!(found.iter().map(|p| (p.code, p.axis)).collect::<Vec<_>>(), [(AXIS_PAST_MASTERS, Some(1))], "{found:?}");
+        assert!(found[0].message.starts_with("VF: the last master") && found[0].instances == [0], "{found:?}");
     }
 
     /// Each layer and instance problem appears with what it names and goes when it is mended.
