@@ -34,6 +34,7 @@ const KEYS: &[&str] = &[
     "paper",
     "landscape",
     "header",
+    "color",
     "format",
     "output",
     "outputDir",
@@ -146,7 +147,7 @@ pub(super) fn translate(font: &Font, raw: &Value) -> Result<(Value, Vec<String>)
     out.insert("format".into(), json!("pdf"));
     out.insert("pageSize".into(), json!(page));
     out.insert("header".into(), json!(p.bool_or("header", true)?));
-    for key in ["master", "instance", "output", "outputDir", "noClobber"] {
+    for key in ["master", "instance", "color", "output", "outputDir", "noClobber"] {
         if let Some(v) = p.get(key) {
             out.insert(key.into(), v.clone());
         }
