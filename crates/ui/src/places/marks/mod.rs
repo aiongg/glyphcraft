@@ -495,6 +495,7 @@ impl Place for Marks {
         };
         if let Some((dx, dy)) = by {
             let Some((_, grab)) = self.grab(cx) else { return false };
+            cx.uses_middle(ui.ctx());
             cx.edit(grab.moved(dx, dy, MOVE_ANCHOR));
             return true;
         }

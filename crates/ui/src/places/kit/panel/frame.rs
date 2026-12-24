@@ -61,11 +61,12 @@ pub struct HeadIcon<'a> {
     button: IconButton<'a>,
     name: &'a str,
     rows: Vec<MenuRow>,
+    deletes: bool,
 }
 
 impl<'a> HeadIcon<'a> {
     pub fn new(id: &'static str, icon: Icon, name: &'a str) -> HeadIcon<'a> {
-        HeadIcon { id, button: IconButton::new(icon, name), name, rows: Vec::new() }
+        HeadIcon { id, button: IconButton::new(icon, name), name, rows: Vec::new(), deletes: false }
     }
 
     #[must_use]
@@ -89,7 +90,16 @@ impl<'a> HeadIcon<'a> {
         HeadIcon { button: self.button.flies(), rows, ..self }
     }
 
+    /// It is the trash can of what is selected in the panel ([`IconButton::deletes`]).
+    #[must_use]
+    pub fn deletes(self) -> Self {
+        HeadIcon { deletes: true, ..self }
+    }
+
     pub(super) fn show(self, ui: &mut Ui, rect: Rect) -> Option<&'static str> {
+        if self.deletes {
+            return self.button.deletes(ui, rect).then_some(self.id);
+        }
         let response = self.button.show(ui, rect);
         if self.rows.is_empty() {
             return response.clicked().then_some(self.id);

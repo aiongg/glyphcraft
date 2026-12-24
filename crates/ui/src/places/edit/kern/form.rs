@@ -169,7 +169,7 @@ impl Kern {
             let slid = Slider::new(number.clone().range(-reach..=reach)).track(ui, track);
             let typed = number.range(-LARGEST..=LARGEST).key("=").show(ui, field);
             let trash = IconButton::new(Icon::Trash, words.delete.as_str()).key("Del").off(off || !has_value(&t.view, &t.pair));
-            let deletes = trash.show(ui, slot).clicked();
+            let deletes = trash.deletes(ui, slot);
             if let Some((text, name)) = drawings_beside(&t.view, words).filter(|_| !off) {
                 kit::sign(ui, Icon::Bolder, &text, &name, Look::of(ui).quiet);
             }

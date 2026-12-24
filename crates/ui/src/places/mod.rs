@@ -37,6 +37,7 @@ pub mod shared;
 pub mod start;
 pub mod theme;
 pub mod tokens;
+pub mod used;
 pub mod weights;
 
 use std::path::PathBuf;
@@ -175,7 +176,8 @@ pub trait Place {
         None
     }
 
-    /// A key was pressed. `true` when it was for this place; the window's own keys come after.
+    /// A key was pressed. `true` when it was for this place; the window's own keys come after. Delete and Backspace come only
+    /// while the middle is the part of the window used last ([`used`]).
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         let _ = (ui, press, cx);
         false
@@ -462,6 +464,12 @@ pub struct PlaceCx<'a> {
 }
 
 impl PlaceCx<'_> {
+    /// A key went to the middle of this place, or what was pressed in a panel goes on there: Delete is the middle's now
+    /// ([`used`]).
+    pub fn uses_middle(&self, ctx: &egui::Context) {
+        used::middle(ctx, self.slot, self.place);
+    }
+
     /// Runs an engine command as one undo step, after this pass. A refusal shows at the bottom of the window.
     pub fn run(&mut self, id: &str, params: Value) {
         self.edit(CommandRef::with_params(id, params));

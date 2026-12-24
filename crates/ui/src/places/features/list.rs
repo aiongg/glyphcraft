@@ -105,7 +105,7 @@ impl FeaturesPlace {
                     HeadIcon::new("add", Icon::Plus, pane_words.add.as_str()).key("A"),
                     HeadIcon::new("update", Icon::Refresh, pane_words.update_all.as_str()),
                 ];
-                panel::foot(ui, left, vec![HeadIcon::new("remove", Icon::Trash, pane_words.remove.as_str()).off(none)])
+                panel::foot(ui, left, vec![HeadIcon::new("remove", Icon::Trash, pane_words.remove.as_str()).key("Del").off(none).deletes()])
             },
         );
         acts.extend(pressed.map(|id| match id {

@@ -35,6 +35,10 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let held = Arc::clone(&cx.focus.glyph);
     let note = edit.letter_note();
     if let Some(name) = edit.letters.panel(ui, &cx.view, cx.ink, &held, note) {
+        // Beside a caret it is written there, and Backspace takes it back.
+        if edit.tool_on().is_some_and(|tool| tool.types()) {
+            cx.uses_middle(ui.ctx());
+        }
         edit.tool(|tool, canvas| tool.pick(&name, canvas, cx));
     }
 }

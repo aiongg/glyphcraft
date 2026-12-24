@@ -10,6 +10,7 @@ use crate::app::GlyphCraftApp;
 use crate::app::timing::time;
 use crate::places::kit::{self, Icon};
 use crate::places::tokens::{Look, gap, part, size};
+use crate::places::used::{self, Part};
 use crate::places::{Parts, def};
 
 /// Shows a slot in `rect`; `second` is the one beside the first.
@@ -38,9 +39,13 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
         let inside = row.shrink2(vec2(part::M, 1.0));
         if !clean {
             places.with(app, second, |made, cx| {
-                kit::part(ui, inside, (cx.slot, "options"), Layout::left_to_right(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = part::S;
-                    time("options", || made.options(ui, cx));
+                // It has the options of what one does in the middle.
+                let here = Part { slot: cx.slot, place: cx.place, name: used::MIDDLE };
+                used::part(ui, row, here, |ui| {
+                    kit::part(ui, inside, (cx.slot, "options"), Layout::left_to_right(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = part::S;
+                        time("options", || made.options(ui, cx));
+                    });
                 });
             });
         }
@@ -116,7 +121,9 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
         ui.painter().rect_filled(left_rect, 0.0, look.pane);
         if !clean {
             places.with(app, second, |made, cx| {
-                kit::part(ui, left_rect, (cx.slot, cx.place, "left"), Layout::top_down(Align::Min), |ui| time("left", || made.left(ui, cx)));
+                used::part(ui, left_rect, Part { slot: cx.slot, place: cx.place, name: "left" }, |ui| {
+                    kit::part(ui, left_rect, (cx.slot, cx.place, "left"), Layout::top_down(Align::Min), |ui| time("left", || made.left(ui, cx)));
+                });
             });
         }
         ui.painter().vline(left_rect.right() - 0.5, left_rect.y_range(), look.rule());
@@ -130,15 +137,17 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
         ui.painter().rect_filled(right_rect, 0.0, look.pane);
         if !clean {
             places.with(app, second, |made, cx| {
-                kit::part(ui, right_rect, (cx.slot, cx.place, "right"), Layout::top_down(Align::Min), |ui| {
-                    if panel.is_some() {
-                        time("right", || made.right(ui, cx));
-                        return;
-                    }
-                    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                        ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
-                        time("right", || made.right(ui, cx));
-                        ui.add_space(gap::L);
+                used::part(ui, right_rect, Part { slot: cx.slot, place: cx.place, name: "right" }, |ui| {
+                    kit::part(ui, right_rect, (cx.slot, cx.place, "right"), Layout::top_down(Align::Min), |ui| {
+                        if panel.is_some() {
+                            time("right", || made.right(ui, cx));
+                            return;
+                        }
+                        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                            ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+                            time("right", || made.right(ui, cx));
+                            ui.add_space(gap::L);
+                        });
                     });
                 });
             });
@@ -168,6 +177,7 @@ pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraft
         }
         ui.painter().rect_filled(row, 0.0, look.pane);
         ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
+        used::passes(ui, row);
         if !clean {
             time("weights", || weights_row::show(ui, row, places, app, second));
         }
@@ -185,7 +195,10 @@ pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraft
         if canvas.clicked() || canvas.drag_started() || (idle && cx.active) {
             let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
         }
-        kit::part(ui, middle, (cx.slot, cx.place, "middle"), Layout::top_down(Align::Min), |ui| time("middle", || made.middle(ui, &canvas, cx)));
+        let here = Part { slot: cx.slot, place: cx.place, name: used::MIDDLE };
+        used::part(ui, middle, here, |ui| {
+            kit::part(ui, middle, (cx.slot, cx.place, "middle"), Layout::top_down(Align::Min), |ui| time("middle", || made.middle(ui, &canvas, cx)));
+        });
     });
 }
 

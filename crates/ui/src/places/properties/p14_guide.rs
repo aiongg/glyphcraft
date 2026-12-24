@@ -90,7 +90,7 @@ impl Form {
         let locked = guide.as_ref().is_some_and(|guide| guide.locked);
         let many = hand.selection.guides.len();
         let (title, count) = if many > 1 { (&words.guides, many.to_string()) } else { (&words.guide, String::new()) };
-        let delete = HeadIcon::new("delete", Icon::Trash, words.delete.as_str()).key("Delete").off(locked);
+        let delete = HeadIcon::new("delete", Icon::Trash, words.delete.as_str()).key("Delete").off(locked).deletes();
         if what(ui, Kind::Icon(Icon::Guide), title.as_str(), &count, vec![delete]).is_some() {
             let all: Vec<Value> = hand.selection.guides.iter().map(|g| json!({ "scope": g.scope.as_str(), "index": g.index })).collect();
             cx.run("guide.remove", hand.own(&json!({ "guides": all })));

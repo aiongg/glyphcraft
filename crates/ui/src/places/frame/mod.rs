@@ -50,6 +50,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WindowKey};
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::runtime::keys;
+use craft::ui::runtime::overlay;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{AppShell, ShellDialogsCx as _, Slot as ShellSlot};
 use craft_ext::ui::runtime::keys::gate::writes;
@@ -71,7 +72,7 @@ use super::shared::store::{Store, View};
 use super::shared::weights::{self, nearest_along};
 use super::tokens::{Look, gap, size};
 use super::{Ask, Focus, Parts, Place, PlaceCx, PlaceDef, Press, Question, def};
-use super::{info, moved};
+use super::{info, moved, used};
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
 
 craft::ui::words! {
@@ -956,6 +957,7 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
         places.say(ui.input(|i| i.time), words);
     }
     places.ink.begin();
+    used::begin(ui.ctx(), places.active().id, places.active().place);
     edit_frame::begin(&mut places, app);
     let searching = places.search.open;
     app.places = Some(places);
@@ -1160,8 +1162,9 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let on_canvas = focus::document_focused(&ctx) || crate::canvas::text::text_mode(&app.view);
     let focused = ctx.memory(|m| m.focused()).filter(|id| !typing && !on_canvas && !kit::keeps_keys(&ctx, *id));
     let button = focused.and_then(|id| ctx.read_response(id)).filter(|response| response.sense.senses_click());
-    let mut events = keys::unclaimed_events(&ctx).into_iter().chain(floating).peekable();
-    while let Some(event) = events.next() {
+    let floating = floating.into_iter().map(|event| (event, true));
+    let mut events = keys::unclaimed_events(&ctx).into_iter().map(|event| (event, false)).chain(floating).peekable();
+    while let Some((event, floats)) = events.next() {
         let (key, repeat, modifiers) = match event {
             Event::Key { key, pressed: true, repeat, modifiers, .. } => (key, repeat, modifiers),
             // A control that has the keyboard, such as an open menu, may have read it.
@@ -1174,16 +1177,19 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             _ => continue,
         };
         // What a key types comes right after it.
-        let text = events.next_if(|event| matches!(event, Event::Text(_)));
+        let text = events.next_if(|(event, _)| matches!(event, Event::Text(_)));
         if typing && (EDITING.contains(&key) || writes(key, modifiers)) {
             continue;
         }
         if matches!(key, Key::Enter | Key::Space) && button.as_ref().is_some_and(egui::Response::clicked) {
             continue;
         }
-        let text = text.and_then(|event| if let Event::Text(text) = event { one(&text) } else { None });
+        let text = text.and_then(|(event, _)| if let Event::Text(text) = event { one(&text) } else { None });
         let press = Press { key, mods: modifiers, repeat, text };
         if panels::key(places, app, press) || info::window::key(places, press) {
+            continue;
+        }
+        if used::is_delete(key) && !is_for_middle(&ctx, places, press, floats) {
             continue;
         }
         let taken = places.with(app, second, |made, cx| made.key(ui, press, cx)).unwrap_or(false);
@@ -1196,6 +1202,23 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             let _ = focus::request(&ctx, FocusTarget::Id(canvas));
         }
     }
+}
+
+/// Whether Delete goes on to the middle of the place. Used last was another part, that one's trash can gets it instead, once
+/// for a key that is held; with other keys held, during a drag and from the window of a panel one did not use it does nothing.
+/// Neither does it while a menu or popover is open, which is what one uses then.
+fn is_for_middle(ctx: &egui::Context, places: &Places, press: Press, floats: bool) -> bool {
+    if !overlay::open_popups(ctx).is_empty() {
+        return false;
+    }
+    let slot = places.active();
+    if used::is_middle(ctx, slot.id, slot.place) {
+        return !floats;
+    }
+    if press.mods == Modifiers::NONE && !press.repeat && !ctx.input(|i| i.pointer.any_down()) {
+        used::give(ctx);
+    }
+    false
 }
 
 /// The character `text` is, when it is one.

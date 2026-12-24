@@ -28,7 +28,8 @@ const OTHER: &str = "anchor";
 /// What the sections keep from pass to pass.
 #[derive(Default)]
 pub(crate) struct Parts {
-    /// The component that is selected here, by its place among the shapes.
+    /// The component that is selected here, by its place among the shapes. An anchor is not selected then: Delete is for one
+    /// thing.
     component: Option<usize>,
     /// What the glyph can be built from while nothing is drawn.
     recipe: Option<build::Kept>,
@@ -80,7 +81,7 @@ impl Parts {
         let mut section = Section::new("glyph.components", "Components")
             .empty(all.is_empty() && recipe.is_none())
             .icon(HeadIcon::new("add", Icon::Plus, "Add Component"))
-            .icon(HeadIcon::new("delete", Icon::Trash, "Delete Component").off(selected.is_none()));
+            .icon(HeadIcon::new("delete", Icon::Trash, "Delete Component").key("Del").off(selected.is_none()).deletes());
         if !all.is_empty() {
             section = section.count(all.len());
         }
@@ -112,8 +113,10 @@ impl Parts {
         if let Some(nth) = picked {
             if on_canvas {
                 select(cx, Item::Shape(nth));
+                // The form that shows now has no trash can, and the canvas deletes what the row selected there.
+                cx.uses_middle(ui.ctx());
             } else {
-                self.component = if selected == Some(nth) { None } else { Some(nth) };
+                (self.component, self.anchor) = (if selected == Some(nth) { None } else { Some(nth) }, None);
             }
         }
         match (pressed, selected) {
@@ -134,7 +137,7 @@ impl Parts {
             if on_canvas {
                 select(cx, Item::Anchor(name));
             } else {
-                self.anchor = Some(name);
+                (self.component, self.anchor) = (None, Some(name));
             }
         }
         self.anchor.take_if(|name| !has(name));
@@ -147,7 +150,7 @@ impl Parts {
         let mut section = Section::new("glyph.anchors", "Anchors")
             .empty(layer.anchors.is_empty())
             .icon(HeadIcon::new("add", Icon::Plus, "Add Anchor").rows(rows))
-            .icon(HeadIcon::new("delete", Icon::Trash, "Delete Anchor").off(self.anchor.is_none()));
+            .icon(HeadIcon::new("delete", Icon::Trash, "Delete Anchor").key("Del").off(self.anchor.is_none()).deletes());
         if !layer.anchors.is_empty() {
             section = section.count(layer.anchors.len());
         }
@@ -168,7 +171,7 @@ impl Parts {
             if on_canvas {
                 select(cx, Item::Anchor(name));
             } else {
-                self.anchor = if self.anchor.as_ref() == Some(&name) { None } else { Some(name) };
+                (self.component, self.anchor) = (None, if self.anchor.as_ref() == Some(&name) { None } else { Some(name) });
             }
         }
         match pressed {

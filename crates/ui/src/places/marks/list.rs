@@ -87,7 +87,7 @@ impl Marks {
             HeadIcon::new("add", Icon::Plus, words.add_mark.as_str()),
             HeadIcon::new("anchors", Icon::Anchor, words.set_anchors.as_str()).key("Ctrl U"),
         ];
-        let right = vec![HeadIcon::new("delete", Icon::Trash, words.delete_mark.as_str()).off(off)];
+        let right = vec![HeadIcon::new("delete", Icon::Trash, words.delete_mark.as_str()).key("Del").off(off).deletes()];
         let by = self.by;
         let (_, pressed) = panel::body_and_foot(
             ui,

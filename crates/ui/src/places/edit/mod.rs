@@ -1795,6 +1795,7 @@ impl Edit {
             match event {
                 Event::Key { key: Key::Escape, pressed: true, .. } => return,
                 Event::Text(text) => {
+                    cx.uses_middle(ui.ctx());
                     self.tool(|tool, canvas| tool.typed(&text, canvas, cx));
                 }
                 _ => {}
@@ -2075,10 +2076,16 @@ impl Place for Edit {
             && self.late
             && let Some(text) = press.text
         {
+            cx.uses_middle(ui.ctx());
             self.tool(|tool, canvas| tool.typed(text.encode_utf8(&mut [0; 4]), canvas, cx));
             return true;
         }
+        // Escape lets go of something, and what has Cmd is a command: neither says that one goes on working on the canvas.
+        let works = press.key != Key::Escape && !chord;
         if self.line_key(ui, press, types, cx) {
+            if works {
+                cx.uses_middle(ui.ctx());
+            }
             return true;
         }
         let button = tool::keyed(press).filter(|_| !types);
@@ -2088,10 +2095,14 @@ impl Place for Edit {
         }
         let late = button.is_some_and(|b| b.late) && self.on != 0;
         if (button.is_none() || late) && self.tool(|tool, canvas| tool.key(ui, press, canvas, cx)) == Some(true) {
+            if works {
+                cx.uses_middle(ui.ctx());
+            }
             return true;
         }
         if let Some(button) = button {
             if !press.repeat {
+                cx.uses_middle(ui.ctx());
                 self.late = true;
                 self.choose(button.id, cx);
             }

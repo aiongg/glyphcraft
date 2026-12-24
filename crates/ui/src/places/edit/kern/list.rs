@@ -443,7 +443,7 @@ impl Kern {
         let any = if idle { self.list.idle.lead().is_some() } else { !self.chosen_pairs().is_empty() };
         let copies = IconButton::new(Icon::Copy, words.copy_pairs.as_str()).off(idle || !any).show(ui, square(left + side)).clicked();
         let trash = square(line.right() - part::S - side);
-        let deletes = IconButton::new(Icon::Trash, words.delete.as_str()).key("Del").off(!any).show(ui, trash).clicked();
+        let deletes = IconButton::new(Icon::Trash, words.delete.as_str()).key("Del").off(!any).deletes(ui, trash);
         if !idle && let Some(list) = self.list.shown.clone() {
             let text = format!("{} / {}", self.count_checked(cx, &list), list.len());
             let at = pos2(trash.left() - part::S - kit::mark_width(ui, &text), line.center().y);

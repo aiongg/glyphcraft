@@ -138,7 +138,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
                 HeadIcon::new("add", Icon::Plus, words.add_color.as_str()),
                 HeadIcon::new("copy", Icon::Copy, words.duplicate_palette.as_str()).off(count(&scheme) == 0),
             ];
-            let right = vec![HeadIcon::new("delete", Icon::Trash, words.delete_color.as_str()).off(on.is_none())];
+            let right = vec![HeadIcon::new("delete", Icon::Trash, words.delete_color.as_str()).key("Del").off(on.is_none()).deletes()];
             panel::foot(ui, left, right)
         },
     );

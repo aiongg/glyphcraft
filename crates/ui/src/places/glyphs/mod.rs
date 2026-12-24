@@ -1263,6 +1263,9 @@ impl Place for Glyphs {
                 None => return false,
             },
         }
+        if press.key != Key::Escape {
+            cx.uses_middle(ui.ctx());
+        }
         ui.ctx().request_repaint();
         true
     }

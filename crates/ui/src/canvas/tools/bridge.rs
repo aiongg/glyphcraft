@@ -142,6 +142,9 @@ pub struct ToolBridge {
     instructor: bool,
     /// The canvas stands in a place: the tools take [`PLACE_KEYS`], and [`PLACE_DRAG_KEYS`] during a drag.
     in_place: bool,
+    /// Delete is for another part of the window: the tools hear none, and [`ActiveTool::take_delete`] says that it came.
+    aside: bool,
+    deleted: bool,
     /// Something is open over the window, whose Escape it is.
     covered: bool,
     /// The pointer's shape over the canvas.
@@ -278,6 +281,15 @@ impl CanvasTool for ToolBridge {
             return false;
         }
         let mods = key_mods(cx.mods);
+        let deletes = match key {
+            ToolKey::Delete { .. } => true,
+            ToolKey::Kept(chord) => matches!(chord.key, CKey::Delete | CKey::Backspace),
+            _ => false,
+        };
+        if deletes && self.aside {
+            self.deleted |= !(mods.shift || mods.alt || mods.cmd || mods.ctrl);
+            return true;
+        }
         match key {
             ToolKey::Nudge { direction, mods, .. } => {
                 let arrow = if direction.x < 0.0 {
@@ -349,6 +361,14 @@ impl ActiveTool for ToolBridge {
 
     fn set_in_place(&mut self, on: bool) {
         self.in_place = on;
+    }
+
+    fn set_aside(&mut self, on: bool) {
+        self.aside = on;
+    }
+
+    fn take_delete(&mut self) -> bool {
+        std::mem::take(&mut self.deleted)
     }
 
     fn set_covered(&mut self, on: bool) {

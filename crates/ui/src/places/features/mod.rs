@@ -429,6 +429,11 @@ impl Place for FeaturesPlace {
         if press.mods.any() {
             return false;
         }
+        // With these one goes along the rules of the page; the arrows up and down else go along the list at the left.
+        let along = matches!(press.key, Key::ArrowUp | Key::ArrowDown) && chosen;
+        if along || press.key == Key::ArrowRight {
+            cx.uses_middle(ui.ctx());
+        }
         match press.key {
             Key::ArrowUp if chosen => self.rules.step(-1),
             Key::ArrowDown if chosen => self.rules.step(1),

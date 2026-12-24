@@ -627,7 +627,7 @@ impl Layers {
         });
         let can_delete = lit.iter().any(|k| !matches!(k, Key::Drawing | Key::Background));
         let mut x = line.right() - part::S - side;
-        let trash = IconButton::new(Icon::Trash, "Delete Layer").off(!can_delete).show(ui, square(x));
+        let trash = IconButton::new(Icon::Trash, "Delete Layer").key("Del").off(!can_delete).deletes(ui, square(x));
         x -= side;
         let layer = IconButton::new(Icon::LayerAdd, "New Layer").off(none).show(ui, square(x));
         // A group is made of the rows of the background that are selected.
@@ -648,7 +648,7 @@ impl Layers {
         if layer.clicked() {
             self.new_layer(cx, glyph, master, words);
         }
-        if trash.clicked() {
+        if trash {
             self.delete(ui, cx, glyph, master, &lit);
         }
         if picture.clicked() {

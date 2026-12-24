@@ -31,7 +31,8 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::focus::{self, FocusTarget};
-use egui::{Id, Key, Layout, Modifiers, Painter, Rect, Ui};
+use craft::ui::runtime::overlay;
+use egui::{Event, Id, Key, Layout, Modifiers, Painter, Rect, Ui};
 use glyphcraft_textlayout::Text;
 use glyphcraft_tools::Selection;
 use glyphcraft_tools::options::Measures;
@@ -47,8 +48,11 @@ use crate::canvas::text;
 use crate::places::kit;
 use crate::places::tokens::Look;
 use crate::places::weights::stem::Stems;
-use crate::places::{PlaceCx, Press};
+use crate::places::{PlaceCx, Press, used};
 use crate::shell::masters;
+
+/// The keys with which one works on the drawing: they move what is selected, go to the next node and change its type.
+const WORKS: [Key; 6] = [Key::ArrowLeft, Key::ArrowRight, Key::ArrowUp, Key::ArrowDown, Key::Tab, Key::Enter];
 
 craft::ui::words! {
     /// The words of the drawing tools.
@@ -255,6 +259,15 @@ impl Draw {
         let app = cx.old_window();
         self.types = canvas::text::text_mode(&app.view);
         self.clean = here && active && !self.types && ui.input(|i| i.key_down(Key::Space));
+        // Delete is the canvas's only while it is what was used last, and no menu or popover is open over it.
+        let covered = !overlay::open_popups(ui.ctx()).is_empty();
+        let aside = covered || !used::is_middle(ui.ctx(), cx.slot, cx.place);
+        let (held_down, works) = ui.input(|i| {
+            let presses = |wants: &dyn Fn(Key, bool) -> bool| {
+                i.raw.events.iter().any(|event| matches!(event, Event::Key { key, pressed: true, repeat, .. } if wants(*key, *repeat)))
+            };
+            (presses(&|key, repeat| repeat && used::is_delete(key)), presses(&|key, _| WORKS.contains(&key)))
+        });
         let ink = cx.ink;
         // The Layers panel says what else stands behind, and what of the letter shows.
         let below = RefCell::new(std::mem::take(&mut layers.below));
@@ -322,6 +335,7 @@ impl Draw {
             anchor: &mut overlays.anchor,
             hinting,
             in_place: true,
+            aside,
             under: &under,
         };
         let id = kit::part(ui, room, "canvas", Layout::top_down(egui::Align::Min), |ui| time("canvas", || canvas::show(ui, &mut props, sent)));
@@ -331,6 +345,12 @@ impl Draw {
         }
         if cx.old_window().active_tool.take_escape() {
             self.put_back(cx);
+        }
+        if cx.old_window().active_tool.take_delete() && !held_down && !covered {
+            used::give(ui.ctx());
+        }
+        if works && active && !covered && (focused == self.canvas || focused == Some(paper)) {
+            cx.uses_middle(ui.ctx());
         }
         if focused == Some(paper) {
             // The window gives the keyboard to the paper; here the canvas on it reads the keys.

@@ -45,6 +45,7 @@ use crate::places::frame::{Places, search, slot};
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{IconButton, MenuRow, menu};
 use crate::places::tokens::{Look, part, size};
+use crate::places::used::{self, Part};
 use crate::places::{Parts, PlaceCx, kit};
 use crate::shell::dock::{self, PanelId, PanelWords};
 use crate::shell::kept_layout;
@@ -505,8 +506,14 @@ impl DockPanels<PanelId> for Panels<'_> {
         if !room.is_positive() {
             return;
         }
+        // A press in its window, wherever that stands, gives the keys to this Edit, as one on its canvas does.
+        let with_tabs = room.with_min_y(room.top() - part::tabs());
+        if used::pressed(ui, with_tabs) {
+            self.places.on_second = false;
+        }
+        let here = Part { slot: self.places.first.id, place: self.places.first.place, name: panel.id() };
         let Some(def) = panels::def(panel.id()) else {
-            dock::show_panel(ui, self.app, *panel);
+            used::part(ui, with_tabs, here, |ui| dock::show_panel(ui, self.app, *panel));
             return;
         };
         // The dock measures a panel in the pass that shows it. The panel fills its room whatever is in it, and egui sets
@@ -521,14 +528,18 @@ impl DockPanels<PanelId> for Panels<'_> {
             let high = room.height() / old.len().max(1) as f32;
             for (nth, old) in old.iter().enumerate() {
                 let rect = Rect::from_min_size(room.min + vec2(0.0, high * nth as f32), vec2(room.width(), high));
-                kit::part(ui, rect, ("edit.old", old.id()), Layout::top_down(Align::Min), |ui| dock::show_panel(ui, self.app, *old));
+                used::part(ui, with_tabs, here, |ui| {
+                    kit::part(ui, rect, ("edit.old", old.id()), Layout::top_down(Align::Min), |ui| dock::show_panel(ui, self.app, *old));
+                });
             }
             ui.allocate_rect(room, egui::Sense::hover());
             return;
         }
         ui.painter().rect_filled(room, 0.0, Look::of(ui).pane);
         self.places.with(self.app, false, |made, cx| {
-            kit::part(ui, room, (cx.slot, def.id), Layout::top_down(Align::Min), |ui| time(def.id, || made.panel(def.id, ui, cx)));
+            used::part(ui, with_tabs, here, |ui| {
+                kit::part(ui, room, (cx.slot, def.id), Layout::top_down(Align::Min), |ui| time(def.id, || made.panel(def.id, ui, cx)));
+            });
         });
         ui.allocate_rect(room, egui::Sense::hover());
     }
@@ -565,7 +576,11 @@ impl DockPanels<PanelId> for Panels<'_> {
                 GroupAt::Measure(width) => rail::height(ui, width),
                 GroupAt::Show(rect) => {
                     self.places.with(self.app, false, |made, cx| {
-                        kit::part(ui, rect, (cx.slot, "rail"), Layout::top_down(Align::Min), |ui| made.panel(panels::TOOLS.id(), ui, cx));
+                        // The tools are those of the canvas.
+                        let here = Part { slot: cx.slot, place: cx.place, name: used::MIDDLE };
+                        used::part(ui, rect, here, |ui| {
+                            kit::part(ui, rect, (cx.slot, "rail"), Layout::top_down(Align::Min), |ui| made.panel(panels::TOOLS.id(), ui, cx));
+                        });
                     });
                     rect.height()
                 }
@@ -641,6 +656,7 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
         };
         with_env(ui, bare, |ui| area.show(ui))
     });
+    used::between(ui, rect, places.first.id, places.first.place);
     let dock = &mut places.dock;
     dock.specs = Some(specs);
     dock.flyout = flyout;

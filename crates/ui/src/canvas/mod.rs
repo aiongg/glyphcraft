@@ -131,6 +131,14 @@ pub trait ActiveTool: CanvasTool {
     /// Whether a popover or a menu is open over the window: Escape is its key then.
     fn set_covered(&mut self, _on: bool) {}
 
+    /// Whether Delete is for another part of the window ([`CanvasProps::aside`]).
+    fn set_aside(&mut self, _on: bool) {}
+
+    /// Whether Delete came, new and alone, while it was for another part of the window.
+    fn take_delete(&mut self) -> bool {
+        false
+    }
+
     /// The pointer's shape over the canvas in the coming pass ([`tools::ToolView::cursor`]).
     fn set_cursor(&mut self, _cursor: CursorIcon) {}
 
@@ -178,6 +186,8 @@ pub struct CanvasProps<'a> {
     pub hinting: hinting::HintPaint<'a>,
     /// The canvas stands in a place of the window with places: it has no scroll bars, and the place reads the letters.
     pub in_place: bool,
+    /// Delete is for another part of the window, or for what is open over the canvas.
+    pub aside: bool,
     /// Paints what the host shows behind the letters: on the ground, under every layer of the drawing.
     pub under: &'a dyn Fn(&egui::Painter, &Camera),
 }
@@ -234,6 +244,7 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) -> eg
     let compatibility = props.compatibility;
     let tool = &mut *props.tool;
     tool.set_in_place(props.in_place);
+    tool.set_aside(props.aside);
     tool.set_covered(!overlay::open_popups(ui.ctx()).is_empty());
     tool.set_cursor(props.tools.cursor);
     tool.set_button_down(ui.input(|i| i.pointer.any_down() || i.pointer.any_released()));

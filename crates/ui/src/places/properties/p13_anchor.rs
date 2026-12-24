@@ -95,7 +95,7 @@ impl Form {
         let alone = if let [one] = names.as_slice() { Some(one.as_str()) } else { None };
 
         let (title, count) = if alone.is_some() { (&words.anchor, String::new()) } else { (&words.anchors, names.len().to_string()) };
-        let delete = HeadIcon::new("delete", Icon::Trash, words.delete.as_str()).key("Delete").off(locked || names.is_empty());
+        let delete = HeadIcon::new("delete", Icon::Trash, words.delete.as_str()).key("Delete").off(locked || names.is_empty()).deletes();
         if what(ui, Kind::Icon(Icon::Anchor), title.as_str(), &count, vec![delete]).is_some() {
             cx.run("anchor.remove", hand.own(&json!({ "anchors": names })));
         }

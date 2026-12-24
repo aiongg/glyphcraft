@@ -11,6 +11,7 @@ use super::super::text::{lay, lay_in};
 use super::super::{press, press_on};
 use super::{faded, tip};
 use crate::places::tokens::{Look, bold, font, part, size};
+use crate::places::used;
 
 /// A row of a menu: what it is called where it is picked, and its words.
 #[derive(Clone, Debug)]
@@ -167,6 +168,13 @@ impl<'a> IconButton<'a> {
             ui.painter().add(Shape::convex_polygon(corner, faded(look.quiet, self.off), egui::Stroke::NONE));
         }
         tip(ui, response, self.name, self.key)
+    }
+
+    /// Shows it in `rect` as the trash can of what is selected in this part of the window: Delete and Backspace press it too
+    /// while the part is the one used last ([`used`]). Whether it was pressed.
+    pub fn deletes(self, ui: &mut Ui, rect: Rect) -> bool {
+        let clicked = self.show(ui, rect).clicked();
+        clicked || (!self.off && used::takes(ui))
     }
 
     /// Shows it as the next thing of a row, `side` points wide and high.

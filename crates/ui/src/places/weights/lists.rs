@@ -628,7 +628,7 @@ impl Weights {
                     HeadIcon::new("copy", Icon::Copy, words.duplicate.as_str()).off(self.lists.master.is_none()),
                 ];
                 let stays = self.lists.master.as_ref().is_none_or(|id| !master_goes(doc, id));
-                (left, vec![HeadIcon::new("delete", Icon::Trash, words.delete_master.as_str()).off(stays)])
+                (left, vec![HeadIcon::new("delete", Icon::Trash, words.delete_master.as_str()).key("Del").off(stays).deletes()])
             }
             Tab::Styles => {
                 let mut rows: Vec<MenuRow> = choices(true).collect();
@@ -642,14 +642,14 @@ impl Weights {
                     HeadIcon::new("even", Icon::DistributeH, words.distribute.as_str()).off(!spreads(&cx.view.doc, listing)),
                 ];
                 let stays = listing.of(&Pick::Style(self.lists.style)).is_none();
-                (left, vec![HeadIcon::new("delete", Icon::Trash, words.delete_style.as_str()).off(stays)])
+                (left, vec![HeadIcon::new("delete", Icon::Trash, words.delete_style.as_str()).key("Del").off(stays).deletes()])
             }
             Tab::Axes => {
                 let lacks = usual(words).into_iter().filter(|(tag, _)| doc.font.axes.iter().all(|a| a.tag != *tag));
                 let mut rows: Vec<MenuRow> = lacks.map(|(tag, name)| MenuRow::new(tag, name)).collect();
                 rows.extend([MenuRow::Line, MenuRow::new("axis", words.other_axis.as_str())]);
                 let left = vec![HeadIcon::new("add", Icon::Plus, words.add_axis.as_str()).rows(rows)];
-                (left, vec![HeadIcon::new("delete", Icon::Trash, words.delete_axis.as_str()).off(doc.font.axes.is_empty())])
+                (left, vec![HeadIcon::new("delete", Icon::Trash, words.delete_axis.as_str()).key("Del").off(doc.font.axes.is_empty()).deletes()])
             }
         }
     }

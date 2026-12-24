@@ -51,7 +51,7 @@ impl Page {
         let adds = IconButton::new(Icon::Plus, words.add_glyph.as_str()).off(group.is_none()).show(ui, square(2.0));
         self.add(ui, &adds, all, cx, words);
         let none = self.glyphs.is_empty() || group.is_none();
-        let removes = IconButton::new(Icon::Trash, words.remove.as_str()).off(none).show(ui, square(1.0)).clicked();
+        let removes = IconButton::new(Icon::Trash, words.remove.as_str()).key("Del").off(none).deletes(ui, square(1.0));
 
         // Of a name that is too long the end goes, never the number.
         let many = match &group {

@@ -441,8 +441,13 @@ impl Kern {
         self.finish(cx);
         let all = self.group.groups.all(cx);
         match act {
-            Act::Large => self.group.open = true,
+            // The large view lies over the canvas, and the keys go there.
+            Act::Large => {
+                cx.uses_middle(ui.ctx());
+                self.group.open = true;
+            }
             Act::Rename => {
+                cx.uses_middle(ui.ctx());
                 self.group.open = true;
                 self.group.naming = true;
             }
