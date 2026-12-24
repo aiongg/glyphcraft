@@ -9,6 +9,7 @@
 //! | [`tool`] | what a tool is, and the list of them |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
 //! | [`frame`] | the dock around the canvas: the rail and the panels |
+//! | [`styles`] | the Styles panel: the styles, heights and axes of the font |
 //! | [`outline`], [`typing`], [`space`], [`kern`], [`hand`] | the tools |
 //!
 //! [`Canvas`] is what every tool works on, [`Edit`] the place: it lays the canvas out, paints it, and hands events to the
@@ -25,6 +26,7 @@ pub mod layers;
 pub mod outline;
 mod pane;
 pub mod space;
+pub mod styles;
 pub mod texts;
 pub mod tool;
 pub mod typing;
@@ -682,6 +684,7 @@ pub struct Edit {
     button: &'static str,
     letters: Letters,
     words: Words,
+    styles: styles::Styles,
     /// The font the texts are of.
     font: Option<u64>,
     /// The texts this computer keeps for fonts that have none.
@@ -1095,6 +1098,9 @@ impl Place for Edit {
             self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
         }
         self.tool(|tool, canvas| tool.open(at, canvas, cx));
+        if let Some(page) = at.get("styles").and_then(Value::as_str).and_then(styles::Page::of) {
+            self.styles.open(page, cx);
+        }
     }
 
     fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> bool {
@@ -1127,6 +1133,7 @@ impl Place for Edit {
 
     fn settle(&mut self) {
         self.pressed = None;
+        self.styles.settle();
         for tool in &mut self.tools {
             tool.settle();
         }
@@ -1140,13 +1147,16 @@ impl Place for Edit {
         let made = self.font.is_some() && self.canvas.stack.made();
         let texts = if made { self.canvas.stack.saved() } else { self.kept.clone() };
         let tools: Map<String, Value> = TOOLS.iter().zip(&self.tools).map(|(def, tool)| (def.id.to_string(), tool.save())).collect();
-        json!({ "texts": texts, "tool": self.button, "tools": tools, "layers": self.canvas.layers.save() })
+        json!({ "texts": texts, "tool": self.button, "tools": tools, "layers": self.canvas.layers.save(), "styles": self.styles.save() })
     }
 
     fn restore(&mut self, state: &Value) {
         self.kept = state.get("texts").cloned().unwrap_or_default();
         if let Some(layers) = state.get("layers") {
             self.canvas.layers.restore(layers);
+        }
+        if let Some(styles) = state.get("styles") {
+            self.styles.restore(styles);
         }
         for (def, tool) in TOOLS.iter().zip(&mut self.tools) {
             if let Some(state) = state.get("tools").and_then(|t| t.get(def.id)) {

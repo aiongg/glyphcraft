@@ -123,8 +123,9 @@ selected.
 
 **The workspace one begins with:** the rail and Letters at the left, with Pairs behind it; Properties over Layers at the
 right; the weights under the canvas. Kern brings Pairs to the front, and the next tool puts Letters back. Whoever goes
-back to Letters while Kern is on keeps them there, until they press Pairs themselves. Features, Styles and Marks open
-their place.
+back to Letters while Kern is on keeps them there, until they press Pairs themselves. Features and Marks open their
+place. Styles (`edit/styles/`) has three pages, Styles, Heights and Axes; `places.go {place: edit, styles: heights}` opens
+one.
 
 **Workspaces** are arrangements kept under a name (`frame/arrange.rs`), in Window › Workspace. One holds the panels, the
 places that show and their panes, but nothing of the work: the canvas, its texts and their undo go over into the next
