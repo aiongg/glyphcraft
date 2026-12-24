@@ -14,6 +14,7 @@
 //! window without places.
 
 use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::cmd::all_layers::{LayerMatch, layer_match};
 use glyphcraft_engine::find_command;
 use glyphcraft_engine::interp::labels::layer_title;

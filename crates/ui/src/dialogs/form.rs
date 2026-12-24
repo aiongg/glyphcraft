@@ -529,7 +529,8 @@ fn preview(app: &mut GlyphCraftApp) {
         d.error = None;
         return;
     }
-    let (run, left_out) = for_every_weight(app, d.run());
+    let run = d.run();
+    let (run, left_out) = for_every_weight(app, run);
     let result = app.session.preview(&run.id, &run.params);
     if let Some(d) = app.dialogs.open.as_mut() {
         d.said = result.as_ref().ok().and_then(|reply| crate::app::notices::notice(&run.id, reply)).or(left_out);

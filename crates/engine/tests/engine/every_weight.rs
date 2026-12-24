@@ -164,7 +164,8 @@ fn numbers_reach_the_other_weight() {
     run(&mut s, "edit.undo", json!({}));
 
     // A point at 100 goes to 90, and a place of a whole shape up by 30, in both.
-    let reply = run(&mut s, "selection.setPosition", base(json!({"points": [[0, 0]], "x": points(&s, "light")[0].0 - 10.0}), true));
+    let x = points(&s, "light")[0].0 - 10.0;
+    let reply = run(&mut s, "selection.setPosition", base(json!({"points": [[0, 0]], "x": x}), true));
     assert_eq!(points(&s, "bold")[0], (bold[0].0 - 10.0, bold[0].1), "{reply}");
     run(&mut s, "edit.undo", json!({}));
     run(&mut s, "selection.setPosition", base(json!({"shapes": [0], "y": 30}), false));

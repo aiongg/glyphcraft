@@ -638,7 +638,8 @@ fn a_new_letter_and_its_forms_are_built_from_the_fonts_own_parts() {
         (["uni066E", "uni066E.init", "uni066E.medi", "uni066E.fina"], "threedotsdownbelowar", true, "uni067E"),
     ] {
         let mut s = font_of(&[0x21], &[]);
-        s.execute("glyph.addGlyphs", &json!({"text": [names.join(" "), dots.to_string()].join(" "), "keepNames": true})).unwrap();
+        let text = format!("{} {dots}", names.join(" "));
+        s.execute("glyph.addGlyphs", &json!({"text": text, "keepNames": true})).unwrap();
         if by_hand {
             for form in ["init", "medi", "fina"] {
                 let code = format!("sub uni066E by uni066E.{form};");
