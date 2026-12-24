@@ -34,7 +34,7 @@ summary = "The tab Groups of the panel Kerning lists, for the left or the right 
 ref = "docs/ui-canvas.md"
 status = "inferred"
 guesses = [
-  "In its new group a glyph has the kerning of that group; its own exceptions stay. A group that loses its last glyph goes with its pairs. A new group of glyphs that have one gets a copy of its pairs. Out of every group a glyph keeps the kerning it had, as pairs of its own.",
+  "In its new group a glyph has the kerning of that group; its own exceptions stay. A group that loses its last glyph goes with its pairs, and the window says how many went, with a button that takes it back; so does a group typed in the table of Glyphs. A new group of glyphs that have one gets a copy of its pairs. Out of every group a glyph keeps the kerning it had, as pairs of its own.",
   "An accented form goes with its letter when it is as wide, and on the left side also when it begins where the letter does. On the right side a horn and a caron written as an apostrophe keep it from going along.",
 ]
 

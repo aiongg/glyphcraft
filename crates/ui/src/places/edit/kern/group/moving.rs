@@ -47,14 +47,14 @@ impl Page {
 
     /// Puts exactly `glyphs` where `to` says, as the undo step `label`.
     pub(super) fn put(&mut self, glyphs: &[Arc<str>], to: &Pick, label: &str, cx: &mut PlaceCx<'_>) {
-        let Some(command) = groups::moved(&cx.view, group_side(self.side), glyphs, to, label) else { return };
+        let Some(change) = groups::moved(&cx.view, group_side(self.side), glyphs, to, label) else { return };
         if *to == Pick::New
             && let Some(first) = glyphs.first()
         {
             self.want_after(first, cx);
         }
         self.glyphs.clear();
-        cx.edit(command);
+        change.make(cx);
     }
 
     /// [`Page::put`] for `glyphs` and the accented forms that go along.

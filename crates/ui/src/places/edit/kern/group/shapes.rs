@@ -284,8 +284,8 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, mut state: Box<Shaping>, cx: &m
         if let Some(first) = chosen.first().and_then(|glyphs| glyphs.first()) {
             page.want_after(first, cx);
         }
-        if let Some(command) = from_shapes(&view, group_side(state.side), &chosen, words.shaped.as_str()) {
-            cx.edit(command);
+        if let Some(change) = from_shapes(&view, group_side(state.side), &chosen, words.shaped.as_str()) {
+            change.make(cx);
         }
         return None;
     }

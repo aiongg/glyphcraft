@@ -2,7 +2,7 @@
 //!
 //! - In another group a glyph has the kerning of that group. Its own exceptions stay.
 //! - A new group of glyphs that have one gets a copy of its pairs, so that nothing moves.
-//! - A group that loses its last glyph goes with its pairs.
+//! - A group that loses its last glyph goes with its pairs, and the window says how many went ([`Gone`]).
 //! - Out of every group a glyph keeps the kerning it had, as pairs of its own.
 //!
 //! The engine's group commands name the group of a letter and leave the pairs alone. [`Groups`] works the pairs out along
@@ -17,11 +17,12 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_model::Font;
-use glyphcraft_spacing::kerning::{Direction, GroupSide, MAX_GROUP_NAME_LEN, Position, Side, check_group_name, facing};
+use glyphcraft_spacing::kerning::{Direction, GroupSide, MAX_GROUP_NAME_LEN, Position, Side, check_group_name, facing, group_exists};
 use serde_json::{Value, json};
 
 use super::reading::free_forms;
 use super::values;
+use crate::places::PlaceCx;
 use crate::places::properties::p28_groups::Pick;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::{Flow, Kind};
@@ -452,46 +453,130 @@ pub fn along(view: &View, families: &Families, side: GroupSide, glyphs: &[Arc<st
     out
 }
 
-/// The change that puts `glyphs` where `to` says on `side`, as one undo step; `None` when they are there.
-pub(crate) fn moved(view: &View, side: GroupSide, glyphs: &[Arc<str>], to: &Pick, label: &str) -> Option<CommandRef> {
+craft::ui::words! {
+    /// What the window says of groups that lost their last glyph.
+    pub struct GoneWords {
+        one: "glyphcraftKernGroups.goneOne" = "Group {group} is gone, with its 1 pair. Undo brings them back.";
+        many: "glyphcraftKernGroups.goneMany" = "Group {group} is gone, with its {count} pairs. Undo brings them back.";
+        groups: "glyphcraftKernGroups.goneGroups" = "{groups} groups are gone, with {count} pairs. Undo brings them back.";
+    }
+}
+
+/// The groups that go with a change, and their pairs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gone {
+    /// Those that have pairs.
+    groups: Vec<String>,
+    /// How many pairs name them. One that several masters have counts once.
+    pairs: usize,
+}
+
+impl Gone {
+    /// What goes when the groups `emptied` on `side` do; `None` when no pair does.
+    fn of(font: &Font, side: GroupSide, emptied: &BTreeSet<&str>) -> Option<Gone> {
+        let (mut groups, mut pairs) = (BTreeSet::new(), HashSet::new());
+        let kerning = &font.kerning;
+        for (direction, table) in [(Direction::Ltr, &kerning.ltr), (Direction::Rtl, &kerning.rtl), (Direction::Vertical, &kerning.vertical)] {
+            for first in table.0.iter().filter(|_| !emptied.is_empty()).flat_map(|master| &master.firsts) {
+                for (second, _) in &first.seconds {
+                    let ends = [(Position::First, &first.first), (Position::Second, second)];
+                    for (_, stored) in ends.into_iter().filter(|(position, _)| facing(direction, *position) == side) {
+                        if let Side::Group(group) = Side::from_stored(stored)
+                            && emptied.contains(group.as_str())
+                        {
+                            groups.insert(group);
+                            pairs.insert((direction, first.first.as_str(), second.as_str()));
+                        }
+                    }
+                }
+            }
+        }
+        (!pairs.is_empty()).then(|| Gone { groups: groups.into_iter().collect(), pairs: pairs.len() })
+    }
+
+    pub fn told(&self, words: &GoneWords) -> String {
+        let pairs = self.pairs.to_string();
+        match self.groups.as_slice() {
+            [group] if self.pairs == 1 => super::fill(words.one.as_str(), "group", group),
+            [group] => super::fill(&super::fill(words.many.as_str(), "count", &pairs), "group", group),
+            groups => super::fill(&super::fill(words.groups.as_str(), "groups", &groups.len().to_string()), "count", &pairs),
+        }
+    }
+}
+
+/// Glyphs that change their group, as one undo step.
+pub(crate) struct Regroup {
+    command: CommandRef,
+    gone: Option<Gone>,
+}
+
+impl Regroup {
+    /// Makes the change. When pairs go with it, the window says so, with a button that takes it back.
+    pub(crate) fn make(self, cx: &mut PlaceCx<'_>) {
+        cx.edit_regroup(self.command, self.gone);
+    }
+}
+
+/// The change that puts `glyphs` where `to` says on `side`; `None` when they are there.
+pub(crate) fn moved(view: &View, side: GroupSide, glyphs: &[Arc<str>], to: &Pick, label: &str) -> Option<Regroup> {
     let font = &view.doc.font;
     let group = |name: &str| font.glyph(name).and_then(|glyph| side.of(&glyph.kern_groups));
     let names: Vec<&str> = glyphs.iter().map(|glyph| &**glyph).collect();
+    let plain = |command: CommandRef| Regroup { command, gone: None };
+    // The groups that lose their last glyph when `moving` go.
+    let emptied = |moving: &BTreeSet<&str>| {
+        let mut emptied: BTreeSet<&str> = moving.iter().filter_map(|name| group(name)).collect();
+        for glyph in font.glyphs.iter().filter(|glyph| !moving.contains(glyph.name.as_str())) {
+            if let Some(stays) = side.of(&glyph.kern_groups) {
+                emptied.remove(stays);
+            }
+        }
+        emptied
+    };
+    // The new group, called `called`, has a copy of the pairs of `of`: those do not go.
+    let new = |called: Option<&str>, of: Option<&str>| {
+        let mut params = json!({ "side": side.name(), "glyphs": names, "pairsOf": of });
+        if let (Some(called), Some(params)) = (called, params.as_object_mut()) {
+            params.insert("group".to_string(), json!(called));
+        }
+        let mut emptied = emptied(&names.iter().copied().collect());
+        if let Some(of) = of {
+            emptied.remove(of);
+        }
+        let command = values::batch(label, vec![json!({ "command": "kerning.newGroup", "params": params })]);
+        Regroup { command, gone: Gone::of(font, side, &emptied) }
+    };
+    let first = names.iter().find_map(|name| group(name));
     match to {
         Pick::Out => {
             let mut groups = Groups::read(font, &values::own_masters(view));
             groups.leave(side, glyphs);
-            groups.command(label)
+            groups.command(label).map(plain)
         }
-        Pick::New => {
-            let Some(of) = names.iter().find_map(|name| group(name)) else {
-                let mut groups = Groups::read(font, &values::own_masters(view));
-                groups.join(side, &[Join { letters: glyphs.to_vec(), to: None }], None);
-                return groups.command(label);
-            };
-            let params = json!({ "side": side.name(), "glyphs": names, "pairsOf": of });
-            Some(values::batch(label, vec![json!({ "command": "kerning.newGroup", "params": params })]))
+        Pick::New if first.is_none() => {
+            let mut groups = Groups::read(font, &values::own_masters(view));
+            groups.join(side, &[Join { letters: glyphs.to_vec(), to: None }], None);
+            groups.command(label).map(plain)
         }
+        Pick::New => Some(new(None, first)),
+        // A name that was typed and that no group has.
+        Pick::Into(into) if !group_exists(font, side, into) => Some(new(Some(into), first)),
         Pick::Into(into) => {
             let into = into.as_str();
-            let moving: BTreeSet<&str> = names.into_iter().filter(|name| group(name) != Some(into)).collect();
+            let moving: BTreeSet<&str> = names.iter().copied().filter(|name| group(name) != Some(into)).collect();
             if moving.is_empty() {
                 return None;
             }
-            let mut emptied: BTreeSet<&str> = moving.iter().filter_map(|name| group(name)).collect();
-            for glyph in font.glyphs.iter().filter(|glyph| !moving.contains(glyph.name.as_str())) {
-                if let Some(stays) = side.of(&glyph.kern_groups) {
-                    emptied.remove(stays);
-                }
-            }
+            let emptied = emptied(&moving);
+            let gone = Gone::of(font, side, &emptied);
             // Deleted while it has its glyphs: the engine knows a group by them where no pair names it.
-            let gone = emptied.into_iter().map(|old| {
+            let deleted = emptied.into_iter().map(|old| {
                 let params = json!({ "side": side.name(), "group": old, "keepKerning": false });
                 json!({ "command": "kerning.deleteGroup", "params": params })
             });
             let command = if side == GroupSide::Right { "kerning.setRightGroup" } else { "kerning.setLeftGroup" };
             let set = json!({ "command": command, "params": { "glyphs": moving, "group": into } });
-            Some(values::batch(label, gone.chain(std::iter::once(set)).collect()))
+            Some(Regroup { command: values::batch(label, deleted.chain(std::iter::once(set)).collect()), gone })
         }
     }
 }
@@ -502,7 +587,7 @@ pub(crate) fn moved(view: &View, side: GroupSide, glyphs: &[Arc<str>], to: &Pick
 /// A set with glyphs of a group gets a copy of the pairs of that group, by which those glyphs keep their kerning. In one
 /// without, the glyph that has the most pairs by itself gives them to the others. A group that loses all its glyphs goes, and
 /// its name is free for the new group.
-pub fn from_shapes(view: &View, side: GroupSide, sets: &[Vec<Arc<str>>], label: &str) -> Option<CommandRef> {
+pub(crate) fn from_shapes(view: &View, side: GroupSide, sets: &[Vec<Arc<str>>], label: &str) -> Option<Regroup> {
     let mut groups = Groups::read(&view.doc.font, &values::own_masters(view));
     let was = groups.now.of(side).clone();
     let mut members: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
@@ -536,8 +621,12 @@ pub fn from_shapes(view: &View, side: GroupSide, sets: &[Vec<Arc<str>>], label: 
     let mut steps = groups.steps();
     let mut renamed: BTreeSet<String> = BTreeSet::new();
     let mut renames = Vec::new();
+    let mut emptied: BTreeSet<&str> = members.iter().filter(|(_, all)| all.is_subset(&moving)).map(|(group, _)| *group).collect();
     for (set, name) in grouped.iter().zip(&names) {
         let of = set.iter().find_map(|letter| was.get(&**letter));
+        if let Some(of) = of {
+            emptied.remove(of.as_str());
+        }
         let letters: Vec<&str> = set.iter().map(|letter| &**letter).collect();
         let params = json!({ "side": side.name(), "glyphs": letters, "group": name, "pairsOf": of });
         steps.push(json!({ "command": "kerning.newGroup", "params": params }));
@@ -551,8 +640,11 @@ pub fn from_shapes(view: &View, side: GroupSide, sets: &[Vec<Arc<str>>], label: 
         }
     }
     steps.extend(renames);
-    (!steps.is_empty()).then(|| values::batch(label, steps))
+    (!steps.is_empty()).then(|| Regroup { command: values::batch(label, steps), gone: Gone::of(&view.doc.font, side, &emptied) })
 }
+
+#[cfg(test)]
+mod gone_tests;
 
 #[cfg(test)]
 mod tests {
@@ -678,10 +770,48 @@ mod tests {
         assert_eq!((of("A", "V"), of("A", "W"), of("Y", "W")), (-50.0, -41.0, 9.0), "the others stay");
     }
 
-    fn put(s: &mut Session, side: GroupSide, letters: &[&str], to: &Pick) {
+    /// What went with the change, as its groups and the number of their pairs.
+    fn put(s: &mut Session, side: GroupSide, letters: &[&str], to: &Pick) -> Option<(Vec<String>, usize)> {
         let view = View { doc: Doc::read(s, None).unwrap(), weight: 0, store: Rc::default() };
-        let command = moved(&view, side, &names(letters), to, "Move").unwrap();
+        let Regroup { command, gone } = moved(&view, side, &names(letters), to, "Move").unwrap();
         s.execute(&command.id, &command.params).unwrap();
+        gone.map(|gone| (gone.groups, gone.pairs))
+    }
+
+    /// Every way out of the group of Y, which only Y has, and which two pairs name: into a group that has glyphs its pairs go,
+    /// and that is told; a group with a new name takes them along, and out of every group Y keeps them.
+    #[test]
+    fn the_pairs_of_a_group_never_go_without_being_counted() {
+        let y = || {
+            let mut s = font();
+            s.execute("kerning.setRightGroup", &json!({"glyphs": ["Y"], "group": "Y"})).unwrap();
+            for (right, value) in [("@V", 90), ("A", 70)] {
+                s.execute("kerning.setPair", &json!({"left": "@Y", "right": right, "value": value})).unwrap();
+            }
+            s
+        };
+        let gone = Some((vec!["Y".to_string()], 2));
+        assert_eq!(put(&mut y(), GroupSide::Right, &["Y"], &Pick::Into("A".into())), gone);
+        for (letters, to) in [(vec!["Y"], Pick::New), (vec!["Y"], Pick::Into("Fresh".into())), (vec!["Y"], Pick::Out)] {
+            let mut s = y();
+            let before = all(&s);
+            assert_eq!(put(&mut s, GroupSide::Right, &letters, &to), None, "{to:?}");
+            assert_eq!(all(&s), before, "{to:?}");
+        }
+        // B goes first, so the new group has the pairs of A, which C keeps; those of Y go.
+        assert_eq!(put(&mut y(), GroupSide::Right, &["B", "Y"], &Pick::New), gone);
+        // Another glyph stays in the group.
+        assert_eq!(put(&mut y(), GroupSide::Right, &["A", "B"], &Pick::Into("Y".into())), None);
+        // No pair names the group.
+        let mut s = font();
+        s.execute("kerning.setLeftGroup", &json!({"glyphs": ["C"], "group": "C"})).unwrap();
+        assert_eq!(put(&mut s, GroupSide::Left, &["C"], &Pick::Into("V".into())), None);
+        // Of the two groups that lose their glyphs to the one from the shapes, it has the pairs of that of B.
+        let mut s = y();
+        s.execute("kerning.setRightGroup", &json!({"glyphs": ["A", "C"], "group": null})).unwrap();
+        let view = View { doc: Doc::read(&mut s, None).unwrap(), weight: 0, store: Rc::default() };
+        let shaped = from_shapes(&view, GroupSide::Right, &[names(&["B", "Y"])], "Groups").unwrap().gone.unwrap();
+        assert_eq!((shaped.groups, shaped.pairs), gone.unwrap());
     }
 
     #[test]
@@ -721,7 +851,7 @@ mod tests {
         let make = |s: &mut Session, sets: &[&[&str]]| {
             let view = View { doc: Doc::read(s, None).unwrap(), weight: 0, store: Rc::default() };
             let sets: Vec<Vec<Arc<str>>> = sets.iter().map(|set| names(set)).collect();
-            from_shapes(&view, GroupSide::Right, &sets, "Groups").map(|command| s.execute(&command.id, &command.params).unwrap())
+            from_shapes(&view, GroupSide::Right, &sets, "Groups").map(|made| s.execute(&made.command.id, &made.command.params).unwrap())
         };
         let undo = s.active().unwrap().history.undo.len();
         make(&mut s, &[&["A", "B"], &["V", "Y"]]).unwrap();

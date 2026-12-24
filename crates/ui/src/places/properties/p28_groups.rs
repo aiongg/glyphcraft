@@ -394,8 +394,8 @@ fn group_row(ui: &mut Ui, view: &View, ink: &Ink, group: &Group, (at, on): (&'st
 
 /// Puts `glyphs` into the group that was picked for `side`, as one undo step.
 pub(crate) fn put(cx: &mut PlaceCx<'_>, glyphs: &[Arc<str>], side: Side, pick: &Pick) {
-    if let Some(command) = groups::moved(&cx.view, group_side(side), glyphs, pick, "Move to Group") {
-        cx.edit(command);
+    if let Some(change) = groups::moved(&cx.view, group_side(side), glyphs, pick, "Move to Group") {
+        change.make(cx);
     }
 }
 

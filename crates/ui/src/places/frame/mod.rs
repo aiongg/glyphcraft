@@ -60,6 +60,7 @@ use serde_json::{Value, json};
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
 use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock};
+use super::edit::kern::groups::GoneWords;
 use super::kit;
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
@@ -674,8 +675,15 @@ impl Places {
     }
 
     /// Hands the replies that came to the places that asked for them.
-    fn deliver(&mut self, app: &mut GlyphCraftApp) {
+    fn deliver(&mut self, app: &mut GlyphCraftApp, ui: &Ui) {
         for (question, out) in std::mem::take(&mut self.answers) {
+            if let Some(gone) = question.gone {
+                if out.is_ok() {
+                    let words = gone.told(&Env::of(ui).words::<GoneWords>());
+                    self.said = Some(said::Said::undoable(words, said::step_of(app), ui.input(|i| i.time)));
+                }
+                continue;
+            }
             let second = self.second.as_ref().is_some_and(|s| s.id == question.slot);
             if second || self.first.id == question.slot {
                 self.with_place(app, second, question.place, |made, cx| made.answer(question.tag, &out, cx));
@@ -935,11 +943,11 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     // What a place says of a command it asked for stands in the place of the command's own notice; a failure is said as the
     // window words it.
     if app.status_failed {
-        places.deliver(app);
+        places.deliver(app, ui);
         places.listen(app);
     } else {
         places.listen(app);
-        places.deliver(app);
+        places.deliver(app, ui);
     }
     if let Some(words) = repaired {
         places.say(ui.input(|i| i.time), words);

@@ -1536,7 +1536,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Note which of those buttons Return presses.
   - Observe: Note whether the warning lists the clashing pairs, and with which values.
 - [ ] `places.edit.kernGroups` (behavior, M5, inferred): The tab Groups of the panel Kerning lists, for the left or…
-  - Guess: In its new group a glyph has the kerning of that group; its own exceptions stay. A group that loses its last glyph goes with its pairs. A new group of glyphs that have one gets a copy of its pairs. Out of every group a glyph keeps the kerning it had, as pairs of its own.
+  - Guess: In its new group a glyph has the kerning of that group; its own exceptions stay. A group that loses its last glyph goes with its pairs, and the window says how many went, with a button that takes it back; so does a group typed in the table of Glyphs. A new group of glyphs that have one gets a copy of its pairs. Out of every group a glyph keeps the kerning it had, as pairs of its own.
   - Guess: An accented form goes with its letter when it is as wide, and on the left side also when it begins where the letter does. On the right side a horn and a caron written as an apostrophe keep it from going along.
 
 ### Font View (130)

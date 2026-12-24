@@ -16,6 +16,7 @@ use crate::places::PlaceCx;
 use crate::places::edit::space::links::{self, Edge, Entered, Links};
 use crate::places::edit::space::sides::sum;
 use crate::places::kit::number;
+use crate::places::properties::p28_groups::{self, Pick};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::{Drawn, View};
@@ -297,11 +298,11 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
     }
 }
 
-/// Puts the letters into the group `text` on a side, or out of theirs with no text or a dash.
+/// Puts the letters into the group `text` on a side, or out of theirs with no text or a dash. Their pairs go the way they do
+/// from the panel Kerning.
 pub fn set_group(names: &[Arc<str>], side: Side, text: &str, cx: &mut PlaceCx<'_>) {
     let group = Some(text.trim()).filter(|t| !t.is_empty() && *t != "-" && *t != DIFFER);
-    let command = if side == Side::Left { "kerning.setLeftGroup" } else { "kerning.setRightGroup" };
-    cx.run(command, json!({ "glyphs": strings(names), "group": group }));
+    p28_groups::put(cx, names, side, &group.map_or(Pick::Out, |group| Pick::Into(group.to_string())));
 }
 
 pub fn set_kind(names: &[Arc<str>], kind: KindOf, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {

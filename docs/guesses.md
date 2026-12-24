@@ -3145,7 +3145,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | Row | Milestone | Status | Live | Guess |
 |---|---|---|---|---|
 | `places.edit.kerningCollisions` (behavior) | M5 | inferred | – | Two letters stand near each other within 3 % of the em. |
-| `places.edit.kernGroups` (behavior) | M5 | inferred | – | In its new group a glyph has the kerning of that group; its own exceptions stay. A group that loses its last glyph goes with its pairs. A new group of glyphs that have one gets a copy of its pairs. Out of every group a glyph keeps the kerning it had, as pairs of its own. |
+| `places.edit.kernGroups` (behavior) | M5 | inferred | – | In its new group a glyph has the kerning of that group; its own exceptions stay. A group that loses its last glyph goes with its pairs, and the window says how many went, with a button that takes it back; so does a group typed in the table of Glyphs. A new group of glyphs that have one gets a copy of its pairs. Out of every group a glyph keeps the kerning it had, as pairs of its own. |
 | `places.edit.kernGroups` (behavior) | M5 | inferred | – | An accented form goes with its letter when it is as wide, and on the left side also when it begins where the letter does. On the right side a horn and a caron written as an apostrophe keep it from going along. |
 
 ## `19-places-edit-preview.toml`
