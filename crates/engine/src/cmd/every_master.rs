@@ -180,6 +180,19 @@ pub fn blends_with<'g>(glyph: &'g Glyph, layer: &'g Layer) -> impl Iterator<Item
     glyph.layers.iter().filter(move |l| source && l.id != layer.id && l.is_source_layer() && l.info.attrs.axis_rules == *rules)
 }
 
+/// The masters of `glyph` that are built differently from its layer `layer`, each by its id, its name and why: a command that
+/// takes the same parts in every master leaves them alone.
+pub fn unlike(font: &Font, glyph: &str, layer: &str) -> Vec<(String, String, &'static str)> {
+    let Some(glyph) = font.glyph(glyph) else { return Vec::new() };
+    let Some(own) = layer_of(glyph, layer) else { return Vec::new() };
+    let why = |id: &str| match layer_of(glyph, id) {
+        Some(other) => differs(other, own, true),
+        None => Some(Differs::Empty),
+    };
+    let others = font.masters.iter().filter(|m| m.id != own.id);
+    others.filter_map(|m| Some((m.id.clone(), font.master_label(m).to_string(), why(&m.id)?.reason()))).collect()
+}
+
 /// Where a step works: a layer, by its id, of one or several glyphs.
 struct Place {
     layer: String,
