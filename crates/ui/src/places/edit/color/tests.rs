@@ -190,7 +190,10 @@ fn the_panel_palettes_adds_colors_and_a_dark_palette_with_colors_of_its_own() {
     let mut t = at("n");
     t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.palettes"}}));
     t.frames(4);
-    press(&mut t, "Add Color");
+    // Without a palette there is nothing to choose, only the way to the first one.
+    assert!(found(&mut t, "Any").is_none() && found(&mut t, "Edit Color").is_none());
+    press(&mut t, "New Palette");
+    assert!(found(&mut t, "New Palette").is_none() && found(&mut t, "Any").is_some());
     press(&mut t, "Add Color");
     let light = palettes(&t)[0].clone();
     assert!(palettes(&t).len() == 1 && light.len() == 2 && light[0] != light[1], "{light:?}");
