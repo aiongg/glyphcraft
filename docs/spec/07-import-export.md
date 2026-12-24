@@ -239,8 +239,13 @@ add formats (`open.compiledFormats`).
 
 GlyphCraft's choices where the handbook is silent:
 
-- Scale: one font unit per SVG unit, with SVG y = 0 at the master's ascender. `scale: em` fits the
-  drawing's box (its `viewBox`, or its width and height) to the em instead.
+- Scale: one font unit per SVG unit, or per point of a PDF or EPS. `scale: em` fits the drawing's
+  box (an SVG's `viewBox`, or its width and height; a PDF's page; an EPS's bounding box) to the em
+  instead, its top at the ascender.
+- Place: a drawing whose box is as high as the letter field, from the master's descender to its
+  ascender, was drawn in that field and keeps its place in it. The page of any other drawing says
+  nothing about the letter, so its lowest point goes on the baseline. Sideways nothing moves.
+- Several files chosen in Edit View go into the glyphs their names match, as in Font View.
 - Imported paths are added after the layer's shapes and rounded to the grid, as a paste is.
 - A file that cannot be read is listed in `failed` and the others are imported. The command fails
   only when no file was imported and at least one failed.
