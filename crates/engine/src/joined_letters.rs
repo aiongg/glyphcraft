@@ -1,6 +1,7 @@
 //! Letters that join: the forms a letter takes in a word, and what the dotted Arabic letters are made of. Unicode says
 //! which letters join (`Joining_Type`), but it has no decomposition for a letter with dots; the shapes and the dots here are
-//! our own list, by the names of the glyph data. A letter Unicode does decompose, such as yeh with hamza, is not on it.
+//! our own list, by the names of the glyph data. A letter Unicode does decompose, such as yeh with
+//! hamza, is not on it: `glyphcraft_components::compose` builds it.
 
 pub use glyphcraft_features::auto::{POSITIONAL_SUFFIXES, positional_forms as forms};
 

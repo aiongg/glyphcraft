@@ -148,6 +148,31 @@ fn our_exceptions_to_the_unicode_decomposition() {
     assert_eq!(parts(&font, "Ohornacute"), names(&["Ohorn", "acutecomb"]));
 }
 
+/// The other letters with a hamza stand on a letter that has no dots, and keep it.
+#[test]
+fn a_yeh_with_hamza_is_built_from_the_yeh_without_dots_in_every_form() {
+    let mut all = vec!["hamzaabove-ar", "yeh-ar", "yeh-ar.init", "yeh-ar.medi", "yeh-ar.fina", "yehFarsi-ar", "yehFarsi-ar.init"];
+    let dotted = font_with(&all);
+    all.extend(["alefMaksura-ar", "alefMaksura-ar.fina", "behDotless-ar", "behDotless-ar.init", "behDotless-ar.medi", "waw-ar", "waw-ar.fina"]);
+    let own = ["uni0654", "uni064A.init", "uni0649", "uni0649.fina", "uni066E.init", "uni066E.medi"];
+    for (font, name, base, hamza) in [
+        (font_with(&all), "yehHamzaabove-ar", "alefMaksura-ar", "hamzaabove-ar"),
+        (font_with(&all), "yehHamzaabove-ar.fina", "alefMaksura-ar.fina", "hamzaabove-ar"),
+        (font_with(&all), "yehHamzaabove-ar.init", "behDotless-ar.init", "hamzaabove-ar"),
+        (font_with(&all), "yehHamzaabove-ar.medi", "behDotless-ar.medi", "hamzaabove-ar"),
+        (font_with(&all), "wawHamzaabove-ar.fina", "waw-ar.fina", "hamzaabove-ar"),
+        (font_with(&own), "yehHamzaabove-ar", "uni0649", "uni0654"),
+        (font_with(&own), "yehHamzaabove-ar.init", "uni066E.init", "uni0654"),
+        // The Farsi yeh that ends a word has no dots either.
+        (dotted.clone(), "yehHamzaabove-ar", "yehFarsi-ar", "hamzaabove-ar"),
+    ] {
+        assert_eq!(parts(&font, name), names(&[base, hamza]), "{name}");
+    }
+    // Rather nothing than a letter with dots it does not have.
+    let name = "yehHamzaabove-ar.init";
+    assert_eq!(components_for(&dotted, &data(), name), Err(missing(name, &["behDotless-ar.init"])));
+}
+
 #[test]
 fn two_marks_become_their_mark_ligature_when_the_font_has_it() {
     let mut font = font_with(&["circumflexcomb", "gravecomb"]);
