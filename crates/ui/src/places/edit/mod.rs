@@ -1274,8 +1274,6 @@ impl Canvas {
         if let Some(block) = self.laid.blocks.iter().find(|b| Some(b.text) == used) {
             let band = Rect::from_x_y_ranges(paper.x_range(), y(self.top_of(block))..=y(block.bottom));
             painter.rect_filled(band, 0.0, look.pane);
-            let left = self.desk().left();
-            painter.rect_filled(Rect::from_x_y_ranges(left..=left + EDGE, band.y_range()), 0.0, look.hold);
         }
         let held = self.held().map(|(line, _)| (line.text, line.row));
         // Where the middles of names stand: that of a height stays away from the heads and from the names of other lines.
@@ -1300,6 +1298,12 @@ impl Canvas {
                     named_at.push((rect, l, h));
                 }
             }
+        }
+        // Over the height lines.
+        if let Some(block) = self.laid.blocks.iter().find(|b| Some(b.text) == used) {
+            let left = self.desk().left();
+            let edge = Rect::from_x_y_ranges(left..=left + EDGE, y(self.top_of(block))..=y(block.bottom));
+            painter.rect_filled(edge, 0.0, look.hold);
         }
         named_at
     }
