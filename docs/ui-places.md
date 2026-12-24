@@ -9,9 +9,8 @@ letters is drawn. Going from one open font to another leaves the place.
 
 The bar has Start, Glyphs, Edit, Marks, Features, Masters (`weights/`), Proof and Export (`release/`), the same for every
 font. A place keeps its id when its name changes, so that commands and kept arrangements stay valid, and Search finds it by
-the old name too (`frame/other_words.rs`). Batch Edit (`change/`) and Compare (`compare/`) are panels of Edit whose work is a
-place without a stop in the bar (`PlaceDef::shows`). The commands of the menus are
-in the menu bar and in Search (Ctrl K).
+the old name too (`frame/other_words.rs`). Batch Edit and Compare are panels of Edit; their ids as places, `change` and
+`compare`, open Edit with the panel (`moved.rs`). The commands of the menus are in the menu bar and in Search (Ctrl K).
 
 The menu bar (`frame/menu_bar.rs`) is a row of its own at the very top, over the row of the places, on Windows, Linux and in
 the browser; on the Mac the menus are at the top of the screen (`app/native_menu.rs`) and the window has no such row. F10
@@ -137,7 +136,8 @@ spacing. At the left are a search over every field and the pages; a sign stands 
 
 - **Made by a person, kept in the font** (a set, a text): an undo step, saved with the font in every source format. Use
   `shared/mine.rs` for texts, the filter commands with a path under `fontFilters` for sets of letters, `font.record.set`
-  for anything else. Offer the choice "Kept in this font / Kept on this computer" where it is made.
+  for anything else. Offer the choice "Kept in this font / Kept on this computer" where it is made, for a set of
+  letters where it shows.
 - **Noted by a place** (looked at): `notes`. No undo step, and it does not mark the font as changed. Give nothing when
   the person did nothing: opening and saving a font must leave no trace of the window in it.
   The window puts the notes of every place into every open font (`frame/notes.rs`) before a command that can write a font
@@ -152,6 +152,8 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   - A new part needs a row in `PARTS` (`frame/work.rs`): its name `<place>.<thing>`, where `ui.inspect` shows it in the
     state of the place, its limit in bytes and its rule. The limits of all parts are added up when the app is compiled:
     with the arrangements they must fit into the 1 MB of the settings file.
+  - Settings kept as `change.used`, one for each ready change, are not taken over: Batch Edit keeps one recipe,
+    `edit.batch`.
   - A part that is too large costs only itself. Marks drop the oldest, lists of texts leave out what does not fit, and
     of anything else the last value that fitted stays. The window says so once, except for marks.
   - When both sides of the window have the part, the rule says what is kept: marks and texts are joined, lists of
@@ -289,8 +291,6 @@ the ranking by speakers are the owner's decision; keep them.
   kinds for the dialog.
 - **`f_i` and `f_l`** typed in Add Glyphs propose `fi` and `fl` first, built from the same letters: only under
   those names the generated `liga` takes them. The joined name stands beside, left out until one presses it.
-- **In Start** a language also brings its marks, figures, punctuation and the space (`ready_letters::of_language`), so its
-  number is larger there than in Glyphs, which counts letters.
 
 ## Who owns what
 
