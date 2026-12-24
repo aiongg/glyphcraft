@@ -1,10 +1,13 @@
 //! Weights, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+use egui::{CursorIcon, PointerButton, pos2, vec2};
 use glyphcraft_model::{Node, NodeKind, Path, Shape};
 use serde_json::json;
 
-use crate::places::testing::{element, enter, go, key, masters, said, sides, started, steps};
+use crate::places::testing::{
+    chord, drag, drag_with_space, element, enter, go, hover, key, masters, pinch, rect, said, sides, started, steps, swipe,
+};
 use crate::testing::TestApp;
 
 /// The window in Weights at n, in a weight of the row: 0 is Regular, 1 Medium (calculated), 2 Bold.
@@ -284,4 +287,58 @@ fn the_weight_axis_goes_with_its_styles() {
     let font = t.app.session.font().unwrap();
     assert_eq!((font.axes.len(), font.masters.len(), font.instances.len()), (0, 1, 0));
     assert_eq!(steps(&t), 1);
+}
+
+#[test]
+fn the_columns_move_and_zoom_together_and_a_side_is_taken_where_it_is_now() {
+    let mut t = weights(0);
+    let (before, left) = (steps(&t), sides(&t, "n", 0).0);
+    let paper = rect(&mut t, "Paper");
+    // The left side of the first column, by the pointer that says one can take it; seven points around it do.
+    let mut side = pos2(paper.left() + 12.0, paper.center().y);
+    while hover(&mut t, side) != CursorIcon::ResizeHorizontal {
+        side.x += 3.0;
+        assert!(side.x < paper.center().x, "no side on {paper:?}");
+    }
+    side.x += 6.0;
+
+    let by = vec2(30.0, 20.0);
+    swipe(&mut t, side, by);
+    assert_eq!((hover(&mut t, side), hover(&mut t, side + by)), (CursorIcon::Default, CursorIcon::ResizeHorizontal));
+    pinch(&mut t, side + by, 1.5);
+    assert_eq!(hover(&mut t, side + by), CursorIcon::ResizeHorizontal, "the point under the pointer stays");
+    drag_with_space(&mut t, side + by, side + by + vec2(40.0, 0.0));
+    assert_eq!(hover(&mut t, side + by + vec2(40.0, 0.0)), CursorIcon::ResizeHorizontal);
+    chord(&mut t, "0");
+    assert_eq!(hover(&mut t, side), CursorIcon::ResizeHorizontal, "back at the usual view");
+    assert_eq!((steps(&t), sides(&t, "n", 0).0), (before, left));
+
+    swipe(&mut t, side, by);
+    drag(&mut t, PointerButton::Primary, side + by, side + by - vec2(20.0, 0.0));
+    assert!(sides(&t, "n", 0).0 > left, "{} {left}", sides(&t, "n", 0).0);
+    assert_eq!(steps(&t), before + 1);
+}
+
+#[test]
+fn a_click_in_a_word_that_was_moved_takes_the_letter_under_the_pointer() {
+    let mut t = weights(0);
+    click(&mut t, "A word");
+    let paper = rect(&mut t, "Paper");
+    let held = |t: &mut TestApp, x: f32| {
+        t.ok("ui.click", json!({"x": x, "y": paper.top() + 60.0}));
+        t.frames(3);
+        t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"].as_str().unwrap().to_string()
+    };
+    // The word is h, n and o, behind the name of the weight.
+    let mut x = paper.left() + 155.0;
+    assert_eq!(held(&mut t, x), "h");
+    while held(&mut t, x) == "h" {
+        x += 6.0;
+    }
+    let before = steps(&t);
+    x += 6.0;
+    swipe(&mut t, pos2(x, paper.top() + 60.0), vec2(40.0, 0.0));
+    assert_eq!((held(&mut t, x), held(&mut t, x + 40.0)), ("h".to_string(), "n".to_string()));
+    chord(&mut t, "0");
+    assert_eq!((held(&mut t, x), steps(&t)), ("n".to_string(), before));
 }

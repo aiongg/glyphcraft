@@ -189,7 +189,9 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) -> eg
     let mut navigation = NavigationOptions::default();
     navigation.overscroll = true;
     if props.in_place {
-        // The wheel moves the letters here as in the other places: as far, and sideways with Shift.
+        // The wheel moves the letters here as in the other places: as far, and sideways with Shift. A zoom keeps the point
+        // under the pointer, also over a neighbour of the edited letter.
+        navigation.zoom_at_pointer_off_document = true;
         navigation.wheel_line = ui.ctx().options(|o| o.input_options.line_scroll_speed);
         if ui.input(|i| i.modifiers.shift_only()) {
             navigation.wheel = WheelScheme::Acrobat;
