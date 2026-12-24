@@ -65,7 +65,10 @@ fn a_letter_that_is_left_out_stays_and_a_typed_number_counts() {
     let mut t = change("sides");
     let (n, o) = (width(&t, "n", 0), width(&t, "o", 0));
     enter(&mut t, "Left", "30");
-    click(&mut t, "Leave it out: o");
+    // The first press takes the first letter, the second one the letter after it.
+    key(&mut t, "ArrowRight", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
+    key(&mut t, "x", json!({}));
     press(&mut t, "Change 1 letter");
     assert_eq!((width(&t, "n", 0), width(&t, "o", 0)), (n + 40.0, o));
 }
@@ -85,7 +88,7 @@ fn copies_get_the_ending_and_the_originals_stay() {
 }
 
 #[test]
-fn small_figures_and_capitals_come_with_their_feature() {
+fn raised_and_lowered_letters_are_made_at_every_weight() {
     let mut t = started();
     go(&mut t, json!({"place": "change", "ready": "smallFigures", "names": ["n"]}));
     press(&mut t, "Make 2 letters");
