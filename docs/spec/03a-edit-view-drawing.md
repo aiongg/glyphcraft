@@ -563,13 +563,12 @@ segment with the Draw tool and `Alt` at the end of a Knife drag run it directly.
 - **Knife** (`knife`, `E` / `Shift+E`): draw a cutting line over a path with a drag; the path is
   split and each piece closed along the cut. Across several overlapping paths the cut pieces are
   rewired with one another, each on one side of the cut. Headless: `path.cutWithLine` (inferred).
-- **Erase** (`erase`, `E` / `Shift+E`) shares the button. A click on a node deletes it as `Delete`
-  does (`edit.delete`): the path stays closed. `Alt`+click on a segment removes that segment only
-  (`path.deleteAndBreak` with `segments`). The source is the PDF edition of the handbook (August
-  2026), § 3.2.10; the web chapter leaves the tool out. Each click is one undo step, made on
-  release. Locked glyphs, paths and points, and paths outside the path focus, are left alone.
-  Our choices: a click on a handle makes its segment a line, `Alt`+click on a handle removes its
-  segment, and any other click, or a drag, does nothing.
+- **Erase** (`erase`, `E` / `Shift+E`) shares the button. In the PDF edition of the handbook (August
+  2026), § 3.2.10, a click deletes a node and `Alt`+click a segment. Ours takes away the area it
+  covers (`path.erase`), by click or drag, one undo step on release; `Shift` keeps the way horizontal
+  or vertical. A closed path stays closed, a piece cut off becomes a path of its own, a line loses
+  the part the eraser passes over. With paths selected only those change. Locked glyphs and paths,
+  and paths outside the path focus, are left alone.
 
 ## 13. Open corners and reconnecting
 

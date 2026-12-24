@@ -41,6 +41,7 @@ pub mod corner_helpers;
 mod cursivy;
 mod cut;
 mod direction;
+mod erase;
 mod extremes;
 pub mod filters;
 pub mod geometry_helpers;
@@ -74,6 +75,7 @@ pub use corner::{MAX_RECONNECT_NODES, Opened, Reconnection, open_corners, reconn
 pub use cursivy::{CursivyOptions, cursivy};
 pub use cut::{Cuts, cut_at, cut_with_line, find_cuts};
 pub use direction::{Directed, MAX_NESTING_CONTOURS, correct_direction, shape_order, turned_inside};
+pub use erase::{ERASER_SIZES, Erased, EraserTip, MAX_ERASER_WAY, erase, eraser_area, eraser_step};
 pub use extremes::{
     ExtremesOptions, MAX_EXTREME_SHIFT, MIN_EXTREME_SEGMENT, NEAR_EXTREME_DEGREES, NEAR_EXTREME_DISTANCE, NEAR_EXTREME_SHARE, SHORT_EXTREME_SEGMENT,
     SHORT_EXTREME_SHARE, add_extremes,

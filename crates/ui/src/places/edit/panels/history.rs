@@ -312,6 +312,7 @@ const BY_COMMAND: &[(&str, Icon)] = &[
     ("path.addRectangle", Icon::Rectangle),
     ("path.addEllipse", Icon::Oval),
     ("path.cutWithLine", Icon::Knife),
+    ("path.erase", Icon::Eraser),
     ("path.", Icon::Path),
     ("spacing.", Icon::SideLeft),
     ("kerning.", Icon::Kerning),

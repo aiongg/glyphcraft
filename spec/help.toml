@@ -703,6 +703,7 @@
 "path.openCorner" = "Splits a corner into two nodes whose segments cross just past it, forming a small overlap."
 "path.reconnectNodes" = "Pairs up the selected nodes and rewires the paths between them, or closes an open corner again."
 "path.cutWithLine" = "Cuts paths where a straight line crosses them."
+"path.erase" = "Takes the area an eraser covers out of the paths. Shapes stay closed, lines lose the part it passes over."
 "pixel.addPixelGlyph" = "Adds a glyph named pixel, a square that the Pixel tool paints with."
 "pixel.setPixels" = "Paints or erases pixels on the grid, each one a copy of the pixel glyph placed as a component."
 "plugin.installFromFile" = "Installs a module or macro from a file and turns it on right away."
