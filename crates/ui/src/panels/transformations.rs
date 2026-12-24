@@ -76,12 +76,6 @@ pub struct Props<'a> {
     pub sent: &'a mut Vec<Msg>,
 }
 
-/// The panel without the shape buttons ([`combine`]), the align buttons ([`align`]) and without a scroll area of its own, for a pane that scrolls as a
-/// whole.
-pub fn body(ui: &mut Ui, mut props: Props<'_>) {
-    view(&mut props, ui);
-}
-
 pub fn show(ui: &mut Ui, mut props: Props<'_>) {
     super::widgets::scrolling(ui, |ui| {
         view(&mut props, ui);
@@ -91,7 +85,7 @@ pub fn show(ui: &mut Ui, mut props: Props<'_>) {
 }
 
 /// The align buttons: each command with its drawing and its name.
-pub fn aligns(words: &TransformWords) -> [(&'static str, &'static str, &Label); 6] {
+fn aligns(words: &TransformWords) -> [(&'static str, &'static str, &Label); 6] {
     [
         ("transform.alignLeft", "objalign-left", &words.align_left),
         ("transform.alignCenterHorizontal", "objalign-hcenter", &words.align_center_h),

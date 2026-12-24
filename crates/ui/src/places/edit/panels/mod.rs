@@ -22,6 +22,7 @@ pub mod palettes;
 pub mod preview;
 pub mod properties;
 pub mod scripts;
+pub mod stored;
 pub mod tables;
 pub mod text;
 pub mod transform;

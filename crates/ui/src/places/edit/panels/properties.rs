@@ -11,6 +11,7 @@ use glyphcraft_tools::{Selection, attachment};
 use super::super::Edit;
 use super::super::frame::bodies;
 use super::super::frame::panels::{Body, PanelDef, Stands};
+use super::stored::Stored;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::MenuRow;
 use crate::places::properties::{Of, Properties, Thing};
@@ -35,15 +36,25 @@ pub struct State {
     forms: Properties,
     /// What showed last, which the rows behind the three dots are for.
     shown: Option<Thing>,
+    stored: Stored,
 }
 
 fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {
-    let State { forms, shown } = &edit.panels.properties;
-    shown.as_ref().map(|thing| forms.menu(thing, ui)).unwrap_or_default()
+    let State { forms, shown, stored } = &edit.panels.properties;
+    let mut rows = shown.as_ref().map(|thing| forms.menu(thing, ui)).unwrap_or_default();
+    let stored = stored.rows(ui);
+    if !(rows.is_empty() || stored.is_empty()) {
+        rows.push(MenuRow::Line);
+    }
+    rows.extend(stored);
+    rows
 }
 
 fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
     let Edit { panels, canvas, .. } = edit;
+    if panels.properties.stored.picked(id, cx) {
+        return;
+    }
     if let Some(thing) = &panels.properties.shown {
         Properties::picked(id, &Of { thing, canvas: Some(canvas) }, cx);
     }
@@ -60,6 +71,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let open = edit.panels.properties.forms.tend(ui, &edit.canvas, cx);
     let thing = open.unwrap_or_else(|| selected(edit, cx));
     let Edit { panels, canvas, .. } = edit;
+    panels.properties.stored.read(canvas, cx);
     if !panels.properties.forms.show(ui, &mut Of { thing: &thing, canvas: Some(canvas) }, cx) {
         bodies::properties(edit, ui, cx);
     }

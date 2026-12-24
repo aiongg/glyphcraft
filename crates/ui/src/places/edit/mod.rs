@@ -35,7 +35,6 @@ pub mod eye;
 pub mod features;
 pub mod frame;
 pub mod hand;
-pub mod held;
 pub mod hit;
 pub mod kern;
 mod label;

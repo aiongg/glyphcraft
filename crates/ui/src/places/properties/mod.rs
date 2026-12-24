@@ -19,9 +19,12 @@
 //! 5. Set `READY` to `true`, and take what the place showed before out in the same change.
 //!
 //! What several forms show (spacing, handles, position) stands in the file of the first of them as a `pub(super)` function.
+//! What follows the form of anything drawn ([`between`], [`color`]) comes by itself.
 //! Another kind of thing is a variant of [`Thing`], a file, and a line in `forms!`.
 
 pub mod arrange;
+pub mod between;
+pub mod color;
 mod corners;
 pub mod hand;
 mod nodes;
@@ -59,8 +62,8 @@ pub mod p30_axis;
 pub mod p31_feature;
 #[cfg(test)]
 mod paths_tests;
-mod stroke;
 mod shapes;
+mod stroke;
 #[cfg(test)]
 mod things_tests;
 
@@ -165,6 +168,17 @@ impl<'a> Of<'a> {
     }
 }
 
+/// What stands after the form of a thing in the drawing: how a node travels between masters, and the colors.
+fn after(ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
+    let whole = matches!(of.thing, Thing::Glyph(_) | Thing::Composite(_) | Thing::Color(_));
+    let nodes = matches!(of.thing, Thing::Corner | Thing::Smooth | Thing::EveryMaster | Thing::Handle | Thing::Nodes);
+    let drawn = whole || nodes || matches!(of.thing, Thing::Path | Thing::OpenPath | Thing::Paths);
+    if let Some(canvas) = of.canvas.as_deref_mut().filter(|_| drawn) {
+        between::show(ui, cx);
+        color::show(ui, canvas, cx);
+    }
+}
+
 /// Names the file of each thing.
 macro_rules! forms {
     ($($file:ident: $thing:ident,)*) => {
@@ -180,6 +194,7 @@ macro_rules! forms {
                 match thing {
                     $(Thing::$thing { .. } => self.$file.show(ui, of, cx),)*
                 }
+                after(ui, of, cx);
             }
         }
 
