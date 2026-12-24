@@ -19,6 +19,8 @@ mod line;
 mod mark;
 mod part;
 mod point;
+#[cfg(test)]
+mod tests;
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
