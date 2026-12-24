@@ -1,4 +1,4 @@
-//! Glyph names across the import and export boundary: nice names when a font file opens
+//! Glyph names across the import and export boundary: nice names when a compiled font opens
 //! (`open.appliesNamingScheme`, `fontInfo.useCustomNaming.import`,
 //! `user.keepGlyphNamesFromImportedFiles`) and production names in `file.exportUfo`
 //! (`export.ufoProductionNames`).
@@ -20,13 +20,14 @@ use serde_json::{Value, json};
 
 use crate::Session;
 
-/// The user setting that keeps the names a font file gives its glyphs.
+/// The user setting that keeps the names a compiled font gives its glyphs. A UFO or designspace
+/// keeps them unless `file.open` says otherwise.
 pub(crate) const KEEP_GLYPH_NAMES: &str = "user.keepGlyphNamesFromImportedFiles";
 
 /// Most glyph names a warning lists.
 const MAX_LISTED: usize = 5;
 
-/// Whether opening a file of this format renames glyphs: a UFO, a designspace or a compiled
+/// Whether opening a file of this format can rename glyphs: a UFO, a designspace or a compiled
 /// font. `.glyphcraft` and `.glyphs` sources already hold the names the user chose.
 fn imports(format: SourceFormat) -> bool {
     matches!(format, SourceFormat::Ufo | SourceFormat::Ufoz | SourceFormat::Designspace | SourceFormat::Binary)

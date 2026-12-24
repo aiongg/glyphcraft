@@ -64,6 +64,7 @@ pub mod settings_text;
 pub mod shortcuts;
 pub mod slots;
 pub mod spacing_state;
+pub(crate) mod stated_placement;
 pub mod tabs;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]

@@ -1,7 +1,7 @@
 //! Metrics of composites under automatic alignment (M6.15): the setters take only offset keys on
 //! an aligned glyph, offsets survive Update Metrics and base edits, the nudges leave aligned
 //! glyphs alone, Import Metrics switches alignment off or keeps it (Keep Aligned Components), and
-//! opening an imported file aligns its composites unless the user setting says not to.
+//! opening an imported file leaves its composites where it puts them.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -217,7 +217,7 @@ fn file_import_metrics_switches_alignment_off_where_values_differ_unless_keep_al
 }
 
 #[test]
-fn file_open_aligns_an_imported_ufo_unless_the_user_setting_disables_it() {
+fn file_open_leaves_the_composites_of_an_imported_font_where_the_file_puts_them() {
     let dir = temp("open");
     let mut s = Session::with_document();
     s.edit("fixture", |f| {
@@ -230,13 +230,14 @@ fn file_open_aligns_an_imported_ufo_unless_the_user_setting_disables_it() {
 
     let mut opened = Session::new();
     let r = run(&mut opened, "file.open", json!({ "path": ufo }));
-    assert_eq!(r["aligned"], json!(1), "{r}");
-    assert_eq!(aacute(&opened), (600.0, 0.0, 300.0), "the composite follows its base on opening");
+    assert_eq!(r["unaligned"], json!(1), "{r}");
+    assert_eq!(aacute(&opened), (1.0, 0.0, 0.0), "a stale composite stays as it is");
+    assert_eq!(alignments(&opened), [Alignment::Disabled, Alignment::Disabled]);
 
     let mut kept = Session::new();
     run(&mut kept, "settings.set", json!({"id": "user.disableAutomaticAlignmentForImportedFiles", "value": true}));
     let r = run(&mut kept, "file.open", json!({ "path": ufo }));
-    assert_eq!(r["aligned"], json!(0), "{r}");
+    assert_eq!(r["unaligned"], json!(0), "{r}");
     assert_eq!(aacute(&kept), (1.0, 0.0, 0.0), "the components stay where the file puts them");
     assert_eq!(kept.font().unwrap().info.settings.disables_automatic_alignment, Some(true));
 
@@ -245,20 +246,19 @@ fn file_open_aligns_an_imported_ufo_unless_the_user_setting_disables_it() {
     run(&mut s, "file.saveAs", json!({ "path": native }));
     let mut opened = Session::new();
     let r = run(&mut opened, "file.open", json!({ "path": native }));
-    assert_eq!((&r["aligned"], aacute(&opened)), (&json!(0), (1.0, 0.0, 0.0)), "{r}");
+    assert_eq!((&r["unaligned"], aacute(&opened)), (&json!(0), (1.0, 0.0, 0.0)), "{r}");
     assert_eq!(run(&mut opened, "file.reviewExternalChanges", json!({}))["glyphs"], json!([]));
 
-    // A compiled font opens view-only with anchors read from its mark attachment, and its
-    // composites are aligned by them.
+    // So does a compiled font, which opens view-only, with anchors read from its mark attachment.
     let ttf = dir.join("Stale.ttf");
     run(&mut s, "file.exportStatic", json!({ "destination": ttf }));
     let mut compiled = Session::new();
     let r = run(&mut compiled, "file.open", json!({ "path": ttf }));
-    assert_eq!((&r["viewOnly"], &r["aligned"]), (&json!(true), &json!(1)), "{r}");
-    assert_eq!(aacute(&compiled), (600.0, 0.0, 300.0), "the composite follows its base and the mark's anchor");
+    assert_eq!((&r["viewOnly"], &r["unaligned"]), (&json!(true), &json!(1)), "{r}");
+    assert_eq!(aacute(&compiled), (1.0, 0.0, 0.0));
     assert_eq!(compiled.font().unwrap().info.settings.disables_automatic_alignment, None);
 
-    // One without mark attachment has nothing to align by and stays as compiled.
+    // And one without mark attachment.
     s.edit("no anchors", |f| {
         for g in f.glyphs.as_arcs().iter().map(|g| g.name.clone()).collect::<Vec<_>>() {
             for l in &mut f.glyph_mut(&g).unwrap().layers {
@@ -272,7 +272,7 @@ fn file_open_aligns_an_imported_ufo_unless_the_user_setting_disables_it() {
     run(&mut s, "file.exportStatic", json!({ "destination": bare }));
     let mut compiled = Session::new();
     let r = run(&mut compiled, "file.open", json!({ "path": bare }));
-    assert_eq!(r["aligned"], json!(0), "{r}");
+    assert_eq!(r["unaligned"], json!(1), "{r}");
     assert_eq!(aacute(&compiled), (1.0, 0.0, 0.0), "the components stay where the font puts them");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1,6 +1,6 @@
 //! Helpers that commands of several areas share: hint node references, moving a layer
 //! sideways, the kerning parameter readers, path parameter checks, finding an open document,
-//! aligning an imported font and the clock.
+//! the composites of an imported font and the clock.
 
 use glyphcraft_model::guide_follow::{self, BothGuides, Reference};
 use glyphcraft_model::plist::{Num, Number, Str, Value as Plist};
@@ -394,63 +394,28 @@ pub(crate) fn find_open_face(s: &Session, path: &std::path::Path, face: Option<u
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) const DISABLE_ALIGNMENT_FOR_IMPORTED: &str = "user.disableAutomaticAlignmentForImportedFiles";
 
-/// What opening an imported source (UFO, designspace) does to its composites
-/// (`open.alignsCompositeMetrics`, `components.importedFilesDisableAutoAlignSetting`): with the
-/// user setting Disable Automatic Alignment for Imported Files on, the font's own Disable
-/// Automatic Alignment option is switched on, so its components stay where the file puts them;
-/// otherwise every composite is aligned, so its metrics follow its bases. A font whose own option
-/// is already on is left as read. `.glyphcraft` and `.glyphs` sources store aligned positions and
-/// are not touched. A compiled font is aligned as a UFO is when it opened with anchors (its mark
-/// attachment read back); one without anchors has nothing to align by and is left as compiled.
-/// Alignment that fails, or gives a font that does not pass the model's checks, leaves the font
-/// as read with a warning. Returns the font and how many glyphs alignment changed.
+/// What opening an imported font does about its composites (`open.alignsCompositeMetrics`,
+/// `components.importedFilesDisableAutoAlignSetting`): nothing moves, and alignment is turned off
+/// where it would move something ([`crate::stated_placement::keep`]). Returns the font and how many
+/// glyphs that is.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub(crate) fn align_imported(s: &Session, font: Font, warnings: &mut Vec<String>) -> (Font, usize) {
-    align_unless(s.settings().get_bool(DISABLE_ALIGNMENT_FOR_IMPORTED) == Some(true), font, warnings)
+pub(crate) fn keep_placement(s: &Session, font: Font) -> (Font, usize) {
+    crate::stated_placement::keep(s.settings().get_bool(DISABLE_ALIGNMENT_FOR_IMPORTED) == Some(true), font)
 }
 
 /// `font`, read from a file for a command that writes a file, with the alignment of an imported
-/// source (UFO, designspace) switched off, so that running document commands on it leaves its
-/// components and widths where the file states them. The caller puts the font's settings back
-/// before it writes.
-pub(crate) fn with_stated_positions(font: Font) -> Font {
-    align_unless(true, font, &mut Vec::new()).0
-}
-
-/// [`align_imported`] without the session: `off` is the setting that disables alignment.
-pub(crate) fn align_unless(off: bool, mut font: Font, warnings: &mut Vec<String>) -> (Font, usize) {
-    use glyphcraft_model::SourceFormat;
-    // A compiled font is aligned only when it opened with anchors (mark attachment read back):
-    // without them, alignment would set its mark components side by side as bases.
+/// source (UFO, designspace) or of a compiled font with anchors switched off, so that running
+/// document commands on it leaves its components and widths where the file states them. The caller
+/// puts the font's settings back before it writes.
+pub(crate) fn with_stated_positions(mut font: Font) -> Font {
     let imported = match font.source.format {
-        SourceFormat::Ufo | SourceFormat::Ufoz | SourceFormat::Designspace => true,
-        SourceFormat::Binary => font.glyphs.iter().any(|g| g.layers.iter().any(|l| !l.anchors.is_empty())),
-        _ => false,
+        glyphcraft_model::SourceFormat::Binary => font.glyphs.iter().any(|g| g.layers.iter().any(|l| !l.anchors.is_empty())),
+        format => glyphcraft_model::is_ufo_family(format),
     };
-    if !imported {
-        return (font, 0);
+    if imported && font.info.settings.disables_automatic_alignment != Some(true) {
+        std::sync::Arc::make_mut(&mut font.info).settings.disables_automatic_alignment = Some(true);
     }
-    if off {
-        if font.info.settings.disables_automatic_alignment != Some(true) {
-            std::sync::Arc::make_mut(&mut font.info).settings.disables_automatic_alignment = Some(true);
-        }
-        return (font, 0);
-    }
-    let before = font.clone();
-    let names: Vec<String> = font.glyphs.as_arcs().iter().map(|g| g.name.clone()).collect();
-    let aligned = match glyphcraft_components::metrics::realign_glyphs(font, &names) {
-        Ok(aligned) => aligned,
-        Err(e) => {
-            warnings.push(format!("the composites were left as the file places them: {e}"));
-            return (before, 0);
-        }
-    };
-    if let Err(e) = aligned.check_changed(&before) {
-        warnings.push(format!("the composites were left as the file places them: {e}"));
-        return (before, 0);
-    }
-    let changed = aligned.glyphs.as_arcs().iter().zip(before.glyphs.as_arcs()).filter(|(a, b)| !std::sync::Arc::ptr_eq(a, b)).count();
-    (aligned, changed)
+    font
 }
 
 /// The head-table time when the caller gives none: `SOURCE_DATE_EPOCH` for reproducible builds,

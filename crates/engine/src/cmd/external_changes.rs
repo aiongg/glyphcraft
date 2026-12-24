@@ -236,7 +236,7 @@ fn read_source(s: &Session, path: &std::path::Path, face: Option<u32>, through: 
     if native {
         return Ok((font, true, warnings));
     }
-    let (font, _) = super::shared::align_imported(s, font, &mut warnings);
+    let (font, _) = super::shared::keep_placement(s, font);
     Ok((font, false, warnings))
 }
 
