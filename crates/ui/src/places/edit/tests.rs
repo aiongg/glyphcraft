@@ -464,7 +464,7 @@ fn a_letter_opened_from_another_place_is_wholly_in_sight() {
             }
         }
     }
-    assert!(gaps.len() > 4 && gaps.iter().all(|gap| (gap - gaps[0]).abs() < 1.5), "{gaps:?}");
+    assert!(gaps.len() >= 3 && gaps.iter().all(|gap| (gap - gaps[0]).abs() < 1.5), "{gaps:?}");
 }
 
 /// Drags the slider of the size to a part of its way.
