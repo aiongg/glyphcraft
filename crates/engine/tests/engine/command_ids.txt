@@ -114,6 +114,7 @@ kerning.renameGroup
 kerning.deleteGroup
 kerning.joinGroups
 kerning.newGroup
+kerning.newGroups
 kerning.listPairs
 kerning.copyPairs
 kerning.pastePairs

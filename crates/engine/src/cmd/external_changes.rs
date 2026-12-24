@@ -281,7 +281,11 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     let skipped = accept.as_mut().map(|picks| leave_locked(&cur, &disk, &diff, picks)).unwrap_or_default();
     let (accepted, rejected) = match &accept {
         Some(picks) => {
-            let next = merge(&cur, &disk, &diff, picks);
+            let mut next = merge(&cur, &disk, &diff, picks);
+            // Pairs that are the file's were made for the groups of its glyphs.
+            if next.kerning != disk.kerning {
+                super::kerning_group_edits::keep_all_own_values(p.command(), &mut next, &cur, &|_, _| false)?;
+            }
             replace_font(s, i, "Accept External Changes", next)?;
             let accepted = picks.count(&diff);
             (accepted, diff.items().saturating_sub(accepted))

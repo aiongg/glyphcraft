@@ -18,12 +18,11 @@ use glyphcraft_model::{
     Component, Font, Glyph, GlyphTable, Layer, MAX_COMPONENT_DEPTH, MAX_GLYPHS, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, ModelError, Shape, glyph_order,
     insert_by_sort_key,
 };
-use glyphcraft_spacing::kerning::GroupSide;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::common::{locked_entry, skip_locked};
-use super::kerning_group_edits::keep_own_values;
+use super::kerning_group_edits::keep_all_own_values;
 use super::merged_layers::{set_aside, set_aside_crowded};
 use super::paste_scale::{self, PasteScale};
 use super::widths::{new_glyph_layers, new_layer_width};
@@ -356,7 +355,7 @@ fn duplicate_glyph(s: &mut Session, v: &Value) -> Result<Value> {
         taken.insert(copy_name.clone());
         made.push((name, copy_name));
     }
-    insert_copies(s, "Duplicate Glyph", &made)?;
+    insert_copies(s, p.command(), "Duplicate Glyph", &made)?;
     let copies: Vec<&str> = made.iter().map(|(_, copy)| copy.as_str()).collect();
     let pairs: Vec<Value> = made.iter().map(|(glyph, copy)| json!({"glyph": glyph, "copy": copy})).collect();
     Ok(json!({"glyphs": copies, "copies": pairs}))
@@ -364,8 +363,9 @@ fn duplicate_glyph(s: &mut Session, v: &Value) -> Result<Value> {
 
 /// Puts a copy of each glyph of `made`, an original and the free name of its copy, right after the original in the
 /// glyph order, with everything but the code points. Each original is named once.
-pub(super) fn insert_copies(s: &mut Session, label: &str, made: &[(String, String)]) -> Result<()> {
+pub(super) fn insert_copies(s: &mut Session, command: &'static str, label: &str, made: &[(String, String)]) -> Result<()> {
     s.edit(label, |font| {
+        let before = font.clone();
         if font.glyphs.len().saturating_add(made.len()) > MAX_GLYPHS {
             return Err(ModelError::TooManyGlyphs.into());
         }
@@ -383,7 +383,7 @@ pub(super) fn insert_copies(s: &mut Session, label: &str, made: &[(String, Strin
         }
         font.glyphs = GlyphTable::from_glyphs(out);
         glyphcraft_model::ufo_kept::copy_glyphs(font, made);
-        Ok(())
+        keep_all_own_values(command, font, &before, &|_, _| false)
     })
 }
 
@@ -721,7 +721,11 @@ pub(crate) fn add_pasted_glyphs(s: &mut Session, pasted: Vec<Glyph>, map: &HashM
         }
     }
     let names = order;
-    s.edit("Paste", |font| Ok(insert_by_sort_key(font, &data, glyphs)?))?;
+    s.edit("Paste", |font| {
+        let before = font.clone();
+        insert_by_sort_key(font, &data, glyphs)?;
+        keep_all_own_values("edit.paste", font, &before, &|_, _| false)
+    })?;
     let mut out = json!({"pasted": names.len(), "flavour": flavour, "glyphs": names, "renamed": renamed});
     warn(&mut out, set_aside(&with_backups).into_iter().collect());
     Ok(out)
@@ -1149,8 +1153,8 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
                 notes.push(json!({"glyph": o.target, "reason": reason}));
             }
         }
-        GroupSide::ALL.into_iter().try_for_each(|side| keep_own_values(&p, font, &before, side))?;
         insert_by_sort_key(font, &data, new_glyphs)?;
+        keep_all_own_values(p.command(), font, &before, &|_, _| false)?;
         Ok(notes)
     })?;
     skipped.extend(notes);

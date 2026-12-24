@@ -1037,7 +1037,7 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
                 }
             }
             // With `replaceExisting` a new group can have the name of an old one, and with it the pairs that name it.
-            sides.iter().try_for_each(|side| keep_own_values(&p, font, &before, *side))
+            sides.iter().try_for_each(|side| keep_own_values(p.command(), font, &before, *side, &|_, _| false))
         })?;
     }
     Ok(json!({"groups": groups_json, "glyphs": changed, "skipped": skipped}))

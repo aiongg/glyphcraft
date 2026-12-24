@@ -1345,7 +1345,7 @@ label = "Set Left Kerning Group"
 menu = []
 shortcut = ""
 kind = "engine"
-params = '{glyphs: [names], group: string|null}'
+params = '{glyphs: [names], group: string|null, deleteEmptied?: bool}'
 area = "spacing-kerning"
 milestone = "M5"
 summary = "Assigns the left kerning group of one or more glyphs, or clears it with null. Rejects names with characters outside the allowed set."
@@ -1353,6 +1353,7 @@ ref = "Spacing & Kerning › Kerning › Kerning Groups"
 status = "handbook"
 guesses = [
   "An empty name clears the group, as null does; emptying a Group field in the Info box of the running app settles it.",
+  "The pairs of a group that loses its last glyph stay in the font, unless the call asks to delete them.",
 ]
 observe = [
   "Empty a Group field that holds a name and press Return: note the field and the glyph's pairs.",
@@ -1364,7 +1365,7 @@ label = "Set Right Kerning Group"
 menu = []
 shortcut = ""
 kind = "engine"
-params = '{glyphs: [names], group: string|null}'
+params = '{glyphs: [names], group: string|null, deleteEmptied?: bool}'
 area = "spacing-kerning"
 milestone = "M5"
 summary = "Assigns the right kerning group of one or more glyphs, or clears it with null. Rejects names with characters outside the allowed set."
@@ -1377,7 +1378,7 @@ label = "Set Top Kerning Group"
 menu = []
 shortcut = ""
 kind = "engine"
-params = '{glyphs: [names], group: string|null}'
+params = '{glyphs: [names], group: string|null, deleteEmptied?: bool}'
 area = "spacing-kerning"
 milestone = "M5"
 summary = "Assigns the top kerning group used when the glyph is set top to bottom. The chapter states that the group exists; the field behaviour is assumed to match the horizontal groups."
@@ -1397,7 +1398,7 @@ label = "Set Bottom Kerning Group"
 menu = []
 shortcut = ""
 kind = "engine"
-params = '{glyphs: [names], group: string|null}'
+params = '{glyphs: [names], group: string|null, deleteEmptied?: bool}'
 area = "spacing-kerning"
 milestone = "M5"
 summary = "Assigns the bottom kerning group used when the glyph is set top to bottom. The chapter states that the group exists; the field behaviour is assumed to match the horizontal groups."

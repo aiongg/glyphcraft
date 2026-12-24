@@ -38,6 +38,25 @@ fn default_of(font: &Font) -> Option<Cow<'_, Master>> {
 pub(crate) fn current(font: &Font, master: &Master) -> Option<KernGroups> {
     let mut own = file_groups(master)?;
     let default = default_of(font)?;
+    each_read(font, master, &default, |g, read| {
+        let now = &g.kern_groups;
+        let sides = [(&mut own.first, read.map(|r| &r.first), &now.right), (&mut own.second, read.map(|r| &r.second), &now.left)];
+        for (own, read, now) in sides {
+            if read.is_some_and(|read| read.get(&g.name) == now.as_ref()) {
+                continue;
+            }
+            match now {
+                Some(group) => own.insert(g.name.clone(), group.clone()),
+                None => own.remove(&g.name),
+            };
+        }
+    });
+    Some(own)
+}
+
+/// Calls `each` with every glyph and the groups of the source it has its groups from, which are `None` where that is
+/// `master` itself.
+fn each_read(font: &Font, master: &Master, default: &Master, mut each: impl FnMut(&Glyph, Option<&KernGroups>)) {
     let recorded = ufo_kept::default_source(font).is_some();
     let has = |g: &Glyph, m: &Master| g.layers.iter().any(|l| l.master == m.id && l.is_master_layer());
     let first = |g: &Glyph| {
@@ -48,30 +67,19 @@ pub(crate) fn current(font: &Font, master: &Master) -> Option<KernGroups> {
     for g in font.glyphs.iter() {
         let from = if recorded {
             ufo_kept::glyph_source(g, &default.id)
-        } else if has(g, &default) {
+        } else if has(g, default) {
             default.id.as_str()
         } else {
             first(g).unwrap_or(&default.id)
         };
-        let of_source = || file_groups(ufo_kept::source(font, from).as_deref().unwrap_or(&default)).unwrap_or_default();
+        let of_source = || file_groups(ufo_kept::source(font, from).as_deref().unwrap_or(default)).unwrap_or_default();
         let read = read.entry(from).or_insert_with(of_source);
-        let sides = [(&mut own.first, &read.first, &g.kern_groups.right), (&mut own.second, &read.second, &g.kern_groups.left)];
-        for (own, read, now) in sides {
-            if from != master.id && read.get(&g.name) == now.as_ref() {
-                continue;
-            }
-            match now {
-                Some(group) => own.insert(g.name.clone(), group.clone()),
-                None => own.remove(&g.name),
-            };
-        }
+        each(g, (from != master.id).then_some(&*read));
     }
-    Some(own)
 }
 
-/// The groups of the UFO master `master` ([`current`]) where they are not the glyphs' groups.
-/// `None` for every other master, which reads the glyphs' groups.
-pub fn own_kern_groups(font: &Font, master: &str) -> Option<KernGroups> {
+/// The UFO master `master` and the default source, when the master can read other groups than those of the glyphs.
+fn with_own_file<'f>(font: &'f Font, master: &str) -> Option<(&'f Master, Cow<'f, Master>)> {
     let default = default_of(font)?;
     let master = font.masters.iter().find(|m| m.id == master)?;
     // The groups of a glyph the default source lacks are another source's.
@@ -79,9 +87,49 @@ pub fn own_kern_groups(font: &Font, master: &str) -> Option<KernGroups> {
     if matches!(&default, Cow::Borrowed(d) if d.id == master.id) || file_groups(master)? == file_groups(&default).unwrap_or_default() && !others() {
         return None;
     }
+    Some((master, default))
+}
+
+/// The groups of the UFO master `master` ([`current`]) where they are not the glyphs' groups.
+/// `None` for every other master, which reads the glyphs' groups.
+pub fn own_kern_groups(font: &Font, master: &str) -> Option<KernGroups> {
+    let (master, _) = with_own_file(font, master)?;
     let own = current(font, master)?;
     let differs = |g: &Glyph| own.first.get(&g.name) != g.kern_groups.right.as_ref() || own.second.get(&g.name) != g.kern_groups.left.as_ref();
     font.glyphs.iter().any(|g| differs(g)).then_some(own)
+}
+
+/// How a UFO master reads the group of a single glyph while the glyphs change theirs.
+pub struct GroupReading {
+    file: KernGroups,
+    /// The groups each glyph was read with, on the first and on the second side of a pair, where another source gave them.
+    read: HashMap<String, (Option<String>, Option<String>)>,
+}
+
+impl GroupReading {
+    /// `None` for a master that reads the glyphs' groups.
+    pub fn of(font: &Font, master: &str) -> Option<Self> {
+        let (master, default) = with_own_file(font, master)?;
+        let file = file_groups(master)?;
+        let mut read = HashMap::new();
+        each_read(font, master, &default, |g, groups| {
+            if let Some(groups) = groups {
+                read.insert(g.name.clone(), (groups.first.get(&g.name).cloned(), groups.second.get(&g.name).cloned()));
+            }
+        });
+        Some(GroupReading { file, read })
+    }
+
+    /// The group the master has `glyph` in on the first (`first`) or second side of a pair when the glyph itself has `now`:
+    /// the one of the master's file while the glyph has what it was read with.
+    pub fn group<'s>(&'s self, glyph: &str, first: bool, now: Option<&'s str>) -> Option<&'s str> {
+        let read = self.read.get(glyph).map(|(right, left)| if first { right } else { left });
+        if read.is_some_and(|read| read.as_deref() == now) {
+            let file = if first { &self.file.first } else { &self.file.second };
+            return file.get(glyph).map(String::as_str);
+        }
+        now
+    }
 }
 
 #[cfg(test)]

@@ -57,3 +57,22 @@ guesses = [
   "What a glyph has as a pair of its own, 0 too, stays as an exception when it comes into a group.",
   "Without a name the group is called after its first glyph, with .2, .3 and so on when that is taken.",
 ]
+
+[[command]]
+id = "kerning.newGroups"
+label = "New Kerning Groups"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{side: left|right|top|bottom, sets: [{glyphs: [names], group?: name, pairsOf?: name|null, pairsOfGlyph?: name}], apply?: bool} → {side, groups: [{group, glyphs, pairsOf, emptied: [names], masters: [{master, direction, pairs, exceptions}]}]}"
+area = "spacing-kerning"
+milestone = "M5"
+summary = "Makes a new kerning group of each of several sets of glyphs, one after the other as kerning.newGroup does, in every master and direction and as one undo step."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+guesses = [
+  "A glyph of two sets ends in the group of the later one, with what it had by itself when it came into the first.",
+  "A group without a name of its own is called after its first glyph also when the group that had this name loses its last glyph to a later set.",
+  "The glyph whose pairs a group begins with can be in a group: then the new one copies the pairs of that group.",
+]
