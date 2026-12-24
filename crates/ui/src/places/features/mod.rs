@@ -48,7 +48,7 @@ use egui::{Key, Rect, Response, Ui, pos2};
 use serde_json::{Value, json};
 
 use self::arrange::Pane;
-use self::files::Files;
+use self::files::{Files, Known, Made};
 use self::line::Shown;
 use self::list::Counts;
 use self::rules::Rules;
@@ -162,6 +162,8 @@ pub struct FeaturesPlace {
     count: Option<(u64, usize)>,
     rules: Rules,
     files: Files,
+    /// What the chosen feature makes that is no entry.
+    made: Option<Made>,
     /// How many glyphs the lists have.
     counts: Counts,
     /// The left pane.
@@ -190,6 +192,7 @@ impl Default for FeaturesPlace {
             count: None,
             rules: Rules::default(),
             files: Files::default(),
+            made: None,
             counts: Counts::default(),
             pane: Pane::default(),
             properties: Properties::default(),
@@ -226,7 +229,7 @@ impl FeaturesPlace {
         model
     }
 
-    /// Chooses the first feature while nothing is chosen, and the one just added; compiles once, so that errors show.
+    /// Chooses the first feature of the list while nothing is chosen, and the one just added; compiles once, so that errors show.
     /// Later changes are compiled by themselves (`shell/feature_work.rs`).
     fn attend(&mut self, model: &FeaturesModel, cx: &mut PlaceCx<'_>) {
         let doc = cx.view.doc.id;
@@ -254,6 +257,13 @@ impl FeaturesPlace {
             if added && bare && self.rules.draft.is_none() {
                 self.rules.make(to_left(cx), false);
             }
+        }
+        if first
+            && list.is_empty()
+            && self.files.known == Known::All
+            && let Some(tag) = self.files.list.first().map(|filed| filed.tag.clone())
+        {
+            self.choose_filed(tag);
         }
         if model.stale && !model.compiling && self.compiled != Some(doc) {
             self.compiled = Some(doc);
@@ -362,7 +372,12 @@ impl Place for FeaturesPlace {
         let words = Env::of(ui).words::<FeaturesWords>();
         let model = self.model(cx);
         panel::tabs(ui, cx.slot.with("features properties"), &[words.properties.as_str()], 0, ("", &[]));
-        let Some(entry) = model.entry.as_ref().filter(|_| self.files.chosen.is_none()) else { return };
+        if let Some(tag) = self.files.chosen.clone() {
+            let glyphs = self.made(cx, &tag);
+            panel::flow(ui, "p31_feature.filed", |ui| p31_feature::filed(ui, &tag, &glyphs, cx));
+            return;
+        }
+        let Some(entry) = &model.entry else { return };
         if entry.key.kind == EntryKind::Feature {
             self.properties.show_in_pane(ui, &mut Of::new(&Thing::Feature(entry.key.index)), cx);
         } else {
