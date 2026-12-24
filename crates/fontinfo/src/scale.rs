@@ -74,8 +74,8 @@ pub fn scale_font_reporting(font: &Font, units_per_em: u16) -> Result<(Font, Vec
     }
 
     let defs = Arc::clone(&font.metrics);
-    for m in Arc::make_mut(&mut out.masters).iter_mut() {
-        let what = format!("master `{}`", m.name);
+    for (m, old) in Arc::make_mut(&mut out.masters).iter_mut().zip(font.masters.iter()) {
+        let what = format!("master `{}`", font.master_label(old));
         for (i, v) in m.metric_values.iter_mut().enumerate() {
             if defs.get(i).is_some_and(|d| d.kind == metric::ITALIC_ANGLE) {
                 continue;

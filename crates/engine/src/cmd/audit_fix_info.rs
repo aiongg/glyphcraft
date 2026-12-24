@@ -376,7 +376,7 @@ impl Vertical {
 /// units, so a curve that ends between two of them can lose a part of one.
 fn extents(p: &Params, font: &Font, m: &Master, options: &Options) -> Result<(f64, f64)> {
     let compiled = glyphcraft_compile::compile(font, &Target::Master(m.id.clone()), Flavour::TrueType, options)
-        .map_err(|e| p.bad(format!("the master {} could not be compiled to measure its glyphs: {e}", m.name)))?;
+        .map_err(|e| p.bad(format!("the master {} could not be compiled to measure its glyphs: {e}", font.master_label(m))))?;
     let built = skrifa::FontRef::new(&compiled.bytes).map_err(|e| EngineError::Internal(format!("the compiled master cannot be read: {e}")))?;
     let head = built.head().map_err(|e| EngineError::Internal(format!("the compiled master has no readable head table: {e}")))?;
     let (high, low) = (f64::from(head.y_max().max(0)), f64::from(head.y_min().min(0)));

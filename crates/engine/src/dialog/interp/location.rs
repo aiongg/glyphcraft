@@ -134,7 +134,7 @@ fn given(session: &Session, given: &Map<String, Value>) -> Result<Map<String, Va
     };
     let (params, location, what) = if scope == "master" {
         let m = font.masters.get(index).ok_or_else(|| format!("{TITLE}: there is no master #{index}"))?;
-        (&m.params, &m.location, format!("the master `{}`", m.name))
+        (&m.params, &m.location, format!("the master `{}`", font.master_label(m)))
     } else {
         let i = font.instances.get(index).ok_or_else(|| format!("{TITLE}: there is no instance #{index}"))?;
         (&i.params, &i.location, format!("the instance `{}`", target::instance_name(i)))

@@ -437,7 +437,7 @@ fn split_lines(command: &'static str, v: &Value) -> Result<(Value, Vec<MetricLin
 fn line_at(font: &Font, master: &Master, line: MetricLine, p: &Params) -> Result<f64> {
     guide_data::line_position(font, master, line).ok_or_else(|| {
         let what = if line.zone { "alignment zone" } else { "metric line" };
-        p.bad(format!("metric {} has no {what} in master `{}`", line.metric, master.name))
+        p.bad(format!("metric {} has no {what} in master `{}`", line.metric, font.master_label(master)))
     })
 }
 

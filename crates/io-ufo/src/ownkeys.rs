@@ -780,7 +780,7 @@ fn gathered(font: &mut Font, doc: Doc<'_>) -> Option<Gathered> {
         return None;
     }
     let data = held(from);
-    let name = |i: usize| font.masters.get(i).map(|m| m.name.clone()).unwrap_or_default();
+    let name = |i: usize| font.masters.get(i).map(|m| font.master_label(m).to_string()).unwrap_or_default();
     let other: Vec<String> = copies.iter().filter(|i| held(**i) != data).map(|i| format!("`{}`", name(*i))).take(MAX_NAMED).collect();
     let warning = (!other.is_empty()).then(|| {
         format!(
@@ -868,7 +868,7 @@ pub(crate) fn stow(font: &Font, doc: Doc<'_>) -> Font {
 fn claim<T>(font: &mut Font, i: usize, key: &str, bad: &mut Vec<String>, read: impl FnOnce(&Font, &Value) -> Option<T>) -> Option<T> {
     let v = font.masters.get(i)?.user_data.get(key)?.clone();
     let Some(found) = read(font, &v) else {
-        bad.push(format!("`{key}` of master `{}`", font.masters.get(i).map(|m| m.name.as_str()).unwrap_or_default()));
+        bad.push(format!("`{key}` of master `{}`", font.masters.get(i).map(|m| font.master_label(m)).unwrap_or_default()));
         return None;
     };
     if let Some(m) = Arc::make_mut(&mut font.masters).get_mut(i) {
@@ -881,10 +881,10 @@ fn claim<T>(font: &mut Font, i: usize, key: &str, bad: &mut Vec<String>, read: i
 fn claim_parts(font: &mut Font, i: usize, key: &str, bad: &mut Vec<String>, mut take: impl FnMut(&mut Font, &str, &Value) -> bool) {
     let Some(v) = font.masters.get(i).and_then(|m| m.user_data.get(key)).cloned() else { return };
     let rest = taken(&v, |k, v| take(font, k, v));
+    if let Some((rest, m)) = rest.as_ref().zip(font.masters.get(i)) {
+        bad.extend(rest_names(key, rest).into_iter().map(|n| format!("{n} of master `{}`", font.master_label(m))));
+    }
     if let Some(m) = Arc::make_mut(&mut font.masters).get_mut(i) {
-        if let Some(rest) = &rest {
-            bad.extend(rest_names(key, rest).into_iter().map(|n| format!("{n} of master `{}`", m.name)));
-        }
         set_entry(&mut m.user_data.0, key, rest);
     }
 }
@@ -933,7 +933,7 @@ fn claim_defs<T: Def>(
         // Values without the font's definitions say nothing.
         let left =
             libs(font, doc).into_iter().filter(|i| *i != default).filter_map(|i| font.masters.get(i)).filter(|m| m.user_data.get(key).is_some());
-        bad.extend(left.map(|m| format!("`{key}` of master `{}`", m.name)));
+        bad.extend(left.map(|m| format!("`{key}` of master `{}`", font.master_label(m))));
         return None;
     };
     let mut values = vec![(default, own)];

@@ -133,12 +133,13 @@ pub(crate) fn consistent_glyph_set(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &m
         if has_master_layer(g, &default.id) {
             continue;
         }
-        let others: Vec<&str> = font.masters.iter().filter(|m| m.id != default.id && has_master_layer(g, &m.id)).map(|m| m.name.as_str()).collect();
+        let others: Vec<&str> =
+            font.masters.iter().filter(|m| m.id != default.id && has_master_layer(g, &m.id)).map(|m| font.master_label(m)).collect();
         if others.is_empty() {
             continue;
         }
         let noun = if others.len() == 1 { "master" } else { "masters" };
-        let message = format!("Glyph {} is in {noun} {} but not in the default master {}.", g.name, list(&others), default.name);
+        let message = format!("Glyph {} is in {noun} {} but not in the default master {}.", g.name, list(&others), font.master_label(default));
         let place = Location { glyph: g.name.clone(), master: Some(default.id.clone()), ..Location::default() };
         sink.push(Hit::new("inconsistent-glyphset", message).place(place));
     }
@@ -180,13 +181,13 @@ pub(crate) fn consistent_codepoints(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &
             if read.is_some_and(|r| r != g.unicodes) || own == g.unicodes {
                 continue;
             }
-            let name = font.masters.iter().find(|m| m.id == l.master).map_or(l.master.as_str(), |m| m.name.as_str());
+            let name = font.masters.iter().find(|m| m.id == l.master).map_or(l.master.as_str(), |m| font.master_label(m));
             let message = format!(
                 "Glyph {} has {} in master {name} but {} in the default master {}.",
                 g.name,
                 codepoints_text(&own),
                 codepoints_text(&g.unicodes),
-                default.name
+                font.master_label(default)
             );
             let place = Location { glyph: g.name.clone(), master: Some(l.master.clone()), ..Location::default() };
             sink.push(Hit::new("inconsistent-codepoints", message).place(place));
@@ -217,7 +218,7 @@ pub(crate) fn required_info_fields(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &m
     for m in font.masters.iter() {
         let missing: Vec<&str> = REQUIRED_METRICS.iter().filter(|(kind, _)| !has_metric(font, m, kind)).map(|(_, label)| *label).collect();
         if !missing.is_empty() {
-            let message = format!("Master {} does not set its {}.", m.name, list(&missing));
+            let message = format!("Master {} does not set its {}.", font.master_label(m), list(&missing));
             sink.push(Hit::new("missing-required-fields", message).place(master_place(m)));
         }
     }
@@ -249,7 +250,7 @@ pub(crate) fn recommended_info_fields(ctx: &SourceCtx<'_>, _: &Params<'_>, sink:
             missing.push("PANOSE values");
         }
         if !missing.is_empty() {
-            let shown = if m.name.trim().is_empty() { m.id.as_str() } else { m.name.as_str() };
+            let shown = font.master_label(m);
             let message = format!("Master {shown} sets no {}.", list(&missing));
             sink.push(Hit::new("missing-recommended-fields", message).place(master_place(m)));
         }
@@ -278,7 +279,7 @@ pub(crate) fn unnecessary_info_fields(ctx: &SourceCtx<'_>, _: &Params<'_>, sink:
     for m in font.masters.iter() {
         let found = unnecessary(&m.properties, &m.params);
         if !found.is_empty() {
-            let message = format!("Master {} sets {}, which the compiler generates or which is obsolete.", m.name, list(&found));
+            let message = format!("Master {} sets {}, which the compiler generates or which is obsolete.", font.master_label(m), list(&found));
             sink.push(Hit::new("unnecessary-fields", message).place(master_place(m)));
         }
     }
