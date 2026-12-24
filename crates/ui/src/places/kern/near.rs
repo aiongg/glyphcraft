@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_spacing::profile::{Band, profiles};
 
+use super::reading::{joined, to_left};
 use super::values::{Pair, members};
 use crate::places::shared::line::Side;
 use crate::places::shared::store::{Drawn, View};
@@ -16,6 +17,8 @@ const ROWS: f64 = 72.0;
 /// The heights, in parts of the em.
 const LOW: f64 = -0.3;
 const HIGH: f64 = 1.1;
+/// Where the heights begin for letters read from right to left: Arabic ones go deep.
+const DEEP: f64 = -0.7;
 /// Rows above and below that count as near.
 const AROUND: usize = 3;
 /// Most profiles kept; past it they are made anew.
@@ -32,31 +35,33 @@ struct Rooms {
 /// The measured letters.
 #[derive(Default)]
 pub struct Near {
-    kept: RefCell<HashMap<u64, Rc<Rooms>>>,
+    /// By letter, and whether its deep parts are measured.
+    kept: RefCell<HashMap<(u64, bool), Rc<Rooms>>>,
 }
 
 impl Near {
-    fn rooms(&self, letter: &Drawn, em: f64) -> Rc<Rooms> {
+    fn rooms(&self, letter: &Drawn, em: f64, deep: bool) -> Rc<Rooms> {
         let mut kept = self.kept.borrow_mut();
         if kept.len() > KEPT {
             kept.clear();
         }
         let make = || {
             let step = ((HIGH - LOW) * em / ROWS).max(1.0);
-            let band = Band { bottom: LOW * em, top: HIGH * em };
+            let low = if deep { DEEP } else { LOW };
+            let band = Band { bottom: low * em, top: HIGH * em };
             let (left, right) = match profiles(&letter.outline, band, step) {
                 Ok((left, right)) => (left.samples, right.samples.iter().map(|x| x.map(|x| letter.width - x)).collect()),
                 Err(_) => (Vec::new(), Vec::new()),
             };
             Rc::new(Rooms { left, right })
         };
-        Rc::clone(kept.entry(letter.id).or_insert_with(make))
+        Rc::clone(kept.entry((letter.id, deep)).or_insert_with(make))
     }
 
     /// The distance between two letters that stand `kern` units wider than their widths say; 0 or less when they touch.
-    /// `None` when one has no ink or they pass at different heights.
-    pub fn gap(&self, left: &Drawn, right: &Drawn, kern: f64, em: f64) -> Option<f64> {
-        let (a, b) = (self.rooms(left, em), self.rooms(right, em));
+    /// `None` when one has no ink or they pass at different heights. `deep` measures further down.
+    pub fn gap(&self, left: &Drawn, right: &Drawn, kern: f64, em: f64, deep: bool) -> Option<f64> {
+        let (a, b) = (self.rooms(left, em, deep), self.rooms(right, em, deep));
         let step = ((HIGH - LOW) * em / ROWS).max(1.0);
         let mut least: Option<f64> = None;
         for (i, room) in a.right.iter().enumerate() {
@@ -81,6 +86,8 @@ pub struct Kin {
     pub value: f64,
     /// It has a value of its own.
     pub own: bool,
+    /// The letters touch and should not: joined ones may.
+    pub touch: bool,
 }
 
 /// Every pair of the two groups, the closest first; on a side that kerns alone only the letter itself. The second is
@@ -98,13 +105,16 @@ pub fn kin(near: &Near, view: &View, pair: &Pair, alone: super::values::Alone) -
     }
     let em = view.em();
     let shared = view.kern(&pair.0, &pair.1);
+    let deep = to_left(view, pair);
     let mut out = Vec::with_capacity(lefts.len() * rights.len());
     for l in &lefts {
         let left = view.get(l);
         for r in &rights {
             let value = view.kern(l, r);
-            if let Some(gap) = near.gap(&left, &view.get(r), value, em) {
-                out.push(Kin { pair: (Arc::clone(l), Arc::clone(r)), gap, value, own: (value - shared).abs() > 0.01 });
+            if let Some(gap) = near.gap(&left, &view.get(r), value, em, deep) {
+                let pair = (Arc::clone(l), Arc::clone(r));
+                let touch = gap <= 0.0 && !joined(&view.doc, &pair);
+                out.push(Kin { pair, gap, value, own: (value - shared).abs() > 0.01, touch });
             }
         }
     }

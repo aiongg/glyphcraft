@@ -3,13 +3,19 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use glyphcraft_spacing::kerning::Direction;
+
+use super::reading::{self, Beside, Reading};
 use super::values::Pair;
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
-use crate::places::shared::order::Kind;
+use crate::places::shared::order::{Flow, Kind};
 use crate::places::shared::words::Words;
 
-/// A word as its letters, and where the first letter of the pair stands in it.
+/// Most words of a list looked at for a line to read.
+const READ: usize = 40;
+
+/// A word as its letters from left to right, and where the left letter of the pair stands in it.
 pub struct Word {
     pub letters: Vec<Arc<str>>,
     pub at: usize,
@@ -53,6 +59,9 @@ impl Found {
     /// Words with the pair in them, good ones first. An accented letter no word holds stands in the words of its base.
     pub fn with(&mut self, cx: &PlaceCx<'_>, pair: &Pair) -> Rc<Vec<Word>> {
         let doc = &cx.view.doc;
+        if reading::to_left(&cx.view, pair) {
+            return self.with_turned(cx, pair);
+        }
         let (own, base) = (own(doc, pair), bases(doc, pair));
         let Some(mut text) = own.clone().or_else(|| base.clone()) else { return Rc::default() };
         let mut from = self.lists.holding(cx, &text);
@@ -91,9 +100,54 @@ impl Found {
     }
 }
 
+impl Found {
+    /// The same for a pair read from right to left: words that hold both letters in the forms of the pair. Where no list
+    /// has one the pair stands alone.
+    fn with_turned(&mut self, cx: &PlaceCx<'_>, pair: &Pair) -> Rc<Vec<Word>> {
+        let doc = &cx.view.doc;
+        let char = |n: &str| char_of(doc, n).or_else(|| char_of(doc, reading::plain(n)));
+        let text: Option<String> = [char(&pair.1), char(&pair.0)].into_iter().collect();
+        let from = text.map(|text| self.lists.holding(cx, &text)).unwrap_or_default();
+        if let Some(kept) = &self.kept
+            && kept.pair == *pair
+            && Rc::ptr_eq(&kept.from, &from)
+        {
+            return Rc::clone(&kept.words);
+        }
+        let mut words = Vec::new();
+        // What no list holds comes between Latin letters.
+        for word in from.iter().filter(|w| !w.chars().any(|c| c.is_ascii_alphabetic())) {
+            let Reading { letters, .. } = Reading::of(&cx.view, word);
+            let at = letters.iter().zip(letters.iter().skip(1)).position(|(a, b)| (a, b) == (&pair.0, &pair.1));
+            if let Some(at) = at {
+                words.push(Word { letters, at });
+            }
+        }
+        if words.is_empty() {
+            words.push(Word { letters: vec![Arc::clone(&pair.0), Arc::clone(&pair.1)], at: 0 });
+        }
+        let words = Rc::new(words);
+        self.kept = Some(Kept { pair: pair.clone(), from, words: Rc::clone(&words) });
+        words
+    }
+
+    /// Words to read beside a pair read from right to left: those of the chosen list that are read so too.
+    pub fn turned_text(&mut self, cx: &PlaceCx<'_>) -> Vec<Vec<Arc<str>>> {
+        let text = self.lists.text(cx);
+        let words = text.iter().take(READ).map(|w| Reading::of(&cx.view, w).letters);
+        words.filter(|w| w.iter().any(|n| cx.view.doc.order.flow(n) == Flow::ToLeft)).collect()
+    }
+}
+
 /// The letters around a pair that let one judge it: capitals stand between H and O, lowercase between n and o, figures
-/// between 0 and 1. A sign takes the ones of the letter beside it. Outer letters first on both sides.
-pub fn around(doc: &Doc, pair: &Pair) -> ([Option<Arc<str>>; 2], [Option<Arc<str>>; 2]) {
+/// between 0 and 1. A sign takes the ones of the letter beside it. Outer letters first on both sides. Letters read from
+/// right to left have their own, and nothing stands around a pair no font kerns.
+pub fn around(doc: &Doc, pair: &Pair) -> (Beside, Beside) {
+    match doc.order.reads(&pair.0, &pair.1) {
+        Some(reads) if reads.direction == Direction::Rtl => return reading::around(doc, &reads),
+        Some(_) => {}
+        None => return ([None, None], [None, None]),
+    }
     let kind = |n: &str| doc.order.entry(n).map(|e| e.kind.plain());
     let of = |own: Option<Kind>, other: Option<Kind>| {
         let letter = |k: &Option<Kind>| matches!(k, Some(Kind::Upper | Kind::Lower | Kind::Figure));

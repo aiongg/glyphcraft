@@ -10,7 +10,8 @@ use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Align, Align2, Key, Layout, Rect, Ui, pos2, vec2};
 
-use super::pairs::{Sort, Which, place};
+use super::pairs::{Sort, Which, place, scripts};
+use super::reading::{Reading, Script};
 use super::seen::State;
 use super::values::Pair;
 use super::{Kern, KernWords, Mode, Progress, fill, show, signed, value};
@@ -39,7 +40,19 @@ impl Kern {
         let look = Look::of(ui);
         self.field(ui, cx, &words);
         inset(ui, gap::S, |ui| {
-            let choices = [Choice::new(Which::Common, words.common.as_str().to_string()), Choice::new(Which::All, words.all.as_str().to_string())];
+            let of = |script: Script| {
+                let text = if script == Script::Hebrew { &words.common_hebrew } else { &words.common_arabic };
+                Choice::new(Which::Of(script), text.as_str().to_string())
+            };
+            let scripts = scripts(&cx.view.doc);
+            if let Which::Of(script) = self.pairs.which
+                && !scripts.contains(&script)
+            {
+                self.pairs.which = Which::Common;
+            }
+            let mut choices = vec![Choice::new(Which::Common, words.common.as_str().to_string())];
+            choices.extend(scripts.into_iter().map(of));
+            choices.push(Choice::new(Which::All, words.all.as_str().to_string()));
             if let Some(which) = kit::pick(ui, words.which.as_str(), &self.pairs.which, &choices, ui.available_width()) {
                 self.pairs.which = which;
                 self.pairs.find.clear();
@@ -89,11 +102,10 @@ impl Kern {
         }
         let letters = cx.view.doc.letters(&self.pairs.find);
         if before != self.pairs.find
-            && let [left, right, ..] = letters.as_slice()
+            && let Some(pair) = Reading::of(&cx.view, &self.pairs.find).pair(0)
         {
             self.mode = Mode::Pairs;
             self.sheet = false;
-            let pair = (Arc::clone(left), Arc::clone(right));
             self.hold(pair, cx);
         }
         if enter && (had || typed.has_focus) {
@@ -158,7 +170,7 @@ impl Kern {
                 self.pairs.sort = sort;
                 self.first(cx);
             }
-            Some(Act::FirstValues) => self.first_values(cx),
+            Some(Act::FirstValues) => self.first_values(cx, words),
             Some(Act::Auto) => cx.fire(CommandRef::new("kerning.autoKern")),
             Some(Act::Distance) => cx.fire(CommandRef::new("kerning.kernToDistance")),
             Some(Act::Remove) => cx.fire(CommandRef::new("kerning.removePairsByRule")),

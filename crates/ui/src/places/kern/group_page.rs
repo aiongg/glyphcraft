@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use super::groups::{Groups, Join, from_shapes, with_forms};
 use super::paper::message;
+use super::reading::measured;
 use super::{Kern, KernWords, Mode, fill, values};
 use crate::places::kit::{self, Chip, press_on, say};
 use crate::places::shared::line::Side;
@@ -171,12 +172,13 @@ impl Kern {
         }
     }
 
-    /// Asks the engine which sides look alike.
+    /// Asks the engine which sides look alike. It looks at them from the baseline to the height of lowercase letters.
     fn propose(&mut self, cx: &mut PlaceCx<'_>) {
         let doc = Rc::clone(&cx.view.doc);
         let free = |name: &str| doc.font.glyph(name).is_some_and(|g| g.kern_groups.left.is_none() || g.kern_groups.right.is_none());
         let entries = doc.order.entries.iter().filter(|e| e.base == e.name);
-        let entries = entries.filter(|e| matches!(e.kind, Kind::Upper | Kind::Lower | Kind::Letter | Kind::Figure) && free(&e.name));
+        let entries =
+            entries.filter(|e| matches!(e.kind, Kind::Upper | Kind::Lower | Kind::Letter | Kind::Figure) && free(&e.name) && measured(&doc, &e.name));
         let glyphs: Vec<&str> = entries.map(|e| &*e.name).take(MEASURED).collect();
         if glyphs.is_empty() {
             // Accented letters can still join the group of theirs.
