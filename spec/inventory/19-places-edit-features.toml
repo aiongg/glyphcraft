@@ -5,7 +5,7 @@
 id = "places.edit.features"
 area = "ui-chrome"
 milestone = "M5"
-summary = "The panel Features of Edit shows the font's features by name, each with an example and its tag as a switch for the text at hand; a held line with features of its own is switched instead of its text. The switch is no undo step and changes nothing in the font. Features that change the held letter stand first, those a reader never switches in a folded section, and one that is off in the font cannot be switched. Defaults takes every switch of the text back. The options row names what the text has beyond the defaults and opens the panel."
+summary = "The panel Features of Edit shows the font's features by name, each with an example and its tag as a switch for the text at hand; a held line with features of its own is switched instead of its text. The switch is no undo step and changes nothing in the font. The example is what the feature changes first in the text at hand, else in the font's characters, else in the letters its rules take; a feature that changes none of them has a row without one. Features that change the held letter stand first, those a reader never switches in a folded section, and one that is off in the font cannot be switched. Defaults takes every switch of the text back. The options row names what the text has beyond the defaults and opens the panel."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
@@ -13,7 +13,7 @@ status = "inferred"
 id = "places.edit.featureCompared"
 area = "ui-chrome"
 milestone = "M5"
-summary = "A press on a feature offers two lines over the person's texts, without it and with it: the line of the text at hand that it changes, else words that hold the letters of its example. The same press again takes them away."
+summary = "A press on a feature offers two lines over the person's texts, without it and with it: the line of the text at hand that it changes, else words that hold the letters of its example. They have the size of that text, or a smaller one that leaves it in view, and are headed Without and with and the feature's name. The same press again takes them away."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 

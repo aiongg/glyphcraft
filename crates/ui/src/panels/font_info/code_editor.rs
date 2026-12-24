@@ -170,7 +170,7 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
             field.show(ui)
         })
         .inner;
-    click.end(ui.ctx(), &out.response);
+    click.end(ui, &out.response);
     if let Some(p) = &pending {
         out.select(ui.ctx(), p.select);
     }
