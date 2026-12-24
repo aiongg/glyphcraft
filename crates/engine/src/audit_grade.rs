@@ -87,7 +87,7 @@ impl AuditGrade {
 mod tests {
     use std::sync::Arc;
 
-    use glyphcraft_model::plist::{Number, Value};
+    use glyphcraft_model::plist::{self, Number};
     use glyphcraft_model::{Axis, AxisLabel, LocationLabel, Param, SourceFormat};
     use serde_json::json;
 
@@ -171,7 +171,7 @@ mod tests {
             ("a label of a location", change(|f| Arc::make_mut(&mut f.info).location_labels.push(LocationLabel::default())), AuditGrade::Fault),
             (
                 "no table",
-                change(|f| Arc::make_mut(&mut f.info).params.0.push(Param::new("Export STAT Table", Value::Number(Number::int(0))))),
+                change(|f| Arc::make_mut(&mut f.info).params.0.push(Param::new("Export STAT Table", plist::Value::Number(Number::int(0))))),
                 AuditGrade::Fault,
             ),
             ("a font of our own", change(|f| f.source.format = SourceFormat::Native), AuditGrade::Fault),
