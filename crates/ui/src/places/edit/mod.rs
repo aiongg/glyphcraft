@@ -68,7 +68,7 @@ use self::eye::Eye;
 use self::frame::rail::{self, SLOTS};
 use self::hit::Hit;
 use self::lay::{Around, Block, Laid, Letter, Line};
-use self::texts::{At, Offer, Own, RECORD, SIZES, Spot, Stack, Text, TextId};
+use self::texts::{At, LEADS, Offer, Own, RECORD, SIZES, Spot, Stack, Text, TextId};
 use self::tool::{Phase, Pointer, TOOLS, Tool};
 use super::kit::text::{number, say_on};
 use super::kit::{self, Hint};
@@ -170,6 +170,8 @@ const NEAR: f64 = 320.0;
 /// The parts of the paper's width and height that the words a font is shown with take, and of its height with the strip.
 const FILL: (f64, f64) = (0.76, 0.5);
 const FILL_WITH_STRIP: f64 = 0.36;
+/// The height the numbers under a letter take, below its descender.
+const NUMBERS: f32 = 36.0;
 /// Letters that are opened together stand this many in a line, and the head of the strip names this many of them.
 const IN_A_ROW: usize = 12;
 const NAMED: usize = 6;
@@ -236,8 +238,8 @@ pub struct Canvas {
     whole: bool,
     /// The letter, the weight and the place of the row of weights the window was told last, to notice when it changes them.
     told: Option<(Arc<str>, usize, Beside)>,
-    /// The view from before the strip came.
-    before: Option<Eye>,
+    /// The view and the held letter from before the strip came.
+    before: Option<(Eye, Option<Spot>)>,
     fresh: Option<Fresh>,
     /// The letter the strip was offered for, until its text is shaped ([`Canvas::insist`]).
     wanted: Option<(TextId, Arc<str>)>,
@@ -482,8 +484,8 @@ impl Canvas {
             eye.show(letter_area(line, letter).inflate(AIR, AIR));
         }
         still &= (eye.at, eye.zoom) == (self.eye.at, self.eye.zoom);
-        if self.before.is_some() {
-            self.before = Some(self.home(false));
+        if let Some((_, held)) = self.before {
+            self.before = Some((self.home(false), held));
         }
         self.eye = eye;
         fresh.eye = Some(eye);
@@ -520,7 +522,7 @@ impl Canvas {
     /// and where they are.
     pub fn offer(&mut self, offer: Offer, cx: &mut PlaceCx<'_>) {
         if self.stack.strip().is_none() {
-            self.before = Some(self.eye);
+            self.before = Some((self.eye, self.held));
         }
         let spot = self.stack.offer(offer);
         self.lay(cx);
@@ -594,6 +596,8 @@ impl Canvas {
         }
         let mut text = self.like(items, cx);
         text.plain = true;
+        // The numbers under a letter stand between its line and the next.
+        text.lead = (1.0 + NUMBERS / text.size).min(*LEADS.end());
         text.own = drawn.iter().enumerate().map(|(row, (_, weight))| (row, Own { at: Some(At::of(weight)), features: None })).collect();
         // A line break stands between two letters.
         let hold = drawn.iter().position(|(weight, _)| *weight == cx.focus.weight).unwrap_or(0) * 2;
@@ -647,17 +651,20 @@ impl Canvas {
         }
     }
 
-    /// The strip goes, and the view back to where it was before.
+    /// The strip goes, and the view back to where it was before. The letter from before is held again, unless one of the
+    /// texts is held by now.
     pub fn close(&mut self, cx: &mut PlaceCx<'_>) {
         if self.stack.close().is_none() {
             return;
         }
-        if let Some(before) = self.before.take() {
-            self.eye = Eye { paper: self.eye.paper, ..before };
+        let before = self.before.take();
+        if let Some((eye, _)) = before {
+            self.eye = Eye { paper: self.eye.paper, ..eye };
         }
         self.lay(cx);
         if self.held().is_none() {
-            let first = self.laid.lines.iter().find_map(|line| line.spot(line.first()?));
+            let held = before.and_then(|(_, held)| held).filter(|spot| self.laid.find(*spot).is_some());
+            let first = held.or_else(|| self.laid.lines.iter().find_map(|line| line.spot(line.first()?)));
             self.held = None;
             if let Some(spot) = first {
                 self.hold(spot, cx);
@@ -1128,8 +1135,9 @@ impl Edit {
             let open: Vec<u64> = cx.old_window().session.documents().iter().map(|doc| doc.id).collect();
             self.left.retain(|left| left.font != before && open.contains(&left.font));
             if open.contains(&before) {
-                let eye = self.canvas.before.unwrap_or(self.canvas.eye);
-                let held = self.canvas.held.and_then(|spot| Some((stack.mine().iter().position(|text| text.id == spot.text)?, spot)));
+                let eye = self.canvas.before.map_or(self.canvas.eye, |(eye, _)| eye);
+                let place = |spot: Spot| Some((stack.mine().iter().position(|text| text.id == spot.text)?, spot));
+                let held = self.canvas.held.and_then(place).or_else(|| self.canvas.before.and_then(|(_, held)| held).and_then(place));
                 self.left.push(Left { font: before, texts, changed, made, eye, held });
             }
         }

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use craft::host::{Host, InlineJobs};
 use craft::ui::testing::Frames;
+use craft::ui::testing::input::key_press;
 use serde_json::Value;
 
 use super::*;
@@ -109,6 +110,10 @@ fn review_opens_the_list_and_so_does_take_in_over_own_work() {
         assert!(external.open && external.reviewing, "{button}: {}", t.app.status);
         assert!(!told(&t), "{button}: the list says it");
         assert_eq!(width(&t, "o"), 777.0, "{button}");
+        t.frame_with(vec![key_press(egui::Key::Escape, egui::Modifiers::NONE)]);
+        t.frames(4);
+        assert!(told(&t) && !shows(&t), "{button}: Escape is no answer");
+        press(&mut t, button);
         press(&mut t, "Reject All");
         focus(&mut t);
         assert!(!told(&t) && !shows(&t), "{button}");

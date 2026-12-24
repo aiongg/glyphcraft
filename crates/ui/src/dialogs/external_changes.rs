@@ -52,12 +52,18 @@ const LIST_ROWS: u16 = 10;
 const REVIEW_SIZE: Vec2 = vec2(560.0, 540.0);
 /// The footer button positions `FormDialog` reports.
 const OK: usize = 0;
+const REJECT: usize = 1;
 const FIRST_EXTRA: usize = 2;
 
 const SECTION: ColumnKey = ColumnKey::new("section");
 const ITEM: ColumnKey = ColumnKey::new("item");
 const OP: ColumnKey = ColumnKey::new("op");
 const LINE: ColumnKey = ColumnKey::new("line");
+
+/// What leaving the dialog posts: Reject All is an answer, Escape and the cross are none.
+fn left(picked: Option<usize>) -> Value {
+    json!({ "action": if picked == Some(REJECT) { "rejectAll" } else { "close" } })
+}
 
 /// The dialog: a copy of the app's state, the ticked rows and the actions to post.
 pub struct ExternalDialog {
@@ -163,8 +169,8 @@ impl ExternalDialog {
             self.requests.push(json!({"action": "review"}));
         } else if shown.picked == Some(OK) || shown.accepted.is_some() {
             self.requests.push(json!({"action": "updateAll"}));
-        } else if shown.closed.is_some() {
-            self.requests.push(json!({"action": "rejectAll"}));
+        } else if shown.picked == Some(REJECT) || shown.closed.is_some() {
+            self.requests.push(left(shown.picked));
             return Some(DialogResult::Ok(std::mem::take(&mut self.requests)));
         }
         None
@@ -240,8 +246,8 @@ impl ExternalDialog {
         }
         if shown.picked == Some(OK) || shown.accepted.is_some() {
             self.requests.push(json!({"action": "acceptSelected"}));
-        } else if shown.closed.is_some() {
-            self.requests.push(json!({"action": "rejectAll"}));
+        } else if shown.picked == Some(REJECT) || shown.closed.is_some() {
+            self.requests.push(left(shown.picked));
             return Some(DialogResult::Ok(std::mem::take(&mut self.requests)));
         }
         None
