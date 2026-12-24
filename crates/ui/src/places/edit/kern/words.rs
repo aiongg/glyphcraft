@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use glyphcraft_spacing::kerning::Direction;
 
-use super::reading::{self, Beside};
+use super::reading::{self, Beside, Reading};
 use super::values::Pair;
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
@@ -86,6 +86,37 @@ impl Found {
                 }
             }
             words.push(Word { letters, at });
+        }
+        let words = Rc::new(words);
+        self.kept = Some(Kept { pair: pair.clone(), from, words: Rc::clone(&words) });
+        words
+    }
+
+    /// The same for a pair read from right to left: words that hold both letters in the forms of the pair. Where no list
+    /// has one the pair stands alone.
+    fn with_turned(&mut self, cx: &PlaceCx<'_>, pair: &Pair) -> Rc<Vec<Word>> {
+        let doc = &cx.view.doc;
+        let char = |n: &str| char_of(doc, n).or_else(|| char_of(doc, reading::plain(n)));
+        let text: Option<String> = [char(&pair.1), char(&pair.0)].into_iter().collect();
+        let from = text.as_deref().map(|text| self.lists.holding(cx, text)).unwrap_or_default();
+        if let Some(kept) = &self.kept
+            && kept.pair == *pair
+            && Rc::ptr_eq(&kept.from, &from)
+        {
+            return Rc::clone(&kept.words);
+        }
+        let mut words = Vec::new();
+        // What no list holds comes between plain letters: that is no word.
+        let real = text.as_deref().is_some_and(|text| !made_up(&from, text));
+        for word in from.iter().filter(|_| real) {
+            let Reading { letters, .. } = Reading::of(&cx.view, word);
+            let at = letters.iter().zip(letters.iter().skip(1)).position(|(a, b)| (a, b) == (&pair.0, &pair.1));
+            if let Some(at) = at {
+                words.push(Word { letters, at });
+            }
+        }
+        if words.is_empty() {
+            words.push(Word { letters: vec![Arc::clone(&pair.0), Arc::clone(&pair.1)], at: 0 });
         }
         let words = Rc::new(words);
         self.kept = Some(Kept { pair: pair.clone(), from, words: Rc::clone(&words) });

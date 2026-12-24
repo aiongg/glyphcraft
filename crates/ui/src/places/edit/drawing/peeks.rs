@@ -122,7 +122,6 @@ impl Draw {
                 let was = cx.saved_font().and_then(|saved| saved.glyph(&held).cloned());
                 let differs = now.zip(was).is_some_and(|(now, was)| !Arc::ptr_eq(&now, &was));
                 self.behind.saved = differs && !self.behind.saved;
-                self.behind.version = None;
                 if !differs {
                     cx.say(words.same_as_saved.as_str());
                 }
