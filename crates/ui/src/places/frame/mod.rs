@@ -1179,4 +1179,6 @@ pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: Comman
 }
 
 #[cfg(test)]
+mod keys_tests;
+#[cfg(test)]
 mod tests;
