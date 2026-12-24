@@ -217,8 +217,12 @@ impl<'a> Number<'a> {
             _ => None,
         };
         ui.data_mut(|d| match next {
-            Some(next) => d.insert_temp(id, next),
-            None => d.remove::<Phase>(id),
+            Some(next) => {
+                d.insert_temp(id, next);
+            }
+            None => {
+                d.remove::<Phase>(id);
+            }
         });
         if next.is_none() {
             ui.ctx().request_repaint();
@@ -266,8 +270,12 @@ impl<'a> Number<'a> {
             _ => {}
         }
         ui.data_mut(|d| match next {
-            Some(next) => d.insert_temp(id, next),
-            None => d.remove::<Phase>(id),
+            Some(next) => {
+                d.insert_temp(id, next);
+            }
+            None => {
+                d.remove::<Phase>(id);
+            }
         });
         let dragging = matches!(next, Some(Phase::Drags { .. }));
         let over = response.hovered() || dragging || response.contains_pointer();

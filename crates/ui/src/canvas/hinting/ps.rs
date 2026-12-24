@@ -3,6 +3,7 @@
 //! | Part | Look |
 //! |---|---|
 //! | bar | across the canvas between the hint's edges: yellow for a horizontal stem, green for a vertical one; a ghost hint is a blue band on the inner side of its edge |
+//! | bar, under `HintTokens::ps_beam` | as long as the glyph and a little more; the selected ones stand out |
 //! | badge | a gray box beside the hint with its origin and size (a ghost: its position and an arrow, up for a top ghost, down for a bottom one); orange while selected, ringed red when the hint has warnings |
 //! | markers | blue, at the edges: a circle at the origin, a triangle at the other edge pointing away from it; filled when that end is linked to a node |
 //!
@@ -36,6 +37,7 @@ pub fn bar_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     let Some(marks) = marks(cx) else { return Vec::new() };
     let t = cx.hinting.tokens;
     let mut out = Vec::new();
+    let room = t.ps_beam.and_then(|out| glyph_box(cx).map(|b| b.expand(out))).unwrap_or(cx.rect);
     for h in &marks.hints {
         let Some(origin) = h.origin else { continue };
         let at = |v: f64| if h.horizontal { cx.camera.to_screen(Point::new(0.0, v)).y } else { cx.camera.to_screen(Point::new(v, 0.0)).x };
@@ -57,13 +59,30 @@ pub fn bar_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
             HintKind::GhostTop | HintKind::GhostBottom => (a, a + t.ps_ghost_band, t.ps_ghost),
         };
         let rect = if h.horizontal {
-            Rect::from_min_max(Pos2::new(cx.rect.left(), lo), Pos2::new(cx.rect.right(), hi))
+            Rect::from_min_max(Pos2::new(room.left(), lo), Pos2::new(room.right(), hi))
         } else {
-            Rect::from_min_max(Pos2::new(lo, cx.rect.top()), Pos2::new(hi, cx.rect.bottom()))
+            Rect::from_min_max(Pos2::new(lo, room.top()), Pos2::new(hi, room.bottom()))
         };
-        out.push(Shape::rect_filled(rect, 0.0, color));
+        match t.ps_bar_selected.filter(|_| cx.tools.selection.hints.contains(&h.index)) {
+            Some((fill, edge)) => {
+                out.push(Shape::rect_filled(rect, 0.0, fill));
+                out.push(Shape::rect_stroke(rect, 0.0, Stroke::new(1.0, edge), StrokeKind::Inside));
+            }
+            None => out.push(Shape::rect_filled(rect, 0.0, color)),
+        }
     }
     out
+}
+
+/// The room the glyph's drawing takes on the screen, its components included; its width and height where nothing is drawn.
+fn glyph_box(cx: &PaintCx<'_>) -> Option<Rect> {
+    use craft::behavior::kurbo::Shape as _;
+    let glyph = cx.glyph()?;
+    let drawn = std::iter::once(&glyph.outline).chain(glyph.components.iter().map(|c| &c.outline)).filter(|outline| !outline.elements().is_empty());
+    let bounds = drawn.map(|outline| outline.bounding_box()).reduce(|a, b| a.union(b));
+    let (x0, y0, x1, y1) = bounds.map_or((0.0, glyph.descender, glyph.width, glyph.ascender), |b| (b.x0, b.y0, b.x1, b.y1));
+    let rect = Rect::from_two_pos(cx.camera.to_screen(Point::new(x0, y0)), cx.camera.to_screen(Point::new(x1, y1)));
+    rect.is_finite().then_some(rect)
 }
 
 /// The badges and markers, in front of the outline.

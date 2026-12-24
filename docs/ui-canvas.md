@@ -15,19 +15,22 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   pressed weight is held instead; without such a line, the held line goes there.
 - **The further axes of the strip** take every text along to another width or slant (`At::find`): a text keeps how heavy it is.
 - **One line is in use** (`Canvas::in_use`): that of the held letter, or with the caret. A band, an edge at the left and its
-  label in the accent show it. (On the screen a text is called a line; Enter makes another row in it.) A click beside all
-  lines deselects (`Canvas::deselect`): then none is in use.
+  label in the accent show it. (On the screen a text is called a line; Enter breaks it in two and Backspace at its beginning joins it to the one
+  over it, `Stack::split` and `Stack::join`; a pasted text keeps its rows in one line.) A click beside its letters or on its
+  label selects it as a whole (`Canvas::whole_line`): Backspace deletes it, Ctrl D copies it, Enter puts the caret at its end.
+  A click beside all lines deselects (`Canvas::deselect`): then none is in use.
 - **A press in Glyphs follows one rule** with every tool, the same as typing (`Canvas::pick`): the caret takes the letter; else
   it takes the place of the held one and the view stays; with nothing selected it begins a new line.
 - **An offered text** (`Canvas::offer`) is what a tool, a panel or another place puts on the canvas: a line like the others,
   under them, so it moves none. The next offer replaces it, until somebody writes in it or changes it at its label.
 - **An empty line** goes when one leaves it, without an undo step, and with Backspace (`Stack::sweep`).
-- **Height lines** are all the font has for every letter, on every line of a text that shows them. Names stand at the left
-  from 70 points on, on the first line and the held one.
+- **Height lines** are all the font has for every letter, on the line in use when it shows them. Names stand at the left
+  from 70 points on, on its first row and the held one.
 - **A line has a label** over it (`label.rs`). Size, weight, the place on every other axis and line spacing are fields: a drag
   or a click changes them there. At its left the grip moves the line, at its right it is copied and deleted; the lower edge
   of the line in use is dragged for its line spacing, and Add Line stands under the last one. The place on the other axes is
-  that of the row at the bottom, so it is the same for all lines. On a view that is zoomed in, the label stands as near to the
+  that of the row at the bottom, so it is the same for all lines; of more than three axes the label has those that stand away
+  from where the font starts from. On a view that is zoomed in, the label stands as near to the
   first row as without a zoom. A name of a height that would meet a label or another name is left out.
 - **The first look** (`Canvas::settle_in`). A font without texts shows a word of its own script, as large as the paper takes
   it, and a save leaves no trace of it until somebody writes (`Stack::made`). Texts somebody made keep their size. Either
@@ -83,8 +86,7 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 Words a font is shown with are nobody's (`Text::given`) until one writes in them, and a save leaves them out beside a text
 somebody wrote.
 
-Typing, a size or a weight chosen to look at something must not mark a font as changed, nor stand between two undo steps
-of a drawing. So the texts are a note of the font (`edit.texts`): the window puts them there before a save and before Edit,
+Typing, a size or a weight chosen to look at something must not mark a font as changed. So the texts are a note of the font (`edit.texts`): the window puts them there before a save and before Edit,
 its side of the window or the window goes (`frame/notes.rs`), and they travel with the font from its next save. That holds
 for every open font one typed in, not only for the one that shows. No text goes from one font to another.
 
@@ -92,7 +94,8 @@ Edit on both sides of the window can show one font. What the font holds then fol
 each side knows the font to hold (`Stack::known`): a text that is new or changed on either side is there, one that was
 taken out on one side and left alone on the other is not, and one changed on both sides is there twice.
 
-Words, new, moved, removed and kept texts have undo steps of the canvas; looks have none. `Stack` counts the font's undo
+Words, new, moved, removed, broken, joined and kept texts have undo steps of the canvas, and so have size and line spacing
+(`Stack::measure`, a whole drag one step); other looks have none. `Stack` counts the font's undo
 steps at each of its own, so Undo takes back whatever happened last, in the texts or in the font.
 
 ## Coordinates

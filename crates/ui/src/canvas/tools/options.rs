@@ -15,7 +15,7 @@ pub const MODULE: Module = Module {
         label: "Tool Options",
         menu: &[],
         shortcut: None,
-        params: "{convert?: smooth|corner, keepShape?: bool, cut?: shape|open|nodes, eraser?: 1 to 1000 font units, eraserSquare?: bool} what a click with Convert Node makes and whether it leaves the handles, what the Knife does where it crosses a path, and the Eraser's size and shape; what is not given stays",
+        params: "{convert?: smooth|corner, keepShape?: bool, cut?: shape|open|nodes, eraser?: 1 to 1000 font units, eraserSquare?: bool, hint?: horizontal|vertical|ghost} what a click with Convert Node makes and whether it leaves the handles, what the Knife does where it crosses a path, the Eraser's size and shape, and the PostScript hint that the Hint tool sets; what is not given stays",
     }],
     run,
 };

@@ -892,6 +892,74 @@ fn lines_are_added_copied_moved_and_deleted_at_their_labels() {
     assert_eq!(written(&t), ["no", "h"]);
 }
 
+/// Enter makes a line with a label of its own, the arrows go from line to line, and Backspace joins the two again.
+#[test]
+fn enter_breaks_a_line_in_two_and_backspace_joins_them() {
+    let mut t = edit_of(with_text("hno", 60.0));
+    key(&mut t, "t", json!({}));
+    key(&mut t, "Home", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
+    key(&mut t, "Enter", json!({}));
+    assert_eq!(written(&t), ["h", "no"]);
+    key(&mut t, "ArrowUp", json!({}));
+    key(&mut t, "End", json!({}));
+    t.ok("ui.text", json!({"text": "o"}));
+    t.frames(3);
+    assert_eq!(written(&t), ["ho", "no"]);
+    key(&mut t, "ArrowRight", json!({}));
+    key(&mut t, "Backspace", json!({}));
+    assert_eq!(written(&t), ["hono"]);
+    chord(&mut t, "z");
+    assert_eq!(written(&t), ["ho", "no"], "one step");
+}
+
+/// A click beside the letters selects the line: Ctrl D copies it, Backspace deletes it, and once only.
+#[test]
+fn a_line_is_selected_as_a_whole_beside_its_letters() {
+    let mut t = edit_of(with_text("no", 60.0));
+    let (foot, paper) = (on_screen(&t, 0.0, 100.0), t.app.view.canvas.rect);
+    key(&mut t, "Backspace", json!({}));
+    assert_eq!(written(&t), ["no"], "a held letter is no line");
+    click(&mut t, pos2(paper.right() - 40.0, foot.y));
+    chord(&mut t, "d");
+    assert_eq!(written(&t), ["no", "no"]);
+    click(&mut t, pos2(paper.right() - 40.0, foot.y));
+    key(&mut t, "Backspace", json!({}));
+    assert_eq!(written(&t), ["no"]);
+    key(&mut t, "Backspace", json!({}));
+    assert_eq!(written(&t), ["no"], "the next line is in use and not selected");
+}
+
+/// What is broken in two looks the same on both sides, the lower one keeps what its first line had of its own, and a size is
+/// a step that leaves the words alone.
+#[test]
+fn a_text_is_broken_joined_and_measured_in_steps() {
+    let mut stack = Stack::default();
+    let id = stack.add(0, Text::new(items("one\ntwo"), At::default(), 80.0), None).unwrap();
+    let bold = Own { at: Some(At { name: "Bold".into(), location: Vec::new() }), features: None };
+    stack.look(id, |text| {
+        text.own.insert(1, bold.clone());
+        text.lead = 1.5;
+    });
+    stack.caret(id, 5, 5);
+    let under = stack.split(0, id).unwrap();
+    assert_eq!(words(&stack), ["one\nt", "wo"]);
+    let lower = stack.get(under).unwrap();
+    assert_eq!((lower.size, lower.lead, lower.own.get(&0)), (80.0, 1.5, Some(&bold)));
+    for size in [90.0, 100.0] {
+        stack.measure(under, 0, size, 1.5);
+    }
+    assert_eq!(stack.join(0, under), Some((id, 5)));
+    assert_eq!(words(&stack), ["one\ntwo"]);
+    assert!(stack.undo(0) && words(&stack).len() == 2);
+    assert!(stack.undo(0) && stack.get(under).unwrap().size == 80.0, "a drag is one step");
+    assert!(stack.redo(0) && stack.get(under).unwrap().size == 100.0);
+    stack.caret(id, 0, 0);
+    let empty = stack.split(0, id).unwrap();
+    assert_eq!(words(&stack), ["", "one\nt", "wo"], "at the beginning an empty one comes over it");
+    assert_eq!(stack.beside(id, -1).map(|text| text.id), Some(empty));
+}
+
 /// The size is typed at the label.
 #[test]
 fn the_size_of_a_line_is_typed_at_its_label() {
@@ -902,6 +970,9 @@ fn the_size_of_a_line_is_typed_at_its_label() {
     key(&mut t, "Enter", json!({}));
     t.frames(4);
     assert!((stands(&t).0 / before - 2.0).abs() < 0.05, "{before} {}", stands(&t).0);
+    chord(&mut t, "z");
+    t.frames(4);
+    assert!((stands(&t).0 / before - 1.0).abs() < 0.05, "Undo takes it back");
 }
 
 /// An empty text goes without a step of its own, and the step that made it with it.
