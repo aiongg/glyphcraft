@@ -30,9 +30,9 @@ pub use glyphcraft_format::access::{
 };
 
 /// Writes a file the person chose, whole or not at all, where the roots allow it.
-pub fn write(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
-    glyphcraft_format::access::check_write(path)?;
-    glyphcraft_format::atomic::write_atomic(path, bytes).map_err(|e| e.to_string())
+pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    check_write(path)?;
+    glyphcraft_format::write_atomic(path, bytes).map_err(|e| e.to_string())
 }
 
 /// The check for the files feature code includes: each must pass [`check_read`] against the
