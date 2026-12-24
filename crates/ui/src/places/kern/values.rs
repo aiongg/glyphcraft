@@ -7,10 +7,11 @@
 //! A pair goes by its places on the paper, the engine by the order of reading: a pair read from right to left has its
 //! right letter first there.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Lock, Locks, locked_pair, locks};
+use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Lock, Locks, Side as Stored, locked_pair, locks};
 use glyphcraft_spacing::metrics_source;
 use serde_json::{Value, json};
 
@@ -120,6 +121,16 @@ pub struct Held {
     whole: bool,
 }
 
+impl Held {
+    pub fn value(&self) -> f64 {
+        self.value
+    }
+
+    pub fn direction(&self) -> Direction {
+        self.direction
+    }
+}
+
 /// Where a change of the pair goes at the held weight, with `only` the sides that kern alone from now on. The change
 /// states values, so it is read once, before the first of them is shown.
 pub fn hold(view: &View, pair: &Pair, only: Alone) -> Vec<Held> {
@@ -179,6 +190,65 @@ pub fn clear(held: &[Held], label: &str) -> Option<CommandRef> {
     };
     let steps: Vec<Value> = held.iter().filter_map(one).collect();
     (!steps.is_empty()).then(|| batch(label, steps))
+}
+
+/// Where a change of several pairs goes at the held weight. Two pairs that share their value give one place.
+pub fn hold_all(view: &View, pairs: &[Pair]) -> Vec<Held> {
+    let mut seen = HashSet::new();
+    let all = pairs.iter().flat_map(|pair| hold(view, pair, Alone::default()));
+    all.filter(|h| seen.insert((h.master.clone(), h.direction, h.left.clone(), h.right.clone()))).collect()
+}
+
+/// Steps of `command` with `pairs`, one for each drawing and direction.
+pub fn by_table(command: &str, pairs: impl IntoIterator<Item = (String, Direction, Value)>) -> Vec<Value> {
+    let mut tables: Vec<(String, Direction, Vec<Value>)> = Vec::new();
+    for (master, direction, pair) in pairs {
+        match tables.iter_mut().find(|t| t.0 == master && t.1 == direction) {
+            Some(table) => table.2.push(pair),
+            None => tables.push((master, direction, vec![pair])),
+        }
+    }
+    let one = |(master, direction, pairs): (String, Direction, Vec<Value>)| {
+        step(command, json!({ "pairs": pairs, "master": master, "direction": direction.name() }))
+    };
+    tables.into_iter().map(one).collect()
+}
+
+/// Gives every place of `held` the value `to` makes of it, in one step for each drawing.
+pub fn set_all<'h>(held: impl IntoIterator<Item = &'h Held>, label: &str, to: impl Fn(&Held) -> f64) -> Option<CommandRef> {
+    let pair = |h: &Held| {
+        let value = to(h).round().clamp(-LARGEST, LARGEST);
+        (h.master.clone(), h.direction, json!({ "left": h.left, "right": h.right, "value": value }))
+    };
+    let steps = by_table("kerning.setPairs", held.into_iter().map(pair));
+    (!steps.is_empty()).then(|| batch(label, steps))
+}
+
+/// As [`clear`] for several pairs.
+pub fn clear_all(held: &[Held], label: &str) -> Option<CommandRef> {
+    let gone = held.iter().filter(|h| h.whole && h.stored).map(|h| (h.master.clone(), h.direction, json!({ "left": h.left, "right": h.right })));
+    let nought = held.iter().filter(|h| !h.whole).map(|h| (h.master.clone(), h.direction, json!({ "left": h.left, "right": h.right, "value": 0 })));
+    let mut steps = by_table("kerning.deletePairs", gone);
+    steps.extend(by_table("kerning.setPairs", nought));
+    (!steps.is_empty()).then(|| batch(label, steps))
+}
+
+/// The pair the font keeps for each of `pairs` in the drawings `masters`, as commands spell it, each once.
+pub fn stored_for(view: &View, pairs: &[Pair], masters: &[String]) -> Vec<(String, Direction, Value)> {
+    let Some(index) = &view.doc.kerning else { return Vec::new() };
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for pair in pairs {
+        let Some(reads) = reads(view, pair) else { continue };
+        for master in masters {
+            let Ok(Some(applied)) = index.lookup(reads.direction, master, reads.first, reads.second) else { continue };
+            if seen.insert((master, reads.direction, applied.first, applied.second)) {
+                let (left, right) = (Stored::from_stored(applied.first).command(), Stored::from_stored(applied.second).command());
+                out.push((master.clone(), reads.direction, json!({ "left": left, "right": right })));
+            }
+        }
+    }
+    out
 }
 
 /// The drawings that keep kerning of their own.

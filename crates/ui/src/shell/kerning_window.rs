@@ -116,7 +116,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Paste Kerning: existing pairs",
         menu: &[],
         shortcut: None,
-        params: "{text?: kerning-text, pairs?: [{left, right, value}] (neither: the clipboard's text, into the master and direction the Kerning window lists), master?: id, direction?: \"ltr\"|\"rtl\"|\"vertical\"} paste the pairs as kerning.pastePairs does with onConflict ask; when pasted pairs exist with other values nothing is pasted and the question lists them: Overwrite and Keep Existing paste again with that answer, Cancel pastes nothing",
+        params: "{text?: kerning-text, pairs?: [{left, right, value}] (neither: the clipboard's text, into `master` in the text's direction, or without `master` into the master and direction the Kerning window lists), master?: id, direction?: \"ltr\"|\"rtl\"|\"vertical\"} paste the pairs as kerning.pastePairs does with onConflict ask; when pasted pairs exist with other values nothing is pasted and the question lists them: Overwrite and Keep Existing paste again with that answer, Cancel pastes nothing",
     },
     UiCommand {
         id: "dialog.auditKerningExceptions",
@@ -704,6 +704,7 @@ fn paste(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> 
     }
     if ["text", "pairs"].iter().all(|k| p.get(*k).is_none_or(Value::is_null)) {
         app.clipboard.request = Some(crate::app::clipboard::PasteKind::KerningPairs);
+        app.clipboard.master = p.get("master").and_then(Value::as_str).map(str::to_string);
         return Ok(());
     }
     let mut params = p.clone();

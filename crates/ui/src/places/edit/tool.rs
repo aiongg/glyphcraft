@@ -136,6 +136,12 @@ pub trait Tool {
         false
     }
 
+    /// As [`Tool::key`] for a panel of this tool that has the keyboard. It is asked before the rail, whatever tool is on.
+    fn panel_key(&mut self, ui: &Ui, press: Press, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (ui, press, canvas, cx);
+        false
+    }
+
     /// Letters type: every key without Cmd or Ctrl comes to [`Tool::key`], also those of the rail and of the window, and
     /// what they write to [`Tool::typed`].
     fn types(&self) -> bool {

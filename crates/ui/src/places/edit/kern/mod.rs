@@ -8,12 +8,18 @@
 //! | [`members`] | changing a group, and what that does to the kerning |
 //! | [`groups_page`] | every group with the groups it is kerned with |
 //! | [`list`] | the panel Pairs |
+//! | [`chosen`] | which rows of a list are chosen, and its keyboard |
+//! | [`many`] | changing, copying and deleting the chosen pairs |
+//! | [`idle`] | the pairs of letters and groups the font does not have |
 //!
 //! The held gap follows the held letter ([`Line::gap_of`]); a gap taken by the pointer or the keys is kept by the two
 //! letters beside it. Values, groups and lists of pairs are those of [`crate::places::kern`].
 
+pub mod chosen;
 pub mod groups_page;
+pub mod idle;
 pub mod list;
+pub mod many;
 pub mod members;
 pub mod paint;
 pub mod pane;
@@ -108,6 +114,22 @@ craft::ui::words! {
         common_hebrew: "glyphcraftEditKern.commonHebrew" = "Common Hebrew pairs";
         common_arabic: "glyphcraftEditKern.commonArabic" = "Common Arabic pairs";
         all: "glyphcraftEditKern.all" = "All pairs";
+        exceptions: "glyphcraftEditKern.exceptions" = "Exceptions";
+        /// Pairs of letters or groups the font does not have.
+        idle: "glyphcraftEditKern.idle" = "Without use";
+        /// The name of the list itself, for screen readers.
+        pairs: "glyphcraftEditKern.pairs" = "Pairs";
+        /// The rows that are chosen, beside their number, and the field for their value.
+        chosen: "glyphcraftEditKern.chosen" = "Chosen";
+        value_many: "glyphcraftEditKern.valueMany" = "Value of pairs";
+        /// The undo step of a change to several pairs.
+        kern_many: "glyphcraftEditKern.kernMany" = "Kern {count} pairs";
+        copy: "glyphcraftEditKern.copy" = "Copy";
+        paste: "glyphcraftEditKern.paste" = "Paste";
+        copied: "glyphcraftEditKern.copied" = "Copied pairs: {count}";
+        /// Also the undo step.
+        delete: "glyphcraftEditKern.delete" = "Delete kerning";
+        delete_all: "glyphcraftEditKern.deleteAll" = "Delete in all weights";
         sort: "glyphcraftEditKern.sort" = "Order";
         sort_list: "glyphcraftEditKern.sortList" = "List order";
         sort_unseen: "glyphcraftEditKern.sortUnseen" = "Unseen first";
@@ -255,6 +277,8 @@ pub struct Kern {
     /// The sides that kern alone from the next change on.
     only: Alone,
     change: Option<Change>,
+    /// As `change`, for several pairs of the list.
+    many: Option<many::Many>,
     /// Points on the screen per unit where the drag of a gap began, and whether the pair is read from right to left.
     drag: Option<(f64, bool)>,
     /// The gap a press would take, by its line: set by the pointer in each pass it rests on the canvas.
@@ -293,7 +317,33 @@ impl Kern {
     fn finish(&mut self, cx: &mut PlaceCx<'_>) {
         cx.commit();
         self.change = None;
+        self.many = None;
         self.drag = None;
+    }
+
+    /// Whether a change is under way.
+    fn changing(&self) -> bool {
+        self.change.is_some() || self.many.is_some()
+    }
+
+    /// Puts back what the change under way did.
+    fn cancel(&mut self, cx: &mut PlaceCx<'_>) {
+        cx.cancel();
+        self.change = None;
+        self.many = None;
+        self.drag = None;
+    }
+
+    /// Ends a run of arrow presses some time after the last one.
+    fn end_run(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        let single = self.change.as_ref().and_then(|c| if let How::Presses { at } = c.how { Some(at) } else { None });
+        let Some(at) = single.or(self.many.as_ref().map(|m| m.at)) else { return };
+        let left = at + RUN - cx.now();
+        if left <= 0.0 {
+            self.finish(cx);
+        } else {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left + 0.01));
+        }
     }
 
     /// What one says about a pair does not carry over to the next one.
@@ -362,7 +412,9 @@ impl Kern {
         let Some(target) = self.target(canvas) else { return };
         let label = Self::label(&target.view, &target.pair, words);
         if !self.goes_on(&target, matches!(how, How::Drag)) {
-            if self.change.take().is_some() {
+            if self.changing() {
+                self.change = None;
+                self.many = None;
                 cx.commit();
             }
             let held = values::hold(&target.view, &target.pair, self.only);
@@ -522,14 +574,7 @@ impl Tool for Kern {
         if self.shapes.is_some() || self.valued.is_some() {
             self.answered(cx, &Env::of(ui).words::<KernToolWords>());
         }
-        if let Some(Change { how: How::Presses { at }, .. }) = &self.change {
-            let left = at + RUN - ui.input(|i| i.time);
-            if left <= 0.0 {
-                self.finish(cx);
-            } else {
-                ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left + 0.01));
-            }
-        }
+        self.end_run(ui, cx);
     }
 
     fn pointer(&mut self, ui: &Ui, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
@@ -596,11 +641,7 @@ impl Tool for Kern {
             Key::ArrowUp => self.next(-1, canvas, cx),
             Key::ArrowDown => self.next(1, canvas, cx),
             Key::Tab => self.next(if press.mods.shift { -1 } else { 1 }, canvas, cx),
-            Key::Escape if self.change.is_some() => {
-                self.change = None;
-                self.drag = None;
-                cx.cancel();
-            }
+            Key::Escape if self.changing() => self.cancel(cx),
             Key::Escape if self.editing.is_some() => self.editing = None,
             Key::Escape if self.page.open => self.page.open = false,
             // What follows does something once, however long the key is held.
@@ -623,6 +664,10 @@ impl Tool for Kern {
             _ => return false,
         }
         true
+    }
+
+    fn panel_key(&mut self, ui: &Ui, press: Press, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+        self.list_key(ui, press, canvas, cx)
     }
 
     fn under(&self, painter: &Painter, look: &Look, canvas: &Canvas) {
@@ -683,6 +728,7 @@ impl Tool for Kern {
 
     fn settle(&mut self) {
         self.change = None;
+        self.many = None;
         self.drag = None;
     }
 

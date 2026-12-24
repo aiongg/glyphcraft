@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use glyphcraft_spacing::kerning::{Direction, KernIndex, Side as Stored};
+use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, Side as Stored, facing};
 
 use super::near::Near;
 use super::reading::{self, Reading, Script, leader, plain, to_left};
@@ -24,6 +24,8 @@ const COMMON: &str = "AV AT AW AY Av Aw Ay FA LT LV LY PA RT RV RW RY TA Ta Te T
 /// Most pairs in a list, and most of them that are measured to put them in order.
 const MAX_PAIRS: usize = 200_000;
 const MEASURED: usize = 5_000;
+/// Most letters of a group tried to show an exception by one its value applies to.
+const TRIED: usize = 64;
 
 /// Which pairs the list has.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -34,6 +36,10 @@ pub enum Which {
     /// Those of one script.
     Of(Script),
     All,
+    /// Those the font keeps for a letter without its group.
+    Exceptions,
+    /// Those of letters and groups the font does not have. They are no pairs of letters, so this list stays empty.
+    Idle,
 }
 
 /// The order they stand in.
@@ -73,8 +79,8 @@ impl Pairs {
     /// The pairs shown now. While a change is open the list stays as it is.
     pub fn list(&mut self, view: &View, near: &Near, seen: &Seen, changing: bool) -> Rc<Vec<Pair>> {
         let doc = &view.doc;
-        // Pairs that come and go show in the list of every pair; an order by measure is made once.
-        let follows = self.which == Which::All && self.sort == Sort::List;
+        // Pairs that come and go show in the lists of what the font keeps; an order by measure is made once.
+        let follows = matches!(self.which, Which::All | Which::Exceptions) && self.sort == Sort::List;
         let old = self.made.as_ref().map_or(0, |m| m.kerning);
         let kerning = match &doc.kerning {
             Some(_) if follows && changing => old,
@@ -103,6 +109,8 @@ impl Pairs {
             Which::Common => common(doc),
             Which::Of(script) => reading::common(doc, script),
             Which::All => stored(view),
+            Which::Exceptions => exceptions(view),
+            Which::Idle => Vec::new(),
         };
         let start = view.at(doc.start);
         match self.sort {
@@ -232,6 +240,54 @@ fn stored_in(view: &View, direction: Direction) -> Vec<Pair> {
     let pairs = found.into_iter().filter_map(|(first, second)| Some((name(first)?, name(second)?)));
     let pairs = pairs.map(|(first, second)| if direction == Direction::Rtl { (second, first) } else { (first, second) });
     pairs.filter(|p| order.reads(&p.0, &p.1).is_some_and(|r| r.direction == direction)).collect()
+}
+
+/// The pairs of the drawings of the row in which a letter with a group stands by its own name. A group on the other side
+/// stands there with a letter that this very pair applies to; a pair that applies to none is left out.
+fn exceptions(view: &View) -> Vec<Pair> {
+    let Some(index) = &view.doc.kerning else { return Vec::new() };
+    let order = &view.doc.order;
+    let directions = if order.to_left { [Some(Direction::Ltr), Some(Direction::Rtl)] } else { [Some(Direction::Ltr), None] };
+    let mut out = Vec::new();
+    for direction in directions.into_iter().flatten() {
+        let own = |side: &Stored, at: Position| !side.is_group() && index.group(side.name(), facing(direction, at)).is_some();
+        let letters = |side: &Stored, at: Position| -> Vec<(usize, usize)> {
+            let of = |name: &str| order.at.get(name).copied().zip(index.glyph_id(name));
+            let mut all: Vec<(usize, usize)> = match side {
+                Stored::Glyph(name) => of(name).into_iter().collect(),
+                Stored::Group(group) => index.members(facing(direction, at), group).filter_map(of).collect(),
+            };
+            all.sort_unstable();
+            all.truncate(TRIED);
+            all
+        };
+        let mut found: HashSet<(usize, usize)> = HashSet::new();
+        for master in view.doc.weights.iter().filter_map(|w| w.drawn.as_deref()) {
+            let Ok(table) = index.table(direction, master) else { continue };
+            for (first, second, _) in table.pairs() {
+                if found.len() >= MAX_PAIRS {
+                    break;
+                }
+                let (a, b) = (Stored::from_stored(first), Stored::from_stored(second));
+                if !own(&a, Position::First) && !own(&b, Position::Second) {
+                    continue;
+                }
+                let applies = |a: usize, b: usize| table.lookup(a, b).is_some_and(|got| got.first == first && got.second == second);
+                let seconds = letters(&b, Position::Second);
+                let firsts = letters(&a, Position::First);
+                found.extend(
+                    firsts.iter().flat_map(|a| seconds.iter().map(move |b| (a, b))).find(|(a, b)| applies(a.1, b.1)).map(|(a, b)| (a.0, b.0)),
+                );
+            }
+        }
+        let mut found: Vec<(usize, usize)> = found.into_iter().collect();
+        found.sort_unstable();
+        let name = |i: usize| order.entries.get(i).map(|e| Arc::clone(&e.name));
+        let pairs = found.into_iter().filter_map(|(first, second)| Some((name(first)?, name(second)?)));
+        let pairs = pairs.map(|(first, second)| if direction == Direction::Rtl { (second, first) } else { (first, second) });
+        out.extend(pairs.filter(|p| order.reads(&p.0, &p.1).is_some_and(|r| r.direction == direction)));
+    }
+    out
 }
 
 /// The place of the letter that stands for a stored side: the letter, or the one its group is named after, or the
