@@ -20,7 +20,7 @@ use crate::testing::TestApp;
 /// A path that is open is left out of the files.
 const FAULT: &str = "Open paths";
 /// A point on another one changes nothing in them.
-const DETAIL: &str = "Coincident points";
+const DETAIL: &str = "Duplicate nodes";
 
 /// Edit at `held`, with an open path in each of `letters`, in every weight.
 fn faulty(letters: &[&str], held: &str) -> TestApp {
