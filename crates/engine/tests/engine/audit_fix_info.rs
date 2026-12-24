@@ -254,6 +254,50 @@ fn font_instance_clean_up_sorts_by_weight_and_drops_repeats() {
     assert_eq!(fields, ["removed", "order"]);
 }
 
+/// The fix goes by the order a new instance is put in: each width by itself, on an axis whose design values fall too.
+#[test]
+fn font_instance_clean_up_orders_the_weights_of_each_width_where_they_stand() {
+    type Style<'a> = (&'a str, f64, f64, f64);
+    let rising: [Style; 5] = [
+        ("Bold", 700.0, 100.0, 700.0),
+        ("Narrow Bold", 700.0, 75.0, 700.0),
+        ("Regular", 400.0, 100.0, 400.0),
+        ("Narrow", 400.0, 75.0, 400.0),
+        ("Wide", 300.0, 125.0, 300.0),
+    ];
+    let in_turn: [Style; 4] =
+        [("Regular", 400.0, 100.0, 400.0), ("Bold", 700.0, 100.0, 700.0), ("Narrow", 400.0, 75.0, 400.0), ("Narrow Bold", 700.0, 75.0, 700.0)];
+    let falling: [Style; 3] = [("Bold", 100.0, 100.0, 700.0), ("Regular", 900.0, 100.0, 400.0), ("Medium", 500.0, 100.0, 500.0)];
+    for (what, ends, styles, expected) in [
+        ("two widths out of order", [300.0, 900.0], &rising[..], vec!["Regular", "Narrow", "Bold", "Narrow Bold", "Wide"]),
+        ("one width after the other", [300.0, 900.0], &in_turn[..], vec!["Regular", "Bold", "Narrow", "Narrow Bold"]),
+        ("a falling axis", [900.0, 100.0], &falling[..], vec!["Regular", "Medium", "Bold"]),
+    ] {
+        let mut s = document();
+        s.edit("setup", |font| {
+            let axis = |tag: &str| Axis { name: tag.into(), tag: tag.into(), ..Axis::default() };
+            font.axes = Arc::new(vec![axis("wght"), axis("wdth")]);
+            let masters = Arc::make_mut(&mut font.masters);
+            let mut second = masters[0].clone();
+            second.id = "second".into();
+            masters.push(second);
+            for (master, at) in masters.iter_mut().zip(ends) {
+                master.location = vec![at, 100.0];
+            }
+            let class = |c: f64| Some(glyphcraft_engine::model::StyleClass::Number(c));
+            let one = |(name, wght, wdth, number): &Style| Instance { location: vec![*wght, *wdth], weight_class: class(*number), ..instance(name) };
+            font.instances = Arc::new(styles.iter().map(one).collect());
+            Ok(())
+        })
+        .unwrap();
+        run(&mut s, "font.instance.cleanUp", json!({}));
+        let names: Vec<&str> = s.font().unwrap().instances.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, expected, "{what}");
+        let again = run(&mut s, "font.instance.cleanUp", json!({}));
+        assert_eq!(again["changed"], json!([]), "{what}");
+    }
+}
+
 #[test]
 fn font_info_sort_zones_orders_each_pair_and_clears_the_cff_check() {
     let dir = scratch("zones");
