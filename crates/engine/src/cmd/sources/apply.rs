@@ -10,7 +10,6 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use glyphcraft_interp::places::Places;
 use glyphcraft_model::{Font, Glyph, GlyphTable, KernWrite, Renamed, Shape};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -18,7 +17,7 @@ use serde_json::Value;
 
 use super::super::kerning_group_edits::keep_all_own_values;
 use super::compare::{Change, Diff, Dir, List, Place, glyph_at, map_glyph, mapped_context, to_json};
-use crate::cmd::merged_layers::{leave_out_crowded, left_out};
+use crate::cmd::merged_layers::settle_places;
 use crate::{EngineError, Result};
 
 fn stale(c: &Change) -> EngineError {
@@ -125,38 +124,6 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
     let warnings = settle_places(a, &mut font);
     keep_all_own_values(command, &mut font, a, &|_, _| false)?;
     Ok((font, warnings))
-}
-
-/// Leaves the intermediate layers that the merge put where another source of their glyph stands out of
-/// interpolation, whether the layer came or a master did. A glyph that was so in `a` already stays as
-/// it is. → the warnings, one for masters that came to one place included.
-fn settle_places(a: &Font, font: &mut Font) -> Vec<String> {
-    let (before, places) = (Places::of(a), Places::of(font));
-    let mut settled: Vec<String> = Vec::new();
-    for gi in 0..font.glyphs.len() {
-        let was_so = |g: &Arc<Glyph>| a.glyph(&g.name).is_some_and(|old| Arc::ptr_eq(old, g)) && !before.crowded(&g.layers, |_| true).is_empty();
-        if !font.glyphs.as_arcs().get(gi).is_some_and(|g| !places.crowded(&g.layers, |_| true).is_empty() && !was_so(g)) {
-            continue;
-        }
-        if let Some(mut g) = font.glyphs.get_mut_at(gi)
-            && leave_out_crowded(&places, &mut g.layers, |_| true)
-        {
-            settled.push(g.name.clone());
-        }
-    }
-    let mut warnings: Vec<String> = left_out(&settled).into_iter().collect();
-    if !font.axes.is_empty() {
-        for (i, m) in font.masters.iter().enumerate() {
-            let new = |other: &&glyphcraft_model::Master| places.together(&m.id, &other.id) && !before.together(&m.id, &other.id);
-            if let Some(other) = font.masters.iter().take(i).find(new) {
-                let (one, two) = (font.master_label(other), font.master_label(m));
-                warnings.push(format!(
-                    "masters `{one}` and `{two}` are at one place now: glyphs do not interpolate until one of them is moved or removed"
-                ));
-            }
-        }
-    }
-    warnings
 }
 
 /// `item` with its field `field` taken from `from` (left out when `from` has none, which is the

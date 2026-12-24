@@ -7,11 +7,13 @@
 //! font has one of its tag and the font's master is at the same design coordinate on it: only then
 //! do the other coordinates mean the same there.
 
+use std::sync::Arc;
+
 use glyphcraft_interp::places::Places;
 use glyphcraft_interp::sources::{is_inactive, set_inactive};
 use glyphcraft_model::alternates::in_plain_form;
 use glyphcraft_model::axes::design_value;
-use glyphcraft_model::{Axis, AxisRule, Font, Layer, LayerAttrs, Shape};
+use glyphcraft_model::{Axis, AxisRule, Font, Glyph, Layer, LayerAttrs, Master, Shape};
 
 use super::axes::Remap;
 use super::axis_refs::{TagEdit, edit_glyphs};
@@ -58,6 +60,38 @@ pub(crate) fn leave_out_crowded(places: &Places, layers: &mut [Layer], copied: i
         }
     }
     any
+}
+
+/// Leaves the intermediate layers that a merge into `a`, with the result `font`, put where another source of
+/// their glyph stands out of interpolation, whether the layer came or a master did. A glyph that was so in
+/// `a` already stays as it is. → the warnings, one for masters that came to one place included.
+pub(crate) fn settle_places(a: &Font, font: &mut Font) -> Vec<String> {
+    let (before, places) = (Places::of(a), Places::of(font));
+    let mut settled: Vec<String> = Vec::new();
+    for gi in 0..font.glyphs.len() {
+        let was_so = |g: &Arc<Glyph>| a.glyph(&g.name).is_some_and(|old| Arc::ptr_eq(old, g)) && !before.crowded(&g.layers, |_| true).is_empty();
+        if !font.glyphs.as_arcs().get(gi).is_some_and(|g| !places.crowded(&g.layers, |_| true).is_empty() && !was_so(g)) {
+            continue;
+        }
+        if let Some(mut g) = font.glyphs.get_mut_at(gi)
+            && leave_out_crowded(&places, &mut g.layers, |_| true)
+        {
+            settled.push(g.name.clone());
+        }
+    }
+    let mut warnings: Vec<String> = left_out(&settled).into_iter().collect();
+    if !font.axes.is_empty() {
+        for (i, m) in font.masters.iter().enumerate() {
+            let new = |other: &&Master| places.together(&m.id, &other.id) && !before.together(&m.id, &other.id);
+            if let Some(other) = font.masters.iter().take(i).find(new) {
+                let (one, two) = (font.master_label(other), font.master_label(m));
+                warnings.push(format!(
+                    "masters `{one}` and `{two}` are at one place now: glyphs do not interpolate until one of them is moved or removed"
+                ));
+            }
+        }
+    }
+    warnings
 }
 
 /// The warning about the `glyphs` [`leave_out_crowded`] changed.

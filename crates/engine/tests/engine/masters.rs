@@ -264,6 +264,32 @@ fn use_the_other_font(s: &mut Session, command: &str, from: &str, to: &str) -> S
     "a".into()
 }
 
+/// `s` saved in a file and opened from it, and the file changed by another program since.
+fn another_program_changes(s: &mut Session, name: &str, change: impl FnOnce(&mut Session)) {
+    let path = temp_dir(name).join("Shared.glyphcraft");
+    run(s, "file.saveAs", json!({"path": path}));
+    *s = Session::new();
+    run(s, "file.open", json!({"path": path}));
+    let mut other = Session::new();
+    run(&mut other, "file.open", json!({"path": path}));
+    change(&mut other);
+    run(&mut other, "file.save", json!({}));
+}
+
+/// A second intermediate layer of `a` under Bold, at 500.
+fn a_layer_at_500(s: &mut Session, id: &str) {
+    s.edit("layer", |font| {
+        let mut a = font.glyph_mut("a")?;
+        let mut layer = a.layers.iter().find(|l| l.id == "brace-a").unwrap().clone();
+        layer.id = id.into();
+        layer.info.name = Some("{500}".into());
+        layer.info.attrs.coordinates = vec![Some(500.0)];
+        a.layers.push(layer);
+        Ok(())
+    })
+    .unwrap();
+}
+
 fn says(reply: &Value, text: &str) {
     assert!(reply["warnings"].to_string().contains(text), "no word of `{text}`: {reply}");
 }
@@ -282,7 +308,7 @@ fn copied(from: Font) -> Value {
 fn no_copy_of_a_master_puts_two_sources_of_a_glyph_at_one_place() {
     type Way = fn(&mut Session) -> String;
     let set = |own: &[(&str, f64, bool)]| own.iter().map(|(m, v, on)| (m.to_string(), *v, *on)).collect::<Vec<_>>();
-    let ways: [(&str, Way, Vec<(String, f64, bool)>); 14] = [
+    let ways: [(&str, Way, Vec<(String, f64, bool)>); 16] = [
         (
             "a copy that is moved afterwards",
             |s| {
@@ -405,6 +431,31 @@ fn no_copy_of_a_master_puts_two_sources_of_a_glyph_at_one_place() {
                 "a".into()
             },
             set(&[("m02", 700.0, false)]),
+        ),
+        (
+            "a layer another program drew where one was drawn here",
+            |s| {
+                another_program_changes(s, "external-layer", |other| a_layer_at_500(other, "theirs"));
+                a_layer_at_500(s, "ours");
+                says(&run(s, "file.reviewExternalChanges", json!({"accept": "all"})), "`a` stand where");
+                let a = font(s).glyph("a").unwrap();
+                assert!(["ours", "theirs"].iter().all(|id| a.layers.iter().any(|l| l.id == *id)), "no drawing is lost");
+                "a".into()
+            },
+            set(&[("m02", 550.0, true), ("m02", 500.0, true), ("m02", 500.0, false)]),
+        ),
+        (
+            "a master another program added where a layer was drawn here",
+            |s| {
+                another_program_changes(s, "external-master", |other| {
+                    run(other, "font.master.add", json!({"name": "Middle", "axes": {"wght": 500}}));
+                });
+                a_layer_at_500(s, "ours");
+                says(&run(s, "file.reviewExternalChanges", json!({"accept": "all"})), "`a` stand where");
+                assert_eq!(font(s).masters.len(), 3);
+                "a".into()
+            },
+            set(&[("m02", 550.0, true), ("m02", 500.0, false)]),
         ),
     ];
     for (what, way, wanted) in ways {
