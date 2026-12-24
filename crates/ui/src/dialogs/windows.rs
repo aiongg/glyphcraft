@@ -12,8 +12,9 @@
 //! function then gives the dialog back as it was, and it stands inside the main window.
 //!
 //! Tool windows and panels stand above the main window while the app is active, and the font can be worked on beside
-//! them. Their undo and the other shortcuts of the app reach the font as from the main window. Close and Close Tab are
-//! the exception: they close the window that has the keyboard ([`closes_window`]).
+//! them. While the search of the main window is open they are out of its way ([`waits`]). Their undo and the other
+//! shortcuts of the app reach the font as from the main window. Close and Close Tab are the exception: they close the
+//! window that has the keyboard ([`closes_window`]).
 //!
 //! A window that opens, or takes the size of its content just after, stands wholly on its screen ([`keep_on_screen`]).
 //! Afterwards the person may push it over the edge.
@@ -29,13 +30,15 @@ use craft::ui::contract::{BodyCx, SaveKey};
 use craft::ui::dialog::Dialog;
 use craft::ui::runtime::commands::{CommandRef, FireSource};
 use craft::ui::runtime::env::WindowKey;
+use craft::ui::runtime::focus;
 use craft::ui::runtime::keys;
 use craft::ui::runtime::windows::{WindowAction, WindowHost};
 use craft::ui::shell::WindowDialogs;
 use craft::window::restore::Store;
-use egui::{Context, Id, Key, Modifiers, Rect, Ui, Vec2, ViewportId, vec2};
+use egui::{Context, Event, Id, Key, Modifiers, Rect, Ui, Vec2, ViewportId, vec2};
 
 use crate::app::GlyphCraftApp;
+use crate::places::frame::search;
 
 /// The command that closes the font, and with a dialog or a panel in front that window.
 pub const CLOSE: &str = "file.close";
@@ -229,21 +232,62 @@ pub fn is_apart(ui: &Ui) -> bool {
     ui.ctx().viewport_id() != ViewportId::ROOT
 }
 
-/// Closes the window of a modeless dialog on an Escape nothing in it took, and does [`note_key`]. Call it after the body. craft closes only
-/// dialogs with buttons by Escape. One in a text field leaves the field, and the next one closes the window.
-pub fn close_on_escape(ui: &Ui, cx: &mut BodyCx<'_>) {
+/// The keys in the window of a dialog one works beside, and [`note_key`]. Call it after the body. Escape in a text field
+/// leaves the field, and any other one closes the window: craft does neither in a dialog without buttons. The key of the
+/// search goes to the main window ([`passed_on`]).
+pub fn own_keys(ui: &Ui, cx: &mut BodyCx<'_>) {
     if !is_apart(ui) || ui.is_sizing_pass() {
         return;
     }
     note_key(ui);
-    let escape =
-        |event: &egui::Event| matches!(event, egui::Event::Key { key: Key::Escape, pressed: true, modifiers, .. } if *modifiers == Modifiers::NONE);
-    // craft gives an Escape to the window, and leaves it among the events only while a canvas or a widget of egui has the
-    // keyboard.
-    let given = keys::with_window_intents(ui.ctx(), false, |window| window.take(keys::Intent::Cancel));
-    if given || keys::unclaimed_events(ui.ctx()).iter().any(escape) {
+    let ctx = ui.ctx();
+    let left = keys::unclaimed_events(ctx);
+    let escape = |event: &Event| matches!(event, Event::Key { key: Key::Escape, pressed: true, repeat: false, modifiers, .. } if *modifiers == Modifiers::NONE);
+    let host = WindowHost::of(ctx);
+    if host.typing() && host.key_window() == ctx.viewport_id() {
+        if !keys::escape_places(ctx).is_empty() {
+            focus::release_keyboard(ctx);
+        }
+    } else if keys::with_window_intents(ctx, false, |window| window.take(keys::Intent::Cancel)) || left.iter().any(escape) {
+        // craft gives an Escape to the window, and leaves it among the events only while a canvas or a widget of egui has
+        // the keyboard.
         cx.request_close();
     }
+    let search = |event: &Event| matches!(event, Event::Key { key, pressed: true, modifiers, .. } if search::is_key(*key, *modifiers));
+    let passed: Vec<Event> = left.into_iter().filter(search).collect();
+    if !passed.is_empty() {
+        let pass = ctx.cumulative_pass_nr_for(ViewportId::ROOT);
+        ctx.data_mut(|data| data.insert_temp(passed_keys(), (pass, passed)));
+        ctx.request_repaint_of(ViewportId::ROOT);
+    }
+}
+
+fn passed_keys() -> Id {
+    Id::unique("glyphcraft.windowPassedKeys")
+}
+
+/// The keys pressed just now in a window one works beside that are for the main window. Each is given once.
+pub fn passed_on(ctx: &Context) -> Vec<Event> {
+    let (at, keys) = ctx.data_mut(|data| data.remove_temp::<(u64, Vec<Event>)>(passed_keys())).unwrap_or_default();
+    // The window with panels takes none.
+    if ctx.cumulative_pass_nr_for(ViewportId::ROOT).saturating_sub(at) <= 1 { keys } else { Vec::new() }
+}
+
+fn search_pass() -> Id {
+    Id::unique("glyphcraft.searchShows")
+}
+
+/// Notes that the search of the main window shows in this pass. Call it before the dialogs.
+pub fn note_search(ctx: &Context) {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|data| data.insert_temp(search_pass(), pass));
+}
+
+/// Whether a window one works beside waits until the search closes, over which it would lie: it stays open and is not
+/// shown.
+pub fn waits(ui: &Ui) -> bool {
+    let pass = ui.ctx().cumulative_pass_nr();
+    opens(ui) && ui.ctx().data(|data| data.get_temp::<u64>(search_pass())) == Some(pass)
 }
 
 /// Whether `command` is Close or Close Tab.

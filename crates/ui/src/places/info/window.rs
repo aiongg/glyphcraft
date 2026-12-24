@@ -57,6 +57,9 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         places.info = Window::default();
         return;
     }
+    if windows::waits(ui) {
+        return;
+    }
     let pressed = ui.ctx().input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()).flatten());
     let title = Env::of(ui).words::<InfoWords>().title.clone();
     let screen = ui.ctx().content_rect();
@@ -70,7 +73,7 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let shown = dialog.show(ui, |ui, cx| {
         apart |= windows::is_apart(ui);
         content(ui, places, app);
-        windows::close_on_escape(ui, cx);
+        windows::own_keys(ui, cx);
     });
     if shown.output.closed.is_some() {
         places.info = Window::default();

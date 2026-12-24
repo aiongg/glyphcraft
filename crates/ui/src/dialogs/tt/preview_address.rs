@@ -206,6 +206,9 @@ impl StackDialog for PreviewAddressDialog {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
+        if windows::waits(ui) {
+            return None;
+        }
         let words = Env::of(ui).words::<PreviewAddressWords>();
         let PreviewAddressDialog { state, asked, open, .. } = self;
         let dialog = Dialog::new(words.title.clone())

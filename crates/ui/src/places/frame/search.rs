@@ -7,7 +7,7 @@ use std::cmp::Reverse;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::keys;
-use egui::{Align2, Context, Id, Key, Rect, Role, Sense, Ui, ViewportCommand, ViewportId, WidgetInfo, pos2, vec2};
+use egui::{Align2, Context, Id, Key, Modifiers, Rect, Role, Sense, Ui, ViewportCommand, ViewportId, WidgetInfo, pos2, vec2};
 use glyphcraft_engine::language_list::folded;
 use serde_json::{Value, json};
 
@@ -246,6 +246,11 @@ fn find(ui: &Ui, places: &mut Places, app: &GlyphCraftApp, raw: &str) -> Vec<Ans
     out.into_iter().map(|(_, a)| a).take(MOST).collect()
 }
 
+/// Whether `key` with `mods` opens the search.
+pub fn is_key(key: Key, mods: Modifiers) -> bool {
+    key == Key::K && mods.command && !mods.shift && !mods.alt
+}
+
 pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     if !places.search.open {
         return;
@@ -330,6 +335,10 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         });
     if modal.backdrop_response.clicked() || close {
         places.search.open = false;
+    }
+    if !places.search.open || chosen.is_some() {
+        // What waited for it shows again.
+        ui.ctx().request_repaint();
     }
     if let Some(goal) = chosen {
         places.search.open = false;

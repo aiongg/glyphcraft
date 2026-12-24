@@ -234,12 +234,15 @@ impl StackDialog for ActionsDialog {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
+        if windows::waits(ui) {
+            return None;
+        }
         let words = Env::of(ui).words::<ActionsWords>();
         let ActionsDialog { model, local, outbox, open, .. } = self;
         let dialog = Dialog::new(words.title.clone()).opened(Bind::bound(open)).modeless().resizable(true);
         let shown = windows::tool(ui, "actions", dialog).show(ui, |ui, cx| {
             view(ui, model, local, outbox);
-            windows::close_on_escape(ui, cx);
+            windows::own_keys(ui, cx);
         });
         shown.output.closed.map(|_| DialogResult::Ok(()))
     }

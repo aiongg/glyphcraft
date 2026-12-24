@@ -1,6 +1,6 @@
 //! Dialogs and panels in windows of the operating system, over the stand-in for the window system.
 
-use egui::{Event, Key, Modifiers, PointerButton, Rect, Vec2, ViewportId, WindowLevel, pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, ViewportId, WindowLevel, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::onto;
@@ -101,24 +101,47 @@ fn a_panel_is_a_window_beside_the_font() {
     assert_eq!(fonts(&t), 1);
 }
 
-/// Escape leaves the search of Font Info, and the next one closes its window.
-#[test]
-fn escape_leaves_an_empty_search_and_then_closes_the_window() {
-    let mut t = NativeApp::places();
-    let info = opened(&mut t, "font.info", json!({}));
-    let pos = t.window(info, |window| {
+/// The middle of the control `name` in the OS window `id`.
+fn middle(t: &NativeApp, id: ViewportId, name: &str) -> Pos2 {
+    t.window(id, |window| {
         let tree = window.tree.as_ref().unwrap();
-        let field = tree.keys().into_iter().find(|key| tree.name_of(*key) == Some("Search all fields")).unwrap();
-        tree.bounds_of(field).unwrap().center()
-    });
+        let key = tree.keys().into_iter().find(|key| tree.name_of(*key) == Some(name)).unwrap_or_else(|| panic!("no `{name}`"));
+        tree.bounds_of(key).unwrap().center()
+    })
+}
+
+fn click(t: &mut NativeApp, id: ViewportId, pos: Pos2) {
     let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
-    t.window_frame(info, vec![Event::PointerMoved(pos), button(true)]);
-    t.window_frame(info, vec![button(false)]);
+    t.window_frame(id, vec![Event::PointerMoved(pos), button(true)]);
+    t.window_frame(id, vec![button(false)]);
     t.frames(2);
-    t.press(info, Key::Escape, Modifiers::NONE);
-    assert_eq!(t.windows(), vec![info], "the first one leaves the field");
-    t.press(info, Key::Escape, Modifiers::NONE);
-    assert!(t.windows().is_empty(), "the second one closes the window");
+}
+
+/// Windows one works beside, each with a field: Escape leaves the field and the next one closes the window. The key of
+/// the search opens it from the field, and the window waits until it closes.
+#[test]
+fn escape_and_the_key_of_the_search_in_a_field_of_a_window_beside_the_font() {
+    for (command, field) in [("font.info", "Search all fields"), ("dialog.actions", "Search Actions")] {
+        let mut t = NativeApp::places();
+        let window = opened(&mut t, command, json!({}));
+        let at = middle(&t, window, field);
+        click(&mut t, window, at);
+        t.press(window, Key::K, COMMAND);
+        let searches = |t: &mut NativeApp, on: bool| std::mem::replace(&mut t.app.places.as_mut().unwrap().search.open, on);
+        assert!(searches(&mut t, true), "{command}: the search opens");
+        assert!(t.windows().is_empty(), "{command}: nothing lies over it");
+        searches(&mut t, false);
+        t.frames(4);
+        assert_eq!(t.windows().len(), 1, "{command}: the window is back");
+
+        let window = t.windows()[0];
+        let at = middle(&t, window, field);
+        click(&mut t, window, at);
+        t.press(window, Key::Escape, Modifiers::NONE);
+        assert_eq!(t.windows().len(), 1, "{command}: the first Escape leaves the field");
+        t.press(window, Key::Escape, Modifiers::NONE);
+        assert!(t.windows().is_empty(), "{command}: the second one closes the window");
+    }
 }
 
 /// A window opens wholly on its screen: one too far out moves in, one larger than the screen gets its size.
