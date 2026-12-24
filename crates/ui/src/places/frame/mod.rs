@@ -678,13 +678,15 @@ impl Places {
     }
 
     /// Points the old window at the letter and weight one holds: commands of the menus take their targets from it.
-    /// Edit while one draws, and Glyphs, keep it there themselves.
+    /// Edit while one draws, and Glyphs, keep it there themselves; beside Edit, Glyphs takes it only for the command.
     pub fn point(&self, app: &mut GlyphCraftApp) {
         let slot = self.active();
         let Some(doc) = &self.doc else { return };
         let master = doc.weights.get(slot.focus.weight).and_then(|w| w.nearest());
         if !slot.points_itself() {
             point(app, &slot.focus.glyph, master);
+        } else if slot.place == super::glyphs::DEF.id && self.other(self.on_second) == Some(super::edit::DEF.id) {
+            super::glyphs::take_menus(app, master);
         }
     }
 
@@ -1263,14 +1265,26 @@ pub fn outside_command(app: &mut GlyphCraftApp) {
 }
 
 /// `read` with the old window at the letter and weight one holds (a macro being recorded reads the choice from it).
-/// What the places have under way goes on.
+/// What the places have under way goes on, and Edit beside the place that has the keys gets the old window back.
 pub(crate) fn at_held<R>(app: &mut GlyphCraftApp, read: impl FnOnce(&GlyphCraftApp) -> R) -> R {
     let Some(mut places) = app.places.take() else { return read(app) };
     let before = old_window(app);
     places.point(app);
-    places.old_models_due |= old_window(app) != before;
+    let now = old_window(app);
+    let moved = now != before;
+    places.old_models_due |= moved;
+    let beside = edit_beside(&places);
     app.places = Some(places);
-    read(app)
+    let out = read(app);
+    if moved && beside {
+        give_back(app, Some(now));
+    }
+    out
+}
+
+/// Whether Edit shows beside the place that has the keys, which is another one.
+fn edit_beside(places: &Places) -> bool {
+    places.active().place != super::edit::DEF.id && places.other(places.on_second) == Some(super::edit::DEF.id)
 }
 
 /// The menu rows are read without a menu that opens (`ui.menu.list`): brings them up to date with the letter and the
@@ -1288,6 +1302,38 @@ type Shown = (bool, Option<String>, Option<String>);
 
 fn old_window(app: &GlyphCraftApp) -> Shown {
     (app.view.tabs.font_view_shows(), app.view.glyph.clone(), app.view.layers.master.clone())
+}
+
+/// Commands are about to run. While Edit shows beside the place that has the keys, the old window shows Edit's letter;
+/// for the commands it shows what that other place has chosen. What it shows then, when that took a change.
+pub(crate) fn take_old_window(app: &mut GlyphCraftApp) -> Option<Shown> {
+    if !app.sent.iter().any(|msg| msg.command_id().is_some()) {
+        return None;
+    }
+    let places = app.places.take()?;
+    let before = old_window(app);
+    if edit_beside(&places) {
+        places.point(app);
+    }
+    app.places = Some(places);
+    let now = old_window(app);
+    (now != before).then_some(now)
+}
+
+/// Hands the old window back to Edit after [`take_old_window`]. When a command went elsewhere in it, Edit finds that in
+/// its next pass and goes along.
+pub(crate) fn give_back(app: &mut GlyphCraftApp, taken: Option<Shown>) {
+    if taken.is_none_or(|taken| taken != old_window(app)) {
+        return;
+    }
+    let Some(places) = app.places.take() else { return };
+    let beside = if places.on_second { Some(&places.first) } else { places.second.as_ref() };
+    if let (Some(slot), Some(doc)) = (beside, &places.doc)
+        && app.session.active().is_some_and(|d| d.id == doc.id && d.font.glyph(&slot.focus.glyph).is_some())
+    {
+        point(app, &slot.focus.glyph, doc.weights.get(slot.focus.weight).and_then(|w| w.nearest()));
+    }
+    app.places = Some(places);
 }
 
 /// Whether a letter is open to draw in: in Edit. The window with panels says so by its tabs.

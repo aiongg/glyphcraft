@@ -588,9 +588,10 @@ impl Glyphs {
     }
 
     /// Font View stands behind Glyphs, so the menus act on what is chosen here, at the held weight. `false` when a
-    /// command opened a letter: that goes to Edit.
+    /// command opened a letter: that goes to Edit. Beside Edit the old window shows Edit's letter, and Font View comes
+    /// only while commands run (`frame::take_old_window`).
     fn stand_in(&mut self, cx: &mut PlaceCx<'_>) -> bool {
-        if !cx.active {
+        if !cx.active || cx.other == Some(super::edit::DEF.id) {
             // A letter that opens there meanwhile is not one a command opened from here.
             self.showed = false;
             return true;
@@ -1437,7 +1438,7 @@ impl Place for Glyphs {
 }
 
 /// Puts Font View in front in the old window, at the master `master`: commands of the menus act on what is chosen there.
-fn take_menus(app: &mut GlyphCraftApp, master: Option<&str>) {
+pub(super) fn take_menus(app: &mut GlyphCraftApp, master: Option<&str>) {
     if !app.view.tabs.font_view_shows() {
         crate::shell::tabs::show(app, None);
     }

@@ -28,6 +28,9 @@ fn every_place_has_its_own_id_and_key() {
 fn an_open_change_shows_in_both_places_and_is_one_step() {
     let mut t = window();
     go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "n", "second": true}));
+    // As after a press there.
+    t.app.places.as_mut().unwrap().on_second = true;
+    t.frames(2);
     let before = steps(&t);
     assert_eq!(t.app.places.as_ref().unwrap().second.as_ref().unwrap().focus.glyph.as_ref(), "n");
     key(&mut t, "ArrowLeft", json!({}));

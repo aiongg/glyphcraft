@@ -622,7 +622,7 @@ fn the_pairs_looked_at_stay_with_the_font() {
     let mut t = started(font(), "n", "o");
     run(&mut t, "file.saveAs", json!({"path": path}));
     let before = steps(&t);
-    key(&mut t, "Tab", json!({}));
+    key(&mut t, "Tab", json!({"shift": true}));
     run(&mut t, "places.arrange", json!({"window": {}}));
     assert!(kept(&t, NOTE).as_str().is_some_and(|note| !note.is_empty()), "another arrangement");
     run(&mut t, "file.save", json!({}));

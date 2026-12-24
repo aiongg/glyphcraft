@@ -293,7 +293,7 @@ window the same way, and the dialog takes it as it takes the keyboard's: `Escape
 reply is `{queued, handled: true, dialog: true}`. A form dialog (`ui.dialog.inspect`) takes its own
 keys first, as below.
 While the window with places shows (`docs/ui-places.md`), every key goes to the window as the keyboard sends it,
-except in Draw, whose canvas takes the tools' keys as above: `{queued, handled: true, places: true}`.
+except in Edit while one draws, whose canvas takes the tools' keys as above: `{queued, handled: true, places: true}`.
 `ui.inspect` then has `places`: what stands where, the arrangement (`window`; `states` has for each place how it looks,
 with the texts and other work it holds), and in `passes` how long the last 600 passes took, with the newest 200 one by one
 in `newestMs`.

@@ -134,7 +134,7 @@ fn the_places_stand_under_the_menus_and_alone_on_a_mac() {
     // egui's cursor starts at minus infinity in a line from the right; the row must not count from there.
     t.right_to_left = true;
     t.frames(3);
-    assert!(rect(&mut t, "Kern").is_finite());
+    assert!(rect(&mut t, "Marks").is_finite());
 }
 
 /// What does not fit is in "…", in either direction: every menu can be reached at every width.

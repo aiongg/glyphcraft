@@ -394,6 +394,84 @@ fn a_width_and_a_multiple_of_a_side_follow_a_letter_until_a_number_is_typed() {
     hold(&mut t, "n");
     enter(&mut t, "Left side value", "50");
     assert_eq!((sides(&t, "n", 0).0, sides(&t, "o", 0).0), (50.0, 80.0));
+
+    hold(&mut t, "o");
+    enter(&mut t, "Left side value", "=n*1.2");
+    enter(&mut t, "Left side value", "60");
+    let links = links::Links::read(t.app.session.font().unwrap());
+    assert!(links.of("o", Side::Left).is_none(), "the number it came to lets it go as well");
+}
+
+/// [`font`] with keys in every weight, each a command, a letter and its key.
+fn keyed(keys: &[(&str, &str, &str)]) -> glyphcraft_engine::Session {
+    let mut s = font();
+    for id in masters(&s) {
+        for (command, glyph, key) in keys {
+            s.execute(command, &json!({"glyphs": [glyph], "layer": id, "value": key})).unwrap();
+        }
+    }
+    s
+}
+
+const LEFT: &str = "spacing.setLeftSidebearing";
+const RIGHT: &str = "spacing.setRightSidebearing";
+const WIDTH: &str = "spacing.setWidth";
+
+/// A key that one step takes away is not brought in line by a later step of the same change, nor is that of a locked
+/// letter: the engine would refuse the whole change.
+#[test]
+fn letters_whose_links_cross_change_in_one_step() {
+    let edge = |name: &str, side| (Arc::<str>::from(name), side);
+    let names = |all: [&str; 2]| all.map(Arc::<str>::from);
+    let base = |s: &glyphcraft_engine::Session| {
+        let font = s.font().unwrap().clone();
+        rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font) }
+    };
+
+    let mut s = keyed(&[(LEFT, "h", "=o"), (RIGHT, "h", "=n"), (WIDTH, "o", "=n")]);
+    let (from, light) = (base(&s), weight(&masters(&s)[0]));
+    let slide = rules::slide(&from, &Kind::Free, &light, "h", 7.0, "Space of h");
+    s.execute(&slide.id, &slide.params).unwrap();
+    assert!(base(&s).links.width("o").is_none(), "its left side moved, so it has a width of its own");
+
+    let mut s = keyed(&[(WIDTH, "o", "=H")]);
+    let from = base(&s);
+    let sides = links::hold(&from.font, &from.links, &[edge("o", Side::Right), edge("H", Side::Right)], "=n", "Space");
+    s.execute(&sides.id, &sides.params).unwrap();
+    let now = base(&s).links;
+    assert!(["o", "H"].iter().all(|name| now.of(name, Side::Right).is_some() && now.width(name).is_none()));
+
+    let mut s = keyed(&[(RIGHT, "o", "=H")]);
+    let from = base(&s);
+    let widths = links::hold_width(&from.font, &from.links, &names(["o", "H"]), "=n", "Space");
+    s.execute(&widths.id, &widths.params).unwrap();
+    let now = base(&s).links;
+    assert!(["o", "H"].iter().all(|name| now.width(name).is_some() && now.of(name, Side::Right).is_none()));
+
+    let mut s = font();
+    s.edit("lock h", |font| {
+        font.glyph_mut("h")?.info.locked = true;
+        Ok(())
+    })
+    .unwrap();
+    let (from, light) = (base(&s), weight(&masters(&s)[0]));
+    let shift = rules::shift(&from, &Kind::Free, &light, "n", Side::Left, 5.0, "Space of n");
+    s.execute(&shift.id, &shift.params).unwrap();
+}
+
+/// A right side has what a width that follows leaves it, so the two cannot follow each other round.
+#[test]
+fn a_side_and_a_width_cannot_follow_each_other() {
+    let loops = |keys: &[(&str, &str, &str)], name: &str, side: Option<Side>, to: (&str, Side)| {
+        links::Links::read(keyed(keys).font().unwrap()).loops(name, side, &(to.0.into(), to.1))
+    };
+    let wide = [(WIDTH, "o", "=n")];
+    assert!(loops(&wide, "n", Some(Side::Right), ("o", Side::Right)));
+    assert!(loops(&wide, "n", None, ("o", Side::Right)));
+    assert!(!loops(&wide, "n", Some(Side::Left), ("o", Side::Left)));
+    assert!(!loops(&wide, "H", Some(Side::Right), ("o", Side::Right)));
+    assert!(loops(&[(RIGHT, "n", "=o")], "o", None, ("n", Side::Right)));
+    assert!(!loops(&[(LEFT, "n", "=o")], "o", None, ("n", Side::Right)));
 }
 
 /// Moving the drawing inside a width that follows another one leaves the width as it is.
