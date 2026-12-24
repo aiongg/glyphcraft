@@ -13,7 +13,6 @@ use crate::shell::dock::PanelWords;
 
 pub fn show(ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
     let colors = &mut canvas.layers.color;
-    colors.place(ui, cx);
     colors.fill(ui, cx);
     // A font without colors gets its first one in Layers.
     if colors.any(ui, cx) {

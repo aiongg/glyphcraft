@@ -293,7 +293,10 @@ mod tests {
     fn made(font: &Font, recipe: &Recipe, names: &[&str]) -> (Vec<(String, String)>, Vec<(String, Why)>) {
         let names: Vec<Arc<str>> = names.iter().map(|n| Arc::from(*n)).collect();
         let out = pairs(font, None, recipe, &names);
-        (out.list.iter().map(|p| (p.from.to_string(), p.to.to_string())).collect(), out.skipped.iter().map(|left| (left.glyph.to_string(), left.why[0].0.clone())).collect())
+        (
+            out.list.iter().map(|p| (p.from.to_string(), p.to.to_string())).collect(),
+            out.skipped.iter().map(|left| (left.glyph.to_string(), left.why[0].0.clone())).collect(),
+        )
     }
 
     fn pair(from: &str, to: &str) -> (String, String) {
@@ -306,7 +309,8 @@ mod tests {
         let font = font(&[("A", Some('A')), ("a", Some('a')), ("De-cy", Some('Д')), ("de-cy", Some('д')), ("beh-ar", Some('ب')), ("one", Some('1'))]);
         let recipe = Recipe { make: Make::small_caps(), ..Recipe::default() };
         let all = ["A", "a", "de-cy", "beh-ar", "one", "gone"];
-        let left: Vec<(String, Why)> = ["gone", "beh-ar", "one"].map(String::from).into_iter().zip([Why::Missing, Why::NoCapital, Why::NoCapital]).collect();
+        let left: Vec<(String, Why)> =
+            ["gone", "beh-ar", "one"].map(String::from).into_iter().zip([Why::Missing, Why::NoCapital, Why::NoCapital]).collect();
         assert_eq!(made(&font, &recipe, &all), (vec![pair("A", "a.sc"), pair("De-cy", "de-cy.sc")], left));
     }
 
