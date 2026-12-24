@@ -583,7 +583,7 @@ fn search_opens_a_panel() {
     answers(&mut t, "undo list");
     key(&mut t, "Return", json!({}));
     t.frames(3);
-    assert!(t.app.view.panel_shows(crate::shell::dock::PanelId::Own("edit.history")));
+    assert!(t.app.places.as_ref().unwrap().dock.is_open(crate::shell::dock::PanelId::Own("edit.history")));
 }
 
 #[test]
