@@ -619,6 +619,9 @@ impl Glyphs {
             if wide(ui, words.open_line.as_str()) {
                 self.open_chosen(cx);
             }
+            if wide(ui, words.change_them.as_str()) {
+                self.change(cx);
+            }
             if wide(ui, words.make_set.as_str()) {
                 self.make_set(cx);
             }

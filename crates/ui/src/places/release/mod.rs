@@ -33,8 +33,8 @@ mod files;
 mod letters;
 mod lines;
 mod names;
-mod parts;
-mod work;
+pub mod parts;
+pub mod work;
 
 craft::ui::words! {
     /// The words of Release.

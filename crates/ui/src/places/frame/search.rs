@@ -45,6 +45,8 @@ impl Search {
 #[derive(Clone)]
 enum Goal {
     Place(&'static str),
+    /// One of the ready changes of Change.
+    Change(crate::places::change::recipe::Ready),
     Letter(std::sync::Arc<str>),
     Setup(String),
     Command(CommandRef),
@@ -92,6 +94,15 @@ fn answers(ui: &Ui, places: &Places, app: &GlyphCraftApp, words: &SearchWords) -
     }
     if text.is_empty() {
         return out.into_iter().map(|(_, a)| a).collect();
+    }
+    if places.doc.is_some() {
+        let names = Env::of(ui).words::<crate::places::change::ChangeWords>();
+        for ready in crate::places::change::recipe::Ready::all() {
+            let title = ready.title(&names);
+            if let Some(r) = rank(title, &text) {
+                out.push((r, Answer { words: title.to_string(), end: names.title.as_str().into(), goal: Goal::Change(ready) }));
+            }
+        }
     }
     if let Some(doc) = &places.doc {
         for i in doc.order.search(raw, EACH) {
@@ -189,6 +200,7 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         let second = places.on_second && places.second.is_some();
         match goal {
             Goal::Place(id) => places.go(app, second, id, &Value::Null),
+            Goal::Change(ready) => places.go(app, second, crate::places::change::DEF.id, &json!({ "ready": ready.id() })),
             Goal::Letter(name) => {
                 let place = places.active().place;
                 places.go(app, second, place, &json!({ "glyph": &*name }));
