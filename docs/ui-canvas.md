@@ -7,8 +7,9 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **A canvas is a stack of texts** from top to bottom. They never overlap. A text has lines (Return), a size, a line
   spacing (1 is the font's ascender to descender), a weight, height lines on or off, features, a language and a direction. A line can
   have a weight and features of its own (`Own`): "every weight", "without and with".
-- **One letter is held** (`Canvas::held`), by what was typed (`Spot`), so it stays the same through edits and layout. It is
-  the letter open for drawing, the one Space moves, and Kern's gap is the one before it as one reads (`Line::gap_of`).
+- **One letter is held** (`Canvas::held`), by what was typed (`Spot`), so it stays the same through edits and layout, also
+  when its character goes to another glyph or to none. It is the letter open for drawing, the one Space moves, and Kern's
+  gap is the one before it as one reads (`Line::gap_of`).
   `cx.focus` follows: its name, and the weight of its line. After Escape no letter is held (`Canvas::let_go`) until one is
   pressed or asked for.
 - **A weight pressed in the row** goes to the text of the held letter. If its line has a weight of its own, the line of the
@@ -199,16 +200,22 @@ keeps the held letter, so the rows stay where they are while one tries several. 
 texts in the font and asks only for the rows in view. Auto Kern on a list of pairs from a file and
 lists of phrases are in Pairs & Phrases, under Window › More.
 
-**Kerning** (`edit/kern/panel.rs`) has three tabs. Its content is the Kerning tool's, whatever tool is on.
+**Kerning** (`edit/kern/panel.rs`) has three tabs. Its content is the Kerning tool's, whatever tool is on. `window.kerning`
+brings it in front, from any place.
 
 - *Pairs* (`list.rs`): a search, which pairs and their order, and each pair with a field for its value and a check. The
   check is a mark one sets and takes away; a pair one leaves for another gets it too. A value typed or dragged at one of
-  several chosen pairs goes to all of them.
+  several chosen pairs goes to all of them. A right click also renames the group a pair has its kerning from, everywhere
+  or for this pair alone. The menu of the panel has what works on the whole kerning (`tidy.rs`).
 - *Groups* (`group/`): the glyphs without a group and the groups of a side of the glyphs, found by any member, and under
   them the glyphs of the chosen one. G brings it in front while Kerning is on. The large view (`group/large.rs`) lies over
   the canvas and has the same glyphs in a grid, with those of other groups whose side looks the same; the list beside it is
   the panel's. While it is open it has the keys (`Edit::large_groups`). Glyphs are dragged from both onto a row of the
   list, with their accented forms unless Alt is held. What becomes of their kerning is in `groups.rs` (`moved`).
+  *Overlay* draws the members over each other at the side they share, red where one differs by more than groups from
+  shapes allow, and *Pairs* has what the group is kerned with, its exceptions, and a field for every value.
+  Delete Group, Join Groups and Groups from Shapes are dialogs (`Kern::group_dialogs`). Each asks the engine what would
+  become of the font (`apply: false`) and changes nothing before its button is pressed.
 - *Collisions* (`sheet.rs`) draws the pairs that get the kerning of the held pair, the closest first and those that touch in
   red. Two letters whose groups are kerned well can still collide when one has an accent; this is where one sees it. A
   press holds the pair with Kerning on, and Properties makes an exception of it. A brings the tab in front. Of large groups

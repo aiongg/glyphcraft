@@ -843,6 +843,16 @@ impl Candidate {
     }
 }
 
+/// How far two rows differ: `a` with whether it lies in the core of the band, and `b`. `None` where nothing is compared:
+/// neither has ink, or only one has outside of the core.
+fn row_difference((a, core): (Option<f64>, bool), b: Option<f64>, depth: f64) -> Option<f64> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some((x - y).abs()),
+        (None, None) => None,
+        _ => core.then_some(depth),
+    }
+}
+
 /// The difference between two candidates: the root mean square of their depth differences,
 /// the largest over the masters.
 fn difference(a: &Candidate, b: &Candidate, depths: &[f64]) -> f64 {
@@ -850,13 +860,7 @@ fn difference(a: &Candidate, b: &Candidate, depths: &[f64]) -> f64 {
     for ((ra, rb), depth) in a.rows.iter().zip(&b.rows).zip(depths) {
         let mut sum = 0.0;
         let mut n = 0usize;
-        for ((da, core), (db, _)) in ra.iter().zip(rb) {
-            let d = match (da, db) {
-                (Some(x), Some(y)) => (x - y).abs(),
-                (None, None) => continue,
-                _ if *core => *depth,
-                _ => continue,
-            };
+        for d in ra.iter().zip(rb).filter_map(|(a, (b, _))| row_difference(*a, *b, *depth)) {
             sum += d * d;
             n += 1;
         }
