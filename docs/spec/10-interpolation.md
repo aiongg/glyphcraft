@@ -187,7 +187,8 @@ pair the wrong points.
   instead.
 
 `interpolation.checkCompatibility` returns the same verdicts as data, with the first mismatch per
-layer pair.
+layer pair. With `startPoints` it also gives the paths that begin at another node than their
+counterpart, as `check.variations.wrongStartPoint` finds them; such a glyph is compatible.
 
 ### 5.3 Fixes
 

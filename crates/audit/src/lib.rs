@@ -41,7 +41,7 @@ use glyphcraft_geom::{Point, Rect};
 use glyphcraft_model::{Font, Glyph, Layer, Master, NodeKind, Shape};
 use serde::Serialize;
 
-pub use checks::compat::{ComparedMaster, MAX_COMPAT_MASTERS, compared_masters, master_graph, structural_report};
+pub use checks::compat::{ComparedMaster, MAX_COMPAT_MASTERS, StartPoint, compared_masters, master_graph, start_points, structural_report};
 pub use context::{BinaryCtx, FamilyCtx, FontFile, GlyphCtx, SourceCtx, SourceMap};
 pub use registry::{CHECKS, more_fixes};
 pub use scope::{CheckGroup, CheckScope, Precondition};
