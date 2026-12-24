@@ -1,12 +1,15 @@
 //! What is held, changed in Properties the way a person does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use craft::behavior::kurbo::Point;
+use egui::PointerButton;
 use glyphcraft_engine::components::expressions::anchor_expressions;
-use glyphcraft_model::{Layer, Path, Shape};
+use glyphcraft_model::{Alignment, Layer, Path, Shape};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
-use crate::places::testing::{go, key, masters, reveal, started, steps};
+use crate::canvas::camera::Camera;
+use crate::places::testing::{drag, found, go, key, masters, reveal, started, steps};
 use crate::testing::TestApp;
 
 /// Edit at n, a box from (50, 0) to (450, 500) in both weights, in a window high enough for the whole of Properties.
@@ -219,6 +222,75 @@ fn a_part_is_scaled_and_reset() {
     assert_eq!(form(&t, 0), plain);
 }
 
+/// A letter `name` built of `parts` in both weights, open in Edit.
+fn built(t: &mut TestApp, name: &str, parts: &[&str]) {
+    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": name}}));
+    for part in parts {
+        t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": name, "component": part, "allMasters": true}}));
+    }
+    go(t, json!({"place": "edit", "glyph": name}));
+    t.frames(6);
+}
+
+/// Where a part of a letter stands at each weight, and whether it is placed by hand.
+fn placed(t: &TestApp, glyph: &str, part: usize) -> [((f64, f64), bool); 2] {
+    let font = t.app.session.font().unwrap();
+    [0, 1].map(|w| {
+        let Shape::Component(c) = &font.glyph(glyph).unwrap().layer(&font.masters[w].id).unwrap().shapes[part] else { panic!("no part") };
+        let k = c.affine().as_coeffs();
+        ((k[4], k[5]), c.info.alignment == Alignment::Disabled)
+    })
+}
+
+/// Drags what stands at (x, y) of the open letter to the right and up.
+fn drag_from(t: &mut TestApp, x: f64, y: f64) {
+    let top = t.app.models.canvas.glyph.as_ref().unwrap().ascender;
+    let from = Camera::new(t.app.view.canvas, top).to_screen(Point::new(x, y));
+    drag(t, PointerButton::Primary, from, from + egui::vec2(40.0, -30.0));
+}
+
+/// The part that is dragged moves in its weight, as one step; the chain says where weights differ and brings them together.
+#[test]
+fn a_part_beside_another_is_freed_by_a_drag() {
+    let mut t = edit();
+    built(&mut t, "pair", &["n", "o"]);
+    let (before, was) = (steps(&t), placed(&t, "pair", 1));
+    drag_from(&mut t, 700.0, 400.0);
+    let now = placed(&t, "pair", 1);
+    assert!(now[0].1 && now[0].0.0 > was[0].0.0 && now[0].0.1 > was[0].0.1, "{was:?} {now:?}");
+    assert_eq!((now[1], steps(&t)), (was[1], before + 1));
+
+    tap(&mut t, "Placed by hand in Regular, for you in the others. Press to have it placed for you in all.");
+    assert_eq!((placed(&t, "pair", 1), steps(&t)), (was, before + 2));
+    tap(&mut t, "Placed for you. Press to move it by hand.");
+    assert_eq!(placed(&t, "pair", 1).map(|p| p.1), [true, true]);
+}
+
+/// A mark stays where its mark place holds it, and the pointer says so, with a way out.
+#[test]
+fn a_part_held_by_a_mark_place_says_so_when_it_is_dragged() {
+    let mut t = edit();
+    both(&mut t, "anchor.add", json!({"name": "top", "x": 200, "y": 500}));
+    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "sign"}}));
+    for master in masters(&t.app.session) {
+        let rect = json!({"glyph": "sign", "layer": master, "x": 150, "y": 520, "width": 100, "height": 80});
+        t.ok("engine.execute", json!({"command": "path.addRectangle", "params": rect}));
+        let anchor = json!({"glyph": "sign", "layer": master, "name": "_top", "x": 200, "y": 520});
+        t.ok("engine.execute", json!({"command": "anchor.add", "params": anchor}));
+    }
+    built(&mut t, "signed", &["n", "sign"]);
+    let (before, was) = (steps(&t), placed(&t, "signed", 1));
+    assert_eq!(was.map(|p| p.0), [(0.0, -20.0); 2]);
+    drag_from(&mut t, 175.0, 560.0);
+    assert_eq!((placed(&t, "signed", 1), steps(&t)), (was, before));
+    assert!(found(&mut t, "Held by top.").is_some());
+    crate::places::testing::press(&mut t, "Move it freely");
+    assert_eq!((placed(&t, "signed", 1).map(|p| p.1), steps(&t)), ([true, true], before + 1));
+    assert!(found(&mut t, "Held by top.").is_none());
+    drag_from(&mut t, 175.0, 560.0);
+    assert_ne!(placed(&t, "signed", 1)[0].0, was[0].0);
+}
+
 /// Another part in its place, and none, in both weights, as a new part comes into both.
 #[test]
 fn a_part_is_changed_and_deleted_in_both_weights() {
@@ -266,7 +338,7 @@ fn a_mark_place_is_renamed_in_both_weights_and_follows_a_formula() {
 fn what_is_cut_out_is_a_hole_wherever_the_letter_shows() {
     use std::rc::Rc;
 
-    use craft::behavior::kurbo::{Point, Shape as _};
+    use craft::behavior::kurbo::Shape as _;
 
     use crate::places::shared::store::View;
 
@@ -292,7 +364,7 @@ fn what_is_cut_out_is_a_hole_wherever_the_letter_shows() {
 fn a_letter_of_one_line_shows_its_thickness_wherever_it_stands() {
     use std::rc::Rc;
 
-    use craft::behavior::kurbo::{Point, Shape as _};
+    use craft::behavior::kurbo::Shape as _;
 
     use crate::places::edit::layers::behind::Behind;
     use crate::places::shared::store::{Drawn, View};
@@ -350,8 +422,8 @@ fn handles_are_not_counted_as_points() {
     let count = layer(&t, 0).path(1).unwrap().nodes.len();
     assert_eq!(count, 12);
     hold(&mut t, (0..count).map(|n| Item::Point(1, n)));
-    assert!(crate::places::testing::found(&mut t, "4 points").is_some());
-    assert!(crate::places::testing::found(&mut t, "12 points").is_none());
+    assert!(found(&mut t, "4 points").is_some());
+    assert!(found(&mut t, "12 points").is_none());
 }
 
 /// One point has the sections that three have, no box of the window with panels.

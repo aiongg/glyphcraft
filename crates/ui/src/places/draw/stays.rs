@@ -1,0 +1,125 @@
+//! What a drag cannot move says why, at the pointer: a part that a mark place holds, or that is alone in its letter. A
+//! button there lets go of it in every weight.
+
+use std::sync::Arc;
+
+use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::Env;
+use egui::{Area, Frame, Key, Margin, Order, Pos2, Rect, Ui, vec2};
+use glyphcraft_engine::components::align::{Standing, standing};
+use glyphcraft_model::{Font, Glyph, Layer, Shape};
+use glyphcraft_tools::Item;
+use serde_json::{Value, json};
+
+use super::{Draw, DrawWords, bar};
+use crate::app::GlyphCraftApp;
+use crate::canvas::tools::{Over, active_layer};
+use crate::places::tokens::{Look, font, gap, size};
+use crate::places::{PlaceCx, kit};
+
+/// A part that did not move.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stays {
+    letter: Arc<str>,
+    /// The id of the drawing, and the part's place among its shapes.
+    layer: String,
+    shape: usize,
+    /// The mark place that holds it; `None` for a part alone in its letter.
+    by: Option<String>,
+    at: Pos2,
+}
+
+/// The one shape that is held, when nothing else is.
+fn only(app: &GlyphCraftApp) -> Option<usize> {
+    match app.tools.selection.items().as_slice() {
+        [Item::Shape(shape)] => Some(*shape),
+        _ => None,
+    }
+}
+
+/// What keeps the unlocked part `shape` of `layer` where it is: the name of a mark place, or that it is alone.
+fn keeper(font: &Font, glyph: &Glyph, layer: &Layer, shape: usize) -> Option<Option<String>> {
+    if !matches!(layer.shapes.get(shape), Some(Shape::Component(part)) if !part.info.locked) {
+        return None;
+    }
+    match standing(font, glyph, layer).ok()?.into_iter().find(|(i, _)| *i == shape)?.1 {
+        Standing::Held(name) => Some(Some(name)),
+        Standing::Alone => Some(None),
+        Standing::Beside => None,
+    }
+}
+
+impl Draw {
+    /// A drag that began on a part at `at` and does not move it: remembers why.
+    pub(super) fn tell_part(&mut self, at: Pos2, cx: &mut PlaceCx<'_>) {
+        let letter = Arc::clone(&cx.focus.glyph);
+        let app = cx.old_window();
+        if app.tools.over != Over::Thing || app.tools.changes() || app.view.edit_background || !bar::selects(app.view.tool) {
+            return;
+        }
+        let Some(shape) = only(app) else { return };
+        let Ok(font) = app.session.font() else { return };
+        let Some((glyph, layer)) = font.glyph(&letter).zip(active_layer(font, &app.view)) else { return };
+        if glyph.info.locked {
+            return;
+        }
+        self.stays = keeper(font, glyph, layer, shape).map(|by| Stays { letter, layer: layer.id.clone(), shape, by, at });
+    }
+
+    /// Shows why a part did not move until something else is held or pressed. Returns whether the pointer is on it.
+    pub(super) fn part_stays(&mut self, ui: &Ui, room: Rect, cx: &mut PlaceCx<'_>) -> bool {
+        let Some(stays) = self.stays.clone() else { return false };
+        let app = cx.old_window();
+        let same = only(app) == Some(stays.shape)
+            && app.session.font().is_ok_and(|font| active_layer(font, &app.view).is_some_and(|layer| layer.id == stays.layer))
+            && *cx.focus.glyph == *stays.letter;
+        if !same || ui.input(|i| i.key_pressed(Key::Escape)) {
+            self.stays = None;
+            return false;
+        }
+        let (look, words) = (Look::of(ui), Env::of(ui).words::<DrawWords>());
+        let why = match &stays.by {
+            Some(name) => words.held_by.as_str().replace("{name}", name),
+            None => words.placed.as_str().to_string(),
+        };
+        let area = Area::new(cx.slot.with("part stays")).order(Order::Foreground).fixed_pos(stays.at + vec2(gap::M, gap::M)).constrain_to(room);
+        let shown = area.show(ui.ctx(), |ui| {
+            let frame = Frame::new().fill(look.paper).stroke(look.control_edge(false)).corner_radius(look.radius_menu).inner_margin(Margin::same(8));
+            frame
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(gap::S, 0.0);
+                        ui.label(egui::RichText::new(&why).font(font(size::TEXT)).color(look.text));
+                        kit::button(ui, words.move_freely.as_str(), false, true).clicked()
+                    })
+                    .inner
+                })
+                .inner
+        });
+        let on_it = ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| shown.response.rect.contains(p));
+        if shown.inner {
+            self.stays = None;
+            let steps = freeing(cx, &stays);
+            cx.edit(CommandRef::with_params("command.batch", json!({ "label": words.move_freely.as_str(), "steps": steps })));
+        } else if !on_it && ui.input(|i| i.pointer.any_pressed()) {
+            self.stays = None;
+        }
+        on_it
+    }
+}
+
+/// The steps that take the part out of automatic placing: in every weight from the drawing of one, else in its drawing.
+fn freeing(cx: &PlaceCx<'_>, stays: &Stays) -> Vec<Value> {
+    let font = &cx.view.doc.font;
+    let Some(glyph) = font.glyph(&stays.letter) else { return Vec::new() };
+    let Some(here) = glyph.layers.iter().find(|l| l.id == stays.layer) else { return Vec::new() };
+    let base = |layer: &Layer| if let Some(Shape::Component(part)) = layer.shapes.get(stays.shape) { Some(part.glyph.clone()) } else { None };
+    let name = base(here);
+    let every = here.is_master_layer();
+    let layers = glyph.layers.iter().filter(|l| l.id == here.id || (every && l.is_master_layer() && base(l) == name));
+    let step = |layer: &Layer| {
+        let params = json!({ "glyph": glyph.name, "layer": layer.id, "components": [stays.shape] });
+        json!({ "command": "component.disableAutomaticAlignment", "params": params })
+    };
+    layers.map(step).collect()
+}

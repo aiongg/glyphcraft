@@ -815,6 +815,77 @@ fn locked_and_fully_aligned_components_are_not_dragged() {
     assert!(drag_component(&scene).iter().any(|a| matches!(a, Action::Preview { invocation } if invocation.id == "selection.move")));
 }
 
+/// What a drag of the component in front at (250, 50) asks for, as (command, its components or shapes) of the last preview.
+fn asked_by_drag(font: &Font, tool: &mut SelectTool, selected: &[usize], to: (f64, f64)) -> (Vec<Value>, Option<Action>) {
+    let scene = Scene::from_font(font, "A", None).unwrap();
+    let selection = Selection::from_items(selected.iter().map(|i| Item::Shape(*i)));
+    let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings: ToolSettings::default() };
+    let mut actions = Vec::new();
+    for e in [ev(Down, 250.0, 50.0, NONE), ev(Drag, 280.0, 90.0, Modifiers::CTRL), ev(Up, to.0, to.1, Modifiers::CTRL)] {
+        actions.extend(tool.pointer(&cx, &e).actions);
+    }
+    let steps = actions.iter().rev().find_map(|a| match a {
+        Action::Preview { invocation } => Some(invocation.params["steps"].as_array().unwrap().clone()),
+        _ => None,
+    });
+    (steps.unwrap_or_default(), actions.pop())
+}
+
+/// `components.autoAlignedCannotMove`: a drag frees what only stands beside the others and moves it; a mark goes on
+/// following its anchor.
+#[test]
+fn a_component_beside_others_is_freed_by_a_drag() {
+    let mut font = Font::new("Test");
+    let square = |font: &mut Font, name: &str, width: f64, anchor: (&str, f64, f64)| {
+        let glyph = font.glyph_mut(name).unwrap();
+        let layer = glyph.layer_mut("m01").unwrap();
+        layer.width = width;
+        layer.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
+        layer.anchors.push(Anchor::new(anchor.0, anchor.1, anchor.2));
+    };
+    square(&mut font, "B", 200.0, ("top", 50.0, 100.0));
+    square(&mut font, "C", 0.0, ("_top", 50.0, 0.0));
+    let layer = font.glyph_mut("A").unwrap().layer_mut("m01").unwrap();
+    for (name, x, y) in [("B", 0.0, 0.0), ("B", 200.0, 0.0), ("C", 200.0, 100.0)] {
+        layer.shapes.push(Shape::Component(Component::new(name, x, y)));
+    }
+
+    let (steps, last) = asked_by_drag(&font, &mut SelectTool::default(), &[], (260.0, 70.0));
+    assert_eq!(steps.len(), 2, "{steps:?}");
+    assert_eq!(steps[0]["command"], "component.disableAutomaticAlignment");
+    assert_eq!((&steps[0]["params"]["layer"], &steps[0]["params"]["components"]), (&json!("m01"), &json!([1])));
+    assert_eq!(steps[1]["command"], "selection.move");
+    assert_eq!((steps[1]["params"]["dx"].as_f64(), steps[1]["params"]["dy"].as_f64()), (Some(10.0), Some(20.0)));
+    assert!(matches!(last, Some(Action::Commit)));
+
+    // With its mark held too the mark is left out: it follows.
+    let (steps, _) = asked_by_drag(&font, &mut SelectTool::default(), &[1, 2], (260.0, 70.0));
+    assert_eq!((&steps[0]["params"]["components"], &steps[1]["params"]["shapes"]), (&json!([1]), &json!([1])));
+
+    // Back where it began nothing is freed.
+    let (_, last) = asked_by_drag(&font, &mut SelectTool::default(), &[], (250.0, 50.0));
+    assert!(matches!(last, Some(Action::Cancel)));
+
+    // The mark itself stays.
+    let scene = Scene::from_font(&font, "A", None).unwrap();
+    let selection = Selection::new();
+    let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings: ToolSettings::default() };
+    let mut tool = SelectTool::default();
+    for e in [ev(Down, 250.0, 150.0, NONE), ev(Drag, 280.0, 190.0, Modifiers::CTRL), ev(Up, 280.0, 190.0, Modifiers::CTRL)] {
+        assert!(tool.pointer(&cx, &e).actions.iter().all(|a| matches!(a, Action::Select { .. })));
+    }
+
+    // The tool for every weight frees it in every weight.
+    let glyph = font.glyph_mut("A").unwrap();
+    let mut other = glyph.layers[0].clone();
+    (other.id, other.master) = ("m02".into(), "m02".into());
+    glyph.layers.push(other);
+    let (steps, _) = asked_by_drag(&font, &mut SelectTool::all_layers(), &[], (260.0, 70.0));
+    let layers: Vec<&Value> = steps.iter().map(|s| &s["params"]["layer"]).collect();
+    assert_eq!(layers, ["m01", "m02", "m01"]);
+    assert_eq!(steps[2]["params"]["matchLayers"], json!(true));
+}
+
 #[test]
 fn selection_helpers_follow_the_rows() {
     let layer = test_layer();

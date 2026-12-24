@@ -110,7 +110,15 @@ craft::ui::words! {
         right_width: "glyphcraftHeld.rightWidth" = "Right of point";
         even_width: "glyphcraftHeld.evenWidth" = "Same as line";
         /// A part.
-        follows: "glyphcraftHeld.follows" = "Follow mark places";
+        for_you: "glyphcraftHeld.forYou" = "Placed for you. Press to move it by hand.";
+        by_hand: "glyphcraftHeld.byHand" = "Placed by hand. Press to have it placed for you.";
+        /// Of several parts, or in several weights: `{names}` are the weights that differ from the rest.
+        some_for_you: "glyphcraftHeld.someForYou" = "Some of them are placed for you. Press to have all placed for you.";
+        by_hand_in: "glyphcraftHeld.byHandIn" = "Placed by hand in {names}, for you in the others. Press to have it placed for you in all.";
+        for_you_in: "glyphcraftHeld.forYouIn" = "Placed for you in {names}, by hand in the others. Press to have it placed for you in all.";
+        /// The steps in the history.
+        place_by_hand: "glyphcraftHeld.placeByHand" = "Place by hand";
+        place_for_you: "glyphcraftHeld.placeForYou" = "Place automatically";
         lock: "glyphcraftHeld.lock" = "Lock";
         reset: "glyphcraftHeld.reset" = "Reset";
         scale_across: "glyphcraftHeld.scaleAcross" = "Width %";
@@ -297,6 +305,11 @@ fn choice<T: craft::behavior::Value>(ui: &mut Ui, name: &str, now: Option<&T>, c
 
 /// A button of a row of signs. `on` is `None` for one that does something, and whether it is on for a state.
 fn sign(ui: &mut Ui, icon: Icon, name: &str, on: Option<bool>, enabled: bool) -> bool {
+    sign_of(ui, icon, name, (on, false), enabled)
+}
+
+/// [`sign`]; `half` for a state that is on for some of what it says.
+fn sign_of(ui: &mut Ui, icon: Icon, name: &str, (on, half): (Option<bool>, bool), enabled: bool) -> bool {
     let rect = ui.allocate_space(vec2(SIGN, size::control())).1;
     let id = ui.scope_id().with(("sign", name));
     let look = Look::of(ui);
@@ -308,8 +321,11 @@ fn sign(ui: &mut Ui, icon: Icon, name: &str, on: Option<bool>, enabled: bool) ->
     if lit || (enabled && response.hovered()) {
         ui.painter().rect_filled(rect, look.radius, if lit { look.soft } else { look.hover });
     }
+    if half {
+        ui.painter().rect_filled(Rect::from_min_max(rect.center_top(), rect.max), look.radius, look.soft);
+    }
     focus_ring(ui, &response, rect, look);
-    let colour = if lit { look.hold } else { look.icon };
+    let colour = if lit || half { look.hold } else { look.icon };
     icon::paint(ui.painter(), rect, icon, size::icon(), if enabled || lit { colour } else { colour.gamma_multiply(0.35) });
     response.on_hover_text(name).clicked() && enabled
 }
