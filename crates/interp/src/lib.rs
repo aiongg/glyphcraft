@@ -14,6 +14,7 @@
 //! | [`sources`] | M9.3 | a glyph's master, intermediate and alternate layers with their locations |
 //! | [`places`] | UI.20 | the copied layers and new masters that stand where a glyph has a source already |
 //! | [`compat`] | M9.3 | the compatibility check and its scope |
+//! | [`missing`] | GL-1.585 | the styles a glyph has no picture for, and the nearest master |
 //! | [`astray`] | UI.35 | paths that join and run opposite ways, or begin elsewhere and fold in between |
 //! | [`repair`] | P12.cli.9 | lines made curves where the other sources of a glyph have curves |
 //! | [`compat_view`] | H3.q.2 | the Master Compatibility view as data: placed layers, segment states, joining lines |
@@ -44,6 +45,7 @@ pub mod instance;
 pub mod kern_groups;
 pub mod labels;
 pub mod mapping;
+pub mod missing;
 pub mod overlay;
 pub mod params;
 pub mod places;
