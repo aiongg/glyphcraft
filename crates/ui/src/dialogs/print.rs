@@ -11,6 +11,7 @@
 //! |---|---|
 //! | Layout, Style, Paper | `{layout}`, `{master}` or `{instance}`, `{paper}` |
 //! | Landscape, Page Titles | `{landscape}`, `{header}` |
+//! | Color, when the font has colors | `{color}` |
 //! | Selected Glyphs Only | `{glyphs: "selected"}` or `{glyphs: "all"}` |
 //! | Text, Point Size | `{text}`, `{pointSize}` |
 //! | Save as PDF… | `{saveAs: true}`: the window asks for the file |
@@ -35,6 +36,8 @@ use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::text::{NumberField, TextField};
 use egui::{Color32, ColorImage, Pos2, Rect, Sense, TextureOptions, Ui, Vec2};
 use glyphcraft_engine::cmd::proof::{self, KeptBuild};
+use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
+use glyphcraft_engine::color_drawing::master_color;
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
@@ -59,6 +62,7 @@ craft::ui::words! {
         a3: "glyphcraftPrint.a3" = "A3";
         landscape: "glyphcraftPrint.landscape" = "Landscape";
         header: "glyphcraftPrint.header" = "Page Titles";
+        color: "glyphcraftPrint.color" = "Color";
         selected_only: "glyphcraftPrint.selectedOnly" = "Selected Glyphs Only";
         text: "glyphcraftPrint.text" = "Text";
         point_size: "glyphcraftPrint.pointSize" = "Point Size";
@@ -110,7 +114,7 @@ const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "Print…",
     menu: &["File"],
     shortcut: None,
-    params: "{layout?: \"fontChart\"|\"glyphPerPage\"|\"glyphWaterfall\"|\"sampleText\" (default fontChart), glyphs?: [name]|\"selected\"|\"all\" (the Font View selection or every glyph; default every glyph for the chart and the sample text, else the selection), text?: string (the waterfall's and the sample's text; without it the glyphs' characters, else the proof's own sample), pointSize?: number (4 to 720, the sample text's size, default 24), runs?: [{text, size, features?: [tag, or -tag for off]}] (the sample text as runs of their own size, in place of text and pointSize; at most 256, dropped by a later layout or text), master?: id|name, instance?: name (default the default master), paper?: \"letter\"|\"a4\"|\"a3\", landscape?: bool, header?: bool (a title on each page, default true), output?: path, saveAs?: bool, close?: bool} opens the Print dialog on the active font's proof pages (font.proof with document), or changes the open dialog; what is left out stays as it was. output writes the pages as a PDF file instead; saveAs asks for that file in the window; close closes the dialog. The pages are made in the background: ui.inspect reports the dialog under `print`: {open, layout, glyphs, making (true until the pages are the ones asked for), pages, font, error}",
+    params: "{layout?: \"fontChart\"|\"glyphPerPage\"|\"glyphWaterfall\"|\"sampleText\" (default fontChart), glyphs?: [name]|\"selected\"|\"all\" (the Font View selection or every glyph; default every glyph for the chart and the sample text, else the selection), text?: string (the waterfall's and the sample's text; without it the glyphs' characters, else the proof's own sample), pointSize?: number (4 to 720, the sample text's size, default 24), runs?: [{text, size, features?: [tag, or -tag for off]}] (the sample text as runs of their own size, in place of text and pointSize; at most 256, dropped by a later layout or text), master?: id|name, instance?: name (default the default master), paper?: \"letter\"|\"a4\"|\"a3\", landscape?: bool, header?: bool (a title on each page, default true), color?: bool (letters with color layers in their colors, default true; one glyph per page stays an outline), output?: path, saveAs?: bool, close?: bool} opens the Print dialog on the active font's proof pages (font.proof with document), or changes the open dialog; what is left out stays as it was. output writes the pages as a PDF file instead; saveAs asks for that file in the window; close closes the dialog. The pages are made in the background: ui.inspect reports the dialog under `print`: {open, layout, glyphs, making (true until the pages are the ones asked for), pages, font, error}",
 }];
 
 /// What the pages show.
@@ -234,6 +238,8 @@ pub struct Setup {
     pub paper: Paper,
     pub landscape: bool,
     pub header: bool,
+    /// Letters with colors are printed in them.
+    pub color: bool,
 }
 
 /// A part of the sample text, as `font.proof` takes it in `runs`.
@@ -274,6 +280,7 @@ impl Default for Setup {
             paper: Paper::default(),
             landscape: false,
             header: true,
+            color: true,
         }
     }
 }
@@ -355,6 +362,9 @@ impl Setup {
         if let Some(on) = flag(params, "header")? {
             self.header = on;
         }
+        if let Some(on) = flag(params, "color")? {
+            self.color = on;
+        }
         Ok(())
     }
 
@@ -368,6 +378,7 @@ impl Setup {
         p.insert("format".into(), json!("pdf"));
         p.insert("pageSize".into(), json!(page));
         p.insert("header".into(), json!(self.header));
+        p.insert("color".into(), json!(self.color));
         match &self.style {
             Style::Default => {}
             Style::Master(m) => _ = p.insert("master".into(), json!(m)),
@@ -432,6 +443,8 @@ pub struct PrintState {
     making: Option<Landing>,
     /// What the job makes is no longer what the dialog asks for.
     again: bool,
+    /// The font has something to print in color.
+    colors: bool,
 }
 
 /// Where a job leaves the pages and the compiled font they show.
@@ -440,9 +453,16 @@ type Landing = Arc<Mutex<Option<(Result<Pages, String>, KeptBuild)>>>;
 /// How often a frame looks for finished pages.
 const POLL: std::time::Duration = std::time::Duration::from_millis(30);
 
+/// Whether a letter of `font` has color layers, or its masters have colors to be layered in.
+fn has_colors(font: &Font) -> bool {
+    font.glyphs.iter().any(|glyph| glyph_color(glyph) != GlyphColor::None) || font.masters.iter().any(|m| master_color(m, false).is_some())
+}
+
 /// Makes the pages of the dialog's setup in the background, now or when those under way have landed. What they cannot
 /// be made of is an error now.
 fn make_pages(app: &mut GlyphCraftApp) -> Result<(), String> {
+    let colors = app.session.font().is_ok_and(has_colors);
+    app.printing.colors = colors;
     if app.printing.making.is_some() {
         app.printing.again = true;
         return Ok(());
@@ -543,8 +563,9 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let selected: Vec<String> = app.view.font_view.selected.iter().take(MAX_GLYPHS).cloned().collect();
     let mut setup = app.printing.setup.clone();
     if !app.printing.open {
-        // A new dialog shows the glyphs its layout prefers, of the document now active, in its default style.
+        // A new dialog shows the glyphs its layout prefers, of the document now active, in its default style and in color.
         setup.style = Style::default();
+        setup.color = true;
         setup.runs.clear();
         setup.glyphs = if setup.layout.prefers_selection() { selected.clone() } else { Vec::new() };
     }
@@ -604,6 +625,8 @@ pub struct PrintModel {
     pub error: Option<String>,
     /// Pages are made that are not shown yet.
     pub making: bool,
+    /// The font has something to print in color.
+    pub colors: bool,
     generation: u64,
 }
 
@@ -624,6 +647,7 @@ impl PrintModel {
             pages: st.pages.clone(),
             error: st.error.clone(),
             making: st.making.is_some(),
+            colors: st.colors,
             generation: st.generation,
         })
     }
@@ -752,7 +776,9 @@ pub fn setup_view(ui: &mut Ui, m: &PrintModel, sent: &mut Vec<Msg>) {
     if let Some(paper) = picked.flatten().filter(|p| *p != setup.paper) {
         sent.push(post(json!({"paper": paper.name()})));
     }
-    for (label, on, key) in [(&words.landscape, setup.landscape, "landscape"), (&words.header, setup.header, "header")] {
+    // An outline page shows how a letter is drawn, not its colors.
+    let color = (m.colors && setup.layout != PageLayout::GlyphPerPage).then_some((&words.color, setup.color, "color"));
+    for (label, on, key) in [(&words.landscape, setup.landscape, "landscape"), (&words.header, setup.header, "header")].into_iter().chain(color) {
         let out = Checkbox::new(Bind::given(on)).label(label.clone()).id_salt(("glyphcraftPrint", key)).show(ui);
         if let Some(next) = out.events.committed().copied().filter(|next| *next != on) {
             let mut p = Map::new();
