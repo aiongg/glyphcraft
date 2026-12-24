@@ -1,7 +1,7 @@
 //! The letters after the change, before anything changed: worked out some at a time on threads of their own, the ones on
 //! the paper first.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -42,6 +42,8 @@ type Found = Vec<(Arc<str>, Seen)>;
 pub struct Looks {
     key: Option<Key>,
     seen: HashMap<Arc<str>, Rc<Seen>>,
+    /// The letters asked for, also those nothing came of: none is asked for twice.
+    asked: HashSet<Arc<str>>,
     /// The pictures of the question before, which stand until the new ones come.
     old: HashMap<Arc<str>, Rc<Seen>>,
     job: Option<(Key, Running<Result<Found, String>>)>,
@@ -83,6 +85,7 @@ impl Looks {
             let same = self.key.as_ref().is_some_and(|k| k.doc == key.doc);
             self.old = if same { std::mem::take(&mut self.seen) } else { HashMap::new() };
             self.seen.clear();
+            self.asked.clear();
             self.faults.clear();
             self.next = 0;
             self.error = None;
@@ -104,10 +107,10 @@ impl Looks {
         if self.error.is_some() {
             return;
         }
-        let mut some: Vec<Pair> = on.iter().filter(|p| !self.seen.contains_key(&p.to)).take(AT_ONCE).cloned().collect();
+        let mut some: Vec<Pair> = on.iter().filter(|p| !self.asked.contains(&p.to)).take(AT_ONCE).cloned().collect();
         while some.is_empty() && self.next < all.len().min(LOOKED_AT) {
             let piece = all.iter().skip(self.next).take(AT_ONCE);
-            some = piece.filter(|p| !self.seen.contains_key(&p.to)).cloned().collect();
+            some = piece.filter(|p| !self.asked.contains(&p.to)).cloned().collect();
             self.next += AT_ONCE;
         }
         if some.is_empty() {
@@ -115,6 +118,7 @@ impl Looks {
             return;
         }
         let some = run::with_parts(&cx.view.doc.font, all, some);
+        self.asked.extend(some.iter().map(|p| Arc::clone(&p.to)));
         let (order, weight) = ((**order).clone(), key.weight.clone());
         let job = move |session: &mut Session, desk: &Desk| look(session, desk, &order, &some, &weight);
         self.job = Running::start(cx, "change preview", job).map(|running| (key, running));
@@ -162,9 +166,6 @@ fn look(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pair], weigh
         let blend = mixed.iter().any(|n| **n == *pair.to) && !mixed_before.iter().any(|n| **n == *pair.from);
         let fault = if blend { Some(Fault::Blend) } else { run::fault(&before, &after, pair, &order.masters) };
         out.push((Arc::clone(&pair.to), Seen { drawn: Drawn::of(font, glyph, master), fault }));
-    }
-    if out.is_empty() {
-        return Err("nothing came of these letters".into());
     }
     Ok(out)
 }

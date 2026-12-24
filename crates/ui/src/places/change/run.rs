@@ -1,6 +1,7 @@
 //! Doing a change on a copy of the font: the commands it becomes, in order, and what looks wrong afterwards. The
 //! pictures and the change itself go through here, so what one sees is what one gets.
 
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use craft::behavior::kurbo::{BezPath, PathEl, Shape as _};
@@ -81,11 +82,11 @@ fn parts(glyph: &Glyph) -> impl Iterator<Item = &str> {
 /// `some` of `all`, with the letters they are built from where these change too: without them a part would be seen as it
 /// was.
 pub fn with_parts(font: &Font, all: &[Pair], some: Vec<Pair>) -> Vec<Pair> {
-    let mut by: std::collections::HashMap<&str, Vec<&Pair>> = std::collections::HashMap::new();
+    let mut by: HashMap<&str, Vec<&Pair>> = HashMap::new();
     for pair in all {
         by.entry(&*pair.from).or_default().push(pair);
     }
-    let mut seen: std::collections::HashSet<Arc<str>> = some.iter().map(|p| Arc::clone(&p.to)).collect();
+    let mut seen: HashSet<Arc<str>> = some.iter().map(|p| Arc::clone(&p.to)).collect();
     let mut out = some;
     let mut at = 0;
     while let Some(pair) = out.get(at).cloned() {
@@ -102,6 +103,18 @@ pub fn with_parts(font: &Font, all: &[Pair], some: Vec<Pair>) -> Vec<Pair> {
     out
 }
 
+/// Whether `glyph` is built from parts and none of them is among `changing`.
+fn stands_alone(glyph: &Glyph, changing: &HashSet<&str>) -> bool {
+    let mut parts = parts(glyph).peekable();
+    parts.peek().is_some() && !parts.any(|p| changing.contains(p))
+}
+
+/// How many letters of `pairs` become drawings of their own when a step works on outlines.
+pub fn alone(font: &Font, pairs: &[Pair]) -> usize {
+    let changing: HashSet<&str> = pairs.iter().map(|p| &*p.from).collect();
+    pairs.iter().filter(|p| font.glyph(&p.from).is_some_and(|g| stands_alone(g, &changing))).count()
+}
+
 /// The names of the letters `pairs` begin from.
 fn sources<'p>(pairs: impl Iterator<Item = &'p Pair>) -> Vec<String> {
     pairs.map(|p| p.from.to_string()).collect()
@@ -115,21 +128,31 @@ fn make(runner: &mut Runner<'_>, order: &Order, pairs: &[Pair]) -> Result<(), St
             let from = sources(pairs.iter());
             runner.run("glyph.duplicateGlyph", json!({ "glyphs": from, "suffix": ending }))?;
             // A copy that is built from letters that are copied too is built from their copies.
-            let font = runner.font()?;
-            let copies: std::collections::HashMap<&str, &str> = pairs.iter().map(|p| (&*p.from, &*p.to)).collect();
-            for pair in pairs {
-                let Some(glyph) = font.glyph(&pair.to) else { continue };
-                for layer in &glyph.layers {
-                    for (i, shape) in layer.shapes.iter().enumerate() {
-                        if let Shape::Component(c) = shape
-                            && let Some(base) = copies.get(c.glyph.as_str())
-                        {
-                            let params = json!({ "glyph": &*pair.to, "layer": layer.id, "component": i, "base": base });
-                            runner.run("component.setBaseGlyph", params)?;
+            // The command reads the whole font for every part, so here they change together, and the commands are kept.
+            let copies: HashMap<&str, &str> = pairs.iter().map(|p| (&*p.from, &*p.to)).collect();
+            let mut ran: Vec<Command> = Vec::new();
+            let change = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+                for pair in pairs {
+                    if !font.glyph(&pair.to).is_some_and(|g| parts(g).any(|p| copies.contains_key(p))) {
+                        continue;
+                    }
+                    let mut glyph = font.glyph_mut(&pair.to)?;
+                    for layer in &mut glyph.layers {
+                        for (i, shape) in layer.shapes.iter_mut().enumerate() {
+                            if let Shape::Component(c) = shape
+                                && let Some(base) = copies.get(c.glyph.as_str())
+                            {
+                                c.glyph = (*base).to_string();
+                                let params = json!({ "glyph": &*pair.to, "layer": layer.id, "component": i, "base": base });
+                                ran.push(("component.setBaseGlyph", params));
+                            }
                         }
                     }
                 }
-            }
+                Ok(())
+            };
+            runner.session.edit("Change Component Glyph", change).map_err(|e| e.to_string())?;
+            runner.ran.append(&mut ran);
         }
         Make::SmallCaps { ending, height, symbols } => {
             let mut params = json!({ "glyphs": sources(pairs.iter()), "suffix": ending, "includeSymbols": symbols });
@@ -175,13 +198,9 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
     let to: Vec<String> = pairs.iter().map(|p| p.to.to_string()).collect();
     if steps.iter().any(super::steps::Step::needs_outlines) {
         // Built from letters that stay as they are: it becomes a drawing of its own, or the filters pass it by.
-        let changing: std::collections::HashSet<&str> = to.iter().map(String::as_str).collect();
+        let changing: HashSet<&str> = to.iter().map(String::as_str).collect();
         let font = runner.font()?;
-        let alone = |name: &&String| {
-            let Some(glyph) = font.glyph(name) else { return false };
-            let mut parts = parts(glyph).peekable();
-            parts.peek().is_some() && !parts.any(|p| changing.contains(p))
-        };
+        let alone = |name: &&String| font.glyph(name).is_some_and(|g| stands_alone(g, &changing));
         let alone: Vec<&String> = to.iter().filter(alone).collect();
         if !alone.is_empty() {
             runner.run("glyph.decomposeGlyph", json!({ "glyphs": alone, "layers": order.masters }))?;
@@ -216,7 +235,7 @@ fn whole_numbers(runner: &mut Runner<'_>, order: &Order, to: &[String]) -> Resul
     runner.run("path.roundCoordinates", json!({ "glyphs": to, "layers": order.masters }))?;
     let font = runner.font()?;
     for master in &order.masters {
-        let mut by: std::collections::BTreeMap<i64, Vec<&String>> = std::collections::BTreeMap::new();
+        let mut by: BTreeMap<i64, Vec<&String>> = BTreeMap::new();
         for name in to {
             let Some(layer) = font.glyph(name).and_then(|g| g.layer(master)) else { continue };
             if layer.width.is_finite() && layer.width.fract() != 0.0 && !is_aligned(&font, layer) {

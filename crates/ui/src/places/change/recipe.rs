@@ -219,7 +219,7 @@ fn cased(c: char) -> Option<(char, char)> {
     (upper != lower).then_some((upper, lower))
 }
 
-/// The pairs `recipe` makes of `names`, in their order.
+/// The pairs `recipe` makes of `names`, in their order. A letter that has the ending already gets no second one.
 pub fn pairs(font: &Font, data: Option<&GlyphData>, recipe: &Recipe, names: &[Arc<str>]) -> Pairs {
     let mut out = Pairs::default();
     let mut seen: HashSet<Arc<str>> = HashSet::new();
@@ -247,13 +247,13 @@ pub fn pairs(font: &Font, data: Option<&GlyphData>, recipe: &Recipe, names: &[Ar
             }
         }
         Make::New { ending } => {
-            for name in names.iter().filter(|n| font.glyph(n).is_some()) {
+            for name in names.iter().filter(|n| font.glyph(n).is_some() && !n.ends_with(ending.as_str())) {
                 add(&mut out, name, format!("{name}{ending}"), false);
             }
         }
         Make::Small { sets, .. } => {
             for set in sets.iter().filter(|s| s.on) {
-                for name in names.iter().filter(|n| font.glyph(n).is_some()) {
+                for name in names.iter().filter(|n| font.glyph(n).is_some() && !n.ends_with(set.ending.as_str())) {
                     add(&mut out, name, format!("{name}{}", set.ending), recipe.again);
                 }
             }
@@ -332,7 +332,7 @@ mod tests {
         let mut recipe = Ready::SmallFigures.recipe(500.0);
         let Make::Small { sets, .. } = &mut recipe.make else { return };
         sets.truncate(1);
-        assert_eq!(made(&font, &recipe, &["one", "two"]), (vec![pair("two", "two.sups")], 1));
+        assert_eq!(made(&font, &recipe, &["one", "two", "one.sups"]), (vec![pair("two", "two.sups")], 1));
         recipe.again = true;
         assert_eq!(made(&font, &recipe, &["one", "two"]), (vec![pair("one", "one.sups"), pair("two", "two.sups")], 0));
     }
