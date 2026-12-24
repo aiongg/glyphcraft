@@ -9,8 +9,9 @@
 //! - A person's Save, Save As, Close and Quit give every text first ([`keep`]). When one is refused they stop and ask
 //!   ([`hold`], `app/file_questions.rs`): it goes on without the text, or nothing happens.
 //!
-//! A text always goes to the document it was typed in, and an entry's code only to that entry, as long as the entry has the
-//! code the text began from. The texts of a closed document are gone with it.
+//! A text always goes to the document it was typed in, and an entry's code only to that entry. While its field shows, it goes
+//! there as when the field loses the keyboard: also over code that came from elsewhere meanwhile, which undo brings back.
+//! Once the field is left, the entry has to have the code the text began from. The texts of a closed document are gone with it.
 
 use craft::ui::runtime::commands::CommandRef;
 use egui::Id;
@@ -245,14 +246,19 @@ fn give_files(app: &mut GlyphCraftApp, which: impl Fn(&FileText) -> bool) -> Vec
     unkept
 }
 
-/// Puts `draft` into its entry; the error says why it can't go there.
-fn give_draft(app: &mut GlyphCraftApp, draft: &FeatureDraft) -> Result<(), String> {
+/// Whether the code editor does not show the text of `key` in `document` any more; `shows` is the document that shows.
+fn is_left(window: Option<&egui::Context>, shows: Option<u64>, document: u64, key: &EntryKey) -> bool {
+    Some(document) != shows || window.is_some_and(|ctx| code_editor::left(ctx, key))
+}
+
+/// Puts `draft` into its entry; the error says why it can't go there. `typing`: its field shows it.
+fn give_draft(app: &mut GlyphCraftApp, draft: &FeatureDraft, typing: bool) -> Result<(), String> {
     let Some(doc) = app.session.documents().iter().find(|doc| doc.id == draft.document) else { return Ok(()) };
     let Some(entry) = draft.key.snippet(&doc.font.features) else { return Err("the font has no such entry any more".into()) };
     if entry.code == draft.code {
         return Ok(());
     }
-    if entry.code != draft.was {
+    if !typing && entry.code != draft.was {
         return Err("its code was changed meanwhile".into());
     }
     let params = draft.key.with(&[("document", json!(draft.document)), ("code", json!(draft.code))]);
@@ -272,7 +278,7 @@ fn forget(app: &mut GlyphCraftApp, draft: &FeatureDraft) {
 /// The editor shows something else than the entry of `draft`, which goes into the font. One that is refused waits in
 /// [`FeaturesView::left`](crate::shell::font_info_tabs::FeaturesView::left).
 fn set_aside(app: &mut GlyphCraftApp, draft: &FeatureDraft) -> Option<Unkept> {
-    let given = give_draft(app, draft);
+    let given = give_draft(app, draft, false);
     forget(app, draft);
     let why = given.err()?;
     let view = &mut app.view.font_info.features;
@@ -322,7 +328,7 @@ pub(super) fn follow(app: &mut GlyphCraftApp) -> Vec<String> {
     }
     let shows = app.session.active().map(|doc| doc.id);
     let window = app.window.clone();
-    let left = |document: u64, key: &EntryKey| Some(document) != shows || window.as_ref().is_some_and(|ctx| code_editor::left(ctx, key));
+    let left = |document: u64, key: &EntryKey| is_left(window.as_ref(), shows, document, key);
     let mut unkept = give_files(app, |text| text.due || text.refused.is_none() && left(text.document, &file_key(&text.file)));
     if let Some(draft) = draft.filter(|draft| left(draft.document, &draft.key)) {
         unkept.extend(set_aside(app, &draft));
@@ -336,8 +342,11 @@ pub(super) fn keep(app: &mut GlyphCraftApp, of: Option<u64>) -> Vec<Unkept> {
     let mut unkept = give_files(app, |text| wanted(text.document));
     let view = &app.view.font_info.features;
     let drafts: Vec<FeatureDraft> = view.left.iter().chain(view.draft.as_ref()).filter(|draft| wanted(draft.document)).cloned().collect();
+    let shows = app.session.active().map(|doc| doc.id);
     for draft in drafts {
-        match give_draft(app, &draft) {
+        let shown = app.view.font_info.features.draft.as_ref() == Some(&draft);
+        let typing = shown && !is_left(app.window.as_ref(), shows, draft.document, &draft.key);
+        match give_draft(app, &draft, typing) {
             Ok(()) => forget(app, &draft),
             Err(why) => unkept.push(Unkept::new(&app.session, draft.document, Of::Entry(draft.key.clone()), why)),
         }

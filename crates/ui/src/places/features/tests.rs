@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use craft::ui::runtime::commands::CommandRef;
+use craft::ui::shell::embed::CloseDecision;
 use egui::{PointerButton, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Snippet;
@@ -414,6 +415,154 @@ fn what_is_typed_in_an_included_file_goes_to_its_own_document_when_another_one_s
     }
     assert!(t.app.view.typed_files.is_empty());
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// The question that is open, as `ui.inspect` reports it.
+fn question(t: &TestApp) -> Value {
+    crate::app::file_questions::state(&t.app)
+}
+
+fn answer(t: &mut TestApp, answer: &str) {
+    t.app.run_now(Msg::Shell(CommandRef::with_params("window.fileQuestion", json!({"answer": answer}))), false).unwrap();
+    t.frames(4);
+}
+
+/// Runs `command` as a person does, without waiting for a frame.
+fn fire(t: &mut TestApp, command: &str, params: Value) {
+    t.app.sent.push(Msg::run(command, params));
+    t.app.drain();
+}
+
+#[test]
+fn a_text_its_file_refuses_stops_save_close_and_quit_until_one_goes_on_without_it() {
+    let (mut t, folder) = including("refused", "# By hand\nfeature smcp { sub n by n.sc; } smcp;\n");
+    let id = t.app.session.active().unwrap().id;
+    type_in_file(&mut t, "# typed");
+    std::fs::remove_file(folder.join("caps.fea")).unwrap();
+    let saved = folder.join("Test.glyphcraft");
+    for command in ["file.save", "file.close", "app.quit"] {
+        match command {
+            "file.save" => fire(&mut t, command, json!({})),
+            "file.close" => assert!(crate::app::close::fired(&mut t.app, &CommandRef::with_params(command, json!({})))),
+            _ => assert!(matches!(crate::app::close::close_requested(&mut t.app), CloseDecision::Hold)),
+        }
+        let asked = question(&t);
+        assert_eq!((&asked["kind"], &asked["command"], &asked["texts"][0]["name"]), (&json!("typed"), &json!(command), &json!("caps.fea")));
+        assert!(asked["texts"][0]["why"].as_str().is_some_and(|why| !why.is_empty()), "{asked}");
+        answer(&mut t, "cancel");
+        assert!(t.app.view.typed_files.holds(id, "caps.fea"), "{command}");
+        assert!(!saved.exists() && t.app.session.documents().len() == 1, "{command}");
+    }
+    fire(&mut t, "file.save", json!({}));
+    answer(&mut t, "proceed");
+    assert!(t.app.view.typed_files.is_empty() && saved.exists());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_refused_text_is_taken_once_its_file_can_be_changed_again() {
+    let was = "# By hand\nfeature smcp { sub n by n.sc; } smcp;\n";
+    let (mut t, folder) = including("taken", was);
+    type_in_file(&mut t, "# typed");
+    std::fs::remove_file(folder.join("caps.fea")).unwrap();
+    fire(&mut t, "file.save", json!({}));
+    answer(&mut t, "cancel");
+    std::fs::write(folder.join("caps.fea"), was).unwrap();
+    fire(&mut t, "file.save", json!({}));
+    assert_eq!(question(&t)["kind"], "includes", "the document has it, and asks before it is written");
+    assert!(t.app.view.typed_files.is_empty());
+    answer(&mut t, "proceed");
+    assert!(std::fs::read_to_string(folder.join("caps.fea")).unwrap().contains("# typed"));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_text_whose_file_the_code_stops_including_shows_until_it_is_discarded() {
+    let (mut t, folder) = including("gone", "feature smcp { sub n by n.sc; } smcp;\n");
+    let id = t.app.session.active().unwrap().id;
+    type_in_file(&mut t, "# typed");
+    run(&mut t, "font.features.setCode", json!({"kind": "prefix", "name": "", "index": 0, "code": "# none"}));
+    assert!(comes(&mut t, "caps.fea, not kept"));
+    assert!(t.app.view.typed_files.holds(id, "caps.fea"));
+    let discard = exact(&mut t, "Discard");
+    t.ok("ui.click", json!({"element": discard}));
+    t.frames(4);
+    assert!(t.app.view.typed_files.is_empty());
+    assert_eq!(count(&mut t, "caps.fea"), 0);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Types `words` into the code of the chosen entry and stays in the field, so only the window has them.
+fn type_in_code(t: &mut TestApp, words: &str) {
+    let button = exact(t, "Code");
+    t.ok("ui.click", json!({"element": button}));
+    t.frames(3);
+    let field = element(t, "Feature Code");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(4);
+    t.ok("ui.text", json!({"text": words}));
+    t.frames(4);
+    assert!(t.app.view.font_info.features.draft.is_some());
+    assert!(!code(t).contains(words), "the font has no word of it yet");
+}
+
+/// Where a test saves a font.
+fn saved_as(name: &str) -> PathBuf {
+    let path = std::env::temp_dir().join(format!("glyphcraft-{name}-{}.glyphcraft", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    path
+}
+
+/// Also over code that came from elsewhere while one typed, which undo brings back.
+#[test]
+fn a_save_while_one_types_in_an_entry_has_what_is_typed() {
+    let mut t = feature("ss01", "sub n by o;");
+    type_in_code(&mut t, "# typed");
+    t.app.session.execute("font.features.setCode", &json!({"kind": "feature", "name": "ss01", "code": "sub h by o;"})).unwrap();
+    let path = saved_as("typed-entry");
+    fire(&mut t, "file.saveAs", json!({"path": path}));
+    assert_eq!(question(&t)["open"], false);
+    let mut saved = Session::new();
+    saved.execute("file.open", &json!({"path": path})).unwrap();
+    assert!(saved.font().unwrap().features.features[0].code.contains("# typed"));
+    assert!(t.app.view.font_info.features.draft.is_none());
+    run(&mut t, "edit.undo", json!({}));
+    assert_eq!(code(&t), "sub h by o;");
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn what_is_typed_in_an_entry_goes_to_its_own_document_and_not_to_the_same_entry_of_another() {
+    let mut t = feature("ss01", "sub n by o;");
+    type_in_code(&mut t, "# typed");
+    t.app.sent.push(Msg::run("file.new", json!({})));
+    t.frames(4);
+    run(&mut t, "font.features.addFeature", json!({"tag": "ss01", "code": "sub h by o;"}));
+    go(&mut t, json!({"place": "features"}));
+    t.frames(4);
+    let codes: Vec<String> = t.app.session.documents().iter().map(|doc| doc.font.features.features[0].code.to_string()).collect();
+    assert!(codes[0].contains("# typed"), "{codes:?}");
+    assert_eq!(codes[1], "sub h by o;");
+    assert!(t.app.view.font_info.features.draft.is_none());
+}
+
+#[test]
+fn what_is_typed_in_an_entry_that_went_away_is_asked_about_before_a_save() {
+    let mut t = feature("ss01", "sub n by o;");
+    type_in_code(&mut t, "# typed");
+    t.app.session.execute("font.features.remove", &json!({"entries": [{"kind": "feature", "name": "ss01"}]})).unwrap();
+    let path = saved_as("typed-gone");
+    for go_on in ["cancel", "proceed"] {
+        fire(&mut t, "file.saveAs", json!({"path": path}));
+        let asked = question(&t);
+        assert_eq!((&asked["kind"], &asked["texts"][0]["name"]), (&json!("typed"), &json!("ss01")), "{asked}");
+        assert!(!path.exists());
+        answer(&mut t, go_on);
+    }
+    assert!(path.exists());
+    let features = &t.app.view.font_info.features;
+    assert!(features.draft.is_none() && features.left.is_empty());
+    let _ = std::fs::remove_file(&path);
 }
 
 /// Save in the close question, then Font Only: the font is saved, and the message says what still keeps it open.

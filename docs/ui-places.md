@@ -55,12 +55,17 @@ editor (`features/included.rs`).
   disk, so the letters, Proof, the checks and every export follow it. It is unsaved work, and a change is one step of the
   font's undo. What is remembered of a file, and the rules for it, stand at the top of `include_files.rs`.
 - What is typed and not taken yet is kept beside the places (`ViewState::typed_files`) with its document, and given to that
-  document before a person's save or close and when another document shows.
+  document before a person's Save, Save As, Close or Quit, when its field is left and when another document shows. The code
+  typed in an entry of the font follows the same rule (`FeaturesView::draft`). `app/typed.rs` has it for both.
+- A text leaves the window only once its document has it. One that is refused stays in its field with the reason and Discard;
+  its file stays in the list, also when the code stopped including it. A person's Save, Save As, Close or Quit then asks: Go
+  On Without It, which throws the text away, or Cancel.
 - Save asks: Write, Font Only (the texts stay unsaved) or Cancel (`app/file_questions.rs`). A file that changed on disk too is
   named as such, and only Write replaces it. The files are checked before the font is saved and written after it.
 - A save into another folder takes the files along (`include_files::bring_along`): each to the place it has beside the font,
   with its text as changed here. It asks only about those that stay unwritten and those whose place a different file has. A
-  file outside the font's folder stays where it is; the message after the save names it.
+  file outside the font's folder stays where it is; the message after the save names it. A change in a file that stayed is
+  asked about by the next save, which names the file by its whole path.
 - A file that can't be written, is not UTF-8 or lies outside the folders that may be read is shown as far as it can be read,
   with a lock or a warning, and not changed.
 - Texts that are not written are lost in a crash: the recovery copy holds the font alone. Revert to Saved leaves them.
