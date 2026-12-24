@@ -14,6 +14,7 @@ use glyphcraft_engine::language_list::Entry;
 use serde_json::{Value, json};
 
 use super::badge::fact;
+use super::dots::Dots;
 use super::grid::{self, Ask, Grid, Joint, Sign, text};
 use super::known::Known;
 use super::looked::{self, Looked};
@@ -71,12 +72,13 @@ struct Progress {
     count: usize,
 }
 
-/// How many cells of a grid have a mark without a place.
+/// How many cells of a grid have a mark without a place, and how many a letter that keeps its dot under a mark above.
 struct Lacking {
     grid: Rc<Grid>,
     known: Rc<Known>,
     joint: Joint,
     count: usize,
+    dots: usize,
 }
 
 /// The letters of a column that lack the same place.
@@ -132,6 +134,7 @@ pub struct Sheet {
     progress: Option<Progress>,
     lacking: Option<Lacking>,
     alike: Option<Alike>,
+    pub dots: Dots,
     pub words: Words,
 }
 
@@ -160,6 +163,7 @@ impl Default for Sheet {
             progress: None,
             lacking: None,
             alike: None,
+            dots: Dots::default(),
             words: Words::default(),
         }
     }
@@ -388,15 +392,24 @@ impl Sheet {
         (seen, count)
     }
 
-    /// How many of the combinations a language writes have a mark without a place. Counted once per change of the font;
-    /// `None` until all are shaped, and for a table that is too large.
-    pub(super) fn lacking(&mut self, grid: &Rc<Grid>, known: &Rc<Known>, cx: &mut PlaceCx<'_>) -> Option<usize> {
+    /// The letter of `line` that keeps its dot under a mark above; `None` also while the line stands in for a shaped one.
+    pub(super) fn keeps_dot(&mut self, line: &LineText, shape: &Shape, known: &Rc<Known>, cx: &PlaceCx<'_>) -> Option<Arc<str>> {
+        if self.shapes.plain || self.shapes.waiting().contains(line) {
+            return None;
+        }
+        self.dots.kept(shape, known, cx)
+    }
+
+    /// How many of the combinations a language writes have a mark without a place, and in how many of the others a letter
+    /// keeps its dot under a mark above. Counted once per change of the font; `None` until all are shaped, and for a table
+    /// that is too large.
+    pub(super) fn lacking(&mut self, grid: &Rc<Grid>, known: &Rc<Known>, cx: &mut PlaceCx<'_>) -> Option<(usize, usize)> {
         if let Some(l) = &self.lacking
             && Rc::ptr_eq(&l.grid, grid)
             && Rc::ptr_eq(&l.known, known)
             && l.joint == self.joint
         {
-            return Some(l.count);
+            return Some((l.count, l.dots));
         }
         let cells = grid.used.as_ref().filter(|used| used.len() <= MAX_COUNTED)?;
         let lines: Vec<LineText> = cells.iter().map(|(r, c)| text(&grid.signs((*r, c + 1)), self.joint)).collect();
@@ -404,9 +417,17 @@ impl Sheet {
         if lines.iter().any(|line| self.shapes.waiting().contains(line)) {
             return None;
         }
-        let count = lines.iter().filter_map(|line| self.shapes.get(line)).filter(|shape| shape.state == State::Loose).count();
-        self.lacking = Some(Lacking { grid: Rc::clone(grid), known: Rc::clone(known), joint: self.joint, count });
-        Some(count)
+        let (mut count, mut dots) = (0, 0);
+        for line in &lines {
+            let Some(shape) = self.shapes.get(line) else { continue };
+            match shape.state {
+                State::Loose => count += 1,
+                State::Sits if self.keeps_dot(line, &shape, known, cx).is_some() => dots += 1,
+                State::Sits | State::Lacks | State::Unwritten => {}
+            }
+        }
+        self.lacking = Some(Lacking { grid: Rc::clone(grid), known: Rc::clone(known), joint: self.joint, count, dots });
+        Some((count, dots))
     }
 
     /// The letters that lack the place `spot` for the held mark, in its column of the sheet: ò, ó and ô for the dot of o͘.
@@ -540,7 +561,7 @@ impl Marks {
         if self.sheet.ask.language.is_some() {
             let grid = self.sheet.grid(&known, cx);
             let (seen, count) = self.sheet.progress(&grid, &cx.view.doc.title);
-            let lacking = self.sheet.lacking(&grid, &known, cx).unwrap_or(0);
+            let (lacking, dots) = self.sheet.lacking(&grid, &known, cx).unwrap_or_default();
             let open = list.all.iter().find(|one| Some(key_of(one)) == self.sheet.ask.language);
             let letters = open.map_or(0, |one| grid::lacks(one, &cx.view.doc));
             inset(ui, gap::L, |ui| {
@@ -554,7 +575,8 @@ impl Marks {
                 note(ui, &fill(&fill(words.looked.as_str(), "seen", &seen.to_string()), "count", &count.to_string()));
                 let letters = counted(letters, words.lacking_one.as_str(), words.lacking.as_str());
                 let places = counted(lacking, words.no_places_one.as_str(), words.no_places.as_str());
-                for said in letters.into_iter().chain(places) {
+                let dots = counted(dots, words.dots_one.as_str(), words.dots.as_str());
+                for said in letters.into_iter().chain(places).chain(dots) {
                     fact(ui, kit::Icon::Warning, &said, "");
                 }
             });
@@ -727,13 +749,14 @@ impl Marks {
         }
     }
 
-    /// One cell. Nothing stands where a mark has no anchor, save a dot; a letter the language needs shows pale.
+    /// One cell. Nothing stands where a mark has no anchor, save a dot; a letter the language needs shows pale. A letter
+    /// that keeps its dot under a mark above has a ring.
     #[allow(clippy::too_many_arguments)]
     fn sheet_cell(
         &mut self,
         ui: &mut Ui,
         cx: &PlaceCx<'_>,
-        known: &Known,
+        known: &Rc<Known>,
         grid: &Grid,
         at: (usize, usize),
         line: &LineText,
@@ -746,7 +769,9 @@ impl Marks {
         let on = at == self.sheet.at;
         let signs = grid.signs(at);
         let mut name = called(&signs);
+        let dots = shape.state == State::Sits && self.sheet.keeps_dot(line, &shape, known, cx).is_some();
         match shape.state {
+            State::Sits if dots => name = format!("{name}, {}", words.keeps_dot.as_str()),
             State::Sits => {}
             State::Loose => name = format!("{name}, {}", words.no_place.as_str()),
             State::Lacks => name = format!("{name}, {}", words.not_there.as_str()),
@@ -763,7 +788,12 @@ impl Marks {
         let scale = scale.min((rect.width() - 4.0) / (laid.width as f32).max(1.0));
         let start = pos2(rect.center().x - laid.width as f32 * scale / 2.0, base);
         match shape.state {
-            State::Sits => laid.draw(ui, cx, start, scale, look.ink, look.pale),
+            State::Sits => {
+                laid.draw(ui, cx, start, scale, look.ink, look.pale);
+                if dots {
+                    ring(ui, rect, look);
+                }
+            }
             // A dot for a mark without an anchor, and in every sheet for what nobody writes.
             State::Unwritten => {
                 ui.painter().circle_filled(rect.center(), 1.5, look.pale);
@@ -773,10 +803,11 @@ impl Marks {
             }
             State::Loose | State::Lacks => {
                 laid.draw(ui, cx, start, scale, look.pale, look.pale);
-                ui.painter().circle_stroke(rect.right_top() + vec2(-8.0, 8.0), 3.0, Stroke::new(1.5, look.warn));
+                ring(ui, rect, look);
             }
         }
         if shape.state == State::Sits
+            && !dots
             && let Some(same) = self.sheet.seen(line, &shape, known, cx)
         {
             ui.painter().circle_filled(rect.right_top() + vec2(-8.0, 8.0), 2.5, if same { look.dot } else { look.unsaved });
@@ -860,6 +891,11 @@ impl Marks {
         let found = (1..all.min(MAX_WALK)).map(step).map(|i| (i / wide, i % wide)).find(|at| worth(*at));
         found.unwrap_or(self.sheet.at)
     }
+}
+
+/// The sign in the corner of a cell that something is wrong with it.
+fn ring(ui: &Ui, rect: Rect, look: &Look) {
+    ui.painter().circle_stroke(rect.right_top() + vec2(-8.0, 8.0), 3.0, Stroke::new(1.5, look.warn));
 }
 
 /// `count` things in words; nothing for none.

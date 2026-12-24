@@ -262,7 +262,7 @@ pub struct GlyphCraftApp {
     root: RootEnv,
     /// The theme the apps of the family share, and GlyphCraft's own choice (`suite`).
     pub suite: Option<suite::Suite>,
-    tooltips: tooltips::Tooltips,
+    pub(crate) tooltips: tooltips::Tooltips,
     pub catalog: Catalog,
     /// The tool rail's slots, one per tool group of `glyphcraft_tools::TOOLS`.
     pub tool_slots: Tracked<Vec<ToolSlot<&'static str>>>,

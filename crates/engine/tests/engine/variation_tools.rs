@@ -283,6 +283,48 @@ fn add_variation_places_the_other_masters_and_makes_the_copy_a_style() {
     assert_eq!(s.font().unwrap().instances.len(), 3);
 }
 
+/// A letter with two stems gets wider with them, and a side that follows another letter moves the width too.
+#[test]
+fn add_variation_keeps_every_advance_width_where_asked() {
+    for amount in [58, -30] {
+        let mut s = Session::with_document();
+        for (glyph, x) in [("H", 40), ("H", 400), ("o", 30)] {
+            run(&mut s, "path.addRectangle", json!({"glyph": glyph, "x": x, "y": 0, "width": 80, "height": 700}));
+        }
+        for (glyph, width) in [("H", 520), ("o", 140)] {
+            run(&mut s, "spacing.setWidth", json!({"glyphs": [glyph], "value": width}));
+        }
+        s.edit("a key and a part", |f| {
+            f.glyph_mut("o")?.info.metrics_keys.left = Some("=H".into());
+            f.glyph_mut("x")?.layers[0].shapes.push(Shape::Component(Component::new("H", 0.0, 0.0)));
+            f.glyph_mut("x")?.layers[0].width = 520.0;
+            Ok(())
+        })
+        .unwrap();
+        let undo = s.doc().unwrap().history.undo.len();
+        let thicker = json!([{"command": "filter.changeWeight", "params": {"glyphs": ["H", "o"], "layer": "$master", "amount": amount}}]);
+        let params = |keep: bool| json!({"axis": {"tag": "wght", "name": "Weight"}, "start": 400, "location": 700, "name": "Bold", "keepWidths": keep, "commands": thicker});
+        let widths = |s: &Session, master: usize| -> Vec<(String, f64)> {
+            let f = s.font().unwrap();
+            f.glyphs.iter().map(|g| (g.name.clone(), g.layer(&f.masters[master].id).unwrap().width)).collect()
+        };
+        let left = |s: &Session, glyph: &str| -> f64 {
+            let f = s.font().unwrap();
+            let shapes = &f.glyph(glyph).unwrap().layer(&f.masters[1].id).unwrap().shapes;
+            let paths = shapes.iter().filter_map(|shape| if let Shape::Path(p) = shape { Some(p) } else { None });
+            paths.flat_map(|p| p.nodes.iter().map(|n| n.x)).fold(f64::MAX, f64::min)
+        };
+
+        run(&mut s, "font.addVariation", params(false));
+        assert_ne!(widths(&s, 0), widths(&s, 1), "{amount}: H keeps its counter");
+        run(&mut s, "edit.undo", json!({}));
+        run(&mut s, "font.addVariation", params(true));
+        assert_eq!(widths(&s, 0), widths(&s, 1), "{amount}");
+        assert_eq!((left(&s, "H"), left(&s, "o")), (40.0 - f64::from(amount) / 2.0, 40.0 - f64::from(amount) / 2.0), "{amount}: o follows H");
+        assert_eq!(s.doc().unwrap().history.undo.len(), undo + 1);
+    }
+}
+
 /// The external coordinates of the masters on the axis `i`, in master order.
 fn externals(f: &Font, i: usize) -> Vec<f64> {
     f.masters.iter().map(|m| master_user_value(f, i, m)).collect()

@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use egui::{CursorIcon, PointerButton, pos2, vec2};
-use glyphcraft_model::{Instance, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Component, Instance, Node, NodeKind, Path, Shape};
 use serde_json::json;
 
 use crate::places::testing::{
@@ -535,6 +535,91 @@ fn a_second_weight_keeps_the_side_spaces_where_one_asks_for_it() {
     assert!(bold.0 > light.0 && (bold.1, bold.2) == (light.1, light.2), "{light:?} {bold:?}");
 }
 
+/// Also a letter with two stems, one that is built of it, and h, whose left side follows n.
+#[test]
+fn a_second_weight_keeps_every_width_unless_told_otherwise() {
+    for (button, thicker) in [("Heavier: ", true), ("Lighter: ", false)] {
+        let mut t = one_drawing();
+        let s = &mut t.app.session;
+        for x in [50, 300] {
+            s.execute("path.addRectangle", &json!({"glyph": "u", "x": x, "y": 0, "width": 60, "height": 500})).unwrap();
+        }
+        s.execute("spacing.setWidth", &json!({"glyphs": ["u"], "value": 410})).unwrap();
+        s.edit("a part", |font| {
+            let mut glyph = font.glyph_mut("y")?;
+            glyph.layers[0].shapes.push(Shape::Component(Component::new("u", 0.0, 0.0)));
+            glyph.layers[0].width = 410.0;
+            Ok(())
+        })
+        .unwrap();
+        t.frames(3);
+        click(&mut t, button);
+        let font = t.app.session.font().unwrap().clone();
+        let widths = |i: usize| font.glyphs.iter().map(|g| (g.name.clone(), g.layer(&font.masters[i].id).unwrap().width)).collect::<Vec<_>>();
+        assert_eq!(widths(0), widths(1), "{button}");
+        // From the left of the first stem to the right of the second.
+        let reach =
+            |i: usize| craft::behavior::kurbo::Shape::bounding_box(&font.outline_of(font.glyph("u").unwrap(), &font.masters[i].id).unwrap()).width();
+        assert_eq!(reach(1) > reach(0), thicker, "{button}: its strokes changed");
+    }
+}
+
+/// The check of the finished font wants the weights of a family to rise in its list of styles.
+#[test]
+fn styles_stand_in_order_of_weight_however_they_are_added() {
+    let from_list = |weight: usize, kind: &str| {
+        let mut t = styles(weight);
+        click(&mut t, "Add a weight");
+        click(&mut t, kind);
+        t
+    };
+    let from_one = |button: &str| {
+        let mut t = one_drawing();
+        click(&mut t, button);
+        t
+    };
+    let of_a_drawing = || {
+        let mut t = styles(0);
+        click(&mut t, "Make it a style");
+        t
+    };
+    let any_place = || {
+        let mut t = weights(0);
+        click(&mut t, "Any place");
+        enter(&mut t, "Weight of this place", "300");
+        click(&mut t, "Make it a style");
+        t
+    };
+    // Medium is drawn and no style, and Bold is one.
+    let calculated_again = || {
+        let mut t = started();
+        for (command, params) in [
+            ("font.instance.toMaster", json!({"instance": {"index": 0}})),
+            ("font.instance.remove", json!({"instances": [0]})),
+            ("font.instance.add", json!({"styleName": "Bold", "axes": {"wght": 900}, "weightClass": 900})),
+        ] {
+            t.app.session.execute(command, &params).unwrap();
+        }
+        go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 1}));
+        click(&mut t, "Styles");
+        click(&mut t, "Calculated");
+        t
+    };
+    for (way, t) in [
+        ("heavier than the only one", from_one("Heavier: ")),
+        ("lighter than the only one", from_one("Lighter: ")),
+        ("beyond the heaviest", from_list(0, "Heavier")),
+        ("beyond the lightest", from_list(0, "Lighter")),
+        ("in between", from_list(0, "In between")),
+        ("of a drawing", of_a_drawing()),
+        ("at any place", any_place()),
+        ("calculated again", calculated_again()),
+    ] {
+        let places: Vec<f64> = t.app.session.font().unwrap().instances.iter().map(|i| i.location[0]).collect();
+        assert!(places.len() == 2 && places[0] < places[1], "{way}: {places:?}");
+    }
+}
+
 /// Until its first style a font writes every drawing, and after it only styles.
 #[test]
 fn the_first_style_of_a_font_brings_one_for_every_drawing() {
@@ -545,7 +630,7 @@ fn the_first_style_of_a_font_brings_one_for_every_drawing() {
     click(&mut t, "Add a weight");
     click(&mut t, "In between");
     let styles: Vec<_> = t.app.session.font().unwrap().instances.iter().map(|i| (i.name.clone(), i.location[0])).collect();
-    assert_eq!(styles, [("Regular".to_string(), 100.0), ("Bold".to_string(), 900.0), ("Medium".to_string(), 500.0)]);
+    assert_eq!(styles, [("Regular".to_string(), 100.0), ("Medium".to_string(), 500.0), ("Bold".to_string(), 900.0)]);
     assert_eq!(steps(&t), before + 1);
 }
 
@@ -562,7 +647,7 @@ fn a_place_without_a_style_is_made_one() {
     click(&mut t, "Style Narrow Regular");
     click(&mut t, "Make it a style");
     let styles: Vec<_> = t.app.session.font().unwrap().instances.iter().skip(1).map(|i| (i.name.clone(), i.location.clone())).collect();
-    assert_eq!(styles, [("Narrow Bold".to_string(), vec![900.0, 75.0]), ("Narrow Regular".to_string(), vec![100.0, 75.0])]);
+    assert_eq!(styles, [("Narrow Regular".to_string(), vec![100.0, 75.0]), ("Narrow Bold".to_string(), vec![900.0, 75.0])]);
     assert!(!shows(&mut t, "Make it a style"));
     let details = json!(element(&mut t, "Every detail of the styles"));
     reveal(&mut t, &details);

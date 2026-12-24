@@ -7,6 +7,8 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
 **4667 guesses on 2166 rows (928 of them live commands).**
+**4668 guesses on 2166 rows (928 of them live commands).**
+**4669 guesses on 2166 rows (928 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -1126,7 +1128,8 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `font.instance.list` | M7 | inferred | yes | An instance whose source states no class reports the format's defaults (400 and 5); the Exports tab showing such an instance in the running app would settle it. |
 | `font.instance.get` | M7 | inferred | yes | The result includes every General field the entry has and its custom parameters in stored order; the Exports tab in the running app would settle which fields are shown. |
 | `font.instance.set` | M7 | inferred | yes | Several entries change in one undo step, and a value one of them cannot take refuses the whole call; editing several exports at once in the running app would settle it. |
-| `font.instance.add` | M7 | handbook | yes | The new instance has Weight Class 400, Width Class 5, the first master's axis coordinates, Active on, no style linking, and goes to the end of the list; adding an instance in the reference app settles the defaults and the position. |
+| `font.instance.add` | M7 | handbook | yes | The new instance has Weight Class 400, Width Class 5, the first master's axis coordinates, Active on and no style linking; adding an instance in the reference app settles the defaults. |
+| `font.instance.add` | M7 | handbook | yes | A new instance goes behind the last one that differs from it in weight alone and is not heavier, before the first of those when all are heavier, and to the end of the list when there is none, so that a family stays in the order check.variations.instancesInOrder wants; adding a light instance to a font with a bold one in the reference app settles the position. |
 | `font.instance.add` | M7 | handbook | yes | A new instance outside the range a designspace states for an axis, but within the masters' reach, widens that range, as font.instance.setAxisLocation does. No source describes this. |
 | `font.instance.duplicate` | M7 | inferred | yes | A copy is named after its original with ` copy`, then ` copy 2`; where the style name is a property, its default language is renamed and other languages stay. |
 | `font.instance.duplicate` | M7 | inferred | yes | A copy keeps its original's PostScript name and file name, with a warning. |
@@ -1365,7 +1368,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `project.linkFont` | M7 | handbook | yes | The link is stored relative to the project file when both share a folder tree, else absolute; linking copies the font's instances into the project only when the project has none; saving a project in the reference app settles the path form. |
 | `project.linkFont` | M7 | handbook | yes | A link that no longer resolves is kept when the project opens and reported as a warning; only export and revert refuse it; opening a project whose font was moved in the reference app settles it. |
 | `project.addInstance` | M7 | handbook | yes | A new project instance has the defaults of font.instance.add, a new variable font setting those of font.instance.addVariableFontSetting. |
-| `project.addInstance` | M7 | handbook | yes | `at` places the new instance in the list (default: the end); the plus button in the reference app adds at the end or after the selection, which observing it settles. |
+| `project.addInstance` | M7 | handbook | yes | `at` places the new instance in the list (default: where font.instance.add puts it, and a variable font setting at the end); the plus button in the reference app adds at the end or after the selection, which observing it settles. |
 | `project.revertInstances` | M7 | handbook | yes | Reverting reads the font file on disk, not an open copy with unsaved changes; reverting with the font open and edited in the reference app settles it. |
 | `project.moveInstances` | M7 | handbook | yes | Several moved instances keep their order and land together, the first at `to` of the list without them; dragging several rows in the reference app settles it. |
 | `project.duplicateInstances` | M7 | handbook | yes | A duplicate keeps the original's name and goes right after it unless `to` is given. |
@@ -4307,6 +4310,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `font.addVariation` | M9 | docs | yes | The copy is named after the original, the axis and the location (`Regular Width 75`); the secondary reference's name for the new master would settle it. |
 | `font.addVariation` | M9 | docs | yes | The external coordinate a copy states in its Axis Location is read off the axis's map, and beyond the map's ends along the nearest segment; adding a variation to a font with Axis Locations in the secondary reference would settle it. |
 | `font.addVariation` | M9 | docs | yes | Metrics keys are applied in the copy after the commands, so a side that follows another letter stays with it when a command moves only one of them; a metrics key in a font given a variation with a weight change in the secondary reference would settle it. |
+| `font.addVariation` | M9 | docs | yes | With `keepWidths`, a parameter of ours, every glyph of the copy has the advance width of the original, also where a metrics key asks for another right side. |
 | `font.addVariation` | M9 | docs | yes | The commands to run are listed in the call rather than read from a saved action set; a documented action set file format would settle whether a file should be read as well. |
 | `glyph.replaceWithInstance` | M9 | docs | yes | Without a glyph list every glyph with a layer for the master is adjusted, and the master defaults to the first; the secondary reference's dialog defaults would settle it. |
 | `glyph.replaceWithInstance` | M9 | docs | yes | Interpolated coordinates are not rounded; the secondary reference's result between odd coordinates would settle it. |
