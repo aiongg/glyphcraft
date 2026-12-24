@@ -327,7 +327,7 @@ list stays open for several switches; a press elsewhere or Escape closes it. `ID
 the rows of that menu that do nothing here and are left out.
 
 **Another letter** opens with a click on its black, or a double click in its room. One click in the room is enough
-while no letter is held, and in another line. In the line of the held letter a single click in the room of a letter
+while no letter is open, for one that is not drawn, and in another line. In the line of the held letter a single click in the room of a letter
 lets go of the points; beside all lines a click deselects.
 
 **Below 120 px per em** on the screen (`AIM` in `outline/mod.rs`) the held letter is not open: it stays filled, with its
