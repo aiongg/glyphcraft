@@ -23,7 +23,7 @@ mod numbers;
 mod pane;
 mod rules;
 mod sight;
-mod stems;
+pub(crate) mod stems;
 mod word;
 
 use std::rc::Rc;
