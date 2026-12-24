@@ -425,7 +425,7 @@ fn animate(ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>, led: bool) -> Option<T
     let id = cx.slot.with("axes animated");
     let running: Option<Sweep> = ui.data(|d| d.get_temp(id));
     let doc = std::rc::Rc::clone(&cx.view.doc);
-    let list = scales::of(&doc, cx.focus.weight, &[], "");
+    let list = scales::of(ui, &doc, cx.focus.weight, &[], "");
     let far = |axis: &&Axis| {
         let (low, high) = axis.scale.ends();
         axis.numbers && high - low > APART
