@@ -1,0 +1,196 @@
+//! Space on the canvas, as a person uses it, and what decides what a side can do.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+use std::sync::Arc;
+
+use egui::{PointerButton, pos2};
+use glyphcraft_model::Anchor;
+use serde_json::{Value, json};
+
+use super::compare::Compare;
+use super::sides::{self as rules, Kind};
+use crate::places::shared::doc::Doc;
+use crate::places::shared::line::Side;
+use crate::places::shared::weights::Weight;
+use crate::places::testing::*;
+use crate::testing::TestApp;
+
+fn opened(glyph: &str) -> TestApp {
+    let mut t = started();
+    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": glyph}));
+    t
+}
+
+/// Ends a run of arrow presses, leaving the held side as it was.
+fn run_over(t: &mut TestApp) {
+    key(t, "Tab", json!({}));
+    key(t, "Tab", json!({}));
+}
+
+fn weight(master: &str) -> Weight {
+    Weight { name: "Light".into(), location: vec![100.0], drawn: Some(master.into()), along: 0.0, blend: vec![(master.into(), 1.0)] }
+}
+
+/// The arrows move the held side the way they point, the letters that follow go along, a run is one step.
+#[test]
+fn arrows_move_the_held_side_and_its_followers() {
+    let mut t = opened("n");
+    let before = steps(&t);
+    let (n, h) = (sides(&t, "n", 0), sides(&t, "h", 0));
+    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "ArrowLeft", json!({}));
+    run_over(&mut t);
+    assert_eq!(sides(&t, "n", 0), (n.0 + 2.0, n.1 + 2.0));
+    assert_eq!(sides(&t, "h", 0).0, h.0 + 2.0);
+    assert_eq!(steps(&t), before + 1);
+    key(&mut t, "Tab", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
+    chord(&mut t, "z");
+    chord(&mut t, "z");
+    assert_eq!((sides(&t, "n", 0), sides(&t, "h", 0)), (n, h));
+}
+
+/// Held is a letter that follows: the two change together.
+#[test]
+fn a_letter_that_follows_moves_with_the_one_it_follows() {
+    let mut t = opened("h");
+    let (n, h) = (sides(&t, "n", 0), sides(&t, "h", 0));
+    key(&mut t, "ArrowLeft", json!({}));
+    run_over(&mut t);
+    assert_eq!((sides(&t, "n", 0).0, sides(&t, "h", 0).0), (n.0 + 1.0, h.0 + 1.0));
+}
+
+#[test]
+fn a_typed_number_moves_the_side() {
+    let mut t = opened("o");
+    enter(&mut t, "Left side value", "70");
+    assert_eq!(sides(&t, "o", 0).0, 70.0);
+    enter(&mut t, "Width in the options row", "600");
+    assert_eq!(sides(&t, "o", 0), (70.0, 600.0));
+}
+
+/// A drag of a side is one step, also when it ends outside the window.
+#[test]
+fn a_dragged_side_is_one_step() {
+    let mut t = opened("n");
+    let at = rect(&mut t, "Left of n").center();
+    pinch(&mut t, at, 4.0);
+    let number = rect(&mut t, "Left of n");
+    let from = pos2(number.left(), number.top() - 40.0);
+    let (before, n) = (steps(&t), sides(&t, "n", 0));
+    drag(&mut t, PointerButton::Primary, from, pos2(from.x - 40.0, from.y));
+    let wider = sides(&t, "n", 0);
+    assert!(wider.0 > n.0 && wider.1 - n.1 == wider.0 - n.0, "{n:?} {wider:?}");
+    assert_eq!(steps(&t), before + 1);
+    let from = pos2(rect(&mut t, "Left of n").left(), from.y);
+    drag(&mut t, PointerButton::Primary, from, pos2(-500.0, -500.0));
+    assert!(sides(&t, "n", 0).0 > wider.0);
+    assert_eq!(steps(&t), before + 2);
+    chord(&mut t, "z");
+    assert_eq!(sides(&t, "n", 0), wider);
+}
+
+/// The same letter twice in the offered line: a pick from the list stands between the compare letters.
+#[test]
+fn a_letter_picked_elsewhere_stands_between_the_letters_one_compares_with() {
+    let mut t = opened("n");
+    go(&mut t, json!({"place": "edit", "glyph": "h"}));
+    assert!(found(&mut t, "Keep").is_some());
+    assert!(found(&mut t, "Left of h").is_some());
+}
+
+#[test]
+fn the_compare_letters_are_kept_for_each_script_and_case() {
+    let codes: Vec<u32> = "HOXnoxаНОно".chars().map(u32::from).collect();
+    let doc = Doc::read(&mut font_of(&codes, &[]), None).unwrap();
+    let name = |c: char| Arc::clone(doc.letter(c).unwrap());
+    let mut compare = Compare::default();
+    assert_eq!(compare.of(&doc, &name('x')), [name('n'), name('o')]);
+    assert_eq!(compare.of(&doc, &name('а')), [name('н'), name('о')]);
+    compare.set(&doc, &name('x'), 1, &name('x'));
+    let mut again = Compare::default();
+    again.restore(Some(&compare.save()));
+    assert_eq!(again.of(&doc, &name('n')), [name('n'), name('x')]);
+    assert_eq!(again.of(&doc, &name('X')), [name('H'), name('O')]);
+    assert_eq!(again.of(&doc, &name('а')), [name('н'), name('о')]);
+    again.restore(Some(&json!({"Latin.lower": [1, 2], "x": Value::Null})));
+    assert_eq!(again.of(&doc, &name('n')), [name('n'), name('x')]);
+}
+
+#[test]
+fn a_joined_side_is_known_by_its_form_and_its_anchors() {
+    let mut s = font_of(&[0x628, 0x61], &[]);
+    s.edit("forms", |font| {
+        for name in ["uni0628.init", "uni0628.medi", "uni0628.fina", "a.fina"] {
+            font.add_glyph(name, vec![], 500.0)?;
+        }
+        font.glyph_mut("uni0061")?.layers[0].anchors.push(Anchor::new("exit", 400.0, 0.0));
+        Ok(())
+    })
+    .unwrap();
+    let font = s.font().unwrap();
+    let weight = weight(&masters(&s)[0]);
+    let joined = |name: &str, to_left| [Side::Left, Side::Right].map(|side| rules::joined(font, &weight, name, to_left, side));
+    assert_eq!(joined("uni0628.init", true), [true, false]);
+    assert_eq!(joined("uni0628.medi", true), [true, true]);
+    assert_eq!(joined("uni0628.fina", true), [false, true]);
+    assert_eq!(joined("uni0628", true), [false, false]);
+    assert_eq!(joined("a.fina", false), [false, false], "a swash is no joined form");
+    assert_eq!(joined("uni0061", false), [false, true]);
+}
+
+#[test]
+fn what_cannot_be_spaced_says_why() {
+    let mut s = font_of(&[0x61], &[0x20]);
+    let weight = weight(&masters(&s)[0]);
+    let kind = |font: &glyphcraft_model::Font, name: &str, stands, mono| rules::kind(font, &weight, name, stands, mono);
+    let font = s.font().unwrap();
+    assert_eq!(kind(font, "uni0061", true, false), Kind::Free);
+    assert_eq!(kind(font, "uni0061", false, false), Kind::Mark);
+    assert_eq!(kind(font, "uni0061", true, true), Kind::Mono);
+    assert_eq!(kind(font, "uni0020", true, false), Kind::Empty);
+    assert_eq!(kind(font, "nothing", true, false), Kind::Missing);
+    s.execute("glyph.newGlyph", &json!({"name": "a.alt"})).unwrap();
+    s.execute("glyph.addComponent", &json!({"glyph": "a.alt", "component": "uni0061"})).unwrap();
+    assert_eq!(kind(s.font().unwrap(), "a.alt", true, false), Kind::Aligned("uni0061".into()));
+}
+
+/// Where every letter has one width, a side moves the drawing inside it.
+#[test]
+fn a_monospaced_letter_keeps_its_width() {
+    let codes: Vec<u32> = (0x61..=0x7A).collect();
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    t.app.session = font_of(&codes, &[]);
+    t.frames(2);
+    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "uni0061"}));
+    let before = sides(&t, "uni0061", 0);
+    key(&mut t, "ArrowLeft", json!({}));
+    run_over(&mut t);
+    assert_eq!(sides(&t, "uni0061", 0), (before.0 + 1.0, before.1));
+}
+
+/// At a weight of its own, only that drawing changes.
+#[test]
+fn a_change_goes_to_the_weight_of_the_line() {
+    let mut t = opened("o");
+    let (light, bold) = (sides(&t, "o", 0), sides(&t, "o", 1));
+    key(&mut t, "3", json!({}));
+    key(&mut t, "ArrowLeft", json!({}));
+    run_over(&mut t);
+    assert_eq!((sides(&t, "o", 0), sides(&t, "o", 1).0), (light, bold.0 + 1.0));
+}
+
+/// The other capital and the n have the same left side as the o; the switch links them and lets them go.
+#[test]
+fn the_switch_links_the_letters_with_the_same_side_and_lets_them_go() {
+    let mut t = opened("o");
+    press(&mut t, "Change them together");
+    assert_eq!(sides(&t, "n", 0).0, 40.0, "a small difference goes");
+    key(&mut t, "ArrowLeft", json!({}));
+    run_over(&mut t);
+    assert_eq!((sides(&t, "o", 0).0, sides(&t, "n", 0).0, sides(&t, "h", 0).0), (41.0, 41.0, 41.0));
+    press(&mut t, "Change them together");
+    key(&mut t, "ArrowLeft", json!({}));
+    run_over(&mut t);
+    assert_eq!((sides(&t, "o", 0).0, sides(&t, "n", 0).0), (42.0, 41.0));
+}

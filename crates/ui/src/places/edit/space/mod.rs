@@ -1,26 +1,685 @@
 //! Space: the sides of every letter, in the weight of its line.
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`sides`] | what a side can do, and the commands that move it |
+//! | [`compare`] | the two letters one compares with |
+//! | [`paint`] | the sides and numbers on the canvas |
+//! | [`pane`] | the options row and the page of the right pane |
+//!
+//! Which side follows which is read and changed with [`crate::places::space::links`].
 
-use egui::{Key, Ui};
+pub mod compare;
+mod paint;
+mod pane;
+pub mod sides;
 
-use super::tool::{Button, Pointer, Tool, ToolDef};
-use super::{Canvas, EditWords};
-use crate::places::PlaceCx;
-use crate::places::kit::Icon;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use craft::behavior::kurbo::Rect as Area;
+use craft::ui::runtime::env::Env;
+use egui::{CursorIcon, Key, Ui};
+use glyphcraft_model::Font;
+use glyphcraft_textlayout::Item;
+use serde_json::{Value, json};
+
+use self::compare::Compare;
+use self::sides::{Base, Kind};
+use super::texts::Offer;
+use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
+use super::{Canvas, EditWords, item};
+use crate::places::kit::{Hint, Icon, number};
+use crate::places::shared::doc::MAX_TEXT;
+use crate::places::shared::line::Side;
+use crate::places::shared::store::{Drawn, View};
+use crate::places::shared::words::Words;
+use crate::places::space::links::{self, Entered, Links};
+use crate::places::{PlaceCx, Press};
 
 pub const DEF: ToolDef = ToolDef {
     id: "space",
-    buttons: &[Button {
-        id: "space",
-        icon: Icon::Sides,
-        key: Key::S,
-        name: |ui| craft::ui::runtime::env::Env::of(ui).words::<EditWords>().space.as_str().to_string(),
-    }],
-    make: || Box::new(Space),
+    buttons: &[Button { id: "space", icon: Icon::Sides, key: Key::S, name: |ui| Env::of(ui).words::<EditWords>().space.as_str().to_string() }],
+    make: || Box::new(Space::default()),
 };
 
-/// The Space tool.
-struct Space;
+craft::ui::words! {
+    /// The words of the Space tool.
+    pub struct SpaceToolWords {
+        left: "glyphcraftEditSpace.left" = "Left side";
+        right: "glyphcraftEditSpace.right" = "Right side";
+        width: "glyphcraftEditSpace.width" = "Width";
+        left_short: "glyphcraftEditSpace.leftShort" = "Left";
+        right_short: "glyphcraftEditSpace.rightShort" = "Right";
+        left_of: "glyphcraftEditSpace.leftOf" = "Left of {letter}";
+        right_of: "glyphcraftEditSpace.rightOf" = "Right of {letter}";
+        width_of: "glyphcraftEditSpace.widthOf" = "Width of {letter}";
+        value: "glyphcraftEditSpace.value" = "{side} value";
+        joined: "glyphcraftEditSpace.joined" = "joined";
+        joined_note: "glyphcraftEditSpace.joinedNote" = "A joined side meets the next letter. Hold Alt to drag it.";
+        together: "glyphcraftEditSpace.together" = "Change them together";
+        same_left: "glyphcraftEditSpace.sameLeft" = "Same left side as {letter}";
+        same_right: "glyphcraftEditSpace.sameRight" = "Same right side as {letter}";
+        follow_head: "glyphcraftEditSpace.followHead" = "Follow this one";
+        follows_left: "glyphcraftEditSpace.followsLeft" = "Left side follows {letter}";
+        follows_right: "glyphcraftEditSpace.followsRight" = "Right side follows {letter}";
+        stop: "glyphcraftEditSpace.stop" = "Stop following";
+        add: "glyphcraftEditSpace.add" = "Letters that follow";
+        compare: "glyphcraftEditSpace.compare" = "Compare between";
+        compare_first: "glyphcraftEditSpace.compareFirst" = "First letter to compare with";
+        compare_second: "glyphcraftEditSpace.compareSecond" = "Second letter to compare with";
+        show_line: "glyphcraftEditSpace.showLine" = "Show the line";
+        words: "glyphcraftEditSpace.words" = "Words";
+        words_with: "glyphcraftEditSpace.wordsWith" = "Words with {letter}";
+        nothing: "glyphcraftEditSpace.nothing" = "Click a letter to space it.";
+        mark: "glyphcraftEditSpace.mark" = "A mark without a width is not spaced: it sits on letters.";
+        aligned: "glyphcraftEditSpace.aligned" = "{letter} takes its space from {base}.";
+        empty: "glyphcraftEditSpace.empty" = "Nothing is drawn: only the width can change.";
+        missing: "glyphcraftEditSpace.missing" = "The font has no such letter.";
+        mono: "glyphcraftEditSpace.mono" = "Every letter has one width. A side moves the drawing inside it.";
+        calculated: "glyphcraftEditSpace.calculated" = "This weight is calculated. A change moves {weights} by as much.";
+        space_of: "glyphcraftEditSpace.spaceOf" = "Space of {letter}";
+        followed: "glyphcraftEditSpace.followed" = "Follow {letter}";
+        released: "glyphcraftEditSpace.released" = "{letter} on its own";
+        unknown: "glyphcraftEditSpace.unknown" = "No such letter in this font";
+        loops: "glyphcraftEditSpace.loops" = "That letter follows this one already";
+        cannot: "glyphcraftEditSpace.cannot" = "This side cannot be changed here";
+        key_move: "glyphcraftEditSpace.keyMove" = "move this side";
+        key_other: "glyphcraftEditSpace.keyOther" = "other side";
+        key_next: "glyphcraftEditSpace.keyNext" = "next letter";
+        key_follow: "glyphcraftEditSpace.keyFollow" = "follow a letter";
+    }
+}
+
+/// How far one press moves a side, in thousandths of the em: plain, with Shift, with Alt.
+const STEPS: [f64; 3] = [1.0, 5.0, 0.5];
+/// How long after the last press a run of presses is one undo step.
+const RUN: f64 = 0.7;
+/// Most words offered in the strip.
+const OFFERED: usize = 8;
+
+/// `text` with `{name}` filled in.
+fn fill(text: &str, name: &str, value: &str) -> String {
+    text.replace(&format!("{{{name}}}"), value)
+}
+
+/// A step in units: at least one.
+fn units(part: f64, em: f64) -> f64 {
+    (part * em / 1000.0).round().max(1.0)
+}
+
+fn side_of(letter: &Drawn, side: Side) -> f64 {
+    if side == Side::Left { letter.left() } else { letter.right() }
+}
+
+/// The held letter as the tool reads it, at the weight of its line.
+struct Held {
+    name: Arc<str>,
+    view: View,
+    drawn: Rc<Drawn>,
+    stands: bool,
+    missing: bool,
+    to_left: bool,
+}
+
+fn held(canvas: &Canvas) -> Option<Held> {
+    let (line, letter) = canvas.held()?;
+    Some(Held {
+        name: Arc::clone(&letter.name),
+        view: line.view.clone(),
+        drawn: Rc::clone(&letter.drawn),
+        stands: letter.stands(),
+        missing: letter.missing.is_some(),
+        to_left: letter.to_left,
+    })
+}
+
+/// A change under way: shown on the canvas, not yet an undo step.
+struct Change {
+    name: Arc<str>,
+    weight: usize,
+    side: Side,
+    delta: f64,
+    /// Arrow presses, the last one at this many seconds; `None` for a drag.
+    pressed: Option<f64>,
+    base: Base,
+    kind: Kind,
+}
+
+/// The pointer has a side.
+#[derive(Clone, Copy)]
+struct Drag {
+    side: Side,
+    /// Points on the screen per font unit.
+    scale: f64,
+}
+
+/// A number one types into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Typing {
+    Side(Side),
+    Width,
+}
+
+/// The letters whose side looks like the held one, kept while nothing but a drag happens.
+#[derive(Default)]
+struct Alike {
+    revision: u64,
+    weight: usize,
+    kept: HashMap<(Arc<str>, Side), Rc<Vec<Arc<str>>>>,
+}
+
+/// The Space tool of one canvas.
+struct Space {
+    side: Side,
+    change: Option<Change>,
+    drag: Option<Drag>,
+    /// The number on the canvas that is being typed; `true` until the field has the keyboard.
+    typing: Option<(Typing, bool)>,
+    links: Option<(Arc<Font>, Rc<Links>)>,
+    mono: Option<(Arc<Font>, bool)>,
+    alike: Alike,
+    compare: Compare,
+    words: Words,
+}
+
+impl Default for Space {
+    fn default() -> Self {
+        Space {
+            side: Side::Left,
+            change: None,
+            drag: None,
+            typing: None,
+            links: None,
+            mono: None,
+            alike: Alike::default(),
+            compare: Compare::default(),
+            words: Words::default(),
+        }
+    }
+}
+
+impl Space {
+    /// The links of the font; while a change is open, those it began with.
+    fn links(&mut self, cx: &PlaceCx<'_>) -> Rc<Links> {
+        if let Some(change) = &self.change {
+            return Rc::clone(&change.base.links);
+        }
+        let font = &cx.view.doc.font;
+        match &self.links {
+            Some((seen, links)) if Arc::ptr_eq(seen, font) => Rc::clone(links),
+            _ => {
+                let links = Rc::new(Links::read(font));
+                self.links = Some((Arc::clone(font), Rc::clone(&links)));
+                links
+            }
+        }
+    }
+
+    fn mono(&mut self, cx: &PlaceCx<'_>) -> bool {
+        let font = &cx.view.doc.font;
+        match &self.mono {
+            Some((seen, mono)) if Arc::ptr_eq(seen, font) || self.change.is_some() => *mono,
+            _ => {
+                let mono = sides::monospaced(font);
+                self.mono = Some((Arc::clone(font), mono));
+                mono
+            }
+        }
+    }
+
+    fn kind(&mut self, held: &Held, cx: &PlaceCx<'_>) -> Kind {
+        if held.missing {
+            return Kind::Missing;
+        }
+        let mono = self.mono(cx);
+        held.view.weight().map_or(Kind::Missing, |weight| sides::kind(&cx.view.doc.font, weight, &held.name, held.stands, mono))
+    }
+
+    fn joined(held: &Held, cx: &PlaceCx<'_>, side: Side) -> bool {
+        held.view.weight().is_some_and(|w| sides::joined(&cx.view.doc.font, w, &held.name, held.to_left, side))
+    }
+
+    /// Makes what is under way an undo step now.
+    fn finish(&mut self, cx: &mut PlaceCx<'_>) {
+        cx.commit();
+        self.change = None;
+        self.drag = None;
+    }
+
+    /// Shows the held side `delta` units from where the change began. `pressed` is the time of an arrow press.
+    fn move_side(&mut self, delta: f64, pressed: Option<f64>, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        let Some(held) = held(canvas) else { return };
+        let Some(weight) = held.view.weight().cloned() else { return };
+        let side = self.side;
+        let goes_on = cx.changing()
+            && self
+                .change
+                .as_ref()
+                .is_some_and(|c| c.name == held.name && c.weight == held.view.weight && c.side == side && c.pressed.is_some() == pressed.is_some());
+        if !goes_on {
+            if self.change.take().is_some() {
+                cx.commit();
+            }
+            let kind = self.kind(&held, cx);
+            if !kind.moves(side) {
+                cx.say(words.cannot.as_str());
+                return;
+            }
+            let base = Base { font: Arc::clone(&cx.view.doc.font), links: self.links(cx) };
+            cx.begin(&fill(words.space_of.as_str(), "letter", &cx.view.doc.show(&held.name)));
+            self.change = Some(Change { name: held.name, weight: held.view.weight, side, delta: 0.0, pressed, base, kind });
+        }
+        let Some(change) = self.change.as_mut() else { return };
+        (change.delta, change.pressed) = (delta, pressed);
+        let label = fill(words.space_of.as_str(), "letter", &cx.view.doc.show(&change.name));
+        cx.preview(sides::shift(&change.base, &change.kind, &weight, &change.name, side, delta, &label));
+    }
+
+    /// The room of a side at a master.
+    fn room(cx: &PlaceCx<'_>, name: &str, master: &str, side: Side) -> Option<f64> {
+        let font = &cx.view.doc.font;
+        let glyph = font.glyph(name)?;
+        let layer = glyph.layer(master)?;
+        glyphcraft_spacing::glyph_metric(font, glyph, layer, links::field(side)).ok().flatten()
+    }
+
+    /// How a side reads in its field: its number, or what it follows.
+    fn reads(cx: &PlaceCx<'_>, links: &Links, held: &Held, side: Side) -> String {
+        let Some(link) = links.of(&held.name, side) else { return number(side_of(&held.drawn, side).round()) };
+        if link.scaled {
+            return link.key.clone();
+        }
+        let mut out = format!("= {}", cx.view.doc.show(&link.to.0));
+        if link.to.1 != side {
+            out.push_str(if link.to.1 == Side::Left { " left" } else { " right" });
+        }
+        if link.extra != 0.0 {
+            out.push_str(if link.extra > 0.0 { " + " } else { " \u{2212} " });
+            out.push_str(&number(link.extra.abs()));
+        }
+        out
+    }
+
+    /// What was typed for a side: a number moves it, a letter is followed.
+    fn enter(&mut self, side: Side, text: &str, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        self.finish(cx);
+        self.side = side;
+        let Some(held) = held(canvas) else { return };
+        let Some(weight) = held.view.weight().cloned() else { return };
+        let kind = self.kind(&held, cx);
+        if !kind.moves(side) {
+            cx.say(words.cannot.as_str());
+            return;
+        }
+        let doc = Rc::clone(&cx.view.doc);
+        let letter = |n: &str| {
+            let one = n.chars().next().filter(|_| n.chars().count() == 1).and_then(|c| doc.letter(c)).cloned();
+            one.or_else(|| doc.font.glyph(n).map(|g| g.name.as_str().into()))
+        };
+        let links = self.links(cx);
+        let label = fill(words.space_of.as_str(), "letter", &doc.show(&held.name));
+        match links::read(text, side, letter) {
+            None => cx.say(words.unknown.as_str()),
+            Some(Entered::Value(value)) => {
+                let delta = value - side_of(&held.drawn, side);
+                if delta.abs() > 1e-6 {
+                    let base = Base { font: Arc::clone(&doc.font), links };
+                    cx.edit(sides::shift(&base, &kind, &weight, &held.name, side, delta, &label));
+                }
+            }
+            Some(Entered::Follow(to, extra)) => {
+                let me = (Arc::clone(&held.name), side);
+                if kind != Kind::Free {
+                    cx.say(words.cannot.as_str());
+                } else if to == me || links.following(&held.name, side).contains(&to) {
+                    cx.say(words.loops.as_str());
+                } else {
+                    cx.edit(links::follow(&doc.font, &links, &[(me, extra)], &to, &label));
+                }
+            }
+        }
+    }
+
+    /// A width is given by the room on the right.
+    fn enter_width(&mut self, text: &str, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        let Some(Entered::Value(value)) = links::read(text, Side::Right, |_| None) else {
+            cx.say(words.unknown.as_str());
+            return;
+        };
+        let Some(held) = held(canvas) else { return };
+        let side = self.side;
+        let right = held.drawn.right() + value - held.drawn.width;
+        self.enter(Side::Right, &number(right).replace('\u{2212}', "-"), canvas, cx, words);
+        self.side = side;
+    }
+
+    /// The letters whose side looks the same as the held one and does not follow yet.
+    fn alike(&mut self, held: &Held, cx: &PlaceCx<'_>, links: &Links, side: Side) -> Rc<Vec<Arc<str>>> {
+        let now = (cx.view.doc.revision, held.view.weight);
+        // While a side moves its shape stays.
+        if self.change.is_none() && (self.alike.revision, self.alike.weight) != now {
+            self.alike = Alike { revision: now.0, weight: now.1, kept: HashMap::new() };
+        }
+        let found = || Rc::new(crate::places::space::alike::alike(&held.view, links, &held.name, side));
+        Rc::clone(self.alike.kept.entry((Arc::clone(&held.name), side)).or_insert_with(found))
+    }
+
+    /// Lets `names` follow the held side. A small difference goes; a large one stays as part of what they follow.
+    fn follow(&mut self, names: &[Arc<str>], side: Side, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        self.finish(cx);
+        let Some(held) = held(canvas) else { return };
+        let links = self.links(cx);
+        let root = links.root(&held.name, side);
+        let own = side_of(&held.view.get(&root.0), root.1);
+        let kin = links.kin(&held.name, side);
+        let mono = self.mono(cx);
+        let font = Arc::clone(&cx.view.doc.font);
+        let free = |name: &str| held.view.weight().is_some_and(|w| sides::kind(&font, w, name, true, mono) == Kind::Free);
+        let sides: Vec<_> = names
+            .iter()
+            .filter(|n| free(n))
+            .map(|n| (Arc::clone(n), side))
+            .filter(|e| !kin.contains(e))
+            .map(|e| {
+                let off = (side_of(&held.view.get(&e.0), side) - own).round();
+                (e, if off.abs() > held.view.em() * 0.012 { off } else { 0.0 })
+            })
+            .collect();
+        if sides.is_empty() {
+            cx.say(words.cannot.as_str());
+            return;
+        }
+        let label = fill(words.followed.as_str(), "letter", &cx.view.doc.show(&root.0));
+        cx.edit(links::follow(&font, &links, &sides, &root, &label));
+    }
+
+    /// Lets `edges` stand on their own with the room they have.
+    fn release(&mut self, edges: &[links::Edge], cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        self.finish(cx);
+        let Some((name, _)) = edges.first() else { return };
+        let label = fill(words.released.as_str(), "letter", &cx.view.doc.show(name));
+        let font = Arc::clone(&cx.view.doc.font);
+        let command = links::release(&font, edges, |n, m, s| Self::room(cx, n, m, s), &label);
+        cx.edit(command);
+    }
+
+    /// The letters that have the same side as the held one, those that follow first; the second list does not follow
+    /// yet.
+    fn same(&mut self, held: &Held, cx: &PlaceCx<'_>) -> (Vec<links::Edge>, Vec<Arc<str>>) {
+        let links = self.links(cx);
+        let kin = links.kin(&held.name, self.side);
+        let free = if self.kind(held, cx) == Kind::Free {
+            let side = self.side;
+            self.alike(held, cx, &links, side).iter().take(pane::LINKED).cloned().collect()
+        } else {
+            Vec::new()
+        };
+        (kin, free)
+    }
+
+    /// The switch "Change them together": on, the letters with the same side follow one; off, each is on its own.
+    fn together(&mut self, on: bool, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        let Some(held) = held(canvas) else { return };
+        let (kin, free) = self.same(&held, cx);
+        if on {
+            let side = self.side;
+            self.follow(&free, side, canvas, cx, words);
+        } else {
+            self.release(kin.get(1..).unwrap_or_default(), cx, words);
+        }
+    }
+
+    /// Offers the held letter, or `name`, between the two letters one compares with.
+    fn line(&mut self, name: &Arc<str>, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.finish(cx);
+        let doc = Rc::clone(&cx.view.doc);
+        if doc.font.glyph(name).is_none() {
+            return;
+        }
+        let [a, b] = self.compare.of(&doc, name);
+        let names = [&a, &a, name, &a, &b, name, &b, &b];
+        let text = canvas.like(names.into_iter().map(|n| item(&doc, n)).collect(), cx);
+        canvas.offer(Offer { by: "space", name: doc.show(name), text, hold: Some(2) }, cx);
+    }
+
+    /// Offers words from the list that hold the held letter.
+    fn words_line(&mut self, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        self.finish(cx);
+        let Some(held) = held(canvas) else { return };
+        let doc = Rc::clone(&cx.view.doc);
+        let Some(c) = doc.order.entry(&held.name).and_then(|e| e.code).and_then(char::from_u32) else { return };
+        let found = self.words.holding(cx, c.encode_utf8(&mut [0; 4]));
+        let line = found.iter().take(OFFERED).map(String::as_str).collect::<Vec<_>>().join(" ");
+        let items = doc.items(&line, MAX_TEXT);
+        if items.is_empty() {
+            return;
+        }
+        let hold = items.iter().position(|i| matches!(i, Item::Glyph { name, .. } if **name == *held.name));
+        let name = fill(words.words_with.as_str(), "letter", &doc.show(&held.name));
+        let text = canvas.like(items, cx);
+        canvas.offer(Offer { by: "space", name, text, hold }, cx);
+    }
+
+    /// Holds the letter `by` places on as one reads, going over the ends of lines.
+    fn next(&mut self, by: isize, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.finish(cx);
+        let laid = Rc::clone(&canvas.laid);
+        let all: Vec<(usize, usize)> = laid
+            .lines
+            .iter()
+            .enumerate()
+            .flat_map(|(l, line)| {
+                let mut letters: Vec<usize> =
+                    line.letters.iter().enumerate().filter(|(_, letter)| letter.missing.is_none()).map(|(i, _)| i).collect();
+                if line.to_left {
+                    letters.reverse();
+                }
+                letters.into_iter().map(move |i| (l, i))
+            })
+            .collect();
+        let now = canvas.held_spot().and_then(|spot| laid.find(spot));
+        let at = now.and_then(|now| all.iter().position(|one| *one == now));
+        let to = at.map_or(0, |at| at.saturating_add_signed(by).min(all.len().saturating_sub(1)));
+        let Some(&(l, i)) = all.get(to) else { return };
+        let Some(line) = laid.lines.get(l) else { return };
+        let (Some(spot), Some(letter)) = (line.spot(i), line.letters.get(i)) else { return };
+        canvas.hold(spot, cx);
+        let x = |units: f64| line.left + units * line.scale;
+        canvas.reveal(Area::new(x(letter.x), line.top, x(letter.x + letter.drawn.width), line.bottom));
+    }
+}
 
 impl Tool for Space {
-    fn pointer(&mut self, _: &Ui, _: &Pointer, _: &mut Canvas, _: &mut PlaceCx<'_>) {}
+    fn take(&mut self, _: &'static str, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        // Keys work at once on the letter that was asked for; one no text has is offered by the next pass.
+        if canvas.held().is_none() {
+            let name = Arc::clone(&cx.focus.glyph);
+            canvas.go(&name, cx);
+        }
+    }
+
+    fn leave(&mut self, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.finish(cx);
+        self.typing = None;
+    }
+
+    fn pass(&mut self, ui: &Ui, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        // A drag that ends outside the window has no drop.
+        if self.drag.is_some() && !ui.input(|i| i.pointer.any_down()) {
+            self.finish(cx);
+        }
+        // A run of presses ends by itself.
+        if let Some(at) = self.change.as_ref().and_then(|c| c.pressed) {
+            let left = at + RUN - ui.input(|i| i.time);
+            if left <= 0.0 {
+                self.finish(cx);
+            } else {
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left + 0.01));
+            }
+        }
+    }
+
+    fn pointer(&mut self, ui: &Ui, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        match pointer.phase {
+            Phase::Press => {
+                self.finish(cx);
+                self.typing = None;
+                let Some(hit) = &pointer.hit else { return };
+                let laid = Rc::clone(&canvas.laid);
+                let Some(line) = laid.lines.get(hit.line) else { return };
+                let Some((letter, side)) = hit.side.or_else(|| hit.letter.map(|i| (i, hit.half))) else { return };
+                let Some(spot) = line.spot(letter) else { return };
+                self.side = side;
+                canvas.hold(spot, cx);
+                let Some(held) = held(canvas).filter(|_| hit.side.is_some()) else { return };
+                // A joined side is moved on purpose only.
+                if self.kind(&held, cx).moves(side) && (pointer.mods.alt || !Self::joined(&held, cx, side)) {
+                    self.drag = Some(Drag { side, scale: line.scale * canvas.eye.zoom });
+                }
+            }
+            Phase::Drag => {
+                let Some(drag) = self.drag else { return };
+                let sign = if drag.side == Side::Left { -1.0 } else { 1.0 };
+                let delta = (f64::from(pointer.at.x - pointer.from.x) / drag.scale * sign).round();
+                let was = self.change.as_ref().map_or(0.0, |c| c.delta);
+                if delta.is_finite() && delta != was {
+                    let words = Env::of(ui).words::<SpaceToolWords>();
+                    self.side = drag.side;
+                    self.move_side(delta, None, canvas, cx, &words);
+                }
+            }
+            Phase::Drop | Phase::Click | Phase::Double => {
+                if self.drag.is_some() {
+                    self.finish(cx);
+                }
+            }
+            Phase::Hover => {}
+        }
+    }
+
+    fn cursor(&self, pointer: &Pointer, _: &Canvas) -> CursorIcon {
+        if self.drag.is_some() || pointer.hit.as_ref().is_some_and(|hit| hit.side.is_some()) {
+            CursorIcon::ResizeHorizontal
+        } else {
+            CursorIcon::Default
+        }
+    }
+
+    fn key(&mut self, ui: &Ui, press: Press, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+        if press.mods.command || press.mods.ctrl {
+            return false;
+        }
+        let words = Env::of(ui).words::<SpaceToolWords>();
+        match press.key {
+            Key::ArrowLeft | Key::ArrowRight => {
+                let way = if press.key == Key::ArrowRight { 1.0 } else { -1.0 };
+                let sign = if self.side == Side::Left { -1.0 } else { 1.0 };
+                let [plain, shift, alt] = STEPS;
+                let part = if press.mods.shift {
+                    shift
+                } else if press.mods.alt {
+                    alt
+                } else {
+                    plain
+                };
+                let held = held(canvas);
+                let run = match (&self.change, &held) {
+                    (Some(c), Some(h)) if c.pressed.is_some() && c.side == self.side && c.name == h.name && c.weight == h.view.weight => c.delta,
+                    _ => 0.0,
+                };
+                let at = cx.now();
+                self.move_side(run + way * sign * units(part, cx.view.em()), Some(at), canvas, cx, &words);
+            }
+            Key::ArrowUp => self.next(-1, canvas, cx),
+            Key::ArrowDown => self.next(1, canvas, cx),
+            Key::Tab => {
+                self.finish(cx);
+                self.side = self.side.other();
+            }
+            Key::Equals => {
+                self.finish(cx);
+                self.typing = Some((Typing::Side(self.side), true));
+            }
+            Key::Escape if self.change.is_some() => {
+                self.change = None;
+                self.drag = None;
+                cx.cancel();
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn under(&self, painter: &egui::Painter, look: &crate::places::tokens::Look, canvas: &Canvas) {
+        paint::edges(self, painter, look, canvas);
+    }
+
+    fn over(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        paint::numbers(self, ui, canvas, cx);
+    }
+
+    fn options(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        pane::options(self, ui, canvas, cx);
+    }
+
+    fn right(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        pane::page(self, ui, canvas, cx);
+    }
+
+    fn bring(&mut self, name: &Arc<str>, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        // Before anything is held the tool was just opened at a letter: a text that has it will do.
+        if canvas.held_spot().is_none() && canvas.go(name, cx) {
+            return;
+        }
+        self.line(name, canvas, cx);
+    }
+
+    fn keys(&self, ui: &Ui, _: &Canvas, cx: &PlaceCx<'_>) -> Vec<Hint> {
+        let words = Env::of(ui).words::<SpaceToolWords>();
+        let step = |by: usize| number(STEPS.get(by).map_or(1.0, |part| units(*part, cx.view.em())));
+        vec![
+            Hint::new("← →", words.key_move.as_str()),
+            Hint::new("Tab", words.key_other.as_str()),
+            Hint::new("↑ ↓", words.key_next.as_str()),
+            Hint::new("=", words.key_follow.as_str()),
+            Hint::new("Shift", step(1)),
+            Hint::new("Alt", step(2)),
+        ]
+    }
+
+    fn weight_note(&self, view: &View, canvas: &Canvas) -> String {
+        let Some((_, letter)) = canvas.held().filter(|(_, l)| l.stands() && l.missing.is_none()) else { return String::new() };
+        let drawn = view.get(&letter.name);
+        format!("{}  {}", number(drawn.left().round()), number(drawn.right().round()))
+    }
+
+    fn settle(&mut self) {
+        self.change = None;
+        self.drag = None;
+    }
+
+    fn open(&mut self, at: &Value, _: &mut Canvas, _: &mut PlaceCx<'_>) {
+        match at.get("side").and_then(Value::as_str) {
+            Some("left") => self.side = Side::Left,
+            Some("right") => self.side = Side::Right,
+            _ => {}
+        }
+        self.typing = None;
+    }
+
+    fn save(&self) -> Value {
+        json!({ "compare": self.compare.save(), "words": self.words.choice() })
+    }
+
+    fn restore(&mut self, state: &Value) {
+        self.compare.restore(state.get("compare"));
+        if let Some(list) = state.get("words").and_then(Value::as_str) {
+            self.words.choose(list);
+        }
+    }
 }
+
+#[cfg(test)]
+mod tests;

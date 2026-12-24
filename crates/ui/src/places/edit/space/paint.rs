@@ -1,0 +1,137 @@
+//! The sides on the canvas: every letter shows both, the held one its room and numbers at all its places.
+
+use craft::behavior::kurbo::Point;
+use craft::ui::runtime::env::Env;
+use egui::{CursorIcon, Painter, Rect, Stroke, Ui, pos2, vec2};
+
+use super::super::Canvas;
+use super::sides::{self, Kind};
+use super::{Space, SpaceToolWords, Typing, fill, held, side_of};
+use crate::places::PlaceCx;
+use crate::places::kit::{self, lay, number, press};
+use crate::places::shared::line::Side;
+use crate::places::tokens::{Look, bold, font, size};
+
+/// The dashes of a joined side, and the space between them, in points.
+const DASH: (f32, f32) = (4.0, 3.0);
+
+pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canvas) {
+    let held = canvas.held().map(|(_, letter)| letter.name.clone()).filter(|name| !name.is_empty());
+    let across = canvas.eye.paper.x_range();
+    for line in canvas.laid.lines.get(canvas.laid.seen(&canvas.eye)).unwrap_or_default() {
+        let stage = canvas.eye.stage(line, 0.0);
+        let y = |y: f64| canvas.eye.to_screen(Point::new(line.left, y)).y;
+        let (top, bottom) = (y(line.top) + 2.0, y(line.bottom) - 2.0);
+        let weight = line.view.weight();
+        for letter in line.letters.iter().filter(|l| l.stands() && l.missing.is_none()) {
+            let (from, to) = (stage.x(letter.x), stage.x(letter.x + letter.drawn.width));
+            if to < across.min || from > across.max {
+                continue;
+            }
+            let ours = held.as_ref() == Some(&letter.name);
+            for (side, edge) in [(Side::Left, from), (Side::Right, to)] {
+                let on = ours && tool.side == side;
+                if ours {
+                    let room = side_of(&letter.drawn, side) as f32 * stage.scale;
+                    let inner = if side == Side::Left { edge + room } else { edge - room };
+                    let band = Rect::from_x_y_ranges(edge.min(inner)..=edge.max(inner).max(edge.min(inner) + 1.5), top..=bottom);
+                    painter.rect_filled(band, 0.0, if on { look.side } else { look.side_rest });
+                }
+                let stroke = match (on, ours) {
+                    (true, _) => Stroke::new(2.0, look.hold),
+                    (false, true) => Stroke::new(1.0, look.quiet),
+                    _ => Stroke::new(1.0, look.hair),
+                };
+                let joins = weight.is_some_and(|w| sides::joined(&line.view.doc.font, w, &letter.name, letter.to_left, side));
+                let ends = [pos2(edge, top), pos2(edge, bottom)];
+                if joins {
+                    painter.extend(egui::Shape::dashed_line(&ends, stroke, DASH.0, DASH.1));
+                } else {
+                    painter.line_segment(ends, stroke);
+                }
+            }
+        }
+    }
+}
+
+/// The numbers of the held letter under its sides and its width over it, each one a field once it is pressed.
+pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    let Some(one) = held(canvas) else { return };
+    if !one.stands || one.missing {
+        return;
+    }
+    let Some((line, letter)) = canvas.held() else { return };
+    let stage = canvas.eye.stage(line, 0.0);
+    let y = |y: f64| canvas.eye.to_screen(Point::new(line.left, y)).y;
+    let (top, bottom) = (y(line.top), y(line.bottom));
+    let (left, right) = (stage.x(letter.x), stage.x(letter.x + letter.drawn.width));
+    let look = Look::of(ui);
+    let words = Env::of(ui).words::<SpaceToolWords>();
+    let links = tool.links(cx);
+    let kind = tool.kind(&one, cx);
+    let shown = cx.view.doc.show(&one.name);
+    let middle = (left + right) / 2.0;
+    // Narrow letters have no room for both numbers inside.
+    let (at_left, at_right) = if right - left > 90.0 { (left, right) } else { (middle - 45.0, middle + 45.0) };
+    for what in [Typing::Side(Side::Left), Typing::Side(Side::Right), Typing::Width] {
+        let (text, name) = match what {
+            Typing::Side(side) if Space::joined(&one, cx, side) => {
+                let of = if side == Side::Left { words.left_of.as_str() } else { words.right_of.as_str() };
+                (words.joined.as_str().to_string(), fill(of, "letter", &shown))
+            }
+            Typing::Side(side) => {
+                let of = if side == Side::Left { words.left_of.as_str() } else { words.right_of.as_str() };
+                (Space::reads(cx, &links, &one, side), fill(of, "letter", &shown))
+            }
+            Typing::Width => (number(one.drawn.width.round()), fill(words.width_of.as_str(), "letter", &shown)),
+        };
+        let on = what == Typing::Side(tool.side);
+        let face = if on { bold(size::ON_PAPER) } else { font(size::ON_PAPER) };
+        let galley = lay(ui.painter(), &text, face, if on { look.on_hold } else { look.ink });
+        let wide = galley.size().x + 14.0;
+        let at = match what {
+            Typing::Side(Side::Left) => pos2(at_left, bottom - 26.0),
+            Typing::Side(Side::Right) => pos2(at_right - wide, bottom - 26.0),
+            Typing::Width => pos2(middle - wide / 2.0, top + 2.0),
+        };
+        let rect = Rect::from_min_size(at, vec2(wide, 24.0));
+        if let Some((typing, fresh)) = tool.typing
+            && typing == what
+        {
+            let field = Rect::from_min_size(rect.min, vec2(rect.width().max(84.0), 26.0));
+            let typed = kit::typed(ui, field, cx.slot.with("edit space typing"), &name, &text, "", fresh);
+            if fresh {
+                tool.typing = Some((what, !typed.has_focus));
+            } else if !typed.has_focus {
+                tool.typing = None;
+            }
+            if let Some(text) = typed.entered {
+                tool.typing = None;
+                match what {
+                    Typing::Side(side) => tool.enter(side, &text, canvas, cx, &words),
+                    Typing::Width => tool.enter_width(&text, canvas, cx, &words),
+                }
+            }
+            continue;
+        }
+        let can = match what {
+            Typing::Side(side) => kind.moves(side),
+            Typing::Width => matches!(kind, Kind::Free | Kind::Empty),
+        };
+        let response = press(ui, rect, cx.slot.with(("edit space number", &name)), &format!("{name} {text}"), can).on_hover_cursor(CursorIcon::Text);
+        if on {
+            ui.painter().rect_filled(rect, look.radius_chip, look.hold);
+        } else if response.hovered() {
+            ui.painter().rect_stroke(rect, look.radius_chip, look.control_edge(true), egui::StrokeKind::Inside);
+        }
+        ui.painter().galley(rect.center() - galley.size() / 2.0, galley, look.ink);
+        // The name of a number that cannot change stands there all the same.
+        if response.clicked() && can {
+            tool.finish(cx);
+            if let Typing::Side(side) = what {
+                tool.side = side;
+            }
+            tool.typing = Some((what, true));
+        }
+    }
+}
