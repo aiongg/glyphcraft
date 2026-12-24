@@ -604,7 +604,8 @@ fn write_document(
     super::external_changes::note_written(doc, written, format, saved.left, changed);
     let (id, old_path) = (doc.id, doc.path.replace(path.clone()));
     doc.title = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| doc.title.clone());
-    doc.font = layered.filter(|own| !own.same_as(&font)).map_or_else(|| font.clone(), Arc::new);
+    let after = layered.filter(|own| !own.same_as(&font)).map_or_else(|| font.clone(), Arc::new);
+    let before = std::mem::replace(&mut doc.font, Arc::clone(&after));
     doc.saved = font;
     let unsaved = doc.modified();
     doc.set_ext(crate::WrittenUfos(ufos));
@@ -621,6 +622,7 @@ fn write_document(
     doc.remove_ext::<crate::CollectionFace>();
     doc.remove_ext::<crate::OpenedThrough>();
     super::file_questions::report_saved(doc);
+    s.note_saved(id, before, after);
     // Undo steps carry their own folder (`HistoryEntry::path`). The starting font of a running
     // batch or interaction becomes an undo step under the new folder, so it is rewritten here.
     let rebase = |font: &mut Arc<Font>| *font = crate::assets::rebased(Arc::clone(font), old_path.as_deref(), Some(&path), format.is_ufo());

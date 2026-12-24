@@ -111,6 +111,17 @@ fn a_designspace_comes_back_from_a_glyphs_file() {
     files(&dir.join("back"), "", &mut back);
     assert_eq!(back.keys().collect::<Vec<_>>(), direct.keys().collect::<Vec<_>>());
     for (name, text) in &direct {
-        assert_eq!(back.get(name), Some(text), "{name}");
+        let Some(found) = back.get(name) else { panic!("no {name}") };
+        // The .glyphs file passed the anchors of parts on by itself; a UFO made of it says so in its filter list.
+        let found = if name.ends_with(".ufo/lib.plist") { without_filters(found) } else { found.clone() };
+        assert_eq!(&found, text, "{name}");
     }
+}
+
+/// `lib` without its filter list, which holds `propagateAnchors` alone.
+fn without_filters(lib: &str) -> String {
+    let (before, rest) = lib.split_once("<key>com.github.googlei18n.ufo2ft.filters</key>").unwrap();
+    let (list, after) = rest.split_once("</array>").unwrap();
+    assert_eq!((list.matches("<dict>").count(), list.contains("<string>propagateAnchors</string>")), (1, true), "{lib}");
+    format!("{}{}", before.trim_end_matches([' ', '\t']), after.trim_start_matches('\n'))
 }
