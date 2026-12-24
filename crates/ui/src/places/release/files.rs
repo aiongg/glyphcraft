@@ -1,0 +1,812 @@
+//! Files: what will be written and where, what stops it, writing it all in one go, and what came of it.
+//!
+//! The list of files and what stops them come from the engine's plan and check, worked out again when the font, the
+//! formats or the folder change. Writing runs `font.compile` once per kind of file; each run writes all its files or
+//! none.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use craft::host::{PickId, PickRequest, Picked};
+use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::Env;
+use egui::Ui;
+use glyphcraft_engine::Session;
+use serde_json::{Map, Value, json};
+
+use super::parts::{self, Stand};
+use super::work::{Checked, Desk, Running};
+use crate::places::kit::{self, Chip};
+use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::{PlaceCx, inset};
+
+craft::ui::words! {
+    /// The words of the page Files.
+    pub struct FilesWords {
+        title: "glyphcraftReleaseFiles.title" = "Files";
+        write: "glyphcraftReleaseFiles.write" = "Write {n} files";
+        write_one: "glyphcraftReleaseFiles.writeOne" = "Write the file";
+        write_rest: "glyphcraftReleaseFiles.writeRest" = "Write the {n} that work";
+        into: "glyphcraftReleaseFiles.into" = "Into {folder}";
+        no_folder: "glyphcraftReleaseFiles.noFolder" = "You choose the folder when you write them.";
+        choose: "glyphcraftReleaseFiles.choose" = "Choose a folder…";
+        folder_title: "glyphcraftReleaseFiles.folderTitle" = "Folder for the font files";
+        no_window: "glyphcraftReleaseFiles.noWindow" = "This system shows no window to choose a folder. All settings has a field for it.";
+        there: "glyphcraftReleaseFiles.there" = "{n} of them are in that folder already and will be replaced.";
+        checking: "glyphcraftReleaseFiles.checking" = "Checking the font…";
+        nothing: "glyphcraftReleaseFiles.nothing" = "Choose at least one format at the right.";
+        list: "glyphcraftReleaseFiles.list" = "What will be written";
+        list_note: "glyphcraftReleaseFiles.listNote" = "The names come from the family and the styles. Change them in Names.";
+        more: "glyphcraftReleaseFiles.more" = "and {n} more";
+        left_out: "glyphcraftReleaseFiles.leftOut" = "Not among them: {styles}";
+        stops: "glyphcraftReleaseFiles.stops" = "What stops it";
+        blend: "glyphcraftReleaseFiles.blend" = "The outlines of these letters do not match from weight to weight, so the styles between the drawings cannot be made, nor all weights in one file. Press a letter to draw it.";
+        match_points: "glyphcraftReleaseFiles.matchPoints" = "Match their points";
+        match_note: "glyphcraftReleaseFiles.matchNote" = "Starts every outline at its lowest point and puts the outlines in one order, in all weights. This settles most of them, and you can undo it.";
+        writing: "glyphcraftReleaseFiles.writing" = "Writing the files";
+        writing_what: "glyphcraftReleaseFiles.writingWhat" = "Writing the files: {what}";
+        go_on: "glyphcraftReleaseFiles.goOn" = "A large font takes a few minutes. You can go on working: the files get the font as it was when you pressed the button.";
+        stop: "glyphcraftReleaseFiles.stop" = "Stop";
+        written: "glyphcraftReleaseFiles.written" = "Written";
+        written_none: "glyphcraftReleaseFiles.writtenNone" = "Nothing was written";
+        stopped: "glyphcraftReleaseFiles.stopped" = "You stopped it. The files listed here are complete.";
+        changed: "glyphcraftReleaseFiles.changed" = "The font has changed since.";
+        show: "glyphcraftReleaseFiles.show" = "Show the folder";
+        to_look: "glyphcraftReleaseFiles.toLook" = "To look at";
+        formats: "glyphcraftReleaseFiles.formats" = "Formats";
+        computers: "glyphcraftReleaseFiles.computers" = "For computers  .ttf";
+        print: "glyphcraftReleaseFiles.print" = "For print shops  .otf";
+        whole: "glyphcraftReleaseFiles.whole" = "All weights in one  .ttf";
+        web: "glyphcraftReleaseFiles.web" = "For the web  .woff2";
+        web_whole: "glyphcraftReleaseFiles.webWhole" = "Web, all in one  .woff2";
+        try_it: "glyphcraftReleaseFiles.tryIt" = "Try it in another app";
+        try_note: "glyphcraftReleaseFiles.tryNote" = "Puts test copies among the fonts of this computer. Open the other app again if it does not list them.";
+        install: "glyphcraftReleaseFiles.install" = "Install a test";
+        remove: "glyphcraftReleaseFiles.remove" = "Remove the tests";
+        installed: "glyphcraftReleaseFiles.installed" = "Installed as a test";
+        removed: "glyphcraftReleaseFiles.removed" = "Test fonts removed: {n}";
+        settings: "glyphcraftReleaseFiles.settings" = "All settings…";
+        browser: "glyphcraftReleaseFiles.browser" = "In the browser, files are written one by one from All settings.";
+        state_writing: "glyphcraftReleaseFiles.stateWriting" = "Being written";
+        state_written: "glyphcraftReleaseFiles.stateWritten" = "Files written: {n}";
+        state_stops: "glyphcraftReleaseFiles.stateStops" = "To settle first: {n}";
+        state_ready: "glyphcraftReleaseFiles.stateReady" = "Files to write: {n}";
+        state_none: "glyphcraftReleaseFiles.stateNone" = "Nothing written yet";
+    }
+}
+
+/// Whether files can be written to a folder here.
+const FOLDERS: bool = cfg!(not(target_arch = "wasm32"));
+/// Most files, letters and messages a list shows.
+const SHOWN: usize = 60;
+const LETTERS: usize = 80;
+const MESSAGES: usize = 12;
+/// Most fonts whose folder is kept, and the longest path kept: together less than a setup keeps of a place.
+const FOLDERS_KEPT: usize = 24;
+const PATH: usize = 1_000;
+
+/// Which files a person asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Formats {
+    pub computers: bool,
+    pub print: bool,
+    pub whole: bool,
+    pub web: bool,
+    pub web_whole: bool,
+}
+
+impl Default for Formats {
+    fn default() -> Self {
+        Formats { computers: true, print: false, whole: true, web: true, web_whole: false }
+    }
+}
+
+impl Formats {
+    /// The formats by the names they are kept under.
+    fn all(&mut self) -> [(&'static str, &mut bool); 5] {
+        [
+            ("computers", &mut self.computers),
+            ("print", &mut self.print),
+            ("whole", &mut self.whole),
+            ("web", &mut self.web),
+            ("webWhole", &mut self.web_whole),
+        ]
+    }
+}
+
+/// One run of the compiler: a format and the containers its files come in.
+#[derive(Clone, Debug, PartialEq)]
+struct Step {
+    format: &'static str,
+    containers: Vec<&'static str>,
+}
+
+impl Step {
+    /// It makes one file of all weights.
+    fn whole(&self) -> bool {
+        self.format == "variable"
+    }
+
+    /// The parameters of `font.compile` and `font.compilePlan`, with `more` beside them.
+    fn params(&self, more: Value) -> Value {
+        let mut out = Map::new();
+        out.insert("formats".into(), json!([self.format]));
+        out.insert("containers".into(), json!(self.containers));
+        if let Value::Object(more) = more {
+            out.extend(more);
+        }
+        Value::Object(out)
+    }
+}
+
+/// The runs that write `formats`; `vary`: the font has several weights to put in one file.
+fn steps(formats: Formats, vary: bool) -> Vec<Step> {
+    let containers =
+        |plain: bool, web: bool| -> Vec<&'static str> { [(plain, "plain"), (web, "woff2")].iter().filter(|c| c.0).map(|c| c.1).collect() };
+    let mut out = Vec::new();
+    if formats.computers || formats.web {
+        out.push(Step { format: "ttf", containers: containers(formats.computers, formats.web) });
+    }
+    if formats.print {
+        out.push(Step { format: "otf", containers: containers(true, false) });
+    }
+    if vary && (formats.whole || formats.web_whole) {
+        out.push(Step { format: "variable", containers: containers(formats.whole, formats.web_whole) });
+    }
+    out
+}
+
+/// Something that stops files from being written.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Blocker {
+    /// The letter whose drawings do not match.
+    letter: Option<Arc<str>>,
+    message: String,
+    /// It stops the file of all weights; else the files of single styles.
+    whole: bool,
+}
+
+/// What would be written.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Plan {
+    files: Vec<String>,
+    /// The runs that can write something.
+    steps: Vec<Step>,
+    blockers: Vec<Blocker>,
+    /// The styles that are left out while something stops them.
+    left_out: Vec<String>,
+    /// How many of the files are in the folder already.
+    there: usize,
+}
+
+impl Plan {
+    /// The letters that do not match, each once.
+    fn letters(&self) -> Vec<Arc<str>> {
+        let mut out: Vec<Arc<str>> = Vec::new();
+        for letter in self.blockers.iter().filter_map(|b| b.letter.as_ref()) {
+            if !out.contains(letter) {
+                out.push(Arc::clone(letter));
+            }
+        }
+        out
+    }
+
+    /// What else stops it, each once.
+    fn messages(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for blocker in self.blockers.iter().filter(|b| b.letter.is_none()) {
+            if !out.contains(&blocker.message.as_str()) {
+                out.push(&blocker.message);
+            }
+        }
+        out
+    }
+
+    fn count(&self) -> usize {
+        self.letters().len() + self.messages().len()
+    }
+}
+
+fn texts(of: &Value, key: &str) -> Vec<String> {
+    of.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
+}
+
+fn list<'a>(of: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    of.get(key).and_then(Value::as_array).into_iter().flatten()
+}
+
+fn text(of: &Value, key: &str) -> String {
+    of.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+}
+
+/// What `asked` would write into `folder`, and what stops it.
+fn plan(session: &mut Session, desk: &Desk, asked: Vec<Step>, folder: Option<PathBuf>) -> Plan {
+    let mut out = Plan::default();
+    for whole in [false, true] {
+        if !asked.iter().any(|s| s.whole() == whole) {
+            continue;
+        }
+        match desk.run(session, "file.exportCheck", &json!({ "tab": if whole { "variable" } else { "otf" } })) {
+            Ok(reply) => {
+                for error in list(&reply, "errors") {
+                    match error.get("kind").and_then(Value::as_str) {
+                        // The compiler writes a valid name in its place and says so.
+                        Some("glyphName") => {}
+                        Some("incompatible") => {
+                            let letter = error.get("glyph").and_then(Value::as_str).map(Arc::from);
+                            out.blockers.push(Blocker { letter, message: text(error, "message"), whole });
+                        }
+                        _ => out.blockers.push(Blocker { letter: None, message: text(error, "message"), whole }),
+                    }
+                }
+            }
+            Err(message) => out.blockers.push(Blocker { letter: None, message, whole }),
+        }
+    }
+    for step in asked {
+        // Letters that do not match cost the styles between the drawings, and the file of all weights.
+        let stopped = out.blockers.iter().any(|b| b.whole == step.whole() && (step.whole() || b.letter.is_none()));
+        if stopped {
+            continue;
+        }
+        let more = if step.whole() { json!({ "sections": ["outputs"] }) } else { json!({ "sections": ["outputs"], "strict": false }) };
+        match desk.run(session, "font.compilePlan", &step.params(more)) {
+            Ok(reply) => {
+                out.files.extend(list(&reply, "outputs").flat_map(|o| list(o, "files")).map(|f| text(f, "name")).filter(|n| !n.is_empty()));
+                for style in list(&reply, "skipped").map(|s| text(s, "instance")) {
+                    if !out.left_out.contains(&style) {
+                        out.left_out.push(style);
+                    }
+                }
+                if list(&reply, "outputs").next().is_some() {
+                    out.steps.push(step);
+                }
+            }
+            // No style is left without the letters named above.
+            Err(_) if out.blockers.iter().any(|b| b.whole == step.whole() && b.letter.is_some()) => {}
+            Err(message) => out.blockers.push(Blocker { letter: None, message, whole: step.whole() }),
+        }
+    }
+    if let Some(folder) = folder {
+        out.there = out.files.iter().filter(|name| folder.join(name).exists()).count();
+    }
+    out
+}
+
+/// A file that was written.
+#[derive(Clone, Debug, PartialEq)]
+struct Written {
+    name: String,
+    path: PathBuf,
+    bytes: u64,
+}
+
+/// What came of writing.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Outcome {
+    files: Vec<Written>,
+    /// What to look at, each once.
+    warnings: Vec<String>,
+    errors: Vec<String>,
+    left_out: Vec<String>,
+    stopped: bool,
+}
+
+impl Outcome {
+    /// Adds the reply of a command that wrote fonts.
+    fn read(&mut self, reply: &Value) {
+        let mut warnings = texts(reply, "warnings");
+        for font in list(reply, "fonts") {
+            warnings.extend(texts(font, "warnings"));
+            self.files.extend(list(font, "files").filter_map(|f| {
+                let path = PathBuf::from(f.get("path")?.as_str()?);
+                Some(Written { name: text(f, "name"), path, bytes: f.get("bytes").and_then(Value::as_u64).unwrap_or(0) })
+            }));
+        }
+        for (into, from) in
+            [(&mut self.warnings, warnings), (&mut self.left_out, list(reply, "skipped").map(|s| text(s, "instance")).collect::<Vec<_>>())]
+        {
+            for one in from {
+                if !into.contains(&one) {
+                    into.push(one);
+                }
+            }
+        }
+    }
+
+    fn take(&mut self, out: Result<Value, String>, desk: &Desk) {
+        match out {
+            Ok(reply) => self.read(&reply),
+            Err(_) if desk.stopped() => self.stopped = true,
+            Err(message) => self.errors.push(message),
+        }
+    }
+}
+
+/// Runs `steps` into `folder`. A run that fails or is stopped writes nothing; the ones before it stay.
+fn write(session: &mut Session, desk: &Desk, steps: &[Step], folder: &str) -> Outcome {
+    let mut out = Outcome::default();
+    for (nth, step) in steps.iter().enumerate() {
+        desk.begin(nth, steps.len());
+        let more = if step.whole() { json!({ "destination": folder }) } else { json!({ "destination": folder, "strict": false }) };
+        let reply = desk.run(session, "font.compile", &step.params(more));
+        out.take(reply, desk);
+        if out.stopped {
+            break;
+        }
+    }
+    out
+}
+
+/// Installs the styles among the fonts of this computer, for a test.
+fn install(session: &mut Session, desk: &Desk) -> Outcome {
+    let mut out = Outcome::default();
+    desk.begin(0, 1);
+    let params = json!({ "testInstall": true, "outlines": "truetype", "containers": ["plain"], "strict": false });
+    out.take(desk.run(session, "file.exportStatic", &params), desk);
+    out
+}
+
+/// What the plan was made for.
+#[derive(Clone, Debug, PartialEq)]
+struct Question {
+    doc: (u64, u64),
+    formats: Formats,
+    vary: bool,
+    folder: Option<PathBuf>,
+}
+
+/// What came of the last run, and for which font at which revision.
+struct Last {
+    outcome: Outcome,
+    of: (u64, u64),
+    test: bool,
+}
+
+/// Files being written: of which font at which revision, and whether it is a test.
+struct Writing {
+    running: Running<Outcome>,
+    of: (u64, u64),
+    test: bool,
+}
+
+/// The page and what it keeps.
+#[derive(Default)]
+pub struct Files {
+    pub formats: Formats,
+    folder: Option<PathBuf>,
+    /// The folders of fonts by their file, kept between runs.
+    folders: BTreeMap<String, String>,
+    /// The font's own file.
+    file: Option<String>,
+    plan: Checked<Question, Plan>,
+    running: Option<Writing>,
+    last: Option<Last>,
+    /// The window for the folder that is open, and whether the files are written once it is chosen.
+    picking: Option<(PickId, bool)>,
+    /// How many test fonts were taken away just now.
+    removed: Option<usize>,
+}
+
+/// The size of a file in words.
+fn weight(bytes: u64) -> String {
+    let kb = bytes as f64 / 1_000.0;
+    if kb < 1_000.0 { format!("{:.0} KB", kb.max(1.0)) } else { format!("{:.1} MB", kb / 1_000.0) }
+}
+
+/// The font and its revision.
+fn version(cx: &PlaceCx<'_>) -> (u64, u64) {
+    (cx.view.doc.id, cx.view.doc.revision)
+}
+
+/// Whether the font has several weights to put in one file.
+fn varies(cx: &PlaceCx<'_>) -> bool {
+    let font = &cx.view.doc.font;
+    font.masters.len() > 1 && !font.axes.is_empty()
+}
+
+impl Files {
+    /// Another font came: its folder is the one its files went to last.
+    pub fn enter(&mut self, cx: &mut PlaceCx<'_>) {
+        self.plan = Checked::default();
+        self.last = None;
+        self.picking = None;
+        self.file = cx.old_window().session.active().and_then(|d| d.path.as_deref()).map(|p| p.to_string_lossy().into_owned());
+        let kept = self.file.as_ref().and_then(|f| self.folders.get(f)).map(PathBuf::from);
+        self.folder = kept.or_else(|| {
+            let settings = cx.query("file.exportSettings", &json!({})).ok()?;
+            let of = |tab: &str| settings.get(tab)?.get("destination")?.as_str().map(PathBuf::from);
+            of("otf").or_else(|| of("variable"))
+        });
+    }
+
+    pub fn set_folder(&mut self, folder: PathBuf) {
+        if let (Some(file), Some(text)) = (&self.file, folder.to_str())
+            && file.len() <= PATH
+            && text.len() <= PATH
+        {
+            while self.folders.len() >= FOLDERS_KEPT && !self.folders.contains_key(file) {
+                self.folders.pop_first();
+            }
+            self.folders.insert(file.clone(), text.to_string());
+        }
+        self.folder = Some(folder);
+    }
+
+    /// Takes what came since the last pass: a chosen folder, files that were written.
+    pub fn poll(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        if let Some(n) = self.removed.take() {
+            cx.say(Env::of(ui).words::<FilesWords>().removed.fill(&[("n", n.to_string().as_str())]).to_string());
+        }
+        if let Some((id, then_write)) = self.picking.take() {
+            match cx.old_window().host.files().take_answer(id) {
+                None => self.picking = Some((id, then_write)),
+                Some(Picked::Paths(paths)) => {
+                    if let Some(path) = paths.into_iter().next() {
+                        self.set_folder(path);
+                        if then_write {
+                            self.write(ui, cx);
+                        }
+                    }
+                }
+                Some(Picked::Cancelled) => {}
+                Some(_) => cx.say(Env::of(ui).words::<FilesWords>().no_window.as_str()),
+            }
+        }
+        if let Some(now) = self.running.take() {
+            match now.running.take() {
+                None => self.running = Some(now),
+                Some(out) => {
+                    let outcome = out.unwrap_or_else(|message| Outcome { errors: vec![message], ..Outcome::default() });
+                    self.last = Some(Last { outcome, of: now.of, test: now.test });
+                }
+            }
+        }
+    }
+
+    fn question(&self, cx: &PlaceCx<'_>) -> Question {
+        Question { doc: version(cx), formats: self.formats, vary: varies(cx), folder: self.folder.clone() }
+    }
+
+    fn pick(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, then_write: bool) {
+        let mut request = PickRequest::folder("export").title(Env::of(ui).words::<FilesWords>().folder_title.as_str());
+        if let Some(folder) = &self.folder {
+            request = request.directory(folder.clone());
+        }
+        self.picking = Some((cx.old_window().host.files().pick(request), then_write));
+    }
+
+    /// Writes the files, after asking for a folder when there is none.
+    pub fn write(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        if !FOLDERS || self.running.is_some() {
+            return;
+        }
+        // A folder chosen just now changes nothing of what can be written.
+        let anywhere = |of: &Question| Question { folder: None, ..of.clone() };
+        let now = anywhere(&self.question(cx));
+        let Some((_, plan)) = self.plan.known().filter(|(of, plan)| anywhere(of) == now && !plan.steps.is_empty()) else { return };
+        let steps = plan.steps.clone();
+        match self.folder.clone() {
+            Some(folder) => self.start(cx, steps, &folder),
+            None => self.pick(ui, cx, true),
+        }
+    }
+
+    fn start(&mut self, cx: &mut PlaceCx<'_>, steps: Vec<Step>, folder: &Path) {
+        let Some(folder) = folder.to_str().map(str::to_string) else {
+            cx.say(folder.to_string_lossy());
+            return;
+        };
+        let of = version(cx);
+        let running = Running::start(cx, "release files", move |session, desk| write(session, desk, &steps, &folder));
+        self.running = running.map(|running| Writing { running, of, test: false });
+    }
+
+    /// The line and the mark of this page in the list at the left.
+    pub fn stand(&self, cx: &PlaceCx<'_>, words: &FilesWords) -> (String, Stand) {
+        let n = |n: usize| n.to_string();
+        if self.running.is_some() {
+            return (words.state_writing.as_str().to_string(), Stand::Unknown);
+        }
+        if let Some(last) = self.last.as_ref().filter(|l| !l.test && l.of == version(cx) && l.outcome.errors.is_empty())
+            && !last.outcome.files.is_empty()
+        {
+            let stand = if last.outcome.left_out.is_empty() && !last.outcome.stopped { Stand::Done } else { Stand::Open };
+            return (words.state_written.fill(&[("n", n(last.outcome.files.len()).as_str())]).to_string(), stand);
+        }
+        match self.plan.last() {
+            Some(plan) if plan.count() > 0 => (words.state_stops.fill(&[("n", n(plan.count()).as_str())]).to_string(), Stand::Open),
+            Some(plan) if !plan.files.is_empty() => (words.state_ready.fill(&[("n", n(plan.files.len()).as_str())]).to_string(), Stand::Unknown),
+            _ => (words.state_none.as_str().to_string(), Stand::Unknown),
+        }
+    }
+
+    pub fn page(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<FilesWords>();
+        let question = self.question(cx);
+        let (asked, folder) = (steps(self.formats, question.vary), self.folder.clone());
+        if self.running.is_none() {
+            self.plan.keep(cx, ui.ctx(), &question, "release plan", move |session, desk| plan(session, desk, asked, folder));
+        }
+        parts::page(ui, words.title.as_str(), |ui| {
+            if let Some(now) = &self.running {
+                progress(ui, &now.running, &words);
+                return;
+            }
+            self.ready(ui, cx, &words, self.plan.fresh(&question));
+            self.came(ui, cx, &words);
+            self.stops(ui, cx, &words);
+            self.names(ui, &words);
+        });
+    }
+
+    /// The button that writes, and where it writes to.
+    fn ready(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords, fresh: bool) {
+        ui.add_space(gap::M);
+        if !FOLDERS {
+            parts::note(ui, words.browser.as_str());
+            return;
+        }
+        let look = Look::of(ui);
+        let (count, stopped, there) = self.plan.last().map_or((0, false, 0), |p| (p.files.len(), p.count() > 0, p.there));
+        let n = count.to_string();
+        let button = match count {
+            1 if !stopped => words.write_one.as_str().to_string(),
+            _ if stopped => words.write_rest.fill(&[("n", n.as_str())]).to_string(),
+            _ => words.write.fill(&[("n", n.as_str())]).to_string(),
+        };
+        let (mut write, mut choose) = (false, false);
+        parts::beside(ui, "write", |ui| {
+            write = parts::main_button(ui, &button, fresh && count > 0).clicked();
+            choose = kit::button(ui, words.choose.as_str(), false, true).clicked();
+        });
+        ui.add_space(gap::S);
+        let steps = steps(self.formats, varies(cx));
+        if steps.is_empty() {
+            parts::note(ui, words.nothing.as_str());
+        } else if let Some(why) = self.plan.failure() {
+            parts::lines(ui, why, font(size::SMALL), look.bad);
+        } else if !fresh {
+            parts::note(ui, words.checking.as_str());
+        }
+        match &self.folder {
+            Some(folder) => parts::note(ui, words.into.fill(&[("folder", &*folder.to_string_lossy())]).to_string().as_str()),
+            None => parts::note(ui, words.no_folder.as_str()),
+        }
+        if there > 0 {
+            parts::note(ui, words.there.fill(&[("n", there.to_string().as_str())]).to_string().as_str());
+        }
+        if write {
+            self.write(ui, cx);
+        } else if choose {
+            self.pick(ui, cx, false);
+        }
+    }
+
+    /// What came of the last run.
+    fn came(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords) {
+        let Some(last) = self.last.as_ref().filter(|l| l.of.0 == cx.view.doc.id) else { return };
+        let look = Look::of(ui);
+        let out = &last.outcome;
+        let head = match (out.files.is_empty(), last.test) {
+            (true, _) => words.written_none.as_str(),
+            (false, true) => words.installed.as_str(),
+            (false, false) => words.written.as_str(),
+        };
+        parts::head(ui, head);
+        for error in out.errors.iter().take(MESSAGES) {
+            parts::lines(ui, error, font(size::TEXT), look.bad);
+            ui.add_space(gap::XS);
+        }
+        if out.stopped {
+            parts::note(ui, words.stopped.as_str());
+        }
+        if last.of != version(cx) {
+            parts::note(ui, words.changed.as_str());
+        }
+        for file in out.files.iter().take(SHOWN) {
+            parts::line(ui, &file.name, &weight(file.bytes));
+        }
+        and_more(ui, out.files.len(), SHOWN, words);
+        if !out.left_out.is_empty() {
+            parts::note(ui, words.left_out.fill(&[("styles", out.left_out.join(", ").as_str())]).to_string().as_str());
+        }
+        if let Some(first) = out.files.first()
+            && cx.old_window().opener.can_reveal()
+        {
+            ui.add_space(gap::S);
+            if kit::button(ui, words.show.as_str(), false, true).clicked()
+                && let Err(why) = cx.old_window().opener.reveal(&first.path)
+            {
+                cx.say(why);
+            }
+        }
+        if !out.warnings.is_empty() {
+            parts::head(ui, words.to_look.as_str());
+            for warning in out.warnings.iter().take(MESSAGES) {
+                parts::note(ui, warning);
+                ui.add_space(gap::XS);
+            }
+            and_more(ui, out.warnings.len(), MESSAGES, words);
+        }
+    }
+
+    /// What stops files from being written, and the ways out of it.
+    fn stops(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords) {
+        let Some(plan) = self.plan.last().filter(|p| !p.blockers.is_empty()) else { return };
+        parts::head(ui, words.stops.as_str());
+        let letters = plan.letters();
+        if !letters.is_empty() {
+            parts::note(ui, words.blend.as_str());
+            ui.add_space(gap::S);
+            let chips: Vec<Chip> = letters
+                .iter()
+                .take(LETTERS)
+                .map(|name| Chip { name: Arc::clone(name), under: cx.view.doc.show(name), loose: true, tip: name.to_string(), ..Chip::default() })
+                .collect();
+            if let Some(name) = kit::chips(ui, "release.stops", &cx.view, cx.ink, &chips, 40.0, |_| ()) {
+                cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*name }));
+            }
+            and_more(ui, letters.len(), LETTERS, words);
+            ui.add_space(gap::S);
+            if kit::button(ui, words.match_points.as_str(), false, true).clicked() {
+                let names: Vec<&str> = letters.iter().map(|n| &**n).filter(|n| cx.view.doc.font.glyph(n).is_some()).collect();
+                cx.run("path.correctPathDirectionForAllMasters", json!({ "glyphs": names }));
+            }
+            ui.add_space(gap::XS);
+            parts::note(ui, words.match_note.as_str());
+        }
+        let messages = plan.messages();
+        for message in messages.iter().take(MESSAGES) {
+            ui.add_space(gap::XS);
+            parts::lines(ui, message, font(size::TEXT), Look::of(ui).bad);
+        }
+        and_more(ui, messages.len(), MESSAGES, words);
+    }
+
+    /// The names of the files.
+    fn names(&self, ui: &mut Ui, words: &FilesWords) {
+        let Some(plan) = self.plan.last().filter(|p| !p.files.is_empty()) else { return };
+        parts::head(ui, words.list.as_str());
+        parts::note(ui, words.list_note.as_str());
+        ui.add_space(gap::XS);
+        let look = Look::of(ui);
+        for pair in plan.files.get(..plan.files.len().min(SHOWN)).unwrap_or_default().chunks(2) {
+            let rect = ui.allocate_space(egui::vec2(ui.available_width(), 22.0)).1;
+            for (nth, name) in pair.iter().enumerate() {
+                let x = rect.left() + nth as f32 * rect.width() / 2.0;
+                kit::lay_line(ui, egui::pos2(x, rect.center().y), name, font(size::TEXT), look.text, rect.width() / 2.0 - gap::S);
+            }
+        }
+        and_more(ui, plan.files.len(), SHOWN, words);
+        if !plan.left_out.is_empty() {
+            parts::note(ui, words.left_out.fill(&[("styles", plan.left_out.join(", ").as_str())]).to_string().as_str());
+        }
+    }
+
+    /// The formats, trying the font elsewhere, and the way to today's dialog.
+    pub fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<FilesWords>();
+        let vary = varies(cx);
+        inset(ui, gap::L, |ui| {
+            ui.add_space(gap::M + 2.0);
+            parts::lines(ui, words.formats.as_str(), bold(size::TEXT), Look::of(ui).text);
+            ui.add_space(gap::XS);
+            for (id, on) in self.formats.all() {
+                let name = match id {
+                    "computers" => &words.computers,
+                    "print" => &words.print,
+                    "web" => &words.web,
+                    "whole" if vary => &words.whole,
+                    "webWhole" if vary => &words.web_whole,
+                    _ => continue,
+                };
+                if kit::switch(ui, name.as_str(), *on) {
+                    *on = !*on;
+                }
+            }
+            ui.add_space(gap::S);
+            if kit::button(ui, words.settings.as_str(), true, true).clicked() {
+                cx.fire(CommandRef::new("file.export"));
+            }
+            if FOLDERS {
+                ui.add_space(gap::XL);
+                parts::lines(ui, words.try_it.as_str(), bold(size::TEXT), Look::of(ui).text);
+                ui.add_space(gap::XS);
+                parts::note(ui, words.try_note.as_str());
+                ui.add_space(gap::S);
+                if kit::button(ui, words.install.as_str(), true, self.running.is_none()).clicked() {
+                    let of = version(cx);
+                    self.running = Running::start(cx, "release test", install).map(|running| Writing { running, of, test: true });
+                }
+                ui.add_space(gap::S);
+                if kit::button(ui, words.remove.as_str(), true, true).clicked() {
+                    cx.ask(REMOVED, "file.removeTestInstalls", json!({}));
+                }
+            }
+        });
+    }
+
+    /// The reply to a command the page asked for.
+    pub fn answer(&mut self, tag: &str, out: &Result<Value, String>) {
+        if tag == REMOVED
+            && let Ok(reply) = out
+        {
+            self.removed = Some(list(reply, "removed").count());
+        }
+    }
+
+    pub fn save(&self) -> Value {
+        let mut formats = self.formats;
+        let formats: Map<String, Value> = formats.all().into_iter().map(|(id, on)| (id.to_string(), Value::Bool(*on))).collect();
+        json!({ "formats": formats, "folders": self.folders })
+    }
+
+    pub fn restore(&mut self, state: &Value) {
+        for (id, on) in self.formats.all() {
+            if let Some(kept) = state.get("formats").and_then(|f| f.get(id)).and_then(Value::as_bool) {
+                *on = kept;
+            }
+        }
+        let folders = state.get("folders").and_then(Value::as_object).into_iter().flatten();
+        self.folders = folders
+            .filter_map(|(file, folder)| Some((file.clone(), folder.as_str()?.to_string())))
+            .filter(|(file, folder)| file.len() <= PATH && folder.len() <= PATH)
+            .take(FOLDERS_KEPT)
+            .collect();
+    }
+}
+
+/// What the page calls the command that takes the test fonts away.
+const REMOVED: &str = "release.removed";
+
+fn and_more(ui: &mut Ui, count: usize, shown: usize, words: &FilesWords) {
+    if count > shown {
+        parts::note(ui, words.more.fill(&[("n", (count - shown).to_string().as_str())]).to_string().as_str());
+    }
+}
+
+/// How far the files are.
+fn progress(ui: &mut Ui, running: &Running<Outcome>, words: &FilesWords) {
+    let now = running.desk.progress();
+    ui.add_space(gap::L);
+    let said =
+        if now.what.is_empty() { words.writing.as_str().to_string() } else { words.writing_what.fill(&[("what", now.what.as_str())]).to_string() };
+    parts::lines(ui, &said, bold(size::TEXT), Look::of(ui).text);
+    ui.add_space(gap::S);
+    parts::bar(ui, words.writing.as_str(), now.part());
+    ui.add_space(gap::S);
+    parts::note(ui, words.go_on.as_str());
+    ui.add_space(gap::M);
+    if kit::button(ui, words.stop.as_str(), false, !running.desk.stopped()).clicked() {
+        running.desk.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_formats_become_one_run_each_and_one_weight_has_no_file_of_all_weights() {
+        let all = Formats { computers: true, print: true, whole: true, web: true, web_whole: true };
+        let named = |f: Formats, vary: bool| steps(f, vary).iter().map(|s| format!("{} {}", s.format, s.containers.join("+"))).collect::<Vec<_>>();
+        assert_eq!(named(all, true), ["ttf plain+woff2", "otf plain", "variable plain+woff2"]);
+        assert_eq!(named(all, false), ["ttf plain+woff2", "otf plain"]);
+        let web = Formats { computers: false, print: false, whole: false, web: false, web_whole: true };
+        assert_eq!((named(web, true), named(web, false)), (vec!["variable woff2".to_string()], Vec::new()));
+    }
+
+    #[test]
+    fn formats_and_folders_are_kept_and_nonsense_is_left_alone() {
+        let mut files = Files { file: Some("/a/My.glyphs".into()), ..Files::default() };
+        files.formats.print = true;
+        files.set_folder("/out".into());
+        let mut again = Files::default();
+        again.restore(&files.save());
+        assert_eq!((again.formats, again.folders.get("/a/My.glyphs").map(String::as_str)), (files.formats, Some("/out")));
+        again.restore(&json!({ "formats": { "print": "no" }, "folders": [1, 2] }));
+        assert!(again.formats.print && again.folders.is_empty());
+    }
+}

@@ -1,0 +1,152 @@
+//! Release, driven the way a person or an agent does.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::json;
+
+use crate::places::testing::{element, enter, go, key, started, steps};
+use crate::testing::TestApp;
+
+fn page(name: &str) -> TestApp {
+    let mut t = started();
+    go(&mut t, json!({"place": "release", "page": name}));
+    t
+}
+
+fn click(t: &mut TestApp, name: &str) {
+    let id = element(t, name);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(3);
+}
+
+/// Whether an element's name starts with `name`.
+fn there(t: &mut TestApp, name: &str) -> bool {
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    all["elements"].as_array().unwrap().iter().any(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)))
+}
+
+/// Runs frames until an element called `name` is there; the work is done on other threads.
+fn wait(t: &mut TestApp, name: &str) {
+    for _ in 0..600 {
+        if there(t, name) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        t.frames(2);
+    }
+    element(t, name);
+}
+
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-release-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn files(dir: &Path) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn one_button_writes_every_format_into_the_folder() {
+    let dir = folder("all");
+    let mut t = page("names");
+    enter(&mut t, "Family name", "Harbor");
+    go(&mut t, json!({"place": "release", "page": "files", "folder": dir}));
+    // A file for the style and one for all weights as .ttf, and the style for the web.
+    wait(&mut t, "Write 3 files");
+    click(&mut t, "For print shops");
+    wait(&mut t, "Write 4 files");
+    let before = steps(&t);
+    click(&mut t, "Write 4 files");
+    wait(&mut t, "Files: Files written: 4");
+    assert_eq!(files(&dir), ["Harbor-Medium.otf", "Harbor-Medium.ttf", "Harbor-Medium.woff2", "HarborVF.ttf"]);
+    assert_eq!(steps(&t), before, "writing files changes nothing in the font");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn letters_that_do_not_match_are_named_and_can_be_matched() {
+    let dir = folder("stops");
+    let mut t = started();
+    // Bold's o lacks a corner that Light's has.
+    t.app
+        .session
+        .edit("a corner less", |font| {
+            let o = font.glyph_mut("o")?;
+            if let Some(glyphcraft_model::Shape::Path(path)) = o.layers.get_mut(1).and_then(|l| l.shapes.first_mut()) {
+                path.nodes.pop();
+            }
+            Ok(())
+        })
+        .unwrap();
+    go(&mut t, json!({"place": "release", "page": "files", "folder": dir}));
+    wait(&mut t, "Files: To settle first: 1");
+    assert!(there(&mut t, "Match their points"));
+    // The letter leads to its drawing.
+    click(&mut t, "o");
+    let shown = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
+    assert_eq!(shown["place"], json!("draw"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn names_and_credits_are_typed_and_emptied() {
+    let mut t = page("names");
+    enter(&mut t, "Family name", "Harbor");
+    enter(&mut t, "Name of Medium", "Book");
+    let font = t.app.session.font().unwrap();
+    assert_eq!((font.family_name.as_str(), font.instances[0].name.as_str()), ("Harbor", "Book"));
+    go(&mut t, json!({"place": "release", "page": "credits"}));
+    enter(&mut t, "Version", "1.25");
+    enter(&mut t, "Designer", "Ada Example");
+    enter(&mut t, "Copyright", "Copyright 2026 Ada Example");
+    click(&mut t, "Use the SIL Open Font License");
+    let value = |t: &TestApp, key: &str| t.app.session.font().unwrap().info.properties.value(key).unwrap_or_default().to_string();
+    let font = t.app.session.font().unwrap();
+    assert_eq!((font.version_major, font.version_minor), (1, 250));
+    assert_eq!(value(&t, "designers"), "Ada Example");
+    assert!(value(&t, "licenseURL").starts_with("https://"));
+    assert!(there(&mut t, "Credits and rights: Version 1.250"));
+    click(&mut t, "Next version");
+    assert_eq!(t.app.session.font().unwrap().version_minor, 251);
+    let id = element(&mut t, "Designer");
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(3);
+    t.ok("ui.key", json!({"key": "Backspace"}));
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(3);
+    assert_eq!(value(&t, "designers"), "");
+    assert!(there(&mut t, "Credits and rights: Missing: Designer"));
+}
+
+#[test]
+fn a_font_without_styles_gets_one_for_each_drawing() {
+    let mut t = page("files");
+    t.app
+        .session
+        .edit("no styles", |font| {
+            std::sync::Arc::make_mut(&mut font.instances).clear();
+            Ok(())
+        })
+        .unwrap();
+    go(&mut t, json!({"place": "release", "page": "names"}));
+    click(&mut t, "Add a style for each drawn weight");
+    assert_eq!(t.app.session.font().unwrap().instances.len(), 2);
+}
+
+#[test]
+fn the_parts_are_reached_by_key_and_the_checks_show() {
+    let mut t = page("files");
+    for _ in 0..3 {
+        key(&mut t, "ArrowUp", json!({}));
+    }
+    t.frames(4);
+    assert!(t.app.view.panel_shows(crate::shell::dock::PanelId::FontAudit), "Drawing lends the checks its room");
+    key(&mut t, "ArrowDown", json!({}));
+    assert!(there(&mut t, "Family name"));
+}
