@@ -25,3 +25,23 @@ summary = "The tab Collisions of the panel Kerning draws the pairs that get the 
 ref = "docs/ui-canvas.md"
 status = "inferred"
 guesses = ["Two letters stand near each other within 3 % of the em."]
+
+[[behavior]]
+id = "places.edit.kernGroups"
+area = "spacing-kerning"
+milestone = "M5"
+summary = "The tab Groups of the panel Kerning lists, for the left or the right side of the glyphs, first the glyphs without a group and then every group with its glyphs and their number. A search finds a group by its name or any member. Cmd chooses several groups to join. Under the list stand the name of the group, its number of glyphs and the glyphs; one or several of them are dragged onto a row of the list, onto No Group or onto New Group. Accented forms go with their letter, unless Alt is held or their accent changes that side, as a horn does on the right. A right click on a group renames it, shows it in the grid, sets a line with every member, copies it to the other side or deletes it. Every move is one undo step."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = [
+  "In its new group a glyph has the kerning of that group; its own exceptions stay. A group that loses its last glyph goes with its pairs. A new group of glyphs that have one gets a copy of its pairs. Out of every group a glyph keeps the kerning it had, as pairs of its own.",
+  "An accented form goes with its letter when it is as wide, and on the left side also when it begins where the letter does. On the right side a horn and a caron written as an apostrophe keep it from going along.",
+]
+
+[[behavior]]
+id = "places.edit.kernGroupsLarge"
+area = "spacing-kerning"
+milestone = "M5"
+summary = "The large view of a kerning group lies over the canvas at the held weight, with the list of the groups beside it. Its bar has the name of the group in a field that renames it in every pair, the parts Members, Overlay and Pairs, and the size of the glyphs from 24 to 200 points, which Cmd and the wheel change too. Members shows the glyphs of the group, accented forms after their letter, and under them up to 16 glyphs of other groups or of none whose side differs from that of the first glyph by at most 1.5 % of the em; a press on one takes it in. Selected glyphs are dragged onto a group, moved by a list with search, or taken out with Delete. It opens from the tab Groups and from Properties of a glyph, of several and of a pair, and closes with Esc."
+ref = "docs/ui-canvas.md"
+status = "inferred"

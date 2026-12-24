@@ -60,7 +60,11 @@ impl Form {
             self.begun.end(ui);
             match went {
                 Some(Went::Glyph(member)) => Way::To(member).go(of.canvas.as_deref_mut(), cx),
-                Some(Went::Groups) => show_groups(of, cx),
+                Some(Went::Groups) => {
+                    if let Some(first) = has.first() {
+                        show_groups(of, first, cx);
+                    }
+                }
                 None => {}
             }
         }

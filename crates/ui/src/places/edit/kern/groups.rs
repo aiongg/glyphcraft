@@ -1,14 +1,18 @@
-//! Joining and leaving kerning groups without losing a pair.
+//! Glyphs that change their kerning group, with what becomes of the pairs ([`moved`]):
 //!
-//! The engine's group commands name the group of a letter and leave the pairs alone, so a letter that joins or leaves
-//! would lose its kerning. [`Groups`] works the pairs out along with the groups, in every drawing and direction, and
-//! gives the commands that make the font so in one step:
+//! - In another group a glyph has the kerning of that group. Its own exceptions stay.
+//! - A new group of glyphs that have one gets a copy of its pairs, so that nothing moves.
+//! - A group that loses its last glyph goes with its pairs.
+//! - Out of every group a glyph keeps the kerning it had, as pairs of its own.
+//!
+//! The engine's group commands name the group of a letter and leave the pairs alone. [`Groups`] works the pairs out along
+//! with the groups, in every drawing and direction, and gives the commands that make the font so in one step:
 //!
 //! - A letter that leaves takes the kerning it has with it, as pairs of its own.
 //! - A letter that joins takes the kerning of the group. What only the letter had, it keeps as a value of its own.
 //! - A letter without a group that others join gives its pairs to the new group.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
@@ -16,14 +20,23 @@ use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::{Direction, GroupSide, MAX_GROUP_NAME_LEN, Position, Side, check_group_name, facing};
 use serde_json::{Value, json};
 
+use super::reading::free_forms;
 use super::values;
+use crate::places::properties::p28_groups::Pick;
+use crate::places::shared::doc::Doc;
 use crate::places::shared::order::{Flow, Kind};
+use crate::places::shared::scripts::plain_of;
 use crate::places::shared::store::View;
 
 /// How far values may differ, in parts of the em, for a letter to take its group's when groups are made from the shapes.
 const SAME: f64 = 0.01;
 /// How far an accented letter's width may differ from its letter's, in parts of the em, for both to have the same sides.
 const AS_WIDE: f64 = 0.01;
+/// How far the left sides of an accented letter that is wider and of its letter may differ, in parts of the em, for both to
+/// have the same one.
+const AS_FAR: f64 = 0.004;
+/// How many accented letters an accented letter is looked through, each made of the next.
+const DEEP: usize = 8;
 /// Room for a number after the name of a group.
 const NUMBER: usize = 12;
 
@@ -366,38 +379,118 @@ impl Work {
     }
 }
 
-/// The accented letters that have the sides of `name`: made of it, and as wide. So are most Arabic letters that differ
-/// in their dots, and their forms.
-pub fn forms(view: &View, name: &str) -> Vec<Arc<str>> {
-    let doc = &view.doc;
-    let Some(family) = doc.order.family.get(name) else { return Vec::new() };
-    let width = |n: &str| doc.font.glyph(n).and_then(|g| g.layers.first()).map(|l| l.width);
-    let Some(own) = width(name) else { return Vec::new() };
-    let accented = |n: &str| {
-        doc.order.entry(n).is_some_and(|e| match e.kind {
-            Kind::UpperAccented | Kind::LowerAccented => true,
-            Kind::Letter | Kind::Alternate => e.flow == Flow::ToLeft,
-            _ => false,
-        })
-    };
-    let same = |n: &str| width(n).is_some_and(|w| (w - own).abs() <= view.em() * AS_WIDE);
-    family.iter().filter(|n| accented(n) && same(n)).cloned().collect()
+/// Whether the accent of `c` changes the right side of its letter: a horn, and a caron written as an apostrophe.
+fn has_own_right(c: char) -> bool {
+    matches!(c, 'ď' | 'Ľ' | 'ľ' | 'ť' | 'Ơ' | 'ơ' | 'Ư' | 'ư' | '\u{1EDA}'..='\u{1EE3}' | '\u{1EE8}'..='\u{1EF1}')
 }
 
-/// `letters` with their accented forms that are in the same group as them.
-pub fn with_forms(view: &View, side: GroupSide, letters: &[Arc<str>]) -> Vec<Arc<str>> {
-    let group = |n: &str| view.doc.font.glyph(n).and_then(|g| side.of(&g.kern_groups).map(str::to_string));
-    let mut out: Vec<Arc<str>> = letters.to_vec();
-    let mut seen: HashSet<Arc<str>> = letters.iter().cloned().collect();
-    for letter in letters {
-        let own = group(letter);
-        for form in forms(view, letter) {
-            if group(&form) == own && seen.insert(Arc::clone(&form)) {
-                out.push(form);
+/// The letter that the glyph `name` is with an accent, by its character or, without one, by its parts; `None` for any
+/// other glyph. Most Arabic letters that differ in their dots, and their forms, count as accented forms.
+pub fn base_of(doc: &Doc, name: &str) -> Option<Arc<str>> {
+    let mut entry = doc.order.entry(name)?;
+    let mut found = None;
+    for _ in 0..DEEP {
+        let by_parts = match entry.kind {
+            // An i is no accented form of the dotless one it is made of.
+            Kind::UpperAccented | Kind::LowerAccented => entry.code.is_none(),
+            Kind::Letter | Kind::Alternate => entry.flow == Flow::ToLeft,
+            _ => false,
+        };
+        let plain = entry.code.and_then(char::from_u32).and_then(plain_of).and_then(|c| doc.letter(c));
+        let base = plain.or(Some(&entry.base).filter(|_| by_parts));
+        let Some(next) = base.and_then(|base| doc.order.entry(base)).filter(|next| next.name != entry.name) else { break };
+        found = Some(Arc::clone(&next.name));
+        entry = next;
+    }
+    found
+}
+
+/// The accented forms of each letter, in the order of the font's list.
+pub struct Families(HashMap<Arc<str>, Vec<Arc<str>>>);
+
+impl Families {
+    pub fn read(doc: &Doc) -> Families {
+        let mut all: HashMap<Arc<str>, Vec<Arc<str>>> = HashMap::new();
+        for entry in &doc.order.entries {
+            if let Some(base) = base_of(doc, &entry.name) {
+                all.entry(base).or_default().push(Arc::clone(&entry.name));
             }
+        }
+        Families(all)
+    }
+
+    /// The accented forms that have the side `side` of `name`: as wide as it, or on the left beginning where it does.
+    fn of(&self, view: &View, name: &str, side: GroupSide) -> Vec<Arc<str>> {
+        let Some(family) = self.0.get(name) else { return Vec::new() };
+        let doc = &view.doc;
+        let width = |n: &str| doc.font.glyph(n).and_then(|g| g.layers.first()).map(|l| l.width);
+        let Some(own) = width(name) else { return Vec::new() };
+        let changes = |n: &str| {
+            let code = doc.order.entry(n).and_then(|e| e.code).and_then(char::from_u32);
+            side == GroupSide::Right && code.is_some_and(has_own_right)
+        };
+        let as_wide = |n: &str| width(n).is_some_and(|w| (w - own).abs() <= view.em() * AS_WIDE);
+        let as_far = |n: &str| side == GroupSide::Left && (view.get(n).left() - view.get(name).left()).abs() <= view.em() * AS_FAR;
+        family.iter().filter(|n| !changes(n) && (as_wide(n) || as_far(n))).cloned().collect()
+    }
+}
+
+/// `glyphs` with the accented forms of the letters among them, whatever group those are in, and with the joined forms that
+/// have the same free side. A form that changes `side` stays where it is, and an accented form alone goes alone.
+pub fn along(view: &View, families: &Families, side: GroupSide, glyphs: &[Arc<str>]) -> Vec<Arc<str>> {
+    let mut out: Vec<Arc<str>> = glyphs.to_vec();
+    let mut seen: HashSet<Arc<str>> = glyphs.iter().cloned().collect();
+    let accented = glyphs.iter().flat_map(|glyph| families.of(view, glyph, side));
+    for form in accented.chain(free_forms(&view.doc, glyphs, side)) {
+        if seen.insert(Arc::clone(&form)) {
+            out.push(form);
         }
     }
     out
+}
+
+/// The change that puts `glyphs` where `to` says on `side`, as one undo step; `None` when they are there.
+pub(crate) fn moved(view: &View, side: GroupSide, glyphs: &[Arc<str>], to: &Pick, label: &str) -> Option<CommandRef> {
+    let font = &view.doc.font;
+    let group = |name: &str| font.glyph(name).and_then(|glyph| side.of(&glyph.kern_groups));
+    let names: Vec<&str> = glyphs.iter().map(|glyph| &**glyph).collect();
+    match to {
+        Pick::Out => {
+            let mut groups = Groups::read(font, &values::own_masters(view));
+            groups.leave(side, glyphs);
+            groups.command(label)
+        }
+        Pick::New => {
+            let Some(of) = names.iter().find_map(|name| group(name)) else {
+                let mut groups = Groups::read(font, &values::own_masters(view));
+                groups.join(side, &[Join { letters: glyphs.to_vec(), to: None }], None);
+                return groups.command(label);
+            };
+            let params = json!({ "side": side.name(), "glyphs": names, "pairsOf": of });
+            Some(values::batch(label, vec![json!({ "command": "kerning.newGroup", "params": params })]))
+        }
+        Pick::Into(into) => {
+            let into = into.as_str();
+            let moving: BTreeSet<&str> = names.into_iter().filter(|name| group(name) != Some(into)).collect();
+            if moving.is_empty() {
+                return None;
+            }
+            let mut emptied: BTreeSet<&str> = moving.iter().filter_map(|name| group(name)).collect();
+            for glyph in font.glyphs.iter().filter(|glyph| !moving.contains(glyph.name.as_str())) {
+                if let Some(stays) = side.of(&glyph.kern_groups) {
+                    emptied.remove(stays);
+                }
+            }
+            // Deleted while it has its glyphs: the engine knows a group by them where no pair names it.
+            let gone = emptied.into_iter().map(|old| {
+                let params = json!({ "side": side.name(), "group": old, "keepKerning": false });
+                json!({ "command": "kerning.deleteGroup", "params": params })
+            });
+            let command = if side == GroupSide::Right { "kerning.setRightGroup" } else { "kerning.setLeftGroup" };
+            let set = json!({ "command": command, "params": { "glyphs": moving, "group": into } });
+            Some(values::batch(label, gone.chain(std::iter::once(set)).collect()))
+        }
+    }
 }
 
 /// What the shapes gave: the change, how many groups are new, and how many letters are in a group that were in none.
@@ -411,6 +504,7 @@ pub struct Shaped {
 /// goes with its letter. A group begins with the letter that has the most pairs, so the others get them.
 pub fn from_shapes(view: &View, proposal: &Value) -> Shaped {
     let mut groups = Groups::read(&view.doc.font, &values::own_masters(view));
+    let families = Families::read(&view.doc);
     let (mut made, mut letters) = (0usize, 0usize);
     for side in [GroupSide::Right, GroupSide::Left] {
         let before = groups.now.of(side).clone();
@@ -426,8 +520,8 @@ pub fn from_shapes(view: &View, proposal: &Value) -> Shaped {
                 joins.push(Join { letters: names, to: Some(to) });
             }
         }
-        for entry in view.doc.order.entries.iter().filter(|e| e.base == e.name) {
-            let mut free = forms(view, &entry.name);
+        for entry in &view.doc.order.entries {
+            let mut free = families.of(view, &entry.name, side);
             free.retain(|n| !before.contains_key(&**n));
             joins.push(Join { letters: free, to: Some(Arc::clone(&entry.name)) });
         }
@@ -443,6 +537,8 @@ pub fn from_shapes(view: &View, proposal: &Value) -> Shaped {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+
+    use std::rc::Rc;
 
     use glyphcraft_engine::Session;
     use glyphcraft_spacing::kerning::KernIndex;
@@ -560,6 +656,65 @@ mod tests {
         let of = |a: &str, b: &str| now.iter().find(|(x, y, _)| (*x, *y) == (a, b)).unwrap().2;
         assert_eq!((of("A", "Y"), of("B", "Y"), of("Y", "Y")), (-50.0, -32.0, 14.0));
         assert_eq!((of("A", "V"), of("A", "W"), of("Y", "W")), (-50.0, -41.0, 9.0), "the others stay");
+    }
+
+    fn put(s: &mut Session, side: GroupSide, letters: &[&str], to: &Pick) {
+        let view = View { doc: Doc::read(s, None).unwrap(), weight: 0, store: Rc::default() };
+        let command = moved(&view, side, &names(letters), to, "Move").unwrap();
+        s.execute(&command.id, &command.params).unwrap();
+    }
+
+    #[test]
+    fn a_letter_takes_the_kerning_of_its_new_group_and_the_group_it_leaves_empty_goes_with_its_pairs() {
+        let mut s = font();
+        s.execute("kerning.setRightGroup", &json!({"glyphs": ["Y"], "group": "Y"})).unwrap();
+        s.execute("kerning.setPair", &json!({"left": "@Y", "right": "@V", "value": 90})).unwrap();
+        let undo = s.active().unwrap().history.undo.len();
+        put(&mut s, GroupSide::Right, &["Y"], &Pick::Into("A".into()));
+        let now = all(&s);
+        let of = |a: &str, b: &str| now.iter().find(|(x, y, _)| (*x, *y) == (a, b)).unwrap().2;
+        assert_eq!((of("Y", "V"), of("Y", "W")), (14.0, 9.0), "its exceptions stay");
+        assert_eq!(of("Y", "Y"), -5.0, "the value of the group");
+        assert!(!serde_json::to_string(&s.font().unwrap().kerning).unwrap().contains("@Y"), "no pair names the group that went");
+        assert_eq!(s.active().unwrap().history.undo.len(), undo + 1);
+        // A group no pair names can go as well.
+        s.execute("kerning.setLeftGroup", &json!({"glyphs": ["C"], "group": "C"})).unwrap();
+        put(&mut s, GroupSide::Left, &["C"], &Pick::Into("V".into()));
+        assert_eq!(GroupSide::Left.of(&s.font().unwrap().glyph("C").unwrap().kern_groups), Some("V"));
+    }
+
+    #[test]
+    fn a_new_group_from_the_letters_of_one_moves_nothing() {
+        let mut s = font();
+        let before = all(&s);
+        put(&mut s, GroupSide::Right, &["B", "C"], &Pick::New);
+        assert_eq!(all(&s), before);
+        let group = |name: &str| GroupSide::Right.of(&s.font().unwrap().glyph(name).unwrap().kern_groups).map(str::to_string);
+        assert!(group("B").is_some() && group("B") == group("C") && group("B") != group("A"));
+    }
+
+    /// Accents over a letter go with it on both sides; a horn and the caron of d change the right one.
+    #[test]
+    fn accented_forms_go_along_unless_their_accent_changes_the_side() {
+        let mut s = Session::with_document();
+        for (name, code, width) in
+            [("o", "006F", 500), ("odieresis", "00F6", 500), ("ohorn", "01A1", 560), ("d", "0064", 520), ("dcaron", "010F", 520)]
+        {
+            s.execute("path.addRectangle", &json!({"glyph": name, "x": 50, "y": 0, "width": 400, "height": 500})).unwrap();
+            s.execute("spacing.setWidth", &json!({"glyphs": [name], "value": width})).unwrap();
+            s.execute("glyph.setUnicodes", &json!({"glyphs": [name], "unicodes": [code]})).unwrap();
+        }
+        let view = View { doc: Doc::read(&mut s, None).unwrap(), weight: 0, store: Rc::default() };
+        let with = |name: &str, side: GroupSide| {
+            let mut all: Vec<String> = along(&view, &Families::read(&view.doc), side, &names(&[name])).iter().map(|n| n.to_string()).collect();
+            all.sort();
+            all
+        };
+        assert_eq!(with("o", GroupSide::Left), ["o", "odieresis", "ohorn"]);
+        assert_eq!(with("o", GroupSide::Right), ["o", "odieresis"]);
+        assert_eq!(with("d", GroupSide::Left), ["d", "dcaron"]);
+        assert_eq!(with("d", GroupSide::Right), ["d"]);
+        assert_eq!(with("odieresis", GroupSide::Left), ["odieresis"], "an accented form alone goes alone");
     }
 
     #[test]

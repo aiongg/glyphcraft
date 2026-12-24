@@ -12,10 +12,10 @@ use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex};
 use serde_json::{Value, json};
 
 mod form;
+mod groups;
 mod list;
 mod sheet;
 
-use super::members::merge;
 use super::seen::{NOTE, Seen, State};
 use super::values::Pair;
 use super::{Kern, Target};
@@ -315,25 +315,6 @@ fn group_of(t: &TestApp, name: &str) -> Option<String> {
     GroupSide::Right.of(&t.app.session.font().unwrap().glyph(name).unwrap().kern_groups).map(str::to_string)
 }
 
-/// A right click on a letter in the list of the groups takes it out of its group.
-#[test]
-fn a_right_click_takes_a_letter_out_of_its_group() {
-    let mut t = started(font(), "n", "o");
-    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h", "H"], "group": "n"}));
-    let right = |t: &mut TestApp, name: &str| {
-        let all = t.ok("ui.elements", json!({"limit": 2000}));
-        let named = all["elements"].as_array().unwrap().iter().filter(|e| e["visible"] == true && e["label"] == name);
-        // It stands in Properties too, at the right.
-        let first = named.min_by(|a, b| a["rect"][0].as_f64().unwrap().total_cmp(&b["rect"][0].as_f64().unwrap())).unwrap();
-        t.ok("ui.click", json!({"element": first["id"], "button": "right"}));
-        t.frames(4);
-    };
-    key(&mut t, "G", json!({}));
-    let before = steps(&t);
-    right(&mut t, "H");
-    assert_eq!((group_of(&t, "H"), group_of(&t, "n").as_deref(), steps(&t)), (None, Some("n"), before + 1));
-}
-
 /// Delete with Alt on the canvas takes the held pair out of every weight, not points out of a drawing.
 #[test]
 fn delete_with_alt_on_the_canvas_takes_the_pair_out_of_every_weight() {
@@ -365,22 +346,6 @@ fn a_pair_read_from_right_to_left_is_kerned_as_it_is_read() {
     key(&mut t, "ArrowLeft", json!({}));
     key(&mut t, "Tab", json!({}));
     assert_eq!(kern_in(&t.app.session, Direction::Rtl, "uni05E8", "uni05D0", 0), Some(5.0), "the second letter goes left, so wider");
-}
-
-#[test]
-fn two_groups_that_join_keep_what_only_one_of_them_had() {
-    let mut s = font();
-    s.execute("kerning.setRightGroup", &json!({"glyphs": ["n"], "group": "n"})).unwrap();
-    s.execute("kerning.setRightGroup", &json!({"glyphs": ["h"], "group": "h"})).unwrap();
-    for (left, right, value) in [("@n", "o", -30), ("@h", "o", -10), ("@h", "H", -20)] {
-        s.execute("kerning.setPair", &json!({"left": left, "right": right, "value": value})).unwrap();
-    }
-    let steps = merge(s.font().unwrap(), GroupSide::Right, "h", "n", &masters(&s));
-    s.execute("command.batch", &json!({"label": "Join", "steps": steps})).unwrap();
-    for letter in ["n", "h"] {
-        assert_eq!(kern_in(&s, Direction::Ltr, letter, "o", 0), Some(-30.0), "{letter}: the group joined counts");
-        assert_eq!(kern_in(&s, Direction::Ltr, letter, "H", 0), Some(-20.0), "{letter}");
-    }
 }
 
 /// Kerning is of the letters one asked for, also when the font's features put others in their place.
@@ -462,7 +427,7 @@ fn groups_come_from_the_shapes_and_keep_the_pairs() {
     run(&mut t, "kerning.setPair", json!({"left": "n", "right": "o", "value": -30}));
     let before = steps(&t);
     key(&mut t, "G", json!({}));
-    press(&mut t, "Groups from shapes");
+    press(&mut t, "Groups from Shapes…");
     t.frames(4);
     assert!(group_of(&t, "n").is_some() && group_of(&t, "h") == group_of(&t, "n"));
     assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-30.0), Some(-30.0)));
