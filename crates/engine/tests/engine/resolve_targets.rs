@@ -108,12 +108,15 @@ fn the_edit_view_gives_the_edited_glyph_and_its_selected_nodes() {
 }
 
 #[test]
-fn a_macro_takes_the_font_view_glyphs_and_a_filter_refuses_without_a_glyph() {
+fn a_macro_takes_what_is_chosen_and_a_filter_refuses_without_a_glyph() {
     let mut s = session();
     let out = resolve(&mut s, json!({"command": "script.run", "params": {"macro": "m"}, "front": "fontView", "glyphs": ["A", "B"]}));
-    assert_eq!(out["run"]["params"], json!({"macro": "m", "glyphs": ["A", "B"]}));
+    assert_eq!(out["run"]["params"], json!({"macro": "m", "chosen": {"front": "fontView", "glyphs": ["A", "B"]}}));
     let out = resolve(&mut s, json!({"command": "script.run", "params": {"macro": "m"}, "front": "fontView"}));
-    assert_eq!(out["run"]["params"], json!({"macro": "m"}));
+    assert_eq!(out["run"]["params"], json!({"macro": "m", "chosen": {"front": "fontView"}}));
+    let given = json!({"macro": "m", "glyphs": ["C"]});
+    let out = resolve(&mut s, json!({"command": "script.run", "params": given, "front": "fontView", "glyphs": ["A"]}));
+    assert_eq!(out["run"]["params"], given, "a run that names its letters keeps them");
     let out = resolve(&mut s, json!({"command": "plugin.runFilter", "params": {"id": "f"}, "front": "fontView"}));
     assert!(out["refused"].as_str().unwrap().ends_with(": select a glyph first"), "{out}");
 }

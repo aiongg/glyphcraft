@@ -39,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Plan an Action",
             [],
             None,
-            "{command: id (an action of actions.list), params?: object (the command's own parameters, without the scope's glyphs, glyph, layer, layers and allMasters), scope?: \"shown\"|\"selection\"|\"category\"|\"font\" (default selection), category?: string (the scope category's name, any case), layers?: \"active\"|\"visible\"|\"masters\" (default active), shown?: {glyph: name, layer?: id} (the glyph and layer on show), selected?: [name] (the Font View selection), visibleLayers?: [id] (the layers shown with the active one for `visible`; default the visible layers of the glyphs), master?: id|name (whose layer is the active one when no layer is shown or the scope is other glyphs than the shown one; default the default master), asSet?: bool} what running the action over the scope does; `shown` is the shown glyph, `selection` the selected glyphs (the shown glyph when none is selected), `category` the glyphs of the category in font order, `font` every glyph. A command that takes `layers` gets them in one step; with `masters` and a command that takes `allMasters`, that; one that takes one `layer` runs once per layer; else the command's own layer applies. asSet makes the steps of an action set: glyphs and layers are the placeholders {\"$arg\": \"glyphs\"} and {\"$arg\": \"layers\"}, and a scope with no glyphs is no error → {command, label, glyphs: [names], layers: [ids], steps: [{command, params}]}",
+            "{command: id (an action of actions.list), params?: object (the command's own parameters, without the scope's glyphs, glyph, layer, layers and allMasters), scope?: \"shown\"|\"selection\"|\"category\"|\"font\" (default selection), category?: string (the scope category's name, any case), layers?: \"active\"|\"visible\"|\"masters\" (default active), shown?: {glyph: name, layer?: id} (the glyph and layer on show), selected?: [name] (the Font View selection), visibleLayers?: [id] (the layers shown with the active one for `visible`; default the visible layers of the glyphs), master?: id|name (whose layer is the active one when no layer is shown or the scope is other glyphs than the shown one; default the default master), asSet?: bool} what running the action over the scope does; `shown` is the shown glyph, `selection` the selected glyphs (the shown glyph when none is selected), `category` the glyphs of the category in font order, `font` every glyph. A command that takes `layers` gets them in one step; with `masters` and a command that takes `allMasters`, that; one that takes one `layer` runs once per layer; else the command's own layer applies. asSet makes the steps of an action set: glyphs and layers are the placeholders {\"$arg\": \"glyphs\"} and {\"$arg\": \"layers\"}, the one `layer` of the active scope is {\"$chosen\": \"layer\"}, and a scope with no glyphs is no error → {command, label, glyphs: [names], layers: [ids], steps: [{command, params}]}",
             has_doc,
             plan
         ),
@@ -230,14 +230,7 @@ fn scope_layers(p: &Params<'_>, font: &Font, scope: Scope, layers: Layers, glyph
 }
 
 /// The steps that run `spec` with `params` on `glyphs` and `layers` (values or placeholders).
-fn build_steps(
-    spec: &CommandSpec,
-    params: &Map<String, Value>,
-    glyphs: &Value,
-    layers: &[String],
-    layers_value: &Value,
-    scope: Layers,
-) -> Vec<Value> {
+fn build_steps(spec: &CommandSpec, params: &Map<String, Value>, glyphs: &Value, layers: &[Value], layers_value: &Value, scope: Layers) -> Vec<Value> {
     let step = |extra: Option<(&str, Value)>| {
         let mut p = params.clone();
         p.insert("glyphs".into(), glyphs.clone());
@@ -253,9 +246,39 @@ fn build_steps(
         return vec![step(Some(("allMasters", json!(true))))];
     }
     if names_param(spec.params, "layer") {
-        return layers.iter().map(|id| step(Some(("layer", json!(id))))).collect();
+        return layers.iter().map(|id| step(Some(("layer", id.clone())))).collect();
     }
     vec![step(None)]
+}
+
+/// The glyphs and layer ids an action set made for `scope` runs on: `window` holds `selected`, `category` and `master`
+/// as `actions.plan` takes them; `given` replaces the scope's glyphs. A scope that holds no glyphs gives none.
+pub(super) fn on_scope(
+    s: &mut Session,
+    scope: &crate::macros::Scope,
+    window: &Value,
+    given: Option<Vec<String>>,
+) -> Result<(Vec<String>, Vec<String>)> {
+    use crate::macros::{GlyphScope, LayerScope};
+    let p = Params::new("script.run", window)?;
+    let of = match scope.glyphs {
+        GlyphScope::Shown => Scope::Shown,
+        GlyphScope::Selection => Scope::Selection,
+        GlyphScope::Category => Scope::Category,
+        GlyphScope::Font => Scope::Font,
+    };
+    let layers = match scope.layers {
+        LayerScope::Active => Layers::Active,
+        LayerScope::Visible => Layers::Visible,
+        LayerScope::Masters => Layers::Masters,
+    };
+    let glyphs = match given {
+        Some(glyphs) => glyphs,
+        None if of == Scope::Shown && names(&p, "selected")?.is_empty() => Vec::new(),
+        None => scope_glyphs(s, &p, of, None)?,
+    };
+    let ids = scope_layers(&p, s.font()?, of, layers, &glyphs, None)?;
+    Ok((glyphs, ids))
 }
 
 fn plan(s: &mut Session, raw: &Value) -> Result<Value> {
@@ -291,10 +314,15 @@ fn plan(s: &mut Session, raw: &Value) -> Result<Value> {
     };
     let font = s.font()?;
     let layer_ids = scope_layers(&p, font, scope, layers, &glyphs, shown_layer.as_deref())?;
+    let mut each: Vec<Value> = layer_ids.iter().map(|id| json!(id)).collect();
     let steps = if as_set {
-        build_steps(spec, &params, &json!({"$arg": "glyphs"}), &layer_ids, &json!({"$arg": "layers"}), layers)
+        // The set runs on the layer in hand then, not on the one in hand now.
+        if layers == Layers::Active {
+            each = vec![json!({"$chosen": "layer"})];
+        }
+        build_steps(spec, &params, &json!({"$arg": "glyphs"}), &each, &json!({"$arg": "layers"}), layers)
     } else {
-        build_steps(spec, &params, &json!(glyphs), &layer_ids, &json!(layer_ids), layers)
+        build_steps(spec, &params, &json!(glyphs), &each, &json!(layer_ids), layers)
     };
     if steps.is_empty() {
         return Err(p.bad(format!("{}: the layer scope names no layer", spec.label)));

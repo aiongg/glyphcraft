@@ -78,6 +78,7 @@ impl ParsedText {
         let lines = self.steps.iter().map(|s| s.line).collect();
         let steps: Vec<Step> = self.steps.into_iter().map(|s| s.step).collect();
         let step_results = super::uses_step_results(&steps);
+        let chosen = super::uses_chosen(&steps);
         Ok((
             Macro {
                 title: header.title.clone(),
@@ -86,6 +87,8 @@ impl ParsedText {
                 requires: header.requires.clone(),
                 steps,
                 step_results,
+                chosen,
+                scope: header.scope.clone(),
             },
             lines,
         ))
