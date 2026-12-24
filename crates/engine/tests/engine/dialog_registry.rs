@@ -141,6 +141,7 @@ const WINDOW_DIALOGS: &[(&str, Answer)] = &[
     // The address is the host's to give: the page it serves is this query's.
     ("tt/preview_address.rs", Query("hint.tt.renderPreview")),
     ("tt/zones.rs", Query("hint.tt.zonesList")),
+    ("settings_rows.rs", Query("settings.schema")),
     ("unsaved.rs", Query("app.closePlan")),
     ("word_lists.rs", Query("settings.listWordLists")),
 ];
@@ -173,6 +174,10 @@ const NOT_DIALOGS: &[&str] = &[
     "tests.rs",
     "tt/mod.rs",
     "tt/wire_tests.rs",
+    "windows.rs",
+    "windows_tests.rs",
+    // The arrangement is the window's own: no other host has it.
+    "workspaces.rs",
 ];
 
 fn rust_files(root: &Path, dir: &Path, out: &mut Vec<String>) {
