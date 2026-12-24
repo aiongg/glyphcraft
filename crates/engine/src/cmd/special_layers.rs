@@ -24,6 +24,7 @@ use super::shared::renumber_hints;
 use super::*;
 use crate::EngineError;
 use crate::params::{MAX_TARGETS, Params, TargetKind, Targets, kind};
+use crate::stated_placement::Copies;
 
 /// How far, relative to the value, a coordinate may lie beyond the masters' range and still count
 /// as on its end (rounding in stored files).
@@ -298,12 +299,13 @@ fn named(font: &Font, t: &SpecialTargets, wanted: impl Fn(&Layer) -> bool) -> Ve
 }
 
 /// A copy of `master_layer` under the same master, hidden, without special attributes, to be given some.
-fn copy_of(p: &Params, g: &Glyph, added: &[Layer], master_layer: &Layer, seed: &str) -> Result<Layer> {
+fn copy_of(p: &Params, copies: &mut Copies, g: &Glyph, added: &[Layer], master_layer: &Layer, seed: &str) -> Result<Layer> {
     let count = g.layers.len().saturating_add(added.len());
     let seed = format!("{}|{seed}|{}|{count}", g.name, master_layer.id);
     let taken = |id: &str| g.layers.iter().chain(added).any(|l| l.id == id);
     let id = super::layers::new_layer_id(&seed, taken).ok_or_else(|| p.bad("could not find a free layer id"))?;
     let mut layer = master_layer.clone();
+    copies.place(&g.name, [master_layer], &mut layer);
     layer.id = id;
     layer.info.name = None;
     layer.info.attrs = LayerAttrs::default();
@@ -391,6 +393,7 @@ fn intermediates_of_masters(p: &Params, font: &Font, designspace: &Designspace, 
         sources.main.iter().chain(&sources.inactive).filter(|s| !change.set.contains(&s.layer_id)).map(|s| s.location.clone()).collect();
     let set = g.layers.iter().filter(|l| change.set.contains(&l.id));
     taken.extend(set.filter_map(|l| designspace.master(&l.master)).map(|m| at(&m.location)));
+    let mut copies = Copies::new(font, font);
     let mut added: Vec<Layer> = Vec::new();
     for m in designspace.masters() {
         let Some(master_layer) = g.layer(&m.id) else { continue };
@@ -398,7 +401,7 @@ fn intermediates_of_masters(p: &Params, font: &Font, designspace: &Designspace, 
         if taken.iter().any(|l| same_place(l, &location)) {
             continue;
         }
-        let mut layer = copy_of(p, g, &added, master_layer, "intermediate")?;
+        let mut layer = copy_of(p, &mut copies, g, &added, master_layer, "intermediate")?;
         layer.info.attrs.coordinates = coords.to_vec();
         added.push(layer);
         taken.push(location);
@@ -480,6 +483,7 @@ fn add_intermediate(s: &mut Session, value: &Value) -> Result<Value> {
     layer.id.clone_from(&id);
     layer.shapes = new.shapes;
     layer.anchors = new.anchors;
+    Copies::new(font, font).place(&glyph, read_from(font, g, &sources, &location, &interp_options(font)), &mut layer);
     layer.info.vert_width = new.info.vert_width;
     layer.info.vert_origin = new.info.vert_origin;
     let mut coords: Vec<Option<f64>> = vec![None; font.axes.len()];
@@ -581,6 +585,7 @@ fn alternates_of_masters(p: &Params, font: &Font, designspace: &Designspace, cha
         }
         !a.axis_rules.is_empty() && RangeSet::from_rules(designspace, &a.axis_rules).is_ok_and(|r| r == wanted)
     };
+    let mut copies = Copies::new(font, font);
     let mut added: Vec<Layer> = Vec::new();
     for m in designspace.masters() {
         let Some(master_layer) = g.layer(&m.id) else { continue };
@@ -588,7 +593,7 @@ fn alternates_of_masters(p: &Params, font: &Font, designspace: &Designspace, cha
         if partner_of_none || g.layers.iter().any(|l| l.master == m.id && carries(l)) {
             continue;
         }
-        let mut layer = copy_of(p, g, &added, master_layer, "alternate")?;
+        let mut layer = copy_of(p, &mut copies, g, &added, master_layer, "alternate")?;
         layer.info.attrs.axis_rules = rules.to_vec();
         added.push(layer);
     }
@@ -672,10 +677,24 @@ pub fn copied_from(font: &Font, glyph: &Glyph, id: &str) -> Option<String> {
     parts.next().is_none().then_some(one)
 }
 
+/// Whether `layer` holds components elsewhere than automatic alignment would put them, so that a drawing copied from it
+/// keeps them there and its width too, whatever its bases do.
+pub fn keeps_its_parts(font: &Font, glyph: &Glyph, layer: &Layer) -> bool {
+    crate::stated_placement::stays(font, glyph, layer)
+}
+
+/// The layers of `glyph` that an interpolation at `location` reads.
+fn read_from<'g>(font: &Font, glyph: &'g Glyph, sources: &GlyphSources, location: &Location, options: &InterpOptions) -> Vec<&'g Layer> {
+    let Ok(weights) = source_weights(font, sources, location, options) else { return Vec::new() };
+    let read = |l: &&Layer| weights.iter().any(|(id, part)| *id == l.id && part.abs() > LEAST_PART);
+    glyph.layers.iter().filter(read).collect()
+}
+
 /// Layer `id` of `glyph` with its drawing replaced by the interpolation of the glyph's other
-/// sources at its location; the reason when it cannot be.
+/// sources at its location; the reason when it cannot be. Components stay in place as `copies` has it.
 fn reinterpolated(
     font: &Font,
+    copies: &mut Copies,
     designspace: &Designspace,
     glyph: &Glyph,
     id: &str,
@@ -702,6 +721,7 @@ fn reinterpolated(
     out.width = new.width;
     out.shapes = new.shapes;
     out.anchors = new.anchors;
+    copies.place(&glyph.name, read_from(font, glyph, &others, &location, options), &mut out);
     out.info.vert_width = new.info.vert_width;
     out.info.vert_origin = new.info.vert_origin;
     Ok(out)
@@ -714,6 +734,7 @@ fn re_interpolate(s: &mut Session, value: &Value) -> Result<Value> {
     let designspace = Designspace::new(font).map_err(|e| p.bad(format!("the font's axes and masters cannot interpolate: {e}")))?;
     let given = location_overrides(&p, font, &designspace)?;
     let options = interp_options(font);
+    let mut copies = Copies::new(font, font);
     let mut out = Outcome::default();
     let mut replaced: Vec<(String, Layer)> = Vec::new();
     for name in &scope.glyphs {
@@ -727,7 +748,7 @@ fn re_interpolate(s: &mut Session, value: &Value) -> Result<Value> {
         }
         let mut changed = false;
         for id in &scope.layers {
-            match reinterpolated(font, &designspace, g, id, &given, &options) {
+            match reinterpolated(font, &mut copies, &designspace, g, id, &given, &options) {
                 Ok(layer) => {
                     replaced.push((name.clone(), layer));
                     changed = true;

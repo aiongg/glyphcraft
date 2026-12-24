@@ -22,8 +22,11 @@
 //!   on a re-aligned master or was itself re-aligned that way: a component pinned
 //!   (`ComponentInfo::master_id`) to such a master, or one on an intermediate layer, which may
 //!   read the base's layers of every master. The other layers of those masters keep their stored
-//!   positions. A change of masters, of the alignment setting or of Propagate Anchors re-aligns
-//!   every master.
+//!   positions.
+//! - Only a change of something alignment reads moves a part: the fields of a glyph and a layer
+//!   that `same_glyph_facts` and `same_layer_facts` name (not a note, a color, a guide or a hint),
+//!   the location of a master (the intermediate layers follow, `place`), and the alignment
+//!   setting and Propagate Anchors (every layer follows).
 //! - Locked glyphs are skipped: a lock keeps the glyph's drawing as it is.
 //! - The dependency order is worked out for the affected glyphs only, from an index of each base
 //!   glyph's users. The index of the last glyph tables seen is kept per thread and brought up to
@@ -32,11 +35,11 @@
 //!   alignment reads are kept the same way ([`AnchorCache`] checks each one against the font).
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, Shape as _};
-use glyphcraft_model::{Component, Font, Glyph, GlyphTable, Layer, Shape, Transform};
+use glyphcraft_model::{Component, Font, Glyph, GlyphTable, Layer, Master, Shape, Transform};
 
 use crate::ComponentsError;
 use crate::align::{align_layer_cached, alignment_off, find_layer, plan_layer};
@@ -142,30 +145,67 @@ fn layer_outline(font: &Font, glyph: &Glyph, layer_id: &str) -> Result<BezPath, 
 }
 
 /// The names of the glyphs whose `Arc` differs between `old` and `new`, those added, and those
-/// removed, in `new`'s order then removed ones. Every glyph when the masters or the font's
-/// alignment setting changed.
+/// removed, in `new`'s order then removed ones. Every glyph when a font setting alignment reads changed.
 pub fn changed_glyphs(old: &Font, new: &Font) -> Vec<String> {
-    changes(old, new).0
-}
-
-/// Whether a change reaches every glyph on every master: the masters, the alignment setting or
-/// Propagate Anchors changed.
-fn reaches_everything(old: &Font, new: &Font) -> bool {
-    let masters_changed = !Arc::ptr_eq(&old.masters, &new.masters) && old.masters != new.masters;
-    let settings_changed = !Arc::ptr_eq(&old.info, &new.info)
-        && (alignment_off(old) != alignment_off(new) || propagate_anchors_enabled(old) != propagate_anchors_enabled(new));
-    masters_changed || settings_changed
-}
-
-/// [`changed_glyphs`], and whether the change reaches every glyph on every master
-/// ([`reaches_everything`]).
-fn changes(old: &Font, new: &Font) -> (Vec<String>, bool) {
-    if reaches_everything(old, new) {
-        return (new.glyphs.iter().map(|g| g.name.clone()).collect(), true);
+    if reach(old, new) == Reach::Everything {
+        return new.glyphs.iter().map(|g| g.name.clone()).collect();
     }
+    differing_glyphs(old, new)
+}
+
+/// The composites a change of the font itself, beside its glyphs, can move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reach {
+    Nothing,
+    /// The layers at a location between the masters.
+    Intermediate,
+    Everything,
+}
+
+/// Which composites follow what differs between `old` and `new` beside their glyphs: every layer for the alignment
+/// setting and Propagate Anchors, the intermediate layers when a master or an axis moves, came or went ([`place`]).
+fn reach(old: &Font, new: &Font) -> Reach {
+    let settings = !Arc::ptr_eq(&old.info, &new.info)
+        && (alignment_off(old) != alignment_off(new) || propagate_anchors_enabled(old) != propagate_anchors_enabled(new));
+    if settings {
+        return Reach::Everything;
+    }
+    let places = |f: &Font| f.masters.iter().map(place).map(|(id, at)| (id.to_string(), at.to_vec())).collect::<BTreeMap<String, Vec<f64>>>();
+    let masters = !Arc::ptr_eq(&old.masters, &new.masters) && places(old) != places(new);
+    let axes = !Arc::ptr_eq(&old.axes, &new.axes) && !old.axes.iter().map(|a| &a.tag).eq(new.axes.iter().map(|a| &a.tag));
+    if masters || axes { Reach::Intermediate } else { Reach::Nothing }
+}
+
+/// What alignment reads of a master: its id and where it is. Only the parts of an intermediate layer are read by location
+/// ([`base_read`]); those of a master layer come from the layers of the same master. The metrics, numbers and guides
+/// place anchors that have expressions over them ([`crate::expressions`]), and what stands on such an anchor follows
+/// because the anchor's glyph changes. The other fields, and the order of the masters, move nothing. A new field is
+/// sorted into one of these groups here.
+fn place(master: &Master) -> (&str, &[f64]) {
+    let Master {
+        id,
+        location,
+        metric_values: _,
+        number_values: _,
+        guides: _,
+        name: _,
+        icon: _,
+        visible: _,
+        name_parts: _,
+        stem_values: _,
+        zones: _,
+        properties: _,
+        params: _,
+        user_data: _,
+        extra: _,
+    } = master;
+    (id.as_str(), location.as_slice())
+}
+
+fn differing_glyphs(old: &Font, new: &Font) -> Vec<String> {
     let (now, before) = (new.glyphs.as_arcs(), old.glyphs.as_arcs());
     if std::ptr::eq(now, before) {
-        return (Vec::new(), false);
+        return Vec::new();
     }
     let mut out = Vec::new();
     for (i, g) in now.iter().enumerate() {
@@ -178,26 +218,37 @@ fn changes(old: &Font, new: &Font) -> (Vec<String>, bool) {
         out.push(g.name.clone());
     }
     out.extend(before.iter().filter(|b| new.glyph(&b.name).is_none()).map(|b| b.name.clone()));
-    (out, false)
+    out
 }
 
 /// `font` with `changed` and every glyph that depends on them re-aligned, in dependency order.
 pub fn realign_glyphs(font: Font, changed: &[String]) -> Result<Font, ComponentsError> {
-    realign_on(font, changed, None)
+    realign_on(font, changed, Scope::default())
 }
 
-/// [`realign_glyphs`] on the layers of `masters` only (`None`: every layer).
-fn realign_on(font: Font, changed: &[String], masters: Option<&HashSet<String>>) -> Result<Font, ComponentsError> {
+/// The layers of the affected glyphs that are re-aligned.
+#[derive(Clone, Copy, Default)]
+struct Scope<'a> {
+    /// Those of these masters; `None`: every layer.
+    masters: Option<&'a HashSet<String>>,
+    /// Those at a location between the masters.
+    intermediate: bool,
+    /// The font before a change that took layers away: those that read one of them there.
+    before: Option<&'a Font>,
+}
+
+/// [`realign_glyphs`] on the layers in `scope`, and those that read a re-aligned layer.
+fn realign_on(font: Font, changed: &[String], scope: Scope<'_>) -> Result<Font, ComponentsError> {
     if changed.is_empty() || alignment_off(&font) {
         return Ok(font);
     }
     let order = affected_order(&font, changed);
     let affected: HashSet<usize> = order.iter().copied().collect();
-    // Glyph position → the ids of its layers outside `masters` that are re-aligned because they
+    // Glyph position → the ids of its layers outside `scope.masters` that are re-aligned because they
     // read a re-aligned base layer. Bases come first in `order`, so one pass fills it.
     let mut followed: HashMap<usize, HashSet<String>> = HashMap::new();
     let mut cache = take_anchor_cache();
-    let out = realign_in_order(font, order, &affected, masters, &mut followed, &mut cache);
+    let out = realign_in_order(font, order, &affected, scope, &mut followed, &mut cache);
     keep_anchor_cache(cache);
     out
 }
@@ -207,7 +258,7 @@ fn realign_in_order(
     mut font: Font,
     order: Vec<usize>,
     affected: &HashSet<usize>,
-    masters: Option<&HashSet<String>>,
+    scope: Scope<'_>,
     followed: &mut HashMap<usize, HashSet<String>>,
     cache: &mut AnchorCache,
 ) -> Result<Font, ComponentsError> {
@@ -221,11 +272,13 @@ fn realign_in_order(
             if !layer.shapes.iter().any(|s| matches!(s, Shape::Component(_))) {
                 continue;
             }
-            let wanted = match masters {
+            let wanted = match scope.masters {
                 None => true,
                 Some(m) if m.contains(&layer.master) => true,
                 Some(m) => {
-                    let follows = reads_realigned(&font, layer, affected, m, followed);
+                    let follows = (scope.intermediate && !layer.info.attrs.coordinates.is_empty())
+                        || reads_realigned(&font, layer, affected, m, followed)
+                        || scope.before.is_some_and(|old| read_a_lost_layer(old, &font, &glyph.name, layer));
                     if follows {
                         followed.entry(i).or_default().insert(layer.id.clone());
                     }
@@ -282,6 +335,21 @@ fn reads_realigned(
         match base_read(font, glyph, layer, c) {
             Some(BaseRead::Layer(l)) => moves(l),
             Some(BaseRead::Located { .. }) => glyph.layers.iter().any(moves),
+            None => false,
+        }
+    })
+}
+
+/// Whether a component of `glyph`'s layer `layer` read a layer of its base in `old` that `new` no longer has.
+fn read_a_lost_layer(old: &Font, new: &Font, glyph: &str, layer: &Layer) -> bool {
+    let Some(was) = old.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == layer.id)) else { return false };
+    was.shapes.iter().any(|s| {
+        let Shape::Component(c) = s else { return false };
+        let Some(base) = old.glyph(&c.glyph) else { return false };
+        let lost = |l: &Layer| new.glyph(&c.glyph).is_none_or(|g| !g.layers.iter().any(|o| o.id == l.id));
+        match base_read(old, base, was, c) {
+            Some(BaseRead::Layer(l)) => lost(l),
+            Some(BaseRead::Located { .. }) => base.layers.iter().any(lost),
             None => false,
         }
     })
@@ -497,45 +565,117 @@ fn component_names(glyph: &Glyph) -> impl Iterator<Item = &str> {
 ///
 /// Only the masters whose layers the change touched are re-aligned, plus the layers that read
 /// one of them through a pinned component, so an edit on one master leaves the rest of the
-/// other masters as stored. A change of masters or of a font setting alignment reads re-aligns every master.
+/// other masters as stored. What a change of the masters or the font settings reaches, `reach` says.
 pub fn realign(old: &Font, new: Font) -> Result<Font, ComponentsError> {
-    let (changed, everything) = changes(old, &new);
-    if changed.is_empty() {
-        return Ok(new);
-    }
-    let masters = if everything { None } else { changed_masters(old, &new, &changed) };
-    realign_on(new, &changed, masters.as_ref())
+    let changed = changed_glyphs(old, &new);
+    realign_known(old, new, &changed)
 }
 
 /// [`realign`] with the glyphs that changed since `old` already known (in the order
 /// [`changed_glyphs`] gives them), so the font is not compared glyph by glyph again.
 pub(crate) fn realign_known(old: &Font, new: Font, changed: &[String]) -> Result<Font, ComponentsError> {
-    if reaches_everything(old, &new) {
-        return realign(old, new);
+    let reach = reach(old, &new);
+    if reach == Reach::Everything {
+        let all: Vec<String> = new.glyphs.iter().map(|g| g.name.clone()).collect();
+        return realign_on(new, &all, Scope::default());
     }
-    if changed.is_empty() {
+    let Touched { mut glyphs, masters, lost } = touched(old, &new, changed);
+    let intermediate = reach == Reach::Intermediate;
+    if intermediate {
+        let known: HashSet<String> = glyphs.iter().cloned().collect();
+        glyphs.extend(new.glyphs.iter().filter(|g| has_intermediate_parts(g) && !known.contains(&g.name)).map(|g| g.name.clone()));
+    }
+    if glyphs.is_empty() {
         return Ok(new);
     }
-    let masters = changed_masters(old, &new, changed);
-    realign_on(new, changed, masters.as_ref())
+    realign_on(new, &glyphs, Scope { masters: masters.as_ref(), intermediate, before: lost.then_some(old) })
 }
 
-/// The masters of the layers that differ in the changed glyphs; `None` (every master) when a
-/// glyph was added, removed or renamed, its layers were added, removed or reordered, or its
-/// metadata or code points changed (metrics keys, category and code points can move every
-/// layer). A change to nothing alignment reads (export, kerning groups) adds no master.
-fn changed_masters(old: &Font, new: &Font, changed: &[String]) -> Option<HashSet<String>> {
-    let mut masters = HashSet::new();
+/// Whether `glyph` has components on a layer at a location between the masters.
+fn has_intermediate_parts(glyph: &Glyph) -> bool {
+    glyph.layers.iter().any(|l| !l.info.attrs.coordinates.is_empty() && l.shapes.iter().any(|s| matches!(s, Shape::Component(_))))
+}
+
+/// What a change did to glyphs that alignment reads.
+struct Touched {
+    /// The glyphs it did it to.
+    glyphs: Vec<String>,
+    /// The masters of the layers that differ; `None` (every master) when a glyph was added, removed or renamed, or
+    /// what alignment reads of the whole glyph changed.
+    masters: Option<HashSet<String>>,
+    /// A layer was taken away.
+    lost: bool,
+}
+
+/// What the change from `old` to `new` did to the glyphs `changed`.
+fn touched(old: &Font, new: &Font, changed: &[String]) -> Touched {
+    let mut out = Touched { glyphs: Vec::new(), masters: Some(HashSet::new()), lost: false };
     for name in changed {
-        let (Some(was), Some(now)) = (old.glyph(name), new.glyph(name)) else { return None };
-        let same_frame = was.info == now.info
-            && was.unicodes == now.unicodes
-            && was.layers.len() == now.layers.len()
-            && was.layers.iter().zip(&now.layers).all(|(a, b)| a.id == b.id && a.master == b.master);
-        if !same_frame {
-            return None;
+        let (Some(was), Some(now)) = (old.glyph(name), new.glyph(name)) else {
+            out.glyphs.push(name.clone());
+            out.masters = None;
+            continue;
+        };
+        if Arc::ptr_eq(was, now) {
+            continue;
         }
-        masters.extend(was.layers.iter().zip(&now.layers).filter(|(a, b)| a != b).map(|(_, b)| b.master.clone()));
+        let whole = !same_glyph_facts(was, now);
+        let masters = differing_masters(was, now);
+        if !whole && masters.is_empty() {
+            continue;
+        }
+        out.glyphs.push(name.clone());
+        if whole {
+            out.masters = None;
+        } else if let Some(all) = out.masters.as_mut() {
+            all.extend(masters);
+        }
+        if !out.lost {
+            let ids: HashSet<&str> = now.layers.iter().map(|l| l.id.as_str()).collect();
+            out.lost = was.layers.iter().any(|l| !ids.contains(l.id.as_str()));
+        }
     }
-    Some(masters)
+    out
+}
+
+/// Whether what alignment reads of a glyph beside its layers is the same: what makes it a mark, a ligature or a
+/// number, its offset keys, its smart properties, and the lock, which holds its own parts.
+fn same_glyph_facts(a: &Glyph, b: &Glyph) -> bool {
+    a.unicodes == b.unicodes
+        && a.info.category == b.info.category
+        && a.info.sub_category == b.info.sub_category
+        && a.info.metrics_keys == b.info.metrics_keys
+        && a.info.parts == b.info.parts
+        && a.info.locked == b.info.locked
+}
+
+/// Whether what alignment reads of a layer is the same: its drawing, width and anchors, its offset keys, its place
+/// between the masters and what kind of layer it is, and its user data, which holds the recipe of an automatic layer.
+fn same_layer_facts(a: &Layer, b: &Layer) -> bool {
+    a.id == b.id
+        && a.master == b.master
+        && a.width == b.width
+        && a.shapes == b.shapes
+        && a.anchors == b.anchors
+        && a.info.metrics_keys == b.info.metrics_keys
+        && a.info.attrs == b.info.attrs
+        && a.info.user_data == b.info.user_data
+}
+
+/// The masters on which the layers of a glyph differ for alignment, between `was` and `now`: a layer was added, removed
+/// or changed there, or the layers of that master stand in another order.
+fn differing_masters(was: &Glyph, now: &Glyph) -> Vec<String> {
+    let paired = was.layers.len() == now.layers.len() && was.layers.iter().zip(&now.layers).all(|(a, b)| a.id == b.id && a.master == b.master);
+    if paired {
+        return was.layers.iter().zip(&now.layers).filter(|(a, b)| !same_layer_facts(a, b)).map(|(_, b)| b.master.clone()).collect();
+    }
+    let mut layers: BTreeMap<&str, (Vec<&Layer>, Vec<&Layer>)> = BTreeMap::new();
+    for l in &was.layers {
+        layers.entry(l.master.as_str()).or_default().0.push(l);
+    }
+    for l in &now.layers {
+        layers.entry(l.master.as_str()).or_default().1.push(l);
+    }
+    let differ = |(a, b): &(Vec<&Layer>, Vec<&Layer>)| a.len() != b.len() || a.iter().zip(b).any(|(a, b)| !same_layer_facts(a, b));
+    layers.iter().filter(|(_, both)| differ(both)).map(|(m, _)| (*m).to_string()).collect()
 }

@@ -32,7 +32,7 @@ pub const COMMAND: UiCommand = UiCommand {
     label: "Review External Changes…",
     menu: &["File"],
     shortcut: None,
-    params: "{font?: number, action?: \"review\" | \"updateAll\" | \"takeIn\" | \"rejectAll\" | \"acceptSelected\" | \"showText\" | \"selectFont\" | \"tick\" | \"close\", glyph?: name, index?: number, keys?: [item key], on?: bool} without action: show the External Changes dialog for the open documents whose files changed on disk (else the active document), or the list of changed items of document font (its position among the open documents); refused when nothing changed. The actions answer the dialog as its buttons do: review lists the changed items, updateAll takes every change of every listed font, takeIn takes every change of document font without the dialog, or shows its list when unsaved edits changed the same things, rejectAll and close keep the documents as they are, acceptSelected takes the ticked items of the selected font, showText shows the stored text of glyph, selectFont shows the items of the listed font at index, tick ticks (on, the default) or unticks the items with these keys",
+    params: "{font?: number, action?: \"review\" | \"updateAll\" | \"takeIn\" | \"rejectAll\" | \"acceptSelected\" | \"showText\" | \"selectFont\" | \"tick\" | \"close\", glyph?: name, index?: number, keys?: [item key], on?: bool} without action: show the External Changes dialog for the open documents whose files changed on disk (else the active document), or the list of changed items of document font (its position among the open documents); refused when nothing changed. The actions answer the dialog as its buttons do: review lists the changed items, updateAll takes every change of every listed font, takeIn takes every change of document font without the dialog, or shows its list when unsaved edits changed the same things, rejectAll keeps the documents as they are, close leaves the dialog without an answer, acceptSelected takes the ticked items of the selected font, showText shows the stored text of glyph, selectFont shows the items of the listed font at index, tick ticks (on, the default) or unticks the items with these keys",
 };
 
 /// The dialog's state.
@@ -137,13 +137,16 @@ fn index(params: &Value, key: &str) -> Result<Option<usize>, String> {
 /// Runs one `dialog.externalChanges` request.
 pub fn run(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let mut listed: Vec<u64> = app.view.extensions.external.fonts.iter().map(|f| f.doc).collect();
-    if params.get("action").and_then(Value::as_str) == Some("takeIn") {
+    let action = params.get("action").and_then(Value::as_str);
+    if action == Some("takeIn") {
         listed.extend(document(app, params).ok());
     }
     let result = act(app, params);
     let st = &mut app.view.extensions.external;
     match &result {
         Err(e) => st.note = Some(crate::app::plain_text::message(e).into_owned()),
+        // Closed without an answer: the line that led here stays.
+        Ok(()) if action == Some("close") => {}
         // What the person dealt with is not told any more, whatever they left out.
         Ok(()) => {
             if let Some(watch) = &mut app.disk_watch {

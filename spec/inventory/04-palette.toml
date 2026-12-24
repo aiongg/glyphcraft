@@ -488,7 +488,7 @@ guesses = [
   "Plus copies the active layer (Palette question 3).",
   "The section names the backup by the local date and time as 2026-10-10 14:05; the command alone, which agents run, by UTC. The name of a new backup in the reference app settles the spelling.",
 ]
-notes = "A locked glyph is skipped and listed in `skipped`; when every glyph is locked no layer is added and `layer` is null."
+notes = "A locked glyph is skipped and listed in `skipped`; when every glyph is locked no layer is added and `layer` is null. A component that stands elsewhere than alignment would put it keeps its place in the copy, with the alignment open.alignsCompositeMetrics gives one read from a file; the others go on following their bases."
 
 [[command]]
 id = "layers.delete"
