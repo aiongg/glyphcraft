@@ -117,7 +117,7 @@ enum Hit {
 }
 
 /// Custom records, merged from files in order.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Custom {
     records: Vec<Record>,
     /// Own names, then alternative names that no own name shadows.
@@ -130,6 +130,7 @@ struct Custom {
 }
 
 /// The glyph database: the built-in tables and custom records on top.
+#[derive(Clone)]
 pub struct GlyphData {
     tables: &'static Tables,
     custom: Custom,

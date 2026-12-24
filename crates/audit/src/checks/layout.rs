@@ -15,10 +15,11 @@
 //!
 //! Where a check departs from its source it says so at the runner.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use glyphcraft_model::glyphdata::GeneralCategory;
-use read_fonts::tables::gpos::{MarkBasePosFormat1, PairPos, PositionLookup, PositionSubtables, SinglePos};
+use read_fonts::tables::gpos::{MarkBasePosFormat1, PairPos, PositionLookup, PositionLookupList, PositionSubtables, SinglePos};
 use read_fonts::tables::gsub::{SingleSubst, SubstitutionLookup, SubstitutionSubtables};
 use read_fonts::tables::layout::{ClassDef, CoverageTable, FeatureList, FeatureParams, ScriptList};
 use read_fonts::types::{GlyphId, Tag};
@@ -29,7 +30,7 @@ use skrifa::outline::{DrawSettings, OutlinePen};
 
 use super::components::{Names, binary_glyph_name};
 use super::kerning::cmap_mappings;
-use crate::data::{chars, glyphs, tags};
+use crate::data::{chars, glyphs, scripts, tags};
 use crate::services::ShapeRequest;
 use crate::{BinaryCtx, Hit, Location, Params, Sink, SourceCtx};
 
@@ -292,18 +293,102 @@ pub(crate) fn default_language_systems(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink
     }
 }
 
-/// A script whose shaper positions text only under the script's own tag in GPOS.
-struct OwnTagScript {
-    tag: [u8; 4],
-    name: &'static str,
-    /// Its characters, as inclusive ranges.
-    characters: &'static [(u32, u32)],
-}
-
 /// The scripts whose shaper names the GPOS script tag it needs: `gpos_tag` of the `OtShaper` tables
 /// of harfrust 0.14 (`src/ot/shaper/`), as in HarfBuzz. Update writes the language system of the
 /// same scripts (`crates/features/src/auto/script_names.rs`).
-const OWN_GPOS_TAG: &[OwnTagScript] = &[OwnTagScript { tag: *b"hebr", name: "Hebrew", characters: &[(0x0591, 0x05F4), (0xFB1D, 0xFB4F)] }];
+const OWN_GPOS_TAG: [[u8; 4]; 1] = [*b"hebr"];
+
+/// The characters of one script a font maps.
+#[derive(Default)]
+struct ScriptText {
+    name: String,
+    /// The glyphs of its letters.
+    letters: BTreeSet<u32>,
+    /// The glyphs of all its characters.
+    glyphs: BTreeSet<u32>,
+}
+
+/// The mapped characters by the tag of the script record they are read by: the first tag of their
+/// script that is among `records`, else its first tag. Scripts without letters are left out.
+fn script_texts(mapped: &[(u32, u32)], records: &BTreeSet<[u8; 4]>) -> BTreeMap<[u8; 4], ScriptText> {
+    let mut out: BTreeMap<[u8; 4], ScriptText> = BTreeMap::new();
+    for &(cp, glyph) in mapped {
+        let tags = scripts::script_tags(cp);
+        let Some(tag) = tags.iter().find(|t| records.contains(*t)).or(tags.first()) else { continue };
+        let text = out.entry(*tag).or_default();
+        text.glyphs.insert(glyph);
+        if glyphs::is_letter(cp) {
+            text.letters.insert(glyph);
+            if text.name.is_empty() {
+                text.name = scripts::script_name(cp).unwrap_or_default();
+            }
+        }
+    }
+    out.retain(|_, text| !text.letters.is_empty());
+    out
+}
+
+/// What a positioning lookup attaches to: glyphs that join in cursive writing, or glyphs marks sit on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Attachment {
+    Cursive,
+    Marks,
+}
+
+/// Reads what each attachment lookup of GPOS attaches to, once.
+struct Attached<'a> {
+    lookups: &'a PositionLookupList<'a>,
+    known: BTreeMap<u16, Option<(Attachment, BTreeSet<u32>)>>,
+}
+
+impl Attached<'_> {
+    /// The glyphs of `letters` that lookup `index` attaches something to; an inner `None` for a lookup
+    /// of another kind. `None` once `budget` is spent. Every call has the same `letters`.
+    fn of(&mut self, index: u16, letters: &BTreeSet<u32>, budget: &mut Budget) -> Option<Option<&(Attachment, BTreeSet<u32>)>> {
+        let read = match self.known.entry(index) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(slot) => slot.insert(match self.lookups.lookups().get(usize::from(index)) {
+                Ok(lookup) => attached(&lookup, letters, budget)?,
+                Err(_) => None,
+            }),
+        };
+        Some(read.as_ref())
+    }
+}
+
+/// [`Attached::of`] for one lookup.
+fn attached(lookup: &PositionLookup<'_>, letters: &BTreeSet<u32>, budget: &mut Budget) -> Option<Option<(Attachment, BTreeSet<u32>)>> {
+    if !budget.take_gpos_lookup(lookup) {
+        return None;
+    }
+    let mut out = BTreeSet::new();
+    let mut add = |coverage: Option<CoverageTable<'_>>| -> Option<()> {
+        let covers = coverage.as_ref().is_none_or(|c| budget.take_coverage(c));
+        covers.then(|| out.extend(coverage.iter().flat_map(|c| c.iter()).map(|g| g.to_u32()).filter(|g| letters.contains(g))))
+    };
+    let kind = match lookup.subtables() {
+        Ok(PositionSubtables::Cursive(subs)) => {
+            for sub in subs.iter() {
+                add(sub.ok().and_then(|s| s.coverage().ok()))?;
+            }
+            Attachment::Cursive
+        }
+        Ok(PositionSubtables::MarkToBase(subs)) => {
+            for sub in subs.iter() {
+                add(sub.ok().and_then(|s| s.base_coverage().ok()))?;
+            }
+            Attachment::Marks
+        }
+        Ok(PositionSubtables::MarkToLig(subs)) => {
+            for sub in subs.iter() {
+                add(sub.ok().and_then(|s| s.ligature_coverage().ok()))?;
+            }
+            Attachment::Marks
+        }
+        _ => return Some(None),
+    };
+    Some(Some((kind, out)))
+}
 
 /// Does a positioning lookup act on one of `glyphs`: on the first glyph of a pair, a glyph it
 /// moves, or a mark it attaches? Contextual lookups are not read. `None` once `budget` is spent.
@@ -349,67 +434,125 @@ fn default_features(scripts: &ScriptList<'_>, tag: &[u8; 4]) -> Option<Vec<u16>>
     Some(system.map(|l| l.feature_indices().iter().map(|i| i.get()).collect()).unwrap_or_default())
 }
 
-/// `check.layout.scriptWithoutLanguageSystem`: a font with letters of a script of
-/// [`OWN_GPOS_TAG`] positions its glyphs in a feature of the default script that the script's own
-/// default language system lacks, or it has no record for the script at all. The generated marks
-/// go to the language systems the feature code lists and the generated kerning to the scripts of
-/// its glyphs, so code without the script's `languagesystem` statement loses the marks, and code
-/// with hand-written kerning loses that as well.
+/// `check.layout.scriptWithoutLanguageSystem`: text of a script goes without what the default script
+/// does to its glyphs.
+///
+/// - The font has letters of a script of [`OWN_GPOS_TAG`] and no record for it, so nothing in GPOS
+///   reaches its text, though a feature of the default script positions its glyphs.
+/// - A script has a record, which is all a shaper then reads, and the record lacks a feature with which
+///   the default script attaches marks or cursive neighbours to letters of the script, and nothing
+///   else in the record attaches the same to those letters. Other features a record goes without
+///   (kerning, `cpsp`) are taken as the designer's choice.
+///
+/// The generated marks go to the language systems the feature code lists and the generated kerning to
+/// the scripts of its glyphs, so a kerned script the code does not list has a record without marks.
 pub(crate) fn script_without_language_system(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let Ok(gpos) = ctx.font.gpos() else { return };
     let (Ok(scripts), Ok(features), Ok(lookups)) = (gpos.script_list(), gpos.feature_list(), gpos.lookup_list()) else { return };
     let Some(shared) = default_features(&scripts, b"DFLT") else { return };
-    let mapped = cmap_mappings(&ctx.font, true);
+    let records: BTreeSet<[u8; 4]> = scripts.script_records().iter().map(|r| r.script_tag().to_be_bytes()).collect();
+    let texts = script_texts(&cmap_mappings(&ctx.font, true), &records);
     let mut budget = Budget::new();
-    for script in OWN_GPOS_TAG {
-        let of_script = |cp: u32| script.characters.iter().any(|(first, last)| (*first..=*last).contains(&cp));
-        if !mapped.iter().any(|(cp, _)| of_script(*cp) && glyphs::is_letter(*cp)) {
+    // The tag and the lookups of a feature.
+    let feature = |index: &u16| -> Option<(Tag, Vec<u16>)> {
+        let record = features.feature_records().get(usize::from(*index))?;
+        let table = record.feature(features.offset_data()).ok()?;
+        Some((record.feature_tag(), table.lookup_list_indices().iter().map(|i| i.get()).collect()))
+    };
+    let shared: Vec<(Tag, Vec<u16>)> = shared.iter().filter_map(feature).collect();
+    let letters: BTreeSet<u32> = texts.iter().filter(|(tag, _)| records.contains(*tag)).flat_map(|(_, t)| t.letters.iter().copied()).collect();
+    let mut attached = Attached { lookups: &lookups, known: BTreeMap::new() };
+    for (tag, text) in &texts {
+        let own = default_features(&scripts, tag);
+        if own.is_none() && !OWN_GPOS_TAG.contains(tag) {
+            // Text of a script without a record is read by the default script.
             continue;
         }
-        let own_glyphs: BTreeSet<u32> = mapped.iter().filter(|(cp, _)| of_script(*cp)).map(|(_, g)| *g).collect();
-        let record = |i: &u16| features.feature_records().get(usize::from(*i));
-        let own = default_features(&scripts, &script.tag);
-        let present: BTreeSet<Tag> = own.iter().flatten().filter_map(record).map(|r| r.feature_tag()).collect();
-        let mut lost: BTreeSet<Tag> = BTreeSet::new();
-        for feature in shared.iter().filter_map(record) {
-            let tag = feature.feature_tag();
-            if present.contains(&tag) || lost.contains(&tag) {
-                continue;
+        let lost = match &own {
+            None => lost_positions(&shared, &lookups, &text.glyphs, &mut budget),
+            Some(own) => {
+                let own: Vec<(Tag, Vec<u16>)> = own.iter().filter_map(feature).collect();
+                lost_attachment(&shared, &own, text, &letters, &mut attached, &mut budget)
             }
-            let Ok(table) = feature.feature(features.offset_data()) else { continue };
-            for index in table.lookup_list_indices() {
-                let Ok(lookup) = lookups.lookups().get(usize::from(index.get())) else { continue };
-                let Some(acts) = positions_any(&lookup, &own_glyphs, &mut budget) else {
-                    sink.skip(Budget::reason());
-                    return;
-                };
-                if acts {
-                    lost.insert(tag);
-                    break;
-                }
-            }
-        }
+        };
+        let Some(lost) = lost else {
+            sink.skip(Budget::reason());
+            return;
+        };
         if lost.is_empty() {
             continue;
         }
-        let name = script.name;
-        let tag = quoted(script.tag);
+        let name = &text.name;
         let list = listing(&lost.iter().map(|t| quoted(t.to_be_bytes())).collect::<Vec<_>>());
+        let script = quoted(*tag);
         let (code, message) = if own.is_none() {
             (
                 "missing-script",
                 format!(
-                    "{name} text gets no kerning and no attached marks: GPOS has no script {tag}, and programs ignore the whole table for {name} without it. Lost: {list}."
+                    "{name} text gets no kerning and no attached marks: GPOS has no script {script}, and programs ignore the whole table for {name} without it. Lost: {list}."
                 ),
             )
         } else {
             (
                 "missing-features",
-                format!("{name} text does without {list}: GPOS has them for script 'DFLT' but not for {tag}, the one programs read for {name}."),
+                format!(
+                    "Marks or joining letters do not attach in {name} text: GPOS has {list} for script 'DFLT' but not for {script}, the one programs read for {name}."
+                ),
             )
         };
-        sink.push(Hit::new(code, message).place(Location { script: Some(tags::tag_text(script.tag)), ..table_place("GPOS") }));
+        sink.push(Hit::new(code, message).place(Location { script: Some(tags::tag_text(*tag)), ..table_place("GPOS") }));
     }
+}
+
+/// The features of `shared` with a lookup that positions one of `glyphs`. `None` once `budget` is spent.
+fn lost_positions(
+    shared: &[(Tag, Vec<u16>)],
+    lookups: &PositionLookupList<'_>,
+    glyphs: &BTreeSet<u32>,
+    budget: &mut Budget,
+) -> Option<BTreeSet<Tag>> {
+    let mut lost = BTreeSet::new();
+    for (tag, indices) in shared {
+        for index in indices {
+            let Ok(lookup) = lookups.lookups().get(usize::from(*index)) else { continue };
+            if positions_any(&lookup, glyphs, budget)? {
+                lost.insert(*tag);
+                break;
+            }
+        }
+    }
+    Some(lost)
+}
+
+/// The features of `shared` that attach something to letters of `text`, that `own`, the features of
+/// the script's record, do not hold, and that no other feature of the record makes up for. `None`
+/// once `budget` is spent.
+fn lost_attachment(
+    shared: &[(Tag, Vec<u16>)],
+    own: &[(Tag, Vec<u16>)],
+    text: &ScriptText,
+    letters: &BTreeSet<u32>,
+    attached: &mut Attached<'_>,
+    budget: &mut Budget,
+) -> Option<BTreeSet<Tag>> {
+    let mut kept: BTreeSet<(Attachment, u32)> = BTreeSet::new();
+    for index in own.iter().flat_map(|(_, indices)| indices) {
+        if let Some((kind, glyphs)) = attached.of(*index, letters, budget)? {
+            kept.extend(glyphs.iter().map(|g| (*kind, *g)));
+        }
+    }
+    let mut lost = BTreeSet::new();
+    for (tag, indices) in shared.iter().filter(|(tag, _)| !own.iter().any(|(held, _)| held == tag)) {
+        for index in indices {
+            if let Some((kind, glyphs)) = attached.of(*index, letters, budget)?
+                && glyphs.iter().any(|g| text.letters.contains(g) && !kept.contains(&(*kind, *g)))
+            {
+                lost.insert(*tag);
+                break;
+            }
+        }
+    }
+    Some(lost)
 }
 
 /// A tag in a `languagesystem` statement: one to four characters a feature-file tag may hold.

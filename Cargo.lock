@@ -3240,6 +3240,7 @@ dependencies = [
  "glyphcraft-geom",
  "glyphcraft-model",
  "glyphcraft-spacing",
+ "icu_properties",
  "read-fonts 0.45.0",
  "serde",
  "serde_json",

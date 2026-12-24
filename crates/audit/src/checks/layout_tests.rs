@@ -142,7 +142,10 @@ fn lookup_list(lookups: &[Lookup]) -> Vec<u8> {
 
 /// A GSUB or GPOS table.
 fn layout(scripts: &[Script], features: &[Feature], lookups: &[Lookup]) -> Vec<u8> {
-    let s = script_list(scripts, features.len());
+    assembled(script_list(scripts, features.len()), features, lookups)
+}
+
+fn assembled(s: Vec<u8>, features: &[Feature], lookups: &[Lookup]) -> Vec<u8> {
     let f = feature_list(features);
     let l = lookup_list(lookups);
     let mut w = W::default();
@@ -292,6 +295,75 @@ fn hebrew_needs_its_own_script_for_what_the_default_script_does_to_its_glyphs() 
     assert!(found(&[DFLT, Script(b"hebr", true, &[])], 0, &map).is_empty());
     assert!(found(&[DFLT], 1, &map).is_empty(), "nothing is done to a Hebrew glyph");
     assert!(found(&[DFLT], 0, &[(0x41, 1), (0x05B7, 3)]).is_empty(), "no Hebrew letters");
+}
+
+/// A script list whose default language systems list these features each.
+fn script_list_of(scripts: &[(&'static [u8; 4], &[u16])]) -> Vec<u8> {
+    let mut w = W::default();
+    w.u16(scripts.len() as u16);
+    let mut offset = 2 + 6 * scripts.len();
+    for (tag, features) in scripts {
+        w.tag(tag).u16(offset as u16);
+        offset += 4 + 6 + 2 * features.len();
+    }
+    for (_, features) in scripts {
+        w.u16(4).u16(0).u16(0).u16(0xFFFF).u16(features.len() as u16);
+        for index in *features {
+            w.u16(*index);
+        }
+    }
+    w.0
+}
+
+/// A cursive attachment subtable of glyphs without anchors.
+fn cursive(glyphs: &[u16]) -> Vec<u8> {
+    let mut w = W::default();
+    w.u16(1).u16((6 + 4 * glyphs.len()) as u16).u16(glyphs.len() as u16);
+    for _ in glyphs {
+        w.u16(0).u16(0);
+    }
+    w.bytes(&coverage(glyphs));
+    w.0
+}
+
+#[test]
+fn a_script_with_a_record_of_its_own_needs_what_attaches_to_its_letters() {
+    // 1: A, 2: Be-cy, 3: acutecomb.
+    let map = [(0x41, 1), (0x0411, 2), (0x0301, 3)];
+    const BOTH: u16 = 0;
+    const KERN: u16 = 1;
+    const ABOVE: u16 = 2;
+    const CYRILLIC: u16 = 3;
+    const CURSIVE: u16 = 4;
+    let found = |scripts: &[(&'static [u8; 4], &[u16])]| -> Vec<(Option<String>, String)> {
+        let features = [
+            Feature(b"mark", vec![0], None),
+            Feature(b"kern", vec![], None),
+            Feature(b"abvm", vec![0], None),
+            Feature(b"mark", vec![1], None),
+            Feature(b"curs", vec![2], None),
+        ];
+        let lookups = [Lookup(4, vec![mark_to_base(&[3], &[1, 2])]), Lookup(4, vec![mark_to_base(&[3], &[2])]), Lookup(3, vec![cursive(&[1])])];
+        let gpos = assembled(script_list_of(scripts), &features, &lookups);
+        let report = run(&font(&[0, 600, 600, 0], &map, vec![(b"GPOS", gpos)]), "check.layout.scriptWithoutLanguageSystem");
+        assert!(report.findings.iter().all(|f| f.code == "missing-features"));
+        report.findings.into_iter().map(|f| (f.location.script, f.message)).collect()
+    };
+    let scripts = |list: &[(&'static [u8; 4], &[u16])]| found(list).into_iter().filter_map(|(script, _)| script).collect::<Vec<_>>();
+    // The kerning made a record for each script, and the marks went to the default one.
+    assert_eq!(scripts(&[(b"DFLT", &[BOTH, KERN]), (b"cyrl", &[KERN]), (b"latn", &[KERN])]), ["cyrl", "latn"]);
+    let one = found(&[(b"DFLT", &[BOTH, KERN]), (b"cyrl", &[KERN]), (b"latn", &[BOTH, KERN])]);
+    assert_eq!(one.len(), 1);
+    assert!(one[0].1.contains("Cyrillic") && one[0].1.contains("'mark'") && one[0].1.contains("'cyrl'"), "{}", one[0].1);
+    // Text of a script without a record is read by the default script.
+    assert!(scripts(&[(b"DFLT", &[BOTH, KERN]), (b"latn", &[BOTH, KERN])]).is_empty());
+    // Left out on purpose: the marks attach by another feature, or to other letters, or it is no attachment.
+    assert!(scripts(&[(b"DFLT", &[BOTH, KERN]), (b"latn", &[KERN, ABOVE])]).is_empty());
+    assert!(scripts(&[(b"DFLT", &[KERN, CYRILLIC]), (b"latn", &[KERN])]).is_empty());
+    assert!(scripts(&[(b"DFLT", &[BOTH, KERN]), (b"latn", &[BOTH])]).is_empty());
+    // Marks do not make up for letters that no longer join.
+    let joining = found(&[(b"DFLT", &[BOTH, CURSIVE]), (b"latn", &[BOTH])]);
+    assert!(joining.len() == 1 && joining[0].1.contains("'curs'") && !joining[0].1.contains("'mark'"), "{joining:?}");
 }
 
 fn source_findings(font: &Font, id: &str) -> LayerReport {
