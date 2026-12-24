@@ -17,11 +17,12 @@
 //!   line carries its text as `/ActualText`, so it can be searched and copied.
 //! - A link item becomes a `/Link` annotation that opens its target page.
 //! - Content streams are written uncompressed.
+//! - The color drawing of a glyph is made when its form is written and dropped after it, so the memory a proof takes is
+//!   that of the file and one drawing; the file has a limit ([`MAX_FILE_BYTES`]).
 //!
 //! Page items are in points from the top left with y growing downwards; PDF's origin is the
 //! bottom left with y growing upwards, so every y becomes `page height - y`.
 
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use pdf_writer::types::{ActionType, AnnotationType};
@@ -48,6 +49,8 @@ const OUTLINE_WIDTH: f64 = 0.6;
 const KAPPA: f64 = 0.552_284_75;
 /// Pixels per inch of a color glyph that is a picture, at the largest size it has in the document.
 const PICTURE_DENSITY: f64 = 300.0;
+/// Largest file the forms may fill, in bytes: it is held in memory until it is finished.
+pub(crate) const MAX_FILE_BYTES: usize = 512 << 20;
 /// Largest absolute coordinate written; the layout never comes near it.
 const MAX_COORDINATE: f64 = 1e7;
 /// Characters 0x80 to 0x9F of WinAnsi encoding (PDF 32000-1, annex D.2) that are not Latin-1.
@@ -90,16 +93,25 @@ pub(crate) fn write(
     shaper: Option<&Shaper>,
     colors: Option<&mut dyn Colors>,
 ) -> Result<Vec<u8>, ProofError> {
-    write_with(doc, face, shaper, colors, &[])
+    write_with(doc, face, shaper, colors, None, MAX_FILE_BYTES)
 }
 
-/// [`write`] where the glyph of the document with the id `n` draws the entry `n` of `given`, if it has one.
-pub(crate) fn write_with(
+/// The colors of the document's own glyphs by glyph id, for a document that is not of a font.
+pub(crate) struct LetterColors<'c> {
+    /// Whether each glyph may have colors.
+    pub has: Vec<bool>,
+    /// Gives the drawing of a glyph, with about so many pixels per font unit when it is a picture.
+    pub drawing: &'c mut dyn FnMut(usize, f64) -> Option<ColorDrawing>,
+}
+
+/// [`write`] with the colors `letters`, for a file that may grow to `most` bytes before its last form.
+pub(crate) fn write_with<'c>(
     doc: &Document,
     face: Option<&Face<'_>>,
     shaper: Option<&Shaper>,
-    colors: Option<&mut dyn Colors>,
-    given: &[Option<&ColorDrawing>],
+    colors: Option<&'c mut dyn Colors>,
+    letters: Option<LetterColors<'c>>,
+    most: usize,
 ) -> Result<Vec<u8>, ProofError> {
     let mut next = Ref::new(1);
     let catalog = next.bump();
@@ -117,7 +129,7 @@ pub(crate) fn write_with(
 
     let kerning = face.map(|f| Kerning::new(&f.font).scaled(f.scale[0]));
     let glyphs = Glyphs::new(doc);
-    let mut writer = Writer { doc, face, shaper, glyphs, kerning, shaped: HashMap::new(), forms: BTreeMap::new(), colors, given, next };
+    let mut writer = Writer { doc, face, shaper, glyphs, kerning, shaped: HashMap::new(), forms: BTreeMap::new(), colors, letters, next };
     for (page, &page_ref) in doc.pages.iter().zip(&page_refs) {
         let (content, used, links) = writer.page(page)?;
         let content_ref = writer.next.bump();
@@ -146,8 +158,10 @@ pub(crate) fn write_with(
         }
     }
     for (key, (form, scale)) in std::mem::take(&mut writer.forms) {
-        let drawing = writer.given(key).map(Cow::Borrowed).or_else(|| writer.drawing(key, scale).map(Cow::Owned));
-        if let Some(drawing) = drawing
+        if pdf.len() > most {
+            return Err(ProofError::BadOptions(format!("the pages take more than {} MB: print fewer glyphs, or without color", most >> 20)));
+        }
+        if let Some(drawing) = writer.drawing(key, scale)
             && crate::color::write(&mut pdf, &mut writer.next, form, &drawing, face.map_or([1.0; 2], |f| f.scale))
         {
             continue;
@@ -207,12 +221,11 @@ struct Writer<'d, 'f, 'c> {
     /// points per font unit.
     forms: BTreeMap<GlyphKey, (Ref, f64)>,
     colors: Option<&'c mut dyn Colors>,
-    /// The colors of the document's own glyphs, by glyph id.
-    given: &'d [Option<&'d ColorDrawing>],
+    letters: Option<LetterColors<'c>>,
     next: Ref,
 }
 
-impl<'d> Writer<'d, '_, '_> {
+impl Writer<'_, '_, '_> {
     /// The content stream of `page`, the glyph forms it uses and its links (area, target page).
     #[allow(clippy::type_complexity)]
     fn page(&mut self, page: &Page) -> Result<(Vec<u8>, BTreeMap<GlyphKey, Ref>, Vec<(Rect, usize)>), ProofError> {
@@ -341,7 +354,7 @@ impl<'d> Writer<'d, '_, '_> {
             *largest = largest.max(scale);
             return Some(*form);
         }
-        if self.glyphs.get(key).is_none_or(|o| o.els.is_empty()) && self.given(key).is_none() && !self.has_colors(key) {
+        if self.glyphs.get(key).is_none_or(|o| o.els.is_empty()) && !self.has_colors(key) {
             return None;
         }
         let form = self.next.bump();
@@ -349,20 +362,27 @@ impl<'d> Writer<'d, '_, '_> {
         Some(form)
     }
 
-    /// The colors the caller gave for a glyph of the document.
-    fn given(&self, (font, gid): GlyphKey) -> Option<&'d ColorDrawing> {
-        self.given.get(usize::try_from(gid).ok().filter(|_| font == 0)?).copied().flatten()
+    /// The place of a glyph in [`Writer::letters`], when it may have colors there.
+    fn letter(&self, (font, gid): GlyphKey) -> Option<usize> {
+        let letter = usize::try_from(gid).ok().filter(|_| font == 0)?;
+        self.letters.as_ref()?.has.get(letter)?.then_some(letter)
     }
 
     /// Whether the glyph may have colors: they are for the document's own font.
-    fn has_colors(&self, (font, gid): GlyphKey) -> bool {
-        font == 0 && self.face.is_some_and(|face| self.colors.as_ref().is_some_and(|colors| colors.has(face.name(gid))))
+    fn has_colors(&self, key: GlyphKey) -> bool {
+        let (font, gid) = key;
+        self.letter(key).is_some() || font == 0 && self.face.is_some_and(|face| self.colors.as_ref().is_some_and(|colors| colors.has(face.name(gid))))
     }
 
     /// The colors of a glyph whose largest scale in the document is `scale`; `None` for a black one.
-    fn drawing(&mut self, (font, gid): GlyphKey, scale: f64) -> Option<ColorDrawing> {
+    fn drawing(&mut self, key: GlyphKey, scale: f64) -> Option<ColorDrawing> {
+        let pixels = scale * PICTURE_DENSITY / 72.0;
+        if let Some(letter) = self.letter(key) {
+            return (self.letters.as_mut()?.drawing)(letter, pixels);
+        }
+        let (font, gid) = key;
         let name = self.face.filter(|_| font == 0)?.name(gid);
-        self.colors.as_mut().filter(|colors| colors.has(name))?.drawing(name, scale * PICTURE_DENSITY / 72.0)
+        self.colors.as_mut().filter(|colors| colors.has(name))?.drawing(name, pixels)
     }
 
     /// The glyphs of a waterfall line with their x offsets and heights in font units: shaped

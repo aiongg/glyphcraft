@@ -6,6 +6,7 @@
 
 use crate::color::ColorDrawing;
 use crate::page::{Anchor, Document, GlyphStyle, Ink, Item, Page, ShownGlyph};
+use crate::pdf::{LetterColors, MAX_FILE_BYTES};
 use crate::vector::{MAX_VECTOR_GLYPHS, MAX_VECTOR_MARKS, MAX_VECTOR_SEGMENTS, Segment, VECTOR_PAGE_SIDE, outline};
 use crate::{MAX_PAGES, ProofError};
 
@@ -14,8 +15,8 @@ use crate::{MAX_PAGES, ProofError};
 pub struct PlacedLetter {
     pub name: String,
     pub segments: Vec<Segment>,
-    /// What it draws instead of its black outline.
-    pub color: Option<ColorDrawing>,
+    /// Whether it may draw something in color instead of its black outline ([`write_pages`]).
+    pub color: bool,
 }
 
 /// One thing on a page.
@@ -44,8 +45,16 @@ pub fn label_prints(text: &str) -> bool {
     text.chars().all(crate::pdf::in_label_font)
 }
 
-/// Writes `pages` as one PDF file.
-pub fn write_pages(pages: &PlacedPages) -> Result<Vec<u8>, ProofError> {
+/// Writes `pages` as one PDF file. `drawing` gives what a letter with [`PlacedLetter::color`] draws, by its place in
+/// [`PlacedPages::letters`] and with about so many pixels per font unit when it is a picture; `None` draws it black. It is
+/// asked once for each such letter on the pages, in their order, after everything that `pages` holds was checked, and
+/// each drawing is dropped before the next is made.
+pub fn write_pages(pages: &PlacedPages, drawing: &mut dyn FnMut(usize, f64) -> Option<ColorDrawing>) -> Result<Vec<u8>, ProofError> {
+    write_up_to(pages, drawing, MAX_FILE_BYTES)
+}
+
+/// [`write_pages`] for a file that may grow to `most` bytes before its last letter.
+fn write_up_to(pages: &PlacedPages, drawing: &mut dyn FnMut(usize, f64) -> Option<ColorDrawing>, most: usize) -> Result<Vec<u8>, ProofError> {
     let bad = ProofError::BadOptions;
     let [width, height] = pages.size;
     if !(VECTOR_PAGE_SIDE.contains(&width) && VECTOR_PAGE_SIDE.contains(&height)) {
@@ -73,8 +82,8 @@ pub fn write_pages(pages: &PlacedPages) -> Result<Vec<u8>, ProofError> {
         let items = page.iter().map(|mark| item(mark, pages.letters.len())).collect::<Result<Vec<Item>, ProofError>>()?;
         document.pages.push(Page { width, height, items });
     }
-    let colors: Vec<Option<&ColorDrawing>> = pages.letters.iter().map(|letter| letter.color.as_ref()).collect();
-    crate::pdf::write_with(&document, None, None, None, &colors)
+    let letters = LetterColors { has: pages.letters.iter().map(|letter| letter.color).collect(), drawing };
+    crate::pdf::write_with(&document, None, None, None, Some(letters), most)
 }
 
 fn item(mark: &PageMark, letters: usize) -> Result<Item, ProofError> {
@@ -106,13 +115,13 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
     use super::*;
-    use crate::color::ColorFill;
+    use crate::color::{ColorFill, ColorPicture};
 
     #[test]
     fn letters_labels_and_frames_stand_where_they_are_placed() {
         let square = vec![Segment::Move([0.0, 0.0]), Segment::Line([500.0, 0.0]), Segment::Line([500.0, 700.0]), Segment::Close];
         let green = ColorDrawing::Fills(vec![ColorFill { segments: square.clone(), color: [0.0, 0.5, 0.0] }]);
-        let letter = |name: &str, color: Option<ColorDrawing>| PlacedLetter { name: name.into(), segments: square.clone(), color };
+        let letter = |name: &str, color: bool| PlacedLetter { name: name.into(), segments: square.clone(), color };
         let page = vec![
             PageMark::Letter { letter: 0, at: [20.0, 30.0], scale: 0.01 },
             PageMark::Letter { letter: 1, at: [40.0, 30.0], scale: 0.02 },
@@ -122,16 +131,65 @@ mod tests {
         let mut pages = PlacedPages {
             title: "Page".into(),
             size: [200.0, 100.0],
-            letters: vec![letter("A", None), letter("B", Some(green))],
+            letters: vec![letter("A", false), letter("B", true)],
             pages: vec![page, Vec::new()],
         };
-        let pdf = String::from_utf8_lossy(&write_pages(&pages).unwrap()).into_owned();
+        let mut asked = Vec::new();
+        let mut color = |letter: usize, pixels: f64| {
+            asked.push((letter, pixels));
+            Some(green.clone())
+        };
+        let pdf = String::from_utf8_lossy(&write_pages(&pages, &mut color).unwrap()).into_owned();
+        assert_eq!(asked, [(1, 0.02 * 300.0 / 72.0)], "300 pixels per inch at the size the letter has");
         assert!(pdf.contains("/Count 2"));
         for there in ["0.01 0 0 0.01 20 70 cm", "0.02 0 0 0.02 40 70 cm", "(Bold)", "10 50 30 40 re", "0 0.5 0 rg"] {
             assert!(pdf.contains(there), "{there}");
         }
         pages.pages[0].push(PageMark::Letter { letter: 2, at: [0.0, 0.0], scale: 1.0 });
-        assert!(write_pages(&pages).is_err(), "a letter that is not there");
+        assert!(write_pages(&pages, &mut |_, _| None).is_err(), "a letter that is not there");
         assert!(label_prints("Bold · Width 75…") && !label_prints("太"));
+    }
+
+    /// A picture whose pixels hardly compress.
+    fn noise(seed: usize) -> ColorDrawing {
+        let mut state = u32::try_from(seed).unwrap().wrapping_add(1);
+        let mut next = || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        };
+        let pixels = (0..64 * 64 * 4).map(|_| next()).collect();
+        ColorDrawing::Picture(ColorPicture { width: 64, height: 64, pixels, place: [500.0, 0.0, 0.0, 500.0, 0.0, 0.0] })
+    }
+
+    #[test]
+    fn pictures_are_made_one_by_one_until_the_file_is_full() {
+        let letters = (0..100).map(|n| PlacedLetter { name: format!("g{n}"), segments: Vec::new(), color: true }).collect();
+        // The first letter stands twice and is drawn once, for its larger size.
+        let twice = PageMark::Letter { letter: 0, at: [50.0, 50.0], scale: 0.04 };
+        let marks = (0..100).map(|letter| PageMark::Letter { letter, at: [20.0, 30.0], scale: 0.02 }).chain([twice]).collect();
+        let mut pages = PlacedPages { title: "Pictures".into(), size: [200.0, 100.0], letters, pages: vec![marks] };
+        let mut asked = Vec::new();
+        let pdf = write_pages(&pages, &mut |letter, pixels| {
+            asked.push((letter, pixels));
+            Some(noise(letter))
+        });
+        assert!(pdf.unwrap().len() > 100 * 64 * 64);
+        assert_eq!(asked.iter().map(|(letter, _)| *letter).collect::<Vec<_>>(), (0..100).collect::<Vec<_>>());
+        assert_eq!([asked[0].1, asked[1].1], [0.04 * 300.0 / 72.0, 0.02 * 300.0 / 72.0]);
+
+        // One picture is about 16 KB.
+        let mut made = 0;
+        let mut count = |letter: usize, _: f64| {
+            made += 1;
+            Some(noise(letter))
+        };
+        let refused = write_up_to(&pages, &mut count, 200_000).unwrap_err().to_string();
+        assert!(refused.contains("print fewer glyphs"), "{refused}");
+        assert!((5..30).contains(&made), "{made} pictures were made");
+
+        // Too many letters are refused before a picture is made.
+        pages.letters = vec![PlacedLetter { color: true, ..PlacedLetter::default() }; MAX_VECTOR_GLYPHS + 1];
+        let refused = write_pages(&pages, &mut |_, _| panic!("a picture was made")).unwrap_err().to_string();
+        assert!(refused.contains("different letters"), "{refused}");
     }
 }

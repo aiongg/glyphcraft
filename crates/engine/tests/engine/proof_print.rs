@@ -63,7 +63,11 @@ fn a_waterfall_of_glyphs_without_characters_is_refused_rather_than_showing_the_w
 fn painted(s: &mut Session, text: &str, extra: Value, color: [u8; 3]) -> (usize, usize) {
     let mut p = json!({"preset": "print", "layout": "sampleText", "text": text, "pointSize": 300, "header": false});
     p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-    let r = run(s, "font.proof", p);
+    paint(&run(s, "font.proof", p), color)
+}
+
+/// How many pixels of the first page of the proof `r` are about `[r, g, b]`, and how many are painted.
+fn paint(r: &Value, color: [u8; 3]) -> (usize, usize) {
     let pdf = base64::engine::general_purpose::STANDARD.decode(r["proofs"][0]["dataBase64"].as_str().unwrap()).unwrap();
     let page = glyphcraft_io_pdf::render_pdf_page(&pdf, 0, 0.5, 1 << 22).unwrap().image;
     let solid: Vec<&[u8; 4]> = page.pixels.as_chunks::<4>().0.iter().filter(|p| p[3] > 250).collect();
@@ -71,10 +75,11 @@ fn painted(s: &mut Session, text: &str, extra: Value, color: [u8; 3]) -> (usize,
     (solid.iter().filter(near).count(), solid.len())
 }
 
-#[test]
-fn a_print_in_color_shows_plain_colors_and_gradients_and_a_black_one_neither() {
-    const GREEN: [u8; 3] = [0x00, 0xAA, 0x55];
-    const BLACK: [u8; 3] = [0; 3];
+const GREEN: [u8; 3] = [0x00, 0xAA, 0x55];
+const BLACK: [u8; 3] = [0; 3];
+
+/// A document whose A is green and has no black drawing, and whose B has a gradient beside a black one.
+fn colored() -> Session {
     let mut s = Session::with_document();
     let square = json!([{"x": 0, "y": 0}, {"x": 500, "y": 0}, {"x": 500, "y": 700}, {"x": 0, "y": 700}]);
     s.edit("setup", |font| {
@@ -88,14 +93,18 @@ fn a_print_in_color_shows_plain_colors_and_gradients_and_a_black_one_neither() {
         Ok(())
     })
     .unwrap();
-    // A has no black drawing, so its colors alone must put it on the page.
     for (glyph, layer) in [("A", "color"), ("B", "m01"), ("B", "color")] {
         run(&mut s, "path.addPath", json!({"glyph": glyph, "layer": layer, "nodes": square}));
     }
     run(&mut s, "attributes.setFillColor", json!({"glyph": "A", "layer": "color", "shapes": [0], "color": "#00AA55"}));
     let stops = json!([{"offset": 0, "color": "#FF0000"}, {"offset": 1, "color": "#0000FF"}]);
     run(&mut s, "attributes.addGradient", json!({"glyph": "B", "layer": "color", "shapes": [0], "stops": stops}));
+    s
+}
 
+#[test]
+fn a_print_in_color_shows_plain_colors_and_gradients_and_a_black_one_neither() {
+    let mut s = colored();
     for style in [json!({"color": true}), json!({"color": true, "instance": "Regular"})] {
         let (green, all) = painted(&mut s, "A", style.clone(), GREEN);
         assert!(all > 1000 && green * 10 > all * 9, "{style}: {green} of {all}");
@@ -113,6 +122,29 @@ fn a_print_in_color_shows_plain_colors_and_gradients_and_a_black_one_neither() {
     ] {
         assert!(s.execute("font.proof", &bad).unwrap_err().to_string().contains("color"), "{bad}");
     }
+}
+
+/// Placed letters have their colors in each style they stand in, and are black without `color`.
+#[test]
+fn placed_pages_in_color_show_the_colors_of_every_style() {
+    let mut s = colored();
+    let master = s.font().unwrap().masters[0].id.clone();
+    let mut page = |styles: usize, glyph: &str, color: bool, ink: [u8; 3]| {
+        // The letter in each style beside the one before, and small once more.
+        let line = |nth: usize, size: u32, y: u32| json!({"style": nth, "size": size, "at": [20 + 150 * nth, y], "glyphs": [glyph], "offsets": [0]});
+        let lines: Vec<Value> = (0..styles).flat_map(|nth| [line(nth, 200, 200), line(nth, 20, 300)]).collect();
+        let placed = json!({"styles": vec![json!({"master": master}); styles], "sheets": [{"lines": lines}]});
+        let r = run(&mut s, "font.proof", json!({"document": true, "layout": "placed", "pageSize": [400, 400], "color": color, "placed": placed}));
+        paint(&r, ink)
+    };
+    let (green, all) = page(1, "A", true, GREEN);
+    assert!(all > 1000 && green * 10 > all * 9, "{green} of {all}");
+    let (both, _) = page(2, "A", true, GREEN);
+    assert!(both * 10 > green * 19, "{both} in two styles, {green} in one");
+    let (black, all) = page(2, "B", true, BLACK);
+    assert!(all > 1000 && black == 0, "{black} of {all}");
+    let (black, all) = page(2, "B", false, BLACK);
+    assert!(all > 1000 && black * 10 > all * 9, "{black} of {all}");
 }
 
 /// Pages that were set elsewhere print with every line where it was given, a glyph without a drawing as
