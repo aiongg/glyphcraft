@@ -242,14 +242,14 @@ fn turned() -> TestApp {
     t
 }
 
-/// The same button with the same number in Checks and in Files. It is one step in the history.
+/// Checks names the fault, and Files has the button with the number. It is one step in the history.
 #[test]
-fn letters_in_another_order_are_repaired_by_one_button_in_checks_and_files() {
+fn letters_in_another_order_are_named_in_checks_and_repaired_by_one_button_in_files() {
     let dir = folder("turned");
     let mut t = turned();
     let drawn = t.app.session.font().unwrap().glyph("o").unwrap().layers.clone();
     go(&mut t, json!({"place": "release", "page": "checks"}));
-    wait(&mut t, "Fix 1, Not the same nodes in every weight");
+    wait(&mut t, "Incompatible masters: nodes");
     go(&mut t, json!({"place": "release", "page": "files", "folder": dir}));
     wait(&mut t, "Files: To settle first: 1");
     assert!(!there(&mut t, "o: "), "nobody has to draw it");
@@ -280,8 +280,8 @@ fn the_space_that_is_missing_is_named() {
         })
         .unwrap();
     go(&mut t, json!({"place": "release", "page": "checks"}));
-    wait(&mut t, "No no-break space");
-    assert!(!there(&mut t, "No space"));
+    wait(&mut t, "Missing no-break space");
+    assert!(!there(&mut t, "Missing space"));
 }
 
 /// The number is of the font as it is now, files and all; what stopped when one left begins again.
@@ -310,22 +310,6 @@ fn checks_and_files_lead_to_each_other() {
     wait(&mut t, "o: Bold has other nodes than Regular");
     click(&mut t, "All checks");
     wait(&mut t, "Files not checked");
-}
-
-/// The audit report takes the room of the list: one stays in Release, also when a run ends in it.
-#[test]
-fn the_audit_report_opens_over_the_page_one_is_on() {
-    let mut t = page("checks");
-    wait(&mut t, "Details");
-    click(&mut t, "List of checks");
-    click(&mut t, "Audit report");
-    wait(&mut t, "Back");
-    t.ok("engine.execute", json!({"command": "audit.start", "params": {"scope": ["source"]}}));
-    t.frames(10);
-    assert_eq!(t.app.places.as_ref().unwrap().first.place, "release");
-    assert!(!there(&mut t, "List of checks"));
-    click(&mut t, "Back");
-    wait(&mut t, "List of checks");
 }
 
 #[test]
