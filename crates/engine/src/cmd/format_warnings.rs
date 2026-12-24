@@ -101,7 +101,7 @@ fn edit_warnings(before: &Font, after: &Font) -> Vec<String> {
     let mut out = new_features(&old, &new);
     // A loss line can carry a count over the whole font, so the wording comes from the whole
     // fonts, once the scoped reports show there is a difference to word.
-    if loss_reports_may_differ(&old, &new) {
+    if loss_reports_may_differ(&old, &new) || orders_may_differ(before, after) {
         out.extend(new_losses(before, after));
     }
     out
@@ -110,9 +110,10 @@ fn edit_warnings(before: &Font, after: &Font) -> Vec<String> {
 /// `before` and `after` cut down to the glyphs an edit that changed only glyphs and kerning is compared on:
 /// the glyphs it changed, added or removed, the glyphs that use those as components, at any depth, the
 /// colour layer glyphs named after them, which the save names from the same base, and the glyphs all of
-/// these use. Every count the loss report and the feature count make adds up glyph by
+/// these use. The counts the loss report and the feature count make add up glyph by
 /// glyph, given the font-level data and the glyphs a glyph's components use, so the cut-down
-/// fonts differ wherever the whole ones do. Kerning that changed stays whole, else it is left out: what the report counts in it
+/// fonts differ wherever the whole ones do. All glyphs stay when one of them has data whose losses reach
+/// further (`losses_reach_other_glyphs`), and the glyph order is compared apart ([`orders_may_differ`]). Kerning that changed stays whole, else it is left out: what the report counts in it
 /// depends on no glyph, and nothing it counts in glyphs depends on kerning. With more than
 /// [`MAX_SCOPED`] glyphs tied to the edit, all glyphs stay. `None`: other font-level data changed, so
 /// the whole reports have to be compared (masters decide which layers are lost).
@@ -122,6 +123,10 @@ fn scoped(before: &Font, after: &Font) -> Option<(Font, Font)> {
         return None;
     }
     let Some(names) = scope(before, after) else { return Some((before.clone(), after.clone())) };
+    let reach = |font: &Font| names.iter().filter_map(|n| font.glyphs.get(n)).any(|g| glyphcraft_io_ufo::ufo::losses_reach_other_glyphs(g));
+    if reach(before) || reach(after) {
+        return Some((before.clone(), after.clone()));
+    }
     let only = |font: &Font| {
         let glyphs: Vec<Arc<Glyph>> = font.glyphs.iter().filter(|g| names.contains(&g.name)).cloned().collect();
         let kerning = if Arc::ptr_eq(&before.kerning, &after.kerning) { Arc::default() } else { font.kerning.clone() };
@@ -326,6 +331,12 @@ fn loss_reports_may_differ(before: &Font, after: &Font) -> bool {
     crate::io::SaveFormat::of_source(after.source.format).is_some_and(|format| crate::io::save_losses_may_differ(before, after, format))
 }
 
+/// Whether the glyph orders the reports of `before` and `after` say are lost may differ.
+#[cfg(not(target_arch = "wasm32"))]
+fn orders_may_differ(before: &Font, after: &Font) -> bool {
+    crate::io::SaveFormat::of_source(after.source.format).is_some_and(|format| crate::io::order_losses_may_differ(before, after, format))
+}
+
 /// The browser has no loss report (it writes no files by path); the features are still named.
 #[cfg(target_arch = "wasm32")]
 fn new_losses(_: &Font, _: &Font) -> Vec<String> {
@@ -334,6 +345,11 @@ fn new_losses(_: &Font, _: &Font) -> Vec<String> {
 
 #[cfg(target_arch = "wasm32")]
 fn loss_reports_may_differ(_: &Font, _: &Font) -> bool {
+    false
+}
+
+#[cfg(target_arch = "wasm32")]
+fn orders_may_differ(_: &Font, _: &Font) -> bool {
     false
 }
 
@@ -491,6 +507,64 @@ mod tests {
         let (got, whole, _) = run(&mut s, id, &params);
         assert_eq!(got, whole);
         assert_eq!(got.len(), 1, "{got:?}");
+    }
+
+    /// Checks that the edit from `before` to `after` warns as comparing the whole fonts does, of `part`.
+    fn warns_of(before: &Font, after: &Font, part: &str) {
+        let mut whole = new_features(before, after);
+        whole.extend(new_losses(before, after));
+        assert!(whole.iter().any(|w| w.contains(part)), "{whole:?}");
+        assert_eq!(edit_warnings(before, after), whole);
+    }
+
+    /// A glyph order of its own that a source loses is one of all glyphs: a glyph that only moves while
+    /// another one goes is no changed glyph.
+    #[test]
+    fn a_glyph_order_lost_while_the_glyph_count_changes_is_named() {
+        let mut before = large();
+        before.source.format = SourceFormat::Designspace;
+        Arc::make_mut(&mut before.masters).push(glyphcraft_model::Master { id: "m02".into(), name: "Bold".into(), ..Default::default() });
+        let mut order = names(&before);
+        for m in Arc::make_mut(&mut before.masters) {
+            let items = order.iter().map(|n| Plist::String(Str::new(n))).collect();
+            let mut lib = glyphcraft_model::plist::Dict::new();
+            lib.insert("public.glyphOrder", Plist::Array(glyphcraft_model::plist::Array { items, ..Default::default() }));
+            m.extra.insert(Family::Ufo, "metainfo.plist", Plist::Dict(Default::default()));
+            m.extra.insert(Family::Ufo, "lib.plist", Plist::Dict(lib));
+            // The second source has an order of its own.
+            order.swap(700, 701);
+        }
+        let mut after = before.clone();
+        let mut glyphs = before.glyphs.as_arcs().to_vec();
+        let moved = glyphs.remove(500);
+        glyphs.insert(0, moved);
+        glyphs.remove(100);
+        after.glyphs = GlyphTable::from_glyphs(glyphs);
+        warns_of(&before, &after, "glyph order of a master");
+    }
+
+    /// A glyph with the name a bracket glyph needs undoes the alternate layers of the whole font, so their
+    /// losses come back when it goes.
+    #[test]
+    fn alternate_layers_lost_when_a_bracket_glyphs_name_becomes_free_are_named() {
+        let mut after = large();
+        after.source.format = SourceFormat::Designspace;
+        let range = glyphcraft_model::AxisRange { minimum: 400.0, default: 400.0, maximum: 700.0 };
+        after.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), range: Some(range), ..Default::default() }]);
+        Arc::make_mut(&mut after.masters)[0].location = vec![400.0];
+        let bold = glyphcraft_model::Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Default::default() };
+        Arc::make_mut(&mut after.masters).push(bold);
+        let mut alternate = glyphcraft_model::Layer::new("m01", 500.0);
+        alternate.id = "alternate".into();
+        alternate.info.name = Some("Regular [500]".into());
+        alternate.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(500.0), max: None }];
+        let mut g = after.glyph_mut("g0500").unwrap();
+        g.export = false;
+        g.layers.push(alternate);
+        drop(g);
+        let mut before = after.clone();
+        before.add_glyph("g0500.BRACKET.varAlt01", Vec::new(), 500.0).unwrap();
+        warns_of(&before, &after, "alternate layers of glyphs that are not exported");
     }
 
     /// An edit is compared on what uses the edited glyph, at any depth, and what those use, not on the
