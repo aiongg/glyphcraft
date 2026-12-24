@@ -13,6 +13,7 @@
 //! | [`shows`] | the eye: what shows on the canvas |
 //! | [`frame`] | the dock around the canvas: the rail and the panels |
 //! | [`styles`] | the Styles panel: the styles, heights and axes of the font |
+//! | [`words`] | the panel Text: words, samples and own texts for the canvas |
 //! | [`outline`], [`typing`], [`space`], [`kern`], [`hand`] | the tools |
 //!
 //! [`Canvas`] is what every tool works on, [`Edit`] the place: it lays the canvas out, paints it, and hands events to the
@@ -36,6 +37,7 @@ pub mod styles;
 pub mod texts;
 pub mod tool;
 pub mod typing;
+pub mod words;
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -774,6 +776,8 @@ pub struct Edit {
     styles: styles::Styles,
     /// The panel Features.
     features: features::Features,
+    /// The panel Text.
+    text_panel: words::Panel,
     /// The font the texts are of.
     font: Option<u64>,
     /// The texts this computer keeps for fonts that have none.
@@ -800,6 +804,7 @@ impl Default for Edit {
             words: Words::default(),
             styles: styles::Styles::default(),
             features: features::Features::default(),
+            text_panel: words::Panel::default(),
             font: None,
             kept: Value::Null,
             left: Vec::new(),
@@ -1285,7 +1290,7 @@ impl Place for Edit {
         let made = self.font.is_some() && self.canvas.stack.made();
         let texts = if made { self.canvas.stack.saved() } else { self.kept.clone() };
         let tools: Map<String, Value> = TOOLS.iter().zip(&self.tools).map(|(def, tool)| (def.id.to_string(), tool.save())).collect();
-        json!({ "texts": texts, "tool": self.button, "faces": self.faces, "tools": tools, "layers": self.canvas.layers.save(), "styles": self.styles.save() })
+        json!({ "texts": texts, "tool": self.button, "faces": self.faces, "tools": tools, "layers": self.canvas.layers.save(), "styles": self.styles.save(), "textPanel": self.text_panel.save() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -1295,6 +1300,9 @@ impl Place for Edit {
         }
         if let Some(styles) = state.get("styles") {
             self.styles.restore(styles);
+        }
+        if let Some(panel) = state.get("textPanel") {
+            self.text_panel.restore(panel);
         }
         for (def, tool) in TOOLS.iter().zip(&mut self.tools) {
             if let Some(state) = state.get("tools").and_then(|t| t.get(def.id)) {

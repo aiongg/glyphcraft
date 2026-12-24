@@ -1,0 +1,27 @@
+# Source: GlyphCraft's own window design (docs/ui-canvas.md); the reference has no counterpart.
+# Date:   2026-12-24
+
+[[behavior]]
+id = "places.edit.textPanel"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The panel Text looks for a text and offers it in the strip of the canvas: what is typed in its field, words of the chosen list with the held letter and others to read, the sample strings of the settings, and texts the person kept. The rows are drawn in the font at the held weight, joined and in their direction. The held letter stands for the placeholder of a sample and stays held."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = ["A sample string is left out while the font lacks more than half of its characters."]
+
+[[behavior]]
+id = "places.edit.textByName"
+area = "ui-chrome"
+milestone = "M5"
+summary = "After a stroke in the field of the panel Text the letters whose names begin so stand under it, at most twelve. A press on one, or Enter for the first, completes the name and offers the text."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.ownTexts"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Keep this text puts the text one works in among the person's own, in the font (`edit.mine`, an undo step) or on this computer, at most 100 altogether. The menu of a row moves it to the other or removes it."
+ref = "docs/ui-canvas.md"
+status = "inferred"
