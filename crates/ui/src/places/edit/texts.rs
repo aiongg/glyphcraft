@@ -73,11 +73,11 @@ impl At {
         row.iter().position(there).or_else(|| row.iter().position(|w| w.name == self.name))
     }
 
-    fn write(&self) -> Value {
+    pub fn write(&self) -> Value {
         json!({ "name": self.name, "at": self.location })
     }
 
-    fn read(value: &Value) -> Option<At> {
+    pub fn read(value: &Value) -> Option<At> {
         let name = value.get("name")?.as_str()?.chars().take(200).collect();
         let location = value.get("at").and_then(Value::as_array).map(|l| l.iter().take(64).filter_map(Value::as_f64).collect());
         Some(At { name, location: location.unwrap_or_default() })

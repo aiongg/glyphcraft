@@ -1,0 +1,128 @@
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+use craft::behavior::kurbo::{Rect as Area, Shape as _};
+use egui::Color32;
+use serde_json::json;
+
+use super::page::{Break, breaks};
+use super::picture::Sheet;
+use crate::places::edit::lay::{Laid, Letter, Line};
+use crate::places::shared::doc::Doc;
+use crate::places::shared::store::{Drawn, View};
+use crate::places::testing::{chord, enter, go, key, press, window};
+use crate::testing::TestApp;
+
+/// Edit with "hoho" typed into its text, and the panel open.
+fn open() -> TestApp {
+    let mut t = window();
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    key(&mut t, "t", json!({}));
+    chord(&mut t, "a");
+    t.ok("ui.text", json!({"text": "hoho"}));
+    key(&mut t, "Escape", json!({}));
+    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.preview", "show": true}}));
+    t.frames(6);
+    t
+}
+
+/// What the picture says it shows: the words, the weight, the size.
+fn shows(t: &mut TestApp) -> String {
+    t.frames(4);
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let picture = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Text preview");
+    picture.unwrap_or_else(|| panic!("no picture in {all}"))["value"].as_str().unwrap().to_string()
+}
+
+/// The preview has the words and the weight of the canvas and changes with them, until it gets words of its own. None of
+/// it is a change of the font or of the canvas.
+#[test]
+fn the_preview_follows_the_canvas_until_it_has_words_of_its_own() {
+    let mut t = open();
+    let revision = t.app.session.active().unwrap().revision;
+    let before = shows(&mut t);
+    assert!(before.starts_with("hoho · "), "{before}");
+    key(&mut t, "3", json!({}));
+    assert_eq!(shows(&mut t), "hoho · Bold · 24");
+    enter(&mut t, "Preview size", "16");
+    assert_eq!(shows(&mut t), "hoho · Bold · 16");
+    for switch in ["Upside down", "Inverted", "Blurred", "As pixels"] {
+        press(&mut t, switch);
+    }
+    press(&mut t, "Own");
+    enter(&mut t, "Words to preview", "nn on");
+    assert_eq!(shows(&mut t), "nn on · Bold · 16");
+    press(&mut t, "Canvas");
+    assert_eq!(shows(&mut t), "hoho · Bold · 16");
+    assert_eq!(t.app.session.active().unwrap().revision, revision);
+}
+
+/// A long line ends at the last space that fits, a long word before the letter that does not.
+#[test]
+fn a_line_breaks_where_the_panel_ends() {
+    let of = |text: &str, room: f64| {
+        let letters: Vec<char> = text.chars().collect();
+        // A mark takes no room.
+        let steps: Vec<f64> = letters.iter().map(|c| if *c == '\u{301}' { 0.0 } else { 1.0 }).collect();
+        breaks(&steps, |at| letters[at] == ' ', room)
+    };
+    let (space, letter) = (|at| Break { at, space: true }, |at| Break { at, space: false });
+    assert_eq!(of("ab cd ef", 5.0), [space(5)]);
+    assert_eq!(of("ab cd ef", 2.0), [space(2), space(5)]);
+    assert_eq!(of("abcde", 2.0), [letter(2), letter(4)]);
+    assert_eq!(of("a bcde", 3.0), [space(1), letter(5)]);
+    assert_eq!(of("abe\u{301}f", 3.0), [letter(4)], "a mark stays with its letter");
+    assert_eq!(of("abc", 0.5), [letter(1), letter(2)], "a letter wider than the panel has a line");
+    assert!(of("", 1.0).is_empty());
+}
+
+/// A page with one letter, a square of half an em on the baseline at the left.
+fn square() -> Laid {
+    let view = View { doc: Doc::none().into(), weight: 0, store: Default::default() };
+    let em = view.em();
+    let letter = Letter {
+        name: "square".into(),
+        missing: None,
+        drawn: Drawn::new(Area::new(0.0, 0.0, em / 2.0, em / 2.0).to_path(0.1), em).into(),
+        items: 0..1,
+        x: 0.0,
+        y: 0.0,
+        to_left: false,
+        on: None,
+    };
+    let line = Line {
+        text: 1,
+        row: 0,
+        items: 0..1,
+        view,
+        scale: 100.0 / em,
+        left: 0.0,
+        base: 75.0,
+        top: 0.0,
+        bottom: 100.0,
+        width: em,
+        to_left: false,
+        heights: Default::default(),
+        letters: vec![letter],
+        gaps: Vec::new(),
+    };
+    Laid { blocks: Vec::new(), lines: vec![line] }
+}
+
+#[test]
+fn a_picture_is_turned_inverted_and_blurred() {
+    let laid = square();
+    let (ink, paper) = (Color32::BLACK, Color32::WHITE);
+    // The square covers the columns 0 to 9 and the rows 5 to 14 of 40.
+    let sheet = Sheet { laid: &laid, fit: None, size: [40, 40], em: 20.0, from: 0.0, edge: 0.0, ink, paper, turned: false, blur: 0.0 };
+    let at = |sheet: &Sheet<'_>, x: usize, y: usize| sheet.draw(|_, _| None).unwrap().pixels[y * 40 + x];
+    assert_eq!([at(&sheet, 9, 14), at(&sheet, 10, 14), at(&sheet, 9, 15), at(&sheet, 0, 5)], [ink, paper, paper, ink]);
+    let turned = Sheet { turned: true, ..sheet };
+    assert_eq!([at(&turned, 30, 25), at(&turned, 9, 14)], [ink, paper]);
+    let inverted = Sheet { ink: paper, paper: ink, turned: false, ..turned };
+    assert_eq!([at(&inverted, 9, 14), at(&inverted, 10, 14)], [paper, ink]);
+    let blurred = Sheet { ink, paper, blur: 6.0, ..inverted };
+    let edge = at(&blurred, 10, 10);
+    assert!(edge != ink && edge != paper, "{edge:?}");
+    let scrolled = Sheet { blur: 0.0, from: 5.0, ..blurred };
+    assert_eq!([at(&scrolled, 9, 9), at(&scrolled, 9, 10)], [ink, paper]);
+}

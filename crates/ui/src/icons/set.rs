@@ -15,6 +15,7 @@ icon_set![
     "arrows-down",
     "below",
     "beside",
+    "blur",
     "check",
     "chevron-down",
     "chevron-right",

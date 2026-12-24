@@ -98,7 +98,7 @@ pub struct PixelPreview {
 }
 
 /// The names of `glyph` and of every glyph its layers use as components or corner components, and `.notdef`.
-fn glyph_closure(font: &Font, glyph: &str) -> Result<BTreeSet<String>, String> {
+pub(crate) fn glyph_closure(font: &Font, glyph: &str) -> Result<BTreeSet<String>, String> {
     let mut wanted = BTreeSet::new();
     let mut frontier = vec![(glyph.to_string(), 0usize)];
     if font.glyph(".notdef").is_some() {
