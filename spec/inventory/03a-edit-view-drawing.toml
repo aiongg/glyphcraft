@@ -3200,6 +3200,7 @@ status = "handbook"
 id = "view.showRulers"
 label = "Show Rulers"
 menu = ["View"]
+shortcut = ""
 kind = "engine"
 params = "{on?: bool}"
 area = "guides-metrics"
