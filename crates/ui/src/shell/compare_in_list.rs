@@ -41,7 +41,7 @@ impl Default for CompareInListState {
 
 /// Whether the Compare Fonts in List panel shows.
 pub fn shows(app: &GlyphCraftApp) -> bool {
-    app.view.workspace.layout().panel_state(&PanelId::CompareInList) != craft::behavior::dock::PanelState::Hidden
+    app.view.panel_shows(PanelId::CompareInList)
 }
 
 /// Puts a panel that shows with none of its documents open on every open font, as `font.compareInTable` does: the

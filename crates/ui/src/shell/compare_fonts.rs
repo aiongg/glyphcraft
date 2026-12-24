@@ -74,7 +74,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 
 /// Whether the Compare Fonts panel shows.
 pub fn shows(app: &GlyphCraftApp) -> bool {
-    app.view.workspace.layout().panel_state(&PanelId::CompareFonts) != craft::behavior::dock::PanelState::Hidden
+    app.view.panel_shows(PanelId::CompareFonts)
 }
 
 /// The position of the open document `document` (a session id).

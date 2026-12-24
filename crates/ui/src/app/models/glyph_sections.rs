@@ -1,7 +1,6 @@
 //! The view models of the glyph sections: Related Glyphs & Characters, Selections, Measurements and Reference Font.
 //! A hidden panel's model is left empty, so its queries run only while it shows.
 
-use craft::behavior::dock::PanelState;
 use craft::ui::contract::{PlainData, Tracked};
 use glyphcraft_engine::cmd::related::{RelatedChar, related_glyphs};
 use glyphcraft_engine::model::LayerSide;
@@ -20,7 +19,7 @@ pub const MAX_MEASUREMENT_ROWS: usize = 64;
 pub const MAX_STORED_ROWS: usize = 256;
 
 fn shows(cx: &ProjectCx<'_>, panel: PanelId) -> bool {
-    cx.view.workspace.layout().panel_state(&panel) != PanelState::Hidden
+    cx.view.panel_shows(panel)
 }
 
 /// The layer the glyph panels show ([`masters::panel_layer`]).

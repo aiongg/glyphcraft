@@ -43,10 +43,15 @@ pub fn switch(app: &mut GlyphCraftApp, on: bool) {
         return;
     }
     if on {
-        app.places = Some(Places::stored(app));
+        let mut places = Places::stored(app);
+        frame::panels::enter(&mut places, &mut app.view);
+        app.places = Some(places);
     } else {
         frame::outside_command(app);
-        app.kept_places = app.places.take().map(|p| p.stored_value());
+        if let Some(places) = app.places.take() {
+            frame::panels::leave(&places, &mut app.view);
+            app.kept_places = Some(places.stored_value());
+        }
     }
     app.dress(on);
     app.view_changed();

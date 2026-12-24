@@ -9,11 +9,13 @@
 //! | [`weights_row`] | the row of weights and the axis under it |
 //! | [`search`] | going to a place, a letter or a command by typing |
 //! | [`setup`] | the panel of setups |
+//! | [`panels`] | today's panels, over the window or inside a place |
 //!
 //! The frame owns the state of the window and of every slot. It lends each place what it needs for a pass and carries
 //! out what the place asked for after it.
 
 pub mod arrange;
+pub mod panels;
 pub mod search;
 pub mod setup;
 pub mod slot;
@@ -140,6 +142,8 @@ pub struct Places {
     pub ink: Ink,
     pub search: search::Search,
     pub panel: setup::Panel,
+    /// Today's panels that stand over the window.
+    pub panels: panels::Floating,
     said: Option<(String, f64)>,
     /// The view models of the old window are read by something that shows, or a command from outside the places ran.
     pub old_models_due: bool,
@@ -173,6 +177,7 @@ impl Places {
             ink: Ink::default(),
             search: Default::default(),
             panel: Default::default(),
+            panels: Default::default(),
             said: None,
             old_models_due: true,
             slots_made: 2,
@@ -259,7 +264,7 @@ impl Places {
 
     /// Whether the app's old view models must follow the font now.
     pub fn wants_old_models(&self) -> bool {
-        self.old_models_due || self.first.uses_old_models() || self.second.as_ref().is_some_and(Slot::uses_old_models)
+        self.old_models_due || self.panels.any || self.first.uses_old_models() || self.second.as_ref().is_some_and(Slot::uses_old_models)
     }
 
     /// Whether plain keys go to the place that has the keyboard, and not to the old window's tools.
@@ -391,10 +396,12 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     places.read(app);
     places.ink.begin();
     app.places = Some(places);
+    panels::begin(app);
     AppShell::new(WindowKey::main())
         .title_bar(|_: &GlyphCraftApp| None, |ui, _, app: &mut GlyphCraftApp| lent(app, |places, app| top::show(ui, places, app)))
         .body(|ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut GlyphCraftApp| {
             lent(app, |places, app| body(ui, places, app));
+            lent(app, |places, app| panels::show(ui, places, app));
             crate::shell::command_palette::show(ui, cx, app);
             crate::shell::context_menu::show(ui, cx, app);
             crate::canvas::text::edit::shell_pass(ui, cx, app);
@@ -538,6 +545,9 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     for event in keys::unclaimed_events(&ctx) {
         let egui::Event::Key { key, pressed: true, repeat, modifiers, .. } = event else { continue };
         let press = Press { key, mods: modifiers, repeat };
+        if panels::key(places, app, press) {
+            continue;
+        }
         let taken = places.with(app, second, |made, cx| made.key(ui, press, cx)).unwrap_or(false);
         if !taken {
             window_key(places, app, second, press);

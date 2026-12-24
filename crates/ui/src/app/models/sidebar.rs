@@ -4,7 +4,6 @@
 //!
 //! Nothing is projected while the sidebar panel is hidden.
 
-use craft::behavior::dock::PanelState;
 use craft::ui::contract::{PlainData, Tracked};
 use serde_json::{Map, Value, json};
 
@@ -95,7 +94,7 @@ impl SidebarModel {
 }
 
 pub fn project(model: &mut Tracked<SidebarModel>, cx: &mut ProjectCx<'_>) {
-    let shows = cx.view.workspace.layout().panel_state(&PanelId::Sidebar) != PanelState::Hidden;
+    let shows = cx.view.panel_shows(PanelId::Sidebar);
     let Ok(font) = cx.session.font() else {
         super::set(model, SidebarModel::default());
         return;

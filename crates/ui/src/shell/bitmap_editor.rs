@@ -13,7 +13,6 @@
 
 mod canvas;
 
-use craft::behavior::dock::PanelState;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::model::strike::{BitmapStrike, StrikeGlyph, max_level};
 use glyphcraft_tools::bitmap::{BitmapStroke, BitmapTool, StrokeStart, pixel_at};
@@ -370,7 +369,7 @@ fn level_at(bitmap: &StrikeGlyph, depth: u8, (x, y): (i32, i32)) -> u8 {
 
 /// `ui.inspect`'s `bitmapEditor`.
 pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
-    let open = app.view.workspace.layout().panel_state(&PanelId::BitmapEditor) != PanelState::Hidden;
+    let open = app.view.panel_shows(PanelId::BitmapEditor);
     let view = &app.view.bitmap_editor;
     let shown = app.session.font().ok().and_then(|font| shown(font, &app.view));
     let bitmap = shown

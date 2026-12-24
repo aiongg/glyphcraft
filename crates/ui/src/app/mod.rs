@@ -93,6 +93,8 @@ pub struct ViewState {
     pub tabs: crate::shell::tabs::EditTabs,
     /// The dock: which panels show where.
     pub workspace: Workspace<PanelId>,
+    /// The panels that places of the new window lend room (`places::frame::panels`).
+    pub lent: crate::places::frame::panels::Lent,
     /// The document canvas's view.
     pub canvas: CanvasView,
     /// The canvas's display toggles (View menu).
@@ -187,6 +189,7 @@ impl Default for ViewState {
             glyph: None,
             tabs: Default::default(),
             workspace: dock::default_workspace(),
+            lent: Default::default(),
             canvas: CanvasView::new(egui::Rect::NOTHING, Point::ZERO, 1.0),
             display: crate::canvas::Display::default(),
             edit_background: false,
