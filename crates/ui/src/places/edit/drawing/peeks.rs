@@ -10,9 +10,9 @@ use serde_json::json;
 use super::pane::choose_picture;
 use super::{Draw, DrawWords};
 use crate::app::catalog::SELECT_TOOL;
-use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon};
 use crate::places::tokens::{Look, gap, size};
+use crate::places::{PlaceCx, Press};
 
 const SELECT: &str = "select";
 /// The Select tool that moves the points of every weight.
@@ -134,21 +134,22 @@ impl Draw {
         }
     }
 
-    /// The keys of the row, and Z for the Zoom tool, which has no button. `true` when `key` is one of them.
+    /// The keys of the row. `true` when `key` is one of them.
     pub(super) fn bar_key(&mut self, ui: &Ui, key: Key, cx: &mut PlaceCx<'_>) -> bool {
-        if key == Key::Z {
-            cx.run(SELECT_TOOL, json!({ "tool": "zoom" }));
-            return true;
-        }
         if let Some(peek) = PEEKS.into_iter().find(|p| p.key() == key) {
             self.peek(peek, cx, &Env::of(ui).words::<DrawWords>());
             return true;
         }
-        if key == Key::A && several(cx) {
-            change_every(cx);
-            return true;
-        }
         false
+    }
+
+    /// Cmd+Shift+E, Ctrl+Shift+E off the Mac: a change goes to every weight, or to one.
+    pub(super) fn every_key(&self, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        let takes = press.key == Key::E && press.mods.command && press.mods.shift && !press.mods.alt && !press.repeat && several(cx);
+        if takes {
+            change_every(cx);
+        }
+        takes
     }
 
     /// What one can have on the paper with the letter, and changing every weight together.
@@ -163,7 +164,7 @@ impl Draw {
         if several(cx) {
             parting(ui, Look::of(ui));
             let every = cx.old_window().view.display.match_when_editing;
-            if kit::icon_button(ui, Icon::Chain, words.every.as_str(), "A", Some(every), true).clicked() {
+            if kit::icon_button(ui, Icon::Chain, words.every.as_str(), "Ctrl Shift E", Some(every), true).clicked() {
                 change_every(cx);
             }
         }

@@ -15,12 +15,13 @@
 //! | `Alt` held at mouse-down | the drag moves a copy (`duplicate: true`) |
 //! | `Alt` held at mouse-down, with nothing to copy (lone nodes, no whole segment) | only the selected points move (`mode: pointsOnly`) |
 //! | `Ctrl+Alt` at mouse-down, or `Alt` pressed during the drag | nudge (`mode: nudge`) |
-//! | drag handles only, `Alt` held | each handle keeps its angle (`mode: pointsOnly`) |
+//! | drag handles only, `Alt` held | each moves freely and alone: its node becomes a corner |
+//! | click the lock beside a handle ([`crate::node_facts::locked_handle`]) | the node becomes a corner, and the handle is free |
 //! | drag handles only, `Ctrl+Alt` held | the opposite handle of a smooth node mirrors the moved one (`mode: mirror`) |
 //! | `Alt`+drag a curve segment, selected alone | `path.reshapeSegment`: the handle lengths change, the nodes stay |
 //! | an open end dropped on another open end | the move and `path.connectNodes` as one step |
 //! | `Alt`+click a line segment | `path.convertSegmentToCurve`; with `Shift` one handle is horizontal and the other vertical (`orthogonal`) |
-//! | double-click a node | `path.toggleNodeType` (`Alt`: `path.toggleNodeTypeKeepingOutline`) |
+//! | double-click a node | a corner between straight segments gets both handles (`path.convertNodes`), any other node `path.toggleNodeType` (`Alt`: `path.toggleNodeTypeKeepingOutline`) |
 //! | double-click a segment | select its whole path |
 //! | double-click a component | `component.editBaseGlyph`: its base glyph joins the tab text, edited |
 //! | double-click an anchor | `anchor.editName`: its name is typed on the canvas |
@@ -43,6 +44,7 @@ use crate::guide_drag::GuideDrag;
 use crate::hint_drag::HintDrag;
 use crate::hit::{Hit, HitResult, hit_test_with_corners};
 use crate::magnetic::Magnetic;
+use crate::node_facts::{change_type, locked_handle, on_lock, owner};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind, offset_badge};
 use crate::scene::Scene;
 use crate::selection::{Item, Selection, in_region, path_points};
@@ -56,12 +58,14 @@ pub enum MoveMode {
     PointsOnly,
     Nudge,
     Mirror,
+    /// The nodes of the dragged handles become corners, and the handles move as in `Normal`.
+    Free,
 }
 
 impl MoveMode {
     pub fn as_str(&self) -> &'static str {
         match self {
-            MoveMode::Normal => "normal",
+            MoveMode::Normal | MoveMode::Free => "normal",
             MoveMode::PointsOnly => "pointsOnly",
             MoveMode::Nudge => "nudge",
             MoveMode::Mirror => "mirror",
@@ -74,7 +78,7 @@ pub fn move_params(scene: &Scene, selection: &Selection, dx: f64, dy: f64, mode:
     let mut m = selection.targets(scene);
     m.insert("dx".into(), json!(dx));
     m.insert("dy".into(), json!(dy));
-    if mode != MoveMode::Normal {
+    if !matches!(mode, MoveMode::Normal | MoveMode::Free) {
         m.insert("mode".into(), json!(mode.as_str()));
     }
     if duplicate {
@@ -113,8 +117,10 @@ struct Drag {
     duplicate: bool,
     /// `Alt` at mouse-down with nothing to copy: only the selected points move.
     points_only: bool,
-    /// Only handles are dragged: `Alt` keeps their angles, `Ctrl+Alt` mirrors them.
+    /// Only handles are dragged: `Alt` frees them, `Ctrl+Alt` mirrors them.
     handles_only: bool,
+    /// The smooth nodes of the dragged handles.
+    smooth_nodes: Vec<(usize, usize)>,
     last_pos: Point,
     last_sent: Option<(f64, f64, MoveMode)>,
     snap: Option<Snap>,
@@ -349,6 +355,16 @@ impl SelectTool {
         let mut out = self.cancel();
         out.handled = true;
         let scene = cx.scene;
+        if !scene.locked
+            && !self.all_layers
+            && ev.mods.is_empty()
+            && let Some(locked) = locked_handle(&scene.layer, cx.selection).filter(|l| on_lock(l, &cx.view, ev.pos))
+        {
+            out.push(Action::Run { invocation: crate::convert::to_corner(scene, locked.shape, locked.node) });
+            // The handle stays selected, not its node.
+            out.push(Action::Select { selection: cx.selection.clone() });
+            return out;
+        }
         let near = |p: Point| dist(cx.view.to_screen(p), cx.view.to_screen(ev.pos)) <= cx.settings.hit_tolerance;
         if !scene.locked
             && let Some(handle) = scene.smart_handles.iter().find(|h| near(h.at))
@@ -501,6 +517,7 @@ impl SelectTool {
                     nudge_at_start,
                     duplicate,
                     points_only,
+                    smooth_nodes: if handles_only { smooth_nodes(cx.scene, &press.selection) } else { Vec::new() },
                     handles_only,
                     last_pos: ev.pos,
                     last_sent: None,
@@ -628,10 +645,14 @@ impl SelectTool {
         let Some(hit) = hit_test_with_corners(cx.scene, &cx.view, ev.pos, cx.settings.hit_tolerance) else { return out };
         match hit.hit {
             Hit::Node { shape, node } if !hit.locked && !ev.mods.shift => {
-                let id = if ev.mods.alt { "path.toggleNodeTypeKeepingOutline" } else { "path.toggleNodeType" };
-                let mut params = Selection::new().targets(cx.scene);
-                params.insert("points".into(), json!([[shape, node]]));
-                out.push(Action::Run { invocation: Invocation::new(id, Value::Object(params)) });
+                let mut params = cx.scene.target();
+                let (id, params) = if ev.mods.alt {
+                    params.insert("points".into(), json!([[shape, node]]));
+                    ("path.toggleNodeTypeKeepingOutline", Value::Object(params))
+                } else {
+                    change_type(cx.scene, &[(shape, node)], params)
+                };
+                out.push(Action::Run { invocation: Invocation::new(id, params) });
             }
             Hit::Segment { shape, .. } | Hit::Implied { shape, .. } => out.push(Action::Select { selection: path_points(cx.scene, shape) }),
             Hit::Component { shape } if !ev.mods.shift => {
@@ -661,8 +682,7 @@ impl Drag {
         let suggesting = self.timing.ready(cx.settings.suggest_activation, cx.settings.event_time, cx.view.to_screen(pos));
         let pos = self.lever.apply(cx, pos, mods);
         let target = Point::new(self.grab.x + pos.x - self.down.x, self.grab.y + pos.y - self.down.y);
-        // A handle that keeps its angle has no axis to follow.
-        let axis = (mods.shift && !(self.handles_only && mods.alt && !mods.ctrl)).then(|| {
+        let axis = mods.shift.then(|| {
             let from = self.handle_node.unwrap_or(self.grab);
             (HoldAxis::of(from, target), from)
         });
@@ -698,7 +718,7 @@ impl Drag {
         let mode = if self.handles_only {
             match (mods.alt, mods.ctrl) {
                 (true, true) => MoveMode::Mirror,
-                (true, false) => MoveMode::PointsOnly,
+                (true, false) => MoveMode::Free,
                 _ => MoveMode::Normal,
             }
         } else if self.points_only {
@@ -715,6 +735,11 @@ impl Drag {
         self.last_sent = Some(sent);
         let inv = Invocation::new("selection.move", move_params(cx.scene, &self.selection, dx, dy, mode, self.duplicate));
         let inv = if mode == MoveMode::Normal { self.followers.attach(cx.scene, inv, dx, dy) } else { inv };
+        if mode == MoveMode::Free && !self.smooth_nodes.is_empty() {
+            let steps: Vec<Value> =
+                self.smooth_nodes.iter().map(|&(s, n)| crate::convert::to_corner(cx.scene, s, n)).chain([inv]).map(step).collect();
+            return Some(Invocation::new("command.batch", json!({"label": "Move", "steps": steps})));
+        }
         Some(match &self.freed {
             Some(freed) => freed.before(inv),
             None => inv,
@@ -835,6 +860,19 @@ impl Tool for SelectTool {
             State::Pressed(_) | State::Smart(_) | State::Reshape(_) => Vec::new(),
         }
     }
+}
+
+fn step(inv: Invocation) -> Value {
+    json!({"command": inv.id, "params": inv.params})
+}
+
+/// The smooth nodes the handles in `selection` belong to.
+fn smooth_nodes(scene: &Scene, selection: &Selection) -> Vec<(usize, usize)> {
+    let nodes = selection.points.iter().filter_map(|&(s, h)| {
+        let path = scene.path(s)?;
+        owner(path, h).filter(|&n| path.nodes.get(n).is_some_and(|n| n.smooth)).map(|n| (s, n))
+    });
+    nodes.collect::<std::collections::BTreeSet<_>>().into_iter().collect()
 }
 
 /// Takes the drag of a guide to `pos`. A guide that comes back from its ruler is selected again.

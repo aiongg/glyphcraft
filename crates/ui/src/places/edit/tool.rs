@@ -34,7 +34,7 @@ pub struct Button {
     pub id: &'static str,
     pub icon: Icon,
     /// The key that chooses it, alone or with Shift, in every tool that does not type.
-    pub key: Key,
+    pub key: Option<Key>,
     pub shift: bool,
     /// Other tools have that key for themselves: it chooses this one only where they leave it.
     pub late: bool,
@@ -43,7 +43,12 @@ pub struct Button {
 
 impl Button {
     pub const fn new(id: &'static str, icon: Icon, key: Key, name: fn(&Ui) -> String) -> Button {
-        Button { id, icon, key, shift: false, late: false, name }
+        Button { id, icon, key: Some(key), shift: false, late: false, name }
+    }
+
+    /// One without a key.
+    pub const fn keyless(id: &'static str, icon: Icon, name: fn(&Ui) -> String) -> Button {
+        Button { id, icon, key: None, shift: false, late: false, name }
     }
 
     /// Its key goes with Shift.
@@ -55,13 +60,14 @@ impl Button {
         Button { late: true, ..self }
     }
 
-    /// Its key as [`crate::places::kit::controls::shortcut`] takes it.
+    /// Its key as [`crate::places::kit::controls::shortcut`] takes it; empty without one.
     pub fn keys(&self) -> String {
-        if self.shift { format!("Shift {}", self.key.name()) } else { self.key.name().to_string() }
+        let name = self.key.map(Key::name).unwrap_or_default();
+        if self.shift { format!("Shift {name}") } else { name.to_string() }
     }
 
     fn takes(&self, press: Press) -> bool {
-        press.key == self.key && press.mods == if self.shift { Modifiers::SHIFT } else { Modifiers::NONE }
+        Some(press.key) == self.key && press.mods == if self.shift { Modifiers::SHIFT } else { Modifiers::NONE }
     }
 }
 

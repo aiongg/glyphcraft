@@ -181,8 +181,9 @@ pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywher
     if let Some(every) = adding(app, command) {
         return Some(every);
     }
-    // A point that is added changes no outline, and a weight without it would no longer blend.
-    let added = app.places.is_some() && command.id == "path.insertNode";
+    // A point that is added changes no outline, and a weight without it would no longer blend; a corner that becomes a curve
+    // adds handles.
+    let added = app.places.is_some() && matches!(command.id.as_str(), "path.insertNode" | "path.addNodesAtLine" | "path.convertNodes");
     if !(on(app) || added) {
         return None;
     }

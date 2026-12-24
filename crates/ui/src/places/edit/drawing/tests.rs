@@ -105,9 +105,9 @@ fn a_point_is_dragged_and_nudged_each_as_one_step() {
 #[test]
 fn a_change_goes_to_every_weight_together() {
     let mut t = at("n");
-    key(&mut t, "a", json!({}));
+    key(&mut t, "E", json!({"cmd": true, "shift": true}));
     assert_eq!((t.app.view.display.match_when_editing, t.app.view.tool), (true, "selectAllLayers"));
-    key(&mut t, "a", json!({}));
+    key(&mut t, "E", json!({"cmd": true, "shift": true}));
     assert_eq!((t.app.view.display.match_when_editing, t.app.view.tool), (false, "select"));
 }
 
@@ -472,7 +472,7 @@ fn the_pointer_tells_what_the_tool_does() {
     assert_eq!(hover(&mut t, 340.0, 333.0), CursorIcon::ResizeVertical, "a guide");
     assert_eq!(hover(&mut t, 50.0, 500.0), CursorIcon::Move, "a point");
     assert_eq!(hover(&mut t, 340.0, 200.0), CursorIcon::Default);
-    for (letter, cursor) in [("p", CursorIcon::Crosshair), ("o", CursorIcon::Crosshair)] {
+    for (letter, cursor) in [("p", CursorIcon::Crosshair), ("o", CursorIcon::Crosshair), ("e", CursorIcon::Crosshair)] {
         key(&mut t, letter, json!({}));
         assert_eq!(hover(&mut t, 340.0, 200.0), cursor, "{letter}");
     }

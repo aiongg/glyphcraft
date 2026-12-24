@@ -22,6 +22,14 @@ pub struct ToolTokens {
     pub knife_line: Color32,
     /// The segment a drawing tool would add next, and freehand strokes.
     pub draw_preview: Color32,
+    /// Where a click or a cut puts a node, and the sign of a click that adds one, closes a path or goes on from an end.
+    pub adds: Color32,
+    /// The sign of a click that deletes a node, and the eraser over something it takes out.
+    pub removes: Color32,
+    /// The eraser with nothing under it.
+    pub eraser: Color32,
+    /// Behind the signs, so that they show on the outline too.
+    pub sign_back: Color32,
     /// The Measurement tool's ruler.
     pub measure_ruler: Color32,
     pub selection_ring_radius: f32,
@@ -70,6 +78,10 @@ impl ToolTokens {
             locked_point: Color32::from_rgb(0xe0, 0x28, 0x28),
             knife_line: Color32::from_rgb(0xe0, 0x28, 0x28),
             draw_preview: Color32::from_rgba_unmultiplied(0x20, 0x20, 0x20, 0x90),
+            adds: Color32::from_rgb(0x2d, 0x8c, 0xeb),
+            removes: Color32::from_rgb(0xe0, 0x28, 0x28),
+            eraser: Color32::from_rgb(0x96, 0x96, 0x96),
+            sign_back: Color32::WHITE,
             measure_ruler: Color32::from_rgb(0x00, 0x8c, 0x9c),
             selection_ring_radius: 6.5,
             selection_width: 2.0,

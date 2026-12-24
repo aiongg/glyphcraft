@@ -522,9 +522,9 @@ fn search_finds_everything_by_the_words_people_use() {
     let mut t = started();
     for (typed, name) in [
         ("unite", "Remove Overlap"),
-        ("metrics window", "Space"),
+        ("metrics window", "Spacing"),
         ("undo history", "History"),
-        ("ellipse", "Oval"),
+        ("ellipse", "Ellipse"),
         ("square", "Rectangle"),
         ("fstype", "Embedding"),
         ("vendor url", "Web page of the publisher"),
@@ -544,8 +544,8 @@ fn search_finds_everything_by_the_words_people_use() {
 fn search_puts_first_what_a_word_means() {
     let mut t = started();
     for (typed, name) in [
-        ("space center", "Space"),
-        ("sidebearing", "Space"),
+        ("space center", "Spacing"),
+        ("sidebearing", "Spacing"),
         ("x-height", "Heights"),
         ("brace layer", "One glyph"),
         ("master", "Weights"),

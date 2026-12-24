@@ -13,6 +13,7 @@ pub mod cu2qu_multi;
 pub mod curvature;
 pub mod expr;
 pub mod fit;
+pub mod line_crossings;
 pub mod parallel;
 pub mod qu2cu;
 #[cfg(test)]
@@ -27,6 +28,7 @@ pub use kurbo::{
     Affine, BezPath, CubicBez, Line, ParamCurve, ParamCurveArclen, ParamCurveExtrema, ParamCurveNearest, PathEl, PathSeg, Point, QuadBez, QuadSpline,
     Rect, Shape, Vec2, flatten,
 };
+pub use line_crossings::{LineCrossing, line_crossings};
 pub use segment::{Nearest, NodePoint, NodeType, Piece, Segment, bounds, grid_step, round_point, round_to_grid, segment_ending_at, segments};
 
 /// Default tolerance, in font units, when a cubic curve is approximated by quadratic ones for
