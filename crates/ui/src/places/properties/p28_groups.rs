@@ -16,9 +16,9 @@ use serde_json::{Value, json};
 use crate::places::PlaceCx;
 use crate::places::edit::kern::groups;
 use crate::places::glyphs::fields::same;
-use crate::places::kit::icon::{self, Icon};
+use crate::places::kit::Icon;
 use crate::places::kit::panel::{
-    Button, FindPick, HeadIcon, MIXED, Row, RowTurn, Section, Strip, StripPick, empty, find_list, long_list, over_list, row,
+    Button, FindPick, HeadIcon, MIXED, Row, RowTurn, Section, Strip, StripPick, empty, find_list, long_list, over_list, row, salted,
 };
 use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::doc::Doc;
@@ -294,17 +294,15 @@ impl Groups {
             (_, Some(count)) => format!("{count} glyphs"),
         };
         let name = if side == Side::Left { "Group of the left side" } else { "Group of the right side" };
-        ui.push_id(("kerning group", side == Side::Left), |ui| {
-            let opener = Button::new(&words).show(ui, rect).on_hover_text(name);
-            let chevron = Rect::from_min_max(pos2(rect.right() - part::CHEVRON_ROOM, rect.top()), rect.max);
-            icon::paint(ui.painter(), chevron, Icon::Down, part::CHEVRON, Look::of(ui).quiet);
-            if let Some(lead) = group.and_then(Group::lead) {
+        let lead = group.and_then(Group::lead);
+        salted(ui, ("kerning group", side == Side::Left), |ui| {
+            let opener = Button::new(&words).list(if lead.is_some() { part::SIGN } else { 0.0 }).show(ui, rect).on_hover_text(name);
+            if let Some(lead) = lead {
                 let at = Rect::from_min_size(rect.min + vec2(part::INSET, 0.0), vec2(part::SIGN, rect.height()));
                 picture(ui, &cx.view, cx.ink, lead, (at, part::STRIP_GLYPH));
             }
             self.choose(ui, &opener, name, cx, (glyphs, side, now))
         })
-        .inner
     }
 
     /// The members of the group the `glyphs` share on `side`, under its field that begins at `left`: four and the number of

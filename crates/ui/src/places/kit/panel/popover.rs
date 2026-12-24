@@ -69,8 +69,21 @@ pub fn find_list<R>(
     opener: &Response,
     name: &str,
     find: &str,
+    rows: impl FnMut(&mut Ui, &str) -> Option<R>,
+    foot: Option<&str>,
+) -> Option<FindPick<R>> {
+    find_list_at(ui, opener, name, find, rows, foot, None)
+}
+
+/// [`find_list`] that stands `from` points down its rows in this pass, wherever it was scrolled to.
+pub(super) fn find_list_at<R>(
+    ui: &mut Ui,
+    opener: &Response,
+    name: &str,
+    find: &str,
     mut rows: impl FnMut(&mut Ui, &str) -> Option<R>,
     foot: Option<&str>,
+    from: Option<f32>,
 ) -> Option<FindPick<R>> {
     let key = open_key(opener).with("find");
     // What is searched, and whether the field had the keyboard since it opened.
@@ -81,6 +94,10 @@ pub fn find_list<R>(
         held |= typed.has_focus;
         super::super::bare_scroll(ui);
         let scroll = ScrollArea::vertical().id_salt(key.with("rows")).max_height(part::FIND_HEIGHT).auto_shrink([false, true]);
+        let scroll = match from {
+            Some(from) => scroll.vertical_scroll_offset(from),
+            None => scroll,
+        };
         let picked = scroll.show(ui, |ui| list(ui, |ui| rows(ui, &text))).inner;
         let made = foot.is_some_and(|words| {
             let rect = super::one(ui);

@@ -45,6 +45,45 @@ fn a_dragged_number_is_one_step_that_begins_and_ends_and_a_typed_one_is_entered_
 }
 
 #[test]
+fn a_number_in_a_narrow_field_is_not_cut_and_its_sign_gives_way() {
+    for (value, words) in [(26.0, "26"), (1032.0, "1032"), (-1032.0, "\u{2212}1032")] {
+        let (fixture, _) = shown(move |ui| {
+            let mut pane = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_size(ui.max_rect().min, vec2(208.0, 100.0))));
+            let [rect, ..] = three(&mut pane);
+            assert_eq!(rect.width(), 64.0);
+            Number::new("Width", Some(value)).letter("W").show(&mut pane, rect)
+        });
+        let number = fixture.texts().iter().find(|painted| painted.text == words).unwrap();
+        assert!(!number.elided, "{words}");
+        assert_eq!(has_text(&fixture, "W"), value > 0.0, "{words}");
+    }
+}
+
+#[test]
+fn a_button_that_opens_a_list_shows_its_value_where_a_list_does() {
+    let (fixture, _) = shown(|ui| {
+        let rect = one(ui);
+        List::new("Kind", Some(&1), &[Choice::new(1, "Base")]).show(ui, rect);
+        let rect = one(ui);
+        Button::new("No Group").list(0.0).show(ui, rect).clicked().then_some(())
+    });
+    let left = |text: &str| fixture.texts().iter().find(|painted| painted.text == text).unwrap().rect.left();
+    assert!((left("Base") - left("No Group")).abs() < 0.5);
+}
+
+#[test]
+fn an_id_of_its_own_moves_nothing_under_a_control() {
+    let (fixture, _) = shown(|ui| {
+        let mut rows = [one(ui); 2];
+        salted(ui, "first", |ui| Button::new("First").show(ui, rows[0]));
+        rows[1] = one(ui);
+        assert!((rows[1].top() - rows[0].bottom() - ui.spacing().item_spacing.y).abs() < 0.5, "{rows:?}");
+        None::<()>
+    });
+    assert!(fixture.by_label("First").is_some());
+}
+
+#[test]
 fn things_that_differ_show_a_dash() {
     let (fixture, _) = shown(|ui| {
         let rect = one(ui);
@@ -100,6 +139,8 @@ fn a_pick_in_a_list_with_search_closes_it() {
     assert!(fixture.by_label("stem").is_none());
     let opener = fixture.by_label("Group").unwrap();
     fixture.click(&opener).settle();
+    let find = fixture.by_label("Find Group").unwrap().rect;
+    assert!((find.width() - part::POPOVER).abs() < 1.0 && (find.height() - part::field()).abs() < 1.0, "it fills its row: {find:?}");
     fixture.type_text("st").settle();
     assert!(fixture.by_label("round").is_none());
     let stem = fixture.by_label("stem").unwrap();

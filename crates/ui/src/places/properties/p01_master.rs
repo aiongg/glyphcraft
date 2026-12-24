@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::Of;
 use crate::places::kit::panel::{
-    Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Row, Section, Text, context_menu, follow, list, one, row, what,
+    Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Row, Section, Text, context_menu, follow, list, one, row, salted, what,
 };
 use crate::places::kit::{Icon, lay_line, number};
 use crate::places::tokens::{Look, font, part};
@@ -381,7 +381,7 @@ fn location(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, at: &At, name: &str,
             let room = row(ui, &axis.name);
             let now = at.value(font, |m| glyphcraft_model::axes::design_value(&m.location, nth));
             let field = Number::new(&axis.name, now).off(at.master.is_none());
-            if let Some(turn) = ui.push_id(("axis", nth), |ui| field.show(ui, room)).inner {
+            if let Some(turn) = salted(ui, ("axis", nth), |ui| field.show(ui, room)) {
                 let (master, tag) = (json!([{ "id": at.master }]), axis.tag.as_str());
                 follow(cx, words.moved.as_str(), turn, |v| {
                     CommandRef::with_params("font.master.set", json!({ "masters": master, "axes": { tag: v } }))

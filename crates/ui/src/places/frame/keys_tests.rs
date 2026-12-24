@@ -40,6 +40,12 @@ fn state(t: &TestApp) -> (usize, &'static str, &'static str) {
     (steps(t), t.app.view.tool, t.app.places.as_ref().unwrap().first.place)
 }
 
+/// Whether the field `name` shows exactly `text`: another one may show it too, such as the pair a search led to.
+fn holds(t: &mut TestApp, name: &str, text: &str) -> bool {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    all["elements"].as_array().unwrap().iter().any(|e| e["value"] == text && e["label"].as_str().is_some_and(|label| label.starts_with(name)))
+}
+
 /// Whether a field shows exactly `text`.
 fn shows(t: &mut TestApp, text: &str) -> bool {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
@@ -128,7 +134,7 @@ fn escape_lets_go_of_a_field_with_nothing_to_put_back() {
                 t.frame_with(vec![alone(Key::Escape), let_go(Key::Escape)]);
                 t.frames(3);
             }
-            if typing(&t) || shows(&mut t, "ev") {
+            if typing(&t) || holds(&mut t, field, "ev") {
                 wrong.push(format!("{kind}, `{text}` typed: the field goes on"));
             }
             if state(&t) != before {

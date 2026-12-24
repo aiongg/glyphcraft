@@ -272,7 +272,7 @@ fn color_row(
     let at = place.get();
     let at = Rect::from_min_max(pos2(at.right() - part::SWATCH, at.top()), at.max);
     let shade = swatch::shade(color);
-    let button = ui.push_id(("palettes.swatch", nth), |ui| panel::swatch(ui, at, words.edit_color.as_str(), shade, false)).inner;
+    let button = panel::salted(ui, ("palettes.swatch", nth), |ui| panel::swatch(ui, at, words.edit_color.as_str(), shade, false));
     if button.clicked() {
         acts.push(Act::On(nth));
         *open = (*open != Some(nth)).then_some(nth);

@@ -10,7 +10,7 @@ use super::super::icon::{self, Icon};
 use super::super::text::{lay, lay_in};
 use super::super::{press, press_on};
 use super::{faded, tip};
-use crate::places::tokens::{Look, bold, part, size};
+use crate::places::tokens::{Look, bold, font, part, size};
 
 /// A row of a menu: what it is called where it is picked, and its words.
 #[derive(Clone, Debug)]
@@ -176,6 +176,11 @@ impl<'a> IconButton<'a> {
     }
 }
 
+/// The room before the words of a [`Button::list`] with `lead` points for a picture.
+fn before(lead: f32) -> f32 {
+    part::INSET + if lead > 0.0 { lead + part::S } else { 0.0 }
+}
+
 /// A button with words.
 #[derive(Clone, Copy, Debug)]
 pub struct Button<'a> {
@@ -184,11 +189,12 @@ pub struct Button<'a> {
     icon: Option<Icon>,
     main: bool,
     off: bool,
+    list: Option<f32>,
 }
 
 impl<'a> Button<'a> {
     pub fn new(words: &'a str) -> Button<'a> {
-        Button { words, key: "", icon: None, main: false, off: false }
+        Button { words, key: "", icon: None, main: false, off: false, list: None }
     }
 
     #[must_use]
@@ -199,6 +205,13 @@ impl<'a> Button<'a> {
     #[must_use]
     pub fn icon(self, icon: Icon) -> Self {
         Button { icon: Some(icon), ..self }
+    }
+
+    /// It opens a list and shows its value, as a [`super::List`] does: the words begin at the left, `lead` points further in for a
+    /// picture of your own (0 for none), and a chevron stands at the right.
+    #[must_use]
+    pub fn list(self, lead: f32) -> Self {
+        Button { list: Some(lead), ..self }
     }
 
     /// The one that does what the panel or dialog is for: it stands on the accent. One of them at most.
@@ -214,6 +227,10 @@ impl<'a> Button<'a> {
 
     /// How wide it is with all its words.
     pub fn width(&self, ui: &Ui) -> f32 {
+        if let Some(lead) = self.list {
+            let words = lay(ui.painter(), self.words, font(part::TEXT), Look::of(ui).text).size().x;
+            return (before(lead) + words + part::CHEVRON_ROOM).ceil();
+        }
         let words = lay(ui.painter(), self.words, bold(part::TEXT), Look::of(ui).text).size().x;
         let icon = if self.icon.is_some() { size::icon() + part::S } else { 0.0 };
         (words + icon + 20.0).ceil()
@@ -233,6 +250,14 @@ impl<'a> Button<'a> {
         focus_ring(ui, &response, rect, look);
         let icon = if self.icon.is_some() { size::icon() + part::S } else { 0.0 };
         let ink = faded(ink, self.off);
+        if let Some(lead) = self.list {
+            let left = rect.left() + before(lead);
+            let words = lay_in(ui.painter(), self.words, font(part::TEXT), ink, rect.right() - part::CHEVRON_ROOM - left);
+            let cut = words.elided;
+            ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(left, rect.center().y), words.size()).min, words, ink);
+            super::choose::chevron(ui, rect, faded(look.quiet, self.off));
+            return if cut || !self.key.is_empty() { tip(ui, response, self.words, self.key) } else { response };
+        }
         let words = lay_in(ui.painter(), self.words, bold(part::TEXT), ink, rect.width() - icon - 2.0 * part::S);
         let cut = words.elided;
         let left = rect.center().x - (words.size().x + icon) / 2.0;

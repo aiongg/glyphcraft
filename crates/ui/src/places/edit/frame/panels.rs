@@ -232,7 +232,8 @@ pub fn default_workspace() -> Workspace<PanelId> {
     let icons = Column::new(docked().map(group).collect()).with_width(size::RIGHT).with_iconic(true);
     let right = Column::new(vec![Group::new(vec![PROPERTIES], 0), Group::new(vec![LAYERS], 0)]).with_width(size::RIGHT);
     let canvas = Node::tabs(vec![PanelId::Document], 0);
-    let end = Node::dock(DockEdge::End, vec![icons, right]);
+    // Columns are named from the edge of the window inwards: the icons stand at the canvas, and their panels open over it.
+    let end = Node::dock(DockEdge::End, vec![right, icons]);
     // The dock takes the room its columns ask for; the sizes here are a first guess.
     let rest = Node::split(Axis::X, SplitSize::FixedSecond(size::RIGHT + part::ICONS), canvas, end);
     let start = Node::dock(DockEdge::Start, vec![rail, left]);
