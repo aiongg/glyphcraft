@@ -1139,6 +1139,8 @@ impl ShellApp for GlyphCraftApp {
             #[cfg(target_arch = "wasm32")]
             timing::frame(None);
         }
+        // Edit says it for its own Text tool.
+        craft_ext::ui::runtime::keys::gate::writing(ctx, crate::canvas::text::text_mode(&self.view));
         native_menu::run_clicks(self, ctx);
         self.set_system_dark(appearance::system_dark(&self.root, ctx, &self.view.looks));
         models::text_preview::logic(&mut self.models.text_preview, ctx);

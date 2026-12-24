@@ -119,6 +119,10 @@ pub fn run_clicks(app: &mut GlyphCraftApp, ctx: &Context) {
         // The rows must speak of the letter the window with places shows.
         crate::places::frame::outside_command(app);
     }
+    if !clicks.is_empty() {
+        // The keys of an item never reach the window: what is typed after them waits for the field it may open.
+        craft_ext::ui::runtime::keys::gate::moved(ctx);
+    }
     for command in clicks {
         // Refused when the command cannot run now, as a greyed row of a drawn menu is.
         fire(ctx, command, FireSource::Menu);
