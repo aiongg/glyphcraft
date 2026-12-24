@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use super::ProjectCx;
 use super::font_view::{CellArt, flatten};
 use crate::shell::feature_work::expand_target;
-use crate::shell::font_info_tabs::{EntryKey, EntryKind, ExpandTarget, ExpandedView, FindState, PreviewAsk};
+use crate::shell::font_info_tabs::{EntryKey, EntryKind, ExpandTarget, ExpandedView, FeatureDraft, FindState, PreviewAsk};
 
 /// Most entries listed per sidebar group.
 pub const MAX_SHOWN_ENTRIES: usize = 5_000;
@@ -80,6 +80,10 @@ pub struct EntryRow {
 /// The entry the editor shows.
 #[derive(PlainData, Clone, Debug, Default, PartialEq)]
 pub struct EntryPane {
+    /// The session id of the document that has the entry.
+    pub document: u64,
+    /// The drafts thrown away so far (`FeaturesView::thrown`): the code field drops what is typed in it when it changes.
+    pub thrown: u64,
     pub key: EntryKey,
     pub code: String,
     pub notes: String,
@@ -108,6 +112,13 @@ pub struct EntryPane {
     pub preview: Option<PreviewModel>,
     /// The find bar, while it is open, with its matches.
     pub find: Option<FindModel>,
+}
+
+impl EntryPane {
+    /// Whether `draft` was typed in this entry of this document.
+    pub fn has(&self, draft: &FeatureDraft) -> bool {
+        self.document == draft.document && self.key == draft.key
+    }
 }
 
 /// The find bar and what `font.features.find` found for it.
@@ -267,7 +278,9 @@ pub fn project(cx: &mut ProjectCx<'_>, before: Option<&PreviewModel>) -> Feature
         .collect();
     let selected = selection(f, &cx.view.font_info.features.selected);
     let master = crate::shell::masters::current_master(font, &cx.view.layers).map(|m| m.id.clone());
-    let entry = selected.last().and_then(|key| pane(font, key, &diagnostics));
+    let document = cx.session.active().map(|doc| doc.id).unwrap_or_default();
+    let thrown = cx.view.font_info.features.thrown;
+    let entry = selected.last().and_then(|key| pane(font, key, &diagnostics)).map(|e| EntryPane { document, thrown, ..e });
     let spec_url = match &entry {
         Some(e) if e.key.kind == EntryKind::Feature => cx
             .session
@@ -285,8 +298,8 @@ pub fn project(cx: &mut ProjectCx<'_>, before: Option<&PreviewModel>) -> Feature
         entry.as_ref().and_then(|e| cx.view.font_info.features.jump.as_ref().filter(|(k, _, _)| *k == e.key).map(|(_, start, end)| (*start, *end)));
     let view = &cx.view.font_info.features;
     let entry = entry.map(|e| {
-        let draft = view.draft.as_ref().filter(|d| d.key == e.key).map(|d| d.code.clone());
-        let check = view.checked.as_ref().filter(|c| c.draft.key == e.key).map(|c| (c.draft.code.clone(), c.diagnostics.clone()));
+        let draft = view.draft.as_ref().filter(|d| e.has(d)).map(|d| d.code.clone());
+        let check = view.checked.as_ref().filter(|c| e.has(&c.draft)).map(|c| (c.draft.code.clone(), c.diagnostics.clone()));
         EntryPane { spec_url, completion, caret, jump, compiled, draft, check, preview, find, ..e }
     });
     FeaturesModel {
@@ -332,6 +345,8 @@ fn pane(font: &Font, key: &EntryKey, diagnostics: &[(Option<EntryKey>, Diagnosti
     let e = key.snippet(&font.features)?;
     let stylistic_set = key.kind == EntryKind::Feature && is_stylistic_set(&e.name);
     Some(EntryPane {
+        document: 0,
+        thrown: 0,
         key: key.clone(),
         code: e.code.clone(),
         notes: e.notes.clone(),
@@ -432,7 +447,7 @@ fn completion(cx: &mut ProjectCx<'_>, e: &EntryPane) -> Option<CompletionModel> 
 fn find(cx: &mut ProjectCx<'_>, e: &EntryPane) -> Option<FindModel> {
     let view = &cx.view.font_info.features;
     let state = view.find.clone()?;
-    let shown = view.draft.as_ref().filter(|d| d.key == e.key).map_or_else(|| e.code.clone(), |d| d.code.clone());
+    let shown = view.draft.as_ref().filter(|d| e.has(d)).map_or_else(|| e.code.clone(), |d| d.code.clone());
     let mut model = FindModel { state: state.clone(), ..FindModel::default() };
     if state.query.is_empty() {
         return Some(model);

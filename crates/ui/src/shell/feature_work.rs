@@ -193,7 +193,8 @@ fn take<T>(landing: &Landing<T>) -> Option<T> {
 }
 
 fn step_check(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
-    let draft = app.view.font_info.features.draft.clone();
+    let shows = app.session.active().map(|doc| doc.id);
+    let draft = app.view.font_info.features.draft.clone().filter(|draft| Some(draft.document) == shows);
     // Without a draft the editor shows the stored code: the last compile speaks for it, and a check could go stale.
     if draft.is_none() && app.view.font_info.features.checked.take().is_some() {
         app.view_changed();

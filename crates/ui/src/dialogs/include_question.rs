@@ -26,6 +26,8 @@ craft::ui::words! {
         conflict: "glyphcraftIncludeQuestion.conflict" = "changed on disk too";
         /// After the name of a file that goes along into another folder.
         taken: "glyphcraftIncludeQuestion.taken" = "a different file is there";
+        /// After the whole path of a file the font does not read from where it is now.
+        elsewhere: "glyphcraftIncludeQuestion.elsewhere" = "not read by this font any more";
         /// The number of files that are not named; `{count}` is it.
         more: "glyphcraftIncludeQuestion.more" = "and {count} more";
         write: "glyphcraftIncludeQuestion.write" = "Write";
@@ -85,11 +87,13 @@ impl StackDialog for IncludeDialog {
             .show(ui, |ui, _, _| {
                 Text::new(words.message.as_str().replace("{title}", &question.title)).show(ui);
                 for file in question.files.iter().take(NAMED) {
-                    let replaces = if file.taken { Some(&words.taken) } else { file.conflict.then_some(&words.conflict) };
-                    match replaces {
-                        Some(what) => Text::new(format!("{}: {}", file.name, what.as_str())).tone(Tone::Bad).show(ui),
-                        None => Text::new(file.name.clone()).show(ui),
-                    };
+                    let signs = [(file.elsewhere, &words.elsewhere), (file.taken, &words.taken), (file.conflict, &words.conflict)];
+                    let what: Vec<&str> = signs.into_iter().filter(|(is, _)| *is).map(|(_, words)| words.as_str()).collect();
+                    if what.is_empty() {
+                        Text::new(file.name.clone()).show(ui);
+                    } else {
+                        Text::new(format!("{}: {}", file.name, what.join(", "))).tone(Tone::Bad).show(ui);
+                    }
                 }
                 let more = question.files.len().saturating_sub(NAMED);
                 if more > 0 {

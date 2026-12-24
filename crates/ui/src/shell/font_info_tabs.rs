@@ -170,8 +170,12 @@ pub struct FeaturesView {
     /// The height of the notes field in points, once its divider was dragged.
     pub notes_height: Option<f32>,
     /// The code as typed in the code editor, while it differs from the entry's stored code; checked after a pause
-    /// (`crate::shell::feature_work`).
+    /// (`crate::shell::feature_work`). It goes into the font before the person saves or closes (`crate::app::typed`).
     pub draft: Option<FeatureDraft>,
+    /// Drafts of entries the editor left, which could not go into the font. A save or a close asks about them.
+    pub left: Vec<FeatureDraft>,
+    /// How many drafts were thrown away: the code field starts over when it changes.
+    pub thrown: u64,
     /// The compile the Compile button asked for is under way.
     pub compiling: bool,
     /// The check of the last draft: its diagnostics, placed in the draft.
@@ -276,8 +280,18 @@ pub struct Expansion {
 /// The code as typed in an entry's code editor.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FeatureDraft {
+    /// The session id of the document that has the entry.
+    pub document: u64,
     pub key: EntryKey,
     pub code: String,
+    /// The stored code it began from.
+    pub was: String,
+}
+
+impl FeatureDraft {
+    pub fn same_entry(&self, other: &FeatureDraft) -> bool {
+        self.document == other.document && self.key == other.key
+    }
 }
 
 /// What `font.features.check` found in a draft.

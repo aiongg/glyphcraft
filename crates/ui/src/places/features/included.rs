@@ -1,19 +1,19 @@
 //! The files the code includes: their rows in the left pane, and the text of the chosen one in the code editor.
 //!
 //! A text one changes stays with the document until it is written (`glyphcraft_engine::include_files`), so the letters
-//! follow it at once and saving asks (`app/file_questions.rs`).
+//! follow it at once and saving asks (`app/file_questions.rs`). What is typed and not in the document yet is kept by
+//! `app/typed.rs`; a text the document refused shows here with the reason, also when its file is gone, until it is taken or
+//! thrown away.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Color32, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::DocState;
 use glyphcraft_engine::features::glyph_refs::{Kind, text, tokenize};
 use glyphcraft_engine::include_files::{self, File, IncludeTexts};
 use glyphcraft_model::Features;
-use serde_json::json;
 
 use super::arrange::Act;
 use super::code::{HEAD, PROBLEM, PROBLEMS, problem_lines};
@@ -22,12 +22,12 @@ use super::rules::paragraph;
 use super::{FeaturesPlace, FeaturesWords, SIDE};
 use crate::app::models::Stamp;
 use crate::app::models::font_features::{DiagnosticModel, EntryPane};
+use crate::app::typed::{FileText, file_key};
 use crate::app::{GlyphCraftApp, Msg, ViewMsg};
 use crate::panels::font_info::code_editor::{self, Room};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon, lay_line, press_on, say};
 use crate::places::tokens::{Look, bold, font, gap, size};
-use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 
 craft::ui::words! {
     /// The words of the included files.
@@ -38,55 +38,30 @@ craft::ui::words! {
         conflict: "glyphcraftFeatureFiles.conflict" = "changed on disk";
         locked: "glyphcraftFeatureFiles.locked" = "read only";
         unread: "glyphcraftFeatureFiles.unread" = "not read";
+        unkept: "glyphcraftFeatureFiles.unkept" = "not kept";
+        /// Throws away a text that can't be kept.
+        discard: "glyphcraftFeatureFiles.discard" = "Discard";
     }
 }
 
 /// What the group is called where the folded ones are kept.
 pub const FILES: &str = "files";
+/// The row that says why a typed text was refused.
+const REFUSED: f32 = 34.0;
 
 /// A file, and its text as the code editor takes it.
 pub struct Listed {
     pub file: File,
     pane: EntryPane,
+    /// The code does not include it any more: it is listed for what is typed in it.
+    gone: bool,
+    /// A text typed in it was refused.
+    unkept: bool,
 }
 
-/// A text as it is typed in a file, and not given to the file's document yet ([`ViewState::typed_files`]).
-///
-/// [`ViewState::typed_files`]: crate::app::ViewState::typed_files
-pub struct Typed {
-    document: u64,
-    file: String,
-    code: String,
-    /// The version of the text it began from.
-    version: String,
-}
-
-impl Typed {
-    /// Gives the text to its document, which need not be the one that shows.
-    fn command(&self) -> CommandRef {
-        let params = json!({ "document": self.document, "include": self.file, "code": self.code, "version": self.version });
-        CommandRef::with_params("font.features.setIncluded", params)
-    }
-}
-
-/// Takes the texts typed for the documents `of` says yes to: the commands that keep them. One of a closed document is gone.
-fn take_typed(app: &mut GlyphCraftApp, of: impl Fn(u64) -> bool) -> Vec<CommandRef> {
-    if app.view.typed_files.is_empty() {
-        return Vec::new();
-    }
-    let (taken, left): (Vec<_>, Vec<_>) = std::mem::take(&mut app.view.typed_files).into_iter().partition(|(_, typed)| of(typed.document));
-    app.view.typed_files = left.into_iter().collect();
-    let open = |id: u64| app.session.documents().iter().any(|doc| doc.id == id);
-    taken.iter().filter(|(_, typed)| open(typed.document)).map(|(_, typed)| typed.command()).collect()
-}
-
-/// Gives the documents what is typed in their included files, before a person's save or close looks at them.
-pub(crate) fn keep_typed(app: &mut GlyphCraftApp) {
-    for command in take_typed(app, |_| true) {
-        if let Err(error) = app.apply_msg(GlyphCraftApp::route(command)) {
-            app.status_failed = true;
-            app.status = error;
-        }
+impl Listed {
+    fn new(file: File, gone: bool) -> Listed {
+        Listed { pane: pane(&file), file, gone, unkept: false }
     }
 }
 
@@ -125,12 +100,8 @@ pub struct Included {
 }
 
 impl Included {
-    /// Follows the document, and the disk when one comes back to the window. What was typed for another document goes to
-    /// that one.
+    /// Follows the document, and the disk when one comes back to the window. A file with a typed text stays in the list.
     pub fn follow(&mut self, app: &mut GlyphCraftApp) {
-        let shows = app.session.active().map(|doc| doc.id);
-        let left = take_typed(app, |id| Some(id) != shows);
-        app.sent.extend(left.into_iter().map(GlyphCraftApp::route));
         let focused = app.window.as_ref().is_none_or(|ctx| ctx.input(|i| i.focused));
         let back = focused && !std::mem::replace(&mut self.focused, focused);
         let Some(doc) = app.session.active() else {
@@ -140,11 +111,25 @@ impl Included {
         if self.read.as_ref().is_some_and(|read| read.document != doc.id) {
             *self = Included { focused, ..Included::default() };
         }
-        if back || !self.read.as_ref().is_some_and(|read| read.holds(doc)) {
+        let texts = &mut app.view.typed_files;
+        let over = self.list.iter().any(|l| l.gone && !texts.holds(doc.id, &l.file.name));
+        if back || over || !self.read.as_ref().is_some_and(|read| read.holds(doc)) {
             self.read = Some(Read::of(doc));
             let files = include_files::files(&app.session).unwrap_or_default();
             let was = self.open_code();
-            self.list = files.into_iter().map(|file| Listed { pane: pane(&file), file }).collect();
+            let shut: Vec<String> = self.list.iter().filter(|l| l.file.refusal().is_some()).map(|l| l.file.name.clone()).collect();
+            self.list = files.into_iter().map(|file| Listed::new(file, false)).collect();
+            for name in texts.files(doc.id) {
+                if !self.list.iter().any(|l| l.file.name == name) {
+                    self.list.push(Listed::new(File::gone(name.clone()), true));
+                }
+                let refusal = self.list.iter().find(|l| l.file.name == name).and_then(|l| l.file.refusal());
+                match refusal {
+                    Some(why) => texts.refuse(doc.id, &name, why),
+                    None if shut.contains(&name) => texts.retry(doc.id, &name),
+                    None => {}
+                }
+            }
             if self.open_code() != was {
                 self.mark = None;
             }
@@ -152,8 +137,9 @@ impl Included {
             if self.open.as_ref().is_some_and(|name| !self.list.iter().any(|l| l.file.name == *name)) {
                 self.open = None;
             }
-            let id = doc.id;
-            app.view.typed_files.retain(|_, typed| typed.document != id || self.list.iter().any(|l| l.file.name == typed.file));
+        }
+        for listed in &mut self.list {
+            listed.unkept = texts.is_refused(doc.id, &listed.file.name);
         }
         let stamp = Stamp::of(&app.session, 0);
         if self.stamp != Some(stamp) {
@@ -180,14 +166,9 @@ impl Included {
     }
 }
 
-/// The text of `file` for the code editor. The key only tells it from other texts: no entry has that place.
+/// The text of `file` for the code editor.
 fn pane(file: &File) -> EntryPane {
-    EntryPane {
-        key: EntryKey { kind: EntryKind::Prefix, name: file.name.clone(), index: usize::MAX },
-        code: file.code.to_string(),
-        automatic: file.locked.is_some(),
-        ..EntryPane::default()
-    }
+    EntryPane { key: file_key(&file.name), code: file.code.to_string(), automatic: file.locked.is_some(), ..EntryPane::default() }
 }
 
 /// The bytes of `code` with which it opens the feature `tag`: the keyword and the tag.
@@ -207,9 +188,12 @@ fn parted(name: &str) -> (&str, &str) {
     name.rfind('/').and_then(|at| name.split_at_checked(at + 1)).unwrap_or(("", name))
 }
 
-/// The signs at a file: what is to be known before one changes it.
-fn signs<'a>(file: &File, words: &'a FileWords, look: &Look) -> Vec<(Icon, &'a str, Color32)> {
+/// The signs at a file: what is to be known before one changes it. `unkept`: a text typed in it was refused.
+fn signs<'a>(file: &File, unkept: bool, words: &'a FileWords, look: &Look) -> Vec<(Icon, &'a str, Color32)> {
     let mut out = Vec::new();
+    if unkept {
+        out.push((Icon::Warning, words.unkept.as_str(), look.bad));
+    }
     if file.unread.is_some() {
         out.push((Icon::Warning, words.unread.as_str(), look.warn));
     } else if file.locked.is_some() {
@@ -245,14 +229,12 @@ impl FeaturesPlace {
         self.included.mark = mark;
     }
 
-    /// Shows no file any more. What was typed is kept.
+    /// Shows no file any more. The document gets what was typed.
     pub(super) fn leave_file(&mut self, cx: &mut PlaceCx<'_>) {
         self.included.mark = None;
         self.included.open = None;
         let slot = cx.slot;
-        if let Some(typed) = cx.old_window().view.typed_files.remove(&slot) {
-            cx.edit(typed.command());
-        }
+        cx.old_window().view.typed_files.leave(slot);
     }
 
     /// The group of the included files. Returns whether it has a row.
@@ -278,7 +260,7 @@ impl FeaturesPlace {
         }
         let look = Look::of(ui);
         let file = &listed.file;
-        let signs = signs(file, words, look);
+        let signs = signs(file, listed.unkept, words, look);
         let name = said(file, &signs);
         let on = self.included.open.as_ref() == Some(&file.name);
         let response = press_on(ui, rect, ui.scope_id().with(("included", &file.name)), &name, true, on);
@@ -328,46 +310,67 @@ impl FeaturesPlace {
         if !folder.is_empty() {
             x = say(ui, pos2(x, y), Align2::LEFT_CENTER, folder, font(size::SMALL), look.quiet).right() + gap::S;
         }
-        for (icon, says, colour) in signs(file, &file_words, look) {
+        let slot = cx.slot;
+        let texts = &cx.old_window().view.typed_files;
+        let typed = texts.get(slot, document, &file.name);
+        let refusal = typed.and_then(FileText::refusal).map(str::to_string);
+        for (icon, says, colour) in signs(file, refusal.is_some(), &file_words, look) {
             x = kit::mark(ui, pos2(x + gap::S, y), icon, says, colour).right();
         }
-        let below = Rect::from_min_max(pos2(inside.left(), inside.top() + HEAD), inside.max);
-        if let Some(why) = &file.unread {
+        let mut below = Rect::from_min_max(pos2(inside.left(), inside.top() + HEAD), inside.max);
+        let pane = &mut listed.pane;
+        // The field goes on from a text that was refused, which stands in it until it is taken or thrown away.
+        let code = typed.and_then(FileText::base).unwrap_or(&file.code);
+        if pane.code != code {
+            pane.code = code.to_string();
+        }
+        pane.draft = typed.and_then(FileText::draft).map(str::to_string);
+        pane.automatic = file.locked.is_some() && typed.is_none();
+        (pane.document, pane.thrown) = (document, texts.thrown);
+        let known = pane.compiled && typed.is_none();
+        if let Some(why) = &refusal {
+            let row = Rect::from_min_max(below.min, pos2(below.right(), below.top() + REFUSED));
+            let discards = kit::part(ui, row, "why a text is not kept", Layout::right_to_left(egui::Align::Center), |ui| {
+                let discards = kit::button(ui, file_words.discard.as_str(), false, true).clicked();
+                let end = ui.cursor().right();
+                lay_line(ui, row.left_center(), why, font(size::SMALL), look.bad, end - row.left() - gap::S);
+                discards
+            });
+            if discards {
+                cx.old_window().view.typed_files.throw(document, &file.name);
+                ui.ctx().request_repaint();
+                return true;
+            }
+            below.min.y = row.bottom();
+        } else if let Some(why) = &file.unread {
             kit::part(ui, below, "why a file is not read", Layout::top_down(egui::Align::Min), |ui| paragraph(ui, why, look.warn));
             return true;
         }
 
-        let pane = &mut listed.pane;
-        let slot = cx.slot;
-        pane.draft = cx.old_window().view.typed_files.get(&slot).map(|typed| typed.code.clone());
         // Those of the text before one typed say nothing about the text now.
-        let known = pane.compiled && pane.draft.is_none();
         let problems: Vec<&DiagnosticModel> = pane.diagnostics.iter().filter(|_| known).take(PROBLEMS).collect();
         let under = problems.len() as f32 * PROBLEM;
         let editor = Rect::from_min_max(below.min, pos2(below.right(), (below.bottom() - under).max(below.top() + 40.0)));
         let out = kit::part(ui, editor, "code of a file", Layout::top_down(egui::Align::Min), |ui| {
-            let room = Room { top: ui.cursor().min.y, height: editor.height(), under: 0.0, mark: *mark, locked: file.locked.is_some() };
+            // The mark is a place in the document's text.
+            let mark = mark.filter(|_| refusal.is_none());
+            let room = Room { top: ui.cursor().min.y, height: editor.height(), under: 0.0, mark, locked: file.locked.is_some() };
             code_editor::view(ui, pane, room)
         });
         problem_lines(ui, &problems, editor.left_bottom(), editor.width(), words);
-        // It goes on from the text the last one began from, unless the document has that one by now.
-        let next = |code: String, before: Option<Typed>| {
-            let version = before.filter(|typed| typed.code != *file.code).map_or_else(|| file.version(), |typed| typed.version);
-            Typed { document, file: file.name.clone(), code, version }
-        };
         for msg in out.sent {
-            let typed_files = &mut cx.old_window().view.typed_files;
+            let texts = &mut cx.old_window().view.typed_files;
             match msg {
                 Msg::View(ViewMsg::FeatureDraft(Some(typed))) => {
-                    let typed = next(typed.code, typed_files.remove(&slot));
-                    typed_files.insert(slot, typed);
+                    texts.typed(slot, document, file, typed.code, false);
                     *mark = None;
                 }
-                Msg::View(ViewMsg::FeatureDraft(None)) => drop(typed_files.remove(&slot)),
+                Msg::View(ViewMsg::FeatureDraft(None)) => texts.untyped(slot, document, &file.name),
                 Msg::Run(command) if command.id == "font.features.setCode" => {
                     if let Some(code) = command.params.get("code").and_then(serde_json::Value::as_str) {
-                        let typed = next(code.to_string(), typed_files.remove(&slot));
-                        cx.edit(typed.command());
+                        texts.typed(slot, document, file, code.to_string(), true);
+                        // The document takes it before the next frame.
+                        ui.ctx().request_repaint();
                     }
                 }
                 // Names to complete, the find bar and previews of names are those of entries.

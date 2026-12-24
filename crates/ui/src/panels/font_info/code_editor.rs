@@ -18,7 +18,9 @@
 //! matches the code as typed, and Tab, Return or a click puts the picked name in (`fontInfo.features.autocomplete`).
 //!
 //! The code as typed goes to the app while it differs from the stored code (`ViewMsg::FeatureDraft`), which checks it
-//! after a pause with `font.features.check` (`crate::shell::feature_work`) without storing it.
+//! after a pause with `font.features.check` (`crate::shell::feature_work`) without storing it. A save or a close while one
+//! types takes it from there (`crate::app::typed`). It belongs to its document and entry: when the field comes to show
+//! another one, what is typed in it is not carried over.
 //!
 //! The code is coloured by the classes the feature parser's highlighter gives (`fontInfo.features.syntaxColouring`);
 //! the coloured runs are kept while the text, the underlined ranges and the colours stay the same.
@@ -55,7 +57,7 @@ use craft_ext::ui::text::{
     text_focused,
 };
 use egui::text::CCursor;
-use egui::{Align2, Color32, FontId, Galley, Rect, Response, Sense, Shape, Stroke, TextStyle, Ui, pos2, vec2};
+use egui::{Align2, Color32, FontId, Galley, Rect, Response, Sense, Shape, Stroke, TextStyle, Ui, ViewportId, pos2, vec2};
 use glyphcraft_engine::features::edit::{HighlightKind, highlight};
 use serde_json::{Value, json};
 
@@ -126,6 +128,17 @@ pub(super) fn lines_in(height: f32, line: f32) -> usize {
     (height / line.max(1.0)).floor().clamp(MIN_CODE_LINES, MAX_CODE_LINES) as usize
 }
 
+/// Where the frame is kept that last showed the field of `key`.
+fn shown_id(key: &EntryKey) -> egui::Id {
+    egui::Id::unique(("glyphcraftFeatureCode.shown", key.kind.name(), key.index, key.name.as_str()))
+}
+
+/// Whether the field of `key` showed and does not any more: what is typed in it can't be committed there.
+pub fn left(ctx: &egui::Context, key: &EntryKey) -> bool {
+    let shown = ctx.data(|d| d.get_temp::<u64>(shown_id(key)));
+    shown.is_some_and(|frame| ctx.cumulative_frame_nr_for(ViewportId::ROOT) > frame.saturating_add(2))
+}
+
 /// The code field in its box, `height` points tall, with its gutter.
 fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32, Room { mark, locked, .. }: Room) -> CodeOut {
     let words = Env::of(ui).words::<CodeEditorWords>();
@@ -148,7 +161,10 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
         .sizing(Sizing::FillWidth)
         .limit(None)
         .enabled(!entry.automatic)
-        .id_salt(("glyphcraftFeatureCode", key.kind.name(), key.index, key.name.as_str()));
+        .id_salt(("glyphcraftFeatureCode", key.kind.name(), key.index, key.name.as_str()))
+        .edit_target((entry.document, entry.thrown));
+    let frame = ui.ctx().cumulative_frame_nr_for(ViewportId::ROOT);
+    ui.ctx().data_mut(|d| d.insert_temp(shown_id(key), frame));
     let completer =
         AsyncCompleter::kept(ui.ctx(), egui::Id::unique(("glyphcraftFeatureCode.complete", key.kind.name(), key.index, key.name.as_str())));
     if let Some(c) = &entry.completion {
@@ -231,10 +247,12 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
         }
         runs
     });
-    // A pass egui is going to discard paints no text to read the draft from.
-    let typed = if ui.ctx().will_discard() { entry.draft.clone() } else { typed.filter(|_| !entry.automatic) };
+    // A pass egui is going to discard paints no text to read the draft from, and code that became automatic while one
+    // typed says nothing about what was typed.
+    let typed = if ui.ctx().will_discard() || entry.automatic { entry.draft.clone() } else { typed };
     if typed != entry.draft {
-        sent.push(Msg::View(ViewMsg::FeatureDraft(typed.clone().map(|code| FeatureDraft { key: key.clone(), code }))));
+        let draft = |code: String| FeatureDraft { document: entry.document, key: key.clone(), code, was: entry.code.clone() };
+        sent.push(Msg::View(ViewMsg::FeatureDraft(typed.clone().map(draft))));
     }
     let shown = typed.as_deref().unwrap_or(&entry.code);
     if let Some(ask) = feature_previews::alt_clicked(ui, &out.response, shown, key) {
@@ -255,7 +273,7 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
         && !entry.automatic
         && *text != entry.code
     {
-        sent.push(Msg::run("font.features.setCode", key.with(&[("code", json!(text))])));
+        sent.push(Msg::run("font.features.setCode", key.with(&[("document", json!(entry.document)), ("code", json!(text))])));
     }
     // Without a layout of the field (its first pass) the open details stay as they are.
     if let Some(opener) = gutter(ui, &out.response, gutter_width, &number_font, listed, &words) {

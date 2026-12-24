@@ -45,6 +45,7 @@ pub mod suite;
 pub(crate) mod targets;
 pub mod timing;
 pub mod tooltips;
+pub mod typed;
 pub mod user_store;
 pub mod web_store;
 
@@ -139,8 +140,8 @@ pub struct ViewState {
     pub changed_on_disk: Option<crate::dialogs::changed_on_disk::Asked>,
     /// The questions asked before a save that leaves data out and before opening a font collection.
     pub file_questions: file_questions::FileQuestions,
-    /// The texts typed in included feature files and not given to their documents yet, by the slot they are typed in.
-    pub typed_files: egui::IdMap<crate::places::features::included::Typed>,
+    /// The texts typed in included feature files and not in their documents yet.
+    pub typed_files: typed::FileTexts,
     /// What the person's last export reported, and whether its window shows.
     pub export_results: export_results::ExportResults,
     /// What opening the documents reported, and whether the notice and the list show.
@@ -498,7 +499,7 @@ impl GlyphCraftApp {
     fn drain_with(&mut self, saves: fn(&mut GlyphCraftApp)) {
         // Before the messages: the click that closed the field may have changed what is edited.
         crate::canvas::anchor_editor::finish(self);
-        let mut failed = Vec::new();
+        let mut failed = typed::follow(self);
         for command in self.picks.poll(&self.host, &mut failed) {
             let command = crate::canvas::images::drop::picked(self, command);
             self.sent.push(GlyphCraftApp::route(command));
@@ -631,11 +632,24 @@ impl GlyphCraftApp {
                 {
                     return self.apply_now(install, false, origin);
                 }
+                if origin == Origin::Person
+                    && matches!(command.id.as_str(), "file.save" | "file.saveAs")
+                    && let Some(doc) = self.session.active().map(|doc| doc.id)
+                {
+                    // A command that has its answers already is not asked.
+                    if ask_files && command.params.get("strict").is_none_or(Value::is_null) {
+                        if typed::hold(self, &command, Some(doc)) {
+                            return Ok(json!({ "question": "typed" }));
+                        }
+                    } else {
+                        let unkept = typed::keep(self, Some(doc));
+                        if !unkept.is_empty() {
+                            return Err(typed::said(&unkept));
+                        }
+                    }
+                }
                 if ask_files && self.picks.ask(&self.host, &self.session, &command) {
                     return Ok(json!({ "picker": true }));
-                }
-                if origin == Origin::Person && matches!(command.id.as_str(), "file.save" | "file.saveAs") {
-                    crate::places::features::included::keep_typed(self);
                 }
                 if ask_files
                     && origin == Origin::Person
@@ -685,6 +699,9 @@ impl GlyphCraftApp {
                     }
                 };
                 crate::shell::switches::mirror(self);
+                if command.id == "font.features.setCode" {
+                    typed::settled(self);
+                }
                 let reply = match command.id.as_str() {
                     "view.getDisplayOptions" => crate::shell::getters::display_options(self, reply),
                     "tabs.list" => crate::shell::getters::tabs(self),
@@ -944,7 +961,7 @@ impl GlyphCraftApp {
             ViewMsg::TextPreviewArea(area) => self.view.text_preview.area = area,
             ViewMsg::SidebarMenu(path) => self.view.sidebar.menu_row = path,
             ViewMsg::FeatureCompletion(ask) => self.view.font_info.features.completion = ask,
-            ViewMsg::FeatureDraft(draft) => self.view.font_info.features.draft = draft,
+            ViewMsg::FeatureDraft(draft) => typed::drafted(self, draft),
             ViewMsg::FeatureCaretPlaced => self.view.font_info.features.caret = None,
             ViewMsg::FeatureJumped => self.view.font_info.features.jump = None,
             ViewMsg::FeatureFilter(filter) => self.view.font_info.features.filter = filter,

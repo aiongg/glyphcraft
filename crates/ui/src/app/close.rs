@@ -7,6 +7,9 @@
 //! save stop there and keep everything open. Work changed while the question is open (by the control channel) is
 //! asked about before the window closes.
 //!
+//! What is typed and not in its document yet goes there first; when that can't be, a question about it comes before this one
+//! (`app/typed.rs`).
+//!
 //! What the person fires in the window (a menu item, a shortcut) opens the question ([`fired`]). Run as commands,
 //! `app.quit` and `file.close` refuse unsaved work unless `discard` is true. `window.closePrompt` reports and answers
 //! the question, so the control channel can drive it. `dialogs/unsaved.rs` shows it.
@@ -164,7 +167,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 /// A command the person fired from a menu item or shortcut: `app.quit` or `file.close` with unsaved work to ask
-/// about opens the question and returns true. Any other command, nothing unsaved or `discard: true` returns false
+/// about, or typed text that can't be kept, opens a question and returns true. Any other command, nothing unsaved or `discard: true` returns false
 /// and runs as given.
 pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     if command.params.get("discard").and_then(Value::as_bool) == Some(true) {
@@ -172,7 +175,10 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     }
     if matches!(command.id.as_str(), "app.quit" | "file.close") {
         super::saving::finish(app);
-        crate::places::features::included::keep_typed(app);
+        let of = app.session.active().map(|doc| doc.id).filter(|_| command.id == "file.close");
+        if super::typed::hold(app, command, of) {
+            return true;
+        }
     }
     match command.id.as_str() {
         "app.quit" => {
@@ -200,7 +206,10 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
 /// about each document.
 pub fn close_requested(app: &mut GlyphCraftApp) -> CloseDecision {
     super::saving::finish(app);
-    crate::places::features::included::keep_typed(app);
+    if super::typed::hold(app, &CommandRef::new("app.quit"), None) {
+        app.closing.keep_window();
+        return CloseDecision::Hold;
+    }
     let prompt = &app.closing;
     // Once every document is answered, only work changed since is asked about.
     let left: Vec<Item> = unsaved(&app.session).into_iter().filter(|i| !(prompt.approved && prompt.discarded.contains(i))).collect();

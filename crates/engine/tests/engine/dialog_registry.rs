@@ -142,6 +142,8 @@ const WINDOW_DIALOGS: &[(&str, Answer)] = &[
     // The address is the host's to give: the page it serves is this query's.
     ("tt/preview_address.rs", Query("hint.tt.renderPreview")),
     ("tt/zones.rs", Query("hint.tt.zonesList")),
+    // The typed text is the window's own; why a file can't take it is this query's.
+    ("typed_question.rs", Query("font.features.includedFiles")),
     ("settings_rows.rs", Query("settings.schema")),
     ("unsaved.rs", Query("app.closePlan")),
     ("word_lists.rs", Query("settings.listWordLists")),

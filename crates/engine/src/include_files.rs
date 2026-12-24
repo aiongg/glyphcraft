@@ -261,6 +261,17 @@ pub struct File {
 }
 
 impl File {
+    /// Stands for the file `name`, which the code included when a text was typed in it, and does not any more.
+    pub fn gone(name: String) -> File {
+        let why = || Some("the feature code does not include it any more".to_string());
+        File { name, path: None, code: Arc::from(""), stored: Arc::from(""), changed: false, conflict: false, locked: why(), unread: why() }
+    }
+
+    /// Why its text can't be changed.
+    pub fn refusal(&self) -> Option<&str> {
+        self.unread.as_deref().or(self.locked.as_deref())
+    }
+
     /// Tells this text from a later one, for `version` of `font.features.setIncluded`.
     pub fn version(&self) -> String {
         format!("{:016x}", version(self.stored.as_bytes()))
@@ -442,7 +453,7 @@ fn set_active(s: &mut Session, p: &Params) -> Result<Value> {
     }
     let file = named(s, p, p.str("include")?)?;
     let refuse = |why: &str| p.bad(format!("`{}` cannot be changed: {why}", file.name));
-    if let Some(why) = file.unread.as_ref().or(file.locked.as_ref()) {
+    if let Some(why) = file.refusal() {
         return Err(refuse(why));
     }
     let Some(path) = file.path.clone() else { return Err(refuse("it was not read")) };

@@ -6,6 +6,8 @@
 //!   another folder takes the included files along and asks only about those that stay, and those whose place there a
 //!   different file has. The question comes first, and its answer goes into the command as `includedFiles`; a command that
 //!   gives that, or `strict`, is not asked.
+//! - Save, Save As, Close and Quit, when a text one typed can't go into its document (`app/typed.rs`): Go On Without It, which
+//!   throws the texts away and runs the command, or Cancel. It names each with the reason.
 //! - Save, Save As and Export UFO, when the format cannot hold part of the document that its file does not already
 //!   leave out (the `fresh` entries of `file.lossReport`): Save Anyway or Cancel, and for a UFO format whether smart
 //!   components are drawn as outlines. Nothing is written before the answer. A command that gives `strict` has its
@@ -15,8 +17,8 @@
 //!
 //! Only what the person does in the window asks ([`ask`]). A request that names the command (`engine.execute`, MCP)
 //! runs as given: its reply lists the `losses`, and a collection without `face` is an error. `window.fileQuestion`
-//! answers the question, and `ui.inspect` reports it. `dialogs/loss_question.rs`, `dialogs/collection_members.rs` and
-//! `dialogs/include_question.rs` show it. Questions wait in order; the first one shows.
+//! answers the question, and `ui.inspect` reports it. `dialogs/loss_question.rs`, `dialogs/collection_members.rs`,
+//! `dialogs/include_question.rs` and `dialogs/typed_question.rs` show it. Questions wait in order; the first one shows.
 
 use std::path::Path;
 
@@ -25,6 +27,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::include_files::Waiting;
 use serde_json::{Map, Value, json};
 
+use super::typed::Unkept;
 use super::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::params;
@@ -110,8 +113,24 @@ pub struct IncludesQuestion {
     pub files: Vec<Waiting>,
 }
 
+/// The question before a save or a close that typed text can't go along with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TypedQuestion {
+    command: CommandRef,
+    /// The document that is saved or closed; `None`: every one.
+    doc: Option<u64>,
+    pub texts: Vec<Unkept>,
+}
+
+impl TypedQuestion {
+    fn saves(&self) -> bool {
+        matches!(self.command.id.as_str(), "file.save" | "file.saveAs")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Question {
+    Typed(TypedQuestion),
     Includes(IncludesQuestion),
     Losses(LossQuestion),
     Members(MembersQuestion),
@@ -133,6 +152,7 @@ impl FileQuestions {
     /// Whether a save of document `doc` waits for its answer.
     pub fn saving(&self, doc: u64) -> bool {
         self.waiting.iter().any(|(_, q)| match q {
+            Question::Typed(t) => t.doc == Some(doc) && t.saves(),
             Question::Includes(i) => i.doc == doc,
             Question::Losses(l) => l.doc == doc && !l.export(),
             Question::Members(_) => false,
@@ -148,11 +168,23 @@ impl FileQuestions {
     pub fn prune(&mut self, session: &Session) {
         let open = |doc: u64| session.documents().iter().any(|d| d.id == doc);
         self.waiting.retain(|(_, q)| match q {
+            Question::Typed(t) => t.doc.is_none_or(open),
             Question::Includes(i) => open(i.doc),
             Question::Losses(l) => open(l.doc),
             Question::Members(_) => true,
         });
     }
+}
+
+/// Asks about `texts`, which their documents refused before the person's `command` on the document `doc`, or on every one.
+/// It takes the place of an earlier question of this kind.
+pub(super) fn ask_typed(app: &mut GlyphCraftApp, command: &CommandRef, doc: Option<u64>, texts: Vec<Unkept>) {
+    let questions = &mut app.view.file_questions;
+    questions.waiting.retain(|(_, q)| !matches!(q, Question::Typed(_)));
+    if questions.waiting.len() < MAX_WAITING {
+        questions.push(Question::Typed(TypedQuestion { command: command.clone(), doc, texts }));
+    }
+    app.view_changed();
 }
 
 /// The question the person's `command` asks, kept for its answer; `None` runs the command as given.
@@ -318,12 +350,14 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     app.view_changed();
     if !proceed {
         app.status = match question {
-            Question::Includes(_) | Question::Losses(_) => "Nothing was written.".into(),
+            Question::Typed(q) if !q.saves() => "Nothing was closed.".into(),
+            Question::Typed(_) | Question::Includes(_) | Question::Losses(_) => "Nothing was written.".into(),
             Question::Members(q) => format!("{} was not opened.", q.file),
         };
         return Ok(());
     }
     match question {
+        Question::Typed(q) => go_on(app, q),
         Question::Includes(q) => save_includes(app, &q, font_only),
         Question::Losses(q) => save(app, q, smart),
         Question::Members(q) => open_members(app, &q, &faces),
@@ -333,6 +367,21 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 /// The command's parameters as a map.
 fn params_of(command: &CommandRef) -> Map<String, Value> {
     command.params.as_object().cloned().unwrap_or_default()
+}
+
+/// Go On Without It: the texts are gone, and the command runs as it was fired, on the document it was fired for.
+fn go_on(app: &mut GlyphCraftApp, q: TypedQuestion) -> Result<(), String> {
+    super::typed::throw(app, &q.texts);
+    // It says that nothing was done.
+    app.status.clear();
+    app.status_failed = false;
+    if let Some(doc) = q.doc {
+        super::close::activate(app, doc)?;
+    }
+    if super::close::fired(app, &q.command) {
+        return Ok(());
+    }
+    app.apply_msg(GlyphCraftApp::route(q.command))
 }
 
 /// Write or Font Only: the command as it came, with the answer, on the document it was asked about. It may ask what else
@@ -390,6 +439,11 @@ pub fn state(app: &GlyphCraftApp) -> Value {
     let waiting = app.view.file_questions.waiting.len();
     match app.view.file_questions.first() {
         None => json!({ "open": false, "kind": null, "waiting": waiting }),
+        Some((_, Question::Typed(q))) => {
+            let title = q.doc.and_then(|id| app.session.documents().iter().find(|d| d.id == id)).map(|d| d.title.clone());
+            let texts: Vec<Value> = q.texts.iter().map(|t| json!({ "name": t.name, "why": t.why })).collect();
+            json!({ "open": true, "kind": "typed", "command": q.command.id, "document": title, "texts": texts, "waiting": waiting })
+        }
         Some((_, Question::Includes(q))) => {
             let includes: Vec<Value> = q.files.iter().map(Waiting::json).collect();
             json!({
