@@ -3,7 +3,8 @@
 //!
 //! An export the person ran keeps its errors, skipped fonts, warnings and files here. The window
 //! (`dialogs/export_results.rs`) opens when there is anything but files; an export that only wrote files says how many
-//! and in which folder in the status line. An export a request names (`engine.execute`, MCP) opens nothing: its reply or error says it all.
+//! and in which folder in the status line, and one that was stopped how many problems the window lists. An export a
+//! request names (`engine.execute`, MCP) opens nothing: its reply or error says it all.
 
 use std::path::PathBuf;
 
@@ -55,6 +56,10 @@ craft::ui::words! {
         warnings: "glyphcraftExportStatus.warnings" = "warnings";
         /// The folder follows.
         into: "glyphcraftExportStatus.into" = "in";
+        /// The number of problems follows.
+        stopped: "glyphcraftExportStatus.stopped" = "nothing was written. Export Results lists";
+        problem: "glyphcraftExportStatus.problem" = "problem";
+        problems: "glyphcraftExportStatus.problems" = "problems";
     }
 }
 
@@ -335,16 +340,25 @@ fn items_skipped(v: &Value, depth: usize) -> usize {
     items(v, "documents").chain(items(v, "profiles")).map(|part| items_skipped(part, depth.saturating_add(1))).fold(here, usize::saturating_add)
 }
 
-/// After the person's run of `id` failed: lists what stopped an export, when its error lists anything. Returns whether
-/// the window has it.
-pub fn after_error(app: &mut GlyphCraftApp, id: &str, error: &EngineError) -> bool {
-    let Some(data) = error.data().filter(|_| EXPORTS.contains(&id)) else { return false };
+/// After the person's run of `id` failed: lists what stopped an export, when its error lists anything. Returns what the
+/// status line says then: how many problems the window has.
+pub fn after_error(app: &mut GlyphCraftApp, id: &str, error: &EngineError) -> Option<String> {
+    let data = error.data().filter(|_| EXPORTS.contains(&id))?;
     let rows = rows(app, id, data);
     if rows.is_empty() {
-        return false;
+        return None;
     }
+    let listed = rows.iter().filter(|r| r.group == Group::Error).count();
+    // The error names only so many.
+    let more = data.get("more").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
+    let words = ExportStatusWords::english();
+    let said = match listed.saturating_add(more) {
+        0 => error.to_string(),
+        1 => format!("{} 1 {}", words.stopped.as_str(), words.problem.as_str()),
+        count => format!("{} {count} {}", words.stopped.as_str(), words.problems.as_str()),
+    };
     keep(app, id, rows);
-    true
+    Some(said)
 }
 
 /// Where character `column` of line `line` (both from 1) is in `code`, in characters.

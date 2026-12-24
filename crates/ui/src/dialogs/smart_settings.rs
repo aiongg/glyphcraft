@@ -18,9 +18,10 @@ use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::Row;
-use craft::ui::patterns::form_dialogs::FormDialog;
+use craft::ui::patterns::form_dialogs::{FormButtons, FormDialog};
 use craft::ui::pickers::Select;
 use craft::ui::runtime::env::Env;
+use craft::ui::runtime::focus::Initial;
 use craft::ui::text::TextField;
 use egui::Ui;
 use glyphcraft_engine::model::{Font, Glyph, Layer, LayerSide, MAX_PART_PROPERTIES};
@@ -150,6 +151,12 @@ struct SmartGlyphDialog {
     open: bool,
 }
 
+/// Where the keyboard goes as a dialog with Close alone opens; `controls`: it holds something besides text. craft gives
+/// it to no button by itself, and without it Escape would not reach the dialog.
+fn first_focus(controls: bool) -> Initial {
+    if controls { Initial::FirstField } else { Initial::First }
+}
+
 impl StackDialog for SmartGlyphDialog {
     type Result = ();
 
@@ -168,7 +175,9 @@ impl StackDialog for SmartGlyphDialog {
         let out = FormDialog::new(title, Bind::bound(&mut held))
             .shaped(windows::form(ui, "smartGlyph"))
             .opened(Bind::bound(open))
-            .ok_label(words.close.clone())
+            .buttons(FormButtons::Close)
+            .cancel_label(words.close.clone())
+            .initial_focus(first_focus(data.exists))
             .show(ui, |ui, _, _| {
                 if !data.exists {
                     Text::new(words.missing.clone()).shade(Shade::Muted).show(ui);
@@ -275,7 +284,9 @@ impl StackDialog for SmartComponentDialog {
         let out = FormDialog::new(words.component_title.clone(), Bind::bound(&mut held))
             .shaped(windows::form(ui, "smartComponent"))
             .opened(Bind::bound(open))
-            .ok_label(words.close.clone())
+            .buttons(FormButtons::Close)
+            .cancel_label(words.close.clone())
+            .initial_focus(first_focus(!model.rows.is_empty()))
             .show(ui, |ui, _, _| {
                 controls(ui, model, outbox);
                 true

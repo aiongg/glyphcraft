@@ -692,9 +692,7 @@ impl GlyphCraftApp {
                         if first_name.is_some() {
                             first_name::give_back(&mut self.session);
                         }
-                        if origin == Origin::Person {
-                            export_results::after_error(self, &command.id, &e);
-                        }
+                        let listed = if origin == Origin::Person { export_results::after_error(self, &command.id, &e) } else { None };
                         let error = e.to_string();
                         self.refuse_draft(&error);
                         crate::shell::start::after_error(self, &command.id, &error);
@@ -704,7 +702,7 @@ impl GlyphCraftApp {
                             // The question says it all.
                             return Ok(json!({ "question": "changedOnDisk" }));
                         }
-                        return Err(error);
+                        return Err(listed.unwrap_or(error));
                     }
                 };
                 if in_places && let (Some(began), Some(name)) = (began, names::said(&command.id, &params)) {
