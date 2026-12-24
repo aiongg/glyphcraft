@@ -235,7 +235,7 @@ impl Known {
     }
 
     /// The marks that sit at the place `at` of `glyph`, each moved so that its own place lies at the origin. Of a mark
-    /// and its form for capitals only the one for this letter is given.
+    /// and its form for capitals only the one for this letter is given, and no accent that stands alone.
     pub fn sitting(&self, weight: &Weight, glyph: &str, at: &str) -> Vec<Put> {
         let listed = listed_marks(&self.data, glyph);
         let mark = self.order.entry(glyph).is_some_and(|e| e.kind == Kind::Mark);
@@ -244,7 +244,7 @@ impl Known {
         let here: Vec<Put> = self
             .marks
             .iter()
-            .filter(|m| &***m != glyph && goes(m) && listed.as_ref().is_none_or(|l| l.iter().any(|n| **n == ***m)))
+            .filter(|m| &***m != glyph && self.typed_after(m) && goes(m) && listed.as_ref().is_none_or(|l| l.iter().any(|n| **n == ***m)))
             .filter_map(|m| partner(&self.spots(weight, m), at).map(|s| Put::new(m, -s.x, -s.y)))
             .collect();
         let upper = self.order.entry(glyph).is_some_and(|e| e.kind.plain() == Kind::Upper);
@@ -340,6 +340,12 @@ impl Known {
     pub fn combines(&self, mark: &str) -> bool {
         let code = self.order.entry(mark).and_then(|e| e.code);
         code.is_none_or(|c| matches!(self.data.general_category(c), GeneralCategory::Mn | GeneralCategory::Mc | GeneralCategory::Me))
+    }
+
+    /// The mark to show a letter with, out of `marks`: the first that combines with it, else the first one types after a
+    /// letter. `None` when all are accents that stand alone, which have the same anchors but which no letter wears.
+    pub fn shown_with<'m>(&self, marks: impl Iterator<Item = &'m Arc<str>>) -> Option<&'m Arc<str>> {
+        marks.filter(|m| self.typed_after(m)).min_by_key(|m| !self.combines(m))
     }
 
     /// Why the mark `mark` does not sit on `letter`: the glyph that lacks a place, and which. `None` when both have one.

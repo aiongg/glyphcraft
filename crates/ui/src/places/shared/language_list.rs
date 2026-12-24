@@ -135,7 +135,9 @@ impl Listing {
         let top = order.len();
 
         let mut rest: Vec<usize> = (0..all.len()).filter(|at| !seen.contains(at)).collect();
-        rest.sort_by_cached_key(|at| all.get(*at).map(|l| (!written(l), folded(&l.name), l.id.clone())));
+        // `'Auhelawa` stands at A.
+        let name = |l: &Entry| folded(l.name.trim_start_matches(|c: char| !c.is_alphanumeric()));
+        rest.sort_by_cached_key(|at| all.get(*at).map(|l| (!written(l), name(l), l.id.clone())));
         order.extend(rest);
         Listing { order, top, keys, all }
     }

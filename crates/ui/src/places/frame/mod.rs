@@ -645,6 +645,7 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let Some(mut places) = app.places.take() else { return };
     let begun = timing::clock();
     timing::time("read", || places.read(app));
+    timing::time("renew", || places.store.renew(&mut app.session));
     places.deliver(app);
     places.listen(app);
     places.ink.begin();
@@ -894,7 +895,9 @@ fn key_line(ui: &mut Ui, line: Rect, places: &mut Places, app: &mut GlyphCraftAp
     if places.active().place != super::start::DEF.id {
         hints.push(Hint::new("\\", words.key_panes.as_str()));
     }
-    if places.active().place != super::glyphs::DEF.id && places.doc.is_some() {
+    // Where Escape has work in the place itself, the place says so.
+    let taken = hints.iter().any(|h| h.keys == "Esc");
+    if !taken && places.active().place != super::glyphs::DEF.id && places.doc.is_some() {
         let back = places.back().map(|d| words.key_back.as_str().replace("{place}", &(d.title)(ui)));
         hints.push(Hint::new("Esc", back.unwrap_or_else(|| words.key_all.as_str().to_string())));
     }

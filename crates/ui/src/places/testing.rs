@@ -173,12 +173,13 @@ pub fn kept(t: &TestApp, name: &str) -> Value {
 }
 
 /// Where the first element whose name starts with `name` stands, else the first line of text that does, which has its
-/// words as its value; `None` when there is none.
+/// words as its value; `None` when there is none. What a field holds does not count.
 pub fn found(t: &mut TestApp, name: &str) -> Option<Rect> {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let all = all["elements"].as_array().unwrap();
-    let by = |key: &str| all.iter().find(|e| e[key].as_str().is_some_and(|n| n.starts_with(name)));
-    let rect = by("label").or_else(|| by("value"))?["rect"].clone();
+    let starts = |e: &Value, key: &str| e[key].as_str().is_some_and(|n| n.starts_with(name));
+    let named = all.iter().find(|e| starts(e, "label"));
+    let rect = named.or_else(|| all.iter().find(|e| e["role"] == "label" && starts(e, "value")))?["rect"].clone();
     let at = |i: usize| rect[i].as_f64().map(|v| v as f32);
     Some(Rect::from_min_max(pos2(at(0)?, at(1)?), pos2(at(2)?, at(3)?)))
 }

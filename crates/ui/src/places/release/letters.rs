@@ -201,7 +201,7 @@ impl Letters {
                     let language = match row {
                         Row::Language(at) => sorted.nearly.get(at).and_then(|i| languages.nearly.get(*i)),
                         Row::More(count) => {
-                            self.nearly.more(ui, *count);
+                            ui.push_id("nearly", |ui| self.nearly.more(ui, *count));
                             None
                         }
                         Row::LeftOut(_) => None,
@@ -241,7 +241,7 @@ impl Letters {
                     Row::Language(at) => names.extend(sorted.list.all.get(*at).map(|l| l.name.as_str())),
                     Row::More(count) => {
                         parts::lines(ui, &std::mem::take(&mut names).join(", "), font(size::TEXT), look.text);
-                        self.writes.more(ui, *count);
+                        ui.push_id("writes", |ui| self.writes.more(ui, *count));
                     }
                     Row::LeftOut(_) => {}
                 }

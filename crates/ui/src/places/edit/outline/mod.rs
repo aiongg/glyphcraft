@@ -16,8 +16,14 @@ use crate::app::catalog::SELECT_TOOL;
 use crate::places::draw::{Draw, select_tool, selects};
 use crate::places::kit::{Hint, Icon};
 use crate::places::shared::store::View;
+use crate::places::shared::weights::Weight;
 use crate::places::{Place, PlaceCx, Press};
-use crate::shell::view::ZOOM_RANGE;
+
+/// Letters can be drawn from this many points per em on the screen on: their points can still be told apart. Smaller
+/// ones stay filled, and a press comes near to them.
+const AIM: f64 = 40.0;
+/// How many passes today's canvas may take to show another letter.
+const WAIT: u8 = 8;
 
 pub const DEF: ToolDef = ToolDef {
     id: "outline",
@@ -28,7 +34,7 @@ pub const DEF: ToolDef = ToolDef {
         Button { id: "shapes", icon: Icon::Shapes, key: Key::O, name: |ui| Env::of(ui).words::<EditWords>().shapes.as_str().to_string() },
         Button { id: "measure", icon: Icon::Ruler, key: Key::R, name: |ui| Env::of(ui).words::<EditWords>().measure.as_str().to_string() },
     ],
-    make: || Box::new(Outline { draw: Draw::lent(), button: None, seen: None, ready: false }),
+    make: || Box::new(Outline { draw: Draw::lent(), button: None, seen: None, ready: false, waits: 0 }),
 };
 
 /// The drawing tools.
@@ -40,6 +46,8 @@ struct Outline {
     seen: Option<&'static str>,
     /// The canvas shows the held letter in this pass.
     ready: bool,
+    /// The passes that went by since today's canvas was asked for the held letter.
+    waits: u8,
 }
 
 /// The button that stands for a tool of today's canvas.
@@ -54,22 +62,46 @@ fn button_of(tool: &str) -> Option<&'static str> {
     }
 }
 
+/// Whether the held letter has a drawing at the weight one holds. A font may leave a letter out of a weight it draws; then
+/// the nearest weight that has it is held, one pass later.
+fn is_drawn(ui: &Ui, cx: &mut PlaceCx<'_>) -> bool {
+    let doc = Rc::clone(&cx.view.doc);
+    let Some(glyph) = doc.font.glyph(&cx.focus.glyph) else { return false };
+    let Some(held) = doc.weights.get(cx.focus.weight) else { return false };
+    let has = |weight: &Weight| weight.drawn.as_deref().is_some_and(|id| glyph.layer(id).is_some());
+    if has(held) {
+        return true;
+    }
+    let far = |weight: &Weight| (weight.along - held.along).abs();
+    let near = doc.weights.iter().enumerate().filter(|(_, weight)| has(weight)).min_by(|a, b| far(a.1).total_cmp(&far(b.1)));
+    if let Some((weight, _)) = near {
+        cx.hold_weight(weight);
+        ui.ctx().request_repaint();
+    }
+    false
+}
+
 impl Outline {
-    /// Points today's canvas at the held letter. `true` when it can be drawn where it stands in this pass.
+    /// Points today's canvas at the held letter. `true` when it can be drawn where it stands in this pass. What says no for
+    /// longer than a pass: a character the font lacks, a letter no weight has a drawing of, and one too small to aim at.
     fn point(&mut self, ui: &Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) -> bool {
         let Some((line, letter)) = canvas.held() else { return false };
         if letter.missing.is_some() || *cx.focus.glyph != *letter.name || line.view.weight != cx.focus.weight {
             return false;
         }
+        let weight = cx.focus.weight;
         if !self.draw.point_at_held(ui, cx) {
+            if cx.focus.weight != weight {
+                ui.ctx().request_repaint();
+            }
             return false;
         }
-        // Letters smaller or larger than today's canvas zooms stay filled.
-        if !ZOOM_RANGE.contains(&(line.scale * canvas.eye.zoom)) {
+        if !is_drawn(ui, cx) || canvas.points(line) < AIM {
             return false;
         }
         let shows = cx.old_window().models.canvas.glyph.as_ref().is_some_and(|g| g.name == *letter.name);
-        if !shows {
+        self.waits = if shows { 0 } else { self.waits.saturating_add(1) };
+        if !shows && self.waits <= WAIT {
             ui.ctx().request_repaint();
         }
         shows
@@ -110,7 +142,7 @@ impl Tool for Outline {
 
     fn leave(&mut self, _: &mut Canvas, _: &mut PlaceCx<'_>) {
         Place::settle(&mut self.draw);
-        (self.button, self.seen, self.ready) = (None, None, false);
+        (self.button, self.seen, self.ready, self.waits) = (None, None, false, 0);
     }
 
     fn button(&self) -> Option<&'static str> {
@@ -127,12 +159,15 @@ impl Tool for Outline {
         self.ready = self.point(ui, canvas, cx);
     }
 
-    /// Only while the canvas does not draw: a press holds the letter.
+    /// Only while the canvas does not draw: a press holds the letter, and comes near to one that is too small to draw.
     fn pointer(&mut self, _: &Ui, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if matches!(pointer.phase, Phase::Click | Phase::Double)
             && let Some(hit) = &pointer.hit
         {
             self.hold(hit, canvas, cx);
+            if spot_at(hit, canvas).is_some() && canvas.held().is_some_and(|(line, _)| canvas.points(line) < AIM) {
+                canvas.approach();
+            }
         }
     }
 

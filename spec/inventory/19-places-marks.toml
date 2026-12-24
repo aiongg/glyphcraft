@@ -37,7 +37,7 @@ status = "inferred"
 id = "places.marks.table"
 area = "ui-chrome"
 milestone = "M5"
-summary = "The marks stand in a table with their forms: normal, for capitals, narrow, other forms, stacked. Signs that do not combine with a letter come last. The pane says which letters are built with one, opens it in Draw or on a letter it sits on, starts a missing form from the normal one, and makes one drawing of two marks."
+summary = "The marks stand in a table with their forms: normal, for capitals, narrow, other forms, stacked. Signs that do not combine with a letter come last. The pane says which letters are built with one, opens it in Draw or on a letter it sits on, starts a missing form from the normal one, and makes one drawing of two marks. An accent that stands alone, such as the spacing grave, is opened in Draw only and stacks with its like."
 ref = "docs/ui-places.md"
 status = "inferred"
 
