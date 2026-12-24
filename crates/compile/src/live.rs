@@ -335,8 +335,11 @@ impl LiveBase {
         let mut by_slot: BTreeMap<usize, Vec<(String, GeneratedRules)>> = BTreeMap::new();
         for (index, list) in rules {
             let class = whole.lookups.get(index).map(|l| l.class.clone()).unwrap_or_default();
-            if let Some(slot) = slot_of(index) {
-                by_slot.entry(slot).or_default().push((class, list));
+            match slot_of(index) {
+                Some(slot) => by_slot.entry(slot).or_default().push((class, list)),
+                // The base wrote no lookup for them.
+                None if has_rules(&list) => return Ok(None),
+                None => {}
             }
         }
         let advances = order_ids.iter().zip(&glyphs).map(|(gid, g)| (*gid, crate::u16_of(g.width))).collect();

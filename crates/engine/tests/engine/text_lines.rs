@@ -303,6 +303,35 @@ fn a_place_where_a_rule_swaps_glyphs_is_built() {
     assert_eq!(builds(&s), 2);
 }
 
+/// A font without feature code, kerning and marks has no layout tables: an edit takes no build, the first pair does.
+#[test]
+fn a_font_without_layout_tables_is_followed() {
+    let mut f = font();
+    f.kerning = Arc::default();
+    f.features = Arc::default();
+    let names: Vec<String> = f.glyphs.iter().map(|g| g.name.clone()).collect();
+    for name in names {
+        f.glyphs.get_mut(&name).unwrap().layers.iter_mut().for_each(|l| l.anchors.clear());
+    }
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    check(&mut s, "nothing");
+    s.edit("a side", |f| {
+        layer(&mut f.glyphs.get_mut("A").unwrap(), "thin").width += 37.0;
+        Ok(())
+    })
+    .unwrap();
+    check(&mut s, "nothing and a side");
+    assert_eq!(builds(&s), 1);
+    s.edit("the first pair", |f| {
+        kern(f, "A", "V", -20.0);
+        Ok(())
+    })
+    .unwrap();
+    check(&mut s, "the first pair");
+    assert_eq!(builds(&s), 2);
+}
+
 /// `U+200D` joins the letters beside it in a font without a glyph for it, in `text` as in `lines`.
 #[test]
 fn a_joiner_the_font_lacks_draws_nothing() {
