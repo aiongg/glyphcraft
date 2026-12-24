@@ -23,6 +23,7 @@ use glyphcraft_model::{Font, Glyph, Image, Layer, MAX_GLYPHS, MetricDef, MetricV
 use serde_json::json;
 
 use super::merged_layers::{leave_out_crowded, left_out};
+use super::style_links::{StyleLinks, is_name, with_warnings};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -585,21 +586,23 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
     let before = s.documents().get(to.index).map(|d| d.revision);
     let label = if from_left { "Use Left" } else { "Use Right" };
     let names = if from_left { ("left", "right") } else { ("right", "left") };
-    let warning = edit_document(s, to.index, label, |font| {
+    let warnings: Vec<String> = edit_document(s, to.index, label, |font| {
         let copy = Transfer { p: &p, source: &source, from: &from.master, to: &to.master, names };
         match category {
-            Category::FontInfo => copy.font_info(font, key).map(|()| None),
-            Category::MasterMetrics => copy.master_metric(font, key).map(|()| None),
-            Category::Glyph => copy.glyph(font, key),
-            Category::Kerning => copy.kerning(font, key, sides.clone()).map(|()| None),
+            Category::FontInfo => {
+                let field = key.split_once(':').map_or(key, |(_, name)| name);
+                let links = is_name(field).then(|| StyleLinks::of(font));
+                copy.font_info(font, key)?;
+                Ok(links.map(|links| links.follow(font, &[])).unwrap_or_default())
+            }
+            Category::MasterMetrics => copy.master_metric(font, key).map(|()| Vec::new()),
+            Category::Glyph => copy.glyph(font, key).map(|warning| warning.into_iter().collect()),
+            Category::Kerning => copy.kerning(font, key, sides.clone()).map(|()| Vec::new()),
         }
     })?;
     let changed = s.documents().get(to.index).map(|d| d.revision) != before;
-    let mut out = json!({ "changed": changed, "document": to.index, "master": to.master, "category": category.name(), "key": key });
-    if let (Some(warning), Some(o)) = (warning, out.as_object_mut()) {
-        o.insert("warnings".into(), json!([warning]));
-    }
-    Ok(out)
+    let out = json!({ "changed": changed, "document": to.index, "master": to.master, "category": category.name(), "key": key });
+    Ok(with_warnings(out, warnings))
 }
 
 /// One Use Left or Use Right: copies a row's value from `source`'s master `from` into the

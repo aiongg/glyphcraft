@@ -671,6 +671,17 @@ fn beside(font: &Font, master: &str) -> Option<String> {
     font.masters.iter().find(|m| m.id != master && places.together(&m.id, master)).map(|m| label(font, &m.id))
 }
 
+/// The label of the master that would stand where a copy of `original` does with the design value `value` on the axis
+/// `axis`.
+pub(super) fn beside_copy(font: &Font, original: &str, axis: usize, value: f64) -> Option<String> {
+    let mut moved = font.clone();
+    let axis_count = font.axes.len();
+    let master = Arc::make_mut(&mut moved.masters).iter_mut().find(|m| m.id == original)?;
+    master.location = (0..axis_count).map(|i| design_value(&master.location, i)).collect();
+    put(&mut master.location, axis, value);
+    beside(&moved, original)
+}
+
 /// What the user calls the master `id`.
 fn label(font: &Font, id: &str) -> String {
     font.masters.iter().find(|m| m.id == id).map_or(id, |m| font.master_label(m)).to_string()

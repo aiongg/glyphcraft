@@ -477,6 +477,8 @@ fn a_copy_of_a_master_is_not_placed_on_another_master() {
     for (masters, at, there) in [(json!(["m01"]), 700, "`Bold`"), (json!(["m02"]), 700, "`Bold`"), (json!(["m01", "m02"]), 500, "`Regular`")] {
         refused(&mut s, "font.master.duplicate", json!({"masters": masters, "axes": {"wght": at}}), &format!("where master {there} is"));
     }
+    let onto_bold = json!({"axis": "wght", "location": 700, "from": "m01"});
+    refused(&mut s, "font.addVariation", onto_bold, "`location` places the copy of `Regular` where master `Bold` is");
     run(&mut s, "font.master.duplicate", json!({"masters": ["m01", "m02"]}));
     assert_eq!(font(&s).masters.len(), 4, "without a place the copies stand on their originals");
 }

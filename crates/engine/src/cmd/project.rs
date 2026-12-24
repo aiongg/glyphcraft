@@ -23,7 +23,7 @@ use glyphcraft_fontinfo::{MAX_PARAMS_PER_SCOPE, MAX_PROJECT_INSTANCES, target};
 use glyphcraft_model::{Font, Instance};
 use serde_json::{Map, json};
 
-use super::style_links::StyleLinks;
+use super::style_links::{StyleLinks, unlink_copy};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -95,7 +95,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Duplicate Instances",
             [],
             None,
-            "{project?: id|path|title, instances: [id|name|index], to?: index} copy the named instances: each copy keeps its original's name and settings and goes right after its original, or, with to, the copies go together at position to (from 0) of the list as it was → {project, indexes: [index of each copy]}",
+            "{project?: id|path|title, instances: [id|name|index], to?: index} copy the named instances: each copy keeps its original's name and settings, but no Link Style and no stated style-linked family, and goes right after its original, or, with to, the copies go together at position to (from 0) of the list as it was → {project, indexes: [index of each copy]}",
             has_project,
             duplicate_instances
         ),
@@ -426,10 +426,14 @@ fn duplicate_instances(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let to = position(&p, "to", count)?;
     // A copy has no id of its own: ids name one entry each.
-    let copy = |k: usize| doc.data.instances.get(k).map(|inst| Instance { id: None, ..inst.clone() });
+    let copy = |inst: &Instance| {
+        let mut copy = Instance { id: None, ..inst.clone() };
+        unlink_copy(&mut copy);
+        copy
+    };
     let (list, indexes) = match to {
         Some(to) => {
-            let copies: Vec<Instance> = originals.iter().filter_map(|&k| copy(k)).collect();
+            let copies: Vec<Instance> = originals.iter().filter_map(|&k| doc.data.instances.get(k)).map(copy).collect();
             let n = copies.len();
             let mut list = doc.data.instances.as_ref().clone();
             list.splice(to..to, copies);
@@ -442,7 +446,7 @@ fn duplicate_instances(s: &mut Session, v: &Value) -> Result<Value> {
                 list.push(inst.clone());
                 if originals.binary_search(&k).is_ok() {
                     indexes.push(list.len());
-                    list.push(Instance { id: None, ..inst.clone() });
+                    list.push(copy(inst));
                 }
             }
             (list, indexes)

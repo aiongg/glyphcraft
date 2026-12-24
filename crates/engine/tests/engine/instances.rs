@@ -10,7 +10,9 @@ use base64::Engine as _;
 use glyphcraft_compile::Options;
 use glyphcraft_compile::exported::ExportedNames;
 use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_model::plist::{Str, Value as Plist};
 use glyphcraft_model::{Axis, Font, Instance, Master, SourceFormat};
+use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
 use skrifa::MetadataProvider;
 use skrifa::raw::TableProvider;
@@ -902,4 +904,196 @@ fn no_style_states_a_family_the_font_has_no_name_for() {
     assert_eq!((place(&s).1, warned(&out)), (true, false));
     let out = run(&mut s, "font.info.set", json!({"scope": "font", "values": {"familyName": "Untitled"}}));
     assert_eq!((place(&s), warned(&out)), (linked, true));
+}
+
+/// Regular, a bold called `bold` and Light in a `.glyphs` document of the family `family`. With `stated` the bold states
+/// the family "Test Sans"; it has no Link Style.
+fn three(family: &str, bold: &str, stated: bool) -> Font {
+    let mut bold = Instance { is_bold: true, ..instance(bold) };
+    if stated {
+        bold.properties.set("styleMapFamilyNames", "Test Sans", true);
+    }
+    let mut out = font(vec![instance("Regular"), bold, instance("Light")]).font().unwrap().clone();
+    out.family_name = family.into();
+    out.source.format = SourceFormat::Glyphs;
+    out
+}
+
+fn opened(font: Font) -> Session {
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    s
+}
+
+fn families(s: &mut Session) -> Vec<String> {
+    slots(s).into_iter().map(|x| x.0).collect()
+}
+
+fn rename(s: &mut Session, from: &str, to: &str) {
+    run(s, "font.instance.set", json!({"instances": [from], "styleName": to}));
+}
+
+/// The change of the document to the file at `path` whose field ends with `field`.
+fn change_to(s: &mut Session, path: &std::path::Path, field: &str) -> Value {
+    let found = run(s, "document.compareWithFile", json!({"path": path}));
+    let is = |c: &&Value| c["field"].as_str().is_some_and(|f| f.ends_with(field));
+    found["changes"].as_array().unwrap().iter().find(is).unwrap_or_else(|| panic!("no {field} in {found}"))["id"].clone()
+}
+
+/// A bold that only a field links to Regular, and one whose source states its family, go along with a new family name,
+/// in whatever way the font gets it.
+#[test]
+fn a_family_name_given_in_any_way_keeps_the_style_linked_families() {
+    type Way = fn(&mut Session, &std::path::Path);
+    // Takes one row of Compare Fonts from a second document, which `change` made of the unnamed one.
+    fn taken_over(s: &mut Session, key: &str, change: impl FnOnce(&mut Font)) {
+        let mut other = three("Test Sans", "Bold", false);
+        change(&mut other);
+        s.add_document(other, None).unwrap();
+        run(s, "document.activate", json!({"index": 0}));
+        let row = json!({"category": "fontInfo", "key": key});
+        run(s, "compareFonts.useRight", json!({"left": {"document": 0}, "right": {"document": 1}, "row": row}));
+    }
+    let ways: [(&str, Way); 9] = [
+        ("the field", |s, _| {
+            run(s, "font.info.set", json!({"scope": "font", "values": {"familyName": "Port"}}));
+        }),
+        ("a field for languages", |s, _| {
+            run(s, "font.info.addField", json!({"scope": "font", "key": "familyNames", "value": "Port"}));
+        }),
+        ("a pasted row", |s, _| {
+            run(s, "font.info.pasteRows", json!({"rows": [{"kind": "field", "key": "familyName", "value": "Port"}]}));
+        }),
+        ("the name of another font", |s, _| taken_over(s, "familyName", |other| other.family_name = "Port".into())),
+        ("the names of another font for languages", |s, _| {
+            taken_over(s, "property:familyNames", |other| Arc::make_mut(&mut other.info).properties.set("familyNames", "Port", true));
+        }),
+        ("the parameter of another font", |s, _| {
+            taken_over(s, "parameter:familyName", |other| {
+                Arc::make_mut(&mut other.info).params.set("familyName", Plist::String(Str::new("Port")));
+            });
+        }),
+        ("a merge", |s, dir| {
+            let path = dir.join("Merged.glyphcraft");
+            run(&mut opened(three("Port", "Bold", false)), "file.saveAs", json!({"path": path}));
+            let id = change_to(s, &path, "familyName");
+            run(s, "document.mergeFromFile", json!({"path": path, "take": [id]}));
+        }),
+        ("the information another program changed", |s, dir| {
+            let path = dir.join("Shared.glyphcraft");
+            run(s, "file.saveAs", json!({"path": path}));
+            let mut other = Session::new();
+            run(&mut other, "file.open", json!({"path": path}));
+            run(&mut other, "font.info.set", json!({"scope": "font", "values": {"familyName": "Port"}}));
+            run(&mut other, "file.save", json!({}));
+            run(s, "file.reviewExternalChanges", json!({"accept": [{"part": "info"}]}));
+        }),
+        ("a designspace saved under another name", |s, dir| {
+            run(s, "file.saveAs", json!({"path": dir.join("Port.designspace"), "familyName": "Port"}));
+        }),
+    ];
+    for (n, (what, way)) in ways.into_iter().enumerate() {
+        for (bold, stated) in [("Bold", false), ("Bold", true), ("Heavy", true)] {
+            let what = format!("{what}, {bold}, stated: {stated}");
+            let mut s = opened(three("Test Sans", bold, stated));
+            if !stated {
+                rename(&mut s, bold, "Heavy");
+            }
+            assert_eq!(families(&mut s), ["Test Sans", "Test Sans", "Test Sans Light"], "{what}");
+            let old = slots(&mut s);
+            way(&mut s, &temp_dir(&format!("family-name-{n}-{bold}-{stated}")));
+            assert_eq!(families(&mut s), ["Port", "Port", "Port Light"], "{what}");
+            let style = |x: &Slot| (x.1.clone(), x.4);
+            assert_eq!(slots(&mut s).iter().map(style).collect::<Vec<_>>(), old.iter().map(style).collect::<Vec<_>>(), "{what}");
+        }
+    }
+}
+
+/// A merge that takes everything gives the font of the file, also where that font lost its bold; one that takes a part
+/// keeps the families, and so does one into a document that renamed the bold since.
+#[test]
+fn a_merge_keeps_the_style_linked_families_unless_it_takes_everything() {
+    let dir = temp_dir("family-merges");
+    // A bold that kept the old family, as a program leaves it that knows nothing of the field.
+    let mut stale = opened(three("Test Sans", "Bold", false));
+    rename(&mut stale, "Bold", "Heavy");
+    let document = stale.font().unwrap().clone();
+    let mut other = document.clone();
+    other.family_name = "Port".into();
+    other.version_major = 7;
+    let path = dir.join("Stale.glyphcraft");
+    run(&mut opened(other.clone()), "file.saveAs", json!({"path": path}));
+
+    let mut s = opened(document.clone());
+    run(&mut s, "document.mergeFromFile", json!({"path": path, "take": "all"}));
+    assert_eq!(families(&mut s), ["Port", "Test Sans", "Port Light"], "everything");
+    assert_eq!(s.font().unwrap().instances, other.instances);
+    let mut s = opened(document.clone());
+    let id = change_to(&mut s, &path, "familyName");
+    run(&mut s, "document.mergeFromFile", json!({"path": path, "take": [id]}));
+    assert_eq!(families(&mut s), ["Port", "Port", "Port Light"], "the family name alone");
+
+    // The same from another program.
+    for (renamed, wanted) in [(false, ["Port", "Test Sans", "Port Light"]), (true, ["Port", "Port", "Port Light"])] {
+        let path = dir.join(format!("Shared-{renamed}.glyphcraft"));
+        run(&mut opened(if renamed { three("Test Sans", "Bold", false) } else { document.clone() }), "file.saveAs", json!({"path": path}));
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({"path": path}));
+        let mut other = Session::new();
+        run(&mut other, "file.open", json!({"path": path}));
+        other
+            .edit("Another program", |font| {
+                font.family_name = "Port".into();
+                Ok(())
+            })
+            .unwrap();
+        run(&mut other, "file.save", json!({}));
+        if renamed {
+            rename(&mut s, "Bold", "Heavy");
+        }
+        run(&mut s, "file.reviewExternalChanges", json!({"accept": "all"}));
+        assert_eq!(families(&mut s), wanted, "renamed here: {renamed}");
+    }
+
+    // The new name of the regular without the new link of its bold.
+    let mut book = opened(three("Test Sans", "Bold", false));
+    rename(&mut book, "Regular", "Book");
+    let path = dir.join("Book.glyphcraft");
+    run(&mut book, "file.saveAs", json!({"path": path}));
+    let mut s = opened(three("Test Sans", "Bold", false));
+    let id = change_to(&mut s, &path, "Regular/name");
+    run(&mut s, "document.mergeFromFile", json!({"path": path, "take": [id]}));
+    assert_eq!(families(&mut s), ["Test Sans Book", "Test Sans Book", "Test Sans Light"]);
+
+    // The new names of the family and the regular, without that link.
+    let mut book = opened(three("Port", "Bold", false));
+    rename(&mut book, "Regular", "Book");
+    let path = dir.join("Port Book.glyphcraft");
+    run(&mut book, "file.saveAs", json!({"path": path}));
+    let mut s = opened(three("Test Sans", "Bold", false));
+    let ids = ["familyName", "Regular/name"].map(|field| change_to(&mut s, &path, field));
+    run(&mut s, "document.mergeFromFile", json!({"path": path, "take": ids}));
+    assert_eq!(families(&mut s), ["Port Book", "Port Book", "Port Light"]);
+}
+
+/// The copy of a style that a field links to another one is a style of its own: its family has no second bold.
+#[test]
+fn a_copy_of_a_linked_style_is_a_style_of_its_own() {
+    let mut s = opened(three("Test Sans", "Bold", false));
+    rename(&mut s, "Bold", "Heavy");
+    let path = temp_dir("linked-copies").join("Heavy.glyphcraft");
+    run(&mut s, "file.saveAs", json!({"path": path}));
+    run(&mut s, "font.instance.duplicate", json!({"instances": ["Heavy"]}));
+    assert_eq!(names(&mut s), ["Regular", "Heavy", "Heavy copy", "Light"]);
+    let made = slots(&mut s);
+    assert_eq!(groups(&made), [vec![0, 1], vec![0, 1], vec![2], vec![3]]);
+    assert_eq!((made[2].0.as_str(), made[2].1.as_str()), ("Test Sans Heavy copy", "Regular"));
+
+    // A project's copies keep the name.
+    let mut s = Session::new();
+    run(&mut s, "file.newProject", json!({"font": path}));
+    run(&mut s, "project.duplicateInstances", json!({"instances": ["Heavy"]}));
+    let styles = &s.projects()[0].data.instances;
+    let linked = |i: &Instance| (i.name.clone(), i.link_style.is_some(), i.properties.get("styleMapFamilyNames").is_some());
+    assert_eq!((linked(&styles[1]), linked(&styles[2])), (("Heavy".to_string(), true, true), ("Heavy".to_string(), false, false)));
 }

@@ -1547,6 +1547,7 @@ notes = "Documented, not yet observed. The project file format of the reference 
 guesses = [
   "A duplicate keeps the original's name and goes right after it unless `to` is given.",
   "With `to`, the copies go together at that position; a copy gets no id of its own.",
+  "A copy of a style with a Link Style or a styleMapFamilyNames field comes without them, as in font.instance.duplicate.",
 ]
 
 [[command]]
