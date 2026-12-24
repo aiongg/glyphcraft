@@ -1056,6 +1056,10 @@ impl Place for Edit {
         if chord && press.key == Key::Z && self.canvas.undo(press.mods.shift, cx) {
             return true;
         }
+        let Edit { tools, canvas, .. } = self;
+        if tools.iter_mut().any(|tool| tool.panel_key(ui, press, canvas, cx)) {
+            return true;
+        }
         let types = self.tool_on().is_some_and(|tool| tool.types());
         let rail = TOOLS.iter().flat_map(|tool| tool.buttons).find(|b| b.key == press.key);
         if let Some(button) = rail.filter(|_| !types && press.mods == Modifiers::NONE) {
