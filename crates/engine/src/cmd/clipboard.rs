@@ -805,7 +805,7 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
                 super::holes::turn(parts.shapes, &new);
             }
             for a in anchors {
-                match parts.anchors.iter_mut().find(|x| x.name == a.name) {
+                match parts.anchors.iter_mut().rfind(|x| x.name == a.name) {
                     Some(existing) => *existing = a,
                     None => parts.anchors.push(a),
                 }
