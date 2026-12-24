@@ -6,12 +6,14 @@
 //! |---|---|
 //! | Search | leaves the languages whose name, own name or code holds what one types |
 //! | a row | shows that language |
+//! | More Languages | shows the ones below the usual ones too (`places::shared::language_list`) |
 //! | Add Language | adds a language of one's own and shows it |
 //! | Remove Language | deletes a language of one's own |
 //! | Bring Back | takes back what one changed of a built-in language |
 //! | Name, Name in the Language, Script, Letters, Marks | what the shown language is called and written with |
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use craft::behavior::{Selection, SelectionChange, keyed};
@@ -26,10 +28,13 @@ use craft::ui::runtime::env::Env;
 use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
 use egui::Ui;
-use glyphcraft_engine::language_list::{Entry, MAX_NAME_CHARS, finds, folded, letters_of, read_letters};
+use glyphcraft_engine::language_list::{Entry, MAX_NAME_CHARS, letters_of, read_letters};
+use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use crate::app::{GlyphCraftApp, Msg};
+use crate::places::shared::language_list::{self, Finder, Listing, key_of};
+use crate::places::shared::languages::First;
 
 /// The section's id in `app.settings {section}`.
 pub const SECTION: &str = "languages";
@@ -51,6 +56,8 @@ craft::ui::words! {
         nothing: "glyphcraftLanguages.nothing" = "No language has this name. Add Language adds it.";
         added: "glyphcraftLanguages.added" = "{script}, added by you";
         changed: "glyphcraftLanguages.changed" = "{script}, changed";
+        more: "glyphcraftLanguages.more" = "More Languages ({count})";
+        fewer: "glyphcraftLanguages.fewer" = "Fewer Languages";
         add: "glyphcraftLanguages.add" = "Add Language";
         remove: "glyphcraftLanguages.remove" = "Remove Language";
         restore: "glyphcraftLanguages.restore" = "Bring Back";
@@ -71,6 +78,25 @@ pub struct LanguagesModel {
     pub shown: String,
     /// The scripts of the languages, each with its name.
     pub scripts: Vec<(String, String)>,
+    /// The font whose scripts the list is for, and what the person used last and chose for it.
+    font: OfFont,
+    first: First,
+}
+
+/// The active font, told from another by where it is.
+#[derive(Clone, Default)]
+struct OfFont(Option<Arc<Font>>);
+
+impl PartialEq for OfFont {
+    fn eq(&self, other: &OfFont) -> bool {
+        self.0.as_ref().map(Arc::as_ptr) == other.0.as_ref().map(Arc::as_ptr)
+    }
+}
+
+impl std::fmt::Debug for OfFont {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "OfFont({})", self.0.is_some())
+    }
 }
 
 impl LanguagesModel {
@@ -87,7 +113,9 @@ impl LanguagesModel {
         let name = |id: &str| data.as_ref().map_or_else(|| id.to_string(), |d| d.script_display_name(id));
         let mut scripts: Vec<(String, String)> = ids.into_iter().map(|id| (id.to_string(), name(id))).collect();
         scripts.sort_by(|a, b| a.1.cmp(&b.1));
-        LanguagesModel { shown: app.view.settings.language.clone(), scripts, languages }
+        let font = OfFont(app.session.active().map(|d| Arc::clone(&d.font)));
+        let first = app.places.as_ref().map(|places| places.languages.first().clone()).unwrap_or_default();
+        LanguagesModel { shown: app.view.settings.language.clone(), scripts, languages, font, first }
     }
 }
 
@@ -100,25 +128,35 @@ pub fn title(language: &Entry) -> String {
     }
 }
 
-/// The languages a search leaves, by name. Kept while neither the search nor the list changes.
+/// The languages a search leaves, or the list of them. Kept while neither changes.
 #[derive(Clone, Default)]
 struct Found {
     typed: String,
-    of: Option<Arc<Vec<Entry>>>,
+    list: Option<Arc<Listing>>,
+    font: OfFont,
+    first: First,
+    finder: Finder,
     places: Arc<Vec<usize>>,
+    /// How many languages stand below the usual ones; `None` when every one shows.
+    more: Option<usize>,
 }
 
 impl Found {
-    fn refresh(&mut self, languages: &Arc<Vec<Entry>>, typed: &str) {
-        if self.typed == typed && self.of.as_ref().is_some_and(|of| Arc::ptr_eq(of, languages)) {
-            return;
-        }
-        let query = folded(typed);
-        let mut found: Vec<(usize, &Entry)> = languages.iter().enumerate().filter(|(_, l)| finds(l, &query)).collect();
-        found.sort_by(|(_, a), (_, b)| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
-        self.places = Arc::new(found.into_iter().map(|(at, _)| at).collect());
+    fn refresh(&mut self, model: &LanguagesModel, typed: &str) {
+        let same = |list: &Arc<Listing>| Arc::ptr_eq(&list.all, &model.languages) && self.font == model.font && self.first == model.first;
+        let list = self.list.take().filter(same).unwrap_or_else(|| {
+            let glyphs = model.font.0.iter().flat_map(|f| f.glyphs.iter());
+            let has: HashSet<u32> = glyphs.flat_map(|g| g.unicodes.iter().copied()).collect();
+            Arc::new(Listing::of(Arc::clone(&model.languages), |c| has.contains(&u32::from(c)), &model.first))
+        });
+        self.font = model.font.clone();
+        self.first = model.first.clone();
         self.typed = typed.to_string();
-        self.of = Some(Arc::clone(languages));
+        let held = model.languages.iter().find(|l| l.id == model.shown).map(|l| key_of(l));
+        let rows = self.finder.rows(&list, typed, held.as_deref(), None);
+        self.more = rows.iter().find_map(|r| if let language_list::Row::More(count) = r { Some(*count) } else { None });
+        self.places = Arc::new(rows.iter().filter_map(|r| if let language_list::Row::Language(at) = r { Some(*at) } else { None }).collect());
+        self.list = Some(list);
     }
 }
 
@@ -139,9 +177,8 @@ pub fn section(ui: &mut Ui, model: &LanguagesModel, sent: &mut Vec<Msg>) {
     let mut found = ui.ctx().data(|data| data.get_temp::<Found>(kept)).unwrap_or_default();
     let mut typed = found.typed.clone();
     let _ = TextField::search(words.search.clone(), Bind::bound(&mut typed)).limit(MAX_SEARCH).show(ui);
-    found.refresh(&model.languages, &typed);
+    found.refresh(model, &typed);
     let places = Arc::clone(&found.places);
-    ui.ctx().data_mut(|data| data.insert_temp(kept, found));
 
     let languages = &model.languages;
     let shown = languages.iter().position(|l| l.id == model.shown).or_else(|| places.first().copied());
@@ -150,6 +187,14 @@ pub fn section(ui: &mut Ui, model: &LanguagesModel, sent: &mut Vec<Msg>) {
     } else {
         list(ui, model, &places, shown, &words, sent);
     }
+    if let Some(count) = found.more {
+        let title = if found.finder.open { words.fewer.as_str().to_string() } else { words.more.as_str().replace("{count}", &count.to_string()) };
+        if Button::new(title).show(ui).clicked() {
+            found.finder.open = !found.finder.open;
+            ui.ctx().request_repaint();
+        }
+    }
+    ui.ctx().data_mut(|data| data.insert_temp(kept, found));
     let language = shown.and_then(|at| languages.get(at));
     let _ = Row::new().show(ui, |ui, _| {
         if Button::new(words.add.clone()).show(ui).clicked() {
@@ -310,10 +355,12 @@ mod tests {
         app.run_now(edit, false).unwrap();
         app.run_now(Msg::run("settings.setLanguage", json!({"language": "own-1", "name": "Zömöri"})), false).unwrap();
 
-        let languages = LanguagesModel::of(&app, SECTION).languages;
+        let model = LanguagesModel::of(&app, SECTION);
+        let languages = Arc::clone(&model.languages);
         let found = |typed: &str| -> Vec<String> {
             let mut found = Found::default();
-            found.refresh(&languages, typed);
+            found.finder.open = true;
+            found.refresh(&model, typed);
             found.places.iter().filter_map(|at| languages.get(*at)).map(|l| l.id.clone()).collect()
         };
         assert_eq!(found("zomori"), ["own-1"]);
