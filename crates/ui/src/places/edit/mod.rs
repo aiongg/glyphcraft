@@ -968,7 +968,7 @@ impl Place for Edit {
         }
         let held = Arc::clone(&cx.focus.glyph);
         if let Some(name) = self.letters.show(ui, &cx.view, cx.ink, &held, None) {
-            self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
+            self.tool(|tool, canvas| tool.pick(&name, canvas, cx));
         }
     }
 

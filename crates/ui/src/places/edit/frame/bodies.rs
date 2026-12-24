@@ -21,7 +21,7 @@ const STEPS: usize = 200;
 pub fn letters(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let held = Arc::clone(&cx.focus.glyph);
     if let Some(name) = edit.letters.show(ui, &cx.view, cx.ink, &held, None) {
-        edit.tool(|tool, canvas| tool.bring(&name, canvas, cx));
+        edit.tool(|tool, canvas| tool.pick(&name, canvas, cx));
     }
 }
 

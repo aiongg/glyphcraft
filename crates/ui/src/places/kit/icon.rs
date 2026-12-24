@@ -81,6 +81,8 @@ pub enum Icon {
     /// A letter with its mark.
     Marks,
     Language,
+    /// Bring up to date.
+    Refresh,
 }
 
 impl Icon {
@@ -147,6 +149,7 @@ impl Icon {
             Icon::Anchor => "anchor",
             Icon::Marks => "marks",
             Icon::Language => "language",
+            Icon::Refresh => "refresh",
         }
     }
 }
@@ -227,8 +230,9 @@ mod tests {
             Icon::Anchor,
             Icon::Marks,
             Icon::Language,
+            Icon::Refresh,
         ];
-        assert_eq!(all.len(), Icon::Language as usize + 1);
+        assert_eq!(all.len(), Icon::Refresh as usize + 1);
         for icon in all {
             assert!(has_icon(&icons::id(icon.name())), "{icon:?}");
         }
