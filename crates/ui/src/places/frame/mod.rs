@@ -792,8 +792,15 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let repaired = timing::time("repairs", || places.repairs.poll(app, ui));
     timing::time("read", || places.read(app));
     timing::time("renew", || places.store.renew(&mut app.session));
-    places.deliver(app);
-    places.listen(app);
+    // What a place says of a command it asked for stands in the place of the command's own notice; a failure is said as the
+    // window words it.
+    if app.status_failed {
+        places.deliver(app);
+        places.listen(app);
+    } else {
+        places.listen(app);
+        places.deliver(app);
+    }
     if let Some(words) = repaired {
         places.say(ui.input(|i| i.time), words);
     }
