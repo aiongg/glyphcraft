@@ -7,16 +7,17 @@ use serde_json::json;
 
 use super::super::Canvas;
 use super::super::frame::panels::PAIRS;
+use super::group::tab as groups_tab;
 use super::pairs::Which;
 use super::tidy::{Clean, Part, Take};
 use super::values::Pair;
-use super::{Kern, KernToolWords, groups_tab};
+use super::{Kern, KernToolWords};
 use crate::places::PlaceCx;
 use crate::places::kit;
 use crate::places::kit::panel::{self, MenuRow, Segment};
 use crate::places::shared::cell;
 use crate::places::shared::ink::Ink;
-use crate::places::shared::line::{Line, Stage};
+use crate::places::shared::line::{Line, Side, Stage};
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, part};
 
@@ -75,7 +76,7 @@ impl Kern {
         let words = Env::of(ui).words::<KernToolWords>();
         self.seen.follow(&cx.view.doc.font);
         if let Some(row) = self.picked.take() {
-            self.menu_row(row, canvas, cx);
+            self.menu_row(row, ui, cx);
         }
         let all = ui.available_rect_before_wrap();
         let tabs = Rect::from_min_size(all.min, egui::vec2(all.width(), part::M + part::field()));
@@ -92,6 +93,9 @@ impl Kern {
                 self.tab = tab;
             }
         });
+        if self.tab != Tab::Groups {
+            self.close_large();
+        }
         let rest = Rect::from_min_max(pos2(all.left(), tabs.bottom().min(all.bottom())), all.max);
         match self.tab {
             Tab::Pairs => room(ui, rest, "kern.pairs", |ui| self.pairs_tab(ui, canvas, cx, &words)),
@@ -106,11 +110,11 @@ impl Kern {
         self.picked = Some(row);
     }
 
-    fn menu_row(&mut self, row: &'static str, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    fn menu_row(&mut self, row: &'static str, ui: &Ui, cx: &mut PlaceCx<'_>) {
         if row == groups_tab::SHAPES || row == groups_tab::COPY {
             self.finish(cx);
             self.tab = Tab::Groups;
-            groups_tab::menu_row(self, row, canvas, cx);
+            groups_tab::menu_row(self, row, ui, cx);
             return;
         }
         let rows = self.chosen_pairs();
@@ -139,10 +143,13 @@ impl Kern {
         cx.fire(CommandRef::with_params("kerning.loadPairList", json!({ "list": "pairs" })));
     }
 
-    /// Brings the panel in front with the groups, for a form of Properties.
-    pub fn show_groups(&mut self, cx: &mut PlaceCx<'_>) {
-        self.tab = Tab::Pairs;
-        self.show_tab(Tab::Groups, cx);
+    /// Opens the large view of the group that `glyph` has on its side `side`, with the glyph selected and the panel beside
+    /// it.
+    pub fn show_groups(&mut self, glyph: &str, side: Side, cx: &mut PlaceCx<'_>) {
+        self.finish(cx);
+        self.group.want(glyph, side);
+        self.group.open = true;
+        self.bring(Tab::Groups, cx);
     }
 
     /// Brings the panel and its tab `tab` in front; asked for once more, the pairs are in front again.
@@ -151,6 +158,10 @@ impl Kern {
             self.tab = Tab::Pairs;
             return;
         }
+        self.bring(tab, cx);
+    }
+
+    fn bring(&mut self, tab: Tab, cx: &mut PlaceCx<'_>) {
         self.tab = tab;
         cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": PAIRS.id(), "show": true })));
     }

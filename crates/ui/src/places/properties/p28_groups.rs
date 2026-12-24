@@ -1,8 +1,7 @@
 //! The kerning groups of glyphs: the fields of both sides with the members under them, and the list with search that
 //! chooses a group (card P28). The forms of a glyph, a pair and several glyphs share them; it is no form of its own.
 //!
-//! A glyph that changes its group keeps its kerning ([`kern::groups`](crate::places::edit::kern::groups)): out of a group it
-//! takes the values it had there along, into one it takes those of the group.
+//! What becomes of the kerning of a glyph that changes its group is in [`kern::groups`](crate::places::edit::kern::groups).
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -15,7 +14,7 @@ use glyphcraft_spacing::kerning::GroupSide;
 use serde_json::{Value, json};
 
 use crate::places::PlaceCx;
-use crate::places::edit::kern::{groups, values};
+use crate::places::edit::kern::groups;
 use crate::places::glyphs::fields::same;
 use crate::places::kit::icon::{self, Icon};
 use crate::places::kit::panel::{
@@ -31,7 +30,7 @@ use crate::places::tokens::{Look, part};
 /// How far two sides may differ to have the same shape, in parts of the em, by the measure of `kerning.similarGlyphs`.
 pub(crate) const ALIKE: f64 = 0.015;
 /// The room of the glyph a group goes by, in a row of the list.
-const LEAD: f32 = 26.0;
+pub(crate) const LEAD: f32 = 26.0;
 /// Up to so many members show without a number of the others; of a larger group one fewer does.
 const FEW: usize = 5;
 /// Most members a row of the list names: no row has room for more.
@@ -87,7 +86,7 @@ impl OneSide {
 
     /// The places of the groups that have what is searched: by the characters or the name of a member, or by their own
     /// name. One that has just that comes first.
-    fn find(&self, doc: &Doc, find: &str) -> Vec<usize> {
+    pub fn find(&self, doc: &Doc, find: &str) -> Vec<usize> {
         let mut chars = find.chars();
         let letter = chars.next().filter(|_| chars.next().is_none()).and_then(|c| doc.letter(c));
         let is = |member: &Arc<str>| Some(member) == letter || **member == *find;
@@ -157,7 +156,7 @@ pub(crate) struct Groups {
     whole: Vec<(Side, Vec<Arc<str>>)>,
 }
 
-fn group_side(side: Side) -> GroupSide {
+pub(crate) fn group_side(side: Side) -> GroupSide {
     match side {
         Side::Left => GroupSide::Left,
         Side::Right => GroupSide::Right,
@@ -358,35 +357,25 @@ impl Groups {
     }
 }
 
+/// The members of `group` beside the one it goes by, as a row names them; that one where it is alone.
+pub(crate) fn others(view: &View, group: &Group) -> String {
+    let others: Vec<String> = group.members.iter().skip(1).take(NAMED).map(|member| view.doc.show(member)).collect();
+    if others.is_empty() { group.lead().map(|lead| view.doc.show(lead)).unwrap_or_default() } else { others.join(" ") }
+}
+
 /// A row of the list: the glyph the group goes by, the others and how many there are. Whether it was pressed.
 fn group_row(ui: &mut Ui, view: &View, ink: &Ink, group: &Group, (at, on): (&'static str, bool)) -> bool {
     let Some(lead) = group.lead() else { return false };
-    let others: Vec<String> = group.members.iter().skip(1).take(NAMED).map(|member| view.doc.show(member)).collect();
-    let name = if others.is_empty() { view.doc.show(lead) } else { others.join(" ") };
+    let name = others(view, group);
     let count = group.members.len().to_string();
     let paint = |ui: &Ui, rect: Rect| picture(ui, view, ink, lead, (rect, part::STRIP_GLYPH));
     let row = Row::new((at, &group.name), &name).paint(LEAD, &paint).quiet(&count).on(on).plain();
     matches!(row.show(ui).1, Some(RowTurn::Press(_) | RowTurn::Open))
 }
 
-/// Puts `glyphs` into the group that was picked for `side`, as one undo step that leaves no pair without its kerning.
+/// Puts `glyphs` into the group that was picked for `side`, as one undo step.
 pub(crate) fn put(cx: &mut PlaceCx<'_>, glyphs: &[Arc<str>], side: Side, pick: &Pick) {
-    let doc = Rc::clone(&cx.view.doc);
-    let side = group_side(side);
-    let mut groups = groups::Groups::read(&doc.font, &values::own_masters(&cx.view));
-    match pick {
-        Pick::Out => groups.leave(side, glyphs),
-        Pick::New => groups.join(side, &[groups::Join { letters: glyphs.to_vec(), to: None }], None),
-        Pick::Into(name) => {
-            let mut there =
-                doc.font.glyphs.iter().filter(|glyph| side.of(&glyph.kern_groups) == Some(name.as_str())).map(|glyph| glyph.name.as_str());
-            // One that stays where it is, so that the group is not left by the glyph it is found by.
-            let Some(to) = there.clone().find(|member| !glyphs.iter().any(|glyph| **glyph == **member)).or_else(|| there.next()) else { return };
-            let letters = glyphs.iter().filter(|glyph| ***glyph != *to).cloned().collect();
-            groups.join(side, &[groups::Join { letters, to: Some(Arc::from(to)) }], None);
-        }
-    }
-    if let Some(command) = groups.command("Kerning Groups") {
+    if let Some(command) = groups::moved(&cx.view, group_side(side), glyphs, pick, "Move to Group") {
         cx.edit(command);
     }
 }

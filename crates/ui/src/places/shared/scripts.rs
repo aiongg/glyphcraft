@@ -83,6 +83,12 @@ pub fn plain_script_of(c: char) -> Option<&'static str> {
     script_of(c).filter(|_| data().is_some_and(|d| d.canonical_decomposition(u32::from(c)).is_none()))
 }
 
+/// The letter that `c` is with one accent or more.
+pub fn plain_of(c: char) -> Option<char> {
+    let parts = data()?.full_canonical_decomposition(u32::from(c))?;
+    parts.first().filter(|_| parts.len() > 1).and_then(|code| char::from_u32(*code))
+}
+
 /// A word of `script`, where no list has words of it.
 pub fn word_of(script: &str) -> Option<&'static str> {
     WORDS.iter().find(|(s, _)| *s == script).map(|(_, word)| *word)

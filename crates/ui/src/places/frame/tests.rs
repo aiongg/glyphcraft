@@ -9,7 +9,7 @@ use craft::ui::testing::input::key_press;
 use egui::{Key, Modifiers, PointerButton, pos2};
 use serde_json::{Value, json};
 
-use crate::places::testing::{drag, element, enter, go, key, masters, press, rect, said, started, steps, window};
+use crate::places::testing::{choose, drag, element, enter, go, key, masters, press, rect, said, started, steps, window};
 use crate::places::{Place, PlaceCx};
 use crate::testing::TestApp;
 
@@ -974,17 +974,16 @@ fn the_row_goes_along_when_the_held_drawing_moves_to_another_width() {
     assert_eq!((held.drawn.as_deref(), held.location.as_slice()), (Some("m04"), [900.0, 60.0].as_slice()));
 }
 
-/// The word people type leads to the color layers, also in a letter that has none.
+/// The word people type leads to the panel that adds color layers, also in a letter that has none.
 #[test]
 fn search_leads_from_color_to_the_color_layers() {
     let mut t = started();
     let names = answers(&mut t, "color");
     assert!(names.iter().any(|n| n.starts_with("Color layers")), "{names:?}");
     key(&mut t, "Return", json!({}));
-    // The panel scrolls to the list.
-    t.frames(30);
+    t.frames(6);
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
     let before = steps(&t);
-    press(&mut t, "Color this glyph");
+    choose(&mut t, "Add Color Layer", "Add Color Layer");
     assert_eq!(steps(&t), before + 1);
 }

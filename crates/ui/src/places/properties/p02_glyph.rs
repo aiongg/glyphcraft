@@ -29,9 +29,9 @@ use serde_json::{Value, json};
 use super::p28_groups::{Groups, Went, picture};
 use super::{Of, Thing};
 use crate::places::edit::Canvas;
-use crate::places::edit::frame::panels::PAIRS;
 use crate::places::kit::panel::{Kind, what};
 use crate::places::shared::doc::Doc;
+use crate::places::shared::line::Side;
 use crate::places::{PlaceCx, Seen, glyphs};
 use crate::shell::masters;
 
@@ -138,11 +138,11 @@ fn batch(label: &str, steps: &[Value]) -> CommandRef {
     glyphs::fields::batch(label, steps)
 }
 
-/// Brings the kerning groups in front.
-pub(super) fn show_groups(of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
+/// Opens the large view of the left kerning group of `glyph`, in Edit.
+pub(super) fn show_groups(of: &mut Of<'_>, glyph: &str, cx: &mut PlaceCx<'_>) {
     match of.kern.as_deref_mut() {
-        Some(kern) => kern.show_groups(cx),
-        None => cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": PAIRS.id(), "show": true }))),
+        Some(kern) => kern.show_groups(glyph, Side::Left, cx),
+        None => cx.go("edit", json!({ "glyph": glyph, "groups": glyph })),
     }
 }
 
@@ -189,7 +189,7 @@ impl OneGlyph {
         let mut way = None;
         match self.groups.section(ui, cx, &names) {
             Some(Went::Glyph(member)) => way = Some(Way::To(member)),
-            Some(Went::Groups) => show_groups(of, cx),
+            Some(Went::Groups) => show_groups(of, name, cx),
             None => {}
         }
         if let Some(layer) = layer {

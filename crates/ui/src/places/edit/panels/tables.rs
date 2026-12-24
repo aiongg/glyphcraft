@@ -31,11 +31,11 @@ craft::ui::words! {
         find: "glyphcraftTables.find" = "Find field";
         open: "glyphcraftTables.open" = "Open Font File…";
         none: "glyphcraftTables.none" = "No font file";
-        bytes: "glyphcraftTables.bytes" = "{n} bytes";
+        bytes: template "glyphcraftTables.bytes" = "{n} bytes";
         /// Where a field stands in its table: its first byte and the one after its last.
-        range: "glyphcraftTables.range" = "Bytes {start} to {end}";
-        compared: "glyphcraftTables.compared" = "Compared with {file}";
-        same: "glyphcraftTables.same" = "Same as {file}";
+        range: template "glyphcraftTables.range" = "Bytes {start} to {end}";
+        compared: template "glyphcraftTables.compared" = "Compared with {file}";
+        same: template "glyphcraftTables.same" = "Same as {file}";
     }
 }
 

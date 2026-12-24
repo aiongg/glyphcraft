@@ -210,6 +210,8 @@ icons! {
     /// Error.
     Fault = "error",
     Exception = "exception",
+    /// Open Large View.
+    Expand = "expand",
     /// Exported.
     Export = "export",
     /// Not exported.
@@ -248,6 +250,8 @@ icons! {
     HintV = "hint-v",
     /// Information.
     Info = "info",
+    /// Join Groups.
+    Join = "join",
     /// Kerning group.
     KernGroup = "kern-group",
     /// New Layer.

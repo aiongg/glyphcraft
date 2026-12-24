@@ -2,7 +2,7 @@
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Ui, vec2};
+use egui::Ui;
 
 use super::super::Canvas;
 use super::super::bar::{self, Pull};
@@ -16,13 +16,6 @@ use crate::places::kit::panel::{Button, IconButton, Number, Text};
 /// The widths of the fields for the pair and its value in the options bar.
 const PAIR: f32 = 56.0;
 const VALUE: f32 = 76.0;
-
-/// Words over as many lines as they take.
-pub(super) fn wrapped(ui: &mut Ui, text: &str, face: egui::FontId, colour: egui::Color32) {
-    let galley = ui.painter().layout(text.to_string(), face, colour, ui.available_width().max(40.0));
-    let rect = ui.allocate_space(vec2(ui.available_width(), galley.size().y)).1;
-    ui.painter().galley(rect.min, galley, colour);
-}
 
 impl Kern {
     /// The options bar: the pair and its value, going to the next one, and kerning by itself.

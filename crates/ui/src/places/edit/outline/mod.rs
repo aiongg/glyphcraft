@@ -440,8 +440,8 @@ impl Tool for Outline {
         }
     }
 
-    fn key(&mut self, ui: &Ui, press: Press, _: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
-        self.ready && !matches!(press.key, Key::Slash | Key::Escape) && self.draw.key(ui, press, cx)
+    fn key(&mut self, ui: &Ui, press: Press, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+        self.ready && !matches!(press.key, Key::Slash | Key::Escape) && self.draw.key(ui, press, &mut canvas.layers, cx)
     }
 
     fn settle(&mut self) {

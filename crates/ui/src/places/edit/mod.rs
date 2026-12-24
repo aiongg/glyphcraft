@@ -1515,6 +1515,11 @@ impl Edit {
         spaces.then_some(&space::both_sides as Caption<'static>)
     }
 
+    /// The Kerning tool while the large view of its groups lies over the canvas.
+    fn large_groups(&mut self) -> Option<&mut kern::Kern> {
+        frame::bodies::kern(&mut self.tools).filter(|kern| kern.large())
+    }
+
     fn tool_on(&self) -> Option<&dyn Tool> {
         self.tools.get(self.on).map(|tool| &**tool)
     }
@@ -1530,6 +1535,9 @@ impl Edit {
 
     /// Chooses the tool behind a button.
     fn choose(&mut self, button: &'static str, cx: &mut PlaceCx<'_>) {
+        if let Some(kern) = self.large_groups() {
+            kern.close_large();
+        }
         let Some(at) = TOOLS.iter().position(|tool| tool.buttons.iter().any(|b| b.id == button)) else { return };
         if at != self.on {
             cx.commit();
@@ -1858,6 +1866,11 @@ impl Place for Edit {
         self.canvas.eye.paper = ui.max_rect();
         self.canvas.edge = if cx.old_window().view.display.rulers { rulers::band() } else { 0.0 };
         self.canvas.paper = Some(paper.id);
+        let Edit { tools, canvas, .. } = self;
+        if let Some(kern) = frame::bodies::kern(tools).filter(|kern| kern.large()) {
+            kern.large_view(ui, canvas, cx);
+            return;
+        }
         // Type text from a menu or Search is this place's Text tool; today's canvas goes on selecting under it.
         if cx.old_window().view.tool == TEXT_TOOL {
             cx.run(SELECT_TOOL, json!({ "tool": "select" }));
@@ -1963,6 +1976,9 @@ impl Place for Edit {
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        if let Some(kern) = self.large_groups() {
+            return kern.large_key(ui, press, cx);
+        }
         let chord = press.mods.command || press.mods.ctrl;
         if chord && press.key == Key::Z && self.canvas.undo(press.mods.shift, cx) {
             return true;
@@ -2020,7 +2036,11 @@ impl Place for Edit {
     }
 
     fn let_go(&mut self, cx: &mut PlaceCx<'_>) -> bool {
-        // Escape comes here from the canvas, which hears it first, and from [`Place::key`]. [`Place::keys`] says what it does.
+        // Escape comes here from the canvas, which hears it first, and from [`Place::key`].
+        if let Some(kern) = self.large_groups() {
+            kern.leave_large(cx);
+            return true;
+        }
         if self.leads_back(cx) {
             return false;
         }
@@ -2040,10 +2060,18 @@ impl Place for Edit {
     }
 
     fn close_page(&mut self) -> bool {
+        if let Some(kern) = self.large_groups() {
+            kern.close_large();
+            return true;
+        }
         self.tool(|tool, _| tool.close_page()).unwrap_or(false)
     }
 
     fn select_all(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        if let Some(kern) = self.large_groups() {
+            kern.select_group(cx);
+            return true;
+        }
         self.tool(|tool, canvas| tool.select_all(canvas, cx)).unwrap_or(false)
     }
 
@@ -2090,9 +2118,20 @@ impl Place for Edit {
         if ["with", "path"].iter().any(|key| at.get(*key).is_some_and(Value::is_string)) {
             self.panels.compare.open(at, cx);
         }
+        // Whatever else is asked for shows on the canvas.
+        if let Some(kern) = frame::bodies::kern(&mut self.tools) {
+            match at.get("groups").and_then(Value::as_str) {
+                Some(glyph) => kern.show_groups(glyph, crate::places::shared::line::Side::Left, cx),
+                None => kern.close_large(),
+            }
+        }
     }
 
     fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> bool {
+        if let Some(kern) = self.large_groups() {
+            kern.zoom_large(what.factor());
+            return true;
+        }
         let middle = self.canvas.eye.paper.center();
         match what {
             Move::In | Move::Out => {
@@ -2142,6 +2181,12 @@ impl Place for Edit {
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         if tag == checks::FIXED {
             self.checks.answer(out, cx);
+            return;
+        }
+        if tag == kern::group::shapes::TAG {
+            if let Some(kern) = frame::bodies::kern(&mut self.tools) {
+                kern.shaped(out, cx);
+            }
             return;
         }
         if tag == lacks::TAG {

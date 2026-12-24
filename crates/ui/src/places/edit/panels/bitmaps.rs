@@ -28,9 +28,9 @@ craft::ui::words! {
     /// The words of the panel Bitmaps, beside those of the Bitmap Glyph Editor.
     pub struct BitmapWords {
         size: "glyphcraftBitmaps.size" = "Pixel size";
-        ppem: "glyphcraftBitmaps.ppem" = "{size} ppem";
+        ppem: template "glyphcraftBitmaps.ppem" = "{size} ppem";
         /// A size with shades of gray.
-        gray: "glyphcraftBitmaps.gray" = "{size} ppem, {depth} bits";
+        gray: template "glyphcraftBitmaps.gray" = "{size} ppem, {depth} bits";
         redraw: "glyphcraftBitmaps.redraw" = "Redraw from Outline";
         add: "glyphcraftBitmaps.add" = "Add Size…";
         delete: "glyphcraftBitmaps.delete" = "Delete Size";

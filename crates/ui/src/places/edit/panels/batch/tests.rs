@@ -236,7 +236,7 @@ fn glyphs_opens_the_panel_for_its_selection() {
     t.app.view.font_view.selected = vec!["n".into(), "o".into()];
     t.app.view_changed();
     t.frames(6);
-    crate::places::testing::press(&mut t, "Change them");
+    crate::places::testing::press(&mut t, "Batch Edit…");
     t.frames(6);
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("edit"));
     assert!(control(&mut t, "Change 2 Glyphs").is_some());

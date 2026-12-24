@@ -6,6 +6,7 @@
 //! | [`tree`] | the rows of the tree |
 //! | [`act`] | what presses, drags, menus and buttons do |
 //! | [`behind`] | glyphs and pictures behind the drawing |
+//! | [`peek`] | the keys that show and hide what stands behind |
 //! | [`color`] | adding color layers; the colors are in `edit/color` |
 //! | [`take`] | taking a version back: the whole glyph, or the chosen nodes |
 //! | [`special`] | adding range and intermediate drawings, and where they apply (card L5) |
@@ -20,6 +21,7 @@ pub(super) mod behind;
 mod color;
 mod fills;
 mod forms;
+mod peek;
 mod special;
 mod take;
 mod tree;

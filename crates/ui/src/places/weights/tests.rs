@@ -341,7 +341,7 @@ fn a_drawing_does_not_begin_again_from_drawings_that_do_not_blend() {
     t.app.session.execute("path.addRectangle", &json!({"glyph": "o", "layer": "m03", "x": 0, "y": 0, "width": 20, "height": 20})).unwrap();
     t.frames(4);
     let before = steps(&t);
-    let button = element(&mut t, "Redraw from Other Masters");
+    let button = element(&mut t, "Other masters don't blend");
     t.call("ui.click", json!({"element": button}));
     t.frames(4);
     assert_eq!(steps(&t), before);
@@ -970,4 +970,16 @@ fn a_master_of_another_width_is_the_drawing_that_opens_from_its_row() {
     key(&mut t, "D", json!({}));
     t.frames(3);
     assert_eq!(held(&t), ("edit", Some("m03".into())));
+}
+
+/// The text of the screen follows the typing, before it is entered.
+#[test]
+fn the_sample_text_follows_the_typing() {
+    let mut t = started();
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
+    click(&mut t, "Sample text");
+    t.ok("ui.text", json!({"text": "hon"}));
+    t.frames(3);
+    let kept = t.app.places.as_ref().unwrap().stored_value()["work"]["weights.text"].to_string();
+    assert!(kept.contains("hon"), "{kept}");
 }

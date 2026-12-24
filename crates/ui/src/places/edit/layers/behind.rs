@@ -22,7 +22,7 @@ use crate::places::tokens::Look;
 use crate::shell::reference_font::Reference;
 
 /// Most things listed behind, outlines kept, font files read, and other fonts offered.
-const ENTRIES: usize = 16;
+const ENTRIES: usize = 32;
 const KEPT: usize = 256;
 const FILES: usize = 8;
 pub(super) const FONTS: usize = 8;
@@ -208,11 +208,6 @@ impl Behind {
         self.compare.iter().any(|l| l == layer)
     }
 
-    /// The versions shown behind, the last one that was turned on at the end.
-    pub fn compared(&self) -> &[String] {
-        &self.compare
-    }
-
     /// Shows a version behind the drawing or takes it away. One too many takes the place of the first.
     pub fn compare(&mut self, layer: &str, on: bool) {
         self.compare.retain(|l| l != layer);
@@ -337,10 +332,12 @@ impl Behind {
         let held = Arc::clone(&cx.focus.glyph);
         let em = cx.view.em();
         let own = cx.view.get(&held);
+        let style = cx.view.weight().map(|w| w.name.clone()).unwrap_or_default();
         let mut out = Vec::new();
         for entry in self.entries.clone().into_iter().filter(|e| e.on) {
             // A letter behind itself would only hide the drawing.
-            if entry.from == Source::Here && entry.letter.as_ref() == Some(&held) {
+            let same = entry.letter.as_ref().is_none_or(|letter| *letter == held);
+            if same && (entry.from == Source::Here || matches!(&entry.from, Source::Style(name) if **name == *style)) {
                 continue;
             }
             let Ok((drawn, ratio, _)) = self.resolve(cx, &entry) else { continue };

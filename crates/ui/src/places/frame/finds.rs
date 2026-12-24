@@ -204,7 +204,7 @@ pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
                 .unless(no_font.clone().filter(|_| def.id != start::DEF.id)),
         );
     }
-    // The list stands in a panel, and a letter without color has none: Edit brings it.
+    // Color layers are listed and added in a panel of Edit.
     let colors = Env::of(ui).words::<ColorWords>();
     let layers = Env::of(ui).words::<PanelWords>();
     let goal = Goal::Place(edit::DEF.id, json!({ "color": "layers" }));

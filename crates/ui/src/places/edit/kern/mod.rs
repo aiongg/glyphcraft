@@ -7,14 +7,13 @@
 //! | [`form`] | the pair in the panel Properties |
 //! | [`pane`] | the options bar |
 //! | [`reach`] | how many letters the value of the held pair goes to |
-//! | [`members`] | changing a group, and what that does to the kerning |
-//! | [`groups_tab`], [`groups_page`] | every group with the groups it is kerned with |
+//! | [`group`] | the tab Groups, and the large view of a group over the canvas |
 //! | [`list`] | the tab Pairs |
 //! | [`chosen`] | which rows of a list are chosen, and its keyboard |
 //! | [`many`] | changing, copying and deleting the chosen pairs |
 //! | [`idle`] | the pairs of letters and groups the font does not have |
 //! | [`values`] | what a change of a pair writes, for the letters or their groups |
-//! | [`groups`] | the groups |
+//! | [`groups`] | what becomes of the kerning of a glyph that changes its group |
 //! | [`pairs`], [`words`] | which pairs the panel lists, and words that have a pair |
 //! | [`near`] | how near two letters come to each other |
 //! | [`reading`] | which letter of a pair is read first, and which join |
@@ -27,13 +26,11 @@
 
 pub mod chosen;
 pub mod form;
+pub mod group;
 pub mod groups;
-pub mod groups_page;
-pub mod groups_tab;
 pub mod idle;
 pub mod list;
 pub mod many;
-pub mod members;
 pub mod near;
 pub mod paint;
 pub mod pairs;
@@ -97,32 +94,8 @@ craft::ui::words! {
         /// The weight has the kerning of the weight `{weight}`.
         locked: "glyphcraftEditKern.locked" = "Kerning of {weight}";
         touch: "glyphcraftEditKern.touch" = "Touching";
-        moves: "glyphcraftEditKern.moves" = "Glyphs in the group";
         kerns: "glyphcraftEditKern.kerns" = "Pairs that change";
-        type_letters: "glyphcraftEditKern.typeLetters" = "Add glyphs";
-        loose: "glyphcraftEditKern.loose" = "No group";
-        add: "glyphcraftEditKern.add" = "Add {letters}";
-        take_out: "glyphcraftEditKern.takeOut" = "Take out {letters}";
-        join_whole: "glyphcraftEditKern.joinWhole" = "Whole group";
         cancel: "glyphcraftEditKern.cancel" = "Cancel";
-        /// The undo step.
-        groups: "glyphcraftEditKern.groups" = "Kerning groups";
-        all_groups: "glyphcraftEditKern.allGroups" = "All groups";
-        back_to_pair: "glyphcraftEditKern.backToPair" = "Back to pair";
-        right_short: "glyphcraftEditKern.rightShort" = "Right";
-        right_sides: "glyphcraftEditKern.rightSides" = "Right sides of glyphs";
-        left_short: "glyphcraftEditKern.leftShort" = "Left";
-        left_sides: "glyphcraftEditKern.leftSides" = "Left sides of glyphs";
-        find_group: "glyphcraftEditKern.findGroup" = "Find a group";
-        name: "glyphcraftEditKern.name" = "Group name";
-        kerned_with: "glyphcraftEditKern.kernedWith" = "Kerned with";
-        /// `{group}` is the name of a group.
-        dissolve: "glyphcraftEditKern.dissolve" = "Dissolve {group}";
-        no_groups: "glyphcraftEditKern.noGroups" = "No groups";
-        from_shapes: "glyphcraftEditKern.fromShapes" = "Groups from shapes";
-        /// `{count}` new groups, `{letters}` letters.
-        shaped: "glyphcraftEditKern.shaped" = "New groups: {count}, glyphs: {letters}";
-        shaped_none: "glyphcraftEditKern.shapedNone" = "No new groups";
         /// The tabs of the panel.
         pairs: "glyphcraftEditKern.pairs" = "Pairs";
         groups_tab: "glyphcraftEditKern.groupsTab" = "Groups";
@@ -207,8 +180,6 @@ craft::ui::words! {
         covered: "glyphcraftEditKern.covered" = "Same as group";
         clean_up: "glyphcraftEditKern.cleanUp" = "Clean Up {count}";
         clean_label: "glyphcraftEditKern.cleanLabel" = "Clean Up Kerning";
-        valued: "glyphcraftEditKern.valued" = "First values: {count}";
-        valued_none: "glyphcraftEditKern.valuedNone" = "No new values";
         /// `{weights}` are the names of the drawings beside a weight that is none of them: a change goes to all of these.
         calculated: "glyphcraftEditKern.calculated" = "Weights that change";
         changed_in: "glyphcraftEditKern.changedIn" = "Changed in {weights}";
@@ -411,15 +382,11 @@ pub struct Kern {
     seen: Seen,
     words: Found,
     list: list::List,
-    editing: Option<members::Editing>,
     reach: Option<Rc<reach::Reach>>,
     /// The letters the held pair is kerned with stand pale behind it.
     behind: bool,
-    page: groups_page::Page,
+    group: group::Page,
     sheet: sheet::Sheet,
-    /// Replies to act on in the next pass: the groups the engine found, and how many pairs got a first value.
-    shapes: Option<Value>,
-    valued: Option<usize>,
 }
 
 impl Kern {
@@ -477,7 +444,6 @@ impl Kern {
     /// What one says about a pair does not carry over to the next one.
     fn fresh(&mut self) {
         self.typing = None;
-        self.editing = None;
     }
 
     /// Takes the gap `gap` of the line `at`: holds the letter after it as one reads. The pair one leaves counts as looked
@@ -818,9 +784,6 @@ impl Tool for Kern {
         self.ghost = None;
         self.insist(canvas, cx);
         self.seen.follow(&cx.view.doc.font);
-        if self.shapes.is_some() || self.valued.is_some() {
-            self.answered(cx, &Env::of(ui).words::<KernToolWords>());
-        }
         self.end_run(ui, cx);
         if let Some(t) = self.target(canvas).filter(|_| self.behind) {
             self.reach(&t);
@@ -891,7 +854,6 @@ impl Tool for Kern {
             Key::ArrowDown => self.next(1, canvas, cx),
             Key::Tab => self.next(if press.mods.shift { -1 } else { 1 }, canvas, cx),
             Key::Escape if self.changing() => self.cancel(cx),
-            Key::Escape if self.editing.is_some() => self.editing = None,
             // What follows does something once, however long the key is held.
             Key::Q | Key::E | Key::A | Key::Num0 | Key::G | Key::X | Key::Slash | Key::Enter | Key::Equals | Key::Delete | Key::Backspace
                 if press.repeat => {}
@@ -967,19 +929,6 @@ impl Tool for Kern {
         self.many = None;
         self.turning = None;
         self.drag = None;
-    }
-
-    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        let out = match out {
-            Ok(out) => out,
-            Err(why) => {
-                cx.say(why.as_str());
-                return;
-            }
-        };
-        if tag == "shapes" {
-            self.shapes = Some(out.clone());
-        }
     }
 
     /// `pair` names the letters in the order one reads, as commands take them.

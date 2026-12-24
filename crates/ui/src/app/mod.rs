@@ -110,6 +110,8 @@ pub struct ViewState {
     pub display: crate::canvas::Display,
     /// The canvas edits the background of the layer (`path.editBackground`).
     pub edit_background: bool,
+    /// The masters unchecked for the nodes of a glyph, by its name: a move of the selected node leaves them out.
+    pub unchecked_masters: (String, std::collections::BTreeSet<String>),
     /// Font View's mode, sort, columns, search and glyph selection.
     pub font_view: font_view::FontViewState,
     /// The sidebar's open entries and the glyph inspector's rows.
@@ -212,6 +214,7 @@ impl Default for ViewState {
             canvas: CanvasView::new(egui::Rect::NOTHING, Point::ZERO, 1.0),
             display: crate::canvas::Display::default(),
             edit_background: false,
+            unchecked_masters: Default::default(),
             font_view: font_view::FontViewState::default(),
             sidebar: sidebar::SidebarView::default(),
             font_info: Default::default(),
