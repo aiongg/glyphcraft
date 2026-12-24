@@ -44,6 +44,11 @@ pub fn checks(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     edit.checks.show(ui, cx, false);
 }
 
+/// The styles, heights and axes of the font.
+pub fn styles(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    edit.styles.show(ui, cx);
+}
+
 /// The page of the tool that is on.
 pub fn properties(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {

@@ -50,6 +50,44 @@ pub fn font() -> Session {
     s
 }
 
+/// [`font`] with an axis Breadth beside the weight: Light and Bold are drawn at 100 and, 80 units narrower, at 75 (`m03`
+/// and `m04`). It starts from Light at 100.
+pub fn two_axes() -> Session {
+    let mut s = font();
+    s.edit("a second axis", |font| {
+        Arc::make_mut(&mut font.axes).push(Axis { name: "Breadth".into(), tag: "wdth".into(), ..Axis::default() });
+        for instance in Arc::make_mut(&mut font.instances) {
+            instance.location.push(100.0);
+        }
+        let masters = Arc::make_mut(&mut font.masters);
+        let mut narrow = masters.clone();
+        for master in masters.iter_mut() {
+            master.location.push(100.0);
+        }
+        let from: Vec<String> = masters.iter().map(|m| m.id.clone()).collect();
+        for (master, id) in narrow.iter_mut().zip(["m03", "m04"]) {
+            master.id = id.into();
+            master.name = format!("Narrow {}", master.name);
+            master.location.push(75.0);
+        }
+        masters.extend(narrow);
+        let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
+        for name in names {
+            let mut g = font.glyph_mut(&name)?;
+            for (from, id) in from.iter().zip(["m03", "m04"]) {
+                let Some(mut layer) = g.layer(from).cloned() else { continue };
+                layer.id = id.into();
+                layer.master = id.into();
+                layer.width -= 80.0;
+                g.layers.push(layer);
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
 /// A font whose letters are the characters `drawn`, each a box, and `empty`, each with nothing in it.
 pub fn font_of(drawn: &[u32], empty: &[u32]) -> Session {
     let shapes = font().font().unwrap().glyph("n").unwrap().layers[0].shapes.clone();

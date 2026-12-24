@@ -38,11 +38,13 @@ pub mod theme;
 pub mod tokens;
 pub mod weights;
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Id, Key, Modifiers, Rect, Ui};
 use glyphcraft_engine::DocState;
+use glyphcraft_model::axes;
 use serde_json::Value;
 
 use crate::app::{GlyphCraftApp, Msg, Preview};
@@ -292,6 +294,8 @@ pub enum Ask {
         place: &'static str,
         at: Value,
     },
+    /// Have the row of weights stand at a place on every axis ([`PlaceCx::hold_at`]).
+    Stand(Vec<f64>),
     /// Say something for a moment.
     Say(String),
     /// Run a command the way a menu does.
@@ -441,6 +445,23 @@ impl PlaceCx<'_> {
         if self.focus.weight != weight && weight < self.view.doc.weights.len() {
             self.end();
             self.focus.weight = weight;
+        }
+    }
+
+    /// Holds the weight at `location`, a place on every axis in design units, such as a style's: the row of weights goes to
+    /// its width, slant or size when it stands elsewhere. Happens after the pass.
+    pub fn hold_at(&mut self, location: &[f64]) {
+        self.end();
+        self.asks.push(Ask::Stand(location.to_vec()));
+    }
+
+    /// Holds the weight the master `id` is drawn at, wherever it lies on the axes.
+    pub fn hold_drawing(&mut self, id: &str) {
+        let doc = Rc::clone(&self.view.doc);
+        if let Some(weight) = doc.weights.iter().position(|w| w.drawn.as_deref() == Some(id)) {
+            self.hold_weight(weight);
+        } else if let Ok(master) = doc.font.master(id) {
+            self.hold_at(&(0..doc.font.axes.len()).map(|i| axes::design_value(&master.location, i)).collect::<Vec<_>>());
         }
     }
 

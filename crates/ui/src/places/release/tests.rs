@@ -196,3 +196,16 @@ fn both_lists_of_languages_open_by_themselves() {
     let ids: std::collections::BTreeSet<&str> = more.map(|e| e["id"].as_str().unwrap()).collect();
     assert_eq!(ids.len(), 2, "each has an id of its own");
 }
+
+/// The check at a style leaves its files out, and Undo brings them back.
+#[test]
+fn the_check_at_a_style_leaves_it_out_of_the_files() {
+    let mut t = page("files");
+    wait(&mut t, "Becomes a file: Medium");
+    let before = steps(&t);
+    click(&mut t, "Becomes a file: Medium");
+    assert!(!t.app.session.font().unwrap().instances[0].exports);
+    assert_eq!(steps(&t), before + 1);
+    click(&mut t, "Becomes a file: Medium");
+    assert!(t.app.session.font().unwrap().instances[0].exports);
+}

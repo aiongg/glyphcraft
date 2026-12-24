@@ -10,6 +10,7 @@
 //! | [`checks`] | what is wrong in the font: the panel, and the sign at the held letter |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
 //! | [`frame`] | the dock around the canvas: the rail and the panels |
+//! | [`styles`] | the Styles panel: the styles, heights and axes of the font |
 //! | [`outline`], [`typing`], [`space`], [`kern`], [`hand`] | the tools |
 //!
 //! [`Canvas`] is what every tool works on, [`Edit`] the place: it lays the canvas out, paints it, and hands events to the
@@ -27,6 +28,7 @@ pub mod layers;
 pub mod outline;
 mod pane;
 pub mod space;
+pub mod styles;
 pub mod texts;
 pub mod tool;
 pub mod typing;
@@ -484,7 +486,7 @@ impl Canvas {
         let (id, rows) = (text.id, text.rows());
         let own = |row: usize| text.own.get(&row).and_then(|own| own.at.as_ref());
         let row = self.held.map(|spot| text.row_of(spot.item)).filter(|row| own(*row).is_some());
-        let other = row.and_then(|_| (0..rows.len()).find(|r| own(*r) == Some(&at)));
+        let other = row.and_then(|_| (0..rows.len()).find(|r| own(*r).and_then(|own| own.find(&cx.view.doc.weights)) == Some(weight)));
         if let (Some(row), Some(other), Some(spot)) = (row, other, self.held) {
             if let (Some(from), Some(to)) = (rows.get(row), rows.get(other)) {
                 let item = (to.start + spot.item.saturating_sub(from.start)).min(to.end.saturating_sub(1)).max(to.start);
@@ -707,6 +709,7 @@ pub struct Edit {
     faces: Vec<&'static str>,
     letters: Letters,
     words: Words,
+    styles: styles::Styles,
     /// The font the texts are of.
     font: Option<u64>,
     /// The texts this computer keeps for fonts that have none.
@@ -730,6 +733,7 @@ impl Default for Edit {
             faces: Vec::new(),
             letters: Letters::default(),
             words: Words::default(),
+            styles: styles::Styles::default(),
             font: None,
             kept: Value::Null,
             left: Vec::new(),
@@ -1144,6 +1148,9 @@ impl Place for Edit {
             self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
         }
         self.tool(|tool, canvas| tool.open(at, canvas, cx));
+        if let Some(page) = at.get("styles").and_then(Value::as_str).and_then(styles::Page::of) {
+            self.styles.open(page, cx);
+        }
     }
 
     fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> bool {
@@ -1176,6 +1183,7 @@ impl Place for Edit {
 
     fn settle(&mut self) {
         self.pressed = None;
+        self.styles.settle();
         for tool in &mut self.tools {
             tool.settle();
         }
@@ -1186,6 +1194,10 @@ impl Place for Edit {
             self.checks.answer(out, cx);
             return;
         }
+        if tag.starts_with(styles::TAG) {
+            self.styles.answer(tag, out, cx);
+            return;
+        }
         self.tool(|tool, canvas| tool.answer(tag, out, canvas, cx));
     }
 
@@ -1193,13 +1205,16 @@ impl Place for Edit {
         let made = self.font.is_some() && self.canvas.stack.made();
         let texts = if made { self.canvas.stack.saved() } else { self.kept.clone() };
         let tools: Map<String, Value> = TOOLS.iter().zip(&self.tools).map(|(def, tool)| (def.id.to_string(), tool.save())).collect();
-        json!({ "texts": texts, "tool": self.button, "faces": self.faces, "tools": tools, "layers": self.canvas.layers.save() })
+        json!({ "texts": texts, "tool": self.button, "faces": self.faces, "tools": tools, "layers": self.canvas.layers.save(), "styles": self.styles.save() })
     }
 
     fn restore(&mut self, state: &Value) {
         self.kept = state.get("texts").cloned().unwrap_or_default();
         if let Some(layers) = state.get("layers") {
             self.canvas.layers.restore(layers);
+        }
+        if let Some(styles) = state.get("styles") {
+            self.styles.restore(styles);
         }
         for (def, tool) in TOOLS.iter().zip(&mut self.tools) {
             if let Some(state) = state.get("tools").and_then(|t| t.get(def.id)) {
