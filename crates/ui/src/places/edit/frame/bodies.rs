@@ -5,18 +5,14 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{ScrollArea, Ui, Vec2};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::super::Edit;
 use super::super::tool::{TOOLS, Tool};
 use super::EditPanelWords;
-use crate::app::names;
 use crate::places::kit;
 use crate::places::tokens::gap;
 use crate::places::{Place, PlaceCx, def, inset};
-
-/// Most steps the history lists in each direction.
-const STEPS: usize = 200;
 
 /// The font's letters. A press puts one on the canvas, by the tool that is on.
 pub fn letters(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
@@ -76,45 +72,6 @@ pub fn properties(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         edit.right(ui, cx);
         ui.add_space(gap::L);
     });
-}
-
-/// The undo steps of the font, the newest first; a press goes back behind the step above it, or forward to it.
-pub fn history(_: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let words = Env::of(ui).words::<EditPanelWords>();
-    let (undo, redo) = match cx.old_window().session.active() {
-        Some(doc) => {
-            let labels = |steps: &[glyphcraft_engine::HistoryEntry]| -> Vec<Arc<str>> {
-                steps.iter().rev().take(STEPS).map(|step| names::step(&step.label).into()).collect()
-            };
-            (labels(&doc.history.undo), labels(&doc.history.redo))
-        }
-        None => return,
-    };
-    let mut go: Option<(&'static str, usize)> = None;
-    ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        inset(ui, gap::S, |ui| {
-            ui.add_space(gap::S);
-            // `redo` comes with the next one first; the one furthest ahead stands at the top.
-            for (n, label) in redo.iter().enumerate().rev() {
-                if ui.push_id(("redo", n), |ui| kit::row(ui, None, label, words.undone.as_str(), false).clicked()).inner {
-                    go = Some(("edit.redo", n + 1));
-                }
-            }
-            for (n, label) in undo.iter().enumerate() {
-                if ui.push_id(("undo", n), |ui| kit::row(ui, None, label, "", n == 0).clicked()).inner && n > 0 {
-                    go = Some(("edit.undo", n));
-                }
-            }
-            let opened = ui.push_id("opened", |ui| kit::row(ui, None, words.opened.as_str(), "", undo.is_empty()).clicked()).inner;
-            if opened && !undo.is_empty() {
-                go = Some(("edit.undo", undo.len()));
-            }
-            ui.add_space(gap::L);
-        });
-    });
-    if let Some((id, steps)) = go {
-        cx.run(id, json!({ "steps": steps }));
-    }
 }
 
 /// A panel whose content is a place: the button that goes there.
