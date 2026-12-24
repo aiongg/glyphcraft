@@ -333,6 +333,7 @@ pub struct LayerRow<'a> {
     thumb: Option<Paint<'a>>,
     icons: Vec<HeadIcon<'a>>,
     value: &'a str,
+    key: &'a str,
     export: Option<(bool, &'a str)>,
     lock: Option<(bool, &'a str)>,
     on: bool,
@@ -355,6 +356,7 @@ impl<'a> LayerRow<'a> {
             thumb: None,
             icons: Vec::new(),
             value: "",
+            key: "",
             export: None,
             lock: None,
             on: false,
@@ -398,6 +400,12 @@ impl<'a> LayerRow<'a> {
     #[must_use]
     pub fn value(self, value: &'a str) -> Self {
         LayerRow { value, ..self }
+    }
+
+    /// The key that shows and hides it, named beside its name in the tooltip.
+    #[must_use]
+    pub fn key(self, key: &'a str) -> Self {
+        LayerRow { key, ..self }
     }
 
     /// The sign of export, only for a layer that can be left out.
@@ -538,7 +546,7 @@ impl<'a> LayerRow<'a> {
             ui.painter().galley(Align2::LEFT_CENTER.anchor_size(name.left_center(), laid.size()).min, laid, ink);
         }
         self.dropped(ui, rect);
-        (if cut { tip(ui, response, self.name, "") } else { response }, turn)
+        (if cut || !self.key.is_empty() { tip(ui, response, self.name, self.key) } else { response }, turn)
     }
 
     /// The mark of where something goes.
