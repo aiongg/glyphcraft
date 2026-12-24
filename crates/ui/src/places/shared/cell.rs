@@ -95,6 +95,16 @@ pub fn sign_of(doc: &Doc, data: Option<&GlyphData>, c: char) -> Option<String> {
     Some(if mark { format!("{RING}{c}") } else { c.to_string() })
 }
 
+/// What stands in a text for the letter `name`, which is not drawn and has no [`sign`]: the number of its character, or its
+/// name when it has none. `None` for one that shows nothing.
+pub fn told(doc: &Doc, name: &str) -> Option<String> {
+    match doc.font.glyph(name)?.unicodes.first().copied() {
+        Some(code) if order::blank(code) => None,
+        Some(code) => char::from_u32(code).map(number_of),
+        None => Some(name.to_string()),
+    }
+}
+
 fn number_of(c: char) -> String {
     format!("U+{:04X}", u32::from(c))
 }
