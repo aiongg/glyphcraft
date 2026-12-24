@@ -95,7 +95,7 @@ pub const SPECS: &[DialogSpec] = &[
         "Clean Up Exports",
         "font.instance.cleanUp",
         exports,
-        "Removes static exports that repeat an earlier one and sorts the others from light to heavy.",
+        "Removes static exports that repeat an earlier one and puts the weights of each width in order from light to heavy.",
     ),
     DialogSpec::new(AXIS_VALUE_NAME, "Name for Axis Values", "font.statLabels.set", Fields::TargetedShaped(label_fields, label_params))
         .run_on_ok()

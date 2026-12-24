@@ -475,7 +475,8 @@ impl Glyphs {
             let stale: Vec<Arc<str>> = names.iter().filter(|n| stale.contains(*n)).cloned().collect();
             if !stale.is_empty() {
                 ui.add_space(gap::S);
-                if kit::button(ui, &fill(words.set_right.as_str(), "count", &stale.len().to_string()), true, true).clicked() {
+                let button = kit::button(ui, &fill(words.set_right.as_str(), "count", &stale.len().to_string()), true, true);
+                if button.on_hover_text(words.set_right_tip.as_str()).clicked() {
                     self.set_right(&stale, cx);
                 }
             }
