@@ -97,6 +97,28 @@ fn a_smart_set_is_made_of_rules_and_shows() {
 }
 
 #[test]
+fn a_changed_set_that_the_font_refuses_keeps_its_dialog() {
+    let mut t = glyphs();
+    for params in [json!({"name": "Taken", "folder": "fontFilters"}), json!({"name": "Mine"})] {
+        t.ok("engine.execute", json!({"command": "fontView.addSmartFilter", "params": params}));
+    }
+    t.frames(4);
+    // The set of this computer gets the name the font has, and moves there.
+    let row = called(&mut t, "Mine").pop().unwrap();
+    t.ok("ui.click", json!({"element": row, "button": "right"}));
+    t.frames(4);
+    press(&mut t, "Change Set…");
+    press(&mut t, "Name");
+    chord(&mut t, "a");
+    write(&mut t, "Taken");
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(3);
+    press(&mut t, "Font");
+    press(&mut t, "Save");
+    assert!(reads(&t, "Change Smart Set"), "the dialog stays with its rules");
+}
+
+#[test]
 fn several_glyphs_are_renamed_in_one_step_and_stay_chosen() {
     let mut t = glyphs();
     t.ok("engine.execute", json!({"command": "glyph.addGlyphs", "params": {"text": "n.alt o.alt", "onExisting": "keep"}}));

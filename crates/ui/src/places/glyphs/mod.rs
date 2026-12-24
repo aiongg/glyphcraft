@@ -1322,7 +1322,8 @@ impl Place for Glyphs {
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         self.own_due = OWN_DUE;
         let moving = self.moving.take_if(|_| tag == "moved");
-        if tag == "dialog" {
+        // A changed set that moves to the other shelf keeps its dialog until the answer: refused, the rules are still there.
+        if tag == "dialog" || (tag == "moved" && matches!(self.open, Some(dialog::Open::Smart(_)))) {
             self.dialog_answer(out, cx);
         }
         let Ok(reply) = out else { return };

@@ -647,7 +647,6 @@ impl Glyphs {
                 let (steps, there) = self.known.moved_set(&own);
                 self.moving = Some(there);
                 cx.ask("moved", "command.batch", json!({ "label": mine::label(ui, smart.shelf), "steps": steps }));
-                return None;
             }
         }
         smart.waits = true;

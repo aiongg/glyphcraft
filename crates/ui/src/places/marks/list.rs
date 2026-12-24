@@ -39,7 +39,7 @@ impl Marks {
         }
         let mut signs = sought.chars();
         let sign = match (signs.next(), signs.next()) {
-            (Some(c), None) => known.order.entry(name).is_some_and(|e| e.code == Some(u32::from(c))),
+            (Some(c), None) => known.order.entry(name).is_some_and(|e| e.has(u32::from(c))),
             _ => false,
         };
         sign || name.to_lowercase().contains(&sought.to_lowercase())
