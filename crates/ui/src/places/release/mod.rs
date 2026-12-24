@@ -25,14 +25,14 @@ use super::kit::{self, Hint};
 use super::tokens::gap;
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, inset};
 use names::Named;
-use parts::Stand;
+use parts::{FIELD, Fields, Stand};
 use work::Checked;
 
-mod credits;
-mod files;
+pub mod credits;
+pub mod files;
 mod letters;
-mod lines;
-mod names;
+pub mod lines;
+pub mod names;
 pub mod parts;
 pub mod work;
 
@@ -115,6 +115,56 @@ pub fn pages(ui: &Ui) -> Vec<(&'static str, String)> {
     Page::ALL.into_iter().map(|page| (page.id(), page.name(ui))).collect()
 }
 
+/// Names, Credits and Lines with what they remember of a font. Release and Font Info show the same pages.
+#[derive(Default)]
+pub struct Pages {
+    pub fields: Fields,
+    names: names::Shown,
+    named: Checked<(u64, u64), Result<Vec<Named>, String>>,
+    lines: lines::Measured,
+}
+
+impl Pages {
+    /// Has the names every style writes worked out, for [`Pages::named`]. Call it in every pass that shows them.
+    pub fn keep(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        let now = (cx.view.doc.id, cx.view.doc.revision);
+        self.named.keep(cx, ui.ctx(), &now, "release names", names::read);
+    }
+
+    /// The names every style writes, as far as they are known.
+    pub fn named(&self) -> Option<&[Named]> {
+        known(&self.named)
+    }
+
+    pub fn names(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        names::page(ui, cx, &mut self.names, &mut self.fields, known(&self.named));
+    }
+
+    pub fn credits(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        credits::page(ui, cx, &mut self.fields);
+    }
+
+    pub fn lines(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        lines::page(ui, cx, &mut self.lines, &mut self.fields);
+    }
+
+    pub fn names_stand(&self, ui: &Ui, cx: &PlaceCx<'_>) -> (String, Stand) {
+        names::stand(cx, self.named(), &Env::of(ui).words::<names::NamesWords>())
+    }
+
+    pub fn credits_stand(&self, ui: &Ui, cx: &PlaceCx<'_>) -> (String, Stand) {
+        credits::stand(cx, &Env::of(ui).words::<credits::CreditsWords>())
+    }
+
+    pub fn lines_stand(&self, ui: &Ui, cx: &PlaceCx<'_>) -> (String, Stand) {
+        lines::stand(cx, self.lines.last(), &Env::of(ui).words::<lines::LinesWords>())
+    }
+}
+
+fn known(named: &Checked<(u64, u64), Result<Vec<Named>, String>>) -> Option<&[Named]> {
+    named.last().and_then(|names| names.as_ref().ok()).map(Vec::as_slice)
+}
+
 #[derive(Default)]
 pub struct Release {
     page: Page,
@@ -122,8 +172,7 @@ pub struct Release {
     doc: Option<u64>,
     files: files::Files,
     letters: letters::Letters,
-    lines: lines::Measured,
-    names: Checked<(u64, u64), Result<Vec<Named>, String>>,
+    pages: Pages,
     /// The list of the panel Checks of Edit, with the faults of the files.
     checks: Checks,
 }
@@ -134,15 +183,10 @@ impl Release {
         let id = cx.view.doc.id;
         if self.doc != Some(id) {
             self.doc = Some(id);
-            self.names = Checked::default();
-            self.lines = Checked::default();
+            self.pages = Pages::default();
             self.letters = letters::Letters::default();
             self.files.enter(cx);
         }
-    }
-
-    fn named(&self) -> Option<&[Named]> {
-        self.names.last().and_then(|names| names.as_ref().ok()).map(Vec::as_slice)
     }
 
     /// The name of a page, how it stands, and that in words.
@@ -155,7 +199,7 @@ impl Release {
             }
             Page::Lines => {
                 let words = env.words::<lines::LinesWords>();
-                (words.title.as_str().to_string(), lines::stand(cx, self.lines.last(), &words))
+                (words.title.as_str().to_string(), self.pages.lines_stand(ui, cx))
             }
             Page::Checks => {
                 let words = env.words::<ReleaseWords>();
@@ -168,11 +212,11 @@ impl Release {
             }
             Page::Names => {
                 let words = env.words::<names::NamesWords>();
-                (words.title.as_str().to_string(), names::stand(cx, self.named(), &words))
+                (words.title.as_str().to_string(), self.pages.names_stand(ui, cx))
             }
             Page::Credits => {
                 let words = env.words::<credits::CreditsWords>();
-                (words.title.as_str().to_string(), credits::stand(cx, &words))
+                (words.title.as_str().to_string(), self.pages.credits_stand(ui, cx))
             }
             Page::Files => {
                 let words = env.words::<files::FilesWords>();
@@ -208,22 +252,21 @@ impl Place for Release {
     fn middle(&mut self, ui: &mut Ui, _: &Response, cx: &mut PlaceCx<'_>) {
         self.enter(cx);
         self.files.poll(ui, cx);
-        let now = (cx.view.doc.id, cx.view.doc.revision);
-        self.names.keep(cx, ui.ctx(), &now, "release names", names::read);
+        self.pages.keep(ui, cx);
         if self.page != Page::Checks {
             self.checks.keep(ui.ctx(), cx, false);
         }
         match self.page {
             Page::Letters => self.letters.page(ui, cx),
-            Page::Lines => lines::page(ui, cx, &mut self.lines),
+            Page::Lines => self.pages.lines(ui, cx),
             Page::Checks => {
                 let room = ui.max_rect();
                 let wide = room.width().min(parts::WIDTH);
                 let room = egui::Rect::from_min_size(room.min, egui::vec2(wide, room.height()));
                 kit::part(ui, room, "release.checks", Layout::top_down(egui::Align::Min), |ui| self.checks.show(ui, cx, true));
             }
-            Page::Names => names::page(ui, cx, self.named()),
-            Page::Credits => credits::page(ui, cx, self.named()),
+            Page::Names => self.pages.names(ui, cx),
+            Page::Credits => self.pages.credits(ui, cx),
             Page::Files => self.files.page(ui, cx),
         }
     }
@@ -268,6 +311,10 @@ impl Place for Release {
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         if tag == checks::FIXED {
             self.checks.answer(out, cx);
+            return;
+        }
+        if tag == FIELD {
+            self.pages.fields.answer(out);
             return;
         }
         self.files.answer(tag, out);

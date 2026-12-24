@@ -14,7 +14,7 @@ use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{Font, Master, Metrics, metric};
 use serde_json::{Value, json};
 
-use super::parts::{self, Stand};
+use super::parts::{self, Fields, Stand};
 use super::work::{Checked, Desk};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Chip, number, say};
@@ -25,27 +25,25 @@ craft::ui::words! {
     /// The words of the page Line spacing.
     pub struct LinesWords {
         title: "glyphcraftReleaseLines.title" = "Line spacing";
-        about: template "glyphcraftReleaseLines.about" = "The room every line takes, in units of the font. The size of the letters is {em}.";
         above: "glyphcraftReleaseLines.above" = "Above";
         below: "glyphcraftReleaseLines.below" = "Below";
         extra: "glyphcraftReleaseLines.extra" = "Between lines";
-        total: template "glyphcraftReleaseLines.total" = "A line is {n} × the size";
-        wrong: "glyphcraftReleaseLines.wrong" = "A number from 0 to 16000, please.";
+        total: template "glyphcraftReleaseLines.total" = "{n} × size";
+        wrong: "glyphcraftReleaseLines.wrong" = "0 to 16000";
         cut: "glyphcraftReleaseLines.cut" = "Where Windows cuts";
-        cut_about: "glyphcraftReleaseLines.cutAbout" = "Programs on Windows show nothing beyond these two lines.";
         top: "glyphcraftReleaseLines.top" = "Highest";
         bottom: "glyphcraftReleaseLines.bottom" = "Lowest";
-        reach: template "glyphcraftReleaseLines.reach" = "Your letters reach from {low} to {high}.";
-        measuring: "glyphcraftReleaseLines.measuring" = "Measuring the letters…";
-        cut_off: "glyphcraftReleaseLines.cutOff" = "These letters are cut off:";
+        reach: template "glyphcraftReleaseLines.reach" = "Letters: {low} to {high}";
+        measuring: "glyphcraftReleaseLines.measuring" = "Measuring…";
+        cut_off: "glyphcraftReleaseLines.cutOff" = "Cut off";
         make_room: "glyphcraftReleaseLines.makeRoom" = "Make room for every letter";
-        differ: "glyphcraftReleaseLines.differ" = "The weights do not have the same lines, so text moves when one makes it bold.";
-        uneven: "glyphcraftReleaseLines.uneven" = "Programs on Mac and on Windows get different lines.";
+        differ: "glyphcraftReleaseLines.differ" = "Weights differ";
+        uneven: "glyphcraftReleaseLines.uneven" = "Mac and Windows differ";
         same: "glyphcraftReleaseLines.same" = "Same lines everywhere";
-        own: "glyphcraftReleaseLines.own" = "Some styles have lines of their own, among their parameters in Font Info. They keep them.";
+        own: "glyphcraftReleaseLines.own" = "Own lines in some styles";
         step: "glyphcraftReleaseLines.step" = "Line Spacing";
-        state: template "glyphcraftReleaseLines.state" = "{n} × the size";
-        state_differ: "glyphcraftReleaseLines.stateDiffer" = "Not the same everywhere";
+        state: template "glyphcraftReleaseLines.state" = "{n} × size";
+        state_differ: "glyphcraftReleaseLines.stateDiffer" = "Not the same";
         state_cut: template "glyphcraftReleaseLines.stateCut" = "Letters cut off: {n}";
     }
 }
@@ -227,7 +225,10 @@ fn distance(text: &str) -> Option<f64> {
     (0.0..=MOST).contains(&n).then(|| n.round())
 }
 
-pub fn page(ui: &mut Ui, cx: &mut PlaceCx<'_>, measured: &mut Measured) {
+/// The field Search leads to.
+const FIRST: &str = "hheaAscender";
+
+pub fn page(ui: &mut Ui, cx: &mut PlaceCx<'_>, measured: &mut Measured, fields: &mut Fields) {
     let words = Env::of(ui).words::<LinesWords>();
     let key = (cx.view.doc.id, cx.view.doc.revision);
     measured.keep(cx, ui.ctx(), &key, "release lines", Reach::measure);
@@ -237,14 +238,18 @@ pub fn page(ui: &mut Ui, cx: &mut PlaceCx<'_>, measured: &mut Measured) {
         let look = Look::of(ui);
         let mut lines = now.lines;
         let mut write = false;
-        parts::note(ui, words.about.fill(&[("em", number(cx.view.em()).as_str())]).as_str());
         ui.add_space(gap::M);
         picture(ui, cx, &lines);
         ui.add_space(gap::M);
         write |= numbers(
             ui,
             cx,
-            &mut [(words.above.as_str(), &mut lines.above), (words.below.as_str(), &mut lines.below), (words.extra.as_str(), &mut lines.extra)],
+            fields,
+            &mut [
+                (FIRST, words.above.as_str(), &mut lines.above),
+                ("hheaDescender", words.below.as_str(), &mut lines.below),
+                ("hheaLineGap", words.extra.as_str(), &mut lines.extra),
+            ],
             &words,
         );
         ui.add_space(gap::S);
@@ -265,9 +270,8 @@ pub fn page(ui: &mut Ui, cx: &mut PlaceCx<'_>, measured: &mut Measured) {
         }
 
         parts::head(ui, words.cut.as_str());
-        parts::note(ui, words.cut_about.as_str());
-        ui.add_space(gap::S);
-        write |= numbers(ui, cx, &mut [(words.top.as_str(), &mut lines.top), (words.bottom.as_str(), &mut lines.bottom)], &words);
+        let cut = &mut [("winAscent", words.top.as_str(), &mut lines.top), ("winDescent", words.bottom.as_str(), &mut lines.bottom)];
+        write |= numbers(ui, cx, fields, cut, &words);
         ui.add_space(gap::S);
         let Some(reach) = measured.last() else {
             parts::note(ui, words.measuring.as_str());
@@ -304,25 +308,35 @@ pub fn page(ui: &mut Ui, cx: &mut PlaceCx<'_>, measured: &mut Measured) {
     });
 }
 
-/// Fields for distances beside each other. Returns whether one was entered.
-fn numbers(ui: &mut Ui, cx: &mut PlaceCx<'_>, list: &mut [(&str, &mut f64)], words: &LinesWords) -> bool {
+/// Fields for distances beside each other, each with its key, its name and its value. Returns whether one was entered.
+fn numbers(ui: &mut Ui, cx: &PlaceCx<'_>, fields: &mut Fields, list: &mut [(&str, &str, &mut f64)], words: &LinesWords) -> bool {
     const WIDE: f32 = 132.0;
     let look = Look::of(ui);
-    let row = ui.allocate_space(vec2(ui.available_width(), 20.0 + size::control())).1;
+    let across = (((ui.available_width() + gap::L) / (WIDE + gap::L)) as usize).max(1);
     let mut entered = false;
-    for (nth, (name, value)) in list.iter_mut().enumerate() {
-        let x = row.left() + nth as f32 * (WIDE + gap::L);
-        say(ui, pos2(x, row.top() + 8.0), Align2::LEFT_CENTER, name, bold(size::TEXT), look.text);
-        let rect = Rect::from_min_size(pos2(x, row.top() + 20.0), vec2(WIDE, size::control()));
-        let text = number(**value);
-        if let Some(text) = kit::typed(ui, rect, cx.slot.with(("release.line", *name)), name, &text, "", false).entered {
-            match distance(&text) {
-                Some(n) => {
+    for part in list.chunks_mut(across) {
+        let row = ui.allocate_space(vec2(ui.available_width(), 20.0 + size::control() + gap::XS)).1;
+        for (nth, (key, name, value)) in part.iter_mut().enumerate() {
+            let x = row.left() + nth as f32 * (WIDE + gap::L);
+            say(ui, pos2(x, row.top() + 8.0), Align2::LEFT_CENTER, name, font(size::TEXT), look.text);
+            let rect = Rect::from_min_size(pos2(x, row.top() + 20.0), vec2(WIDE, size::control()));
+            let text = number(**value);
+            let take = fields.reach(ui, key, rect);
+            let typed = kit::typed(ui, rect, cx.slot.with((cx.place, "line", *key)), name, &text, "", take);
+            if take && typed.has_focus {
+                fields.found();
+            }
+            match typed.entered.as_deref().map(distance) {
+                Some(Some(n)) => {
                     **value = n;
                     entered = true;
                 }
-                None => cx.say(words.wrong.as_str()),
+                Some(None) => fields.refuse(key, words.wrong.as_str()),
+                None => {}
             }
+        }
+        for (key, ..) in part.iter() {
+            fields.fault(ui, key);
         }
     }
     entered
