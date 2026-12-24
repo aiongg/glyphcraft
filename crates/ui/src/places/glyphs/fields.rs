@@ -14,6 +14,8 @@ use super::pane::KindOf;
 use super::{GlyphsWords, fill, strings};
 use crate::places::PlaceCx;
 use crate::places::edit::space::links::{self, Edge, Entered, Links};
+use crate::places::edit::space::sides::sum;
+use crate::places::kit::number;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::weights::Weight;
@@ -150,10 +152,11 @@ fn goes_along(all: &Links, name: &Arc<str>, side: Side, set: &HashSet<Edge>) -> 
     false
 }
 
-/// The steps that bring the sides that follow `movers` in line at `masters`.
+/// The steps that bring the sides and widths that follow `movers` in line at `masters`.
 fn followers(font: &Font, all: &Links, movers: &[Arc<str>], side: Side, masters: &[&str], steps: &mut Vec<Value>) {
     let set: HashSet<&Arc<str>> = movers.iter().collect();
     let mut seen: HashSet<Edge> = HashSet::new();
+    let mut behind: Vec<Edge> = Vec::new();
     for (name, side) in movers.iter().flat_map(|n| all.following(n, side)) {
         if set.contains(&name) || !seen.insert((Arc::clone(&name), side)) {
             continue;
@@ -162,7 +165,9 @@ fn followers(font: &Font, all: &Links, movers: &[Arc<str>], side: Side, masters:
         for master in masters.iter().filter(|m| font.glyph(&name).is_some_and(|g| g.layer(m).is_some())) {
             steps.push(step("spacing.updateMetricsKey", json!({ "glyph": &*name, "layer": master, "field": field, "keepComposites": true })));
         }
+        behind.push((name, side));
     }
+    links::widths(font, all, movers, &behind, masters, steps);
 }
 
 /// The steps that give `field` of every letter the number `value` at the held weight. A number takes a side off what it
@@ -179,6 +184,9 @@ fn number_steps(cx: &PlaceCx<'_>, all: &Links, weight: &Weight, names: &[Arc<str
     }
     let set = |name: &str, master: &str, value: f64| set_step(field, &[name.to_string()], master, json!((value * 100.0).round() / 100.0));
     let mut steps = Vec::new();
+    if field != Field::Width {
+        movers.iter().for_each(|name| links::free_width(font, all, name, &mut steps));
+    }
     for name in &movers {
         let Some(glyph) = font.glyph(name) else { continue };
         if !glyph.layers.iter().any(|l| sources.contains(&l.id.as_str()) && effective_key(glyph, l, field).is_some()) {
@@ -215,7 +223,7 @@ fn number_steps(cx: &PlaceCx<'_>, all: &Links, weight: &Weight, names: &[Arc<str
 }
 
 /// Sets a side of the letters, or their width with [`Field::Width`], to what was typed: a number or a sum at the held
-/// weight, `= n` to follow a letter, or any other sum the engine reads, kept at every weight.
+/// weight, `= n` or `= n * 1.2` to follow a letter, or any other key the engine reads, kept at every weight.
 pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
     let doc = Rc::clone(&cx.view.doc);
     let font = &doc.font;
@@ -224,49 +232,58 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
     let all = Links::read(font);
     let side = if field == Field::Left { Side::Left } else { Side::Right };
     let letter = |n: &str| -> Option<Arc<str>> {
-        if field == Field::Width {
-            return None;
-        }
         let one = n.chars().next().filter(|_| n.chars().count() == 1).and_then(|c| doc.letter(c)).cloned();
         one.or_else(|| font.glyph(n).map(|g| g.name.as_str().into()))
     };
-    let steps = match links::read(text, side, letter) {
-        Some(Entered::Value(value)) => number_steps(cx, &all, &weight, names, field, value),
-        Some(Entered::Follow(to, extra)) => {
-            let sources: Vec<&str> = weight.sources().collect();
-            let mut sides: Vec<(Edge, f64)> = Vec::new();
-            for name in settable(font, names, &sources) {
-                // A side can't follow itself, nor one that follows it.
-                let me: Edge = (name, side);
-                if me != to && !all.following(&me.0, side).contains(&to) {
-                    sides.push((me, extra));
-                }
-            }
-            if sides.is_empty() {
-                cx.say(words.bad_number.as_str());
-                return;
-            }
-            cx.edit(links::follow(font, &all, &sides, &to, &label));
+    let read = if field == Field::Width { links::read_width(text, letter) } else { links::read(text, side, letter) };
+    if let Some(Entered::Value(value)) = read {
+        let steps = number_steps(cx, &all, &weight, names, field, value);
+        if !steps.is_empty() {
+            cx.edit(batch(&label, &steps));
+        }
+        return;
+    }
+    if let Some((to, key)) = read.as_ref().and_then(|link| link.link(side)) {
+        let sources: Vec<&str> = weight.sources().collect();
+        let mut free = settable(font, names, &sources);
+        // Neither a side nor a width can follow itself, nor one that follows it.
+        free.retain(|name| !all.loops(name, (field != Field::Width).then_some(side), to));
+        if !free.is_empty() {
+            cx.edit(if field == Field::Width {
+                links::hold_width(font, &all, &free, &key, &label)
+            } else {
+                let sides: Vec<Edge> = free.into_iter().map(|name| (name, side)).collect();
+                links::hold(font, &all, &sides, &key, &label)
+            });
+            cx.say(fill(words.follows.as_str(), "letter", &doc.show(&to.0)));
             return;
         }
-        None if text.trim().starts_with('=') => {
-            let sum: String = text.split_whitespace().collect();
-            let masters: Vec<&str> = font.masters.iter().map(|m| m.id.as_str()).collect();
-            let mut steps = Vec::new();
-            for master in &masters {
-                let there: Vec<Arc<str>> = names.iter().filter(|n| font.glyph(n).is_some_and(|g| g.layer(master).is_some())).cloned().collect();
-                if !there.is_empty() {
-                    steps.push(set_step(field, &strings(&there), master, json!(sum)));
-                }
-            }
-            followers(font, &all, names, side, &masters, &mut steps);
-            steps
+    }
+    // A sum with letters that no key holds counts now.
+    let counts = text.contains(char::is_alphabetic) && !read.as_ref().is_some_and(Entered::is_bare);
+    if let Some(value) = counts.then(|| sum(font, &weight, field, text, letter)).flatten() {
+        let steps = number_steps(cx, &all, &weight, names, field, value);
+        if !steps.is_empty() {
+            cx.edit(batch(&label, &steps));
         }
-        None => {
-            cx.say(words.bad_number.as_str());
-            return;
+        cx.say(fill(words.kept.as_str(), "value", &number(value)));
+        return;
+    }
+    if !text.trim().starts_with('=') || read.as_ref().is_some_and(Entered::is_bare) {
+        cx.say(words.bad_number.as_str());
+        return;
+    }
+    // The engine reads any other key, and keeps a difference as it is typed.
+    let sum: String = text.split_whitespace().collect();
+    let masters: Vec<&str> = font.masters.iter().map(|m| m.id.as_str()).collect();
+    let mut steps = Vec::new();
+    for master in &masters {
+        let there: Vec<Arc<str>> = names.iter().filter(|n| font.glyph(n).is_some_and(|g| g.layer(master).is_some())).cloned().collect();
+        if !there.is_empty() {
+            steps.push(set_step(field, &strings(&there), master, json!(sum)));
         }
-    };
+    }
+    followers(font, &all, names, side, &masters, &mut steps);
     if !steps.is_empty() {
         cx.edit(batch(&label, &steps));
     }

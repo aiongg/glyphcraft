@@ -279,7 +279,7 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
                 let of = if side == Side::Left { words.left_of.as_str() } else { words.right_of.as_str() };
                 (Space::reads(cx, &links, &one, side), fill(of, "letter", &shown))
             }
-            Typing::Width => (number(one.drawn.width.round()), fill(words.width_of.as_str(), "letter", &shown)),
+            Typing::Width => (Space::reads_width(cx, &links, &one), fill(words.width_of.as_str(), "letter", &shown)),
             Typing::Level(side) => {
                 let of = if side == Side::Left { words.left_at.as_str() } else { words.right_at.as_str() };
                 let room = rooms.map_or(0.0, |rooms| rooms.at(side));
@@ -297,6 +297,7 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
         // Beside the letter it follows stands the room it has.
         let has = match what {
             Typing::Side(side) if !Space::joined(&one, cx, side) => Space::has(&links, &one, side),
+            Typing::Width => Space::has_wide(&links, &one),
             _ => None,
         };
         let has = has.map(|has| lay(ui.painter(), &has, font(size::ON_PAPER), if on { look.on_hold } else { look.quiet }));

@@ -144,6 +144,9 @@ craft::ui::words! {
         bottom_group: "glyphcraftGlyphs.bottomGroup" = "Bottom group";
         bad_number: "glyphcraftGlyphs.badNumber" = "A number, or = and a glyph of this font";
         space_of: "glyphcraftGlyphs.spaceOf" = "Space of {letter}";
+        /// Said when a side or a width follows that of a letter, and when a sum with letters in it cannot.
+        follows: "glyphcraftGlyphs.follows" = "Follows {letter}";
+        kept: "glyphcraftGlyphs.kept" = "Kept as a number: {value}";
         about: "glyphcraftGlyphs.about" = "About";
         kind: "glyphcraftGlyphs.kind" = "Kind";
         capital: "glyphcraftGlyphs.capital" = "Capital";

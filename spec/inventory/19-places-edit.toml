@@ -211,7 +211,7 @@ status = "inferred"
 id = "places.edit.spaceSums"
 area = "ui-chrome"
 milestone = "M5"
-summary = "The fields for a side and the width in Edit take a number, a letter to follow, or a sum such as =(n+o)/2, in which a letter stands for its own side or width. A sum sets its result and follows nothing."
+summary = "The fields for a side and the width in Edit take a number, a letter to follow with what it differs by, such as =n, =n+10 or =n*1.2, or a sum such as =(n+o)/2, in which a letter stands for its own side or width. A side or a width that follows goes along when that letter changes, in every weight, until a number is typed; its field shows what it follows. A sum that no metrics key holds sets its result and follows nothing, and so does a letter named for a side that can follow none, which is said. =+18 at a letter made of components is 18 more than its base has, at any other letter 18."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 

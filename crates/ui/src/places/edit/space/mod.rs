@@ -32,7 +32,6 @@ use craft::ui::runtime::env::Env;
 use egui::{CursorIcon, Key, Pos2, Rect, Ui};
 use glyphcraft_engine::shortcuts::Custom;
 use glyphcraft_model::Font;
-use glyphcraft_spacing::Field;
 use glyphcraft_textlayout::Item;
 use glyphcraft_tools::{Key as ToolKey, Modifiers as ToolMods};
 use serde_json::{Value, json};
@@ -41,9 +40,9 @@ use self::agree::Off;
 use self::between::Between;
 use self::compare::Compare;
 use self::level::Level;
-use self::links::{Entered, Links};
+use self::links::{Entered, Link, Links};
 use self::paint::Low;
-use self::sides::{Base, Kind};
+use self::sides::{Base, Kind, Taken};
 use super::lay::{Letter, Line};
 use super::texts::Offer;
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
@@ -139,6 +138,8 @@ craft::ui::words! {
         every_weight: "glyphcraftEditSpace.everyWeight" = "every weight";
         alt_drag: "glyphcraftEditSpace.altDrag" = "Alt + drag";
         loops: "glyphcraftEditSpace.loops" = "It follows this one already";
+        /// Said of a sum with letters in it that no side can follow.
+        kept: "glyphcraftEditSpace.kept" = "Kept as a number: {value}";
         cannot: "glyphcraftEditSpace.cannot" = "This side is locked";
         key_move: "glyphcraftEditSpace.keyMove" = "move this side";
         key_other: "glyphcraftEditSpace.keyOther" = "other side";
@@ -648,7 +649,15 @@ impl Space {
 
     /// How a side reads in its field: its number, or what it follows.
     fn reads(cx: &PlaceCx<'_>, links: &Links, held: &Held, side: Side) -> String {
-        let Some(link) = links.of(&held.name, side) else { return number(side_of(&held.drawn, side).round()) };
+        links.of(&held.name, side).map_or_else(|| number(side_of(&held.drawn, side).round()), |link| Self::follows(cx, link, side))
+    }
+
+    /// The same for the width.
+    fn reads_width(cx: &PlaceCx<'_>, links: &Links, held: &Held) -> String {
+        links.width(&held.name).map_or_else(|| number(held.drawn.width.round()), |link| Self::follows(cx, link, Side::Right))
+    }
+
+    fn follows(cx: &PlaceCx<'_>, link: &Link, side: Side) -> String {
         if link.scaled {
             return link.key.clone();
         }
@@ -668,6 +677,10 @@ impl Space {
         links.of(&held.name, side).map(|_| number(side_of(&held.drawn, side).round()))
     }
 
+    fn has_wide(links: &Links, held: &Held) -> Option<String> {
+        links.width(&held.name).map(|_| number(held.drawn.width.round()))
+    }
+
     /// What was typed for a side: a number moves it, a letter is followed.
     fn enter(&mut self, side: Side, text: &str, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
         self.finish(cx);
@@ -680,56 +693,69 @@ impl Space {
             return;
         }
         let doc = Rc::clone(&cx.view.doc);
-        let letter = |n: &str| letter_of(&doc, n);
-        let links = self.links(cx);
+        let base = Base { font: Arc::clone(&doc.font), links: self.links(cx) };
         let label = fill(words.space_of.as_str(), "letter", &doc.show(&held.name));
-        // What names no side to follow is a sum: its value counts now and follows nothing.
-        let sum = || sides::sum(&doc.font, &weight, links::field(side), text, letter).map(Entered::Value);
-        let mut by = |delta: f64| {
-            if delta.abs() > 1e-6 {
-                let base = Base { font: Arc::clone(&doc.font), links: Rc::clone(&links) };
-                Self::tell_between(&weight, cx, words);
-                cx.edit(sides::shift(&base, &kind, &weight, &held.name, side, delta, &label));
+        let now = side_of(&held.drawn, side);
+        let (delta, kept) = match sides::take(&base, &weight, &held.name, Some(side), text, kind == Kind::Free, |n| letter_of(&doc, n)) {
+            Taken::Number { value, named } => (value - now, named.then_some(value)),
+            Taken::More(more) => (more - links::offset(&doc.font, &weight, &held.name, side).unwrap_or(now), None),
+            Taken::Link(key) => {
+                cx.edit(links::hold(&doc.font, &base.links, &[(Arc::clone(&held.name), side)], &key, &label));
+                return;
             }
+            Taken::Loops => return cx.say(words.loops.as_str()),
+            Taken::Cannot => return Self::refuse(&kind, cx, words),
+            Taken::Unknown => return cx.say(words.unknown.as_str()),
         };
-        match links::read(text, side, letter).or_else(sum) {
-            None => cx.say(words.unknown.as_str()),
-            Some(Entered::Value(value)) => by(value - side_of(&held.drawn, side)),
-            // A letter made of parts follows its base already: what is typed is the difference.
-            Some(Entered::Follow(to, extra)) if matches!(&kind, Kind::Aligned(base) if **base == *to.0) && to.1 == side => {
-                by(extra - links::offset(&doc.font, &weight, &held.name, side).unwrap_or(0.0));
-            }
-            Some(Entered::Follow(to, extra)) => {
-                let me = (Arc::clone(&held.name), side);
-                if kind != Kind::Free {
-                    Self::refuse(&kind, cx, words);
-                } else if to == me || links.following(&held.name, side).contains(&to) {
-                    cx.say(words.loops.as_str());
-                } else {
-                    cx.edit(links::follow(&doc.font, &links, &[(me, extra)], &to, &label));
-                }
-            }
+        if delta.abs() > 1e-6 {
+            Self::tell_between(&weight, cx, words);
+            cx.edit(sides::shift(&base, &kind, &weight, &held.name, side, delta, &label));
+        }
+        Self::tell_kept(kept, cx, words);
+    }
+
+    /// Says that a sum with letters is a number from now on, which does not go on with them.
+    fn tell_kept(value: Option<f64>, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        if let Some(value) = value {
+            cx.say(fill(words.kept.as_str(), "value", &number(value)));
         }
     }
 
-    /// A width is given by the room on the right.
+    /// What was typed for the width: a number is given by the room on the right, the width of a letter is followed.
     fn enter_width(&mut self, text: &str, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        self.finish(cx);
         let Some(held) = held(canvas) else { return };
+        let Some(weight) = held.view.weight().cloned() else { return };
         let doc = Rc::clone(&cx.view.doc);
-        let sum = || sides::sum(&doc.font, held.view.weight()?, Field::Width, text, |n| letter_of(&doc, n)).map(Entered::Value);
-        let Some(Entered::Value(value)) = links::read(text, Side::Right, |_| None).or_else(sum) else {
-            cx.say(words.unknown.as_str());
-            return;
-        };
         let kind = self.kind(&held, cx);
-        if !kind.has_width() {
-            Self::refuse(&kind, cx, words);
-            return;
+        let base = Base { font: Arc::clone(&doc.font), links: self.links(cx) };
+        let label = fill(words.space_of.as_str(), "letter", &doc.show(&held.name));
+        let can = matches!(kind, Kind::Free | Kind::Empty);
+        let taken = sides::take(&base, &weight, &held.name, None, text, can, |n| letter_of(&doc, n));
+        if taken != Taken::Unknown && !kind.has_width() {
+            return Self::refuse(&kind, cx, words);
         }
-        let side = self.side;
-        let right = held.drawn.right() + value - held.drawn.width;
-        self.enter(Side::Right, &number(right).replace('\u{2212}', "-"), canvas, cx, words);
-        self.side = side;
+        let (value, kept) = match taken {
+            Taken::Number { value, named } => (value, named.then_some(value)),
+            Taken::More(value) => (value, None),
+            Taken::Link(key) => {
+                cx.edit(links::hold_width(&doc.font, &base.links, &[Arc::clone(&held.name)], &key, &label));
+                return;
+            }
+            Taken::Loops => return cx.say(words.loops.as_str()),
+            Taken::Cannot => return Self::refuse(&kind, cx, words),
+            Taken::Unknown => return cx.say(words.unknown.as_str()),
+        };
+        let more = value - held.drawn.width;
+        if base.links.width(&held.name).is_some() {
+            Self::tell_between(&weight, cx, words);
+            cx.edit(links::set_width(&doc.font, &base.links, &weight, &held.name, more, &label));
+        } else {
+            let side = self.side;
+            self.enter(Side::Right, &number(held.drawn.right() + more).replace('\u{2212}', "-"), canvas, cx, words);
+            self.side = side;
+        }
+        Self::tell_kept(kept, cx, words);
     }
 
     /// The letters whose side looks the same as the held one and does not follow yet.

@@ -91,6 +91,8 @@ craft::ui::words! {
         no_number: "glyphcraftDraw.noNumber" = "Not a number";
         no_size: "glyphcraftDraw.noSize" = "A size is more than 0. Only nodes take 0: it brings them to one line.";
         loops: "glyphcraftDraw.loops" = "It follows this one already";
+        /// Said of a sum with letters in it that no side can follow.
+        kept: "glyphcraftDraw.kept" = "Kept as a number: {value}";
         /// A letter made of components has the room of its first one, `{base}`.
         aligned: "glyphcraftDraw.aligned" = "Space comes from {base}";
         space_of: "glyphcraftDraw.spaceOf" = "Space of {letter}";
