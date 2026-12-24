@@ -55,6 +55,7 @@ mod availability;
 mod avar_instantiate;
 mod axes;
 mod axis_points;
+mod axis_range;
 mod background_layers;
 mod batch_cancel;
 mod bitmap_edit;
