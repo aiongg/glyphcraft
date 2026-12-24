@@ -747,6 +747,9 @@ mod tests {
         for (name, code, width) in
             [("o", "006F", 500), ("odieresis", "00F6", 500), ("ohorn", "01A1", 560), ("d", "0064", 520), ("dcaron", "010F", 520)]
         {
+            if s.font().unwrap().glyph(name).is_none() {
+                s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
+            }
             s.execute("path.addRectangle", &json!({"glyph": name, "x": 50, "y": 0, "width": 400, "height": 500})).unwrap();
             s.execute("spacing.setWidth", &json!({"glyphs": [name], "value": width})).unwrap();
             s.execute("glyph.setUnicodes", &json!({"glyphs": [name], "unicodes": [code]})).unwrap();

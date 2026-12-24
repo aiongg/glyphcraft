@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use serde_json::{Value, json};
 
 use super::{group_of, kern, run, started};
-use crate::places::testing::{chord, element, enter, every_row_works, font, found, key, masters, press, rect, said, steps};
+use crate::places::testing::{choose, chord, element, enter, every_row_works, font, found, key, masters, press, rect, said, steps};
 use crate::testing::TestApp;
 
 thread_local! {
@@ -15,8 +15,7 @@ thread_local! {
 
 /// Shows the pairs of the choice `which`.
 fn list(t: &mut TestApp, which: &str) {
-    press(t, "Which pairs");
-    press(t, which);
+    choose(t, "Which pairs", which);
 }
 
 /// Presses the row whose name starts with `row`, with the keys `held`.

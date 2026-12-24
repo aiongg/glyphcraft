@@ -71,6 +71,8 @@ fn a_code_of_another_glyph_is_swapped_and_never_taken() {
         assert!(called(&mut t, "Swap Unicode Values").is_empty());
         enter(&mut t, "Unicode", "0416");
         assert_eq!((codes(&t, "n"), steps(&t)), (vec![0x416], before + 2), "{place}: a free one is entered at once");
+        enter(&mut t, "Unicode", "0417");
+        assert_eq!((codes(&t, "n"), steps(&t)), (vec![0x417], before + 3), "{place}: the glyph stays in hand");
     }
 }
 

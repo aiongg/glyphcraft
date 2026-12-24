@@ -333,7 +333,7 @@ mod tests {
 
     use serde_json::json;
 
-    use crate::places::testing::{enter, found, go, masters, press, sides, started, steps};
+    use crate::places::testing::{element, enter, found, go, masters, numbers, press, reveal, sides, started, steps, type_into};
     use crate::testing::TestApp;
 
     fn at(glyph: &str) -> TestApp {
@@ -383,8 +383,13 @@ mod tests {
     #[test]
     fn the_height_of_the_line_is_that_of_the_tool() {
         let mut t = at("n");
+        let switch = json!(element(&mut t, "Measure at height"));
+        reveal(&mut t, &switch);
         press(&mut t, "Measure at height");
-        enter(&mut t, "Height", "120");
+        // The options bar has one too, over that of Properties.
+        let field = numbers(&mut t, "Height").pop().unwrap();
+        reveal(&mut t, &json!(field));
+        type_into(&mut t, &field, "120");
         assert!(found(&mut t, "At 120, left of n").is_some());
     }
 }

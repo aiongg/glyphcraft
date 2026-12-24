@@ -714,14 +714,13 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
         let [left, right] = ["Left", "Right"].map(|side| rect(t, &format!("{side} of {letter}")));
         (left.left() + right.right()) / 2.0
     };
-    // From the first o to the h.
+    // From the first o to the h. The o comes into view when it is held, which moves the h as well.
     let apart = |t: &mut TestApp| {
-        let h = middle(t, "h");
         key(t, "ArrowUp", json!({}));
         assert_eq!(held(t), "o", "{}", text(t));
         let o = middle(t, "o");
         key(t, "ArrowDown", json!({}));
-        h - o
+        middle(t, "h") - o
     };
     let (near, typed) = (apart(&mut t), text(&mut t));
     enter(&mut t, "Glyph before", "n");
