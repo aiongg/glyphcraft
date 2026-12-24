@@ -1,11 +1,14 @@
 //! Features, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use std::path::PathBuf;
+
 use egui::{PointerButton, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Snippet;
 use serde_json::{Value, json};
 
+use crate::app::Msg;
 use crate::places::testing::{drag, element, enter, font, go, key, masters, press, rect, started, steps};
 use crate::testing::TestApp;
 
@@ -288,12 +291,11 @@ fn a_set_gets_the_name_apps_show() {
     assert_eq!(t.app.session.font().unwrap().features.features[0].labels[0].value, "Round n");
 }
 
-/// The code of many UFOs is a list of files.
-#[test]
-fn features_of_included_files_are_listed_as_such_and_not_offered_again() {
-    let folder = std::env::temp_dir().join(format!("glyphcraft-included-{}", std::process::id()));
+/// Features over a font whose code is one line that includes `caps.fea`, which holds `code`, in a folder of its own.
+fn including(name: &str, code: &str) -> (TestApp, PathBuf) {
+    let folder = std::env::temp_dir().join(format!("glyphcraft-included-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("caps.fea"), "feature smcp { sub n by n.sc; } smcp;").unwrap();
+    std::fs::write(folder.join("caps.fea"), code).unwrap();
     let mut s = font();
     add_letter(&mut s, "n.sc", None);
     s.edit("an included file", |font| {
@@ -308,14 +310,50 @@ fn features_of_included_files_are_listed_as_such_and_not_offered_again() {
     t.frames(2);
     go(&mut t, json!({"place": "features", "glyph": "n"}));
     assert!(comes(&mut t, "Small Capitals smcp, from a file"));
+    (t, folder)
+}
+
+/// The code of many UFOs is a list of files.
+#[test]
+fn features_of_included_files_are_listed_as_such_and_not_offered_again() {
+    let (mut t, folder) = including("listed", "feature smcp { sub n by n.sc; } smcp;");
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     assert!(all["elements"].as_array().unwrap().iter().all(|e| e["label"] != "Small Capitals"), "it is not offered as well");
     assert_eq!(count(&mut t, "Included files"), 1, "the shared code without a name has one to read");
     set(&mut t, TEXT, "noh");
     press(&mut t, "Small Capitals smcp, from a file");
     assert!(comes(&mut t, "With Small Capitals: one letter changes"));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Faults 4, 5 and 7 of the first hour with a font whose code is ten files.
+#[test]
+fn the_text_of_an_included_file_is_changed_seen_at_work_and_written_when_the_answer_says_so() {
+    let was = "# By hand\r\nfeature smcp { sub n by n.sc; } smcp;\r\n";
+    let (mut t, folder) = including("changed", was);
+    let file = folder.join("caps.fea");
+    let on_disk = || std::fs::read_to_string(&file).unwrap();
+    set(&mut t, TEXT, "noh");
+    press(&mut t, "Small Capitals smcp, from a file");
     press(&mut t, "Show that code");
-    element(&mut t, "Feature Code");
+    let field = element(&mut t, "Feature Code");
+    t.ok("ui.set", json!({"element": field, "value": "# By hand\nfeature smcp { sub [n o] by [n.sc n.sc]; } smcp;\n"}));
+    t.frames(3);
+    assert_eq!((t.app.session.active().unwrap().modified(), on_disk()), (true, was.to_string()));
+    element(&mut t, "caps.fea, not written");
+    press(&mut t, "Small Capitals smcp, from a file");
+    assert!(comes(&mut t, "With Small Capitals: 2 letters change"), "the letters follow the text before it is written");
+
+    for (answer, changed) in [("Font Only", true), ("Write", false)] {
+        t.app.sent.push(Msg::run("file.save", json!({})));
+        t.frames(4);
+        assert_eq!(on_disk(), was, "nothing is written before the answer");
+        let button = exact(&mut t, answer);
+        t.ok("ui.click", json!({"element": button}));
+        t.frames(4);
+        assert_eq!(t.app.session.active().unwrap().modified(), changed, "{answer}");
+    }
+    assert_eq!(on_disk(), "# By hand\r\nfeature smcp { sub [n o] by [n.sc n.sc]; } smcp;\r\n");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
