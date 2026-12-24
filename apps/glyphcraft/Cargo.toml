@@ -19,7 +19,9 @@ serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 glyphcraft-net.workspace = true
-eframe = { workspace = true, features = ["wayland"] }
+# `clipboard` is a feature of its own: without it a copy stays inside the app, and Paste, which reads the system's
+# clipboard, finds nothing.
+eframe = { workspace = true, features = ["wayland", "clipboard"] }
 
 # The print service: native only, as `glyphcraft-ui` uses it.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
