@@ -286,7 +286,9 @@ fn plan(session: &mut Session, desk: &Desk, asked: Vec<Step>, folder: Option<Pat
         let names: Vec<&str> = letters.iter().map(|name| &**name).collect();
         // Without an answer no repair is offered.
         let reply = desk.run(session, "interpolation.checkCompatibility", &json!({ "glyphs": names, "enforceAll": true })).unwrap_or_default();
-        out.matchable = texts(&reply, "matchable").into_iter().map(Arc::from).collect();
+        let locked = |name: &String| session.font().is_ok_and(|font| font.glyph(name).is_some_and(|g| g.info.locked));
+        let opposite = texts(&reply, "opposite").into_iter().filter(|name| !locked(name));
+        out.matchable = texts(&reply, "matchable").into_iter().chain(opposite).map(Arc::from).collect();
     }
     for step in asked {
         // Letters that do not match cost the styles between the drawings, and the file of all weights.

@@ -114,6 +114,25 @@ fn a_path_that_begins_elsewhere_is_a_letter_to_look_at_and_can_be_repaired() {
     assert!(!shows(&mut t, "1 letter to look at"));
 }
 
+/// A path that runs the other way round in Bold turns inside out on the way there: no file is written with it, so the
+/// letter counts as one to repair, and the button for all of them turns it round.
+#[test]
+fn a_path_that_runs_the_other_way_round_is_a_letter_to_repair() {
+    let mut t = started();
+    let bold = masters(&t.app.session)[1].clone();
+    let good = t.app.session.font().unwrap().glyph("o").unwrap().clone();
+    t.app.session.execute("path.reverseContours", &json!({"glyph": "o", "layer": bold, "shapes": [0]})).unwrap();
+    let before = steps(&t);
+    go(&mut t, json!({"place": "weights", "glyph": "o"}));
+    assert!(shows(&mut t, "1 letter to repair") && !shows(&mut t, "1 letter to look at"));
+    assert!(shows(&mut t, "Begin at the same point"));
+    click(&mut t, "Fix 1");
+    t.frames(20);
+    assert_eq!(t.app.session.font().unwrap().glyph("o").unwrap().layers, good.layers);
+    assert_eq!(steps(&t), before + 1);
+    assert!(!shows(&mut t, "1 letter to repair"));
+}
+
 /// Bold has the triangle beside the box first, in o and in h. The box of n is another matter: Bold has a shape more.
 #[test]
 fn letters_in_another_order_are_repaired_by_one_button_or_one_by_one() {
@@ -157,10 +176,19 @@ fn letters_to_repair_and_to_look_at_are_parted_as_in_checks() {
     let mut places = t.app.places.take().unwrap();
     let rule = places.with(&mut t.app, false, |_, cx| Rule::read(cx)).unwrap();
     let kink = super::faults::Kink { shape: 0, node: 0, angle: 9.0, location: vec![500.0], between: ("m01".into(), "m02".into()) };
-    for what in [What::Undrawn, What::Points, What::Shapes(1, 2), What::Parts, What::Mixed, What::Anchors(None), What::Said("why".into())] {
+    for what in [
+        What::Undrawn,
+        What::Points,
+        What::Shapes(1, 2),
+        What::Parts,
+        What::Mixed,
+        What::Anchors(None),
+        What::Said("why".into()),
+        What::Start { shape: 0, reverse: true, node: Some(1), stops: true },
+    ] {
         assert!(!rule.blends(&what), "{what:?}");
     }
-    for what in [What::Order(vec![1, 0]), What::Start { shape: 0, reverse: false, node: Some(1) }, What::Kink(kink)] {
+    for what in [What::Order(vec![1, 0]), What::Start { shape: 0, reverse: false, node: Some(1), stops: false }, What::Kink(kink)] {
         assert!(rule.blends(&what), "{what:?}");
     }
 }

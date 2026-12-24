@@ -44,8 +44,8 @@ pub enum What {
     /// The same shapes in another order: the order that fits.
     Order(Vec<usize>),
     /// A path begins at another point: the shape, whether it runs the other way, and the node it should begin at once it
-    /// runs the same way.
-    Start { shape: usize, reverse: bool, node: Option<usize> },
+    /// runs the same way. `stops`: no file is written with it, as it turns inside out between the drawings.
+    Start { shape: usize, reverse: bool, node: Option<usize>, stops: bool },
     /// An anchor only some drawings have, or another number of anchors.
     Anchors(Option<String>),
     /// A point that is smooth in the drawings and breaks between them.
@@ -85,6 +85,9 @@ impl Rule {
 
     /// The drawings blend all the same: somebody may look at the letter, and nothing has to be repaired.
     pub fn blends(&self, what: &What) -> bool {
+        if matches!(what, What::Start { stops: true, .. }) {
+            return false;
+        }
         let Some(check) = what.check() else { return false };
         let severity = self.0.get(check).copied().unwrap_or(Severity::Fail);
         // How the files are written is no matter of these checks.
@@ -141,7 +144,7 @@ impl Fault {
         let layer = &self.layer;
         match &self.what {
             What::Order(order) => vec![("glyph.setShapeOrder", json!({ "glyph": glyph, "layer": layer, "order": order }))],
-            What::Start { shape, reverse, node: Some(node) } => {
+            What::Start { shape, reverse, node: Some(node), .. } => {
                 let turn = ("path.reverseContours", json!({ "glyph": glyph, "layer": layer, "shapes": [shape] }));
                 let begin = ("path.makeNodeFirst", json!({ "glyph": glyph, "layer": layer, "point": [shape, node] }));
                 reverse.then_some(turn).into_iter().chain([begin]).collect()
@@ -238,10 +241,12 @@ impl Faults {
         moved
     }
 
-    /// The letters to repair that blend once their shapes and first points stand in one order.
+    /// The letters to repair that blend once their shapes and first points stand in one order and their paths run the
+    /// same way.
     pub fn matchable(&self) -> Vec<Arc<str>> {
-        let mixed = |name: &&Arc<str>| self.of(name).is_some_and(|fault| fault.what == What::Mixed);
-        self.bad.iter().filter(mixed).cloned().collect()
+        let settled = |what: &What| matches!(what, What::Mixed | What::Start { stops: true, node: Some(_), .. });
+        let settled = |name: &&Arc<str>| self.of(name).is_some_and(|fault| settled(&fault.what));
+        self.bad.iter().filter(settled).cloned().collect()
     }
 
     /// Whether every letter of `font` was looked at as it is there.
@@ -456,11 +461,15 @@ fn read(glyph: &Glyph, report: &Value, matchable: bool) -> Option<Fault> {
     }
     // Where a path starts, for its place on the canvas.
     let begins = |path: &Shape| if let Shape::Path(path) = path { path.nodes.first().map(|n| (n.x, n.y)) } else { None };
-    let Some(c) = first("crossings") else {
-        let s = first("starts")?;
+    let starts = report.get("starts").and_then(Value::as_array);
+    let stops = |s: &Value| s.get("stops").and_then(Value::as_bool).unwrap_or_default();
+    let stopping = starts.and_then(|starts| starts.iter().find(|s| stops(s)));
+    let Some(c) = first("crossings").filter(|_| stopping.is_none()) else {
+        let s = stopping.or_else(|| first("starts"))?;
         let (id, shape) = (text(s, "layerB"), index(s, "shape")?);
         let at = layer(glyph, &id).and_then(|l| l.shapes.get(shape)).and_then(begins);
-        let what = What::Start { shape, reverse: s.get("reverse").and_then(Value::as_bool).unwrap_or_default(), node: index(s, "node") };
+        let reverse = s.get("reverse").and_then(Value::as_bool).unwrap_or_default();
+        let what = What::Start { shape, reverse, node: index(s, "node"), stops: stops(s) };
         return Some(Fault { what, layer: id, against: text(s, "layerA"), at });
     };
     let order: Vec<usize> = c.get("order")?.as_array()?.iter().filter_map(|v| v.as_u64().and_then(|n| usize::try_from(n).ok())).collect();

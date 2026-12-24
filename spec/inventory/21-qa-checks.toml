@@ -2224,7 +2224,7 @@ milestone = "M12"
 summary = "A contour starts at a different node, or runs in the opposite direction, in two masters; the result carries the proposed start node and whether to reverse. The fix applies both."
 ref = "fontTools varLib.interpolatable wrong_start_point (--tolerance); fontbakery interpolation_issues"
 status = "docs"
-notes = "Ported from fontTools 4.66.1; the proposed node and the score equal the reference's on our test outlines. The fix reverses the path when the result asks for it (path.reverseContours), then makes the proposed node first, counted after the reversal."
+notes = "Ported from fontTools 4.66.1; the proposed node and the score equal the reference's on our test outlines. The fix reverses the path when the result asks for it (path.reverseContours), then makes the proposed node first, counted after the reversal. A path whose blend turns inside out has the code opposite-direction, a failure, as an export refuses the glyph (compatibility.exportBlocked)."
 
 [[check]]
 id = "check.variations.kink"

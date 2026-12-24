@@ -190,6 +190,25 @@ pair the wrong points.
 layer pair. With `startPoints` it also gives the paths that begin at another node than their
 counterpart, as `check.variations.wrongStartPoint` finds them; such a glyph is compatible.
 
+**Paths that go astray.** Two paths can match node by node and still be ruined in between
+(`glyphcraft_geom::astray`, `glyphcraft_interp::astray`). The measure is the area of the halfway
+path against the geometric mean of the two areas:
+
+- *The other way round*: the signed areas have opposite signs, so the path turns inside out. An
+  export of a style that blends the two, and of a variable font, is refused as for incompatible
+  layers (kind `incompatible`; `opposite` in the reply of `interpolation.checkCompatibility`).
+- *Begins elsewhere*: the halfway path keeps less than 0.6 of the area. The export warns, before
+  all other warnings, and writes the files: Newsreader has such letters (`exclamdown`; `asciitilde`,
+  `iogonek` and `germandbls` in the italic).
+
+Both need another first node (and, for the first, the path turned round) that keeps 0.9 of the area
+and brings the nodes to half their distance from their counterparts or less, so a shape that closes a
+little past itself in one master is neither.
+A path under a hundredth of the em squared, one of more than 1,000 nodes and a glyph with
+higher-order interpolation curves are not looked at. No path of Oswald, Inter or Newsreader runs the
+other way round in one master; the paths that belong together there keep more than 0.6. An ignored
+result of the check (`audit.ignoreIssue`) lets the glyph export as it is.
+
 ### 5.3 Fixes
 
 | Fix | Command | Notes |

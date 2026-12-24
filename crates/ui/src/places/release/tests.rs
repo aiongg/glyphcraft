@@ -265,6 +265,25 @@ fn letters_in_another_order_are_repaired_by_one_button_in_checks_and_files() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A path of o runs the other way round in Bold: the drawings join, and what lies between them turns inside out. Files
+/// names the letter and repairs it with the same button; Checks counts it among what keeps files from being written.
+#[test]
+fn a_letter_that_runs_the_other_way_round_stops_the_files_until_it_is_repaired() {
+    let dir = folder("opposite");
+    let mut t = started();
+    let bold = t.app.session.font().unwrap().masters[1].id.clone();
+    let good = t.app.session.font().unwrap().glyph("o").unwrap().layers.clone();
+    t.app.session.execute("path.reverseContours", &json!({"glyph": "o", "layer": bold, "shapes": [0]})).unwrap();
+    go(&mut t, json!({"place": "release", "page": "files", "folder": dir}));
+    wait(&mut t, "Files: To settle first: 1");
+    let before = steps(&t);
+    click(&mut t, "Fix 1");
+    wait(&mut t, "Write 3 files");
+    assert_eq!(steps(&t), before + 1);
+    assert_eq!(t.app.session.font().unwrap().glyph("o").unwrap().layers, good);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The space is there, the no-break space is not.
 #[test]
 fn the_space_that_is_missing_is_named() {

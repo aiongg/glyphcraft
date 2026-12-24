@@ -506,8 +506,8 @@ pub(super) fn step_calls(fix: &str, font: &Font, glyph: &Glyph, layer: &Layer, f
             for f in findings.iter().filter(|f| f.code != "contour-order") {
                 let reversed = f.data.get("reverse").is_some_and(|r| *r != 0.0);
                 let start = match (f.code, f.location.points.first()) {
-                    ("wrong-start-point", Some(&[shape, node])) if !reversed => Some((shape, node)),
-                    ("wrong-start-point", Some(&[shape, node])) => match layer.shapes.get(shape) {
+                    ("wrong-start-point" | "opposite-direction", Some(&[shape, node])) if !reversed => Some((shape, node)),
+                    ("wrong-start-point" | "opposite-direction", Some(&[shape, node])) => match layer.shapes.get(shape) {
                         Some(Shape::Path(path)) => reversed_index(path, node).map(|n| (shape, n)),
                         _ => None,
                     },

@@ -18,6 +18,10 @@ use crate::places::kit;
 /// The checks that find such letters. Which of them does depends on how the shapes differ, so a repair names them all.
 pub const UNMATCHED: [&str; 3] = ["check.variations.nodeCount", "check.variations.nodeTypeMismatch", "check.variations.componentMismatch"];
 
+/// The check that finds the letters whose paths run the other way round in some weight, which the engine calls `opposite`.
+/// It finds others that only begin elsewhere, so a repair names it for the letters it is told of.
+const OPPOSITE: &str = "check.variations.wrongStartPoint";
+
 craft::ui::words! {
     /// The words of the button.
     pub struct BlendingWords {
@@ -36,11 +40,21 @@ pub fn name(ui: &Ui, n: usize) -> String {
 
 /// The parameters of the `audit.fix` that repairs `letters`. No copy of a drawing is kept: none is drawn anew.
 pub fn call<'n>(letters: impl IntoIterator<Item = &'n Arc<str>>) -> Value {
-    let letters: Vec<&str> = letters.into_iter().map(|name| &**name).collect();
-    json!({ "checks": UNMATCHED, "glyphs": letters, "safeOnly": false, "keepOriginal": "none" })
+    fix_of(&UNMATCHED, letters)
 }
 
-/// The button that repairs `letters`, which the engine called matchable; none without letters. `ready`: they are those of
+fn fix_of<'n>(checks: &[&str], letters: impl IntoIterator<Item = &'n Arc<str>>) -> Value {
+    let letters: Vec<&str> = letters.into_iter().map(|name| &**name).collect();
+    json!({ "checks": checks, "glyphs": letters, "safeOnly": false, "keepOriginal": "none" })
+}
+
+/// [`call`] for `letters` of which some run the other way round.
+fn call_of_all(letters: &[Arc<str>]) -> Value {
+    let checks: Vec<&str> = UNMATCHED.into_iter().chain([OPPOSITE]).collect();
+    fix_of(&checks, letters)
+}
+
+/// The button that repairs `letters`, which the engine called matchable or `opposite`; none without letters. `ready`: they are those of
 /// the font as it is now. Whether it was pressed.
 pub fn button(ui: &mut Ui, cx: &mut PlaceCx<'_>, letters: &[Arc<str>], wide: bool, ready: bool) -> bool {
     if letters.is_empty() {
@@ -51,7 +65,7 @@ pub fn button(ui: &mut Ui, cx: &mut PlaceCx<'_>, letters: &[Arc<str>], wide: boo
     if !kit::button(ui, &name(ui, letters.len()), wide, ready).on_hover_text(words.tip.as_str()).clicked() {
         return false;
     }
-    let call = call(letters);
+    let call = call_of_all(letters);
     if recorded(cx) {
         cx.run("audit.fix", call);
     } else {

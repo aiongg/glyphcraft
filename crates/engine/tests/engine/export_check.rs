@@ -96,6 +96,77 @@ fn an_incompatible_instance_stops_a_static_export() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A path that runs the other way round in one master joins node by node and turns inside out in
+/// between, so every export that blends it is refused, as Checks says; the masters themselves
+/// export. Turning it round settles it, and so does a person who means it.
+#[test]
+fn a_path_that_runs_the_other_way_round_stops_what_blends_it() {
+    const CHECK: &str = "check.variations.wrongStartPoint";
+    let dir = temp("opposite");
+    let mut s = two_masters(&dir, false);
+    let out = dir.join("out");
+    let good = s.font().unwrap().glyph("A").unwrap().layers.clone();
+    let turn = json!({ "glyph": "A", "layer": "m02", "shapes": [0] });
+    run(&mut s, "path.reverseContours", turn.clone());
+    let exports = [
+        ("file.exportStatic", json!({ "destination": out })),
+        ("file.exportVariable", json!({ "destination": out })),
+        ("file.exportAll", json!({ "destination": out })),
+        ("font.compile", json!({ "formats": ["ttf"], "destination": out })),
+        ("font.compile", json!({ "formats": ["variable"], "instances": false, "destination": out })),
+        ("font.compilePlan", json!({ "formats": ["ttf"] })),
+    ];
+    for (command, params) in &exports {
+        let error = s.execute(command, params).unwrap_err().to_string();
+        assert!(error.contains('A'), "{command} {params}: {error}");
+        assert!(!out.exists(), "{command} {params} wrote something");
+    }
+    for tab in ["otf", "variable"] {
+        let check = run(&mut s, "file.exportCheck", json!({ "tab": tab }));
+        assert_eq!((kinds(&check["errors"]), &check["errors"][0]["glyph"]), (vec!["incompatible"], &json!("A")), "{check}");
+        assert!(check["errors"][0]["message"].as_str().unwrap().contains("runs the other way round"), "{check}");
+    }
+    let some = run(&mut s, "file.exportStatic", json!({ "strict": false, "destination": out, "timestamp": 0 }));
+    assert_eq!((&some["skipped"][0]["instance"], &some["skipped"][0]["glyphs"][0]["glyph"]), (&json!("Medium"), &json!("A")), "{some}");
+    assert!(out.join("TestSans-Regular.ttf").exists() && !out.join("TestSans-Medium.ttf").exists());
+
+    let told = run(&mut s, "interpolation.checkCompatibility", json!({ "startPoints": true }));
+    assert_eq!((&told["opposite"], &told["incompatible"]), (&json!(["A"]), &json!([])), "{told}");
+    assert_eq!(told["glyphs"][0]["starts"][0]["stops"], json!(true), "{told}");
+    let audit = run(&mut s, "audit.run", json!({ "checks": [CHECK] }));
+    assert_eq!((&audit["results"][0]["severity"], &audit["results"][0]["location"]["glyph"]), (&json!("fail"), &json!("A")), "{audit}");
+    run(&mut s, "audit.fix", json!({ "checks": [CHECK], "glyphs": ["A"], "safeOnly": false, "keepOriginal": "none" }));
+    assert_eq!(s.font().unwrap().glyph("A").unwrap().layers, good);
+    assert_eq!(run(&mut s, "file.exportCheck", json!({}))["ok"], json!(true));
+
+    run(&mut s, "path.reverseContours", turn);
+    run(&mut s, "audit.ignoreIssue", json!({ "check": CHECK, "glyph": "A" }));
+    for tab in ["otf", "variable"] {
+        assert_eq!(run(&mut s, "file.exportCheck", json!({ "tab": tab }))["ok"], json!(true), "{tab}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A path that begins at another node and folds stops nothing: fonts in use have such paths. The
+/// warning stands before all others.
+#[test]
+fn a_path_that_folds_is_the_first_warning_of_an_export() {
+    let dir = temp("folds");
+    let mut s = two_masters(&dir, false);
+    let before = run(&mut s, "file.exportStatic", json!({ "destination": dir.join("before"), "timestamp": 0 }));
+    let folds = |v: &Value| v["warnings"].as_array().unwrap().iter().filter(|w| w.as_str().unwrap().contains("folds")).count();
+    assert_eq!(folds(&before), 0, "{before}");
+    run(&mut s, "path.makeNodeFirst", json!({ "glyph": "A", "layer": "m02", "point": [0, 2] }));
+    for (command, tab) in [("file.exportStatic", "otf"), ("file.exportVariable", "variable")] {
+        let out = run(&mut s, command, json!({ "destination": dir.join(tab), "timestamp": 0 }));
+        assert_eq!(folds(&out), 1, "{command}: {out}");
+        assert!(out["warnings"][0].as_str().unwrap().starts_with("glyph `A` folds between its drawings: shape 1 begins"), "{command}: {out}");
+        let check = run(&mut s, "file.exportCheck", json!({ "tab": tab }));
+        assert_eq!((&check["ok"], folds(&check)), (&json!(true), 1), "{command}: {check}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// An incompatible glyph that Remove Glyphs leaves out stops neither the export nor the check, and
 /// with `strict: false` no instance is skipped for it; as a component of an exported glyph it stops
 /// both, which name it.

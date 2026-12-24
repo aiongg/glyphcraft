@@ -1004,6 +1004,30 @@ fn incompatible(
 /// found first: what [`compile_variable`] refuses the font for with the default options (Keep
 /// and Remove Glyphs applied).
 pub fn incompatible_glyphs(font: &Font, setting: Option<usize>) -> Result<Vec<(String, Vec<glyphcraft_interp::Mismatch>)>, CompileError> {
+    in_designspace(font, setting, |font, designspace, output| incompatible(font, designspace, output))
+}
+
+/// The paths that go astray between the drawings of the variable font of `setting`
+/// ([`glyphcraft_interp::astray`]), of the glyphs it draws, in glyph order.
+pub fn astray_paths(font: &Font, setting: Option<usize>) -> Result<Vec<glyphcraft_interp::astray::AstrayPath>, CompileError> {
+    in_designspace(font, setting, |font, designspace, output| {
+        let scope = glyphcraft_interp::MasterPairs { masters: designspace.masters().iter().map(|m| m.id.clone()).collect(), indicators: true };
+        let mut out = Vec::new();
+        for g in font.glyphs.iter().filter(|g| output.drawn.contains(&g.name)) {
+            let sources = glyphcraft_interp::GlyphSources::of(font, designspace, &g.name)?;
+            out.extend(glyphcraft_interp::astray::of_glyph(font, &sources, &scope));
+        }
+        Ok(out)
+    })
+}
+
+/// What `look` finds in the font the variable font of `setting` is made from, with its designspace
+/// and the glyphs it draws.
+fn in_designspace<T>(
+    font: &Font,
+    setting: Option<usize>,
+    look: impl FnOnce(&Font, &glyphcraft_interp::Designspace, &Output) -> Result<T, CompileError>,
+) -> Result<T, CompileError> {
     font.check()?;
     let font = setting_font(font, setting);
     let font: &Font = &font;
@@ -1014,7 +1038,7 @@ pub fn incompatible_glyphs(font: &Font, setting: Option<usize>) -> Result<Vec<(S
     let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
     let drawn = glyphcraft_interp::sources::with_inactive_interpolated(font, &designspace, &linear);
     let font = drawn.as_ref().unwrap_or(font);
-    incompatible(font, &designspace, &Output::of(font, &designspace, &Options::default())?)
+    look(font, &designspace, &Output::of(font, &designspace, &Options::default())?)
 }
 
 /// The masters and virtual masters of `designspace`: one master and a virtual master already
