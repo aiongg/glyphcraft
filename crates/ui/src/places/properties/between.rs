@@ -116,3 +116,44 @@ fn knobs(ui: &mut Ui, cx: &mut PlaceCx<'_>, curve: &HoiBox, words: &BetweenWords
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+    use egui::vec2;
+    use glyphcraft_model::Shape;
+    use glyphcraft_tools::{Item, Selection};
+    use serde_json::json;
+
+    use crate::places::testing::{go, masters, reveal, started};
+
+    #[test]
+    fn a_node_that_bends_between_masters_takes_a_position_of_its_point() {
+        let mut t = started();
+        go(&mut t, json!({"place": "edit", "glyph": "n"}));
+        t.frames.screen(vec2(1440.0, 2400.0));
+        t.frames(6);
+        let axis = t.app.session.font().unwrap().axes[0].tag.clone();
+        let layer = masters(&t.app.session)[0].clone();
+        let params = json!({"glyph": "n", "layer": layer, "points": [[0, 0]], "axis": axis, "type": "intermediatePoint"});
+        t.ok("engine.execute", json!({"command": "hoi.setInterpolationType", "params": params}));
+        let font = t.app.session.font().unwrap();
+        let Shape::Path(path) = &font.glyph("n").unwrap().layer(&layer).unwrap().shapes[0] else { panic!("no path") };
+        assert!(path.nodes[0].on_curve());
+        t.app.tools.selection = Selection::from_items([Item::Point(0, 0)]);
+        t.frames(6);
+
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let field = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Horizontal position of point" && e["role"] == "spinButton");
+        let id = field.unwrap_or_else(|| panic!("no field in {all}"))["id"].clone();
+        reveal(&mut t, &id);
+        t.ok("ui.click", json!({"element": id}));
+        t.frames(4);
+        t.ok("ui.text", json!({"text": "123"}));
+        t.ok("ui.key", json!({"key": "Return"}));
+        t.frames(6);
+        let curve = t.app.models.palette.info_box.hoi.as_ref().unwrap();
+        assert_eq!(curve.knobs[0][0], 123.0);
+    }
+}
