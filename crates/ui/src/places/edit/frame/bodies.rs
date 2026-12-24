@@ -14,6 +14,7 @@ use super::panels::PanelDef;
 use crate::places::kit;
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{Place, PlaceCx, def, inset};
+use crate::shell::dock::PanelWords;
 
 /// Most steps the history lists in each direction.
 const STEPS: usize = 200;
@@ -95,7 +96,12 @@ pub fn opens(ui: &mut Ui, panel: &PanelDef, place: &'static str, cx: &mut PlaceC
     inset(ui, gap::L, |ui| {
         ui.add_space(gap::L);
         let look = Look::of(ui);
-        let galley = ui.painter().layout(panel.purpose.to_string(), font(size::TEXT), look.quiet, ui.available_width().max(40.0));
+        let galley = ui.painter().layout(
+            (panel.purpose)(&Env::of(ui).words::<PanelWords>()).as_str().to_string(),
+            font(size::TEXT),
+            look.quiet,
+            ui.available_width().max(40.0),
+        );
         let rect = ui.allocate_exact_size(galley.size(), egui::Sense::hover()).0;
         ui.painter().galley(rect.min, galley, look.quiet);
         ui.add_space(gap::M);

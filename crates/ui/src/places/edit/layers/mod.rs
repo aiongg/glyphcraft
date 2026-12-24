@@ -63,6 +63,8 @@ craft::ui::words! {
         shapes: "glyphcraftCanvasLayers.shapes" = "Shapes and parts";
         path: "glyphcraftCanvasLayers.path" = "Shape {number}, {count} points";
         part: "glyphcraftCanvasLayers.part" = "Part: {name}";
+        image: "glyphcraftCanvasLayers.image" = "Image";
+        foreign: "glyphcraftCanvasLayers.foreign" = "Shape {number}, kept as in the file";
         order_note: "glyphcraftCanvasLayers.orderNote" = "Drag to reorder. Weights blend shape by shape in this order.";
         every_weight: "glyphcraftCanvasLayers.everyWeight" = "Show every weight";
         behind: "glyphcraftCanvasLayers.behind" = "Behind it, only to look at";

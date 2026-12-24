@@ -163,7 +163,7 @@ fn start(canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
 }
 
 impl Tool for Typing {
-    fn take(&mut self, _: &'static str, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    fn take(&mut self, _: &'static str, canvas: &mut Canvas, _: &mut PlaceCx<'_>) {
         // The caret goes after the letter that is held.
         if let Some(spot) = canvas.held_spot().filter(|_| canvas.held().is_some()) {
             let at = canvas.stack.get(spot.text).map_or(0, |text| (spot.item + 1).min(text.items.len()));

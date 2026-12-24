@@ -29,7 +29,6 @@ use craft::automation::control::{ControlChannel, ControlRequest, REPLY_DEADLINE,
 use craft::automation::screenshot::{ScreenshotParams, settle_ms};
 use craft::ui::runtime::motion;
 use craft::ui::runtime::windows::WindowHost;
-use egui::ViewportId;
 use glyphcraft_engine::work::{self, Token};
 use serde_json::{Value, json};
 

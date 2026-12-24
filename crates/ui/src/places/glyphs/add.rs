@@ -112,8 +112,8 @@ impl Glyphs {
         }
         ui.painter().vline(list.right() - 0.5, list.y_range(), look.rule());
 
-        let letters = named.is_empty() || is_letters(adding.text.trim());
-        self.look_up(&mut adding, &every, letters, cx);
+        let typed_letters = named.is_empty() || is_letters(adding.text.trim());
+        self.look_up(&mut adding, &every, typed_letters, cx);
         kit::part(ui, letters, "lacking", egui::Layout::top_down(egui::Align::Min), |ui| lacking(ui, &mut adding, words));
 
         let wanted: Vec<Arc<str>> = adding.wanted().map(|w| Arc::clone(&w.name)).collect();

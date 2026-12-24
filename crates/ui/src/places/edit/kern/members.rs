@@ -20,7 +20,7 @@ use crate::places::kit::{self, Chip};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Kind;
 use crate::places::shared::store::View;
-use crate::places::tokens::{Look, font, gap};
+use crate::places::tokens::{Look, font, gap, size};
 
 /// Most letters one picks at once, and most letters without a group offered to pick.
 const PICKED: usize = 200;

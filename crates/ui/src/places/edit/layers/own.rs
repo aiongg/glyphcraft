@@ -397,6 +397,8 @@ impl Layers {
                         words.path.as_str().replace("{number}", &(i + 1).to_string()).replace("{count}", &path.nodes.len().to_string())
                     }
                     Shape::Component(c) => words.part.as_str().replace("{name}", &cx.view.doc.show(&c.glyph)),
+                    Shape::Image(_) => words.image.as_str().to_string(),
+                    Shape::Raw(_) => words.foreign.as_str().replace("{number}", &(i + 1).to_string()),
                 };
                 Row {
                     key: i.to_string(),
