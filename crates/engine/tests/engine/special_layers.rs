@@ -298,9 +298,18 @@ fn a_drawing_the_others_do_not_reach_would_be_a_copy() {
 
     let places = [("light", 300.0), ("regular", 400.0), ("bold", 700.0)];
     let mut three = session(&places, vec![drawing("light", 60.0), drawing("regular", 80.0), drawing("bold", 999.0)]);
-    assert_eq!([begins(&three, "regular"), begins(&three, "bold")], [Begins::Blend, Begins::Blend]);
+    assert_eq!(begins(&three, "regular"), Begins::Blend);
+    assert_eq!(beyond(&three, "bold"), Some(vec![("light".to_string(), -3.0), ("regular".to_string(), 4.0)]));
     run(&mut three, "layers.reInterpolate", json!({"glyph": "e", "layer": "bold"}));
     assert_eq!(right_edge(&e_layer(&three, "bold")), 140.0);
+}
+
+/// The drawings that are carried on to `id`, with their parts to a thousandth.
+fn beyond(s: &Session, id: &str) -> Option<Vec<(String, f64)>> {
+    let Begins::Beyond(mut parts) = begins(s, id) else { return None };
+    parts.iter_mut().for_each(|(_, part)| *part = (*part * 1000.0).round() / 1000.0);
+    parts.sort_by(|a, b| a.0.cmp(&b.0));
+    Some(parts)
 }
 
 fn begins(s: &Session, id: &str) -> Begins {
@@ -344,7 +353,7 @@ fn a_drawing_begins_again_from_those_that_are_drawn() {
     ];
     for (widths, to, width) in cases {
         let mut s = in_three(widths);
-        assert_eq!(begins(&s, to), Begins::Blend, "{widths:?}");
+        assert_eq!((begins(&s, to) == Begins::Blend, beyond(&s, to).is_some()), (to == "regular", to != "regular"), "{widths:?}");
         run(&mut s, "layers.reInterpolate", json!({"glyph": "e", "layer": to}));
         assert!((right_edge(&e_layer(&s, to)) - width).abs() < 1e-6, "{widths:?}");
     }

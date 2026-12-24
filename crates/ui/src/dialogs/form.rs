@@ -374,6 +374,7 @@ fn open_one(
         targets = sets.next().unwrap_or_default();
         also.extend(sets);
     }
+    glyphcraft_engine::dialog::filters::first_values(&app.session, spec.command, &given, &targets, &mut values);
     // A tab shown before gets its values back; one shown first takes the values of the fields it shares with the tab
     // shown before it.
     if let Some(t) = &tabs {
