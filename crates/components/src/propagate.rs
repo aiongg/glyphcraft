@@ -142,6 +142,73 @@ pub fn effective_anchors_with(font: &Font, data: Option<&GlyphData>, glyph: &str
     Ok(anchors.to_vec())
 }
 
+/// How far a component's horizontal may lean, as a slope, and still count as not turned: about one degree.
+const LEVEL: f64 = 0.02;
+
+/// Whether `comp` is turned by other than half a turn: its horizontal is no longer one. A mirrored, slanted or scaled
+/// component is not turned.
+fn is_turned(comp: &Component) -> bool {
+    let [a, b, ..] = matrix(comp);
+    b.abs() > LEVEL * a.abs()
+}
+
+/// Whether a turned component is anywhere below `layer`.
+fn holds_turned(font: &Font, layer: &Layer) -> bool {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut open: Vec<&Layer> = vec![layer];
+    while let Some(layer) = open.pop() {
+        for shape in &layer.shapes {
+            let Shape::Component(c) = shape else { continue };
+            if is_turned(c) {
+                return true;
+            }
+            if seen.insert(c.glyph.as_str())
+                && let Some(base) = font.glyph(&c.glyph)
+            {
+                open.extend(base.layers.iter());
+            }
+        }
+    }
+    false
+}
+
+/// [`effective_anchors_with`] without the anchors a turned component moved to the side: a `top` drawn above a shape does
+/// not lie above it any more once the shape is turned by a quarter. One turned by half, or mirrored, is renamed by the
+/// flips and stays. An anchor of a glyph's own stays, however its outline came to be.
+pub fn upright_anchors(font: &Font, data: Option<&GlyphData>, glyph: &str, layer: &str) -> Result<Vec<EffectiveAnchor>, ComponentsError> {
+    let mut all = effective_anchors_with(font, data, glyph, layer)?;
+    if let Some(l) = font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == layer))
+        && holds_turned(font, l)
+    {
+        all.retain(|a| is_upright(font, data, l, a));
+    }
+    Ok(all)
+}
+
+/// Whether no component on the way of `anchor`, one of `layer`, from the glyph that has it is turned.
+fn is_upright(font: &Font, data: Option<&GlyphData>, layer: &Layer, anchor: &EffectiveAnchor) -> bool {
+    /// How far apart two readings of one place may be.
+    const SAME: f64 = 1e-3;
+    let (mut layer, mut anchor) = (layer, anchor.clone());
+    for _ in 0..MAX_COMPONENT_DEPTH {
+        let AnchorSource::Component { component, .. } = &anchor.source else { return true };
+        let Some(Shape::Component(c)) = layer.shapes.get(*component) else { return true };
+        if is_turned(c) {
+            return false;
+        }
+        let Some((base, below)) = font.glyph(&c.glyph).and_then(|g| Some((g, base_layer(font, g, layer, c)?))) else { return true };
+        let [xx, yx, xy, yy, dx, dy] = matrix(c);
+        let lies = |a: &EffectiveAnchor| {
+            let (x, y) = (xx * a.x + xy * a.y + dx, yx * a.x + yy * a.y + dy);
+            (x - anchor.x).abs() < SAME && (y - anchor.y).abs() < SAME
+        };
+        let from = effective_anchors_with(font, data, &base.name, &below.id).unwrap_or_default().into_iter().find(lies);
+        let Some(from) = from else { return true };
+        (layer, anchor) = (below, from);
+    }
+    true
+}
+
 /// The effective anchors of every glyph's master layer of `master`, computed in dependency order
 /// so each base is worked out once. For compile and for whole-font checks. Glyphs without a layer
 /// for `master` are left out. Fails only when there is no such master.
