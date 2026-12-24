@@ -10,6 +10,7 @@ use std::sync::Arc;
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Color32, Galley, Painter, Rect, pos2};
 
+use super::doc::Doc;
 use super::ink::Ink;
 use super::line::{Line, Stage};
 use super::order::Kind;
@@ -19,7 +20,7 @@ use crate::places::kit::text::lay;
 use crate::places::tokens::{Look, font, size};
 
 /// How large a sign is in a cell, of the height of the cell, and how wide a cell is for one, of the size of its letters.
-const SIGN: f32 = 0.6;
+pub const SIGN: f32 = 0.6;
 const WIDE: f32 = 0.7;
 /// The most room a name takes beside other letters, and the lines it takes in a cell.
 const NAME: f32 = 64.0;
@@ -47,10 +48,10 @@ pub fn stands(view: &View, name: &str) -> bool {
 }
 
 /// The sign the window's own font has for `name`. A mark stands on the ring that takes the place of its letter.
-fn sign(view: &View, name: &str) -> Option<String> {
-    let code = view.doc.font.glyph(name)?.unicodes.first().copied()?;
-    let c = char::from_u32(code).filter(|c| !c.is_control() && !c.is_whitespace() && view.doc.writes(*c))?;
-    let mark = view.doc.order.entry(name).is_some_and(|e| e.kind == Kind::Mark);
+pub fn sign(doc: &Doc, name: &str) -> Option<String> {
+    let code = doc.font.glyph(name)?.unicodes.first().copied()?;
+    let c = char::from_u32(code).filter(|c| !c.is_control() && !c.is_whitespace() && doc.writes(*c))?;
+    let mark = doc.order.entry(name).is_some_and(|e| e.kind == Kind::Mark);
     Some(if mark { format!("\u{25CC}{c}") } else { c.to_string() })
 }
 
@@ -67,7 +68,7 @@ pub fn pale(painter: &Painter, look: &Look, view: &View, name: &str, room: Rect)
     if !(room.width() > 1.0 && room.height() > 1.0) {
         return;
     }
-    let (galley, colour) = match sign(view, name) {
+    let (galley, colour) = match sign(&view.doc, name) {
         Some(sign) => {
             let high = room.height() * SIGN;
             let galley = lay(painter, &sign, font(high), look.pale);
@@ -83,7 +84,7 @@ pub fn pale(painter: &Painter, look: &Look, view: &View, name: &str, room: Rect)
 pub fn width(painter: &Painter, look: &Look, view: &View, name: &str, size: f32, scale: f32) -> f32 {
     if stands(view, name) {
         view.get(name).width as f32 * scale
-    } else if sign(view, name).is_some() {
+    } else if sign(&view.doc, name).is_some() {
         size * WIDE
     } else {
         named(painter, name, NAME, look.quiet).size().x

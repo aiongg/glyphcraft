@@ -81,6 +81,8 @@ pub struct ViewSwitches {
     pub curve_length: bool,
     /// The curvature comb on every curve.
     pub curvature: bool,
+    /// All marks that attach at a selected anchor, instead of one.
+    pub mark_cloud: bool,
     pub indexes: Indexes,
     pub details_across_glyphs: bool,
     pub lock_outline: bool,
@@ -124,6 +126,7 @@ impl Default for ViewSwitches {
             curve_tension: false,
             curve_length: false,
             curvature: false,
+            mark_cloud: false,
             indexes: Indexes::default(),
             details_across_glyphs: false,
             lock_outline: false,
@@ -170,6 +173,7 @@ pub const SWITCH_COMMANDS: &[(&str, &str)] = &[
     ("view.showCurveTension", "curveTension"),
     ("view.showCurveLength", "curveLength"),
     ("view.showCurvature", "curvature"),
+    ("view.showMarkCloud", "markCloud"),
     ("view.showIndexes", "indexes"),
     ("view.showDetailsAcrossGlyphs", "detailsAcrossGlyphs"),
     ("view.lockOutline", "lockOutline"),
@@ -219,6 +223,7 @@ impl ViewSwitches {
             "curveTension" => &mut self.curve_tension,
             "curveLength" => &mut self.curve_length,
             "curvature" => &mut self.curvature,
+            "markCloud" => &mut self.mark_cloud,
             "detailsAcrossGlyphs" => &mut self.details_across_glyphs,
             "lockOutline" => &mut self.lock_outline,
             "metricsBeam" => &mut self.metrics_beam,

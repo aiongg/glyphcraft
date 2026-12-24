@@ -71,18 +71,39 @@ fn one_letter_gets_a_drawing_between_the_weights_and_loses_it_again() {
     assert_eq!(layers(&t, "n"), before);
 }
 
+/// It blends, so it is no letter to repair: it stands apart, and is shown halfway between the two drawings.
 #[test]
-fn a_path_that_begins_elsewhere_is_found_and_repaired() {
+fn a_path_that_begins_elsewhere_is_a_letter_to_look_at_and_can_be_repaired() {
     let mut t = started();
     let bold = masters(&t.app.session)[1].clone();
     let good = t.app.session.font().unwrap().glyph("o").unwrap().clone();
     t.app.session.execute("path.makeNodeFirst", &json!({"glyph": "o", "layer": bold, "point": [0, 2]})).unwrap();
+    let before = steps(&t);
     go(&mut t, json!({"place": "weights", "glyph": "n"}));
-    click(&mut t, "1 letter to repair");
+    assert!(!shows(&mut t, "1 letter to repair"));
+    click(&mut t, "1 letter to look at");
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"], json!("o"));
+    assert!(shows(&mut t, "Place between the drawings") && !shows(&mut t, "Show it in between"), "it is shown there already");
     click(&mut t, "Begin at the same point");
     assert_eq!(t.app.session.font().unwrap().glyph("o").unwrap().layers, good.layers);
-    assert!(!shows(&mut t, "1 letter to repair"));
+    assert_eq!(steps(&t), before + 1);
+    assert!(!shows(&mut t, "1 letter to look at"));
+}
+
+/// The letters to repair are those Checks counts, and what it keeps as a detail is only looked at.
+#[test]
+fn letters_to_repair_and_to_look_at_are_parted_as_in_checks() {
+    use super::faults::{Rule, What};
+    let mut t = started();
+    let mut places = t.app.places.take().unwrap();
+    let rule = places.with(&mut t.app, false, |_, cx| Rule::read(cx)).unwrap();
+    let kink = super::faults::Kink { shape: 0, node: 0, angle: 9.0, location: vec![500.0], between: ("m01".into(), "m02".into()) };
+    for what in [What::Points, What::Shapes(1, 2), What::Parts, What::Mixed, What::Anchors(None), What::Said("why".into())] {
+        assert!(!rule.blends(&what), "{what:?}");
+    }
+    for what in [What::Order(vec![1, 0]), What::Start { shape: 0, reverse: false, node: Some(1) }, What::Kink(kink)] {
+        assert!(rule.blends(&what), "{what:?}");
+    }
 }
 
 #[test]
@@ -229,13 +250,14 @@ fn a_point_that_breaks_between_the_drawings_is_found_and_smoothed() {
         .unwrap();
     let before = steps(&t);
     go(&mut t, json!({"place": "weights", "glyph": "n"}));
-    click(&mut t, "1 letter to repair");
+    assert!(!shows(&mut t, "1 letter to repair"));
+    click(&mut t, "1 letter to look at");
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"], json!("o"));
     assert!(!shows(&mut t, "Show where it is worst"), "it is shown there already");
     assert!(!shows(&mut t, "Repair 1 at once"), "somebody has to look at it");
     click(&mut t, "Smooth it in every drawing");
     assert_eq!(steps(&t), before + 1);
-    assert!(!shows(&mut t, "1 letter to repair"));
+    assert!(!shows(&mut t, "1 letter to look at"));
 }
 
 #[test]

@@ -3,6 +3,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+/// What a result means for the files; only [`Grade::Detail`] is left out of the sign, the number of faults and Fix all.
+pub use glyphcraft_engine::audit_grade::AuditGrade as Grade;
 use glyphcraft_engine::{AUDIT_NOT_COMPILED, AuditMemory, Session};
 use serde_json::{Value, json};
 
@@ -69,42 +71,6 @@ impl Repair {
     /// Whether a fault of a letter repaired there counts in the sign at the held letter.
     pub fn while_drawing(self) -> bool {
         matches!(self, Repair::Drawing | Repair::Spacing | Repair::Marks | Repair::Weights)
-    }
-}
-
-/// What a result means for the files that are written, by the check that made it. Only [`Grade::Detail`] is left out of
-/// the sign, the number of faults and Fix all.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Grade {
-    /// The files are right all the same: overlaps the export removes, points off the grid, near misses, hints, taste.
-    Detail,
-    /// Something in a file is wrong.
-    Fault,
-    /// Some file can't be written.
-    Stop,
-}
-
-impl Grade {
-    /// `overlaps_stay`: the single styles are written with their overlaps. A check that isn't named here counts as a
-    /// fault when its result is a failure.
-    pub fn of(check: &str, severity: Severity, overlaps_stay: bool) -> Grade {
-        match check.strip_prefix("check.").unwrap_or(check) {
-            "variations.pathCount" | "variations.nodeCount" | "variations.nodeTypeMismatch" | "variations.componentMismatch" => Grade::Stop,
-            "metrics.negativeAdvance" | "layout.undefinedGlyphInFeatures" | "sources.designspaceLoads" => Grade::Stop,
-            // A counter that fills in, and a part that draws nothing.
-            "outlines.pathDirection" | "components.emptyBase" => Grade::Fault,
-            "outlines.overlap" | "outlines.duplicateContour" | "components.overlap" | "components.duplicate" => {
-                if overlaps_stay {
-                    Grade::Fault
-                } else {
-                    Grade::Detail
-                }
-            }
-            // The export takes these apart.
-            "components.nested" | "components.transformed" => Grade::Detail,
-            _ if severity == Severity::Fail => Grade::Fault,
-            _ => Grade::Detail,
-        }
     }
 }
 
@@ -303,7 +269,7 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, overlaps_
             (None, None) => About::Font,
         };
         let known = checks.get(&item.check);
-        let grade = Grade::of(&item.check, item.severity, overlaps_stay);
+        let grade = Grade::of(&item.check, item.severity == Severity::Fail, overlaps_stay);
         let of: KindKey = (item.check.clone(), about, grade);
         let kind = out.entry(of.clone()).or_insert_with(|| {
             let group = known.map_or("", |c| c.group.as_str());
@@ -426,21 +392,6 @@ mod tests {
         assert_eq!(of(Repair::Kerning).letters[0].second.as_deref(), Some("o"));
         assert_eq!(of(Repair::Spacing).count, 1, "a width is repaired where one spaces");
         assert_eq!(kinds.iter().filter(|k| k.repair == Repair::Files).map(|k| k.count).collect::<Vec<_>>(), [1, 340]);
-    }
-
-    #[test]
-    fn a_fault_is_what_makes_the_files_wrong() {
-        use Severity::{Fail, Info, Warn};
-        let of = |check: &str, severity| Grade::of(check, severity, false);
-        for check in ["outlines.overlap", "outlines.coincidentPoints", "outlines.nodesOffGrid", "outlines.nearAlignmentZone", "anchors.missing"] {
-            assert_eq!(of(&format!("check.{check}"), Warn), Grade::Detail, "{check}");
-        }
-        assert_eq!(of("check.components.transformed", Fail), Grade::Detail, "the export takes it apart");
-        assert_eq!(of("check.outlines.pathDirection", Warn), Grade::Fault);
-        assert_eq!(of("check.outlines.openPath", Fail), Grade::Fault);
-        assert_eq!(of("check.variations.nodeCount", Fail), Grade::Stop);
-        assert_eq!((of("somebody.elses", Fail), of("somebody.elses", Info)), (Grade::Fault, Grade::Detail));
-        assert_eq!(Grade::of("check.outlines.overlap", Warn, true), Grade::Fault, "a style written with its overlaps");
     }
 
     #[test]

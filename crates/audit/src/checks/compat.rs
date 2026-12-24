@@ -1202,6 +1202,36 @@ fn kinks(p0: &[(Point, bool)], p1: &[(Point, bool)], tolerance: f64, kinkiness: 
     out
 }
 
+/// A path that begins at another node than its counterpart, or runs the other way.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartPoint {
+    /// The layer it is compared with, and the layer it is in: layer ids.
+    pub layer_a: String,
+    pub layer_b: String,
+    /// Its place among the shapes of `layer_b`.
+    pub shape: usize,
+    /// The node that matches the start of the counterpart better, counted as the path is stored.
+    pub node: Option<usize>,
+    /// The path matches better once it is reversed.
+    pub reverse: bool,
+}
+
+/// What `check.variations.wrongStartPoint` reports of `glyph` at its default tolerance. `Err` holds why the glyph is not
+/// looked at.
+pub fn start_points<'a>(audit: &'a crate::AuditContext<'a>, glyph: &'a Glyph) -> Result<Vec<StartPoint>, String> {
+    let Some(prep) = prepare(audit, glyph)?.filter(|p| !p.open) else { return Ok(Vec::new()) };
+    if let Some(why) = &prep.too_much {
+        return Err(why.clone());
+    }
+    let found = compare_pairs(audit.font, &prep, Test::StartPoint, TOLERANCE.default, KINKINESS.default);
+    let read = |f: &Found| {
+        let layer = |i: usize| prep.parts.get(i).map(|p| p.layer.id.clone());
+        let shape = prep.items.get(f.b)?.get(f.item?)?.shape;
+        Some(StartPoint { layer_a: layer(f.a)?, layer_b: layer(f.b)?, shape, node: f.node, reverse: f.reverse })
+    };
+    Ok(found.iter().filter_map(read).collect())
+}
+
 // ---------------------------------------------------------------------------
 // The glyph-scope runners
 

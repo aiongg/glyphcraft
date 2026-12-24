@@ -1,0 +1,97 @@
+//! Undo and Redo show what they change: a letter that changed out of sight comes into view and is held.
+
+use std::sync::Arc;
+
+use craft::behavior::kurbo::Point;
+use egui::Rect;
+use glyphcraft_model::Font;
+
+use super::Canvas;
+use crate::places::PlaceCx;
+
+/// How many passes the font may take to change after a step was asked for.
+const WAIT: u8 = 8;
+
+/// The font from before a step of it that was asked for, until it has changed.
+pub struct Undone {
+    font: Arc<Font>,
+    waits: u8,
+}
+
+/// A letter with drawings that a step changed.
+pub struct Changed {
+    pub name: Arc<str>,
+    /// The masters these drawings belong to.
+    masters: Vec<String>,
+}
+
+fn changes(before: &Font, now: &Font) -> Vec<Changed> {
+    let mut out = Vec::new();
+    for glyph in now.glyphs.iter() {
+        let old = before.glyphs.get(&glyph.name);
+        if old.is_some_and(|old| Arc::ptr_eq(old, glyph)) {
+            continue;
+        }
+        let same = |id: &str| old.and_then(|old| old.layers.iter().find(|layer| layer.id == id));
+        let masters: Vec<String> = glyph.layers.iter().filter(|layer| same(&layer.id) != Some(*layer)).map(|layer| layer.master.clone()).collect();
+        if !masters.is_empty() {
+            out.push(Changed { name: Arc::from(glyph.name.as_str()), masters });
+        }
+    }
+    out
+}
+
+impl Canvas {
+    /// A step of the font is taken back or done again.
+    pub fn undoing(&mut self, cx: &PlaceCx<'_>) {
+        if self.undone.is_none() {
+            self.undone = Some(Undone { font: Arc::clone(&cx.view.doc.font), waits: 0 });
+        }
+    }
+
+    /// The letter to bring once such a step is done; `None` while one of the drawings it changed shows on the paper.
+    pub fn out_of_sight(&mut self, cx: &PlaceCx<'_>) -> Option<Changed> {
+        let mut undone = self.undone.take()?;
+        let now = &cx.view.doc.font;
+        if Arc::ptr_eq(&undone.font, now) {
+            undone.waits += 1;
+            self.undone = Some(undone).filter(|undone| undone.waits < WAIT);
+            return None;
+        }
+        let mut changed = changes(&undone.font, now);
+        if changed.is_empty() || self.shows(&changed) {
+            return None;
+        }
+        let held = changed.iter().position(|change| change.name == cx.focus.glyph).unwrap_or(0);
+        Some(changed.swap_remove(held))
+    }
+
+    /// Whether the paper shows one of these drawings, or a letter made from one between two weights.
+    fn shows(&self, changed: &[Changed]) -> bool {
+        let desk = self.desk();
+        let lines = self.laid.lines.get(self.laid.seen(&self.eye)).unwrap_or_default();
+        lines.iter().any(|line| {
+            let Some(weight) = line.view.weight() else { return false };
+            let on_paper = |x: f64, width: f64| {
+                let corner = |x: f64, y: f64| self.eye.to_screen(Point::new(line.left + x * line.scale, y));
+                desk.intersects(Rect::from_two_pos(corner(x, line.top), corner(x + width, line.bottom)))
+            };
+            line.letters.iter().any(|letter| {
+                let change = changed.iter().find(|change| change.name == letter.name);
+                change.is_some_and(|change| weight.sources().any(|id| change.masters.iter().any(|m| m == id)))
+                    && on_paper(letter.x, letter.drawn.width)
+            })
+        })
+    }
+
+    /// The letter `changed` is held: shows it, at a weight whose drawing changed.
+    pub fn show_changed(&mut self, changed: &Changed, cx: &mut PlaceCx<'_>) {
+        if let Some(area) = self.held().map(|(line, letter)| super::letter_area(line, letter)) {
+            self.reveal(area);
+        }
+        let here = cx.view.doc.weights.get(cx.focus.weight).is_some_and(|w| w.sources().any(|id| changed.masters.iter().any(|m| m == id)));
+        if let Some(master) = changed.masters.first().filter(|_| !here) {
+            cx.hold_drawing(master);
+        }
+    }
+}

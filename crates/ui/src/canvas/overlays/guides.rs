@@ -441,6 +441,12 @@ fn crossings(cx: &PaintCx<'_>, ruler: &Ruler, color: Color32, out: &mut Drawn) {
     }
 }
 
+/// The angle of a line whichever end it was drawn from: from 0 up to 180, and 0 for a level one.
+pub(super) fn slope(angle: f64) -> f64 {
+    let turned = angle.rem_euclid(180.0);
+    if turned < 179.95 { turned } else { 0.0 }
+}
+
 /// The Measurement tool's labels: overlapped stretches, coordinates, anchors, deltas, and the ruler.
 pub fn measurement(cx: &PaintCx<'_>) {
     measurement_shapes(cx).paint(cx);
@@ -468,7 +474,8 @@ pub fn measurement_shapes(cx: &PaintCx<'_>) -> Drawn {
         let mut at: BTreeMap<(usize, usize), Pos2> = BTreeMap::new();
         let off = egui::vec2(t.label_offset, -t.label_offset);
         let mut labels = 0usize;
-        for p in coords.points.iter().take(MAX_LABELS) {
+        let limit = if cx.display.coordinates { MAX_LABELS } else { 0 };
+        for p in coords.points.iter().take(limit) {
             let [x, y] = p.at;
             let Some(s) = screen(cx, x, y) else { continue };
             at.insert((p.shape, p.node), s);
@@ -477,13 +484,13 @@ pub fn measurement_shapes(cx: &PaintCx<'_>) -> Drawn {
             out.label(s + off, Align2::LEFT_BOTTOM, format!("{}, {}", num(x), num(y)), t.measure_label_size, color);
             labels += 1;
         }
-        for [x, y] in coords.anchors.iter().take(MAX_LABELS.saturating_sub(labels)) {
+        for [x, y] in coords.anchors.iter().take(limit.saturating_sub(labels)) {
             if let Some(s) = screen(cx, *x, *y) {
                 out.label(s + off, Align2::LEFT_BOTTOM, format!("{}, {}", num(*x), num(*y)), t.measure_label_size, t.measure_on_curve);
                 labels += 1;
             }
         }
-        for (shape, from, to, dx, dy) in coords.deltas.iter().take(MAX_LABELS.saturating_sub(labels)) {
+        for (shape, from, to, dx, dy) in coords.deltas.iter().take(limit.saturating_sub(labels)) {
             let (Some(a), Some(b)) = (at.get(&(*shape, *from)), at.get(&(*shape, *to))) else { continue };
             out.label(a.lerp(*b, 0.5), Align2::CENTER_CENTER, format!("{}, {}", num(*dx), num(*dy)), t.measure_label_size, t.measure_delta);
         }
@@ -491,6 +498,7 @@ pub fn measurement_shapes(cx: &PaintCx<'_>) -> Drawn {
     if let Some((_, to, ruler)) = &data.ruler {
         if let (Some(b), Some(angle)) = (screen(cx, to.x, to.y), ruler.angle) {
             let at = Pos2::new(b.x + t.label_offset, b.y - t.label_offset);
+            let angle = if cx.display.coordinates { angle } else { slope(angle) };
             out.label(at, Align2::LEFT_BOTTOM, format!("{}°", num(angle)), t.measure_label_size, t.measure_ruler);
         }
         crossings(cx, ruler, t.measure_ruler, &mut out);

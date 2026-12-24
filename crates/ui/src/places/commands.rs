@@ -70,7 +70,7 @@ const COMMANDS: &[UiCommand] = &[
 pub const COLOR_SHAPE: &str = "places.colorShape";
 
 /// The menu rows that only the window with places has.
-pub const ROWS: &[&str] = &["view.leftPane", "view.rightPane", "view.resetWindow"];
+pub const ROWS: &[&str] = &["view.leftPane", "view.rightPane", "view.resetWindow", "view.showMarkCloud"];
 /// The menu row that only the window with panels has: Reset Window does its work here.
 pub const PANELS_ROW: &str = "window.resetLayout";
 
@@ -238,7 +238,8 @@ pub fn compares(command: &CommandRef) -> bool {
     command.id == COMPARE && (command.params.is_null() || command.params.as_object().is_some_and(serde_json::Map::is_empty))
 }
 
-/// Shows Compare for the menu row fired while the window with places shows. `false` for any other command or window.
+/// Hands Undo, Redo and Select All to the place that has the keys, and shows Compare for its menu row. `false` when the
+/// command is still to run.
 pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     if matches!(command.id.as_str(), "edit.undo" | "edit.redo") && app.places.is_some() {
         let redo = command.id == "edit.redo";
@@ -246,6 +247,15 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
         let _ = with(app, |places, app| {
             let second = places.on_second && places.second.is_some();
             taken = places.with(app, second, |place, cx| place.undo(redo, cx)).unwrap_or(false);
+            Ok(())
+        });
+        return taken;
+    }
+    if command.id == "edit.selectAll" && app.places.is_some() {
+        let mut taken = false;
+        let _ = with(app, |places, app| {
+            let second = places.on_second && places.second.is_some();
+            taken = places.with(app, second, |place, cx| place.select_all(cx)).unwrap_or(false);
             Ok(())
         });
         return taken;

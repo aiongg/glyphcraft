@@ -134,6 +134,24 @@ pub struct ToolBridge {
     pressed: bool,
     /// Escape came while something else had the pointer.
     escaped: bool,
+    /// The arrows pressed in this pass.
+    arrows: Vec<(Key, Modifiers)>,
+}
+
+/// The presses of arrows among `events`, with their modifiers as [`key_mods`] gives them.
+pub fn arrows(events: &[egui::Event]) -> Vec<(Key, Modifiers)> {
+    let press = |event: &egui::Event| {
+        let egui::Event::Key { key, pressed: true, modifiers: m, .. } = event else { return None };
+        let key = match key {
+            egui::Key::ArrowLeft => Key::Left,
+            egui::Key::ArrowRight => Key::Right,
+            egui::Key::ArrowUp => Key::Up,
+            egui::Key::ArrowDown => Key::Down,
+            _ => return None,
+        };
+        Some((key, Modifiers { shift: m.shift, alt: m.alt, cmd: m.command, ctrl: cfg!(target_os = "macos") && m.ctrl }))
+    };
+    events.iter().filter_map(press).collect()
 }
 
 /// Modifiers of a pointer event. Off the Mac, Control is the command key and also counts as `ctrl`, which suspends
@@ -248,7 +266,13 @@ impl CanvasTool for ToolBridge {
                 } else {
                     Key::Down
                 };
-                self.key(arrow, key_mods(*mods), true);
+                let pressed = std::mem::take(&mut self.arrows);
+                if pressed.is_empty() {
+                    self.key(arrow, key_mods(*mods), true);
+                }
+                for (arrow, mods) in pressed {
+                    self.key(arrow, mods, true);
+                }
             }
             ToolKey::Delete { forward, .. } => self.key(if *forward { Key::Delete } else { Key::Backspace }, mods, true),
             ToolKey::Submit => self.key(Key::Return, mods, true),
@@ -311,6 +335,10 @@ impl ActiveTool for ToolBridge {
     fn set_button_down(&mut self, down: bool) {
         self.button_down = down;
         self.pressed &= down;
+    }
+
+    fn set_arrows(&mut self, presses: Vec<(Key, Modifiers)>) {
+        self.arrows = presses;
     }
 
     fn take_escape(&mut self) -> bool {

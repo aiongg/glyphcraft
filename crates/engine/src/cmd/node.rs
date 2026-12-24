@@ -68,7 +68,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Toggle Node Type",
             [],
             Some("Return"),
-            "{glyph: name, layer?: id, side?, points: [[shape, node]], to?: \"smooth\" | \"corner\" (default: the other type, per node), keepOutline?: bool} switches the on-curve nodes among the points between smooth and corner. A node turning smooth gets handles on a straight side (at a third of the segment) and its two handles turned onto the bisector of their directions, keeping their lengths; keepOutline changes only the type → {selection}",
+            "{glyph: name, layer?: id, side?, points: [[shape, node]], to?: \"smooth\" | \"corner\" (default: the other type, per node), keepOutline?: bool} switches the on-curve nodes among the points between smooth and corner. A straight side stays straight. At a node turning smooth two handles are turned onto the bisector of their directions and a handle beside a straight side onto its line, keeping their lengths; keepOutline changes only the type → {selection}",
             has_doc,
             toggle_node_type
         )
@@ -592,7 +592,6 @@ fn toggle(s: &mut Session, v: &Value, command: &'static str, keep_outline: bool)
         return Err(p.bad("give `points`: the nodes to switch"));
     }
     let step = grid(s.font()?);
-    let quadratic = draws_quadratic(s.font()?, &t)?;
     let plan = Plan::of(s.font()?, &p, &t)?;
     let label = undo_label(&p, "Toggle Node Type");
     let points = s.edit(&label, |font| {
@@ -614,9 +613,8 @@ fn toggle(s: &mut Session, v: &Value, command: &'static str, keep_outline: bool)
                         (wanted != smooth).then_some((i, wanted))
                     })
                     .collect();
-                let (changed, map) = ops::toggle(path, &new, keep, step, quadratic);
-                *path = changed;
-                out.extend(set.iter().filter_map(|&i| map.get(i).map(|&k| (shape, k))));
+                *path = ops::toggle(path, &new, keep, step);
+                out.extend(set.iter().filter(|&&i| i < path.nodes.len()).map(|&i| (shape, i)));
                 types.insert(shape, new);
             }
             if !any {
@@ -628,7 +626,7 @@ fn toggle(s: &mut Session, v: &Value, command: &'static str, keep_outline: bool)
             plan.apply(font, &p, |_, parts| {
                 for (&shape, new) in &types {
                     let path = matching::path_at(parts, shape)?;
-                    *path = ops::toggle(path, new, keep, step, quadratic).0;
+                    *path = ops::toggle(path, new, keep, step);
                 }
                 Ok(())
             })?;

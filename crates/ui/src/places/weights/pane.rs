@@ -1,5 +1,5 @@
 //! The right pane of Weights: where a change goes, what is wrong with the letter and what puts it right, its thickness
-//! beside plain letters of its script, and the letters to repair.
+//! beside plain letters of its script, the letters to repair and those to look at.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -19,7 +19,7 @@ use crate::places::shared::scripts;
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
 
-/// Most letters to repair that the pane shows.
+/// Most letters to repair, and to look at, that the pane shows.
 const CHIPS: usize = 40;
 /// Most drawings the table has columns for.
 const DRAWINGS: usize = 5;
@@ -43,7 +43,8 @@ fn tell(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
         What::Shapes(own, others) => fill(&fill(&say(words.fault_shapes.as_str()), "count", &own.to_string()), "others", &others.to_string()),
         What::Parts => say(words.fault_parts.as_str()),
         What::Mixed | What::Order(_) => say(words.fault_order.as_str()),
-        What::Start(..) => say(words.fault_start.as_str()),
+        What::Start { reverse: true, .. } => say(words.fault_reverse.as_str()),
+        What::Start { .. } => say(words.fault_start.as_str()),
         What::Anchors(Some(anchor)) => fill(words.fault_anchor.as_str(), "anchor", anchor),
         What::Anchors(None) => say(words.fault_anchors.as_str()),
         What::Kink(kink) => {
@@ -89,6 +90,7 @@ impl Weights {
         }
         self.thickness(ui, cx, &words);
         self.to_repair(ui, cx, &words);
+        self.to_look(ui, cx, &words);
     }
 
     /// The letter, its code and its mark.
@@ -133,16 +135,23 @@ impl Weights {
         let held = Arc::clone(&cx.focus.glyph);
         ui.add_space(gap::L);
         let kink = if let What::Kink(kink) = &fault.what { Some(kink) } else { None };
-        heading(ui, if kink.is_some() { words.fault_between.as_str() } else { words.fault.as_str() });
-        paragraph(ui, &tell(words, &doc, fault), look.warn);
+        let blends = self.faults.blends(fault);
+        let title = match kink {
+            Some(_) => words.fault_between.as_str(),
+            None if blends => words.may_turn.as_str(),
+            None => words.fault.as_str(),
+        };
+        heading(ui, title);
+        paragraph(ui, &tell(words, &doc, fault), if blends { look.text } else { look.warn });
+        if blends && kink.is_none() {
+            paragraph(ui, words.may_turn_note.as_str(), look.quiet);
+        }
         ui.add_space(gap::S);
-        if let Some(command) = fault.repair(&held) {
-            let label = match fault.what {
-                What::Start(..) => words.repair_start.as_str(),
-                What::Order(_) | What::Mixed => words.repair_order.as_str(),
-                _ => words.repair_again.as_str(),
-            };
-            if kit::button(ui, label, true, true).clicked() {
+        if blends {
+            self.show_button(ui, cx, fault, if kink.is_some() { words.show_kink.as_str() } else { words.show_between.as_str() });
+        }
+        if let Some(command) = fault.repair(&held, words) {
+            if kit::button(ui, fault.label(words), true, true).clicked() {
                 self.finish(cx);
                 cx.edit(command);
             }
@@ -174,15 +183,20 @@ impl Weights {
             None => paragraph(ui, words.smooth_not.as_str(), Look::of(ui).quiet),
         }
         ui.add_space(gap::S);
-        let there = kink.place(&cx.view.doc);
-        let shown = there.is_some() && self.place_shown() == there;
-        if there.is_some() && !shown {
-            if kit::button(ui, words.show_kink.as_str(), true, true).clicked() {
-                self.finish(cx);
-                self.show_fault(cx, &held);
-            }
-            ui.add_space(gap::XS);
+    }
+
+    /// The button that shows the held letter between the two drawings, unless it stands there already.
+    fn show_button(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, fault: &Fault, label: &str) {
+        let held = Arc::clone(&cx.focus.glyph);
+        let there = cx.view.doc.font.glyph(&held).and_then(|glyph| fault.place(&cx.view.doc, glyph));
+        if there.is_none() || self.place_shown() == there {
+            return;
         }
+        if kit::button(ui, label, true, true).clicked() {
+            self.finish(cx);
+            self.show_fault(cx, &held);
+        }
+        ui.add_space(gap::XS);
     }
 
     /// What one can do with the letter over all weights.
@@ -308,9 +322,7 @@ impl Weights {
         let mut picked = None;
         let mut all = None;
         cx.section(ui, "repair", words.to_repair.as_str(), Some(bad.len()), false, |ui, cx| {
-            let list: Vec<Chip> =
-                bad.iter().take(CHIPS).map(|n| Chip { name: Arc::clone(n), held: *n == cx.focus.glyph, ..Chip::default() }).collect();
-            picked = kit::chips(ui, "repair", &cx.view, cx.ink, &list, 32.0, |_| ());
+            picked = letters(ui, cx, "repair", &bad);
             if let Some((command, count)) = self.faults.repair_all(words.repair_all_step.as_str()) {
                 ui.add_space(gap::S);
                 let text = fill(words.repair_all.as_str(), "count", &count.to_string());
@@ -320,15 +332,37 @@ impl Weights {
             }
         });
         if let Some(name) = picked {
-            self.finish(cx);
-            cx.hold(&name);
-            self.show_fault(cx, &name);
+            self.hold_fault(cx, &name);
         }
         if let Some(command) = all {
             self.finish(cx);
             cx.edit(command);
         }
     }
+
+    /// The letters that blend and may still turn between the drawings.
+    fn to_look(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
+        let look = self.faults.to_look();
+        if look.is_empty() {
+            return;
+        }
+        let mut picked = None;
+        cx.section(ui, "look", words.to_look.as_str(), Some(look.len()), false, |ui, cx| {
+            paragraph(ui, words.to_look_note.as_str(), Look::of(ui).quiet);
+            ui.add_space(gap::S);
+            picked = letters(ui, cx, "look", &look);
+        });
+        if let Some(name) = picked {
+            self.hold_fault(cx, &name);
+        }
+    }
+}
+
+/// The first of `names` as chips; the one that is pressed.
+fn letters(ui: &mut Ui, cx: &mut PlaceCx<'_>, id: &str, names: &[Arc<str>]) -> Option<Arc<str>> {
+    let held = |n: &Arc<str>| Chip { name: Arc::clone(n), held: *n == cx.focus.glyph, ..Chip::default() };
+    let list: Vec<Chip> = names.iter().take(CHIPS).map(held).collect();
+    kit::chips(ui, id, &cx.view, cx.ink, &list, 32.0, |_| ())
 }
 
 /// The title of a part of the pane that does not fold.

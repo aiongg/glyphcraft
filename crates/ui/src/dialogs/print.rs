@@ -11,6 +11,7 @@
 //! |---|---|
 //! | Layout, Style, Paper | `{layout}`, `{master}` or `{instance}`, `{paper}` |
 //! | Landscape, Page Titles | `{landscape}`, `{header}` |
+//! | Color, when the font has colors | `{color}` |
 //! | Selected Glyphs Only | `{glyphs: "selected"}` or `{glyphs: "all"}` |
 //! | Text, Point Size | `{text}`, `{pointSize}` |
 //! | Save as PDF… | `{saveAs: true}`: the window asks for the file |
@@ -33,8 +34,10 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::text::{NumberField, TextField};
-use egui::{Color32, ColorImage, Pos2, Rect, Sense, TextureOptions, Ui, Vec2};
+use egui::{Align, Color32, ColorImage, Layout, Pos2, Rect, Sense, TextureOptions, Ui, UiBuilder, Vec2};
 use glyphcraft_engine::cmd::proof::{self, KeptBuild};
+use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
+use glyphcraft_engine::color_drawing::master_color;
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
@@ -59,6 +62,7 @@ craft::ui::words! {
         a3: "glyphcraftPrint.a3" = "A3";
         landscape: "glyphcraftPrint.landscape" = "Landscape";
         header: "glyphcraftPrint.header" = "Page Titles";
+        color: "glyphcraftPrint.color" = "Color";
         selected_only: "glyphcraftPrint.selectedOnly" = "Selected Glyphs Only";
         text: "glyphcraftPrint.text" = "Text";
         point_size: "glyphcraftPrint.pointSize" = "Point Size";
@@ -98,6 +102,12 @@ const LADDER: [f64; 15] = [72.0, 60.0, 48.0, 36.0, 30.0, 24.0, 18.0, 14.0, 12.0,
 const TEXT_LINES: usize = 4;
 /// The preview's room, in points: a page fits inside it.
 const PREVIEW: Vec2 = Vec2::new(300.0, 300.0);
+/// The widths of the three columns of the dialog, the preview, what the pages show and the printer; the room between them;
+/// and the height all have at least. The window takes its size from the body when it opens, before there are pages, so
+/// the body has its room from the start.
+const COLUMNS: [f32; 3] = [PREVIEW.x, 270.0, 340.0];
+const BETWEEN: f32 = 16.0;
+const HEIGHT: f32 = 400.0;
 /// Pixels per point of the preview's picture, against the size it is shown at.
 const PREVIEW_DENSITY: f64 = 2.0;
 /// Most pixels of the preview's picture.
@@ -110,7 +120,7 @@ const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "Print…",
     menu: &["File"],
     shortcut: None,
-    params: "{layout?: \"fontChart\"|\"glyphPerPage\"|\"glyphWaterfall\"|\"sampleText\" (default fontChart), glyphs?: [name]|\"selected\"|\"all\" (the Font View selection or every glyph; default every glyph for the chart and the sample text, else the selection), text?: string (the waterfall's and the sample's text; without it the glyphs' characters, else the proof's own sample), pointSize?: number (4 to 720, the sample text's size, default 24), runs?: [{text, size, features?: [tag, or -tag for off]}] (the sample text as runs of their own size, in place of text and pointSize; at most 256, dropped by a later layout or text), master?: id|name, instance?: name (default the default master), paper?: \"letter\"|\"a4\"|\"a3\", landscape?: bool, header?: bool (a title on each page, default true), output?: path, saveAs?: bool, close?: bool} opens the Print dialog on the active font's proof pages (font.proof with document), or changes the open dialog; what is left out stays as it was. output writes the pages as a PDF file instead; saveAs asks for that file in the window; close closes the dialog. The pages are made in the background: ui.inspect reports the dialog under `print`: {open, layout, glyphs, making (true until the pages are the ones asked for), pages, font, error}",
+    params: "{layout?: \"fontChart\"|\"glyphPerPage\"|\"glyphWaterfall\"|\"sampleText\" (default fontChart), glyphs?: [name]|\"selected\"|\"all\" (the Font View selection or every glyph; default every glyph for the chart and the sample text, else the selection), text?: string (the waterfall's and the sample's text; without it the glyphs' characters, else the proof's own sample), pointSize?: number (4 to 720, the sample text's size, default 24), runs?: [{text, size, features?: [tag, or -tag for off]}] (the sample text as runs of their own size, in place of text and pointSize; at most 256, dropped by a later layout or text), master?: id|name, instance?: name (default the default master), paper?: \"letter\"|\"a4\"|\"a3\", landscape?: bool, header?: bool (a title on each page, default true), color?: bool (letters with color layers in their colors, default true; one glyph per page stays an outline), output?: path, saveAs?: bool, close?: bool} opens the Print dialog on the active font's proof pages (font.proof with document), or changes the open dialog; what is left out stays as it was. output writes the pages as a PDF file instead; saveAs asks for that file in the window; close closes the dialog. The pages are made in the background: ui.inspect reports the dialog under `print`: {open, layout, glyphs, making (true until the pages are the ones asked for), pages, font, error}",
 }];
 
 /// What the pages show.
@@ -234,6 +244,8 @@ pub struct Setup {
     pub paper: Paper,
     pub landscape: bool,
     pub header: bool,
+    /// Letters with colors are printed in them.
+    pub color: bool,
 }
 
 /// A part of the sample text, as `font.proof` takes it in `runs`.
@@ -274,6 +286,7 @@ impl Default for Setup {
             paper: Paper::default(),
             landscape: false,
             header: true,
+            color: true,
         }
     }
 }
@@ -355,6 +368,9 @@ impl Setup {
         if let Some(on) = flag(params, "header")? {
             self.header = on;
         }
+        if let Some(on) = flag(params, "color")? {
+            self.color = on;
+        }
         Ok(())
     }
 
@@ -368,6 +384,7 @@ impl Setup {
         p.insert("format".into(), json!("pdf"));
         p.insert("pageSize".into(), json!(page));
         p.insert("header".into(), json!(self.header));
+        p.insert("color".into(), json!(self.color));
         match &self.style {
             Style::Default => {}
             Style::Master(m) => _ = p.insert("master".into(), json!(m)),
@@ -432,6 +449,8 @@ pub struct PrintState {
     making: Option<Landing>,
     /// What the job makes is no longer what the dialog asks for.
     again: bool,
+    /// The font has something to print in color.
+    colors: bool,
 }
 
 /// Where a job leaves the pages and the compiled font they show.
@@ -440,9 +459,16 @@ type Landing = Arc<Mutex<Option<(Result<Pages, String>, KeptBuild)>>>;
 /// How often a frame looks for finished pages.
 const POLL: std::time::Duration = std::time::Duration::from_millis(30);
 
+/// Whether a letter of `font` has color layers, or its masters have colors to be layered in.
+fn has_colors(font: &Font) -> bool {
+    font.glyphs.iter().any(|glyph| glyph_color(glyph) != GlyphColor::None) || font.masters.iter().any(|m| master_color(m, false).is_some())
+}
+
 /// Makes the pages of the dialog's setup in the background, now or when those under way have landed. What they cannot
 /// be made of is an error now.
 fn make_pages(app: &mut GlyphCraftApp) -> Result<(), String> {
+    let colors = app.session.font().is_ok_and(has_colors);
+    app.printing.colors = colors;
     if app.printing.making.is_some() {
         app.printing.again = true;
         return Ok(());
@@ -543,8 +569,9 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let selected: Vec<String> = app.view.font_view.selected.iter().take(MAX_GLYPHS).cloned().collect();
     let mut setup = app.printing.setup.clone();
     if !app.printing.open {
-        // A new dialog shows the glyphs its layout prefers, of the document now active, in its default style.
+        // A new dialog shows the glyphs its layout prefers, of the document now active, in its default style and in color.
         setup.style = Style::default();
+        setup.color = true;
         setup.runs.clear();
         setup.glyphs = if setup.layout.prefers_selection() { selected.clone() } else { Vec::new() };
     }
@@ -604,6 +631,8 @@ pub struct PrintModel {
     pub error: Option<String>,
     /// Pages are made that are not shown yet.
     pub making: bool,
+    /// The font has something to print in color.
+    pub colors: bool,
     generation: u64,
 }
 
@@ -624,6 +653,7 @@ impl PrintModel {
             pages: st.pages.clone(),
             error: st.error.clone(),
             making: st.making.is_some(),
+            colors: st.colors,
             generation: st.generation,
         })
     }
@@ -752,7 +782,9 @@ pub fn setup_view(ui: &mut Ui, m: &PrintModel, sent: &mut Vec<Msg>) {
     if let Some(paper) = picked.flatten().filter(|p| *p != setup.paper) {
         sent.push(post(json!({"paper": paper.name()})));
     }
-    for (label, on, key) in [(&words.landscape, setup.landscape, "landscape"), (&words.header, setup.header, "header")] {
+    // An outline page shows how a letter is drawn, not its colors.
+    let color = (m.colors && setup.layout != PageLayout::GlyphPerPage).then_some((&words.color, setup.color, "color"));
+    for (label, on, key) in [(&words.landscape, setup.landscape, "landscape"), (&words.header, setup.header, "header")].into_iter().chain(color) {
         let out = Checkbox::new(Bind::given(on)).label(label.clone()).id_salt(("glyphcraftPrint", key)).show(ui);
         if let Some(next) = out.events.committed().copied().filter(|next| *next != on) {
             let mut p = Map::new();
@@ -886,25 +918,37 @@ pub use printer::PrinterHalf;
 /// The dialog's body: the preview, what the pages show, the printer, Print and Save as PDF….
 pub fn view(ui: &mut Ui, m: &PrintModel, preview: &mut Preview, printer: &mut PrinterHalf, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<PrintWords>();
-    let _ = Row::new().show(ui, |ui, _| {
-        let _ = Stack::new().show(ui, |ui, _| preview_view(ui, m, preview));
-        let _ = Stack::new().show(ui, |ui, _| setup_view(ui, m, sent));
-        let _ = Stack::new().show(ui, |ui, _| {
-            let ready = printer.show(ui);
-            let _ = Row::new().show(ui, |ui, _| {
-                let can_print = ready && m.pages.is_some() && !m.making;
-                if Button::new(words.print.clone()).enabled(can_print).show(ui).clicked()
-                    && can_print
-                    && let Some(pages) = &m.pages
-                {
-                    printer.print(pages.pdf.as_ref().clone());
-                }
-                if Button::new(words.save.clone()).enabled(m.pages.is_some()).show(ui).clicked() {
-                    sent.push(post(json!({"saveAs": true})));
-                }
-            });
+    let wide = COLUMNS.iter().sum::<f32>() + 2.0 * BETWEEN;
+    let (room, _) = ui.allocate_exact_size(Vec2::new(wide, HEIGHT), Sense::hover());
+    let [first, second, third] = COLUMNS;
+    let mut low = room.bottom();
+    let mut column = |ui: &mut Ui, left: f32, wide: f32, name: &str, add: &mut dyn FnMut(&mut Ui)| {
+        let rect = Rect::from_min_size(room.min + Vec2::new(left, 0.0), Vec2::new(wide, HEIGHT));
+        let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)).id_salt(name));
+        let _ = Stack::new().show(&mut child, |ui, _| add(ui));
+        low = low.max(child.min_rect().bottom());
+    };
+    column(ui, 0.0, first, "preview", &mut |ui| preview_view(ui, m, preview));
+    column(ui, first + BETWEEN, second, "setup", &mut |ui| setup_view(ui, m, sent));
+    column(ui, first + second + 2.0 * BETWEEN, third, "printer", &mut |ui| {
+        let ready = printer.show(ui);
+        let _ = Row::new().show(ui, |ui, _| {
+            let can_print = ready && m.pages.is_some() && !m.making;
+            if Button::new(words.print.clone()).enabled(can_print).show(ui).clicked()
+                && can_print
+                && let Some(pages) = &m.pages
+            {
+                printer.print(pages.pdf.as_ref().clone());
+            }
+            if Button::new(words.save.clone()).enabled(m.pages.is_some()).show(ui).clicked() {
+                sent.push(post(json!({"saveAs": true})));
+            }
         });
     });
+    // A column that needs more, as with a long text in another language, makes the body higher.
+    if low > room.bottom() {
+        ui.allocate_space(Vec2::new(wide, low - room.bottom()));
+    }
 }
 
 /// The Print dialog on the window's host.
@@ -1010,6 +1054,13 @@ mod tests {
         GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).jobs(Arc::new(craft::host::InlineJobs)).build()))
     }
 
+    /// The app with the dialog open on two pages.
+    fn app_with_pages() -> GlyphCraftApp {
+        let mut app = app();
+        execute(&mut app, json!({"layout": "glyphPerPage", "glyphs": ["A", "B"]})).unwrap();
+        app
+    }
+
     fn execute(app: &mut GlyphCraftApp, params: Value) -> Result<Value, String> {
         control::dispatch(app, "engine.execute", &json!({"command": ID, "params": params}))
     }
@@ -1078,11 +1129,38 @@ mod tests {
         assert!(!app.printing.open && app.printing.pages.is_none() && app.printing.making.is_none());
     }
 
+    /// The window takes its size from the body as it opens, while the pages are made: the body has its room already, and
+    /// every control stands within it.
+    #[test]
+    fn the_body_has_its_room_before_the_pages_are_there() {
+        let app = app_with_pages();
+        let ready = PrintModel::of(&app).unwrap();
+        let mut waiting = PrintModel::of(&app).unwrap();
+        (waiting.pages, waiting.making) = (None, true);
+        let size = |model: PrintModel| {
+            let mut printer = PrinterHalf::new(Some(Arc::new(Fake::default())));
+            let mut preview = Preview::default();
+            let took = Rc::new(RefCell::new(Rect::NOTHING));
+            let seen = Rc::clone(&took);
+            let mut f = Fixture::new(move |ui| {
+                let shown = ui.scope(|ui| view(ui, &model, &mut preview, &mut printer, &mut Vec::new()));
+                *seen.borrow_mut() = shown.response.rect;
+            });
+            f.room(Vec2::new(1600.0, 1200.0)).settle();
+            let room = *took.borrow();
+            for name in ["Refresh", "Save as PDF…"] {
+                let at = f.by_label(name).unwrap().rect;
+                assert!(room.contains_rect(at), "{name}: {at:?} in {room:?}");
+            }
+            room.size()
+        };
+        assert_eq!(size(waiting), size(ready));
+    }
+
     /// Print hands the shown pages and the panel's settings to the print service, and its receipt is shown.
     #[test]
     fn print_sends_the_shown_pages_to_the_print_service() {
-        let mut app = app();
-        execute(&mut app, json!({"layout": "glyphPerPage", "glyphs": ["A", "B"]})).unwrap();
+        let app = app_with_pages();
         let model = PrintModel::of(&app).unwrap();
         let pdf = model.pages.clone().unwrap().pdf;
         let fake = Arc::new(Fake::default());
