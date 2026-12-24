@@ -225,3 +225,15 @@ fn a_quadratic_outline_stays_quadratic() {
     run(&mut s, "filter.offsetCurve", json!({"glyph": "O", "horizontal": 10, "makeStroke": true, "keepCompatible": true}));
     check(&s, 20.0 * p0, "stroked, compatible");
 }
+
+#[test]
+fn offset_curve_changes_only_the_paths_it_is_told() {
+    let mut s = fixture();
+    run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": rect(300.0, 0.0, 400.0, 100.0)}));
+    run(&mut s, "filter.offsetCurve", json!({"glyph": "B", "shapes": [1], "horizontal": 10}));
+    assert_eq!(shapes(&mut s, "B").len(), 2);
+    assert_eq!(bounds(&mut s, "B"), (0.0, -10.0, 410.0, 110.0), "the first path stays at 0");
+    assert!(s.execute("filter.offsetCurve", &json!({"glyphs": ["B"], "shapes": [1], "horizontal": 10})).is_err());
+    assert!(s.execute("filter.offsetCurve", &json!({"glyph": "B", "shapes": [9], "horizontal": 10})).is_err());
+    assert!(s.execute("filter.roundCorners", &json!({"glyph": "B", "shapes": [1], "radius": 10})).is_err(), "this one takes nodes");
+}

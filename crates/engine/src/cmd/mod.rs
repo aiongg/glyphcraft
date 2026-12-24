@@ -14,6 +14,7 @@ mod anchor;
 mod anchor_context;
 mod annotation;
 mod appearance;
+mod arrange;
 mod attributes;
 pub(crate) mod audit;
 mod autohint;
@@ -594,6 +595,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     layers_rows::specs,
     layers_menu::specs,
     transform::specs,
+    arrange::specs,
     guide::specs,
     measure::specs,
     measure_line::specs,
