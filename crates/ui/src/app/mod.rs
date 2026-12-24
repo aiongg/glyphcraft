@@ -1265,6 +1265,10 @@ impl ShellApp for GlyphCraftApp {
         crate::control::fired(self, output.fired, GlyphCraftApp::take_fired);
     }
 
+    fn opened(&mut self, ctx: &egui::Context, requests: Vec<craft::platform::open::Intake>) {
+        open::requested(self, ctx, requests);
+    }
+
     fn logic(&mut self, ctx: &egui::Context) {
         if self.window.is_none() {
             self.window = Some(ctx.clone());
