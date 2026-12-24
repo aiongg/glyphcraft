@@ -327,7 +327,7 @@ mod view_switches;
 use serde::Serialize;
 use serde_json::Value;
 
-pub(crate) use self::file::keep_file_notes;
+pub(crate) use self::file::{keep_file_notes, of_active};
 pub use self::file_params::{FileAccess, FileForm, FileParam};
 pub use self::image::file_pixel_size;
 pub use self::registry::{CommandTable, Hooks, Install, SlotInit};

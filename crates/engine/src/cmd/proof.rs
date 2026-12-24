@@ -859,8 +859,7 @@ impl Source {
             skip_features: !shaped,
             ..Options::default()
         };
-        super::compile::source_includes(&mut options, self.path.as_deref());
-        options.include_texts = self.include_texts.clone();
+        super::compile::source_includes(&mut options, self.path.as_deref(), &self.include_texts);
         let compiled = glyphcraft_compile::compile(&self.font, &key.2, Flavour::TrueType, &options)?;
         let named = glyphcraft_proof::select_glyphs(&compiled.bytes, 0, &Selection::default())?;
         let names = compiled.glyph_order.into_iter().zip(named).collect();

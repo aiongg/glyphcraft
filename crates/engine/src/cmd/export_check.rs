@@ -22,7 +22,7 @@ use glyphcraft_model::glyphdata::{GlyphData, validate};
 use glyphcraft_model::{Features, Font, Target};
 use serde_json::{Map, Value, json};
 
-use super::compile::{self, Dest, Job, Report, Request, Sink};
+use super::compile::{self, Dest, FontSource, Job, Report, Request, Sink};
 use super::features_check::{CheckContext, compile_entries};
 use super::features_compile::{entry_json, group, positions, snippet_of};
 use super::features_targets::{CheckTarget, check_targets};
@@ -373,7 +373,8 @@ impl Subject<'_> {
                 let sink = Sink::new(&req.dest, false, self.outside)?;
                 let all = jobs.len();
                 let jobs = jobs.get(..limit).unwrap_or(jobs);
-                compile::check(self.font, self.title, self.path, &self.data, jobs, req, sink, &mut report, found)?;
+                let source = FontSource { title: self.title, path: self.path, include_texts: &self.include_texts };
+                compile::check(self.font, source, &self.data, jobs, req, sink, &mut report, found)?;
                 // A font refused for its glyphs never reached its feature code.
                 if !found.is_empty() && !found.has("features") {
                     let font = crate::export_steps::linked(self.font, self.path, &mut report.warnings)?;

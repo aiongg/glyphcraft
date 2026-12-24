@@ -58,7 +58,7 @@ fn unavailable(e: impl std::fmt::Display) -> Unavailable {
 
 impl AuditServices for EngineServices {
     fn compile_instances(&self, font: &Font) -> std::result::Result<Vec<CompiledInstance>, Unavailable> {
-        let (instances, notes) = self.compile_all(font, &super::compile::source_options(None), &[Flavour::TrueType]);
+        let (instances, notes) = self.compile_all(font, &super::compile::source_options(None, &Default::default()), &[Flavour::TrueType]);
         if instances.is_empty() {
             return Err(Unavailable::new(notes.first().cloned().unwrap_or_else(|| "the source has nothing to compile".into())));
         }
