@@ -16,7 +16,7 @@ use crate::places::kit::panel::{self, Button, HeadIcon, MenuRow, Row, Section, S
 use crate::places::kit::{self, Icon, say};
 use crate::places::shared::cell;
 use crate::places::shared::weights::Weight;
-use crate::places::tokens::{Look, bold, gap, size};
+use crate::places::tokens::{Look, bold, gap, part, size};
 
 /// How many base glyphs stand beside each other, and how high their row is.
 const ACROSS: usize = 5;
@@ -128,7 +128,7 @@ impl Marks {
         Section::bare(ui, "marks.rows", |ui| {
             for at in anchors {
                 let head = at.as_deref().unwrap_or(words.no_anchor.as_str());
-                panel::over_list(ui, head, "");
+                anchor_head(ui, head);
                 panel::list(ui, |ui| {
                     for (_, mark) in marks.iter().filter(|(a, _)| *a == at) {
                         self.mark_row(ui, cx, words, known, &weight, mark, mark == chosen);
@@ -297,4 +297,11 @@ impl Marks {
         self.counts = Some((at, counts));
         count
     }
+}
+
+/// The words over the marks of one anchor, behind the sign of an anchor.
+fn anchor_head(ui: &mut Ui, name: &str) {
+    let look = Look::of(ui);
+    let rect = ui.allocate_space(vec2(ui.available_width(), part::over_list())).1;
+    kit::mark(ui, rect.left_center(), Icon::Anchor, name, look.quiet);
 }

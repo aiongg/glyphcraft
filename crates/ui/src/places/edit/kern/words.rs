@@ -26,7 +26,7 @@ struct Kept {
     words: Rc<Vec<Word>>,
 }
 
-/// The words for the held pair.
+/// The words for the held pair, from the lists for the languages of the font.
 #[derive(Default)]
 pub struct Found {
     lists: Words,

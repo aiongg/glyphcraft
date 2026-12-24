@@ -388,8 +388,8 @@ impl Words {
         words.into_iter().filter(|word| seen.insert(word.clone())).take(TEXT).collect()
     }
 
-    /// The choice of the list, `width` points wide: Automatic, the languages, the person's own lists, and the way to where
-    /// one edits them. Returns whether another list was chosen.
+    /// The choice of the list, `width` points wide: Automatic, the languages, the person's own lists, and the way to
+    /// where one edits them. Returns whether another list was chosen.
     pub fn picker(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, width: f32) -> bool {
         self.refresh(cx.app.session.settings(), &cx.view.doc, cx.languages.now());
         let words = Env::of(ui).words::<PickerWords>();
