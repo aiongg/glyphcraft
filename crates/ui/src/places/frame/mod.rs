@@ -346,8 +346,8 @@ impl Places {
         let slots = std::iter::once(&self.first).chain(self.second.as_ref());
         let mut given = Vec::new();
         for slot in slots {
-            for (id, place) in &slot.made {
-                given.extend(work::given(slot.id, *id, place.as_ref()));
+            for (&id, place) in &slot.made {
+                given.extend(work::given(slot.id, id, place.as_ref()));
             }
         }
         given

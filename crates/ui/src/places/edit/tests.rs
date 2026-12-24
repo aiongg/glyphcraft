@@ -190,7 +190,8 @@ fn named_all(names: &str) -> Value {
 /// each time they note. Whoever comes first, the font holds the same texts, and asking again adds none.
 #[test]
 fn two_canvases_join_their_texts_in_the_font() {
-    let rows: &[(&str, &str, &[(&str, &str)], &str)] = &[
+    type Row = (&'static str, &'static str, &'static [(&'static str, &'static str)], &'static str);
+    let rows: &[Row] = &[
         ("nothing anywhere", "", &[("", "")], ""),
         ("left alone", "a b", &[("a b", "a b")], "a b"),
         ("new on both", "a", &[("a b", "a c")], "a b c"),

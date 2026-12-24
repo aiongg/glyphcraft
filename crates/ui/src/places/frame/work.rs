@@ -654,8 +654,7 @@ mod tests {
             assert!(takes <= part.limit, "{}: {takes}", part.name);
             assert!(takes + 64 > part.limit || matches!(part.rule, Rule::Marks(_)), "{}: {takes}", part.name);
         }
-        let many = |n: usize| (0..n).map(|i| json!({ "file": format!("/{i}/{}", "x".repeat(900)), "place": "kern" })).collect::<Value>();
-        setups.places = many(1000);
+        setups.places = (0..1000).map(|i| json!({ "file": format!("/{i}/{}", "x".repeat(900)), "place": "kern" })).collect();
         let fonts: Value = (0..1000).map(|i| json!({ "font": format!("/{i}/{}", "x".repeat(900)), "languages": ["thai/th"] })).collect();
         setups.languages = json!({ "fonts": fonts, "used": [] });
         let mut window = Arrangement::default();
