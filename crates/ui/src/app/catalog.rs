@@ -475,7 +475,7 @@ impl MenuStates<'_> {
     /// Whether the window that shows has a row for `id`.
     fn has_row(&self, id: &str) -> bool {
         use crate::places::commands::{PANELS_ROW, ROWS};
-        if self.places { id != PANELS_ROW } else { !ROWS.contains(&id) }
+        if self.places { id != PANELS_ROW && !crate::places::edit::frame::REPLACED_ROWS.contains(&id) } else { !ROWS.contains(&id) }
     }
 
     /// Why the selection greys out the row of `id`, if it does.

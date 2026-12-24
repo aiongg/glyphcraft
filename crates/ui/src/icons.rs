@@ -76,6 +76,11 @@ fn boxed(name: &'static str) -> &'static str {
     ids().get(name).map_or(name, |ids| ids.boxed)
 }
 
+/// [`id`] of the icon in a box of 20 points, for craft's controls that fill their place with a drawing.
+pub fn boxed_id(name: &'static str) -> IconId {
+    IconId::new(boxed(name))
+}
+
 /// An icon button that shows the icon `name` at [`SIDE`].
 pub fn button(name: &str) -> IconButton<'static> {
     IconButton::new(id(name)).glyphs(GlyphRole::Tool)

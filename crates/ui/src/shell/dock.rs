@@ -18,6 +18,7 @@ use egui::{Event, Key, Ui, ViewportId};
 
 use crate::app::models::Models;
 use crate::app::{GlyphCraftApp, Msg};
+use crate::places::edit::frame::panels as own;
 use crate::{canvas, panels};
 
 /// Every panel of the window. Add a variant, its id in [`PanelId::id`], its title in [`PanelWords`] and its arm in
@@ -66,10 +67,12 @@ pub enum PanelId {
     ShapeOrder,
     /// The Bitmap Glyph Editor: one glyph of one strike, drawn pixel by pixel (`window.bitmapEditor`).
     BitmapEditor,
+    /// A panel of Edit by its id, listed in `places::edit::frame::panels` and not in [`PanelId::ALL`].
+    Own(&'static str),
 }
 
 impl PanelId {
-    /// Every panel, in the Window menu's order.
+    /// Every panel of the window with panels, in the Window menu's order.
     pub const ALL: &[PanelId] = &[
         PanelId::Document,
         PanelId::Sidebar,
@@ -152,11 +155,12 @@ impl PanelId {
             PanelId::FontInfo => "fontInfo",
             PanelId::ShapeOrder => "shapeOrder",
             PanelId::BitmapEditor => "bitmapEditor",
+            PanelId::Own(id) => id,
         }
     }
 
     pub fn from_id(id: &str) -> Option<PanelId> {
-        PanelId::ALL.iter().copied().find(|p| p.id() == id)
+        PanelId::ALL.iter().copied().find(|p| p.id() == id).or_else(|| own::def(id).map(own::PanelDef::panel))
     }
 
     /// The panel's title in the user's language.
@@ -201,6 +205,7 @@ impl PanelId {
             PanelId::FontInfo => w.font_info.clone(),
             PanelId::ShapeOrder => w.shape_order.clone(),
             PanelId::BitmapEditor => w.bitmap_editor.clone(),
+            PanelId::Own(id) => own::def(id).map_or_else(|| Label::from(id), |def| (def.name)(w).clone()),
         }
     }
 
@@ -208,6 +213,7 @@ impl PanelId {
     pub fn permissions(self) -> Permissions {
         match self {
             PanelId::Document => Permissions::PROTECTED,
+            PanelId::Own(id) => own::def(id).map_or(Permissions::ALL, own::PanelDef::permissions),
             _ => Permissions::ALL,
         }
     }
@@ -271,6 +277,45 @@ craft::ui::words! {
         font_info: "glyphcraftPanel.fontInfo" = "Font Info";
         shape_order: "glyphcraftPanel.shapeOrder" = "Shape Order";
         bitmap_editor: "glyphcraftPanel.bitmapEditor" = "Bitmap Glyph Editor";
+        // The panels of Edit (`places::edit::frame::panels`), and what each is for.
+        edit_tools: "glyphcraftPanel.editTools" = "Tools";
+        edit_tools_for: "glyphcraftPanel.editToolsFor" = "The tools";
+        edit_letters: "glyphcraftPanel.editLetters" = "Letters";
+        edit_letters_for: "glyphcraftPanel.editLettersFor" = "Find a letter and put it on the canvas";
+        edit_pairs: "glyphcraftPanel.editPairs" = "Pairs";
+        edit_pairs_for: "glyphcraftPanel.editPairsFor" = "Pick a pair to kern";
+        edit_properties: "glyphcraftPanel.editProperties" = "Properties";
+        edit_properties_for: "glyphcraftPanel.editPropertiesFor" = "The numbers of what you hold";
+        edit_layers: "glyphcraftPanel.editLayers" = "Layers";
+        edit_layers_for: "glyphcraftPanel.editLayersFor" = "The drawing, its versions and what stands behind it";
+        edit_weights: "glyphcraftPanel.editWeights" = "Weights";
+        edit_weights_for: "glyphcraftPanel.editWeightsFor" = "The held letter in every weight";
+        edit_transform: "glyphcraftPanel.editTransform" = "Transform";
+        edit_transform_for: "glyphcraftPanel.editTransformFor" = "Mirror, turn, scale, slant and align shapes, and how round a curve is";
+        edit_text: "glyphcraftPanel.editText" = "Text";
+        edit_text_for: "glyphcraftPanel.editTextFor" = "Words and sentences to put on the canvas";
+        edit_features: "glyphcraftPanel.editFeatures" = "Features";
+        edit_features_for: "glyphcraftPanel.editFeaturesFor" = "The font's rules, such as ligatures and small capitals";
+        edit_styles: "glyphcraftPanel.editStyles" = "Styles";
+        edit_styles_for: "glyphcraftPanel.editStylesFor" = "The axes, the named styles, and the heights of each weight";
+        edit_used_in: "glyphcraftPanel.editUsedIn" = "Used In";
+        edit_used_in_for: "glyphcraftPanel.editUsedInFor" = "The letters built from this one, and what it is built from";
+        edit_preview: "glyphcraftPanel.editPreview" = "Preview";
+        edit_preview_for: "glyphcraftPanel.editPreviewFor" = "Your text small, in other styles and as pixels";
+        edit_checks: "glyphcraftPanel.editChecks" = "Checks";
+        edit_checks_for: "glyphcraftPanel.editChecksFor" = "What is wrong in the font";
+        edit_marks: "glyphcraftPanel.editMarks" = "Marks";
+        edit_marks_for: "glyphcraftPanel.editMarksFor" = "Which marks go on which letters";
+        edit_history: "glyphcraftPanel.editHistory" = "History";
+        edit_history_for: "glyphcraftPanel.editHistoryFor" = "The steps you can go back to";
+        edit_scripts: "glyphcraftPanel.editScripts" = "Scripts and Log";
+        edit_scripts_for: "glyphcraftPanel.editScriptsFor" = "Run scripts and read what they say";
+        edit_modules: "glyphcraftPanel.editModules" = "Filter Modules";
+        edit_modules_for: "glyphcraftPanel.editModulesFor" = "The sections of the installed modules";
+        edit_bitmaps: "glyphcraftPanel.editBitmaps" = "Bitmap Letters";
+        edit_bitmaps_for: "glyphcraftPanel.editBitmapsFor" = "Draw letters pixel by pixel";
+        edit_tables: "glyphcraftPanel.editTables" = "Tables of a Finished Font";
+        edit_tables_for: "glyphcraftPanel.editTablesFor" = "The tables of a finished font";
     }
 }
 
@@ -308,6 +353,7 @@ const WINDOW_SIZE: egui::Vec2 = egui::vec2(820.0, 600.0);
 /// shows as windows or dialogs (spec rows with `location = "window"` or `"dialog"`). Docked into the palette's first
 /// group they would get a few hundred points of height. A panel that shows already, or that was shown before and has a place recorded, goes there.
 pub fn show_window(workspace: &mut Workspace<PanelId>, panel: PanelId, open: bool, area: egui::Rect) {
+    let panel = own::standing(workspace, panel);
     let permissions = |p: &PanelId| p.permissions();
     let known = workspace.layout().contains(&panel) || workspace.hidden().iter().any(|(p, _)| *p == panel);
     if !open || known {
@@ -330,12 +376,14 @@ pub fn show_window(workspace: &mut Workspace<PanelId>, panel: PanelId, open: boo
 
 /// Shows `panel` when it is hidden, hides it when it shows.
 pub fn toggle(workspace: &mut Workspace<PanelId>, panel: PanelId) {
+    let panel = own::standing(workspace, panel);
     let shown = workspace.layout().panel_state(&panel) != PanelState::Hidden;
     set_shown(workspace, panel, !shown);
 }
 
 /// Shows `panel` in front of its group, or hides it.
 pub fn set_shown(workspace: &mut Workspace<PanelId>, panel: PanelId, show: bool) {
+    let panel = own::standing(workspace, panel);
     // A refused move (a protected panel) leaves the layout as it was.
     let _ = workspace.set_visible(panel, show, None, false, |p| p.permissions());
 }
@@ -511,8 +559,8 @@ impl Parts<'_> {
                 },
             ),
             PanelId::Dimensions => panels::dimensions::show(ui, panels::dimensions::Props { model: &self.models.dimensions, sent: self.sent }),
-            // Drawn by `group_view`.
-            PanelId::Document => {}
+            // Drawn by `group_view`, and by Edit.
+            PanelId::Document | PanelId::Own(_) => {}
         }
     }
 

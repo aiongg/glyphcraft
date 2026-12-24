@@ -47,7 +47,11 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
         ui.painter().hline(rest.x_range(), rest.top() + 0.5, look.rule());
         rest.min.y += 1.0;
     }
-    panes(ui, rest, places, app, second, parts, clean);
+    if !second && places.docks() {
+        crate::places::edit::frame::show(ui, rest, places, app, parts, clean);
+    } else {
+        panes(ui, rest, places, app, second, parts, clean);
+    }
 }
 
 /// The bar of the second place: which place it is, whether it follows the first, and closing it.
@@ -101,33 +105,8 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
     let right = take(parts.right && setup.right.open, setup.right.width);
     let left_rect = Rect::from_min_max(rect.min, pos2(rect.left() + left, rect.bottom()));
     let right_rect = Rect::from_min_max(pos2(rect.right() - right, rect.top()), rect.max);
-    let mut middle = Rect::from_min_max(pos2(left_rect.right(), rect.top()), pos2(right_rect.left(), rect.bottom()));
-
-    // A second place that follows the first needs no weights of its own.
-    let weights = parts.weights && !(second && setup.linked) && places.doc.as_ref().is_some_and(|d| d.weights.len() > 1);
-    if weights {
-        let (above, row) = split_bottom(middle, size::WEIGHTS.min(middle.height() / 2.0));
-        middle = above;
-        ui.painter().rect_filled(row, 0.0, look.pane);
-        ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
-        if !clean {
-            weights_row::show(ui, row, places, app, second);
-        }
-    }
-
-    ui.painter().rect_filled(middle, 0.0, look.paper);
-    places.with(app, second, |made, cx| {
-        let id = cx.slot.with("canvas");
-        let canvas = ui.interact(middle, id, Sense::click_and_drag());
-        canvas.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, words.paper.as_str()));
-        // The paper holds the keyboard: Tab and the arrows are the place's own while no field has it.
-        focus::host_canvas(ui.ctx(), id, KeyUse::CANVAS.with_keep(KeepKeys::Tab));
-        let idle = ui.ctx().memory(|m| m.focused().is_none());
-        if canvas.clicked() || canvas.drag_started() || (idle && cx.active) {
-            let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
-        }
-        kit::part(ui, middle, (cx.slot, cx.place, "middle"), Layout::top_down(Align::Min), |ui| made.middle(ui, &canvas, cx));
-    });
+    let middle = Rect::from_min_max(pos2(left_rect.right(), rect.top()), pos2(right_rect.left(), rect.bottom()));
+    centre(ui, middle, places, app, second, parts, clean, true);
 
     if left > 0.0 {
         ui.painter().rect_filled(left_rect, 0.0, look.pane);
@@ -162,6 +141,40 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
             set_width(places, second, false, rect.right() - at.x);
         }
     }
+}
+
+/// The middle of a place with the row of weights under it, as far as it has one and `row` asks for it.
+#[expect(clippy::too_many_arguments, reason = "the slot's parts, handed on by its two frames")]
+pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, second: bool, parts: Parts, clean: bool, row: bool) {
+    let look = Look::of(ui);
+    let words = Env::of(ui).words::<FrameWords>();
+    let linked = second && places.window.second.as_ref().is_some_and(|setup| setup.linked);
+    let mut middle = rect;
+    // A second place that follows the first needs no weights of its own.
+    let weights = row && parts.weights && !linked && places.doc.as_ref().is_some_and(|d| d.weights.len() > 1);
+    if weights {
+        let (above, row) = split_bottom(middle, size::WEIGHTS.min(middle.height() / 2.0));
+        middle = above;
+        ui.painter().rect_filled(row, 0.0, look.pane);
+        ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
+        if !clean {
+            weights_row::show(ui, row, places, app, second);
+        }
+    }
+
+    ui.painter().rect_filled(middle, 0.0, look.paper);
+    places.with(app, second, |made, cx| {
+        let id = cx.slot.with("canvas");
+        let canvas = ui.interact(middle, id, Sense::click_and_drag());
+        canvas.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, words.paper.as_str()));
+        // The paper holds the keyboard: Tab and the arrows are the place's own while no field has it.
+        focus::host_canvas(ui.ctx(), id, KeyUse::CANVAS.with_keep(KeepKeys::Tab));
+        let idle = ui.ctx().memory(|m| m.focused().is_none());
+        if canvas.clicked() || canvas.drag_started() || (idle && cx.active) {
+            let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
+        }
+        kit::part(ui, middle, (cx.slot, cx.place, "middle"), Layout::top_down(Align::Min), |ui| made.middle(ui, &canvas, cx));
+    });
 }
 
 fn set_width(places: &mut Places, second: bool, left: bool, width: f32) {

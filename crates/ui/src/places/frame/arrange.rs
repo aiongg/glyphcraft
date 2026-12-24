@@ -83,6 +83,9 @@ pub struct Arrangement {
     pub bare: bool,
     /// The folded sections, as `place/section`.
     pub folded: BTreeSet<String>,
+    /// The panels of Edit (`edit::frame::Dock::stored`); `None` as they came.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dock: Option<Value>,
     /// Places the person added to the bar or took out of it, against what the font asks for.
     pub shown: BTreeMap<String, bool>,
 }
@@ -96,6 +99,7 @@ impl Default for Arrangement {
             share: 0.42,
             bare: false,
             folded: BTreeSet::new(),
+            dock: None,
             shown: BTreeMap::new(),
         }
     }

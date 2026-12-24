@@ -769,6 +769,7 @@ impl GlyphCraftApp {
                 if self.native_menu.is_some() {
                     // The Mac's bar takes new rows only while it is closed, so they are made before it opens.
                     document_menu::refresh(self);
+                    crate::shell::window::refresh_menu(self);
                 }
                 return;
             }

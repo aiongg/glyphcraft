@@ -39,6 +39,7 @@ use egui::{Id, Key, Modifiers, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup};
+use super::edit::frame::{self as edit_frame, Dock};
 use super::kit::{self, Hint};
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
@@ -186,6 +187,8 @@ pub struct Places {
     pub search: search::Search,
     /// Today's panels that stand over the window.
     pub panels: panels::Floating,
+    /// The panels around the canvas of Edit.
+    pub dock: Dock,
     /// The menu under the font's name shows.
     pub font_menu: bool,
     /// What the line over the bottom says.
@@ -233,6 +236,7 @@ impl Places {
             ink: Ink::default(),
             search: Default::default(),
             panels: Default::default(),
+            dock: Dock::default(),
             font_menu: false,
             said: None,
             status_seen: String::new(),
@@ -243,6 +247,7 @@ impl Places {
             times: Default::default(),
         };
         places.on_second = false;
+        places.dock.take(places.window.dock.as_ref());
         places
     }
 
@@ -272,6 +277,7 @@ impl Places {
     /// The arrangement as it is now, with what each place keeps of itself.
     pub fn arrangement(&self) -> Arrangement {
         let mut window = self.window.clone();
+        window.dock = self.dock.stored();
         self.first.save_into(&mut window.first);
         if let Some(before) = self.before {
             window.first.place = before.to_string();
@@ -297,6 +303,7 @@ impl Places {
         if let Some(second) = &mut self.second {
             second.focus = focus;
         }
+        self.dock.take(window.dock.as_ref());
         self.window = window;
         self.on_second = false;
         self.old_models_due = true;
@@ -332,9 +339,22 @@ impl Places {
             .filter(move |d| self.window.shown.get(d.id).copied().unwrap_or_else(|| (d.shows)(&facts)))
     }
 
-    /// Whether the app's old view models must follow the font now.
+    /// Whether the first slot shows Edit, which has a dock around its canvas.
+    pub fn docks(&self) -> bool {
+        self.first.place == super::edit::DEF.id && self.doc.is_some()
+    }
+
+    /// Whether the app's old view models must follow the font now. They rest while a panel is dragged: the font stays as
+    /// it is until the button comes up.
     pub fn wants_old_models(&self) -> bool {
-        self.old_models_due || self.panels.any || self.first.uses_old_models() || self.second.as_ref().is_some_and(Slot::uses_old_models)
+        if self.dock.moving {
+            return false;
+        }
+        self.old_models_due
+            || self.panels.any
+            || edit_frame::wants_old_models(&self.dock)
+            || self.first.uses_old_models()
+            || self.second.as_ref().is_some_and(Slot::uses_old_models)
     }
 
     /// The slot the keys go to.
@@ -606,6 +626,7 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     places.deliver(app);
     places.listen(app);
     places.ink.begin();
+    edit_frame::begin(&mut places, app);
     app.places = Some(places);
     panels::begin(app);
     AppShell::new(WindowKey::main())
@@ -766,6 +787,8 @@ const EDITING: [Key; 11] = [
 /// The keys that nothing took: the place's first, then the window's.
 fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let ctx = ui.ctx().clone();
+    // What came in the windows of floating panels and nothing there took is for the window too.
+    let floating = std::mem::take(&mut places.dock.keys);
     if places.search.open || ctx.memory(|m| m.top_modal_layer().is_some()) {
         return;
     }
@@ -775,7 +798,7 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     if typing && kit::enter_ended(&ctx) {
         let _ = focus::request(&ctx, FocusTarget::Id(places.active().id.with("canvas")));
     }
-    for event in keys::unclaimed_events(&ctx) {
+    for event in keys::unclaimed_events(&ctx).into_iter().chain(floating) {
         let egui::Event::Key { key, pressed: true, repeat, modifiers, .. } = event else { continue };
         if typing && EDITING.contains(&key) {
             continue;
