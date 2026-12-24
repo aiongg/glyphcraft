@@ -1130,7 +1130,9 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         }
         let taken = places.with(app, second, |made, cx| made.key(ui, press, cx)).unwrap_or(false);
         if !taken {
-            window_key(places, app, second, press);
+            // What is dragged goes on: no key leads to another place or weight until the pointer is let go.
+            let drags = ctx.input(|i| i.pointer.any_down());
+            window_key(places, app, second, press, drags);
         } else if button.is_some() {
             // The person goes on in the place, and so does the keyboard.
             let _ = focus::request(&ctx, FocusTarget::Id(canvas));
@@ -1144,7 +1146,7 @@ fn one(text: &str) -> Option<char> {
     chars.next().filter(|_| chars.next().is_none())
 }
 
-fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press: Press) {
+fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press: Press, drags: bool) {
     let bare = press.mods == Modifiers::NONE;
     if search::is_key(press.key, press.mods) {
         places.menus_open(app);
@@ -1159,7 +1161,7 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         fire(places, app, CommandRef::new("edit.undo"));
         return;
     }
-    if !bare || press.repeat {
+    if !bare || press.repeat || drags {
         return;
     }
     match press.key {

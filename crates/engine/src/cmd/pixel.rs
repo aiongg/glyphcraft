@@ -1,4 +1,4 @@
-//! The Pixel tool's commands (M6.13): Add Pixel Glyph and Set Pixels.
+//! The Pixel tool's commands (M6.13): Add Pixel Glyph and Paint Pixels.
 //!
 //! Rows: `spec/inventory/09-reusing-shapes.toml` (`pixel`, `pixel.*`, `dialog.addPixelGlyph`).
 //!
@@ -48,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "pixel.setPixels",
-            "Set Pixels",
+            "Paint Pixels",
             [],
             None,
             "{glyph: name, layer?: id (default the first master's layer), cells: [[column, row]] | stroke: [[x, y]] (pointer positions in font units; the cells are those the straight pieces between them cross), mode?: add | remove | toggle | paint = paint} paints with the Pixel tool: a pixel is a component of the glyph named pixel at (column × grid spacing, row × grid spacing), found again by that offset. add fills empty cells, remove empties filled ones, toggle flips each cell, paint removes from every cell when the first cell holds a pixel and adds to every cell otherwise (a click or drag of the tool). Repeated cells count once; at most 65,536 cells. Refused when the grid spacing is below 2. When the font has no glyph named pixel nothing changes and the result has pixelGlyphMissing: true → {glyph, layer, mode, added: [[column, row]], removed: [[column, row]], pixelGlyphMissing?, selection}",
@@ -93,7 +93,7 @@ fn add_pixel_glyph(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "name": PIXEL_GLYPH, "size": size, "index": index }))
 }
 
-// ── Set Pixels ──────────────────────────────────────────────────────────────────────────────────
+// ── Paint Pixels ────────────────────────────────────────────────────────────────────────────────
 
 /// What `pixel.setPixels` does to each cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,9 +147,7 @@ fn set_pixels(s: &mut Session, v: &Value) -> Result<Value> {
     let font = s.doc()?.font.clone();
     let spacing = font.info.settings.grid_length.unwrap_or(1.0);
     if !(spacing.is_finite() && spacing >= MIN_PIXEL_GRID) {
-        return Err(
-            p.bad(format!("the Pixel tool needs a grid spacing of 2 or more (Font Info › Other Settings › Grid Spacing); this font's is {spacing}"))
-        );
+        return Err(p.bad(format!("a pixel is as large as the grid, which has to be 2 units or more; the grid of this font is {spacing}")));
     }
     let cells = cells(&p, spacing)?;
     let layer = t.resolve(&font)?.layer.id.clone();
@@ -161,7 +159,7 @@ fn set_pixels(s: &mut Session, v: &Value) -> Result<Value> {
     if mode != Mode::Remove && (t.glyph == PIXEL_GLYPH || ComponentIndex::new(&font).users(&t.glyph).iter().any(|u| u == PIXEL_GLYPH)) {
         return Err(p.bad(format!("a pixel in `{}` would make the glyph pixel contain itself", t.glyph)));
     }
-    let painted = s.edit("Set Pixels", |f| t.edit_layer(f, |l| paint(&p, l, &cells, mode, spacing)))?;
+    let painted = s.edit("Paint Pixels", |f| t.edit_layer(f, |l| paint(&p, l, &cells, mode, spacing)))?;
     let list = |cells: &[Cell]| Value::Array(cells.iter().map(|(c, r)| json!([c, r])).collect());
     // Removing shapes moves the indices after them: the selection starts empty.
     let selection = Targets::new(p.command(), t.glyph.clone(), Some(layer.clone())).to_json();

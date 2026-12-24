@@ -1895,6 +1895,10 @@ impl Place for Edit {
             return true;
         }
         let button = tool::keyed(press).filter(|_| !types);
+        // The tool in hand finishes its drag before another one is chosen.
+        if button.is_some() && ui.input(|i| i.pointer.any_down()) {
+            return true;
+        }
         let late = button.is_some_and(|b| b.late) && self.on != 0;
         if (button.is_none() || late) && self.tool(|tool, canvas| tool.key(ui, press, canvas, cx)) == Some(true) {
             return true;

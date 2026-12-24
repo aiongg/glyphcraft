@@ -2451,7 +2451,7 @@ guesses = [
 
 [[command]]
 id = "pixel.setPixels"
-label = "Set Pixels"
+label = "Paint Pixels"
 menu = []
 shortcut = ""
 kind = "engine"

@@ -53,6 +53,22 @@ fn fixture(stem: Option<f64>) -> Session {
     s
 }
 
+/// Where the master has no vertical stem the dialog opens with the width of the strokes that are drawn, and what it opens
+/// with runs. A master's own stem is what 0 stands for, and a width that was given stays.
+#[test]
+fn the_dialog_opens_with_the_stem_that_is_drawn() {
+    for (own, given, wanted) in [(None, None, 80.0), (Some(70.0), None, 0.0), (None, Some(50.0), 50.0)] {
+        let mut s = fixture(own);
+        let mut ask = json!({"command": "filter.roundedFont", "params": {"glyph": "I"}});
+        if let Some(stem) = given {
+            ask["values"] = json!({"stem": stem});
+        }
+        let p = run(&mut s, "dialog.params", ask);
+        assert_eq!(p["params"]["stem"].as_f64().unwrap_or_default(), wanted, "{own:?}, {given:?}: {p}");
+        run(&mut s, "filter.roundedFont", p["params"].clone());
+    }
+}
+
 #[test]
 fn stem_endings_become_half_circles_with_an_overshoot() {
     let mut s = fixture(Some(80.0));
