@@ -67,7 +67,7 @@ use super::kit::{self, number, press, say};
 use super::properties::{Of, Properties, Thing};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
-use super::shared::pan::{self, Move, Pan, Sizes};
+use super::shared::pan::{Move, Pan, Sizes};
 use super::shared::store::View;
 use super::shared::words::{Words, typed};
 use super::tokens::{Look, bold, gap, size};
