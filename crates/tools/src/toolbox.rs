@@ -313,6 +313,11 @@ impl Toolbox {
         self.temporary.as_ref().is_some_and(|t| t.busy()) || self.held.as_ref().is_some_and(|t| t.busy()) || self.active.busy()
     }
 
+    /// Whether Escape ends something of the chosen tool and leaves it on ([`Tool::open`]).
+    pub fn open(&self) -> bool {
+        self.active.open()
+    }
+
     /// The active tool's picked interpolation knobs.
     pub fn hoi_picks(&self) -> &[crate::hoi::Knob] {
         self.active.hoi_picks()

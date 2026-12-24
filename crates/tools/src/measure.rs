@@ -140,6 +140,10 @@ impl Tool for MeasureTool {
         self.dragging
     }
 
+    fn open(&self) -> bool {
+        self.ruler.is_some()
+    }
+
     fn overlays(&self) -> Vec<Overlay> {
         match self.ruler {
             Some(r) if r.dragged => vec![Overlay::Line { kind: OverlayKind::Ruler, from: r.from, to: r.to }],

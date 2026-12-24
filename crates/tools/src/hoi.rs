@@ -424,6 +424,10 @@ impl Tool for HoiTool {
         !matches!(self.state, State::Idle)
     }
 
+    fn open(&self) -> bool {
+        !self.picked.is_empty()
+    }
+
     fn overlays(&self) -> Vec<Overlay> {
         let mut out: Vec<Overlay> = self.rings.iter().map(|(kind, at)| Overlay::Marker { kind: *kind, at: *at }).collect();
         match &self.state {

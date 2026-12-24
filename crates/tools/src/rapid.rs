@@ -511,6 +511,10 @@ impl Tool for RapidTool {
         self.held.is_some()
     }
 
+    fn open(&self) -> bool {
+        !self.nodes.is_empty()
+    }
+
     fn overlays(&self) -> Vec<Overlay> {
         let segs = self.segments(false);
         let mut out = preview_lines(&bez_of(&segs, false));
