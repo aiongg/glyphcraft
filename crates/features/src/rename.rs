@@ -140,7 +140,7 @@ pub fn rename_in_code(font: &mut Font, subject: &Subject, mut scope: Scope) -> R
             }
         }
         for (index, code) in &own {
-            let name = font.masters.get(*index).map(|m| m.name.as_str()).unwrap_or_default();
+            let name = font.masters.get(*index).map(|m| font.master_label(m)).unwrap_or_default();
             let place = format!("the features.fea of master `{name}`");
             let result = rewriter.rewrite(code, Form::Statements, true);
             let new = uses.take(result, code, &place, scope != Scope::Nothing, scope)?;
@@ -381,7 +381,7 @@ impl Label<'_> {
             }
         }
         let (index, _) = own.iter().find(|(_, code)| self.defines(name, code))?;
-        Some(format!("the features.fea of master `{}`", font.masters.get(*index).map(|m| m.name.as_str()).unwrap_or_default()))
+        Some(format!("the features.fea of master `{}`", font.masters.get(*index).map(|m| font.master_label(m)).unwrap_or_default()))
     }
 
     /// Whether `to` can name a lookup in feature code.

@@ -143,6 +143,8 @@ impl AxisInfo {
 pub struct MasterInfo {
     pub id: String,
     pub name: String,
+    /// What a message calls it ([`Font::master_label`]).
+    pub label: String,
     /// Its index in `Font::masters`.
     pub index: usize,
     pub location: Location,
@@ -482,7 +484,7 @@ impl Designspace {
         let (axis, label) = self.unreached_from(&origin.location.0)?;
         Some(format!(
             "nothing changes on the {axis} axis alone {label} the origin `{}`: every master there differs from it on another axis too; add a master that differs on {axis} alone, or choose another origin",
-            origin.name
+            origin.label
         ))
     }
 
@@ -515,7 +517,7 @@ impl Designspace {
                     "the last master on the {axis} axis stands at {stands}, but the axis goes on to {end}: past {stands}, letters without a layer there gradually go back, and at {end} they look as they do at {start}, where the origin `{name}` stands; end the axis at {stands} {place}, or add a master at {end}",
                     axis = a.name,
                     start = number(a.external.default),
-                    name = origin.name,
+                    name = origin.label,
                     place = self.range_place(font, a.font_axis),
                 );
                 out.push((a.font_axis, message));
@@ -541,7 +543,13 @@ impl Designspace {
     /// This designspace with `sources`, given by master and place, as its masters: the axes span them, and the model
     /// starts from the first that reaches the others along each axis, else from the first.
     pub(crate) fn spanned_by<'s>(mut self, sources: impl Iterator<Item = (&'s str, &'s Location)>) -> Designspace {
-        let master = |(index, (id, at)): (usize, (&str, &Location))| MasterInfo { id: id.into(), name: id.into(), index, location: at.clone() };
+        let master = |(index, (id, at)): (usize, (&str, &Location))| MasterInfo {
+            id: id.into(),
+            name: id.into(),
+            label: id.into(),
+            index,
+            location: at.clone(),
+        };
         self.masters = sources.enumerate().map(master).collect();
         self.virtual_masters.clear();
         for (k, axis) in self.axes.iter_mut().enumerate() {
@@ -612,9 +620,15 @@ fn build(font: &Font, indices: &[usize], origin: Option<usize>) -> Result<Design
     let mut masters = Vec::with_capacity(master_refs.len());
     for (n, m) in master_refs.iter().enumerate() {
         let values = (0..font.axes.len())
-            .map(|i| coordinate(&m.location, i, || format!("coordinate {} of master `{}`", i + 1, m.name)))
+            .map(|i| coordinate(&m.location, i, || format!("coordinate {} of master `{}`", i + 1, font.master_label(m))))
             .collect::<Result<Vec<_>, _>>()?;
-        masters.push(MasterInfo { id: m.id.clone(), name: m.name.clone(), index: indices.get(n).copied().unwrap_or(n), location: Location(values) });
+        masters.push(MasterInfo {
+            id: m.id.clone(),
+            name: m.name.clone(),
+            label: font.master_label(m).to_string(),
+            index: indices.get(n).copied().unwrap_or(n),
+            location: Location(values),
+        });
     }
     let origin_location = origin.and_then(|i| masters.get(i)).map(|m| m.location.0.clone());
     let default_at = |i: usize| origin_location.as_ref().and_then(|l| l.get(i).copied()).unwrap_or_else(|| axes::design_value(&[], i));
@@ -1096,6 +1110,22 @@ pub(crate) mod tests {
         check("the font", &Designspace::new(&f).unwrap().past_masters(&f), None);
         let own = Some((700.0, 900.0, 400.0, "the Axis Mappings of the variable font setting"));
         check("the setting", &Designspace::for_setting(&f, 0).unwrap().past_masters(&f), own);
+    }
+
+    /// A UFO without a style name gives its master none: a warning calls it by its id, which in a designspace is the
+    /// name of the source.
+    #[test]
+    fn a_warning_names_a_master_without_a_name_by_its_source() {
+        let mut f = font(&[("Weight", "wght")], &[("", &[400.0]), ("", &[700.0])]);
+        f.source.format = glyphcraft_model::SourceFormat::Designspace;
+        Arc::make_mut(&mut f.axes)[0].range = Some(AxisRange { minimum: 400.0, default: 400.0, maximum: 900.0 });
+        let past = Designspace::new(&f).unwrap().past_masters(&f);
+        assert!(past.len() == 1 && past[0].1.contains("where the origin `m0` stands"), "{past:?}");
+
+        let mut f = font(&[("Weight", "wght"), ("Italic", "ital")], &[("", &[400.0, 0.0]), ("", &[100.0, 1.0])]);
+        f.source.format = glyphcraft_model::SourceFormat::Designspace;
+        let gap = Designspace::new(&f).unwrap().origin_gap().unwrap();
+        assert!(gap.contains("below the origin `m0`:"), "{gap}");
     }
 
     #[test]

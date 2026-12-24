@@ -205,7 +205,8 @@ pub fn align_alternate_layers(font: &Font, warnings: &mut Vec<String>) -> Result
                     if !mine.is_empty() {
                         warnings.push(format!(
                             "glyph `{}` has alternate layers in master `{}` that differ from those of its components; some of the components' alternate layers will not apply",
-                            g.name, master.name
+                            g.name,
+                            font.master_label(master)
                         ));
                     }
                     needed.push((i, master.id.clone(), want));
