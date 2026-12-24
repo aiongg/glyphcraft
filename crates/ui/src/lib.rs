@@ -164,6 +164,7 @@ pub fn open_window(ctx: &egui::Context, options: Options) -> GlyphCraftApp {
     }
     app::startup::open_extensions(&mut app, options.settings_dir.as_deref(), options.safe_mode);
     app.folder_poll = Some(app::startup::FolderPoll::default());
+    app.disk_watch = Some(shell::disk_watch::Watch::default());
     app.opener = options.opener;
     app.clipboard_reader = options.clipboard_reader;
     app.clipboard_flavours = options.clipboard_flavours;

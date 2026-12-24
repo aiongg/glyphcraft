@@ -340,6 +340,9 @@ pub struct GlyphCraftApp {
     /// When the extension folders were last read ([`startup::poll_folders`]); the desktop app polls them, tests and the
     /// browser build do not.
     pub folder_poll: Option<startup::FolderPoll>,
+    /// The looks at the files of the open documents ([`crate::shell::disk_watch`]); as with `folder_poll`, only the
+    /// desktop app has them.
+    pub disk_watch: Option<crate::shell::disk_watch::Watch>,
     /// Where the browser build keeps the modules and macros it installs ([`web_store`]); the desktop app has none.
     pub web_extensions: web_store::WebExtensions,
     /// The graphics adapter the window draws with, for About GlyphCraft; `None` in the browser and in tests.
@@ -445,6 +448,7 @@ impl GlyphCraftApp {
             clipboard_reader: None,
             clipboard_flavours: None,
             folder_poll: None,
+            disk_watch: None,
             web_extensions: web_store::WebExtensions::browser(),
             graphics: None,
             control: crate::control::Control::default(),
@@ -676,6 +680,13 @@ impl GlyphCraftApp {
                     Some(work) => glyphcraft_engine::work::with(work.token, work.report, || self.session.execute(&command.id, &params)),
                     None => self.session.execute(&command.id, &params),
                 };
+                let result = match result {
+                    // Another program wrote the same again: there is nothing to ask about.
+                    Err(e) if crate::dialogs::changed_on_disk::only_touched(self, &command.id, &params, &e.to_string()) => {
+                        self.session.execute(&command.id, &params)
+                    }
+                    other => other,
+                };
                 if let Some(tab) = window_text {
                     crate::canvas::text::commands::after_engine(self, &command.id, &tab, result.is_ok());
                 }
@@ -691,7 +702,12 @@ impl GlyphCraftApp {
                         let error = e.to_string();
                         self.refuse_draft(&error);
                         crate::shell::start::after_error(self, &command.id, &error);
-                        crate::dialogs::changed_on_disk::after_error(self, &command.id, &params, &error);
+                        crate::shell::disk_watch::after_error(self, &command.id);
+                        let asked = crate::dialogs::changed_on_disk::after_error(self, &command.id, &params, &error);
+                        if asked && ask_files && origin == Origin::Person {
+                            // The question says it all.
+                            return Ok(json!({ "question": "changedOnDisk" }));
+                        }
                         return Err(error);
                     }
                 };
@@ -1174,7 +1190,7 @@ impl ShellApp for GlyphCraftApp {
         crate::dialogs::print::logic(self, ctx);
         crate::shell::export_names::logic(self, ctx);
         dropped::take(self, ctx);
-        crate::shell::external_changes::on_focus(self, ctx);
+        crate::shell::disk_watch::logic(self, ctx);
         document_menu::on_focus(self, ctx);
         crate::canvas::images::logic(self, ctx);
         crate::control::logic(self, ctx);

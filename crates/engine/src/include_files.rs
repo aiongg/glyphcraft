@@ -679,7 +679,7 @@ pub(crate) fn refuse_loss(s: &Session, p: &Params) -> Result<()> {
         return Ok(());
     }
     Err(p.bad(format!(
-        "included files have unsaved changes ({}): write them with font.features.writeIncluded, or pass discard: true",
+        "included files have unsaved changes ({}): write them with `font.features.writeIncluded`, or pass discard: true",
         names.join(", ")
     )))
 }
