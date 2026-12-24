@@ -34,8 +34,12 @@ pub(super) fn of<R>(ui: &mut Ui, id: Id, most: f32, add: impl FnOnce(&mut Ui) ->
     let out = add(ui);
     let words = ui.data_mut(|d| {
         match before {
-            Some(before) => d.insert_temp(current(), before),
-            None => d.remove::<Id>(current()),
+            Some(before) => {
+                d.insert_temp(current(), before);
+            }
+            None => {
+                d.remove::<Id>(current());
+            }
         }
         d.get_temp::<Words>(id).unwrap_or_default()
     });
