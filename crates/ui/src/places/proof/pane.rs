@@ -44,17 +44,18 @@ pub fn example(ui: &Ui, view: &View, ink: &Ink, sample: &Sample, at: egui::Pos2,
     let look = Look::of(ui);
     let arrow = if sample.after.is_empty() { 0.0 } else { 26.0 };
     let one = letters / view.em() as f32;
-    let wide = effects::width(view, &sample.before, one) + effects::width(view, &sample.after, one);
+    let [before, after] = sample.standing(&view.doc.order);
+    let wide = effects::width(view, &before, one) + effects::width(view, &after, one);
     // Wide letters are drawn smaller, so that both sides show.
     let scale = one * ((most - arrow) / wide.max(1.0)).clamp(0.2, 1.0);
     let y = at.y + letters * 0.33;
     let painter = ui.painter().clone();
-    let x = effects::draw(&painter, view, ink, &sample.before, (at.x, y), scale, colour);
+    let x = effects::draw(&painter, view, ink, &before, (at.x, y), scale, colour);
     if sample.after.is_empty() {
         return x - at.x;
     }
     say(ui, pos2(x + arrow / 2.0, at.y), Align2::CENTER_CENTER, "→", font(size::SMALL), look.quiet);
-    effects::draw(&painter, view, ink, &sample.after, (x + arrow, y), scale, colour) - at.x
+    effects::draw(&painter, view, ink, &after, (x + arrow, y), scale, colour) - at.x
 }
 
 /// How wide [`example`] draws `sample`.
@@ -179,7 +180,7 @@ impl Proof {
             let on = self.features.get(tag).copied().unwrap_or(effects::ON.contains(&tag.as_str()));
             let rect = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
             let area = rect.expand2(vec2(gap::S, 0.0));
-            let name = effects::name(tag);
+            let name = effects::title(&view.doc, tag);
             let response = press_on(ui, area, ui.scope_id().with(("feature", tag)), &format!("{name} {tag}"), true, on);
             if response.hovered() {
                 ui.painter().rect_filled(area, look.radius, look.hover);
@@ -189,7 +190,7 @@ impl Proof {
             let sample = self.effects.of(tag);
             let wide = sample.map_or(0.0, |s| example_width(&view, s));
             let from = rect.left() + TRACK.x + gap::S;
-            lay_line(ui, pos2(from, rect.center().y), name, font(size::TEXT), look.text, rect.right() - wide - gap::S - from);
+            lay_line(ui, pos2(from, rect.center().y), &name, font(size::TEXT), look.text, rect.right() - wide - gap::S - from);
             if let Some(sample) = sample {
                 example(ui, &view, ink, sample, pos2(rect.right() - wide, rect.center().y), (LETTERS, EXAMPLE), look.ink);
             }

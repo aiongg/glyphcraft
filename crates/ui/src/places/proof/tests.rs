@@ -127,6 +127,80 @@ fn every_style_has_the_other_widths_and_a_press_leads_to_them() {
     assert_eq!((shown(&t).0, lines(&mut t, "noh").len()), ("proof", 5));
 }
 
+/// A letter whose drawings do not blend has a sign at the weights between them, and the page names it; so has one that is
+/// made of it. One without a drawing at a drawn weight is told apart.
+#[test]
+fn letters_without_a_picture_are_named_over_the_page() {
+    use glyphcraft_model::{Component, Shape};
+    let mut t = started();
+    t.app
+        .session
+        .edit("faults", |font| {
+            if let Some(Shape::Path(path)) = font.glyph_mut("o")?.layers.get_mut(1).and_then(|layer| layer.shapes.first_mut()) {
+                path.nodes.pop();
+            }
+            for layer in &mut font.glyph_mut("h")?.layers {
+                layer.shapes.push(Shape::Component(Component::new("o", 0.0, 0.0)));
+            }
+            font.glyph_mut("H")?.layers.retain(|layer| layer.id != "m02");
+            Ok(())
+        })
+        .unwrap();
+    t.frames(3);
+    go(&mut t, json!({"place": "proof"}));
+    let (blend, drawing) = ("No picture where the sign stands: the drawings of", "No picture where the sign stands: there is no drawing of");
+    // The weights are Light, Medium between the drawings, and Bold.
+    for (weight, text, says) in [
+        (0, "nohH", [None, None]),
+        (1, "nn", [None, None]),
+        (1, "non", [Some("o (Medium)"), None]),
+        (1, "nhn", [Some("o (Medium)"), None]),
+        (1, "noh", [Some("o (Medium)"), None]),
+        (2, "noh", [None, None]),
+        (2, "nH", [None, Some("H (Bold)")]),
+    ] {
+        go(&mut t, json!({"place": "proof", "weight": weight}));
+        write(&mut t, text);
+        t.frames(4);
+        for (start, letters) in [blend, drawing].into_iter().zip(says) {
+            assert_eq!(found(&mut t, start).is_some(), letters.is_some(), "{text} at {weight}: {start}");
+            if let Some(letters) = letters {
+                assert!(found(&mut t, &format!("{start} {letters}")).is_some(), "{text} at {weight}: {letters}");
+            }
+        }
+    }
+}
+
+/// A feature has the name it was given in the font; one without has the registered one.
+#[test]
+fn a_feature_has_the_name_it_was_given() {
+    let mut t = started();
+    for (tag, code) in [("ss01", "sub n by o;"), ("ss02", "sub o by n;")] {
+        t.app.session.execute("font.features.addFeature", &json!({"tag": tag, "code": code})).unwrap();
+    }
+    t.app
+        .session
+        .edit("a name", |font| {
+            let label = serde_json::from_value(json!({"language": "dflt", "value": "Dotted O"})).unwrap();
+            std::sync::Arc::make_mut(&mut font.features).features[0].labels = vec![label];
+            Ok(())
+        })
+        .unwrap();
+    go(&mut t, json!({"place": "proof"}));
+    write(&mut t, "noh");
+    // The features show when the preview font is built.
+    let mut there = false;
+    for _ in 0..200 {
+        t.frames(1);
+        there = found(&mut t, "Dotted O ss01").is_some();
+        if there {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(there && found(&mut t, "Stylistic Set 2 ss02").is_some());
+}
+
 /// Without A and a the row of weights shows the first capital and the first small letter that are drawn.
 #[test]
 fn the_row_of_weights_shows_letters_the_font_has() {

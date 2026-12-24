@@ -330,8 +330,8 @@ impl Make {
             }
         }
         let label = |tag: &String| {
-            let name = effects::name(tag);
-            if name == tag { tag.clone() } else { format!("{tag}  {name}") }
+            let name = effects::title(doc, tag);
+            if name == *tag { tag.clone() } else { format!("{tag}  {name}") }
         };
         let choices: Vec<Choice<String>> = tags.iter().map(|tag| Choice::new(tag.clone(), label(tag))).collect();
         let width = ui.available_width();
@@ -400,7 +400,7 @@ impl Make {
         let now = (line, self.tag.clone());
         if self.offered.as_ref() != Some(&now) {
             let text = twice(canvas, cx, hand, now.0.clone(), &self.tag);
-            let name = fill(words.compare.as_str(), "feature", effects::name(&self.tag));
+            let name = fill(words.compare.as_str(), "feature", &effects::title(&doc, &self.tag));
             canvas.offer(Offer { by: BY, name, text, hold: None }, cx);
             self.offered = Some(now);
         }
