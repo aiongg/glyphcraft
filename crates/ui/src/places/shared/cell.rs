@@ -1,6 +1,7 @@
 //! A letter in a cell of a list. One that is not drawn stands there pale, as the window's own font writes it, or by its
 //! name where that font has no such sign or the letter has no character. Every list of letters draws its cells with this,
-//! so that a new font is no page of empty boxes.
+//! so that a new font is no page of empty boxes. A space or a joiner, for which nothing is drawn, has a bracket as wide as
+//! it, with its width as a number.
 //!
 //! [`letter`] stands a letter in the middle of a cell on its baseline, [`fitted`] a mark by its own box, [`line`] draws
 //! letters beside each other, and [`pale`] is for a list that places its drawn letters by itself and asks [`stands`] first.
@@ -8,15 +9,15 @@
 use std::sync::Arc;
 
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
-use egui::{Color32, Galley, Painter, Rect, pos2};
+use egui::{Color32, Galley, Painter, Rect, Stroke, pos2};
 
 use super::doc::Doc;
 use super::ink::Ink;
 use super::line::{Line, Stage};
-use super::order::Kind;
+use super::order::{self, Kind};
 use super::scripts::is_drawn;
 use super::store::View;
-use crate::places::kit::text::lay;
+use crate::places::kit::text::{lay, number};
 use crate::places::tokens::{Look, font, size};
 
 /// How large a sign is in a cell, of the height of the cell, and how wide a cell is for one, of the size of its letters.
@@ -25,6 +26,9 @@ const WIDE: f32 = 0.7;
 /// The most room a name takes beside other letters, and the lines it takes in a cell.
 const NAME: f32 = 64.0;
 const LINES: usize = 2;
+/// The bracket of a space, of the height of its room: how far it stands under the middle, and how high its ends are.
+const FOOT: f32 = 0.22;
+const ENDS: f32 = 0.14;
 /// How far a line of letters reaches over and under its baseline, of the em.
 const OVER: f32 = 0.8;
 const UNDER: f32 = 0.2;
@@ -50,7 +54,7 @@ pub fn stands(view: &View, name: &str) -> bool {
 /// The sign the window's own font has for `name`. A mark stands on the ring that takes the place of its letter.
 pub fn sign(doc: &Doc, name: &str) -> Option<String> {
     let code = doc.font.glyph(name)?.unicodes.first().copied()?;
-    let c = char::from_u32(code).filter(|c| !c.is_control() && !c.is_whitespace() && doc.writes(*c))?;
+    let c = char::from_u32(code).filter(|c| !order::blank(u32::from(*c)) && doc.writes(*c))?;
     let mark = doc.order.entry(name).is_some_and(|e| e.kind == Kind::Mark);
     Some(if mark { format!("\u{25CC}{c}") } else { c.to_string() })
 }
@@ -63,9 +67,42 @@ fn named(painter: &Painter, name: &str, width: f32, colour: Color32) -> Arc<Gall
     painter.layout_job(job)
 }
 
+/// Whether nothing is to be drawn for `name`: a space, a joiner.
+pub fn is_blank(view: &View, name: &str) -> bool {
+    view.doc.order.entry(name).is_some_and(|e| e.kind == Kind::Blank)
+}
+
+/// The sign of a space or a joiner in `room`, as high as an em: a bracket as wide as the glyph, or a stroke for one without
+/// a width. With `told` its width stands over it where it has room.
+pub fn blank(painter: &Painter, look: &Look, view: &View, name: &str, room: Rect, told: bool) {
+    let width = view.get(name).width;
+    let wide = (width as f32 * room.height() / view.em() as f32).min(room.width()).max(0.0);
+    let (middle, foot, ends) = (room.center().x, room.center().y + FOOT * room.height(), (ENDS * room.height()).max(3.0));
+    let stroke = Stroke::new(1.0, look.quiet);
+    if wide < 2.0 {
+        painter.vline(middle, foot - 2.0 * ends..=foot, stroke);
+    } else {
+        let (left, right) = (middle - wide / 2.0, middle + wide / 2.0);
+        painter.hline(left..=right, foot, stroke);
+        painter.vline(left, foot - ends..=foot, stroke);
+        painter.vline(right, foot - ends..=foot, stroke);
+    }
+    if told {
+        let galley = lay(painter, &number(width.round()), font(size::CAPTION), look.quiet);
+        let at = pos2(middle - galley.size().x / 2.0, foot - 2.0 * ends - galley.size().y);
+        if galley.size().x <= room.width() && at.y >= room.top() {
+            painter.galley(at, galley, look.quiet);
+        }
+    }
+}
+
 /// The letter `name`, which is not drawn, in the middle of `room`.
 pub fn pale(painter: &Painter, look: &Look, view: &View, name: &str, room: Rect) {
     if !(room.width() > 1.0 && room.height() > 1.0) {
+        return;
+    }
+    if is_blank(view, name) {
+        blank(painter, look, view, name, room, true);
         return;
     }
     let (galley, colour) = match sign(&view.doc, name) {
@@ -86,6 +123,8 @@ pub fn width(painter: &Painter, look: &Look, view: &View, name: &str, size: f32,
         view.get(name).width as f32 * scale
     } else if sign(&view.doc, name).is_some() {
         size * WIDE
+    } else if is_blank(view, name) {
+        (view.get(name).width as f32 * scale).max(size * WIDE / 2.0)
     } else {
         named(painter, name, NAME, look.quiet).size().x
     }
@@ -126,7 +165,11 @@ pub fn line(painter: &Painter, look: &Look, view: &View, ink: &Ink, line: &Line,
         } else {
             let (top, bottom) = (stage.origin.y - OVER * em, stage.origin.y + UNDER * em);
             let room = Rect::from_min_max(pos2(stage.x(placed.x), top), pos2(stage.x(placed.end()), bottom));
-            pale(painter, look, view, &placed.name, room);
+            if is_blank(view, &placed.name) {
+                blank(painter, look, view, &placed.name, room, false);
+            } else {
+                pale(painter, look, view, &placed.name, room);
+            }
         }
     }
 }

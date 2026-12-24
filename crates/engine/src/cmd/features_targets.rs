@@ -244,7 +244,6 @@ impl Run<'_> {
         if let Some(check) = crate::file_access::include_check() {
             files = files.with_include_check(check);
         }
-        files = files.with_include_texts(self.cx.include_texts.clone());
         let mut hasher = DefaultHasher::new();
         variations.is_some().hash(&mut hasher);
         for (path, text) in files.iter() {

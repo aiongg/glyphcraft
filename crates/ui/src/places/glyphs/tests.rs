@@ -920,6 +920,34 @@ fn what_is_built_with_a_letter_is_found_under_a_title_of_its_own() {
     assert!(called(&mut t, "o").is_empty());
 }
 
+/// The space of a new font stands among the letters, and the width between words is set there.
+#[test]
+fn the_space_is_listed_and_found_and_its_width_is_set() {
+    let mut t = glyphs();
+    let row = called(&mut t, "Spaces").remove(0);
+    click(&mut t, &row);
+    assert_eq!((called(&mut t, "space").len(), called(&mut t, "n").len()), (1, 0));
+    for text in ["0020", "space"] {
+        let row = called(&mut t, "All letters").remove(0);
+        click(&mut t, &row);
+        let field = element(&mut t, "Find a letter");
+        click(&mut t, &field);
+        t.ok("ui.text", json!({"text": text}));
+        t.frames(4);
+        assert_eq!((called(&mut t, "space").len(), called(&mut t, "n").len()), (1, 0), "{text}");
+    }
+    let space = called(&mut t, "space").remove(0);
+    click(&mut t, &space);
+    assert_eq!(chosen(&t), ["space"]);
+    let (before, bold) = (steps(&t), sides(&t, "space", 1).1);
+    let width = called(&mut t, "Width").remove(0);
+    click(&mut t, &width);
+    t.ok("ui.text", json!({"text": "310"}));
+    key(&mut t, "Return", json!({}));
+    t.frames(3);
+    assert_eq!((sides(&t, "space", 0).1, sides(&t, "space", 1).1, steps(&t)), (310.0, bold, before + 1));
+}
+
 #[test]
 fn a_second_group_with_cmd_is_added_to_the_first() {
     let mut t = glyphs();
