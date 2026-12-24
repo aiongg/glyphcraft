@@ -3861,6 +3861,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]
