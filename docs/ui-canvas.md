@@ -67,7 +67,7 @@ letter (its `x`): font units to the screen and back. Nothing else computes a pla
 
 ## Write a tool
 
-A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), and `Tool`, whose methods say what they are for. Only
+A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), its button in `SLOTS` (`frame/rail.rs`), and `Tool`, whose methods say what they are for. Only
 `pointer` is required.
 
 - **Hit.** `pointer.hit` has everything the point is on: line, letter and half, side, gap, height line, caret place. While
@@ -144,8 +144,9 @@ dock has no bottom edge, so the row of weights is a part of the frame, which one
 In this order:
 
 1. Cmd or Ctrl with Z: the texts, if it is their turn.
-2. The rail, V P N O R T S K H, in every tool that does not type. No tool takes these for something else.
-3. The tool (`Tool::key`).
+2. The tools of the rail, V P N O R T S K H, in every tool that does not type. No tool takes these for something else.
+3. The tool (`Tool::key`). The other keys of the rail (`Button::late`: L, X, E and those with Shift) come after it, but
+   before it while one draws. A plain key pressed again takes the other tool of a button that stands for two.
 4. Escape goes to Select, `/` to the search of the letters.
 5. The window: 1 to 9 for the weights, `\`, Escape, the keys of places.
 
