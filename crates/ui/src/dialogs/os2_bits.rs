@@ -23,6 +23,7 @@ use glyphcraft_engine::fontinfo::value as fv;
 use glyphcraft_engine::model::plist::Value as Plist;
 use serde_json::{Value, json};
 
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::{InfoDialog, Target};
 
@@ -305,19 +306,22 @@ impl StackDialog for Os2BitsDialog {
         let set = self.set;
         let entries = set.entries(&words);
         let Os2BitsDialog { values, search, open, .. } = self;
-        let shown = FormDialog::new(set.title(&words), Bind::bound(values)).opened(Bind::bound(open)).show(ui, |ui, _, values| {
-            let _ = TextField::search(words.search.clone(), Bind::bound(&mut *search)).show(ui);
-            let wanted = search.trim().to_lowercase();
-            Stack::new().show(ui, |ui, _| {
-                for (value, label) in entries.iter().filter(|(_, l)| wanted.is_empty() || l.as_str().to_lowercase().contains(&wanted)) {
-                    let out = Checkbox::new(Bind::given(values.contains(value))).label(label.clone()).id_salt(("bit", *value)).show(ui);
-                    if let Some(on) = out.events.committed() {
-                        toggle(set, values, *value, *on);
+        let shown = FormDialog::new(set.title(&words), Bind::bound(values)).shaped(windows::form(ui, "os2Bits")).opened(Bind::bound(open)).show(
+            ui,
+            |ui, _, values| {
+                let _ = TextField::search(words.search.clone(), Bind::bound(&mut *search)).show(ui);
+                let wanted = search.trim().to_lowercase();
+                Stack::new().show(ui, |ui, _| {
+                    for (value, label) in entries.iter().filter(|(_, l)| wanted.is_empty() || l.as_str().to_lowercase().contains(&wanted)) {
+                        let out = Checkbox::new(Bind::given(values.contains(value))).label(label.clone()).id_salt(("bit", *value)).show(ui);
+                        if let Some(on) = out.events.committed() {
+                            toggle(set, values, *value, *on);
+                        }
                     }
-                }
-            });
-            true
-        });
+                });
+                true
+            },
+        );
         match (shown.accepted, shown.closed) {
             (Some(values), _) => Some(DialogResult::Ok((self.target.clone(), self.name.clone(), self.index, values.into_iter().collect()))),
             (None, Some(_)) => Some(DialogResult::Cancel),

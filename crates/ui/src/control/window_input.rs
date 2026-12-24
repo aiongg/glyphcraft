@@ -62,6 +62,20 @@ pub(super) fn window_name(viewport: ViewportId) -> String {
     if viewport == ViewportId::ROOT { "main".into() } else { format!("{:016x}", viewport.0.value()) }
 }
 
+/// The window `params` name under `window`, as [`window_name`] does; the main one without it.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn named(app: &GlyphCraftApp, params: &Value) -> Result<ViewportId, String> {
+    let name = match params.get("window") {
+        None | Some(Value::Null) => return Ok(ViewportId::ROOT),
+        Some(Value::String(name)) => name,
+        Some(_) => return Err("`window` must be a window's name from ui.inspect".into()),
+    };
+    let open: Vec<ViewportId> = app.window.as_ref().map(|ctx| ctx.input(|input| input.raw.viewports.keys().copied().collect())).unwrap_or_default();
+    open.into_iter()
+        .find(|window| window_name(*window) == *name)
+        .ok_or_else(|| format!("no window {name}: ui.inspect lists the open ones under `windows`"))
+}
+
 /// The window the main-window point `at` lands in, and the point in that window's own points. A point inside a
 /// panel floating in an OS window of its own lands there: floating panels are palettes above the main window. Where
 /// floating windows overlap, the order is [`WindowHost::viewports_at`]'s. Every other point, and every point while

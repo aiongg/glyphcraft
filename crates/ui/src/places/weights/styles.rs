@@ -60,7 +60,7 @@ fn field(ui: &mut Ui, id: Id, label: &str, value: &str) -> Option<String> {
 /// A line of the pane with `label` at its left.
 fn line(ui: &mut Ui, label: &str) -> Rect {
     ui.add_space(gap::XS);
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
     say(ui, rect.left_center(), Align2::LEFT_CENTER, label, font(size::TEXT), Look::of(ui).text);
     rect
 }
@@ -182,7 +182,7 @@ impl Weights {
                 let mut before: Option<&Style> = None;
                 for (i, style) in family.styles.iter().enumerate() {
                     if lines && before.is_none_or(|b| !family.in_line(b, style)) {
-                        let rect = ui.allocate_space(vec2(ui.available_width(), HEAD)).1;
+                        let rect = ui.allocate_space(vec2(ui.available_width(), size::row(HEAD))).1;
                         let at = pos2(rect.left() + gap::XL, rect.bottom() - gap::M);
                         say(ui, at, Align2::LEFT_CENTER, &beside(&doc.font, &family, style), bold(size::SMALL), look.quiet);
                     }
@@ -239,7 +239,7 @@ impl Weights {
                 if doc.font.masters.len() == 1 {
                     ui.add_space(gap::XL);
                     inset(ui, gap::XL, |ui| {
-                        let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+                        let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
                         kit::text::lay_line(ui, rect.left_center(), words.one_weight.as_str(), font(size::TEXT), look.text, rect.width());
                         ui.add_space(gap::S);
                         ui.horizontal(|ui| {
@@ -279,7 +279,7 @@ impl Weights {
         let label = fill(words.style_step.as_str(), "name", &style.weight.name);
         ui.add_space(gap::M + 2.0);
         inset(ui, gap::L, |ui| {
-            let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
             let typed = kit::typed(ui, rect, id.with("name"), words.style_name.as_str(), &style.weight.name, "", false);
             if let Some(name) = typed.entered.as_deref().map(str::trim).filter(|n| !n.is_empty() && *n != style.weight.name) {
                 todo = Some(family::rename(&doc.font, style, name, &label));
@@ -370,17 +370,17 @@ impl Weights {
         let mut fires: Option<CommandRef> = None;
         cx.section(ui, "axes", words.axes.as_str(), None, false, |ui, cx| {
             for (i, axis) in doc.font.axes.iter().enumerate() {
-                let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL + gap::XS)).1;
-                let cross = Rect::from_min_max(pos2(rect.right() - size::ICON_BUTTON, rect.top()), rect.max);
+                let rect = ui.allocate_space(vec2(ui.available_width(), size::control() + gap::XS)).1;
+                let cross = Rect::from_min_max(pos2(rect.right() - size::icon_button(), rect.top()), rect.max);
                 let ends = say(
                     ui,
-                    pos2(cross.left() - gap::XS, rect.top() + size::CONTROL / 2.0),
+                    pos2(cross.left() - gap::XS, rect.top() + size::control() / 2.0),
                     Align2::RIGHT_CENTER,
                     &family::ends_of(&doc.font, i),
                     font(size::SMALL),
                     Look::of(ui).quiet,
                 );
-                let name = Rect::from_min_max(rect.min, pos2((ends.left() - gap::S).max(rect.left() + 40.0), rect.top() + size::CONTROL));
+                let name = Rect::from_min_max(rect.min, pos2((ends.left() - gap::S).max(rect.left() + 40.0), rect.top() + size::control()));
                 let typed = kit::typed(ui, name, cx.slot.with(("axis name", i)), words.axis_name.as_str(), &axis.name, "", false);
                 if let Some(name) = typed.entered.as_deref().map(str::trim).filter(|n| !n.is_empty() && *n != axis.name) {
                     todo = Some(CommandRef::with_params("font.axes.set", json!({ "axis": i, "name": name })));

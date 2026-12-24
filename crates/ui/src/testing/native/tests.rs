@@ -33,15 +33,6 @@ fn click(t: &mut NativeApp, id: ViewportId, at: Pos2) {
     t.frames(2);
 }
 
-fn main_focused(commands: &[(ViewportId, ViewportCommand)]) -> bool {
-    commands.iter().any(|(id, command)| *id == ViewportId::ROOT && matches!(command, ViewportCommand::Focus))
-}
-
-/// Whether the main window was brought in front of the lowered palettes: craft puts it on top and back.
-fn main_raised(commands: &[(ViewportId, ViewportCommand)]) -> bool {
-    commands.iter().any(|(id, command)| *id == ViewportId::ROOT && matches!(command, ViewportCommand::WindowLevel(WindowLevel::AlwaysOnTop)))
-}
-
 /// A floated panel is a palette window, above the main one while the app is active, and takes clicks.
 #[test]
 fn a_floated_panel_is_a_palette_window_that_takes_clicks() {
@@ -53,27 +44,26 @@ fn a_floated_panel_is_a_palette_window_that_takes_clicks() {
     assert_eq!(t.app.view.font_info.tab, FontInfoTab::Notes, "the click reaches the floating window");
 }
 
-/// While Add Glyphs is open in the main window, the floating Font Info drops to the normal level, the main window
-/// comes to the front, and Font Info takes no clicks and shows the blocked cursor; after the dialog it is a palette
-/// window again.
+/// While Add Glyphs is open in a window of its own, the floating Font Info drops to the normal level, takes no clicks and
+/// shows the blocked cursor; after the dialog it is a palette window again.
 #[test]
 fn a_form_dialog_lowers_and_blocks_a_floated_panel() {
     let mut t = NativeApp::new();
     let font_info = float_font_info(&mut t);
     let notes = control(&t, font_info, "Notes");
-    t.take_commands();
 
     t.ok("ui.menu.invoke", json!({"command": "glyph.addGlyphs"}));
     assert_eq!(t.ok("ui.dialog.inspect", json!({}))["open"], true);
-    assert_eq!(t.window(font_info, |w| w.level), Some(WindowLevel::Normal), "the palette goes down under the dialog");
-    assert!(main_raised(&t.take_commands()), "the main window, with the dialog, comes to the front");
     t.frames(3);
-    assert!(!main_raised(&t.take_commands()), "it is raised once, not every frame");
+    let dialog = t.windows().into_iter().find(|id| *id != font_info).expect("Add Glyphs is in a window of its own");
+    assert_eq!(t.window(font_info, |w| w.level), Some(WindowLevel::Normal), "the palette goes down under the dialog");
+    t.take_commands();
 
     click(&mut t, font_info, notes);
     assert_eq!(t.app.view.font_info.tab, FontInfoTab::Font, "the floating window takes no click while the dialog is open");
     assert_eq!(t.window(font_info, |w| w.cursor), CursorIcon::NotAllowed);
-    assert!(main_focused(&t.take_commands()), "a press in the blocked window raises the dialog's window");
+    let raised = t.take_commands().iter().any(|(id, command)| *id == dialog && matches!(command, ViewportCommand::Focus));
+    assert!(raised, "a press in the blocked window raises the dialog's window");
 
     t.ok("ui.dialog.cancel", json!({}));
     t.frames(2);

@@ -29,7 +29,7 @@ use super::shared::line::Side;
 use super::shared::mine::{CHOICE, Shelf, Texts};
 use super::shared::store::View;
 use super::shared::words::{PICKER, Words, typed};
-use super::tokens::gap;
+use super::tokens::{gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press};
 
 craft::ui::words! {
@@ -107,6 +107,8 @@ struct Change {
     side: Side,
     /// Units added to the side so far.
     delta: f64,
+    /// What followed what when it began: `delta` counts from there.
+    links: Rc<Links>,
     how: How,
 }
 
@@ -242,14 +244,17 @@ impl Space {
             cx.commit();
         }
         let label = fill(words.space_of.as_str(), "letter", &cx.view.doc.show(&glyph));
-        let links = self.links(cx);
+        let links = match &self.change {
+            Some(change) if goes_on => Rc::clone(&change.links),
+            _ => self.links(cx),
+        };
         let Some(at) = cx.view.weight().cloned() else { return };
         if !goes_on {
             self.texts.rest(cx);
             cx.begin(&label);
         }
         cx.preview(links::shift(&cx.view.doc.font, &links, &at, &glyph, self.side, delta, &label));
-        self.change = Some(Change { glyph, weight, side: self.side, delta, how });
+        self.change = Some(Change { glyph, weight, side: self.side, delta, links, how });
     }
 
     /// Makes what is under way an undo step now, so that the next pass reads the font with it.
@@ -399,13 +404,13 @@ impl Place for Space {
         }
         if self.text == Text::Own {
             let width = (ui.available_width() - 200.0 - PICKER - CHOICE).clamp(80.0, 320.0);
-            let rect = egui::Rect::from_center_size(ui.max_rect().center(), egui::vec2(0.0, 28.0));
-            let rect = egui::Rect::from_min_size(egui::pos2(ui.cursor().left(), rect.top()), egui::vec2(width, 28.0));
+            let rect = egui::Rect::from_center_size(ui.max_rect().center(), egui::vec2(0.0, size::control()));
+            let rect = egui::Rect::from_min_size(egui::pos2(ui.cursor().left(), rect.top()), egui::vec2(width, size::control()));
             let font = Arc::clone(&cx.view.doc.font);
             let before = self.my_text(cx);
             let mut own = before.clone();
             let field = kit::find(ui, rect, cx.slot.with("own text"), words.text.as_str(), &mut own, false);
-            ui.allocate_space(egui::vec2(width, 28.0));
+            ui.allocate_space(egui::vec2(width, size::control()));
             if own == before {
                 if !field.has_focus {
                     self.texts.rest(cx);

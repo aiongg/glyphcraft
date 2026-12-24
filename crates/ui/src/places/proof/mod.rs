@@ -281,14 +281,14 @@ impl Proof {
 fn print_button(ui: &mut Ui, words: &str) -> bool {
     let look = Look::of(ui);
     let wide = kit::lay(ui.painter(), words, font(size::TEXT), look.text).size().x;
-    let rect = ui.allocate_space(vec2(wide + size::ICON + gap::S + 2.0 * gap::S, size::CONTROL)).1;
+    let rect = ui.allocate_space(vec2(wide + size::icon() + gap::S + 2.0 * gap::S, size::control())).1;
     let response = kit::press(ui, rect, ui.scope_id().with("print"), words, true);
     if response.hovered() {
         ui.painter().rect_filled(rect, look.radius, look.hover);
     }
     kit::controls::focus_ring(ui, &response, rect, look);
-    let at = egui::Rect::from_center_size(pos2(rect.left() + gap::S + size::ICON / 2.0, rect.center().y), egui::Vec2::splat(size::ICON));
-    icon::paint(ui.painter(), at, Icon::Print, size::ICON, look.icon);
+    let at = egui::Rect::from_center_size(pos2(rect.left() + gap::S + size::icon() / 2.0, rect.center().y), egui::Vec2::splat(size::icon()));
+    icon::paint(ui.painter(), at, Icon::Print, size::icon(), look.icon);
     kit::say(ui, pos2(rect.right() - gap::S, rect.center().y), Align2::RIGHT_CENTER, words, font(size::TEXT), look.text);
     response.on_hover_text(kit::controls::shortcut(ui.ctx(), "Ctrl P")).clicked()
 }
@@ -318,7 +318,7 @@ impl Place for Proof {
         if room > 620.0 {
             let look = Look::of(ui);
             let label = kit::lay(ui.painter(), words.opens.as_str(), font(size::TEXT), look.quiet);
-            let rect = ui.allocate_space(vec2(label.size().x, size::CONTROL)).1;
+            let rect = ui.allocate_space(vec2(label.size().x, size::control())).1;
             ui.painter().galley(Align2::LEFT_CENTER.anchor_size(rect.left_center(), label.size()).min, label, look.quiet);
         }
         let (space, draw) = (To::Space.title(ui), To::Draw.title(ui));

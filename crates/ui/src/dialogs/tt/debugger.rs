@@ -28,6 +28,7 @@ use egui::{Pos2, Rect, Stroke, Ui};
 use serde_json::{Map, Value, json};
 
 use crate::app::{GlyphCraftApp, Msg};
+use crate::dialogs::windows;
 
 /// The shell command that opens the window and runs its actions.
 pub const ID: &str = "window.ttDebugger";
@@ -458,13 +459,21 @@ impl StackDialog for DebuggerDialog {
         dialog_id("glyphcraftTtDebugger")
     }
 
+    fn modeless(&self) -> bool {
+        true
+    }
+
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
         let words = Env::of(ui).words::<DebuggerWords>();
         let DebuggerDialog { state, outbox, open, .. } = self;
-        let shown = Dialog::new(words.title.clone()).opened(Bind::bound(open)).modeless().resizable(true).show(ui, |ui, _| view(ui, state, outbox));
+        let dialog = Dialog::new(words.title.clone()).opened(Bind::bound(open)).modeless().resizable(true);
+        let shown = windows::tool(ui, "ttDebugger", dialog).show(ui, |ui, cx| {
+            view(ui, state, outbox);
+            windows::close_on_escape(ui, cx);
+        });
         shown.output.closed.map(|_| DialogResult::Ok(()))
     }
 }

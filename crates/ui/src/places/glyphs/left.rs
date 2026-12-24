@@ -40,7 +40,7 @@ struct Line<'a> {
 
 fn line(ui: &mut Ui, cx: &PlaceCx<'_>, id: impl std::hash::Hash + std::fmt::Debug, line: &Line<'_>) -> Response {
     let look = Look::of(ui);
-    let room = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
+    let room = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
     let rect = Rect::from_min_max(pos2(room.left() + gap::S, room.top()), pos2(room.right() - gap::S, room.bottom()));
     let response = press_on(ui, rect, ui.scope_id().with(id), line.words, true, line.on);
     if line.on || response.hovered() {
@@ -73,8 +73,8 @@ fn line(ui: &mut Ui, cx: &PlaceCx<'_>, id: impl std::hash::Hash + std::fmt::Debu
             };
         }
         Before::Plus => {
-            let at = Rect::from_center_size(pos2(rect.left() + gap::XL, middle), Vec2::splat(size::ICON_SMALL));
-            icon::paint(ui.painter(), at, Icon::Plus, size::ICON_SMALL, look.quiet);
+            let at = Rect::from_center_size(pos2(rect.left() + gap::XL, middle), Vec2::splat(size::icon()));
+            icon::paint(ui.painter(), at, Icon::Plus, size::icon(), look.quiet);
         }
         Before::Nothing => x = rect.left() + gap::S,
     }
@@ -102,7 +102,7 @@ fn sample(order: &Order) -> Vec<Arc<str>> {
 
 fn head(ui: &mut Ui, words: &str) {
     ui.add_space(gap::M);
-    let rect = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
     say(ui, pos2(rect.left() + gap::L, rect.center().y), Align2::LEFT_CENTER, words, bold(size::TEXT), Look::of(ui).text);
 }
 
@@ -239,6 +239,9 @@ impl Glyphs {
         let row = Line { before: Before::Plus, words: more.as_str(), end: String::new(), on: false, part: None };
         let add = line(ui, cx, "all languages", &row).clicked();
         if let Some(set) = go {
+            if let Set::Language(key) = &set {
+                cx.languages.used(key);
+            }
             self.show_set(set, ui);
         } else if add {
             self.adding = Some(super::add::Adding::default());

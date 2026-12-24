@@ -16,6 +16,7 @@ use egui::Ui;
 use serde_json::{Value, json};
 
 use super::loss_question::{pending, post};
+use super::windows;
 use crate::app::GlyphCraftApp;
 use crate::app::file_questions::{Member, MembersQuestion, Question};
 
@@ -109,8 +110,11 @@ impl StackDialog for MembersDialog {
         let MembersDialog { question, chosen, seen, open, .. } = self;
         let question = &*question;
         let message = format!("{} {}", question.file, words.message.as_str());
-        let shown =
-            FormDialog::new(words.title.clone(), Bind::bound(seen)).opened(Bind::bound(open)).ok_label(words.open.clone()).show(ui, |ui, _, _| {
+        let shown = FormDialog::new(words.title.clone(), Bind::bound(seen))
+            .shaped(windows::form(ui, "collectionMembers"))
+            .opened(Bind::bound(open))
+            .ok_label(words.open.clone())
+            .show(ui, |ui, _, _| {
                 Text::new(message.clone()).show(ui);
                 let columns = vec![
                     ColumnSpec::new(FAMILY, words.family.clone(), ColumnWidth::Content),

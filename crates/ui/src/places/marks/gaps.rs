@@ -85,7 +85,7 @@ impl Gap {
 fn head(ui: &mut Ui, text: &str, count: usize) {
     let look = Look::of(ui);
     ui.add_space(gap::L);
-    let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
     let head = say(ui, rect.left_center(), Align2::LEFT_CENTER, text, bold(size::TITLE), look.text);
     say(ui, pos2(head.right() + gap::S, rect.center().y), Align2::LEFT_CENTER, &count.to_string(), font(size::TEXT), look.quiet);
 }
@@ -111,8 +111,8 @@ impl Marks {
         let whole = ui.max_rect();
         if gaps.is_empty() && unbuilt.is_empty() {
             let said = say(ui, whole.center(), Align2::CENTER_CENTER, words.nothing_missing.as_str(), font(size::TEXT), look.quiet);
-            let place = Rect::from_center_size(said.left_center() - vec2(gap::M, 0.0), vec2(size::ICON_SMALL, size::ICON_SMALL));
-            kit::icon::paint(ui.painter(), place, kit::Icon::Check, size::ICON_SMALL, look.good);
+            let place = Rect::from_center_size(said.left_center() - vec2(gap::M, 0.0), vec2(size::icon(), size::icon()));
+            kit::icon::paint(ui.painter(), place, kit::Icon::Check, size::icon(), look.good);
             return;
         }
         let mut pressed = None;

@@ -29,6 +29,7 @@ use egui::Ui;
 use glyphcraft_engine::shortcuts::{Chord, system};
 use serde_json::{Value, json};
 
+use super::settings::SettingsDialog;
 use crate::app::catalog::{Kind, definitions, kind};
 use crate::app::{GlyphCraftApp, Msg, shortcuts};
 use crate::shell::commands::{Module, UiCommand};
@@ -219,20 +220,26 @@ impl ShortcutsEditor {
         }
         self.stored = stored;
     }
-}
 
-impl StackDialog for ShortcutsEditor {
-    /// The edits not handed to the app yet: the pass that closes the dialog may have made one, and so does Cancel.
-    type Result = Vec<Msg>;
-
-    fn id(&self) -> DialogId {
-        self.id
+    /// Closed by the person or by the app.
+    fn is_done(&self) -> bool {
+        self.close || !self.state.is_open()
     }
 
-    fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Vec<Msg>>> {
-        if self.close {
-            return Some(DialogResult::Ok(std::mem::take(&mut self.outbox)));
+    /// Once a pass: hands the edits to the app and takes what the settings hold. `open`: the app wants the dialog open.
+    fn follow(&mut self, app: &mut GlyphCraftApp, open: bool) {
+        self.close = !open;
+        app.view.settings.shortcuts.recording = self.state.is_recording();
+        if !self.outbox.is_empty() {
+            app.sent.append(&mut self.outbox);
+        } else if !app.sent.iter().any(|msg| msg.command_id() == Some(IMPORT)) {
+            // An edit still waiting for `drain` is not in the settings yet.
+            self.take_stored(shortcuts::overrides(app.catalog.custom()));
         }
+    }
+
+    /// Shows the dialog in `ui` and keeps the edits for the app.
+    pub fn pass(&mut self, ui: &mut Ui) {
         let platform = craft::keymap::egui::platform(ui.ctx());
         let stored = &self.stored;
         let keymap = self.keymap.get_or_insert_with(|| Keymap::new(definitions(), Scopes::new(), platform).with_overrides(stored.clone()));
@@ -247,11 +254,27 @@ impl StackDialog for ShortcutsEditor {
                 self.posted = Some(list);
             }
         }
-        (!self.state.is_open()).then(|| DialogResult::Ok(std::mem::take(&mut self.outbox)))
     }
 }
 
-/// Opens the dialog while the app asks for it, posts its edits, and closes it when the app closed it.
+impl StackDialog for ShortcutsEditor {
+    /// The edits not handed to the app yet: the pass that closes the dialog may have made one, and so does Cancel.
+    type Result = Vec<Msg>;
+
+    fn id(&self) -> DialogId {
+        self.id
+    }
+
+    fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Vec<Msg>>> {
+        if !self.close {
+            self.pass(ui);
+        }
+        self.is_done().then(|| DialogResult::Ok(std::mem::take(&mut self.outbox)))
+    }
+}
+
+/// Opens the dialog while the app asks for it, posts its edits, and closes it when the app closed it. With Settings open
+/// it stands in the window of Settings.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(result) = host.take::<ShortcutsEditor>() {
         if let DialogResult::Ok(mut edits) = result {
@@ -262,23 +285,33 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     }
     let wanted = app.view.settings.shortcuts.clone();
     if let Some(dialog) = host.get_mut::<ShortcutsEditor>() {
-        dialog.close = !wanted.open;
-        app.view.settings.shortcuts.recording = dialog.state.is_recording();
-        if !dialog.outbox.is_empty() {
-            app.sent.append(&mut dialog.outbox);
-        } else if !app.sent.iter().any(|msg| msg.command_id() == Some(IMPORT)) {
-            // An edit still waiting for `drain` is not in the settings yet.
-            dialog.take_stored(shortcuts::overrides(app.catalog.custom()));
+        dialog.follow(app, wanted.open);
+        return;
+    }
+    if let Some(settings) = host.get_mut::<SettingsDialog>() {
+        if let Some(dialog) = &mut settings.shortcuts {
+            dialog.follow(app, wanted.open);
+            if dialog.is_done() {
+                app.sent.append(&mut dialog.outbox);
+                settings.shortcuts = None;
+                app.view.settings.shortcuts = ShortcutsState::default();
+            }
+        } else if wanted.open {
+            settings.shortcuts = Some(editor(app, &wanted));
         }
     } else if wanted.open {
-        let ids = app.catalog.allowed();
-        ALLOWED.with(|kept| {
-            if let Ok(mut kept) = kept.try_borrow_mut() {
-                *kept = ids;
-            }
-        });
-        host.open(ShortcutsEditor::new(shortcuts::overrides(app.catalog.custom()), wanted.command.as_deref()));
+        host.open(editor(app, &wanted));
     }
+}
+
+fn editor(app: &GlyphCraftApp, wanted: &ShortcutsState) -> ShortcutsEditor {
+    let ids = app.catalog.allowed();
+    ALLOWED.with(|kept| {
+        if let Ok(mut kept) = kept.try_borrow_mut() {
+            *kept = ids;
+        }
+    });
+    ShortcutsEditor::new(shortcuts::overrides(app.catalog.custom()), wanted.command.as_deref())
 }
 
 #[cfg(test)]

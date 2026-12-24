@@ -26,6 +26,7 @@ use egui::Ui;
 use serde_json::json;
 
 use super::extension_indexes;
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::extension_downloads;
 use crate::shell::extension_manager::{self, KINDS, MAX_QUERY_CHARS, ManagerEntry, ManagerView, STATES, Tab};
@@ -381,6 +382,7 @@ impl StackDialog for ManagerDialog {
         let mut value = false;
         let mut open = self.open;
         let shown = FormDialog::new(words.title.clone(), Bind::bound(&mut value))
+            .shaped(windows::form(ui, "extensionManager"))
             .opened(Bind::bound(&mut open))
             .ok_label(words.install_file.clone())
             .cancel_label(words.close.clone())

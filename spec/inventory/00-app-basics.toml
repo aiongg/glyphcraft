@@ -196,7 +196,7 @@ milestone = "M0"
 summary = "Closes the active document. With unsaved changes the app asks Save, Don't Save or Cancel; headless, the command fails unless discard is true. With the user setting Use Versions on and a file for the document, closing saves it first without asking (`user.versionsAutosaveOnClose`)."
 ref = "platform convention"
 status = "memory"
-notes = "Window (M14.3): File › Close, Cmd+W and `ui.menu.invoke` on a modified document open window.closePrompt for it instead of failing. Save writes it (with the save chooser when it has no file) and closes it; Don't Save closes it with discard; Cancel, a cancelled chooser or a failed save keep it open. Run as a command (`engine.execute`, MCP, the CLI) it keeps refusing unsaved changes unless discard is true or a list naming the document (`app.closePlan` lists what to ask about)."
+notes = "Window (M14.3): File › Close, Cmd+W and `ui.menu.invoke` on a modified document open window.closePrompt for it instead of failing. Save writes it (with the save chooser when it has no file) and closes it; Don't Save closes it with discard; Cancel, a cancelled chooser or a failed save keep it open. Run as a command (`engine.execute`, MCP, the CLI) it keeps refusing unsaved changes unless discard is true or a list naming the document (`app.closePlan` lists what to ask about). By key or menu it closes the window that has the keyboard, so a dialog or a panel in a window of its own closes and the font stays open (`dialogs/windows.rs`)."
 guesses = [
   "The Save, Don't Save and Cancel question and Cmd+W are recalled from the reference, not read in a source.",
 ]

@@ -24,6 +24,7 @@ use serde_json::{Map, Value, json};
 
 use crate::app::preview_host::{Scope, Site};
 use crate::app::{GlyphCraftApp, Msg};
+use crate::dialogs::windows;
 
 pub const ID: &str = "hint.tt.showPreviewAddress";
 
@@ -197,17 +198,21 @@ impl StackDialog for PreviewAddressDialog {
         dialog_id("glyphcraftTtPreviewAddress")
     }
 
+    fn modeless(&self) -> bool {
+        true
+    }
+
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
         let words = Env::of(ui).words::<PreviewAddressWords>();
         let PreviewAddressDialog { state, asked, open, .. } = self;
-        let shown = Dialog::new(words.title.clone())
+        let dialog = Dialog::new(words.title.clone())
             .opened(Bind::bound(open))
             .modeless()
-            .buttons([FooterButton::new(words.done.clone(), DialogRole::Accept)])
-            .show(ui, |ui, _| view(ui, state, asked));
+            .buttons([FooterButton::new(words.done.clone(), DialogRole::Accept)]);
+        let shown = windows::tool(ui, "ttPreviewAddress", dialog).show(ui, |ui, _| view(ui, state, asked));
         shown.output.closed.map(|_| DialogResult::Ok(()))
     }
 }

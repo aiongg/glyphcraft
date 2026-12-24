@@ -288,7 +288,7 @@ impl Kern {
         let mut rename: Option<String> = None;
         let mut shapes = false;
         cx.section(ui, "picked", words.picked.as_str(), (!picked.is_empty()).then_some(picked.len()), false, |ui, cx| {
-            let rect = ui.allocate_space(vec2(ui.available_width(), 30.0)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::row(30.0))).1;
             let typed = kit::typed(ui, rect, cx.slot.with("kern pick"), words.pick.as_str(), "", words.pick.as_str(), false);
             if let Some(text) = typed.entered {
                 toggled.extend(cx.view.doc.letters(&text).into_iter().filter(|n| !picked.contains(n)));
@@ -329,7 +329,7 @@ impl Kern {
         if let Some(card) = card {
             let title = fill(words.group.as_str(), "name", &card.name);
             cx.section(ui, "group", &title, Some(card.letters.len()), false, |ui, cx| {
-                let rect = ui.allocate_space(vec2(ui.available_width(), 30.0)).1;
+                let rect = ui.allocate_space(vec2(ui.available_width(), size::row(30.0))).1;
                 let id = cx.slot.with(("kern group name", &card.name));
                 rename = kit::typed(ui, rect, id, words.name.as_str(), &card.name, "", false).entered;
                 ui.add_space(gap::S);

@@ -485,7 +485,7 @@ impl Rules {
         }
         let shared = self.of.as_ref().is_some_and(|of| *of != rule.entry);
         let (up, down) = (self.beside(true).is_some(), self.beside(false).is_some());
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL + 2.0), Layout::left_to_right(Align::Center), |ui| {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control() + 2.0), Layout::left_to_right(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = gap::S;
             if rule.generated && kit::button(ui, words.take_over.as_str(), false, true).clicked() {
                 act = Some(Act::TakeOver);

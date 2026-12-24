@@ -4,9 +4,6 @@ use egui::{Color32, Painter, Rect};
 
 use crate::icons;
 
-/// The side of a place that shows a drawing at its own size; a larger place shows it larger by as much.
-const PLACE: f32 = 20.0;
-
 /// An icon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Icon {
@@ -144,10 +141,10 @@ impl Icon {
     }
 }
 
-/// Draws `icon` in the middle of `rect`, a place for icons of `size` points. The drawing shows at its own size,
-/// [`icons::SIDE`], in every place of up to 20 points.
-pub fn paint(painter: &Painter, rect: Rect, icon: Icon, size: f32, colour: Color32) {
-    icons::paint(painter, rect.center(), icon.name(), icons::SIDE * (size / PLACE).max(1.0), colour);
+/// Draws `icon` in the middle of `rect`, `side` points high: [`size::icon`](crate::places::tokens::size::icon) wherever
+/// the icon is not part of a drawing of its own size.
+pub fn paint(painter: &Painter, rect: Rect, icon: Icon, side: f32, colour: Color32) {
+    icons::paint(painter, rect.center(), icon.name(), side, colour);
 }
 
 #[cfg(test)]

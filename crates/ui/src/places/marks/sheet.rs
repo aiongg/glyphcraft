@@ -459,13 +459,14 @@ impl Marks {
         let rows = self.sheet.finder.rows(&list, &self.sheet.find, now.as_deref(), Some(&without));
         // Only the row that opens the others is higher.
         let more = rows.iter().position(|r| matches!(r, Row::More(_)));
-        let top_of = |i: usize| i as f32 * LANGUAGE + if more.is_some_and(|m| i > m) { MORE - LANGUAGE } else { 0.0 };
+        let (high, higher) = (size::row(LANGUAGE), size::row(MORE));
+        let top_of = |i: usize| i as f32 * high + if more.is_some_and(|m| i > m) { higher - high } else { 0.0 };
         egui::ScrollArea::vertical().id_salt("marks languages").auto_shrink([false, false]).show_viewport(ui, |ui, seen| {
             let origin = ui.max_rect().min;
             let width = ui.max_rect().width() - 2.0 * gap::S;
             ui.set_height(top_of(rows.len()) + gap::S);
-            let first = ((seen.top() / LANGUAGE).floor().max(0.0) as usize).saturating_sub(1);
-            let shown = (seen.height() / LANGUAGE).ceil().max(0.0) as usize + 3;
+            let first = ((seen.top() / high).floor().max(0.0) as usize).saturating_sub(1);
+            let shown = (seen.height() / high).ceil().max(0.0) as usize + 3;
             for (i, row) in rows.iter().enumerate().skip(first).take(shown) {
                 let place = |height: f32| Rect::from_min_size(origin + vec2(gap::S, top_of(i)), vec2(width, height));
                 match row {
@@ -473,15 +474,15 @@ impl Marks {
                         let Some(one) = list.all.get(*at) else { continue };
                         let key = key_of(one);
                         let on = now.as_ref() == Some(&key);
-                        if language_row(ui, place(LANGUAGE), one, &key, grid::lacks(one, &cx.view.doc), on, words) {
+                        if language_row(ui, place(high), one, &key, grid::lacks(one, &cx.view.doc), on, words) {
                             choose = Some(Some(key));
                         }
                     }
                     Row::More(count) => {
-                        kit::part(ui, place(MORE), "more languages", Layout::top_down(Align::Min), |ui| self.sheet.finder.more(ui, *count));
+                        kit::part(ui, place(higher), "more languages", Layout::top_down(Align::Min), |ui| self.sheet.finder.more(ui, *count));
                     }
                     Row::LeftOut(count) => {
-                        let rect = place(LANGUAGE);
+                        let rect = place(high);
                         let said = fill(words.no_marks_in.as_str(), "count", &count.to_string());
                         kit::text::lay_line(ui, rect.left_center() + vec2(gap::S, 0.0), &said, font(size::SMALL), look.quiet, width - 2.0 * gap::S);
                     }

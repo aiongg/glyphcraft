@@ -2,7 +2,8 @@
 //!
 //! - A place lends it room inside itself: [`PlaceCx::old_panel`](crate::places::PlaceCx::old_panel).
 //! - A command opens it, from the font menu, Search or a shortcut. It then stands over the window as a window of its own,
-//!   until its cross, Escape or the command closes it.
+//!   until its cross, Escape, Close or the command closes it. Where the system has windows it is one of those and can leave
+//!   the app's own (`dialogs::windows`).
 //!
 //! The commands open and close panels in `ViewState::workspace` whichever window shows; here that layout holds nothing
 //! but the opened panels, and the dock's own waits in [`Floating::dock`]. View models and commands ask
@@ -18,6 +19,7 @@ use egui::{Align2, Key, Modifiers, Order, Rect, Ui, Vec2, pos2, vec2};
 
 use super::Places;
 use crate::app::{GlyphCraftApp, ViewState};
+use crate::dialogs::windows;
 use crate::places::Press;
 use crate::places::tokens::size;
 use crate::shell::dock::{self, PanelId, PanelWords};
@@ -53,7 +55,8 @@ fn opened(view: &ViewState, panel: PanelId) -> bool {
 pub struct Floating {
     /// In the order they were opened.
     open: Vec<PanelId>,
-    /// The one opened or pressed last, which plain keys and Escape are for; `None` once something else was pressed.
+    /// The one inside the main window that was opened or pressed last, which plain keys and Escape are for; `None` once
+    /// something else was pressed. A panel in a window of its own gets its keys from the system.
     front: Option<PanelId>,
     /// A panel shows in one of the two ways, so the view models follow the font.
     pub any: bool,
@@ -119,9 +122,11 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         if app.view.lent.now.contains(&panel) {
             continue;
         }
-        let (rect, closed) = window(ui, app, panel, nth);
+        let (rect, closed, apart) = window(ui, app, panel, nth);
         if closed {
             close(places, app, panel);
+        } else if apart {
+            places.panels.front = places.panels.front.filter(|front| *front != panel);
         } else if pressed.is_some_and(|p| rect.contains(p)) {
             places.panels.front = Some(panel);
         }
@@ -179,8 +184,11 @@ fn first_size(panel: PanelId) -> Vec2 {
     }
 }
 
-/// One opened panel in its window: where it stands, and whether its cross was pressed.
-fn window(ui: &mut Ui, app: &mut GlyphCraftApp, panel: PanelId, nth: usize) -> (Rect, bool) {
+/// What a panel's title and margins add to its body, in points: only for where its window stands at first.
+const AROUND: Vec2 = vec2(24.0, 48.0);
+
+/// One opened panel in its window: where it stands, whether it was closed, and whether its window is one of the system's.
+fn window(ui: &mut Ui, app: &mut GlyphCraftApp, panel: PanelId, nth: usize) -> (Rect, bool, bool) {
     let words = Env::of(ui).words::<PanelWords>();
     let screen = ui.ctx().content_rect();
     let body = first_size(panel).min(screen.size() - vec2(80.0, 160.0)).max(vec2(200.0, 120.0));
@@ -189,11 +197,17 @@ fn window(ui: &mut Ui, app: &mut GlyphCraftApp, panel: PanelId, nth: usize) -> (
     let mut dialog = Dialog::new(panel.title(&words)).id_salt(("places.panel", panel.id())).opened(Bind::bound(&mut open)).modeless().resizable(true);
     dialog = dialog.default_body_size(body).initial_focus(Initial::Keep);
     // A palette stands at the side, off the letter it is about.
-    dialog = if body.x < 400.0 {
-        dialog.first_place(pos2(screen.right() - 24.0 - step, screen.top() + size::TOP + size::OPTIONS + 16.0 + step), Align2::RIGHT_TOP)
+    let (at, corner) = if body.x < 400.0 {
+        (pos2(screen.right() - 24.0 - step, screen.top() + size::top() + size::options() + 16.0 + step), Align2::RIGHT_TOP)
     } else {
-        dialog.first_place(screen.center() + Vec2::splat(step), Align2::CENTER_CENTER)
+        (screen.center() + Vec2::splat(step), Align2::CENTER_CENTER)
     };
-    let shown = dialog.show(ui, |ui, _| dock::show_panel(ui, app, panel));
-    (shown.output.response.rect, shown.output.closed.is_some())
+    dialog = windows::panel(ui, &format!("panel.{}", panel.id()), dialog.first_place(at, corner), corner.anchor_size(at, body + AROUND));
+    let mut apart = false;
+    let shown = dialog.show(ui, |ui, cx| {
+        apart |= windows::is_apart(ui);
+        dock::show_panel(ui, app, panel);
+        windows::close_on_escape(ui, cx);
+    });
+    (shown.output.response.rect, shown.output.closed.is_some(), apart)
 }

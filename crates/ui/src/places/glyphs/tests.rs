@@ -290,14 +290,16 @@ fn a_font_with_the_letters_a_to_z_suggests_languages_many_people_use() {
 }
 
 #[test]
-fn a_new_font_asks_which_languages_with_all_of_them_in_the_list() {
+fn a_new_font_asks_which_languages_and_finds_every_one_by_its_own_name() {
     let mut t = started();
     t.ok("engine.execute", json!({"command": "file.new", "params": {}}));
     go(&mut t, json!({"place": "glyphs"}));
     let choose = element(&mut t, "Choose languages");
     click(&mut t, &choose);
-    let first = t.app.session.language_sets().unwrap().iter().map(|l| l.name.clone()).min().unwrap();
-    let row = element(&mut t, &first);
+    element(&mut t, "English");
+    t.ok("ui.text", json!({"text": "Čeština"}));
+    t.frames(3);
+    let row = element(&mut t, "Czech");
     click(&mut t, &row);
     let follow = element(&mut t, "Follow this language");
     click(&mut t, &follow);

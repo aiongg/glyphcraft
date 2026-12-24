@@ -24,6 +24,17 @@ fn a_run_of_arrows_moves_the_side_and_its_followers_as_one_step() {
 }
 
 #[test]
+fn a_side_that_follows_another_moves_as_far_as_the_presses_say() {
+    let mut t = window();
+    let (n, h) = (sides(&t, "n", 0), sides(&t, "h", 0));
+    go(&mut t, json!({"place": "space", "glyph": "h"}));
+    for shift in [false, true, false] {
+        key(&mut t, "ArrowLeft", json!({"shift": shift}));
+    }
+    assert_eq!((sides(&t, "h", 0).0, sides(&t, "n", 0)), (h.0 + 7.0, n));
+}
+
+#[test]
 fn undo_during_a_run_of_arrows_takes_that_run_back() {
     let mut t = window();
     let (n, before) = (sides(&t, "n", 0), steps(&t));

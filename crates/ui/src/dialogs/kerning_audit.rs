@@ -30,6 +30,7 @@ use craft::ui::text::NumberField;
 use egui::Ui;
 use serde_json::{Value, json};
 
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::kerning_window::format_value;
 use crate::shell::kerning_window::{Audit, MasterChoice, MatchSummary};
@@ -160,6 +161,7 @@ impl StackDialog for AuditDialog {
         let findings = &report.findings;
         let mut shown_value = false;
         let shown = FormDialog::new(words.audit_title.clone(), Bind::bound(&mut shown_value))
+            .shaped(windows::form(ui, "kerningAudit"))
             .opened(Bind::bound(open))
             .ok_label(words.add_exceptions.clone())
             .cancel_label(words.close.clone())
@@ -245,16 +247,17 @@ impl StackDialog for MatchDialog {
         let words = Env::of(ui).words::<KerningAuditWords>();
         let masters = master_entries(&self.choices, &words.default_master);
         let MatchDialog { main, open, .. } = self;
-        let shown = FormDialog::new(words.match_title.clone(), Bind::bound(main)).opened(Bind::bound(open)).ok_label(words.do_match.clone()).show(
-            ui,
-            |ui, _, main| {
+        let shown = FormDialog::new(words.match_title.clone(), Bind::bound(main))
+            .shaped(windows::question(ui))
+            .opened(Bind::bound(open))
+            .ok_label(words.do_match.clone())
+            .show(ui, |ui, _, main| {
                 Text::new(words.match_message.clone()).show(ui);
                 Field::new(words.main_master.clone()).show(ui, |ui, _| {
                     Select::new(words.main_master.clone(), Bind::bound(main), &masters).show(ui);
                 });
                 true
-            },
-        );
+            });
         match (shown.accepted, shown.closed) {
             (Some(main), _) => Some(DialogResult::Ok(MatchDialog::params(&main))),
             (None, Some(_)) => Some(DialogResult::Cancel),

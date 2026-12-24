@@ -400,7 +400,7 @@ impl Marks {
             let mut start = false;
             inset(ui, gap::L, |ui| {
                 let look = Look::of(ui);
-                let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+                let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
                 kit::lay_line(ui, rect.left_center(), &row.title, bold(size::TITLE), look.text, rect.width());
                 note(ui, form.title(words));
                 note(ui, words.not_drawn.as_str());

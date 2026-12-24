@@ -503,7 +503,7 @@ impl Marks {
         let known = Rc::clone(&open.known);
         inset(ui, gap::L, |ui| {
             ui.add_space(gap::M);
-            let rect = ui.allocate_space(vec2(ui.available_width(), 22.0)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::line(22.0))).1;
             kit::text::lay_line(ui, rect.left_center(), &shown(&signs, &known, &cx.view.doc), bold(size::TITLE), look.text, rect.width());
             let codes: Vec<String> = signs.iter().filter_map(|s| s.code).map(|c| format!("U+{c:04X}")).collect();
             note(ui, &codes.join(" + "));

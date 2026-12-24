@@ -276,6 +276,14 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   when app state asks for it and takes the answer on a later pass (`dialogs/unsaved.rs` is the
   example: the close question). A form over one command's parameters is a spec instead
   (below).
+- **Dialogs and panels are windows of the system** (`dialogs/windows.rs`). A new dialog takes one of its functions, or it
+  stays inside the app's own window: `form` (for `FormDialog::shaped`), `dialog`, `question`, `tool` for a modeless one,
+  `panel`. Where no second window can open (a browser, full screen, a maximised window under Wayland) they change nothing
+  and the dialog is a layer in the window. A modeless dialog also says so in `StackDialog::modeless`, and calls
+  `close_on_escape` after its body. In a body, `ui.ctx()` is the dialog's window: ask `windows::modal_open` whether a
+  dialog waits, not egui's memory, and don't take `content_rect` for the size of the app. Close and Close Tab close the
+  window that has the keyboard (`closes_window`); the other shortcuts reach the font. craft's own prompts (unsaved
+  changes, changed on disk, recovery, alerts) are layers in the main window.
 - **Control channel.** `control::dispatch(app, method, params)` looks the method up in
   `control::MODULES`. A method that changes the engine runs it through `GlyphCraftApp::run_now`,
   the path `drain` takes, and returns the command's result; `engine.execute` uses
@@ -294,7 +302,8 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   `app::user_store::UserStore` that reads them from the settings folder when the window opens and takes them back
   when they change (checked once per frame; written half a second later and as the window closes: `config.toml`).
   The dock's layout goes the same way (`shell/kept_layout.rs`, `ui.json`). `crates/ui` reads and writes no files itself,
-  except that `run` gives craft's placement store its file (`window.json`).
+  except that `run` gives craft's placement store its file (`window.json`), which also has the places of the dialogs' and
+  panels' windows.
 - **Network and the system.** `apps/glyphcraft` hands over `Options::fetch` (a blocking HTTPS GET for the
   Extension Manager's indexes, entry files and screenshots, run on the host's jobs by `shell/extension_downloads.rs`)
   and `Options::opener` (`GlyphCraftApp::opener`: links in the browser, files in the file manager). Tests set fakes; the

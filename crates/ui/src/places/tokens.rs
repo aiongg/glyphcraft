@@ -6,7 +6,8 @@
 
 use std::cell::Cell;
 
-use craft::theme::{TextSize, TextSizeSteps};
+use craft::theme::sizes::{self, Preset};
+use craft::theme::{Size, TextSize, TextSizeSteps};
 use egui::{Color32, FontFamily, FontId, Stroke, Ui};
 
 /// The colours and corners of a theme in one appearance.
@@ -187,25 +188,62 @@ pub mod gap {
     pub const XL: f32 = 24.0;
 }
 
-/// The sizes of the window's parts and controls, in points.
+/// The sizes of the window's parts and controls, in points. The functions give what follows the interface size of the
+/// settings ([`Sizes`]).
 pub mod size {
-    /// The top bar, the options row, the line with the keys.
-    pub const TOP: f32 = 44.0;
-    pub const OPTIONS: f32 = 44.0;
-    pub const KEYS: f32 = 28.0;
+    use super::SIZES;
+
+    /// The top bar.
+    pub fn top() -> f32 {
+        SIZES.get().top
+    }
+
+    /// The options row.
+    pub fn options() -> f32 {
+        SIZES.get().options
+    }
+
+    /// The line with the keys.
+    pub fn keys() -> f32 {
+        SIZES.get().keys
+    }
+
     /// The bar and the options row of a place that stands beside the first one.
-    pub const GUEST: f32 = 36.0;
+    pub fn guest() -> f32 {
+        SIZES.get().guest
+    }
+
+    /// Buttons, fields and segments.
+    pub fn control() -> f32 {
+        SIZES.get().control
+    }
+
+    /// The width of a button that is only an icon; it is [`control`] high.
+    pub fn icon_button() -> f32 {
+        SIZES.get().icon_button
+    }
+
+    /// The side of an icon.
+    pub fn icon() -> f32 {
+        SIZES.get().icon
+    }
+
+    /// The height of a row of a list that is `compact` high in the interface size Compact.
+    pub fn row(compact: f32) -> f32 {
+        compact + SIZES.get().row
+    }
+
+    /// The height of a line of words that is `compact` high in the interface size Compact.
+    pub fn line(compact: f32) -> f32 {
+        compact + SIZES.get().line
+    }
+
     /// The panes as they first open, and how far they can be dragged.
     pub const LEFT: f32 = 232.0;
     pub const RIGHT: f32 = 256.0;
     pub const PANE: std::ops::RangeInclusive<f32> = 168.0..=480.0;
     /// The least room a place keeps in its middle.
     pub const MIDDLE_MIN: f32 = 240.0;
-    /// Buttons, fields and segments.
-    pub const CONTROL: f32 = 28.0;
-    pub const ICON_BUTTON: f32 = 32.0;
-    pub const ICON: f32 = 20.0;
-    pub const ICON_SMALL: f32 = 16.0;
     /// The corners the theme GlyphCraft has; draw with [`Look::radius`](super::Look::radius) and its kin.
     pub const RADIUS: f32 = 6.0;
     pub const RADIUS_CHIP: f32 = 5.0;
@@ -229,28 +267,75 @@ pub mod size {
     pub const NARROWEST: f32 = 1080.0;
 }
 
+/// The sizes that follow the interface size of the settings. In Compact they are this window's own; in Comfortable each
+/// has grown by as much as the size craft gives the same part.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sizes {
+    pub top: f32,
+    pub options: f32,
+    pub keys: f32,
+    pub guest: f32,
+    pub control: f32,
+    pub icon_button: f32,
+    /// Craft's `size.icon.md`, which the other apps of the family show their icons at.
+    pub icon: f32,
+    /// What a row of a list, a line of words and the words themselves have grown by.
+    pub row: f32,
+    pub line: f32,
+    pub words: f32,
+}
+
+impl Sizes {
+    /// The sizes in Compact.
+    const COMPACT: Sizes =
+        Sizes { top: 44.0, options: 44.0, keys: 28.0, guest: 36.0, control: 28.0, icon_button: 32.0, icon: 16.0, row: 0.0, line: 0.0, words: 0.0 };
+
+    /// The sizes in the interface size `interface`.
+    pub fn of(interface: Size) -> Sizes {
+        let (now, compact) = (&sizes::builtin(interface).base, &sizes::builtin(Size::Compact).base);
+        let grown = |part: fn(&Preset) -> f32| part(now) - part(compact);
+        let own = Sizes::COMPACT;
+        let control = grown(|p| p.size.control.md);
+        Sizes {
+            top: own.top + grown(|p| p.size.bar.title),
+            options: own.options + grown(|p| p.size.bar.options),
+            keys: own.keys + grown(|p| p.size.bar.status),
+            guest: own.guest + grown(|p| p.size.bar.options_narrow),
+            control: own.control + control,
+            icon_button: own.icon_button + control,
+            icon: now.size.icon.md,
+            row: grown(|p| p.size.row.item),
+            line: grown(|p| p.size.row.text),
+            words: grown(|p| p.typography.body.size),
+        }
+    }
+}
+
 thread_local! {
+    /// The sizes of the window, on its thread.
+    static SIZES: Cell<Sizes> = const { Cell::new(Sizes::COMPACT) };
     /// What the text size of the settings multiplies every size of words by, on the window's thread.
     static WORDS: Cell<f32> = const { Cell::new(1.0) };
 }
 
-/// Draws words in `size` from now on. The app calls it before each pass.
-pub fn set_text_size(size: TextSize) {
-    WORDS.set(TextSizeSteps::default().factor(size));
+/// Draws in the interface size `interface` and the text size `text` from now on. The app calls it before each pass.
+pub fn set_sizes(interface: Size, text: TextSize) {
+    SIZES.set(Sizes::of(interface));
+    WORDS.set(TextSizeSteps::default().factor(text));
 }
 
-/// A size of words in the text size of the settings, on whole points as craft's are.
+/// A size of words in the interface size and the text size of the settings, on whole points as craft's are.
 fn worded(size: f32) -> f32 {
-    let factor = WORDS.get();
+    let (size, factor) = (size + SIZES.get().words, WORDS.get());
     if factor == 1.0 { size } else { (size * factor).round() }
 }
 
-/// The regular face at `size`, in the text size of the settings.
+/// The regular face at `size`, in the sizes of the settings.
 pub fn font(size: f32) -> FontId {
     FontId::new(worded(size), FontFamily::Proportional)
 }
 
-/// The semibold face at `size`, in the text size of the settings.
+/// The semibold face at `size`, in the sizes of the settings.
 pub fn bold(size: f32) -> FontId {
     FontId::new(worded(size), super::kit::text::semibold())
 }
@@ -286,9 +371,26 @@ mod tests {
 
     #[test]
     fn the_text_size_reaches_the_words() {
-        set_text_size(TextSize::Large);
+        set_sizes(Size::Compact, TextSize::Large);
         assert_eq!((font(12.0).size, bold(12.0).size), (16.0, 16.0));
-        set_text_size(TextSize::Small);
+        set_sizes(Size::Compact, TextSize::Small);
         assert_eq!(font(size::TEXT).size, size::TEXT);
+    }
+
+    #[test]
+    fn the_interface_size_reaches_icons_controls_and_words_and_nothing_is_smaller_than_crafts() {
+        assert_eq!(Sizes::of(Size::Compact), Sizes::COMPACT);
+        for interface in [Size::Compact, Size::Comfortable] {
+            set_sizes(interface, TextSize::Small);
+            let craft = &sizes::builtin(interface).base;
+            assert_eq!(size::icon(), craft.size.icon.md);
+            assert!(size::control() >= craft.size.control.md && size::icon_button() >= craft.size.control.md, "{interface:?}");
+            assert!(size::top() >= craft.size.bar.title && size::options() >= craft.size.bar.options, "{interface:?}");
+            assert!(size::keys() >= craft.size.bar.status && size::guest() >= craft.size.bar.options_narrow, "{interface:?}");
+            assert!(size::row(32.0) >= craft.size.row.item && font(size::TEXT).size >= craft.typography.body.size, "{interface:?}");
+        }
+        let grown = (size::icon(), size::control(), size::row(32.0), font(size::TEXT).size);
+        assert!(grown.0 > 16.0 && grown.1 > 28.0 && grown.2 > 32.0 && grown.3 > size::TEXT, "{grown:?}");
+        set_sizes(Size::Compact, TextSize::Small);
     }
 }

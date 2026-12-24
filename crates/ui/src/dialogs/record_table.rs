@@ -29,6 +29,7 @@ use glyphcraft_engine::model::plist::Value as Plist;
 use serde_json::{Map, Value, json};
 
 use super::os2_bits::stored_value;
+use super::windows;
 use crate::app::models::font_info::plain_text;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::icons;
@@ -281,35 +282,38 @@ impl StackDialog for RecordTableDialog {
         let words = Env::of(ui).words::<RecordTableWords>();
         let kind = self.kind;
         let RecordTableDialog { name, records, open, .. } = self;
-        let shown = FormDialog::new(name.clone(), Bind::bound(records)).opened(Bind::bound(open)).show(ui, |ui, _, records| {
-            let mut removed = None;
-            Stack::new().show(ui, |ui, _| {
-                for (at, record) in records.iter_mut().enumerate() {
-                    if record_row(ui, kind, record, at, &words) {
-                        removed = Some(at);
+        let shown = FormDialog::new(name.clone(), Bind::bound(records)).shaped(windows::form(ui, "recordTable")).opened(Bind::bound(open)).show(
+            ui,
+            |ui, _, records| {
+                let mut removed = None;
+                Stack::new().show(ui, |ui, _| {
+                    for (at, record) in records.iter_mut().enumerate() {
+                        if record_row(ui, kind, record, at, &words) {
+                            removed = Some(at);
+                        }
                     }
+                });
+                if let Some(at) = removed.filter(|at| *at < records.len()) {
+                    records.remove(at);
                 }
-            });
-            if let Some(at) = removed.filter(|at| *at < records.len()) {
-                records.remove(at);
-            }
-            if records.is_empty() {
-                Text::new(words.empty.clone()).shade(Shade::Muted).show(ui);
-            }
-            if kind != RecordKind::NameEntry
-                && Button::new(words.add.clone()).enabled(records.len() < MAX_RECORDS).id_salt("record add").show(ui).clicked()
-            {
-                records.push(kind.blank());
-            }
-            let refused = match kind.write(records) {
-                Some(value) => refusal(name, &value),
-                None => Some(kind.problem(&words).as_str().to_string()),
-            };
-            if let Some(message) = &refused {
-                Text::new(message.clone()).tone(Tone::Bad).show(ui);
-            }
-            refused.is_none()
-        });
+                if records.is_empty() {
+                    Text::new(words.empty.clone()).shade(Shade::Muted).show(ui);
+                }
+                if kind != RecordKind::NameEntry
+                    && Button::new(words.add.clone()).enabled(records.len() < MAX_RECORDS).id_salt("record add").show(ui).clicked()
+                {
+                    records.push(kind.blank());
+                }
+                let refused = match kind.write(records) {
+                    Some(value) => refusal(name, &value),
+                    None => Some(kind.problem(&words).as_str().to_string()),
+                };
+                if let Some(message) = &refused {
+                    Text::new(message.clone()).tone(Tone::Bad).show(ui);
+                }
+                refused.is_none()
+            },
+        );
         match (shown.accepted, shown.closed) {
             (Some(records), _) => {
                 let value = kind.write(&records)?;

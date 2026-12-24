@@ -113,7 +113,7 @@ impl Draw {
             && what == label.what
         {
             let (rect, _) = Self::write(ui, label);
-            let field = label.anchor.anchor_size(label.at, vec2(rect.width().max(FIELD), size::CONTROL));
+            let field = label.anchor.anchor_size(label.at, vec2(rect.width().max(FIELD), size::control()));
             self.over |= ui.rect_contains_pointer(field);
             let typed = kit::typed(ui, field, cx.slot.with(("typing", what)), label.name, &label.text, "", fresh);
             if fresh {

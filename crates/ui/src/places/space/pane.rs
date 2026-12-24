@@ -54,7 +54,7 @@ impl Space {
         let now = cx.view.doc.font.glyph(&held).and_then(|g| mark_of(g.info.color.as_ref()));
         let mut set = None;
         inset(ui, gap::L, |ui| {
-            let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
             let dots = Rect::from_min_max(pos2(rect.right() - 80.0, rect.top()), rect.max);
             let code = entry.and_then(|e| e.code).map(|c| format!("U+{c:04X}")).unwrap_or_default();
             let code_wide = kit::lay(ui.painter(), &code, font(size::SMALL), look.quiet).size().x;
@@ -86,7 +86,7 @@ impl Space {
         let links = self.links(cx);
         let title = if side == Side::Left { words.left.as_str() } else { words.right.as_str() };
         // The title and the side's number, which also takes "= n".
-        let row = ui.allocate_space(vec2(ui.available_width(), 28.0)).1;
+        let row = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
         let on = self.side == side;
         let head = Rect::from_min_max(row.min, pos2(row.right() - 110.0, row.bottom()));
         if press(ui, head, cx.slot.with(("side", title)), title, true).clicked() {
@@ -138,7 +138,7 @@ impl Space {
             if response.hovered() {
                 ui.painter().rect_filled(rect, look.radius_chip, look.hover);
             }
-            icon::paint(ui.painter(), rect, Icon::Plus, size::ICON_SMALL, look.quiet);
+            icon::paint(ui.painter(), rect, Icon::Plus, size::icon(), look.quiet);
             add = response.on_hover_text(words.add.as_str()).clicked();
         });
         if add {
@@ -146,7 +146,7 @@ impl Space {
         }
         if let Some((_, fresh)) = self.adding.filter(|(s, _)| *s == side) {
             ui.add_space(gap::S);
-            let rect = ui.allocate_space(vec2(ui.available_width(), 28.0)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
             let typed = kit::typed(ui, rect, cx.slot.with(("adding", title)), words.add_field.as_str(), "", words.add_field.as_str(), fresh);
             if fresh && typed.has_focus {
                 self.adding = Some((side, false));
@@ -189,7 +189,7 @@ impl Space {
                 .enumerate()
                 .map(|(i, (name, _))| Choice::new(i, format!("{}  {}", words.release.as_str(), cx.view.doc.show(name))))
                 .collect();
-            let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
             let response = press(ui, rect, ui.scope_id().with(("release", title)), words.release.as_str(), true);
             let colour = if response.hovered() { look.hold } else { look.quiet };
             say(ui, rect.left_center(), Align2::LEFT_CENTER, words.release.as_str(), font(size::SMALL), colour);

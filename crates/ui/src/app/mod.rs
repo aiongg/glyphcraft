@@ -861,7 +861,7 @@ impl GlyphCraftApp {
             log::warn!("the choice of GlyphCraft's own theme was not kept: {e}");
         }
         self.root = input.root.clone();
-        crate::places::tokens::set_text_size(self.root.text_size);
+        crate::places::tokens::set_sizes(self.root.density, self.root.text_size);
         if let Some(looks) = suite.looks(ctx, &self.root)
             && looks != self.view.looks
         {
@@ -1083,7 +1083,10 @@ impl ShellApp for GlyphCraftApp {
                 continue;
             }
             // A held tool key fires again on release; the tool stays.
-            if fired.phase != FirePhase::Release && !clipboard::to_focused_list(self, &command, by_key) {
+            if fired.phase != FirePhase::Release
+                && !crate::dialogs::windows::closes_window(self, &command, fired.source)
+                && !clipboard::to_focused_list(self, &command, by_key)
+            {
                 self.fire(command);
             }
         }
@@ -1139,7 +1142,7 @@ impl ShellApp for GlyphCraftApp {
             crate::shell::show(self, ui);
         }
         if ui.ctx().viewport_id() == egui::ViewportId::ROOT {
-            self.dialogs.modal = ui.ctx().memory(|memory| memory.top_modal_layer().is_some());
+            self.dialogs.modal = crate::dialogs::windows::note_modal(ui.ctx());
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(panels) = self.file_panels.as_mut() {

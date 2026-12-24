@@ -46,6 +46,7 @@ use serde_json::{Map, Value, json};
 
 use super::deltas::{self, Cell, Click, Column, DeltaTable, Outcome};
 use crate::app::Msg;
+use crate::dialogs::windows;
 
 /// The plus button's new zone, in units per 1000 units per em.
 const NEW_ZONE_SIZE: f64 = 16.0;
@@ -655,11 +656,9 @@ impl StackDialog for DefinitionsDialog {
         let title = format!("{}: {}", self.kind.parameter(), list.master_name);
         let mut controls = Vec::new();
         let DefinitionsDialog { editor, open, .. } = self;
-        let shown = Dialog::new(title)
-            .opened(Bind::bound(open))
-            .resizable(true)
-            .buttons([FooterButton::new(words.done.clone(), DialogRole::Accept)])
-            .show(ui, |ui, _| view(ui, &list, editor, &mut controls));
+        let dialog =
+            Dialog::new(title).opened(Bind::bound(open)).resizable(true).buttons([FooterButton::new(words.done.clone(), DialogRole::Accept)]);
+        let shown = windows::dialog(ui, "ttDefinitions", dialog).show(ui, |ui, _| view(ui, &list, editor, &mut controls));
         for control in &controls {
             if let Some((id, params)) = list.command(control) {
                 self.outbox.push(Msg::run(id, params));

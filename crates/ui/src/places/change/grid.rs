@@ -214,7 +214,7 @@ impl Change {
     /// Writes a small title.
     pub(super) fn small_title(ui: &mut Ui, text: &str) {
         let look = Look::of(ui);
-        let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+        let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
         say(ui, rect.left_center(), Align2::LEFT_CENTER, text, bold(size::TEXT), look.text);
     }
 }

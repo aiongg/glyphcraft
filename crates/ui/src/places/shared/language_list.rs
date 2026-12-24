@@ -145,14 +145,27 @@ impl Listing {
         self.keys.get(key).copied()
     }
 
+    /// Whether `text` begins the name of a language, in English or in its own words, with every accent as it is there:
+    /// for a field that takes letters too.
+    pub fn names(&self, text: &str) -> bool {
+        let text = text.to_lowercase();
+        let begins = |l: &Entry| l.name.to_lowercase().starts_with(&text) || l.own_name.to_lowercase().starts_with(&text);
+        text.chars().count() > 1 && self.all.iter().any(begins)
+    }
+
     /// The languages at the top.
     pub fn top(&self) -> &[usize] {
         self.order.get(..self.top).unwrap_or_default()
     }
 
-    /// Every language in the order of the list, for a place that sorts what it lists itself.
-    pub fn order(&self) -> &[usize] {
-        &self.order
+    /// Where the language with the code `id` stands among the ones at the top, for a short list a place makes itself.
+    pub fn usual(&self, id: &str) -> Option<usize> {
+        self.top().iter().position(|at| self.all.get(*at).is_some_and(|l| l.id == id))
+    }
+
+    /// The same for a language by its English name.
+    pub fn usual_name(&self, name: &str) -> Option<usize> {
+        self.top().iter().position(|at| self.all.get(*at).is_some_and(|l| l.name == name))
     }
 
     /// The rows of the list. `held` stands among them even while it is one of the others and those are closed; `without`
@@ -186,6 +199,7 @@ impl Listing {
 }
 
 /// What the rows were made for.
+#[derive(Clone)]
 struct Made {
     list: Arc<Listing>,
     find: String,
@@ -196,7 +210,7 @@ struct Made {
 }
 
 /// A list of languages in a place: whether the ones behind "More languages" show, and its rows.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Finder {
     pub open: bool,
     made: Option<Made>,

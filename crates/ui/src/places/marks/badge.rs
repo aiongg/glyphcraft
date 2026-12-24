@@ -39,7 +39,7 @@ impl Badge {
 
     fn width(&self, ui: &Ui) -> f32 {
         let number = lay(ui.painter(), &self.number, bold(size::TEXT), Look::of(ui).quiet).size().x;
-        size::ICON_SMALL + 2.0 * gap::S + if self.number.is_empty() { 0.0 } else { APART + number }
+        size::icon() + 2.0 * gap::S + if self.number.is_empty() { 0.0 } else { APART + number }
     }
 
     /// Paints the badge in the middle of `rect`; one that is not `on` is quiet.
@@ -47,8 +47,8 @@ impl Badge {
         let look = Look::of(ui);
         let colour = if on { self.colour(look) } else { look.quiet };
         let left = rect.center().x - self.width(ui) / 2.0 + gap::S;
-        let place = Rect::from_center_size(pos2(left + size::ICON_SMALL / 2.0, rect.center().y), vec2(size::ICON_SMALL, size::ICON_SMALL));
-        icon::paint(ui.painter(), place, self.icon, size::ICON_SMALL, colour);
+        let place = Rect::from_center_size(pos2(left + size::icon() / 2.0, rect.center().y), vec2(size::icon(), size::icon()));
+        icon::paint(ui.painter(), place, self.icon, size::icon(), colour);
         if !self.number.is_empty() {
             say(ui, pos2(place.right() + APART, rect.center().y), Align2::LEFT_CENTER, &self.number, bold(size::TEXT), colour);
         }
@@ -57,7 +57,8 @@ impl Badge {
     /// The badge as a button with its left end at `at`. `name` says what a press does.
     pub fn button(&self, ui: &Ui, at: Pos2, id: Id, name: &str, enabled: bool) -> Response {
         let look = Look::of(ui);
-        let rect = Rect::from_min_size(at - vec2(0.0, HIGH / 2.0), vec2(self.width(ui), HIGH));
+        let high = size::line(HIGH);
+        let rect = Rect::from_min_size(at - vec2(0.0, high / 2.0), vec2(self.width(ui), high));
         let response = press(ui, rect, id, name, enabled);
         ui.painter().rect_filled(rect, look.radius_chip, if enabled && response.hovered() { look.hover } else { look.soft });
         self.paint(ui, rect, true);
@@ -68,9 +69,9 @@ impl Badge {
 /// A line of a pane: an icon, a short word, and a number at the end.
 pub fn fact(ui: &mut Ui, icon: Icon, words: &str, end: &str) {
     let look = Look::of(ui);
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
-    let place = Rect::from_center_size(pos2(rect.left() + size::ICON_SMALL / 2.0, rect.center().y), vec2(size::ICON_SMALL, size::ICON_SMALL));
-    icon::paint(ui.painter(), place, icon, size::ICON_SMALL, if icon == Icon::Warning { look.warn } else { look.quiet });
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
+    let place = Rect::from_center_size(pos2(rect.left() + size::icon() / 2.0, rect.center().y), vec2(size::icon(), size::icon()));
+    icon::paint(ui.painter(), place, icon, size::icon(), if icon == Icon::Warning { look.warn } else { look.quiet });
     let end = say(ui, rect.right_center(), Align2::RIGHT_CENTER, end, font(size::SMALL), look.quiet);
     let from = pos2(place.right() + gap::S, rect.center().y);
     lay_line(ui, from, words, font(size::TEXT), look.text, end.left() - from.x - gap::S);

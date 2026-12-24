@@ -96,7 +96,9 @@ pub fn run(mut options: Options) -> Result<(), String> {
         spec = spec.frame(decide_for(craft::window::Prefix::new("GLYPHCRAFT"), backend, TitleBarPref::Integrated));
     }
     let icon = options.icon.clone();
+    let places = Arc::clone(&placement);
     let ran = craft_ext::ui::shell::app::run(spec, icon, move |ctx, adapter| {
+        dialogs::windows::keep_places(ctx, places);
         let mut app = open_window(ctx, options);
         app::native_menu::install(&mut app, ctx);
         app.suite = app::suite::Suite::open(ctx);

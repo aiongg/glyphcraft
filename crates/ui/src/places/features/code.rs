@@ -176,7 +176,7 @@ impl FeaturesPlace {
                 update = kit::button(ui, words.update.as_str(), false, true).clicked();
             }
             if key.kind != EntryKind::Class {
-                let rect = ui.allocate_space(vec2(CODE, size::CONTROL)).1;
+                let rect = ui.allocate_space(vec2(CODE, size::control())).1;
                 let code = kit::press_on(ui, rect, ui.scope_id().with("show code"), rule_words.code.as_str(), true, self.rules.code);
                 if self.rules.code || code.hovered() {
                     ui.painter().rect_filled(code.rect, look.radius, if self.rules.code { look.soft } else { look.hover });

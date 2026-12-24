@@ -33,6 +33,7 @@ use craft::ui::text::{NumberField, TextField};
 use egui::Ui;
 use serde_json::{Map, Value, json};
 
+use super::windows;
 use crate::app::GlyphCraftApp;
 use crate::panels::kerning_window::format_value;
 use crate::shell::kerning_window::{Batch, MasterChoice};
@@ -725,6 +726,7 @@ impl StackDialog for BatchDialog {
         let BatchDialog { settings, choices, vertical_pairs, report, open, .. } = self;
         let mut shown_value = false;
         let shown = FormDialog::new(title.clone(), Bind::bound(&mut shown_value))
+            .shaped(windows::form(ui, "kerningBatch"))
             .opened(Bind::bound(open))
             .ok_label(words.apply.clone())
             .cancel_label(words.close.clone())

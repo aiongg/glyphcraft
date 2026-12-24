@@ -204,7 +204,7 @@ fn wide(ui: &mut Ui, words: &str) -> bool {
 
 /// A row with a quiet title; returns the room for its value.
 fn row(ui: &mut Ui, title: &str) -> Rect {
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
     say(ui, rect.left_center(), Align2::LEFT_CENTER, title, font(size::SMALL), Look::of(ui).quiet);
     Rect::from_min_max(pos2(rect.left() + VALUES, rect.top()), rect.max)
 }
@@ -237,7 +237,7 @@ fn dots(ui: &mut Ui, rect: Rect, now: Option<Option<usize>>) -> Option<Option<us
 
 /// A row for a name, and the room of the dots at its end.
 fn name_room(ui: &mut Ui) -> (Rect, Rect) {
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
     let at = rect.right() - 80.0;
     (Rect::from_min_max(rect.min, pos2(at - gap::XS, rect.bottom())), Rect::from_min_max(pos2(at, rect.top()), rect.max))
 }
@@ -409,12 +409,12 @@ impl Glyphs {
             (words.right.as_str(), drawn.right(), Some(Side::Right)),
         ];
         inset(ui, gap::L, |ui| {
-            let rect = ui.allocate_space(vec2(ui.available_width(), 20.0 + size::CONTROL)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), 20.0 + size::control())).1;
             let column = (rect.width() - 2.0 * gap::S) / 3.0;
             for (i, (title, value, side)) in values.into_iter().enumerate() {
                 let x = rect.left() + i as f32 * (column + gap::S);
                 say(ui, pos2(x, rect.top() + 9.0), Align2::LEFT_CENTER, title, font(size::SMALL), look.quiet);
-                let field = Rect::from_min_size(pos2(x, rect.top() + 20.0), vec2(column, size::CONTROL));
+                let field = Rect::from_min_size(pos2(x, rect.top() + 20.0), vec2(column, size::control()));
                 let now = [Arc::clone(name)];
                 // Between two drawings the numbers have fractions nobody set.
                 let text = number(value.round());
@@ -522,7 +522,7 @@ impl Glyphs {
                 cx.run("glyph.setExport", json!({ "glyphs": [&**name], "export": !glyph.export }));
             }
             ui.add_space(gap::XS);
-            let rect = ui.allocate_space(vec2(ui.available_width(), 30.0)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::row(30.0))).1;
             let text = glyph.info.note.replace(['\n', '\r'], " ");
             let hint = words.note.as_str();
             let entered = self.pane.field(ui, rect, cx.slot.with("note"), (hint, hint), &text, &[Arc::clone(name)]);
@@ -650,11 +650,11 @@ impl Glyphs {
         ui.add_space(gap::M);
         let mut go = None;
         inset(ui, gap::L, |ui| {
-            let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
             let name = say(ui, rect.left_center(), Align2::LEFT_CENTER, &wish.name, bold(size::TITLE), look.text);
             let code = wish.code.map(|c| format!("U+{c:04X}")).unwrap_or_default();
             say(ui, pos2(name.right() + gap::M, rect.center().y), Align2::LEFT_CENTER, &code, font(size::SMALL), look.quiet);
-            let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
             say(ui, rect.left_center(), Align2::LEFT_CENTER, words.absent.as_str(), font(size::TEXT), look.quiet);
             let there = wish.parts.iter().filter(|p| cx.view.doc.font.glyph(p).is_some());
             let chips: Vec<Chip> = there.take(CHIPS).map(|n| Chip { name: Arc::clone(n), ..Chip::default() }).collect();
@@ -674,7 +674,7 @@ impl Glyphs {
 
 /// The switch that puts a letter into the finished files; its words stand in line with the rows above.
 fn in_files(ui: &mut Ui, words: &GlyphsWords, on: bool) -> bool {
-    let rect = ui.allocate_space(vec2(ui.available_width(), 32.0)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::row(32.0))).1;
     let rect = rect.expand2(vec2(gap::S, 0.0));
     kit::part(ui, rect, "in files", Layout::top_down(Align::Min), |ui| kit::switch(ui, words.in_files.as_str(), on))
 }

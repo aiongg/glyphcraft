@@ -28,6 +28,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Font, Glyph};
 use serde_json::{Map, Value, json};
 
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 
@@ -271,9 +272,11 @@ impl StackDialog for FindGlyphsDialog {
             Entry::new("unicode".to_string(), words.by_unicode.clone()),
             Entry::new("all".to_string(), words.by_all.clone()),
         ];
-        let shown = FormDialog::new(words.title.clone(), Bind::bound(selection)).opened(Bind::bound(open)).ok_label(words.insert.clone()).show(
-            ui,
-            |ui, _, selection| {
+        let shown = FormDialog::new(words.title.clone(), Bind::bound(selection))
+            .shaped(windows::form(ui, "findGlyphs"))
+            .opened(Bind::bound(open))
+            .ok_label(words.insert.clone())
+            .show(ui, |ui, _, selection| {
                 let mut mode = state.mode().to_string();
                 Select::new(words.mode.clone(), Bind::bound(&mut mode), &modes).show(ui);
                 if mode != state.mode() {
@@ -307,8 +310,7 @@ impl StackDialog for FindGlyphsDialog {
                     picked.push(find(json!({ "select": selection.items })));
                 }
                 !selection.items.is_empty()
-            },
-        );
+            });
         if let Some(selection) = shown.accepted {
             picked.push(find(json!({"select": selection.items, "insert": true})));
             return Some(DialogResult::Ok(std::mem::take(picked)));
