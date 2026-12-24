@@ -332,6 +332,29 @@ fn a_font_without_layout_tables_is_followed() {
     assert_eq!(builds(&s), 2);
 }
 
+/// Shapers pass over a font's positions for Hebrew unless it names the script: the lines show that and say why.
+#[test]
+fn hebrew_marks_without_a_language_system_say_why_they_are_loose() {
+    let mut f = font();
+    f.glyphs.push(glyph("bet-hb", Some('\u{5d1}'), 600.0, &[("bottom", 310.0, 0.0)]));
+    f.glyphs.push(glyph("patah-hb", Some('\u{5b7}'), 0.0, &[("_bottom", 137.0, 0.0)]));
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    let ask = |s: &mut Session| lines(s, &LinesAsk::new(vec![LineText::Text("\u{5d1}\u{5b7}".into())], Place::Master("thin".into()))).unwrap();
+    let held = |out: &glyphcraft_engine::cmd::text_preview_lines::Lines| out.lines[0].glyphs.iter().any(|g| g.on.is_some());
+    let loose = ask(&mut s);
+    assert!(loose.shaped && !held(&loose));
+    assert!(loose.message.as_ref().is_some_and(|m| m.contains("languagesystem hebr dflt;")), "{:?}", loose.message);
+    s.edit("a language system", |f| {
+        let code = "languagesystem DFLT dflt;\nlanguagesystem hebr dflt;".to_string();
+        Arc::make_mut(&mut f.features).prefixes.push(Snippet { name: "Languagesystems".into(), code, ..Snippet::default() });
+        Ok(())
+    })
+    .unwrap();
+    let held_now = ask(&mut s);
+    assert!(held(&held_now) && held_now.message.is_none(), "{:?}", held_now.message);
+}
+
 /// `U+200D` joins the letters beside it in a font without a glyph for it, in `text` as in `lines`.
 #[test]
 fn a_joiner_the_font_lacks_draws_nothing() {
