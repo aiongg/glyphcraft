@@ -90,6 +90,36 @@ impl SaveFormat {
         }
     }
 
+    /// The formats a person chooses from in Save As, `first` before the others: a save panel starts with the first type and
+    /// gives the file its ending.
+    pub fn offered(first: SaveFormat) -> Vec<SaveFormat> {
+        let all = [SaveFormat::Native, SaveFormat::Glyphs, SaveFormat::GlyphsPackage, SaveFormat::Ufo, SaveFormat::Ufoz, SaveFormat::Designspace];
+        std::iter::once(first).chain(all.into_iter().filter(|format| *format != first)).collect()
+    }
+
+    /// What Save As calls the format.
+    pub fn label(self) -> &'static str {
+        match self {
+            SaveFormat::Native => "GlyphCraft",
+            SaveFormat::Glyphs => "Glyphs",
+            SaveFormat::GlyphsPackage => "Glyphs Package",
+            SaveFormat::Ufo => "UFO",
+            SaveFormat::Ufoz => "UFO, Zipped",
+            SaveFormat::Designspace => "Designspace with UFOs",
+        }
+    }
+
+    /// Refuses a font this format cannot hold whatever one leaves out: a UFO holds one master.
+    pub fn check_font(self, font: &Font) -> Result<()> {
+        let masters = font.masters.len();
+        if masters < 2 || !matches!(self, SaveFormat::Ufo | SaveFormat::Ufoz) {
+            return Ok(());
+        }
+        Err(EngineError::Io(format!(
+            "A UFO holds one master, and this font has {masters}. Save it as a designspace (.designspace), which writes a UFO for each master."
+        )))
+    }
+
     /// Whether the format writes UFO files: a UFO folder, a UFOZ, or a designspace's UFOs.
     pub fn is_ufo(self) -> bool {
         matches!(self, SaveFormat::Ufo | SaveFormat::Ufoz | SaveFormat::Designspace)

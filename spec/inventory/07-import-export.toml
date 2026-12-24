@@ -648,7 +648,7 @@ milestone = "M1"
 summary = "Save dialog with a format chooser offering the three built-in source formats and any formats contributed by plug-ins."
 ref = "Import & Export › Source Formats"
 status = "handbook"
-notes = "GlyphCraft: the format follows the chosen extension (file.saveAs). Save As to a format that cannot hold part of the document asks before writing (roundtrip.lossReport)."
+notes = "GlyphCraft: each format is a file type of the save panel, and the format follows the extension (file.saveAs). Save As to a format that cannot hold part of the document asks before writing (roundtrip.lossReport)."
 observe = [
   "Save As a version 4 file with contextual kerning as UFO, then as a version 3 file: note whether a message appears before or after the file is written, its text and its buttons.",
 ]

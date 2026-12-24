@@ -30,8 +30,10 @@ fn save_as_offers_the_title_with_the_format_the_document_was_saved_in() {
     assert_eq!(r["fileName"], "Title.glyphs", "{r}");
     assert_eq!(r["suggestedExtension"], "glyphs", "{r}");
     assert_eq!(r["fill"], "one", "{r}");
-    let offered: Vec<&str> = r["filters"][0]["extensions"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
-    assert!(offered.contains(&"glyphs") && offered.contains(&"ufoz"), "{offered:?}");
+    // Each format is a type of its own, the document's first: the panel starts with it.
+    assert_eq!(r["filters"][0], json!({"name": "Glyphs", "extensions": ["glyphs"]}), "{r}");
+    let offered: Vec<&str> = r["filters"].as_array().unwrap().iter().filter_map(|f| f["extensions"][0].as_str()).collect();
+    assert_eq!(offered, ["glyphs", "glyphcraft", "glyphspackage", "ufo", "ufoz", "designspace"], "{r}");
 
     // Save writes the file back without asking, and a command given its path runs as given.
     assert!(picker(&mut s, "file.save").is_null());
