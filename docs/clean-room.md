@@ -98,9 +98,17 @@ table above), and the same limits apply to it as to any documentation:
   Its README carries Adobe's BSD-3-Clause notice for the Adobe Glyph List, which travels with the
   data. Fields those do not publish (decomposition recipes, default anchors, sort order) are
   derived by us from Unicode data or authored, never extracted from an app.
-- **Language and glyph-set data.** Permitted: the Unicode CLDR data (Unicode License v3) and the
+- **Language and glyph-set data.** Permitted: the Unicode CLDR data (Unicode License v3), the
+  copy of IANA's language subtag registry in its repository (CC0-1.0, language names) and the
   Google Fonts glyph sets (Apache-2.0, characters adapted from CLDR). Not permitted: Hyperglot
-  (GPL-3.0) and the reference app's own language and glyph-set lists.
+  (GPL-3.0), ScriptSource (its terms could not be read) and the reference app's own language and
+  glyph-set lists.
+  The Google Fonts language data (Apache-2.0) is permitted entry by entry, because its licence does
+  not settle where every list of letters comes from. An entry is used when CLDR has no letters for
+  the language in that script, its `source` fields name more than an encyclopedia, and its letters
+  were neither in the repository's first import (about 126 lists there are not CLDR's and name no
+  source; we take them for Hyperglot's, which is an inference from their form) nor in the batch
+  taken from ScriptSource. `xtask/glyphsets.toml` lists the entries and the commits.
 - **Fonts.** Compiled fonts are never committed. Test fonts are built in code; real fonts come
   from the pinned corpus of openly licensed families (`xtask/corpus.toml`).
 - Prefer generating defaults in code (sample strings, icons, cursors) over importing them.

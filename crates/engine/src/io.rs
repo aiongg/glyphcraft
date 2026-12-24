@@ -1466,7 +1466,7 @@ fn ufo_strike_losses(font: &Font) -> Option<Value> {
 /// image files the master's layers name outside a UFO go into its `images/` folder
 /// ([`crate::image_carry::into_ufo`]).
 pub fn export_ufos(font: &Font, masters: &[String], destination: &Path, images: Option<ImageFiles<'_>>) -> Result<Exported> {
-    let mut font = font.clone();
+    let mut font = crate::stated_placement::as_stated(font).unwrap_or_else(|| font.clone());
     font.source.ufo_version = Some(3);
     if let Some(converted) = ufo_images_as_png(&font, FilesFrom::PerMaster) {
         font = converted;

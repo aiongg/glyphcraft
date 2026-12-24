@@ -6,19 +6,22 @@
 //! font's *Ignore custom GlyphData file* parameter is on. A malformed file is skipped and
 //! reported; the others still apply.
 //!
-//! Also here: the built-in language sets that Font View's Languages section lists
-//! ([`language_sets`]), and the user's `Groups*.plist` files with extra Categories and Languages
+//! Also here: the list of languages every place uses ([`Session::languages`]), which Font View's
+//! Languages section lists as sets ([`Session::language_sets`]), and the user's `Groups*.plist` files with extra Categories and Languages
 //! entries ([`crate::Session::set_user_groups`]). A system-wide `Info` folder holds the same two
 //! kinds of file and gives way to the user's. The `CustomFilter*.plist` files beside a source are
 //! read here too.
 
+use std::collections::HashSet;
 use std::fmt;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use glyphcraft_glyphquery::{self as gq, GroupEntry, Groups, LanguageIndex, LanguageSet};
 use glyphcraft_model::glyphdata::{GlyphData, MAX_CUSTOM_FILES, Record, sets, xml};
 use glyphcraft_model::{Font, param_flag};
 
+use crate::language_list::{self, Coverage, Entry};
+use crate::settings::Reserved;
 use crate::{EngineError, Result, Session};
 
 /// The parameter that turns off the files beside the source.
@@ -234,26 +237,41 @@ fn named_files(
 
 // ── Languages and groups ────────────────────────────────────────────────────────────────────────
 
-/// The built-in language sets (CLDR exemplar characters grouped by script), as the sidebar takes
-/// them; decoded once and shared.
-pub fn language_sets() -> Result<Arc<Vec<LanguageSet>>> {
-    static LANGUAGES: OnceLock<std::result::Result<Arc<Vec<LanguageSet>>, String>> = OnceLock::new();
-    let built = LANGUAGES.get_or_init(|| {
-        sets::builtin()
-            .map(|s| {
-                Arc::new(
-                    s.languages
-                        .iter()
-                        .map(|l| LanguageSet { id: l.id.clone(), name: l.name.clone(), script: l.script.clone(), characters: l.characters.clone() })
-                        .collect(),
-                )
-            })
-            .map_err(|e| e.to_string())
-    });
-    match built {
-        Ok(v) => Ok(v.clone()),
-        Err(e) => Err(EngineError::Internal(e.clone())),
+/// The list of languages, and the same as the sidebar takes them.
+#[derive(Clone)]
+struct Languages {
+    entries: Arc<Vec<Entry>>,
+    sets: Arc<Vec<LanguageSet>>,
+}
+
+impl Languages {
+    fn new(entries: Vec<Entry>) -> Languages {
+        let set = |l: &Entry| LanguageSet { id: l.id.clone(), name: l.name.clone(), script: l.script.clone(), characters: l.characters.clone() };
+        Languages { sets: Arc::new(entries.iter().map(set).collect()), entries: Arc::new(entries) }
     }
+
+    /// The built-in languages; decoded once and shared.
+    fn built_in() -> Result<Languages> {
+        static LANGUAGES: OnceLock<std::result::Result<Languages, String>> = OnceLock::new();
+        let built = LANGUAGES.get_or_init(|| {
+            sets::builtin().map_err(|e| e.to_string())?;
+            let data = builtin().map_err(|e| e.to_string())?;
+            Ok(Languages::new(language_list::all(&language_list::Changes::default(), &data)))
+        });
+        built.clone().map_err(EngineError::Internal)
+    }
+}
+
+/// A session's list of languages, kept until the user changes it.
+#[derive(Default)]
+pub(crate) struct KnownLanguages {
+    /// What the settings held when the list was made, and the list.
+    kept: Mutex<Option<(serde_json::Value, Languages)>>,
+}
+
+/// The built-in language sets (grouped by script), as the sidebar takes them.
+pub fn language_sets() -> Result<Arc<Vec<LanguageSet>>> {
+    Languages::built_in().map(|l| l.sets)
 }
 
 /// The files that are UTF-8 text, as (name, text); the others are reported.
@@ -317,9 +335,43 @@ impl Session {
         self.user_glyph_data.merged.clone().map_or_else(builtin, Ok)
     }
 
-    /// The built-in language sets the Languages section lists and its badges count.
+    /// The list of languages with the user's changes, the same `Arc` until those change.
+    fn known_languages(&self) -> Result<Languages> {
+        let stored = self.settings().get(Reserved::Languages.id()).unwrap_or_default();
+        if stored.is_null() {
+            return Languages::built_in();
+        }
+        let mut kept = self.languages.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((of, languages)) = kept.as_ref()
+            && *of == stored
+        {
+            return Ok(languages.clone());
+        }
+        // Damaged built-in data is an error here too, not an empty list.
+        Languages::built_in()?;
+        let data = self.glyph_data_without_document()?;
+        let languages = Languages::new(language_list::all(&language_list::changes(self.settings()), &data));
+        *kept = Some((stored, languages.clone()));
+        Ok(languages)
+    }
+
+    /// The languages every place lists: those built in, with the user's corrections, and the user's own, by script,
+    /// then name.
+    pub fn languages(&self) -> Result<Arc<Vec<Entry>>> {
+        self.known_languages().map(|l| l.entries)
+    }
+
+    /// What the active document's font has of each of [`Session::languages`]: the language it has the largest share
+    /// of first, then by name.
+    pub fn language_coverage(&self) -> Result<Vec<Coverage>> {
+        let languages = self.languages()?;
+        let has: HashSet<u32> = self.font()?.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();
+        Ok(language_list::coverage(&languages, &has))
+    }
+
+    /// [`Session::languages`] as the sidebar's Languages section lists them and its badges count them.
     pub fn language_sets(&self) -> Result<Arc<Vec<LanguageSet>>> {
-        language_sets()
+        self.known_languages().map(|l| l.sets)
     }
 
     /// The language sets named through the active document's glyph data, for the sidebar's

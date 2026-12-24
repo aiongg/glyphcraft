@@ -131,6 +131,7 @@ mod kerning_groups;
 mod kerning_maintain;
 mod kerning_views;
 mod kerning_window;
+mod language_list;
 mod layer;
 mod layers;
 pub mod layers_menu;
@@ -197,6 +198,8 @@ mod tokens;
 pub mod transform;
 mod transform_metrics;
 mod vertical_metrics;
+mod weight_kinks;
+mod weight_stems;
 mod widths;
 mod word_lists;
 pub(crate) use widths::color_layers_follow_master;
@@ -617,6 +620,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     edit_view_text::specs,
     sample_strings::specs,
     word_lists::specs,
+    language_list::specs,
     space_center::specs,
     custom_params::specs,
     custom_params_effective::specs,
@@ -669,6 +673,8 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     hoi_describe::specs,
     glyph_sources::specs,
     glyph_sources_query::specs,
+    weight_stems::specs,
+    weight_kinks::specs,
     instance_masters::specs,
     variation_tools::specs,
     compare::specs,

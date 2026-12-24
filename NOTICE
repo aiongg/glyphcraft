@@ -26,13 +26,17 @@ The licence text of each bundled third-party file sits next to it, and the file 
     (crates/glyphdata/src/blocks.rs). Unicode License v3,
     Copyright (c) 1991-2026 Unicode, Inc. (LICENSE-Unicode.txt).
 
-  crates/glyphdata/data/sets.bin, the built-in language and glyph-set data, is compiled from two
+  crates/glyphdata/data/sets.bin, the built-in language and glyph-set data, is compiled from three
   sources (pinned in xtask/glyphsets.toml); the licence texts are in the same folder:
 
   - The Unicode Common Locale Data Repository (https://github.com/unicode-org/cldr), release
-    release-48-2 (commit 11299982335beb974c1c63c45265184e759c0f41): the main exemplar characters
-    and strings of common/main/*.xml and the English display names of common/main/en.xml. Unicode License
-    v3, Copyright (c) 2004-2026 Unicode, Inc. (LICENSE-CLDR.txt).
+    release-48-2 (commit 11299982335beb974c1c63c45265184e759c0f41): the exemplar characters and
+    strings of common/main/*.xml and exemplars/main/*.xml and the display names of common/main/*.xml.
+    Unicode License v3, Copyright (c) 2004-2026 Unicode, Inc. (LICENSE-CLDR.txt). Its copy of
+    IANA's language subtag registry (CC0-1.0) gives the English names CLDR lacks.
+  - The Google Fonts language data (https://github.com/googlefonts/lang),
+    Lib/gflanguages/data/languages at commit 732e9ed80b578ff86b2b90fa87b2cb389624bd31: the letters
+    of the entries listed in xtask/glyphsets.toml. Apache License 2.0 (LICENSE-gflanguages.txt).
   - The Google Fonts glyph sets (https://github.com/googlefonts/glyphsets), data/results/glyphs
     at commit 432104e3ecb119c44b3cc29d7209d7b54bf41017. Apache License 2.0
     (LICENSE-glyphsets.txt). Their characters come from gflanguages

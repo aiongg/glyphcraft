@@ -18,7 +18,10 @@ fn the_schema_places_every_preference_on_the_screen() {
     let schema = run(&mut s, "settings.schema", json!({}));
     let sections = schema["sections"].as_array().unwrap();
     let ids: Vec<&str> = sections.iter().filter_map(|x| x["id"].as_str()).collect();
-    assert_eq!(ids, ["updates", "userSettings", "appearance", "editing", "export", "sampleStrings", "wordLists", "sharing", "addons", "shortcuts"]);
+    assert_eq!(
+        ids,
+        ["updates", "userSettings", "appearance", "editing", "export", "sampleStrings", "languages", "wordLists", "sharing", "addons", "shortcuts"]
+    );
     assert_eq!(sections[0]["built"], false);
     assert!(sections[0]["reason"].as_str().is_some_and(|r| !r.is_empty()));
     let settings = schema["settings"].as_array().unwrap();

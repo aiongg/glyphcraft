@@ -355,7 +355,7 @@ fn orders_may_differ(_: &Font, _: &Font) -> bool {
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+    #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
     use super::*;
     use glyphcraft_model::Family;
     use glyphcraft_model::plist::{Str, Value as Plist};
