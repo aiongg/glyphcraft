@@ -684,10 +684,10 @@ fn work_that_does_not_fit_is_said_once() {
 fn enter_in_a_field_ends_the_typing_and_the_next_one_is_the_places() {
     let mut t = started();
     let place = |t: &mut TestApp| t.ok("ui.inspect", json!({}))["places"]["first"]["place"].clone();
-    go(&mut t, json!({"place": "change", "ready": "ending", "names": ["n", "o"]}));
-    enter(&mut t, "Name ending", "ss01");
-    assert_eq!(place(&mut t), json!("change"));
-    key(&mut t, "Enter", json!({}));
+    go(&mut t, json!({"place": "weights", "glyph": "n"}));
+    enter(&mut t, "Width Bold", "520");
+    assert_eq!(place(&mut t), json!("weights"));
+    key(&mut t, "D", json!({}));
     t.frames(3);
     assert_eq!(place(&mut t), json!("edit"));
 }
@@ -719,7 +719,6 @@ fn every_place_that_leads_to_drawing_opens_the_letter_in_edit_and_escape_leads_b
         ("weights", json!({"glyph": "o", "view": "letter"}), Asks::Key("D"), "o"),
         ("weights", json!({"glyph": "h", "view": "word"}), Asks::Key("D"), "h"),
         ("weights", json!({"glyph": "o", "view": "styles"}), Asks::Key("D"), "o"),
-        ("change", json!({"glyph": "n", "ready": "sides", "names": ["n", "o"]}), Asks::Key("Enter"), "n"),
         ("marks", json!({"glyph": "acutecomb", "page": "marks"}), Asks::Key("Enter"), "acutecomb"),
         // The anchor of a base glyph: the glyph under the marks.
         ("marks", json!({"glyph": "n", "spot": "top"}), Asks::Key("Enter"), "n"),

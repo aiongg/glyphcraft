@@ -1834,6 +1834,7 @@ impl Place for Edit {
     fn middle(&mut self, ui: &mut Ui, paper: &Response, cx: &mut PlaceCx<'_>) {
         self.late = false;
         self.begin(cx);
+        self.panels.batch.batch.tend(ui, cx);
         self.canvas.eye.paper = ui.max_rect();
         self.canvas.edge = if cx.old_window().view.display.rulers { rulers::band() } else { 0.0 };
         self.canvas.paper = Some(paper.id);
@@ -2117,6 +2118,10 @@ impl Place for Edit {
             self.lacks.answer(out, cx);
             return;
         }
+        if tag == super::change::TAG {
+            self.panels.batch.batch.answer(out, cx);
+            return;
+        }
         if tag == layers::TAG {
             self.canvas.layers.answer(out, cx);
             return;
@@ -2166,6 +2171,7 @@ impl Place for Edit {
         work.push(("edit.own", self.text_panel.own()));
         work.extend(self.canvas.layers.save().get_mut("behind").map(|behind| ("edit.behind", behind.take())));
         work.extend(self.preview.work());
+        work.push(self.panels.batch.work());
         work
     }
 
@@ -2177,6 +2183,7 @@ impl Place for Edit {
             "edit.behind" => self.canvas.layers.restore(&json!({ "behind": value })),
             "edit.preview" => self.preview.take_words(value),
             "edit.previewWeight" => self.preview.take_weight(value),
+            panels::batch::WORK => self.panels.batch.batch.take_kept(value),
             _ => self.tools.iter_mut().for_each(|tool| tool.take_work(part, value)),
         }
     }

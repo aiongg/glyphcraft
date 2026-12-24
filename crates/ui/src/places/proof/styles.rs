@@ -48,6 +48,12 @@ pub fn in_row(doc: &Doc, style: &Weight) -> Option<usize> {
     doc.weights.iter().position(|w| w.drawn == style.drawn && same(&w.location, &style.location))
 }
 
+/// The place of the held style among `all`.
+pub fn held(doc: &Doc, all: &All, weight: usize) -> Option<usize> {
+    let held = doc.weights.get(weight)?;
+    all.list.iter().position(|style| style.drawn == held.drawn && same(&style.location, &held.location))
+}
+
 fn read(doc: &Doc, space: Option<&Designspace>) -> All {
     // Without axes the drawings are the styles.
     if doc.font.axes.is_empty() {
