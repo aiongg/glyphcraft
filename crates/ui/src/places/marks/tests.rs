@@ -359,6 +359,8 @@ fn a_letter_moved_as_far_as_it_goes_keeps_a_part_on_the_paper() {
     let gone = found(&mut t, "Height 500").map(|r| r.min.x);
     // The number stands beside the right side of the letter.
     assert!(gone.is_some_and(|x| x > paper.left() && x < usual.min.x - 200.0), "{gone:?} on {paper:?}");
+}
+
 /// A font opens on letters that take marks, and a mark of one script is not offered on the letters of another.
 #[test]
 fn the_sheet_opens_on_a_script_that_has_marks() {
