@@ -268,7 +268,7 @@ impl Edit {
         if dropped {
             let to = if to > at { to - 1 } else { to };
             let by = isize::try_from(to).ok()? - isize::try_from(at).ok()?;
-            return Some(Act::Move(block.text, by)).filter(|_| by != 0);
+            return (by != 0).then_some(Act::Move(block.text, by));
         }
         let edge = blocks.get(to).map(|other| other.top).or_else(|| blocks.last().map(|last| last.bottom))?;
         ui.painter().hline(desk.x_range(), self.canvas.eye.to_screen((0.0, edge).into()).y, Stroke::new(2.0, look.hold));
@@ -305,7 +305,7 @@ impl Edit {
         let new = ((from + f64::from(response.total_drag_delta()?.y) / whole) * 100.0 / LEAD_STEP).round() * LEAD_STEP;
         // A press alone leaves a line spacing between two steps as it is.
         let moved = response.total_drag_delta()?.y != 0.0;
-        Some(Act::Number(id, Part::Lead, new)).filter(|_| moved && new.is_finite())
+        (moved && new.is_finite()).then_some(Act::Number(id, Part::Lead, new))
     }
 
     /// Add Line, under the last line.

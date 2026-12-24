@@ -257,8 +257,7 @@ fn an_old_panel_opens_as_the_one_that_took_its_place() {
 /// An arrangement kept before the column of icons gives way to the one Edit begins with.
 #[test]
 fn an_arrangement_without_a_version_leads_to_the_default() {
-    let mut dock = Dock::default();
-    dock.weights = false;
+    let dock = Dock { weights: false, ..Dock::default() };
     let mut kept = dock.stored().unwrap();
     kept.as_object_mut().unwrap().remove("version");
     let mut taken = Dock::default();

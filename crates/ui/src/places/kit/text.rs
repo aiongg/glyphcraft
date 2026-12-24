@@ -40,10 +40,29 @@ pub fn say_on(painter: &Painter, at: Pos2, anchor: Align2, text: &str, font: Fon
     rect
 }
 
-/// Writes `text` from `at` (the middle of its left end), cut with … where it is wider than `width`.
+/// Writes `text` from `at` (the middle of its left end), cut with … where it is wider than `width`. One that is cut stands
+/// whole at the pointer.
 pub fn lay_line(ui: &Ui, at: Pos2, text: &str, font: FontId, colour: Color32, width: f32) {
     let galley = lay_in(ui.painter(), text, font, colour, width);
+    let rect = Align2::LEFT_CENTER.anchor_size(at, galley.size());
+    tell_cut(ui, rect, &galley, text);
+    ui.painter().galley(rect.min, galley, colour);
+}
+
+/// [`lay_line`] in a control whose own tooltip tells what is cut. Gives whether it is.
+pub fn write_line(ui: &Ui, at: Pos2, text: &str, font: FontId, colour: Color32, width: f32) -> bool {
+    let galley = lay_in(ui.painter(), text, font, colour, width);
+    let cut = galley.elided;
     ui.painter().galley(Align2::LEFT_CENTER.anchor_size(at, galley.size()).min, galley, colour);
+    cut
+}
+
+/// Says `whole` at the pointer over `rect`, where `galley`, which stands there, is cut. For a name that is laid out by hand:
+/// no name is cut without it, or two things that begin alike can't be told apart.
+pub fn tell_cut(ui: &Ui, rect: Rect, galley: &Galley, whole: &str) {
+    if galley.elided {
+        super::controls::tip(ui, ("cut", rect.left().to_bits(), rect.top().to_bits()), rect, whole);
+    }
 }
 
 /// A number as the window writes it: whole when it is whole, one decimal otherwise, a real minus sign.

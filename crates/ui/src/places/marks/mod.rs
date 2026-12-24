@@ -166,6 +166,7 @@ struct Asked {
 
 type Groups = Rc<Vec<(Head, Vec<Cell>)>>;
 type Bases = Rc<Vec<(Head, Vec<Arc<str>>)>>;
+type Counts = (Vec<f64>, HashMap<Arc<str>, usize>);
 
 /// The state of one instance of Marks.
 pub struct Marks {
@@ -193,7 +194,7 @@ pub struct Marks {
     cells: Option<(Asked, Groups)>,
     bases: Option<Bases>,
     /// How many cells of each mark lack the anchor, at a place on the axes.
-    counts: Option<(Vec<f64>, HashMap<Arc<str>, usize>)>,
+    counts: Option<Counts>,
     drawn: Vec<page::Drawn>,
     drag: Option<page::Drag>,
     adding: Option<Adding>,

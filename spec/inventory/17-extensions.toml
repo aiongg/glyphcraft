@@ -689,7 +689,7 @@ summary = "Reads a `.fcmacro` file into the Macro Panel's editor in place of its
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "GlyphCraft (M13.74): the file is read as `script.run` reads one (format, version and limits); its title, description, arguments and required modules are kept for Run and Save. Over the control channel the path is required. `path` is a file read."
+notes = "GlyphCraft (M13.74): the file is read as `script.run` reads one (format, version and limits); its title, description, arguments and required modules are kept for Run and Save. A text in the editor that no file has is put aside (`crates/ui/src/app/script_texts.rs`), and the panel Scripts lists it; at most 99 wait, and with one more Open refuses. Over the control channel the path is required. `path` is a file read."
 guesses = [
   "Open replaces the editor's text rather than adding to it or opening a second tab; the reference's panel with several scripts would settle it.",
 ]

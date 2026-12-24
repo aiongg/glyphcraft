@@ -461,7 +461,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Open Macro…",
         &[],
         None,
-        "{path?: path} read a .fcmacro file into the Macro Panel's editor in place of its text, one step per line; its title, description, arguments and required modules are kept for running and saving. Without path the window asks for the file",
+        "{path?: path} read a .fcmacro file into the Macro Panel's editor in place of its text, one step per line; a text no file has is put aside, and the panel Scripts lists it; its title, description, arguments and required modules are kept for running and saving. Without path the window asks for the file",
     ),
     window(
         "macroPanel.save",

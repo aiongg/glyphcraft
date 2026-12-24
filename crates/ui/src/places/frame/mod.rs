@@ -246,6 +246,8 @@ pub struct Places {
     pub store: Rc<Store>,
     pub ink: Ink,
     pub search: search::Search,
+    /// The window of New Glyph while it is open.
+    pub new_glyph: Option<crate::places::glyphs::new::NewGlyph>,
     /// Today's panels that stand over the window.
     pub panels: panels::Floating,
     /// The window of Font Info.
@@ -314,6 +316,7 @@ impl Places {
             store: Rc::default(),
             ink: Ink::default(),
             search: Default::default(),
+            new_glyph: None,
             panels: Default::default(),
             info: Default::default(),
             dock: Dock::default(),
@@ -367,6 +370,11 @@ impl Places {
     fn note_work(&self) {
         let given = self.given_work();
         self.kept.borrow_mut().follow(given);
+    }
+
+    /// Keeps the texts of the panel Scripts, which the whole window has in common (`app::script_texts`).
+    pub fn keep_scripts(&self, texts: Value) {
+        self.kept.borrow_mut().work.keep(work::SCRIPTS, texts);
     }
 
     /// Whether [`Places::too_large`] has something to say.
@@ -599,6 +607,18 @@ impl Places {
     }
 
     /// Shows `place` in a slot, at a thing.
+    /// Shows the glyph that New Glyph made or found: in Edit in a line of its own, else chosen in Glyphs.
+    pub fn show_new(&mut self, app: &mut GlyphCraftApp, name: &Arc<str>) {
+        self.read(app);
+        let second = self.on_second && self.second.is_some();
+        let edit = super::edit::DEF.id;
+        if super::PLACES.get(self.active().place).is_some_and(|def| def.id == edit) {
+            self.go(app, second, edit, &serde_json::json!({ "glyph": &**name, "line": super::edit::NEW_LINE }));
+        } else {
+            self.go(app, second, super::glyphs::DEF.id, &serde_json::json!({ "glyph": &**name }));
+        }
+    }
+
     pub fn go(&mut self, app: &mut GlyphCraftApp, second: bool, place: &'static str, at: &Value) {
         if self.doc.is_none() {
             // Everything but Start waits for a font.
@@ -637,8 +657,8 @@ impl Places {
     }
 
     /// Says something for a moment.
-    pub fn say(&mut self, now: f64, words: String) {
-        self.said = Some(said::Said::passing(words, now));
+    pub fn say(&mut self, app: &GlyphCraftApp, now: f64, words: String) {
+        self.tell(app, said::Said::passing(words, now));
     }
 
     /// Commits the change a place has open, before something else touches the font.
@@ -678,7 +698,11 @@ impl Places {
             None => words,
         };
         let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
-        self.said = (!words.is_empty()).then(|| said::Said::status(&app.status, words, failed, now));
+        if words.is_empty() {
+            self.said = None;
+        } else {
+            self.tell(app, said::Said::status(&app.status, words, failed, now));
+        }
     }
 
     /// Hands the replies that came to the places that asked for them.
@@ -687,7 +711,7 @@ impl Places {
             if let Some(gone) = question.gone {
                 if out.is_ok() {
                     let words = gone.told(&Env::of(ui).words::<GoneWords>());
-                    self.said = Some(said::Said::undoable(words, said::step_of(app), ui.input(|i| i.time)));
+                    self.tell(app, said::Said::undoable(words, said::step_of(app), ui.input(|i| i.time)));
                 }
                 continue;
             }
@@ -817,15 +841,15 @@ impl Places {
                 Ask::Stand(location) => self.stand(app, second, &location),
                 Ask::Say(words) => {
                     let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
-                    self.say(now, words);
+                    self.say(app, now, words);
                 }
                 Ask::SayUndo(words) => {
                     let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
-                    self.said = Some(said::Said::undoable(words, said::step_of(app), now));
+                    self.tell(app, said::Said::undoable(words, said::step_of(app), now));
                 }
                 Ask::SayOpen(words, letters) => {
                     let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
-                    self.said = Some(said::Said::opening(words, letters, now));
+                    self.tell(app, said::Said::opening(words, letters, now));
                 }
                 Ask::Fire(command) => fire(self, app, command),
                 Ask::Fold { section, folded } => self.window.fold(place, section, folded),
@@ -965,10 +989,10 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
         places.deliver(app, ui);
     }
     if let Some(words) = repaired {
-        places.say(ui.input(|i| i.time), words);
+        places.say(app, ui.input(|i| i.time), words);
     }
     if let Some(words) = places.too_large(ui) {
-        places.say(ui.input(|i| i.time), words);
+        places.say(app, ui.input(|i| i.time), words);
     }
     places.ink.begin();
     let searching = places.search.open;
@@ -982,7 +1006,7 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     };
     if used::begin(ui.ctx(), now) {
         let words = Env::of(ui).words::<FrameWords>();
-        places.say(ui.input(|i| i.time), words.nothing_to_delete.as_str().to_string());
+        places.say(app, ui.input(|i| i.time), words.nothing_to_delete.as_str().to_string());
     }
     edit_frame::begin(&mut places, app);
     app.places = Some(places);
@@ -1080,6 +1104,7 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         }
     }
     search::show(ui, places, app);
+    crate::places::glyphs::new::show(ui, places, app);
     let above = said::show(ui, whole.with_max_y(row.top()), places, app);
     crate::shell::disk_watch::show(ui, whole, above, app);
 }
@@ -1160,13 +1185,32 @@ fn gives_back(ctx: &egui::Context, places: &Places) {
     }
 }
 
+/// A key or a text that nothing took.
+struct Came {
+    event: Event,
+    /// Whether Delete goes on to what was used last from the window it came in.
+    reaches: bool,
+    /// As in [`Press::handed`].
+    handed: bool,
+}
+
+/// Whether a text without a key goes to the place. A control that has the keyboard, such as an open menu, may have read it;
+/// for a caret on the canvas it is left over all the same, as the letters with their keys are.
+fn is_for_place(ctx: &egui::Context, places: &Places) -> bool {
+    let slot = places.active();
+    let caret = || slot.made.get(slot.place).is_some_and(|made| made.takes_text());
+    let covered = || used::menu_open(ctx) || (places.info.open && places.info.front);
+    focus::document_focused(ctx) || !focus::has_any(ctx) || (caret() && !covered())
+}
+
 /// The keys that nothing took: the place's first, then the window's.
 fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let ctx = ui.ctx().clone();
-    // What came in the windows of floating panels and nothing there took is for the window too, and the key of the search
-    // from every window one works beside.
+    // What came in the windows of floating panels and nothing there took is for the window too, and the keys of the search
+    // and of Undo and Redo from every window one works beside.
     let mut floating = std::mem::take(&mut places.dock.keys);
     floating.extend(crate::dialogs::windows::passed_on(&ctx).into_iter().map(|event| (event, false)));
+    let floating = floating.into_iter().map(|(event, reaches)| Came { event, reaches, handed: true });
     if places.search.open || crate::dialogs::windows::modal_open(&ctx) {
         return;
     }
@@ -1260,13 +1304,16 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         return;
     }
     // The menus' own undo is off until there is a step; a change still open, and what a place takes back itself, goes all
-    // the same.
-    let open = app.session.interaction().is_some() || places.undoes();
-    if press.mods.command && press.key == Key::Z && !press.mods.shift && !press.mods.alt && open {
+    // the same. A step of the font comes here when a window beside the font has the keyboard: craft keeps the app's
+    // commands from a button or a list there.
+    let refused = |id: &str, can: fn(&Doc) -> bool| places.doc.as_ref().is_some_and(|doc| can(doc)) && app.catalog.custom().get(id).is_none();
+    let undoes = app.session.interaction().is_some() || places.undoes() || refused("edit.undo", |doc| doc.can_undo);
+    let redoes = places.redoes() || refused("edit.redo", |doc| doc.can_redo);
+    if press.mods.command && press.key == Key::Z && !press.mods.shift && !press.mods.alt && undoes {
         fire(places, app, CommandRef::new("edit.undo"));
         return;
     }
-    if press.mods.command && press.key == Key::Z && press.mods.shift && !press.mods.alt && places.redoes() {
+    if press.mods.command && press.key == Key::Z && press.mods.shift && !press.mods.alt && redoes {
         fire(places, app, CommandRef::new("edit.redo"));
         return;
     }
@@ -1444,12 +1491,12 @@ pub fn view(app: &mut GlyphCraftApp, what: Move) -> bool {
 /// The key `places` of `ui.inspect`, while the window with places shows.
 pub fn inspect(app: &GlyphCraftApp, state: &mut serde_json::Map<String, Value>) {
     if let Some(places) = &app.places {
-        state.insert("places".into(), describe(places));
+        state.insert("places".into(), describe(places, app));
     }
 }
 
 /// What `ui.inspect` reports of the window: what stands where, and how long its passes took.
-fn describe(places: &Places) -> Value {
+fn describe(places: &Places, app: &GlyphCraftApp) -> Value {
     let slot = |slot: &Slot| json!({ "place": slot.place, "glyph": &*slot.focus.glyph, "weight": slot.focus.weight });
     let mut times: Vec<f32> = places.times.iter().copied().collect();
     times.sort_by(f32::total_cmp);
@@ -1460,7 +1507,7 @@ fn describe(places: &Places) -> Value {
         "second": places.second.as_ref().map(slot),
         "window": places.arrangement_and_work().write(),
         "setups": places.setups.named.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
-        "said": places.said.as_ref().map(|said| &said.words),
+        "said": places.said_words(app),
         "passes": { "count": times.len(), "medianMs": part(0.5), "p95Ms": part(0.95), "maxMs": times.last(), "newestMs": places.times.iter().rev().take(NEWEST).collect::<Vec<_>>() },
     })
 }

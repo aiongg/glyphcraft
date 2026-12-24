@@ -151,6 +151,24 @@ pub(crate) fn hex(codes: &[u32]) -> String {
     codes.iter().map(|code| format!("{code:04X}")).collect::<Vec<String>>().join(" ")
 }
 
+/// Whether `code` only repeats a character another code stands for: a radical, a compatibility ideograph, a
+/// presentation form.
+fn is_variant(code: u32) -> bool {
+    matches!(code, 0x2E80..=0x2FDF | 0xF900..=0xFAFF | 0xFB50..=0xFDFF | 0xFE30..=0xFE4F | 0xFE70..=0xFEFE | 0x2F800..=0x2FA1F)
+}
+
+/// The codes of a glyph as they are shown: the ordinary characters first. The font keeps its own order.
+pub(crate) fn shown_codes(codes: &[u32]) -> Vec<u32> {
+    let mut out = codes.to_vec();
+    out.sort_by_key(|code| is_variant(*code));
+    out
+}
+
+/// The code that stands for a glyph where there is room for one.
+pub(crate) fn shown_code(codes: &[u32]) -> Option<u32> {
+    codes.iter().copied().find(|code| !is_variant(*code)).or_else(|| codes.first().copied())
+}
+
 /// The form of one glyph, with components or without.
 #[derive(Default)]
 pub(super) struct OneGlyph {
@@ -177,7 +195,7 @@ impl OneGlyph {
         let to = self.begun.begin(ui, &names);
 
         let (view, ink) = (cx.view.clone(), cx.ink);
-        let code = match glyph.unicodes.as_slice() {
+        let code = match shown_codes(&glyph.unicodes).as_slice() {
             [] => String::new(),
             [one] => format!("U+{one:04X}"),
             [first, more @ ..] => format!("U+{first:04X} +{}", more.len()),
@@ -206,5 +224,17 @@ impl OneGlyph {
         if let Some(way) = way {
             way.go(of.canvas.as_deref_mut(), cx);
         }
+    }
+}
+
+#[cfg(test)]
+mod shown_tests {
+    use super::{shown_code, shown_codes};
+
+    #[test]
+    fn the_ordinary_character_is_shown_first() {
+        assert_eq!(shown_codes(&[0x2FD3, 0x9F8D]), [0x9F8D, 0x2FD3]);
+        assert_eq!(shown_code(&[0xF9C4]), Some(0xF9C4), "one that has no other");
+        assert_eq!(shown_code(&[0xF900, 0x8C48, 0x20]), Some(0x8C48));
     }
 }

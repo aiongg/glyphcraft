@@ -9,6 +9,7 @@
 //! - The edited glyph's image is drawn behind the metric lines and the outline, at its opacity (`alpha`, 50 % when the
 //!   file states none), cropped to its crop. While the background is edited, the background's image is drawn over the
 //!   foreground's. Images show while View › Show Image is on, and always on a side with no paths and no components.
+//!   The eyes of the panel Layers hide them in every case ([`hide`]).
 //!   Text mode draws none.
 //! - An iColor or svg layer's image is the layer's colour drawing (`canvas::color`), not drawn here.
 //! - A file that is missing or cannot be read is drawn as the missing-image marker: a square with a cross at the
@@ -121,6 +122,8 @@ struct Dragging {
 #[derive(Default)]
 pub struct Images {
     pub files: ImageFiles,
+    /// The edited glyph's images are hidden, whatever Show Image says ([`hide`]).
+    hidden: bool,
     drag: Option<Dragging>,
     /// What the Font View cell images were last worked out from (`cells`).
     cells_seen: Option<cells::CellsKey>,
@@ -181,7 +184,7 @@ pub fn current(app: &GlyphCraftApp) -> Option<(Target, ImageGeom, bool)> {
     let image = side_image(layer, target.side)?;
     let size = image.path.as_deref().and_then(|p| app.images.files.peek(p)).and_then(Loaded::size).map(|[w, h]| (f64::from(w), f64::from(h)));
     let geom = ImageGeom::new(image, size);
-    let on = shown(app.view.display.image, layer, target.side);
+    let on = !app.images.hidden && shown(app.view.display.image, layer, target.side);
     Some((target, geom, on))
 }
 
@@ -220,6 +223,14 @@ pub fn refresh(app: &mut GlyphCraftApp) {
     }
 }
 
+/// Hides the edited glyph's images or shows them again, for the eyes of the panel Layers. A hidden image takes no press.
+pub fn hide(app: &mut GlyphCraftApp, on: bool) {
+    if app.images.hidden != on {
+        app.images.hidden = on;
+        refresh(app);
+    }
+}
+
 /// When the window gets the focus back, image files are read again: they may have changed on disk.
 pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
@@ -231,6 +242,9 @@ fn painted(app: &mut GlyphCraftApp) -> ImagePaint {
     let Some(target) = (!crate::canvas::text::text_mode(&app.view)).then(|| tools::target(&app.session, &app.view)).flatten() else {
         return ImagePaint::default();
     };
+    if app.images.hidden {
+        return ImagePaint::default();
+    }
     let assets = app.session.assets();
     let Ok(font) = app.session.font() else { return ImagePaint::default() };
     let Some(layer) = tools::active_layer(font, &app.view) else { return ImagePaint::default() };
