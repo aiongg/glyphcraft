@@ -253,12 +253,13 @@ follow the handbook.
   `Alt` back on the node (a zero-length outgoing handle) keeps only the incoming handle. `Cmd`
   keeps the direction the outgoing handle had when it went down. `Space` moves the node and both
   handles.
-- **Clicks on objects.** A click on a segment places the node on the segment and leaves the clicked
-  path alone (question 3). A click on an open end continues that path; while drawing, it joins the
+- **Clicks on objects.** A click on a segment adds a node to its path there, without changing the
+  shape; in the window with places every weight gets it. While a path is being drawn, the click
+  places its next node on the segment and leaves the clicked path alone (question 3). A click on an open end continues that path; while drawing, it joins the
   two paths. A click on a node of a path, while not drawing, opens a closed path there or splits
   an open one (`path.deleteAndBreak` on the segment ending there, then the segment added back
   and joined, so the outline does not change). `Shift`+click on a segment inserts at an extremum
-  or inflection even while drawing, and does nothing when the segment has neither.
+  or inflection even while drawing; a segment that has neither takes a plain click.
 - **Closing on the start node by a drag** shapes the start node's handles as a drag shapes a new
   node's: the closing segment's handle mirrors the pointer, the start node's existing outgoing
   handle follows it.
@@ -1013,8 +1014,8 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
 3. **Draw tool on a segment** without Shift: does a plain click insert a node? What does a click
    on an open path's end do (continue the path)? How is an unfinished path ended?
    **Answered for M3 (our decision, 2026-10-09):** a click on an open end node continues that path;
-   `Escape` or another tool ends the path. A plain click on a segment places the new node on the
-   segment (the handbook's "click adds a node") and leaves the clicked path alone. A tutorial video
+   `Escape` or another tool ends the path. A plain click on a segment adds a node to the clicked
+   path there; while a path is being drawn it places that path's next node on the segment. A tutorial video
    showing it would confirm or correct this.
    **Video evidence (Glyphs 3):** "Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3
    and Type Design" (https://www.youtube.com/watch?v=VGe96Qjlvvc) shows at 22:56–23:04 that a
