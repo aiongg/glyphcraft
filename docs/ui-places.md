@@ -61,7 +61,7 @@ spacing. At the left are a search over every field and the pages; a sign stands 
 
 ## Build a place
 
-1. Work in `places/<id>/`. Every place of the first cut has that folder with a quiet page: replace what is in it.
+1. Work in `places/<id>/`. `change/` and `compare/` are no places: they hold what the panels Batch Edit and Compare run.
 2. `pub const DEF: PlaceDef` says its id, title, plain key, group in the bar, and which fonts show it.
 3. Implement `Place` (`places/mod.rs` documents each method). Only `middle` is required:
 
