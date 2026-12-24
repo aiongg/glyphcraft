@@ -286,8 +286,8 @@ mod tests {
                 let code = text.split("\nmod tests {").next().unwrap_or_default();
                 for (n, line) in code.lines().enumerate().filter(|(_, line)| !line.trim_start().starts_with("//")) {
                     let named = NAMED.iter().any(|name| line.contains(&format!("Color32::{name}")));
-                    // `"#1a2b3c"`; a comment of feature code, `"# …"`, has a space there.
-                    let written = line.split("\"#").skip(1).any(|rest| !rest.starts_with(' '));
+                    // `"#1a2b3c"`; a comment of feature code, `"# …"`, and a number, `"#{index}"`, have no digit there.
+                    let written = line.split("\"#").skip(1).any(|rest| rest.starts_with(|c: char| c.is_ascii_hexdigit()));
                     if named || written || MAKERS.iter().any(|maker| line.contains(maker)) {
                         found.push(format!("{}:{}: {}", path.display(), n + 1, line.trim()));
                     }

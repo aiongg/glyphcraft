@@ -976,6 +976,7 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
             lent(app, |places, app| body(ui, places, app));
             lent(app, |places, app| panels::show(ui, places, app));
             lent(app, |places, app| info::window::show(ui, places, app));
+            lent(app, |places, app| after(ui, places, app));
             crate::shell::command_palette::show(ui, cx, app);
             crate::shell::context_menu::show(ui, cx, app);
             crate::canvas::text::edit::shell_pass(ui, cx, app);
@@ -1046,6 +1047,13 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     search::show(ui, places, app);
     let above = said::show(ui, whole.with_max_y(row.top()), places, app);
     crate::shell::disk_watch::show(ui, whole, above, app);
+}
+
+/// Tells the places that every field was drawn.
+fn after(ui: &Ui, places: &mut Places, app: &mut GlyphCraftApp) {
+    for second in [false, true] {
+        places.with(app, second, |made, cx| made.after(ui, cx));
+    }
 }
 
 /// The room of the two places.

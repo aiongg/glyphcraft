@@ -172,7 +172,7 @@ impl Layers {
                 edit_sketch(cx, true);
             }
             Key::Picture => cx.old_window().tools.image = true,
-            Key::Behind(_) | Key::Group(_) | Key::Colors | Key::Background => {}
+            Key::Behind(_) | Key::Group(_) | Key::Colors | Key::Background => select(cx, Selection::new()),
         }
     }
 

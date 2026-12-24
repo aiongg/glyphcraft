@@ -5,11 +5,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_interp::kern_groups::own_kern_groups;
+use glyphcraft_interp::kern_groups::{KernGroups, own_kern_groups};
 use glyphcraft_model::{Font, Kerning, MasterKerning};
 use glyphcraft_spacing::kerning::group_edits::{self, Join, Regrouping};
 use glyphcraft_spacing::kerning::{
-    Direction, GroupSide, MAX_REGROUPED_PAIRS, Position, Side, check_group_name, facing, group_exists, group_list, members,
+    Direction, GroupSide, MAX_REGROUPED_PAIRS, Position, Side, SideGroups, check_group_name, facing, group_exists, group_list, members,
 };
 use glyphcraft_spacing::metrics_source;
 use serde_json::{Value, json};
@@ -92,13 +92,20 @@ fn put(font: &mut Font, side: GroupSide, glyphs: &[String], group: Option<&str>)
 /// Gives every master's pairs in every direction that `side` faces to `edit`, with the groups that
 /// master read them with in `before` and reads them with now, and stores what it returns. The last
 /// argument tells whether the master shows these pairs: one that is linked to another does not.
+///
+/// Then the glyphs of the group `changed` get the pairs that keep their kerning in the instances between the masters
+/// too ([`group_edits::between_masters`]). Gives how many, in each master that shows them.
 fn each_table(
+    p: &Params,
     font: &mut Font,
     before: &Font,
     side: GroupSide,
+    changed: Option<&str>,
     mut edit: impl FnMut(Direction, &MasterKerning, Regrouping<'_>, bool) -> Result<MasterKerning>,
-) -> Result<()> {
+) -> Result<HashMap<(Direction, String), usize>> {
     let after = font.clone();
+    let shows = |master: &str| metrics_source(&after, master).is_some_and(|m| m.id == master);
+    let mut added = HashMap::new();
     let glyphs: Vec<&str> = after.glyphs.iter().map(|g| g.name.as_str()).collect();
     let mut kerning = Kerning::clone(&after.kerning);
     for direction in Direction::ALL {
@@ -109,14 +116,21 @@ fn each_table(
             let (was, now) = (own_kern_groups(before, &entry.master), own_kern_groups(&after, &entry.master));
             let (from, to) = (side_groups(before, was.as_ref(), direction), side_groups(&after, now.as_ref(), direction));
             let regrouping = Regrouping { direction, position, before: &from, after: &to, glyphs: &glyphs };
-            let shown = metrics_source(&after, &entry.master).is_some_and(|m| m.id == entry.master);
-            let edited = edit(direction, entry, regrouping, shown)?;
+            let edited = edit(direction, entry, regrouping, shows(&entry.master))?;
             *entry = edited;
         }
         table.0.retain(|m| !m.firsts.is_empty());
+        let Some(group) = changed else { continue };
+        crate::work::check()?;
+        let own: Vec<Option<KernGroups>> = table.0.iter().map(|m| own_kern_groups(&after, &m.master)).collect();
+        let own: Vec<Option<SideGroups<'_>>> = own.iter().map(|o| o.as_ref().map(|o| side_groups(&after, Some(o), direction))).collect();
+        let shared = side_groups(&after, None, direction);
+        let counts = group_edits::between_masters(table, &own, &shared, position, group).ok_or_else(|| too_many(p))?;
+        let counted = table.0.iter().zip(counts).filter(|(m, count)| *count > 0 && shows(&m.master));
+        added.extend(counted.map(|(m, count)| ((direction, m.master.clone()), count)));
     }
     font.kerning = Arc::new(kerning);
-    Ok(())
+    Ok(added)
 }
 
 fn delete_group(s: &mut Session, v: &Value) -> Result<Value> {
@@ -129,7 +143,8 @@ fn delete_group(s: &mut Session, v: &Value) -> Result<Value> {
         let glyphs: Vec<String> = members(font, side, group).into_iter().map(str::to_string).collect();
         put(font, side, &glyphs, None)?;
         let mut masters = Vec::new();
-        each_table(font, &before, side, |direction, entry, regrouping, shown| {
+        // Pairs of single glyphs on this side are found first in an instance as well, so none is missing between masters.
+        each_table(&p, font, &before, side, None, |direction, entry, regrouping, shown| {
             let d = group_edits::deleted(entry, regrouping, group, keep).ok_or_else(|| too_many(&p))?;
             if shown && (d.pairs > 0 || d.exceptions > 0) {
                 masters.push(json!({
@@ -213,8 +228,8 @@ fn join_groups(s: &mut Session, v: &Value) -> Result<Value> {
         put(font, side, &glyphs, Some(into))?;
         let mut rows: Vec<PartnerRow> = Vec::new();
         let mut at: HashMap<(Direction, Side), usize> = HashMap::new();
-        let mut exceptions = Vec::new();
-        each_table(font, &before, side, |direction, entry, regrouping, shown| {
+        let mut exceptions: Vec<(Direction, String, usize)> = Vec::new();
+        let between = each_table(&p, font, &before, side, Some(into), |direction, entry, regrouping, shown| {
             let takes_from = |partner: &Side| choices.get(&(direction, partner.clone())).copied().unwrap_or(from_by_default);
             let join = Join { into, from, takes_from: &takes_from, keep_others };
             let joined = group_edits::joined(entry, regrouping, &join).ok_or_else(|| too_many(&p))?;
@@ -229,12 +244,19 @@ fn join_groups(s: &mut Session, v: &Value) -> Result<Value> {
                         row.masters.push(json!({"master": entry.master, "into": value.into, "from": value.from, "value": value.value}));
                     }
                 }
-                if joined.exceptions > 0 {
-                    exceptions.push(json!({"master": entry.master, "direction": direction.name(), "count": joined.exceptions}));
-                }
+                exceptions.push((direction, entry.master.clone(), joined.exceptions));
             }
             Ok(joined.kerning)
         })?;
+        let exceptions: Vec<Value> = exceptions
+            .into_iter()
+            .map(|(direction, master, count)| {
+                let count = count + between.get(&(direction, master.clone())).copied().unwrap_or(0);
+                (direction, master, count)
+            })
+            .filter(|(.., count)| *count > 0)
+            .map(|(direction, master, count)| json!({"master": master, "direction": direction.name(), "count": count}))
+            .collect();
         let paired: HashSet<&Side> = rows.iter().map(|r| &r.partner).collect();
         if let Some((_, partner)) = choices.keys().find(|(_, partner)| !paired.contains(partner)) {
             return Err(p.bad(format!("`partners`: the two groups have no pair with `{}`", partner.command())));
@@ -291,14 +313,21 @@ fn new_group(s: &mut Session, v: &Value) -> Result<Value> {
         let emptied: Vec<String> =
             group_list(&before, side).into_iter().map(|(name, _)| name).filter(|name| !left.contains(name)).map(str::to_string).collect();
         drop(left);
-        let mut masters = Vec::new();
-        each_table(font, &before, side, |direction, entry, regrouping, shown| {
+        let mut masters: Vec<(Direction, String, usize, usize)> = Vec::new();
+        let between = each_table(&p, font, &before, side, Some(group.as_str()), |direction, entry, regrouping, shown| {
             let c = group_edits::copied(entry, regrouping, &group, pairs_of, &stay).ok_or_else(|| too_many(&p))?;
             if shown {
-                masters.push(json!({"master": entry.master, "direction": direction.name(), "pairs": c.pairs, "exceptions": c.exceptions}));
+                masters.push((direction, entry.master.clone(), c.pairs, c.exceptions));
             }
             Ok(c.kerning)
         })?;
+        let masters: Vec<Value> = masters
+            .into_iter()
+            .map(|(direction, master, pairs, exceptions)| {
+                let exceptions = exceptions + between.get(&(direction, master.clone())).copied().unwrap_or(0);
+                json!({"master": master, "direction": direction.name(), "pairs": pairs, "exceptions": exceptions})
+            })
+            .collect();
         Ok(json!({
             "side": side.name(), "group": group, "glyphs": glyphs, "pairsOf": pairs_of, "emptied": emptied, "masters": masters,
         }))

@@ -18,7 +18,7 @@ use super::tree::locked;
 use super::{Layers, is_version, name_of, own_color};
 use crate::app::APP;
 use crate::places::testing::{chord, drag, every_row_works, found, go, key, press, said, started, steps, two_axes};
-use crate::places::tokens::{DARK, LIGHT as LOOK, Look};
+use crate::places::tokens::LIGHT as LOOK;
 use crate::testing::TestApp;
 
 fn at_n() -> TestApp {
@@ -68,6 +68,16 @@ fn tap(t: &mut TestApp, name: &str) {
     let id = control(t, name, false)["id"].clone();
     t.ok("ui.click", json!({"element": id}));
     t.frames(6);
+}
+
+/// A press on a row that is no drawing takes the selection off the nodes, so that Delete is not for them.
+#[test]
+fn a_press_on_the_row_of_the_background_leaves_no_nodes_selected() {
+    let mut t = at(LIGHT);
+    t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]);
+    t.frames(2);
+    tap(&mut t, "Background");
+    assert!(t.app.tools.selection.is_empty());
 }
 
 /// Types a number into a field of Properties.
@@ -179,16 +189,11 @@ fn paint(t: &mut TestApp) -> Vec<egui::Shape> {
     paint.shapes.into_iter().map(|s| s.shape).collect()
 }
 
-fn look(t: &TestApp) -> &'static Look {
-    if t.frames.ctx.global_style().visuals.dark_mode { &DARK } else { &LOOK }
-}
-
 #[test]
 fn under_a_layer_to_draw_on_the_glyph_stays_as_a_pale_shape_and_the_layer_has_a_color_of_its_own() {
     let mut t = at(LIGHT);
-    let look = look(&t);
     // Left of the panels at the right: the small pictures of Layers are pale, too.
-    let pale = |t: &mut TestApp| painted_in(t, look.pale).iter().filter(|at| at.right() < 1100.0).count();
+    let pale = |t: &mut TestApp| painted_in(t, LOOK.pale).iter().filter(|at| at.right() < 1100.0).count();
     let before = pale(&mut t);
     press(&mut t, "New Layer");
     t.frames(6);
@@ -198,7 +203,7 @@ fn under_a_layer_to_draw_on_the_glyph_stays_as_a_pale_shape_and_the_layer_has_a_
     let params = json!({"glyph": "n", "layer": layer, "x": 0, "y": 0, "width": 50, "height": 50});
     t.ok("engine.execute", json!({"command": "path.addRectangle", "params": params}));
     t.frames(4);
-    let own = ColorMode::Solid(own_color(look));
+    let own = ColorMode::Solid(own_color(&LOOK));
     let lines = |t: &mut TestApp| paint(t).iter().filter(|s| matches!(s, egui::Shape::Path(p) if p.stroke.color == own)).count();
     assert!(pale(&mut t) == before + 1 && lines(&mut t) > 0);
 
@@ -213,8 +218,7 @@ fn the_picture_of_a_path_shows_it_in_the_whole_glyph() {
     t.ok("engine.execute", json!({"command": "path.addRectangle", "params": params}));
     t.frames(4);
     let line = row(&mut t, "Path 2");
-    let look = look(&t);
-    let [whole, path] = [look.pale, look.ink].map(|color| {
+    let [whole, path] = [LOOK.pale, LOOK.ink].map(|color| {
         let found = painted_in(&mut t, color).into_iter().find(|at| line.contains_rect(*at));
         found.unwrap_or_else(|| panic!("nothing in {color:?}"))
     });
@@ -609,8 +613,12 @@ fn put_style_behind(t: &mut TestApp, name: &str) {
     let id = style_box(t, name).unwrap_or_else(|| panic!("W opens no list with `{name}`"));
     t.ok("ui.click", json!({"element": id}));
     t.frames(4);
+    let held = t.app.places.as_ref().unwrap().active().focus.glyph.clone();
     key(t, "Escape", json!({}));
     t.frames(4);
+    assert!(style_box(t, name).is_none(), "Escape closes the list");
+    assert_eq!(t.app.places.as_ref().unwrap().active().focus.glyph, held);
+    assert!(found(t, "Path 1").is_some(), "the glyph stays open: Layers still shows it");
 }
 
 #[test]

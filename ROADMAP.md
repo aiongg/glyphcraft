@@ -1213,6 +1213,13 @@ on, so the engine track, where oracles prove correctness, goes first.
 
 ## Shipped so far
 
+- **UI.20, the new window** (`crates/ui/src/places`, with `--new-window`): Start, Glyphs, Edit, Marks, Features, Masters, Proof and
+  Export in one frame, light and dark. Edit puts lines of text on a canvas on which one draws, spaces, kerns and hints, beside the
+  panels Glyphs, Kerning, Properties, Layers, Transform, Text, Preview, Palettes, Checks, History, Batch Edit, Compare, Scripts,
+  Bitmaps and Tables. In the engine: `kerning.joinGroups`, `kerning.deleteGroup` and `kerning.newGroup`, which keep the kerning of
+  the masters and of the instances between them; `glyph.swapUnicodes`; layers to draw on, which no export holds; and the proof
+  layout `placed`, which prints pages as they stand on the screen.
+
 - **Planning:** charter, clean-room policy, reference index with licences, six decision records,
   architecture, execution plan, testing plan, UI design frame, control-protocol and MCP documents.
 - **Specification:** 24 inventory files (1,009 commands, 33 tools, 182 panels, 47 settings, 241

@@ -147,6 +147,12 @@ pub trait Place {
         let _ = (id, ui, cx);
     }
 
+    /// Every field of the window was drawn in this pass. A press ends the typing in a field as that is drawn, for what the
+    /// place holds then: what a press changes there waits for this call while a field has the keyboard.
+    fn after(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        let _ = (ui, cx);
+    }
+
     /// Shows the three dots with the menu of the panel `id` in the row of its tab, for the place that has the dock.
     fn panel_head(&mut self, id: &'static str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let _ = (id, ui, cx);

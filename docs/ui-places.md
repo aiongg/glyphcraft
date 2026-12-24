@@ -130,6 +130,9 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   join them.
 - **Escape in a field** is the kit's work: it puts back what is typed, or empties a search, and one that finds nothing to put
   back lets go of the field. The next Escape is the place's.
+- **A press ends the typing in a field** in its own pass, as the field is drawn, for whatever is held then. A place that
+  holds something else as the button goes down waits for `Place::after` while `WindowHost::typing` says that a field has
+  the keyboard.
 - **A panel nobody built into a place** opens in a window of its own from its command (the menu bar, Search, `cx.fire`)
   and closes by its cross, Escape or Close. While your place lends the same panel room, the command opens no second one.
 - **If the engine lacks something, leave the control out** and note it.

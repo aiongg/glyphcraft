@@ -49,7 +49,7 @@ USAGE:
                    in a new tab
   --safe-mode      start with every extension module off (also: hold Alt and Shift while the
                    window opens); Help › Load Extensions turns them on for the session
-  --new-window     open the window with places (Glyphs, Draw, Space …) instead of the one with
+  --new-window     open the window with places (Start, Glyphs, Edit …) instead of the one with
                    panels; Settings › Appearance has the same choice for every start
   --control PORT   listen on 127.0.0.1:PORT for the JSON control protocol (no authentication:
                    enable it only while you use it)

@@ -36,6 +36,7 @@ use craft::ui::canvas::{Canvas, CanvasTool, NavigationOptions, NoTool, ToolHost,
 use craft::ui::contract::{Bind, ShowContainer as _, Tracked};
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::NudgeMods;
+use craft::ui::runtime::overlay;
 use craft_ext::ui::runtime::access::{listening, report};
 use egui::Ui;
 
@@ -126,6 +127,9 @@ pub trait ActiveTool: CanvasTool {
 
     /// Whether the canvas stands in a place, which reads the letters itself ([`CanvasProps::in_place`]).
     fn set_in_place(&mut self, _on: bool) {}
+
+    /// Whether a popover or a menu is open over the window: Escape is its key then.
+    fn set_covered(&mut self, _on: bool) {}
 
     /// The pointer's shape over the canvas in the coming pass ([`tools::ToolView::cursor`]).
     fn set_cursor(&mut self, _cursor: CursorIcon) {}
@@ -230,6 +234,7 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) -> eg
     let compatibility = props.compatibility;
     let tool = &mut *props.tool;
     tool.set_in_place(props.in_place);
+    tool.set_covered(!overlay::open_popups(ui.ctx()).is_empty());
     tool.set_cursor(props.tools.cursor);
     tool.set_button_down(ui.input(|i| i.pointer.any_down() || i.pointer.any_released()));
     tool.set_arrows(ui.input(|i| tools::bridge::arrows(&i.raw.events)));
