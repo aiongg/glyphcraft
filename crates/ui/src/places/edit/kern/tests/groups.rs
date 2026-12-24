@@ -235,3 +235,30 @@ fn the_overlay_shows_first_what_differs_most() {
     press(&mut t, "Remove Glyph from Group");
     assert_eq!((group_of(&t, "h"), group_of(&t, "n").as_deref()), (None, Some("n")));
 }
+
+#[test]
+fn delete_takes_the_selected_glyph_out_of_the_group_and_leaves_the_pair_on_the_canvas() {
+    let mut t = grouped();
+    let edge = edge(&mut t);
+    let row = left_of(&mut t, edge, "h")[0];
+    click(&mut t, row);
+    let member = left_of(&mut t, edge, "h").pop().unwrap();
+    click(&mut t, member);
+    key(&mut t, "Delete", json!({}));
+    assert_eq!((group_of(&t, "h"), group_of(&t, "n")), (None, Some("n".to_string())));
+    assert_eq!(kern(&t, "n", "o", 0), Some(-30.0));
+}
+
+#[test]
+fn return_takes_a_glyph_in_the_list_of_new_group_which_stays_open_for_the_next() {
+    let mut t = grouped();
+    press(&mut t, "New Group");
+    for name in ["o", "H"] {
+        t.ok("ui.text", json!({ "text": name }));
+        t.frames(2);
+        key(&mut t, "Return", json!({}));
+        t.frames(3);
+    }
+    assert_eq!((group_of(&t, "o"), group_of(&t, "H")), (Some("o".to_string()), Some("o".to_string())));
+    assert!(found(&mut t, "Find glyph").is_some());
+}
