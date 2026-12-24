@@ -249,7 +249,7 @@ impl Glyphs {
             Do::Mark(mark) => self.set_mark(mark, cx),
             Do::Export(on) => self.set_export(on, cx),
             Do::Rename => self.pane.rename(&names),
-            Do::Set => self.make_set(cx),
+            Do::Set => self.make_set(words.make_set.as_str(), cx),
             Do::Change => self.change(cx),
             Do::Like(how) => {
                 if let Some(name) = first {

@@ -69,7 +69,7 @@ fn show_panel_and_panel_run_list_what_audit_run_returns_and_filter_results_narro
     let run = app.view.font_audit.run.clone().unwrap();
     assert_eq!(run.items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ids, "the panel lists the run the engine keeps");
     assert!(has(&app, "check.outlines.missingExtremes", "A") && has(&app, "check.outlines.openPath", "B"));
-    assert!(!app.models.font_audit.groups.is_empty(), "the view model lists the results while the panel shows");
+    assert!(!app.models.font_audit.list.groups.is_empty(), "the view model lists the results while the panel shows");
 
     call(&mut app, "audit.filterResults", json!({"minSeverity": "fail"}));
     let rows = panel(&app)["rows"].as_array().unwrap().clone();
@@ -321,4 +321,37 @@ fn the_profile_dialog_shows_in_the_window_and_closes_with_the_command() {
     t.ok("engine.execute", json!({"command": "audit.closeProfileDialog", "params": {"action": "cancel"}}));
     t.frames(3);
     assert_eq!(t.ok("ui.inspect", json!({}))["auditProfile"], Value::Null);
+}
+
+/// The last step of a run was asked for before its panel closed: the panel stays closed and lists the results when it
+/// opens again.
+#[test]
+fn a_run_that_ends_after_its_panel_closed_opens_nothing() {
+    let mut app = audited_app();
+    call(&mut app, "audit.panel.run", json!({"profile": "outlines", "inSteps": true}));
+    call(&mut app, "audit.showPanel", json!({"visible": false}));
+    for _ in 0..10_000 {
+        if app.view.font_audit.progress.is_none() {
+            break;
+        }
+        call(&mut app, "audit.panel.continue", json!({}));
+    }
+    assert!(app.view.font_audit.progress.is_none() && has(&app, "check.outlines.openPath", "B"));
+    assert_eq!(panel(&app)["open"], false);
+    call(&mut app, "audit.panel.run", json!({"profile": "outlines"}));
+    assert_eq!(panel(&app)["open"], true, "a run somebody asks for shows");
+}
+
+/// Passes that change nothing about the results keep the list they were given.
+#[test]
+fn the_list_is_made_once_for_a_run_and_a_filter() {
+    let mut app = audited_app();
+    call(&mut app, "audit.panel.run", json!({"profile": "outlines"}));
+    let list = |app: &GlyphCraftApp| Arc::clone(&app.models.font_audit.list);
+    let first = list(&app);
+    let extreme = id_of(&app, "check.outlines.missingExtremes", "A");
+    call(&mut app, "audit.panel.setView", json!({"selected": [extreme], "current": extreme}));
+    assert!(Arc::ptr_eq(&first, &list(&app)), "a selection leaves the list alone");
+    call(&mut app, "audit.filterResults", json!({"minSeverity": "fail"}));
+    assert!(!Arc::ptr_eq(&first, &list(&app)));
 }

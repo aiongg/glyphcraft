@@ -206,9 +206,11 @@ impl Glyphs {
         }
         for (kind, range) in &doc.order.sections {
             let some = doc.order.entries.get(range.clone()).unwrap_or_default();
+            // The box of `.notdef` would pass for a drawing that is missing.
+            let plain = some.iter().filter(|e| !e.name.starts_with('.'));
             let set = Set::Kind(*kind);
             let row = Line {
-                before: Before::Letters(some.iter().take(2).map(|e| Arc::clone(&e.name)).collect()),
+                before: Before::Letters(plain.take(2).map(|e| Arc::clone(&e.name)).collect()),
                 words: kinds.kind(*kind),
                 end: range.len().to_string(),
                 on: self.shows(&set),
@@ -341,7 +343,7 @@ impl Glyphs {
         if line(ui, cx, "new set", &plus(words.new_set.as_str())).clicked() {
             // Several chosen letters are the set; else one types or pastes them.
             if self.picked.len() > 1 {
-                self.make_set(cx);
+                self.make_set(words.new_set.as_str(), cx);
             } else {
                 self.adding = Some(Adding::default());
                 ui.ctx().request_repaint();

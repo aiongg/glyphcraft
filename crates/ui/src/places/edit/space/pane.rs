@@ -177,7 +177,8 @@ enum Followed {
     Agree,
 }
 
-/// The link and the letter that the side of the held letter follows, and the room it should have where it has another one.
+/// The link and the letter that the side of the held letter follows, the room it has, and the one it should have where that is
+/// another.
 fn follows(ui: &mut Ui, cx: &PlaceCx<'_>, one: &Held, side: Side, to: &Arc<str>, off: Option<f64>, words: &SpaceToolWords) -> Option<Followed> {
     let mut out = None;
     ui.horizontal(|ui| {
@@ -192,6 +193,11 @@ fn follows(ui: &mut Ui, cx: &PlaceCx<'_>, one: &Held, side: Side, to: &Arc<str>,
         if ui.push_id(side == Side::Left, |ui| kit::chip(ui, &one.view, cx.ink, &chip, LETTER).clicked()).inner {
             out = Some(Followed::Show);
         }
+        let look = Look::of(ui);
+        let has = number(side_of(&one.drawn, side).round());
+        let room = kit::lay(ui.painter(), &has, font(size::TEXT), look.quiet).size().x + 2.0 * gap::XS;
+        let rect = ui.allocate_space(vec2(room, LETTER)).1;
+        say(ui, rect.center(), Align2::CENTER_CENTER, &has, font(size::TEXT), look.quiet);
         if let Some(to) = off {
             let room = set_to_size(ui, to);
             let rect = ui.allocate_space(vec2(room.x, LETTER)).1;

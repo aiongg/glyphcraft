@@ -253,6 +253,9 @@ Tools change the font only with commands that exist: Space `spacing.*` through `
 `canvas.removeText`, `canvas.offer`, `canvas.keep`, `canvas.close`. `places.go` takes `edit` with `tool`, `glyph`, `side`
 and `pair`.
 
+A step that moves an outline by its side passes `keepComposites` (`links::shift` and its like do): a letter that holds the shape
+beside outlines of its own then keeps its drawing.
+
 ## Who owns what
 
 | Part | Files |

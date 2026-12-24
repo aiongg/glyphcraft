@@ -74,7 +74,7 @@ fn a_text_is_kept_on_the_computer_or_in_the_font() {
     assert_eq!(state(&mut t)["textPanel"]["own"], json!(["hoho"]));
     assert_eq!(kept(&t, super::RECORD), Value::Null);
 
-    keep(&mut t, "In this font");
+    keep(&mut t, "Kept in this font");
     enter(&mut t, FIELD, "nono");
     press_only(&mut t, "Keep this text");
     assert_eq!(kept(&t, super::RECORD), json!({"1": "nono"}));

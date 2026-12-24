@@ -77,6 +77,38 @@ fn revert_glyph_restores_one_glyph_and_keeps_other_unsaved_edits() {
     assert_eq!(snapshot(&s), before);
 }
 
+/// Some points alone go back, from another layer or from the saved file, as long as the shape has the same points there.
+#[test]
+fn chosen_points_go_back_and_the_others_stay() {
+    let mut s = Session::with_document();
+    let square = |right: f64| vec![Shape::Path(Path::rect(0.0, 0.0, right, 100.0))];
+    add_backup(&mut s, "A", square(50.0));
+    s.edit("draw", |font| {
+        font.glyph_mut("A")?.layer_mut("m01").unwrap().shapes = square(100.0);
+        Ok(())
+    })
+    .unwrap();
+    let was = xs(&layer(&s, "A", "bk").shapes[0]);
+    let now = xs(&layer(&s, "A", "m01").shapes[0]);
+    let at = now.iter().position(|x| *x == 100.0).unwrap();
+    let mut mixed = now.clone();
+    mixed[at] = was[at];
+    run(&mut s, "edit.copyLayerToLayer", json!({"glyphs": ["A"], "from": "bk", "to": "m01", "points": [[0, at]]}));
+    assert_eq!(xs(&layer(&s, "A", "m01").shapes[0]), mixed);
+
+    let before = snapshot(&s);
+    let refused = [
+        ("edit.copyLayerToLayer", json!({"glyphs": ["A"], "from": "bk", "to": "m01", "points": [[0, 9]]})),
+        ("edit.copyLayerToLayer", json!({"glyphs": ["A"], "from": "bk", "to": "m01", "points": [[0, 0]], "mode": "append"})),
+        ("file.revertGlyph", json!({"glyphs": ["A"], "layers": ["m01"], "points": [[0, at]]})),
+        ("file.revertGlyph", json!({"glyphs": ["A"], "points": [[0, at]]})),
+    ];
+    for (id, params) in refused {
+        assert!(s.execute(id, &params).is_err(), "{id} {params}: the saved layer has no shape, a point is not there, or the layer is not named");
+    }
+    assert_eq!(snapshot(&s), before);
+}
+
 #[test]
 fn copy_layer_to_layer_replaces_or_appends() {
     let mut s = Session::with_document();

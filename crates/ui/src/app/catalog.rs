@@ -393,11 +393,31 @@ pub fn chosen_tool(own: &'static str, command: &CommandRef) -> Result<&'static s
 /// The catalog of `module_keys` and [`definitions`]. Of two definitions with one combination the keymap runs the first,
 /// and the user's own shortcut comes before a built-in one. craft's canvas has zoom keys of its own, which it would take
 /// while it has the keyboard; they are dropped, so that they run the View menu's commands and the master keys.
+/// The keys of [`foreign`] commands are dropped too.
 fn app_catalog(module_keys: &[ModuleKey], generation: u64) -> Result<AppCatalog, String> {
     let defs = module_keys.iter().filter_map(ModuleKey::definition).chain(definitions()).collect();
     let catalog = AppCatalog::new(defs, generation).map_err(|e| format!("command catalog: {e:?}"))?;
     let taken = [ViewCommands::ZoomIn, ViewCommands::ZoomOut, ViewCommands::FitOnScreen, ViewCommands::ActualPixels];
-    Ok(taken.into_iter().fold(catalog, |catalog, command| catalog.replace_defaults(command.id(), Vec::new())))
+    let taken = taken.into_iter().map(|command| command.id().to_string());
+    Ok(taken.chain(foreign()).fold(catalog, |catalog, id| catalog.replace_defaults(id, Vec::new())))
+}
+
+/// The command sets of craft whose keys its own parts answer in our windows: the text fields and lists, the windows and
+/// the bar that finds text.
+const CRAFT_ANSWERS: [&str; 3] = ["edit.", "window.", "find."];
+
+/// The commands craft defines for the whole of an app (the opacity and the blend mode of a painting tool among them)
+/// that GlyphCraft has none of. Their keys are signs one types: `&` is Shift and 7.
+fn foreign() -> Vec<String> {
+    let sets = craft::ui::runtime::commands::sets();
+    let defs = sets.into_iter().filter_map(|set| (set.defs)().ok()).flatten();
+    let app_wide = defs.filter(|def| def.scope == Scope::app() && !def.defaults.is_empty()).map(|def| def.command.id.to_string());
+    app_wide.filter(|id| !known(id) && !CRAFT_ANSWERS.iter().any(|set| id.starts_with(set))).collect()
+}
+
+/// Whether the app has a command `id`.
+pub fn known(id: &str) -> bool {
+    glyphcraft_engine::find_command(id).is_some() || kind(id) != Kind::Engine
 }
 
 /// The definitions the keymap knows: commands, numbered keys and tools.

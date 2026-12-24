@@ -28,7 +28,7 @@ use serde_json::{Map, Value, json};
 
 use super::edit_view_layout::chosen_master;
 use super::preview::{MAX_RENDER_GLYPHS, MAX_RENDER_HEIGHT, MIN_RENDER_HEIGHT, preview_range};
-use super::stroke::{CornerCache, OpenCorners};
+use super::stroke::{CornerCache, OpenCorners, shown_outline};
 use super::tab_previews::{Asks, from_showing_tab};
 use super::*;
 use crate::color_drawing::{ColorArt, ColorFiles, Content, Held, Mode, PlacedColor, Sources, cell_color, cell_mode, content, raster};
@@ -443,7 +443,7 @@ fn drawn(layout: &Layout) -> impl Iterator<Item = (&Arc<str>, f64, f64, usize)> 
 /// `layer` of `name` as it is filled: strokes expanded, masks applied, open corners closed.
 pub(super) fn filled(font: &Font, corners: &OpenCorners, cache: &CornerCache, name: &str, layer: &Layer) -> BezPath {
     corners.fill(font, name, layer, cache).unwrap_or_else(|_| {
-        let outline = font.outline(name, &layer.master).unwrap_or_default();
+        let outline = font.glyph(name).and_then(|g| shown_outline(font, g, &layer.master).ok()).unwrap_or_default();
         corners.filled(&layer.master, name, &outline).unwrap_or(outline)
     })
 }

@@ -259,7 +259,7 @@ pub fn commands(step: &Step, font: &Font, glyphs: &[String], stems: &mut Stems) 
             for layer in &layers {
                 for (id, amount) in [("spacing.increaseLeftSidebearing", step.a), ("spacing.increaseRightSidebearing", step.b)] {
                     if amount != 0.0 {
-                        out.push((id, json!({ "glyphs": glyphs, "layer": layer, "amount": amount })));
+                        out.push((id, json!({ "glyphs": glyphs, "layer": layer, "amount": amount, "keepComposites": true })));
                     }
                 }
             }

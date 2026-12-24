@@ -23,12 +23,13 @@ use super::chosen::{Chosen, Keys};
 use super::idle::{Found, IdlePair};
 use super::many::Common;
 use super::tidy::{Clean, Part, Take};
-use super::{Kern, KernToolWords, show, signed, value};
+use super::{Kern, KernToolWords, has_value, show, signed, value};
 use crate::places::kern::pairs::{Sort, Which, place, scripts};
 use crate::places::kern::reading::{self, Reading, Script, to_left};
 use crate::places::kern::seen::State;
 use crate::places::kern::values::{self, Pair};
 use crate::places::kit::{self, Icon, press_on, say};
+use crate::places::shared::cell;
 use crate::places::shared::line::{Line, Stage};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
@@ -519,7 +520,9 @@ impl Kern {
                     ui.painter().rect_filled(rect, look.radius, if chosen { look.soft } else { look.hover });
                 }
                 let (face, colour) = if on { (bold(size::TEXT), look.hold) } else { (font(size::TEXT), look.quiet) };
-                let end = say(ui, pos2(rect.right() - gap::S, rect.center().y), Align2::RIGHT_CENTER, &text, face, colour);
+                // A pair the font has no kerning for is not one that is kerned by 0.
+                let shown = if kerned && !has_value(&cx.view, pair) { "–" } else { text.as_str() };
+                let end = say(ui, pos2(rect.right() - gap::S, rect.center().y), Align2::RIGHT_CENTER, shown, face, colour);
                 let dot = match self.seen.state(&cx.view, pair) {
                     State::New => None,
                     State::Seen => Some(look.dot),
@@ -531,7 +534,12 @@ impl Kern {
                 let line = Line::of(&cx.view, &[&pair.0, &pair.1]);
                 let room = Rect::from_min_max(rect.min, pos2(end.left() - gap::L, rect.bottom()));
                 let clip = ui.painter().with_clip_rect(room.intersect(ui.clip_rect()));
-                Stage { origin: pos2(rect.left() + gap::S, rect.top() + 26.0), scale }.draw(&clip, cx.ink, &line, |_| look.ink);
+                let stage = Stage { origin: pos2(rect.left() + gap::S, rect.top() + 26.0), scale };
+                cell::line(&clip, look, &cx.view, cx.ink, &line, stage, look.ink);
+                // The second press of two types the value, over the list.
+                if response.double_clicked() && kerned {
+                    self.list.typing = Some(true);
+                }
                 if response.clicked() {
                     picked = Some((pair.clone(), false));
                 } else if response.secondary_clicked() {

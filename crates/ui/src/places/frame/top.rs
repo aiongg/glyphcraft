@@ -222,6 +222,7 @@ fn search_button(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, word
     }
     if button.clicked() {
         places.menus_open(app);
+        places.font_menu = false;
         places.search.begin();
     }
 }

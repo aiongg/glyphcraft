@@ -467,14 +467,15 @@ impl Glyphs {
         cx.go(super::change::DEF.id, json!({ "names": names }));
     }
 
-    /// Makes a set of the chosen letters, those the font lacks among them.
-    fn make_set(&mut self, cx: &mut PlaceCx<'_>) {
+    /// Makes a set of the chosen letters, those the font lacks among them. `button`: the words that were pressed.
+    fn make_set(&mut self, button: &str, cx: &mut PlaceCx<'_>) {
         let names = if self.picked.is_empty() { self.real(cx) } else { self.picked.clone() };
-        self.make_set_of(&names, None, cx);
+        self.make_set_of(&names, None, button, cx);
     }
 
-    /// Asks for the name of a new set with the letters `names`; `name` stands there already.
-    fn make_set_of(&self, names: &[Arc<str>], name: Option<&str>, cx: &mut PlaceCx<'_>) {
+    /// Asks for the name of a new set with the letters `names`; `name` stands there already, and the words of the
+    /// `button` over it.
+    fn make_set_of(&self, names: &[Arc<str>], name: Option<&str>, button: &str, cx: &mut PlaceCx<'_>) {
         let mut params = json!({ "glyphs": strings(names).join(" ") });
         if self.sets_in == Shelf::Font {
             params["folder"] = json!(FONT_FILTERS);
@@ -482,7 +483,7 @@ impl Glyphs {
         if let Some(name) = name {
             params["name"] = json!(name);
         }
-        cx.run("dialog.open", json!({ "command": "fontView.addListFilter", "params": params }));
+        cx.run("dialog.open", json!({ "command": "fontView.addListFilter", "params": params, "title": button }));
     }
 
     /// Moves the own set at `path` to the shelf `to`; it stays the one that shows.
@@ -745,7 +746,8 @@ fn strings(names: &[Arc<str>]) -> Vec<String> {
     names.iter().map(|n| n.to_string()).collect()
 }
 
-/// The letter a key types: what the system says was typed, else the key's own name.
+/// The letter or sign a key types: what the system says was typed, else the key's own name. A digit pressed alone holds
+/// a weight, and `\\` is the key of the panes.
 fn typed_letter(ui: &Ui, press: Press) -> Option<char> {
     let text = ui.input(|i| {
         i.events.iter().rev().find_map(|e| match e {
@@ -757,7 +759,8 @@ fn typed_letter(ui: &Ui, press: Press) -> Option<char> {
     let text = text.unwrap_or_else(|| if press.mods.shift { name.to_string() } else { name.to_lowercase() });
     let mut chars = text.chars();
     match (chars.next(), chars.next()) {
-        (Some(c), None) if c.is_alphabetic() => Some(c),
+        (Some(c), None) if c == '\\' || (c.is_ascii_digit() && !press.mods.shift) => None,
+        (Some(c), None) if !c.is_whitespace() && !c.is_control() => Some(c),
         _ => None,
     }
 }
@@ -1094,8 +1097,8 @@ impl Place for Glyphs {
             }
             Key::Plus | Key::Insert => self.adding = Some(add::Adding::default()),
             Key::Slash => self.focus_find = true,
-            Key::Comma => self.zoom(1.0 / ZOOM),
-            Key::Period => self.zoom(ZOOM),
+            Key::Comma if !press.mods.shift => self.zoom(1.0 / ZOOM),
+            Key::Period if !press.mods.shift => self.zoom(ZOOM),
             Key::Escape if !self.show.find.is_empty() => self.show.find.clear(),
             Key::Escape if self.rules.open => self.close_rules(),
             Key::Escape if !self.show.also.is_empty() => self.show.also.clear(),
@@ -1111,6 +1114,12 @@ impl Place for Glyphs {
         }
         ui.ctx().request_repaint();
         true
+    }
+
+    fn sign(&mut self, sign: char, cx: &mut PlaceCx<'_>) {
+        if self.adding.is_none() && !sign.is_whitespace() && !sign.is_control() {
+            self.jump(sign, cx);
+        }
     }
 
     fn open(&mut self, at: &Value, _: &mut PlaceCx<'_>) {

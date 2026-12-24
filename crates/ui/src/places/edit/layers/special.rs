@@ -15,9 +15,9 @@ use glyphcraft_model::{AxisRule, Font, Glyph, Layer, axes};
 use serde_json::{Map, Value, json};
 
 use super::own::{DRAWING, SKETCH, edit_sketch, is_special, is_version, name_of};
-use super::{Layers, PaneWords, batch, note, step, wide};
+use super::{Layers, PaneWords, batch, note, step, take};
 use crate::places::PlaceCx;
-use crate::places::kit::{self, Icon, text::number};
+use crate::places::kit::{self, text::number};
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, gap, size};
 
@@ -171,13 +171,6 @@ pub fn next_name(glyph: &Glyph, words: &PaneWords) -> String {
     words.version.as_str().replace("{number}", &last.saturating_add(1).to_string())
 }
 
-/// Takes a version as the drawing, in every weight that has it.
-pub fn use_version(cx: &mut PlaceCx<'_>, glyph: &Glyph, id: &str, words: &PaneWords) {
-    let was = next_name(glyph, words);
-    let one = |id: &String| step("layers.useAsMaster", json!({ "glyphs": [glyph.name], "layer": id, "name": was }));
-    batch(cx, words.bring_back.as_str(), together(glyph, id).iter().map(one).collect());
-}
-
 /// Removes a version, an alternate or an in-between drawing, with those that go together with it.
 pub fn delete(cx: &mut PlaceCx<'_>, glyph: &Glyph, id: &str) {
     cx.run("layers.delete", json!({ "glyphs": [glyph.name], "layers": together(glyph, id) }));
@@ -246,6 +239,8 @@ enum Do {
     ToDrawing,
     /// To the drawing of another weight, by the place of its master.
     ToWeight(usize),
+    /// Takes the chosen points of a version.
+    UsePoints,
     Use,
     Alternate,
     Between,
@@ -296,33 +291,54 @@ impl Layers {
         }
     }
 
-    /// The buttons that add an in-between drawing and an alternate at the held weight.
-    pub(super) fn add_buttons(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, glyph: &Glyph, reaches: &[Reach], words: &PaneWords) {
-        let Some(weight) = cx.view.weight().cloned() else { return };
-        if let Some(place) = place_between(cx, reaches, &weight)
-            && wide(ui, Icon::Plus, words.add_between.as_str())
-        {
-            let mut params = json!({ "glyph": glyph.name, "location": location(reaches, &place) });
-            if let (Some(master), Some(params)) = (weight.nearest(), params.as_object_mut()) {
-                params.insert("master".into(), json!(master));
-            }
-            cx.ask(TAG, "layers.addIntermediate", params);
-        }
-        if !glyph.layers.iter().any(Layer::is_master_layer) {
-            return;
-        }
-        if let Some(rules) = range_here(font, reaches, &weight, cx.view.doc.along)
-            && wide(ui, Icon::Plus, words.add_alternate.as_str())
-        {
-            let there = alternates(glyph, &rules);
-            if there.is_empty() {
-                cx.ask(TAG, "layers.setAlternate", json!({ "glyph": glyph.name, "allMasters": true, "ranges": ranges(font, &rules) }));
-            } else {
-                self.new = Some(New { layers: there, passes: PASSES });
+    /// Adds a drawing the `+` of the panel offered, and shows it.
+    pub(super) fn add_drawing(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, add: &Add) {
+        match add {
+            Add::Ask(command, params) => cx.ask(TAG, command, params.clone()),
+            Add::Show(layers) => {
+                self.new = Some(New { layers: layers.clone(), passes: PASSES });
                 ui.ctx().request_repaint();
             }
         }
     }
+}
+
+/// What adding a drawing does.
+pub(super) enum Add {
+    /// A command that makes it.
+    Ask(&'static str, Value),
+    /// It is there already.
+    Show(Vec<String>),
+}
+
+/// The in-between drawing and the alternate one can add at the held weight, by their names.
+pub(super) fn adds(cx: &PlaceCx<'_>, reaches: &[Reach], words: &PaneWords) -> Vec<(Add, String)> {
+    let mut out = Vec::new();
+    let font = &cx.view.doc.font;
+    let (Some(glyph), Some(weight)) = (font.glyph(&cx.focus.glyph), cx.view.weight()) else { return out };
+    // A weight that is drawn, but not in this letter.
+    if weight.drawn.as_ref().is_some_and(|master| glyph.layer(master).is_none()) {
+        return out;
+    }
+    if let Some(place) = place_between(cx, reaches, weight) {
+        let mut params = json!({ "glyph": glyph.name, "location": location(reaches, &place) });
+        if let (Some(master), Some(params)) = (weight.nearest(), params.as_object_mut()) {
+            params.insert("master".into(), json!(master));
+        }
+        out.push((Add::Ask("layers.addIntermediate", params), words.add_between.as_str().to_string()));
+    }
+    if glyph.layers.iter().any(Layer::is_master_layer)
+        && let Some(rules) = range_here(font, reaches, weight, cx.view.doc.along)
+    {
+        let there = alternates(glyph, &rules);
+        let add = if there.is_empty() {
+            Add::Ask("layers.setAlternate", json!({ "glyph": glyph.name, "allMasters": true, "ranges": ranges(font, &rules) }))
+        } else {
+            Add::Show(there)
+        };
+        out.push((add, words.add_alternate.as_str().to_string()));
+    }
+    out
 }
 
 /// Where the shown alternate or in-between drawing applies: from and to on each axis, or its place there.
@@ -431,10 +447,12 @@ pub(super) fn row_menu(
     let place = weight.as_ref().and_then(|w| place_between(cx, &reaches, w));
     let filled =
         if sketch { layer.info.background.as_ref().is_some_and(|b| !b.shapes.is_empty() || !b.anchors.is_empty()) } else { !layer.shapes.is_empty() };
+    let points = glyph.layer(master).filter(|_| version).and_then(|own| take::points(cx, glyph, own, None, &layer.id));
     let free = !glyph.info.locked;
     let runs = |what: Do| {
         free && match what {
             Do::Rename | Do::Use => version,
+            Do::UsePoints => points.is_some(),
             Do::ToSketch | Do::ToWeight(_) => !sketch && filled,
             Do::ToVersion => !sketch,
             Do::ToDrawing => sketch && filled,
@@ -468,7 +486,10 @@ pub(super) fn row_menu(
         let _ = Menu::submenu_row_enabled(ui, words.copy_to.as_str().to_string(), free, |ui, _| {
             picked = picked.or(rows(ui, &copies));
         });
-        picked = picked.or(rows(ui, &[entry(Do::Use, words.use_it.as_str())]));
+        if let Some(points) = &points {
+            picked = picked.or(rows(ui, &[entry(Do::UsePoints, &points.words(words))]));
+        }
+        picked = picked.or(rows(ui, &[entry(Do::Use, words.use_letter.as_str())]));
         let _ = Menu::submenu_row_enabled(ui, words.turn_into.as_str().to_string(), turns, |ui, _| {
             picked = picked.or(rows(ui, &kinds));
         });
@@ -504,7 +525,12 @@ pub(super) fn row_menu(
                 cx.run("edit.copyLayerToLayer", json!({ "glyphs": [glyph.name], "from": layer.id, "to": to.id }));
             }
         }
-        Do::Use => use_version(cx, glyph, &layer.id, words),
+        Do::UsePoints => {
+            if let Some(points) = &points {
+                take::some(cx, glyph, master, &layer.id, points);
+            }
+        }
+        Do::Use => take::all(cx, glyph, &layer.id, words),
         Do::Alternate => {
             if let Some(rules) = rules {
                 let layers = together(glyph, &layer.id);

@@ -59,7 +59,7 @@ impl Edit<'_> {
                     Side::Left => "spacing.increaseLeftSidebearing",
                     Side::Right => "spacing.increaseRightSidebearing",
                 };
-                let params = json!({ "glyphs": [self.glyph], "layer": layer, "amount": delta });
+                let params = json!({ "glyphs": [self.glyph], "layer": layer, "amount": delta, "keepComposites": true });
                 Some(batch(self.label, vec![step(command, params)]))
             }
             Source::Between if !self.all => None,
@@ -107,7 +107,10 @@ pub fn same_width(view: &View, glyph: &str, label: &str) -> Option<CommandRef> {
         if more.abs() < 1e-6 {
             continue;
         }
-        steps.push(step("spacing.increaseLeftSidebearing", json!({ "glyphs": [glyph], "layer": master, "amount": (more / 2.0).round() })));
+        steps.push(step(
+            "spacing.increaseLeftSidebearing",
+            json!({ "glyphs": [glyph], "layer": master, "amount": (more / 2.0).round(), "keepComposites": true }),
+        ));
         steps.push(step("spacing.setWidth", json!({ "glyphs": [glyph], "layer": master, "value": width })));
     }
     (!steps.is_empty()).then(|| batch(label, steps))

@@ -258,3 +258,28 @@ fn a_mark_place_is_renamed_in_both_weights_and_follows_a_formula() {
     assert!(anchor_expressions(anchor).is_none_or(|e| e.x.is_none()), "a number ends the formula");
     assert_eq!(layer(&t, 1).anchors[0].x, 200.0);
 }
+
+/// The words, the lists and the pictures of other weights draw a letter from one store.
+#[test]
+fn what_is_cut_out_is_a_hole_wherever_the_letter_shows() {
+    use std::rc::Rc;
+
+    use craft::behavior::kurbo::{Point, Shape as _};
+
+    use crate::places::shared::store::View;
+
+    let mut t = edit();
+    both(&mut t, "path.addRectangle", json!({"x": 150, "y": 100, "width": 200, "height": 300}));
+    both(&mut t, "path.setMask", json!({"shapes": [1], "mask": true}));
+    let places = t.app.places.as_ref().unwrap();
+    let view = View { doc: Rc::clone(places.doc.as_ref().unwrap()), weight: 0, store: Rc::clone(&places.store) };
+    for weight in 0..view.doc.weights.len() {
+        view.at(weight).get("n");
+    }
+    view.store.fulfil(&mut t.app.session);
+    for weight in 0..view.doc.weights.len() {
+        let drawn = view.at(weight).get("n");
+        let black = |x: f64| drawn.outline.winding(Point::new(x, 250.0)) != 0;
+        assert_eq!((black(100.0), black(250.0), black(400.0)), (true, false, true), "weight {weight}");
+    }
+}
