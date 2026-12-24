@@ -272,6 +272,7 @@
 "view.showInfo" = "Shows or hides the info box for the glyph and the selection."
 "view.showBackground" = "Shows or hides the background outline."
 "view.showGuides" = "Shows or hides guides."
+"view.showRulers" = "Shows or hides the rulers of the canvas."
 "view.showBoundingBox" = "Shows or hides the box around the selection, with its handles for scaling."
 "view.showAnnotations" = "Shows or hides notes and correction marks."
 "view.showAnchors" = "Shows or hides anchors."
