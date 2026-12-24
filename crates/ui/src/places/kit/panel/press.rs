@@ -1,0 +1,282 @@
+//! Buttons, and the menu one of them opens.
+
+use craft::ui::contract::{Entry, Trigger};
+use craft::ui::menu::Menu;
+use egui::{Align2, Rect, Response, Shape, Ui, pos2, vec2};
+
+use super::super::controls::focus_ring;
+use super::super::field::picked;
+use super::super::icon::{self, Icon};
+use super::super::text::{lay, lay_in};
+use super::super::{press, press_on};
+use super::{faded, tip};
+use crate::places::tokens::{Look, bold, part, size};
+
+/// A row of a menu: what it is called where it is picked, and its words.
+#[derive(Clone, Debug)]
+pub enum MenuRow {
+    Row {
+        id: &'static str,
+        words: String,
+        key: &'static str,
+        /// `Some` for a row with a check mark.
+        on: Option<bool>,
+        off: bool,
+        icon: Option<Icon>,
+    },
+    Head(String),
+    Line,
+}
+
+impl MenuRow {
+    pub fn new(id: &'static str, words: impl Into<String>) -> MenuRow {
+        MenuRow::Row { id, words: words.into(), key: "", on: None, off: false, icon: None }
+    }
+
+    /// The key that does the same.
+    #[must_use]
+    pub fn key(mut self, new: &'static str) -> MenuRow {
+        if let MenuRow::Row { key, .. } = &mut self {
+            *key = new;
+        }
+        self
+    }
+
+    /// The row has a check mark while `on`.
+    #[must_use]
+    pub fn on(mut self, new: bool) -> MenuRow {
+        if let MenuRow::Row { on, .. } = &mut self {
+            *on = Some(new);
+        }
+        self
+    }
+
+    #[must_use]
+    pub fn off(mut self, new: bool) -> MenuRow {
+        if let MenuRow::Row { off, .. } = &mut self {
+            *off = new;
+        }
+        self
+    }
+
+    #[must_use]
+    pub fn icon(mut self, new: Icon) -> MenuRow {
+        if let MenuRow::Row { icon, .. } = &mut self {
+            *icon = Some(new);
+        }
+        self
+    }
+
+    fn entry(&self, ctx: &egui::Context) -> Entry<&'static str> {
+        match self {
+            MenuRow::Row { id, words, key, on, off, icon } => {
+                let mut entry = Entry::new(*id, words.clone()).enabled(!off);
+                if let Some(on) = on {
+                    entry = entry.checked(*on);
+                }
+                if let Some(icon) = icon {
+                    entry = entry.icon(icon.spec());
+                }
+                if key.is_empty() { entry } else { entry.shortcut(super::super::controls::shortcut(ctx, key)) }
+            }
+            MenuRow::Head(words) => Entry::heading(words.clone()),
+            MenuRow::Line => Entry::separator(),
+        }
+    }
+}
+
+/// The menu a press on `opener` opens. Call it in every pass the button shows. Gives the id of the row that was picked.
+pub fn menu(ui: &mut Ui, opener: &Response, name: &str, rows: &[MenuRow]) -> Option<&'static str> {
+    let entries: Vec<Entry<&'static str>> = rows.iter().map(|row| row.entry(ui.ctx())).collect();
+    picked(Menu::new(name.to_string()).opened_by(opener, Trigger::Click).pick(ui, &entries).picked, ui)
+}
+
+/// The menu of a right click on `on`.
+pub fn context_menu(ui: &mut Ui, on: &Response, name: &str, rows: &[MenuRow]) -> Option<&'static str> {
+    let entries: Vec<Entry<&'static str>> = rows.iter().map(|row| row.entry(ui.ctx())).collect();
+    picked(Menu::context(name.to_string(), on).pick(ui, &entries).picked, ui)
+}
+
+/// A button that is only an icon.
+#[derive(Clone, Copy, Debug)]
+pub struct IconButton<'a> {
+    icon: Icon,
+    name: &'a str,
+    key: &'a str,
+    on: Option<bool>,
+    off: bool,
+    flies: bool,
+    quiet: bool,
+}
+
+impl<'a> IconButton<'a> {
+    pub fn new(icon: Icon, name: &'a str) -> IconButton<'a> {
+        IconButton { icon, name, key: "", on: None, off: false, flies: false, quiet: false }
+    }
+
+    #[must_use]
+    pub fn key(self, key: &'a str) -> Self {
+        IconButton { key, ..self }
+    }
+
+    /// It is on or off, instead of doing something.
+    #[must_use]
+    pub fn on(self, on: bool) -> Self {
+        IconButton { on: Some(on), ..self }
+    }
+
+    #[must_use]
+    pub fn off(self, off: bool) -> Self {
+        IconButton { off, ..self }
+    }
+
+    /// It opens a menu, which a small corner says.
+    #[must_use]
+    pub fn flies(self) -> Self {
+        IconButton { flies: true, ..self }
+    }
+
+    /// The icon has the color of quiet words.
+    #[must_use]
+    pub fn quiet(self) -> Self {
+        IconButton { quiet: true, ..self }
+    }
+
+    /// Shows it in `rect`.
+    pub fn show(self, ui: &mut Ui, rect: Rect) -> Response {
+        let look = Look::of(ui);
+        let id = ui.scope_id().with(("panel.icon", self.name));
+        let lit = self.on == Some(true);
+        let response = match self.on {
+            Some(on) => press_on(ui, rect, id, self.name, !self.off, on),
+            None => press(ui, rect, id, self.name, !self.off),
+        };
+        if lit || (!self.off && response.hovered()) {
+            ui.painter().rect_filled(rect, look.radius_chip, faded(if lit { look.soft } else { look.hover }, self.off));
+        }
+        focus_ring(ui, &response, rect, look);
+        let colour = match (lit, self.quiet) {
+            (true, _) => look.hold,
+            (_, true) => look.quiet,
+            _ => look.icon,
+        };
+        icon::paint(ui.painter(), rect, self.icon, size::icon(), faded(colour, self.off));
+        if self.flies {
+            let at = rect.max - vec2(3.0, 3.0);
+            let corner = vec![at, at - vec2(part::XS, 0.0), at - vec2(0.0, part::XS)];
+            ui.painter().add(Shape::convex_polygon(corner, faded(look.quiet, self.off), egui::Stroke::NONE));
+        }
+        tip(ui, response, self.name, self.key)
+    }
+
+    /// Shows it as the next thing of a row, `side` points wide and high.
+    pub fn next(self, ui: &mut Ui, side: f32) -> Response {
+        let rect = ui.allocate_space(vec2(side, side)).1;
+        self.show(ui, rect)
+    }
+}
+
+/// A button with words.
+#[derive(Clone, Copy, Debug)]
+pub struct Button<'a> {
+    words: &'a str,
+    key: &'a str,
+    icon: Option<Icon>,
+    main: bool,
+    off: bool,
+}
+
+impl<'a> Button<'a> {
+    pub fn new(words: &'a str) -> Button<'a> {
+        Button { words, key: "", icon: None, main: false, off: false }
+    }
+
+    #[must_use]
+    pub fn key(self, key: &'a str) -> Self {
+        Button { key, ..self }
+    }
+
+    #[must_use]
+    pub fn icon(self, icon: Icon) -> Self {
+        Button { icon: Some(icon), ..self }
+    }
+
+    /// The one that does what the panel or dialog is for: it stands on the accent. One of them at most.
+    #[must_use]
+    pub fn main(self) -> Self {
+        Button { main: true, ..self }
+    }
+
+    #[must_use]
+    pub fn off(self, off: bool) -> Self {
+        Button { off, ..self }
+    }
+
+    /// How wide it is with all its words.
+    pub fn width(&self, ui: &Ui) -> f32 {
+        let words = lay(ui.painter(), self.words, bold(part::TEXT), Look::of(ui).text).size().x;
+        let icon = if self.icon.is_some() { size::icon() + part::S } else { 0.0 };
+        (words + icon + 20.0).ceil()
+    }
+
+    pub fn show(self, ui: &mut Ui, rect: Rect) -> Response {
+        let look = Look::of(ui);
+        let response = press(ui, rect, ui.scope_id().with(("panel.button", self.words)), self.words, !self.off);
+        let hovered = !self.off && response.hovered();
+        let (ground, edge, ink, sign) = if self.main {
+            (look.hold, look.hold, look.on_hold, look.on_hold)
+        } else {
+            (if hovered { look.hover } else { look.paper }, look.edge, look.text, look.icon)
+        };
+        let edge = egui::Stroke::new(1.0, faded(edge, self.off));
+        ui.painter().rect(rect, look.radius_chip, faded(ground, self.off), edge, egui::StrokeKind::Inside);
+        focus_ring(ui, &response, rect, look);
+        let icon = if self.icon.is_some() { size::icon() + part::S } else { 0.0 };
+        let ink = faded(ink, self.off);
+        let words = lay_in(ui.painter(), self.words, bold(part::TEXT), ink, rect.width() - icon - 2.0 * part::S);
+        let cut = words.elided;
+        let left = rect.center().x - (words.size().x + icon) / 2.0;
+        if let Some(icon) = self.icon {
+            let at = Rect::from_center_size(pos2(left + size::icon() / 2.0, rect.center().y), vec2(size::icon(), size::icon()));
+            icon::paint(ui.painter(), at, icon, size::icon(), faded(sign, self.off));
+        }
+        let at = Align2::LEFT_CENTER.anchor_size(pos2(left + icon, rect.center().y), words.size()).min;
+        ui.painter().galley(at, words, ink);
+        if cut || !self.key.is_empty() { tip(ui, response, self.words, self.key) } else { response }
+    }
+}
+
+/// Buttons beside each other over the whole width, in as many rows as their words need. Gives the place of the one that was
+/// pressed.
+pub fn buttons(ui: &mut Ui, all: &[Button<'_>]) -> Option<usize> {
+    let whole = ui.available_width();
+    let mut rows: Vec<Vec<(usize, f32)>> = Vec::new();
+    let mut used = f32::INFINITY;
+    for (nth, button) in all.iter().enumerate() {
+        let wide = button.width(ui).min(whole);
+        if used + part::S + wide > whole {
+            rows.push(Vec::new());
+            used = -part::S;
+        }
+        used += part::S + wide;
+        if let Some(row) = rows.last_mut() {
+            row.push((nth, wide));
+        }
+    }
+    let mut pressed = None;
+    for row in rows {
+        let rect = super::one(ui);
+        let words: f32 = row.iter().map(|(_, wide)| wide).sum();
+        let gaps = part::S * row.len().saturating_sub(1) as f32;
+        let more = ((whole - words - gaps) / row.len().max(1) as f32).max(0.0);
+        let mut left = rect.left();
+        for (nth, wide) in row {
+            let at = Rect::from_min_size(pos2(left, rect.top()), vec2(wide + more, rect.height()));
+            left = at.right() + part::S;
+            if all.get(nth).is_some_and(|button| button.show(ui, at).clicked()) {
+                pressed = Some(nth);
+            }
+        }
+    }
+    pressed
+}
