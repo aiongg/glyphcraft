@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Rect, Ui, pos2, vec2};
+use glyphcraft_engine::cmd::drawing_group;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item as Picked, Selection};
 use serde_json::{Value, json};
@@ -33,6 +34,8 @@ pub(super) fn lands(from: &Key, to: &Key, edge: Edge) -> Option<Edge> {
         (Key::Behind(_), Key::Behind(_)) => Some(between),
         (Key::Shape(a, _), Key::Shape(b, _)) if a == b => Some(between),
         (Key::Shape(..), Key::Background) => Some(Edge::Into),
+        // Into a group, or out of every group.
+        (Key::Free(_) | Key::Behind(_), Key::Group(_) | Key::Background) => Some(Edge::Into),
         (Key::Shape(..), Key::Outline) => Some(between),
         (Key::Outline, Key::Drawing) => Some(between),
         _ => None,
@@ -167,7 +170,7 @@ impl Layers {
                 edit_sketch(cx, true);
             }
             Key::Picture => cx.old_window().tools.image = true,
-            Key::Behind(_) | Key::Colors | Key::Background => {}
+            Key::Behind(_) | Key::Group(_) | Key::Colors | Key::Background => {}
         }
     }
 
@@ -178,6 +181,11 @@ impl Layers {
             Key::Colors => glyph.layers.iter().filter(|l| is_color(l)).for_each(|l| self.color.hide(l.id.clone(), !on)),
             Key::Color(id) => self.color.hide(id.clone(), !on),
             Key::Background => self.background = on,
+            Key::Group(name) => {
+                for member in self.members(glyph, name) {
+                    self.eye(cx, glyph, &member, on);
+                }
+            }
             Key::Free(id) if on => {
                 self.hidden.remove(id);
             }
@@ -197,7 +205,16 @@ impl Layers {
 
     pub(super) fn lock(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, master: &str, key: &Key, on: bool) {
         let command = if on { "path.lockPath" } else { "path.unlockPath" };
-        if let Some(id) = layer_of(key, master) {
+        if let Key::Group(name) = key {
+            let steps = glyph
+                .layers
+                .iter()
+                .filter(|l| drawing_group(l) == Some(name.as_str()))
+                .filter(|l| super::tree::locked(l).is_some())
+                .map(|l| step(command, json!({ "glyph": glyph.name, "layer": l.id, "shapes": (0..l.shapes.len()).collect::<Vec<_>>() })))
+                .collect();
+            batch(cx, "Lock Layer", steps);
+        } else if let Some(id) = layer_of(key, master) {
             let shapes: Vec<usize> = layer(glyph, id).map_or_else(Vec::new, |l| {
                 l.shapes.iter().enumerate().filter(|(_, s)| matches!(s, Shape::Path(_) | Shape::Component(_))).map(|(i, _)| i).collect()
             });
@@ -220,6 +237,17 @@ impl Layers {
             // A version has one name in every master.
             Key::Version(id) => batch(cx, words.version.as_str(), special::together(glyph, id).iter().map(|l| one(l)).collect()),
             Key::Free(id) => batch(cx, words.layer.as_str(), vec![one(id)]),
+            Key::Group(old) => {
+                let name: Arc<str> = name.into();
+                for entry in self.behind.entries.iter_mut().filter(|e| e.group.as_deref() == Some(old.as_str())) {
+                    entry.group = Some(Arc::clone(&name));
+                }
+                self.rows.clear();
+                let ids: Vec<&str> = glyph.layers.iter().filter(|l| drawing_group(l) == Some(old.as_str())).map(|l| l.id.as_str()).collect();
+                if !ids.is_empty() {
+                    cx.run("layers.setDrawingGroup", json!({ "glyph": glyph.name, "layers": ids, "group": &*name }));
+                }
+            }
             Key::Shape(id, i) => cx.run("path.nameContour", json!({ "glyph": glyph.name, "layer": id, "path": i, "name": name })),
             _ => {}
         }
@@ -238,6 +266,8 @@ impl Layers {
         words: &PaneWords,
     ) {
         match (from, to) {
+            (Key::Free(_) | Key::Behind(_), Key::Group(name)) => self.put_in(cx, glyph, std::slice::from_ref(from), Some(name)),
+            (Key::Free(_) | Key::Behind(_), Key::Background) => self.put_in(cx, glyph, std::slice::from_ref(from), None),
             (Key::Version(id), Key::Drawing) if edge == Edge::Above => take::all(cx, glyph, id, words),
             (Key::Version(id), Key::Drawing) => {
                 if let Some(to) = under(glyph, master, id, None, edge) {
@@ -285,7 +315,14 @@ impl Layers {
         let mut entries: Vec<usize> = Vec::new();
         let mut shapes: Vec<(String, Vec<usize>)> = Vec::new();
         let mut steps = Vec::new();
-        for key in keys {
+        let keys: Vec<Key> = keys
+            .iter()
+            .flat_map(|key| match key {
+                Key::Group(name) => self.members(glyph, name),
+                _ => vec![key.clone()],
+            })
+            .collect();
+        for key in &keys {
             match key {
                 Key::Version(id) | Key::Special(id) => layers.extend(special::together(glyph, id)),
                 Key::Free(id) => layers.push(id.clone()),
@@ -301,7 +338,7 @@ impl Layers {
                 },
                 Key::Outline => steps.push(step("path.clearBackground", json!({ "glyph": glyph.name, "layer": master }))),
                 Key::Picture => steps.push(step("edit.delete", json!({ "glyph": glyph.name, "layer": on, "image": true }))),
-                Key::Drawing | Key::Background => {}
+                Key::Drawing | Key::Background | Key::Group(_) => {}
             }
         }
         entries.sort_unstable();
@@ -325,6 +362,7 @@ impl Layers {
             steps.push(step("layers.delete", json!({ "glyphs": [glyph.name], "layers": layers })));
         }
         self.rows.clear();
+        self.selected = None;
         batch(cx, "Delete Layer", steps);
     }
 
@@ -341,6 +379,42 @@ impl Layers {
         let params = json!({ "glyph": glyph.name, "master": master, "name": layer_name(glyph, words) });
         // Shown once it is there.
         cx.ask(TAG, "layers.addDrawingLayer", params);
+    }
+
+    /// What is in the group `name`.
+    fn members(&self, glyph: &Glyph, name: &str) -> Vec<Key> {
+        let layers = glyph.layers.iter().filter(|l| drawing_group(l) == Some(name)).map(|l| Key::Free(l.id.clone()));
+        let behind = self.behind.entries.iter().enumerate().filter(|(_, e)| e.group.as_deref() == Some(name)).map(|(i, _)| Key::Behind(i));
+        layers.chain(behind).collect()
+    }
+
+    /// Puts the layers and the things behind among `keys` into the group `name`, or out of every group.
+    fn put_in(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, keys: &[Key], name: Option<&str>) {
+        let mut ids = Vec::new();
+        for key in keys {
+            match key {
+                Key::Free(id) => ids.push(id.clone()),
+                Key::Behind(i) => {
+                    if let Some(entry) = self.behind.entries.get_mut(*i) {
+                        entry.group = name.map(Arc::from);
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.rows.clear();
+        if !ids.is_empty() {
+            cx.run("layers.setDrawingGroup", json!({ "glyph": glyph.name, "layers": ids, "group": name }));
+        }
+    }
+
+    /// A new group with the layers and things behind among `keys`.
+    fn group(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, keys: &[Key]) {
+        let taken = |name: &str| !self.members(glyph, name).is_empty();
+        let all = glyph.layers.len() + self.behind.entries.len() + 1;
+        let Some(name) = (1..=all).map(|n| format!("Group {n}")).find(|n| !taken(n)) else { return };
+        self.put_in(cx, glyph, keys, Some(&name));
+        self.renaming = Some(Key::Group(name));
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -379,8 +453,13 @@ impl Layers {
                 if self.behind.entries.get(*i).is_some_and(|e| e.from == Source::Here && e.letter.is_some()) {
                     rows.push(MenuRow::new("edit", "Edit Glyph"));
                 }
+                rows.push(MenuRow::new("group", "Group Layers"));
             }
-            Key::Colors | Key::Color(_) | Key::Background | Key::Free(_) => {}
+            Key::Free(_) => {
+                rows.push(MenuRow::new("group", "Group Layers"));
+            }
+            Key::Group(_) => rows.push(MenuRow::new("ungroup", "Ungroup Layers")),
+            Key::Colors | Key::Color(_) | Key::Background => {}
         }
         if !rows.is_empty() {
             rows.push(MenuRow::Line);
@@ -456,6 +535,14 @@ impl Layers {
                 }
             }
             ("rename", _) => self.renaming = Some(key.clone()),
+            ("group", _) => {
+                let keys = if self.rows.contains(key) { self.rows.clone() } else { vec![key.clone()] };
+                self.group(cx, glyph, &keys);
+            }
+            ("ungroup", Key::Group(name)) => {
+                let members = self.members(glyph, name);
+                self.put_in(cx, glyph, &members, None);
+            }
             ("eye", _) => {
                 let on = match key {
                     Key::Version(id) => self.behind.compares(id),
@@ -463,6 +550,11 @@ impl Layers {
                     Key::Colors => glyph.layers.iter().any(|l| is_color(l) && !self.color.hides(&l.id)),
                     Key::Color(id) => !self.color.hides(id),
                     Key::Background => self.background,
+                    Key::Group(name) => self.members(glyph, name).iter().any(|m| match m {
+                        Key::Free(id) => !self.hidden.contains(id),
+                        Key::Behind(i) => self.behind.entries.get(*i).is_some_and(|e| e.on),
+                        _ => false,
+                    }),
                     Key::Free(id) => !self.hidden.contains(id),
                     Key::Behind(i) => self.behind.entries.get(*i).is_some_and(|e| e.on),
                     Key::Outline => self.sketch,
@@ -478,6 +570,9 @@ impl Layers {
                         Shape::Component(c) => c.info.locked,
                         _ => false,
                     }),
+                    Key::Group(name) => {
+                        glyph.layers.iter().filter(|l| drawing_group(l) == Some(name.as_str())).all(|l| super::tree::locked(l) != Some(false))
+                    }
                     Key::Picture => {
                         let on = shown(&font, cx, glyph).unwrap_or_default();
                         layer(glyph, &on).and_then(|l| l.info.image.as_ref()).is_some_and(|i| i.locked)
@@ -539,6 +634,10 @@ impl Layers {
         let trash = IconButton::new(Icon::Trash, "Delete Layer").off(!can_delete).show(ui, square(x));
         x -= side;
         let layer = IconButton::new(Icon::LayerAdd, "New Layer").off(none).show(ui, square(x));
+        // A group is made of the rows of the background that are selected.
+        let grouped = lit.iter().any(|k| matches!(k, Key::Free(_) | Key::Behind(_)));
+        x -= side;
+        let group = IconButton::new(Icon::Folder, "New Group").off(!grouped).show(ui, square(x));
         x -= side;
         let version = IconButton::new(Icon::VersionAdd, "New Version").off(none).show(ui, square(x));
 
@@ -546,6 +645,9 @@ impl Layers {
         let font = Arc::clone(&cx.view.doc.font);
         if version.clicked() {
             self.keep_version(cx, &font, glyph, words);
+        }
+        if group.clicked() {
+            self.group(cx, glyph, &lit);
         }
         if layer.clicked() {
             self.new_layer(cx, glyph, master, words);

@@ -139,7 +139,7 @@ mod kerning_views;
 mod kerning_window;
 mod language_list;
 mod layer;
-pub use drawing_layers::{DRAWING_LAYER, is_drawing_layer};
+pub use drawing_layers::{DRAWING_GROUP, DRAWING_LAYER, drawing_group, is_drawing_layer};
 mod layers;
 pub mod layers_menu;
 pub mod layers_rows;

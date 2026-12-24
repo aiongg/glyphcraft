@@ -74,6 +74,8 @@ pub(super) struct Entry {
     pub(super) fill: bool,
     /// In percent.
     pub(super) opacity: f64,
+    /// The group of the background it stands in.
+    pub(super) group: Option<Arc<str>>,
 }
 
 /// Why a thing behind shows nothing.
@@ -232,7 +234,7 @@ impl Behind {
                 Source::File(path) => json!({ "file": &**path }),
                 Source::Open(_) => return None,
             };
-            Some(json!({ "from": from, "letter": e.letter.as_deref(), "on": e.on, "tint": e.tint, "edge": e.edge.key(), "offset": e.offset, "fill": e.fill, "opacity": e.opacity }))
+            Some(json!({ "from": from, "letter": e.letter.as_deref(), "on": e.on, "tint": e.tint, "edge": e.edge.key(), "offset": e.offset, "fill": e.fill, "opacity": e.opacity, "group": e.group.as_deref() }))
         });
         Value::Array(kept.collect())
     }
@@ -255,6 +257,7 @@ impl Behind {
                 on: v.get("on").and_then(Value::as_bool).unwrap_or(true),
                 tint: v.get("tint").and_then(Value::as_u64).and_then(|t| u8::try_from(t).ok()).unwrap_or(0),
                 edge: edge.map_or(Edge::Left, |(e, _)| *e),
+                group: v.get("group").and_then(Value::as_str).map(Arc::from),
                 offset: v.get("offset").and_then(Value::as_f64).filter(|n| n.is_finite()).unwrap_or(0.0),
                 fill: v.get("fill").and_then(Value::as_bool).unwrap_or(false),
                 opacity: v.get("opacity").and_then(Value::as_f64).filter(|n| n.is_finite()).unwrap_or(OPACITY).clamp(0.0, 100.0),
@@ -382,7 +385,7 @@ impl Behind {
             return false;
         }
         let tint = u8::try_from(self.entries.len() % 4).unwrap_or(0);
-        self.entries.push(Entry { from, letter, on: true, tint, edge, offset: 0.0, fill: tint == 0, opacity: OPACITY });
+        self.entries.push(Entry { from, letter, on: true, tint, edge, offset: 0.0, fill: tint == 0, opacity: OPACITY, group: None });
         true
     }
 
