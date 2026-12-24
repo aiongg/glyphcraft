@@ -2527,7 +2527,7 @@ milestone = "M12"
 summary = "The STAT table is missing or cannot describe every named instance: an instance uses an axis value that no STAT axis value covers or (warning) that more than one format 1 or 3 value names, or its name record is missing."
 ref = "fontbakery inconsistencies_between_fvar_STAT; fontbakery microsoft/fvar_STAT_axis_ranges"
 status = "docs"
-notes = "A format 4 axis value whose coordinates equal an instance's covers that whole instance, and a format 2 value covers every value of its range; FontBakery's check ignores format 4 values and reads only the nominal value of format 2."
+notes = "A format 4 axis value whose coordinates equal an instance's covers that whole instance, and a format 2 value covers every value of its range; FontBakery's check ignores format 4 values and reads only the nominal value of format 2. The app counts a result as a detail, not as a fault, when the source is a designspace without labels: its STAT has no values, as the source states it."
 guesses = [
   "Two format 1 or 3 values for one instance value are a warning, since applications take one of them; FontBakery fails them. A system that shows a wrong style name because of it would settle the severity.",
 ]

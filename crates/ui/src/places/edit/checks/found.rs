@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 /// What a result means for the files; only [`Grade::Detail`] is left out of the sign, the number of faults and Fix all.
-pub use glyphcraft_engine::audit_grade::AuditGrade as Grade;
+pub use glyphcraft_engine::audit_grade::{AuditGrade as Grade, Writing};
 use glyphcraft_engine::{AUDIT_NOT_COMPILED, AuditMemory, Session};
 use glyphcraft_model::{Features, Font};
 use serde_json::{Value, json};
@@ -239,9 +239,10 @@ pub fn look(session: &mut Session, desk: &Desk, scope: &Scope, memory: Option<Au
     // What the last export with today's dialog left on; the page Files always removes overlaps.
     let kept = session.execute("file.exportSettings", &json!({ "tab": "otf" })).unwrap_or_default();
     let overlaps_stay = kept.pointer("/settings/removeOverlap").and_then(Value::as_bool) == Some(false);
+    let writing = session.font().map(|font| Writing::of(font, overlaps_stay)).map_err(|e| e.to_string())?;
     let empty: Arc<[Arc<str>]> = letters::empty(session).into();
     let none = empty.iter().cloned().collect();
-    let kinds = kinds(report.get("results"), &checks(&listed), overlaps_stay, &none, letters::drawn(session));
+    let kinds = kinds(report.get("results"), &checks(&listed), writing, &none, letters::drawn(session));
     Ok(Found { kinds, empty, unmade: unmade(&report), memory })
 }
 
@@ -500,7 +501,7 @@ fn once(items: Vec<Item>) -> impl Iterator<Item = Item> {
 pub fn kinds(
     results: Option<&Value>,
     checks: &HashMap<String, Check>,
-    overlaps_stay: bool,
+    writing: Writing,
     empty: &HashSet<Arc<str>>,
     drawn: usize,
 ) -> Vec<Arc<Kind>> {
@@ -518,7 +519,7 @@ pub fn kinds(
             (None, None) => About::Font,
         };
         let known = checks.get(&item.check);
-        let Some(grade) = Grade::of_result(&item.raw, drawn, overlaps_stay) else { continue };
+        let Some(grade) = Grade::of_result(&item.raw, drawn, writing) else { continue };
         let blank = match &glyph {
             Some(name) => empty.contains(name),
             None => !empty.is_empty() && too_many(&item) && EMPTY_LETTERS.contains(&item.check.as_str()),
@@ -651,7 +652,7 @@ mod tests {
             {"id": "r6", "check": "c", "severity": "fail", "message": "line", "location": {"glyph": "", "layer": ""}, "ignored": false},
             {"id": "r7", "check": "d", "severity": "info", "code": "too-many-results", "message": "many", "location": {}, "data": {"count": 340.0}},
         ]);
-        let kinds = kinds(Some(&results), &checks, false, &HashSet::new(), 90);
+        let kinds = kinds(Some(&results), &checks, Writing::default(), &HashSet::new(), 90);
         let of = |repair: Repair| kinds.iter().find(|k| k.repair == repair).unwrap();
         assert_eq!(kinds[0].worst, Severity::Fail);
         let drawing = of(Repair::Drawing);
@@ -667,7 +668,7 @@ mod tests {
         let checks = HashMap::from([("check.variations.nodeTypeMismatch".to_string(), check("variations"))]);
         let result = |id: usize, glyph: &str| json!({"id": format!("r{id}"), "check": "check.variations.nodeTypeMismatch", "severity": "fail", "message": "a point", "location": {"glyph": glyph}});
         let results = json!([result(1, "j"), result(2, "j"), result(3, "j"), result(4, "thorn")]);
-        let kinds = kinds(Some(&results), &checks, false, &HashSet::new(), 90);
+        let kinds = kinds(Some(&results), &checks, Writing::default(), &HashSet::new(), 90);
         assert_eq!((kinds.len(), kinds[0].count, kinds[0].grade), (1, 2, Grade::Stop));
         assert_eq!(kinds[0].letters.iter().map(|l| (&*l.name, l.count)).collect::<Vec<_>>(), [("j", 1), ("thorn", 1)]);
     }
@@ -687,7 +688,7 @@ mod tests {
             many,
         ]);
         let empty = HashSet::from([Arc::from("p")]);
-        let kinds = kinds(Some(&results), &HashMap::new(), false, &empty, 90);
+        let kinds = kinds(Some(&results), &HashMap::new(), Writing::default(), &empty, 90);
         let left: Vec<(&str, &str)> = kinds.iter().map(|k| (k.check.as_str(), &*k.letters[0].name)).collect();
         assert_eq!(left, [("check.metrics.negativeAdvance", "p"), ("check.outlines.contourCount", "n")]);
         assert_eq!(faults(&kinds), 2);
@@ -852,7 +853,7 @@ mod tests {
         let result = |check: &str, glyph: &str, ignored: bool| json!({"id": format!("{check} {glyph}"), "check": check, "severity": "fail", "message": "open", "location": {"glyph": glyph}, "ignored": ignored});
         let (one, again) = ("check.outlines.openPath", "check.variations.openPathInMaster");
         let results = json!([result(again, "n", false), result(one, "n", true), result(again, "o", false)]);
-        let kinds = kinds(Some(&results), &HashMap::new(), false, &HashSet::new(), 90);
+        let kinds = kinds(Some(&results), &HashMap::new(), Writing::default(), &HashSet::new(), 90);
         let of = |check: &str| kinds.iter().find(|kind| kind.check == check).map(|kind| (kind.count, kind.ignored));
         assert_eq!((of(one), of(again)), (Some((0, 1)), Some((1, 0))));
     }
