@@ -1,5 +1,5 @@
-//! The ready-made sets of letters, by script, for every place that lists them: Start begins a font with them, Glyphs shows
-//! what the font has of them and adds the rest. They stand beside the languages ([`super::language_list`]).
+//! The ready-made sets of letters, by script, for every place that lists them: Glyphs shows what the font has of them and
+//! adds the rest, Search finds them. They stand beside the languages ([`super::language_list`]).
 //!
 //! A set names every glyph it needs, joined forms, small capitals and alternates among them. A language names only
 //! characters. Each set says in a line which languages it covers, or which signs it has ([`ReadySet::about`]).
@@ -8,21 +8,15 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
-use egui::{Align2, Color32, Layout, Rect, Ui, pos2, vec2};
+use egui::{Layout, Rect, Ui, vec2};
 use glyphcraft_engine::language_list::folded;
 use glyphcraft_engine::ready_letters::{self, Covers, Letter, of_set, once};
 use glyphcraft_model::glyphdata::signs::{SIGNS, also_called};
 use glyphcraft_model::glyphdata::{GlyphData, sets};
 
-use crate::places::kit::{self, Icon, say};
-use crate::places::tokens::{Look, bold, font, gap, size};
-
 craft::ui::words! {
     /// The words of the lists of sets and languages.
     pub struct ReadyWords {
-        sets: "glyphcraftReadySets.sets" = "Sets";
-        languages: "glyphcraftReadySets.languages" = "Languages";
         /// The line about a set: how many languages it has every letter of, and a few of them.
         covers: template "glyphcraftReadySets.covers" = "{n} languages: {some}…";
         covers_joined: template "glyphcraftReadySets.coversJoined" = "{n} languages, with joined forms: {some}…";
@@ -30,7 +24,6 @@ craft::ui::words! {
         few_joined: template "glyphcraftReadySets.fewJoined" = "{some}, with joined forms";
         /// The line about a set that has no language by itself.
         adds: "glyphcraftReadySets.adds" = "Adds to the other sets";
-        more: "glyphcraftReadySets.more" = "More sets";
         /// What Search says beside a set, and beside a language.
         set: "glyphcraftReadySets.set" = "Set";
         language: "glyphcraftReadySets.language" = "Language";
@@ -140,17 +133,6 @@ impl Ready {
     }
 }
 
-/// A letter, a set or a language one can take: what a list of them returns.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum Pick {
-    /// A ready-made set, by its id.
-    Set(String),
-    /// A language, by its key (`latin/de`).
-    Language(String),
-    /// A set of the person's own, by its path.
-    Own(Vec<String>),
-}
-
 /// A row of the list of sets. A set is its place in the list of [`Ready::sets`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetRow {
@@ -192,26 +174,6 @@ pub fn rows(sets: &[ReadySet], find: &str, open: bool, scripts: &HashSet<String>
     out
 }
 
-/// The title over the sets, over the languages or over the sets of a script, as high as [`kit::row`].
-pub fn title(ui: &mut Ui, words: &str) {
-    let look = Look::of(ui);
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::row(32.0))).1;
-    say(ui, pos2(rect.left() + gap::L, rect.center().y), Align2::LEFT_CENTER, words, bold(size::TEXT), look.text);
-}
-
-/// The height of the row of a set with its line, before [`size::row`].
-pub const SET_ROW: f32 = 48.0;
-
-/// Writes a set into its row `rect`, from `left`: its name with `end` at the right, and below them the line `about` it, which
-/// has the whole width.
-pub fn write(ui: &Ui, rect: Rect, left: f32, (name, end): (&str, &str), about: &str, colour: Color32) {
-    let look = Look::of(ui);
-    let (right, middle, apart) = (rect.right() - gap::S, rect.center().y, rect.height() * 0.19);
-    let end = say(ui, pos2(right, middle - apart), Align2::RIGHT_CENTER, end, font(size::SMALL), look.quiet);
-    kit::lay_line(ui, pos2(left, middle - apart), name, font(size::TEXT), colour, end.left() - gap::S - left);
-    kit::lay_line(ui, pos2(left, middle + apart), about, font(size::SMALL), look.quiet, right - left);
-}
-
 /// Draws those of `count` rows that one sees, for a long list among other things in a scroll area. Each is `high`.
 pub fn seen_rows(ui: &mut Ui, high: f32, count: usize, mut add: impl FnMut(&mut Ui, usize)) {
     let step = high + ui.spacing().item_spacing.y;
@@ -223,16 +185,6 @@ pub fn seen_rows(ui: &mut Ui, high: f32, count: usize, mut add: impl FnMut(&mut 
     let mut rows = ui.new_child(egui::UiBuilder::new().max_rect(seen).layout(Layout::top_down(egui::Align::Min)));
     for at in first..last {
         add(&mut rows, at);
-    }
-}
-
-/// Draws the row of [`SetRow::More`], as high as [`kit::row`]; a press opens or closes the others.
-pub fn more(ui: &mut Ui, open: &mut bool, count: usize) {
-    let words = Env::of(ui).words::<ReadyWords>();
-    let icon = if *open { Icon::Down } else { Icon::Fold };
-    if kit::row(ui, Some(icon), words.more.as_str(), &count.to_string(), false).clicked() {
-        *open = !*open;
-        ui.ctx().request_repaint();
     }
 }
 
