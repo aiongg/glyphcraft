@@ -461,8 +461,12 @@ to the node of the span's lower layer. A font with no axis or fewer than two mas
   Origin` in Font Info › Font.
 - Software without variable support shows the origin, which argues for a regular master. A corner
   master needs less delta data and gives a smaller file (`variable.originIsFallback`).
-- The setup must be at least minimal relative to the origin
-  (`variable.originNeedsMinimalSetup`).
+- The setup should be at least minimal relative to the origin
+  (`variable.originNeedsMinimalSetup`): where masters lie on a side of the origin on an axis, but
+  none differs from it on that axis alone, the export warns that nothing changes along the axis by
+  itself. The font is built all the same, as fontc and fontmake build it. An axis may reach past its
+  masters, by its map or a stated range: below or above the origin with no master there nothing
+  changes, and past the last master the drawing goes back to the origin's, as in both oracles.
 
 ### 10.2 Axis Location
 
