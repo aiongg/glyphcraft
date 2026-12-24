@@ -61,7 +61,8 @@ fn the_window_lists_what_stopped_an_export() {
     t.frames(3);
     let shown = state(&mut t);
     assert_eq!(shown["open"], false, "{shown}");
-    assert!(t.app.status.contains("wrote 1 file"), "{}", t.app.status);
+    let said = format!("wrote 1 file in {}", dir.join("b").display());
+    assert!(t.app.status.ends_with(&said), "{}", t.app.status);
     assert_eq!((shown["rows"].as_array().unwrap().len(), &shown["rows"][0]["reveals"]), (1, &json!("file")), "{shown}");
     let _ = std::fs::remove_dir_all(&dir);
 }

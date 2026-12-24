@@ -65,7 +65,7 @@ impl DialogSpec {
         DialogSpec { mode: Mode::RunOnOk, ..self }
     }
 
-    /// The captions of the confirm and cancel buttons (`Next…`, `Close`); an empty one keeps OK or Cancel.
+    /// The captions of the confirm and cancel buttons (`Write`, `Close`); an empty one keeps OK or Cancel.
     pub const fn buttons(self, ok: &'static str, cancel: &'static str) -> Self {
         DialogSpec { buttons: [ok, cancel], ..self }
     }

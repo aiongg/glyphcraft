@@ -3,7 +3,7 @@
 //!
 //! An export the person ran keeps its errors, skipped fonts, warnings and files here. The window
 //! (`dialogs/export_results.rs`) opens when there is anything but files; an export that only wrote files says how many
-//! in the status line. An export a request names (`engine.execute`, MCP) opens nothing: its reply or error says it all.
+//! and in which folder in the status line. An export a request names (`engine.execute`, MCP) opens nothing: its reply or error says it all.
 
 use std::path::PathBuf;
 
@@ -53,6 +53,8 @@ craft::ui::words! {
         files: "glyphcraftExportStatus.files" = "files";
         skipped: "glyphcraftExportStatus.skipped" = "skipped";
         warnings: "glyphcraftExportStatus.warnings" = "warnings";
+        /// The folder follows.
+        into: "glyphcraftExportStatus.into" = "in";
     }
 }
 
@@ -313,6 +315,12 @@ pub fn after_run(app: &mut GlyphCraftApp, id: &str, reply: &Value) -> Option<Str
     }
     if warnings > 0 {
         status.push_str(&format!(", {warnings} {}", words.warnings.as_str()));
+    }
+    // With more to say the window of the results opens, which lists every file with its folder.
+    if let Some(folder) = rows.first().map(|r| r.text.as_str()).filter(|f| !f.is_empty())
+        && rows.iter().all(|r| r.group == Group::File && r.text == folder)
+    {
+        status.push_str(&format!(" {} {folder}", words.into.as_str()));
     }
     keep(app, id, rows);
     Some(status)
