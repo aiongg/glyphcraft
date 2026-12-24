@@ -525,8 +525,10 @@ impl Marks {
             let codes: Vec<String> = signs.iter().filter_map(|s| s.code).map(|c| format!("U+{c:04X}")).collect();
             note(ui, &codes.join(" + "));
         });
+        let dots = self.keeps_dot(ui, cx, &known, (&open.line, &open.shape), words);
         match open.shape.state {
             State::Sits => {}
+            State::Loose if dots => {}
             State::Loose => self.no_place(ui, cx, &known, open.shape.loose(&known), words),
             State::Lacks => self.not_there(ui, cx, &known, &signs, words),
             State::Unwritten => inset(ui, gap::L, |ui| fact(ui, Icon::Warning, words.unwritten.as_str(), "")),

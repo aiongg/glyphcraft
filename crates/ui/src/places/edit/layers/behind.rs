@@ -289,7 +289,7 @@ impl Behind {
             }
             Source::Weights => return Err(Gone::Letter),
             Source::Saved => {
-                let saved = cx.old_window().session.active().map(|d| Arc::clone(&d.saved)).ok_or(Gone::Font)?;
+                let saved = cx.saved_font().ok_or(Gone::Font)?;
                 let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string).ok_or(Gone::Letter)?;
                 let drawn = self.outline(&saved, &name, &master).ok_or(Gone::Letter)?;
                 return Ok((drawn, 1.0, name));
@@ -340,7 +340,7 @@ impl Behind {
         let font = Arc::clone(&cx.view.doc.font);
         for layer in self.compare.clone() {
             let drawn = if layer == SAVED {
-                let saved = cx.old_window().session.active().map(|d| Arc::clone(&d.saved));
+                let saved = cx.saved_font();
                 let master = cx.view.weight().and_then(|w| w.drawn.clone());
                 saved.zip(master).and_then(|(saved, master)| self.outline(&saved, &held, &master))
             } else {
@@ -462,7 +462,7 @@ impl Layers {
                 let what = match &entry.from {
                     Source::Here => words.same.as_str().to_string(),
                     Source::Weights => words.other_weights.as_str().to_string(),
-                    Source::Saved => words.saved.as_str().to_string(),
+                    Source::Saved => super::take::saved_name(cx, words).to_string(),
                     Source::Open(id) => fonts.iter().find(|f| f.0 == *id).map_or_else(|| words.closed.as_str().to_string(), |f| f.1.clone()),
                     Source::File(path) => path.rsplit(['/', '\\']).next().unwrap_or_default().to_string(),
                 };
@@ -597,10 +597,11 @@ impl Layers {
         if cx.view.doc.weights.len() > 1 && wide(ui, Icon::Weights, words.other_weights.as_str()) {
             self.behind.add(Source::Weights, None, Edge::Left);
         }
-        let changed = cx.old_window().session.active().is_some_and(|d| {
-            !matches!((d.saved.glyph(&held), d.font.glyph(&held)), (Some(a), Some(b)) if Arc::ptr_eq(a, b)) && d.saved.glyph(&held).is_some()
+        let changed = cx.saved_font().is_some_and(|saved| {
+            let was = saved.glyph(&held);
+            was.is_some() && !matches!((was, cx.view.doc.font.glyph(&held)), (Some(a), Some(b)) if Arc::ptr_eq(a, b))
         });
-        if changed && wide(ui, Icon::Opened, words.saved.as_str()) {
+        if changed && wide(ui, Icon::Opened, super::take::saved_name(cx, words)) {
             self.behind.add(Source::Saved, None, Edge::Left);
         }
         let others: Vec<(u64, String)> = {

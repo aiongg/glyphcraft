@@ -29,7 +29,13 @@
 //!
 //! Engine and shell commands alike: a shell command of the table asks before it runs, as an engine command does.
 //!
+//! The answer belongs to the font that was in front when the picker opened, or to the project the command is about: it
+//! comes back as [`Msg::For`]. Only the commands of [`ANYWHERE`] go on without that font. A place opens a picker of its
+//! own with [`Picks::pick`], under the same rule.
+//!
 //! A chosen save name without an extension gets the offered one (the file service's extension policy).
+
+use std::path::PathBuf;
 
 use craft::host::{Host, PickId, PickRequest, Picked};
 use craft::ui::runtime::commands::CommandRef;
@@ -38,6 +44,9 @@ use glyphcraft_engine::io::SaveFormat;
 use glyphcraft_engine::{DocState, Session};
 use glyphcraft_model::SourceFormat;
 use serde_json::{Value, json};
+
+use super::about::About;
+use super::{GlyphCraftApp, Msg};
 
 /// `(command, parameter)`: the commands the app completes with a picker, and the parameter the path goes into.
 pub const PICKED: &[(&str, &str)] = &[
@@ -66,6 +75,41 @@ pub const PICKED: &[(&str, &str)] = &[
     ("layer.setSvgImage", "path"),
     ("attributes.addAttribute", "image"),
 ];
+
+/// The commands of [`PICKED`] that are about no open font: they open files, or read and write what belongs to the app.
+const ANYWHERE: &[&str] = &[
+    "file.open",
+    "file.openFolder",
+    "tableViewer.openFont",
+    "tableViewer.compareWithFile",
+    "plugin.installFromFile",
+    "settings.importShortcuts",
+    "settings.exportShortcuts",
+    "macroPanel.open",
+    "macroPanel.save",
+    "kerning.loadPairList",
+];
+
+/// What the answer for `command` is about. A project command gets its project's id, so that it stays with that one.
+fn about(session: &Session, command: &mut CommandRef) -> Option<About> {
+    let id = command.id.as_str();
+    if ANYWHERE.contains(&id) {
+        return None;
+    }
+    if !id.starts_with("project.") {
+        return About::active(session);
+    }
+    let project = match command.params.get("project").filter(|v| !v.is_null()) {
+        Some(given) => given.as_u64()?,
+        // As the request names it.
+        None if id == "project.save" => session.projects().last()?.id,
+        None => session.active_project()?.id,
+    };
+    let mut params = command.params.as_object().cloned().unwrap_or_default();
+    params.insert("project".into(), json!(project));
+    command.params = Value::Object(params);
+    About::project(session, project)
+}
 
 /// Most files one picker answer opens; the rest are left alone.
 pub const MAX_OPENED: usize = 64;
@@ -273,19 +317,41 @@ pub fn chosen(answer: Picked) -> Picked {
     }
 }
 
+/// What a picker's answer does.
+enum Then {
+    /// Runs the command with the path in the parameter.
+    Run(CommandRef, &'static str, Fill),
+    /// Posts what the place that asked makes of the path, or says the words when no picker could be shown.
+    Post(Box<dyn Fn(PathBuf) -> Option<Msg>>, String),
+}
+
+struct Waiting {
+    id: PickId,
+    about: Option<About>,
+    then: Then,
+}
+
 /// The pickers waiting for an answer.
 #[derive(Default)]
 pub struct Picks {
-    waiting: Vec<(PickId, CommandRef, &'static str, Fill)>,
+    waiting: Vec<Waiting>,
 }
 
 impl Picks {
     /// Asks for the path `command` lacks and returns true, or returns false when it runs as given.
     pub fn ask(&mut self, host: &Host, session: &Session, command: &CommandRef) -> bool {
         let Some((request, param, fill)) = request(session, command) else { return false };
-        let id = host.files().pick(request);
-        self.waiting.push((id, command.clone(), param, fill));
+        let mut command = command.clone();
+        let about = about(session, &mut command);
+        self.waiting.push(Waiting { id: host.files().pick(request), about, then: Then::Run(command, param, fill) });
         true
+    }
+
+    /// Opens a picker for one path about the font in front. `then` makes the message that is posted for the path;
+    /// `no_picker` is said when none can be shown.
+    pub fn pick(&mut self, host: &Host, session: &Session, request: PickRequest, no_picker: &str, then: impl Fn(PathBuf) -> Option<Msg> + 'static) {
+        let then = Then::Post(Box::new(then), no_picker.to_string());
+        self.waiting.push(Waiting { id: host.files().pick(request), about: About::active(session), then });
     }
 
     /// Whether a picker is still waiting for its answer.
@@ -293,50 +359,73 @@ impl Picks {
         !self.waiting.is_empty()
     }
 
-    /// The commands whose picker answered with a path, ready to run; cancelled pickers are dropped. A picker
-    /// that could not be shown ends with a message in `failed`.
-    pub fn poll(&mut self, host: &Host, failed: &mut Vec<String>) -> Vec<CommandRef> {
+    /// What the pickers that answered with a path post; cancelled pickers are dropped. A picker that could not be shown
+    /// ends with a message in `failed`. Until the app is `settled`, answers about a font or a project wait.
+    pub fn poll(&mut self, host: &Host, settled: bool, failed: &mut Vec<String>) -> Vec<Msg> {
         let mut ready = Vec::new();
-        self.waiting.retain(|(id, command, param, fill)| {
-            let Some(answer) = host.files().take_answer(*id) else { return true };
-            match chosen(answer) {
-                Picked::Paths(paths) => {
-                    let with = |value: Value| {
-                        let mut params = match &command.params {
-                            Value::Object(map) => map.clone(),
-                            _ => serde_json::Map::new(),
-                        };
-                        params.insert((*param).into(), value);
-                        // The save chooser asked before it answered with a file that is there.
-                        if matches!(command.id.as_str(), "file.save" | "file.saveAs") {
-                            params.entry("force").or_insert_with(|| json!("path"));
-                        }
-                        CommandRef::with_params(command.id.clone(), Value::Object(params))
-                    };
-                    let most = if command.id == "glyph.addImage" { MAX_ADD_IMAGE_FILES } else { MAX_OPENED };
-                    let paths: Vec<String> = paths.iter().take(most).map(|p| p.to_string_lossy().into_owned()).collect();
-                    match fill {
-                        Fill::One => ready.extend(paths.first().map(|p| with(json!(p)))),
-                        Fill::Each => ready.extend(paths.iter().map(|p| with(json!(p)))),
-                        Fill::All if !paths.is_empty() => ready.push(with(json!(paths))),
-                        Fill::All => {}
-                    }
-                }
-                Picked::Contents(files) if matches!(command.id.as_str(), "file.open" | "plugin.installFromFile") => {
-                    ready.extend(read_installs(&command.id, files, &mut *failed));
-                }
-                // The browser hands a saved file out as a download: nothing is left to run.
-                Picked::Cancelled | Picked::Downloaded(_) => {}
-                Picked::Failed(why) => failed.push(format!("{}: {why}", command.id)),
-                Picked::Contents(files) => {
-                    failed.push(format!("{}: this build cannot open files the browser read ({} files)", command.id, files.len()))
-                }
-                other => failed.push(format!("{}: no file picker ({other:?})", command.id)),
+        self.waiting.retain(|Waiting { id, about, then }| {
+            if about.is_some() && !settled {
+                return true;
             }
+            let Some(answer) = host.files().take_answer(*id) else { return true };
+            let answer = chosen(answer);
+            let msgs: Vec<Msg> = match then {
+                Then::Run(command, param, fill) => commands(command, param, *fill, answer, failed).into_iter().map(GlyphCraftApp::route).collect(),
+                Then::Post(then, no_picker) => match answer {
+                    Picked::Paths(paths) => paths.into_iter().next().and_then(then).into_iter().collect(),
+                    Picked::Cancelled => Vec::new(),
+                    _ => {
+                        failed.push(no_picker.clone());
+                        Vec::new()
+                    }
+                },
+            };
+            ready.extend(msgs.into_iter().map(|msg| match about {
+                Some(about) => Msg::For(about.clone(), Box::new(msg)),
+                None => msg,
+            }));
             false
         });
         ready
     }
+}
+
+/// `command` with what its picker answered: once, once per path, or not at all.
+fn commands(command: &CommandRef, param: &str, fill: Fill, answer: Picked, failed: &mut Vec<String>) -> Vec<CommandRef> {
+    let mut ready = Vec::new();
+    match answer {
+        Picked::Paths(paths) => {
+            let with = |value: Value| {
+                let mut params = match &command.params {
+                    Value::Object(map) => map.clone(),
+                    _ => serde_json::Map::new(),
+                };
+                params.insert(param.into(), value);
+                // The save chooser asked before it answered with a file that is there.
+                if matches!(command.id.as_str(), "file.save" | "file.saveAs") {
+                    params.entry("force").or_insert_with(|| json!("path"));
+                }
+                CommandRef::with_params(command.id.clone(), Value::Object(params))
+            };
+            let most = if command.id == "glyph.addImage" { MAX_ADD_IMAGE_FILES } else { MAX_OPENED };
+            let paths: Vec<String> = paths.iter().take(most).map(|p| p.to_string_lossy().into_owned()).collect();
+            match fill {
+                Fill::One => ready.extend(paths.first().map(|p| with(json!(p)))),
+                Fill::Each => ready.extend(paths.iter().map(|p| with(json!(p)))),
+                Fill::All if !paths.is_empty() => ready.push(with(json!(paths))),
+                Fill::All => {}
+            }
+        }
+        Picked::Contents(files) if matches!(command.id.as_str(), "file.open" | "plugin.installFromFile") => {
+            ready.extend(read_installs(&command.id, files, failed));
+        }
+        // The browser hands a saved file out as a download: nothing is left to run.
+        Picked::Cancelled | Picked::Downloaded(_) => {}
+        Picked::Failed(why) => failed.push(format!("{}: {why}", command.id)),
+        Picked::Contents(files) => failed.push(format!("{}: this build cannot open files the browser read ({} files)", command.id, files.len())),
+        other => failed.push(format!("{}: no file picker ({other:?})", command.id)),
+    }
+    ready
 }
 
 /// The installs of the modules and macros among the files the browser read for `command` (File › Open… or Install
@@ -355,6 +444,10 @@ fn read_installs(command: &str, files: Vec<(String, Vec<u8>)>, failed: &mut Vec<
     }
     installs
 }
+
+#[cfg(test)]
+#[path = "files_tests.rs"]
+mod answer_tests;
 
 #[cfg(test)]
 mod tests {

@@ -280,6 +280,11 @@ impl Here {
         kinds::color_layers(&self.glyph, &self.master)
     }
 
+    /// The ids of its color layers.
+    fn ids(&self) -> HashSet<String> {
+        self.layers().iter().map(|(l, _)| l.id.clone()).collect()
+    }
+
     /// The layer one draws on.
     pub fn shown(&self, cx: &mut PlaceCx<'_>) -> Option<&Layer> {
         masters::shown_layer(&self.font, &cx.old_window().view.layers, &self.glyph)
@@ -557,13 +562,13 @@ impl Colors {
             }
         };
         steps.extend(here.in_step().into_iter().filter_map(|m| copy(&here.name, m, &kind)));
-        self.expect(here);
+        self.expect(here.ids());
         batch(cx, words.add.as_str(), steps);
     }
 
-    /// Goes to the color layer that comes next.
-    fn expect(&mut self, here: &Here) {
-        self.fresh = Some((here.layers().iter().map(|(l, _)| l.id.clone()).collect(), WAIT));
+    /// Goes to the color layer that comes beside those of `before`.
+    fn expect(&mut self, before: HashSet<String>) {
+        self.fresh = Some((before, WAIT));
     }
 
     /// Opens or closes the popover of a swatch.

@@ -683,7 +683,8 @@ impl Draw {
         let held = Arc::clone(&cx.focus.glyph);
         let doc = Rc::clone(&cx.view.doc);
         let Some(master) = cx.view.weight().and_then(|w| w.drawn.clone()) else { return };
-        let saved = cx.old_window().session.active().map(|d| Arc::clone(&d.saved));
+        let saved = cx.saved_font();
+        let called = if cx.is_as_opened() { words.as_opened.as_str() } else { words.saved.as_str() };
         let saved = saved.filter(|font| font.glyph(&held).is_some_and(|was| !Arc::ptr_eq(was, glyph)));
         let kept: Vec<(String, String)> = glyph
             .layers
@@ -701,7 +702,7 @@ impl Draw {
             tiles(ui, "versions", |ui| {
                 if let Some(font) = &saved
                     && let Some(drawn) = self.behind.outline(font, &held, &master)
-                    && tile(ui, cx, usize::MAX, &drawn, words.saved.as_str(), self.behind.saved).on_hover_text(words.show_behind.as_str()).clicked()
+                    && tile(ui, cx, usize::MAX, &drawn, called, self.behind.saved).on_hover_text(words.show_behind.as_str()).clicked()
                 {
                     self.behind.saved = !self.behind.saved;
                     self.behind.version = None;

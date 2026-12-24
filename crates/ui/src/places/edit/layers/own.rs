@@ -266,7 +266,7 @@ impl Layers {
             if let Some(font) = &saved {
                 list.push(Row {
                     key: SAVED.into(),
-                    name: words.saved.as_str().into(),
+                    name: take::saved_name(cx, words).into(),
                     picture: self.behind.outline(font, &held, &master).map(|drawn| Picture { drawn, em, color: None }),
                     eye: Some(self.behind.compares(SAVED)),
                     ..Row::default()

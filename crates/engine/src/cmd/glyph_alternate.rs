@@ -186,7 +186,7 @@ pub(super) fn write_feature(s: &mut Session, tag: &str, in_prefix: bool, letters
 }
 
 /// Brings the generated entries that are written from other features up to date.
-fn follow(s: &mut Session, tag: &str) -> Result<()> {
+pub(super) fn follow(s: &mut Session, tag: &str) -> Result<()> {
     // aalt reads salt, which repeats the first set.
     for (kind, name) in [("feature", "salt"), ("feature", "aalt"), ("prefix", "Languagesystems")] {
         if name == "salt" && tag != "ss01" {

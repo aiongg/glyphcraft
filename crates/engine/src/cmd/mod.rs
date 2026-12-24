@@ -70,6 +70,7 @@ mod feature_code_edit;
 mod features;
 pub mod features_check;
 pub(crate) mod features_compile;
+pub mod features_dots;
 mod features_entries;
 pub mod features_expand;
 mod features_find;
@@ -665,6 +666,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_io::specs,
     features_rules::specs,
     features_rules_edit::specs,
+    features_dots::specs,
     axes::specs,
     shape_order_view::specs,
     menus::specs,

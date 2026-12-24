@@ -105,6 +105,8 @@ craft::ui::words! {
         same: "glyphcraftCanvasLayers.same" = "Same letter";
         other_weights: "glyphcraftCanvasLayers.otherWeights" = "Other weights";
         saved: "glyphcraftCanvasLayers.saved" = "Last saved";
+        /// In its place for a font whose file is only read, such as a compiled one.
+        as_opened: "glyphcraftCanvasLayers.asOpened" = "As opened";
         from_font: "glyphcraftCanvasLayers.fromFont" = "From {font}";
         font_file: "glyphcraftCanvasLayers.fontFile" = "Font file";
         gone: "glyphcraftCanvasLayers.gone" = "no such letter";
@@ -274,17 +276,21 @@ pub(super) fn step(command: &str, params: Value) -> Value {
 }
 
 /// Several commands as one undo step.
-pub(super) fn batch(cx: &mut PlaceCx<'_>, label: &str, mut steps: Vec<Value>) {
-    match steps.len() {
-        0 => {}
-        1 => {
-            if let Some(one) = steps.pop()
-                && let Some(command) = one.get("command").and_then(Value::as_str)
-            {
-                cx.run(command, one.get("params").cloned().unwrap_or_default());
-            }
+pub(super) fn batch(cx: &mut PlaceCx<'_>, label: &str, steps: Vec<Value>) {
+    if let Some(command) = joined(label, steps) {
+        cx.edit(command);
+    }
+}
+
+/// The command that runs `steps` as one undo step: the only one itself, or a batch.
+pub(super) fn joined(label: &str, steps: Vec<Value>) -> Option<CommandRef> {
+    match steps.as_slice() {
+        [] => None,
+        [one] => {
+            let command = one.get("command").and_then(Value::as_str)?;
+            Some(CommandRef::with_params(command, one.get("params").cloned().unwrap_or_default()))
         }
-        _ => cx.run("command.batch", json!({ "label": label, "steps": steps })),
+        _ => Some(CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps }))),
     }
 }
 

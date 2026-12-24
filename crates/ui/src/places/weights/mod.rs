@@ -162,7 +162,7 @@ craft::ui::words! {
         with_sides: "glyphcraftWeights.withSides" = "{weight}, with the same side spaces";
         /// The two ways a second drawing can begin.
         sides_give: "glyphcraftWeights.sidesGive" = "Keep the widths";
-        sides_give_tip: "glyphcraftWeights.sidesGiveTip" = "Every letter stays as wide as it is. Strokes take their room inside the letter and beside it.";
+        sides_give_tip: "glyphcraftWeights.sidesGiveTip" = "Every letter stays as wide as it is. Strokes take their room inside the letter and beside it. A side that follows another letter can end a few units off, and setting it right changes the width again.";
         sides_stay: "glyphcraftWeights.sidesStay" = "Keep the side spaces";
         sides_stay_tip: "glyphcraftWeights.sidesStayTip" = "Letters get as much wider or narrower as their strokes change";
         in_between: "glyphcraftWeights.inBetween" = "In between: {name}";

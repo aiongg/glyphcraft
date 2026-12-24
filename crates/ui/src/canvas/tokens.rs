@@ -57,6 +57,8 @@ pub struct Tokens {
     pub component_manual: Color32,
     pub component_shiftable: Color32,
     pub component_placeholder: Color32,
+    /// The box and the character of a part that is not drawn yet.
+    pub component_to_draw: Color32,
     pub anchor: Color32,
     /// The faint band along a corner or cap component's fitted outline.
     pub attachment_band: Color32,
@@ -197,6 +199,7 @@ impl Tokens {
         tokens.kerning_group_text = own("kerningGroupText", tokens.kerning_group_text);
         tokens.kerning_glyph_text = own("kerningGlyphText", tokens.kerning_glyph_text);
         tokens.source_outline = look.pale;
+        tokens.component_to_draw = look.pale;
         tokens.metric_line = look.track.gamma_multiply(tokens.guide_opacity);
         tokens.metric_name = look.quiet.gamma_multiply(tokens.guide_opacity);
         tokens.node_handle = look.dot;
@@ -233,6 +236,7 @@ impl Tokens {
             kerning_glyph_text: Color32::from_rgb(0xe0, 0xb4, 0x45),
             outline: Color32::from_rgb(0xe6, 0xe6, 0xe6),
             source_outline: Color32::from_rgb(0x5a, 0x5a, 0x5a),
+            component_to_draw: Color32::from_rgb(0x5a, 0x5a, 0x5a),
             metric_line: Color32::from_rgb(0x4c, 0x56, 0x64),
             metric_name: Color32::from_rgb(0x8c, 0x96, 0xa4),
             node_handle: Color32::from_rgb(0xa0, 0xa0, 0xa0),
@@ -266,6 +270,7 @@ impl Tokens {
             component_manual: Color32::from_rgb(0x8c, 0x8c, 0x8c),
             component_shiftable: Color32::from_rgb(0x3c, 0x78, 0xd8),
             component_placeholder: Color32::from_rgb(0xd0, 0x40, 0x40),
+            component_to_draw: Color32::from_rgb(0xb4, 0xb4, 0xb4),
             anchor: Color32::from_rgb(0xe8, 0x8a, 0x1a),
             attachment_band: Color32::from_rgba_unmultiplied(0x50, 0x96, 0xf0, 0x40),
             attachment_band_selected: Color32::from_rgba_unmultiplied(0x50, 0x96, 0xf0, 0xb0),

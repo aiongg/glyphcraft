@@ -5,6 +5,7 @@
 //! view messages into [`ViewState`]. Then [`GlyphCraftApp::project`] refreshes the view models when the engine or the
 //! view state moved.
 
+pub mod about;
 pub mod appearance;
 pub mod catalog;
 pub mod clipboard;
@@ -262,7 +263,7 @@ pub struct GlyphCraftApp {
     root: RootEnv,
     /// The theme the apps of the family share, and GlyphCraft's own choice (`suite`).
     pub suite: Option<suite::Suite>,
-    tooltips: tooltips::Tooltips,
+    pub(crate) tooltips: tooltips::Tooltips,
     pub catalog: Catalog,
     /// The tool rail's slots, one per tool group of `glyphcraft_tools::TOOLS`.
     pub tool_slots: Tracked<Vec<ToolSlot<&'static str>>>,
@@ -503,10 +504,10 @@ impl GlyphCraftApp {
         // Before the messages: the click that closed the field may have changed what is edited.
         crate::canvas::anchor_editor::finish(self);
         let mut failed = Vec::new();
-        for command in self.picks.poll(&self.host, &mut failed) {
-            let command = crate::canvas::images::drop::picked(self, command);
-            self.sent.push(GlyphCraftApp::route(command));
-        }
+        // No other font can come to the front during a drag or over a dialog with a preview: answers wait for its end.
+        // A change a place has open ends with the message.
+        let settled = self.session.interaction().is_none() || self.change_open;
+        self.sent.extend(self.picks.poll(&self.host, settled, &mut failed));
         saves(self);
         for error in &failed {
             self.control.events.error(error);
@@ -627,6 +628,15 @@ impl GlyphCraftApp {
                 }
                 out
             }
+            Msg::For(about, inner) => {
+                about.show(self)?;
+                let inner = match *inner {
+                    // The letters it goes into are those chosen in the font it is about.
+                    Msg::Run(command) => Msg::Run(crate::canvas::images::drop::picked(self, command)),
+                    other => other,
+                };
+                self.apply_now(inner, ask_files, origin)
+            }
             Msg::Run(command) if command.id == crate::dialogs::form::OPEN => self.apply_now(Msg::Shell(command), ask_files, origin),
             // The window runs these on its own tabs, whoever asks.
             Msg::Run(command) if crate::shell::commands::own(&command.id).is_some() => self.apply_now(Msg::Shell(command), ask_files, origin),
@@ -664,8 +674,8 @@ impl GlyphCraftApp {
                 let mut params = if command.params.is_null() { json!({}) } else { command.params.clone() };
                 if matches!(command.id.as_str(), "file.save" | "file.saveAs") {
                     crate::shell::tabs::upkeep::store_display_strings(self);
-                    crate::places::frame::store_notes(self);
                 }
+                let refused = crate::places::frame::notes::before_command(self, &command.id, &params);
                 let in_places = origin == Origin::Person && self.catalog.in_places();
                 let first_name = if in_places { first_name::take(&mut self.session, &command.id, &params) } else { None };
                 let began = self.session.active().map(|d| d.revision);
@@ -757,6 +767,11 @@ impl GlyphCraftApp {
                 }
                 if let Some(name) = first_name {
                     self.status = first_name::says(&name);
+                }
+                if let Some(refused) = refused {
+                    // The command did its work, but what somebody typed is not in the font.
+                    self.status = refused;
+                    self.status_failed = true;
                 }
                 self.prune_font_view_selection();
                 Ok(reply)
@@ -1089,7 +1104,7 @@ fn ends_change(msg: &Msg) -> bool {
         Msg::Run(command) | Msg::Shell(command) => {
             glyphcraft_engine::find_command(&command.id).is_none_or(|spec| spec.journal) && crate::shell::getters::find(&command.id).is_none()
         }
-        Msg::Preview(_) | Msg::Tool(_) => true,
+        Msg::Preview(_) | Msg::Tool(_) | Msg::For(..) => true,
         // An `Ask` runs its command as one of the first two; `Change` looks after itself.
         Msg::Ask(_) | Msg::Change(_) | Msg::View(_) => false,
     }
@@ -1107,6 +1122,7 @@ fn failing_name(msg: &Msg) -> Option<String> {
     let params = match msg {
         Msg::Run(command) => &command.params,
         Msg::Ask(question) => &question.command.params,
+        Msg::For(_, inner) => return failing_name(inner),
         _ => return Some(id.to_owned()),
     };
     let label = params.get("label").and_then(Value::as_str).filter(|label| id == targets::BATCH && !label.is_empty());

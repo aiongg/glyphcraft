@@ -86,6 +86,42 @@ fn chosen_points_or_the_whole_letter_come_back_from_a_version() {
     takes_back(&mut t, "Visibility Version 1");
 }
 
+/// The letter as it was last saved is offered only once a file has it, and while it differs from that.
+#[test]
+fn last_saved_stands_only_in_a_font_that_was_saved() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-last-saved-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut t = started();
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    // (saved before, changed after that, offered)
+    for (saves, changes, offered) in [(false, false, false), (false, true, false), (true, false, false), (false, true, true)] {
+        if saves {
+            t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": dir.join("Mine.glyphcraft")}}));
+            t.frames(3);
+        }
+        if changes {
+            change(&mut t);
+        }
+        let shown = ["Visibility Last saved", "Last saved"].map(|name| found(&mut t, name).is_some());
+        assert_eq!(shown, [offered; 2], "saved {saves}, changed {changes}");
+    }
+    // A compiled font has the state it was opened in, until it is saved as a file of its own.
+    let compiled = dir.join("Mine.ttf");
+    t.app.session.execute("file.exportStatic", &json!({"destination": compiled})).unwrap();
+    t.ok("engine.execute", json!({"command": "file.open", "params": {"path": compiled}}));
+    t.frames(6);
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    for (saves, name, other) in [(false, "As opened", "Last saved"), (true, "Last saved", "As opened")] {
+        if saves {
+            t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": dir.join("Opened.glyphcraft")}}));
+        }
+        change(&mut t);
+        let shown = [name, other].map(|name| [format!("Visibility {name}"), name.to_string()].map(|label| found(&mut t, &label).is_some()));
+        assert_eq!(shown, [[true; 2], [false; 2]], "saved {saves}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn chosen_points_or_the_whole_letter_come_back_from_the_file() {
     let dir = std::env::temp_dir().join(format!("glyphcraft-ui-take-{}", std::process::id()));

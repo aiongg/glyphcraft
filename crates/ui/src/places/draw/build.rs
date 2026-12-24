@@ -25,6 +25,8 @@ pub enum Recipe {
         missing: Vec<String>,
         /// What the missing ones and those without a drawing are called.
         undrawn: Vec<String>,
+        /// The glyphs of these, in the same order.
+        to_draw: Vec<String>,
     },
     /// From the letter of the same shape in another script.
     Twin(String),
@@ -65,14 +67,14 @@ fn read(session: &Session, doc: &Doc, name: &str) -> Recipe {
         Ok(Some(mut parts)) => {
             parts.sort_unstable();
             parts.dedup();
-            let undrawn = parts.iter().filter(|p| !font.glyph(p).is_some_and(|g| is_drawn(g)));
-            let undrawn = undrawn.map(|part| {
+            let to_draw: Vec<String> = parts.iter().filter(|p| !font.glyph(p).is_some_and(|g| is_drawn(g))).cloned().collect();
+            let undrawn = to_draw.iter().map(|part| {
                 let code = data.lookup(part, &[]).unicode.map(|u| u.value).filter(|_| data.split_suffix(part).1.is_none());
                 let mark = code.is_some_and(|c| data.canonical_combining_class(c) != 0);
                 called(doc, part, code, mark, code.and_then(|c| data.unicode_name(c)))
             });
             let undrawn = undrawn.collect();
-            Recipe::Parts { missing: parts.into_iter().filter(|p| font.glyph(p).is_none()).collect(), undrawn }
+            Recipe::Parts { missing: parts.into_iter().filter(|p| font.glyph(p).is_none()).collect(), undrawn, to_draw }
         }
         Ok(None) => compose::twin_of(font, &data, name).map_or(Recipe::Unknown, Recipe::Twin),
         Err(_) => Recipe::Unknown,
@@ -100,7 +102,7 @@ fn quiet(ui: &mut Ui, text: &str) {
 /// The button that builds the held letter as `recipe` says, or that nothing is known.
 pub fn show(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &Recipe, words: &DrawWords) {
     let label = match recipe {
-        Recipe::Parts { missing, undrawn } => match (missing.len(), undrawn.as_slice()) {
+        Recipe::Parts { missing, undrawn, .. } => match (missing.len(), undrawn.as_slice()) {
             (0, _) => words.build.as_str().to_string(),
             (1, [name]) => words.build_missing.as_str().replace("{name}", name),
             (count, names) => {
@@ -115,12 +117,12 @@ pub fn show(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &Recipe, words: &DrawWord
         return;
     }
     let mut steps = Vec::new();
-    if let Recipe::Parts { missing, undrawn } = recipe {
+    if let Recipe::Parts { missing, undrawn, to_draw } = recipe {
         if !missing.is_empty() {
             steps.push(step("glyph.addGlyphs", json!({ "text": missing.join(" ") })));
         }
         if !undrawn.is_empty() {
-            cx.say(words.now_draw.as_str().replace("{names}", &undrawn.join(", ")));
+            cx.say_open(words.now_draw.as_str().replace("{names}", &undrawn.join(", ")), to_draw.clone());
         }
     }
     steps.push(step("glyph.createCompositeAllMasters", json!({ "glyph": &*cx.focus.glyph })));

@@ -223,6 +223,12 @@ pub fn after_drain(app: &mut GlyphCraftApp) {
         prune(app);
         return;
     };
+    if title(&app.session, item).is_none() {
+        // Closed while its file was being chosen. The message says that nothing was written.
+        app.closing.saving = None;
+        prune(app);
+        return;
+    }
     if is_unsaved(&app.session, item) {
         let asking = matches!(item, Item::Font(id) if app.view.file_questions.saving(id));
         if app.picks.waiting() || asking {

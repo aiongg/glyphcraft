@@ -195,6 +195,18 @@ impl Shape {
         self.names().find(|n| !known.is_mark(n)).or_else(|| self.names().find(|n| !known.stands_on(n)))
     }
 
+    /// Whether the next marks from the piece `from` on have a mark above among them.
+    fn above_from(&self, known: &Known, from: usize) -> bool {
+        let next = self.pieces.iter().skip(from).filter_map(Piece::name);
+        next.take_while(|n| known.is_mark(n) || known.is_above(n)).any(|n| known.is_above(n))
+    }
+
+    /// The letters whose dot goes under a mark above and that such a mark follows, as a glyph of its own.
+    pub fn under_marks<'s>(&'s self, known: &'s Known) -> impl Iterator<Item = &'s Arc<str>> {
+        let names = self.pieces.iter().enumerate().filter_map(|(i, p)| Some((i, p.name()?)));
+        names.filter(move |(i, name)| known.is_dotted(name) && self.above_from(known, i + 1)).map(|(_, name)| name)
+    }
+
     /// The first mark without a place, and the glyph it was meant for.
     pub fn loose(&self, known: &Known) -> Option<(Arc<str>, Arc<str>)> {
         let mark = self.pieces.iter().filter(|p| p.is_loose(known)).find_map(Piece::name)?;

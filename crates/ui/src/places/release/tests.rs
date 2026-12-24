@@ -2,10 +2,13 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
+use craft::host::{Host, Picked, ScriptedFiles};
 use serde_json::json;
 
+use crate::app::APP;
 use crate::places::testing::{element, enter, go, key, started, steps};
 use crate::testing::TestApp;
 
@@ -68,6 +71,35 @@ fn one_button_writes_every_format_into_the_folder() {
     wait(&mut t, "Files: Files written: 4");
     assert_eq!(files(&dir), ["Harbor-Medium.otf", "Harbor-Medium.ttf", "Harbor-Medium.woff2", "HarborVF.ttf"]);
     assert_eq!(steps(&t), before, "writing files changes nothing in the font");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The folder is asked for after the button, and another font comes to the front meanwhile: the files are still those of
+/// the font whose button was pressed, and its page shows.
+#[test]
+fn a_folder_is_for_the_font_whose_button_was_pressed() {
+    let dir = folder("whose");
+    let mut t = page("names");
+    let chooser = Arc::new(ScriptedFiles::held());
+    t.app.host = Arc::new(Host::builder(APP).files(chooser.clone()).build());
+    enter(&mut t, "Family name", "Harbor");
+    go(&mut t, json!({"place": "release", "page": "files"}));
+    wait(&mut t, "Write 3 files");
+    click(&mut t, "Write 3 files");
+    click(&mut t, "Write anyway");
+    assert_eq!(chooser.open(), 1);
+    let asked = t.app.session.active().unwrap().id;
+    t.ok("engine.execute", json!({"command": "file.new", "params": {}}));
+    t.frames(3);
+    assert_ne!(t.app.session.active().unwrap().id, asked);
+    chooser.answer(Picked::Paths(vec![dir.clone()])).unwrap();
+    t.frames(4);
+    assert_eq!(t.app.session.active().unwrap().id, asked);
+    if there(&mut t, "Write anyway") {
+        click(&mut t, "Write anyway");
+    }
+    wait(&mut t, "Files: Files written: 3");
+    assert_eq!(files(&dir), ["Harbor-Medium.ttf", "Harbor-Medium.woff2", "HarborVF.ttf"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
