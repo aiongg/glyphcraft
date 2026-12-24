@@ -279,7 +279,7 @@ fn a_change_keeps_the_text_of_the_other_parts() {
     );
     assert_eq!(changed("rsub x a' by b;", Change { results: Some(Vec::new()), ..Change::default() }).unwrap(), "rsub x a' by NULL;");
     assert_eq!(changed("sub a' lookup up x;", Change { after: to("y"), ..Change::default() }).unwrap(), "sub a' lookup up y;");
-    for refused in ["pos a 10;", "lookup up;", "feature smcp;", "sub a' lookup up x;", "ignore sub a b', c d';"] {
+    for refused in ["pos a 10;", "lookup up;", "feature smcp;", "sub a' lookup up x;", "ignore sub a b', c d';", "ignore pos a b';"] {
         assert!(changed(refused, Change { input: to("c"), ..Change::default() }).is_err(), "{refused}");
     }
     assert!(changed("sub f i by f_i;", Change { results: to("a b"), ..Change::default() }).is_err());

@@ -309,6 +309,8 @@ fn add_rule(s: &mut Session, raw: &Value) -> Result<Value> {
     if language.is_some() && script.is_none() {
         return Err(p.bad("`language` needs `script`"));
     }
+    // The rules of a script for every language.
+    let language = language.filter(|l| *l != "dflt");
     let maker = maker(&p)?;
     let take_over = p.bool_or("takeOver", false)?;
     let mut next = font.features.as_ref().clone();
