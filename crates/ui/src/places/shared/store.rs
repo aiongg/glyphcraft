@@ -141,7 +141,11 @@ impl Store {
         parts(font, glyph, 0, &mut made_of);
         let drawn = Rc::new(made.unwrap_or_else(|| Drawn::new(BezPath::new(), 0.0)));
         let at = location.iter().map(|v| v.to_bits()).collect();
-        self.kept.borrow_mut().insert((at, Arc::clone(name)), Kept { drawn, made_of, masters: masters_of(font) });
+        let mut kept = self.kept.borrow_mut();
+        if kept.len() > MAX_KEPT {
+            kept.clear();
+        }
+        kept.insert((at, Arc::clone(name)), Kept { drawn, made_of, masters: masters_of(font) });
     }
 
     fn get(&self, font: &Font, weight: &Weight, name: &str) -> Rc<Drawn> {

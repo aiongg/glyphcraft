@@ -41,8 +41,8 @@ use super::shared::doc::Doc;
 use super::shared::ink::Ink;
 use super::shared::store::{Store, View};
 use super::tokens::{Look, bold, font, gap, size};
-use super::{Ask, Focus, Place, PlaceCx, PlaceDef, Press, def};
-use crate::app::GlyphCraftApp;
+use super::{Ask, Focus, Place, PlaceCx, PlaceDef, Press, Question, def};
+use crate::app::{GlyphCraftApp, Msg, Preview};
 
 craft::ui::words! {
     /// The words of the window.
@@ -73,6 +73,15 @@ craft::ui::words! {
 
 /// How long something said stays, in seconds.
 const SAID: f64 = 3.2;
+/// The height of the line over the bottom, and of the notice about the file.
+const NOTICE: f32 = 36.0;
+
+/// Something the window says over its bottom line.
+struct Said {
+    words: String,
+    /// When it goes; an error stays until one presses it or does something else that speaks.
+    until: Option<f64>,
+}
 
 /// One slot of the window: the place that shows, and the ones that showed before, each with its own state.
 pub struct Slot {
@@ -144,7 +153,14 @@ pub struct Places {
     pub panel: setup::Panel,
     /// The menu under the font's name shows.
     pub font_menu: bool,
-    said: Option<(String, f64)>,
+    /// What the line over the bottom says.
+    said: Option<Said>,
+    /// The status text last shown, to notice a new one.
+    status_seen: String,
+    /// The change that is open, by the slot that began it.
+    change: Option<Id>,
+    /// Replies on their way to the places that asked.
+    pub(crate) answers: Vec<(Question, Result<Value, String>)>,
     /// The view models of the old window are read by something that shows, or a command from outside the places ran.
     pub old_models_due: bool,
     slots_made: u64,
@@ -179,6 +195,9 @@ impl Places {
             panel: Default::default(),
             font_menu: false,
             said: None,
+            status_seen: String::new(),
+            change: None,
+            answers: Vec::new(),
             old_models_due: true,
             slots_made: 2,
             times: Default::default(),
@@ -206,7 +225,7 @@ impl Places {
             return Err(format!("the row has {count} weights"));
         }
         self.settle(app);
-        self.with(app, second, |_, cx| cx.focus.weight = weight);
+        self.with(app, second, |_, cx| cx.hold_weight(weight));
         Ok(())
     }
 
@@ -298,14 +317,46 @@ impl Places {
 
     /// Says something for a moment.
     pub fn say(&mut self, now: f64, words: String) {
-        self.said = Some((words, now + SAID));
+        self.said = Some(Said { words, until: Some(now + SAID) });
     }
 
-    /// Ends what the places have under way.
+    /// Commits the change a place has open, before something else touches the font.
     pub fn settle(&mut self, app: &mut GlyphCraftApp) {
-        self.with(app, false, |made, cx| made.settle(cx));
-        if self.second.is_some() {
-            self.with(app, true, |made, cx| made.settle(cx));
+        if self.change.take().is_some() {
+            app.sent.push(Msg::Change(Preview::Commit));
+        }
+        self.forget();
+    }
+
+    /// Tells the places that no change is open any more.
+    fn forget(&mut self) {
+        self.change = None;
+        for slot in std::iter::once(&mut self.first).chain(self.second.as_mut()) {
+            if let Some(place) = slot.made.get_mut(slot.place) {
+                place.settle();
+            }
+        }
+    }
+
+    /// Shows what the app says: a notice for a moment, a failure until it is pressed or something newer is said.
+    fn listen(&mut self, app: &mut GlyphCraftApp) {
+        let stays = std::mem::take(&mut app.status_failed);
+        if app.status == self.status_seen && !stays {
+            return;
+        }
+        self.status_seen.clone_from(&app.status);
+        let words = crate::app::plain_text::status(&app.status).into_owned();
+        let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
+        self.said = (!words.is_empty()).then(|| Said { words, until: (!stays).then_some(now + SAID) });
+    }
+
+    /// Hands the replies that came to the places that asked for them.
+    fn deliver(&mut self, app: &mut GlyphCraftApp) {
+        for (question, out) in std::mem::take(&mut self.answers) {
+            let second = self.second.as_ref().is_some_and(|s| s.id == question.slot);
+            if second || self.first.id == question.slot {
+                self.with_place(app, second, question.place, |made, cx| made.answer(question.tag, &out, cx));
+            }
         }
     }
 
@@ -327,26 +378,59 @@ impl Places {
 
     /// Lends the place of a slot what it needs. `None` without a document.
     pub fn with<R>(&mut self, app: &mut GlyphCraftApp, second: bool, f: impl FnOnce(&mut dyn Place, &mut PlaceCx<'_>) -> R) -> Option<R> {
+        let place = if second { self.second.as_ref()?.place } else { self.first.place };
+        self.with_place(app, second, place, f)
+    }
+
+    /// [`Places::with`] for a place that need not be the one the slot shows.
+    fn with_place<R>(
+        &mut self,
+        app: &mut GlyphCraftApp,
+        second: bool,
+        place: &'static str,
+        f: impl FnOnce(&mut dyn Place, &mut PlaceCx<'_>) -> R,
+    ) -> Option<R> {
         let doc = Rc::clone(self.doc.as_ref()?);
         let linked = self.linked();
         let active = self.on_second == second;
         let slot = if second { self.second.as_mut()? } else { &mut self.first };
-        let (id, place) = (slot.id, slot.place);
+        let id = slot.id;
         let mut made = slot.made.remove(place)?;
         // A linked second place reads and changes the first one's letter and weight.
         let mut focus = if second && linked { self.first.focus.clone() } else { slot.focus.clone() };
         let mut asks = Vec::new();
-        let out = {
+        let mut change = self.change;
+        let (out, ended) = {
             let window = &self.window;
             let folded = |section: &str| window.is_folded(place, section);
             let view = View { doc, weight: focus.weight, store: Rc::clone(&self.store) };
-            let mut cx =
-                PlaceCx { place, slot: id, view, focus: &mut focus, ink: &self.ink, active, asks: &mut asks, folded: &folded, app: &mut *app };
-            f(made.as_mut(), &mut cx)
+            let ink = &self.ink;
+            let mut cx = PlaceCx {
+                place,
+                slot: id,
+                view,
+                focus: &mut focus,
+                ink,
+                active,
+                asks: &mut asks,
+                folded: &folded,
+                change: &mut change,
+                ended: false,
+                app: &mut *app,
+            };
+            let out = f(made.as_mut(), &mut cx);
+            (out, cx.ended)
         };
+        self.change = change;
         let slot = if second { self.second.as_mut()? } else { &mut self.first };
         slot.made.insert(place, made);
         slot.focus = focus.clone();
+        if ended {
+            // A change the place began after that goes on.
+            let open = self.change;
+            self.forget();
+            self.change = open;
+        }
         if second && linked {
             self.first.focus = focus.clone();
         }
@@ -377,7 +461,7 @@ impl Places {
             (Some(a), Some(b)) => a.id != b.id,
             _ => true,
         };
-        self.doc = doc;
+        let old = std::mem::replace(&mut self.doc, doc);
         let Some(doc) = self.doc.clone() else { return };
         if other {
             self.store = Rc::default();
@@ -385,6 +469,11 @@ impl Places {
         for slot in std::iter::once(&mut self.first).chain(self.second.as_mut()) {
             if other {
                 slot.focus.weight = doc.start;
+            } else if let Some(old) = old.as_ref().filter(|old| !Rc::ptr_eq(&old.weights, &doc.weights))
+                && let Some(held) = old.weights.get(slot.focus.weight)
+            {
+                // The row changed: the weight one holds keeps being held, wherever it stands now.
+                slot.focus.weight = held.again(&doc.weights).unwrap_or(doc.start);
             }
             slot.focus.weight = slot.focus.weight.min(doc.weights.len().saturating_sub(1));
             if doc.font.glyph(&slot.focus.glyph).is_none() {
@@ -401,6 +490,8 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let Some(mut places) = app.places.take() else { return };
     let begun = web_time();
     places.read(app);
+    places.deliver(app);
+    places.listen(app);
     places.ink.begin();
     app.places = Some(places);
     AppShell::new(WindowKey::main())
@@ -461,7 +552,12 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         no_font(ui, whole, app);
         return;
     }
-    let (rest, line) = split_bottom(whole, size::KEYS);
+    let (mut rest, line) = split_bottom(whole, size::KEYS);
+    if let Some(notice) = crate::app::open_report::notice(app) {
+        let (row, below) = split_top(rest, NOTICE);
+        rest = below;
+        kit::part(ui, row, "notice", egui::Layout::top_down(egui::Align::Min), |ui| crate::shell::bars::notice(ui, &notice, &mut app.sent));
+    }
     let two = places.second.is_some() && !places.window.bare;
     if two {
         let (first, second) = divide(rest, places.window.beside, places.window.share);
@@ -476,7 +572,7 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     key_line(ui, line, places, app);
     search::show(ui, places, app);
     setup::show(ui, places, app);
-    said(ui, whole, places);
+    said(ui, whole, places, app);
 }
 
 /// The room of the two places.
@@ -626,20 +722,41 @@ fn key_line(ui: &mut Ui, line: Rect, places: &mut Places, app: &mut GlyphCraftAp
     });
 }
 
-fn said(ui: &mut Ui, whole: Rect, places: &mut Places) {
+fn said(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftApp) {
     let now = ui.ctx().input(|i| i.time);
-    let Some((words, until)) = &places.said else { return };
-    if now >= *until {
-        places.said = None;
-        return;
-    }
-    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((until - now).max(0.02)));
+    let Some(Said { words, until }) = &places.said else { return };
     let look = Look::of(ui);
-    let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::unique("places.said")));
-    let galley = kit::lay(&painter, words, font(size::TEXT), look.paper);
-    let rect = Rect::from_center_size(pos2(whole.center().x, whole.bottom() - 52.0 - 16.0), galley.size() + vec2(32.0, 16.0));
-    painter.rect_filled(rect, size::RADIUS_MENU, look.text);
-    painter.galley(rect.center() - galley.size() / 2.0, galley, look.paper);
+    let area = egui::Area::new(Id::unique("places.said")).order(egui::Order::Tooltip).fixed_pos(whole.min);
+    let pressed = area.show(ui.ctx(), |ui| {
+        let room = (whole.width() - 2.0 * gap::XL).min(720.0);
+        let galley = ui.painter().layout(words.clone(), font(size::TEXT), look.paper, room - 32.0);
+        let foot = whole.bottom() - size::KEYS - gap::XL;
+        let wide = galley.size() + vec2(32.0, 16.0);
+        let rect = Rect::from_min_size(pos2(whole.center().x - wide.x / 2.0, foot - wide.y), wide);
+        ui.painter().rect_filled(rect, size::RADIUS_MENU, look.text);
+        ui.painter().galley(rect.center() - galley.size() / 2.0, galley, look.paper);
+        // Only what stays can be pressed; a passing word lets presses through.
+        until.is_none() && kit::press(ui, rect, ui.scope_id().with("said"), words, true).clicked()
+    });
+    match until {
+        Some(until) if now < *until => ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((until - now).max(0.02))),
+        None if !pressed.inner => {}
+        _ => {
+            // The same words said again are news again.
+            if app.status == places.status_seen {
+                app.status.clear();
+            }
+            places.status_seen.clone_from(&app.status);
+            places.said = None;
+        }
+    }
+}
+
+/// The app committed the change a place had open, or it could not begin.
+pub fn change_ended(app: &mut GlyphCraftApp) {
+    if let Some(places) = &mut app.places {
+        places.forget();
+    }
 }
 
 /// Something from outside the places is about to run (a menu, a shortcut, the control channel, a dialog). What the
@@ -671,7 +788,7 @@ fn describe(places: &Places) -> Value {
         "second": places.second.as_ref().map(slot),
         "window": places.arrangement().write(),
         "setups": places.setups.named.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
-        "said": places.said.as_ref().map(|(words, _)| words),
+        "said": places.said.as_ref().map(|said| &said.words),
         "passes": { "count": times.len(), "medianMs": part(0.5), "p95Ms": part(0.95), "maxMs": times.last(), "newestMs": places.times.iter().rev().take(NEWEST).collect::<Vec<_>>() },
     })
 }
@@ -700,3 +817,6 @@ pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: Comman
     places.old_models_due = true;
     app.fire(command);
 }
+
+#[cfg(test)]
+mod tests;

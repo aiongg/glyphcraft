@@ -144,9 +144,13 @@ pub trait Place {
         false
     }
 
-    /// Ends what is under way (a drag, a run of arrow presses) before something else changes the font.
-    fn settle(&mut self, cx: &mut PlaceCx<'_>) {
-        let _ = cx;
+    /// The window ended the change this place had open: it is an undo step now. Forget the drag or the run of presses
+    /// behind it; a drag that goes on with the button held must not begin again.
+    fn settle(&mut self) {}
+
+    /// The answer to a command given to [`PlaceCx::ask`]: its reply, or why it was refused.
+    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+        let _ = (tag, out, cx);
     }
 
     /// What a saved setup keeps of this instance, and taking it back. The value may come from an older version: what
@@ -170,6 +174,17 @@ pub struct Focus {
     pub glyph: Arc<str>,
     /// The place in the row of weights.
     pub weight: usize,
+}
+
+/// A command whose reply goes to a place.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Question {
+    /// The slot and the place that asked.
+    pub slot: Id,
+    pub place: &'static str,
+    /// What the place calls it.
+    pub tag: &'static str,
+    pub command: CommandRef,
 }
 
 /// What a place asks of the window.
@@ -197,44 +212,96 @@ pub struct PlaceCx<'a> {
     pub slot: Id,
     /// The font at the held weight. `view.doc` has the weights, the order of the letters and what the font has.
     pub view: View,
+    /// The letter and the weight one holds. Change them with [`PlaceCx::hold`] and [`PlaceCx::hold_weight`].
     pub focus: &'a mut Focus,
     pub ink: &'a Ink,
     /// Whether no other place has the keyboard's attention.
     pub active: bool,
     asks: &'a mut Vec<Ask>,
     folded: &'a dyn Fn(&str) -> bool,
+    /// The change that is open, by the slot that began it.
+    change: &'a mut Option<Id>,
+    /// The open change ended without the place saying so.
+    ended: bool,
     app: &'a mut GlyphCraftApp,
 }
 
 impl PlaceCx<'_> {
-    /// Runs an engine command as one undo step.
+    /// Runs an engine command as one undo step, after this pass. A refusal shows at the bottom of the window.
     pub fn run(&mut self, id: &str, params: Value) {
-        self.app.sent.push(Msg::run(id, params));
+        self.edit(CommandRef::with_params(id, params));
     }
 
     /// Runs `command`, made elsewhere, as one undo step.
     pub fn edit(&mut self, command: CommandRef) {
-        self.app.sent.push(Msg::Run(command));
+        self.end();
+        self.app.sent.push(GlyphCraftApp::route(command));
     }
 
-    /// Fires `command` the way a menu does: it takes its targets from the selection and may open its dialog.
+    /// Runs a command whose reply or refusal comes back to [`Place::answer`] under `tag`. A command that asks for a file
+    /// answers `{"picker": true}` when it opened the file window, and runs once a file is chosen.
+    pub fn ask(&mut self, tag: &'static str, id: &str, params: Value) {
+        self.end();
+        let command = CommandRef::with_params(id, params);
+        self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, tag, command }));
+    }
+
+    /// What an engine query says now. Commands that change something are refused: they go through [`PlaceCx::run`].
+    /// It is worked out at each call, so keep what is costly by the font.
+    pub fn query(&mut self, id: &str, params: &Value) -> Result<Value, String> {
+        if glyphcraft_engine::find_command(id).is_none_or(|spec| spec.journal) {
+            return Err(format!("`{id}` is no query"));
+        }
+        self.app.session.execute(id, params).map_err(|e| e.to_string())
+    }
+
+    /// Fires `command` the way a menu does: it may open its dialog, and it acts on the letter and weight one holds (in
+    /// Glyphs on the letters selected there).
     pub fn fire(&mut self, command: CommandRef) {
+        self.end();
         self.asks.push(Ask::Fire(command));
     }
 
     /// Begins a change that is shown while it is made: any number of [`PlaceCx::preview`], then [`PlaceCx::commit`] or
     /// [`PlaceCx::cancel`]. Each preview starts from the font as it was at the beginning, so it states the whole change.
+    /// Whatever else happens to the font, the letter, the weight or the window commits it first ([`Place::settle`]).
     pub fn begin(&mut self, label: &str) {
-        self.app.sent.push(Msg::Preview(Preview::Begin(label.to_string())));
+        self.end();
+        *self.change = Some(self.slot);
+        self.ended = false;
+        self.app.sent.push(Msg::Change(Preview::Begin(label.to_string())));
     }
+
+    /// Shows the change as `command` makes it. Nothing happens once the change ended.
     pub fn preview(&mut self, command: CommandRef) {
-        self.app.sent.push(Msg::Preview(Preview::Update(command)));
+        if self.changing() {
+            self.app.sent.push(Msg::Change(Preview::Update(command)));
+        }
     }
     pub fn commit(&mut self) {
-        self.app.sent.push(Msg::Preview(Preview::Commit));
+        if self.changing() {
+            *self.change = None;
+            self.app.sent.push(Msg::Change(Preview::Commit));
+        }
     }
     pub fn cancel(&mut self) {
-        self.app.sent.push(Msg::Preview(Preview::Cancel));
+        if self.changing() {
+            *self.change = None;
+            self.app.sent.push(Msg::Change(Preview::Cancel));
+        }
+    }
+
+    /// Whether the change this place began is still open.
+    pub fn changing(&self) -> bool {
+        *self.change == Some(self.slot)
+    }
+
+    /// Commits whatever change is open, and has the window tell the place that began it.
+    fn end(&mut self) {
+        if self.change.take().is_some() {
+            self.app.sent.push(Msg::Change(Preview::Commit));
+            self.ended = true;
+        }
     }
 
     /// Seconds since the window opened.
@@ -244,6 +311,7 @@ impl PlaceCx<'_> {
 
     /// Goes to another place in this slot, at a thing that place understands.
     pub fn go(&mut self, place: &'static str, at: Value) {
+        self.end();
         self.asks.push(Ask::Go { place, at });
     }
 
@@ -254,8 +322,17 @@ impl PlaceCx<'_> {
 
     /// Holds the letter `name`, if the font has it.
     pub fn hold(&mut self, name: &str) {
-        if self.view.doc.font.glyph(name).is_some() {
+        if *self.focus.glyph != *name && self.view.doc.font.glyph(name).is_some() {
+            self.end();
             self.focus.glyph = name.into();
+        }
+    }
+
+    /// Holds a weight of the row, by its place there.
+    pub fn hold_weight(&mut self, weight: usize) {
+        if self.focus.weight != weight && weight < self.view.doc.weights.len() {
+            self.end();
+            self.focus.weight = weight;
         }
     }
 
@@ -297,4 +374,4 @@ pub fn inset<R>(ui: &mut Ui, side: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod testing;

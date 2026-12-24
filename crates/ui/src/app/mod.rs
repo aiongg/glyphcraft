@@ -337,6 +337,10 @@ pub struct GlyphCraftApp {
     pub places: Option<crate::places::frame::Places>,
     /// The Mac's menu bar; `None` where the menus are drawn in the window (`native_menu`).
     pub native_menu: Option<craft::menu::NativeMenu>,
+    /// The status text is a failure nobody has seen yet; the window with places keeps it on screen until it is pressed.
+    pub(crate) status_failed: bool,
+    /// A place has a change open: begun, and neither committed nor cancelled.
+    pub(crate) change_open: bool,
     /// What is kept of the window with places between runs, as last read or shown.
     pub kept_places: Option<Value>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -414,6 +418,8 @@ impl GlyphCraftApp {
             window: None,
             places: None,
             native_menu: None,
+            status_failed: false,
+            change_open: false,
             kept_places: None,
             #[cfg(not(target_arch = "wasm32"))]
             file_panels: None,
@@ -463,6 +469,7 @@ impl GlyphCraftApp {
             }
         }
         if let Some(last) = failed.pop() {
+            self.status_failed = true;
             self.status = last;
         }
         crate::canvas::anchor_editor::drop_stale(self);
@@ -504,6 +511,7 @@ impl GlyphCraftApp {
         let result = self.apply(msg, ask_files, origin);
         if let Err(error) = &result {
             self.status = with_command_id(id, error.clone());
+            self.status_failed = true;
         }
         self.drain();
         result
@@ -550,7 +558,18 @@ impl GlyphCraftApp {
     }
 
     fn apply_now(&mut self, msg: Msg, ask_files: bool, origin: Origin) -> Result<Value, String> {
+        if self.change_open && ends_change(&msg) {
+            self.end_change()?;
+        }
         match msg {
+            Msg::Change(step) => self.change(step).map(|()| Value::Null),
+            Msg::Ask(question) => {
+                let out = self.apply_now(GlyphCraftApp::route(question.command.clone()), ask_files, origin);
+                if let Some(places) = &mut self.places {
+                    places.answers.push((question, out.clone()));
+                }
+                out
+            }
             Msg::Run(command) if command.id == crate::dialogs::form::OPEN => self.apply_now(Msg::Shell(command), ask_files, origin),
             // The window runs these on its own tabs, whoever asks.
             Msg::Run(command) if crate::shell::commands::own(&command.id).is_some() => self.apply_now(Msg::Shell(command), ask_files, origin),
@@ -668,6 +687,44 @@ impl GlyphCraftApp {
             }
             Msg::View(view) => self.apply_view(view).map(|()| Value::Null),
         }
+    }
+
+    /// One step of a change a place has open. Steps after its end, which a place posted before it heard of it, do nothing.
+    fn change(&mut self, step: Preview) -> Result<(), String> {
+        match step {
+            Preview::Begin(label) => {
+                self.end_change()?;
+                if let Err(error) = self.session.begin(&label) {
+                    crate::places::frame::change_ended(self);
+                    return Err(error.to_string());
+                }
+                self.change_open = true;
+                Ok(())
+            }
+            _ if !self.change_open => Ok(()),
+            Preview::Update(command) => {
+                let params = if command.params.is_null() { json!({}) } else { command.params };
+                self.session.preview(&command.id, &params).map(drop).map_err(|e| format!("{}: {e}", command.id))
+            }
+            Preview::Commit => self.end_change(),
+            Preview::Cancel => {
+                self.change_open = false;
+                self.session.cancel().map(drop).map_err(|e| e.to_string())
+            }
+        }
+    }
+
+    /// Commits the change a place has open, as one undo step. Whatever is about to change the font or the document
+    /// comes through here first, so an open change is never lost or in the way.
+    pub(crate) fn end_change(&mut self) -> Result<(), String> {
+        if !std::mem::take(&mut self.change_open) {
+            return Ok(());
+        }
+        crate::places::frame::change_ended(self);
+        if self.session.interaction().is_none() {
+            return Ok(());
+        }
+        self.session.commit().map(drop).map_err(|e| e.to_string())
     }
 
     /// Copies what each panel shows into its view model when the engine or the view state moved.
@@ -835,7 +892,10 @@ impl GlyphCraftApp {
         match self.fired(command) {
             Ok(Some(msg)) => self.sent.push(msg),
             Ok(None) => {}
-            Err(error) => self.status = error,
+            Err(error) => {
+                self.status_failed = true;
+                self.status = error;
+            }
         }
     }
 
@@ -885,6 +945,18 @@ impl GlyphCraftApp {
             other => other,
         };
         Ok(Some(msg))
+    }
+}
+
+/// Whether `msg` may change the font or the documents, which an open change of a place must not be in the way of.
+fn ends_change(msg: &Msg) -> bool {
+    match msg {
+        Msg::Run(command) | Msg::Shell(command) => {
+            glyphcraft_engine::find_command(&command.id).is_none_or(|spec| spec.journal) && crate::shell::getters::find(&command.id).is_none()
+        }
+        Msg::Preview(_) | Msg::Tool(_) => true,
+        // An `Ask` runs its command as one of the first two; `Change` looks after itself.
+        Msg::Ask(_) | Msg::Change(_) | Msg::View(_) => false,
     }
 }
 
@@ -1014,6 +1086,9 @@ impl ShellApp for GlyphCraftApp {
     }
 
     fn close_requested(&mut self) -> CloseDecision {
+        if let Err(error) = self.end_change() {
+            log::warn!("{error}");
+        }
         let decision = close::close_requested(self);
         if decision == CloseDecision::Close {
             user_store::flush(self);

@@ -209,17 +209,13 @@ impl Space {
             }
             ui.painter().galley(rect.center() - galley.size() / 2.0, galley, look.ink);
             if response.clicked() {
-                self.settle_now(cx);
+                self.finish(cx);
                 if let Typing::Side(side) = what {
                     self.side = side;
                 }
                 self.typing = Some((what, true));
             }
         }
-    }
-
-    fn settle_now(&mut self, cx: &mut PlaceCx<'_>) {
-        crate::places::Place::settle(self, cx);
     }
 
     /// A width is given by the room on the right.
@@ -248,7 +244,7 @@ impl Space {
             && let Some(p) = origin
             && let Some((_, side)) = near(p)
         {
-            self.settle_now(cx);
+            self.finish(cx);
             self.side = side;
             // The change begins with nothing moved; the first unit makes it a step.
             self.drag = Some((p.x, stage.scale));
@@ -266,19 +262,19 @@ impl Space {
             }
             if canvas.drag_stopped() || !ui.input(|i| i.pointer.any_down()) {
                 self.drag = None;
-                self.settle_now(cx);
+                self.finish(cx);
             }
             return;
         }
         if canvas.double_clicked() {
-            self.settle_now(cx);
+            self.finish(cx);
             let name = Arc::clone(&cx.focus.glyph);
             cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*name }));
         } else if canvas.clicked()
             && let Some(p) = canvas.interact_pointer_pos()
             && p.y < foot + 34.0
         {
-            self.settle_now(cx);
+            self.finish(cx);
             if let Some((_, side)) = near(p) {
                 self.side = side;
             } else if let Some((i, side)) = stage.hit(line, p.x) {
@@ -425,7 +421,7 @@ impl Space {
         if canvas.clicked()
             && let Some(p) = canvas.interact_pointer_pos()
         {
-            self.settle_now(cx);
+            self.finish(cx);
             self.side = if p.x < paper.center().x { Side::Left } else { Side::Right };
         }
     }
