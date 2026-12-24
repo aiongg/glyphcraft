@@ -614,7 +614,7 @@ fn caption_of(view: &View, name: &str, caption: Caption) -> Vec<String> {
         lines.push(name.to_string());
     }
     if caption.code {
-        let code = view.doc.font.glyph(name).and_then(|g| g.unicodes.first().copied());
+        let code = view.doc.font.glyph(name).and_then(|g| crate::places::properties::p02_glyph::shown_code(&g.unicodes));
         lines.push(code.map_or_else(|| "–".to_string(), |c| format!("{c:04X}")));
     }
     if caption.width {

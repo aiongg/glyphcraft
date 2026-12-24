@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::{Glyphs, GlyphsWords, strings};
 use crate::places::PlaceCx;
-use crate::places::properties::p02_glyph::facts::Taken;
+use crate::places::properties::p02_glyph::{facts::Taken, shown_codes};
 
 /// Which way letters are read, as the font keeps it.
 pub const DIRECTIONS: [&str; 5] = ["LTR", "RTL", "BIDI", "VTR", "VTL"];
@@ -120,7 +120,7 @@ impl Glyphs {
         };
         let font = Arc::clone(&cx.view.doc.font);
         let taken = Taken::find(&font, name, &codes);
-        if taken.is_none() && font.glyph(name).is_some_and(|glyph| glyph.unicodes != codes) {
+        if taken.is_none() && font.glyph(name).is_some_and(|glyph| glyph.unicodes != codes && shown_codes(&glyph.unicodes) != codes) {
             cx.run("glyph.setUnicodes", json!({ "glyphs": [&**name], "unicodes": codes }));
         }
         taken

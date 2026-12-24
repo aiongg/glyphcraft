@@ -1,9 +1,10 @@
 //! New Glyph: a window over any place with one field, which takes a name, a character or a code.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Key, Ui, vec2};
+use egui::{Align2, Key, Rect, Ui, vec2};
 use glyphcraft_glyphdata::GlyphData;
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
@@ -13,6 +14,9 @@ use crate::app::{GlyphCraftApp, Msg};
 use crate::places::frame::Places;
 use crate::places::kit::panel::{self, Button, DialogPress, Text};
 use crate::places::kit::say;
+use crate::places::properties::p02_glyph::shown_code;
+use crate::places::shared::cell::{self, Cell};
+use crate::places::shared::store::View;
 use crate::places::tokens::{Look, font, part};
 
 const WIDE: f32 = 360.0;
@@ -89,7 +93,7 @@ fn read(text: &str, font: &Font, data: &GlyphData) -> Result<What, Unfit> {
         });
     }
     if let Some(glyph) = font.glyph(text) {
-        return Ok(What::There { name: glyph.name.clone(), code: glyph.unicodes.first().copied() });
+        return Ok(What::There { name: glyph.name.clone(), code: shown_code(&glyph.unicodes) });
     }
     if text.starts_with(|c: char| c.is_ascii_digit()) {
         return Err(Unfit::Digit);
@@ -119,6 +123,9 @@ pub(crate) fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     };
     let main = if matches!(what, Ok(What::There { .. })) { words.edit.as_str() } else { words.add.as_str() };
     let off = what.is_err();
+    let weight = places.active().focus.weight;
+    let view = places.doc.clone().map(|doc| View { doc, weight, store: Rc::clone(&places.store) });
+    let ink = &places.ink;
     let (done, closed) = dialog::show(ui, "glyphs.new", words.title.as_str(), WIDE, |ui| {
         // The field takes Enter for itself, so it is read before.
         let enter = ui.input(|i| i.key_pressed(Key::Enter));
@@ -135,7 +142,12 @@ pub(crate) fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             if let Ok(What::New { name, code } | What::There { name, code }) = &what {
                 // Pale while the font does not have it.
                 let color = if matches!(what, Ok(What::There { .. })) { ui.visuals().text_color() } else { look.quiet.gamma_multiply(0.5) };
-                if let Some(c) = code.and_then(char::from_u32) {
+                if let (What::There { name, .. }, Some(view)) = (&what, &view) {
+                    // The font's own drawing.
+                    let room = Rect::from_min_size(line.min, vec2(LINE, LINE));
+                    let at = Cell { room, base: room.center().y + SHOWN * 0.35, scale: SHOWN / (view.em() as f32).max(1.0) };
+                    cell::letter(ui.painter(), look, view, ink, name, at, color);
+                } else if let Some(c) = code.and_then(char::from_u32) {
                     say(ui, line.left_center() + vec2(LINE / 2.0, 0.0), Align2::CENTER_CENTER, &c.to_string(), font(SHOWN), color);
                 }
                 let code = code.map(|c| format!("  U+{c:04X}")).unwrap_or_default();
