@@ -7,9 +7,10 @@
 use std::sync::Arc;
 
 use glyphcraft_compile::preview::{PreviewKind, layout_font};
+use glyphcraft_compile::var::{VariableOptions, compile_variable};
 use glyphcraft_compile::{Options, compile_ttf};
 use glyphcraft_engine::Session;
-use glyphcraft_model::Anchor;
+use glyphcraft_model::{Anchor, Axis, Layer, Master};
 use glyphcraft_shaping::{Direction, FeatureSetting, ShapeRequest, ShapingFont, Tag, shape};
 use serde_json::json;
 
@@ -124,8 +125,12 @@ fn arabic_joins_without_a_language_system() {
 /// from the pen. No two characters of `text` are the same.
 fn placed(s: &Session, script: &[u8; 4], direction: Direction, text: &str) -> Vec<(usize, i32, i32, i32)> {
     let font = Arc::clone(&s.doc().unwrap().font);
-    let bytes = compile_ttf(&font, &Options::default()).unwrap().bytes;
-    let shaper = ShapingFont::new(Arc::from(bytes.as_slice()), &[]).unwrap();
+    placed_in(&compile_ttf(&font, &Options::default()).unwrap().bytes, script, direction, text)
+}
+
+/// [`placed`] in a compiled font.
+fn placed_in(bytes: &[u8], script: &[u8; 4], direction: Direction, text: &str) -> Vec<(usize, i32, i32, i32)> {
+    let shaper = ShapingFont::new(Arc::from(bytes), &[]).unwrap();
     let letters = shaper.nominal(text.chars());
     let req = ShapeRequest { script: Some(Tag::new(script)), direction, ..ShapeRequest::new(text) };
     let run = shape(&shaper, &req).unwrap();
@@ -175,16 +180,20 @@ fn kern(s: &mut Session, pairs: &[(&str, &str, f64)]) {
 const LATIN: &str = "A\u{0301}V";
 const CYRILLIC: &str = "\u{0411}\u{0301}\u{0422}";
 
-/// The kerning brings a `GPOS` record for each script it kerns, so Update lists those scripts: the marks reach them too.
+/// The kerning brings a `GPOS` record for each script it kerns, and a shaper reads no other: the marks are in it, whether
+/// the code lists the script, as Update makes it, or not.
 #[test]
-fn marks_attach_in_every_kerned_script_after_update() {
-    let mut s = kerned(true, &[("A", "V", -80.0)]);
+fn marks_attach_in_every_kerned_script() {
     let latin = |s: &Session| placed(s, b"Latn", Direction::LeftToRight, LATIN);
-    assert_eq!(latin(&s), [(0, 520, 0, 0), (1, 0, 0, 0), (2, 600, 0, 0)], "the mark is loose without the statement");
+    // The pen stands 600 right of A: 300 - 40 - 600 across, 700 - 500 up.
+    let mut s = kerned(true, &[]);
+    assert_eq!(latin(&s), [(0, 600, 0, 0), (1, 0, -340, 200), (2, 600, 0, 0)]);
+    // A pair moves V and the pen by its value and leaves the mark where it is on A.
+    kern(&mut s, &[("A", "V", -80.0)]);
+    let attached = [(0, 520, 0, 0), (1, 0, -260, 200), (2, 600, 0, 0)];
+    assert_eq!(latin(&s), attached);
     s.execute("font.features.update", &json!({})).unwrap();
     assert_eq!(languagesystems(&s), "languagesystem DFLT dflt;\n\nlanguagesystem latn dflt;\n");
-    // The pen stands 520 right of A: 300 - 40 - 520 across, 700 - 500 up.
-    let attached = [(0, 520, 0, 0), (1, 0, -260, 200), (2, 600, 0, 0)];
     assert_eq!(latin(&s), attached);
 
     // Two scripts, in the order of their first glyphs. The font has the prefix of a time before the kerning, which
@@ -200,7 +209,7 @@ fn marks_attach_in_every_kerned_script_after_update() {
 }
 
 #[test]
-fn the_kerned_scripts_are_listed_only_where_marks_would_be_lost() {
+fn the_kerned_scripts_are_listed_where_the_font_attaches_marks() {
     let after = |mut s: Session| {
         s.execute("font.features.update", &json!({})).unwrap();
         languagesystems(&s)
@@ -210,17 +219,17 @@ fn the_kerned_scripts_are_listed_only_where_marks_would_be_lost() {
     assert_eq!(after(kerned(false, &[("A", "V", -80.0)])), default, "no marks to attach");
     // Small capitals have no code point: the smcp feature Update writes tells their script.
     assert_eq!(after(kerned(true, &[("a.sc", "v.sc", -20.0)])), format!("{default}\nlanguagesystem latn dflt;\n"));
-    // Marks attached by hand are lost the same way.
+    // Marks attached by hand count too.
     let mut s = kerned(false, &[("Be-cy", "Te-cy", -30.0)]);
     let mark = "markClass acutecomb <anchor 40 500> @top;\npos base Be-cy <anchor 250 720> mark @top;\n";
     s.execute("font.features.addFeature", &json!({"tag": "mark", "code": mark})).unwrap();
     assert_eq!(after(s), format!("{default}\nlanguagesystem cyrl dflt;\n"));
 }
 
-/// Hebrew text reads `GPOS` only under `hebr`, so Update lists the script: the mark sits on its letter and the pair is
-/// kerned, in the font as the export compiles it.
+/// Hebrew text reads `GPOS` only under `hebr`, which the kerning brings: the mark sits on its letter and the pair is
+/// kerned, in the font as the export compiles it, before Update and after it.
 #[test]
-fn hebrew_marks_attach_and_pairs_kern_after_update() {
+fn hebrew_marks_attach_and_pairs_kern() {
     let mut s = Session::with_document();
     s.edit("hebrew", |font| {
         let master = font.masters.first().map(|m| m.id.clone()).unwrap_or_default();
@@ -240,12 +249,47 @@ fn hebrew_marks_attach_and_pairs_kern_after_update() {
     .unwrap();
     let placed = |s: &Session| placed(s, b"Hebr", Direction::RightToLeft, "\u{05D0}\u{05B7}\u{05D1}");
     let (alef, patah, bet) = (0, 1, 2);
-    // Without the statement the kerning alone brings a record for the script, and the mark is loose.
-    assert_eq!(placed(&s), [(bet, 550, 0, 0), (patah, 0, 0, 0), (alef, 550, -50, 0)]);
+    // Alef is drawn 50 left of the pen, so its anchor less the mark's is 310 - 50 - 40 across and 0 - 10 up.
+    let expected = [(bet, 550, 0, 0), (patah, 0, 220, -10), (alef, 550, -50, 0)];
+    assert_eq!(placed(&s), expected);
     s.execute("font.features.update", &json!({})).unwrap();
     assert_eq!(languagesystems(&s), "languagesystem DFLT dflt;\n\nlanguagesystem hebr dflt;\n");
-    // Alef is drawn 50 left of the pen, so its anchor less the mark's is 310 - 50 - 40 across and 0 - 10 up.
-    assert_eq!(placed(&s), [(bet, 550, 0, 0), (patah, 0, 220, -10), (alef, 550, -50, 0)]);
+    assert_eq!(placed(&s), expected);
+}
+
+/// The variable font has the marks in the record its kerning brings, as the static one does.
+#[test]
+fn marks_attach_in_a_kerned_script_of_a_variable_font() {
+    let mut s = kerned(true, &[]);
+    s.edit("a second master", |font| {
+        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        let masters = Arc::make_mut(&mut font.masters);
+        masters[0].location = vec![100.0];
+        let (light, bold) = (masters[0].id.clone(), Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..masters[0].clone() });
+        masters.push(bold);
+        for at in 0..font.glyphs.len() {
+            let mut glyph = font.glyphs.get_mut_at(at).unwrap();
+            let layer = glyph.layer_mut(&light).unwrap().clone();
+            glyph.layers.push(Layer { id: "bold".into(), master: "bold".into(), ..layer });
+        }
+        Ok(())
+    })
+    .unwrap();
+    let latin = |s: &Session| {
+        let font = Arc::clone(&s.doc().unwrap().font);
+        let var = compile_variable(&font, None, &Options::default(), &VariableOptions::default()).unwrap();
+        placed_in(&var.compiled.bytes, b"Latn", Direction::LeftToRight, LATIN)
+    };
+    assert_eq!(latin(&s), [(0, 600, 0, 0), (1, 0, -340, 200), (2, 600, 0, 0)]);
+    s.edit("kerning", |font| {
+        let ltr = &mut Arc::make_mut(&mut font.kerning).ltr;
+        for (master, value) in font.masters.iter().zip([-80.0, -40.0]) {
+            ltr.set(&master.id, "A", "V", value);
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(latin(&s), [(0, 520, 0, 0), (1, 0, -260, 200), (2, 600, 0, 0)]);
 }
 
 /// The shaper turns on `vert` for vertical text by itself, and not `vrt2`.

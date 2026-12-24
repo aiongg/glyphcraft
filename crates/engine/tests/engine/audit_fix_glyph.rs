@@ -537,17 +537,18 @@ fn hebrew(pair: bool) -> Session {
 fn audit_fix_last_stage_gives_hebrew_its_language_system() {
     let check = "check.layout.scriptWithoutLanguageSystem";
     let select = json!({"profile": "strict", "checks": [check]});
-    // A font without feature code whose person never ran Update: kerning alone gives GPOS the script, without its marks.
-    for (pair, code) in [(false, "missing-script"), (true, "missing-features")] {
-        let mut s = hebrew(pair);
-        let found = run(&mut s, "audit.run", select.clone());
-        assert_eq!(found["results"][0]["code"], code, "{found}");
-        fix_one(&mut s, check, None, "font.features.addPrefix");
-        let prefix = &s.font().unwrap().features.prefixes[0];
-        assert!(prefix.automatic && prefix.code.contains("languagesystem hebr dflt;"), "{prefix:?}");
-    }
+    // A font without feature code whose person never ran Update.
+    let mut s = hebrew(false);
+    let found = run(&mut s, "audit.run", select.clone());
+    assert_eq!(found["results"][0]["code"], "missing-script", "{found}");
+    fix_one(&mut s, check, None, "font.features.addPrefix");
+    let prefix = &s.font().unwrap().features.prefixes[0];
+    assert!(prefix.automatic && prefix.code.contains("languagesystem hebr dflt;"), "{prefix:?}");
+    // Kerning brings the script's record, with the marks in it.
+    let found = run(&mut hebrew(true), "audit.run", select.clone());
+    assert_eq!(count(&found, check), 0, "{found}");
     // Language systems written by hand, which Update leaves alone.
-    let mut s = hebrew(true);
+    let mut s = hebrew(false);
     let own = "languagesystem DFLT dflt;\nlanguagesystem latn dflt; # Latin\n";
     run(&mut s, "font.features.addPrefix", json!({"name": "Mine", "code": own}));
     run(&mut s, "font.features.update", json!({}));
@@ -585,26 +586,32 @@ fn latin_marks(pair: bool) -> Session {
 }
 
 #[test]
-fn audit_fix_last_stage_lists_a_script_whose_kerning_left_its_marks_behind() {
+fn audit_fix_last_stage_lists_a_script_whose_own_rules_left_its_marks_behind() {
     let check = "check.layout.scriptWithoutLanguageSystem";
-    // Written by hand: Update leaves it alone, the check finds it and its fix adds the statement.
-    let mut s = latin_marks(true);
     let own = "languagesystem DFLT dflt;\n";
-    run(&mut s, "font.features.addPrefix", json!({"name": "Mine", "code": own}));
-    run(&mut s, "font.features.update", json!({}));
     let prefixes = |s: &Session| s.font().unwrap().features.prefixes.iter().map(|p| (p.automatic, p.code.clone())).collect::<Vec<_>>();
-    assert_eq!(prefixes(&s), [(false, own.to_string())]);
+    // The record the generated kerning brings has the marks, without feature code and with a list that Update leaves alone.
+    let mut bare = latin_marks(true);
+    let mut listed = latin_marks(true);
+    run(&mut listed, "font.features.addPrefix", json!({"name": "Mine", "code": own}));
+    run(&mut listed, "font.features.update", json!({}));
+    assert_eq!(prefixes(&listed), [(false, own.to_string())]);
+    for s in [&mut bare, &mut listed] {
+        let found = run(s, "audit.run", json!({"profile": "strict", "checks": [check]}));
+        assert_eq!(count(&found, check), 0, "{found}");
+    }
+    // Kerning rules written for the script. With a list written by hand the fix adds the statement to it.
+    let rules = json!({"tag": "kern", "code": "script latn;\npos A V -80;\n"});
+    let mut s = latin_marks(false);
+    run(&mut s, "font.features.addPrefix", json!({"name": "Mine", "code": own}));
+    run(&mut s, "font.features.addFeature", rules.clone());
     let found = run(&mut s, "audit.run", json!({"profile": "strict", "checks": [check]}));
     assert_eq!((&found["results"][0]["code"], count(&found, check)), (&json!("missing-features"), 1), "{found}");
     fix_one(&mut s, check, None, "font.features.setCode");
     assert_eq!(prefixes(&s), [(false, format!("{own}languagesystem latn dflt;\n"))]);
-    // No feature code at all.
-    let mut s = latin_marks(true);
-    fix_one(&mut s, check, None, "font.features.addPrefix");
-    assert_eq!(prefixes(&s), [(true, format!("{own}\nlanguagesystem latn dflt;\n"))]);
-    // Kerning rules written for the script, which Update does not read: its prefix becomes hand-written.
+    // Update does not read those rules, so its prefix becomes hand-written.
     let mut s = latin_marks(false);
-    run(&mut s, "font.features.addFeature", json!({"tag": "kern", "code": "script latn;\npos A V -80;\n"}));
+    run(&mut s, "font.features.addFeature", rules);
     run(&mut s, "font.features.update", json!({}));
     assert_eq!(prefixes(&s), [(true, own.to_string())]);
     fix_one(&mut s, check, None, "font.features.setAutomatic");
