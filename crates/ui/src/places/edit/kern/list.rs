@@ -358,7 +358,7 @@ impl Kern {
         let right = row.right() - gap::XS - size::icon_button() - gap::S;
         let field = Rect::from_min_max(pos2((right - FIELD).max(count.right() + gap::S), row.top()), pos2(right, row.bottom()));
         let take = self.list.typing == Some(true);
-        let typed = kit::typed(ui, field, cx.slot.with("kern value of rows"), words.value_many.as_str(), &now, "–", take);
+        let typed = kit::typed_number(ui, field, cx.slot.with("kern value of rows"), words.value_many.as_str(), &now, "–", take);
         let left = self.list.typing == Some(false) && !typed.has_focus;
         self.list.typing = if take { Some(!typed.has_focus) } else { typed.has_focus.then_some(false) };
         if let Some(text) = &typed.entered {

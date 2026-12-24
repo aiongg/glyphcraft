@@ -47,7 +47,7 @@ use crate::places::kern::reading::{self, to_left};
 use crate::places::kern::seen::{NOTE, Seen};
 use crate::places::kern::values::{self, Alone, Held, Pair};
 use crate::places::kern::words::{self, Found};
-use crate::places::kit::{Hint, Icon, number};
+use crate::places::kit::{self, Hint, Icon, number};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Flow;
@@ -292,6 +292,12 @@ struct Change {
     how: How,
 }
 
+/// The number that was typed for a value.
+fn number_of(text: &str) -> Option<f64> {
+    let text = text.trim().replace(['\u{2212}', '–'], "-");
+    text.strip_prefix('+').unwrap_or(&text).parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
 #[derive(Clone, Copy)]
 enum How {
     /// The pointer has the gap.
@@ -467,6 +473,17 @@ impl Kern {
         }
     }
 
+    /// One more press of a key moves the held gap by `by` units; presses that follow each other are one step.
+    fn press_by(&mut self, by: f64, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        let Some(t) = self.target(canvas) else { return };
+        let run = match &self.change {
+            Some(c) if self.goes_on(&t, false) => c.delta,
+            _ => 0.0,
+        };
+        let at = cx.now();
+        self.move_by(run + by, How::Presses { at }, canvas, cx, words);
+    }
+
     fn goes_on(&self, target: &Target, drag: bool) -> bool {
         let same = |c: &Change| c.pair == target.pair && c.weight == target.view.weight && c.only == self.only && matches!(c.how, How::Drag) == drag;
         self.change.as_ref().is_some_and(same)
@@ -482,12 +499,20 @@ impl Kern {
         }
     }
 
+    /// What a field for the value of the held pair gave.
+    fn typed_value(&mut self, typed: &kit::Typed, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        let Some(text) = &typed.entered else { return };
+        if !typed.stepped {
+            self.enter(text, canvas, cx, words);
+        } else if let Some((t, to)) = self.target(canvas).zip(number_of(text)) {
+            self.press_by(to - value(&t.view, &t.pair), canvas, cx, words);
+        }
+    }
+
     /// Gives the held pair the value that was typed.
     fn enter(&mut self, text: &str, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         let Some(t) = self.target(canvas) else { return };
-        let text = text.trim().replace(['\u{2212}', '–'], "-");
-        let typed = text.strip_prefix('+').unwrap_or(&text).parse::<f64>().ok().filter(|v| v.is_finite());
-        let Some(to) = typed else { return };
+        let Some(to) = number_of(text) else { return };
         let delta = to - value(&t.view, &t.pair);
         if delta.abs() > 1e-6 {
             self.nudge(delta, canvas, cx, words);
@@ -714,12 +739,7 @@ impl Tool for Kern {
                 }
                 // The second letter goes where the arrow points.
                 let way = if (press.key == Key::ArrowRight) != to_left(&t.view, &t.pair) { 1.0 } else { -1.0 };
-                let run = match &self.change {
-                    Some(c) if self.goes_on(&t, false) => c.delta,
-                    _ => 0.0,
-                };
-                let at = cx.now();
-                self.move_by(run + way * Self::step(press), How::Presses { at }, canvas, cx, &words);
+                self.press_by(way * Self::step(press), canvas, cx, &words);
             }
             // With Shift that of the right letter.
             Key::ArrowUp | Key::ArrowDown if press.mods.alt => {

@@ -42,7 +42,7 @@ impl Held {
             let room = Rect::from_min_max(pos2(row.left() + NAME, row.top()), row.max);
             let formula = formula.filter(|f| !f.is_empty());
             let text = formula.map_or_else(|| now.map(number).unwrap_or_default(), str::to_string);
-            let typed = kit::typed(ui, room, cx.slot.with(("held", "mark", key)), title, &text, "", false);
+            let typed = kit::typed_number(ui, room, cx.slot.with(("held", "mark", key)), title, &text, "", false);
             back_to_paper(ui, cx, &typed);
             let Some(entered) = typed.entered else { continue };
             let entered = entered.trim();

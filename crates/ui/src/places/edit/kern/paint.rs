@@ -134,16 +134,16 @@ impl Kern {
         };
         if let Some(fresh) = self.typing {
             let field = Rect::from_center_size(at, vec2(84.0, 28.0));
-            let typed = kit::typed(ui, field, cx.slot.with("kern value at gap"), words.value.as_str(), &text, "", fresh);
+            let typed = kit::typed_number(ui, field, cx.slot.with("kern value at gap"), words.value.as_str(), &text, "", fresh);
             if fresh {
                 self.typing = Some(!typed.has_focus);
             } else if !typed.has_focus {
                 self.typing = None;
             }
-            if let Some(text) = typed.entered {
+            if typed.entered.is_some() && !typed.stepped {
                 self.typing = None;
-                self.enter(&text, canvas, cx, &words);
             }
+            self.typed_value(&typed, canvas, cx, &words);
             return;
         }
         let galley = lay(ui.painter(), &text, bold(size::TITLE), colour);

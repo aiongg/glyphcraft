@@ -162,7 +162,7 @@ fn height(ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>, stroke: &StrokeMod
     let room = row(ui, name);
     let now = stroke.height.map(number).unwrap_or_default();
     let as_thick = stroke.width.map_or_else(|| MIXED.to_string(), number);
-    let typed = kit::typed(ui, room, cx.slot.with(("held", "line height")), name, &now, &as_thick, false);
+    let typed = kit::typed_number(ui, room, cx.slot.with(("held", "line height")), name, &now, &as_thick, false);
     back_to_paper(ui, cx, &typed);
     let text = typed.entered?;
     if text.trim().is_empty() {

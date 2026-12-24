@@ -93,6 +93,7 @@ impl Draw {
         let (rect, galley) = Self::write(ui, label);
         let response = press(ui, rect, cx.slot.with(("paper", label.what)), &format!("{} {}", label.name, label.text), true);
         self.over |= response.hovered();
+        kit::text::take_room(ui.ctx(), cx.slot, rect);
         ui.painter().rect_filled(rect, size::RADIUS_CHIP, look.paper.gamma_multiply(0.86));
         if response.hovered() {
             ui.painter().rect_stroke(rect, size::RADIUS_CHIP, look.control_edge(true), StrokeKind::Inside);
@@ -105,6 +106,7 @@ impl Draw {
     pub(super) fn on_paper(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, label: &Label<'_>, free: bool) -> Option<String> {
         if !free {
             let (rect, galley) = Self::write(ui, label);
+            kit::text::take_room(ui.ctx(), cx.slot, rect);
             ui.painter().rect_filled(rect, size::RADIUS_CHIP, Look::of(ui).paper.gamma_multiply(0.86));
             ui.painter().galley(rect.center() - galley.size() / 2.0, galley, label.colour);
             return None;
@@ -115,13 +117,14 @@ impl Draw {
             let (rect, _) = Self::write(ui, label);
             let field = label.anchor.anchor_size(label.at, vec2(rect.width().max(FIELD), size::control()));
             self.over |= ui.rect_contains_pointer(field);
-            let typed = kit::typed(ui, field, cx.slot.with(("typing", what)), label.name, &label.text, "", fresh);
+            kit::text::take_room(ui.ctx(), cx.slot, field);
+            let typed = kit::typed_number(ui, field, cx.slot.with(("typing", what)), label.name, &label.text, "", fresh);
             if fresh {
                 self.entry = Some((what, !typed.has_focus));
             } else if !typed.has_focus {
                 self.entry = None;
             }
-            if typed.entered.is_some() {
+            if typed.entered.is_some() && !typed.stepped {
                 self.entry = None;
             }
             return typed.entered;

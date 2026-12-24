@@ -355,7 +355,7 @@ fn range(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, glyph: &Glyph, layer: &
     {
         let title = title.replace("{axis}", &reach.name);
         let id = cx.slot.with(("layers range", &layer.id, &reach.tag, first));
-        let typed = kit::typed(ui, rect, id, &title, now.as_deref().unwrap_or_default(), empty, false);
+        let typed = kit::typed_number(ui, rect, id, &title, now.as_deref().unwrap_or_default(), empty, false);
         let Some(text) = typed.entered else { continue };
         let Some(value) = typed_place(&text, reach) else {
             cx.say(words.no_number.as_str().replace("{text}", &text));
@@ -392,7 +392,7 @@ fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, glyph: &Glyph, layer: &
     let usual = font.master(&layer.master).map(|m| reach.shown(axes::design_value(&m.location, reach.axis))).unwrap_or_default();
     let title = words.place_on.as_str().replace("{axis}", &reach.name);
     let id = cx.slot.with(("layers place", &layer.id, &reach.tag));
-    let Some(text) = kit::typed(ui, rect, id, &title, &now, &usual, false).entered else { return };
+    let Some(text) = kit::typed_number(ui, rect, id, &title, &now, &usual, false).entered else { return };
     let Some(value) = typed_place(&text, reach) else {
         cx.say(words.no_number.as_str().replace("{text}", &text));
         return;

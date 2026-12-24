@@ -118,7 +118,7 @@ pub fn grid(ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let now = cx.view.doc.font.info.settings.grid_length.unwrap_or(1.0);
     caption(ui, words.grid.as_str());
     let field = ui.allocate_space(vec2(GRID, size::control())).1;
-    let typed = kit::typed(ui, field, cx.slot.with("grid"), words.grid.as_str(), &kit::number(now), "", false);
+    let typed = kit::typed_number(ui, field, cx.slot.with("grid"), words.grid.as_str(), &kit::number(now), "", false);
     let Some(entered) = typed.entered else { return };
     match entered.trim().parse::<f64>().ok().filter(|v| (0.0..=MAX_GRID).contains(v)) {
         Some(to) if to != now => cx.run("font.settings.set", json!({ "gridSpacing": to })),

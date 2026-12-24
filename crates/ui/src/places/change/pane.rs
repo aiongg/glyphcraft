@@ -24,6 +24,12 @@ const ROW: f32 = 34.0;
 
 /// A row with words at the left and a field for `text` at the right. Returns what was entered.
 fn field(ui: &mut Ui, id: Id, words: &str, text: &str, placeholder: &str, wide: f32) -> Option<String> {
+    let at = beside(ui, words, wide);
+    kit::typed(ui, at, id, words, text, placeholder, false).entered
+}
+
+/// The room for a field `wide` points wide in a row with `words` at the left.
+fn beside(ui: &mut Ui, words: &str, wide: f32) -> Rect {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
     let at = Rect::from_min_max(
@@ -31,12 +37,13 @@ fn field(ui: &mut Ui, id: Id, words: &str, text: &str, placeholder: &str, wide: 
         pos2(rect.right(), rect.center().y + size::control() / 2.0),
     );
     lay_line(ui, rect.left_center(), words, font(size::TEXT), look.text, at.left() - rect.left() - gap::S);
-    kit::typed(ui, at, id, words, text, placeholder, false).entered
+    at
 }
 
 /// [`field`] for a number.
 fn numbered(ui: &mut Ui, id: Id, words: &str, value: f64) -> Option<f64> {
-    field(ui, id, words, &number(value), "", FIELD).and_then(|text| number_of(&text))
+    let at = beside(ui, words, FIELD);
+    kit::typed_number(ui, at, id, words, &number(value), "", false).entered.and_then(|text| number_of(&text))
 }
 
 /// A row with words at the left and a choice at the right.
@@ -347,7 +354,7 @@ fn small(ui: &mut Ui, id: Id, set: &mut Small, em: f64, words: &ChangeWords) {
     }
     let name = format!("{} {}", words.raised.as_str(), set.ending);
     let units = (set.up * em / 1000.0).round();
-    if let Some(v) = kit::typed(ui, at, id, &name, &number(units), "", false).entered.and_then(|t| number_of(&t)) {
+    if let Some(v) = kit::typed_number(ui, at, id, &name, &number(units), "", false).entered.and_then(|t| number_of(&t)) {
         set.up = v * 1000.0 / em;
     }
 }

@@ -4,7 +4,7 @@ use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::focus::{self, FocusRequest};
 use craft::ui::runtime::keys;
 use craft::ui::text::TextField;
-use egui::{Context, Id, Key, Rect, Response, Ui, vec2};
+use egui::{Context, Event, Id, Key, Rect, Response, Ui, vec2};
 
 use super::part;
 use crate::places::tokens::size;
@@ -21,6 +21,9 @@ pub struct Typed {
     pub has_focus: bool,
     /// Tab (`true`) or Shift+Tab (`false`) ended the typing in this pass, whether or not the text differs.
     pub left_by_tab: Option<bool>,
+    /// Up or Down moved the number of a [`typed_number`]. The new one is in [`Typed::entered`] and the field keeps the
+    /// keyboard: what closes after Enter stays open.
+    pub stepped: bool,
 }
 
 /// Whether the field that gave `response` has the keyboard.
@@ -57,6 +60,112 @@ fn room(rect: Rect) -> Rect {
 /// A field in `rect` that shows `text` and gives what was typed once it is entered. Escape puts the text back. `take`
 /// asks the keyboard into it: pass it until [`Typed::has_focus`] says it is there.
 pub fn typed(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, placeholder: &str, take: bool) -> Typed {
+    show(ui, rect, id, (name, text, placeholder), take, None).0
+}
+
+/// How far Up and Down move the number in a field: plain, with Shift, with Cmd.
+const STEPS: [f64; 3] = [1.0, 10.0, 100.0];
+/// The largest number they reach.
+const FAR: f64 = 1e9;
+
+/// What is known of a [`typed_number`] while it has the keyboard.
+#[derive(Clone)]
+struct Open {
+    /// What is typed and not entered yet.
+    draft: Option<String>,
+    pass: u64,
+}
+
+/// [`typed`] for a number: Up and Down move it by 1, with Shift by 10 and with Cmd by 100, and enter it at once
+/// ([`Typed::stepped`]). What follows the number, a percent or degree sign, stays. In a field that holds something else,
+/// such as a letter to follow, they do nothing.
+pub fn typed_number(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, placeholder: &str, take: bool) -> Typed {
+    let key = id.with("places.field.number");
+    let pass = ui.ctx().cumulative_pass_nr();
+    let open = ui.data(|d| d.get_temp::<Open>(key)).filter(|open| pass.saturating_sub(open.pass) <= 1);
+    let draft = open.as_ref().and_then(|open| open.draft.clone());
+    let now = draft.as_deref().unwrap_or(text);
+    let by = if open.is_some() && moved(now, 0.0).is_some() { take_steps(ui) } else { 0.0 };
+    let next = if by == 0.0 { None } else { moved(now, by) };
+    // The new number takes the place of what is typed. A field in which nothing was typed shows it once it is `text`.
+    let over = next.clone().filter(|_| draft.is_some());
+    let (mut typed, proposed) = show(ui, rect, id, (name, text, placeholder), take, Some(over.as_deref()));
+    let draft = if typed.has_focus && !proposed.ended { proposed.text.or(over).or(draft) } else { None };
+    ui.data_mut(|d| {
+        if typed.has_focus {
+            d.insert_temp(key, Open { draft, pass });
+        } else {
+            d.remove::<Open>(key);
+        }
+    });
+    if let Some(next) = next {
+        (typed.entered, typed.stepped) = (Some(next.trim_start_matches('+').to_string()), true);
+    }
+    // Every place reads a plain minus.
+    typed.entered = typed.entered.map(|text| text.replace('\u{2212}', "-"));
+    typed
+}
+
+/// Takes the presses of Up and Down out of this pass. Returns how far they move a number. With Alt they are not the field's.
+fn take_steps(ui: &Ui) -> f64 {
+    let [plain, shift, command] = STEPS;
+    ui.input_mut(|i| {
+        let mut by = 0.0;
+        i.events.retain(|event| {
+            let Event::Key { key: key @ (Key::ArrowUp | Key::ArrowDown), pressed: true, modifiers, .. } = event else { return true };
+            if modifiers.alt {
+                return true;
+            }
+            let far = if modifiers.command {
+                command
+            } else if modifiers.shift {
+                shift
+            } else {
+                plain
+            };
+            by += if *key == Key::ArrowUp { far } else { -far };
+            false
+        });
+        by
+    })
+}
+
+/// `text` with its number moved by `by`, written as the number was: with its sign and what follows it. `None` when it is
+/// not one number.
+fn moved(text: &str, by: f64) -> Option<String> {
+    let text = text.trim().replace(['\u{2212}', '–'], "-");
+    let end = text.find(|c: char| !(c.is_ascii_digit() || matches!(c, '+' | '-' | '.' | ','))).unwrap_or(text.len());
+    let (number, rest) = text.split_at_checked(end)?;
+    if !rest.chars().all(|c| c.is_whitespace() || matches!(c, '%' | '°')) {
+        return None;
+    }
+    let value = number.replace(',', ".").parse::<f64>().ok()?;
+    let to = ((value + by) * 1000.0).round() / 1000.0;
+    if !to.is_finite() || to.abs() > FAR {
+        return None;
+    }
+    let sign = if number.starts_with('+') && to > 0.0 { "+" } else { "" };
+    // Adding 0 makes a plain zero of a negative one.
+    Some(format!("{sign}{}{rest}", to + 0.0).replace('-', "\u{2212}"))
+}
+
+/// What is typed in a field and not entered.
+struct Proposed {
+    /// It changed to this in the pass.
+    text: Option<String>,
+    /// It was entered or given up in the pass.
+    ended: bool,
+}
+
+/// The field of [`typed`]. With `steps` Up and Down are not its own; a text in it takes the place of what is typed.
+fn show(
+    ui: &mut Ui,
+    rect: Rect,
+    id: Id,
+    (name, text, placeholder): (&str, &str, &str),
+    take: bool,
+    steps: Option<Option<&str>>,
+) -> (Typed, Proposed) {
     part(ui, room(rect), id, egui::Layout::left_to_right(egui::Align::Center), |ui| {
         let mut field = TextField::new(name.to_string(), Bind::given(text.to_string()))
             .placeholder(placeholder.to_string())
@@ -68,10 +177,19 @@ pub fn typed(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, placeholde
             field = field.request_focus(FocusRequest::Take);
             ui.ctx().request_repaint();
         }
+        if steps.is_some() {
+            field = field.up_down_reports();
+        }
+        if let Some(over) = steps.flatten() {
+            field = field.select_all(true).replace_selection(over);
+        }
         let enter = ui.input(|i| i.key_pressed(Key::Enter));
         let out = field.show(ui);
-        let entered = out.events.committed().filter(|t| *t != text).cloned();
-        noted(ui, enter, Typed { entered, has_focus: holds(ui, &out.response), left_by_tab: out.left_by_tab })
+        let committed = out.events.committed();
+        let proposed = Proposed { text: out.events.value().cloned(), ended: committed.is_some() || out.escaped };
+        let entered = committed.filter(|t| *t != text).cloned();
+        let typed = Typed { entered, has_focus: holds(ui, &out.response), left_by_tab: out.left_by_tab, stepped: false };
+        (noted(ui, enter, typed), proposed)
     })
 }
 
@@ -93,6 +211,32 @@ pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take
         let ends = leaves || ui.input(|i| i.key_pressed(Key::Enter));
         let out = field.show(ui);
         let entered = (before != *text).then(|| text.clone());
-        noted(ui, ends, Typed { entered, has_focus: holds(ui, &out.response), left_by_tab: out.left_by_tab })
+        noted(ui, ends, Typed { entered, has_focus: holds(ui, &out.response), left_by_tab: out.left_by_tab, stepped: false })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::moved;
+
+    #[test]
+    fn a_step_keeps_the_sign_and_what_follows_the_number() {
+        for (text, by, to) in [
+            ("12", 1.0, "13"),
+            ("\u{2212}5", 10.0, "5"),
+            ("0", -1.0, "\u{2212}1"),
+            ("\u{2212}1", 1.0, "0"),
+            ("+15", 1.0, "+16"),
+            ("+1", -1.0, "0"),
+            ("12.5", 1.0, "13.5"),
+            ("0,1", 1.0, "1.1"),
+            ("120%", -10.0, "110%"),
+            (" 45 ° ", 1.0, "46 °"),
+        ] {
+            assert_eq!(moved(text, by).as_deref(), Some(to), "{text} by {by}");
+        }
+        for none in ["", "–", "= n", "n", "12+3", "12 n", "1.2.3", "999999999999", "e5"] {
+            assert_eq!(moved(none, 1.0), None, "{none}");
+        }
+    }
 }

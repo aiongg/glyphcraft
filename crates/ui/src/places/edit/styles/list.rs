@@ -499,5 +499,5 @@ fn line(ui: &mut Ui, label: &str, part: f32) -> Rect {
 /// A label with a field for a number after it. Returns what was typed.
 fn field(ui: &mut Ui, id: Id, label: &str, value: &str) -> Option<String> {
     let at = line(ui, label, 0.36);
-    kit::typed(ui, at, id, label, value, "", false).entered
+    kit::typed_number(ui, at, id, label, value, "", false).entered
 }

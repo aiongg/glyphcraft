@@ -188,9 +188,8 @@ impl Kern {
         }
         let field = Rect::from_center_size(rect.center(), vec2(rect.width() - 2.0 * STEP, size::control()));
         let id = cx.slot.with(("kern value", at, &t.pair));
-        if let Some(text) = kit::typed(ui, field, id, words.value.as_str(), &text, "", false).entered {
-            self.enter(&text, canvas, cx, words);
-        }
+        let typed = kit::typed_number(ui, field, id, words.value.as_str(), &text, "", false);
+        self.typed_value(&typed, canvas, cx, words);
         let step = super::STEPS.first().copied().unwrap_or(5.0);
         let (closer, wider) = ((words.closer.as_str(), -step), (words.wider.as_str(), step));
         let (left, right) = if to_left(&t.view, &t.pair) { (wider, closer) } else { (closer, wider) };
