@@ -3,7 +3,7 @@
 //!
 //! A place says what is selected as a [`Thing`] and has [`Properties`] show it: Edit in its panel
 //! (`edit::panels::properties`), the others in their right pane. There is one file for each card of the design, named after
-//! it: `p04_corner.rs` is card P4.
+//! it: `p04_corner.rs` is card P4, `l05_range.rs` is card L5 of Layers.
 //!
 //! # To fill a form
 //!
@@ -27,6 +27,7 @@ pub mod between;
 pub mod color;
 mod corners;
 pub mod hand;
+pub mod l05_range;
 mod nodes;
 #[cfg(test)]
 mod nodes_tests;
@@ -107,6 +108,8 @@ pub enum Thing {
     Behind(String),
     /// A color layer, by the id of its layer.
     Color(String),
+    /// A range or intermediate drawing in Layers, by the id of its layer.
+    Range(String),
     Line(TextId),
     Side {
         glyph: Arc<str>,
@@ -236,6 +239,7 @@ forms! {
     p15_picture: Picture,
     p16_behind: Behind,
     p17_color: Color,
+    l05_range: Range,
     p18_line: Line,
     p19_side: Side,
     p20_pair: Pair,
