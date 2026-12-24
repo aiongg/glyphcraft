@@ -11,7 +11,7 @@ use egui::{Align, Align2, Color32, Key, Layout, Rect, Response, ScrollArea, Stro
 use glyphcraft_engine::language_list::folded;
 
 use super::add::Adding;
-use super::data::{Cover, Set};
+use super::data::{Cover, FOUND as FOUND_MOST, Item, Set, Wish};
 use super::rules::RuleWords;
 use super::{Glyphs, GlyphsWords, fill};
 use crate::places::PlaceCx;
@@ -154,6 +154,7 @@ impl Glyphs {
         let enter = ui.input(|i| i.key_pressed(Key::Enter));
         let typed = kit::find(ui, field, cx.slot.with("find"), kinds.find.as_str(), &mut self.show.find, self.focus_find);
         self.focus_find &= !typed.has_focus;
+        self.in_find = typed.has_focus;
         if typed.has_focus {
             self.run = None;
         }
@@ -165,9 +166,8 @@ impl Glyphs {
             self.adding = None;
             ui.ctx().request_repaint();
         }
-        if enter && typed.has_focus {
-            self.open_first(cx);
-        }
+        // The middle takes it, once it has laid out what the field finds.
+        self.enter_find = enter && typed.has_focus;
         ui.allocate_space(vec2(width, gap::M + 30.0 + gap::S));
         kit::bare_scroll(ui);
         ScrollArea::vertical().id_salt("sets").auto_shrink([false, false]).show(ui, |ui| {
@@ -182,11 +182,26 @@ impl Glyphs {
         });
     }
 
-    /// Opens the letter that fits best what the field says.
-    fn open_first(&mut self, cx: &mut PlaceCx<'_>) {
-        let order = Rc::clone(&cx.view.doc.order);
-        let first = order.search(&self.show.find, 1).first().and_then(|at| order.entries.get(*at)).map(|entry| Arc::clone(&entry.name));
-        if let Some(name) = first {
+    /// The sign in the search field, when the font lacks it and the letters show it pale.
+    pub(super) fn sought_lacks(&self) -> Option<Rc<Wish>> {
+        if self.show.find.trim().is_empty() {
+            return None;
+        }
+        self.grid.items().find_map(|item| match item {
+            Item::Lacks(wish) => Some(Rc::clone(wish)),
+            Item::Has(_) => None,
+        })
+    }
+
+    /// Enter in the search field: adds the sign the font lacks, else opens the letter that fits best of those that show.
+    pub(super) fn open_found(&mut self, cx: &mut PlaceCx<'_>) {
+        let name = self.sought_lacks().map(|wish| Arc::clone(&wish.name)).or_else(|| {
+            let order = &cx.view.doc.order;
+            let found = order.search(&self.show.find, FOUND_MOST).into_iter().filter_map(|at| order.entries.get(at));
+            found.map(|entry| &entry.name).find(|name| self.grid.place_of(name).is_some()).cloned()
+        });
+        if let Some(name) = name {
+            self.adding = None;
             self.choose_one(&name, cx);
             self.open_chosen(cx);
         }

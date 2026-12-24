@@ -44,7 +44,7 @@ const RICHEST: usize = 2;
 /// A language the font nearly has lacks at most one letter in this many.
 const NEARLY: usize = 6;
 /// Most letters a search shows.
-const FOUND: usize = 2_000;
+pub const FOUND: usize = 2_000;
 /// Most own sets listed, and how deep folders of them are read.
 const MAX_OWN: usize = 256;
 const DEPTH: usize = 8;

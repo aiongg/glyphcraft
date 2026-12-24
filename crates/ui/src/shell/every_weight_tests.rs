@@ -47,8 +47,10 @@ const NO_DRAWING_COMMANDS: &[&str] = &[
 fn every_control_and_dialog_follows_the_switch_or_says_that_it_does_not() {
     let mut ids: BTreeSet<&str> = PROPERTIES.iter().flat_map(|code| code.split('"')).filter(|text| text.contains('.')).collect();
     ids.extend(crate::dialogs::commands_with_dialogs());
+    // The parameter and not the word, which the text about a command of the whole font has too.
+    let names_layers = |spec| ["layer?:", "layer:", "layers?:", "layers:"].iter().any(|param| takes_param(spec, param));
     let drawing = |id: &&str| {
-        find_command(id).is_some_and(|spec| spec.journal && takes_param(spec, "layer"))
+        find_command(id).is_some_and(|spec| spec.journal && names_layers(spec))
             && !NO_DRAWING.iter().any(|area| id.starts_with(area))
             && !NO_DRAWING_COMMANDS.contains(id)
     };
@@ -87,7 +89,7 @@ fn a_dialog_changes_every_weight_while_the_switch_is_on() {
         for on in [false, true] {
             let mut t = started();
             go(&mut t, json!({"place": "edit", "glyph": "n"}));
-            t.app.view.display.match_when_editing = on;
+            t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
             let light = masters(&t.app.session)[0].clone();
             let before = drawn(&t);
             let open = json!({"command": dialog, "params": {"glyph": "n", "layer": light}});

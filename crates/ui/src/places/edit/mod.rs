@@ -287,6 +287,8 @@ pub struct Canvas {
     before: Option<(Eye, Option<Spot>)>,
     fresh: Option<Fresh>,
     still: Option<Still>,
+    /// Another place opened a letter, which is to be wholly in sight ([`Canvas::bring_whole`]).
+    opened: bool,
     /// The tool that is on types: what one has in hand is the caret.
     types: bool,
     /// The letter the strip was offered for, until its text is shaped ([`Canvas::insist`]).
@@ -551,8 +553,44 @@ impl Canvas {
     pub fn reveal(&mut self, area: Area) {
         // Texts that were just opened get a view of their own.
         if self.fresh.is_none() {
-            self.eye.show(area.inflate(AIR, AIR));
+            let area = self.with_air(area);
+            self.eye.show(area);
         }
+    }
+
+    /// `area` with the rulers' band and some room around it, which is no larger on a view that is zoomed in, and only what
+    /// the paper has left.
+    fn with_air(&self, area: Area) -> Area {
+        let (desk, zoom) = (self.desk(), self.eye.zoom);
+        let air = |room: f32, takes: f64| (AIR / zoom.max(1.0)).min((f64::from(room) / zoom - takes) / 2.0).max(0.0);
+        let (x, y) = (air(desk.width(), area.width()), air(desk.height(), area.height()));
+        let edge = f64::from(rulers::band()) / zoom;
+        Area::new(area.x0 - x - edge, area.y0 - y - edge, area.x1 + x, area.y1 + y)
+    }
+
+    /// Once the texts stand still, brings the held letter wholly into sight after another place opened it. The view zooms
+    /// out only for a letter larger than the paper.
+    fn bring_whole(&mut self) {
+        if !self.opened || !self.whole || self.fresh.is_some() || !self.desk().is_positive() {
+            return;
+        }
+        self.opened = false;
+        let Some(area) = self.held().map(|(line, letter)| letter_area(line, letter)) else { return };
+        let desk = self.desk();
+        let (wide, high) = (area.width() * self.eye.zoom, area.height() * self.eye.zoom);
+        if (wide > f64::from(desk.width()) || high > f64::from(desk.height()))
+            && let Some(eye) = self.filled(area, self.eye.zoom)
+        {
+            self.eye = eye;
+        }
+        self.reveal(area);
+    }
+
+    /// Where the room of a text begins with its head, which is no higher on a view that is zoomed in: the first line stands
+    /// as far under the name at every size and zoom.
+    fn top_of(&self, block: &Block) -> f64 {
+        let first = self.laid.lines.get(block.lines.start).filter(|_| !block.lines.is_empty());
+        first.map_or(block.top, |line| line.top - lay::HEAD / self.eye.zoom.max(1.0))
     }
 
     /// The paper without the rulers.
@@ -648,7 +686,7 @@ impl Canvas {
     fn head_of(&self, block: &Block) -> Option<f32> {
         let y = |y: f64| self.eye.to_screen((0.0, y).into()).y;
         let desk = self.desk();
-        let mut at = y(block.top) + HEAD_DOWN;
+        let mut at = y(self.top_of(block)) + HEAD_DOWN;
         if self.strip_id() == Some(block.text) {
             at = at.max(desk.top() + HEAD_DOWN).min(y(block.bottom) - HEAD_DOWN);
         } else if lay::HEAD * self.eye.zoom < HEAD_FROM {
@@ -681,7 +719,9 @@ impl Canvas {
         if let Some(block) = self.laid.blocks.first().filter(|b| Some(b.text) == strip) {
             let lines = self.laid.lines.get(block.lines.clone()).unwrap_or_default();
             let wide = lines.iter().map(Line::area).reduce(|a, b| a.union(b)).unwrap_or_default();
-            self.reveal(Area::new(wide.x0, block.top, wide.x1, block.bottom));
+            self.reveal(Area::new(wide.x0, self.top_of(block), wide.x1, wide.y1));
+            // Of a strip larger than the paper the letter shows.
+            self.reveal_held();
         }
     }
 
@@ -834,7 +874,7 @@ impl Canvas {
         let id = self.stack.add(depth, text, None)?;
         self.lay(cx);
         if let Some(block) = self.laid.blocks.last() {
-            self.reveal(Area::new(0.0, block.top, 0.0, block.bottom));
+            self.reveal(Area::new(0.0, self.top_of(block), 0.0, block.bottom));
         }
         Some(id)
     }
@@ -973,7 +1013,7 @@ impl Canvas {
         let y = |y: f64| self.eye.to_screen((0.0, y).into()).y;
         let strip = self.stack.strip().map(|offer| offer.text.id);
         if let Some(block) = self.laid.blocks.first().filter(|b| Some(b.text) == strip) {
-            painter.rect_filled(Rect::from_x_y_ranges(paper.x_range(), y(block.top)..=y(block.bottom)), 0.0, look.pane);
+            painter.rect_filled(Rect::from_x_y_ranges(paper.x_range(), y(self.top_of(block))..=y(block.bottom)), 0.0, look.pane);
         }
         let held = self.held().map(|(line, _)| (line.text, line.row));
         // Where the middles of names stand: that of a height stays away from the heads and from the names of other lines.
@@ -1640,6 +1680,9 @@ impl Place for Edit {
         if self.canvas.settle_in(cx) {
             ui.ctx().request_repaint();
         }
+        if self.lead.is_none() {
+            self.canvas.bring_whole();
+        }
         self.tool(|tool, canvas| tool.pass(ui, canvas, cx));
         if let Some(button) = self.tool_on().and_then(|tool| tool.button()) {
             self.turn_to(button);
@@ -1834,6 +1877,7 @@ impl Place for Edit {
         let asked = at.get("glyph").and_then(Value::as_str).map(Arc::<str>::from).or(chosen);
         let asked = asked.filter(|name| cx.view.doc.font.glyph(name).is_some());
         self.lead = asked.as_ref().and_then(|name| Lead::read(at, name));
+        self.canvas.opened |= at.get("glyph").is_some();
         if let Some(lead) = &self.lead {
             // The word is offered with it: brought before, the letter would be held already and the word left out.
             cx.hold(&lead.glyph);

@@ -163,6 +163,7 @@ const NOT_DIALOGS: &[&str] = &[
     "import_tests.rs",
     "interp/mod.rs",
     "interp/tests.rs",
+    "late_text.rs",
     "layers_tests.rs",
     "menu_questions_tests.rs",
     "mod.rs",
