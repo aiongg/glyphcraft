@@ -209,7 +209,7 @@ fn a_version_is_kept_and_taken_back_in_every_weight() {
     enter_in_pane(&mut t, "X", "90");
     assert_ne!(points(&t, "n"), drawn);
     press(&mut t, "Version 1");
-    press(&mut t, "Use this version");
+    press(&mut t, "Use for the letter");
     assert_eq!(points(&t, "n"), drawn);
     assert_eq!(layers(&t), 4, "what it was is a version now");
 }

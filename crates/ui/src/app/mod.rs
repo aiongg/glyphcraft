@@ -357,7 +357,7 @@ pub struct GlyphCraftApp {
     pub places: Option<crate::places::frame::Places>,
     /// The Mac's menu bar; `None` where the menus are drawn in the window (`native_menu`).
     pub native_menu: Option<craft::menu::NativeMenu>,
-    /// The status text is a failure nobody has seen yet; the window with places keeps it on screen until it is pressed.
+    /// The status text is a failure nobody has seen yet; the window with places tells it apart from an answer.
     pub(crate) status_failed: bool,
     /// A place has a change open: begun, and neither committed nor cancelled.
     pub(crate) change_open: bool,
@@ -622,6 +622,16 @@ impl GlyphCraftApp {
                     && let Some(asked) = file_questions::ask(self, &command)
                 {
                     return Ok(asked);
+                }
+                if origin == Origin::Person
+                    && let Some(every) = crate::shell::compatibility::parts_everywhere(self, &command)
+                {
+                    let reply = self.apply_now(Msg::Run(every), false, origin)?;
+                    if command.id == "edit.delete" {
+                        // What is left has other places in the letter.
+                        self.tools.selection = glyphcraft_tools::Selection::new();
+                    }
+                    return Ok(reply);
                 }
                 let mut params = if command.params.is_null() { json!({}) } else { command.params.clone() };
                 if origin == Origin::Person {
@@ -1077,6 +1087,11 @@ impl ShellApp for GlyphCraftApp {
                 Some((_, command)) => command,
                 None => catalog::own_command(craft_ext::ui::runtime::commands::fired_command(fired.command)),
             };
+            // A key of craft's for a command the app lacks does nothing.
+            if by_key && !catalog::known(&command.id) {
+                log::debug!("no command for the key of {}", command.id);
+                continue;
+            }
             // A key fires only the commands whose shortcut works where the window is (a tool's keys not in Font View).
             if by_key && !catalog::shortcut_works(&command.id, self.font_view_shows(), self.view.tool) {
                 continue;
@@ -1159,6 +1174,7 @@ impl ShellApp for GlyphCraftApp {
         });
         if ui.ctx().viewport_id() == egui::ViewportId::ROOT {
             self.dialogs.modal = crate::dialogs::windows::note_modal(ui.ctx());
+            crate::dialogs::windows::keep_on_screen(ui.ctx());
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(panels) = self.file_panels.as_mut() {

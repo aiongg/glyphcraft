@@ -370,8 +370,8 @@ impl Vertical {
 
 /// The highest and lowest point of any glyph of master `m`, as its compiled font's `head` table
 /// gives them, counting 0 as `check.metrics.winAscentDescent` does.
-fn extents(p: &Params, font: &Font, m: &Master) -> Result<(f64, f64)> {
-    let compiled = glyphcraft_compile::compile(font, &Target::Master(m.id.clone()), Flavour::TrueType, &Options::default())
+fn extents(p: &Params, font: &Font, m: &Master, options: &Options) -> Result<(f64, f64)> {
+    let compiled = glyphcraft_compile::compile(font, &Target::Master(m.id.clone()), Flavour::TrueType, options)
         .map_err(|e| p.bad(format!("the master {} could not be compiled to measure its glyphs: {e}", m.name)))?;
     let font = skrifa::FontRef::new(&compiled.bytes).map_err(|e| EngineError::Internal(format!("the compiled master cannot be read: {e}")))?;
     let head = font.head().map_err(|e| EngineError::Internal(format!("the compiled master has no readable head table: {e}")))?;
@@ -384,9 +384,10 @@ fn sync_vertical_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     let whole = p.get("masters").is_none();
     let font = s.font()?;
     let picked = selected_masters(&p, font)?;
+    let options = super::compile::source_options(s.doc()?.path.as_deref());
     let (mut top, mut bottom) = (0.0_f64, 0.0_f64);
     for m in font.masters.iter() {
-        let (high, low) = extents(&p, font, m)?;
+        let (high, low) = extents(&p, font, m, &options)?;
         top = top.max(high);
         bottom = bottom.max(-low);
     }

@@ -1,7 +1,9 @@
 //! Dialogs and panels in windows of the operating system, over the stand-in for the window system.
 
-use egui::{Key, Modifiers, Vec2, ViewportId, WindowLevel, vec2};
+use egui::{Key, Modifiers, Rect, Vec2, ViewportId, WindowLevel, pos2, vec2};
 use serde_json::{Value, json};
+
+use super::onto;
 
 use crate::testing::native::NativeApp;
 
@@ -97,6 +99,16 @@ fn a_panel_is_a_window_beside_the_font() {
     t.press(panel, Key::W, COMMAND);
     assert!(t.windows().is_empty(), "Close closes it");
     assert_eq!(fonts(&t), 1);
+}
+
+/// A window opens wholly on its screen: one too far out moves in, one larger than the screen gets its size.
+#[test]
+fn a_window_goes_onto_its_screen() {
+    let screen = Rect::from_min_size(pos2(1440.0, 25.0), vec2(1440.0, 875.0));
+    let at = |x: f32, y: f32, wide: f32, high: f32| Rect::from_min_size(pos2(x, y), vec2(wide, high));
+    assert_eq!(onto(at(1786.0, 144.0, 1405.0, 500.0), screen), Some(at(1475.0, 144.0, 1405.0, 500.0)));
+    assert_eq!(onto(at(1400.0, 0.0, 2000.0, 1000.0), screen), Some(screen));
+    assert_eq!(onto(at(1500.0, 30.0, 400.0, 300.0), screen), None);
 }
 
 /// A panel comes back where it was left and as large as it was; a form where it was left, as large as its content is.

@@ -327,3 +327,51 @@ fn ufo_instances_rename_kerning_under_rules_and_take_their_source_s_classes() {
     assert!(info.contains("<key>openTypeOS2VendorID</key><string>ROOT</string>"), "{info}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The UFOs include a file that stands beside the designspace, as many families share their feature code. Every way to
+/// compile the font reads it, at a master and between two.
+#[test]
+fn feature_code_beside_a_designspace_is_read_by_checks_and_exports() {
+    use glyphcraft_engine::Session;
+    use serde_json::{Value, json};
+
+    let dir = std::env::temp_dir().join(format!("glyphcraft-shared-features-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("features")).unwrap();
+    std::fs::write(dir.join("features/rules.fea"), "feature ss01 { sub A by A.alt; } ss01;\n").unwrap();
+    for (style, stem) in [("Light", 100), ("Bold", 200)] {
+        let mut files = ufo(style, stem, "");
+        files.insert("features.fea".into(), b"include(features/rules.fea);\n".to_vec());
+        for (name, bytes) in files {
+            let file = dir.join(format!("Slice-{style}.ufo")).join(name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, bytes).unwrap();
+        }
+    }
+    let path = dir.join("Slice.designspace");
+    std::fs::write(&path, DOC).unwrap();
+    let run = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"));
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+
+    let r = run(&mut s, "audit.run", json!({ "scope": ["binary"], "includeIgnored": true }));
+    assert!(!r.to_string().contains("could not be compiled"), "{}", r["warnings"]);
+    // The two instances and the variable font, beside the source.
+    let compiled = |r: &Value| r["target"]["fonts"].as_array().unwrap().iter().filter(|f| f["format"] == "ttf").count();
+    assert_eq!(compiled(&r), 3, "{}", r["target"]);
+    // The same when the run works on a copy on another thread, as a window's does.
+    let mut away = s.detached().unwrap().session();
+    let r = run(&mut away, "audit.run", json!({ "scope": ["binary"], "includeIgnored": true }));
+    assert_eq!(compiled(&r), 3, "{}", r["target"]);
+
+    let r = run(&mut s, "glyph.listDependencies", json!({ "glyph": "A", "kind": "substitutions" }));
+    assert_eq!(r["substitutions"][0]["glyph"], "A.alt", "{r}");
+
+    let out = dir.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let r = run(&mut s, "font.compile", json!({ "formats": ["ttf"], "destination": out }));
+    assert_eq!(r["skipped"], json!([]), "{r}");
+    let r = run(&mut s, "font.compile", json!({ "formats": ["variable"], "destination": out }));
+    assert_eq!(r["skipped"], json!([]), "{r}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
