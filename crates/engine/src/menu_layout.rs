@@ -376,6 +376,10 @@ const VIEW: &[Entry] = &[
     Line,
     Menu("Text", &[Row("view.previewWaterfall"), Row("view.animateAxis"), Line, Row("view.setSpacingCutOff"), Row("view.setPreferredSuffix")]),
     Row("view.filterByEncodingFile"),
+    Line,
+    Row("view.leftPane"),
+    Row("view.rightPane"),
+    Row("view.resetWindow"),
 ];
 
 const SCRIPT: &[Entry] = &[

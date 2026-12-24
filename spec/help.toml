@@ -309,6 +309,9 @@
 "view.showMasterCompatibility" = "Shows the layers of a glyph side by side and marks where they would not interpolate."
 "view.animateAxis" = "Sweeps the previews back and forth along a design axis."
 "view.filterByEncodingFile" = "Lists glyphs in the order of a character encoding."
+"view.leftPane" = "Shows or hides the pane at the left."
+"view.rightPane" = "Shows or hides the pane at the right."
+"view.resetWindow" = "Puts the panes, the places in the bar and the panels back to how they start."
 
 # Commands that are in no menu
 "anchor.add" = "Adds an anchor to a glyph layer at the point you give. If the name is already in use on that layer, the new one gets a distinct name."

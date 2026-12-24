@@ -205,7 +205,7 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
                 let place = places.active().place;
                 places.go(app, second, place, &json!({ "glyph": &*name }));
             }
-            Goal::Setup(name) => super::setup::take(places, app, &name),
+            Goal::Setup(name) => places.take_setup(app, &name),
             Goal::Command(command) => super::fire(places, app, command),
         }
     }
