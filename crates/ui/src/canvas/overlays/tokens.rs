@@ -58,6 +58,9 @@ pub struct OverlayTokens {
     pub tunni: Color32,
     pub tension: Color32,
     pub curve_length: Color32,
+    /// The curvature comb: its teeth, and the line along their tips with the dots at jumps.
+    pub comb_tooth: Color32,
+    pub comb: Color32,
     pub beam: Color32,
     pub beam_width: f32,
     pub beam_label: Color32,
@@ -135,6 +138,8 @@ impl OverlayTokens {
             tunni: Color32::from_rgb(0x2a, 0x9a, 0x3a),
             tension: Color32::from_rgb(0x2a, 0x9a, 0x3a),
             curve_length: Color32::from_rgb(0xd0, 0x2c, 0x2c),
+            comb_tooth: Color32::from_rgba_unmultiplied(0x8a, 0x4f, 0xd6, 0x60),
+            comb: Color32::from_rgb(0x8a, 0x4f, 0xd6),
             beam: Color32::from_rgb(0x1e, 0x9e, 0x8a),
             beam_width: 1.0,
             beam_label: Color32::from_rgb(0x14, 0x6e, 0x62),

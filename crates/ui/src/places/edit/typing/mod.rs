@@ -21,7 +21,7 @@ use crate::places::{PlaceCx, Press};
 
 pub const DEF: ToolDef = ToolDef {
     id: "typing",
-    buttons: &[Button { id: "text", icon: Icon::Type, key: Key::T, name: |ui| Env::of(ui).words::<EditWords>().text.as_str().to_string() }],
+    buttons: &[Button::new("text", Icon::Type, Key::T, |ui| Env::of(ui).words::<EditWords>().text.as_str().to_string())],
     make: || Box::new(Typing::default()),
 };
 
@@ -233,6 +233,15 @@ impl Tool for Typing {
         if !new.is_empty() {
             write(canvas, cx, new, None);
         }
+    }
+
+    /// The letter goes to the caret, in the place of what is selected.
+    fn pick(&mut self, name: &Arc<str>, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        if canvas.text().is_none() {
+            start(canvas, cx);
+        }
+        let new = vec![super::item(&cx.view.doc, name)];
+        write(canvas, cx, new, None);
     }
 
     fn copy(&mut self, cut: bool, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> Option<String> {

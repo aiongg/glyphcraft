@@ -21,7 +21,7 @@ const STEPS: usize = 200;
 pub fn letters(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let held = Arc::clone(&cx.focus.glyph);
     if let Some(name) = edit.letters.show(ui, &cx.view, cx.ink, &held, None) {
-        edit.tool(|tool, canvas| tool.bring(&name, canvas, cx));
+        edit.tool(|tool, canvas| tool.pick(&name, canvas, cx));
     }
 }
 
@@ -37,6 +37,22 @@ pub fn pairs(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
 /// The held letter's drawings and what stands behind it.
 pub fn layers(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     super::super::layers::show(ui, &mut edit.canvas, cx);
+}
+
+/// What is wrong in the font, by the place that repairs it.
+pub fn checks(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    edit.checks.show(ui, cx, false);
+}
+
+/// The styles, heights and axes of the font.
+pub fn styles(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    edit.styles.show(ui, cx);
+}
+
+/// What the features of the font do in the text at hand.
+pub fn features(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    let Edit { features, canvas, .. } = edit;
+    features.show(ui, canvas, cx);
 }
 
 /// The page of the tool that is on.

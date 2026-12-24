@@ -7,12 +7,12 @@ use std::sync::Arc;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::spacing_state::SessionSpacingExt as _;
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, axes};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_textlayout::text::{Charmap, Item, parse_prefix};
 
 use super::order::{Kind, Order};
-use super::weights::{self, Weight};
+use super::weights::{self, Beside, Scale, Weight};
 use crate::places::tokens::{font, size};
 
 /// Most letters a text of a place has.
@@ -40,8 +40,15 @@ pub struct Doc {
     pub can_undo: bool,
     pub can_redo: bool,
     pub weights: Rc<Vec<Weight>>,
-    /// The place in `weights` of the one the font starts from.
+    /// The place in `weights` of the one the font starts from; where the row stands elsewhere, of the one as heavy.
     pub start: usize,
+    /// What the row calls each weight: its name without the width and whatever else is the same for the whole row.
+    pub names: Rc<Vec<String>>,
+    /// The axis the row runs along, by its place among the font's axes.
+    pub along: Option<usize>,
+    /// The other axes there are drawings along, with the place of the row on each.
+    pub scales: Rc<Vec<Scale>>,
+    beside: Beside,
     pub order: Rc<Order>,
     pub kerning: Option<Arc<KernIndex>>,
     pub facts: Facts,
@@ -51,8 +58,14 @@ pub struct Doc {
 }
 
 impl Doc {
-    /// The active document, keeping from `old` what the change left alone. `None` without a document.
+    /// [`Doc::read_at`] with the row of weights where the font starts from.
     pub fn read(session: &mut Session, old: Option<&Rc<Doc>>) -> Option<Rc<Doc>> {
+        Doc::read_at(session, old, &Beside::default())
+    }
+
+    /// The active document with its row of weights at `beside`, keeping from `old` what the change left alone. `None`
+    /// without a document.
+    pub fn read_at(session: &mut Session, old: Option<&Rc<Doc>>, beside: &Beside) -> Option<Rc<Doc>> {
         let doc = session.active()?;
         let (id, revision, font) = (doc.id, doc.revision, Arc::clone(&doc.font));
         let (title, modified) = (doc.title.clone(), doc.modified());
@@ -63,6 +76,7 @@ impl Doc {
             && Arc::ptr_eq(&o.font, &font)
             && (o.modified, o.can_undo, o.can_redo) == (modified, can_undo, can_redo)
             && o.title == title
+            && o.beside == *beside
         {
             return Some(Rc::clone(o));
         }
@@ -78,20 +92,23 @@ impl Doc {
             }
         };
         let same_weights = old.filter(|o| {
-            Arc::ptr_eq(&o.font.masters, &font.masters) && Arc::ptr_eq(&o.font.axes, &font.axes) && Arc::ptr_eq(&o.font.instances, &font.instances)
+            o.beside == *beside
+                && Arc::ptr_eq(&o.font.masters, &font.masters)
+                && Arc::ptr_eq(&o.font.axes, &font.axes)
+                && Arc::ptr_eq(&o.font.instances, &font.instances)
         });
-        let (weights, start) = match same_weights {
-            Some(o) => (Rc::clone(&o.weights), o.start),
+        let (weights, start, names, along, scales) = match same_weights {
+            Some(o) => (Rc::clone(&o.weights), o.start, Rc::clone(&o.names), o.along, Rc::clone(&o.scales)),
             None => {
                 let space = (!font.axes.is_empty()).then(|| session.designspace().ok()).flatten();
-                let (list, start) = weights::of(&font, space.as_deref());
-                (Rc::new(list), start)
+                let row = weights::of(&font, space.as_deref(), beside);
+                (Rc::new(row.weights), row.start, Rc::new(row.names), row.along, Rc::new(row.scales))
             }
         };
         let kerning = session.kern_index().ok();
         let has = |kinds: &[Kind]| order.sections.iter().any(|(k, _)| kinds.contains(k));
         let facts = Facts {
-            weights: weights.len() > 1,
+            weights: weights.len() > 1 || !scales.is_empty(),
             letters: has(&[Kind::Upper, Kind::Lower, Kind::Letter]),
             marks: has(&[Kind::Mark]),
             glyphs: font.glyphs.len(),
@@ -106,6 +123,10 @@ impl Doc {
             can_redo,
             weights,
             start,
+            names,
+            along,
+            scales,
+            beside: beside.clone(),
             order,
             kerning,
             facts,
@@ -129,11 +150,31 @@ impl Doc {
             can_redo: false,
             weights: Rc::default(),
             start: 0,
+            names: Rc::default(),
+            along: None,
+            scales: Rc::default(),
+            beside: Beside::default(),
             order: Rc::default(),
             kerning: None,
             facts: Facts::default(),
             window: OnceCell::new(),
         }
+    }
+
+    /// Where the row stands when it goes through `location`, a place on every axis.
+    pub fn beside(&self, location: &[f64]) -> Beside {
+        weights::beside(&self.font, self.along, location)
+    }
+
+    /// Whether the row of weights stands at the same place on the other axes as in `other`.
+    pub fn stands_as(&self, other: &Doc) -> bool {
+        self.beside == other.beside
+    }
+
+    /// Whether `weight` is the drawing the font starts from, which cannot go.
+    pub fn is_origin(&self, weight: &Weight) -> bool {
+        let origin = axes::origin(&self.font).or(self.font.masters.first());
+        weight.drawn.is_some() && weight.drawn.as_deref() == origin.map(|m| m.id.as_str())
     }
 
     /// The letters of `text`: characters, and `/name` for a glyph without one. What the font lacks is left out.

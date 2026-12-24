@@ -321,6 +321,8 @@ craft::ui::words! {
         edit_instances_for: "glyphcraftPanel.editInstancesFor" = "Text in every instance";
         edit_hinting: "glyphcraftPanel.editHinting" = "Hinting Preview";
         edit_hinting_for: "glyphcraftPanel.editHintingFor" = "Letters as hinted pixels";
+        edit_audit: "glyphcraftPanel.editAudit" = "Audit Report";
+        edit_audit_for: "glyphcraftPanel.editAuditFor" = "Every result, families, reports";
         edit_kerning: "glyphcraftPanel.editKerning" = "Kerning Table";
         edit_kerning_for: "glyphcraftPanel.editKerningFor" = "Every pair, filters, clean-up";
         edit_info: "glyphcraftPanel.editInfo" = "Info";

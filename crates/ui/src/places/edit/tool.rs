@@ -26,14 +26,46 @@ pub struct ToolDef {
     pub make: fn() -> Box<dyn Tool>,
 }
 
-/// A button of the rail.
+/// A button of the rail, or a row of the menu of one ([`super::frame::rail::SLOTS`]).
 pub struct Button {
     /// Its name in commands (`canvas.tool`); no two are alike.
     pub id: &'static str,
     pub icon: Icon,
-    /// The plain key that chooses it, in every tool that does not type.
+    /// The key that chooses it, alone or with Shift, in every tool that does not type.
     pub key: Key,
+    pub shift: bool,
+    /// Other tools have that key for themselves: it chooses this one only where they leave it.
+    pub late: bool,
     pub name: fn(&Ui) -> String,
+}
+
+impl Button {
+    pub const fn new(id: &'static str, icon: Icon, key: Key, name: fn(&Ui) -> String) -> Button {
+        Button { id, icon, key, shift: false, late: false, name }
+    }
+
+    /// Its key goes with Shift.
+    pub const fn shifted(self) -> Button {
+        Button { shift: true, late: true, ..self }
+    }
+
+    pub const fn late(self) -> Button {
+        Button { late: true, ..self }
+    }
+
+    /// Its key as [`crate::places::kit::controls::shortcut`] takes it.
+    pub fn keys(&self) -> String {
+        if self.shift { format!("Shift {}", self.key.name()) } else { self.key.name().to_string() }
+    }
+
+    fn takes(&self, press: Press) -> bool {
+        press.key == self.key && press.mods == if self.shift { Modifiers::SHIFT } else { Modifiers::NONE }
+    }
+}
+
+/// The button that a key chooses.
+pub fn keyed(press: Press) -> Option<&'static Button> {
+    TOOLS.iter().flat_map(|tool| tool.buttons).find(|b| b.takes(press))
 }
 
 /// The tool behind a button, and the button.
@@ -152,7 +184,7 @@ pub trait Tool {
         let _ = (ui, canvas, cx);
     }
 
-    /// The left pane. `false` for the list of letters, which is the canvas's; a press there comes to [`Tool::bring`].
+    /// The left pane. `false` for the list of letters, which is the canvas's; a press there comes to [`Tool::pick`].
     fn left(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
         let _ = (ui, canvas, cx);
         false
@@ -175,6 +207,11 @@ pub trait Tool {
         if !canvas.go(name, cx) {
             canvas.offer_letter(name, cx);
         }
+    }
+
+    /// The person pressed the letter `name` in the list of letters. A tool that types writes it.
+    fn pick(&mut self, name: &Arc<str>, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.bring(name, canvas, cx);
     }
 
     /// What the row of weights writes beside a weight, and draws there: as for a place.

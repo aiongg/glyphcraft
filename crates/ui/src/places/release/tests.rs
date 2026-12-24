@@ -145,8 +145,9 @@ fn the_parts_are_reached_by_key_and_the_checks_show() {
     for _ in 0..4 {
         key(&mut t, "ArrowUp", json!({}));
     }
-    t.frames(4);
-    assert!(t.app.view.panel_shows(crate::shell::dock::PanelId::FontAudit), "Drawing lends the checks its room");
+    // The list has what the letters lack and what the files would.
+    wait(&mut t, "Names and files");
+    assert!(there(&mut t, "Font for"));
     key(&mut t, "ArrowDown", json!({}));
     assert!(there(&mut t, "Above"));
 }
@@ -194,4 +195,17 @@ fn both_lists_of_languages_open_by_themselves() {
     let more = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "More languages");
     let ids: std::collections::BTreeSet<&str> = more.map(|e| e["id"].as_str().unwrap()).collect();
     assert_eq!(ids.len(), 2, "each has an id of its own");
+}
+
+/// The check at a style leaves its files out, and Undo brings them back.
+#[test]
+fn the_check_at_a_style_leaves_it_out_of_the_files() {
+    let mut t = page("files");
+    wait(&mut t, "Becomes a file: Medium");
+    let before = steps(&t);
+    click(&mut t, "Becomes a file: Medium");
+    assert!(!t.app.session.font().unwrap().instances[0].exports);
+    assert_eq!(steps(&t), before + 1);
+    click(&mut t, "Becomes a file: Medium");
+    assert!(t.app.session.font().unwrap().instances[0].exports);
 }

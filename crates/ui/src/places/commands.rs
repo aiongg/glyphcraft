@@ -110,6 +110,21 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
                 {
                     return Err("the font has no such glyph".to_string());
                 }
+                if let Some(at) = p.get("axes") {
+                    let at = at.as_object().ok_or("`axes` must be an object of numbers by axis tag")?;
+                    let doc = places.doc.clone().ok_or("no font is open")?;
+                    let slot = if second { places.second.as_ref() } else { Some(&places.first) };
+                    let held = slot.and_then(|slot| doc.weights.get(slot.focus.weight)).ok_or("the font has no weights")?;
+                    let mut location = held.location.clone();
+                    for (tag, v) in at {
+                        let axis = doc.font.axes.iter().position(|a| a.tag == *tag).ok_or_else(|| format!("the font has no axis `{tag}`"))?;
+                        let v = v.as_f64().filter(|v| v.is_finite()).ok_or_else(|| format!("`{tag}` must be a number"))?;
+                        if let Some(there) = location.get_mut(axis) {
+                            *there = v;
+                        }
+                    }
+                    places.stand(app, second, &location);
+                }
                 if let Some(weight) = p.get("weight").and_then(Value::as_u64) {
                     places.weight(app, second, usize::try_from(weight).unwrap_or(usize::MAX))?;
                 }
@@ -174,6 +189,16 @@ pub fn start(app: &mut GlyphCraftApp) -> Result<(), String> {
     with(app, |places, app| {
         places.read(app);
         places.go(app, false, super::start::DEF.id, &Value::Null);
+        Ok(())
+    })
+}
+
+/// Opens Search, which finds more than the command palette of the window with panels.
+pub fn search(app: &mut GlyphCraftApp) -> Result<(), String> {
+    with(app, |places, app| {
+        places.read(app);
+        places.menus_open(app);
+        places.search.begin();
         Ok(())
     })
 }

@@ -56,7 +56,7 @@ use crate::places::{PlaceCx, Press};
 
 pub const DEF: ToolDef = ToolDef {
     id: "kern",
-    buttons: &[Button { id: "kern", icon: Icon::Kerning, key: Key::K, name: |ui| Env::of(ui).words::<EditWords>().kern.as_str().to_string() }],
+    buttons: &[Button::new("kern", Icon::Kerning, Key::K, |ui| Env::of(ui).words::<EditWords>().kern.as_str().to_string())],
     make: || Box::new(Kern::default()),
 };
 

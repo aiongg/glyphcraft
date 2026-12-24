@@ -6,13 +6,14 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
 ## The model
 
 - **A canvas is a stack of texts** from top to bottom. They never overlap. A text has lines (Return), a size, a line
-  spacing (1 is the font's ascender to descender), a weight, height lines on or off, features and a direction. A line can
+  spacing (1 is the font's ascender to descender), a weight, height lines on or off, features, a language and a direction. A line can
   have a weight and features of its own (`Own`): "every weight", "without and with".
 - **One letter is held** (`Canvas::held`), by what was typed (`Spot`), so it stays the same through edits and layout. It is
   the letter open for drawing, the one Space moves, and Kern's gap is the one before it as one reads (`Line::gap_of`).
   `cx.focus` follows: its name, and the weight of its line.
 - **A weight pressed in the row** goes to the text of the held letter. If its line has a weight of its own, the line of the
   pressed weight is held instead; without such a line, the held line goes there.
+- **The scales beside the row** take every text along to another width or slant (`At::find`): a text keeps how heavy it is.
 - **The strip** is the one text a pane offers, above the person's. They begin at height 0 of the canvas and the strip ends
   there, so an offer moves none of them; the view moves to show it and goes back on Close. The next offer replaces it.
   Keep, or typing into it, makes it the person's first text.
@@ -34,14 +35,20 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
 - **The other colors stay around it**: in full while one draws on a color layer, pale under the black drawing. The eye in
   Layers takes a layer out of this picture only; the font keeps it.
 - **A color layer stands in every weight.** Adding, removing, moving and recoloring go to the layers at the same place in
-  every weight that has the same ones (`Here::kin`). `gaps` finds the weights that lack some: Layers names them, with a
-  press that adds them, and the row of weights writes them in the warning color.
+  every weight that has the same drawn ones (`Here::kin`). `gaps` finds the weights that lack some: Layers names them,
+  with a press that adds them, and the row of weights writes them in the warning color.
+- **A new color layer** is a copy of the drawing in a color of the palettes, a copy whose shapes have fills of their own, or
+  a file: SVG or a picture (`color/files.rs`). A file layer comes with its file; closing the file window adds nothing.
+  Files do not blend, so a weight may lack them. Layers shows each layer as it paints, and under the list the file of the
+  one that is on, with the size of a picture.
+- **A change is seen while it is made**: colors in the picker, and the stops of a gradient while one is dragged. It is one
+  undo step.
 - **A palette color is changed where it is used**, for everything painted in it. The chain counts the layers of the held
   weight that are; a press on it makes a color of its own.
 - **One palette shows**, on the held letter and in the texts. Until one is chosen it is the first one for dark backgrounds
   in a dark theme, else the first.
-- **Letters show their colors** at weights somebody drew. Between two drawings they are black. A text can be black
-  throughout (`Text::black`).
+- **Letters show their colors**, between two drawings as the engine blends their color layers (`Art::between`). A letter
+  whose color layers do not blend is black there. A text can be black throughout (`Text::black`).
 
 ### Texts are noted, not made
 
@@ -67,7 +74,7 @@ letter (its `x`): font units to the screen and back. Nothing else computes a pla
 
 ## Write a tool
 
-A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), and `Tool`, whose methods say what they are for. Only
+A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), its button in `SLOTS` (`frame/rail.rs`), and `Tool`, whose methods say what they are for. Only
 `pointer` is required.
 
 - **Hit.** `pointer.hit` has everything the point is on: line, letter and half, side, gap, height line, caret place. While
@@ -122,8 +129,14 @@ selected.
 
 **The workspace one begins with:** the rail and Letters at the left, with Pairs behind it; Properties over Layers at the
 right; the weights under the canvas. Kern brings Pairs to the front, and the next tool puts Letters back. Whoever goes
-back to Letters while Kern is on keeps them there, until they press Pairs themselves. Features, Styles and Marks open
-their place.
+back to Letters while Kern is on keeps them there, until they press Pairs themselves. Features and Marks open their
+place. Styles (`edit/styles/`) has three pages, Styles, Heights and Axes; `places.go {place: edit, styles: heights}` opens
+one.
+
+**Features** (`edit/features/`) acts on the text of the held letter, or on the held line when that has features of its own.
+A tag as a pill switches the feature there, through `Stack::look`: no undo step, nothing in the font. The place Features has a
+switch with a knob, which turns the feature off in the font. A rule that is being made is tried on a copy of the font
+(`features/trial.rs`), and `Stack::show_trial` has one line shaped with that copy until the rule is kept.
 
 **Workspaces** are arrangements kept under a name (`frame/arrange.rs`), in Window › Workspace. One holds the panels, the
 places that show and their panes, but nothing of the work: the canvas, its texts and their undo go over into the next
@@ -136,6 +149,13 @@ have is left out, and one the kept arrangement does not know takes its first pla
 **While a panel is dragged** nothing about the font is worked out for the panels: they rest until the button comes up
 (`Dock::moving`). Give the dock the same arrangement until it changed, since a clone has it read every panel again.
 
+**Checks** (`edit/checks/`) sorts the results of `audit.run` by the place that repairs them (`Repair::of`, by the group of
+the check). A run works on a copy of the font in a thread of its own (`Checked` in `release/work.rs`) and gives its
+`AuditMemory` to the next one, which examines only the glyphs that changed. The run that the engine keeps for commands and
+agents stays as it is, so Fix and Ignore name checks and letters, never result ids. While the list is closed only the held
+letter is checked, for the sign beside it (`Checks::sign`). Checks of the compiled files take long: they run from the
+menu of the list, and in Release, which shows the same list.
+
 Where the system has no windows for them (a browser, full screen), floating panels stand inside the main window. craft's
 dock has no bottom edge, so the row of weights is a part of the frame, which one can only hide.
 
@@ -146,8 +166,9 @@ In this order:
 1. Cmd or Ctrl with Z: the texts, if it is their turn.
 2. A panel of a tool that has the keyboard (`Tool::panel_key`), whatever tool is on: the rows of Pairs. A key it has no
    use for goes on, and but for the weights gives the keyboard back.
-3. The rail, V P N O R T S K H, in every tool that does not type. No tool takes these for something else.
-4. The tool (`Tool::key`).
+3. The tools of the rail, V P N O R T S K H, in every tool that does not type. No tool takes these for something else.
+4. The tool (`Tool::key`). The other keys of the rail (`Button::late`: L, X, E and those with Shift) come after it, but
+   before it while one draws. A plain key pressed again takes the other tool of a button that stands for two.
 5. Escape goes to Select, `/` to the search of the letters.
 6. The window: 1 to 9 for the weights, `\`, Escape, the keys of places.
 
@@ -199,6 +220,7 @@ and `pair`.
 | Space | `edit/space/` |
 | Kern | `edit/kern/` |
 | Layers | `edit/layers/` |
+| Checks | `edit/checks/` |
 | The dock, its list of panels, the rail | `edit/frame/` |
 
 A tool that needs something of the core adds a method in a commit of its own and changes no signature.

@@ -426,7 +426,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Commands…",
         &["Help"],
         Some("Cmd+Shift+P"),
-        "{} open the search over the commands in the menus; Return runs the one picked",
+        "{} open the search over the commands in the menus, in the window with places over everything; Return runs the one picked",
     ),
     window(
         "app.about",

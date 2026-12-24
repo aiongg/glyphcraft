@@ -50,6 +50,7 @@ pub fn mirror(app: &mut GlyphCraftApp) {
             anchors: now.indexes.anchors,
         },
         curve_length: now.curve_length,
+        curvature: now.curvature,
         details_across_glyphs: now.details_across_glyphs,
         lock_outline: now.lock_outline,
         beam: now.metrics_beam,

@@ -19,6 +19,12 @@ Pane and Right Pane, which are greyed out in a place without that pane. View ›
 it starts and stays in the place (`frame/pane_switches.rs`). Edit has a dock with panels instead of the two panes
 ([`ui-canvas.md`](ui-canvas.md) › Panels).
 
+Search (Ctrl K, `frame/search.rs`) finds letters, sets, languages and everything in `frame/finds.rs`: places and their pages,
+commands, the panels and tools of Edit, every field and parameter of Font Info, settings. A thing is found by its name, by what
+other apps call it (`frame/other_words.rs`: add a phrase there when somebody looked for something in vain) and by what it does
+(`spec/help.toml`, a parameter's summary, a panel's purpose). What can't run now is gray and says why. A new command, panel,
+parameter or setting is found without further work.
+
 ## Build a place
 
 1. Work in `places/<id>/`. Every place of the first cut has that folder with a quiet page: replace what is in it.
@@ -56,8 +62,12 @@ it starts and stays in the place (`frame/pane_switches.rs`). Edit has a dock wit
   You cannot lose it: any other command, another letter, weight or place, an undo, a save and closing the window make it
   an undo step first and then call your `settle`. Forget the drag there, or a button still held begins it again.
   `cx.changing()` says whether it is still open.
-- **One row of weights.** Change the weight with `cx.hold_weight`. The row shows the weight axis, with other axes at
-  their default; when other axes get a control, it will be in the window, so don't make one in a place.
+- **One row of weights.** Change the weight with `cx.hold_weight`. The row shows the weight axis at one place on the other
+  axes. A scale per further axis at its left (`frame/scales.rs`) moves that place for the whole window: `doc.weights`,
+  `doc.start` and every text go along, and the held weight stays as heavy. Don't make such a control in a place. A style
+  or a drawing beside the row is held with `cx.hold_at(location)` or `cx.hold_drawing(master)`, which move the row there
+  after the pass. `doc.scales` says where the row stands, `doc.names` what it calls each weight. Between the drawings of
+  a further axis everything is calculated and cannot be drawn on. "Every weight" means those of the row.
   What `weight_note` says is never cut: in a narrow row the names get shorter, then the notes stand under them, then
   fewer weights show, with the held one among them. Keep a note to a number or two.
 - **Moving a side** goes through `space::links::shift`, which also updates the letters that follow it.

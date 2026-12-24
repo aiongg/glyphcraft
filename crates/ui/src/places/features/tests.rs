@@ -1,11 +1,12 @@
 //! Features, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use egui::{PointerButton, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Snippet;
 use serde_json::{Value, json};
 
-use crate::places::testing::{element, enter, font, go, key, masters, press, started, steps};
+use crate::places::testing::{drag, element, enter, font, go, key, masters, press, rect, started, steps};
 use crate::testing::TestApp;
 
 /// The field of the line, and those of a rule.
@@ -316,4 +317,91 @@ fn features_of_included_files_are_listed_as_such_and_not_offered_again() {
     press(&mut t, "Show that code");
     element(&mut t, "Feature Code");
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+fn names(t: &TestApp, kind: &str) -> Vec<String> {
+    let features = &t.app.session.font().unwrap().features;
+    let group = if kind == "class" { &features.classes } else { &features.features };
+    group.iter().map(|e| e.name.clone()).collect()
+}
+
+/// Types over what the field with the keyboard holds, and enters it.
+fn type_name(t: &mut TestApp, name: &str) {
+    t.frames(6);
+    element(t, "New name");
+    t.ok("ui.text", json!({"text": name}));
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(4);
+}
+
+#[test]
+fn a_list_of_letters_is_made_with_the_plus_and_renamed_in_its_row_with_the_code_that_uses_it() {
+    let mut t = feature("ss01", "sub @Low by H;");
+    press(&mut t, "Add a list");
+    type_name(&mut t, "Low");
+    assert_eq!(names(&t, "class"), ["Low"]);
+    let before = steps(&t);
+    let row = element(&mut t, "Low Low");
+    t.ok("ui.click", json!({"element": row, "count": 2}));
+    t.frames(8);
+    type_name(&mut t, "Small");
+    assert_eq!((names(&t, "class"), code(&t)), (vec!["Small".to_string()], "sub @Small by H;".to_string()));
+    assert_eq!(steps(&t), before + 1);
+    assert_eq!(count(&mut t, "New name"), 0, "the field is gone");
+}
+
+#[test]
+fn features_are_put_in_order_by_dragging_and_by_a_key() {
+    let mut t = started();
+    for tag in ["ss01", "ss02", "ss03"] {
+        run(&mut t, "font.features.addFeature", json!({"tag": tag, "code": "sub n by o;"}));
+    }
+    go(&mut t, json!({"place": "features"}));
+    let before = steps(&t);
+    let (from, to) = (rect(&mut t, "Stylistic Set 1 ss01"), rect(&mut t, "Stylistic Set 3 ss03"));
+    drag(&mut t, PointerButton::Primary, from.left_center() + vec2(20.0, 0.0), to.left_bottom() + vec2(20.0, -2.0));
+    assert_eq!(names(&t, "feature"), ["ss02", "ss03", "ss01"]);
+    key(&mut t, "ArrowUp", json!({"alt": true}));
+    assert_eq!(names(&t, "feature"), ["ss02", "ss01", "ss03"], "the dragged one is chosen");
+    assert_eq!(steps(&t), before + 2);
+}
+
+#[test]
+fn what_new_letters_put_out_of_date_is_updated_with_one_press() {
+    let mut t = started();
+    add_letter(&mut t.app.session, "n.sc", None);
+    run(&mut t, "font.features.update", json!({}));
+    add_letter(&mut t.app.session, "o.sc", None);
+    go(&mut t, json!({"place": "features"}));
+    assert!(comes(&mut t, "Update all"));
+    let before = steps(&t);
+    press(&mut t, "Update all");
+    let font = t.app.session.font().unwrap();
+    assert!(font.features.features.iter().any(|f| f.name == "smcp" && f.code.contains("o.sc")));
+    assert_eq!(steps(&t), before + 1);
+}
+
+#[test]
+fn a_right_click_turns_several_off_at_once_and_the_search_finds_by_any_name() {
+    let mut t = started();
+    for tag in ["ss01", "smcp"] {
+        run(&mut t, "font.features.addFeature", json!({"tag": tag, "code": "sub n by o;"}));
+    }
+    run(&mut t, "font.features.addClass", json!({"name": "Low", "code": "n o"}));
+    go(&mut t, json!({"place": "features"}));
+    press(&mut t, "Stylistic Set 1 ss01");
+    let before = steps(&t);
+    let other = element(&mut t, "Small Capitals smcp");
+    t.ok("ui.click", json!({"element": other, "mods": ["cmd"]}));
+    t.frames(6);
+    t.ok("ui.click", json!({"element": other, "button": "right"}));
+    t.frames(6);
+    press(&mut t, "Turn off");
+    assert!(t.app.session.font().unwrap().features.features.iter().all(|f| f.disabled));
+    assert_eq!(steps(&t), before + 1);
+    for (text, found) in [("small cap", "Small Capitals smcp"), ("SS01", "Stylistic Set 1 ss01"), ("@low", "Low Low")] {
+        set(&mut t, "Find a feature", text);
+        let rows = ["Small Capitals smcp", "Stylistic Set 1 ss01", "Low Low"].map(|row| (row, count(&mut t, row)));
+        assert_eq!(rows.into_iter().filter(|(_, n)| *n > 0).map(|(row, _)| row).collect::<Vec<_>>(), [found], "{text}");
+    }
 }

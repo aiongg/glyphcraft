@@ -15,8 +15,9 @@
 use std::collections::BTreeMap;
 use std::ops::{Range, RangeInclusive};
 use std::rc::Rc;
+use std::sync::Arc;
 
-use glyphcraft_textlayout::{Item, PLACEHOLDER, Text as Items};
+use glyphcraft_textlayout::{Item, PLACEHOLDER, PreviewShaper, Text as Items};
 use serde_json::{Map, Value, json};
 
 use crate::places::shared::doc::Doc;
@@ -32,6 +33,8 @@ pub const MAX_LETTERS: usize = 10_000;
 pub const MAX_LINE: usize = glyphcraft_textlayout::strings::MAX_STRING_ITEMS;
 /// Most features a text turns on or off.
 const MAX_FEATURES: usize = 64;
+/// Longest key of a language, in bytes.
+const MAX_KEY: usize = 64;
 /// Most steps one can take back.
 const MAX_STEPS: usize = 100;
 /// The sizes of a text in points per em, and its line spacing in parts of the font's own.
@@ -63,11 +66,20 @@ impl At {
         At { name: weight.name.clone(), location: weight.location.clone() }
     }
 
-    /// Its place in the row.
+    /// Its place in the row. Where the row stands at another width or slant, texts go along: the weight as heavy, then one
+    /// of the name, then the one nearest in weight.
     pub fn find(&self, row: &[Weight]) -> Option<usize> {
+        let fits = |w: &Weight| !w.location.is_empty() && w.location.len() == self.location.len();
         let near = |w: &Weight| w.location.iter().zip(&self.location).all(|(a, b)| (a - b).abs() < 1e-6);
-        let there = |w: &Weight| !w.location.is_empty() && w.location.len() == self.location.len() && near(w);
-        row.iter().position(there).or_else(|| row.iter().position(|w| w.name == self.name))
+        // The row runs along the one axis its weights differ on.
+        let apart = |i: usize| row.first().is_some_and(|first| row.iter().any(|w| w.location.get(i) != first.location.get(i)));
+        let along = row.first().filter(|w| fits(w)).and_then(|_| (0..self.location.len()).find(|i| apart(*i)));
+        let far = |w: &Weight| along.and_then(|i| Some((w.location.get(i)? - self.location.get(i)?).abs())).unwrap_or(f64::INFINITY);
+        let there = row.iter().position(|w| fits(w) && near(w));
+        let as_heavy = || row.iter().position(|w| far(w) < 1e-6);
+        let named = || row.iter().position(|w| w.name == self.name);
+        let nearest = || row.iter().enumerate().min_by(|a, b| far(a.1).total_cmp(&far(b.1))).map(|(i, _)| i).filter(|_| along.is_some());
+        there.or_else(as_heavy).or_else(named).or_else(nearest)
     }
 
     fn write(&self) -> Value {
@@ -110,6 +122,8 @@ pub struct Text {
     pub features: Vec<String>,
     /// From right to left; `None`: each line as its first letter is read.
     pub rtl: Option<bool>,
+    /// The language it is set in, by its key (`latin/de`); `None`: what the letters say.
+    pub language: Option<String>,
 }
 
 impl Text {
@@ -125,6 +139,7 @@ impl Text {
             black: false,
             features: Vec::new(),
             rtl: None,
+            language: None,
         };
         let _ = text.replace(0..0, items);
         text
@@ -152,6 +167,13 @@ impl Text {
     /// The weight and the features of a line.
     pub fn at_of(&self, row: usize) -> &At {
         self.own.get(&row).and_then(|own| own.at.as_ref()).unwrap_or(&self.at)
+    }
+
+    /// The language as the shaper takes it. One the person added has no tag that a font knows.
+    pub fn locale(&self) -> Option<&str> {
+        let (_, id) = self.language.as_deref()?.split_once('/')?;
+        let plain = id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        Some(id).filter(|id| plain && !id.is_empty() && id.len() <= 35 && !id.starts_with("own-"))
     }
 
     pub fn features_of(&self, row: usize) -> &[String] {
@@ -183,7 +205,7 @@ impl Text {
     pub fn saved(&self) -> Value {
         let mut out = json!({
             "text": spell(self.items.items()), "weight": self.at.write(), "size": self.size, "lead": self.lead,
-            "heights": self.heights, "black": self.black, "features": self.features, "rtl": self.rtl,
+            "heights": self.heights, "black": self.black, "features": self.features, "rtl": self.rtl, "language": self.language,
         });
         let lines: Map<String, Value> = self
             .own
@@ -208,6 +230,7 @@ impl Text {
         text.black = value.get("black").and_then(Value::as_bool).unwrap_or(false);
         text.features = features(value.get("features")).unwrap_or_default();
         text.rtl = value.get("rtl").and_then(Value::as_bool);
+        text.language = value.get("language").and_then(Value::as_str).filter(|key| key.len() <= MAX_KEY).map(str::to_string);
         let rows = text.rows().len();
         for (row, own) in value.get("lines").and_then(Value::as_object).into_iter().flatten().take(rows) {
             if let Some(row) = row.parse::<usize>().ok().filter(|row| *row < rows) {
@@ -274,6 +297,20 @@ pub struct Offer {
     pub hold: Option<usize>,
 }
 
+/// A line that shows a rule before it is kept: it is shaped with a copy of the font that has the rule.
+#[derive(Clone)]
+pub struct Trial {
+    pub text: TextId,
+    pub row: usize,
+    pub shaper: Arc<PreviewShaper>,
+}
+
+impl Trial {
+    fn same(&self, other: &Trial) -> bool {
+        (self.text, self.row) == (other.text, other.row) && Arc::ptr_eq(&self.shaper, &other.shaper)
+    }
+}
+
 /// The person's texts before a step, and how many undo steps the font had then.
 struct Step {
     texts: Vec<Rc<Text>>,
@@ -294,6 +331,7 @@ pub struct Stack {
     changed: bool,
     /// The texts are words the font is shown with until somebody writes ([`Stack::words`]).
     words: bool,
+    trial: Option<Trial>,
     /// Moves with every change of what shows.
     pub revision: u64,
 }
@@ -372,6 +410,7 @@ impl Stack {
             self.step(depth);
         }
         if offered && let Some(offer) = self.strip.take() {
+            self.trial = None;
             self.mine.insert(0, Rc::new(offer.text));
         }
         let room = MAX_LETTERS.saturating_sub(self.letters());
@@ -427,8 +466,25 @@ impl Stack {
         offer.text.id = self.name();
         let spot = offer.hold.map(|item| Spot { text: offer.text.id, item, nth: 0 });
         self.strip = Some(offer);
+        self.trial = None;
         self.revision += 1;
         spot
+    }
+
+    pub fn trial(&self) -> Option<&Trial> {
+        self.trial.as_ref()
+    }
+
+    /// Shows a rule that is being made in a line, or no longer. It ends with the offered text it stands in.
+    pub fn show_trial(&mut self, trial: Option<Trial>) {
+        let same = match (&self.trial, &trial) {
+            (Some(a), Some(b)) => a.same(b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        if !same {
+            self.trial = trial;
+            self.revision += 1;
+        }
     }
 
     /// The offered text becomes the person's first one, and keeps its id. `None` when there is none, or no room.
@@ -439,6 +495,7 @@ impl Stack {
         }
         self.step(depth);
         let text = self.strip.take()?.text;
+        self.trial = None;
         let id = text.id;
         self.mine.insert(0, Rc::new(text));
         Some(id)
@@ -446,6 +503,7 @@ impl Stack {
 
     pub fn close(&mut self) -> Option<Offer> {
         self.revision += 1;
+        self.trial = None;
         self.strip.take()
     }
 

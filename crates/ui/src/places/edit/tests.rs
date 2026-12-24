@@ -11,7 +11,7 @@ use serde_json::json;
 use super::eye::Eye;
 use super::texts::{At, Own, RECORD, Stack, Text, followed};
 use crate::places::shared::rulers;
-use crate::places::testing::{chord, font, found, go, kept, key, sides, window};
+use crate::places::testing::{chord, font, found, go, kept, key, press, rect, sides, window};
 use crate::testing::TestApp;
 
 fn items(text: &str) -> Vec<Item> {
@@ -309,6 +309,80 @@ fn a_letter_no_text_has_is_offered_and_is_not_one_of_the_texts() {
     go(&mut t, json!({"place": "edit", "glyph": "H"}));
     t.frames(4);
     assert!(!saved(&mut t, "offer").contains('H'), "the strip is no text of the person's");
-    crate::places::testing::press(&mut t, "Keep");
+    press(&mut t, "Keep");
     assert!(saved(&mut t, "keep").contains('H'));
+}
+
+fn tool(t: &TestApp) -> &'static str {
+    t.app.view.tool
+}
+
+/// Every tool that draws has its key, also where another button stands for it.
+#[test]
+fn every_drawing_tool_is_chosen_by_its_key() {
+    let mut t = edit();
+    for (name, shift, takes) in [
+        ("l", false, "lasso"),
+        ("s", true, "scale"),
+        ("r", true, "rotate"),
+        ("p", false, "draw"),
+        ("p", true, "rapid"),
+        ("c", true, "spiro"),
+        ("n", false, "pencil"),
+        ("t", true, "thickness"),
+        ("x", false, "pixel"),
+        ("o", false, "rectangle"),
+        ("o", false, "ellipse"),
+        ("o", false, "rectangle"),
+        ("o", true, "ellipse"),
+        ("e", false, "knife"),
+        ("e", false, "erase"),
+        ("r", false, "measurement"),
+        ("v", false, "select"),
+    ] {
+        key(&mut t, name, json!({"shift": shift}));
+        assert_eq!(tool(&t), takes, "{name}, Shift {shift}");
+    }
+}
+
+/// Kern has E for itself, and keeps it; what it leaves alone chooses a tool from there too.
+#[test]
+fn a_tool_keeps_the_keys_it_shares_with_the_rail() {
+    let mut t = edit();
+    key(&mut t, "k", json!({}));
+    key(&mut t, "e", json!({}));
+    assert_eq!(t.app.places.as_ref().unwrap().first.made["edit"].held_tool(), "kern");
+    key(&mut t, "s", json!({"shift": true}));
+    assert_eq!(tool(&t), "scale");
+}
+
+/// A right click on a button opens its other tools; the button shows the one that was chosen until another one is.
+#[test]
+fn a_button_opens_its_other_tools_and_keeps_the_last_one() {
+    let mut t = edit();
+    let at = rect(&mut t, "Knife").center();
+    assert!(found(&mut t, "Eraser").is_none());
+    t.ok("ui.click", json!({"x": at.x, "y": at.y, "button": "right"}));
+    t.frames(4);
+    press(&mut t, "Eraser");
+    assert_eq!(tool(&t), "erase");
+    key(&mut t, "v", json!({}));
+    assert!(found(&mut t, "Knife").is_none(), "the button shows the eraser");
+    press(&mut t, "Eraser");
+    assert_eq!(tool(&t), "erase");
+}
+
+/// Tools that are used seldom stand under one button, and in the search like all others.
+#[test]
+fn seldom_used_tools_are_under_more_and_in_the_search() {
+    let mut t = edit();
+    press(&mut t, "More tools");
+    press(&mut t, "Curve interpolation");
+    assert_eq!(tool(&t), "higherOrderInterpolation");
+    key(&mut t, "K", json!({"cmd": true}));
+    t.ok("ui.text", json!({"text": "spiro"}));
+    t.frames(3);
+    key(&mut t, "Enter", json!({}));
+    t.frames(3);
+    assert_eq!(tool(&t), "spiro");
 }

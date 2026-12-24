@@ -13,9 +13,9 @@ use craft::behavior::kurbo::{BezPath, Rect as Area, Shape as _};
 use glyphcraft_engine::cmd::preview_line::Place;
 use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk, MAX_LINES};
 use glyphcraft_model::metric;
-use glyphcraft_textlayout::Item;
 use glyphcraft_textlayout::shaping::FeatureSetting;
-use glyphcraft_textlayout::strings::{Shown, StringGlyph, StringLine};
+use glyphcraft_textlayout::strings::{self, Look, Reach, Shown, StringGlyph, StringLine};
+use glyphcraft_textlayout::{Item, PreviewShaper};
 
 use super::eye::Eye;
 use super::texts::{Spot, Stack, Text, TextId};
@@ -232,7 +232,13 @@ pub fn lay(stack: &Stack, cx: &mut PlaceCx<'_>) -> (Laid, bool) {
         })
         .take(MAX_LINES)
         .collect();
-    let (shaped, whole) = shape(&rows, cx);
+    let (mut shaped, whole) = shape(&rows, cx);
+    if let Some(trial) = stack.trial()
+        && let Some(at) = rows.iter().position(|row| (row.text.id, row.row) == (trial.text, trial.row))
+        && let (Some(row), Some(slot)) = (rows.get(at), shaped.get_mut(at))
+    {
+        *slot = Some(tried(row, &trial.shaper, &cx.view.at(row.weight))).filter(|line| line.error.is_none());
+    }
     let mut heights: Vec<(usize, Rc<Vec<Height>>)> = Vec::new();
     let mut out = Laid::default();
     let mut y = 0.0;
@@ -326,7 +332,9 @@ fn shape(rows: &[Row<'_>], cx: &mut PlaceCx<'_>) -> (Vec<Option<StringLine>>, bo
     let mut whole = true;
     let mut left: Vec<usize> = (0..rows.len()).collect();
     while let Some(first) = left.first().and_then(|i| rows.get(*i)) {
-        let alike = |r: &Row<'_>| r.weight == first.weight && r.features == first.features && r.text.rtl == first.text.rtl;
+        let alike = |r: &Row<'_>| {
+            r.weight == first.weight && r.features == first.features && r.text.rtl == first.text.rtl && r.text.language == first.text.language
+        };
         let (same, rest): (Vec<usize>, Vec<usize>) = left.iter().copied().partition(|i| rows.get(*i).is_some_and(alike));
         left = rest;
         let Some(weight) = weights.get(first.weight) else { continue };
@@ -334,6 +342,7 @@ fn shape(rows: &[Row<'_>], cx: &mut PlaceCx<'_>) -> (Vec<Option<StringLine>>, bo
         let mut ask = LinesAsk::new(same.iter().filter_map(|i| rows.get(*i)).map(typed).collect(), place);
         ask.features = first.features.iter().filter_map(|f| feature(f)).collect();
         ask.rtl = first.text.rtl;
+        ask.locale = first.text.locale().map(str::to_string);
         match cx.lines(&ask) {
             Ok(LinesNow::Ready(lines)) if lines.shaped => {
                 for (i, line) in same.iter().zip(lines.lines) {
@@ -347,6 +356,24 @@ fn shape(rows: &[Row<'_>], cx: &mut PlaceCx<'_>) -> (Vec<Option<StringLine>>, bo
         }
     }
     (out, whole)
+}
+
+/// A line shaped with a font that has a rule the open one lacks, at the widths and in the drawings of the open one.
+fn tried(row: &Row<'_>, shaper: &PreviewShaper, view: &View) -> StringLine {
+    let items: Vec<Reach> = match typed(row) {
+        LineText::Text(text) => {
+            let known = shaper.nominal(text.chars());
+            text.chars().zip(known).map(|(c, glyph)| if glyph.is_some() { Reach::Glyph(c) } else { Reach::Missing(c) }).collect()
+        }
+        LineText::Glyphs(names) => {
+            names.iter().map(|n| shaper.char_of(&view.doc.font, n, None).map_or(Reach::Missing('\u{FFFD}'), Reach::Glyph)).collect()
+        }
+    };
+    let features: Vec<FeatureSetting> = row.features.iter().filter_map(|f| feature(f)).collect();
+    let drawn = view.weight().is_some_and(|w| w.drawn.is_some());
+    let advance = |glyph: u16| shaper.glyph_name(glyph).filter(|_| drawn).map(|name| view.get(name).width.round() as i32);
+    let look = Look { shaper, language: row.text.locale(), features: &features, advance: &advance, units_per_em: view.em() };
+    strings::shape_string(&items, row.text.rtl, &look)
 }
 
 /// A line as the engine takes it: by its characters, or by names when one of its letters was given by name.

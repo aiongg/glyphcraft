@@ -21,25 +21,26 @@ const LINES: usize = 6;
 /// The height of a line.
 const LINE: f32 = 24.0;
 
-/// What the hand does on the picker.
+/// What the hand does on a control that changes a `T`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Turn {
+pub enum Turn<T> {
     Begin,
-    To(Rgba),
-    Done(Rgba),
+    To(T),
+    Done(T),
     /// One step without a drag, such as a typed color.
-    Put(Rgba),
+    Put(T),
     Back,
 }
 
-impl Turn {
-    fn of(event: &EditEvent<PickedColor>) -> Option<Turn> {
-        let color = event.value().map(|p| of_srgba(p.color));
+impl<T> Turn<T> {
+    /// `event`, with what `read` makes of its value.
+    pub fn of<U>(event: &EditEvent<U>, read: impl Fn(&U) -> T) -> Option<Turn<T>> {
+        let value = event.value().map(read);
         match event.phase() {
-            None => color.map(Turn::Put),
+            None => value.map(Turn::Put),
             Some(GesturePhase::Begin) => Some(Turn::Begin),
-            Some(GesturePhase::Update) => color.map(Turn::To),
-            Some(GesturePhase::Commit) => color.map(Turn::Done),
+            Some(GesturePhase::Update) => value.map(Turn::To),
+            Some(GesturePhase::Commit) => value.map(Turn::Done),
             Some(GesturePhase::Cancel) => Some(Turn::Back),
             _ => None,
         }
@@ -53,7 +54,7 @@ pub enum Pick {
     New,
     /// It gets a color of its own.
     Alone,
-    Turn(Turn),
+    Turn(Turn<Rgba>),
 }
 
 /// A swatch one presses for its colors.
@@ -115,7 +116,7 @@ pub fn show(ui: &mut Ui, opener: &Response, open: &mut bool, scheme: &Scheme, no
             let events = ui.push_id(("picker", which), |ui| {
                 ColorPicker::new(words.change_color.clone(), Bind::given(picked(color))).alpha(true).show(ui).events
             });
-            picks.extend(events.inner.iter().filter_map(Turn::of).map(Pick::Turn));
+            picks.extend(events.inner.iter().filter_map(|event| Turn::of(event, |p: &PickedColor| of_srgba(p.color))).map(Pick::Turn));
         }
         picks
     });

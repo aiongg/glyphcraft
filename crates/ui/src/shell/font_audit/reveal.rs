@@ -42,7 +42,7 @@ fn ensure_run(app: &mut GlyphCraftApp) -> Result<Arc<Run>, String> {
 }
 
 /// The Font Info tab that holds `field` (`master.…`, `instance.…`, `font.…`).
-fn font_info_tab(field: &str) -> &'static str {
+pub fn font_info_tab(field: &str) -> &'static str {
     match field.split('.').next().unwrap_or("") {
         "master" | "masters" => "masters",
         "instance" | "instances" => "exports",

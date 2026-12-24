@@ -119,6 +119,8 @@ pub struct Switches {
     pub curve_tension: bool,
     pub indexes: Indexes,
     pub curve_length: bool,
+    /// `view.showCurvature`.
+    pub curvature: bool,
     pub details_across_glyphs: bool,
     pub lock_outline: bool,
     /// `view.showMetricsBeam`.
@@ -142,6 +144,7 @@ impl Default for Switches {
             curve_tension: false,
             indexes: Indexes::default(),
             curve_length: false,
+            curvature: false,
             details_across_glyphs: false,
             lock_outline: false,
             beam: false,

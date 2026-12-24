@@ -9,6 +9,8 @@
 //! | [`pane_switches`] | the panes on and off, from the bar, the keys and the View menu |
 //! | [`slot`] | one place with its options row, panes and row of weights |
 //! | [`weights_row`] | the row of weights and the axis under it |
+//! | [`blend`] | the sign at a weight whose drawing does not blend |
+//! | [`scales`] | the scales of the further axes beside that row |
 //! | [`search`] | going to a place, a letter or a command by typing |
 //! | [`panels`] | today's panels, over the window or inside a place |
 //!
@@ -16,9 +18,13 @@
 //! out what the place asked for after it.
 
 pub mod arrange;
+pub mod blend;
+pub mod finds;
 pub mod font_menu;
+pub mod other_words;
 pub mod pane_switches;
 pub mod panels;
+pub mod scales;
 pub mod search;
 pub mod slot;
 pub mod top;
@@ -27,6 +33,7 @@ pub mod weights_row;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use craft::ui::contract::BodyCx;
 use craft::ui::runtime::commands::CommandRef;
@@ -36,6 +43,7 @@ use craft::ui::runtime::keys;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{AppShell, ShellDialogsCx as _};
 use egui::{Id, Key, Modifiers, Rect, Ui, pos2, vec2};
+use glyphcraft_model::axes;
 use serde_json::{Value, json};
 
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
@@ -47,6 +55,7 @@ use super::shared::languages::Chosen;
 use super::shared::pan::Move;
 use super::shared::scripts::first_letter;
 use super::shared::store::{Store, View};
+use super::shared::weights::{self, Beside, nearest_along};
 use super::tokens::{Look, font, gap, size};
 use super::{Ask, Focus, Parts, Place, PlaceCx, PlaceDef, Press, Question, def};
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
@@ -70,6 +79,9 @@ craft::ui::words! {
         close: "glyphcraftFrame.close" = "Close this place";
         linked: "glyphcraftFrame.linked" = "Shows the same letter and weight";
         paper: "glyphcraftFrame.paper" = "Paper";
+        /// In the menu at the sign of a drawing that does not blend.
+        hide_points: "glyphcraftFrame.hidePoints" = "Hide points";
+        in_weights: "glyphcraftFrame.inWeights" = "Open in Weights";
         key_panes: "glyphcraftFrame.keyPanes" = "hide the panes";
         key_all: "glyphcraftFrame.keyAll" = "all letters";
         /// `{place}` is the place one came from.
@@ -98,6 +110,8 @@ pub struct Slot {
     pub focus: Focus,
     /// What its place had beside the middle in the last pass.
     parts: Parts,
+    /// Which drawings of the held letter do not blend.
+    blend: blend::Blend,
 }
 
 impl Slot {
@@ -109,6 +123,7 @@ impl Slot {
             made: BTreeMap::new(),
             focus: Focus { glyph: "".into(), weight: 0 },
             parts: Parts::ALL,
+            blend: blend::Blend::default(),
         };
         for d in super::PLACES {
             if let Some(state) = setup.states.get(d.id) {
@@ -184,6 +199,8 @@ pub struct Places {
     pub on_second: bool,
     /// The font; without one the window shows Start.
     pub doc: Option<Rc<Doc>>,
+    /// Where the row of weights stands on the other axes of that font.
+    beside: Beside,
     /// What Start reads in place of a font.
     nothing: Rc<Doc>,
     /// The place Start stands in for while no font is open.
@@ -244,6 +261,7 @@ impl Places {
             languages,
             on_second: false,
             doc: None,
+            beside: Beside::default(),
             nothing: Rc::new(Doc::none()),
             before: None,
             back: None,
@@ -288,6 +306,24 @@ impl Places {
         self.settle(app);
         self.with(app, second, |_, cx| cx.hold_weight(weight));
         Ok(())
+    }
+
+    /// Has the row of weights stand at `location`, a place on every axis in design units, and holds the weight there. The
+    /// other axes are the same for both slots.
+    pub fn stand(&mut self, app: &mut GlyphCraftApp, second: bool, location: &[f64]) {
+        let Some(doc) = &self.doc else { return };
+        let Some(along) = doc.along.filter(|_| location.iter().all(|v| v.is_finite())) else { return };
+        let beside = doc.beside(location);
+        let v = axes::design_value(location, along);
+        self.settle(app);
+        if beside != self.beside {
+            self.beside = beside;
+            self.read(app);
+        }
+        let weight = self.doc.as_ref().and_then(|doc| nearest_along(&doc.weights, v, along));
+        if let Some(weight) = weight {
+            self.with(app, second, |_, cx| cx.hold_weight(weight));
+        }
     }
 
     /// The arrangement as it is now, with what each place keeps of itself.
@@ -580,6 +616,7 @@ impl Places {
                     }
                     self.go(app, second != beside, to, &at);
                 }
+                Ask::Stand(location) => self.stand(app, second, &location),
                 Ask::Say(words) => {
                     let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
                     self.say(now, words);
@@ -628,9 +665,28 @@ impl Places {
         }
     }
 
+    /// Where the row is to stand when the drawing one holds moved on the other axes since the last pass.
+    fn moved(&self, app: &GlyphCraftApp) -> Option<Beside> {
+        let old = self.doc.as_ref()?;
+        let font = &app.session.active()?.font;
+        if Arc::ptr_eq(&old.font.masters, &font.masters) || !Arc::ptr_eq(&old.font.axes, &font.axes) {
+            return None;
+        }
+        let id = old.weights.get(self.active().focus.weight)?.drawn.as_ref()?;
+        let (was, now) = (old.font.master(id).ok()?, font.master(id).ok()?);
+        let elsewhere = |i: usize| Some(i) != old.along && (axes::design_value(&was.location, i) - axes::design_value(&now.location, i)).abs() > 1e-6;
+        (0..font.axes.len()).any(elsewhere).then(|| weights::beside(font, old.along, &now.location))
+    }
+
     /// Reads the font again when it changed, and keeps the held letter and weight inside it.
     pub fn read(&mut self, app: &mut GlyphCraftApp) {
-        let doc = Doc::read(&mut app.session, self.doc.as_ref());
+        if self.doc.as_ref().map(|d| d.id) != app.session.active().map(|d| d.id) {
+            self.beside.clear();
+        } else if let Some(moved) = self.moved(app) {
+            // The drawing one holds went to another width: the row goes along.
+            self.beside = moved;
+        }
+        let doc = Doc::read_at(&mut app.session, self.doc.as_ref(), &self.beside);
         if let (Some(doc), Some(window)) = (&doc, &app.window) {
             doc.window.get_or_init(|| window.clone());
         }
@@ -653,7 +709,9 @@ impl Places {
                 && let Some(held) = old.weights.get(slot.focus.weight)
             {
                 // The row changed: the weight one holds keeps being held, wherever it stands now.
-                slot.focus.weight = held.again(&doc.weights).unwrap_or(doc.start);
+                let as_heavy = if doc.stands_as(old) { None } else { held.across(&doc.weights, doc.along) };
+                let drawn = doc.weights.iter().position(|w| w.drawn.is_some() && w.drawn == held.drawn);
+                slot.focus.weight = drawn.or(as_heavy).or_else(|| held.again(&doc.weights)).unwrap_or(doc.start);
             }
             slot.focus.weight = slot.focus.weight.min(doc.weights.len().saturating_sub(1));
             if doc.font.glyph(&slot.focus.glyph).is_none() {
@@ -1059,6 +1117,7 @@ fn describe(places: &Places) -> Value {
     times.sort_by(f32::total_cmp);
     let part = |p: f32| times.get(((times.len().saturating_sub(1)) as f32 * p) as usize);
     json!({
+        "axes": places.doc.as_ref().map(|doc| doc.scales.iter().map(|s| (s.tag.clone(), json!(s.at))).collect::<serde_json::Map<_, _>>()),
         "first": slot(&places.first),
         "second": places.second.as_ref().map(slot),
         "window": places.arrangement().write(),
