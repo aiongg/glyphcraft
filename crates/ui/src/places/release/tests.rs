@@ -136,6 +136,7 @@ fn a_pressed_button_writes_inside_the_automation_roots() {
     let (dir, root) = (folder("beyond"), folder("root"));
     let mut t = page("names");
     enter(&mut t, "Family name", "Harbor");
+    t.by_person();
     let to_files = CommandRef::with_params("places.go", json!({"place": "release", "page": "files", "folder": dir}));
     t.app.run_now(Msg::Shell(to_files), false).unwrap();
     t.frames(3);
@@ -172,6 +173,7 @@ fn files_the_person_asked_for_are_written_while_a_request_is_carried() {
         .unwrap();
     go(&mut t, json!({"place": "release", "page": "files", "folder": dir}));
     wait(&mut t, "Write 3 files");
+    t.by_person();
     let write = CommandRef::with_params("places.go", json!({"place": "release", "page": "files", "folder": dir, "write": true}));
     t.app.run_now(Msg::Shell(write), false).unwrap();
     t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();

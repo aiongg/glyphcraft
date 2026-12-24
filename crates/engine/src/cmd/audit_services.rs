@@ -309,7 +309,7 @@ fn glyph_set_bytes(base: Option<&std::path::Path>, path: &str) -> std::result::R
         return Err(Unavailable::new("it is not a file"));
     }
     let mut bytes = Vec::new();
-    std::fs::File::open(&full).map_err(unavailable)?.take(limit as u64 + 1).read_to_end(&mut bytes).map_err(unavailable)?;
+    crate::file_access::open(&full).map_err(unavailable)?.take(limit as u64 + 1).read_to_end(&mut bytes).map_err(unavailable)?;
     if bytes.len() > limit {
         return Err(Unavailable::new(format!("it is longer than {limit} bytes")));
     }
@@ -339,7 +339,7 @@ fn shaping_test_files(base: Option<&std::path::Path>, path: &str) -> std::result
     let mut files = Vec::new();
     let mut out = Vec::new();
     if full.is_dir() {
-        let entries = match std::fs::read_dir(&full) {
+        let entries = match crate::file_access::read_dir(&full) {
             Ok(entries) => entries,
             Err(e) => return Ok(vec![failed(path, e.to_string())]),
         };
@@ -365,7 +365,7 @@ fn shaping_test_files(base: Option<&std::path::Path>, path: &str) -> std::result
         let text = crate::file_access::check_read(&file)
             .and_then(|()| std::fs::metadata(&file).map_err(|e| e.to_string()))
             .and_then(|m| if m.is_file() { Ok(()) } else { Err("it is not a file".to_string()) })
-            .and_then(|()| std::fs::File::open(&file).map_err(|e| e.to_string()))
+            .and_then(|()| crate::file_access::open(&file).map_err(|e| e.to_string()))
             .and_then(|f| {
                 let mut text = String::new();
                 f.take(MAX_SHAPING_FILE_BYTES + 1).read_to_string(&mut text).map_err(|e| e.to_string())?;

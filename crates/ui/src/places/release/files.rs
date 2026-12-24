@@ -14,7 +14,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
 use glyphcraft_engine::Session;
-use glyphcraft_engine::file_access::{self, AutomationRoots};
+use glyphcraft_engine::file_access::{self, Scope};
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
@@ -529,8 +529,8 @@ pub struct Files {
     looked: f64,
 }
 
-/// Files to write, with the automation roots of the request that asked for them; `None` when the person did.
-struct Due(Option<Arc<AutomationRoots>>);
+/// Files to write, for whoever asked for them.
+struct Due(Scope);
 
 /// What [`by_hand`] found.
 struct ByHand {
@@ -601,9 +601,9 @@ impl Files {
             let known = self.plan.known().is_some_and(|(of, _)| of.anywhere() == now.anywhere());
             // An answer that is no plan ends it too: the page says why.
             if (known || self.plan.fresh(&now))
-                && let Some(Due(roots)) = self.due.take()
+                && let Some(Due(scope)) = self.due.take()
             {
-                file_access::exactly(roots.as_ref(), || self.write(ui, cx));
+                scope.run(|| self.write(ui, cx));
             }
         }
         if let Some(now) = self.running.take() {
@@ -637,7 +637,7 @@ impl Files {
 
     /// Whether the files are to be written into the folder that was just chosen.
     pub fn set_due(&mut self, due: bool) {
-        self.due = due.then(|| Due(file_access::current()));
+        self.due = due.then(|| Due(file_access::scope()));
     }
 
     /// Writes the files, after asking what becomes of empty letters, and for a folder when there is none.

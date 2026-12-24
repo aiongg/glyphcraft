@@ -247,6 +247,7 @@ fn a_request_does_not_confine_a_save_of_the_person() {
         let mut t = started();
         let files = Arc::new(ScriptedFiles::held());
         t.app.host = Arc::new(Host::builder(APP).files(files.clone()).build());
+        t.by_person();
         if answered {
             t.app.sent.push(Msg::run("file.saveAs", json!({})));
             t.frames(2);

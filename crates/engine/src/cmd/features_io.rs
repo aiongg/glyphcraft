@@ -214,7 +214,7 @@ fn read_text(path: &std::path::Path, limit: usize) -> std::result::Result<String
             }
             let mut bytes = Vec::new();
             let cap = u64::try_from(limit).unwrap_or(u64::MAX).saturating_add(1);
-            std::fs::File::open(path).and_then(|f| f.take(cap).read_to_end(&mut bytes)).map_err(|e| format!("cannot read {shown}: {e}"))?;
+            crate::file_access::open(path).and_then(|f| f.take(cap).read_to_end(&mut bytes)).map_err(|e| format!("cannot read {shown}: {e}"))?;
             bytes
         }
     };

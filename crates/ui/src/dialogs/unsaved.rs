@@ -5,6 +5,7 @@
 use craft::quit::{CloseAnswer, CloseScope};
 use craft::ui::dialog::{DialogHost, DialogResult, HostedUnsavedChangesDialog, UnsavedChangesDialog};
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::file_access::{self, Scope};
 use serde_json::json;
 
 use crate::app::close::{Answer, Item, Purpose};
@@ -14,13 +15,14 @@ use crate::app::{GlyphCraftApp, Msg};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Shown(Option<(Item, usize)>);
 
-fn post(app: &mut GlyphCraftApp, answer: Answer) {
+/// Answers the question for `whose`.
+fn post(app: &mut GlyphCraftApp, answer: Answer, whose: Scope) {
     let word = match answer {
         Answer::Save => "save",
         Answer::DontSave => "dontSave",
         Answer::Cancel => "cancel",
     };
-    app.closing.from_window = true;
+    app.closing.from_window = Some(whose);
     app.sent.push(Msg::Shell(CommandRef::with_params("window.closePrompt", json!({ "answer": word }))));
 }
 
@@ -35,20 +37,20 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
                     _ => Answer::Cancel,
                 };
                 if given.apply_to_all && answer != Answer::Cancel {
-                    app.closing.apply_all = Some(answer);
+                    app.closing.apply_all = Some((answer, file_access::scope()));
                 }
                 answer
             }
             _ => Answer::Cancel,
         };
-        post(app, answer);
+        post(app, answer, file_access::scope());
         return;
     }
     let pending = app.sent.iter().any(|m| matches!(m, Msg::Shell(c) if c.id == "window.closePrompt"));
     let current = if app.closing.saving() || pending { None } else { app.closing.current(&app.session) };
     let Some((item, name, left)) = current else { return };
-    if let Some(answer) = app.closing.apply_all {
-        post(app, answer);
+    if let Some((answer, whose)) = app.closing.apply_all.clone() {
+        post(app, answer, whose);
         return;
     }
     let shown = Shown(Some((item, left)));

@@ -913,6 +913,29 @@ fn a_cancelled_check_of_every_target_gives_nothing() {
     assert!(compile_ahead(&font, id, revision, &master, &cx, None, &builds, true).is_some_and(|c| c.targets.is_some()));
 }
 
+/// The window compiles ahead for the person; a request inside the automation roots does not get what that read outside.
+#[test]
+fn a_compile_ahead_without_roots_is_not_served_inside_them() {
+    use glyphcraft_engine::file_access::{AutomationRoots, confine};
+
+    let dir = std::env::temp_dir().join(format!("glyphcraft-engine-ahead-{}", std::process::id()));
+    let root = dir.join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(dir.join("outside.fea"), "sub a by b;\n").unwrap();
+    let mut s = two_masters();
+    run(&mut s, "file.saveAs", json!({"path": root.join("Mine.glyphcraft")}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "include(../outside.fea);"}));
+    let cx = check_context(&s).unwrap();
+    let (id, revision, font) = s.active().map(|d| (d.id, d.revision, Arc::clone(&d.font))).unwrap();
+    let ahead = compile_ahead(&font, id, revision, &font.masters[0].id, &cx, None, &s.preview_builds(), false).unwrap();
+    assert!(!ahead.confined && ahead.state.diagnostics.is_empty(), "{:?}", ahead.state.diagnostics);
+    s.keep_ahead_compile(ahead);
+    let roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+    let asked = confine(roots.as_ref(), || run(&mut s, "font.features.compile", json!({})));
+    assert_eq!(asked["ok"], json!(false), "{asked}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// An error inside `#ifdef VARIABLE` is the variable font's alone, and a jump to the entry finds it; the check of a draft
 /// finds it too.
 #[test]

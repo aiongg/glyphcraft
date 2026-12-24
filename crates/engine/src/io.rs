@@ -293,7 +293,7 @@ pub fn read_file(path: &Path) -> Result<Vec<u8>> {
     let limit = glyphcraft_format::MAX_BYTES as u64;
     let mut bytes = Vec::new();
     // At most one byte past the limit, whatever the file's size claims to be.
-    std::fs::File::open(path)
+    crate::file_access::open(path)
         .map_err(|e| read_err("open", path, e))?
         .take(limit + 1)
         .read_to_end(&mut bytes)
@@ -332,7 +332,7 @@ pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
     let mut total = 0usize;
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).map_err(|e| read_err("read the folder", &dir, e))? {
+        for entry in crate::file_access::read_dir(&dir).map_err(|e| read_err("read the folder", &dir, e))? {
             let entry = entry.map_err(|e| read_err("read the folder", &dir, e))?;
             let path = entry.path();
             let meta = std::fs::symlink_metadata(&path).map_err(|e| read_err("read", &path, e))?;
@@ -674,7 +674,7 @@ fn follow_references(
         }
         // A compiled font refers to nothing; a few bytes tell, where opening it would decompile it.
         let mut head = Vec::new();
-        let Ok(file) = std::fs::File::open(path) else { return Ok(()) };
+        let Ok(file) = crate::file_access::open(path) else { return Ok(()) };
         if file.take(64).read_to_end(&mut head).is_err() || glyphcraft_decompile::sniff(&head).is_some() || is_image(&head) {
             return Ok(());
         }
@@ -1178,7 +1178,8 @@ fn contents_losses(font: &Font, format: SaveFormat) -> Vec<Value> {
 
 /// The files already in the folder `path`; none when a dry run has not created it.
 fn folder_files(path: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
-    if is_folder(path) { read_folder(path) } else { Ok(BTreeMap::new()) }
+    // Both callers write there next, and were allowed to.
+    if is_folder(path) { crate::file_access::unguarded(|| read_folder(path)) } else { Ok(BTreeMap::new()) }
 }
 
 /// Which files and UFOs that are already there a designspace save may replace. The other formats
@@ -1503,7 +1504,8 @@ pub(crate) fn occupied(path: &Path) -> bool {
 /// The UFOs the designspace at `path` names, as it spells them; none when there is no designspace
 /// that can be read.
 pub(crate) fn named_ufo_files(path: &Path) -> Vec<String> {
-    let text = read_file(path).ok().and_then(|bytes| String::from_utf8(bytes).ok());
+    // What a save would replace, wherever it is.
+    let text = crate::file_access::unguarded(|| read_file(path)).ok().and_then(|bytes| String::from_utf8(bytes).ok());
     text.and_then(|t| glyphcraft_io_ufo::designspace::ufo_paths(&t).ok()).unwrap_or_default()
 }
 

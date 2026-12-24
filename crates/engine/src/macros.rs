@@ -956,7 +956,7 @@ pub fn file_stem(path: &str) -> &str {
 
 /// Reads a macro file, refusing one over [`MAX_MACRO_BYTES`] without reading the rest of it.
 pub fn read_macro_file(path: &Path) -> Result<Vec<u8>, String> {
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let file = crate::file_access::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
     let cap = u64::try_from(MAX_MACRO_BYTES).unwrap_or(u64::MAX).saturating_add(1);
     file.take(cap).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
@@ -1031,7 +1031,8 @@ pub fn read_folder(dir: &Path) -> (FolderStamps, Vec<FolderFile>) {
             let bytes = if stamp.size > left {
                 Err(format!("not read: the Macros folder holds more than {} MiB of macros", MAX_MACRO_FOLDER_BYTES >> 20))
             } else {
-                read_macro_file(&dir.join(&stamp.path)).inspect(|b| left = left.saturating_sub(u64::try_from(b.len()).unwrap_or(u64::MAX)))
+                crate::file_access::unguarded(|| read_macro_file(&dir.join(&stamp.path)))
+                    .inspect(|b| left = left.saturating_sub(u64::try_from(b.len()).unwrap_or(u64::MAX)))
             };
             (stamp.path.clone(), bytes)
         })

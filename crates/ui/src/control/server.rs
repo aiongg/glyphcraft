@@ -16,7 +16,7 @@
 //! elements is parked until its frames have been drawn, and runs before the next one ([`logic`]).
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::rc::Rc;
@@ -97,6 +97,8 @@ pub struct Server {
     /// The bound address.
     pub addr: SocketAddr,
     requests: Receiver<Incoming>,
+    /// Requests that wait until what the person did has settled, oldest first.
+    held: VecDeque<Incoming>,
     /// Settles replies and takes screenshots; the requests come through `requests`.
     channel: ControlChannel,
     /// Replies waiting for their window input to run: where each goes and what it says.
@@ -171,6 +173,7 @@ impl Server {
         Ok(Server {
             addr,
             requests,
+            held: VecDeque::new(),
             channel: ControlChannel::new(channel().1),
             after_input: Vec::new(),
             waits: Vec::new(),
@@ -285,10 +288,16 @@ fn cancel(running: &Running, params: &Value) -> Result<Value, String> {
 }
 
 /// The next request that is still wanted; a request that waited past its deadline, or whose connection gave it up, is
-/// answered and skipped.
-fn next_request(server: &Server) -> Option<Incoming> {
-    while let Ok(incoming) = server.requests.try_recv() {
+/// answered and skipped. Unless `all` may run, one that does more than read waits.
+fn next_request(server: &mut Server, all: bool) -> Option<Incoming> {
+    loop {
+        let held = if all { server.held.pop_front() } else { None };
+        let incoming = held.or_else(|| server.requests.try_recv().ok())?;
         let request = &incoming.request;
+        if !all && !super::only_reads(&request.method, &request.params) {
+            server.held.push_back(incoming);
+            continue;
+        }
         if request.deadline.is_some_and(|deadline| motion::now() >= deadline) || !request.dispatch.start() {
             let reply = request.reply.clone();
             drop(incoming);
@@ -297,7 +306,6 @@ fn next_request(server: &Server) -> Option<Incoming> {
         }
         return Some(incoming);
     }
-    None
 }
 
 /// Answers the requests that arrived, and the captures that finished, before the frame.
@@ -307,10 +315,11 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     server.channel.captures.note_windows(&host, None);
     let finished = server.channel.captures.drain(motion::now(), None);
     screenshot::finish(finished);
-    answer_elements(app, &mut server);
+    let all = super::may_answer(app);
+    answer_elements(app, &mut server, all);
     let mut answered = 0;
     while answered < FRAME_REQUESTS
-        && let Some(incoming) = next_request(&server)
+        && let Some(incoming) = next_request(&mut server, all)
     {
         answered += 1;
         let request = &incoming.request;
@@ -342,7 +351,7 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
             }
         }
     }
-    if answered == FRAME_REQUESTS || server.waiting() {
+    if answered == FRAME_REQUESTS || server.waiting() || !server.held.is_empty() {
         ctx.request_repaint();
     }
     app.control.server = Some(server);
@@ -357,9 +366,14 @@ fn settle(server: &mut Server, request: ControlRequest, result: Result<Value, St
 }
 
 /// Runs the requests that read the windows' elements and whose frames have been drawn. One at a time: the input a
-/// click or a change queues runs before the next one looks for its element.
-fn answer_elements(app: &mut GlyphCraftApp, server: &mut Server) {
-    while let Some((incoming, since, frames)) = server.elements.first() {
+/// click or a change queues runs before the next one looks for its element. Unless `all` may run, those that do more than
+/// read wait.
+fn answer_elements(app: &mut GlyphCraftApp, server: &mut Server, all: bool) {
+    loop {
+        // A change that is under way goes on before anything else.
+        let reads = |(incoming, ..): &(Incoming, Instant, u64)| super::only_reads(&incoming.request.method, &incoming.request.params);
+        let at = if all { Some(0) } else { server.elements.iter().position(reads).filter(|_| !super::unfinished(app)) };
+        let Some((at, (incoming, since, frames))) = at.and_then(|at| Some((at, server.elements.get(at)?))) else { return };
         let cancelled = incoming.token.is_cancelled();
         let late = motion::now().saturating_duration_since(*since) >= ELEMENTS_TIMEOUT;
         let drawn = *frames >= elements::FRAMES;
@@ -371,7 +385,7 @@ fn answer_elements(app: &mut GlyphCraftApp, server: &mut Server) {
             return;
         }
         let dropped = super::unfinished(app) && app.control.window.as_ref().is_some_and(WindowHost::take_injected_withdrawn);
-        let (incoming, ..) = server.elements.remove(0);
+        let (incoming, ..) = server.elements.remove(at);
         let request = &incoming.request;
         app.control.queued = 0;
         let result = if cancelled {

@@ -14,6 +14,7 @@
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::shell::embed::CloseDecision;
 use glyphcraft_engine::Session;
+use glyphcraft_engine::file_access::Scope;
 use serde_json::{Value, json};
 
 use super::{GlyphCraftApp, Msg};
@@ -82,11 +83,12 @@ pub struct ClosePrompt {
     approved: bool,
     /// The documents answered Don't Save before quitting, or left unsaved by `app.quit` with `discard`.
     discarded: Vec<Item>,
-    /// The next answer comes from the question's own buttons, so its Save may open the save picker. An answer from
-    /// anywhere else never does: a picker would hold a control request until someone answers it.
-    pub from_window: bool,
-    /// "Apply to All" was ticked: the same answer goes to each document left.
-    pub apply_all: Option<Answer>,
+    /// The next answer comes from the question's own buttons, which this one pressed, and is carried out for them. Its Save
+    /// may open the save picker. An answer from anywhere else never does: a picker would hold a control request until
+    /// someone answers it.
+    pub from_window: Option<Scope>,
+    /// "Apply to All" was ticked: the same answer goes to each document left, for the one who gave it.
+    pub apply_all: Option<(Answer, Scope)>,
     /// The document whose save waits for the save picker, or for the answer about the data its format leaves out.
     saving: Option<Item>,
     /// Ask the window to close in the next `logic`.
@@ -361,7 +363,13 @@ fn cancel(app: &mut GlyphCraftApp) {
 }
 
 fn answer(app: &mut GlyphCraftApp, answer: Answer, strict: bool) -> Result<(), String> {
-    let from_window = std::mem::take(&mut app.closing.from_window);
+    match app.closing.from_window.take() {
+        Some(whose) => whose.run(|| carry_out(app, answer, strict, true)),
+        None => carry_out(app, answer, strict, false),
+    }
+}
+
+fn carry_out(app: &mut GlyphCraftApp, answer: Answer, strict: bool, from_window: bool) -> Result<(), String> {
     let was_open = app.closing.is_open();
     if app.closing.saving.is_some() {
         return Err("window.closePrompt: a save is waiting for its file or its question: answer the save picker or window.fileQuestion first".into());

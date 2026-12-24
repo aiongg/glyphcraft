@@ -126,7 +126,7 @@ fn begin(want: Want, landing: Landing, cx: &mut PlaceCx<'_>) -> Option<()> {
             *out = Some(tried);
         }
     };
-    app.host.jobs().spawn("feature rule trial", Box::new(job));
+    app.control.own_scope().run(|| crate::jobs::spawn(&app.host, "feature rule trial", job));
     Some(())
 }
 

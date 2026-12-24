@@ -1,0 +1,402 @@
+//! No request reads or writes outside the automation roots, however it comes about, and the person is never confined: each
+//! way to a file is gone twice, once by a request and once by the person.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use craft::host::{Host, Picked, ScriptedFiles};
+use craft::ui::shell::app::ShellApp as _;
+use craft::ui::shell::embed::CloseDecision;
+use craft::ui::testing::input::key_press;
+use craft_ext::ui::runtime::keys::gate;
+use egui::PointerButton;
+use glyphcraft_engine::file_access::{AutomationRoots, Scope};
+use serde_json::{Value, json};
+
+use super::SETTLES;
+use crate::app::{APP, Msg};
+use crate::places::testing::{drag, started};
+use crate::testing::TestApp;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Who {
+    Request,
+    Person,
+}
+
+/// `outside` beside `root`, the folder of both automation roots.
+struct Folders(PathBuf);
+
+impl Folders {
+    fn new(name: &str) -> Folders {
+        let base = std::env::temp_dir().join(format!("glyphcraft-ui-scope-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        for folder in ["root", "outside"] {
+            std::fs::create_dir_all(base.join(folder)).unwrap();
+        }
+        Folders(base)
+    }
+
+    fn outside(&self, name: &str) -> PathBuf {
+        self.0.join("outside").join(name)
+    }
+
+    fn confine(&self, t: &mut TestApp) {
+        let root = self.0.join("root");
+        t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+    }
+}
+
+impl Drop for Folders {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn execute(t: &mut TestApp, command: &str, params: Value) -> Value {
+    t.call("engine.execute", json!({"command": command, "params": params}))
+}
+
+/// The window with a changed font whose file lies outside the roots, which are set.
+fn changed(folders: &Folders, file: &Path) -> TestApp {
+    let mut t = started();
+    t.app.run_now(Msg::run("file.saveAs", json!({"path": file})), false).unwrap();
+    t.app.run_now(Msg::run("glyph.newGlyph", json!({"name": "changed"})), false).unwrap();
+    folders.confine(&mut t);
+    t
+}
+
+/// The middle of the button or box `name` of the window's question, and its element.
+fn button(t: &mut TestApp, name: &str) -> (egui::Pos2, String) {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let found = all["elements"].as_array().unwrap().iter().rfind(|e| (e["role"] == "button" || e["role"] == "checkBox") && e["label"] == name);
+    let found = found.unwrap_or_else(|| panic!("no `{name}` in {all}"));
+    let [x0, y0, x1, y1]: [f32; 4] = serde_json::from_value(found["rect"].clone()).unwrap();
+    (egui::pos2((x0 + x1) / 2.0, (y0 + y1) / 2.0), found["id"].as_str().unwrap().to_string())
+}
+
+fn press(t: &mut TestApp, who: Who, name: &str) {
+    let (at, element) = button(t, name);
+    match who {
+        Who::Request => _ = t.ok("ui.click", json!({"element": element})),
+        Who::Person => {
+            t.frames(SETTLES as usize);
+            drag(t, PointerButton::Primary, at, at);
+        }
+    }
+    t.frames(12);
+}
+
+type Way = (&'static str, fn(&mut TestApp, Who, &Path));
+
+/// The ways a font that lies outside the roots could be written. The questions are always opened by a request: who
+/// answers counts.
+const WRITES: &[Way] = &[
+    ("the command", |t, who, _| match who {
+        Who::Request => _ = execute(t, "file.save", json!({})),
+        Who::Person => t.app.run_now(Msg::run("file.save", json!({})), false).map(drop).unwrap(),
+    }),
+    ("the menu, a frame later", |t, who, _| {
+        match who {
+            Who::Request => _ = t.call("ui.menu.invoke", json!({"command": "file.save"})),
+            Who::Person => {
+                t.by_person();
+                t.app.sent.push(Msg::run("file.save", json!({})));
+            }
+        }
+        t.frames(12);
+    }),
+    ("the question on closing", |t, who, _| {
+        t.ok("ui.menu.invoke", json!({"command": "file.close"}));
+        t.frames(4);
+        press(t, who, "Save");
+    }),
+    ("the question on quitting", |t, who, _| {
+        t.ok("engine.execute", json!({"command": "tool.select", "params": {"tool": "select"}}));
+        assert_eq!(t.app.close_requested(), CloseDecision::Hold);
+        t.frames(4);
+        press(t, who, "Save");
+    }),
+    ("the question about a file changed on disk", |t, who, file| {
+        let mut other = glyphcraft_engine::Session::with_document();
+        other.execute("glyph.newGlyph", &json!({"name": "theirs"})).unwrap();
+        std::fs::remove_file(file).unwrap();
+        other.execute("file.saveAs", &json!({"path": file})).unwrap();
+        // The command itself would be refused for its place.
+        let roots = t.app.control.roots.take();
+        t.call("ui.menu.invoke", json!({"command": "file.save"}));
+        t.app.control.roots = roots;
+        t.frames(4);
+        press(t, who, "Replace");
+    }),
+];
+
+#[test]
+fn a_font_outside_the_roots_is_written_by_the_person_only() {
+    for (way, go) in WRITES {
+        for who in [Who::Request, Who::Person] {
+            let folders = Folders::new("write");
+            let file = folders.outside("Mine.glyphcraft");
+            let mut t = changed(&folders, &file);
+            go(&mut t, who, &file);
+            assert_eq!(written(&file), who == Who::Person, "{way}, {who:?}: {}", t.app.status);
+        }
+    }
+}
+
+/// Whether the font at `file` holds the change of [`changed`].
+fn written(file: &Path) -> bool {
+    let mut read = glyphcraft_engine::Session::default();
+    read.execute("file.open", &json!({"path": file})).unwrap();
+    read.font().unwrap().glyph("changed").is_some()
+}
+
+/// "Apply to All" saves the fonts left for the one who ticked it, also when the person answered a file window in between.
+#[test]
+fn an_answer_for_every_font_stays_with_whoever_gave_it() {
+    for who in [Who::Request, Who::Person] {
+        let folders = Folders::new("all");
+        let (first, second) = (folders.outside("First.glyphcraft"), folders.outside("Second.glyphcraft"));
+        let mut t = started();
+        let files = Arc::new(ScriptedFiles::held());
+        t.app.host = Arc::new(Host::builder(APP).files(files.clone()).build());
+        for (command, params) in [
+            ("glyph.newGlyph", json!({"name": "changed"})),
+            ("file.new", json!({})),
+            ("file.saveAs", json!({"path": second})),
+            ("glyph.newGlyph", json!({"name": "changed"})),
+        ] {
+            t.app.run_now(Msg::run(command, params), false).unwrap();
+        }
+        folders.confine(&mut t);
+        t.ok("ui.menu.invoke", json!({"command": "app.quit"}));
+        t.frames(4);
+        press(&mut t, who, "Apply to All");
+        press(&mut t, who, "Save");
+        assert_eq!(files.open(), 1, "{who:?}: the first font has no file: {}", t.app.status);
+        files.answer(Picked::Saved { path: first.clone(), file_type: None }).unwrap();
+        t.frames(30);
+        assert!(first.exists(), "{who:?}: the person chose its place: {}", t.app.status);
+        assert_eq!(written(&second), who == Who::Person, "{who:?}: {}", t.app.status);
+    }
+}
+
+/// Cmd+S of the person's writes their font, whatever a request does at the time.
+#[test]
+fn a_save_of_the_persons_is_theirs_beside_a_request() {
+    let asks = json!({"command": "glyph.newGlyph", "params": {"name": "asked"}});
+    let save = |t: &mut TestApp| {
+        t.frames.hold(egui::Modifiers::COMMAND);
+        t.frame_with(vec![key_press(egui::Key::S, egui::Modifiers::COMMAND)]);
+        t.frames.hold(egui::Modifiers::NONE);
+    };
+    for way in ["just before a request", "just after a request", "during a drag of a request", "a key of a request"] {
+        let folders = Folders::new("beside");
+        let file = folders.outside("Mine.glyphcraft");
+        let mut t = changed(&folders, &file);
+        t.by_person();
+        match way {
+            "just before a request" => {
+                t.app.sent.push(Msg::run("file.save", json!({})));
+                t.ok("engine.execute", asks.clone());
+            }
+            "just after a request" => {
+                t.ok("engine.execute", asks.clone());
+                save(&mut t);
+            }
+            "during a drag of a request" => {
+                let drag = json!({"method": "ui.drag", "params": {"x": 5, "y": 5, "toX": 60, "toY": 5}});
+                assert_eq!(super::handle(&mut t.app, &drag)["ok"], true);
+                t.frames(2);
+                save(&mut t);
+            }
+            _ => _ = t.call("ui.key", json!({"key": "S", "cmd": true})),
+        }
+        t.frames(20);
+        assert_eq!(written(&file), way != "a key of a request", "{way}: {}", t.app.status);
+    }
+}
+
+/// `passes` of a window that is hidden or minimized: `logic` runs, and nothing is drawn.
+fn undrawn(t: &mut TestApp, passes: usize) {
+    let ctx = t.frames.ctx.clone();
+    for _ in 0..passes {
+        t.app.logic(&ctx);
+    }
+}
+
+/// What the person or a request began settles in a hidden window too.
+#[test]
+fn a_hidden_window_settles() {
+    let folders = Folders::new("hidden");
+    let mut t = TestApp::new();
+    t.by_person();
+    assert!(super::may_answer(&mut t.app), "without roots nothing waits");
+    folders.confine(&mut t);
+    t.by_person();
+    assert!(!super::may_answer(&mut t.app), "what the person did is on its way");
+    std::thread::sleep(super::UNDRAWN);
+    undrawn(&mut t, SETTLES as usize + 1);
+    assert!(super::may_answer(&mut t.app));
+    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "asked"}}));
+    assert!(confined(&mut t));
+    std::thread::sleep(super::UNDRAWN);
+    undrawn(&mut t, SETTLES as usize + 1);
+    t.frame_with(vec![press_at(true)]);
+    assert!(!confined(&mut t), "the request is long past");
+}
+
+/// Over TCP, while the person goes on pressing in a hidden window: a request that reads is answered at once, and one that
+/// does more as soon as they stop.
+#[test]
+fn requests_that_read_do_not_wait_for_the_person() {
+    use std::io::{BufRead as _, BufReader, Write as _};
+    let folders = Folders::new("reads");
+    let mut t = TestApp::new();
+    folders.confine(&mut t);
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let ctx = t.frames.ctx.clone();
+    let addr = t.app.control.listen(listener, &ctx).unwrap();
+    let ask = |request: Value| {
+        std::thread::spawn(move || {
+            let mut stream = std::net::TcpStream::connect(addr).unwrap();
+            stream.set_read_timeout(Some(std::time::Duration::from_secs(20))).unwrap();
+            writeln!(stream, "{request}").unwrap();
+            let mut reply = String::new();
+            BufReader::new(stream).read_line(&mut reply).unwrap();
+            serde_json::from_str::<Value>(&reply).unwrap()
+        })
+    };
+    gate::acted(&ctx);
+    undrawn(&mut t, 1);
+    let acts = ask(json!({"method": "engine.execute", "params": {"command": "glyph.newGlyph", "params": {"name": "asked"}}}));
+    let reads = ask(json!({"method": "app.state"}));
+    let runs = |t: &mut TestApp, until: &std::thread::JoinHandle<Value>, pressing: bool| {
+        for _ in 0..2_000 {
+            if until.is_finished() {
+                break;
+            }
+            if pressing {
+                gate::acted(&ctx);
+            }
+            undrawn(t, 1);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    };
+    runs(&mut t, &reads, true);
+    assert_eq!(reads.join().unwrap()["ok"], true);
+    assert!(!acts.is_finished(), "the person is still pressing");
+    runs(&mut t, &acts, false);
+    assert_eq!(acts.join().unwrap()["ok"], true);
+}
+
+/// The person chooses the place in a file window, whoever opened it.
+#[test]
+fn the_answer_of_a_file_window_is_the_persons() {
+    let folders = Folders::new("window");
+    let mut t = started();
+    let files = Arc::new(ScriptedFiles::held());
+    t.app.host = Arc::new(Host::builder(APP).files(files.clone()).build());
+    folders.confine(&mut t);
+    t.ok("ui.menu.invoke", json!({"command": "file.saveAs"}));
+    t.frames(2);
+    assert_eq!(files.open(), 1, "{}", t.app.status);
+    let file = folders.outside("Chosen.glyphcraft");
+    files.answer(Picked::Saved { path: file.clone(), file_type: None }).unwrap();
+    t.frames(12);
+    assert!(file.exists(), "{}", t.app.status);
+}
+
+/// The window's own commands that read a file at once.
+#[test]
+fn a_request_reads_no_file_outside_through_the_windows_commands() {
+    let folders = Folders::new("read");
+    let file = |name: &str, text: &str| {
+        std::fs::write(folders.outside(name), text).unwrap();
+        folders.outside(name)
+    };
+    let (pairs, encoding) = (file("pairs.txt", "n o\n"), file("set.enc", "n 0\n"));
+    let program = file("macro.fcmacro", "{}");
+    let reads = [
+        ("kerning.loadPairList", json!({"path": pairs})),
+        ("view.filterByEncodingFile", json!({"path": encoding})),
+        ("macroPanel.open", json!({"path": program})),
+        ("file.showInFinder", json!({"path": pairs})),
+        ("dialog.actions", json!({"openSet": program})),
+    ];
+    let mut t = TestApp::new();
+    folders.confine(&mut t);
+    for (command, params) in reads {
+        let reply = execute(&mut t, command, params);
+        let said = format!("{reply} {}", t.app.status);
+        assert!(said.contains("outside the read root"), "{command}: {said}");
+    }
+    // What the same commands do for the person: the two that need nothing else.
+    for (command, path) in [("kerning.loadPairList", &pairs), ("view.filterByEncodingFile", &encoding)] {
+        t.by_person();
+        t.app.sent.push(Msg::Shell(craft::ui::runtime::commands::CommandRef::with_params(command, json!({"path": path}))));
+        t.app.status.clear();
+        t.frames(3);
+        assert!(!t.app.status.contains("root"), "{command}: {}", t.app.status);
+    }
+}
+
+/// An export of a request stays inside the destination, whatever the app allows the person.
+#[test]
+fn a_request_exports_inside_the_destination() {
+    let t = TestApp::new();
+    assert!(Scope::PERSON.run(|| t.app.session.export_outside()));
+    assert!(!Scope::request(None).run(|| t.app.session.export_outside()));
+}
+
+/// Without roots a request leaves the person's exports as they are, also right after it.
+#[test]
+fn without_roots_a_request_changes_nothing_for_the_person() {
+    let mut t = TestApp::new();
+    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "asked"}}));
+    assert!(super::act(&mut t.app, |app| app.session.export_outside()));
+}
+
+fn press_at(pressed: bool) -> egui::Event {
+    egui::Event::PointerButton { pos: egui::pos2(5.0, 5.0), button: PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }
+}
+
+/// Whether what the window does now stays inside the roots.
+fn confined(t: &mut TestApp) -> bool {
+    super::act(&mut t.app, |_| glyphcraft_engine::file_access::current().is_some())
+}
+
+/// What the window does by itself is for whoever acted last. A press of the person's counts once what a request began
+/// has settled, and a request that only reads changes nothing.
+#[test]
+fn what_follows_belongs_to_whoever_acted_last() {
+    let folders = Folders::new("last");
+    let mut t = TestApp::new();
+    folders.confine(&mut t);
+    assert!(!confined(&mut t));
+    t.ok("app.state", json!({}));
+    t.ok("ui.inspect", json!({}));
+    t.call("engine.execute", json!({"command": "glyph.properties", "params": {}}));
+    assert!(!confined(&mut t), "reading");
+    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "asked"}}));
+    t.frames(20);
+    assert!(confined(&mut t), "nobody acted since");
+    t.ok("ui.move", json!({"x": 5, "y": 5}));
+    t.frame_with(vec![press_at(true)]);
+    assert!(confined(&mut t), "the request's move has not settled");
+    t.frame_with(vec![press_at(false)]);
+    t.frames(SETTLES as usize);
+    assert!(!confined(&mut t), "the person's press");
+}
+
+/// Every method that only reads exists, and the methods that press or run something are not among them.
+#[test]
+fn the_methods_that_only_read_are_known() {
+    let known = super::method_names();
+    for method in super::READS {
+        assert!(known.contains(method), "{method}");
+    }
+    for method in ["engine.execute", "ui.click", "ui.key", "ui.text", "ui.set", "ui.menu.invoke", "ui.dialog.confirm", "ui.dialog.click"] {
+        assert!(known.contains(&method) && !super::READS.contains(&method), "{method}");
+    }
+}

@@ -251,7 +251,7 @@ fn start_check(app: &mut GlyphCraftApp, draft: FeatureDraft) {
         }
     };
     app.feature_work.check = Some((draft, landing));
-    app.host.jobs().spawn("feature code check", Box::new(job));
+    crate::jobs::spawn(&app.host, "feature code check", job);
 }
 
 fn run_check(font: &glyphcraft_engine::model::Font, cx: &CheckContext, params: &Value) -> Result<Value, String> {
@@ -368,7 +368,7 @@ fn start_compile(app: &mut GlyphCraftApp) {
         }
     };
     app.feature_work.compile = Some((key, token, landing));
-    app.host.jobs().spawn("feature code compile", Box::new(job));
+    crate::jobs::spawn(&app.host, "feature code compile", job);
 }
 
 /// The build the expanded-code view shows: the one picked, else the current master, also when the one picked is gone.
@@ -466,7 +466,7 @@ fn start_expand(app: &mut GlyphCraftApp, key: ExpandKey) {
         }
     };
     app.feature_work.expand = Some((key, landing));
-    app.host.jobs().spawn("feature code expansion", Box::new(job));
+    crate::jobs::spawn(&app.host, "feature code expansion", job);
 }
 
 /// Font Info shows its Exports tab.
@@ -566,5 +566,5 @@ fn start_instance(app: &mut GlyphCraftApp, key: InstanceKey) {
         }
     };
     app.feature_work.instance = Some((key, params, landing));
-    app.host.jobs().spawn("instance feature code compile", Box::new(job));
+    crate::jobs::spawn(&app.host, "instance feature code compile", job);
 }

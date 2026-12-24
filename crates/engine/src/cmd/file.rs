@@ -489,7 +489,7 @@ fn write_document(
     let newer = doc.ext::<crate::NewerFile>().copied();
     // Whatever name it is reached by, a file of a newer version is not written over.
     if newer.is_some()
-        && let Some(version) = io::read_file(&path).ok().and_then(|b| glyphcraft_format::newer_version(&b))
+        && let Some(version) = crate::file_access::unguarded(|| io::read_file(&path)).ok().and_then(|b| glyphcraft_format::newer_version(&b))
     {
         return Err(p.bad(format!("{}: {}; save to another file", path.display(), io::newer_than_this(version))));
     }

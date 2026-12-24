@@ -129,10 +129,10 @@ fn scopes_nest_and_are_restored() {
         let o = outside.clone();
         let there = std::thread::spawn(move || check_read(&o).is_ok()).join().unwrap();
         assert!(there, "another thread is not confined");
-        assert_eq!(exactly(None, || check_read(&outside)), Ok(()), "work kept without roots runs without them");
+        assert_eq!(Scope::PERSON.run(|| check_read(&outside)), Ok(()), "work kept without roots runs without them");
         assert!(check_read(&outside).is_err(), "confined again after it");
     });
-    assert!(exactly(Some(&roots), || check_read(&outside)).is_err());
+    assert!(Scope::request(Some(Arc::clone(&roots))).run(|| check_read(&outside)).is_err());
     assert_eq!(check_read(&outside), Ok(()), "restored after confine");
     let r = std::panic::catch_unwind(|| confine(Some(&roots), || panic!("boom")));
     assert!(r.is_err());
@@ -150,4 +150,38 @@ fn device_names_and_verbatim_prefixes() {
     }
     assert_eq!(plain(Path::new(r"\\?\C:\work")), PathBuf::from(r"C:\work"));
     assert_eq!(plain(Path::new(r"\\?\UNC\server\share\x")), PathBuf::from(r"\\server\share\x"));
+}
+
+/// Every function that opens a file asks the roots, whoever calls it.
+#[test]
+fn whatever_opens_a_file_stays_inside() {
+    use crate::output;
+    let (base, roots) = folders("opens");
+    let (inner, write, outside) = (base.join("in"), base.join("out"), base.join("outside"));
+    let secret = outside.join("secret.glyphs");
+    Scope::request(Some(roots)).run(|| {
+        assert!(open(&inner.join("a.glyphs")).is_ok() && read_dir(&inner).is_ok());
+        let refused = [
+            open(&secret).map(drop),
+            read(&secret).map(drop),
+            read_to_string(&secret).map(drop),
+            read_dir(&outside).map(drop),
+            output::create_dir(&outside.join("new")),
+            output::create_dir_all(&outside.join("new/er")),
+            output::remove_file(&secret),
+            output::remove_dir(&outside),
+            output::rename(&secret, &write.join("moved")),
+            output::rename(&write.join("moved"), &secret),
+        ];
+        for (i, out) in refused.into_iter().enumerate() {
+            assert_eq!(out.unwrap_err().kind(), std::io::ErrorKind::PermissionDenied, "{i}");
+        }
+        assert!(crate::write_atomic(&secret, b"x").unwrap_err().to_string().contains("outside the write root"));
+        crate::write_atomic(&write.join("a"), b"x").unwrap();
+        unguarded(|| crate::write_atomic(&outside.join("own"), b"x")).unwrap();
+        assert!(scope().is_request() && open(&secret).is_err(), "confined again after it");
+    });
+    assert_eq!(std::fs::read(&secret).unwrap(), b"{}");
+    assert!(!outside.join("new").exists());
+    let _ = std::fs::remove_dir_all(base);
 }

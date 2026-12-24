@@ -335,6 +335,7 @@ struct Waiting {
 #[derive(Default)]
 pub struct Picks {
     waiting: Vec<Waiting>,
+    done: u64,
 }
 
 impl Picks {
@@ -359,10 +360,16 @@ impl Picks {
         !self.waiting.is_empty()
     }
 
+    /// Moves whenever a picker was answered or given up.
+    pub fn done(&self) -> u64 {
+        self.done
+    }
+
     /// What the first picker that answered with a path posts; cancelled pickers are dropped. A picker that could not be shown
     /// ends with a message in `failed`. Until the app is `settled`, answers about a font or a project wait.
     pub fn poll(&mut self, host: &Host, settled: bool, failed: &mut Vec<String>) -> Vec<Msg> {
         let mut ready = Vec::new();
+        let before = self.waiting.len();
         self.waiting.retain(|Waiting { id, about, then }| {
             if !ready.is_empty() || (about.is_some() && !settled) {
                 return true;
@@ -386,6 +393,9 @@ impl Picks {
             }));
             false
         });
+        if self.waiting.len() < before {
+            self.done = self.done.wrapping_add(1);
+        }
         ready
     }
 }

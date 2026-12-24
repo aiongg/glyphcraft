@@ -76,7 +76,7 @@ fn read_capped(path: &Path) -> std::result::Result<Vec<u8>, String> {
     if meta.len() > limit {
         return Err(too_big(meta.len()));
     }
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let file = crate::file_access::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
     file.take(limit + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     if bytes.len() > MAX_SNIPPET_FILE_BYTES {
@@ -89,7 +89,7 @@ fn read_capped(path: &Path) -> std::result::Result<Vec<u8>, String> {
 /// or problem left out. A missing folder has no files and no message.
 fn read_folder(dir: &Path) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
     let mut warnings = Vec::new();
-    let entries = match std::fs::read_dir(dir) {
+    let entries = match crate::file_access::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (Vec::new(), warnings),
         Err(e) => {

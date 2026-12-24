@@ -47,16 +47,24 @@ mod rows_crawl_tests;
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod rows_tests;
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+mod scope_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 pub(crate) mod tt_tests;
 
 use std::sync::Arc;
+use std::time::Duration;
 
+use craft::ui::runtime::commands::{CommandRef, FirePhase, FireSource, Fired};
+use craft::ui::runtime::motion;
 use craft::ui::runtime::windows::WindowHost;
-use glyphcraft_engine::file_access::{self, AutomationRoots};
+use craft_ext::ui::runtime::keys::gate;
+use glyphcraft_engine::file_access::{AutomationRoots, Scope};
 use glyphcraft_engine::guard;
+use glyphcraft_tools::Modifiers;
 use serde_json::{Value, json};
 
 use crate::app::GlyphCraftApp;
@@ -93,6 +101,61 @@ const WINDOW_METHODS: &[&str] = &["control.cancel", "ui.screenshot", "ui.wait"];
 /// that adds its methods to [`MODULES`] removes its line here.
 pub const LATER: &[(&str, &str)] = &[];
 
+/// Methods that only read, beside `engine.execute` of a query ([`only_reads`]). A request for one of them leaves what
+/// happens next to whoever acted last; any other method, also one that is missing here, makes that the request.
+const READS: &[&str] = &[
+    "app.state",
+    "control.cancel",
+    "control.methods",
+    "document.inspect",
+    "engine.commands",
+    "events.list",
+    "ui.dialog.inspect",
+    "ui.elements",
+    "ui.inspect",
+    "ui.menu.list",
+    "ui.screenshot",
+    "ui.times",
+    "ui.wait",
+];
+
+/// Methods whose window input is the pointer's. No key of theirs fires a command, unless they hold modifiers.
+const POINTS: &[&str] = &["ui.click", "ui.drag", "ui.move", "ui.wheel"];
+
+/// Frames until what a press or a request began has settled: a dialog gives its answer a frame after the press, that posts
+/// a command, and the command runs in the frame after.
+pub(crate) const SETTLES: u64 = 4;
+
+/// A hidden or minimized window draws no frames. There it has settled after as many passes without one, and this long.
+const UNDRAWN: Duration = Duration::from_millis(250);
+
+/// Who acted last. What the window does on its own account until somebody acts again (a dialog's answer that comes a frame
+/// later, the questions on closing, a command that a command posts) is theirs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum By {
+    #[default]
+    Person,
+    Request,
+}
+
+/// When somebody acted.
+#[derive(Clone, Copy, Debug)]
+struct Moment {
+    /// The window's frame.
+    frame: u64,
+    /// The passes that drew no frame, counted since the start.
+    undrawn: u64,
+    at: motion::Instant,
+}
+
+impl Moment {
+    /// Whether what began now has settled by `now`.
+    fn settled(self, now: Moment) -> bool {
+        let passed = now.undrawn.saturating_sub(self.undrawn) >= SETTLES && now.at.saturating_duration_since(self.at) >= UNDRAWN;
+        passed || now.frame.saturating_sub(self.frame) >= SETTLES
+    }
+}
+
 /// The control channel's state on the app.
 #[derive(Default)]
 pub struct Control {
@@ -106,8 +169,23 @@ pub struct Control {
     queued_in: Option<egui::ViewportId>,
     /// A `ui.set` whose next round runs once frames have been drawn.
     stage: Option<elements::Stage>,
-    /// Where the window input requests queued stands; while it is not idle, `drain` runs confined.
+    /// Where the window input requests queued stands.
     input: Input,
+    /// The window input of a request that has not settled presses keys.
+    keys: bool,
+    /// What the person chose in the Mac's menu bar since the last frame.
+    pub(crate) chosen: Vec<CommandRef>,
+    by: By,
+    /// When a request and the person last acted.
+    request_at: Option<Moment>,
+    person_at: Option<Moment>,
+    /// The frame of the last pass, and the passes that drew no frame.
+    last_frame: u64,
+    undrawn: u64,
+    /// The person's acts counted so far ([`gate::acts`]).
+    acts: u64,
+    /// The person acted while something of a request had not settled: what follows is theirs once it has.
+    person_waits: bool,
     /// What cancels the command of the request being answered and takes its progress.
     pub work: Option<Work>,
     /// What happened, for `events.list`.
@@ -124,6 +202,19 @@ impl Control {
         let addr = server.addr;
         self.server = Some(server);
         Ok(addr)
+    }
+
+    /// The scope of whoever acted last. Without automation roots only the frames that carry a request's window input are
+    /// the request's: its exports stay inside their destination.
+    fn scope(&self) -> Scope {
+        let request = if self.roots.is_some() { self.by == By::Request } else { self.input != Input::Idle };
+        if request { Scope::request(self.roots.clone()) } else { Scope::PERSON }
+    }
+
+    /// The scope of what the window works out by itself, such as previews, checks and pictures: inside the automation roots
+    /// when there are any, for the person too, because a request can read the window.
+    pub fn own_scope(&self) -> Scope {
+        if self.roots.is_some() { Scope::request(self.roots.clone()) } else { Scope::PERSON }
     }
 
     /// Whether replies wait for frames (window input or a screenshot).
@@ -143,8 +234,7 @@ pub struct Work {
     pub report: Option<glyphcraft_engine::work::Report>,
 }
 
-/// Where control-channel window input stands. The commands it fires run in the `drain` after the pass that
-/// carried it, so that drain is confined too.
+/// Where control-channel window input stands. The commands it fires run in the `drain` after the pass that carried it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Input {
     #[default]
@@ -208,12 +298,12 @@ fn with_id(reply: Value, id: &Value) -> Value {
     Value::Object(out)
 }
 
-/// Runs `method` with the automation roots in force. A client of the control channel exports inside the
-/// destination it names, whatever the app allows the user.
+/// Runs `method` in the scope of a request: with the automation roots in force, and exporting inside the destination it
+/// names, whatever the app allows the user.
 fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
     app.control.queued = 0;
-    let roots = app.control.roots.clone();
-    file_access::confine(roots.as_ref(), || {
+    request_acts(app, method, params);
+    Scope::request(app.control.roots.clone()).run(|| {
         #[cfg(not(target_arch = "wasm32"))]
         if method == "ui.screenshot" {
             return match screenshot::path(params).and_then(|path| Ok((path, window_input::named(app, params)?))) {
@@ -236,7 +326,7 @@ fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
             elements::activate(ctx);
             return Answer::Elements;
         }
-        Answer::Reply(run_confined(app, method, params))
+        Answer::Reply(run_method(app, method, params))
     })
 }
 
@@ -266,21 +356,21 @@ pub(crate) fn unfinished(app: &GlyphCraftApp) -> bool {
     app.control.stage.is_some()
 }
 
-/// Runs a request [`answer`] put off, with the automation roots in force.
+/// Runs a request [`answer`] put off, in the scope of a request.
 fn run(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
     app.control.queued = 0;
-    let roots = app.control.roots.clone();
-    file_access::confine(roots.as_ref(), || run_confined(app, method, params))
+    request_acts(app, method, params);
+    Scope::request(app.control.roots.clone()).run(|| run_method(app, method, params))
 }
 
-/// Runs `method`, exporting inside the destination it names.
-fn run_confined(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
-    let outside = app.session.export_outside();
-    app.session.set_export_outside(false);
+fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
     let result = guard::catch_panic(|| dispatch(app, method, params));
-    app.session.set_export_outside(outside);
-    if app.control.queued > 0 {
-        app.control.input = Input::InFlight;
+    let control = &mut app.control;
+    if control.queued > 0 {
+        control.input = Input::InFlight;
+    }
+    if control.queued > 0 || control.window.as_ref().is_some_and(|host| !host.injected_idle()) {
+        control.keys |= !POINTS.contains(&method) || !window_input::modifiers(method, params).is_ok_and(|mods| mods == Modifiers::NONE);
     }
     match result {
         Ok(result) => result,
@@ -309,6 +399,11 @@ pub fn method_names() -> Vec<&'static str> {
 /// answers the requests that arrived.
 pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     app.control.window = Some(WindowHost::of(ctx));
+    let frame = frame(app);
+    if frame == app.control.last_frame {
+        app.control.undrawn = app.control.undrawn.saturating_add(1);
+    }
+    app.control.last_frame = frame;
     #[cfg(not(target_arch = "wasm32"))]
     server::logic(app, ctx);
 }
@@ -323,42 +418,148 @@ pub fn after_ui(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     server::after_ui(app, ctx);
 }
 
-/// `GlyphCraftApp::drain_frame`, the drain of each frame. While control-channel window input is in flight, and in the drain after it
-/// ran, what it fired runs as a request does: inside the automation roots, exporting inside the destination.
+/// The number of the window's frame; 0 without a window.
+fn frame(app: &GlyphCraftApp) -> u64 {
+    app.window.as_ref().map_or(0, |ctx| ctx.cumulative_frame_nr_for(egui::ViewportId::ROOT))
+}
+
+fn now(app: &GlyphCraftApp) -> Moment {
+    Moment { frame: frame(app), undrawn: app.control.undrawn, at: motion::now() }
+}
+
+/// Whether a request for `method` changes nothing, in the session, in the window or on disk.
+fn only_reads(method: &str, params: &Value) -> bool {
+    READS.contains(&method) || method == "engine.execute" && engine::command_id(method, params).is_ok_and(crate::app::only_reads)
+}
+
+/// A request for `method` begins. Unless it only reads, what happens from now on is the request's.
+fn request_acts(app: &mut GlyphCraftApp, method: &str, params: &Value) {
+    if READS.contains(&method) {
+        return;
+    }
+    if !app.sent.is_empty() && !app.control.scope().is_request() {
+        // What the person pressed before it is theirs.
+        Scope::PERSON.run(|| app.drain_frame());
+    }
+    if only_reads(method, params) {
+        return;
+    }
+    let now = now(app);
+    let control = &mut app.control;
+    (control.by, control.request_at, control.person_waits) = (By::Request, Some(now), false);
+}
+
+/// Sees who acted since it was last asked.
+fn note(app: &mut GlyphCraftApp) {
+    let Some(ctx) = app.window.clone() else { return };
+    let acts = gate::acts(&ctx);
+    if acts != app.control.acts {
+        app.control.acts = acts;
+        person_acts(app);
+    }
+    let now = now(app);
+    let control = &mut app.control;
+    if control.by == By::Person {
+        return;
+    }
+    if control.input != Input::Idle || control.window.as_ref().is_some_and(|host| !host.injected_idle()) {
+        control.request_at = Some(now);
+    }
+    if control.request_at.is_none_or(|at| at.settled(now)) {
+        control.keys = false;
+        if control.person_waits {
+            (control.by, control.person_waits) = (By::Person, false);
+        }
+    } else if control.roots.is_some() {
+        // A window at rest draws no frames of its own, and what the person does next would count as the request's.
+        ctx.request_repaint();
+    }
+}
+
+/// The person did something.
+fn person_acts(app: &mut GlyphCraftApp) {
+    app.control.person_at = Some(now(app));
+    app.control.person_waits = app.control.by == By::Request;
+}
+
+/// Runs `take` with the commands that keys, buttons and menus fired in the last frame, for whoever acted last. A command of
+/// the person's own keys or of the Mac's menu bar runs as theirs at once, also while something of a request settles.
+pub(crate) fn fired(app: &mut GlyphCraftApp, fired: Vec<Fired>, take: fn(&mut GlyphCraftApp, Vec<Fired>)) {
+    note(app);
+    let chosen = std::mem::take(&mut app.control.chosen);
+    if app.control.roots.is_none() || !app.control.scope().is_request() {
+        // The menu bar takes some keys before the window sees them, so they are not among `gate::acts`.
+        if fired.iter().any(|fired| fired.source == FireSource::Key && fired.phase == FirePhase::Press) {
+            person_acts(app);
+        }
+        app.control.scope().run(|| take(app, fired));
+        return;
+    }
+    let keys = app.control.keys;
+    let (persons, rest): (Vec<Fired>, Vec<Fired>) = fired.into_iter().partition(|fired| match fired.source {
+        FireSource::Key => !keys,
+        FireSource::Menu => chosen.contains(&fired.command),
+        _ => false,
+    });
+    app.control.scope().run(|| take(app, rest));
+    if persons.is_empty() {
+        return;
+    }
+    if !app.sent.is_empty() {
+        app.control.scope().run(|| app.drain_frame());
+    }
+    person_acts(app);
+    Scope::PERSON.run(|| {
+        take(app, persons);
+        app.drain_frame();
+    });
+}
+
+/// Whether a request may run now: not while something the person did a moment ago is still on its way through the window,
+/// for it would go on as the request's. Without automation roots it always may.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+fn may_answer(app: &mut GlyphCraftApp) -> bool {
+    if app.control.roots.is_none() {
+        return true;
+    }
+    note(app);
+    !app.control.person_waits && app.control.person_at.is_none_or(|at| at.settled(now(app)))
+}
+
+/// The drain of each frame, in the scope of whoever acted last.
 pub fn drain(app: &mut GlyphCraftApp) {
-    if app.control.input == Input::Idle {
+    note(app);
+    if !app.control.scope().is_request() {
         app.drain_frame();
         return;
     }
-    if app.control.input == Input::LastDrain {
+    // An answer of a file window is the person's, whoever opened it.
+    if app.control.input == Input::Idle && app.take_file_answer() {
+        person_acts(app);
+        note(app);
+        if !app.control.scope().is_request() {
+            return;
+        }
+    }
+    let input = app.control.input;
+    let scope = app.control.scope();
+    if input == Input::LastDrain {
         app.control.input = Input::Idle;
     }
-    requested(app, GlyphCraftApp::drain);
+    // A request does not wait until the window said that a save takes long.
+    scope.run(|| if input == Input::Idle { app.drain_frame() } else { app.drain() });
 }
 
-/// One UI pass. While window input of a request is in flight, what it presses runs as a request does too: a place or a
+/// Runs `f`, a part of the frame in which what was pressed takes effect, in the scope of whoever acted last. A place or a
 /// dialog may act in the pass itself, before any drain.
-pub fn pass(app: &mut GlyphCraftApp, show: impl FnOnce(&mut GlyphCraftApp)) {
-    if app.control.input == Input::Idle { show(app) } else { requested(app, show) }
+pub fn act<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
+    note(app);
+    app.control.scope().run(|| f(app))
 }
 
-/// Runs `f` inside the automation roots, exporting inside the destination.
-fn requested(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp)) {
-    let roots = app.control.roots.clone();
-    let outside = app.session.export_outside();
-    app.session.set_export_outside(false);
-    file_access::confine(roots.as_ref(), || f(app));
-    app.session.set_export_outside(outside);
-}
-
-/// Runs `f` as what the person does, also inside a request: outside the automation roots, and exporting where the font
-/// says.
-pub(crate) fn as_person<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
-    let outside = app.session.export_outside();
-    app.session.set_export_outside(true);
-    let out = file_access::exactly(None, || f(app));
-    app.session.set_export_outside(outside);
-    out
+/// Runs `f`, something the window works out by itself ([`Control::own_scope`]).
+pub fn own<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
+    app.control.own_scope().run(|| f(app))
 }
 
 /// Sets `key` on a JSON object (and does nothing to anything else).

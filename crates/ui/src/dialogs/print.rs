@@ -38,6 +38,7 @@ use egui::{Align, Color32, ColorImage, Layout, Pos2, Rect, Sense, TextureOptions
 use glyphcraft_engine::cmd::proof::{self, KeptBuild};
 use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
 use glyphcraft_engine::color_drawing::master_color;
+use glyphcraft_engine::file_access::{self, Scope};
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
@@ -450,6 +451,8 @@ pub struct PrintState {
     making: Option<Landing>,
     /// What the job makes is no longer what the dialog asks for.
     again: bool,
+    /// For whom the pages are made: those that are made again later are for the same.
+    scope: Scope,
     /// The font has something to print in color.
     colors: bool,
 }
@@ -470,6 +473,7 @@ fn has_colors(font: &Font) -> bool {
 fn make_pages(app: &mut GlyphCraftApp) -> Result<(), String> {
     let colors = app.session.font().is_ok_and(has_colors);
     app.printing.colors = colors;
+    app.printing.scope = file_access::scope();
     if app.printing.making.is_some() {
         app.printing.again = true;
         return Ok(());
@@ -490,7 +494,7 @@ fn make_pages(app: &mut GlyphCraftApp) -> Result<(), String> {
             ctx.request_repaint();
         }
     };
-    app.host.jobs().spawn("print pages", Box::new(make));
+    crate::jobs::spawn(&app.host, "print pages", make);
     land(app);
     Ok(())
 }
@@ -515,7 +519,7 @@ fn land(app: &mut GlyphCraftApp) {
         return;
     }
     let made = if std::mem::take(&mut app.printing.again) {
-        match make_pages(app) {
+        match app.printing.scope.clone().run(|| make_pages(app)) {
             Ok(()) => return,
             Err(e) => Err(e),
         }

@@ -374,7 +374,8 @@ impl BinaryLayout {
 
     fn stage_all(&self, p: &Params<'_>, outputs: &[(usize, PathBuf, PathBuf)], staged: &mut Vec<Staged>) -> Result<()> {
         for (index, compiled, path) in outputs {
-            let read = file_io::read_input(compiled)?;
+            // The run wrote it itself, inside the write root.
+            let read = crate::file_access::unguarded(|| file_io::read_input(compiled))?;
             let bytes = self.replace(p, *index, &read.bytes)?;
             staged.push(stage(path, &bytes, staged.len())?);
         }

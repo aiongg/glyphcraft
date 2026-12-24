@@ -2,6 +2,7 @@
 //! places has said so (`places::frame::said`), and what they did after it waits behind it, in order.
 
 use egui::ViewportId;
+use glyphcraft_engine::file_access::{self, Scope};
 
 use super::{GlyphCraftApp, Msg, files};
 
@@ -16,6 +17,8 @@ const MOST_DRAINS: u8 = 8;
 #[derive(Default)]
 pub struct Held {
     msgs: Vec<Msg>,
+    /// Whose it is: it runs as theirs, whoever acts meanwhile.
+    scope: Scope,
     /// The window's frame it began to wait at.
     since: u64,
     drains: u8,
@@ -29,6 +32,9 @@ impl Held {
 
 /// Before the messages of a frame run: takes a save out of them, or gives it back once the window showed the words.
 pub(super) fn hold(app: &mut GlyphCraftApp) {
+    if app.held.scope != file_access::scope() {
+        run_waiting(app);
+    }
     let ctx = match &app.window {
         Some(ctx) if app.places.is_some() => ctx.clone(),
         _ => return release(app),
@@ -46,7 +52,7 @@ pub(super) fn hold(app: &mut GlyphCraftApp) {
             return;
         }
         let Some(at) = app.sent.iter().position(|msg| writes(app, msg)) else { return };
-        app.held = Held { msgs: app.sent.split_off(at), since: frame, drains: 0 };
+        app.held = Held { msgs: app.sent.split_off(at), scope: file_access::scope(), since: frame, drains: 0 };
         // What is pressed while it waits runs after it, on the font it is about: that one shows meanwhile. It comes to the
         // front behind what was pressed before, which was for the font in front until now.
         if let Some(Msg::For(about, _)) = app.held.msgs.first() {
@@ -65,11 +71,11 @@ pub(super) fn release(app: &mut GlyphCraftApp) {
     }
 }
 
-/// Runs what waits, before what was posted since. It is the person's, also when a request ends the wait.
+/// Runs what waits, before what was posted since, in the scope it was posted in.
 pub(super) fn run_waiting(app: &mut GlyphCraftApp) {
     if app.held.waits() {
         let later = std::mem::take(&mut app.sent);
-        crate::control::as_person(app, |app| app.drain_with(release));
+        app.held.scope.clone().run(|| app.drain_with(release));
         app.sent.extend(later);
     }
 }

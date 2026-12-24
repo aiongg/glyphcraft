@@ -49,21 +49,15 @@ requests read and write. They are the same flags as `glyphcraft-cli mcp` takes, 
 `--flag=<dir>` or as the variables `GLYPHCRAFT_AUTOMATION_READ_ROOT` and
 `GLYPHCRAFT_AUTOMATION_WRITE_ROOT` (a flag replaces its variable).
 
-**The roots do not yet guard against everything a request can click.** They hold an agent to the
-files it was given while it works through commands. Do not rely on them against a client you do not
-trust: run the app as a user, or in a container, that can reach only those files.
+No file outside the roots is read or written because of a request, whichever way it comes about: a
+command, a click, or a question the click answers. The app asks the roots where it opens the file.
+The roots are a check inside the app and no sandbox: for a client you do not trust, also run the app
+as a user, or in a container, that can reach only those files.
 
 - Every file an engine command of a request reads (open, import, a source's linked files, images,
   feature includes…) must lie inside the read root. Every file it writes (save, export, also
   `ui.render` and `ui.screenshot` with `path`) must lie inside the write root. Anything else is an
   ordinary error reply that names the root.
-- Known not to be guarded yet:
-  - What a button does after the frames that carry the click, such as Save in the question about
-    unsaved changes or Replace in the one about a file changed on disk.
-  - Some of the window's own commands that read a file: `kerning.loadPairList`, `macroPanel.open`,
-    `view.filterByEncodingFile` and the Actions window's Open.
-  - The files that feature code includes, when the window checks the code by itself. A later
-    `font.features.compile` can answer with what that check read.
 - A root left out grants none of its access. Without either flag nothing is confined.
 - Each root must be an existing folder, or the app does not start. Each flag is given once.
   Without `--control` the flags are ignored.
@@ -75,22 +69,29 @@ trust: run the app as a user, or in a container, that can reach only those files
   refused while a root is set: the steps they run cannot be checked first. So is
   `app.recoverDocuments`, since the copies of unsaved work lie outside the roots; `ui.inspect`
   gives a copy's `original` as null when it lies outside the read root.
-- Requests are confined with the commands they run, and so are the frames that carry their window
-  input (`ui.click`, `ui.drag`, `ui.wheel`, `ui.move`) and the commands fired in them: a menu item
-  an agent clicks is confined too. Exports, test installs and comparisons that Release and Compare
-  start in those frames stay confined on their own threads.
-- The person at the keyboard is not confined: files opened from the command line or a file dialog,
-  and everything done with the mouse and keyboard, work as usual. A save or another file command
-  that is pressed in the moment a request arrives can be refused as outside the roots: nothing is
-  written then, the window says so, and it works when pressed again.
-  One thing is confined for the person too, because a request can read it in the window: what the
-  places of the new window work out by themselves, such as what stops the files in Release and the
-  results in Checks. Linked files and included feature code outside the read root count as missing
-  there.
-  A mouse press or key press of the person's drops the window input still waiting, so it never
-  shares a frame with the agent's.
-- A paste that waits for the system clipboard (Edit › Paste clicked through window input) runs in
-  a later frame, outside the confinement. A paste reads no files.
+- While a root is set, a request cannot set the list of extension indexes, since the app reads it and
+  installs from it by itself, nor choose the autohinter program, nor turn on External Preview or
+  Test Install for agents.
+- What a request begins stays its own after the reply: the answer to a question, the save on closing
+  or quitting, an export, a test install or a comparison that runs on. Whatever the window does next
+  is confined too, until the person at the keyboard presses, types or drops something. Requests that
+  only read (`app.state`, `ui.inspect`, `ui.elements`, `events.list`, `ui.screenshot`…, and
+  `engine.execute` of a command that `engine.commands` marks as a `query`) change nothing in this.
+- The person at the keyboard is not confined: files opened from the command line, everything done
+  with the mouse and keyboard, and the answer to a file window, also one that a request opened. Work
+  the person began goes on as theirs while requests are carried. While a root is set, a request that arrives
+  right after a press of the person's waits until that press has taken effect: a few frames, or about a
+  quarter of a second in a window that is hidden or minimized, and longer while they go on typing.
+  Requests that only read do not wait. The other way round, a mouse press within a few frames of a
+  request, or while its window input runs, counts as the request's: a save it asks for may be refused,
+  and works when pressed again. A shortcut of the person's is theirs also then, except right after a
+  request that typed keys or held a modifier key.
+- One thing is confined for the person too while a root is set, because a request can read it in the
+  window: what the window works out by itself, such as previews, placed pictures, the check of feature
+  code, what stops the files in Release and the results in Checks. Linked files and included feature
+  code outside the read root count as missing there. So Release may offer no Write button, to the
+  person either, for a font whose code includes files outside the read root: its own check cannot
+  read them. File › Export… writes such a font for the person.
 - A link in an open document that points outside the read root is treated as a missing file when
   a request reads it.
 

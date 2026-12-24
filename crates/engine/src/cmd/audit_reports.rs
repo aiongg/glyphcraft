@@ -314,7 +314,7 @@ fn load_faces(p: &Params, with_layout: bool) -> Result<(Vec<FaceInfo>, Vec<Value
                 continue;
             }
             // Only fonts are read whole; one that cannot be opened is reported below.
-            if std::fs::File::open(&path).is_ok() && !super::audit::is_compiled_font(&path) {
+            if crate::file_access::open(&path).is_ok() && !super::audit::is_compiled_font(&path) {
                 continue;
             }
             add_file(p, &path, false, with_layout, &mut faces, &mut skipped)?;
@@ -328,7 +328,7 @@ fn load_faces(p: &Params, with_layout: bool) -> Result<(Vec<FaceInfo>, Vec<Value
 
 /// The regular files directly in `dir`, in file-name order.
 fn list_directory(dir: &Path) -> Result<Vec<PathBuf>> {
-    let entries = std::fs::read_dir(dir).map_err(|e| EngineError::Input(format!("cannot list {}: {e}", dir.display())))?;
+    let entries = crate::file_access::read_dir(dir).map_err(|e| EngineError::Input(format!("cannot list {}: {e}", dir.display())))?;
     let mut files = Vec::new();
     for (i, entry) in entries.enumerate() {
         if i >= MAX_DIRECTORY_ENTRIES {
