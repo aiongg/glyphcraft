@@ -48,6 +48,8 @@ craft::ui::words! {
         change: "glyphcraftSide.change" = "Change Sidebearing";
         link_step: "glyphcraftSide.linkStep" = "Link Sidebearing";
         unlink_step: "glyphcraftSide.unlinkStep" = "Unlink Sidebearing";
+        /// Said when a change at a place between drawings goes to those.
+        changed_in: "glyphcraftSide.changedIn" = "Changed in {weights}";
         /// What the window says when a value is not taken, or taken as a number.
         unknown: "glyphcraftSide.unknown" = "Glyph not found";
         loops: "glyphcraftSide.loops" = "Glyphs already linked";
@@ -255,6 +257,9 @@ impl Form {
         if !matches!(turn, Turn::To(_) | Turn::Done(_)) || self.from.is_none() {
             self.from = Some((here.base.clone(), here.now));
         }
+        if matches!(turn, Turn::Begin | Turn::Put(_)) {
+            tell_between(here, cx, words);
+        }
         let Some((base, from)) = &self.from else { return };
         follow(cx, words.change.as_str(), turn, |to| {
             sides::shift(base, &here.kind, &here.weight, here.name, here.side, to - from, words.change.as_str())
@@ -287,6 +292,14 @@ impl Form {
     }
 }
 
+/// At a place between drawings, says which of them a change goes to.
+fn tell_between(here: &Here<'_>, cx: &mut PlaceCx<'_>, words: &SideWords) {
+    let names = here.weight.between(&here.base.font).join(", ");
+    if !names.is_empty() {
+        cx.say(words.changed_in.as_str().replace("{weights}", &names));
+    }
+}
+
 /// Takes what was typed that is no number: a sum, or a glyph to link to such as `= n + 10`.
 fn enter(text: &str, here: &Here<'_>, cx: &mut PlaceCx<'_>, words: &SideWords) {
     let Here { side, weight, base, kind, now, .. } = here;
@@ -305,6 +318,7 @@ fn enter(text: &str, here: &Here<'_>, cx: &mut PlaceCx<'_>, words: &SideWords) {
     };
     // A number takes the place of a multiple, also one that is the same.
     if delta.abs() > 1e-6 || base.links.of(name, *side).is_some_and(|link| link.scaled) {
+        tell_between(here, cx, words);
         cx.edit(sides::shift(base, kind, weight, name, *side, delta, words.change.as_str()));
     }
     if let Some(value) = kept {
