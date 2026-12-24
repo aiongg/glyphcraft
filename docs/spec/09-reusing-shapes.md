@@ -73,7 +73,7 @@ blocks A and B), with their suffixed variants.
 - With Option (Cmd+Ctrl+Alt+C) it does so on all masters of the glyph.
 - A letter without components takes the drawn letter of the same shape in another script: Latin o for the
   Cyrillic and the Greek o (`glyphcraft_components::compose::twin_of`; ours).
-- In Properties an empty letter says what it can be built from (`crates/ui/src/places/draw/build.rs`; ours):
+- In Properties an empty letter says what it can be built from (`crates/ui/src/places/edit/drawing/build.rs`; ours):
   "Build from components", "Build from o" for a letter of the same shape in another script, or "Add acute accent and
   build", which adds the missing base glyphs empty and builds the letter in every master, in one undo step. Where nothing is
   known it says so and leaves "Add Component…". It offers no building while a master has an outline of the letter.
