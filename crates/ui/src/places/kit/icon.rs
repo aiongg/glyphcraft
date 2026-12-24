@@ -50,6 +50,7 @@ pub enum Icon {
     MirrorDown,
     Turn,
     AddPart,
+    Share,
 }
 
 /// The path of an icon, and the part of it that is filled.
@@ -101,6 +102,7 @@ fn path(icon: Icon) -> (&'static str, &'static str) {
         Icon::MirrorDown => ("M3 10h2M7 10h2M11 10h2M15 10h2M5 8h10V3zM5 12h10v5z", ""),
         Icon::Turn => ("M15.8 8A6.2 6.2 0 1 0 16 11.4M16 3.6V8h-4.4", ""),
         Icon::AddPart => ("M3 3.5h8v8H3zM14.5 10.5v7M11 14h7", ""),
+        Icon::Share => ("M11 10a4 4 0 1 1 -8 0a4 4 0 1 1 8 0zM17 10a4 4 0 1 1 -8 0a4 4 0 1 1 8 0z", ""),
     }
 }
 
@@ -206,6 +208,7 @@ mod tests {
             Icon::MirrorDown,
             Icon::Turn,
             Icon::AddPart,
+            Icon::Share,
         ] {
             let d = drawing(icon);
             assert!(!(d.lines.is_empty() && d.fills.is_empty()), "{icon:?}");

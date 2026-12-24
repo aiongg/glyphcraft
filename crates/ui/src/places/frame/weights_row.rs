@@ -6,7 +6,8 @@ use egui::{Align2, Id, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use super::{FrameWords, Places};
 use crate::app::GlyphCraftApp;
 use crate::places::kit::{lay, press_on};
-use crate::places::tokens::{Look, font, gap, size};
+use crate::places::shared::line::{Line, Stage};
+use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// The least room of a weight; more weights than fit scroll with the held one.
 const COLUMN: f32 = 74.0;
@@ -36,16 +37,21 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
             } else if response.hovered() {
                 ui.painter().rect_filled(rect, size::RADIUS + 2.0, look.hover);
             }
-            let letter = view.get(&cx.focus.glyph);
-            let scale = size::WEIGHT_LETTER / (view.em() as f32 * 1.14);
-            let wide = letter.width as f32 * scale;
+            let letters = Line::of(&view, &made.weight_letters(cx));
+            let mut scale = size::WEIGHT_LETTER / (view.em() as f32 * 1.14);
+            if letters.letters.len() > 1 {
+                scale = scale.min((column - 10.0).max(10.0) / letters.width.max(1.0) as f32);
+            }
+            let wide = letters.width as f32 * scale;
             let ink = if on || weight.drawn.is_some() { look.ink } else { look.between };
             let clip = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-            cx.ink.letter(&clip, &letter, pos2(rect.center().x - wide / 2.0, rect.top() + 46.0), scale, ink);
+            Stage { origin: pos2(rect.center().x - wide / 2.0, rect.top() + 46.0), scale }.draw(&clip, cx.ink, &letters, |_| ink);
             // The name, and what the place says, as one line in the middle.
             let note = made.weight_note(&view, cx);
             let name = lay(&clip, &weight.name, font(size::SMALL), if on { look.hold } else { look.quiet });
-            let note = lay(&clip, &note, font(size::SMALL), if on { look.hold } else { look.text });
+            let (face, colour) =
+                if made.weight_off(&view, cx) { (bold(size::SMALL), look.warn) } else { (font(size::SMALL), if on { look.hold } else { look.text }) };
+            let note = lay(&clip, &note, face, colour);
             let space = if note.size().x > 0.0 { 7.0 } else { 0.0 };
             let y = rect.top() + 71.0;
             let both = name.size().x + space + note.size().x;

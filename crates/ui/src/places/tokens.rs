@@ -50,6 +50,8 @@ pub struct Look {
     /// The room of the side you hold, and of the other sides.
     pub side: Color32,
     pub side_rest: Color32,
+    /// The gap of two letters that kerning made wider; one it made closer has the colour of [`Look::side`].
+    pub wider: Color32,
     /// The track of a slider and of the axis, and the dots on it.
     pub track: Color32,
     pub dot: Color32,
@@ -95,6 +97,7 @@ pub const LIGHT: Look = Look {
     between: rgb(0x7d848b),
     side: rgb(0xbcd3f8),
     side_rest: rgb(0xeaedf0),
+    wider: rgb(0xf6d88c),
     track: rgb(0xc5cad0),
     dot: rgb(0x9aa1a9),
     dot_drawn: rgb(0x3b4046),
@@ -130,6 +133,7 @@ pub const DARK: Look = Look {
     between: rgb(0x858c94),
     side: rgb(0x2c4a7c),
     side_rest: rgb(0x26292c),
+    wider: rgb(0x6b5420),
     track: rgb(0x4a5057),
     dot: rgb(0x6d747c),
     dot_drawn: rgb(0xb9bfc6),
