@@ -20,6 +20,7 @@
 
 pub mod access;
 mod atomic;
+mod glyph_parts;
 mod gzip;
 mod layout;
 pub mod output;
@@ -42,8 +43,9 @@ pub use atomic::write_atomic;
 pub const VERSION: u32 = 3;
 pub const FORMAT: &str = "glyphcraft";
 pub const EXTENSION: &str = "glyphcraft";
-/// Largest file [`load`] accepts (a guard against hostile input).
-pub const MAX_BYTES: usize = 512 << 20;
+/// Largest file [`load`] accepts, and most bytes a source of many files holds in all (a guard against
+/// hostile input). A designspace takes about 270 MB for each master of a font with 65,535 glyphs.
+pub const MAX_BYTES: usize = if cfg!(target_pointer_width = "32") { 512 << 20 } else { 2 << 30 };
 
 #[derive(Debug, thiserror::Error)]
 pub enum FormatError {
@@ -71,7 +73,11 @@ const HEADER: [&str; 4] = ["format", "version", "generator", "font"];
 /// The bytes of a `.glyphcraft` file holding `font`; an error when they are more than [`load`] takes
 /// ([`MAX_BYTES`] before compression). `font` is assumed valid ([`Font::check`]).
 pub fn save(font: &Font) -> Result<Vec<u8>, FormatError> {
-    let mut value = unknown::to_value(font).map_err(|e| FormatError::Encode(e.to_string()))?;
+    let encode = |e: serde_json::Error| FormatError::Encode(e.to_string());
+    let (mut value, glyphs) = match glyph_parts::write(font).map_err(encode)? {
+        Some((value, glyphs)) => (value, Some(glyphs)),
+        None => (unknown::to_value(font).map_err(encode)?, None),
+    };
     let header = unknown::take_header(&mut value);
     let generator = serde_json::Value::String(format!("GlyphCraft {}", env!("CARGO_PKG_VERSION")));
     // The header first, by hand, so a reader sees the format and version at the top.
@@ -82,7 +88,10 @@ pub fn save(font: &Font) -> Result<Vec<u8>, FormatError> {
         out.push_str(",\n");
     }
     out.push_str("  \"font\": ");
-    layout::write(&mut out, &value, 1);
+    match glyphs {
+        Some(glyphs) => glyph_parts::lay_out(&mut out, &value, glyphs),
+        None => layout::write(&mut out, &value, 1),
+    }
     out.push_str("\n}\n");
     if out.len() > MAX_BYTES {
         return Err(FormatError::TooLarge(out.len()));
@@ -235,6 +244,28 @@ mod tests {
         assert_eq!(load(&bytes).unwrap(), font);
         // Saving what was loaded gives the same bytes: the format is stable.
         assert_eq!(save(&load(&bytes).unwrap()).unwrap(), bytes);
+    }
+
+    #[test]
+    fn glyphs_written_in_parts_are_the_file_the_whole_tree_makes() {
+        use glyphcraft_model::{Glyph, GlyphTable};
+        for count in [0, 1, 300] {
+            let mut font = Font::new("Parts");
+            let layer = font.glyphs.first().and_then(|g| g.layers.first()).cloned();
+            font.glyphs = GlyphTable::default();
+            for i in 0..count {
+                let mut g = Glyph::new(format!("g{i}\"é"));
+                g.layers.extend(layer.clone());
+                font.glyphs.push(g);
+            }
+            let (value, glyphs) = glyph_parts::write(&font).unwrap().unwrap();
+            let (mut parts, mut whole) = (String::new(), String::new());
+            glyph_parts::lay_out(&mut parts, &value, glyphs);
+            layout::write(&mut whole, &unknown::to_value(&font).unwrap(), 1);
+            assert_eq!(parts, whole);
+            assert_eq!(glyph_parts::read(&parts), Some(font));
+        }
+        assert_eq!(glyph_parts::read("{\"glyphs\": [], \"glyphs\": []}"), None);
     }
 
     #[test]

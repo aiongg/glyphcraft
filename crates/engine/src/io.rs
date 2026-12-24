@@ -18,9 +18,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
 use glyphcraft_color::AssetStore;
+use glyphcraft_geom::parallel::{Failure, map};
 use glyphcraft_model::fc_keys::CONTOUR_NAME;
 use glyphcraft_model::{Family, FileStore, Font, Shape, SourceFormat};
 use serde_json::{Value, json};
@@ -328,8 +330,9 @@ pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
         }
         return Ok(files);
     }
-    let mut out = BTreeMap::new();
-    let mut total = 0usize;
+    // Listed first, then read on several threads.
+    let mut found: Vec<(String, PathBuf)> = Vec::new();
+    let mut listed = 0u64;
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         for entry in crate::file_access::read_dir(&dir).map_err(|e| read_err("read the folder", &dir, e))? {
@@ -343,20 +346,35 @@ pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
             if !meta.is_file() {
                 continue;
             }
-            if out.len() >= MAX_PACKAGE_FILES {
+            if found.len() >= MAX_PACKAGE_FILES {
                 return Err(EngineError::Input(format!("{} holds more than {MAX_PACKAGE_FILES} files", root.display())));
+            }
+            listed = listed.saturating_add(meta.len());
+            if listed > glyphcraft_format::MAX_BYTES as u64 {
+                return Err(glyphcraft_format::FormatError::TooLarge(usize::try_from(listed).unwrap_or(usize::MAX)).into());
             }
             let rel = path.strip_prefix(root).map_err(|e| EngineError::Internal(e.to_string()))?;
             let rel = rel.to_str().ok_or_else(|| EngineError::Input(format!("{}: a file name is not UTF-8", path.display())))?.replace('\\', "/");
-            let bytes = read_file(&path)?;
-            total += bytes.len();
-            if total > glyphcraft_format::MAX_BYTES {
-                return Err(glyphcraft_format::FormatError::TooLarge(total).into());
-            }
-            out.insert(rel, bytes);
+            found.push((rel, path));
         }
     }
-    Ok(out)
+    // The files may have grown since they were listed.
+    let total = AtomicUsize::new(0);
+    let read = map(
+        &found,
+        || (),
+        |(), _, (_, path)| {
+            let bytes = read_file(path)?;
+            let total = total.fetch_add(bytes.len(), Ordering::Relaxed).saturating_add(bytes.len());
+            if total > glyphcraft_format::MAX_BYTES { Err(glyphcraft_format::FormatError::TooLarge(total).into()) } else { Ok(bytes) }
+        },
+    );
+    let read = read.map_err(|failure| match failure {
+        Failure::Failed(e) => e,
+        Failure::Cancelled => EngineError::Io(format!("reading {} was stopped", root.display())),
+        Failure::Panicked { message, .. } => EngineError::Internal(message),
+    })?;
+    Ok(found.into_iter().map(|(rel, _)| rel).zip(read).collect())
 }
 
 /// The folder the feature code of the source at `path` reads its `include` files from, as the
