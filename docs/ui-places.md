@@ -1,13 +1,13 @@
 # The window with places
 
-A *place* is one kind of work on the font (Draw, Space, Kern …). It fills the window except the bars, which are the
+A *place* is one kind of work on the font (Edit, Glyphs, Proof …). It fills the window except the bars, which are the
 same everywhere. The code is in `crates/ui/src/places/`. Start it with `glyphcraft --new-window`, the setting
 `appearance.newWindow`, or the shell command `window.newWindow {on}`; the window with panels is the default.
 
 A font opens in the place its file showed last (`arrange::Visits`), the first time in Edit, and in Glyphs while none of its
 letters is drawn. Going from one open font to another leaves the place.
 
-The first cut has Start, Glyphs, Draw, Space, Kern, Weights, Features, Proof and Release. Change is reached from Search and
+The bar begins with Start, Glyphs, Edit, Marks, Features, Weights, Proof and Release. Change is reached from Search and
 Glyphs, and stands in the bar when one adds it there. Compare is reached from Search, Release and the menu row Compare
 and Merge Version…. The commands of the menus are
 in the menu bar and in Search (Ctrl K).
@@ -65,7 +65,7 @@ the pages; a mark stands at a page with something open.
 | `weight_note` | the words beside each weight in the row |
 | `weight_cluster` | glyphs that stand on each other, drawn at each weight in the row instead of the letters |
 | `keys`, `key` | the line at the bottom, and what a plain key does here |
-| `open` | going to a thing of this place, from `cx.go("space", json!({"glyph": "n", "side": "left"}))` |
+| `open` | going to a thing of this place, from `cx.go("edit", json!({"tool": "space", "glyph": "n", "side": "left"}))` |
 | `settle` | forgetting your drag: the window made the change you had open an undo step |
 | `hidden` | stopping what works for you on other threads: the slot shows another place now |
 | `answer` | the reply to a command you gave to `cx.ask` |
@@ -73,7 +73,7 @@ the pages; a mark stands at a page with something open.
 | `work`, `take_work` | the work this computer keeps, in named parts: typed texts, marks, recipes, paths. The window keeps it once |
 | `notes`, `noted` | what the place noted about a font by itself, such as the pairs looked at, and what a font took |
 
-`space/` is the worked example of a new place, `draw/` and `glyphs/` of today's canvas and panels in the frame.
+`features/` is an example of a place of its own, `edit/` and `glyphs/` of today's canvas and panels in the frame.
 
 ## Rules
 
@@ -105,7 +105,7 @@ the pages; a mark stands at a page with something open.
   a further axis everything is calculated and cannot be drawn on. "Every weight" means those of the row.
   What `weight_note` says is never cut: in a narrow row the names get shorter, then the notes stand under them, then
   fewer weights show, with the held one among them. Keep a note to a number or two.
-- **Moving a side** goes through `space::links::shift`, which also updates the letters that follow it.
+- **Moving a side** goes through `edit::space::links::shift`, which also updates the sides and widths that follow it.
 - **Compute nothing over all letters in a pass.** Keep it by `Arc::ptr_eq` on the font, and draw only what is visible.
   Cap every count and text from outside with a named limit.
 - **Reuse today's panels and dialogs** where they do the job. `cx.old_panel(ui, PanelId::FontAudit)` shows a panel over
@@ -290,7 +290,7 @@ the ranking by speakers are the owner's decision; keep them.
 
 ## Test it and look at it
 
-- Tests stand in your folder: `space/tests.rs` is the example, `places/testing.rs` has a small font (`font`), the window
+- Tests stand in your folder: `edit/space/tests.rs` is an example, `places/testing.rs` has a small font (`font`), the window
   as `--new-window` opens it (`started`), `go`, `key`, `chord`, `enter`, `element`, `said`. Act through them, then look
   at the font.
 - While you work: `cargo check -p glyphcraft-ui --tests` and one named test.
@@ -302,13 +302,13 @@ the ranking by speakers are the owner's decision; keep them.
 - **One way leads to drawing** (`PlaceCx::open_in_edit`). A place hands it what the person looked at (`Seen`): the letters in
   the form they show in, the word, the features it is set with, the drawing, and the tool Edit opens with; the held weight
   goes along by itself. Edit puts the word, or several letters side by side, into the strip unless a text there has the word.
-  Only a Draw that already shows beside takes the letters itself.
+  An Edit that already shows beside takes the letters itself.
 - **Escape in Edit leads back** to a place that `returns`, once nothing is selected, and only when something pressed there led
   to Edit. Who came by the bar stays: Escape lets go of the selection, then of the letter.
-- **Only one Draw can be live.** Canvas, tools and text line read one `ViewState`. A second one needs camera, edited
+- **Only one Edit can draw.** Canvas, tools and text line read one `ViewState`. A second one needs camera, edited
   glyph, selection, tool and gesture in one value per slot.
-  Beside Draw, another place has that `ViewState` only while its commands run (`frame::take_old_window`).
-- **Draw edits drawings.** At a weight between two it goes to the drawing that weight takes most from, and says so.
+  Beside Edit, another place has that `ViewState` only while its commands run (`frame::take_old_window`).
+- **The drawing tools edit drawings.** At a weight between two it goes to the drawing that weight takes most from, and says so.
 - **A second place beside the first** and arrangements kept under a name exist as data (`frame/arrange.rs`,
   `places.go {second}`, `places.arrange`). Window › Workspace saves, takes and deletes the kept ones, and Search finds them.
   There is room for 64, with 304 KB together.
