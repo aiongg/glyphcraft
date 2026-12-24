@@ -1,4 +1,4 @@
-//! What the panels of Edit show that are its own. Each fills the room it gets, at any width from 168 points, whatever
+//! What the panels of Edit show that are its own. Each fills the room it gets, at any width from 232 points, whatever
 //! tool is on and with nothing held.
 
 use craft::ui::runtime::env::Env;
