@@ -320,7 +320,7 @@ impl Space {
             Stage { origin: pos2(start + at, y), scale }.draw(ui.painter(), cx.ink, line, |_| look.ink);
         }
         let rest = list.iter().skip(large.len()).map(String::as_str);
-        let text = self.words.text(cx);
+        let text = self.words.text_with(cx, held.encode_utf8(&mut [0; 4]));
         let words: Vec<&str> = rest.chain(text.iter().map(String::as_str)).collect();
         reading(ui, cx, &words, y + (paper.bottom() - y) * 0.62);
     }
@@ -345,7 +345,8 @@ impl Space {
                 ui.painter().vline(x, top - size..=top + (rows - 1) as f32 * step + size * 0.4, stroke);
             }
         }
-        let vocabulary = self.words.text(cx);
+        let held = view.doc.order.entry(&cx.focus.glyph).and_then(|e| e.code).and_then(char::from_u32);
+        let vocabulary = self.words.text_with(cx, &held.map(String::from).unwrap_or_default());
         if vocabulary.is_empty() {
             return;
         }

@@ -7,7 +7,8 @@ use glyphcraft_model::{Font, Glyph, PropsCache, Shape};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_textlayout::bidi::is_strong_rtl;
 
-/// The kinds of letters, in the order the list shows them.
+/// The kinds of letters, in the order the list shows them. In a font with more letters without case than capitals or
+/// small ones, those stand first: they are what it is made for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Kind {
     Upper,
@@ -212,12 +213,17 @@ impl Order {
             let flow = flow_of(font, glyph, base);
             entries.push((kind, !plain, i, Entry { name: glyph.name.as_str().into(), kind, base: base.unwrap_or(&glyph.name).into(), code, flow }));
         }
+        let many = |kind: Kind| entries.iter().filter(|(k, ..)| *k == kind).count();
+        let letters_first = many(Kind::Letter) > many(Kind::Upper).max(many(Kind::Lower));
         let place: HashMap<Arc<str>, usize> = entries.iter().map(|(.., i, e)| (Arc::clone(&e.name), *i)).collect();
         let code_of = |e: &Entry| match e.kind {
             Kind::UpperAccented | Kind::LowerAccented => place.get(&e.base).copied().unwrap_or(usize::MAX),
             _ => 0,
         };
-        let mut keyed: Vec<_> = entries.into_iter().map(|(kind, late, i, e)| ((kind, code_of(&e), late, alphabet(&e, late), i), e)).collect();
+        let mut keyed: Vec<_> = entries
+            .into_iter()
+            .map(|(kind, late, i, e)| ((!(letters_first && kind == Kind::Letter), kind, code_of(&e), late, alphabet(&e, late), i), e))
+            .collect();
         keyed.sort_by(|a, b| a.0.cmp(&b.0));
         let entries: Vec<Entry> = keyed.into_iter().map(|(_, e)| e).collect();
         let mut order = Order { at: entries.iter().enumerate().map(|(i, e)| (Arc::clone(&e.name), i)).collect(), ..Order::default() };
@@ -320,6 +326,18 @@ mod tests {
                 assert_eq!(entry.kind, kind, "{}", entry.name);
             }
             assert_eq!(doc.order.entries.len(), codes.len());
+        }
+    }
+
+    #[test]
+    fn the_letters_without_case_stand_first_where_the_font_has_most_of_them() {
+        for (text, kinds) in [
+            ("ABab1กขค", [Kind::Letter, Kind::Upper, Kind::Lower, Kind::Figure]),
+            ("ABCabc1กªº", [Kind::Upper, Kind::Lower, Kind::Letter, Kind::Figure]),
+        ] {
+            let codes: Vec<u32> = text.chars().map(u32::from).collect();
+            let doc = Doc::read(&mut font_of(&codes, &[]), None).unwrap();
+            assert_eq!(doc.order.sections.iter().map(|(kind, _)| *kind).collect::<Vec<_>>(), kinds, "{text}");
         }
     }
 }

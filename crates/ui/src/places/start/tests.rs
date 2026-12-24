@@ -46,7 +46,7 @@ fn the_window_opens_at_start_and_a_new_font_leads_to_its_letters() {
 fn closing_the_last_font_returns_to_start_and_the_next_one_to_the_place_before() {
     let mut t = started();
     assert_eq!(place(&mut t), json!("space"));
-    t.ok("engine.execute", json!({"command": "file.close", "params": {"force": true}}));
+    t.ok("engine.execute", json!({"command": "file.close", "params": {"discard": true}}));
     t.frames(3);
     assert_eq!((place(&mut t), fonts(&t)), (json!("start"), 0));
     t.app.session = crate::places::testing::font();

@@ -85,7 +85,7 @@ fn select_all_of_the_menu_chooses_what_the_grid_shows() {
 #[test]
 fn name_code_and_width_are_typed_over_where_they_stand() {
     let mut t = glyphs();
-    enter(&mut t, "Width 480", "500");
+    enter(&mut t, "Width", "500");
     assert_eq!(sides(&t, "n", 0).1, 500.0);
     enter(&mut t, "Code U+006E", "006F");
     let codes = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).unwrap().unicodes.clone();

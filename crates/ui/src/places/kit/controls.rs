@@ -78,7 +78,11 @@ pub fn button(ui: &mut Ui, words: &str, wide: bool, enabled: bool) -> Response {
     let active = enabled && response.hovered();
     ui.painter().rect(rect, look.radius, look.paper, look.control_edge(active), egui::StrokeKind::Inside);
     focus_ring(ui, &response, rect, look);
-    let colour = if active { look.hold } else { look.text };
+    let colour = match (active, enabled) {
+        (true, _) => look.hold,
+        (false, true) => look.text,
+        (false, false) => look.pale,
+    };
     let galley = lay_in(ui.painter(), words, font(size::TEXT), colour, rect.width() - gap::S);
     let at = Align2::CENTER_CENTER.anchor_size(rect.center(), galley.size()).min;
     ui.painter().galley(at, galley, colour);
