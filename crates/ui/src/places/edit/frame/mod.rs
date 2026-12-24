@@ -30,7 +30,7 @@ use craft::ui::runtime::drag;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::runtime::windows::WindowHost;
 use craft_ext::ui::runtime::pointer::end_lost_press;
-use egui::{Align, Event, Layout, Rect, Ui, vec2};
+use egui::{Align, Event, Layout, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use self::panels::{Body, PANELS, PanelDef, Stands};
@@ -238,7 +238,13 @@ fn open(workspace: &mut Workspace<PanelId>, panel: PanelId, area: Rect) {
             // It takes the room it is given, less a margin.
             let room = area.is_positive() && area.is_finite();
             let size = panels::def(panel.id()).map_or(FLOATS, floats) + MARGIN;
-            let area = if room { Rect::from_center_size(area.center(), size.min(area.size())) } else { area };
+            let size = size.min(area.size());
+            // The text one works on is in the middle: a panel that goes with it stands under it.
+            let middle = match stands {
+                Stands::Over(..) => pos2(area.center().x, area.bottom() - size.y / 2.0),
+                _ => area.center(),
+            };
+            let area = if room { Rect::from_center_size(middle, size) } else { area };
             dock::show_window(workspace, panel, true, area);
             return;
         }

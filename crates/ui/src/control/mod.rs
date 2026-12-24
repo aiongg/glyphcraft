@@ -251,6 +251,12 @@ pub(crate) fn frames_before(app: &GlyphCraftApp, method: &str, params: &Value) -
     }
 }
 
+/// The middle of the part that shows of the element `id`, where a test can rest the pointer.
+#[cfg(test)]
+pub(crate) fn shown_at(app: &GlyphCraftApp, id: &Value) -> Option<egui::Pos2> {
+    elements::find(app, "ui.move", id).ok()?.1.press_point("ui.move").ok()
+}
+
 /// Whether the request answered last has another round to run once frames have been drawn. Its reply is the last
 /// round's.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]

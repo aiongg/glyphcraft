@@ -505,7 +505,8 @@ fn device_notice(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let pending = &app.session.sharing().pending;
     let st = &mut app.view.settings;
     st.noticed.retain(|d| pending.contains(d));
-    if st.open || host.is_open::<StandardPrompt>() {
+    // One question at a time: a save that asks about its file comes first.
+    if st.open || app.view.changed_on_disk.is_some() || host.is_open::<StandardPrompt>() {
         return;
     }
     let Some(device) = pending.iter().find(|d| !st.noticed.contains(d)).cloned() else { return };

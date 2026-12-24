@@ -12,6 +12,7 @@ use super::common::skip_locked;
 use super::*;
 use crate::EngineError;
 use crate::params::{Params, TargetKind};
+use crate::stated_placement::Copies;
 
 /// Most layers one glyph may have; adding a backup beyond it is refused.
 pub(super) const MAX_LAYERS: usize = 4096;
@@ -295,6 +296,7 @@ fn add_backup_layer(s: &mut Session, p: &Value) -> Result<Value> {
     let name = layer_name(&p, "name")?.unwrap_or_else(now_name);
     let id = fresh_id(&p, font, &glyphs, from.as_deref().unwrap_or(&master))?;
     s.edit("New Backup Layer", |font| {
+        let mut copies = Copies::new(font, font);
         for glyph in &glyphs {
             let mut g = font.glyph_mut(glyph)?;
             if g.layers.len() >= MAX_LAYERS {
@@ -308,6 +310,7 @@ fn add_backup_layer(s: &mut Session, p: &Value) -> Result<Value> {
                 return Err(p.bad(format!("layer `{}` of glyph `{glyph}` belongs to master `{}`, not `{master}`", source.id, source.master)));
             }
             let mut layer = source.clone();
+            copies.place(glyph, [source], &mut layer);
             layer.id = id.clone();
             layer.info.name = Some(name.clone());
             layer.info.attrs = LayerAttrs::default();
@@ -438,6 +441,7 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
     let backup = fresh_id(&p, font, &glyphs, &id)?;
     let kept_any = s.edit("Use as Master", |font| {
         let mut kept_any = false;
+        let mut copies = Copies::new(font, font);
         for glyph in &glyphs {
             let mut g = font.glyph_mut(glyph)?;
             let li = g.layers.iter().position(|l| l.id == id).ok_or_else(|| no_layer(&p, glyph, &id))?;
@@ -447,7 +451,8 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
             }
             let master = chosen.master.clone();
             let mi = g.layers.iter().position(|l| l.id == master && l.is_master_layer());
-            let mut restored = chosen;
+            let mut restored = chosen.clone();
+            copies.place(glyph, [&chosen], &mut restored);
             restored.id = master.clone();
             match mi.and_then(|mi| g.layers.get(mi).cloned()) {
                 Some(old) => {
@@ -456,7 +461,8 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
                     // has none.
                     restored.info.attrs = old.info.attrs.clone();
                     restored.info.visible = old.info.visible;
-                    let mut kept = old;
+                    let mut kept = old.clone();
+                    copies.place(glyph, [&old], &mut kept);
                     kept.id = backup.clone();
                     kept.info.name = Some(name.clone());
                     kept.info.attrs = LayerAttrs::default();

@@ -54,14 +54,53 @@ fn named(text: &str) -> Cow<'_, str> {
     if changed { Cow::Owned(out) } else { Cow::Borrowed(text) }
 }
 
+/// The first place in `text` that names a parameter to give: what stands before it, and what follows it.
+fn parameter(text: &str) -> Option<(&str, &str)> {
+    text.match_indices("pass ").find_map(|(at, word)| {
+        let (before, rest) = text.split_at_checked(at)?;
+        let before = [", or ", "; ", ": ", ", "].iter().find_map(|link| before.strip_suffix(*link))?;
+        let given = rest.strip_prefix(word)?;
+        let value = given.trim_start_matches(|c: char| c.is_ascii_alphanumeric());
+        let after = value.strip_prefix(": true").filter(|_| value.len() < given.len())?;
+        Some((before, after.split_once("; ").map_or("", |(_, next)| next)))
+    })
+}
+
+/// `text` without the parameters a request can give, which a person cannot: `save it first, or pass discard: true`
+/// reads `save it first`.
+fn without_parameters(text: &str) -> Cow<'_, str> {
+    if parameter(text).is_none() {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, next)) = parameter(rest) {
+        out.push_str(before);
+        if !next.is_empty() {
+            out.push_str("; ");
+        }
+        rest = next;
+    }
+    out.push_str(rest);
+    Cow::Owned(out)
+}
+
 /// Whether `text` says that there is no such command: `toolOpacity.one: unknown command`.
 fn names_no_command(text: &str) -> bool {
     let what = text.split_once(": ").filter(|(id, _)| !id.contains(' ')).map_or(text, |(_, rest)| rest);
     what.starts_with("unknown command")
 }
 
-/// `text` for the status line: `path.makeArc: …` reads `Make Arc: …`. No id of a command is left in it.
+/// `text` for the status line: `path.makeArc: …` reads `Make Arc: …`. No id of a command is left in it, and no
+/// parameter to give.
 pub fn status(text: &str) -> Cow<'_, str> {
+    match without_parameters(text) {
+        Cow::Borrowed(text) => status_of(text),
+        Cow::Owned(text) => Cow::Owned(status_of(&text).into_owned()),
+    }
+}
+
+fn status_of(text: &str) -> Cow<'_, str> {
     let (label, rest) = split(text);
     if names_no_command(rest) {
         return Cow::Borrowed(NOT_HERE);
@@ -74,6 +113,13 @@ pub fn status(text: &str) -> Cow<'_, str> {
 
 /// `text` for a dialog of the command that failed: without the command.
 pub fn message(text: &str) -> Cow<'_, str> {
+    match without_parameters(text) {
+        Cow::Borrowed(text) => message_of(text),
+        Cow::Owned(text) => Cow::Owned(message_of(&text).into_owned()),
+    }
+}
+
+fn message_of(text: &str) -> Cow<'_, str> {
     let (_, rest) = split(text);
     if names_no_command(rest) { Cow::Borrowed(NOT_HERE) } else { named(rest) }
 }
@@ -89,6 +135,29 @@ mod tests {
         assert_eq!(status("Saved: a.glyphs"), "Saved: a.glyphs");
         let nothing = "Mirror: nothing is chosen: choose letters first";
         assert_eq!(status(&format!("script.run: script.run: {nothing}")), nothing, "a macro has its own name");
+    }
+
+    /// The engine's refusals name the parameter that forces them. A person has no use for it.
+    #[test]
+    fn no_message_names_a_parameter_to_pass() {
+        let cases = [
+            (
+                "file.save: a.ufo changed on disk since it was opened; save elsewhere, or pass force: true to overwrite",
+                "a.ufo changed on disk since it was opened; save elsewhere",
+            ),
+            ("a.ufo was not read here: save elsewhere, or pass force: true to file.save", "a.ufo was not read here: save elsewhere"),
+            ("b.ufo is already there: choose another folder, or pass force: true to replace it", "b.ufo is already there: choose another folder"),
+            ("module \"a\" is installed already: pass replace: true to replace it with a, b.toml", "module \"a\" is installed already"),
+            ("drops 3 keys; pass dropNewer: true to save without them; nothing was written", "drops 3 keys; nothing was written"),
+            ("`a` has unsaved changes: save it first, or pass discard: true", "`a` has unsaved changes: save it first"),
+            ("The paths pass over: true", "The paths pass over: true"),
+            ("draw the line, or pass : true", "draw the line, or pass : true"),
+        ];
+        for (text, plain) in cases {
+            assert_eq!(message(text), plain);
+            assert!(!status(text).contains("force"), "{text}");
+        }
+        assert_eq!(status(cases[0].0), "Save: a.ufo changed on disk since it was opened; save elsewhere");
     }
 
     /// No message shows the id of a command, neither one the app has nor one it lacks; other names stay as they are.

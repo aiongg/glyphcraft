@@ -53,7 +53,7 @@ status = "inferred"
 id = "places.glyphs.rules"
 area = "ui-chrome"
 milestone = "M5"
-summary = "A button beside the field of the left pane opens rows of rules, each a property, a comparison and a value, that narrow whatever set shows. The first ones offered are empty, no code, no kerning group, made of parts, changed since a day, and does not blend. All, any or none of the rules have to hold, and groups of rules stand within each other. Kept as a set, on the computer or in the font, they fill it by themselves; its gear opens them again to change it. Sets with rules that a font brings are listed with the others. Cmd (Ctrl) and a press on a row shows it along with the ones that show: rows of one group add up, groups narrow each other."
+summary = "A button beside the field of the left pane opens rows of rules, each a property, a comparison and a value, that narrow whatever set shows. The first ones offered are empty, no code, no kerning group, made of parts, changed since a day, and does not blend. Empty lists what is still to be drawn: spaces, joiners and other signs that show nothing are left out. All, any or none of the rules have to hold, and groups of rules stand within each other. Kept as a set, on the computer or in the font, they fill it by themselves; its gear opens them again to change it. Sets with rules that a font brings are listed with the others. Cmd (Ctrl) and a press on a row shows it along with the ones that show: rows of one group add up, groups narrow each other."
 ref = "docs/ui-places.md"
 status = "inferred"
 

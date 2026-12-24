@@ -113,9 +113,6 @@ craft::ui::words! {
         look_tip: "glyphcraftWeights.lookTip" = "Go to the next letter to look at";
         to_look: "glyphcraftWeights.toLook" = "Letters to look at";
         to_look_note: "glyphcraftWeights.toLookNote" = "They blend and stop no file. Some may turn or break between the weights.";
-        repair_all: "glyphcraftWeights.repairAll" = "Repair {count} at once";
-        repair_all_tip: "glyphcraftWeights.repairAllTip" = "Those where only the order or the first point is wrong. No outline changes.";
-        repair_all_step: "glyphcraftWeights.repairAllStep" = "Repair Letters";
         fault: "glyphcraftWeights.fault" = "Does not blend";
         /// The title over what may go wrong between two drawings that blend.
         may_turn: "glyphcraftWeights.mayTurn" = "May turn between the weights";

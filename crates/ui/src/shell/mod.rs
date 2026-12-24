@@ -14,6 +14,7 @@ pub mod compare_in_list;
 pub mod compatibility;
 pub mod components;
 pub mod context_menu;
+pub mod disk_watch;
 pub mod dock;
 pub mod encoding;
 pub mod export_names;
@@ -179,7 +180,9 @@ fn title_bar(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut GlyphCraftApp) {
 }
 
 fn body(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut GlyphCraftApp) {
+    let whole = ui.max_rect();
     dock::show(ui, app);
+    disk_watch::show(ui, whole, whole.bottom() - crate::places::tokens::gap::L, app);
     command_palette::show(ui, cx, app);
     context_menu::show(ui, cx, app);
     crate::canvas::text::edit::shell_pass(ui, cx, app);

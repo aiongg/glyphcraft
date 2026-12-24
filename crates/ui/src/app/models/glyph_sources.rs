@@ -129,7 +129,7 @@ fn build(cx: &mut ProjectCx<'_>) -> Option<GlyphSourcesModel> {
     model.source_there = found.sources.iter().any(|r| r.kind != SourceKind::Alternate && there(&r.location));
     let mismatch = |layer: &str| {
         let found = compat.iter().flat_map(|c| &c.first_mismatch).find(|m| m.layer_b == layer);
-        found.map(|m| m.describe(font)).unwrap_or_default()
+        found.map(|m| m.to_string()).unwrap_or_default()
     };
     model.sources = found
         .sources

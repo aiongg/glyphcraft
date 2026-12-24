@@ -1,16 +1,44 @@
 //! Save: the file changed on disk. Asked when `file.save` refuses because another program changed the document's
-//! file since it was read. Replace runs the save again with `force: "changed"` and the document it was asked for, which
-//! still stops at a UFO that is not the document's; Save As… asks for another file; Cancel leaves the file and the
-//! document as they are (File › Review External Changes… can then take the other program's changes in). When another
-//! document is active by the time Replace or Save As… is pressed, nothing is saved and the status line says so.
+//! file since it was read. Review… lists what that program changed (`dialog.externalChanges`), to take in before the next
+//! save; Replace runs the save again with `force: "changed"` and the document it was asked for, which still stops at a
+//! UFO that is not the document's; Save As… asks for another file; Cancel leaves the file and the document as they are.
+//! When another document is active by the time Replace or Save As… is pressed, nothing is saved and the status line says
+//! so.
+//!
+//! A file that holds the same as before is not asked about ([`only_touched`]).
 
-use craft::ui::dialog::{DialogHost, DialogResult, PromptChoice, StandardPrompt};
+use craft::ui::contract::{Bind, Show as _};
+use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
+use craft::ui::display::{Shade, Text};
+use craft::ui::patterns::form_dialogs::FormDialog;
+use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::Env;
+use craft::ui::sections::{DialogRole, FooterButton};
+use egui::Ui;
 use serde_json::{Map, Value, json};
 
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
+use crate::shell::external_changes::COMMAND as REVIEW;
+
+craft::ui::words! {
+    /// The words of the question.
+    pub struct ChangedOnDiskWords {
+        title: "glyphcraftChangedOnDisk.title" = "File Changed";
+        /// `{title}` is the document's.
+        message: "glyphcraftChangedOnDisk.message" = "Another program changed “{title}” after it was opened or saved here.";
+        detail: "glyphcraftChangedOnDisk.detail" = "Review its changes to keep both. Replace writes over them.";
+        review: "glyphcraftChangedOnDisk.review" = "Review…";
+        replace: "glyphcraftChangedOnDisk.replace" = "Replace";
+        save_as: "glyphcraftChangedOnDisk.saveAs" = "Save As…";
+    }
+}
 
 /// The start of `file.save`'s refusal when the file changed on disk.
 const REFUSAL: &str = "changed on disk since it was opened";
+/// The places of the buttons after OK and Cancel.
+const REPLACE: usize = 2;
+const SAVE_AS: usize = 3;
 
 /// The question waiting to be asked or answered: the document's title and the save to run on Replace.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -20,34 +48,106 @@ pub struct Asked {
     pub shown: bool,
 }
 
+/// An answer that does something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Review,
+    Replace,
+    SaveAs,
+}
+
+fn refused(command: &str, error: &str) -> bool {
+    command == "file.save" && error.contains(REFUSAL)
+}
+
+/// Whether `file.save` with `request` failed with `error` over a file that holds the same as before: a copy put back, or
+/// a drive that writes the date down later. The review takes its new date, so the save can run again.
+pub fn only_touched(app: &mut GlyphCraftApp, command: &str, request: &Value, error: &str) -> bool {
+    let of_active = request.get("document").is_none_or(|d| d.is_null() || d.as_u64() == app.session.active().map(|doc| doc.id));
+    refused(command, error)
+        && of_active
+        && app.session.execute("file.reviewExternalChanges", &json!({})).is_ok_and(|report| {
+            let says = |key: &str| report.get(key).and_then(Value::as_bool);
+            says("changed") == Some(false) && says("saveNeedsForce") == Some(false)
+        })
+}
+
 /// After `file.save` ran with `request` and failed with `error`: the refusal for a file changed on disk asks the
-/// question about the active document.
-pub fn after_error(app: &mut GlyphCraftApp, command: &str, request: &Value, error: &str) {
-    if command != "file.save" || !error.contains(REFUSAL) {
-        return;
+/// question about the active document. Returns whether it does.
+pub fn after_error(app: &mut GlyphCraftApp, command: &str, request: &Value, error: &str) -> bool {
+    if !refused(command, error) {
+        return false;
     }
-    let Some(doc) = app.session.active() else { return };
+    let Some(doc) = app.session.active() else { return false };
     let mut params = request.as_object().cloned().unwrap_or_default();
     params.insert("force".into(), json!("changed"));
     params.entry("document").or_insert(json!(doc.id));
     app.view.changed_on_disk = Some(Asked { title: doc.title.clone(), params, shown: false });
+    true
+}
+
+/// The question about the document `title`.
+pub struct ChangedOnDiskDialog {
+    id: DialogId,
+    title: String,
+    open: bool,
+}
+
+impl ChangedOnDiskDialog {
+    fn new(title: String) -> ChangedOnDiskDialog {
+        ChangedOnDiskDialog { id: dialog_id("glyphcraft.changedOnDisk"), title, open: true }
+    }
+}
+
+impl StackDialog for ChangedOnDiskDialog {
+    type Result = Answer;
+
+    fn id(&self) -> DialogId {
+        self.id
+    }
+
+    fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Answer>> {
+        let words = Env::of(ui).words::<ChangedOnDiskWords>();
+        let ChangedOnDiskDialog { title, open, .. } = self;
+        let mut value = false;
+        let shown = FormDialog::new(words.title.clone(), Bind::bound(&mut value))
+            .shaped(windows::question(ui))
+            .opened(Bind::bound(open))
+            .ok_label(words.review.clone())
+            .extra_buttons([
+                FooterButton::new(words.replace.clone(), DialogRole::Destructive),
+                FooterButton::new(words.save_as.clone(), DialogRole::Alternative),
+            ])
+            .show(ui, |ui, _, _| {
+                Text::new(words.message.as_str().replace("{title}", title)).show(ui);
+                Text::new(words.detail.clone()).shade(Shade::Muted).show(ui);
+                true
+            });
+        match shown.picked {
+            Some(REPLACE) => Some(DialogResult::Ok(Answer::Replace)),
+            Some(SAVE_AS) => Some(DialogResult::Ok(Answer::SaveAs)),
+            _ if shown.accepted.is_some() => Some(DialogResult::Ok(Answer::Review)),
+            _ => shown.closed.map(|_| DialogResult::Cancel),
+        }
+    }
 }
 
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let Some(asked) = app.view.changed_on_disk.as_mut() else { return };
     if !asked.shown {
         asked.shown = true;
-        host.open(StandardPrompt::changed_on_disk(asked.title.clone()));
+        host.open(ChangedOnDiskDialog::new(asked.title.clone()));
         return;
     }
-    let Some(answer) = host.take::<StandardPrompt>() else { return };
+    let Some(answer) = host.take::<ChangedOnDiskDialog>() else { return };
     let (DialogResult::Ok(answer), Some(asked)) = (answer, app.view.changed_on_disk.take()) else { return };
-    match answer.choice {
-        PromptChoice::Proceed => app.sent.push(Msg::run("file.save", Value::Object(asked.params))),
-        PromptChoice::Alternate if app.session.active().map(|d| json!(d.id)).as_ref() == asked.params.get("document") => {
-            app.sent.push(Msg::run("file.saveAs", json!({})));
-        }
-        PromptChoice::Alternate => app.status = format!("{} is not the active document any more: nothing was saved", asked.title),
-        _ => {}
+    let doc = asked.params.get("document").and_then(Value::as_u64);
+    let at = app.session.documents().iter().position(|d| Some(d.id) == doc);
+    match (answer, at) {
+        (Answer::Review, Some(at)) => app.sent.push(Msg::Shell(CommandRef::with_params(REVIEW.id, json!({ "font": at })))),
+        (Answer::Review, None) => app.status = format!("{} is not open any more", asked.title),
+        (Answer::Replace, _) => app.sent.push(Msg::run("file.save", Value::Object(asked.params))),
+        (Answer::SaveAs, _) if app.session.active().map(|d| d.id) == doc => app.sent.push(Msg::run("file.saveAs", json!({}))),
+        (Answer::SaveAs, _) => app.status = format!("{} is not the active document any more: nothing was saved", asked.title),
     }
 }

@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use super::WeightsWords;
 use super::axis::Axis;
 use crate::places::PlaceCx;
+use crate::places::edit::checks::blending;
 use crate::places::edit::checks::found::Grade;
 use crate::places::shared::doc::Doc;
 use crate::shell::font_audit::run::{MAX_CHECKS, Severity};
@@ -24,8 +25,6 @@ use crate::shell::font_audit::run::{MAX_CHECKS, Severity};
 const WORK: usize = 12_000;
 /// Most differences read of one letter.
 const MAX_TOLD: usize = 200;
-/// Most letters put right in one step.
-const MAX_AT_ONCE: usize = 500;
 
 /// What is wrong.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,7 +35,8 @@ pub enum What {
     Shapes(u64, u64),
     /// Built of other letters, or drawn here and built there.
     Parts,
-    /// The same shapes in another order, or beginning elsewhere, so that they do not even match in number.
+    /// The same shapes in another order, or beginning elsewhere, so that they do not even match in number: the engine
+    /// calls the letter matchable.
     Mixed,
     /// The same shapes in another order: the order that fits.
     Order(Vec<usize>),
@@ -121,11 +121,6 @@ pub struct Fault {
 }
 
 impl Fault {
-    /// Whether it can be put right without anybody looking: nothing is drawn anew.
-    pub fn safe(&self) -> bool {
-        matches!(self.what, What::Order(_) | What::Start { reverse: false, .. } | What::Mixed)
-    }
-
     /// Whether the drawing has to begin again from the others ([`super::again`]): no order or first point puts it right.
     pub fn begins_again(&self) -> bool {
         matches!(self.what, What::Points | What::Shapes(..) | What::Parts) && !self.layer.is_empty()
@@ -142,7 +137,8 @@ impl Fault {
                 let begin = ("path.makeNodeFirst", json!({ "glyph": glyph, "layer": layer, "point": [shape, node] }));
                 reverse.then_some(turn).into_iter().chain([begin]).collect()
             }
-            What::Mixed => vec![("glyph.matchMasters", json!({ "glyph": glyph, "reference": self.against }))],
+            // All drawings of the letter at once, as the button for several letters does it.
+            What::Mixed => vec![("audit.fix", blending::call([&Arc::<str>::from(glyph)]))],
             _ => Vec::new(),
         }
     }
@@ -230,13 +226,15 @@ impl Faults {
         moved
     }
 
-    /// The step that puts right every letter where nothing has to be drawn anew, with their number.
-    pub fn repair_all(&self, label: &str) -> Option<(CommandRef, usize)> {
-        let of_letter = |name: &Arc<str>| self.of(name).filter(|f| f.safe()).map(|f| f.steps(name)).filter(|steps| !steps.is_empty());
-        let letters: Vec<_> = self.bad.iter().filter_map(of_letter).take(MAX_AT_ONCE).collect();
-        let count = letters.len();
-        let steps: Vec<Value> = letters.iter().flatten().map(|(command, params)| json!({ "command": command, "params": params })).collect();
-        (count > 0).then(|| (CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps })), count))
+    /// The letters to repair that blend once their shapes and first points stand in one order.
+    pub fn matchable(&self) -> Vec<Arc<str>> {
+        let mixed = |name: &&Arc<str>| self.of(name).is_some_and(|fault| fault.what == What::Mixed);
+        self.bad.iter().filter(mixed).cloned().collect()
+    }
+
+    /// Whether every letter of `font` was looked at as it is there.
+    pub fn settled(&self, font: &Arc<Font>) -> bool {
+        self.waiting.is_empty() && self.font.as_ref().is_some_and(|seen| Arc::ptr_eq(seen, font))
     }
 
     /// Looks at some of the letters that changed, the held one first. `true` while letters wait.
@@ -276,7 +274,7 @@ impl Faults {
         for name in names {
             let Some(glyph) = font.glyph(&name) else { continue };
             let report = reports.iter().find(|r| r.get("glyph").and_then(Value::as_str) == Some(&*name));
-            let fault = report.and_then(|r| read(glyph, r));
+            let fault = report.and_then(|r| read(glyph, r, matchable(&reply, &name)));
             if fault.is_none() {
                 clean.push(Arc::clone(&name));
             }
@@ -358,11 +356,12 @@ pub fn of_one(cx: &mut PlaceCx<'_>, glyph: &Arc<Glyph>) -> Vec<Fault> {
         return Vec::new();
     };
     let rule = Rule::read(cx);
+    let mixed = matchable(&reply, &glyph.name);
     let mut out: Vec<Fault> = Vec::new();
     for key in ["mismatches", "crossings", "starts"] {
         let told = reply.pointer("/glyphs/0").and_then(|report| report.get(key)).and_then(Value::as_array);
         for one in told.into_iter().flatten().take(MAX_TOLD) {
-            if let Some(fault) = read(glyph, &json!({ key: [one] }))
+            if let Some(fault) = read(glyph, &json!({ key: [one] }), mixed)
                 && !rule.blends(&fault.what)
                 && out.iter().all(|f| f.layer != fault.layer)
             {
@@ -388,26 +387,35 @@ fn outline(layer: &Layer) -> impl Iterator<Item = &Shape> {
     layer.shapes.iter().filter(|s| !matches!(s, Shape::Image(_)))
 }
 
-/// The first fault in the engine's report on a letter.
-fn read(glyph: &Glyph, report: &Value) -> Option<Fault> {
+/// Whether the engine's reply says that the letter blends once its drawings stand in one order.
+fn matchable(reply: &Value, name: &str) -> bool {
+    reply.get("matchable").and_then(Value::as_array).is_some_and(|names| names.iter().any(|n| n.as_str() == Some(name)))
+}
+
+/// A mismatch that another order can bring about.
+fn of_order(mismatch: &Value) -> bool {
+    let kind = mismatch.get("kind").and_then(Value::as_str);
+    matches!(kind, Some("nodeCount" | "segmentType" | "shapeKind" | "componentGlyph"))
+}
+
+/// The first fault in the engine's report on a letter; of one that is `matchable` the first that this repairs.
+fn read(glyph: &Glyph, report: &Value, matchable: bool) -> Option<Fault> {
     let first = |key: &str| report.get(key).and_then(Value::as_array).and_then(|a| a.first());
     let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
     let count = |v: &Value, key: &str| v.get(key).and_then(Value::as_u64);
     let index = |v: &Value, key: &str| count(v, key).and_then(|n| usize::try_from(n).ok());
-    if let Some(m) = first("mismatches") {
+    let told = report.get("mismatches").and_then(Value::as_array);
+    let mixed = told.filter(|_| matchable).and_then(|told| told.iter().find(|m| of_order(m)));
+    if let Some(m) = mixed.or_else(|| first("mismatches")) {
         let (against, id) = (text(m, "layerA"), text(m, "layerB"));
         let at = index(m, "shape").and_then(|shape| {
             let Shape::Path(path) = outline(layer(glyph, &id)?).nth(shape)? else { return None };
             let node = path.nodes.get(index(m, "node").unwrap_or(0))?;
             Some((node.x, node.y))
         });
-        let mixed = || match (layer(glyph, &against), layer(glyph, &id)) {
-            (Some(a), Some(b)) => kinds(a) == kinds(b),
-            _ => false,
-        };
         let what = match text(m, "kind").as_str() {
             "shapeCount" => What::Shapes(count(m, "b").unwrap_or_default(), count(m, "a").unwrap_or_default()),
-            "nodeCount" | "segmentType" | "shapeKind" | "componentGlyph" if mixed() => What::Mixed,
+            _ if mixed.is_some() => What::Mixed,
             "nodeCount" | "segmentType" => What::Points,
             "shapeKind" | "componentGlyph" => What::Parts,
             "anchorName" => What::Anchors(Some(text(m, "name"))),
@@ -442,21 +450,4 @@ fn kink(font: &Font, told: &Value) -> Option<Fault> {
     let location = font.axes.iter().map(|a| number(place, &a.tag)).collect::<Option<Vec<f64>>>()?;
     let kink = Kink { shape: index(worst, "shape")?, node: index(worst, "node")?, angle: turn(worst), location, between: (layer(0)?, layer(1)?) };
     Some(Fault { what: What::Kink(kink), layer: String::new(), against: String::new(), at: number(worst, "x").zip(number(worst, "y")) })
-}
-
-/// What a layer is made of, whatever the order.
-fn kinds(layer: &Layer) -> Vec<String> {
-    let mut out: Vec<String> = outline(layer)
-        .map(|shape| match shape {
-            Shape::Path(p) => {
-                let on = p.nodes.iter().filter(|n| n.on_curve()).count();
-                let lines = p.nodes.iter().filter(|n| n.kind == glyphcraft_model::NodeKind::Line).count();
-                format!("{} {} {on} {lines}", p.closed, p.nodes.len())
-            }
-            Shape::Component(c) => format!("part {}", c.glyph),
-            _ => String::new(),
-        })
-        .collect();
-    out.sort();
-    out
 }

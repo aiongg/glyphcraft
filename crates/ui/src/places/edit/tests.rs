@@ -608,6 +608,12 @@ fn a_letter_no_text_has_is_offered_and_is_not_one_of_the_texts() {
     assert!(saved(&mut t, "keep").contains('H'));
 }
 
+/// Whether the strip shows. Layers has a button whose name begins with the same word.
+fn offered(t: &mut TestApp) -> bool {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "Keep")
+}
+
 /// The word another place shows comes along, also where a text here has the letter; a text that has the word is used.
 #[test]
 fn a_letter_opened_from_a_word_stands_in_that_word() {
@@ -626,7 +632,7 @@ fn a_letter_opened_from_a_word_stands_in_that_word() {
     go(&mut t, at);
     t.frames(6);
     assert_eq!(&*focus(&t).glyph, "n");
-    assert!(found(&mut t, "Keep").is_none(), "nothing is offered twice");
+    assert!(!offered(&mut t), "nothing is offered twice");
 }
 
 fn tool(t: &TestApp) -> &'static str {
@@ -954,10 +960,20 @@ fn all_masters_stand_over_the_word_which_stays() {
     t.ok("engine.execute", json!({"command": "edit.showAllMasters", "params": {}}));
     t.frames(8);
     assert_eq!((written(&t), held(&t), steps(&t)), (vec!["noh".to_string()], "o".to_string(), before));
-    assert!(found(&mut t, "Keep").is_some(), "it is offered over the texts");
+    assert!(offered(&mut t), "it is offered over the texts");
     let focus = t.app.places.as_ref().unwrap().first.focus.clone();
     assert_eq!(named(&t), had.map(|count| count + 1), "each line has its name");
     assert_eq!((&*focus.glyph, focus.weight), ("o", 0));
+
+    // The numbers of the held letter end above the line of the next weight.
+    let numbers = rect(&mut t, "Width");
+    let paper = t.app.view.canvas.rect;
+    let bold = t.frames.texts().iter().find(|run| run.text == "Bold" && paper.contains(run.rect.center())).unwrap().rect;
+    let up = |t: &TestApp, y: f64| on_screen(t, 0.0, 0.0).y - on_screen(t, 0.0, y).y;
+    let ascender = t.app.models.canvas.glyph.as_ref().unwrap().ascender;
+    // The name of a weight stands a quarter of the em over its baseline.
+    let next = bold.center().y + up(&t, 250.0) - up(&t, ascender);
+    assert!(numbers.bottom() <= next, "{numbers:?} {next}");
     press(&mut t, "Close");
     assert_eq!((written(&t), held(&t)), (vec!["noh".to_string()], "o".to_string()));
     let bad = json!({"command": "edit.showAllMasters", "params": {"glyph": "nothing"}});
@@ -1071,10 +1087,10 @@ fn escape_closes_the_strip() {
     let mut t = edit_of(with_text("no", 200.0));
     go(&mut t, json!({"place": "edit", "glyph": "H"}));
     t.frames(4);
-    assert!(found(&mut t, "Keep").is_some());
+    assert!(offered(&mut t));
     key(&mut t, "Escape", json!({}));
     t.frames(4);
-    assert!(found(&mut t, "Keep").is_none());
+    assert!(!offered(&mut t));
     assert_eq!((written(&t), held(&t)), (vec!["no".to_string()], "n".to_string()));
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
 }

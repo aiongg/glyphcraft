@@ -682,7 +682,8 @@ impl Place for Draw {
 }
 
 /// Escape on the canvas that no tool took: it closes the panel in front, puts the tool down, lets go of what is selected,
-/// and then goes to all letters. Edit stays, and lets go of the letter.
+/// and then goes back to the place that led here, else to all letters. Edit without such a place stays, and lets go of the
+/// letter.
 pub fn escape(app: &mut GlyphCraftApp) -> Result<(), String> {
     let (mut second, mut hints) = (false, false);
     if let Some(mut places) = app.places.take() {
@@ -705,8 +706,10 @@ pub fn escape(app: &mut GlyphCraftApp) -> Result<(), String> {
         let go = json!({ "place": super::edit::DEF.id, "second": second, "tool": "select" });
         return app.apply_msg(Msg::Shell(CommandRef::with_params("places.go", go)));
     }
+    let mut to = super::glyphs::DEF.id;
     if let Some(mut places) = app.places.take() {
         let done = places.with(app, second, |made, cx| made.let_go(cx)).unwrap_or(false);
+        to = places.back().map_or(to, |place| place.id);
         app.places = Some(places);
         if done {
             return Ok(());
@@ -716,7 +719,7 @@ pub fn escape(app: &mut GlyphCraftApp) -> Result<(), String> {
         app.tools.selection = Selection::new();
         return Ok(());
     }
-    app.apply_msg(Msg::Shell(CommandRef::with_params("places.go", json!({ "place": super::glyphs::DEF.id, "second": second }))))
+    app.apply_msg(Msg::Shell(CommandRef::with_params("places.go", json!({ "place": to, "second": second }))))
 }
 
 #[cfg(test)]
