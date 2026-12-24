@@ -13,8 +13,9 @@
 //! they run when one asks, and in Release.
 //!
 //! What Fix all does is tried on such a copy first ([`found::try_all`]), so its number is what a press really repairs, and
-//! there is no button where nothing can be repaired. The press takes the font from there: nothing is checked or compiled in
-//! the window. A look or a trial ends as soon as the font is another one, and when one leaves the place.
+//! there is no button where nothing can be repaired. The press takes the font from there, and the repair of one kind is
+//! made on a copy too: nothing is checked or compiled in the window. A look or a trial ends as soon as the font is another
+//! one, and when one leaves the place; a repair begins again on the other font.
 //!
 //! A run away from the document leaves the one the engine keeps for commands and agents alone. So a repair names its
 //! checks and letters instead of results, and finds them again in the font as it is then.
@@ -23,7 +24,7 @@ pub mod found;
 mod list;
 mod plain;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -39,7 +40,7 @@ use self::list::{List, ListKey};
 use self::plain::PlainWords;
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon};
-use crate::places::release::work::{Checked, Desk};
+use crate::places::release::work::{Checked, Desk, Running};
 use crate::places::tokens::{Look, gap};
 use crate::shell::font_audit::reveal::font_info_tab;
 use crate::shell::font_audit::run::Severity;
@@ -69,6 +70,8 @@ craft::ui::words! {
         /// Before a number, and the name of the step in the history.
         fix_all: "glyphcraftChecks.fixAll" = "Fix all";
         nothing_fixed: "glyphcraftChecks.nothingFixed" = "Nothing could be fixed";
+        /// The font changed again and again while a repair was made.
+        moved: "glyphcraftChecks.moved" = "Not fixed: the font changed meanwhile. Press Fix again.";
         /// A repair was tried and taken back.
         more_faults: "glyphcraftChecks.moreFaults" = "Not fixed: that would make more faults than it repairs. Press the letter to draw it.";
         other_shape: "glyphcraftChecks.otherShape" = "Not fixed: the letter would look different. Press the letter to draw it.";
@@ -112,6 +115,8 @@ pub const FIXED: &str = "checks.fixed";
 const LINES: [&str; 2] = ["check.metrics.hheaMatchesTypo", "check.metrics.winAscentDescent"];
 /// How long a letter stays pale after its repair, at least, in seconds: until the font has changed.
 const PALE: f64 = 0.6;
+/// Most times a repair begins again because the font changed meanwhile.
+const TRIES: u8 = 3;
 /// Passes a letter that is gone to has to show before its points are selected, and the most one waits for it.
 const SETTLED: u8 = 3;
 const PATIENCE: u8 = 60;
@@ -150,6 +155,26 @@ struct Counted {
     glyph: Arc<str>,
     count: usize,
     worst: Severity,
+}
+
+/// The reply to a repair, and the font after it.
+type Made = Result<(Value, Arc<Font>), String>;
+
+/// A repair one pressed for.
+struct Fixing {
+    /// The document, and what `audit.fix` is to do in it.
+    doc: u64,
+    params: Value,
+    /// The font it is made on, once it began.
+    work: Option<(Arc<Font>, Running<Made>)>,
+    tries: u8,
+}
+
+/// A font that takes the place of `base`, as one undo step.
+struct Due {
+    base: Arc<Font>,
+    font: Arc<Font>,
+    label: String,
 }
 
 /// How the checks of the font and its files stand.
@@ -195,8 +220,9 @@ pub struct Checks {
     tried: Checked<TryKey, Result<Tried, String>>,
     /// The font whose files somebody asked to be checked.
     asked: Option<At>,
-    /// What Fix all puts in place of the font it was tried on.
-    due: Option<(Arc<Font>, Tried)>,
+    /// The repairs under way, one after the other, and what the last one made.
+    fixes: VecDeque<Fixing>,
+    due: Option<Due>,
     /// The audit report shows in place of the list, in Release.
     report: bool,
     /// Only the held letter.
@@ -251,7 +277,8 @@ impl Checks {
         }
         self.attempt(ctx, cx, at);
         let (fresh, time) = (self.whole.fresh(&at), cx.now());
-        self.waits.retain(|wait| !fresh || time - wait.since < PALE);
+        let fixing = !self.fixes.is_empty();
+        self.waits.retain(|wait| !fresh || fixing || time - wait.since < PALE);
         if fresh && !self.waits.is_empty() {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(PALE));
         }
@@ -268,7 +295,8 @@ impl Checks {
         }
     }
 
-    /// Ends all work: the place does not show any more. It begins again when the place shows.
+    /// Ends all looks and trials: the place does not show any more. They begin again when it shows. A repair goes on, and
+    /// the font takes it then.
     pub fn stop(&mut self) {
         self.whole.halt(|_| true);
         self.held.halt(|_| true);
@@ -276,18 +304,27 @@ impl Checks {
         self.tried.halt(|_| true);
     }
 
-    /// Puts the font Fix all was tried on in place of the one it was tried for, as one undo step.
+    /// Goes on with the repairs, and puts the font one of them or Fix all made in place of the one it was made from.
     fn land(&mut self, ctx: &Context, cx: &mut PlaceCx<'_>) {
-        let Some((base, tried)) = self.due.take() else { return };
+        if self.fixes.is_empty() && self.due.is_none() {
+            return;
+        }
         // Something else is being moved: it becomes an undo step first.
         if cx.old_window().session.interaction().is_some() {
             cx.end();
-            self.due = Some((base, tried));
             ctx.request_repaint();
             return;
         }
-        let Some(font) = tried.font else { return };
-        let label = self.words.as_ref().map(|words| words.fix_all.as_str().to_string()).unwrap_or_default();
+        if self.due.is_none() {
+            self.repair(cx);
+        }
+        if self.fixes.front().is_some_and(|fix| fix.work.is_none()) {
+            ctx.request_repaint();
+        }
+        let Some(Due { base, font, label }) = self.due.take() else { return };
+        // What it repaired stays pale until the font it changes is looked at.
+        let time = cx.now();
+        self.waits.iter_mut().for_each(|wait| wait.since = time);
         let app = cx.old_window();
         // Of a font that has changed since, the next trial tells.
         if !app.session.doc().is_ok_and(|doc| Arc::ptr_eq(&doc.font, &base)) {
@@ -302,6 +339,53 @@ impl Checks {
             Err(error) => cx.say(error.to_string()),
         }
         ctx.request_repaint();
+    }
+
+    /// Begins the first of the repairs, or takes what it made. When the font changed meanwhile it is made again.
+    fn repair(&mut self, cx: &mut PlaceCx<'_>) {
+        let Some(mut fix) = self.fixes.pop_front() else { return };
+        let Some(font) = cx.old_window().session.doc().ok().filter(|doc| doc.id == fix.doc).map(|doc| Arc::clone(&doc.font)) else {
+            self.waits.clear();
+            return;
+        };
+        if let Some((base, running)) = fix.work.take() {
+            match running.take() {
+                None => {
+                    fix.work = Some((base, running));
+                    self.fixes.push_front(fix);
+                    return;
+                }
+                Some(Ok(Ok((reply, made)))) if Arc::ptr_eq(&base, &font) => {
+                    let label = self.words.as_ref().map(|words| words.fix.as_str().to_string()).unwrap_or_default();
+                    self.due = Some(Due { base, font: made, label });
+                    self.answer(&Ok(reply), cx);
+                    return;
+                }
+                Some(Ok(Ok(_))) if fix.tries < TRIES => fix.tries += 1,
+                Some(Ok(Ok(_))) => {
+                    self.waits.clear();
+                    if let Some(words) = &self.words {
+                        cx.say(words.moved.as_str());
+                    }
+                    return;
+                }
+                Some(Ok(Err(why)) | Err(why)) => {
+                    self.waits.clear();
+                    cx.say(why);
+                    return;
+                }
+            }
+        }
+        let params = fix.params.clone();
+        let job = move |session: &mut Session, desk: &Desk| -> Made {
+            let reply = desk.run(session, "audit.fix", &params)?;
+            let made = Arc::clone(&session.doc().map_err(|e| e.to_string())?.font);
+            Ok((reply, made))
+        };
+        if let Some(running) = Running::start(cx, "repair", job) {
+            fix.work = Some((font, running));
+            self.fixes.push_front(fix);
+        }
     }
 
     /// Tries Fix all once what there is to repair in the font `at` is known.
@@ -427,15 +511,18 @@ impl Checks {
                 } else {
                     self.wait(&kind, None, cx);
                 }
-                cx.ask(FIXED, "audit.fix", params);
+                if recorded(cx) {
+                    cx.ask(FIXED, "audit.fix", params);
+                } else {
+                    self.fixes.push_back(Fixing { doc: cx.view.doc.id, params, work: None, tries: 0 });
+                }
             }
             Act::FixAll(tried) => {
-                // A macro that is being recorded takes commands.
-                if cx.old_window().session.extensions().recording.is_none() {
-                    self.due = Some((Arc::clone(&cx.view.doc.font), tried));
+                let label = self.words.as_ref().map(|words| words.fix_all.as_str().to_string()).unwrap_or_default();
+                if !recorded(cx) {
+                    self.due = tried.font.map(|font| Due { base: Arc::clone(&cx.view.doc.font), font, label });
                     return;
                 }
-                let label = self.words.as_ref().map(|words| words.fix_all.as_str().to_string()).unwrap_or_default();
                 let steps: Vec<Value> = tried.calls.iter().map(|call| json!({ "command": "audit.fix", "params": call })).collect();
                 cx.ask(FIXED, "command.batch", json!({ "label": label, "steps": steps }));
             }
@@ -544,6 +631,8 @@ impl Checks {
 
     /// Selects the points of the fault one went to, once its letter is open for drawing (`draws`). Called in every pass.
     pub fn arrive(&mut self, ctx: &Context, draws: bool, cx: &mut PlaceCx<'_>) {
+        // A repair ends also when the panel was closed meanwhile.
+        self.land(ctx, cx);
         let Some(mut wanted) = self.wanted.take() else { return };
         if wanted.font != now(cx) || wanted.passes > PATIENCE {
             return;
@@ -644,6 +733,11 @@ impl Checks {
             cx.run("audit.showPanel", json!({ "visible": true }));
         }
     }
+}
+
+/// Whether a macro is being recorded, which takes commands.
+fn recorded(cx: &mut PlaceCx<'_>) -> bool {
+    cx.old_window().session.extensions().recording.is_some()
 }
 
 /// The entries of the list `key` of a reply.
