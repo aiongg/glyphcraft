@@ -129,10 +129,10 @@ pub fn view(ui: &mut Ui, r: &Review, sent: &mut Vec<Msg>) {
                 let (at, count) = (r.at.to_string(), r.count.to_string());
                 Text::new(w.hint.fill(&[("at", at.as_str()), ("count", count.as_str())]).to_string()).show(ui);
                 Row::new().show(ui, |ui, _| {
-                    if let Some(v) = widgets::number(ui, w.position.clone(), r.origin) {
+                    if let Some(v) = widgets::row_number(ui, w.position.clone(), r.origin) {
                         sent.push(Msg::run("hint.ps.setHintValues", target(json!({"hint": index, "origin": v}))));
                     }
-                    if let Some(v) = widgets::number(ui, w.width.clone(), r.size) {
+                    if let Some(v) = widgets::row_number(ui, w.width.clone(), r.size) {
                         sent.push(Msg::run("hint.ps.setHintValues", target(json!({"hint": index, "size": v}))));
                     }
                 });

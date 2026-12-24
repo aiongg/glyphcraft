@@ -8,7 +8,7 @@
 
 use crate::icons;
 use craft::behavior::Anchor9;
-use craft::ui::contract::{Bind, PlainData, Props as _, Scroll, Show as _, ShowContainer as _};
+use craft::ui::contract::{Bind, PlainData, Props as _, Scroll, Show as _, ShowContainer as _, Sizing};
 use craft::ui::form::Field;
 use craft::ui::layout_components::{Row, Stack};
 use craft::ui::pickers::ReferencePoint;
@@ -82,6 +82,17 @@ pub enum NumberEdit {
 /// shows its name on screen through this.
 pub fn labelled<R>(ui: &mut Ui, label: &Label, mut body: impl FnMut(&mut Ui) -> R) -> Option<R> {
     Field::new(label.clone()).show(ui, |ui, _| body(ui)).inner
+}
+
+/// A field for a row of several: it takes the width of its label and its control. Those of [`Field::new`] share the row
+/// evenly, and one whose share is too narrow puts its label above, which a window sized by its content has no room for.
+pub fn row_field<'a>(label: Label) -> Field<'a> {
+    Field::new(label).sizing(Sizing::Content)
+}
+
+/// [`number`] for a row of several.
+pub fn row_number(ui: &mut Ui, label: Label, value: Option<f64>) -> Option<f64> {
+    row_field(label.clone()).show(ui, |ui, _| bare_number(ui, label.clone(), value)).inner.flatten()
 }
 
 /// A number field named `label` over `value`, its label shown beside it; the number committed. An emptied field
