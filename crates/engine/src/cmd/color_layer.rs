@@ -17,7 +17,7 @@ use std::path::Path as FilePath;
 use glyphcraft_color::MAX_PALETTE_ROWS;
 use glyphcraft_color::layers::{self, ColorLayerKind, DEFAULT_ICOLOR_SIZE, ICOLOR_SIZES};
 use glyphcraft_geom::{Point, Rect, Shape as _};
-use glyphcraft_model::{Font, Image, Layer, MAX_COORDINATE, NodeKind, PaletteEntry, Shape, Transform};
+use glyphcraft_model::{Font, Image, Layer, LayerAttrs, MAX_COORDINATE, NodeKind, PaletteEntry, Shape, Transform};
 use serde_json::{Value, json};
 
 use super::shared::check_path_text;
@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Color Palette",
             [],
             None,
-            "{glyph: name, layer: id (not a master layer), index?: int 0 to 65533 | \"*\" (the text color; default: the layer's index if it is a palette layer, else 0)} make the layer a Color Palette layer that paints its outlines in one palette color; any other color kind it had is replaced and it takes its master layer's width → {glyph, layer, master, kind: \"palette\", label, index, width}",
+            "{glyph: name, layer: id (not a master layer), index?: int 0 to 65533 | \"*\" (the text color; default: the layer's index if it is a palette layer, else 0), add?: bool (default false)} make the layer a Color Palette layer that paints its outlines in one palette color; any other color kind it had is replaced and it takes its master layer's width. With `add`, `layer` may be any layer, also a master layer: it stays as it is, and a copy of it becomes a new color layer on top of its master's layers → {glyph, layer, master, kind: \"palette\", label, index, width}",
             has_doc,
             convert_to_palette
         )
@@ -134,6 +134,9 @@ pub fn specs() -> Vec<CommandSpec> {
 fn convert_to_palette(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("layer.convertToColorPalette", v)?;
     let index = palette_entry(&p)?;
+    if p.bool_or("add", false)? {
+        return add_palette_layer(s, &p, index.unwrap_or(PaletteEntry::Index(0)));
+    }
     edit_color_layer(s, &p, "Color Palette", |layer, master| {
         let entry = match (index, layers::kind(layer)) {
             (Some(entry), _) => entry,
@@ -142,6 +145,36 @@ fn convert_to_palette(s: &mut Session, v: &Value) -> Result<Value> {
         };
         convert(layer, master, ColorLayerKind::Palette(entry));
         Ok(())
+    })
+}
+
+/// A new color layer that paints a copy of the outlines of `layer`, as one undo step.
+fn add_palette_layer(s: &mut Session, p: &Params, entry: PaletteEntry) -> Result<Value> {
+    let glyph = p.str("glyph")?.to_string();
+    let from = p.str("layer")?.to_string();
+    s.edit("Add Color Layer", |font: &mut Font| {
+        let g = font.glyph(&glyph).ok_or_else(|| p.bad(format!("there is no glyph `{glyph}`")))?;
+        crate::check_unlocked(g)?;
+        let most = super::layers::MAX_LAYERS;
+        if g.layers.len() >= most {
+            return Err(p.bad(format!("glyph `{glyph}` has {} layers; at most {most} are allowed", g.layers.len())));
+        }
+        let source = g.layers.iter().find(|l| l.id == from).ok_or_else(|| p.bad(format!("glyph `{glyph}` has no layer `{from}`")))?;
+        let master = g.layer(&source.master).ok_or_else(|| p.bad(format!("glyph `{glyph}` has no master layer for the master of `{from}`")))?;
+        let mut layer = source.clone();
+        layer.id = super::layers::new_layer_id(&format!("{from}/color/{}", g.layers.len()), |id| g.layers.iter().any(|l| l.id == id))
+            .ok_or_else(|| p.bad("no free layer id"))?;
+        layer.info.name = None;
+        layer.info.attrs = layers::with_kind(&LayerAttrs::default(), Some(ColorLayerKind::Palette(entry)));
+        layer.width = master.width;
+        let mut out = layer_json(&layer, ColorLayerKind::Palette(entry));
+        if let Some(o) = out.as_object_mut() {
+            o.insert("glyph".into(), json!(glyph));
+        }
+        let mut gm = font.glyph_mut(&glyph)?;
+        let at = gm.layers.iter().rposition(|l| l.master == layer.master).map_or(gm.layers.len(), |i| i + 1);
+        gm.layers.insert(at, layer);
+        Ok(out)
     })
 }
 
