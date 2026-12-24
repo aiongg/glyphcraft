@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4603 guesses on 2141 rows (923 of them live commands).**
+**4604 guesses on 2141 rows (923 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -1873,6 +1873,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `edit.keepLayerSelectionInSync` | M9 | handbook | yes | The selection is carried between two layers of one glyph that interpolate with each other (the master and intermediate layers, or the layers of one alternate set), when the glyph is compatible; nodes, shapes and anchors that resolve on the new layer are kept, guides and annotations are dropped. Settle by switching from a master to an intermediate layer, and between two alternate layers, with the option on. |
 | `layers.addIntermediate` | M9 | inferred | yes | Without `master` the layer goes under the master nearest to the location in normalized coordinates, the first one on a tie; the secondary reference has no layers under masters to compare with. |
 | `layers.reInterpolate` | M9 | inferred | yes | The layer's own drawing is left out of the sources it is interpolated from; settle by observing an item of this name in the reference app's Layers palette, if it has one. |
+| `layers.reInterpolate` | M9 | inferred | yes | A layer without an outline is no source while another one has a drawing. A glyph that is not drawn at the origin is interpolated from the drawings it has, and a single drawing is copied to every place. |
 | `layers.reInterpolate` | M9 | inferred | yes | With no location given, a master layer uses its master's location and an intermediate layer its coordinates; a backup layer needs a location and is refused without one. |
 | `layers.reInterpolate` | M9 | inferred | yes | An alternate layer is interpolated from the other layers of its range set at its location, the way static instances switch to that set; settle with the reference app's item, if it has one. |
 | `layers.reInterpolate` | M9 | inferred | yes | The interpolation uses the font's Font Type model and extrapolates beyond the masters, as static instances do; settle with the reference app's item, if it has one. |

@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use egui::{CursorIcon, PointerButton, pos2, vec2};
-use glyphcraft_model::{Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Instance, Node, NodeKind, Path, Shape};
 use serde_json::json;
 
 use crate::places::testing::{
@@ -157,7 +157,7 @@ fn letters_to_repair_and_to_look_at_are_parted_as_in_checks() {
     let mut places = t.app.places.take().unwrap();
     let rule = places.with(&mut t.app, false, |_, cx| Rule::read(cx)).unwrap();
     let kink = super::faults::Kink { shape: 0, node: 0, angle: 9.0, location: vec![500.0], between: ("m01".into(), "m02".into()) };
-    for what in [What::Points, What::Shapes(1, 2), What::Parts, What::Mixed, What::Anchors(None), What::Said("why".into())] {
+    for what in [What::Undrawn, What::Points, What::Shapes(1, 2), What::Parts, What::Mixed, What::Anchors(None), What::Said("why".into())] {
         assert!(!rule.blends(&what), "{what:?}");
     }
     for what in [What::Order(vec![1, 0]), What::Start { shape: 0, reverse: false, node: Some(1) }, What::Kink(kink)] {
@@ -199,6 +199,94 @@ fn a_drawing_that_would_begin_again_as_a_copy_is_asked_about_first() {
     assert_eq!(steps(&t), before + 1);
     let [light, bold] = boxes(&t, "o")[..] else { panic!("two drawings") };
     assert_eq!(light, bold);
+}
+
+/// The window in Weights at o, a letter that is drawn in the weights `drawn` of Regular, Bold and Black alone.
+fn drawn_in(drawn: &[usize], weight: usize) -> TestApp {
+    let mut t = started();
+    t.app
+        .session
+        .edit("a third weight", |font| {
+            let mut black = font.masters[1].clone();
+            (black.id, black.name, black.location) = ("m03".into(), "Black".into(), vec![1000.0]);
+            std::sync::Arc::make_mut(&mut font.masters).push(black);
+            // A weight that no style is made of need not blend.
+            let style = Instance { name: "Heavy".into(), location: vec![950.0], ..Instance::default() };
+            std::sync::Arc::make_mut(&mut font.instances).push(style);
+            let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
+            for name in names {
+                let mut glyph = font.glyph_mut(&name)?;
+                let mut layer = glyph.layers[1].clone();
+                (layer.id, layer.master) = ("m03".into(), "m03".into());
+                glyph.layers.push(layer);
+                if name == "o" {
+                    for (i, layer) in glyph.layers.iter_mut().enumerate().filter(|(i, _)| !drawn.contains(i)) {
+                        layer.shapes.clear();
+                        layer.width = 300.0 + i as f64;
+                    }
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.frames(3);
+    let id = masters(&t.app.session)[weight].clone();
+    go(&mut t, json!({"place": "weights", "glyph": "o"}));
+    let row = t.app.places.as_ref().unwrap().doc.as_ref().unwrap().weights.iter().position(|w| w.drawn.as_ref() == Some(&id)).unwrap();
+    go(&mut t, json!({"place": "weights", "glyph": "o", "weight": row}));
+    t
+}
+
+/// The font starts from Regular. Whichever weight is drawn, the one that is held begins as a copy of it, at once: nothing
+/// is lost.
+#[test]
+fn a_letter_drawn_in_one_weight_is_copied_to_the_held_one() {
+    let shapes = |t: &TestApp| t.app.session.font().unwrap().glyph("o").unwrap().layers.iter().map(|l| l.shapes.clone()).collect::<Vec<_>>();
+    for (drawn, held, words) in [
+        (0, 2, "Copied from Regular: make it bolder now."),
+        (0, 1, "Copied from Regular: make it bolder now."),
+        (1, 0, "Copied from Bold: make it lighter now."),
+        (2, 1, "Copied from Black: make it lighter now."),
+    ] {
+        let mut t = drawn_in(&[drawn], held);
+        let (before, was) = (steps(&t), shapes(&t));
+        click(&mut t, "Begin again from the other weights");
+        let mut then = was.clone();
+        then[held] = was[drawn].clone();
+        assert_eq!((shapes(&t), steps(&t)), (then, before + 1), "{words}");
+        assert!(said(&mut t).to_string().contains(words), "{words}: {}", said(&mut t));
+    }
+}
+
+/// Drawn in Regular and Black, Bold is blended from both, and there is nothing to say.
+#[test]
+fn a_letter_drawn_in_two_weights_is_blended_in_the_third() {
+    let mut t = drawn_in(&[0, 2], 1);
+    let before = steps(&t);
+    click(&mut t, "Begin again from the other weights");
+    assert_eq!(boxes(&t, "o").len(), 3);
+    assert_eq!(steps(&t), before + 1);
+    assert!(!said(&mut t).to_string().contains("Copied"));
+}
+
+/// Nothing in any weight is no fault, as with a space.
+#[test]
+fn a_letter_that_is_drawn_nowhere_has_nothing_to_begin_from() {
+    let mut t = drawn_in(&[], 1);
+    assert!(!shows(&mut t, "Begin again from the other weights"));
+}
+
+/// Regular and Black have other numbers of shapes, so Bold has nothing to begin from: the button does nothing.
+#[test]
+fn a_drawing_does_not_begin_again_from_drawings_that_do_not_blend() {
+    let mut t = drawn_in(&[0, 2], 1);
+    t.app.session.execute("path.addRectangle", &json!({"glyph": "o", "layer": "m03", "x": 0, "y": 0, "width": 20, "height": 20})).unwrap();
+    t.frames(4);
+    let before = steps(&t);
+    let button = element(&mut t, "Begin again from the other weights");
+    t.call("ui.click", json!({"element": button}));
+    t.frames(4);
+    assert_eq!(steps(&t), before);
 }
 
 /// l is 40 units thick in Regular and 200 in Bold, with the same room at its left and 160 less at its right. A Bold o

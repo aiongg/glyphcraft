@@ -8,7 +8,7 @@ use craft::ui::runtime::env::Env;
 use egui::{Align2, Rect, Ui, pos2, vec2};
 use serde_json::json;
 
-use super::again::{self, Again};
+use super::again::{self, AGAIN, Again, Why};
 use super::columns::{self, Source};
 use super::faults::{Fault, Kink, What};
 use super::{Weights, WeightsWords, edit, fill};
@@ -44,6 +44,7 @@ pub fn tell(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
     let other = named(words, doc, &fault.against);
     let say = |text: &str| fill(&fill(text, "weight", &name), "other", &other);
     match &fault.what {
+        What::Undrawn => say(words.fault_undrawn.as_str()),
         What::Points => say(words.fault_points.as_str()),
         What::Shapes(own, others) => fill(&fill(&say(words.fault_shapes.as_str()), "count", &own.to_string()), "others", &others.to_string()),
         What::Parts => say(words.fault_parts.as_str()),
@@ -110,6 +111,9 @@ impl Weights {
         let look = Look::of(ui);
         let doc = Rc::clone(&cx.view.doc);
         let held = Arc::clone(&cx.focus.glyph);
+        let weight = cx.view.weight().and_then(|w| w.drawn.clone());
+        let here = doc.font.glyph(&held).and_then(|glyph| fault.at(glyph, weight.as_deref()));
+        let fault = here.as_ref().unwrap_or(fault);
         ui.add_space(gap::L);
         let kink = if let What::Kink(kink) = &fault.what { Some(kink) } else { None };
         let blends = self.faults.blends(fault);
@@ -148,8 +152,8 @@ impl Weights {
         }
     }
 
-    /// The button that begins the drawing again from the others. Where it would be a mere copy, that is said and asked
-    /// first.
+    /// The button that begins the drawing again from the others. Where a mere copy would take the place of a drawing, that
+    /// is said and asked first.
     fn begin_again(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, fault: &Fault, words: &WeightsWords) {
         let doc = Rc::clone(&cx.view.doc);
         let held = Arc::clone(&cx.focus.glyph);
@@ -166,6 +170,13 @@ impl Weights {
         let asked = self.asked.as_ref() == Some(&held);
         let mut go = false;
         match &*how {
+            Again::Not(why) => {
+                self.asked = None;
+                kit::button(ui, words.repair_again.as_str(), true, false);
+                ui.add_space(gap::XS);
+                let why = if *why == Why::Alone { &words.again_alone } else { &words.again_apart };
+                paragraph(ui, why.as_str(), Look::of(ui).quiet);
+            }
             Again::Copy { of, .. } if asked => {
                 let text = fill(&fill(words.copy_note.as_str(), "weight", &named(words, &doc, &fault.layer)), "other", &named(words, &doc, of));
                 paragraph(ui, &text, Look::of(ui).text);
@@ -180,15 +191,25 @@ impl Weights {
                 self.asked = None;
                 if kit::button(ui, words.repair_again.as_str(), true, true).clicked() {
                     match &*how {
-                        Again::Copy { .. } => self.asked = Some(held),
-                        Again::Follows(_) => go = true,
+                        Again::Copy { asks: true, .. } => self.asked = Some(held),
+                        _ => go = true,
                     }
                 }
             }
         }
-        if go {
+        if let Some(command) = how.command(words.repair_again.as_str()).filter(|_| go) {
             self.finish(cx);
-            cx.edit(how.command(words.repair_again.as_str()));
+            self.copied = if let Again::Copy { of, .. } = &*how {
+                let text = match again::bolder(&doc.font, &fault.layer, of) {
+                    Some(true) => &words.copied_bolder,
+                    Some(false) => &words.copied_lighter,
+                    None => &words.copied,
+                };
+                Some(fill(&fill(text.as_str(), "weight", &named(words, &doc, &fault.layer)), "other", &named(words, &doc, of)))
+            } else {
+                None
+            };
+            cx.ask(AGAIN, &command.id, command.params);
         }
         ui.add_space(gap::XS);
     }
@@ -200,7 +221,8 @@ impl Weights {
             Some(units) => {
                 if kit::button(ui, words.smooth.as_str(), true, true).clicked() {
                     self.finish(cx);
-                    cx.run("interpolation.repairKinks", json!({ "glyph": &*held, "point": [kink.shape, kink.node] }));
+                    let smooth = edit::step("interpolation.repairKinks", json!({ "glyph": &*held, "point": [kink.shape, kink.node] }));
+                    cx.edit(edit::batch(words.smooth.as_str(), vec![smooth]));
                 }
                 ui.add_space(gap::XS);
                 paragraph(ui, &fill(words.smooth_by.as_str(), "units", &number(units)), Look::of(ui).quiet);
@@ -234,14 +256,15 @@ impl Weights {
                     let text = fill(words.draw_only.as_str(), "weight", &weight.name);
                     if kit::row(ui, None, &text, "", false).clicked() {
                         self.finish(cx);
-                        self.draw_here(cx, weight);
+                        self.draw_here(cx, weight, &text);
                     }
                 }
                 Some((Source::Only(layer), weight)) => {
                     let text = fill(words.calculate.as_str(), "weight", &weight.name);
                     if kit::row(ui, None, &text, "", false).clicked() {
                         self.finish(cx);
-                        cx.run("layers.delete", json!({ "glyphs": [&*held], "layers": [layer] }));
+                        let delete = edit::step("layers.delete", json!({ "glyphs": [&*held], "layers": [layer] }));
+                        cx.edit(edit::batch(&text, vec![delete]));
                     }
                 }
                 _ => {}

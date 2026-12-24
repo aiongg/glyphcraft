@@ -541,7 +541,8 @@ impl Places {
         if !failed && crate::app::open_report::first_warning(app).is_some_and(|w| app.status.starts_with(w)) {
             return;
         }
-        let words = crate::app::plain_text::status(&app.status).into_owned();
+        let words = crate::app::plain_text::status(&app.status);
+        let words = app.session.font().map_or_else(|_| words.to_string(), |font| crate::app::plain_text::with_names(&words, font).into_owned());
         // A message begins with the label of its command.
         let words = match words.split_once(": ") {
             Some((head, rest)) => format!("{}: {rest}", crate::app::names::step(head)),

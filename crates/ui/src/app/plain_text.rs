@@ -3,6 +3,9 @@
 
 use std::borrow::Cow;
 
+use glyphcraft_engine::interp::labels::layer_title;
+use glyphcraft_model::Font;
+
 /// The name of the command `id`.
 fn label_of(id: &str) -> Option<&'static str> {
     let label = glyphcraft_engine::find_command(id).map(|spec| spec.label).or_else(|| crate::shell::commands::find(id).map(|(_, c)| c.label));
@@ -85,16 +88,78 @@ fn without_parameters(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+/// What a failed `command.batch` begins its message with.
+const BATCH: &str = "command.batch: ";
+
+/// The first step of a batch that `text` names: what stands before it, the command of the step, and what went wrong.
+fn failed_step(text: &str) -> Option<(&str, &str, &str)> {
+    text.match_indices(BATCH).find_map(|(at, _)| {
+        let (before, rest) = text.split_at_checked(at)?;
+        let rest = rest.strip_prefix(BATCH)?.strip_prefix("step ")?;
+        let (id, why) = rest.trim_start_matches(|c: char| c.is_ascii_digit()).strip_prefix(" (`")?.split_once("`) failed: ")?;
+        Some((before, id, why))
+    })
+}
+
+/// `text` without the steps of a batch, which the person who pressed its button did not count: what went wrong follows the
+/// name of the batch, or of the command that failed where the batch has none.
+fn without_steps(text: &str) -> Cow<'_, str> {
+    let mut text = Cow::Borrowed(text);
+    while let Some((before, id, why)) = failed_step(&text) {
+        let before = before.trim_end_matches(BATCH);
+        let own = format!("{id}: ");
+        let why = why.trim_start_matches(own.as_str());
+        // A batch in the batch tells of its own step next.
+        let named = if before.is_empty() || own == BATCH { own.as_str() } else { "" };
+        text = Cow::Owned(format!("{before}{named}{why}"));
+    }
+    text
+}
+
+/// `text` with the drawings of `font` by name: a layer or a master stands in the messages of commands by its id, as in
+/// layer `m01`.
+pub fn with_names<'t>(text: &'t str, font: &Font) -> Cow<'t, str> {
+    let name = |id: &str| {
+        let master = font.masters.iter().find(|m| m.id == id).map(|m| font.master_name(m).to_string());
+        master.or_else(|| font.glyphs.iter().flat_map(|g| &g.layers).find(|l| l.id == id).map(|l| layer_title(font, l)))
+    };
+    let mut out = String::new();
+    let mut rest = text;
+    let mut changed = false;
+    while let Some((before, quoted)) = rest.split_once('`') {
+        let Some((id, after)) = quoted.split_once('`') else { break };
+        out.push_str(before);
+        match name(id).filter(|name| !name.is_empty() && ["layer ", "master "].iter().any(|word| before.ends_with(word))) {
+            Some(name) => {
+                changed = true;
+                out.push_str(&format!("“{name}”"));
+            }
+            None => out.push_str(&format!("`{id}`")),
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    if changed { Cow::Owned(out) } else { Cow::Borrowed(text) }
+}
+
+/// `text` as [`status`] and [`message`] go on with it: without what only a request can use.
+fn for_a_person(text: &str) -> Cow<'_, str> {
+    match without_steps(text) {
+        Cow::Borrowed(text) => without_parameters(text),
+        Cow::Owned(text) => Cow::Owned(without_parameters(&text).into_owned()),
+    }
+}
+
 /// Whether `text` says that there is no such command: `toolOpacity.one: unknown command`.
 fn names_no_command(text: &str) -> bool {
     let what = text.split_once(": ").filter(|(id, _)| !id.contains(' ')).map_or(text, |(_, rest)| rest);
     what.starts_with("unknown command")
 }
 
-/// `text` for the status line: `path.makeArc: …` reads `Make Arc: …`. No id of a command is left in it, and no
-/// parameter to give.
+/// `text` for the status line: `path.makeArc: …` reads `Make Arc: …`. No id of a command is left in it, no step of a batch
+/// and no parameter to give.
 pub fn status(text: &str) -> Cow<'_, str> {
-    match without_parameters(text) {
+    match for_a_person(text) {
         Cow::Borrowed(text) => status_of(text),
         Cow::Owned(text) => Cow::Owned(status_of(&text).into_owned()),
     }
@@ -113,7 +178,7 @@ fn status_of(text: &str) -> Cow<'_, str> {
 
 /// `text` for a dialog of the command that failed: without the command.
 pub fn message(text: &str) -> Cow<'_, str> {
-    match without_parameters(text) {
+    match for_a_person(text) {
         Cow::Borrowed(text) => message_of(text),
         Cow::Owned(text) => Cow::Owned(message_of(&text).into_owned()),
     }
@@ -126,7 +191,7 @@ fn message_of(text: &str) -> Cow<'_, str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{message, status};
+    use super::{message, status, with_names};
 
     #[test]
     fn a_failed_command_is_named_by_its_label() {
@@ -158,6 +223,34 @@ mod tests {
             assert!(!status(text).contains("force"), "{text}");
         }
         assert_eq!(status(cases[0].0), "Save: a.ufo changed on disk since it was opened; save elsewhere");
+    }
+
+    /// A button that takes several steps is one thing to the person who pressed it.
+    #[test]
+    fn no_message_counts_the_steps_of_a_button() {
+        let why = "layers.reInterpolate: layer `m02` of glyph `n`: no";
+        let batch = format!("command.batch: step 0 (`layers.reInterpolate`) failed: {why}");
+        for (text, plain) in [
+            (format!("Begin again: {batch}"), "Begin again: layer `m02` of glyph `n`: no"),
+            (format!("command.batch: {batch}"), "Re-Interpolate: layer `m02` of glyph `n`: no"),
+            (format!("Begin again: command.batch: step 12 (`command.batch`) failed: {batch}"), "Begin again: layer `m02` of glyph `n`: no"),
+            ("Begin again: command.batch: step 1 (`path.makeArc`) failed: cancelled".into(), "Begin again: cancelled"),
+        ] {
+            assert_eq!(status(&text), plain);
+        }
+        assert_eq!(message(&batch), "layer `m02` of glyph `n`: no");
+        // A macro has the steps its author wrote.
+        assert!(status("script.run: step 2 (`path.makeArc`) failed: no").contains("step 2"));
+    }
+
+    #[test]
+    fn drawings_are_called_by_their_names() {
+        let s = crate::places::testing::font();
+        let font = s.font().unwrap();
+        assert_eq!(with_names("layer `m02` of glyph `n`: no", font), "layer “Bold” of glyph `n`: no");
+        for same in ["glyph `m02` is locked", "layer `m99` is not there", "layer `m02", "nothing"] {
+            assert_eq!(with_names(same, font), same);
+        }
     }
 
     /// No message shows the id of a command, neither one the app has nor one it lacks; other names stay as they are.

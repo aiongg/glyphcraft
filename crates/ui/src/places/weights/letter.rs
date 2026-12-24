@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::axis;
 use super::columns::{self, Column, Source};
-use super::edit::Edit;
+use super::edit::{Edit, batch, step};
 use super::family::same;
 use super::faults::{Fault, What as Broken};
 use super::{Change, Drag, Show, Typing, Weights, WeightsWords, What, fill};
@@ -193,15 +193,15 @@ impl Weights {
         });
         if pressed {
             self.finish(cx);
-            self.draw_here(cx, &column.weight);
+            self.draw_here(cx, &column.weight, words.draw_here.as_str());
         }
     }
 
-    /// Gives this letter a drawing of its own at a weight nobody drew.
-    pub(super) fn draw_here(&mut self, cx: &mut PlaceCx<'_>, weight: &Weight) {
+    /// Gives this letter a drawing of its own at a weight nobody drew, as the undo step `label`.
+    pub(super) fn draw_here(&mut self, cx: &mut PlaceCx<'_>, weight: &Weight, label: &str) {
         let name = Arc::clone(&cx.focus.glyph);
         let location = axis::location(&cx.view.doc, weight);
-        cx.run("layers.addIntermediate", json!({ "glyph": &*name, "location": location }));
+        cx.edit(batch(label, vec![step("layers.addIntermediate", json!({ "glyph": &*name, "location": location }))]));
     }
 
     /// Stem, left, width and right: each one a field once it is pressed, where there is a drawing to change. Tab writes the
