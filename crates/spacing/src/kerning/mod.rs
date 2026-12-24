@@ -43,6 +43,11 @@
 //! font; groups of the other side never change. All three refuse a linked master
 //! ([`check_editable`]); a font-wide rename is not tied to a master.
 //!
+//! # Changing groups ([`group_edits`])
+//! [`group_edits::deleted`], [`group_edits::joined`] and [`group_edits::copied`] give one master's
+//! pairs after a group was deleted, joined with another or made from glyphs of another, so that the
+//! glyphs keep the values they should keep.
+//!
 //! # Pair list ([`pairs`])
 //! The Kerning window's list: [`pairs::stored_pairs`] in stored order, [`pairs::filter`] with
 //! the window's search options ([`pairs::Filter`]), [`pairs::sort`] by a column with ties in
@@ -86,6 +91,7 @@
 //! Pair { first: Side, second: Side, value: f64 };  Removed { pair, reason: Obsolete::{MissingGlyph, EmptyGroup}(String) }
 //! CompressReport { runs, lifted: Vec<Lift { run, from, to }>, absorbed: Vec<Absorbed { run, pair, into }>, shadowed: Vec<Shadowed { run, pair, by }>, kept: Vec<Kept { pair, why: KeptWhy::{DifferentValue(Pair), MemberPairs} }>, pairs_before, pairs_after }
 //! RenameScope::{Pair { master, first: Side, second: Side }, Font};  RenameReport { glyphs: Vec<String>, pairs: Vec<NamedPair> }
+//! group_exists(font: &Font, side: GroupSide, name: &str) -> bool
 //! pairs::stored_pairs<'a>(font: &'a Font, Direction, master: &str) -> Vec<ListedPair<'a>>
 //! pairs::filter<'a>(font: &Font, Direction, pairs: Vec<ListedPair<'a>>, &Filter) -> Vec<ListedPair<'a>>
 //! pairs::sort(pairs: &mut [ListedPair], Column, descending: bool)
@@ -95,8 +101,12 @@
 //! pairs::delete_pairs(table: &mut KernTable, master: &str, pairs: &[(Side, Side)]) -> Vec<bool>
 //! SideGroups { first, second: HashMap<&str, &str> }: of(glyphs: &[Arc<Glyph>], Direction) -> SideGroups
 //! regrouped(kerning: &MasterKerning, from: &SideGroups, to: &SideGroups, glyphs: &[&str]) -> Option<Regrouped { kerning, flattened: bool }>
+//! group_edits::deleted(entry: &MasterKerning, Regrouping, group: &str, keep: bool) -> Option<Deleted>
+//! group_edits::joined(entry: &MasterKerning, Regrouping, &Join) -> Option<Joined>
+//! group_edits::copied(entry: &MasterKerning, Regrouping, to: &str, of: Option<&str>, stay: &HashSet<&str>) -> Option<Copied>
 //! ```
 
+pub mod group_edits;
 pub mod groups;
 pub mod locks;
 pub mod lookup;
@@ -113,7 +123,7 @@ pub use locks::{Close, Edit, Lock, Locks, Which, close_locks, locked_pair, locks
 pub use lookup::{Applied, KernError, KernIndex, Step, StoredPair, Table, stored_pair};
 pub use maintain::{
     Absorbed, CompressReport, Kept, KeptWhy, Lift, MAX_COMPRESS_RUNS, MaintainError, Obsolete, Pair, Removed, RenameReport, RenameScope, Shadowed,
-    check_editable, clean_up, compress, compress_while, obsolete_pairs, rename_group,
+    check_editable, clean_up, compress, compress_while, group_exists, obsolete_pairs, rename_group,
 };
 pub use regroup::{MAX_REGROUPED_PAIRS, Regrouped, SideGroups, regrouped};
 pub use sides::{GroupSide, Side, SideError, facing, prefix};
