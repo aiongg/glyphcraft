@@ -1,0 +1,30 @@
+# The rules of the feature code as data (docs/spec/12-feature-code.md § 14). Our own design: no reference app documents it.
+
+[[behavior]]
+id = "featureRules.read"
+area = "features"
+milestone = "M8"
+summary = "The rules of the feature code can be read as data: what each does (one letter for another, one for several, several for one, a choice, none, only beside certain letters, not beside them, moving or spacing), its letters with their classes and glyphs, its feature, lookup, language, flags and condition, its place in the stored code, and who made it. A statement that is no known rule is given as text."
+ref = "docs/spec/12-feature-code.md"
+status = "inferred"
+
+[[behavior]]
+id = "featureRules.ids"
+area = "features"
+milestone = "M8"
+summary = "A rule keeps its id while anything else in the code changes, the order of the rules included, and gets another one when the rule itself changes."
+ref = "docs/spec/12-feature-code.md"
+status = "inferred"
+
+[[command]]
+id = "font.features.rules"
+label = "List Feature Rules"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{kind?: 'prefix'|'feature', name?: string, index?: integer, feature?: string, glyph?: string, kinds?: string[], ids?: string[], from?: integer, limit?: integer, glyphs?: integer}"
+area = "features"
+milestone = "M8"
+summary = "Lists the rules of the stored feature code, of one entry, one feature or one glyph, a page at a time, each with its id, kind, letters, results, amounts, place and maker."
+ref = "docs/spec/12-feature-code.md"
+status = "inferred"

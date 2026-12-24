@@ -153,6 +153,7 @@ mod feature_find;
 mod feature_highlight;
 mod features_entries;
 mod features_io;
+mod features_rules;
 mod file_format_picks;
 mod file_helpers;
 mod file_picker;
