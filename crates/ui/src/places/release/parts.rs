@@ -51,6 +51,20 @@ pub fn note(ui: &mut Ui, words: &str) {
     lines(ui, words, font(size::SMALL), look.quiet);
 }
 
+/// [`lines`] that answer something one did: a screen reader reads them, and a request finds them. `id` tells them apart.
+pub fn told(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, words: &str, face: FontId, colour: Color32) {
+    let rect = lines(ui, words, face, colour);
+    let response = ui.interact(rect, ui.scope_id().with(("told", id)), egui::Sense::hover());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
+}
+
+/// [`head`] over an answer, as [`told`].
+pub fn told_head(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, words: &str) {
+    ui.add_space(gap::XL);
+    told(ui, id, words, bold(size::TITLE), Look::of(ui).text);
+    ui.add_space(gap::XS);
+}
+
 /// The title of a part of a page.
 pub fn head(ui: &mut Ui, words: &str) {
     ui.add_space(gap::XL);

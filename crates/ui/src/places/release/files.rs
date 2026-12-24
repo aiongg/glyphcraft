@@ -406,6 +406,8 @@ impl Outcome {
         match out {
             Ok(reply) => self.read(&reply),
             Err(_) if desk.stopped() => self.stopped = true,
+            // Every file of a run can fail for one reason.
+            Err(message) if self.errors.contains(&message) => {}
             Err(message) => self.errors.push(message),
         }
     }
@@ -643,8 +645,19 @@ impl Files {
         if !FOLDERS || self.running.is_some() {
             return;
         }
-        let now = self.question(cx).anywhere();
-        let Some((_, plan)) = self.plan.known().filter(|(of, plan)| of.anywhere() == now && !plan.steps.is_empty()) else { return };
+        let question = self.question(cx);
+        let now = question.anywhere();
+        let Some((_, plan)) = self.plan.known().filter(|(of, _)| of.anywhere() == now) else {
+            // Something changed since the last check, such as a format while the question about empty letters stood: the
+            // files are written once the check is through. The page says why where it failed.
+            if !self.plan.fresh(&question) {
+                self.set_due(true);
+            }
+            return;
+        };
+        if plan.steps.is_empty() {
+            return;
+        }
         let at = version(cx);
         let decided = self.decided.filter(|(of, _)| *of == at).map(|(_, leave_out)| leave_out);
         if decided.is_none() && !plan.empty.is_empty() {
@@ -677,11 +690,14 @@ impl Files {
         if self.running.is_some() {
             return (words.state_writing.as_str().to_string(), Stand::Unknown);
         }
-        if let Some(last) = self.last.as_ref().filter(|l| l.of == version(cx) && l.outcome.errors.is_empty())
-            && !last.outcome.files.is_empty()
-        {
-            let stand = if last.outcome.left_out.is_empty() && !last.outcome.stopped { Stand::Done } else { Stand::Open };
-            return (words.state_written.fill(&[("n", n(last.outcome.files.len()).as_str())]), stand);
+        if let Some(Last { outcome: out, .. }) = self.last.as_ref().filter(|l| l.of == version(cx)) {
+            if !out.files.is_empty() {
+                let whole = out.left_out.is_empty() && !out.stopped && out.errors.is_empty();
+                return (words.state_written.fill(&[("n", n(out.files.len()).as_str())]), if whole { Stand::Done } else { Stand::Open });
+            }
+            if !out.errors.is_empty() {
+                return (words.written_none.as_str().to_string(), Stand::Open);
+            }
         }
         match self.plan.last() {
             Some(plan) if plan.count() > 0 => (words.state_stops.fill(&[("n", n(plan.count()).as_str())]), Stand::Open),
@@ -739,7 +755,7 @@ impl Files {
         if steps.is_empty() {
             parts::note(ui, words.nothing.as_str());
         } else if let Some(why) = self.plan.failure() {
-            parts::lines(ui, why, font(size::SMALL), look.bad);
+            parts::told(ui, "check", why, font(size::SMALL), look.bad);
         } else {
             // The line is empty once the font is checked, so nothing below it moves.
             parts::note(ui, if fresh { " " } else { words.checking.as_str() });
@@ -810,9 +826,9 @@ impl Files {
             true => words.not_installed.as_str().to_string(),
             false => words.installed.fill(&[("font", cx.view.doc.font.family_name.as_str())]),
         };
-        parts::head(ui, &head);
-        for error in out.errors.iter().take(MESSAGES) {
-            parts::lines(ui, error, font(size::TEXT), Look::of(ui).bad);
+        parts::told_head(ui, "test", &head);
+        for (nth, error) in out.errors.iter().take(MESSAGES).enumerate() {
+            parts::told(ui, ("test", nth), error, font(size::TEXT), Look::of(ui).bad);
             ui.add_space(gap::XS);
         }
         left_out(ui, out, words);
@@ -825,9 +841,9 @@ impl Files {
         let Some(last) = self.last.as_ref().filter(|l| l.of.0 == cx.view.doc.id) else { return };
         let look = Look::of(ui);
         let out = &last.outcome;
-        parts::head(ui, if out.files.is_empty() { words.written_none.as_str() } else { words.written.as_str() });
-        for error in out.errors.iter().take(MESSAGES) {
-            parts::lines(ui, error, font(size::TEXT), look.bad);
+        parts::told_head(ui, "files", if out.files.is_empty() { words.written_none.as_str() } else { words.written.as_str() });
+        for (nth, error) in out.errors.iter().take(MESSAGES).enumerate() {
+            parts::told(ui, ("files", nth), error, font(size::TEXT), look.bad);
             ui.add_space(gap::XS);
         }
         if out.stopped {
