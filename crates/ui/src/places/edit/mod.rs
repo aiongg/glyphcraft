@@ -2406,6 +2406,8 @@ impl Place for Edit {
         match part {
             // The lines are those of the font's file.
             "edit.texts" => {}
+            // The window has them, not one Edit.
+            super::frame::work::SCRIPTS => {}
             "edit.own" => self.text_panel.take_own(value),
             "edit.behind" => self.canvas.layers.restore(&json!({ "behind": value })),
             "edit.previewWeight" => self.preview.take_weight(value),

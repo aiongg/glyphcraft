@@ -369,6 +369,11 @@ impl Places {
         self.kept.borrow_mut().follow(given);
     }
 
+    /// Keeps the texts of the panel Scripts, which the whole window has in common (`app::script_texts`).
+    pub fn keep_scripts(&self, texts: Value) {
+        self.kept.borrow_mut().work.keep(work::SCRIPTS, texts);
+    }
+
     /// Whether [`Places::too_large`] has something to say.
     pub fn work_too_large(&self) -> bool {
         self.kept.borrow().work.tells()
