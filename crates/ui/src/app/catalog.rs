@@ -28,6 +28,7 @@ use glyphcraft_engine::menu_layout::{Placed, arrange};
 use glyphcraft_engine::shortcuts::{Custom, Platform, built_in};
 use serde_json::Value;
 
+use super::names;
 use super::shortcuts::ModuleKey;
 use crate::places::edit::shows::{IDLE_ROWS, ShowWords, menu_name};
 use crate::shell::commands::{self as shell_commands, UiCommand};
@@ -323,6 +324,11 @@ impl Catalog {
         }
     }
 
+    /// Whether the window with places shows, which calls things by its own names ([`names`]).
+    pub fn in_places(&self) -> bool {
+        self.places
+    }
+
     /// Whether the command `id` opens a dialog when fired without parameters.
     pub fn has_dialog(&self, id: &str) -> bool {
         self.dialogs.contains(&id)
@@ -503,6 +509,11 @@ impl MenuStates<'_> {
         row
     }
 
+    /// The name of the row of `id` in the window that shows, whose label is `label`.
+    fn named(&self, id: &str, label: &str) -> String {
+        if self.places { names::label(id, label).into_owned() } else { label.to_string() }
+    }
+
     /// Whether the window that shows has a row for `id`.
     fn has_row(&self, id: &str) -> bool {
         use crate::places::commands::{PANELS_ROW, ROWS};
@@ -529,7 +540,10 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
     let specs = glyphcraft_engine::cmd::command_specs().iter().enumerate();
     for (at, spec) in specs.filter(|(_, spec)| has_engine_row(spec) && states.has_row(spec.id)) {
         let label = super::menu_labels::label(spec.id, spec.label, states.dialogs);
-        let label = menu_name(&names, spec.id).filter(|_| states.places).map_or(label, std::borrow::Cow::Owned);
+        let label = match menu_name(&names, spec.id).filter(|_| states.places) {
+            Some(name) => name,
+            None => states.named(spec.id, &label),
+        };
         let mut row = states.checked(Row::new(spec.menu, CommandRef::new(spec.id), label), spec.id);
         row.enabled = enabled(at);
         if row.enabled
@@ -540,12 +554,18 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
         }
         row.alternate = super::menu_alternates::menu_alternate(spec.id);
         match super::menu_variants::rows(&row) {
-            Some(variants) => listed.extend(variants.into_iter().map(|row| (spec.id, spec.menu, row))),
+            Some(variants) => listed.extend(variants.into_iter().map(|mut row| {
+                if states.places {
+                    row.label = names::words(&row.label).into_owned();
+                }
+                (spec.id, spec.menu, row)
+            })),
             None => listed.push((spec.id, spec.menu, row)),
         }
     }
     for command in shell_commands::MODULES.iter().flat_map(|module| module.commands).filter(|c| has_shell_row(c) && states.has_row(c.id)) {
         let label = super::menu_labels::label(command.id, command.label, states.dialogs);
+        let label = states.named(command.id, &label);
         let mut row = states.checked(Row::new(command.menu, CommandRef::new(command.id), label), command.id);
         if command.id == SELECT_ALL && !states.own_select_all {
             row.command = CommandRef::new(CRAFT_SELECT_ALL);
@@ -562,15 +582,35 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
             listed.push((id, menu, row.clone()));
         }
     }
-    let mut rows: Vec<Row> = arrange(listed, recent.to_vec(), panels.to_vec())
+    let mut panels = panels.to_vec();
+    if states.places {
+        for row in &mut panels {
+            row.label = names::words(&row.label).into_owned();
+        }
+    }
+    let mut rows: Vec<Row> = arrange(listed, recent.to_vec(), panels)
         .into_iter()
         .map(|placed| match placed {
             Placed::Row(row) => row,
             Placed::Line(path) => Row::separator(&path),
         })
         .collect();
+    if !states.places {
+        rows.extend(extra.iter().cloned());
+        return craft::menu::from_items(MENU_ORDER, &rows);
+    }
+    // The names of macros, of their folders and of open fonts are their own.
+    let own = rows.len();
     rows.extend(extra.iter().cloned());
-    craft::menu::from_items(MENU_ORDER, &rows)
+    for (at, row) in rows.iter_mut().enumerate() {
+        for part in row.path.iter_mut().take(if at < own { usize::MAX } else { 1 }) {
+            let ours = names::words(part).into_owned();
+            *part = ours;
+        }
+    }
+    let order: Vec<_> = MENU_ORDER.iter().map(|title| names::words(title)).collect();
+    let order: Vec<&str> = order.iter().map(|title| title.as_ref()).collect();
+    craft::menu::from_items(&order, &rows)
 }
 
 /// Whether the engine command `spec` has a row of its own in the menu bar: an Alt alternate rides on its base row, a

@@ -504,6 +504,30 @@ fn search_finds_everything_by_the_words_people_use() {
     }
 }
 
+/// Words of other font editors that mean one thing here lead to it first, and a command is found by its old name too.
+#[test]
+fn search_puts_first_what_a_word_means() {
+    let mut t = started();
+    for (typed, name) in [
+        ("space center", "Space"),
+        ("sidebearing", "Space"),
+        ("x-height", "Heights"),
+        ("brace layer", "One letter"),
+        ("master", "Weights"),
+        ("alternate", "Make an Alternate"),
+        ("add component", "Add Part"),
+        ("new backup layer", "Keep Version"),
+    ] {
+        let names = answers(&mut t, typed);
+        // The first answer is the chosen one.
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let chosen = all["elements"].as_array().unwrap().iter().rfind(|e| e["role"] == "button" && e["selected"] == true).map(|e| e["label"].clone());
+        assert!(chosen.is_some_and(|n| n.as_str().is_some_and(|n| n.starts_with(name))), "{typed}: {names:?}");
+        key(&mut t, "Escape", json!({}));
+        t.frames(3);
+    }
+}
+
 /// Return on a panel shows it in Edit.
 #[test]
 fn search_opens_a_panel() {

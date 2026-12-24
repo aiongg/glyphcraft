@@ -512,6 +512,11 @@ impl Places {
             return;
         }
         let words = crate::app::plain_text::status(&app.status).into_owned();
+        // A message begins with the label of its command.
+        let words = match words.split_once(": ") {
+            Some((head, rest)) => format!("{}: {rest}", crate::app::names::step(head)),
+            None => words,
+        };
         let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
         self.said = (!words.is_empty()).then(|| said::Said::status(&app.status, words, failed, now));
     }
