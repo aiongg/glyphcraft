@@ -188,6 +188,40 @@ fn new_glyphs_take_the_default_layer_width() {
     assert_eq!([first(&s, "_corner.serif"), first(&s, "uni4E00"), first(&s, "be-cy")], [200.0, 1000.0, 600.0]);
 }
 
+/// Every way a letter comes in empty gives it the built-in width in the font's units; a stated width and the parameter
+/// stay as they are given.
+#[test]
+fn the_width_of_a_new_glyph_follows_the_units_per_em() {
+    use glyphcraft_engine::model::Param;
+    use glyphcraft_engine::model::plist::{Number, Value as PValue};
+    for (units, letter, han, corner) in
+        [(1000, 600.0, 1000.0, 200.0), (2000, 1200.0, 2000.0, 400.0), (2048, 1229.0, 2048.0, 410.0), (16, 10.0, 16.0, 3.0)]
+    {
+        let font_of = |param: Option<i64>| {
+            let mut s = Session::with_document();
+            s.edit("setup", |font| {
+                font.units_per_em = units;
+                let params = &mut Arc::make_mut(&mut font.info).params;
+                params.0.extend(param.map(|width| Param::new("Default Layer Width", PValue::Number(Number::int(width)))));
+                Ok(())
+            })
+            .unwrap();
+            s
+        };
+        let width = |s: &Session, name: &str| glyph(s, name).layers[0].width;
+        let mut s = font_of(None);
+        run(&mut s, "glyph.addGlyphs", json!({"text": "Bhook uni4E00 acutecomb"}));
+        run(&mut s, "glyph.newGlyph", json!({"name": "bhook"}));
+        run(&mut s, "glyph.newGlyph", json!({"name": "_corner.serif"}));
+        run(&mut s, "glyph.newGlyph", json!({"name": "stated", "width": 250}));
+        let all = ["Bhook", "bhook", "acutecomb", "uni4E00", "_corner.serif", "stated"].map(|name| width(&s, name));
+        assert_eq!(all, [letter, letter, letter, han, corner, 250.0], "{units} units per em");
+        let mut s = font_of(Some(520));
+        run(&mut s, "glyph.addGlyphs", json!({"text": "Bhook"}));
+        assert_eq!(width(&s, "Bhook"), 520.0, "the parameter, {units} units per em");
+    }
+}
+
 #[test]
 fn add_glyphs_existing_names_ask_keep_replace_cancel() {
     let mut s = Fixture::Drawn.session();
