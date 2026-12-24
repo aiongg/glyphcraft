@@ -75,6 +75,9 @@ craft::ui::words! {
         kerns: "glyphcraftEditKern.kerns" = "Pairs that change";
         /// `{letter}` is the letter whose group it is.
         change_group: "glyphcraftEditKern.changeGroup" = "{letter}: change group";
+        /// A press shows all letters of a large group, or only the first ones again.
+        all_letters: "glyphcraftEditKern.allLetters" = "All {count}";
+        fewer: "glyphcraftEditKern.fewer" = "Fewer";
         type_letters: "glyphcraftEditKern.typeLetters" = "Add letters";
         loose: "glyphcraftEditKern.loose" = "No group";
         add: "glyphcraftEditKern.add" = "Add {letters}";
@@ -266,6 +269,8 @@ pub struct Kern {
     words: Found,
     list: list::List,
     editing: Option<members::Editing>,
+    /// Large groups show all their letters.
+    unfolded: bool,
     reach: Option<Rc<reach::Reach>>,
     page: groups_page::Page,
     /// Replies to act on in the next pass: the groups the engine found, and how many pairs got a first value.
@@ -319,6 +324,8 @@ impl Kern {
 
     /// Goes `by` gaps on in the order one reads, through all lines of all texts.
     fn next(&mut self, by: isize, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        // Also at the last gap, where one stays.
+        self.finish(cx);
         let laid = Rc::clone(&canvas.laid);
         let mut all: Vec<(usize, usize)> = Vec::new();
         for (l, line) in laid.lines.iter().enumerate() {

@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::eye::Eye;
 use super::texts::{At, Own, RECORD, Stack, Text, followed};
-use crate::places::testing::{chord, font, go, kept, key, sides};
+use crate::places::testing::{chord, font, found, go, kept, key, sides, window};
 use crate::testing::TestApp;
 
 fn items(text: &str) -> Vec<Item> {
@@ -216,6 +216,14 @@ fn a_weight_of_the_row_goes_to_the_text_one_works_in() {
     key(&mut t, "3", json!({}));
     t.frames(4);
     assert!(saved(&mut t, "weight").contains("Bold"));
+}
+
+/// The first text of a font may lack the letter Edit is opened at.
+#[test]
+fn edit_opens_at_the_letter_asked_for() {
+    let mut t = window();
+    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "H"}));
+    assert!(found(&mut t, "Left of H").is_some());
 }
 
 #[test]
