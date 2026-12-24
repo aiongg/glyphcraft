@@ -62,14 +62,14 @@ use self::stem::Stems;
 use self::steps::Proposal;
 use self::styles::ADDED;
 use super::edit::space::links::Links;
-use super::kit;
+use super::kit::{self, panel};
 use super::properties::{Of, Properties, Thing};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
 use super::shared::pan::{Move, Pan, Sizes};
 use super::shared::words::{Words, typed};
 use super::tokens::{gap, size};
-use super::{Parts, Place, PlaceCx, PlaceDef, Press, inset};
+use super::{Parts, Place, PlaceCx, PlaceDef, Press};
 
 craft::ui::words! {
     /// The words of Weights.
@@ -372,12 +372,12 @@ impl Weights {
         }
     }
 
-    /// Under Properties of a style: its place by the thickness of a stem.
+    /// The last section of Properties of a style: its place by the thickness of a stem.
     fn place_by_stem(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<WeightsWords>();
         let family = self.family(cx);
         if let Some(style) = family.styles.iter().find(|style| style.instance == Some(self.lists.style)) {
-            inset(ui, gap::L, |ui| self.stem_controls(ui, cx, &family, style, &words));
+            panel::flow(ui, "masters.stem", |ui| self.stem_controls(ui, cx, &family, style, &words));
         }
     }
 }

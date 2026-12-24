@@ -31,6 +31,7 @@ use std::rc::Rc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Key, Response, Ui};
+use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use self::colors::Colors;
@@ -41,6 +42,7 @@ use self::set::Shapers;
 use self::styles::Styles;
 use super::shared::mine::Texts;
 use super::shared::pan::{self, Move};
+use super::shared::weights::Weight;
 use super::shared::words::{Drawn, Words};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
 
@@ -67,6 +69,8 @@ craft::ui::words! {
         capitals: "glyphcraftProof.capitals" = "Capitals and figures";
         letters: "glyphcraftProof.letters" = "Glyphs in words";
         own: "glyphcraftProof.own" = "My texts";
+        /// Among My texts: one that is not written yet.
+        new_text: "glyphcraftProof.newText" = "New Text";
         file: "glyphcraftProof.file" = "From File…";
         language: "glyphcraftProof.language" = "Language";
         /// Before the word lists, in the place of the language while the text is Glyphs in words.
@@ -117,7 +121,7 @@ craft::ui::words! {
         no_blend: "glyphcraftProof.noBlend" = "Drawings don’t blend: {letters}";
         no_drawing: "glyphcraftProof.noDrawing" = "No drawing: {letters}";
         cut: "glyphcraftProof.cut" = "Text too long: only the beginning is printed";
-        /// `{what}` lists the settings of the page that the Print dialog has no counterpart for.
+        /// `{what}` are the characters that neither the font nor the one the print has for names has.
         not_printed: "glyphcraftProof.notPrinted" = "Not in print: {what}";
     }
 }
@@ -162,7 +166,8 @@ const COLUMNS: std::ops::RangeInclusive<usize> = 1..=6;
 const MAX_SWITCHED: usize = 200;
 /// How many passes a wish for the keyboard lasts when its field does not show.
 const WISH: u8 = 6;
-/// The name one's own text is kept under, and those of all texts of the place that a computer may keep.
+/// The name one's own text is kept under, and those of all texts a computer or a font may keep. The others were typed on
+/// pages that had a text each; they show under My texts too, where they are kept.
 const OWN: &str = "own";
 const KEPT: [&str; 5] = [OWN, "story", "languages", "capitals", "sizes"];
 
@@ -201,6 +206,8 @@ pub struct Proof {
     before: Wording,
     /// The language of the sample text; `None` for the usual one of the font's main script.
     language: Option<&'static str>,
+    /// Which of My texts shows, by its name in [`KEPT`]; `None` until one chose.
+    mine: Option<&'static str>,
     /// The texts one typed on this computer, and the ones the font keeps.
     own: BTreeMap<String, String>,
     kept: Texts,
@@ -242,6 +249,7 @@ impl Default for Proof {
             wording: Wording::default(),
             before: Wording::default(),
             language: None,
+            mine: None,
             own: BTreeMap::new(),
             kept: Texts::new("proof.texts", texts::MAX_TEXT),
             words: Words::default(),
@@ -275,13 +283,42 @@ impl Proof {
         if self.wording != Wording::Own {
             return self.sample(cx, self.wording);
         }
-        if let Some(kept) = self.kept.get(&cx.view.doc.font, OWN) {
-            return kept;
-        }
-        match self.own.get(OWN) {
-            Some(own) => own.clone(),
+        let key = self.mine(&cx.view.doc.font);
+        match self.typed(&cx.view.doc.font, key) {
+            Some(typed) => typed,
             None => self.sample(cx, self.before),
         }
+    }
+
+    /// The text kept as `key`: the font's before the computer's.
+    fn typed(&mut self, font: &Font, key: &str) -> Option<String> {
+        self.kept.get(font, key).or_else(|| self.own.get(key).cloned())
+    }
+
+    /// Which of My texts shows: the one that was chosen while it is there, else the first one with words in it.
+    fn mine(&mut self, font: &Font) -> &'static str {
+        if let Some(key) = self.mine
+            && (key == OWN || self.typed(font, key).is_some())
+        {
+            return key;
+        }
+        let written = |key: &&'static str| self.typed(font, key).is_some_and(|text| !text.trim().is_empty());
+        KEPT.into_iter().find(written).unwrap_or(OWN)
+    }
+
+    /// My texts with their names, each once: [`OWN`], also before it is written, the one that shows, and all others with words
+    /// in them.
+    fn all_mine(&mut self, font: &Font) -> Vec<(&'static str, String)> {
+        let now = self.mine(font);
+        let mut all: Vec<(&'static str, String)> = Vec::new();
+        for key in KEPT {
+            let text = self.typed(font, key).unwrap_or_default();
+            let new = !text.trim().is_empty() && all.iter().all(|(_, other)| *other != text);
+            if new || key == OWN || key == now {
+                all.push((key, text));
+            }
+        }
+        all
     }
 
     /// The sample texts, for what is drawn of the font now.
@@ -330,53 +367,41 @@ impl Proof {
         self.mark = None;
     }
 
-    /// Opens the Print dialog with this page in the held style, or with `file` asks where to save it as a PDF file.
+    /// Opens the Print dialog with the page that shows, or with `file` asks where to save it as a PDF file.
     fn print(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, file: bool) {
         let words = Env::of(ui).words::<ProofWords>();
         let color = self.colors.some(&cx.view.doc.font) && !self.colors.black;
-        let (mut params, whole) = if self.page == Page::Glyphs {
-            (json!({ "layout": "fontChart" }), true)
-        } else {
-            let (runs, whole) = self.runs(cx);
-            if runs.is_empty() {
-                cx.say(words.nothing.as_str());
-                return;
-            }
-            (json!({ "layout": "sampleText", "runs": runs }), whole)
+        let Some(page) = self.printed(&cx.view, &words) else {
+            cx.say(words.nothing.as_str());
+            return;
         };
+        let mut params = json!({
+            "layout": "placed",
+            "placed": page.placed,
+            "paper": self.format.id(),
+            "landscape": false,
+            "color": color,
+        });
         if let Some(params) = params.as_object_mut() {
-            params.insert("paper".into(), json!(self.format.id()));
-            params.insert("color".into(), json!(color));
             if file {
                 params.insert("saveAs".into(), json!(true));
             }
-            if let Some(weight) = cx.view.weight() {
-                // A weight nobody drew is one of the font's instances.
-                match &weight.drawn {
-                    Some(master) => params.insert("master".into(), json!(master)),
-                    None => params.insert("instance".into(), json!(weight.name)),
-                };
+            // The style the other layouts of the dialog begin with. A weight nobody drew may be one of the font's instances.
+            let font = &cx.view.doc.font;
+            match cx.view.weight() {
+                Some(Weight { drawn: Some(master), .. }) => _ = params.insert("master".into(), json!(master)),
+                Some(Weight { name, .. }) if font.instances.iter().any(|i| i.kind.is_none() && i.name == *name) => {
+                    params.insert("instance".into(), json!(name));
+                }
+                _ => {}
             }
         }
-        let left_out = self.not_printed(&words);
-        if !whole {
+        if !page.whole {
             cx.say(words.cut.as_str());
-        } else if !left_out.is_empty() {
-            cx.say(words.not_printed.as_str().replace("{what}", &left_out.join(", ")));
+        } else if !page.missing.is_empty() {
+            cx.say(words.not_printed.as_str().replace("{what}", &page.missing));
         }
         cx.fire(CommandRef::with_params(crate::dialogs::print::ID, params));
-    }
-
-    /// The settings of the page that the pages of the Print dialog do not follow.
-    fn not_printed<'w>(&self, words: &'w ProofWords) -> Vec<&'w str> {
-        let columns = self.page == Page::Kerning || (self.page.has_columns() && self.columns > 1);
-        let all = [
-            (self.page == Page::Styles, words.all_styles.as_str()),
-            (self.page != Page::Glyphs, words.lead.as_str()),
-            (columns, words.columns.as_str()),
-            (self.paper != Paper::White, words.paper.as_str()),
-        ];
-        all.into_iter().filter(|(left_out, _)| *left_out).map(|(_, name)| name).collect()
     }
 }
 
@@ -436,6 +461,7 @@ impl Place for Proof {
             "page": self.page.id(),
             "text": self.wording.id(),
             "language": self.language,
+            "mine": self.mine,
             "zoom": self.zoom,
             "points": self.points,
             "lead": self.lead,
@@ -458,6 +484,7 @@ impl Place for Proof {
         self.paper = Paper::ALL.into_iter().find(|paper| named("paper", paper.id())).unwrap_or(self.paper);
         self.to = To::ALL.into_iter().find(|to| named("leadsTo", to.id())).unwrap_or(self.to);
         self.language = texts::TONGUES.iter().map(|tongue| tongue.id).find(|id| named("language", id)).or(self.language);
+        self.mine = KEPT.into_iter().find(|key| named("mine", key)).or(self.mine);
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.choose(list);
         }

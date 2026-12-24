@@ -14,7 +14,7 @@ use super::{Act, GroupWords, Page};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, IconButton, MenuRow, Row, RowTurn, Section, Segment, Strip, StripPick};
 use crate::places::kit::{self, Icon, icon};
-use crate::places::properties::p28_groups::{Both, Group, LEAD, Pick, others, picture};
+use crate::places::properties::p28_groups::{Both, Group, LEAD, Pick, draw_others, others, picture};
 use crate::places::shared::line::Side;
 use crate::places::tokens::{Look, part, size};
 
@@ -27,14 +27,14 @@ const OFFERED: usize = 24;
 /// Most glyphs a search for one looks at.
 const SOUGHT: usize = 400;
 
-/// The rows of the menu of a group.
-fn menu(words: &GroupWords, several: bool) -> [MenuRow; 8] {
+/// The rows of the menu of a group while `chosen` of them are chosen.
+fn menu(words: &GroupWords, chosen: usize) -> [MenuRow; 8] {
     [
-        MenuRow::new("rename", words.rename.as_str()).off(several),
+        MenuRow::new("rename", words.rename.as_str()).off(chosen > 1),
         MenuRow::new("grid", words.show_in_grid.as_str()).icon(Icon::Grid),
         MenuRow::new("line", words.add_line.as_str()).icon(Icon::LineAdd),
         MenuRow::Line,
-        MenuRow::new("join", words.join.as_str()).icon(Icon::Join).off(!several),
+        MenuRow::new("join", words.join.as_str()).icon(Icon::Join).off(chosen != 2),
         MenuRow::new("other", words.other_side.as_str()),
         MenuRow::Line,
         MenuRow::new("delete", words.delete.as_str()).icon(Icon::Trash),
@@ -144,7 +144,8 @@ impl Page {
                         }
                     };
                     let (name, many) = (others(&view, group), group.members.len().to_string());
-                    Row::new(("group", &group.name), &name).paint(LEAD, &paint).quiet(&many).on(on).show(ui)
+                    let drawn = |ui: &Ui, room: Rect| draw_others(ui, &view, ink, group, room);
+                    Row::new(("group", &group.name), &name).paint(LEAD, &paint).drawn(&drawn).quiet(&many).on(on).show(ui)
                 }
                 None => {
                     let paint = |ui: &Ui, rect: Rect| icon::paint(ui.painter(), rect, Icon::Empty, size::icon(), Look::of(ui).icon);
@@ -163,7 +164,7 @@ impl Page {
                 self.choose(Some(group.name.clone()));
                 self.reveal = false;
             }
-            let rows = menu(words, self.chosen.len() > 1);
+            let rows = menu(words, self.chosen.len());
             if let Some(row) = panel::context_menu(ui, &response, words.group_menu.as_str(), &rows) {
                 act = picked(row);
             }
@@ -229,7 +230,7 @@ impl Page {
         let begins = IconButton::new(Icon::Plus, words.new_group.as_str()).show(ui, square(left));
         self.begin(ui, &begins, all, cx, words);
         let shapes = IconButton::new(Icon::Similar, words.from_shapes.as_str()).show(ui, square(left + side)).clicked();
-        let joins = IconButton::new(Icon::Join, words.join.as_str()).off(self.chosen.len() < 2).show(ui, square(right - side)).clicked();
+        let joins = IconButton::new(Icon::Join, words.join.as_str()).off(self.chosen.len() != 2).show(ui, square(right - side)).clicked();
         let deletes = IconButton::new(Icon::Trash, words.delete.as_str()).off(self.chosen.is_empty()).show(ui, square(right)).clicked();
         let act = shapes.then_some(Act::Shapes).or(joins.then_some(Act::Join));
         act.or(deletes.then_some(Act::Delete))

@@ -1,6 +1,6 @@
 //! The panel Scripts (card B3): the scripts of the scripts folder, the text of the one that is chosen, a line that runs one
-//! command, and the log. A script is a macro file; its text, its run and recording are the Macro Panel's
-//! (`shell::macro_editor`).
+//! command, and what the scripts and that line did. A script is a macro file; its text, its run and recording are the
+//! Macro Panel's (`shell::macro_editor`).
 
 use std::collections::BTreeMap;
 
@@ -8,12 +8,15 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Align, FontFamily, FontId, Key, Layout, Rect, Role, ScrollArea, Sense, Shape, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_engine::extensions::MacroEntry;
+use glyphcraft_engine::log::{LogEntry, LogKind};
 use glyphcraft_engine::macros::Macro;
 use serde_json::{Value, json};
 
 use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
+use crate::app::menus_dynamic::runs_macro;
 use crate::app::models::console::ConsoleModel;
+use crate::app::notices::notice;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::command_console::{ConsoleWords, editor_field, input_line};
 use crate::panels::font_info::code_editor::paint_numbers;
@@ -49,6 +52,9 @@ craft::ui::words! {
         untitled: "glyphcraftScripts.untitled" = "Untitled Script";
         unsaved: "glyphcraftScripts.unsaved" = "Not saved";
         none: "glyphcraftScripts.none" = "No scripts";
+        /// What a script did, after its name.
+        changed: template "glyphcraftScripts.changed" = "{script}: changed";
+        same: template "glyphcraftScripts.same" = "{script}: nothing changed";
     }
 }
 
@@ -68,10 +74,10 @@ const RUN: &str = "run";
 const LISTED: usize = 8;
 const LINES: std::ops::RangeInclusive<usize> = 3..=14;
 const LOGGED: std::ops::RangeInclusive<usize> = 1..=8;
-/// The height of a line of the log.
+/// The height of a line of the log, how many lines are kept, and how much of one is drawn.
 const LINE: f32 = 20.0;
-/// What of the editor's frame stands outside of the panel.
-const EDGE: f32 = 2.0;
+const KEPT: usize = 500;
+const DRAWN: usize = 400;
 
 /// What the panel keeps from pass to pass.
 #[derive(Default)]
@@ -91,7 +97,9 @@ pub struct State {
     recording: bool,
     unsaved: bool,
     steps: bool,
-    log: bool,
+    /// What the scripts did, oldest first, and the state of the window's log it was read from.
+    log: Vec<String>,
+    read: Option<(u64, u64)>,
     /// The lines the last selection in the text touches.
     lines: Option<(usize, usize)>,
 }
@@ -116,14 +124,13 @@ fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {
         MenuRow::new(OPEN, words.open.as_str()),
         MenuRow::Line,
         MenuRow::new(RUN_LINES, words.run_lines.as_str()).off(state.lines.is_none()),
-        MenuRow::new(CLEAR, words.clear.as_str()).off(!state.log),
-        MenuRow::new(COPY, words.copy.as_str()).off(!state.log),
+        MenuRow::new(CLEAR, words.clear.as_str()).off(state.log.is_empty()),
+        MenuRow::new(COPY, words.copy.as_str()).off(state.log.is_empty()),
     ]
 }
 
 fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
     let state = &mut edit.panels.scripts;
-    let console = |params: Value| CommandRef::with_params("window.macroPanel", params);
     match id {
         RECORD => cx.edit(CommandRef::with_params("macroPanel.record", json!({ "on": !state.recording }))),
         FOLDER => cx.fire(CommandRef::new("script.openScriptsFolder")),
@@ -145,8 +152,12 @@ fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
                 cx.edit(CommandRef::with_params("macroPanel.runSelection", json!({ "first": first, "last": last })));
             }
         }
-        CLEAR => cx.edit(console(json!({ "clear": true }))),
-        COPY => cx.edit(console(json!({ "copy": true }))),
+        CLEAR => cx.edit(CommandRef::with_params("window.macroPanel", json!({ "clear": true }))),
+        COPY => {
+            if let Some(ctx) = &cx.old_window().window {
+                ctx.copy_text(state.log.join("\n"));
+            }
+        }
         _ => {}
     }
 }
@@ -198,6 +209,19 @@ impl State {
                 Ok(())
             }
         }
+    }
+
+    /// Reads the log again once something ran or it was cleared.
+    fn read_log(&mut self, app: &GlyphCraftApp, words: &ScriptWords) {
+        let (log, console) = (&app.session.extensions().log, &app.view.commands.console);
+        let now = (log.next_seq(), console.shown_from);
+        if self.read == Some(now) {
+            return;
+        }
+        self.read = Some(now);
+        self.log = log.from_seq(console.shown_from).filter_map(|entry| did(entry, console.typed.contains(&entry.seq), words)).collect();
+        let over = self.log.len().saturating_sub(KEPT);
+        self.log.drain(..over);
     }
 
     /// Empties the editor, which is then on no script.
@@ -252,6 +276,24 @@ impl State {
     }
 }
 
+/// What an entry of the window's log says here: that a script ran, a line a script wrote, or a command that was `typed` in
+/// this panel, with its answer. `None` for the commands of the window.
+fn did(entry: &LogEntry, typed: bool, words: &ScriptWords) -> Option<String> {
+    let LogKind::Command { command, result, error, .. } = &entry.kind else { return Some(entry.to_line()) };
+    if !runs_macro(command) {
+        return typed.then(|| entry.to_line());
+    }
+    if let Some(error) = error {
+        return Some(error.replace(['\n', '\r'], " "));
+    }
+    let reply = result.as_ref()?;
+    notice(command, reply).or_else(|| {
+        let title = reply.get("title").and_then(Value::as_str)?;
+        let said = if reply.get("changed").and_then(Value::as_bool) == Some(false) { &words.same } else { &words.changed };
+        Some(said.fill(&[("script", title)]))
+    })
+}
+
 /// Whether the folder has the script at `path`.
 fn lists(app: &GlyphCraftApp, path: &str) -> bool {
     app.session.extensions().macros.iter().any(|entry| entry.path == path)
@@ -276,12 +318,12 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         cx.say(why);
     }
     let app = cx.old_window();
+    state.read_log(app, &words);
     let model: &ConsoleModel = &app.models.console;
     let text = &app.view.commands.console.editor;
     state.recording = model.recording;
     state.unsaved = *text != state.saved;
     state.steps = !text.trim().is_empty();
-    state.log = !model.lines.is_empty();
 
     let mut sent = Vec::new();
     let mut lines = None;
@@ -295,7 +337,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
             input_line(ui, &console, model, &mut sent);
             ui.add_space(part::M);
         });
-        log(ui, &console, &model.lines);
+        log(ui, &state.log);
         act
     };
     let (act, pressed) = body_and_foot(ui, "edit.scripts", body, |ui| below(ui, &words, state, &mut name));
@@ -379,21 +421,24 @@ fn code(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, on: &str, sent:
     let all = ui.available_rect_before_wrap();
     let end = all.left() + part::SIDE + wide;
     let ground = ui.painter().add(Shape::Noop);
-    let room = Rect::from_min_max(pos2(end + part::XS, all.top()), pos2(all.right() + EDGE, all.bottom()));
+    let room = Rect::from_min_max(pos2(end + part::XS, all.top() + part::M), pos2(all.right() - part::SIDE, all.bottom()));
     let mut child = ui.new_child(UiBuilder::new().max_rect(room).layout(Layout::top_down(Align::Min)));
     // Each script has a field of its own, so that undoing in it never brings back the text of another.
     let rows = count.clamp(*LINES.start(), *LINES.end());
     let (field, lines) = child.push_id(("script", on), |ui| editor_field(ui, words, model, rows, sent)).inner;
     paint_numbers(ui, &field, end, &face, look.quiet);
-    let rect = Rect::from_min_max(all.min, pos2(all.right(), field.rect.bottom()));
+    let rect = Rect::from_min_max(all.min, pos2(all.right(), field.rect.bottom() + part::M));
     ui.painter().set(ground, Shape::rect_filled(rect, 0.0, look.paper));
     ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
     ui.allocate_space(rect.size());
     lines
 }
 
-/// The log: a line for each command that ran, the newest in view.
-fn log(ui: &mut Ui, words: &ConsoleWords, lines: &[String]) {
+/// What the scripts did, a line each, the newest in view. Nothing before one ran.
+fn log(ui: &mut Ui, lines: &[String]) {
+    if lines.is_empty() {
+        return;
+    }
     let look = Look::of(ui);
     let tall = size::line(LINE);
     let shown = lines.len().clamp(*LOGGED.start(), *LOGGED.end());
@@ -401,10 +446,6 @@ fn log(ui: &mut Ui, words: &ConsoleWords, lines: &[String]) {
     ui.painter().rect_filled(rect, 0.0, look.paper);
     ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
     let inside = rect.shrink2(vec2(part::SIDE, part::M));
-    if lines.is_empty() {
-        lay_line(ui, inside.left_center(), words.empty.as_str(), font(part::TEXT), look.quiet, inside.width());
-        return;
-    }
     let face = mono();
     kit::part(ui, inside, "scripts.log", Layout::top_down(Align::Min), |ui| {
         bare_scroll(ui);
@@ -413,9 +454,9 @@ fn log(ui: &mut Ui, words: &ConsoleWords, lines: &[String]) {
             for (nth, line) in lines.iter().enumerate().skip(seen.start).take(seen.len()) {
                 let rect = ui.allocate_space(vec2(ui.available_width(), tall)).1;
                 let response = ui.interact(rect, ui.scope_id().with(nth), Sense::hover());
-                response.widget_info(|| WidgetInfo::labeled(Role::Label, true, line));
-                lay_line(ui, rect.left_center(), line, face.clone(), look.quiet, rect.width());
-                let _ = response.on_hover_text(line);
+                let line: String = line.chars().take(DRAWN).collect();
+                response.widget_info(|| WidgetInfo::labeled(Role::Label, true, line.as_str()));
+                lay_line(ui, rect.left_center(), &line, face.clone(), look.quiet, rect.width());
             }
         });
     });
@@ -463,7 +504,7 @@ mod tests {
 
     use serde_json::json;
 
-    use crate::places::testing::{element, enter, go, press, started};
+    use crate::places::testing::{element, enter, found, go, press, started};
     use crate::testing::TestApp;
 
     const WIDE: &str = r#"spacing.setWidth {"glyphs":["n"],"value":710}"#;
@@ -522,6 +563,24 @@ mod tests {
         write(&mut t, &WIDE.replace("710", "640"));
         press(&mut t, "Run Script");
         assert_eq!(width(&t), 640.0);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// Under the text stands what a script did and what a typed command answered, but nothing of what the window ran.
+    #[test]
+    fn the_log_has_what_scripts_and_typed_commands_did() {
+        let (mut t, folder) = panel("log");
+        assert!(found(&mut t, "script.saveActionSet").is_none());
+        press(&mut t, "Qa Wide");
+        press(&mut t, "Run Script");
+        assert!(found(&mut t, "Qa Wide: ").is_some());
+        t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["o"], "value": 505}}));
+        t.frames(3);
+        assert!(found(&mut t, "spacing.setWidth").is_none());
+        let line = r#"spacing.setWidth {"glyphs":["o"],"value":515}"#;
+        t.ok("engine.execute", json!({"command": "window.macroPanel", "params": {"line": line}}));
+        t.frames(3);
+        assert!(found(&mut t, line).is_some());
         let _ = std::fs::remove_dir_all(folder);
     }
 

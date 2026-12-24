@@ -10,6 +10,7 @@ use egui::{Color32, Painter, Pos2, pos2};
 
 use super::ink::Ink;
 use super::store::{Drawn, View};
+use super::weights::Weight;
 
 /// A letter in a line.
 pub struct Placed {
@@ -44,6 +45,19 @@ impl Line {
             let x = line.width + kern;
             line.width = x + letter.width;
             line.letters.push(Placed { name: name.into(), letter, x, kern });
+        }
+        line
+    }
+
+    /// `names` set at a place that need not stand in the row of weights.
+    pub fn at(view: &View, weight: &Weight, names: &[Arc<str>]) -> Line {
+        let mut line = Line { letters: Vec::with_capacity(names.len()), width: 0.0 };
+        for name in names {
+            let kern = line.letters.last().map_or(0.0, |before| view.kern_at(weight, &before.name, name));
+            let letter = view.letter_at(weight, name);
+            let x = line.width + kern;
+            line.width = x + letter.width;
+            line.letters.push(Placed { name: Arc::clone(name), letter, x, kern });
         }
         line
     }

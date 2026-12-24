@@ -35,7 +35,7 @@ pub use choose::{Choice, List, Segment, Tag, Text, check, check_at, chips, label
 pub use form::{Position, linked, long, long_row, one, pair, position, row, three};
 pub use frame::{HeadIcon, Kind, Section, banner, body, body_and_foot, flow, foot, tabs, what};
 pub use number::{Number, Slider};
-pub use popover::{DialogPress, FindPick, dialog, dialog_foot, find_list, popover, shut};
+pub use popover::{DialogPress, FindPick, dialog, dialog_foot, find_list, open, popover, shut};
 pub use press::{Button, IconButton, MenuRow, buttons, context_menu, menu};
 pub use rows::{Edge, LayerRow, LayerTurn, Row, RowTurn, Strip, StripPick, drop_zone, empty, list, long_list, over_list};
 
@@ -113,13 +113,16 @@ fn tip(ui: &Ui, response: Response, name: &str, key: &str) -> Response {
     }
 }
 
+/// The edge of a field that has the keyboard. What stands in a field keeps clear of it.
+const HELD_EDGE: f32 = 2.0;
+
 /// The ground and the edge of a field in `rect`: the edge is the accent while the field has the keyboard, red while what is
 /// in it is wrong.
 fn field_frame(ui: &Ui, rect: egui::Rect, (hovered, held, bad, off): (bool, bool, bool, bool)) {
     let look = Look::of(ui);
     let (wide, colour) = match (bad, held, hovered && !off) {
         (true, ..) => (1.0, look.bad),
-        (_, true, _) => (2.0, look.hold),
+        (_, true, _) => (HELD_EDGE, look.hold),
         (.., true) => (1.0, look.track),
         _ => (1.0, look.edge),
     };

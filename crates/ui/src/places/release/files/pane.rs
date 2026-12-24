@@ -7,15 +7,19 @@ use craft::ui::runtime::env::Env;
 use egui::{Align, Layout, Rect, Ui, pos2, vec2};
 use serde_json::json;
 
-use super::{FOLDERS, Files, FilesWords, REMOVED, varies};
+use super::{FOLDERS, Files, FilesWords, REMOVED, label, varies};
 use crate::places::kit::panel::{self, Button, HeadIcon, IconButton, MenuRow, Row, RowTurn, Section, Text};
 use crate::places::kit::{self, Icon};
-use crate::places::tokens::part;
+use crate::places::release::{Errors, parts};
+use crate::places::shared::line::Line;
+use crate::places::tokens::{Look, part};
 use crate::places::weights::family;
 use crate::places::{PlaceCx, edit};
 
 /// The rows of styles that show without scrolling in the list.
 const ROWS: f32 = 24.0;
+/// The size of the name of a style in its own letters.
+const STYLE_NAME: f32 = 15.0;
 
 /// What was pressed in the bottom row.
 enum Foot {
@@ -25,7 +29,7 @@ enum Foot {
 
 impl Files {
     /// Draws the panel, called `title`. `errors`: how many there are in the font and its files.
-    pub fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, title: &str, errors: usize) {
+    pub fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, title: &str, errors: Errors) {
         let words = Env::of(ui).words::<FilesWords>();
         let rows = [
             MenuRow::new("profiles", words.profiles.as_str()),
@@ -42,10 +46,8 @@ impl Files {
             Some("compare") => cx.fire(edit::panels::compare::command()),
             _ => {}
         }
-        if errors > 0 {
-            errors_bar(ui, cx, errors, &words);
-        }
-        let count = self.plan.last().map_or(0, |plan| plan.files.len());
+        errors_bar(ui, cx, errors, &words);
+        let count = self.plan.last().map_or(0, |plan| plan.written().count());
         let main = match count {
             _ if !FOLDERS => words.export_dialog.as_str().to_string(),
             0 => words.export_none.as_str().to_string(),
@@ -104,21 +106,41 @@ impl Files {
         });
     }
 
-    /// Every style with the check that makes it files, and the row of the variable font.
-    fn styles_section(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords) {
+    /// Every style in its own letters with the check that makes it files, and the row of the variable font. One whose files
+    /// something stops has the sign of an error, which says what.
+    fn styles_section(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords) {
         let doc = Rc::clone(&cx.view.doc);
         let styles: Vec<_> = doc.font.instances.iter().enumerate().filter(|(_, style)| style.kind.is_none()).collect();
         let now = self.formats;
         let single = containers(&[(now.print, "OTF"), (now.computers, "TTF"), (now.web, "WOFF2")]);
         let whole = containers(&[(now.whole, "TTF"), (now.web_whole, "WOFF2")]);
         let count = styles.len() + usize::from(varies(cx) && !whole.is_empty());
+        let family = self.family.of(&doc);
+        let plan = self.plan.last();
         let exported = styles.iter().filter(|(_, style)| style.exports).count();
         let section = Section::new("export.styles", words.styles.as_str()).count(exported).empty(count == 0);
         section.show(ui, cx, |ui, cx| {
             let (mut turned, mut settings) = (None, false);
             panel::long_list(ui, "export.styles", ROWS * part::row(), count, |ui, nth| {
+                let bad = Look::of(ui).bad;
+                let stops = |style: &str| plan.and_then(|plan| plan.stops(style)).map(|why| why.says(&doc, words));
                 if let Some((index, style)) = styles.get(nth) {
-                    let row = Row::new(("style", *index), family::name_of(style)).check(Some(style.exports)).quiet(&single);
+                    let name = family::name_of(style);
+                    let own = |of: &family::Style| Some(Line::at(&cx.view, &of.weight, &parts::own_letters(&doc, name)?));
+                    let line = family.styles.iter().find(|of| of.instance == Some(*index)).and_then(own);
+                    let write = |ui: &Ui, room: Rect| {
+                        if let Some(line) = &line {
+                            parts::set(ui, cx, line, room, STYLE_NAME, Look::of(ui).text);
+                        }
+                    };
+                    let why = if style.exports { stops(&label(*index, style)) } else { None };
+                    let mut row = Row::new(("style", *index), name).check(Some(style.exports)).quiet(&single);
+                    if line.is_some() {
+                        row = row.drawn(&write);
+                    }
+                    if let Some(why) = &why {
+                        row = row.sign(Icon::Fault, bad, why);
+                    }
                     match row.show(ui).1 {
                         Some(RowTurn::Check(on)) => turned = Some((*index, on)),
                         Some(RowTurn::Press(_) | RowTurn::Open) => turned = Some((*index, !style.exports)),
@@ -130,7 +152,11 @@ impl Files {
                 let room = part::BOX + part::M - part::S;
                 let gear = HeadIcon::new("settings", Icon::Gear, words.variable_settings.as_str());
                 let bare = |_: &Ui, _: Rect| {};
-                let row = Row::new("variable", words.variable.as_str()).paint(room, &bare).quiet(&whole).icons(vec![gear]);
+                let why = stops("");
+                let mut row = Row::new("variable", words.variable.as_str()).paint(room, &bare).quiet(&whole).icons(vec![gear]);
+                if let Some(why) = &why {
+                    row = row.sign(Icon::Fault, bad, why);
+                }
                 settings |= matches!(row.show(ui).1, Some(RowTurn::Icon(_)));
             });
             if let Some((index, on)) = turned {
@@ -168,15 +194,29 @@ impl Files {
     }
 }
 
-/// The bar over the sections, with the way to the panel Checks.
-fn errors_bar(ui: &mut Ui, cx: &mut PlaceCx<'_>, errors: usize, words: &FilesWords) {
+/// The bar over the sections, with the way to the panel Checks. It is there before the errors are known, so that nothing
+/// under it moves when they come.
+fn errors_bar(ui: &mut Ui, cx: &mut PlaceCx<'_>, errors: Errors, words: &FilesWords) {
     let top = ui.available_rect_before_wrap();
-    panel::banner(ui, Icon::Fault, &words.errors.fill(&[("n", errors.to_string().as_str())]), Vec::new());
+    let (sign, says) = match errors {
+        Errors::Looking => (Icon::Info, words.checking.as_str().to_string()),
+        Errors::Unknown => (Icon::Info, words.not_checked.as_str().to_string()),
+        Errors::Found { font: 0, files: 0 } => (Icon::Check, words.no_errors.as_str().to_string()),
+        Errors::Found { font, files } => (Icon::Fault, words.errors.fill(&[("n", font.saturating_add(files).to_string().as_str())])),
+    };
+    panel::banner(ui, sign, &says, Vec::new());
+    if sign == Icon::Check || errors == Errors::Looking {
+        return;
+    }
     let button = Button::new(words.show_errors.as_str());
     let wide = button.width(ui);
     let middle = top.top() + part::head() / 2.0;
     let at = Rect::from_min_size(pos2(top.right() - part::S - wide, middle - part::field() / 2.0), vec2(wide, part::field()));
     if button.show(ui, at).clicked() {
+        if let Errors::Found { font, files } = errors {
+            let most = if files > font { "files" } else { "font" };
+            cx.go(edit::DEF.id, json!({ "checks": most }));
+        }
         show_errors(cx);
     }
 }

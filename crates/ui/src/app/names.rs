@@ -20,7 +20,7 @@ pub const NAMES: &[(&str, &str)] = &[
     ("file.listVersions", "Earlier Versions of the File"),
     ("font.info.set", "Font Info"),
     ("kerning.auditExceptions", "Check Kerning Exceptions"),
-    ("layers.addBackupLayer", "Keep Version"),
+    ("layers.addBackupLayer", "New Version"),
     ("layers.setAlternate", "Alternate for Some Weights"),
     ("window.palette", "Side Panels"),
 ];

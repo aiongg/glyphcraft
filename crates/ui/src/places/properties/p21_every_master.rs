@@ -13,7 +13,7 @@ use super::hand::Hand;
 use super::nodes::{self, NodeWords, Nodes, matched, node_of};
 use crate::places::PlaceCx;
 use crate::places::edit::drawing::change_every;
-use crate::places::kit::panel::{HeadIcon, MIXED, Number, Section, banner, check_at, follow, list, pair};
+use crate::places::kit::panel::{HeadIcon, MIXED, Number, Section, banner, check_at, follow, list, pair, salted};
 use crate::places::kit::{self, Icon, number};
 use crate::places::tokens::{Look, font, part};
 
@@ -148,7 +148,7 @@ fn row(ui: &mut Ui, line: &Line, last: bool) -> Option<bool> {
     let rect = ui.allocate_space(vec2(ui.available_width(), part::row())).1;
     let look = Look::of(ui);
     let square = Rect::from_min_size(rect.min, vec2(part::BOX, rect.height()));
-    let turned = ui.push_id(&line.id, |ui| check_at(ui, square, &line.name, Some(line.on), line.at.is_none() || (line.on && last))).inner;
+    let turned = salted(ui, &line.id, |ui| check_at(ui, square, &line.name, Some(line.on), line.at.is_none() || (line.on && last)));
     let [x, y] = line.at.map_or_else(|| [MIXED.to_string(), MIXED.to_string()], |(x, y)| [number(x), number(y)]);
     let end = values(ui, rect, [&x, &y]);
     let left = square.right() + part::M;

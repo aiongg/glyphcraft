@@ -11,6 +11,8 @@
 //! | [`moving`] | which glyphs are selected or dragged, and what putting them into a group does |
 //! | [`delete`], [`join`], [`shapes`] | Delete Group, Join Groups, Groups from Shapes |
 //!
+//! The dialogs show over the place, whatever panel is open ([`Kern::group_dialogs`]).
+//!
 //! A side here is a side of the glyphs, not of a gap. What becomes of the kerning is in [`super::groups`].
 
 pub mod delete;
@@ -71,17 +73,13 @@ craft::ui::words! {
         /// The undo step.
         moved: "glyphcraftKernGroups.moved" = "Move to Group";
         from_shapes: "glyphcraftKernGroups.fromShapes" = "Groups from Shapes…";
-        /// The undo step.
+        /// The dialog and its undo step, as the next two.
         shaped: "glyphcraftKernGroups.shaped" = "Groups from Shapes";
-        /// `{count}` new groups with `{glyphs}` glyphs.
-        shaped_some: "glyphcraftKernGroups.shapedSome" = "New groups: {count}, glyphs: {glyphs}";
-        shaped_none: "glyphcraftKernGroups.shapedNone" = "No new groups";
         join: "glyphcraftKernGroups.join" = "Join Groups…";
-        /// The undo step.
         joined: "glyphcraftKernGroups.joined" = "Join Groups";
         delete: "glyphcraftKernGroups.delete" = "Delete Group…";
-        /// The undo step.
         deleted: "glyphcraftKernGroups.deleted" = "Delete Group";
+        cancel: "glyphcraftKernGroups.cancel" = "Cancel";
         rename: "glyphcraftKernGroups.rename" = "Rename Group";
         show_in_grid: "glyphcraftKernGroups.showInGrid" = "Show in Grid";
         add_line: "glyphcraftKernGroups.addLine" = "Add Line with Group Members";
@@ -99,6 +97,11 @@ craft::ui::words! {
         similar: "glyphcraftKernGroups.similar" = "Similar, in other groups";
         /// Under a glyph of another group. `{group}` is the name of that group.
         in_group: "glyphcraftKernGroups.inGroup" = "Group {group}";
+        /// Over the members with how far each is from the glyph the group goes by.
+        difference_from: "glyphcraftKernGroups.differenceFrom" = "Difference from {glyph}";
+        no_pairs: "glyphcraftKernGroups.noPairs" = "No Pairs";
+        show_exceptions: "glyphcraftKernGroups.showExceptions" = "Show Exceptions";
+        hide_exceptions: "glyphcraftKernGroups.hideExceptions" = "Hide Exceptions";
     }
 }
 
@@ -135,6 +138,16 @@ pub enum Act {
     Delete,
     Shapes,
 }
+
+/// The dialog that is open.
+enum Open {
+    Delete(Box<delete::Deleting>),
+    Join(Box<join::Joining>),
+    Shapes(Box<shapes::Shaping>),
+}
+
+/// The tags of the replies of the engine to the dialogs.
+pub const TAGS: [&str; 3] = [delete::TAG, join::TAG, shapes::TAG];
 
 /// A glyph whose group is to be chosen.
 struct Wanted {
@@ -184,14 +197,15 @@ pub struct Page {
     /// The field of the name wants the keyboard.
     naming: bool,
     near: Option<members::Near>,
+    overlay: overlay::State,
+    pairs: pairs::State,
     /// What the popovers for a glyph to add and for the first glyph of a new group hold: what is searched, and whether
     /// the field had the keyboard.
     adding: (String, bool),
     beginning: (String, bool),
     /// The height the members took under the list.
     low: f32,
-    /// What the engine answered to Groups from Shapes, until the next pass.
-    shapes: Option<Value>,
+    dialog: Option<Open>,
 }
 
 impl Default for Page {
@@ -217,10 +231,12 @@ impl Default for Page {
             sized: SIZE,
             naming: false,
             near: None,
+            overlay: overlay::State::default(),
+            pairs: pairs::State::default(),
             adding: Default::default(),
             beginning: Default::default(),
             low: tab::LOW,
-            shapes: None,
+            dialog: None,
         }
     }
 }
@@ -270,9 +286,6 @@ impl Page {
 
     /// Brings what is chosen in line with the font. Call it first in every pass.
     pub(super) fn settle(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) -> Rc<Both> {
-        if let Some(proposal) = self.shapes.take() {
-            shapes::make(&proposal, cx, &Env::of(ui).words::<GroupWords>());
-        }
         let all = self.groups.all(cx);
         if let Some(wanted) = self.wanted.take() {
             let waits = wanted.after.as_ref().map(|(font, until)| (Arc::ptr_eq(font, &cx.view.doc.font), cx.now() < *until));
@@ -389,15 +402,18 @@ impl Kern {
         self.group.naming = false;
     }
 
-    /// Escape over the large view: a drag ends, else the view closes.
+    /// Escape over the large view: a drag ends, else the view closes. A dialog takes it for itself.
     pub fn leave_large(&mut self, cx: &PlaceCx<'_>) {
-        if self.group.dragged.take().is_none() && self.group.escaped != Some(cx.now()) {
+        if self.group.dialog.is_none() && self.group.dragged.take().is_none() && self.group.escaped != Some(cx.now()) {
             self.close_large();
         }
     }
 
     /// A key while the large view is open, which has them all. `true` when it had use for it.
     pub fn large_key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        if self.group.dialog.is_some() {
+            return true;
+        }
         match press.key {
             Key::Escape => {
                 self.leave_large(cx);
@@ -442,9 +458,33 @@ impl Kern {
                 self.group.side = self.group.side.other();
                 self.group.put(&members, &Pick::New, words.other_side.as_str(), cx);
             }
-            Act::Join => join::ask(self, cx, words),
-            Act::Delete => delete::ask(self, cx, words),
-            Act::Shapes => shapes::ask(self, cx, words),
+            Act::Join => join::ask(self, cx),
+            Act::Delete => delete::ask(self, cx),
+            Act::Shapes => shapes::ask(self, cx),
+        }
+    }
+
+    /// Shows the dialog of the groups that is open. Call it in every pass.
+    pub fn group_dialogs(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let Some(open) = self.group.dialog.take() else { return };
+        let words = Env::of(ui).words::<GroupWords>();
+        self.group.dialog = match open {
+            Open::Delete(deleting) => delete::show(ui, deleting, cx, &words).map(Open::Delete),
+            Open::Join(joining) => join::show(ui, joining, cx, &words).map(Open::Join),
+            Open::Shapes(shaping) => shapes::show(&mut self.group, ui, shaping, cx, &words).map(Open::Shapes),
+        };
+        if self.group.dialog.is_none() {
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// The engine answered what the dialog asked under `tag`, one of [`TAGS`].
+    pub fn group_answer(&mut self, tag: &str, out: &Result<Value, String>, cx: &PlaceCx<'_>) {
+        match &mut self.group.dialog {
+            Some(Open::Delete(deleting)) if tag == delete::TAG => deleting.answered(out),
+            Some(Open::Join(joining)) if tag == join::TAG => joining.answered(out, &cx.view),
+            Some(Open::Shapes(shaping)) if tag == shapes::TAG => shaping.answered(out, &cx.view),
+            _ => {}
         }
     }
 

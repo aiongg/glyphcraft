@@ -25,6 +25,7 @@ craft::ui::words! {
         untitled: "glyphcraftInfoNames.untitled" = "Untitled";
         postscript: "glyphcraftInfoNames.postscript" = "PostScript name";
         language: "glyphcraftInfoNames.language" = "Language";
+        find_language: "glyphcraftInfoNames.findLanguage" = "Find Language";
         every_language: "glyphcraftInfoNames.everyLanguage" = "All languages";
         styles: "glyphcraftInfoNames.styles" = "Styles";
         style: template "glyphcraftInfoNames.style" = "Name of {style}";
@@ -212,9 +213,10 @@ fn family(ui: &mut Ui, cx: &mut PlaceCx<'_>, shown: &mut Shown, fields: &mut Fie
     let all = languages(&doc.font, |name| list.usual_name(name));
     let every = Choice::new(None, words.every_language.as_str());
     let choices: Vec<Choice<Option<String>>> =
-        std::iter::once(every).chain(all.into_iter().map(|(tag, name)| Choice::new(Some(tag.to_string()), name))).collect();
+        std::iter::once(every).chain(all.into_iter().map(|(tag, name)| Choice::new(Some(tag.to_string()), name).note(tag))).collect();
     let name = words.language.as_str();
-    if let Some(picked) = fields.list_row(ui, "language", (name, name), Some(&shown.language), &choices) {
+    let languages = List::new(name, Some(&shown.language), &choices).find(words.find_language.as_str());
+    if let Some(picked) = fields.list_row(ui, "language", name, languages) {
         shown.language = picked;
     }
 }

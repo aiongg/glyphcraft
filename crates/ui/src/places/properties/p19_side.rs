@@ -223,10 +223,11 @@ impl Form {
                 }
                 None => one(ui),
             };
-            (done.turn, done.text) = Number::new(title, Some(here.now)).icon(icon).off(!kind.takes(*side)).show_text(ui, rect);
+            (done.turn, done.text) =
+                Number::new(title, Some(here.now)).key("\u{2190} \u{2192}").icon(icon).off(!kind.takes(*side)).show_text(ui, rect);
             let rect = one(ui);
             let sign = if linked { Icon::Chain } else { Icon::Unchain };
-            done.link = List::new(words.link.as_str(), Some(&now), &choices).icon(sign).off(*kind != Kind::Free).show(ui, rect);
+            done.link = List::new(words.link.as_str(), Some(&now), &choices).key("=").icon(sign).off(*kind != Kind::Free).show(ui, rect);
             done
         });
 
@@ -332,7 +333,7 @@ mod tests {
 
     use serde_json::json;
 
-    use crate::places::testing::{enter, found, go, masters, press, sides, started, steps};
+    use crate::places::testing::{element, enter, found, go, masters, numbers, press, reveal, sides, started, steps, type_into};
     use crate::testing::TestApp;
 
     fn at(glyph: &str) -> TestApp {
@@ -382,8 +383,13 @@ mod tests {
     #[test]
     fn the_height_of_the_line_is_that_of_the_tool() {
         let mut t = at("n");
+        let switch = json!(element(&mut t, "Measure at height"));
+        reveal(&mut t, &switch);
         press(&mut t, "Measure at height");
-        enter(&mut t, "Height", "120");
+        // The options bar has one too, over that of Properties.
+        let field = numbers(&mut t, "Height").pop().unwrap();
+        reveal(&mut t, &json!(field));
+        type_into(&mut t, &field, "120");
         assert!(found(&mut t, "At 120, left of n").is_some());
     }
 }

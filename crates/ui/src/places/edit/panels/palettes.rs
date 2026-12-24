@@ -14,7 +14,7 @@ use super::super::color::{Scheme, popover};
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::canvas::color::swatch;
 use crate::places::PlaceCx;
-use crate::places::kit::panel::{self, Button, Choice, HeadIcon, List, MenuRow, Row, Section, Segment, Turn, follow};
+use crate::places::kit::panel::{self, Button, Choice, HeadIcon, List, MenuRow, Row, RowTurn, Section, Segment, Turn, follow};
 use crate::places::kit::{self, Icon};
 use crate::places::tokens::{Look, font, part};
 
@@ -198,7 +198,8 @@ fn which(ui: &mut Ui, scheme: &Scheme, renaming: &mut Option<(usize, bool)>, wor
         let now = name_of(scheme, *palette, words);
         let out = kit::typed(ui, rect, id, words.rename_palette.as_str(), &now, "", !*held);
         let over = out.escaped || (*held && !out.has_focus) || (out.has_focus && kit::typing_ended(ui.ctx()));
-        *held |= out.has_focus;
+        // The menu one came from takes the keyboard away once more.
+        *held |= out.has_focus && !kit::menu_left(ui.ctx());
         if let Some(name) = out.entered {
             acts.push(Act::Rename(name.trim().to_string()));
         } else if over {
@@ -266,13 +267,17 @@ fn color_row(
         kit::say(ui, rect.left_center(), Align2::LEFT_CENTER, &nth.to_string(), font(part::TEXT), look.quiet);
     };
     let row = Row::new(("palettes.color", nth), &name).quiet(&code).on(on == Some(nth)).paint(number + part::S + part::SWATCH, &paint);
-    if row.show(ui).1.is_some() {
+    let turn = row.show(ui).1;
+    if turn.is_some() {
         acts.push(Act::On(nth));
+    }
+    if turn == Some(RowTurn::Open) {
+        *open = Some(nth);
     }
     let at = place.get();
     let at = Rect::from_min_max(pos2(at.right() - part::SWATCH, at.top()), at.max);
     let shade = swatch::shade(color);
-    let button = ui.push_id(("palettes.swatch", nth), |ui| panel::swatch(ui, at, words.edit_color.as_str(), shade, false)).inner;
+    let button = panel::salted(ui, ("palettes.swatch", nth), |ui| panel::swatch(ui, at, words.edit_color.as_str(), shade, false));
     if button.clicked() {
         acts.push(Act::On(nth));
         *open = (*open != Some(nth)).then_some(nth);

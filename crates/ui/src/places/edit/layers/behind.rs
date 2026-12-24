@@ -22,7 +22,7 @@ use crate::places::tokens::Look;
 use crate::shell::reference_font::Reference;
 
 /// Most things listed behind, outlines kept, font files read, and other fonts offered.
-const ENTRIES: usize = 32;
+const ENTRIES: usize = 16;
 const KEPT: usize = 256;
 const FILES: usize = 8;
 pub(super) const FONTS: usize = 8;
@@ -106,6 +106,11 @@ impl Thing {
     /// `drawn` as a line where the held glyph stands.
     pub(super) fn line(drawn: Rc<Drawn>, line: Stroke) -> Thing {
         Thing { drawn, by: 0.0, ratio: 1.0, fill: None, line: Some(line) }
+    }
+
+    /// `drawn` as a shape in `color` where the held glyph stands.
+    pub(super) fn filled(drawn: Rc<Drawn>, color: Color32) -> Thing {
+        Thing { drawn, by: 0.0, ratio: 1.0, fill: Some(color), line: None }
     }
 }
 

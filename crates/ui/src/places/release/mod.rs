@@ -33,6 +33,17 @@ craft::ui::words! {
     }
 }
 
+/// What the bar over the panel says of errors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Errors {
+    /// They are being looked for.
+    Looking,
+    /// Nobody looked: a large font, or one that cannot be checked.
+    Unknown,
+    /// So many in the panel Checks, for the font and for its files.
+    Found { font: usize, files: usize },
+}
+
 /// The least width of the panel.
 const WIDTH: f32 = 360.0;
 
@@ -49,30 +60,37 @@ pub struct Release {
     files: files::Files,
     /// The checks of the font and its files.
     checks: Checks,
-    /// How many faults the checks found last, in which font. It stays while they run again.
-    faults: Option<(u64, usize)>,
+    /// What the checks found last, in which font. It stays while they run again.
+    found: Option<(u64, Errors)>,
 }
 
 impl Release {
-    /// Starts afresh when another font came.
+    /// Starts afresh when another font came, and follows the one there is when it is saved.
     fn enter(&mut self, cx: &mut PlaceCx<'_>) {
         let id = cx.view.doc.id;
         if self.doc != Some(id) {
             self.doc = Some(id);
             self.files.enter(cx);
+        } else {
+            self.files.follow(cx);
         }
     }
 
-    /// How many errors there are: what the checks found, and at least what stops the files.
-    fn errors(&mut self, cx: &PlaceCx<'_>) -> usize {
+    /// How many errors there are: the number of the panel Checks, or what stops the files where that finds none.
+    fn errors(&mut self, cx: &PlaceCx<'_>) -> Errors {
         let id = cx.view.doc.id;
-        match self.checks.state(cx) {
-            State::Faults(count) => self.faults = Some((id, count)),
-            State::Failed => self.faults = None,
+        let state = self.checks.state(cx);
+        match state {
+            State::Errors { font, files } => self.found = Some((id, Errors::Found { font, files })),
+            State::Failed => self.found = None,
             State::Waiting | State::Looking => {}
         }
-        let found = self.faults.filter(|(of, _)| *of == id).map_or(0, |(_, count)| count);
-        found.max(self.files.stopped_by())
+        let known = self.found.filter(|(of, _)| *of == id).map(|(_, found)| found);
+        match (known, self.files.stopped_by()) {
+            (None, _) if state == State::Looking => Errors::Looking,
+            (None | Some(Errors::Found { font: 0, files: 0 }), files) if files > 0 => Errors::Found { font: 0, files },
+            (known, _) => known.unwrap_or(Errors::Unknown),
+        }
     }
 }
 

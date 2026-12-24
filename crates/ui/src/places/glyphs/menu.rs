@@ -266,14 +266,20 @@ impl Glyphs {
                 let stale: Vec<Arc<str>> = names.into_iter().filter(|n| self.known.stale.contains(n)).collect();
                 self.set_right(&stale, cx);
             }
-            Do::Copy => cx.fire(CommandRef::new("edit.copy")),
+            Do::Copy => {
+                let mut params = json!({ "glyphs": super::strings(&names) });
+                if let Some(master) = crate::app::clipboard::font_view_master(cx.old_window()) {
+                    params["master"] = json!(master);
+                }
+                cx.fire(CommandRef::with_params("edit.copy", params));
+            }
             Do::CopyNames(how) => {
                 if let Some(format) = COPIED.get(how) {
                     cx.run("glyph.copyGlyphNames", json!({ "glyphs": super::strings(&names), "format": format }));
                 }
             }
-            Do::Paste => cx.fire(CommandRef::new("edit.paste")),
-            Do::PasteSpecial => cx.fire(CommandRef::new("edit.pasteSpecial")),
+            Do::Paste => cx.fire(CommandRef::with_params("edit.paste", json!({ "glyphs": super::strings(&names) }))),
+            Do::PasteSpecial => cx.fire(CommandRef::with_params("edit.pasteSpecial", json!({ "glyphs": super::strings(&names) }))),
         }
     }
 }

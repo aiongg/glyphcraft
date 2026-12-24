@@ -71,6 +71,8 @@ fn a_code_of_another_glyph_is_swapped_and_never_taken() {
         assert!(called(&mut t, "Swap Unicode Values").is_empty());
         enter(&mut t, "Unicode", "0416");
         assert_eq!((codes(&t, "n"), steps(&t)), (vec![0x416], before + 2), "{place}: a free one is entered at once");
+        enter(&mut t, "Unicode", "0417");
+        assert_eq!((codes(&t, "n"), steps(&t)), (vec![0x417], before + 3), "{place}: the glyph stays in hand");
     }
 }
 
@@ -135,6 +137,9 @@ fn a_group_shows_four_members_and_the_number_of_the_others_and_a_glyph_changes_i
         for (group, value) in [("@n", -20), ("@o", -70)] {
             run(&mut t, "kerning.setPair", json!({ "left": "H", "right": group, "value": value }));
         }
+        let more = shown(&mut t, "+3")["rect"][1].as_f64().unwrap();
+        let field = called(&mut t, "7 glyphs")[0]["rect"][3].as_f64().unwrap();
+        assert!((more - field - 4.0).abs() < 1.0, "{place}: the members stand close under their field: {}", more - field);
         press(&mut t, "+3");
         assert!(called(&mut t, "+3").is_empty(), "{place}: all of them show");
 

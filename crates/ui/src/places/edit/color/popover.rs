@@ -15,7 +15,7 @@ use super::{ColorWords, Paint, Scheme};
 use crate::canvas::color::swatch::{of_srgba, picked, shade};
 use crate::places::kit::panel::Turn;
 use crate::places::kit::{self, Icon};
-use crate::places::tokens::{Look, gap, part, size};
+use crate::places::tokens::{Look, gap, size};
 
 /// The colors in a line, and the lines that show before they scroll.
 const ACROSS: usize = 10;
@@ -110,10 +110,7 @@ pub fn show(ui: &mut Ui, opener: &Response, open: &mut bool, scheme: &Scheme, no
 /// Shows the picker alone while `open`, for the color of the row `row` of a palette.
 pub fn of_row(ui: &mut Ui, opener: &Response, open: &mut bool, row: u16, color: Rgba) -> Vec<Turn<Rgba>> {
     let words = Env::of(ui).words::<ColorWords>();
-    let turns = over(ui, opener, open, words.change_color.as_str(), |ui| {
-        ui.set_width(part::POPOVER);
-        picker(ui, Some(row), color, &words)
-    });
+    let turns = over(ui, opener, open, words.change_color.as_str(), |ui| picker(ui, Some(row), color, &words));
     turns.unwrap_or_default()
 }
 

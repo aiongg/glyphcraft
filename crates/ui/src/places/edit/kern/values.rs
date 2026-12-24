@@ -256,6 +256,16 @@ pub fn own_masters(view: &View) -> Vec<String> {
     font.masters.iter().filter(|m| metrics_source(font, &m.id).is_none_or(|s| s.id == m.id)).map(|m| m.id.clone()).collect()
 }
 
+/// What Rename Kerning Group asks with for the group of `pair` on `side`, in the drawing one holds. `None` where the pair has
+/// no kerning, or that glyph is kerned alone.
+pub fn renames(view: &View, pair: &Pair, side: Side) -> Option<Value> {
+    let master = view.weight()?.nearest()?.to_string();
+    let (master, direction, stored) = stored_for(view, std::slice::from_ref(pair), &[master]).into_iter().next()?;
+    let column = if (side == Side::Left) == (direction != Direction::Rtl) { "left" } else { "right" };
+    let from = stored.get(column)?.as_str()?.strip_prefix('@')?.to_string();
+    Some(json!({ "side": column, "from": from, "pair": stored, "master": master, "direction": direction.name() }))
+}
+
 /// The letter on `side` kerns alone in this pair from now on, in the drawings of the held weight. It begins with the value it
 /// has, also with 0.
 pub fn open(view: &View, pair: &Pair, side: Side, label: &str) -> Option<CommandRef> {

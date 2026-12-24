@@ -1106,6 +1106,7 @@ impl Canvas {
         let depth = depth(cx);
         let before = self.held.and_then(|spot| Some((spot, self.stack.get(spot.text)?.items.items().to_vec())));
         let all = before.as_ref().map(|_| self.stack.letters_in_order());
+        let used = self.in_use().and_then(|id| self.stack.texts().position(|text| text.id == id));
         let still = self.still;
         if self.stack.measures(redo) {
             self.stay();
@@ -1130,6 +1131,14 @@ impl Canvas {
             && let Some(text) = self.stack.get(spot.text)
         {
             self.held = Some(Spot { item: texts::followed(&before, text.items.items(), spot.item), ..spot });
+        }
+        // The line one worked in went with the step: the one over it is in use.
+        if let Some(at) = used.filter(|_| done && self.held.is_none() && self.in_use().is_none()) {
+            let next = self.stack.texts().nth(at.saturating_sub(1)).map(|text| text.id);
+            if let Some(next) = next {
+                self.lay(cx);
+                self.work_in(next, cx);
+            }
         }
         done
     }
@@ -1313,6 +1322,16 @@ impl Canvas {
     /// The sign of a character the font lacks; `None` for one that shows nothing.
     fn sign_of(&self, c: char) -> Option<&str> {
         self.signs.1.get(&c).map(String::as_str)
+    }
+
+    /// Where the held letter stands is read from the view of today's canvas, also while that does not draw it.
+    fn lend(&self, cx: &mut PlaceCx<'_>) {
+        let app = cx.old_window();
+        if let Some((line, letter)) = self.held()
+            && let Some(glyph) = app.models.canvas.glyph.as_ref().filter(|glyph| glyph.name == *letter.name)
+        {
+            app.view.canvas = self.eye.lend(line, letter, glyph.ascender);
+        }
     }
 
     /// Takes what was painted so far back out of the pass, for a canvas that covers the paper.
@@ -1710,7 +1729,7 @@ impl Edit {
         };
         // A click beside the letters selects the line, one beside all lines deselects. A tool that types does it as the
         // button goes down.
-        let hand = self.button == "hand";
+        let hand = matches!(self.button, "hand" | "zoom");
         let types = self.tool_on().is_some_and(|tool| tool.types());
         if matches!(phase, Phase::Click | Phase::Double) && !types && !hand && self.canvas.is_beside(at) {
             self.canvas.click_beside(at, cx);
@@ -1723,22 +1742,14 @@ impl Edit {
         });
     }
 
-    /// Hands what was written and pasted to a tool that types, up to the Escape that leaves it.
+    /// Hands what was written to a tool that types, up to the Escape that leaves it. Copy, Cut and Paste come as commands
+    /// ([`Place::copy_text`]).
     fn write(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         for event in ui.input(|i| i.events.clone()) {
             match event {
                 Event::Key { key: Key::Escape, pressed: true, .. } => return,
                 Event::Text(text) => {
                     self.tool(|tool, canvas| tool.typed(&text, canvas, cx));
-                }
-                Event::Paste(text) => {
-                    self.tool(|tool, canvas| tool.typed(&text, canvas, cx));
-                }
-                Event::Copy | Event::Cut => {
-                    let cut = event == Event::Cut;
-                    if let Some(text) = self.tool(|tool, canvas| tool.copy(cut, canvas, cx)).flatten() {
-                        ui.ctx().copy_text(text);
-                    }
                 }
                 _ => {}
             }
@@ -1862,6 +1873,9 @@ impl Place for Edit {
         self.late = false;
         self.begin(cx);
         self.panels.batch.batch.tend(ui, cx);
+        if let Some(kern) = frame::bodies::kern(&mut self.tools) {
+            kern.group_dialogs(ui, cx);
+        }
         self.panels.compare.tend(ui, cx);
         self.canvas.eye.paper = ui.max_rect();
         self.canvas.edge = if cx.old_window().view.display.rulers { rulers::band() } else { 0.0 };
@@ -1937,8 +1951,11 @@ impl Place for Edit {
             self.lacks.signs(ui, &self.canvas, cx);
         }
         self.lacks.pass(ui, cx);
-        if !draws && self.canvas.edge > 0.0 {
-            self.rulers(ui);
+        if !draws {
+            self.canvas.lend(cx);
+            if self.canvas.edge > 0.0 {
+                self.rulers(ui);
+            }
         }
         self.weights_of_lines(ui);
         self.labels(ui, cx);
@@ -2067,6 +2084,23 @@ impl Place for Edit {
         self.tool(|tool, _| tool.close_page()).unwrap_or(false)
     }
 
+    fn takes_text(&self) -> bool {
+        self.tool_on().is_some_and(|tool| tool.types())
+    }
+
+    fn copy_text(&mut self, takes: bool, cx: &mut PlaceCx<'_>) -> Option<Option<String>> {
+        if !self.takes_text() {
+            return None;
+        }
+        self.tool(|tool, canvas| tool.copy(takes, canvas, cx))
+    }
+
+    fn paste_text(&mut self, text: &str, cx: &mut PlaceCx<'_>) {
+        if self.takes_text() {
+            self.tool(|tool, canvas| tool.typed(text, canvas, cx));
+        }
+    }
+
     fn select_all(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         if let Some(kern) = self.large_groups() {
             kern.select_group(cx);
@@ -2115,6 +2149,9 @@ impl Place for Edit {
         if let Some(lead) = at.get("color").and_then(Value::as_str).and_then(color::Lead::of) {
             self.canvas.layers.color.lead_to(lead);
         }
+        if let Some(what) = at.get("checks").and_then(Value::as_str) {
+            self.checks.turn_to(what, cx);
+        }
         if ["with", "path"].iter().any(|key| at.get(*key).is_some_and(Value::is_string)) {
             self.panels.compare.open(at, cx);
         }
@@ -2147,6 +2184,10 @@ impl Place for Edit {
             }
         }
         true
+    }
+
+    fn peek(&mut self, peek: layers::Peek) {
+        self.canvas.layers.want(peek);
     }
 
     fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
@@ -2183,9 +2224,9 @@ impl Place for Edit {
             self.checks.answer(out, cx);
             return;
         }
-        if tag == kern::group::shapes::TAG {
+        if kern::group::TAGS.contains(&tag) {
             if let Some(kern) = frame::bodies::kern(&mut self.tools) {
-                kern.shaped(out, cx);
+                kern.group_answer(tag, out, cx);
             }
             return;
         }

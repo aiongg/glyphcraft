@@ -277,15 +277,16 @@ pub fn what(ui: &mut Ui, kind: Kind<'_>, name: &str, quiet: &str, icons: Vec<Hea
     pressed
 }
 
-/// A bar over the sections: what holds for all of the panel, such as "All masters". Gives the id of the icon that was
-/// pressed.
+/// A bar over the sections: what holds for all of the panel, such as "All masters". The sign of an error is red. Gives the
+/// id of the icon that was pressed.
 pub fn banner(ui: &mut Ui, icon: Icon, words: &str, icons: Vec<HeadIcon<'_>>) -> Option<&'static str> {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), part::head())).1;
     ui.painter().rect_filled(rect, 0.0, look.band);
     ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
     let sign = Rect::from_center_size(pos2(rect.left() + part::SIDE + size::icon() / 2.0, rect.center().y), Vec2::splat(size::icon()));
-    icon::paint(ui.painter(), sign, icon, size::icon(), look.icon);
+    let colour = if icon == Icon::Fault { look.bad } else { look.icon };
+    icon::paint(ui.painter(), sign, icon, size::icon(), colour);
     let line = Rect::from_min_max(pos2(sign.right() + part::M, rect.top()), pos2(rect.right() - part::S, rect.bottom()));
     let (end, pressed) = salted(ui, "panel.banner", |ui| at_end(ui, line, icons));
     super::super::lay_line(ui, line.left_center(), words, font(part::TEXT), look.text, end - line.left() - part::XS);

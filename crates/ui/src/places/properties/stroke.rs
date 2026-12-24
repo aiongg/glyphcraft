@@ -17,7 +17,9 @@ use super::nodes::every;
 use crate::app::models::palette::StrokeModel;
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
-use crate::places::kit::panel::{Button, Choice, HeadIcon, IconButton, List, Number, Section, Segment, Turn, follow, one, row, salted, segments, switch};
+use crate::places::kit::panel::{
+    Button, Choice, HeadIcon, IconButton, List, Number, Section, Segment, Turn, follow, one, row, salted, segments, switch,
+};
 use crate::places::tokens::part;
 
 craft::ui::words! {

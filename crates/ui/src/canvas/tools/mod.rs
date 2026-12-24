@@ -28,7 +28,7 @@ use glyphcraft_tools::options::Measures;
 use glyphcraft_tools::toolbox::Keyboard;
 use glyphcraft_tools::{KeyEvent, Modifiers, Overlay, OverlayKind, PointerEvent, Scene, Selection, ToolOptions, Toolbox};
 
-use crate::app::ViewState;
+use crate::app::{GlyphCraftApp, ViewState};
 use crate::shell::masters;
 
 /// Input for the active tool.
@@ -345,6 +345,22 @@ pub fn active_master<'a>(font: &'a Font, view: &ViewState) -> Option<&'a Master>
 pub fn target(session: &Session, view: &ViewState) -> Option<Target> {
     let font = session.font().ok()?;
     glyphcraft_editing::target::resolve(font, &edit_target(font, view, None))
+}
+
+/// From this height of the em on the screen on, in points, every handle of a glyph and the names of its anchors show.
+const ROOM: f64 = 240.0;
+
+/// Whether the edited glyph is so small on the canvas of a place that only the handles of selected nodes show.
+pub fn little_room(view: &ViewState, em: f64) -> bool {
+    view.canvas.zoom * em < ROOM
+}
+
+/// The handles of `scene` that are not drawn, for the tools to leave alone.
+pub fn hide_handles(scene: &mut Scene<'_>, app: &GlyphCraftApp) {
+    let small = |font: &Font| little_room(&app.view, f64::from(font.units_per_em));
+    if app.places.is_some() && app.session.font().is_ok_and(small) {
+        scene.hidden_handles = glyphcraft_tools::apart::hidden_handles(&scene.layer, &app.tools.selection);
+    }
 }
 
 /// The scene the tools work on: the edited side of the edited glyph's active layer, as the canvas shows it.

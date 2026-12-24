@@ -1,7 +1,7 @@
 //! Real words to look at letters in: the word lists of the settings (`glyphcraft_engine::word_lists`), which of them a
 //! place uses, and the words that hold what one looks at.
 //!
-//! A place keeps one [`Words`], draws [`Words::picker`] in its options, asks [`Words::holding`] for a letter or a pair,
+//! A place keeps one [`Words`], draws [`Words::picker`] where one chooses a list, asks [`Words::holding`] for a letter or a pair,
 //! [`Words::text`] or [`Words::text_with`] for words to read and [`Words::drawn`] for those in drawn letters, and saves
 //! [`Words::choice`]. Where a person can type a text of their own, [`Words::first`] stands until they do.
 
