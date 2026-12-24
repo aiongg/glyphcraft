@@ -498,7 +498,13 @@ fn once(items: Vec<Item>) -> impl Iterator<Item = Item> {
 /// The results of a run by the check that made them, the worst first. A letter whose drawings don't match from weight to
 /// weight counts once in its kind, not once for each point. Of the letters `empty`, which have no drawing, only what stops
 /// a file counts: the rest says the same again. `drawn`: how many letters have one.
-pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, writing: Writing, empty: &HashSet<Arc<str>>, drawn: usize) -> Vec<Arc<Kind>> {
+pub fn kinds(
+    results: Option<&Value>,
+    checks: &HashMap<String, Check>,
+    writing: Writing,
+    empty: &HashSet<Arc<str>>,
+    drawn: usize,
+) -> Vec<Arc<Kind>> {
     let mut out: BTreeMap<KindKey, Kind> = BTreeMap::new();
     // Where a letter stands in its kind.
     let mut at: HashMap<(KindKey, Arc<str>, Option<Arc<str>>, bool), usize> = HashMap::new();

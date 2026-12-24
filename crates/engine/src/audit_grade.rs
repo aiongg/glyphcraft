@@ -96,7 +96,7 @@ mod tests {
     #[test]
     fn what_an_export_works_out_by_itself_is_a_fault_only_when_it_does_harm() {
         const FAULT: Option<AuditGrade> = Some(AuditGrade::Fault);
-        let of = |check: &str, code: &str, data: Value, drawn: usize| {
+        let of = |check: &str, code: &str, data: serde_json::Value, drawn: usize| {
             let id = format!("check.{check}");
             assert!(glyphcraft_audit::CHECKS.iter().any(|c| c.id == id), "{id}");
             AuditGrade::of_result(&json!({"check": id, "code": code, "severity": "fail", "data": data}), drawn, Writing::default())
