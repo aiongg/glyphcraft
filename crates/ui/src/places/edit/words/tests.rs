@@ -34,7 +34,7 @@ fn state(t: &mut TestApp) -> Value {
     t.ok("ui.inspect", json!({}))["places"]["window"]["first"]["states"]["edit"].clone()
 }
 
-/// The person's texts on the canvas, without the one in the strip.
+/// The texts on the canvas, with the offered one.
 fn texts(t: &mut TestApp) -> String {
     state(t)["texts"].to_string()
 }
@@ -52,15 +52,11 @@ fn press_only(t: &mut TestApp, name: &str) {
 #[test]
 fn a_text_and_a_name_from_the_field_go_to_the_canvas() {
     let mut t = panel("n");
-    let before = texts(&mut t);
     enter(&mut t, FIELD, "hoho");
-    assert_eq!(texts(&mut t), before, "the person's texts stay");
-    press_only(&mut t, "Keep");
     assert!(texts(&mut t).contains("hoho"));
 
     let mut t = panel("n");
     enter(&mut t, FIELD, "/n.a");
-    press_only(&mut t, "Keep");
     assert!(texts(&mut t).contains("/n.alt "));
 }
 
@@ -70,7 +66,6 @@ fn a_sample_shows_the_held_letter() {
     let mut t = panel("h");
     press(&mut t, "nnhnn oohoo");
     assert_eq!(&*t.app.places.as_ref().unwrap().first.focus.glyph, "h");
-    press_only(&mut t, "Keep");
     assert!(texts(&mut t).contains("nnhnn oohoo"));
 }
 

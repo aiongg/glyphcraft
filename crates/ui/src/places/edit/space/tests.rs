@@ -126,7 +126,6 @@ fn a_dragged_side_is_one_step() {
 fn a_letter_picked_elsewhere_stands_between_the_letters_one_compares_with() {
     let mut t = opened("n");
     go(&mut t, json!({"place": "edit", "glyph": "h"}));
-    assert!(found(&mut t, "Keep").is_some());
     assert!(found(&mut t, "Left of h").is_some());
 }
 

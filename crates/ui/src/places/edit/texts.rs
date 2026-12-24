@@ -1,11 +1,12 @@
-//! The texts of a canvas: the person's own, and the one a pane offers.
+//! The texts of a canvas: the person's own, and the one a tool or a panel put there. On the canvas each is called a line.
 //!
 //! A [`Text`] is what is typed (the engine's text, with its caret and selection) and how it looks. The [`Stack`] holds
-//! the person's texts from top to bottom and the offered one, and is the only way to change either:
+//! the person's texts from top to bottom and under them the offered one, and is the only way to change either:
 //!
 //! | Change | Through | Undo |
 //! |---|---|---|
-//! | words, a new, moved or removed text, Keep | [`Stack::write`], [`Stack::add`], [`Stack::shift`], [`Stack::remove`], [`Stack::keep`] | a step of the canvas |
+//! | words, a new, moved or removed text | [`Stack::write`], [`Stack::add`], [`Stack::shift`], [`Stack::remove`], [`Stack::keep`] | a step of the canvas |
+//! | an empty text goes when one leaves it | [`Stack::sweep`] | none |
 //! | size, line spacing, weight, height lines, features, direction | [`Stack::look`] | none |
 //! | an offer comes, is replaced, goes | [`Stack::offer`], [`Stack::close`] | none |
 //!
@@ -303,12 +304,13 @@ pub fn spell(items: &[Item]) -> String {
     out
 }
 
-/// A text a pane offers: it stands in the strip over the person's texts until the next offer, Keep or Close.
+/// A text a tool or a panel puts on the canvas. It looks and acts like the others. The next one takes its place until the
+/// person changes something about it.
 #[derive(Clone, Debug)]
 pub struct Offer {
     /// Who offers it: a tool's or a pane's id.
     pub by: &'static str,
-    /// What it shows, for the head of the strip: `V A`, `Every weight`.
+    /// What it shows, by which its maker knows it: `V A`, `Every weight`.
     pub name: String,
     pub text: Text,
     /// The item to hold in it.
@@ -416,9 +418,9 @@ pub struct Stack {
 }
 
 impl Stack {
-    /// The offered text, then the person's, from top to bottom.
+    /// The person's texts, then the offered one, from top to bottom.
     pub fn texts(&self) -> impl Iterator<Item = &Text> {
-        self.strip.iter().map(|offer| &offer.text).chain(self.mine.iter().map(|text| &**text))
+        self.mine.iter().map(|text| &**text).chain(self.strip.iter().map(|offer| &offer.text))
     }
 
     /// The person's texts.
@@ -482,7 +484,7 @@ impl Stack {
     }
 
     /// Changes the words of a text with [`Text::replace`]. Changes that follow each other in one text are one step until
-    /// [`Stack::rest`]. The offered text becomes the person's first one.
+    /// [`Stack::rest`]. The offered text becomes the person's last one.
     pub fn write(&mut self, id: TextId, depth: usize, change: impl FnOnce(&mut Text)) {
         let offered = self.strip.as_ref().is_some_and(|offer| offer.text.id == id);
         if self.typing != Some(id) || self.done.last().is_none_or(|step| step.depth != depth) {
@@ -490,7 +492,7 @@ impl Stack {
         }
         if offered && let Some(offer) = self.strip.take() {
             self.trial = None;
-            self.mine.insert(0, Rc::new(offer.text));
+            self.mine.push(Rc::new(offer.text));
         }
         let room = MAX_LETTERS.saturating_sub(self.letters());
         if let Some(text) = self.mine.iter_mut().find(|text| text.id == id) {
@@ -523,11 +525,48 @@ impl Stack {
         Some(id)
     }
 
-    pub fn remove(&mut self, depth: usize, id: TextId) {
-        if let Some(at) = self.mine.iter().position(|text| text.id == id) {
-            self.step(depth);
-            self.mine.remove(at);
+    /// The same text once more under the one it is a copy of.
+    pub fn twice(&mut self, depth: usize, id: TextId) -> Option<TextId> {
+        let at = self.mine.iter().position(|text| text.id == id)?;
+        let text = Text::clone(self.mine.get(at)?);
+        self.add(depth, text, Some(at + 1))
+    }
+
+    /// Takes a text out. The last one leaves an empty one in its place: there is always one to write in. Returns the text
+    /// that stands where it stood, or over it.
+    pub fn remove(&mut self, depth: usize, id: TextId) -> Option<TextId> {
+        let at = self.mine.iter().position(|text| text.id == id)?;
+        self.step(depth);
+        let gone = self.mine.remove(at);
+        if self.mine.is_empty() && self.strip.is_none() {
+            let empty = Text { id: self.name(), lead: gone.lead, heights: gone.heights, ..Text::new(Vec::new(), gone.at.clone(), gone.size) };
+            self.mine.push(Rc::new(empty));
         }
+        self.texts().take(at + 1).last().map(|text| text.id)
+    }
+
+    /// Whether [`Stack::sweep`] would take something out.
+    pub fn litter(&self, stays: Option<TextId>) -> bool {
+        self.texts().count() > 1 && self.mine.iter().any(|text| text.items.is_empty() && Some(text.id) != stays)
+    }
+
+    /// Takes the empty texts out, except the one in use. That is no step: when nothing else happened since an empty text was
+    /// made, the step that made it goes too.
+    pub fn sweep(&mut self, stays: Option<TextId>) {
+        if !self.litter(stays) {
+            return;
+        }
+        let first = self.mine.first().cloned();
+        self.mine.retain(|text| !text.items.is_empty() || Some(text.id) == stays);
+        if self.mine.is_empty() && self.strip.is_none() {
+            self.mine.extend(first);
+        }
+        let same = |step: &Step| step.texts.len() == self.mine.len() && step.texts.iter().zip(&self.mine).all(|(a, b)| Rc::ptr_eq(a, b));
+        if self.done.last().is_some_and(same) {
+            self.done.pop();
+        }
+        self.typing = None;
+        self.revision += 1;
     }
 
     /// Moves a text `by` places down.
@@ -541,7 +580,7 @@ impl Stack {
         }
     }
 
-    /// Offers a text in the strip, in the place of the last one. Returns the letter to hold.
+    /// Offers a text under the others, in the place of the one offered last. Returns the letter to hold.
     pub fn offer(&mut self, mut offer: Offer) -> Option<Spot> {
         offer.text.id = self.name();
         let spot = offer.hold.map(|item| Spot { text: offer.text.id, item, nth: 0 });
@@ -567,7 +606,7 @@ impl Stack {
         }
     }
 
-    /// The offered text becomes the person's first one, and keeps its id. `None` when there is none, or no room.
+    /// The offered text becomes the person's last one, and keeps its id. `None` when there is none, or no room.
     pub fn keep(&mut self, depth: usize) -> Option<TextId> {
         let more = self.strip.as_ref()?.text.items.len();
         if self.mine.len() >= MAX_TEXTS || self.letters() + more > MAX_LETTERS {
@@ -577,7 +616,7 @@ impl Stack {
         let text = self.strip.take()?.text;
         self.trial = None;
         let id = text.id;
-        self.mine.insert(0, Rc::new(text));
+        self.mine.push(Rc::new(text));
         Some(id)
     }
 
@@ -628,13 +667,13 @@ impl Stack {
 
     /// The texts with all that [`Stack::read`] takes.
     pub fn saved(&self) -> Value {
-        json!({ "texts": self.mine.iter().map(|text| text.saved()).collect::<Vec<_>>() })
+        json!({ "texts": self.texts().map(Text::saved).collect::<Vec<_>>() })
     }
 
     /// The person's texts as a font or a window keeps them: words nobody wrote are left out beside a text somebody did.
     pub fn kept(&self) -> Value {
-        let all = self.is_given();
-        let texts = self.mine.iter().filter(|text| all || !text.given).map(|text| text.saved());
+        let all = self.texts().all(|text| text.given);
+        let texts = self.texts().filter(|text| all || !text.given).map(Text::saved);
         json!({ "texts": texts.collect::<Vec<_>>() })
     }
 

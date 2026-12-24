@@ -204,8 +204,8 @@ pub struct Block {
     pub bottom: f64,
 }
 
-/// The canvas laid out, from top to bottom. The person's texts begin at 0 and the strip ends there, so an offer moves none
-/// of them.
+/// The canvas laid out, from top to bottom. The person's texts begin at 0 and an offered one stands under them, so an offer
+/// moves none of them.
 #[derive(Default)]
 pub struct Laid {
     pub blocks: Vec<Block>,
@@ -307,14 +307,9 @@ pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Lai
     let mut heights: Vec<(usize, Rc<Vec<Height>>)> = Vec::new();
     let mut out = Laid::default();
     let mut y = 0.0;
-    let mut below = None;
     for (row, shaped) in rows.iter().zip(shaped) {
         let view = cx.view.at(row.weight);
         if out.blocks.last().is_none_or(|b| b.text != row.text.id) {
-            // The strip ends where the person's texts begin.
-            if below.is_none() && stack.strip().is_none_or(|offer| offer.text.id != row.text.id) {
-                below = Some(y);
-            }
             out.blocks.push(Block { text: row.text.id, lines: out.lines.len()..out.lines.len(), top: y, bottom: y });
             y += HEAD;
         }
@@ -350,13 +345,6 @@ pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Lai
         if rows.get(out.lines.len()).is_none_or(|next| next.text.id != row.text.id) {
             y += FOOT;
         }
-    }
-    let up = below.unwrap_or(y);
-    for block in &mut out.blocks {
-        (block.top, block.bottom) = (block.top - up, block.bottom - up);
-    }
-    for line in &mut out.lines {
-        (line.top, line.bottom, line.base) = (line.top - up, line.bottom - up, line.base - up);
     }
     (out, whole)
 }
