@@ -126,6 +126,15 @@ pub enum Icon {
     Refresh,
     Blur,
     Pixels,
+    Unite,
+    Subtract,
+    Intersect,
+    AlignLeft,
+    AlignAcross,
+    AlignRight,
+    AlignTop,
+    AlignDown,
+    AlignBottom,
 }
 
 impl Icon {
@@ -232,6 +241,15 @@ impl Icon {
             Icon::Refresh => "refresh",
             Icon::Blur => "blur",
             Icon::Pixels => "tool-pixel",
+            Icon::Unite => "pf-add",
+            Icon::Subtract => "pf-subtract",
+            Icon::Intersect => "pf-intersect",
+            Icon::AlignLeft => "objalign-left",
+            Icon::AlignAcross => "objalign-hcenter",
+            Icon::AlignRight => "objalign-right",
+            Icon::AlignTop => "objalign-top",
+            Icon::AlignDown => "objalign-vcenter",
+            Icon::AlignBottom => "objalign-bottom",
         }
     }
 }
@@ -347,8 +365,17 @@ mod tests {
             Icon::Refresh,
             Icon::Blur,
             Icon::Pixels,
+            Icon::Unite,
+            Icon::Subtract,
+            Icon::Intersect,
+            Icon::AlignLeft,
+            Icon::AlignAcross,
+            Icon::AlignRight,
+            Icon::AlignTop,
+            Icon::AlignDown,
+            Icon::AlignBottom,
         ];
-        assert_eq!(all.len(), Icon::Pixels as usize + 1);
+        assert_eq!(all.len(), Icon::AlignBottom as usize + 1);
         for icon in all {
             assert!(has_icon(&icons::id(icon.name())), "{icon:?}");
         }
