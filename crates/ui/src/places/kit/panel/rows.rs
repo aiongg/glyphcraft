@@ -319,6 +319,8 @@ pub enum LayerTurn {
     Rename(String),
     /// The renaming ends and the name stays.
     RenameEnd,
+    /// The icon with this id was pressed, or this row of its menu.
+    Icon(&'static str),
 }
 
 /// A row of the tree of layers.
@@ -329,6 +331,7 @@ pub struct LayerRow<'a> {
     fold: Option<bool>,
     eye: Option<(bool, &'a str)>,
     thumb: Option<Paint<'a>>,
+    icons: Vec<HeadIcon<'a>>,
     value: &'a str,
     export: Option<(bool, &'a str)>,
     lock: Option<(bool, &'a str)>,
@@ -350,6 +353,7 @@ impl<'a> LayerRow<'a> {
             fold: None,
             eye: None,
             thumb: None,
+            icons: Vec::new(),
             value: "",
             export: None,
             lock: None,
@@ -382,6 +386,12 @@ impl<'a> LayerRow<'a> {
     #[must_use]
     pub fn thumb(self, paint: Paint<'a>) -> Self {
         LayerRow { thumb: Some(paint), ..self }
+    }
+
+    /// Icons after the name, which show while the pointer is on the row or the row is selected.
+    #[must_use]
+    pub fn icons(self, icons: Vec<HeadIcon<'a>>) -> Self {
+        LayerRow { icons, ..self }
     }
 
     /// Quiet words after the name, such as its location or its opacity.
@@ -435,10 +445,13 @@ impl<'a> LayerRow<'a> {
         self.show_in(&mut child, rect)
     }
 
-    fn show_in(&self, ui: &mut Ui, rect: Rect) -> (Response, Option<LayerTurn>) {
+    fn show_in(mut self, ui: &mut Ui, rect: Rect) -> (Response, Option<LayerTurn>) {
         let look = Look::of(ui);
         let response = pressable(ui, rect, ui.scope_id().with("layer"), self.name, (self.on, false, !self.renaming));
         let over = ui.rect_contains_pointer(rect);
+        if over && !self.icons.is_empty() {
+            ui.data_mut(|d| d.insert_temp(last_row(), response.id));
+        }
         if self.on || over || self.drop == Some(Edge::Into) {
             let ground = if self.on || self.drop == Some(Edge::Into) { look.soft } else { look.hover };
             ui.painter().rect_filled(rect, 0.0, ground);
@@ -506,6 +519,12 @@ impl<'a> LayerRow<'a> {
         }
         if !self.value.is_empty() {
             right = say(ui, pos2(right - part::XS, middle), Align2::RIGHT_CENTER, self.value, font(part::TEXT), look.quiet).left() - part::S;
+        }
+        let shows = !self.renaming && (self.on || over || (!self.icons.is_empty() && stays(ui, response.id)));
+        for icon in std::mem::take(&mut self.icons).into_iter().rev().filter(|_| shows) {
+            if let Some(id) = icon.show(ui, end(&mut right, middle)) {
+                turn = Some(LayerTurn::Icon(id));
+            }
         }
 
         let name = Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom()));
