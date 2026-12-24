@@ -198,32 +198,37 @@ pub fn on_its_own(app: &mut GlyphCraftApp, from: usize) {
                 Msg::Ask(question) => &mut question.command,
                 _ => continue,
             };
-            stay_all(font, command);
+            stay_all(font, command, true);
         }
     }
     app.sent = sent;
 }
 
 /// [`everywhere`] for what a dialog runs on the drawing it is about: on one that is no master's, or on a background, it stays
-/// there.
+/// there, unless it changes how the glyph is built ([`stay_all`]).
 pub fn for_dialog(app: &GlyphCraftApp, run: &CommandRef) -> Option<Everywhere> {
     let mut run = run.clone();
-    stay_all(app.session.font().ok()?, &mut run);
+    stay_all(app.session.font().ok()?, &mut run, app.places.is_some());
     everywhere(app, &run)
 }
 
-/// Has `command`, or each step of a batch, stay on the drawing it names where that is no master's, or a background.
-fn stay_all(font: &Font, command: &mut CommandRef) {
-    stay(font, &mut command.params);
+/// Has `command`, or each step of a batch, stay on the drawing it names where that is no master's, or a background. With
+/// `built`, what changes how a glyph is built goes on from an intermediate layer or an alternate to those it blends with
+/// ([`super::every_master`]).
+fn stay_all(font: &Font, command: &mut CommandRef, built: bool) {
+    stay(font, &command.id, &mut command.params, built);
     if command.id == BATCH {
         let steps = command.params.get_mut("steps").and_then(Value::as_array_mut);
-        for params in steps.into_iter().flatten().filter_map(|step| step.get_mut("params")) {
-            stay(font, params);
+        for step in steps.into_iter().flatten() {
+            let id = step.get("command").and_then(Value::as_str).unwrap_or_default().to_string();
+            if let Some(params) = step.get_mut("params") {
+                stay(font, &id, params, built);
+            }
         }
     }
 }
 
-fn stay(font: &Font, params: &mut Value) {
+fn stay(font: &Font, command: &str, params: &mut Value, built: bool) {
     let Some(params) = params.as_object_mut() else { return };
     let given: &Map<String, Value> = params;
     let text = |key: &str| given.get(key).and_then(Value::as_str);
@@ -231,7 +236,9 @@ fn stay(font: &Font, params: &mut Value) {
     let listed = given.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
     let mut glyphs = text("glyph").into_iter().chain(listed).filter_map(|name| font.glyph(name));
     let Some(layer) = glyphs.find_map(|glyph| glyph.layers.iter().find(|layer| layer.id == id)) else { return };
-    if (!layer.is_master_layer() || text("side") == Some("background")) && !given.contains_key("matchLayers") {
+    let sketch = text("side") == Some("background");
+    let goes_on = built && !sketch && layer.is_source_layer() && glyphcraft_engine::cmd::every_master::goes(command, given).is_some();
+    if (!layer.is_master_layer() || sketch) && !goes_on && !given.contains_key("matchLayers") {
         params.insert("matchLayers".into(), Value::Bool(false));
     }
 }
@@ -241,6 +248,12 @@ fn stay(font: &Font, params: &mut Value) {
 /// weights are compared as they were before it.
 pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
     if let Some(every) = adding(app, command) {
+        return Some(every);
+    }
+    let mut left = Vec::new();
+    let other = |id: &str, params: &Map<String, Value>| if on(app) { spread(app, id, params, &mut left) } else { None };
+    if let Some(mut every) = super::every_master::building(app, command, other) {
+        every.left_out = left;
         return Some(every);
     }
     // A point that is added changes no outline, and a weight without it would no longer blend; a corner that becomes a curve

@@ -46,6 +46,7 @@ pub const MODULES: &[Module] = &[
     crate::dialogs::tt::SHELL,
     super::selection::MODULE,
     super::masters::MODULE,
+    super::every_master::MODULE,
     super::command_surfaces::MODULE,
     super::macro_editor::MODULE,
     crate::dialogs::export::MODULE,

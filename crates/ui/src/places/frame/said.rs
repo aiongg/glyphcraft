@@ -37,6 +37,8 @@ pub struct Said {
     undoes: Option<(u64, u64)>,
     /// The letters its button opens.
     opens: Vec<String>,
+    /// The name of its button and the commands it runs, one after the other.
+    runs: Option<(String, Vec<CommandRef>)>,
 }
 
 /// The font that shows and its revision: another one after the next step.
@@ -56,7 +58,7 @@ enum Goes {
 
 impl Said {
     pub fn passing(words: String, now: f64) -> Said {
-        Said { words, since: now, goes: Goes::ByItself, undoes: None, opens: Vec::new() }
+        Said { words, since: now, goes: Goes::ByItself, undoes: None, opens: Vec::new(), runs: None }
     }
 
     /// What `step` did, with a button that takes it back.
@@ -69,11 +71,17 @@ impl Said {
         Said { opens: letters, ..Said::passing(words, now) }
     }
 
+    /// What a command did to the masters. A button that takes the step back first counts as long as `step` is the last.
+    pub fn of_masters(told: crate::shell::every_master::Told, step: Option<(u64, u64)>, now: f64) -> Said {
+        let undoes = told.button.as_ref().and_then(|(_, runs)| runs.first()).filter(|first| first.id == "edit.undo").and(step);
+        Said { undoes, runs: told.button, ..Said::passing(told.words, now) }
+    }
+
     /// What the app's status line `text` says in `words`. Of the failures, `failed`, one of a file stays: work may not
     /// be kept.
     pub fn status(text: &str, words: String, failed: bool, now: f64) -> Said {
         let stays = failed && ["file.", "project."].iter().any(|files| text.starts_with(files));
-        Said { words, since: now, goes: if stays { Goes::ByCross } else { Goes::ByItself }, undoes: None, opens: Vec::new() }
+        Said { words, since: now, goes: if stays { Goes::ByCross } else { Goes::ByItself }, undoes: None, opens: Vec::new(), runs: None }
     }
 
     /// How long it takes to read, and to decide where there is a button.
@@ -85,7 +93,7 @@ impl Said {
     }
 
     fn has_button(&self) -> bool {
-        self.undoes.is_some() || !self.opens.is_empty()
+        self.undoes.is_some() || !self.opens.is_empty() || self.runs.is_some()
     }
 
     /// Whether what its button takes back is no longer the last step, now that the font is at `step`.
@@ -109,7 +117,7 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
     let saves = places.said.as_ref().is_some_and(|said| said.goes == Goes::WithSave);
     if app.held.waits() && !saves {
         let words = Env::of(ui).words::<FrameWords>().saving.as_str().to_string();
-        places.said = Some(Said { words, since: 0.0, goes: Goes::WithSave, undoes: None, opens: Vec::new() });
+        places.said = Some(Said { words, since: 0.0, goes: Goes::WithSave, undoes: None, opens: Vec::new(), runs: None });
     } else if (saves && !app.held.waits()) || places.said.as_ref().is_some_and(|said| said.is_past(step_of(app))) {
         places.said = None;
     }
@@ -121,7 +129,11 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
     });
     let look = Look::of(ui);
     let words = Env::of(ui).words::<FrameWords>();
-    let does = if said.undoes.is_some() { words.undo.as_str() } else { words.open.as_str() };
+    let does = match &said.runs {
+        Some((name, _)) => name.as_str(),
+        None if said.undoes.is_some() => words.undo.as_str(),
+        None => words.open.as_str(),
+    };
     let button = said.has_button().then(|| kit::lay(ui.painter(), does, bold(size::TEXT), look.paper));
     let area = egui::Area::new(Id::unique("places.said")).order(egui::Order::Tooltip).fixed_pos(whole.min).fade_in(said.goes != Goes::WithSave);
     let mut top = foot;
@@ -154,6 +166,7 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
     });
     // What is said stays while the button is pressed, until it is let go.
     let (pressed, on_button) = shown.inner;
+    let runs = said.runs.as_ref().filter(|_| pressed).map(|(_, runs)| runs.clone());
     let takes_back = pressed && said.undoes.is_some();
     let opens = if pressed { said.opens.clone() } else { Vec::new() };
     if pressed || said.over(now, acted && !on_button) {
@@ -163,7 +176,10 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
         }
         places.status_seen.clone_from(&app.status);
         places.said = None;
-        if takes_back {
+        if let Some(runs) = runs {
+            places.settle(app);
+            runs.into_iter().for_each(|command| super::run(places, app, command));
+        } else if takes_back {
             // The font's step, whatever the place would take back first.
             places.settle(app);
             super::run(places, app, CommandRef::new("edit.undo"));
@@ -196,6 +212,11 @@ mod tests {
         assert_eq!([to_draw.over(15.0, false), to_draw.over(19.1, false), to_draw.is_past(Some((1, 6)))], [false, true, false], "time to press Open");
         let past = [Some((1, 5)), Some((1, 6)), Some((2, 5)), None].map(|step| added.is_past(step));
         assert_eq!((past, long.is_past(Some((1, 6)))), ([false, true, true, true], false), "Undo takes back only this step");
+        let button = Some(("Undo".to_string(), vec![craft::ui::runtime::commands::CommandRef::new("edit.undo")]));
+        let masters = |button| crate::shell::every_master::Told { words: "Flipped in 3 masters".into(), button };
+        let (undo, plain) = (Said::of_masters(masters(button), Some((1, 5)), 10.0), Said::of_masters(masters(None), Some((1, 5)), 10.0));
+        assert_eq!([undo.is_past(Some((1, 6))), plain.is_past(Some((1, 6)))], [true, false]);
+        assert_eq!([undo.over(15.0, false), plain.over(15.0, false)], [false, true], "time to press the button");
         assert!(Said::status("file.save: saved", "Saved".into(), false, 10.0).over(14.0, false), "only a failure stays");
     }
 }

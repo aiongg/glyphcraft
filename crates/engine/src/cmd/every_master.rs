@@ -230,6 +230,14 @@ fn empties(layer: &Layer, params: &Map<String, Value>) -> bool {
     !layer.shapes.is_empty() && layer.shapes.iter().enumerate().all(gone)
 }
 
+/// The layers of `glyph` that were built as its layer `layer` is in `before`, and are not in `after`.
+pub fn parted<'f>(before: &Font, after: &'f Font, glyph: &str, layer: &str) -> Vec<&'f Layer> {
+    let (Some(was), Some(now)) = (before.glyph(glyph), after.glyph(glyph)) else { return Vec::new() };
+    let (Some(own_was), Some(own)) = (layer_of(was, layer), layer_of(now, layer)) else { return Vec::new() };
+    let matched = |other: &Layer| layer_of(was, &other.id).is_some_and(|l| differs(l, own_was, false).is_none());
+    blends_with(now, own).filter(|other| matched(other) && differs(other, own, false).is_some()).collect()
+}
+
 /// Runs the steps of a batch on every master, and keeps what came of it.
 pub(super) struct EveryMaster {
     before: Arc<Font>,
@@ -288,14 +296,8 @@ impl EveryMaster {
         let after = s.font()?;
         let mut apart = Vec::new();
         for (name, id) in &self.touched {
-            let (Some(was), Some(now)) = (self.before.glyph(name), after.glyph(name)) else { continue };
-            let (Some(own_was), Some(own)) = (layer_of(was, id), layer_of(now, id)) else { continue };
-            for other in blends_with(now, own) {
-                let matched = layer_of(was, &other.id).is_some_and(|l| differs(l, own_was, false).is_none());
-                if matched && differs(other, own, false).is_some() {
-                    apart.push(json!({"glyph": name, "layer": other.id, "name": layer_title(after, other)}));
-                }
-            }
+            let layers = parted(&self.before, after, name, id);
+            apart.extend(layers.into_iter().map(|other| json!({"glyph": name, "layer": other.id, "name": layer_title(after, other)})));
         }
         let pair = |(glyph, layer): (String, String)| json!({"glyph": glyph, "layer": layer});
         reply.insert("matched".into(), Value::Array(self.matched.into_iter().map(pair).collect()));

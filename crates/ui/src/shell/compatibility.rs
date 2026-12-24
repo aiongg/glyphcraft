@@ -1,7 +1,7 @@
 //! What two of the engine's switches do in the window: Edit › Keep Layer Selection in Sync carries the canvas selection
 //! to another master of a compatible glyph ([`carried`]), and Edit › Match When Editing makes the window's edits on
-//! every compatible layer ([`super::every_weight`]). In the window with places, taking a part out of a letter and
-//! putting another in its place go to every weight, as adding one does ([`parts_everywhere`]).
+//! every compatible layer ([`super::every_weight`]). In the window with places, putting another component in the place of
+//! one goes to every weight, as adding one does ([`parts_everywhere`]).
 
 use std::collections::HashMap;
 
@@ -15,16 +15,13 @@ use serde_json::{Value, json};
 use crate::app::GlyphCraftApp;
 use crate::canvas::tools::Target;
 
-/// `command`, which the person ran in the window with places, for every weight when it deletes parts of a letter or takes
-/// another glyph for them: a batch that does the same on each other source layer with the same part at the same place.
-/// What else a deletion names goes from the edited layer alone. `None` leaves the command as it is, also one that stays on
-/// its drawing ([`super::every_weight::stays`]).
+/// `command`, which the person ran in the window with places, for every weight when it takes another glyph for components: a
+/// batch that does the same on each other source layer with the same component at the same place, whatever else is drawn
+/// there. `None` leaves the command as it is, also one that stays on its drawing ([`super::every_weight::stays`]).
 pub fn parts_everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<CommandRef> {
-    let key = match command.id.as_str() {
-        "edit.delete" => "shapes",
-        "component.setBaseGlyph" => "components",
-        _ => return None,
-    };
+    if command.id != "component.setBaseGlyph" {
+        return None;
+    }
     app.places.as_ref()?;
     let params = command.params.as_object()?;
     if params.get("side").and_then(Value::as_str) == Some("background") || super::every_weight::stays(params) {
@@ -34,22 +31,17 @@ pub fn parts_everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Com
     let id = params.get("layer")?.as_str()?;
     let layer = glyph.layers.iter().find(|l| l.id == id).filter(|l| l.is_source_layer())?;
     let base = |layer: &Layer, at: usize| if let Some(Shape::Component(c)) = layer.shapes.get(at) { Some(c.glyph.clone()) } else { None };
-    let listed = params.get(key)?.as_array()?;
-    let at: Vec<usize> = listed.iter().filter_map(|i| i.as_u64().and_then(|i| usize::try_from(i).ok())).collect();
-    let parts: Vec<(usize, String)> = at.iter().filter_map(|i| Some((*i, base(layer, *i)?))).collect();
+    let at = params.get("components")?.as_array()?.iter().filter_map(|i| i.as_u64().and_then(|i| usize::try_from(i).ok()));
+    let parts: Vec<(usize, String)> = at.filter_map(|i| Some((i, base(layer, i)?))).collect();
     let mut own = params.clone();
-    // Matching layers would lose the points and paths that are named too; then the command does it alone.
-    if own.remove("matchLayers") == Some(Value::Bool(true)) && (parts.len() < listed.len() || params.contains_key("points")) {
-        return None;
-    }
+    own.remove("matchLayers");
     let mut steps = vec![json!({ "command": command.id, "params": own })];
     for other in glyph.layers.iter().filter(|l| l.id != layer.id && l.is_source_layer()) {
         let there: Vec<usize> = parts.iter().filter(|(i, glyph)| base(other, *i).as_ref() == Some(glyph)).map(|(i, _)| *i).collect();
         if !there.is_empty() {
-            let mut params = json!({ "glyph": glyph.name, "layer": other.id, key: there });
-            if let (Some(params), Some(base)) = (params.as_object_mut(), own.get("base")) {
-                params.insert("base".into(), base.clone());
-            }
+            let mut params = own.clone();
+            params.insert("layer".into(), json!(other.id));
+            params.insert("components".into(), json!(there));
             steps.push(json!({ "command": command.id, "params": params }));
         }
     }

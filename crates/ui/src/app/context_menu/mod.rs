@@ -75,6 +75,7 @@ use crate::canvas::hinting::SelectedInstructions;
 use crate::canvas::tools::{self, apply};
 use crate::places::commands::COLOR_SHAPE;
 use crate::places::frame::Places;
+use crate::shell::every_master;
 
 pub const CANVAS: &str = "canvas";
 pub const NODE: &str = "canvas.node";
@@ -193,6 +194,10 @@ const PICKS: &[(&str, &str)] = &[
     ("segmentComponent.add", "addSegment"),
     ("brush.add", "addBrush"),
 ];
+
+/// The last section, in the window with places: the submenu of the commands above it that build the glyph, for the master in
+/// use alone (`shell::every_master`).
+const MASTER: &str = "canvas.master";
 
 /// Engine commands the glyph section shows, whose registry entries list no context.
 const GLYPH_ITEMS: &[&str] = &["glyph.setExport"];
@@ -733,6 +738,7 @@ pub fn sections(app: &GlyphCraftApp, kinds: &[&'static str]) -> Vec<Section> {
         _ if id == COLOR_SHAPE && !app.places.as_ref().is_some_and(Places::docks) => false,
         _ if on_guide && matches!(id, "guide.add" | "guide.addGlobal") => false,
         _ if HIDDEN.contains(&id) => false,
+        _ if app.places.is_some() && every_master::left_out(id) => false,
         _ if IMAGE_ITEMS.contains(&id) => image_item_visible(app, id),
         Some((scene, selection)) => {
             item_state::component_targets(app.session.font().ok(), scene, selection, id).is_none_or(|list| !list.is_empty())
@@ -745,6 +751,9 @@ pub fn sections(app: &GlyphCraftApp, kinds: &[&'static str]) -> Vec<Section> {
     for &kind in kinds {
         if kind == HOI {
             out.extend(hoi_section(app));
+            continue;
+        }
+        if kind == MASTER {
             continue;
         }
         if kind == TT_INSTRUCTOR {
@@ -763,7 +772,25 @@ pub fn sections(app: &GlyphCraftApp, kinds: &[&'static str]) -> Vec<Section> {
             out.push(Section { context: kind, items });
         }
     }
+    out.extend(master_section(app, &out));
     out
+}
+
+/// The submenu "In Regular Only" for what `sections` offer now.
+fn master_section(app: &GlyphCraftApp, sections: &[Section]) -> Option<Section> {
+    let (_, name) = every_master::in_use(app)?;
+    let items = sections.iter().flat_map(|s| &s.items).filter(|i| i.enabled && every_master::offered(i.command, &Value::Null));
+    let choices: Vec<ItemChoice> = items.map(|i| ItemChoice { value: i.command.to_string(), label: i.label.to_string(), checked: false }).collect();
+    let item = ContextItem {
+        command: every_master::ONLY,
+        label: every_master::only_name(&name).into(),
+        enabled: true,
+        disabled_reason: None,
+        checked: None,
+        alternate: false,
+        choices,
+    };
+    (!item.choices.is_empty()).then(|| Section { context: MASTER, items: vec![item] })
 }
 
 fn item(app: &GlyphCraftApp, at: Option<&(Scene<'_>, &Selection)>, c: &Candidate) -> ContextItem {
@@ -1245,6 +1272,19 @@ pub fn still(app: &GlyphCraftApp, menu: &CanvasMenu) -> bool {
 /// The messages a submenu item posts for `value`: its command with the value under the key the submenu chooses. The
 /// Interpolation submenu's command runs once per side of the layer the picked knobs are on.
 fn choice_steps(app: &mut GlyphCraftApp, menu: &CanvasMenu, id: &str, value: &str) -> Vec<Msg> {
+    if id == every_master::ONLY {
+        let master = every_master::in_use(app).map(|(id, _)| id);
+        let mut steps = steps_for(app, menu, value);
+        for step in &mut steps {
+            match step {
+                Msg::Run(command) => every_master::keep(command, master.as_deref()),
+                // The picker keeps its pick to the layer when it is told so as it opens.
+                Msg::Shell(command) if command.id == crate::dialogs::glyph_picker::COMMAND => every_master::keep(command, master.as_deref()),
+                _ => {}
+            }
+        }
+        return steps;
+    }
     if id == INTERPOLATION {
         let picks = app.tools.toolbox.hoi_picks();
         let runs = scene_of(app)

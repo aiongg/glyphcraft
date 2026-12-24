@@ -104,11 +104,18 @@ pub fn refresh(app: &mut GlyphCraftApp) {
     if app.tools.toolbox.busy() {
         return;
     }
+    refresh_master(app);
     let key = greyed_key(app);
     if !app.catalog.greyed_for(key) {
         let greyed = greyed(app);
         app.catalog.set_greyed(key, greyed);
     }
+}
+
+/// Names the submenu of the commands for one master after the master in use.
+pub fn refresh_master(app: &mut GlyphCraftApp) {
+    let master = crate::shell::every_master::in_use(app).map(|(_, name)| name);
+    app.catalog.set_master(master);
 }
 
 /// What the greyed rows read: the documents, the view state, what is chosen and the canvas selection.

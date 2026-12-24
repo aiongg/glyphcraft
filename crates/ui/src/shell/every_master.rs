@@ -15,7 +15,7 @@
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
-use glyphcraft_engine::cmd::every_master::goes;
+use glyphcraft_engine::cmd::every_master::{goes, parted};
 use glyphcraft_engine::model::Font;
 use serde_json::{Map, Value, json};
 
@@ -39,7 +39,7 @@ pub const MODULE: Module = Module {
         label: "In This Master Only",
         menu: &[],
         shortcut: None,
-        params: "{command: id (a command that changes how a glyph is built, such as glyph.decomposeGlyph)} run it as its menu row does, on the master in use alone; without this it goes to every master of the glyph that matches",
+        params: "{command: id (a command that changes how a glyph is built, such as glyph.decomposeGlyph), params?: object (what its row gives it)} run it as its menu row does, on the master in use alone; without this it goes to every master of the glyph that matches",
     }],
     run,
 };
@@ -49,6 +49,8 @@ craft::ui::words! {
     pub struct EveryMasterWords {
         /// The submenu of the commands for the master in use; `{master}` is its name.
         only: "glyphcraftEveryMaster.only" = "In {master} Only";
+        /// After the name of a command.
+        only_in: "glyphcraftEveryMaster.onlyIn" = "in {master} Only";
         /// After what was done, as in "Glyph decomposed in 3 masters".
         all: "glyphcraftEveryMaster.all" = "{done} in {count} masters";
         some: "glyphcraftEveryMaster.some" = "{done} in {count} of {total} masters.";
@@ -91,9 +93,17 @@ pub struct Told {
     pub button: Option<(String, Vec<CommandRef>)>,
 }
 
-/// Whether the engine command `id` has a second way, for one master, in the menus: it builds, whatever its parameters say.
-pub fn offered(id: &str) -> bool {
-    id != "edit.delete" && !id.ends_with("AllMasters") && goes(id, &Map::new()).is_some()
+/// Whether the engine command `id`, with the `params` its row gives it, has a second way in the menus, for one master:
+/// it builds, whatever is selected.
+pub fn offered(id: &str, params: &Value) -> bool {
+    let none = Map::new();
+    id != "edit.delete" && !id.ends_with("AllMasters") && goes(id, params.as_object().unwrap_or(&none)).is_some()
+}
+
+/// Whether the menus of the window with places leave out the command `id`: a "for All Masters" of what goes to all of them
+/// already, or follows Edit All Masters.
+pub fn left_out(id: &str) -> bool {
+    id.ends_with("AllMasters") && id != "glyph.updateMetricsForAllMasters"
 }
 
 /// The master in use, its id and its name, where a command can be kept to it: in a font with several, while one of its
@@ -114,54 +124,75 @@ pub fn in_use(app: &GlyphCraftApp) -> Option<(String, String)> {
     Some((master.id.clone(), font.master_label(master).to_string()))
 }
 
-/// The name of the submenu for the master called `master`.
+/// The name of the submenu for the master called `master`: "In Regular Only".
 pub fn only_name(master: &str) -> String {
     EveryMasterWords::english().only.as_str().replace("{master}", master)
+}
+
+/// The same after the name of a command, as in "Decompose Glyph in Regular Only".
+pub fn only_in(master: &str) -> String {
+    EveryMasterWords::english().only_in.as_str().replace("{master}", master)
 }
 
 /// Runs the command that `command` names on the master in use.
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let id = command.params.get("command").and_then(Value::as_str).ok_or("give `command`, the id of the command to run")?;
-    if !offered(id) {
+    let given = command.params.get("params").cloned().unwrap_or_default();
+    if !offered(id, &given) {
         return Err(format!("`{id}` is no command that changes how a glyph is built"));
     }
-    match app.fired(CommandRef::new(id.to_string()))? {
+    let master = in_use(app);
+    let was_open = app.dialogs.open.is_some();
+    match app.fired(CommandRef::with_params(id.to_string(), given))? {
         Some(crate::app::Msg::Run(mut run)) => {
-            keep(&mut run);
+            keep(&mut run, master.as_ref().map(|(id, _)| id.as_str()));
             app.sent.push(crate::app::Msg::Run(run));
         }
         Some(other) => app.sent.push(other),
         // It asks first, in a dialog or in the picker.
         None => {
-            if let Some(dialog) = app.dialogs.open.as_mut().filter(|dialog| dialog.command == id) {
-                for targets in std::iter::once(&mut dialog.targets).chain(&mut dialog.also) {
-                    targets.insert("matchLayers".into(), Value::Bool(false));
-                }
+            let master = master.as_ref().map(|(id, name)| (id.as_str(), name.as_str()));
+            if !was_open && app.dialogs.open.as_ref().is_some_and(|dialog| dialog.command == id) {
+                crate::dialogs::form::keep_to(app, master);
             }
             if let Some(picker) = app.view.components.picker.as_mut() {
-                picker.keep_to_master();
+                picker.keep_to(master);
             }
         }
     }
     Ok(())
 }
 
-/// Keeps `command`, or each step of a batch, on the layers it names.
-pub fn keep(command: &mut CommandRef) {
-    let keep = |params: &mut Value| {
-        if params.is_null() {
-            *params = json!({});
-        }
-        if let Some(params) = params.as_object_mut() {
-            params.insert("matchLayers".into(), Value::Bool(false));
-        }
-    };
+/// Keeps `command`, or each step of a batch, on the layers it names. In a line of text that shows a glyph in another master,
+/// it goes to `master`, the one in use.
+pub fn keep(command: &mut CommandRef, master: Option<&str>) {
+    if command.params.is_null() {
+        command.params = json!({});
+    }
     if command.id != BATCH {
-        keep(&mut command.params);
+        if let Some(params) = command.params.as_object_mut() {
+            keep_params(params, master);
+        }
         return;
     }
     let steps = command.params.get_mut("steps").and_then(Value::as_array_mut);
-    steps.into_iter().flatten().filter_map(|step| step.get_mut("params")).for_each(keep);
+    for step in steps.into_iter().flatten() {
+        if let Some(params) = step.get_mut("params").and_then(Value::as_object_mut) {
+            keep_params(params, master);
+        }
+    }
+}
+
+/// [`keep`] for the parameters of one run.
+pub fn keep_params(params: &mut Map<String, Value>, master: Option<&str>) {
+    params.insert("matchLayers".into(), Value::Bool(false));
+    let Some(master) = master else { return };
+    if params.contains_key("layer") {
+        params.insert("layer".into(), json!(master));
+    }
+    if params.contains_key("layers") {
+        params.insert("layers".into(), json!([master]));
+    }
 }
 
 /// The steps of `command`: its own, or those of a batch.
@@ -258,25 +289,49 @@ fn done(words: &EveryMasterWords, id: &str, label: &str) -> String {
     done.as_str().to_string()
 }
 
-/// What the window says after `asked` ran and answered `reply`: in how many masters it was done, which were left out and
-/// why, and whether they still match. `None` for a command that has nothing to do with the masters.
-///
-/// `matched`: whether the masters of the glyph still match, when the command was kept to one.
-pub fn message(font: &Font, asked: &CommandRef, reply: &Value, matched: bool) -> Option<Told> {
+/// The first step of `command` that builds, with the label of its command.
+fn first_building<'c>(command: &'c CommandRef) -> Option<(&'c str, &'c Map<String, Value>, &'static str)> {
+    let sketch = |params: &Map<String, Value>| params.get("side").and_then(Value::as_str) == Some("background");
+    let (id, params) = steps(command).into_iter().find(|(id, params)| !sketch(params) && goes(id, params).is_some())?;
+    Some((id, params, glyphcraft_engine::find_command(id)?.label))
+}
+
+/// The layer that `params` name.
+fn layer_in(params: &Map<String, Value>) -> Option<&str> {
+    params.get("layer").and_then(Value::as_str).or_else(|| params.get("layers")?.get(0)?.as_str())
+}
+
+/// The glyphs that `params` name.
+fn glyphs_in(params: &Map<String, Value>) -> impl Iterator<Item = &str> {
+    let listed = params.get("glyphs").and_then(Value::as_array).into_iter().flatten();
+    params.get("glyph").into_iter().chain(listed).filter_map(Value::as_str)
+}
+
+/// What the history calls `command` when it was kept to one master: "Decompose Glyph in Regular Only".
+pub fn step_name(font: &Font, command: &CommandRef) -> Option<String> {
+    let (id, params, label) = first_building(command)?;
+    let master = font.masters.iter().find(|m| stays(params) && Some(m.id.as_str()) == layer_in(params)).filter(|_| font.masters.len() > 1)?;
+    let name = crate::app::names::label(id, label);
+    Some(format!("{} {}", name.trim_end_matches('…'), only_in(font.master_label(master))))
+}
+
+/// What the window says after `asked` ran, which made `font` of `before` and answered `reply`: in how many masters it was
+/// done, which were left out and why, and whether they still match. `None` for a command that has nothing to do with the
+/// masters.
+pub fn message(before: &Font, font: &Font, asked: &CommandRef, reply: &Value) -> Option<Told> {
     let total = font.masters.len();
     if total < 2 {
         return None;
     }
     let all = steps(asked);
-    let (id, params) = *all.iter().find(|(id, params)| goes(id, params).is_some())?;
+    let (id, params, label) = first_building(asked)?;
     let words = EveryMasterWords::english();
-    let label = glyphcraft_engine::find_command(id).map(|spec| spec.label)?;
     let done = done(&words, id, label);
-    let own = params.get("layer").and_then(Value::as_str).or_else(|| params.get("layers")?.get(0)?.as_str())?;
+    let own = layer_in(params)?;
     let name = |id: &str| font.masters.iter().find(|m| m.id == id).map(|m| font.master_label(m).to_string());
     if stays(params) {
         let one = words.one.as_str().replace("{done}", &done).replace("{master}", &name(own)?);
-        if matched {
+        if !glyphs_in(params).any(|glyph| !parted(before, font, glyph, own).is_empty()) {
             return Some(Told { words: one, button: None });
         }
         let mut again = asked.clone();

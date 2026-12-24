@@ -105,6 +105,9 @@ pub struct Tools {
     before: Option<Selection>,
     /// Which weights do not get the change that is shown before it is kept, for the status line.
     left_out: Option<String>,
+    /// A tool works with the pointer now: what it draws, erases, cuts or moves is for the master in use
+    /// (`shell::every_master`). A key, such as Delete, is no work of the pointer.
+    pub by_tool: bool,
     /// The document revision the selection was last checked against.
     checked: Option<(u64, u64)>,
     /// The modifiers the toolbox last saw.
@@ -141,6 +144,7 @@ impl Default for Tools {
             target: None,
             before: None,
             left_out: None,
+            by_tool: false,
             checked: None,
             mods: Modifiers::NONE,
             image: false,
