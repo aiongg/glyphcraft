@@ -292,6 +292,8 @@ pub struct Stack {
     typing: Option<TextId>,
     /// The person changed something since the texts were read.
     changed: bool,
+    /// The texts are words the font is shown with until somebody writes ([`Stack::words`]).
+    words: bool,
     /// Moves with every change of what shows.
     pub revision: u64,
 }
@@ -492,6 +494,34 @@ impl Stack {
     /// [`Stack::saved`] when the person changed something since the texts were read, for [`crate::places::Place::notes`].
     pub fn noted(&self) -> Option<Value> {
         self.changed.then(|| self.saved())
+    }
+
+    /// Shows words nobody asked for: they are kept nowhere until the person changes something.
+    pub fn words(&mut self, value: &Value, doc: &Doc) {
+        self.read(value, doc);
+        self.words = true;
+    }
+
+    /// Whether the texts are somebody's.
+    pub fn made(&self) -> bool {
+        !self.words || self.changed
+    }
+
+    /// Whether the font lacks most of what is written: the texts were made with another one.
+    pub fn foreign(&self) -> bool {
+        let items = || self.mine.iter().flat_map(|text| text.items.items());
+        items().filter(|item| matches!(item, Item::Missing(_))).count() * 2 > items().count()
+    }
+
+    /// Gives the texts of the size `from` the size `to`. It is no change of the person's.
+    pub fn fit(&mut self, from: f32, to: f32) {
+        if let Some(offer) = self.strip.as_mut().filter(|offer| offer.text.size == from) {
+            offer.text.size = to;
+        }
+        for text in self.mine.iter_mut().filter(|text| text.size == from) {
+            Rc::make_mut(text).size = to;
+        }
+        self.revision += 1;
     }
 
     /// The texts differ from what the font has: the next save writes them.

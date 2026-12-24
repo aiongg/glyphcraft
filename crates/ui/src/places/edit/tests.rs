@@ -10,6 +10,7 @@ use serde_json::json;
 
 use super::eye::Eye;
 use super::texts::{At, Own, RECORD, Stack, Text, followed};
+use crate::places::shared::rulers;
 use crate::places::testing::{chord, font, found, go, kept, key, sides, window};
 use crate::testing::TestApp;
 
@@ -190,10 +191,82 @@ fn a_press_on_a_tiny_letter_comes_near_and_opens_it() {
     let paper = edit().app.view.canvas.rect;
     let mut t = edit_of(with_text("n", 30.0));
     assert!(!draws(&mut t));
-    let at = paper.min + vec2(103.0, 72.0);
+    // A text stands in the middle of the paper inside the rulers.
+    let at = paper.center() + egui::Vec2::splat(rulers::band() / 2.0);
     t.ok("ui.click", json!({"x": at.x, "y": at.y}));
     t.frames(4);
     assert!(draws(&mut t));
+}
+
+/// The size of the held letter in points per em, and where it begins and ends on the paper: 0 and 1 are its edges.
+fn stands(t: &TestApp) -> (f64, f64, f64) {
+    let view = &t.app.view.canvas;
+    let font = t.app.session.font().unwrap();
+    let width = font.glyph(&held(t)).unwrap().layers[0].width;
+    let left = f64::from(view.rect.center().x) - view.center.x * view.zoom;
+    let part = |x: f64| (x - f64::from(view.rect.left())) / f64::from(view.rect.width());
+    (view.zoom * f64::from(font.units_per_em), part(left), part(left + width * view.zoom))
+}
+
+/// The words a new font is shown with are large and stand inside the paper, also those read from right to left. Nobody
+/// wrote them: a save leaves no trace of them.
+#[test]
+fn a_font_is_shown_with_a_word_that_fits_the_paper() {
+    let font_of = |text: &str| crate::places::testing::font_of(&text.chars().map(u32::from).collect::<Vec<u32>>(), &[]);
+    for text in ["o", "hamburgefonstiv", "ابتثجحخد", "กขคงจฉชซ"] {
+        let mut t = TestApp::with(font_of(text));
+        t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
+        t.frames(2);
+        go(&mut t, json!({"place": "edit"}));
+        t.frames(6);
+        let (size, left, right) = stands(&t);
+        assert!(size > 60.0 && size < f64::from(t.app.view.canvas.rect.height()), "{text}: {size}");
+        assert!(left > 0.0 && right < 1.0, "{text}: {left} to {right}");
+        assert_eq!(saved(&mut t, "nobody"), "null", "{text}");
+    }
+}
+
+/// A text somebody made keeps its size, and begins in view.
+#[test]
+fn a_kept_text_keeps_its_size() {
+    let t = edit_of(with_text("hno", 60.0));
+    let (size, left, right) = stands(&t);
+    assert!((size - 60.0).abs() < 0.01, "{size}");
+    assert!(left > 0.3 && right < 0.7, "in the middle: {left} to {right}");
+}
+
+/// Another open font and back: the text stands where one left it.
+#[test]
+fn a_font_shows_as_it_was_left() {
+    let mut t = edit();
+    t.ok("engine.execute", json!({"command": "view.zoomIn", "params": {}}));
+    t.frames(3);
+    let before = stands(&t);
+    let other = glyphcraft_model::Font::clone(with_text("oo", 60.0).font().unwrap());
+    t.app.session.add_document(other, None).unwrap();
+    t.frames(6);
+    assert!((stands(&t).0 - 60.0).abs() < 0.01);
+    t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": 0}}));
+    t.frames(6);
+    let after = stands(&t);
+    assert!((before.0 - after.0).abs() < 0.01 && (before.1 - after.1).abs() < 0.01, "{before:?} {after:?}");
+}
+
+/// Letters of another script do not follow into a font that lacks them.
+#[test]
+fn texts_of_another_script_give_way_to_words_of_the_font() {
+    let mut stack = Stack::default();
+    let doc = crate::places::shared::doc::Doc::none();
+    stack.read(&json!({"texts": [{"text": "hamburg"}]}), &doc);
+    assert!(stack.foreign() && stack.made());
+    stack.words(&json!({"texts": [{"text": "hamburg"}]}), &doc);
+    assert!(!stack.made());
+    let id = stack.mine()[0].id;
+    stack.fit(120.0, 200.0);
+    assert_eq!(stack.mine()[0].size, 200.0);
+    assert!(!stack.made() && stack.noted().is_none(), "a size that fits is no change of the person's");
+    stack.look(id, |text| text.size = 90.0);
+    assert!(stack.made());
 }
 
 #[test]
