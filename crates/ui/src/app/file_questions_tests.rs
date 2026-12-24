@@ -111,6 +111,34 @@ fn a_family_is_refused_as_one_ufo_before_anything_is_asked() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The answer about what a save leaves out goes to the font it was asked about, also from behind another one. Once that
+/// font was closed, nothing is written and that is said.
+#[test]
+fn the_answer_goes_to_the_font_that_was_saved() {
+    let dir = temp("loss-font");
+    for closed in [false, true] {
+        let mut app = with_corner(Vec::new());
+        let asked = app.session.active().unwrap().id;
+        let ufo = dir.join(format!("Font-{closed}.ufo"));
+        post(&mut app, "file.saveAs", json!({"path": ufo}));
+        assert_eq!(state(&app)["kind"], "losses", "{}", app.status);
+        post(&mut app, "file.new", json!({}));
+        assert_ne!(app.session.active().unwrap().id, asked);
+        if closed {
+            post(&mut app, "document.activate", json!({"index": 0}));
+            post(&mut app, "file.close", json!({"discard": true}));
+            let error = answer(&mut app, json!({"answer": "proceed"})).unwrap_err();
+            assert!(error.contains("was closed meanwhile"), "{error}");
+        } else {
+            answer(&mut app, json!({"answer": "proceed"})).unwrap();
+            assert_eq!(app.session.active().unwrap().id, asked);
+        }
+        assert_eq!(ufo.exists(), !closed, "{}", app.status);
+        assert!(app.session.documents().iter().all(|d| d.id == asked || d.path.is_none()), "the other font is not written");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Save in the close question asks too: Cancel keeps the document open and unsaved, Save Anyway saves and closes it.
 #[test]
 fn saving_from_the_close_question_asks_too() {

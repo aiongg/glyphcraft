@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::host::{PickId, PickRequest, Picked};
+use craft::host::PickRequest;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
@@ -477,6 +477,13 @@ struct Question {
     folder: Option<PathBuf>,
 }
 
+impl Question {
+    /// The question without the folder, which changes nothing of what can be written.
+    fn anywhere(&self) -> Question {
+        Question { folder: None, ..self.clone() }
+    }
+}
+
 /// What came of the last run, and for which font at which revision.
 struct Last {
     outcome: Outcome,
@@ -504,8 +511,8 @@ pub struct Files {
     last: Option<Last>,
     /// What came of the last test copies.
     tested: Option<Last>,
-    /// The window for the folder that is open, and whether the files are written once it is chosen.
-    picking: Option<(PickId, bool)>,
+    /// A folder was chosen to write into: the files are written as soon as it is known what they are.
+    due: bool,
     /// The font and revision whose empty letters somebody has to decide on before the files are written.
     asks: Option<(u64, u64)>,
     /// What was decided: to leave them out, or not. It holds for that revision.
@@ -548,7 +555,7 @@ impl Files {
     pub fn enter(&mut self, cx: &mut PlaceCx<'_>) {
         self.plan = Checked::default();
         (self.last, self.tested) = (None, None);
-        self.picking = None;
+        self.due = false;
         (self.asks, self.decided) = (None, None);
         self.file = cx.old_window().session.active().and_then(|d| d.path.as_deref()).map(|p| p.to_string_lossy().into_owned());
         let kept = self.file.as_ref().and_then(|f| self.folders.get(f)).map(PathBuf::from);
@@ -583,19 +590,13 @@ impl Files {
             self.looked = now;
             self.tested.take_if(|last| !last.outcome.still_there());
         }
-        if let Some((id, then_write)) = self.picking.take() {
-            match cx.old_window().host.files().take_answer(id) {
-                None => self.picking = Some((id, then_write)),
-                Some(Picked::Paths(paths)) => {
-                    if let Some(path) = paths.into_iter().next() {
-                        self.set_folder(path);
-                        if then_write {
-                            self.write(ui, cx);
-                        }
-                    }
-                }
-                Some(Picked::Cancelled) => {}
-                Some(_) => cx.say(Env::of(ui).words::<FilesWords>().no_window.as_str()),
+        if self.due && self.running.is_none() {
+            let now = self.question(cx);
+            let known = self.plan.known().is_some_and(|(of, _)| of.anywhere() == now.anywhere());
+            // An answer that is no plan ends it too: the page says why.
+            if known || self.plan.fresh(&now) {
+                self.due = false;
+                self.write(ui, cx);
             }
         }
         if let Some(now) = self.running.take() {
@@ -619,11 +620,17 @@ impl Files {
     }
 
     fn pick(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, then_write: bool) {
-        let mut request = PickRequest::folder("export").title(Env::of(ui).words::<FilesWords>().folder_title.as_str());
+        let words = Env::of(ui).words::<FilesWords>();
+        let mut request = PickRequest::folder("export").title(words.folder_title.as_str());
         if let Some(folder) = &self.folder {
             request = request.directory(folder.clone());
         }
-        self.picking = Some((cx.old_window().host.files().pick(request), then_write));
+        cx.pick_for(request, words.no_window.as_str(), "folder", json!({ "page": "files", "write": then_write }));
+    }
+
+    /// Whether the files are to be written into the folder that was just chosen.
+    pub fn set_due(&mut self, due: bool) {
+        self.due = due;
     }
 
     /// Writes the files, after asking what becomes of empty letters, and for a folder when there is none.
@@ -631,10 +638,8 @@ impl Files {
         if !FOLDERS || self.running.is_some() {
             return;
         }
-        // A folder chosen just now changes nothing of what can be written.
-        let anywhere = |of: &Question| Question { folder: None, ..of.clone() };
-        let now = anywhere(&self.question(cx));
-        let Some((_, plan)) = self.plan.known().filter(|(of, plan)| anywhere(of) == now && !plan.steps.is_empty()) else { return };
+        let now = self.question(cx).anywhere();
+        let Some((_, plan)) = self.plan.known().filter(|(of, plan)| of.anywhere() == now && !plan.steps.is_empty()) else { return };
         let at = version(cx);
         let decided = self.decided.filter(|(of, _)| *of == at).map(|(_, leave_out)| leave_out);
         if decided.is_none() && !plan.empty.is_empty() {

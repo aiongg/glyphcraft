@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::report_list::{self, Line};
 use super::windows;
-use crate::app::file_questions::{LossQuestion, Question};
+use crate::app::file_questions::{self, LossQuestion, Question};
 use crate::app::{GlyphCraftApp, Msg};
 
 craft::ui::words! {
@@ -124,7 +124,7 @@ impl StackDialog for LossDialog {
 
 /// Opens the question while it is the first one waiting, and posts its answer.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
-    app.view.file_questions.prune(&app.session);
+    file_questions::prune(app);
     let first = app.view.file_questions.first().map(|(serial, q)| (*serial, matches!(q, Question::Losses(_))));
     if let Some((result, key)) = host.take_keyed::<LossDialog>() {
         // A dialog that ended because its question was answered elsewhere posts nothing.

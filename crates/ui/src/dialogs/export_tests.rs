@@ -124,6 +124,34 @@ fn next_without_a_folder_asks_the_person_and_is_an_error_for_agents() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The folder chosen for an export is for the font its dialog opened on, also from behind another one. Once that font was
+/// closed, the dialog goes, nothing is written and that is said.
+#[test]
+fn the_export_is_of_the_font_its_dialog_opened_on() {
+    for closed in [false, true] {
+        let dir = temp(if closed { "font-closed" } else { "font-behind" });
+        let (mut app, _) = drawn_with(vec![Picked::Paths(vec![dir.clone()])]);
+        let asked = app.session.active().unwrap().id;
+        export(&mut app, json!({"params": {"timestamp": 0}}));
+        form::confirm_by_person(&mut app).unwrap();
+        app.run_now(Msg::run("file.new", json!({})), false).unwrap();
+        assert_ne!(app.session.active().unwrap().id, asked);
+        if closed {
+            app.run_now(Msg::run("document.activate", json!({"index": 0})), false).unwrap();
+            app.run_now(Msg::run("file.close", json!({"discard": true})), false).unwrap();
+        }
+        form::poll_chooser(&mut app);
+        assert_eq!(call(&mut app, "ui.dialog.inspect", json!({}))["open"], false, "{}", app.status);
+        assert_eq!(files(&dir).is_empty(), closed, "{}", app.status);
+        if closed {
+            assert!(app.status.contains("was closed meanwhile"), "{}", app.status);
+        } else {
+            assert_eq!(app.session.active().unwrap().id, asked);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 #[test]
 fn the_tabs_keep_their_values_and_the_ufo_tab_writes_production_names() {
     let dir = temp("tabs");

@@ -258,6 +258,9 @@ impl Place for Release {
 
     fn middle(&mut self, ui: &mut Ui, _: &Response, cx: &mut PlaceCx<'_>) {
         self.enter(cx);
+        if self.page != Page::Files {
+            self.files.set_due(false);
+        }
         self.files.poll(ui, cx);
         self.pages.keep(ui, cx);
         if self.page != Page::Checks {
@@ -312,7 +315,8 @@ impl Place for Release {
         self.checks.stop();
     }
 
-    /// `page` is one of the parts of a release, `folder` where the files go.
+    /// `page` is one of the parts of a release, `folder` where the files go. With `write` they are written there, as with
+    /// the button of the page.
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
         self.enter(cx);
         if let Some(page) = at.get("page").and_then(Value::as_str).and_then(Page::of) {
@@ -320,6 +324,7 @@ impl Place for Release {
         }
         if let Some(folder) = at.get("folder").and_then(Value::as_str).map(PathBuf::from).filter(|f| f.is_absolute()) {
             self.files.set_folder(folder);
+            self.files.set_due(at.get("write").and_then(Value::as_bool) == Some(true));
         }
     }
 

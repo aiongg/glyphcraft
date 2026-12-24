@@ -235,6 +235,35 @@ fn a_file_layer_comes_with_its_file_and_other_layers_stay_alike_without_it() {
     assert_eq!(layers(&t, "n").map(|l| l.iter().map(|(_, k)| *k).collect::<Vec<_>>()), [vec![ColorLayerKind::Svg], vec![]]);
 }
 
+/// The file of a color layer goes into the font it was chosen for, also from behind another one, and not into another font
+/// once that one was closed.
+#[test]
+fn a_file_layer_goes_into_the_font_that_asked() {
+    for closed in [false, true] {
+        let mut t = at("n");
+        let files = Arc::new(ScriptedFiles::held());
+        t.app.host = Arc::new(Host::builder(APP).files(files.clone()).build());
+        choose(&mut t, "New layer", "Add SVG…");
+        assert_eq!(files.open(), 1);
+        let asked = t.app.session.active().unwrap().id;
+        t.ok("engine.execute", json!({"command": "file.new", "params": {}}));
+        if closed {
+            t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": 0}}));
+            t.ok("engine.execute", json!({"command": "file.close", "params": {"discard": true}}));
+        }
+        t.frames(3);
+        files.answer(Picked::Paths(vec![PathBuf::from("/glyphcraft-test/n.svg")])).unwrap();
+        t.frames(4);
+        if closed {
+            assert_eq!(steps(&t), 0);
+            assert!(t.app.status.contains("was closed meanwhile"), "{}", t.app.status);
+        } else {
+            assert_eq!(t.app.session.active().unwrap().id, asked);
+            assert!(layers(&t, "n").iter().all(|weight| matches!(weight[..], [(_, ColorLayerKind::Svg)])));
+        }
+    }
+}
+
 /// Artwork from a drawing program goes into the letter that is open in Edit, on the weight shown, whatever its file is called.
 /// In Proof no letter is open, and a file goes by its name.
 #[test]

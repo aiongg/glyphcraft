@@ -30,7 +30,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::host::{PickId, PickRequest, Picked};
+use craft::host::PickRequest;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Key, Layout, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_engine::Session;
@@ -334,7 +334,6 @@ pub struct Compare {
     /// The files compared with lately, the last one first.
     files: Vec<PathBuf>,
     kept: Option<Kept>,
-    picking: Option<PickId>,
     job: Option<Job>,
     answer: Option<Answer>,
     failed: Option<(Question, String)>,
@@ -374,7 +373,6 @@ impl Default for Compare {
             turn: 0,
             files: Vec::new(),
             kept: None,
-            picking: None,
             job: None,
             answer: None,
             failed: None,
@@ -736,22 +734,7 @@ impl Compare {
         let words = Env::of(ui).words::<CompareWords>();
         let request =
             PickRequest::open("document").title(words.choose_title.as_str()).filter(words.fonts.as_str(), crate::app::open::OPEN_EXTENSIONS);
-        self.picking = Some(cx.old_window().host.files().pick(request));
-    }
-
-    /// Takes the file that was chosen.
-    fn poll(&mut self, cx: &mut PlaceCx<'_>, words: &CompareWords) {
-        let Some(id) = self.picking.take() else { return };
-        match cx.old_window().host.files().take_answer(id) {
-            None => self.picking = Some(id),
-            Some(Picked::Paths(paths)) => {
-                if let Some(path) = paths.into_iter().next() {
-                    self.choose(With::File(path));
-                }
-            }
-            Some(Picked::Cancelled) => {}
-            Some(_) => cx.say(words.no_window.as_str()),
-        }
+        cx.pick_for(request, words.no_window.as_str(), "path", json!({}));
     }
 
     /// How the letters are shown now.
@@ -921,7 +904,6 @@ impl Place for Compare {
         let words = Env::of(ui).words::<CompareWords>();
         let here = ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == canvas.id);
         self.peek = here && cx.active && matches!(self.page, Page::Letters | Page::Text) && ui.input(|i| i.key_down(Key::Space));
-        self.poll(cx, &words);
         self.keep(ui, cx);
         self.grant(ui, cx, &words);
         self.follow(cx);

@@ -27,7 +27,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Go to Place",
         menu: &[],
         shortcut: None,
-        params: "{place: start | glyphs | edit | draw | space | kern | marks | features | weights | change | compare | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (draw), pair?: [name, name] (kern), spot?: name of an anchor (marks), tool?: id of a tool, styles?: list | heights | axes, color?: shape | layers (edit: the color of the selected shapes, the list of color layers), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), letters | text | kerning | more (compare), folder?: where Release writes, ready?: own | smallCaps | smallFigures | ending | size | weight | width | slant | oneWidth | sides | corners (change), names?: [name] or text?: the letters (change), with?: saved | id of a version, or path?: a font file (compare), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        params: "{place: start | glyphs | edit | draw | space | kern | marks | features | weights | change | compare | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (draw), pair?: [name, name] (kern), spot?: name of an anchor (marks), tool?: id of a tool, styles?: list | heights | axes, color?: shape | layers (edit: the color of the selected shapes, the list of color layers), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), letters | text | kerning | more (compare), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), ready?: own | smallCaps | smallFigures | ending | size | weight | width | slant | oneWidth | sides | corners (change), names?: [name] or text?: the letters (change), with?: saved | id of a version, or path?: a font file (compare), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     },
     UiCommand {
         id: "places.arrange",
@@ -85,6 +85,7 @@ pub fn switch(app: &mut GlyphCraftApp, on: bool) {
         app.places = Some(places);
     } else {
         frame::outside_command(app);
+        frame::notes::give(app);
         if let Some(places) = app.places.take() {
             frame::panels::leave(&places, &mut app.view);
             app.kept_places = Some(places.stored_value());
@@ -295,6 +296,7 @@ pub fn every_weight(app: &mut GlyphCraftApp, glyph: Option<&str>) -> Result<(), 
 fn with(app: &mut GlyphCraftApp, f: impl FnOnce(&mut Places, &mut GlyphCraftApp) -> Result<(), String>) -> Result<(), String> {
     let mut places = app.places.take().ok_or("the window with places is not shown (window.newWindow)")?;
     let out = f(&mut places, app);
+    places.give_left(app);
     app.places = Some(places);
     out
 }

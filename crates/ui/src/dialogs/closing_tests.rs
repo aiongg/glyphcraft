@@ -605,34 +605,67 @@ fn ok_does_its_job_and_a_closed_dialog_opens_again() {
     }
 }
 
+/// The width of A in the file at `path`.
+fn width(path: &Path) -> f64 {
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": path})).unwrap();
+    s.font().unwrap().glyph("A").unwrap().layers[0].width
+}
+
+/// The question after a save that another program was faster with: it gave A the width 1234 in the file, and the open font
+/// has 777. Save As… writes `Other.glyphspackage`. With the folder, the file and that other one.
+fn changed_by_another(name: &str) -> (TestApp, PathBuf, PathBuf, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-changed-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (path, elsewhere) = (dir.join("Font.glyphspackage"), dir.join("Other.glyphspackage"));
+    let files = ScriptedFiles::answering([Picked::Saved { path: elsewhere.clone(), file_type: None }]);
+    let host = Host::builder(APP).files(Arc::new(files)).build();
+    let mut t = TestApp::over(Frames::new(), GlyphCraftApp::with_edit_tab(session(), Arc::new(host)));
+    t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": path}}));
+    let mut other = Session::new();
+    other.execute("file.open", &json!({"path": path})).unwrap();
+    other.execute("spacing.setWidth", &json!({"glyphs": ["A"], "value": 1234})).unwrap();
+    other.execute("file.save", &json!({})).unwrap();
+    t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["A"], "value": 777}}));
+
+    send(&mut t, Msg::run("file.save", json!({})));
+    t.frames(SETTLE);
+    assert!(shows(&t), "the save asks: {}", t.app.status);
+    assert!(!t.app.status.contains("changed on disk"), "the question says it: {}", t.app.status);
+    (t, dir, path, elsewhere)
+}
+
+/// An answer is about the font that was saved, also from behind another one. Once that font was closed, nothing is written
+/// and that is said.
+#[test]
+fn a_changed_file_is_answered_for_its_own_font() {
+    for (i, (button, closed)) in [("Replace", false), ("Save As…", false), ("Replace", true), ("Save As…", true)].into_iter().enumerate() {
+        let (mut t, dir, path, elsewhere) = changed_by_another(&format!("font-{i}"));
+        let asked = t.app.session.active().unwrap().id;
+        t.ok("engine.execute", json!({"command": "file.new", "params": {}}));
+        if closed {
+            t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": 0}}));
+            t.ok("engine.execute", json!({"command": "file.close", "params": {"discard": true}}));
+        }
+        t.frames(SETTLE);
+        assert_ne!(t.app.session.active().unwrap().id, asked);
+        press(&mut t, button);
+        let written = |wanted: &str| !closed && button == wanted;
+        assert_eq!(width(&path), if written("Replace") { 777.0 } else { 1234.0 }, "{button}, {closed}: {}", t.app.status);
+        assert_eq!(elsewhere.exists(), written("Save As…"), "{button}, {closed}: {}", t.app.status);
+        assert_eq!(t.app.status.contains("was closed meanwhile"), closed, "{button}: {}", t.app.status);
+        assert!(t.app.session.documents().iter().all(|d| d.id == asked || d.path.is_none()), "the other font is not written");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// A save refused because another program changed the file, answered in each way, while a device waits for the preview:
 /// each of the two questions gets its own answer, and no text for programmers shows beside it.
 #[test]
 fn the_changed_on_disk_question_and_the_device_notice_each_get_their_answer() {
     for button in ["Review…", "Replace", "Save As…", "Cancel"] {
-        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-changed-{}-{}", button.len(), std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let (path, elsewhere) = (dir.join("Font.glyphspackage"), dir.join("Other.glyphspackage"));
-        let files = ScriptedFiles::answering([Picked::Saved { path: elsewhere.clone(), file_type: None }]);
-        let host = Host::builder(APP).files(Arc::new(files)).build();
-        let mut t = TestApp::over(Frames::new(), GlyphCraftApp::with_edit_tab(session(), Arc::new(host)));
-        t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": path}}));
-        let width = |path: &Path| {
-            let mut s = Session::new();
-            s.execute("file.open", &json!({"path": path})).unwrap();
-            s.font().unwrap().glyph("A").unwrap().layers[0].width
-        };
-        let mut other = Session::new();
-        other.execute("file.open", &json!({"path": path})).unwrap();
-        other.execute("spacing.setWidth", &json!({"glyphs": ["A"], "value": 1234})).unwrap();
-        other.execute("file.save", &json!({})).unwrap();
-        t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["A"], "value": 777}}));
-
-        send(&mut t, Msg::run("file.save", json!({})));
-        t.frames(SETTLE);
-        assert!(shows(&t), "the save asks: {}", t.app.status);
-        assert!(!t.app.status.contains("changed on disk"), "the question says it: {}", t.app.status);
+        let (mut t, dir, path, elsewhere) = changed_by_another(&button.len().to_string());
         assert!(t.app.session.sharing_mut().ask("192.168.1.20", &[]));
         t.frames(SETTLE);
         press(&mut t, button);

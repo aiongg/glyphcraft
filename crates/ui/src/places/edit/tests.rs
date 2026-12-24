@@ -7,10 +7,10 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Shape;
 use glyphcraft_textlayout::Item;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::eye::Eye;
-use super::texts::{At, Own, RECORD, Stack, Text, followed};
+use super::texts::{At, Own, RECORD, Stack, Text, follow, followed, joined};
 use crate::places::shared::rulers;
 use crate::places::testing::{chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, sides, steps, swipe, window};
 use crate::testing::TestApp;
@@ -174,6 +174,255 @@ fn typed_letters_stand_in_the_text_and_undo_takes_them_back() {
     assert!(saved(&mut t, "typed").contains("hoho"));
     chord(&mut t, "z");
     assert!(!saved(&mut t, "undone").contains("hoho"));
+}
+
+/// A text whose words are `name`.
+fn named(name: &str) -> Value {
+    json!({ "text": name })
+}
+
+fn named_all(names: &str) -> Value {
+    json!({ "texts": names.split_whitespace().map(named).collect::<Vec<_>>() })
+}
+
+/// Two canvases with one font: `font` is what it held when both read it, then what the left and the right one have before
+/// each time they note. Whoever comes first, the font holds the same texts, and asking again adds none.
+#[test]
+fn two_canvases_join_their_texts_in_the_font() {
+    let rows: &[(&str, &str, &[(&str, &str)], &str)] = &[
+        ("nothing anywhere", "", &[("", "")], ""),
+        ("left alone", "a b", &[("a b", "a b")], "a b"),
+        ("new on both", "a", &[("a b", "a c")], "a b c"),
+        ("the same new on both", "", &[("a", "a")], "a"),
+        ("changed on one", "a b", &[("a1 b", "a b")], "a1 b"),
+        ("changed on both", "a b", &[("a1 b", "a2 b")], "a1 a2 b"),
+        ("changed to the same on both", "a", &[("a1", "a1")], "a1"),
+        ("taken out on one", "a b", &[("b", "a b")], "b"),
+        ("taken out on both", "a", &[("", "")], ""),
+        ("taken out on one, changed on the other", "a b", &[("b", "a2 b")], "a2 b"),
+        ("noted, then taken out", "a", &[("a b", "a c"), ("a", "a c")], "a c"),
+        ("noted, then changed again", "a", &[("a b", "a"), ("a b2", "a")], "a b2"),
+        ("taken out and brought back", "a b", &[("b", "a b"), ("a b", "a b")], "a b"),
+        ("taken out, then the other changes something else", "a b", &[("b", "a b"), ("b", "a b1")], "b1"),
+    ];
+    for (what, font, steps, expected) in rows {
+        for left_first in [true, false] {
+            let mut held = named_all(font);
+            let doc = crate::places::shared::doc::Doc::none();
+            // The words of a font without letters are read as they are written; how they look gets its default.
+            let mut read = Stack::default();
+            read.read_own(&held, &doc);
+            let look = |name: &str| {
+                let mut one = Stack::default();
+                one.read(&named_all(name), &doc);
+                one.saved()["texts"][0].clone()
+            };
+            let mut known = [read.known.clone(), read.known.clone()];
+            for step in *steps {
+                let mine = [step.0, step.1].map(|names| json!({ "texts": names.split_whitespace().map(look).collect::<Vec<_>>() }));
+                let order: [usize; 4] = if left_first { [0, 1, 0, 1] } else { [1, 0, 1, 0] };
+                for side in order {
+                    let now = joined(&known[side], &mine[side], &held);
+                    for (known, mine) in known.iter_mut().zip(&mine) {
+                        follow(known, mine, &held, &now);
+                    }
+                    held = now;
+                }
+            }
+            let mut words: Vec<&str> = held["texts"].as_array().unwrap().iter().map(|text| text["text"].as_str().unwrap()).collect();
+            words.sort_unstable();
+            assert_eq!(words.join(" "), *expected, "{what}, the left one first: {left_first}");
+        }
+    }
+}
+
+/// A font that takes the place of the open one, as an earlier version does, takes no text off the canvas: only another
+/// canvas does that.
+#[test]
+fn a_text_the_font_lost_by_itself_is_noted_again() {
+    let mut stack = Stack::default();
+    stack.read_own(&named_all("a b"), &crate::places::shared::doc::Doc::none());
+    let texts = joined(&stack.known, &stack.kept(), &named_all("c"));
+    let words: Vec<&str> = texts["texts"].as_array().unwrap().iter().map(|text| text["text"].as_str().unwrap()).collect();
+    assert_eq!(words, ["a", "b", "c"]);
+}
+
+#[test]
+fn a_word_nobody_wrote_goes_when_the_other_canvas_has_a_text() {
+    let given = json!({"text": "Thursday", "given": true});
+    let texts = joined(&[], &json!({"texts": [given]}), &named_all("a"));
+    assert_eq!(texts, named_all("a"));
+    let alone = json!({"texts": [given]});
+    assert_eq!(joined(&[], &alone, &Value::Null), alone);
+}
+
+/// The window with Edit on one side and Space on the other, over [`font`] in a file in `dir`, and with
+/// `two` a second font beside it. `hoho` is typed on the first or the `second` side.
+fn typed_in(dir: &std::path::Path, two: bool, second: bool) -> TestApp {
+    let mut t = window();
+    run(&mut t, "file.saveAs", json!({"path": dir.join("First.glyphcraft"), "strict": false}));
+    if two {
+        open_another(&mut t);
+        run(&mut t, "document.activate", json!({"index": 0}));
+    }
+    let (first, other) = if second { ("space", "edit") } else { ("edit", "space") };
+    go(&mut t, json!({"place": first, "glyph": "n"}));
+    go(&mut t, json!({"place": other, "glyph": "n", "second": true}));
+    t.frames(4);
+    type_on(&mut t, second, "hoho");
+    t
+}
+
+fn run(t: &mut TestApp, command: &str, params: Value) {
+    t.ok("engine.execute", json!({"command": command, "params": params}));
+    t.frames(4);
+}
+
+fn open_another(t: &mut TestApp) {
+    let other = glyphcraft_model::Font::clone(font().font().unwrap());
+    t.app.session.add_document(other, None).unwrap();
+    t.frames(4);
+}
+
+/// Types `text` in Edit on a side of the window.
+fn type_on(t: &mut TestApp, second: bool, text: &str) {
+    t.app.places.as_mut().unwrap().on_second = second;
+    key(t, "t", json!({}));
+    t.ok("ui.text", json!({ "text": text }));
+    t.frames(3);
+}
+
+/// The words of the texts in the record of each open font; `None` for one that has no record of them.
+fn noted_in(t: &TestApp) -> Vec<Option<Vec<String>>> {
+    let words = |texts: Value| texts["texts"].as_array().unwrap().iter().map(|text| text["text"].as_str().unwrap().to_string()).collect();
+    let texts = |doc: &glyphcraft_engine::DocState| glyphcraft_engine::font_record::get(&doc.font, RECORD).map(|(_, texts)| words(texts));
+    t.app.session.documents().iter().map(texts).collect()
+}
+
+/// Whatever shows when Edit, its side or the window goes and when a font is written, the typed text is in the font it was
+/// typed in and in no other.
+#[test]
+fn a_typed_text_reaches_its_font_by_every_way_out() {
+    use craft::ui::shell::app::ShellApp as _;
+
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-edit-ways-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    type Way = fn(&mut TestApp, second: bool, dir: &std::path::Path);
+    let save: Way = |t, _, _| run(t, "file.save", json!({"strict": false}));
+    let ways: &[(&str, Way)] = &[
+        ("Save", save),
+        ("Save As", |t, _, dir| run(t, "file.saveAs", json!({"path": dir.join("Second.glyphcraft"), "strict": false}))),
+        ("a batch that saves", |t, _, _| {
+            run(t, "command.batch", json!({"label": "Save", "steps": [{"command": "file.save", "params": {"strict": false}}]}));
+        }),
+        ("another font shows in Edit, then another place, and it is saved", |t, second, _| {
+            if t.app.session.documents().len() < 2 {
+                open_another(t);
+                go(t, json!({"place": "edit", "second": second}));
+            } else {
+                run(t, "document.activate", json!({"index": 1}));
+            }
+            go(t, json!({"place": "kern", "second": second}));
+            run(t, "document.activate", json!({"index": 0}));
+            run(t, "file.save", json!({"strict": false}));
+        }),
+        ("another place shows, and it is saved", |t, second, _| {
+            go(t, json!({"place": "glyphs", "second": second}));
+            run(t, "file.save", json!({"strict": false}));
+        }),
+        ("the second side goes", |t, _, _| {
+            t.app.places.as_mut().unwrap().beside(None);
+            t.frames(2);
+        }),
+        ("another arrangement", |t, _, _| run(t, "places.arrange", json!({"window": {}}))),
+        ("Reset Window", |t, _, _| run(t, "view.resetWindow", json!({}))),
+        ("the window with panels", |t, _, _| run(t, "window.newWindow", json!({"on": false}))),
+        ("Save in the question on quitting", |t, _, _| {
+            run(t, "spacing.setWidth", json!({"glyphs": ["o"], "value": 777}));
+            if t.app.session.documents().len() > 1 {
+                run(t, "document.activate", json!({"index": 1}));
+            }
+            let _ = t.app.close_requested();
+            t.ok("engine.execute", json!({"command": "window.closePrompt", "params": {"answer": "save"}}));
+            assert!(!t.app.session.documents()[0].modified());
+        }),
+    ];
+    for (way, leave) in ways {
+        for (two, second) in [(false, false), (false, true), (true, false), (true, true)] {
+            let mut t = typed_in(&dir, two, second);
+            let steps = t.app.session.documents()[0].history.undo.len();
+            leave(&mut t, second, &dir);
+            let noted = noted_in(&t);
+            let texts = noted[0].as_ref().unwrap_or_else(|| panic!("{way}: nothing in the font (two fonts: {two}, second side: {second})"));
+            assert!(texts.len() == 1 && texts[0].contains("hoho"), "{way}: {texts:?} (two fonts: {two}, second side: {second})");
+            assert!(noted.iter().skip(1).all(Option::is_none), "{way}: {noted:?} (second side: {second})");
+            assert!(t.app.session.documents()[0].history.undo.len() <= steps + 1, "{way}: a note is no step");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Both sides show the font in Edit: a save has the texts of both, and the next one has them once.
+#[test]
+fn texts_typed_on_both_sides_are_saved_together() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-edit-both-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut t = typed_in(&dir, false, false);
+    go(&mut t, json!({"place": "edit", "glyph": "n", "second": true}));
+    t.frames(4);
+    type_on(&mut t, true, "nono");
+    for _ in 0..2 {
+        run(&mut t, "file.save", json!({"strict": false}));
+        let texts = noted_in(&t).remove(0).unwrap();
+        assert_eq!(texts.len(), 2, "{texts:?}");
+        assert!(["hoho", "nono"].iter().all(|words| texts.iter().any(|text| text.contains(words))), "{texts:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A text the font came with and one writes in is changed there, not added beside the old one.
+#[test]
+fn a_text_of_the_font_is_changed_in_its_place() {
+    let mut t = edit_of(with_text("noh", 200.0));
+    type_on(&mut t, false, "nono");
+    run(&mut t, "places.arrange", json!({"window": {}}));
+    let texts = noted_in(&t).remove(0).unwrap();
+    assert!(texts.len() == 1 && texts[0].contains("nono"), "{texts:?}");
+}
+
+/// A font that does not take the texts is saved all the same, and the window says what is not in it.
+#[test]
+fn texts_a_font_refuses_are_said() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-edit-refused-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut t = edit();
+    // The name is taken by a value of another kind.
+    run(&mut t, "font.record.set", json!({"name": RECORD, "value": 1}));
+    type_on(&mut t, false, "hoho");
+    let path = dir.join("Refused.glyphcraft");
+    for (command, params) in [("file.saveAs", json!({"path": path, "strict": false})), ("places.arrange", json!({"window": {}}))] {
+        t.app.status.clear();
+        run(&mut t, command, params);
+        assert!(t.app.status.contains("cannot be kept in"), "{command}: {}", t.app.status);
+    }
+    assert!(path.exists() && !t.app.session.active().unwrap().modified());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_font_nobody_typed_in_is_saved_without_texts() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-edit-untyped-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut t = window();
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    go(&mut t, json!({"place": "edit", "glyph": "o", "second": true}));
+    t.frames(4);
+    t.app.places.as_mut().unwrap().beside(None);
+    t.frames(2);
+    run(&mut t, "places.arrange", json!({"window": {}}));
+    run(&mut t, "file.saveAs", json!({"path": dir.join("Untyped.glyphcraft"), "strict": false}));
+    assert_eq!(noted_in(&t), [None]);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The keys `names` pressed and let go within one pass, as a slow computer hands them over, with what each writes.

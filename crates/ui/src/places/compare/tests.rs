@@ -5,8 +5,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use craft::host::{Host, Picked, ScriptedFiles};
 use serde_json::{Value, json};
 
+use crate::app::APP;
 use crate::places::testing::{element, enter, go, key, masters, press, sides, started, steps};
 use crate::testing::TestApp;
 
@@ -140,6 +142,31 @@ fn a_letter_that_is_gone_comes_back_from_another_file_which_stays_as_it_is() {
     wait(&mut t, "Letters");
     assert!(masters(&t.app.session).iter().all(|m| t.app.session.font().unwrap().glyph("H").unwrap().layer(m).is_some()));
     assert_eq!(std::fs::read(&file).unwrap(), kept);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The file chosen while another font is in front is compared with the font one asked about.
+#[test]
+fn a_chosen_file_is_for_the_font_that_asked() {
+    let dir = folder("whose");
+    let mut t = saved(&dir);
+    let file = dir.join("Other.glyphcraft");
+    std::fs::copy(dir.join("Mine.glyphcraft"), &file).unwrap();
+    let chooser = Arc::new(ScriptedFiles::held());
+    t.app.host = Arc::new(Host::builder(APP).files(chooser.clone()).build());
+    let asked = t.app.session.active().unwrap().id;
+    compare(&mut t, json!({}));
+    press(&mut t, "Choose a file");
+    assert_eq!(chooser.open(), 1);
+    t.ok("engine.execute", json!({"command": "file.new", "params": {}}));
+    t.frames(3);
+    assert_ne!(t.app.session.active().unwrap().id, asked);
+    chooser.answer(Picked::Paths(vec![file])).unwrap();
+    t.frames(4);
+    assert_eq!(t.app.session.active().unwrap().id, asked);
+    let places = t.ok("ui.inspect", json!({}))["places"].clone();
+    assert_eq!(places["first"]["place"], "compare");
+    assert!(places["window"].to_string().contains("Other.glyphcraft"), "{places}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

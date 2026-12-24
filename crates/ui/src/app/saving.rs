@@ -69,5 +69,9 @@ pub(super) fn finish(app: &mut GlyphCraftApp) {
 
 /// Whether `msg` writes a file now, and does not first ask where.
 fn writes(app: &GlyphCraftApp, msg: &Msg) -> bool {
-    matches!(msg, Msg::Run(command) if SAVES.contains(&command.id.as_str()) && !files::asks(&app.session, command))
+    match msg {
+        Msg::For(_, inner) => writes(app, inner),
+        Msg::Run(command) => SAVES.contains(&command.id.as_str()) && !files::asks(&app.session, command),
+        _ => false,
+    }
 }
