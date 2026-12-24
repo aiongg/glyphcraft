@@ -153,7 +153,7 @@ impl Marks {
                             for (nth, one) in cells.iter().skip(*from).take(per_row).enumerate() {
                                 let rect = Rect::from_min_size(pos2(left + nth as f32 * cell.x, y), cell);
                                 self.drawn.push(Drawn { base: Arc::clone(&one.base), mark: Arc::clone(&one.mark), rect });
-                                self.paint_cell(ui, canvas, cx, words, &known, one, (rect, &columns));
+                                self.paint_cell(ui, canvas, cx, words, &known, one, (rect, columns.as_slice()));
                             }
                         }
                     }
