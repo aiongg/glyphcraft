@@ -1,0 +1,130 @@
+# Source: GlyphCraft's own window design (docs/ui-canvas.md); the reference has no counterpart.
+# Date:   2026-12-24
+
+[[behavior]]
+id = "places.edit.canvas"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Edit shows the person's texts under each other. Each has its own size, line spacing, weight, height lines, features and direction, and a line can have a weight and features of its own. Select, Pen, Pencil, shapes, Measure, Text, Space, Kern and Hand act on all of them; choosing one changes neither the texts nor the view."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.strip"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A text a pane offers stands in one tinted strip over the person's texts, with Keep and Close. The next offer replaces it; Keep, or typing into it, makes it the person's."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.texts"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The texts travel with the font from its next save and do not mark it as changed. Typing, a new, moved, removed or kept text can be undone, in order with the changes of the font; a size, a weight or another look is no undo step."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[command]]
+id = "canvas.tool"
+label = "Canvas Tool"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{tool: select|pen|pencil|shapes|measure|text|space|kern|hand}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Chooses the tool of the canvas in Edit."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[command]]
+id = "canvas.newText"
+label = "New Text"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{text?: string, size?: points per em, weight?: index in the row of weights}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Adds a text under the others on the canvas and puts the caret into it."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[command]]
+id = "canvas.setText"
+label = "Text on Canvas"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{text?: number from the top (default: the one worked in), line?: number (weight and features for this line alone), words?: string, size?: number, lead?: number, weight?: index in the row of weights, heights?: bool, features?: [string], direction?: ltr|rtl|default}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Changes the words of a text on the canvas or how it looks."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[command]]
+id = "canvas.moveText"
+label = "Move Text"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{text?: number from the top, by: int}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Moves a text up or down on the canvas."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[command]]
+id = "canvas.removeText"
+label = "Remove Text"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{text?: number from the top}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Takes a text off the canvas."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[command]]
+id = "canvas.offer"
+label = "Show in Strip"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{text: string, name?: string, hold?: int (the letter to hold)}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Shows a text in the strip over the person's texts, in the place of the last one."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[command]]
+id = "canvas.keep"
+label = "Keep Text"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Makes the text in the strip one of the person's."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[command]]
+id = "canvas.close"
+label = "Close Strip"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Takes the text in the strip away; the view goes back to where it was."
+ref = "docs/ui-canvas.md"
+status = "inferred"
