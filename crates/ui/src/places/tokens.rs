@@ -221,6 +221,9 @@ pub mod size {
     pub const TITLE: f32 = 15.0;
     /// Numbers written on the paper beside a letter.
     pub const ON_PAPER: f32 = 14.0;
+    /// How deep a ruler is, and its numbers.
+    pub const RULER: f32 = 15.0;
+    pub const RULER_NUMBER: f32 = 9.0;
     /// The window widths below which the top bar gives up air.
     pub const NARROW: f32 = 1320.0;
     pub const NARROWEST: f32 = 1080.0;

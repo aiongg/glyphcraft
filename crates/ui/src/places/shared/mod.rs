@@ -14,6 +14,7 @@
 //! | [`letters`] | the list of letters of the left pane, which draws only what is in view |
 //! | [`pan`] | moving and zooming the letters on the paper by hand |
 //! | [`mine`] | what a person made, in this font or on this computer: reading, changing, and the choice between the two |
+//! | [`rulers`] | the rulers at the top and the left of a paper, in font units |
 //! | [`scripts`] | the script of a letter and of a font, and the plain letters of a script |
 //! | [`words`] | real words that hold a letter or a pair, and the choice of the list they come from |
 
@@ -26,6 +27,7 @@ pub mod line;
 pub mod mine;
 pub mod order;
 pub mod pan;
+pub mod rulers;
 pub mod scripts;
 pub mod store;
 pub mod weights;
