@@ -1,22 +1,29 @@
 //! The color drawings of letters, kept while the letter, its parts and the colors stay the same.
 //!
 //! What a letter draws comes from the engine ([`content`]), as in the old window; the palette and the text color are those
-//! of Edit. Only letters at a weight somebody drew have one: between two drawings a letter is black.
+//! of Edit. Between two drawings the engine blends the color layers; where it can't, the letter is black.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use egui::Color32;
+use glyphcraft_engine::Session;
 use glyphcraft_engine::color::AssetStore;
-use glyphcraft_engine::color::layers as kinds;
+use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind, GlyphColor, glyph_color};
 use glyphcraft_engine::color::palette;
+use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_model::{Font, Glyph, Layer};
 
 use crate::canvas::color::{ColorArt, ColorFiles, Mode, Sources, cell_color, cell_mode, content, has_color, stamp, swatch};
 use crate::places::shared::store::parts;
+use crate::places::shared::weights;
 
 /// Most letters kept at a weight; past it they are found again.
 const MAX_KEPT: usize = 20_000;
+/// Most places between the drawings whose letters are kept.
+const MAX_PLACES: usize = 64;
+/// Letters blended at once.
+const BATCH: usize = 400;
 
 /// How letters are painted.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -35,6 +42,34 @@ struct Kept {
     art: Option<Arc<ColorArt>>,
 }
 
+impl Kept {
+    /// Whether it is still what `font` has, at `turn`.
+    fn stands(&mut self, font: &Font, turn: u64) -> bool {
+        let same = |g: &Arc<Glyph>| font.glyph(&g.name).is_some_and(|now| Arc::ptr_eq(now, g));
+        if self.turn != turn && !self.made_of.iter().all(same) {
+            return false;
+        }
+        self.turn = turn;
+        true
+    }
+
+    fn new(font: &Font, glyph: &Arc<Glyph>, turn: u64, art: Option<Arc<ColorArt>>) -> Kept {
+        let mut made_of = Vec::new();
+        parts(font, glyph, 0, &mut made_of);
+        Kept { turn, made_of, art }
+    }
+}
+
+/// The color drawings of letters at one place of the axes.
+#[derive(Default)]
+pub struct Letters(HashMap<Arc<str>, Kept>);
+
+impl Letters {
+    pub fn art(&self, name: &str) -> Option<&ColorArt> {
+        self.0.get(name)?.art.as_deref()
+    }
+}
+
 /// The letters of a weight.
 struct Weight {
     turn: u64,
@@ -42,7 +77,9 @@ struct Weight {
     /// What [`stamp`] says of its palettes.
     stamp: u64,
     palette: usize,
-    letters: HashMap<Arc<str>, Kept>,
+    letters: Letters,
+    /// Color layers of the held letter, each by itself, by their ids.
+    alone: HashMap<String, Kept>,
 }
 
 /// What the held letter was drawn from.
@@ -62,6 +99,8 @@ pub struct Art {
     /// Counts the changes of the font and of the setting.
     turn: u64,
     weights: HashMap<String, Weight>,
+    /// The letters between the drawings, by the bits of their place on the axes.
+    between: HashMap<Vec<u64>, Letters>,
     held: Option<(HeldKey, Option<Arc<ColorArt>>)>,
 }
 
@@ -72,9 +111,15 @@ impl Art {
         if self.setting != Some(setting) {
             self.setting = Some(setting);
             self.weights.clear();
+            self.between.clear();
             self.turn += 1;
         }
         if !self.font.as_ref().is_some_and(|f| Arc::ptr_eq(f, font)) {
+            // The palettes stand in the info of the font or of its weights.
+            let same = |f: &Arc<Font>| Arc::ptr_eq(&f.masters, &font.masters) && Arc::ptr_eq(&f.info, &font.info) && Arc::ptr_eq(&f.axes, &font.axes);
+            if !self.font.as_ref().is_some_and(same) {
+                self.between.clear();
+            }
             self.font = Some(Arc::clone(font));
             self.turn += 1;
         }
@@ -87,9 +132,9 @@ impl Art {
         }
         let (mode, stamp) = (cell_mode(font, master, setting.dark), stamp(font, master));
         let last = palette::read(font, Some(master)).map_or(0, |p| p.palettes().len().saturating_sub(1));
-        let before = self.weights.remove(master).filter(|w| w.mode == mode && w.stamp == stamp && w.letters.len() < MAX_KEPT);
-        let letters = before.map(|w| w.letters).unwrap_or_default();
-        self.weights.insert(master.to_string(), Weight { turn: self.turn, mode, stamp, palette: setting.palette.min(last), letters });
+        let before = self.weights.remove(master).filter(|w| w.mode == mode && w.stamp == stamp && w.letters.0.len() + w.alone.len() < MAX_KEPT);
+        let (letters, alone) = before.map(|w| (w.letters, w.alone)).unwrap_or_default();
+        self.weights.insert(master.to_string(), Weight { turn: self.turn, mode, stamp, palette: setting.palette.min(last), letters, alone });
     }
 
     /// Finds the color drawing of a letter at a weight.
@@ -100,26 +145,84 @@ impl Art {
         let files = &mut self.files;
         let Some(weight) = self.weights.get_mut(master) else { return };
         let Some(glyph) = font.glyph(name).filter(|glyph| has_color(glyph, &weight.mode)) else {
-            weight.letters.remove(name);
+            weight.letters.0.remove(name);
             return;
         };
-        if let Some(kept) = weight.letters.get_mut(name) {
-            let stands = |g: &Arc<Glyph>| font.glyph(&g.name).is_some_and(|now| Arc::ptr_eq(now, g));
-            if kept.turn == turn || kept.made_of.iter().all(stands) {
-                kept.turn = turn;
-                return;
-            }
+        if weight.letters.0.get_mut(name).is_some_and(|kept| kept.stands(&font, turn)) {
+            return;
         }
-        let mut made_of = Vec::new();
-        parts(&font, glyph, 0, &mut made_of);
         let mut sources = Sources { assets, files, text: swatch::text(setting.ink), palette: weight.palette };
         let art = cell_color(&font, glyph, &weight.mode, &mut sources);
-        weight.letters.insert(Arc::clone(name), Kept { turn, made_of, art });
+        weight.letters.0.insert(Arc::clone(name), Kept::new(&font, glyph, turn, art));
     }
 
-    /// The drawing [`Art::letter`] found.
-    pub fn found(&self, name: &str, master: &str) -> Option<&ColorArt> {
-        self.weights.get(master)?.letters.get(name)?.art.as_deref()
+    /// Finds the color drawings of letters at `location`, between the drawings, as `session` blends them.
+    pub fn between(&mut self, names: &[Arc<str>], location: &[f64], session: &mut Session, assets: &dyn AssetStore) {
+        let (Some(font), Some(setting)) = (self.font.clone(), self.setting) else { return };
+        let place = bits(location);
+        if self.between.len() >= MAX_PLACES && !self.between.contains_key(&place) {
+            self.between.clear();
+        }
+        let turn = self.turn;
+        let letters = self.between.entry(place).or_default();
+        let mut wanted: Vec<String> = Vec::new();
+        for name in names {
+            let Some(glyph) = font.glyph(name).filter(|glyph| glyph_color(glyph) != GlyphColor::None) else {
+                letters.0.remove(name);
+                continue;
+            };
+            if !letters.0.get_mut(name).is_some_and(|kept| kept.stands(&font, turn)) && !wanted.contains(&glyph.name) {
+                wanted.push(glyph.name.clone());
+            }
+        }
+        for batch in wanted.chunks(BATCH) {
+            let all = session.location_color_view(location, batch).ok();
+            for name in batch {
+                // One letter that does not blend must not keep the others from showing.
+                let view = all.clone().or_else(|| session.location_color_view(location, std::slice::from_ref(name)).ok());
+                let art = view.and_then(|view| {
+                    let master = view.masters.first()?.id.clone();
+                    let last = palette::read(&view, Some(&master)).map_or(0, |p| p.palettes().len().saturating_sub(1));
+                    let text = swatch::text(setting.ink);
+                    let mut sources = Sources { assets, files: &mut self.files, text, palette: setting.palette.min(last) };
+                    cell_color(&view, view.glyph(name)?, &Mode::Layers { master, kind: ColorLayerKind::FullColor }, &mut sources)
+                });
+                if let Some(glyph) = font.glyph(name) {
+                    letters.0.insert(name.as_str().into(), Kept::new(&font, glyph, turn, art));
+                }
+            }
+        }
+    }
+
+    /// The drawings that [`Art::letter`] or [`Art::between`] found at a weight.
+    pub fn at(&self, weight: &weights::Weight) -> Option<&Letters> {
+        match &weight.drawn {
+            Some(master) => self.weights.get(master).map(|w| &w.letters),
+            None => self.between.get(&bits(&weight.location)),
+        }
+    }
+
+    /// What the color layer `layer` of the held letter draws by itself.
+    pub fn alone(&mut self, glyph: &Arc<Glyph>, master: &str, layer: &Layer, assets: &dyn AssetStore) -> Option<Arc<ColorArt>> {
+        let (font, setting) = (self.font.clone()?, self.setting?);
+        let kind = kinds::kind(layer)?;
+        self.weigh(&font, setting, master);
+        let turn = self.turn;
+        let files = &mut self.files;
+        let weight = self.weights.get_mut(master)?;
+        if let Some(kept) = weight.alone.get_mut(&layer.id)
+            && kept.stands(&font, turn)
+        {
+            return kept.art.clone();
+        }
+        let mut only = Glyph::clone(glyph);
+        only.layers.retain(|l| l.id == layer.id || kinds::kind(l).is_none());
+        let mode = Mode::Layers { master: master.to_string(), kind };
+        let mut sources = Sources { assets, files, text: swatch::text(setting.ink), palette: weight.palette };
+        let found = content(&font, &only, &mode, Some(layer), &mut sources).filter(|c| !c.is_empty());
+        let art = found.map(|c| Arc::new(ColorArt::new(c)));
+        weight.alone.insert(layer.id.clone(), Kept::new(&font, glyph, turn, art.clone()));
+        art
     }
 
     /// The held letter as `layer` shows it: a picture layer its picture, any other the letter's colors, without the layers
@@ -154,4 +257,9 @@ impl Art {
         self.held = Some((key, art.clone()));
         art
     }
+}
+
+/// A place on the axes as a key.
+fn bits(location: &[f64]) -> Vec<u64> {
+    location.iter().map(|v| v.to_bits()).collect()
 }
