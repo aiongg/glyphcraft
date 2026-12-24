@@ -1,10 +1,13 @@
 //! Color layers that show a file: an SVG file or a picture. A new one comes with its file, so closing the file window adds
 //! nothing. It is fitted between the baseline and the ascender ([`super::place`] moves it). The files stay where they are; the font keeps their paths.
 
+use std::cell::Cell;
+use std::collections::HashSet;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::host::{PickId, PickRequest, Picked};
+use craft::host::PickRequest;
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Ui, vec2};
 use glyphcraft_engine::color::layers::{ColorLayerKind, ICOLOR_SIZES};
@@ -12,82 +15,49 @@ use glyphcraft_model::Layer;
 use serde_json::{Value, json};
 
 use super::{ColorWords, Colors, Here};
+use crate::app::Msg;
 use crate::app::files::BITMAP_EXTENSIONS;
-use crate::places::PlaceCx;
-use crate::places::edit::layers::{batch, step};
+use crate::places::edit::layers::{batch, joined, step};
 use crate::places::kit::{self, Icon};
 use crate::places::tokens::{Look, font, gap, size};
+use crate::places::{PlaceCx, put};
 
 /// The width of the field of a picture's size.
 const FIELD: f32 = 56.0;
 
-/// What a file is chosen for.
-enum For {
-    /// A new layer over the drawings of these weights.
-    New(Vec<String>),
-    /// These layers.
-    Layers(Vec<String>),
-}
-
-/// An open file window.
+/// The file window of a new layer, while it is open. The layer is led to once it is there, if its letter is still held.
 pub struct Asked {
-    id: PickId,
     doc: u64,
     glyph: Arc<str>,
-    svg: bool,
-    what: For,
+    /// Whether a file was chosen. The window holds it too, until it closes.
+    came: Rc<Cell<bool>>,
+    /// The color layers the letter had when they were last looked at.
+    before: HashSet<String>,
 }
 
 impl Colors {
-    /// Asks for the file of a new layer.
+    /// Asks for the file of a new layer over the drawings that go together.
     pub(super) fn ask_new(&mut self, here: &Here, svg: bool, words: &ColorWords, cx: &mut PlaceCx<'_>) {
-        let masters = here.in_step().into_iter().map(str::to_string).collect();
-        self.ask(here, svg, For::New(masters), words, cx);
+        let command = if svg { "layer.convertToSvg" } else { "layer.convertToIColor" };
+        let steps = here.in_step().into_iter().map(|id| step(command, json!({ "glyph": &*here.name, "layer": id, "fit": true, "add": true })));
+        let came = Rc::new(Cell::new(false));
+        self.asked = Some(Asked { doc: cx.view.doc.id, glyph: Arc::clone(&here.name), came: Rc::clone(&came), before: here.ids() });
+        ask(svg, words.add.as_str(), steps.collect(), Some(came), words, cx);
     }
 
-    fn ask(&mut self, here: &Here, svg: bool, what: For, words: &ColorWords, cx: &mut PlaceCx<'_>) {
-        let request = PickRequest::open("image").title(words.choose_file.as_str());
-        let request =
-            if svg { request.filter(words.svg_files.as_str(), &["svg"]) } else { request.filter(words.pictures.as_str(), &BITMAP_EXTENSIONS) };
-        let id = cx.old_window().host.files().pick(request);
-        self.asked = Some(Asked { id, doc: cx.view.doc.id, glyph: Arc::clone(&here.name), svg, what });
-    }
-
-    /// Takes the file that was chosen.
+    /// Leads to the layer that came with its file.
     pub(super) fn take_file(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
-        let Some(asked) = self.asked.take() else { return };
-        let words = Env::of(ui).words::<ColorWords>();
-        let path = match cx.old_window().host.files().take_answer(asked.id) {
-            None => {
-                self.asked = Some(asked);
-                return;
+        let Some(mut asked) = self.asked.take() else { return };
+        let held = asked.doc == cx.view.doc.id && asked.glyph == cx.focus.glyph;
+        if asked.came.get() {
+            if held {
+                self.expect(asked.before);
             }
-            Some(Picked::Paths(paths)) => paths.into_iter().next(),
-            Some(Picked::Cancelled) => None,
-            Some(_) => return cx.say(words.no_window.as_str()),
-        };
-        let Some(path) = path.filter(|_| asked.doc == cx.view.doc.id) else { return };
-        let path = path.to_string_lossy().into_owned();
-        let one = |command: &str, id: &String, new: bool| {
-            let mut params = json!({ "glyph": &*asked.glyph, "layer": id, "path": path, "fit": true });
-            if let Some(params) = params.as_object_mut().filter(|_| new) {
-                params.insert("add".into(), json!(true));
+        } else if Rc::strong_count(&asked.came) > 1 {
+            if held && let Some(here) = self.here(cx, Look::of(ui)) {
+                asked.before = here.ids();
             }
-            step(command, params)
-        };
-        match &asked.what {
-            For::New(masters) => {
-                let command = if asked.svg { "layer.convertToSvg" } else { "layer.convertToIColor" };
-                let steps = masters.iter().map(|id| one(command, id, true)).collect();
-                if let Some(here) = self.here(cx, Look::of(ui)).filter(|here| here.name == asked.glyph) {
-                    self.expect(&here);
-                }
-                batch(cx, words.add.as_str(), steps);
-            }
-            For::Layers(layers) => {
-                let command = if asked.svg { "layer.setSvgImage" } else { "layer.setIColorImage" };
-                batch(cx, words.choose_file.as_str(), layers.iter().map(|id| one(command, id, false)).collect());
-            }
+            self.asked = Some(asked);
         }
     }
 
@@ -101,7 +71,10 @@ impl Colors {
         let kin: Vec<String> = here.kin(&layer.id).iter().map(|l| l.id.clone()).collect();
         let row = kit::row(ui, Some(if shows { Icon::Picture } else { Icon::Warning }), &name, "", false);
         if row.on_hover_text(words.choose_file.as_str()).clicked() {
-            self.ask(here, *kind == ColorLayerKind::Svg, For::Layers(kin.clone()), &words, cx);
+            let svg = *kind == ColorLayerKind::Svg;
+            let command = if svg { "layer.setSvgImage" } else { "layer.setIColorImage" };
+            let one = |id: &String| step(command, json!({ "glyph": &*here.name, "layer": id, "fit": true }));
+            ask(svg, words.choose_file.as_str(), kin.iter().map(one).collect(), None, &words, cx);
         }
         let ColorLayerKind::IColor(pixels) = kind else { return };
         ui.horizontal(|ui| {
@@ -120,4 +93,22 @@ impl Colors {
             batch(cx, words.picture_size.as_str(), kin.iter().map(one).collect());
         });
     }
+}
+
+/// Opens the file window; the file goes into every one of `steps`, as one undo step called `label`. `came` is set when one
+/// was chosen.
+fn ask(svg: bool, label: &str, steps: Vec<Value>, came: Option<Rc<Cell<bool>>>, words: &ColorWords, cx: &mut PlaceCx<'_>) {
+    let request = PickRequest::open("image").title(words.choose_file.as_str());
+    let request = if svg { request.filter(words.svg_files.as_str(), &["svg"]) } else { request.filter(words.pictures.as_str(), &BITMAP_EXTENSIONS) };
+    let label = label.to_string();
+    cx.pick(request, words.no_window.as_str(), move |path| {
+        let mut steps = steps.clone();
+        for params in steps.iter_mut().filter_map(|step| step.get_mut("params")) {
+            put(params, "path", path.to_string_lossy());
+        }
+        if let Some(came) = &came {
+            came.set(true);
+        }
+        joined(&label, steps).map(Msg::Run)
+    });
 }

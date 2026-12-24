@@ -38,9 +38,11 @@ pub mod theme;
 pub mod tokens;
 pub mod weights;
 
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::host::PickRequest;
 use craft::keymap::Chord;
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Id, Key, Modifiers, Rect, Ui};
@@ -397,6 +399,8 @@ pub struct PlaceCx<'a> {
     /// The place's id, and the id of the slot it stands in: ids of its controls start from it.
     pub place: &'static str,
     pub slot: Id,
+    /// It stands in the slot beside the first one.
+    pub second: bool,
     /// The font at the held weight. `view.doc` has the weights, the order of the letters and what the font has.
     pub view: View,
     /// The letter and the weight one holds. Change them with [`PlaceCx::hold`] and [`PlaceCx::hold_weight`].
@@ -667,6 +671,25 @@ impl PlaceCx<'_> {
     /// for a model that asks [`crate::app::ViewState::panel_shows`].
     pub fn fills(&mut self, panel: crate::shell::dock::PanelId) {
         frame::panels::fill(self.app, panel);
+    }
+
+    /// Opens a file window for one path. `then` makes the message for the path, which runs on the font that shows now,
+    /// also when another font or place is in front by the time it is chosen. `no_window` is said when the system has no
+    /// such window.
+    pub fn pick(&mut self, request: PickRequest, no_window: &str, then: impl Fn(PathBuf) -> Option<Msg> + 'static) {
+        let app = &mut *self.app;
+        app.picks.pick(&app.host, &app.session, request, no_window, then);
+    }
+
+    /// [`PlaceCx::pick`] for a path that this place takes itself: it is shown at `at` with the path under `key`.
+    pub fn pick_for(&mut self, request: PickRequest, no_window: &str, key: &'static str, mut at: Value) {
+        put(&mut at, "place", self.place);
+        put(&mut at, "second", self.second);
+        self.pick(request, no_window, move |path| {
+            let mut at = at.clone();
+            put(&mut at, key, path.to_string_lossy());
+            Some(Msg::Shell(CommandRef::with_params("places.go", at)))
+        });
     }
 
     /// The whole app, for places that show parts of the old window (Draw, Glyphs). A new place does without it: what

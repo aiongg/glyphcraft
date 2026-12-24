@@ -621,6 +621,7 @@ impl Places {
             let mut cx = PlaceCx {
                 place,
                 slot: id,
+                second,
                 view,
                 focus: &mut focus,
                 ink,

@@ -274,17 +274,21 @@ pub(super) fn step(command: &str, params: Value) -> Value {
 }
 
 /// Several commands as one undo step.
-pub(super) fn batch(cx: &mut PlaceCx<'_>, label: &str, mut steps: Vec<Value>) {
-    match steps.len() {
-        0 => {}
-        1 => {
-            if let Some(one) = steps.pop()
-                && let Some(command) = one.get("command").and_then(Value::as_str)
-            {
-                cx.run(command, one.get("params").cloned().unwrap_or_default());
-            }
+pub(super) fn batch(cx: &mut PlaceCx<'_>, label: &str, steps: Vec<Value>) {
+    if let Some(command) = joined(label, steps) {
+        cx.edit(command);
+    }
+}
+
+/// The command that runs `steps` as one undo step: the only one itself, or a batch.
+pub(super) fn joined(label: &str, steps: Vec<Value>) -> Option<CommandRef> {
+    match steps.as_slice() {
+        [] => None,
+        [one] => {
+            let command = one.get("command").and_then(Value::as_str)?;
+            Some(CommandRef::with_params(command, one.get("params").cloned().unwrap_or_default()))
         }
-        _ => cx.run("command.batch", json!({ "label": label, "steps": steps })),
+        _ => Some(CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps }))),
     }
 }
 
