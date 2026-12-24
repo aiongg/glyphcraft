@@ -31,7 +31,8 @@ The licence text of each bundled third-party file sits next to it, and the file 
 
   - The Unicode Common Locale Data Repository (https://github.com/unicode-org/cldr), release
     release-48-2 (commit 11299982335beb974c1c63c45265184e759c0f41): the exemplar characters and
-    strings of common/main/*.xml and exemplars/main/*.xml and the display names of common/main/*.xml.
+    strings of common/main/*.xml and exemplars/main/*.xml, the display names of common/main/*.xml and
+    the language populations of common/supplemental/supplementalData.xml.
     Unicode License v3, Copyright (c) 2004-2026 Unicode, Inc. (LICENSE-CLDR.txt). Its copy of
     IANA's language subtag registry (CC0-1.0) gives the English names CLDR lacks.
   - The Google Fonts language data (https://github.com/googlefonts/lang),

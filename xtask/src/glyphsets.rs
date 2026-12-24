@@ -17,7 +17,8 @@
 //! another script is left out unless the pins name it.
 //! Its English name comes from `en.xml`: the longest leading run of subtags with a language name,
 //! then the script, region and variant names in brackets; the language subtag registry names the
-//! languages `en.xml` does not. Its own name comes from its own file.
+//! languages `en.xml` does not. Its own name comes from its own file. How many people use it is summed over the
+//! territories of CLDR's `supplementalData.xml` ([`speakers`]).
 //!
 //! The entries of the Google Fonts language data the pins list are read the same way, from the
 //! textproto fields `base`, `auxiliary`, `marks`, `numerals`, `punctuation` and `autonym`.
@@ -613,6 +614,8 @@ fn language(
         name,
         own_name,
         script,
+        // Counted when all languages are read.
+        speakers: 0,
         marks: marks.into_iter().collect(),
         free_marks: free_marks.into_iter().collect(),
         extra: with_uppercase(&written.extra.characters).into_iter().filter(|c| !has.contains(c)).collect(),
@@ -622,6 +625,41 @@ fn language(
         characters,
         sequences,
     })
+}
+
+/// How many people use each language, by CLDR's code (`uz`, `uz_Cyrl`): over all territories, the population times the
+/// share that uses the language, as a first or a further one.
+fn speakers(supplemental_xml: &str) -> BTreeMap<String, f64> {
+    let number = |attrs: &BTreeMap<String, String>, key: &str| {
+        attrs.get(key).and_then(|v| v.parse::<f64>().ok()).filter(|n| n.is_finite() && *n >= 0.0).unwrap_or_default()
+    };
+    let mut out: BTreeMap<String, f64> = BTreeMap::new();
+    for (_, territories) in elements(&strip_comments(supplemental_xml), "territoryInfo") {
+        for (territory, languages) in elements(&territories, "territory") {
+            for (language, _) in elements(&languages, "languagePopulation") {
+                if let Some(code) = language.get("type") {
+                    *out.entry(code.clone()).or_default() += number(&territory, "population") * number(&language, "populationPercent") / 100.0;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The number for a language id: its own, else that of the language it is a region or variant of. A number without a
+/// script is for the script the language is mostly written in, so it does not stand for an id that names a script.
+fn speakers_of(counted: &BTreeMap<String, f64>, id: &str) -> u32 {
+    let code = id.replace('-', "_");
+    let mut code = code.as_str();
+    loop {
+        if let Some(n) = counted.get(code) {
+            return n.round().min(f64::from(u32::MAX)) as u32;
+        }
+        match code.rsplit_once('_') {
+            Some((shorter, last)) if !is_script_subtag(last) => code = shorter,
+            _ => return 0,
+        }
+    }
 }
 
 fn is_script_subtag(subtag: &str) -> bool {
@@ -793,6 +831,13 @@ fn languages(root: &Path, pins: &Pins, data: &GlyphData, notes: &mut Vec<String>
         let own = if own.contains('(') { String::new() } else { own };
         out.extend(language(data, &pins.other_scripts, (id, names.english(&locale), own), written, notes));
     }
+    let counted = speakers(&read(&cldr.join("common/supplemental/supplementalData.xml"))?);
+    if counted.is_empty() {
+        return Err("supplementalData.xml counts no speakers".into());
+    }
+    for l in &mut out {
+        l.speakers = speakers_of(&counted, &l.id);
+    }
     // Two languages of one name are told apart by their codes.
     let mut count: BTreeMap<String, usize> = BTreeMap::new();
     for l in &out {
@@ -890,7 +935,7 @@ fn glyph_sets(root: &Path, pins: &Pins, data: &GlyphData, notes: &mut Vec<String
 fn notices(root: &Path, pins: &Pins) -> Result<Vec<(&'static str, String)>, String> {
     let d = dir(root);
     let cldr = format!(
-        "Unicode CLDR ({}), {} (commit {}): the exemplar characters of common/main and exemplars/main and the display names of common/main.\n\n{}\n",
+        "Unicode CLDR ({}), {} (commit {}): the exemplar characters of common/main and exemplars/main, the display names of common/main and the language populations of common/supplemental.\n\n{}\n",
         pins.cldr.repo,
         pins.cldr_release,
         pins.cldr.commit,
@@ -945,6 +990,7 @@ fn generate(root: &Path, pins: &Pins) -> Result<(), String> {
     let set_glyphs: std::collections::HashSet<&SetGlyph> = sets.glyph_sets.iter().flat_map(|s| s.glyphs.iter()).collect();
     println!("  {:<28} {}", "languages", sets.languages.len());
     println!("  {:<28} {}", "with an own name", sets.languages.iter().filter(|l| !l.own_name.is_empty()).count());
+    println!("  {:<28} {}", "with a number of speakers", sets.languages.iter().filter(|l| l.speakers > 0).count());
     println!("  {:<28} {}", "scripts with languages", per_script.len());
     println!("  {:<28} {}", "language characters", characters);
     println!("  {:<28} {}", "glyph sets", sets.glyph_sets.len());
@@ -1013,6 +1059,18 @@ mod tests {
         let strings = unicode_strings(r"[a {a\u0308} {dž} {q}]").unwrap();
         assert_eq!(with_uppercase_strings(&strings), ["A\u{308}", "DŽ", "a\u{308}", "dž"]);
         assert_eq!(main_exemplars("<exemplarCharacters>↑↑↑</exemplarCharacters>").unwrap(), None);
+    }
+
+    #[test]
+    fn speakers_are_summed_over_the_territories_and_kept_apart_by_script() {
+        let xml = r#"<supplementalData><!-- <territoryInfo><territory type="XX" population="9"><languagePopulation type="uz" populationPercent="100"/></territory></territoryInfo> -->
+            <territoryInfo><territory type="AF" gdp="1" population="1000"><languagePopulation type="uz_Arab" populationPercent="8.6"/>
+            <languagePopulation type="uz" populationPercent="1" officialStatus="official"/></territory>
+            <territory type="AQ" population="50"/>
+            <territory type="UZ" population="2000"><languagePopulation type="uz" populationPercent="85"/><languagePopulation type="x"/></territory></territoryInfo></supplementalData>"#;
+        let counted = speakers(xml);
+        let of = |id: &str| speakers_of(&counted, id);
+        assert_eq!([of("uz"), of("uz-Arab"), of("uz-Arab-AF"), of("uz-UZ"), of("uz-Cyrl"), of("x"), of("de")], [1710, 86, 86, 1710, 0, 0, 0]);
     }
 
     /// CLDR gives German figures as inherited: they stand in the root file.
