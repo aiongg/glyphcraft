@@ -27,8 +27,8 @@ fn ranges(t: &TestApp) -> Vec<(Option<f64>, Option<f64>)> {
     layers.iter().filter_map(|l| l.info.attrs.axis_rules.first()).map(|r| (r.min, r.max)).collect()
 }
 
-/// Opens the menu of the row whose name starts with `row`, and picks each of `picks` in turn, by its whole name: the pane
-/// behind the menu has a button Delete version.
+/// Opens the menu of the row whose name starts with `row`, and picks each of `picks` in turn, by its whole name: buttons
+/// of the pane behind the menu begin alike.
 fn pick(t: &mut TestApp, row: &str, picks: &[&str]) {
     let id = element(t, row);
     t.ok("ui.click", json!({"element": id, "button": "right"}));
