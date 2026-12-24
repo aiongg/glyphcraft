@@ -617,7 +617,8 @@ fn put_style_behind(t: &mut TestApp, name: &str) {
     key(t, "Escape", json!({}));
     t.frames(4);
     assert!(style_box(t, name).is_none(), "Escape closes the list");
-    assert_eq!(t.app.places.as_ref().unwrap().active().focus.glyph, held, "and leaves the glyph open");
+    assert_eq!(t.app.places.as_ref().unwrap().active().focus.glyph, held);
+    assert!(found(t, "Path 1").is_some(), "the glyph stays open: Layers still shows it");
 }
 
 #[test]

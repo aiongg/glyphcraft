@@ -6,6 +6,16 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
 
 ## State of the tree
 
+- **UI.20 (the new window): built, behind `--new-window` and the setting `appearance.newWindow`.** The window with panels stays
+  the default until the owner has worked with the new one.
+  - Eight screens in one frame: Start, Glyphs, Edit, Marks, Features, Masters, Proof and Export. Edit has the lines of text, the
+    drawing tools, Spacing, Kerning and Hint on one canvas, with docked panels (Glyphs, Kerning, Properties, Layers and a column of
+    icons). How a screen or a panel is built: `docs/ui-places.md`; how the canvas behaves: `docs/ui-canvas.md`.
+  - Rules the code keeps: a value typed in a field goes to the thing it was typed for, so a press on the canvas reaches the tool
+    after every field was drawn (`Place::after`); Escape belongs to what is open over the window before it is the canvas's.
+  - Open: a font whose only changes are in the lines on the canvas closes without a question; text in the panel Scripts is not
+    asked about at quit; a tap whose press and release come in one pass can put a typed value into the next row of a list; so can
+    a field in a floating panel that is a system window of its own.
 - **UI.22 (cheap edits in UFO and designspace fonts): built.** The warning about what the file cannot hold
   (`crates/engine/src/cmd/format_warnings.rs`) is worked out from the glyphs and the kerning a command changed. In Newsreader
   (designspace, 9 masters, release build) a one-glyph edit or a kerning pair takes 2 to 3 ms, against 320 to 390 ms for a
