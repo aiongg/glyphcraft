@@ -44,7 +44,7 @@ use std::collections::HashSet;
 use glyphcraft_glyphdata::{Case, Category, GlyphData, MAX_DECOMPOSITION_DEPTH, code_point_name};
 use glyphcraft_model::{Component, Font, Glyph, Layer, MAX_NAME_LEN, Shape};
 
-use crate::{ComponentsError, MAX_COMPONENT_DEPTH, MAX_RECIPE_PARTS, align};
+use crate::{ComponentsError, MAX_COMPONENT_DEPTH, MAX_RECIPE_PARTS, align, first_places};
 
 /// The combining class of the horn (U+031B): a letter that carries it stays a base.
 const CCC_ATTACHED_ABOVE_RIGHT: u8 = 216;
@@ -130,7 +130,8 @@ fn parts_of(font: &Font, data: &GlyphData, name: &str, lenient: bool) -> Result<
     resolve(font, data, name, base, suffix, kind, slots, lenient).map(Some)
 }
 
-/// A new glyph `name` holding `parts` as components on a master layer of every master, aligned.
+/// A new glyph `name` holding `parts` as components on a master layer of every master, aligned. A mark that meets no
+/// anchor stands where another letter of the same parts has it ([`crate::first_places`]).
 /// Every part must exist in `font` ([`ComponentsError::MissingParts`] otherwise); the code
 /// points come from the glyph database.
 ///
@@ -198,7 +199,7 @@ pub fn composite_glyph(font: &Font, data: &GlyphData, name: &str, parts: &[Strin
             }
         }
     }
-    align_new_glyph(font, glyph)
+    first_places::as_in_other_letters(font, data, align_new_glyph(font, glyph)?, parts, &marks)
 }
 
 /// `glyph` with its master layers aligned in a copy of `font` that holds it.
