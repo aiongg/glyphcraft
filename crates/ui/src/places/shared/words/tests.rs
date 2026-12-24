@@ -246,3 +246,17 @@ fn words_to_read_beside_a_letter_are_in_its_script_or_rows_of_its_letters() {
     let signs = read("!");
     assert!(signs.iter().any(|w| GREEK.contains(w.chars().next().unwrap())) && signs.iter().any(|w| RUSSIAN.contains(w.chars().next().unwrap())));
 }
+
+/// Arabic has no list of words: those of our story in it stand for one.
+#[test]
+fn a_script_without_a_list_has_the_words_of_the_story_in_it() {
+    let story = crate::places::proof::texts::story_in("Arabic").unwrap();
+    let letters: std::collections::HashSet<char> = story.chars().filter(|c| c.is_alphabetic()).collect();
+    let (s, doc) = only(&letters.into_iter().collect::<String>());
+    let mut words = Words::default();
+    let first = begins(&mut words, &s, &doc, None);
+    let read = words.to_read_with(s.settings(), &doc, None, "ج");
+    let held = look(&mut words, &s, &doc, "ج");
+    assert!(read.len() > 40 && held.len() > 2 && held.iter().all(|word| word.contains('ج')) && !made_up(&held, "ج"), "{held:?} {read:?}");
+    assert!(read.iter().chain(&held).chain([&first]).all(|word| word.chars().count() > 1 && story.contains(word.as_str())), "{first} {read:?}");
+}

@@ -22,6 +22,7 @@ use super::doc::{Doc, MAX_TEXT};
 use super::language_list::key_of;
 use super::order::Order;
 use super::scripts::{is_drawn, main_of, plain_beside, plain_script_of, script_of};
+use crate::places::proof::texts::story_in;
 use crate::places::{PlaceCx, kit};
 
 /// The choice that takes the words from the languages the font can set.
@@ -177,7 +178,8 @@ impl Words {
     /// Words of the chosen list that hold `letters`, one letter or a pair, as they are written: words with capitals for
     /// capitals, numbers for figures. The font can set each of them. Good words come first: short ones, with other
     /// letters beside it each time, and the letter at the start, inside and at the end. With Automatic the
-    /// languages that use the letters take turns. What no word holds stands between two plain letters of its script.
+    /// languages that use the letters take turns. A script without a list has the words of our story in it. What no word
+    /// holds stands between two plain letters of its script.
     pub fn holding(&mut self, cx: &PlaceCx<'_>, letters: &str) -> Rc<Vec<String>> {
         self.look(cx.app.session.settings(), &cx.view.doc, cx.languages.now(), letters)
     }
@@ -219,6 +221,11 @@ impl Words {
             words = best(lists, letters);
         }
         words.retain(|word| sets(doc, word));
+        if words.is_empty()
+            && let Some(script) = letters.chars().find_map(script_of)
+        {
+            words = best(vec![told(doc, script).into_iter().filter(|word| word.contains(letters)).collect()], letters);
+        }
         if words.is_empty() {
             words = plain_beside(doc, letters).map(|plain| between(plain, letters)).unwrap_or_default();
             words.retain(|word| sets(doc, word));
@@ -247,8 +254,9 @@ impl Words {
         text
     }
 
-    /// Words to read beside `letters`: those of [`Words::text`] in their script. Without a list for the script they are rows
-    /// of its letters, which say more about a letter than words of another script. Signs have the words of all scripts.
+    /// Words to read beside `letters`: those of [`Words::text`] in their script. Without a list for the script they are the
+    /// words of our story in it and, where those are few, rows of its letters, which say more about a letter than words of
+    /// another script. Signs have the words of all scripts.
     pub fn text_with(&mut self, cx: &PlaceCx<'_>, letters: &str) -> Rc<Vec<String>> {
         self.to_read_with(cx.app.session.settings(), &cx.view.doc, cx.languages.now(), letters)
     }
@@ -269,7 +277,10 @@ impl Words {
             words = find(&read.others);
         }
         if words.is_empty() {
-            words = rows(doc, |c| plain_script_of(c) == Some(script));
+            words = told(doc, script);
+            if words.len() < DRAWN {
+                words.extend(rows(doc, |c| plain_script_of(c) == Some(script)));
+            }
         }
         let text = Rc::new(words);
         self.of_script.insert(script, Rc::clone(&text));
@@ -312,14 +323,14 @@ impl Words {
         let read = self.read.as_ref()?;
         let main = main_of(&doc.font)?;
         let letters = shown(doc);
-        let find = |places: &[usize]| {
-            let words = places.iter().filter_map(|at| read.lists.get(*at)).flat_map(|list| &list.words);
+        let pick = |words: &mut dyn Iterator<Item = &String>| {
             let some = words.filter(|word| word.chars().count() <= LONGEST && word.chars().all(|c| letters.contains(&c)));
             let some = some.map(|word| (word.chars().flat_map(char::to_lowercase).collect::<HashSet<char>>().len(), word));
             let some = some.filter(|(varied, word)| *varied >= VARIED && word.chars().find_map(script_of) == Some(main));
             some.min_by_key(|(varied, word)| (std::cmp::Reverse(*varied), word.chars().count(), *word)).map(|(_, word)| word.clone())
         };
-        find(&read.automatic).or_else(|| find(&read.others))
+        let find = |places: &[usize]| pick(&mut places.iter().filter_map(|at| read.lists.get(*at)).flat_map(|list| &list.words));
+        find(&read.automatic).or_else(|| find(&read.others)).or_else(|| pick(&mut told(doc, main).iter()))
     }
 
     /// What to look at in the font as far as it is drawn. The same one is given until other letters are drawn, or other
@@ -362,6 +373,9 @@ impl Words {
         };
         if words.len() < DRAWN && self.chosen().is_none() {
             words.extend(of(at(&read.others)));
+        }
+        if words.len() < DRAWN {
+            words.extend(told(doc, main).into_iter().filter(|word| word.chars().all(|c| letters.contains(&c))));
         }
         if words.len() < DRAWN {
             words.extend(rows(doc, |c| plain_script_of(c) == Some(main) && letters.contains(&c)));
@@ -421,6 +435,15 @@ impl Words {
         self.choose(&picked);
         picked != now
     }
+}
+
+/// The words of our story in `script` that the font sets, each once.
+fn told(doc: &Doc, script: &str) -> Vec<String> {
+    let sign = |c: char| c.is_numeric() || c.is_ascii_punctuation() || "“”״«»،؛।°".contains(c);
+    let mut seen = HashSet::new();
+    let words = story_in(script).unwrap_or_default().split(|c: char| c.is_whitespace() || c == '\u{5BE}').map(|word| word.trim_matches(sign));
+    let words = words.filter(|word| word.chars().nth(1).is_some() && word.chars().any(char::is_alphabetic) && sets(doc, word));
+    words.filter(|word| seen.insert(*word)).map(str::to_string).collect()
 }
 
 /// Rows of two to six of the letters `of` says, each letter beside others from row to row.
