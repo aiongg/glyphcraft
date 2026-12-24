@@ -464,7 +464,7 @@ label = "Check Master Compatibility"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyphs?: [name], masters?: [id], includeSpecialLayers?: bool, enforceAll?: bool}"
+params = "{glyphs?: [name], masters?: [id], includeSpecialLayers?: bool, enforceAll?: bool, startPoints?: bool}"
 area = "interpolation"
 milestone = "M9"
 summary = "Query: reports per glyph whether its layers are compatible and, if not, the first mismatch per layer pair (path count, node count or segment type at path/segment index, anchor set, component count or reference, shape order), plus warnings for segments whose angle differs by more than 20° and for crossing shape correspondences. Alternate layers are compared among themselves, not with master layers."
@@ -474,7 +474,7 @@ guesses = [
   "Crossing shapes: another order is reported when its matching cost is below 0.95 of the stored order's and it keeps the layers compatible; each layer is compared with the last one before it that had no crossing, so the first layer's order is taken as right.",
   "The 20° warning measures the angle of each segment's chord from its start node to its end node; settle with the Master Compatibility view on a segment that turns by 19° and 21°.",
 ]
-notes = "GlyphCraft: the command reports shape count and kind, node count, segment type, component glyph and anchor differences, the angle warnings, and crossing shape correspondences: compatible layers whose shapes match better in another order (the matching of check.variations.contourOrder, from fontTools), with that order."
+notes = "GlyphCraft: the command reports shape count and kind, node count, segment type, component glyph and anchor differences, the angle warnings, and crossing shape correspondences: compatible layers whose shapes match better in another order (the matching of check.variations.contourOrder, from fontTools), with that order. `startPoints` adds the paths that begin at another node or run the other way, by the test of check.variations.wrongStartPoint, with the node to begin at."
 observe = [
   "In F5 (incompatible), open the glyphs whose segment turns by 19° and by 21° between masters: note the segment colours of each.",
 ]
