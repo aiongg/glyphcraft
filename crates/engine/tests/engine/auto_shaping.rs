@@ -120,6 +120,103 @@ fn arabic_joins_without_a_language_system() {
     assert_eq!(words[0], ["beh-ar.init", "beh-ar.medi", "beh-ar.fina"]);
 }
 
+/// The glyphs of `text` in the font as the export compiles it, from left to right: place in the text, advance, offset
+/// from the pen. No two characters of `text` are the same.
+fn placed(s: &Session, script: &[u8; 4], direction: Direction, text: &str) -> Vec<(usize, i32, i32, i32)> {
+    let font = Arc::clone(&s.doc().unwrap().font);
+    let bytes = compile_ttf(&font, &Options::default()).unwrap().bytes;
+    let shaper = ShapingFont::new(Arc::from(bytes.as_slice()), &[]).unwrap();
+    let letters = shaper.nominal(text.chars());
+    let req = ShapeRequest { script: Some(Tag::new(script)), direction, ..ShapeRequest::new(text) };
+    let run = shape(&shaper, &req).unwrap();
+    run.iter().map(|g| (letters.iter().position(|l| *l == Some(g.glyph)).unwrap(), g.x_advance, g.x_offset, g.y_offset)).collect()
+}
+
+/// The basic Latin letters, two Cyrillic ones and two small capitals; an acute that attaches to A and Be when
+/// `anchors`; and `pairs` as kerning.
+fn kerned(anchors: bool, pairs: &[(&str, &str, f64)]) -> Session {
+    let mut s = Session::with_document();
+    s.edit("letters", |font| {
+        for (name, cp, width) in [
+            ("acutecomb", Some(0x0301), 0.0),
+            ("Be-cy", Some(0x0411), 500.0),
+            ("Te-cy", Some(0x0422), 520.0),
+            ("a.sc", None, 450.0),
+            ("v.sc", None, 440.0),
+        ] {
+            font.add_glyph(name, cp.into_iter().collect(), width)?;
+        }
+        let master = font.masters.first().map(|m| m.id.clone()).unwrap_or_default();
+        let places =
+            [("A", Anchor::new("top", 300.0, 700.0)), ("Be-cy", Anchor::new("top", 250.0, 720.0)), ("acutecomb", Anchor::new("_top", 40.0, 500.0))];
+        for (name, anchor) in places.into_iter().filter(|_| anchors) {
+            if let Some(layer) = font.glyph_mut(name)?.layer_mut(&master) {
+                layer.anchors.push(anchor);
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    kern(&mut s, pairs);
+    s
+}
+
+fn kern(s: &mut Session, pairs: &[(&str, &str, f64)]) {
+    s.edit("kerning", |font| {
+        let master = font.masters.first().map(|m| m.id.clone()).unwrap_or_default();
+        for (left, right, value) in pairs {
+            Arc::make_mut(&mut font.kerning).ltr.set(&master, left, right, *value);
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+const LATIN: &str = "A\u{0301}V";
+const CYRILLIC: &str = "\u{0411}\u{0301}\u{0422}";
+
+/// The kerning brings a `GPOS` record for each script it kerns, so Update lists those scripts: the marks reach them too.
+#[test]
+fn marks_attach_in_every_kerned_script_after_update() {
+    let mut s = kerned(true, &[("A", "V", -80.0)]);
+    let latin = |s: &Session| placed(s, b"Latn", Direction::LeftToRight, LATIN);
+    assert_eq!(latin(&s), [(0, 520, 0, 0), (1, 0, 0, 0), (2, 600, 0, 0)], "the mark is loose without the statement");
+    s.execute("font.features.update", &json!({})).unwrap();
+    assert_eq!(languagesystems(&s), "languagesystem DFLT dflt;\n\nlanguagesystem latn dflt;\n");
+    // The pen stands 520 right of A: 300 - 40 - 520 across, 700 - 500 up.
+    let attached = [(0, 520, 0, 0), (1, 0, -260, 200), (2, 600, 0, 0)];
+    assert_eq!(latin(&s), attached);
+
+    // Two scripts, in the order of their first glyphs. The font has the prefix of a time before the kerning, which
+    // the export brings up to date.
+    let mut s = kerned(true, &[]);
+    s.execute("font.features.update", &json!({})).unwrap();
+    assert_eq!(languagesystems(&s), "languagesystem DFLT dflt;\n");
+    kern(&mut s, &[("A", "V", -80.0), ("Be-cy", "Te-cy", -30.0)]);
+    assert_eq!(latin(&s), attached);
+    assert_eq!(placed(&s, b"Cyrl", Direction::LeftToRight, CYRILLIC), [(0, 470, 0, 0), (1, 0, -260, 220), (2, 520, 0, 0)]);
+    s.execute("font.features.update", &json!({})).unwrap();
+    assert_eq!(languagesystems(&s), "languagesystem DFLT dflt;\n\nlanguagesystem latn dflt;\n\nlanguagesystem cyrl dflt;\n");
+}
+
+#[test]
+fn the_kerned_scripts_are_listed_only_where_marks_would_be_lost() {
+    let after = |mut s: Session| {
+        s.execute("font.features.update", &json!({})).unwrap();
+        languagesystems(&s)
+    };
+    let default = "languagesystem DFLT dflt;\n";
+    assert_eq!(after(kerned(true, &[])), default, "no kerning");
+    assert_eq!(after(kerned(false, &[("A", "V", -80.0)])), default, "no marks to attach");
+    // Small capitals have no code point: the smcp feature Update writes tells their script.
+    assert_eq!(after(kerned(true, &[("a.sc", "v.sc", -20.0)])), format!("{default}\nlanguagesystem latn dflt;\n"));
+    // Marks attached by hand are lost the same way.
+    let mut s = kerned(false, &[("Be-cy", "Te-cy", -30.0)]);
+    let mark = "markClass acutecomb <anchor 40 500> @top;\npos base Be-cy <anchor 250 720> mark @top;\n";
+    s.execute("font.features.addFeature", &json!({"tag": "mark", "code": mark})).unwrap();
+    assert_eq!(after(s), format!("{default}\nlanguagesystem cyrl dflt;\n"));
+}
+
 /// Hebrew text reads `GPOS` only under `hebr`, so Update lists the script: the mark sits on its letter and the pair is
 /// kerned, in the font as the export compiles it.
 #[test]
@@ -141,17 +238,7 @@ fn hebrew_marks_attach_and_pairs_kern_after_update() {
         Ok(())
     })
     .unwrap();
-    // The letters of "alef patah bet" from left to right: place in the text, advance, offset from the pen.
-    let placed = |s: &Session| -> Vec<(usize, i32, i32, i32)> {
-        let font = Arc::clone(&s.doc().unwrap().font);
-        let bytes = compile_ttf(&font, &Options::default()).unwrap().bytes;
-        let shaper = ShapingFont::new(Arc::from(bytes.as_slice()), &[]).unwrap();
-        let letters = shaper.nominal("\u{05D0}\u{05B7}\u{05D1}".chars());
-        let req =
-            ShapeRequest { script: Some(Tag::new(b"Hebr")), direction: Direction::RightToLeft, ..ShapeRequest::new("\u{05D0}\u{05B7}\u{05D1}") };
-        let run = shape(&shaper, &req).unwrap();
-        run.iter().map(|g| (letters.iter().position(|l| *l == Some(g.glyph)).unwrap(), g.x_advance, g.x_offset, g.y_offset)).collect()
-    };
+    let placed = |s: &Session| placed(s, b"Hebr", Direction::RightToLeft, "\u{05D0}\u{05B7}\u{05D1}");
     let (alef, patah, bet) = (0, 1, 2);
     // Without the statement the kerning alone brings a record for the script, and the mark is loose.
     assert_eq!(placed(&s), [(bet, 550, 0, 0), (patah, 0, 0, 0), (alef, 550, -50, 0)]);

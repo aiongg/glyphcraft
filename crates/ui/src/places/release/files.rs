@@ -324,9 +324,34 @@ impl Outcome {
     }
 }
 
+/// Gives the copy of the font that a run writes the prefix with its language systems when its code lists
+/// none, before the other prefixes, where the compiler wants it. Someone who never opened the feature code
+/// has no such prefix, and marks would not attach in the scripts the font kerns. Code that lists language
+/// systems, or may in a file it includes or a style's parameters, is left alone; an automatic prefix the
+/// font has is brought up to date by the export itself.
+fn list_scripts(session: &mut Session) {
+    const NAME: &str = "Languagesystems";
+    let Ok(font) = session.font() else { return };
+    let code = &font.features;
+    let mut entries = code.prefixes.iter().chain(&code.classes).chain(&code.features).filter(|e| !e.disabled);
+    let mut params = std::iter::once(&font.info.params).chain(font.instances.iter().map(|i| &i.params));
+    let listed = entries.any(|e| e.code.contains("languagesystem") || e.code.contains("include"))
+        || params.any(|p| format!("{p:?}").contains("languagesystem"));
+    if listed || code.prefixes.iter().any(|p| p.name == NAME) {
+        return;
+    }
+    let count = code.prefixes.len();
+    // Without the prefix the files are those of the font as it is.
+    if session.execute("font.features.addPrefix", &json!({ "name": NAME, "automatic": true })).is_ok() && count > 0 {
+        let order: Vec<usize> = std::iter::once(count).chain(0..count).collect();
+        let _ = session.execute("font.features.reorder", &json!({ "kind": "prefix", "order": order }));
+    }
+}
+
 /// Runs `steps` into `folder`. A run that fails or is stopped writes nothing; the ones before it stay.
 fn write(session: &mut Session, desk: &Desk, steps: &[Step], folder: &str) -> Outcome {
     let mut out = Outcome::default();
+    list_scripts(session);
     for (nth, step) in steps.iter().enumerate() {
         desk.begin(nth, steps.len());
         let more = if step.whole() { json!({ "destination": folder }) } else { json!({ "destination": folder, "strict": false }) };
@@ -342,6 +367,7 @@ fn write(session: &mut Session, desk: &Desk, steps: &[Step], folder: &str) -> Ou
 /// Installs the styles among the fonts of this computer, for a test.
 fn install(session: &mut Session, desk: &Desk) -> Outcome {
     let mut out = Outcome::default();
+    list_scripts(session);
     desk.begin(0, 1);
     let params = json!({ "testInstall": true, "outlines": "truetype", "containers": ["plain"], "strict": false });
     out.take(desk.run(session, "file.exportStatic", &params), desk);
@@ -795,6 +821,37 @@ mod tests {
         assert_eq!(named(all, false), ["ttf plain+woff2", "otf plain"]);
         let web = Formats { computers: false, print: false, whole: false, web: false, web_whole: true };
         assert_eq!((named(web, true), named(web, false)), (vec!["variable woff2".to_string()], Vec::new()));
+    }
+
+    #[test]
+    fn the_copy_that_is_written_lists_the_scripts_whose_kerning_would_leave_marks_behind() {
+        let font = |prefix: Option<&str>| {
+            let mut s = Session::with_document();
+            s.edit("letters", |font| {
+                font.add_glyph("acutecomb", vec![0x0301], 0.0)?;
+                for (name, anchor) in [("A", "top"), ("acutecomb", "_top")] {
+                    for layer in &mut font.glyph_mut(name)?.layers {
+                        layer.anchors.push(glyphcraft_model::Anchor::new(anchor, 40.0, 500.0));
+                    }
+                }
+                Arc::make_mut(&mut font.kerning).ltr.set("m01", "A", "V", -80.0);
+                Ok(())
+            })
+            .unwrap();
+            if let Some(code) = prefix {
+                s.execute("font.features.addPrefix", &json!({ "name": "Mine", "code": code })).unwrap();
+            }
+            list_scripts(&mut s);
+            s.font().unwrap().features.prefixes.iter().map(|p| (p.name.clone(), p.code.clone())).collect::<Vec<_>>()
+        };
+        let listed = ("Languagesystems".to_string(), "languagesystem DFLT dflt;\n\nlanguagesystem latn dflt;\n".to_string());
+        let mine = |code: &str| ("Mine".to_string(), code.to_string());
+        assert_eq!(font(None), [listed.clone()]);
+        assert_eq!(font(Some("@x = [A];")), [listed, mine("@x = [A];")]);
+        // Hand-written language systems stay as they are, those of an included file too.
+        for own in ["languagesystem DFLT dflt;", "include(systems.fea);"] {
+            assert_eq!(font(Some(own)), [mine(own)]);
+        }
     }
 
     #[test]

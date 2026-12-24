@@ -250,7 +250,9 @@ Built by M8.7 (`crates/compile/src/layout.rs`), for static builds:
   each script it kerns, and that record then holds no marks: with `languagesystem DFLT dflt;` alone, a
   font with Latin pairs has `latn` with `kern` only, and shapers, which read one script's record,
   attach no marks in Latin text (checked with ufo2ft 3.9.1 and HarfBuzz 14.6). For Hebrew the marks are
-  lost without kerning too (`check.layout.scriptWithoutLanguageSystem`).
+  lost without kerning too. The automatic Languagesystems prefix lists such scripts
+  (`docs/spec/12-feature-code.md` § 8), and `check.layout.scriptWithoutLanguageSystem` reports a font
+  whose code does not.
 - A generated feature the code declares without the marker is not generated (skip mode); a writer
   in append mode adds its lookups after every hand-written lookup. A hand-written `kern` entry gets
   the marker at its end when assembled.

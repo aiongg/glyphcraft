@@ -215,20 +215,30 @@ pub(super) fn add_default_languagesystem(f: &Features) -> Result<Vec<Value>, Str
     Ok(calls)
 }
 
+/// The `languagesystem <script> dflt;` statements of `scripts` that are not among `listed`.
+fn missing_statements(scripts: &[String], listed: &[Statement]) -> Vec<String> {
+    scripts.iter().filter(|tag| !listed.iter().any(|s| s.is(tag, "dflt"))).map(|tag| format!("languagesystem {tag} dflt;")).collect()
+}
+
 /// Step 37: the calls that give each script of `scripts` its `languagesystem <script> dflt;`
-/// statement, or why none does. Hand-written code gets the statements after its last one, and the
-/// automatic prefix is updated. Code without any gets the automatic prefix, first, where the
-/// compiler wants it; under another name and by hand when the font has a prefix of that name.
-pub(super) fn add_script_languagesystem(f: &Features, scripts: &[String]) -> Result<Vec<(&'static str, Value)>, String> {
+/// statement, or why none does; `update` is the code Update gives the automatic prefix. Hand-written
+/// code gets the statements after its last one, and the automatic prefix is updated. Code without
+/// any gets the automatic prefix, first, where the compiler wants it; under another name and by hand
+/// when the font has a prefix of that name. Where `update` leaves one of the scripts out (rules
+/// written by hand gave GPOS its record), the prefix becomes hand-written code: `update` and the
+/// statements it lacks.
+pub(super) fn add_script_languagesystem(f: &Features, scripts: &[String], update: &str) -> Result<Vec<(&'static str, Value)>, String> {
     let all = statements(f);
-    let missing: Vec<String> =
-        scripts.iter().filter(|tag| !all.iter().any(|s| s.is(tag, "dflt"))).map(|tag| format!("languagesystem {tag} dflt;")).collect();
+    let missing = missing_statements(scripts, &all);
+    let updated = Features { prefixes: vec![Snippet { code: update.to_string(), ..Snippet::default() }], ..Features::default() };
+    let left_out = missing_statements(scripts, &statements(&updated));
+    let by_hand = || format!("{}\n{}", update.trim_end(), left_out.iter().map(|s| format!("{s}\n")).collect::<String>());
     if missing.is_empty() {
         return Err("the feature code lists the script already: its rules are written for other scripts only".into());
     }
     let Some(last) = all.last() else {
-        let prefix = if f.prefixes.iter().any(|p| p.name == LANGUAGESYSTEMS) {
-            json!({"code": format!("{DEFAULT_STATEMENT}\n{}\n", missing.join("\n"))})
+        let prefix = if !left_out.is_empty() || f.prefixes.iter().any(|p| p.name == LANGUAGESYSTEMS) {
+            json!({"code": by_hand()})
         } else {
             json!({"name": LANGUAGESYSTEMS, "automatic": true})
         };
@@ -242,7 +252,12 @@ pub(super) fn add_script_languagesystem(f: &Features, scripts: &[String]) -> Res
     };
     let Some((_, _, e)) = entries(f).find(|(kind, index, _)| (*kind, *index) == (last.kind, last.index)) else { return Ok(Vec::new()) };
     if e.automatic {
-        return Ok(vec![("font.features.updateEntry", json!({"kind": kind_name(last.kind), "name": e.name, "index": last.index}))]);
+        let entry = json!({"kind": kind_name(last.kind), "name": e.name, "index": last.index});
+        if left_out.is_empty() {
+            return Ok(vec![("font.features.updateEntry", entry)]);
+        }
+        let manual = json!({"kind": kind_name(last.kind), "name": e.name, "index": last.index, "automatic": false});
+        return Ok(vec![("font.features.setAutomatic", manual), ("font.features.setCode", set_code(last.kind, last.index, e, by_hand()))]);
     }
     // After a comment that ends the line, which belongs to the statement before it.
     let rest = e.code.get(last.end..).and_then(|r| r.lines().next()).unwrap_or_default().trim_end();
@@ -320,7 +335,8 @@ mod tests {
     #[test]
     fn a_script_gets_its_language_system_where_the_font_keeps_them() {
         let hebr = ["hebr".to_string()];
-        let calls = |prefixes: Vec<Snippet>| add_script_languagesystem(&Features { prefixes, ..Default::default() }, &hebr);
+        let update = std::cell::Cell::new("languagesystem DFLT dflt;\n\nlanguagesystem hebr dflt;\n");
+        let calls = |prefixes: Vec<Snippet>| add_script_languagesystem(&Features { prefixes, ..Default::default() }, &hebr, update.get());
         // By hand: after the last statement and the comment on its line; the rest is left as it was.
         let own = snippet("Prefix", "languagesystem DFLT dflt;\n  languagesystem latn TRK; # Turkish\n@x = [a];");
         let (command, params) = calls(vec![snippet("Classes", "@y = [b];"), own]).unwrap().remove(0);
@@ -330,13 +346,20 @@ mod tests {
         assert_eq!(calls(vec![one_line]).unwrap()[0].1["code"], "languagesystem DFLT dflt;\nlanguagesystem hebr dflt; @x = [a];");
         // The automatic prefix is written again.
         let automatic = Snippet { automatic: true, ..snippet(LANGUAGESYSTEMS, "languagesystem DFLT dflt;") };
-        assert_eq!(calls(vec![automatic]).unwrap()[0].0, "font.features.updateEntry");
+        assert_eq!(calls(vec![automatic.clone()]).unwrap()[0].0, "font.features.updateEntry");
         // No statement: the automatic prefix, before the others; its name may be taken by an entry that is off.
         let added = calls(vec![snippet("Prefix", "@x = [a];"), snippet("Shared", "")]).unwrap();
         assert_eq!(added[0], ("font.features.addPrefix", json!({"name": LANGUAGESYSTEMS, "automatic": true})));
         assert_eq!(added[1], ("font.features.reorder", json!({"kind": "prefix", "order": [2, 0, 1]})));
         let off = Snippet { disabled: true, ..snippet(LANGUAGESYSTEMS, "languagesystem DFLT dflt;") };
-        assert_eq!(calls(vec![off]).unwrap()[0].1, json!({"code": "languagesystem DFLT dflt;\nlanguagesystem hebr dflt;\n"}));
+        assert_eq!(calls(vec![off]).unwrap()[0].1, json!({"code": "languagesystem DFLT dflt;\n\nlanguagesystem hebr dflt;\n"}));
+        // Update would leave the script out: its code and the statement, by hand.
+        update.set("languagesystem DFLT dflt;\n\nlanguagesystem dev2 dflt;\n");
+        let both = "languagesystem DFLT dflt;\n\nlanguagesystem dev2 dflt;\nlanguagesystem hebr dflt;\n";
+        assert_eq!(calls(Vec::new()).unwrap(), [("font.features.addPrefix", json!({"code": both}))]);
+        let changed = calls(vec![automatic]).unwrap();
+        assert_eq!((changed[0].0, &changed[0].1["automatic"]), ("font.features.setAutomatic", &json!(false)));
+        assert_eq!((changed[1].0, changed[1].1["code"].as_str()), ("font.features.setCode", Some(both)));
         // Listed for another language only, and listed as it should be.
         assert!(calls(vec![snippet("Prefix", "languagesystem hebr JII;")]).is_ok());
         assert!(calls(vec![snippet("Prefix", "languagesystem DFLT dflt;\nlanguagesystem hebr dflt;")]).is_err());

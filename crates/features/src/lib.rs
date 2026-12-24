@@ -88,12 +88,13 @@ pub mod var_layout;
 pub mod variable;
 mod writers;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 pub use assemble::{Assembly, assemble};
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::KernIndex;
 pub use kern::KernScripts;
+use resolve::KernPair;
 pub use source_map::{EntryDiagnostic, EntryKind, EntryRange, EntryRef, OffsetMap, SourceMap};
 pub use target::{AnchorMap, AnchorSource, GlyphMetric, MasterValues, Target, TargetValues};
 use write_fonts::tables::gpos::Gpos;
@@ -316,11 +317,7 @@ pub fn kern_lookups_among(
 ) -> Result<Option<Vec<(usize, glyphcraft_fea::GeneratedRules)>>, FeatureError> {
     let mut budget = Budget::new(req.limits.work);
     let mut quiet = Vec::new();
-    let horizontal = req.tags.kern || req.tags.dist;
-    let mut pairs = if horizontal { resolve::kern_pairs(req, false, &mut budget, &mut quiet)? } else { Vec::new() };
-    let mut vertical = if req.tags.vkrn { resolve::kern_pairs(req, true, &mut budget, &mut quiet)? } else { Vec::new() };
-    pairs.sort();
-    vertical.sort();
+    let (pairs, vertical) = sorted_pairs(req, &mut budget, &mut quiet)?;
     let marks = req.glyphs.iter().zip(0u16..).filter_map(|(g, i)| Some((GlyphId16::new(i), g.mark?))).collect();
     scripts.among(ids, &pairs, &vertical, marks, req.tags, &req.limits, &mut budget)
 }
@@ -367,22 +364,58 @@ fn merge_kern_lookups(out: &mut glyphcraft_fea::GeneratedLookups) {
     }
 }
 
+/// The script tags, but the default one, that the kern writer registers features for in an export of any
+/// master of `req.font`; `req.master` is not read. The writer itself runs, on the pairs of all masters, as
+/// for a variable font.
+pub(crate) fn kerned_script_tags(req: &KernRequest) -> Result<BTreeSet<Tag>, FeatureError> {
+    let mut budget = Budget::new(req.limits.work);
+    let mut quiet = Vec::new();
+    let (mut pairs, mut vertical) = (Vec::new(), Vec::new());
+    for master in req.font.masters.iter() {
+        let (across, down) = sorted_pairs(&KernRequest { master: &master.id, ..*req }, &mut budget, &mut quiet)?;
+        pairs.extend(across);
+        vertical.extend(down);
+    }
+    for list in [&mut pairs, &mut vertical] {
+        list.sort();
+        // One pair for the same sides, and not a zero where another master has a value: the writer drops
+        // class pairs of zero.
+        list.dedup_by(|next, kept| next.side1 == kept.side1 && next.side2 == kept.side2 && (next.value.is_all_zeros() || !kept.value.is_all_zeros()));
+    }
+    let kerns = write_rules(req, &pairs, &vertical, &mut budget, &mut quiet)?;
+    Ok(kerns.features.keys().map(|key| key.script).filter(|script| *script != properties::DFLT_SCRIPT).collect())
+}
+
 /// The kern writer's lookups and features, with the warnings.
 fn kern_rules(req: &KernRequest) -> Result<(kern::Kerns, Vec<String>), FeatureError> {
     let mut budget = Budget::new(req.limits.work);
     let mut warnings = Vec::new();
-    if !req.tags.any() {
-        return Ok((kern::Kerns::default(), warnings));
-    }
+    let (pairs, vertical) = sorted_pairs(req, &mut budget, &mut warnings)?;
+    let kerns = write_rules(req, &pairs, &vertical, &mut budget, &mut warnings)?;
+    Ok((kerns, warnings))
+}
+
+/// The horizontal and the vertical rules `req` asks for, each list sorted.
+fn sorted_pairs(req: &KernRequest, budget: &mut Budget, warnings: &mut Vec<String>) -> Result<(Vec<KernPair>, Vec<KernPair>), FeatureError> {
     let horizontal = req.tags.kern || req.tags.dist;
-    let mut pairs = if horizontal { resolve::kern_pairs(req, false, &mut budget, &mut warnings)? } else { Vec::new() };
-    let mut vertical = if req.tags.vkrn { resolve::kern_pairs(req, true, &mut budget, &mut warnings)? } else { Vec::new() };
-    if pairs.is_empty() && vertical.is_empty() {
-        return Ok((kern::Kerns::default(), warnings));
-    }
+    let mut pairs = if horizontal { resolve::kern_pairs(req, false, budget, warnings)? } else { Vec::new() };
+    let mut vertical = if req.tags.vkrn { resolve::kern_pairs(req, true, budget, warnings)? } else { Vec::new() };
     pairs.sort();
     vertical.sort();
+    Ok((pairs, vertical))
+}
 
+/// The lookups and features of `pairs` and `vertical`, sorted rules of `req`'s glyphs.
+fn write_rules(
+    req: &KernRequest,
+    pairs: &[KernPair],
+    vertical: &[KernPair],
+    budget: &mut Budget,
+    warnings: &mut Vec<String>,
+) -> Result<kern::Kerns, FeatureError> {
+    if pairs.is_empty() && vertical.is_empty() {
+        return Ok(kern::Kerns::default());
+    }
     let mut char_map: HashMap<u32, GlyphId16> = HashMap::new();
     let mut marks: HashMap<GlyphId16, MarkSpacing> = HashMap::new();
     for (i, g) in req.glyphs.iter().enumerate() {
@@ -399,7 +432,7 @@ fn kern_rules(req: &KernRequest) -> Result<(kern::Kerns, Vec<String>), FeatureEr
     let code = kern::KernCode::new(req.language_systems, req.gsub);
     let mut skipped = kern::Skipped::default();
     let axes = req.variable.map(|v| v.axes().to_vec()).unwrap_or_default();
-    let kerns = kern::finalize_kerning(&pairs, &vertical, &code, &char_map, marks, req.tags, &req.limits, &mut budget, &mut skipped, &axes)?;
+    let kerns = kern::finalize_kerning(pairs, vertical, &code, &char_map, marks, req.tags, &req.limits, budget, &mut skipped, &axes)?;
     if skipped.ambiguous_direction > 0 {
         warnings.push(format!(
             "{} kerning rules were left out: their glyphs mix left-to-right and right-to-left characters",
@@ -410,7 +443,7 @@ fn kern_rules(req: &KernRequest) -> Result<(kern::Kerns, Vec<String>), FeatureEr
         warnings
             .push(format!("{} parts of kerning rules were left out: their sides belong to scripts of opposite directions", skipped.mixed_direction));
     }
-    Ok((kerns, warnings))
+    Ok(kerns)
 }
 
 #[cfg(test)]
