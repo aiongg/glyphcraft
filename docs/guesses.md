@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4600 guesses on 2141 rows (923 of them live commands).**
+**4603 guesses on 2141 rows (923 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -310,7 +310,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `stroke.joinsAndCaps` (behavior) | M3 | handbook | – | The axis-aligned cap cuts through the middle of the band at the end node and is a butt end when the path ends within about 6° of a forced axis. |
 | `compositing.shapesCombineInOrder` (behavior) | M3 | handbook | – | Export applies strokes and masks before overlap removal, so a glyph whose layer has a stroke or a mask is compiled as contours only; the handbook does not say how the reference exports them. |
 | `anchors.selection` (behavior) | M6 | handbook | – | A selected anchor has a ring in the selection colour and its name at the top right; a selected anchor in the reference app settles the look. |
-| `anchors.ccmpAlongsideMark` (behavior) | M8 | handbook | – | ccmp follows from the glyph names alone, whether or not the marks carry anchors for the mark feature; Update in the reference app on a font with idotless and an anchorless acutecomb would settle it. |
+| `anchors.ccmpAlongsideMark` (behavior) | M8 | handbook | – | ccmp follows from the glyphs alone, whether or not the marks carry anchors for the mark feature; Update in the reference app on a font with idotless and an anchorless acutecomb would settle it. |
 | `anchors.contextual` (behavior) | M8 | handbook | – | The contextual features are appended after the font's code, so their lookups come before the generated cursive and kerning lookups in the lookup list; a fontmake build with kerning, cursive and contextual anchors would settle the order. |
 | `anchors.contextual` (behavior) | M8 | handbook | – | In a variable font, a contextual anchor some master lacks varies over the layers that have it, with a warning, as a plain anchor does; a context that a token expands differently in another master leaves the font with the plain anchors and a warning. |
 | `anchors.contextual` (behavior) | M8 | handbook | – | `abvm` and `blwm` take each contextual anchor by its own base name, where ufo2ft adds a context's whole anchor list to a feature when any one of them matches; a font with both kinds under one context would settle it. |
@@ -2260,6 +2260,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `autoFeature.ccmp` (behavior) | M8 | handbook | – | Latin ccmp is generated in the corpus's form: mark-ligature lookup first, then the dotless lookups with the top-accent filtering set; scripts other than Latin get no ccmp until a source shows their form. |
 | `autoFeature.ccmp` (behavior) | M8 | handbook | – | Lookups are numbered `ccmp_DFLT_1`, `ccmp_DFLT_2` in that order, as the newest corpus sources name a lone mark-ligature or dotless lookup `ccmp_DFLT_1`; Update in the reference app on a font with both would settle it. |
 | `autoFeature.ccmp` (behavior) | M8 | handbook | – | `@CombiningTopAccents` holds the encoded marks of canonical combining class 230, sorted by name, which matches every stored list in the corpus; a font with an unencoded top mark in the reference app would settle whether anchors count too. |
+| `autoFeature.ccmp` (behavior) | M8 | handbook | – | Soft-dotted letters other than i and j, and i and j before a ligature of stacked marks, lose their dot in a lookup of ours after the dotless one, with a class `@MarksAbove`; the reference's stored code leaves them as they are, though Unicode takes the dot off every one of them. |
 | `autoFeature.ccmp` (behavior) | M8 | handbook | – | The Latin split lookup `ccmp_latn_1` (fi, fl, the lj, nj and dž digraphs into their letters, in a fixed order) is kept from a version 3 source, as no newer source has those glyphs; Update in the reference app on a font with fi would settle it. |
 | `autoFeature.kern` (behavior) | M5 | handbook | – | The kern lookups are split by script and direction as fontc splits them; the GPOS of a font with Latin and Cyrillic kerning exported from the reference app settles it. |
 | `autoFeature.dist` (behavior) | M5 | handbook | – | The scripts whose kerning goes to dist are fontc's (Indic, Universal Shaping Engine, Khmer, Myanmar); a font with Devanagari kerning exported from the reference app settles it. |

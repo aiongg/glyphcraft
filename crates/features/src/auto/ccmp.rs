@@ -9,24 +9,54 @@
 //!    glyphs of the font with underscores, in glyph order.
 //! 2. `ccmp_DFLT_n`: the dotless lookup. `@CombiningTopAccents` holds the font's marks whose code
 //!    point is a mark above (canonical combining class 230), sorted by name; it is the lookup's
-//!    mark filtering set, and `i` and `j` become `idotless` and `jdotless` before one of them.
-//! 3. `ccmp_latn_1`: the Latin compatibility ligatures (`fi`, the `lj` and `dž` digraphs) split
+//!    mark filtering set, and `i` and `j` become `idotless` and `jdotless` before one of them. The
+//!    four letters are found by their characters, whatever the font calls them.
+//! 3. `ccmp_DFLT_n`: what the reference's form leaves with a dot, in a lookup of ours.
+//!    `@MarksAbove` holds the same marks and the mark ligatures of the first lookup with a mark
+//!    above in them. Before one of them every other letter Unicode calls soft-dotted loses its
+//!    dot: it becomes a dotless form of its own (`istroke.dotless`), or the dotless letter it
+//!    shares its drawing with (Cyrillic `і` and `ј`), or the dotless `i` and the mark it is made
+//!    of (`į`), where that mark attaches to the dotless `i`. With mark ligatures `i` and `j` are
+//!    in it as well.
+//! 4. `ccmp_latn_1`: the Latin compatibility ligatures (`fi`, the `lj` and `dž` digraphs) split
 //!    into their letters, registered for `latn` after the lookups.
 //!
 //! Scripts other than Latin get no ccmp lookups: no source shows their form.
 
-use icu_properties::CodePointMapData;
-use icu_properties::props::CanonicalCombiningClass;
+use std::collections::{BTreeMap, HashMap};
 
-use super::{AutoContext, AutoEntry, Generator, MAX_GENERATED_BYTES};
+use icu_properties::props::{CanonicalCombiningClass, SoftDotted};
+use icu_properties::{CodePointMapData, CodePointSetData};
+
+use super::{AutoContext, AutoEntry, AutoGlyph, Generator, MAX_GENERATED_BYTES};
 use crate::FeatureError;
 use crate::source_map::EntryKind;
 
 /// Most glyphs one ligature name may join; longer names are not mark ligatures.
 const MAX_LIGATURE_PARTS: usize = 64;
 
-/// The dotted letters replaced before a top mark, with their dotless forms.
-const DOTLESS: [(&str, &str); 2] = [("i", "idotless"), ("j", "jdotless")];
+const I: u32 = 0x69;
+const J: u32 = 0x6A;
+
+/// Soft-dotted letters and the dotless letter drawn as they are without the dot.
+const DOTLESS: [(u32, u32); 7] = [
+    (I, 0x131),
+    (J, 0x237),
+    // Greek yot, Cyrillic i and je.
+    (0x3F3, 0x237),
+    (0x456, 0x131),
+    (0x458, 0x237),
+    // The mathematical italic i and j.
+    (0x1D456, 0x1D6A4),
+    (0x1D457, 0x1D6A5),
+];
+
+/// Soft-dotted letters made of `i` and a mark, with the mark: ogonek, dot below, tilde below.
+const MADE_OF_I: [(u32, u32); 3] = [(0x12F, 0x328), (0x1ECB, 0x323), (0x1E2D, 0x330)];
+
+/// The names a glyph without a character is known by.
+const NAMES: [(u32, &str); 8] =
+    [(I, "i"), (J, "j"), (0x131, "idotless"), (0x131, "dotlessi"), (0x131, "uni0131"), (0x237, "jdotless"), (0x237, "dotlessj"), (0x237, "uni0237")];
 
 /// The ligatures the Latin lookup splits, in the reference's order, with their letters.
 const DECOMPOSED: [(&str, &[&str]); 11] = [
@@ -107,18 +137,95 @@ fn mark_ligature_parts<'a>(cx: &AutoContext, name: &'a str) -> Option<Vec<&'a st
     parts.iter().all(|p| !p.is_empty() && is_mark(cx, p)).then_some(parts)
 }
 
+fn is_top_mark(glyph: &AutoGlyph) -> bool {
+    let ccc = CodePointMapData::<CanonicalCombiningClass>::new();
+    glyph.codepoints.first().is_some_and(|&cp| ccc.get32(cp) == CanonicalCombiningClass::Above)
+}
+
 /// The font's marks above, sorted by name.
 fn top_marks(cx: &AutoContext) -> Vec<&str> {
-    let ccc = CodePointMapData::<CanonicalCombiningClass>::new();
-    let mut marks: Vec<&str> = cx
-        .glyphs()
-        .iter()
-        .filter(|g| g.codepoints.first().is_some_and(|&cp| ccc.get32(cp) == CanonicalCombiningClass::Above))
-        .map(|g| g.name.as_str())
-        .collect();
+    let mut marks: Vec<&str> = cx.glyphs().iter().filter(|g| is_top_mark(g)).map(|g| g.name.as_str()).collect();
     marks.sort_unstable();
     marks.dedup();
     marks
+}
+
+/// The font's glyphs by character, the first of each.
+struct Letters<'a> {
+    cx: &'a AutoContext,
+    by_character: HashMap<u32, &'a str>,
+}
+
+impl<'a> Letters<'a> {
+    fn new(cx: &'a AutoContext) -> Self {
+        let mut by_character = HashMap::new();
+        for glyph in cx.glyphs() {
+            for cp in &glyph.codepoints {
+                by_character.entry(*cp).or_insert(glyph.name.as_str());
+            }
+        }
+        Letters { cx, by_character }
+    }
+
+    /// The glyph of `cp`, else a glyph without a character that has a name of it.
+    fn get(&self, cp: u32) -> Option<&'a str> {
+        let named = || {
+            let names = NAMES.iter().filter(|(c, _)| *c == cp);
+            names.filter_map(|(_, name)| self.cx.glyph(name)).find(|g| g.codepoints.is_empty()).map(|g| g.name.as_str())
+        };
+        self.by_character.get(&cp).copied().or_else(named)
+    }
+
+    /// Whether `mark` attaches to `base` by an anchor of the two.
+    fn attaches(&self, mark: &str, base: &str) -> bool {
+        let (Some(mark), Some(base)) = (self.cx.shape(mark), self.cx.shape(base)) else { return false };
+        mark.anchors.iter().filter_map(|a| a.name.strip_prefix('_')).any(|name| base.anchor(name).is_some())
+    }
+
+    /// The soft-dotted letters of the font but `i` and `j`, in the order of their characters, with
+    /// the glyphs each becomes before a mark above.
+    fn others(&self) -> Vec<(&'a str, Vec<&'a str>)> {
+        let soft = CodePointSetData::new::<SoftDotted>();
+        let letters: BTreeMap<u32, &str> =
+            self.by_character.iter().filter(|(cp, _)| ![I, J].contains(cp) && soft.contains32(**cp)).map(|(cp, name)| (*cp, *name)).collect();
+        let mut out: Vec<(&str, Vec<&str>)> = Vec::new();
+        for (cp, name) in letters {
+            // A glyph may stand for several characters, `i` or `j` among them.
+            if [I, J].iter().any(|c| self.get(*c) == Some(name)) || out.iter().any(|(done, _)| *done == name) {
+                continue;
+            }
+            if let Some(dotless) = self.without_dot(cp, name).filter(|d| !d.contains(&name)) {
+                out.push((name, dotless));
+            }
+        }
+        out
+    }
+
+    fn without_dot(&self, cp: u32, name: &str) -> Option<Vec<&'a str>> {
+        if let Some(own) = [format!("{name}.dotless"), format!("{name}dotless")].iter().find_map(|n| self.cx.glyph(n)) {
+            return Some(vec![own.name.as_str()]);
+        }
+        if let Some((_, dotless)) = DOTLESS.iter().find(|(dotted, _)| *dotted == cp) {
+            return self.get(*dotless).map(|d| vec![d]);
+        }
+        let (_, mark) = MADE_OF_I.iter().find(|(made, _)| *made == cp)?;
+        let (i, mark) = (self.get(0x131)?, self.get(*mark)?);
+        self.attaches(mark, i).then(|| vec![i, mark])
+    }
+}
+
+/// A lookup that replaces each letter of `rules` before one of `marks`, the class `class`.
+fn dotless_lookup(code: &mut Code, count: &mut usize, class: &str, marks: &[&str], rules: &[(&str, Vec<&str>)]) -> Result<(), FeatureError> {
+    if marks.is_empty() || rules.is_empty() {
+        return Ok(());
+    }
+    let name = code.start_dflt_lookup(count)?;
+    code.push(&format!("\t@{class} = [{}];\n", marks.join(" ")))?;
+    code.push(&format!("\tlookupflag UseMarkFilteringSet @{class};\n"))?;
+    for (dotted, dotless) in rules {
+        code.push(&format!("\tsub {dotted}' @{class} by {};\n", dotless.join(" ")))?;
+    }
+    code.push(&format!("}} {name};\n"))
 }
 
 fn ccmp_code(cx: &AutoContext) -> Result<String, FeatureError> {
@@ -136,19 +243,20 @@ fn ccmp_code(cx: &AutoContext) -> Result<String, FeatureError> {
         code.push(&format!("}} {name};\n"))?;
     }
 
-    let dotless: Vec<(&str, &str)> = DOTLESS.iter().copied().filter(|(d, l)| cx.has(d) && cx.has(l)).collect();
-    if !dotless.is_empty() {
-        let marks = top_marks(cx);
-        if !marks.is_empty() {
-            let name = code.start_dflt_lookup(&mut dflt)?;
-            code.push(&format!("\t@CombiningTopAccents = [{}];\n", marks.join(" ")))?;
-            code.push("\tlookupflag UseMarkFilteringSet @CombiningTopAccents;\n")?;
-            for (dotted, dotless) in dotless {
-                code.push(&format!("\tsub {dotted}' @CombiningTopAccents by {dotless};\n"))?;
-            }
-            code.push(&format!("}} {name};\n"))?;
-        }
-    }
+    let letters = Letters::new(cx);
+    let marks = top_marks(cx);
+    let pair = |dotted: u32, dotless: u32| Some((letters.get(dotted)?, vec![letters.get(dotless)?]));
+    let i_and_j: Vec<(&str, Vec<&str>)> = [pair(I, 0x131), pair(J, 0x237)].into_iter().flatten().filter(|(d, l)| !l.contains(d)).collect();
+    dotless_lookup(&mut code, &mut dflt, "CombiningTopAccents", &marks, &i_and_j)?;
+
+    let above = |parts: &[&str]| parts.iter().any(|p| cx.glyph(p).is_some_and(is_top_mark));
+    let stacked: Vec<&str> = ligatures.iter().filter(|(_, parts)| above(parts)).map(|(name, _)| *name).collect();
+    let mut rules = if stacked.is_empty() { Vec::new() } else { i_and_j };
+    rules.extend(letters.others());
+    let mut all: Vec<&str> = marks.into_iter().chain(stacked).collect();
+    all.sort_unstable();
+    all.dedup();
+    dotless_lookup(&mut code, &mut dflt, "MarksAbove", &all, &rules)?;
 
     let splits: Vec<(&str, &[&str])> = DECOMPOSED.iter().copied().filter(|(lig, parts)| cx.has(lig) && parts.iter().all(|p| cx.has(p))).collect();
     if !splits.is_empty() {
@@ -169,7 +277,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::auto::AutoGlyph;
+    use crate::auto::{AutoAnchor, AutoShape};
 
     fn glyph(name: &str, cp: Option<u32>, category: &str) -> AutoGlyph {
         AutoGlyph {
@@ -273,6 +381,12 @@ mod tests {
             \tsub i' @CombiningTopAccents by idotless;\n\
             } ccmp_DFLT_2;\n\
             \n\
+            lookup ccmp_DFLT_3 {\n\
+            \t@MarksAbove = [acutecomb brevecomb brevecomb_acutecomb];\n\
+            \tlookupflag UseMarkFilteringSet @MarksAbove;\n\
+            \tsub i' @MarksAbove by idotless;\n\
+            } ccmp_DFLT_3;\n\
+            \n\
             lookup ccmp_latn_1 {\n\
             \tsub fi by f i;\n\
             \tsub fl by f l;\n\
@@ -282,6 +396,55 @@ mod tests {
             script latn;\n\
             lookup ccmp_latn_1;\n";
         assert_eq!(ccmp(&all).as_deref(), Some(expected));
+    }
+
+    /// Every soft-dotted letter that has a form without its dot loses it before every mark above,
+    /// whatever the font calls its glyphs.
+    #[test]
+    fn every_soft_dotted_letter_loses_its_dot() {
+        let shape = |anchor: &str| AutoShape { anchors: vec![AutoAnchor { name: anchor.into(), x: 0.0 }], ..AutoShape::default() };
+        struct Case {
+            glyphs: &'static [(&'static str, &'static [u32])],
+            /// Glyphs with an anchor.
+            anchors: &'static [(&'static str, &'static str)],
+            rules: &'static [&'static str],
+        }
+        let case = |glyphs, anchors, rules| Case { glyphs, anchors, rules };
+        let table = [
+            case(&[("i", &[0x69]), ("dotlessi", &[0x131]), ("j", &[0x6A]), ("uni0237", &[0x237])], &[], &["i > dotlessi", "j > uni0237"]),
+            case(&[("uni0069", &[0x69]), ("ii", &[0x131])], &[], &["uni0069 > ii"]),
+            case(&[("i", &[]), ("idotless", &[])], &[], &["i > idotless"]),
+            case(&[("i", &[0x69]), ("i-cy", &[0x456]), ("je-cy", &[0x458])], &[], &[]),
+            case(&[("i", &[0x69, 0x131]), ("iogonek", &[0x12F])], &[], &[]),
+            case(&[("i", &[0x69, 0x456]), ("idotless", &[0x131])], &[], &["i > idotless"]),
+            case(
+                &[("i", &[0x69]), ("idotless", &[0x131]), ("i-cy", &[0x456]), ("je-cy", &[0x458]), ("jdotless", &[0x237])],
+                &[],
+                &["i > idotless", "i-cy > idotless", "je-cy > jdotless"],
+            ),
+            case(&[("istroke", &[0x268]), ("istroke.dotless", &[]), ("jstroke", &[0x249])], &[], &["istroke > istroke.dotless"]),
+            case(
+                &[("iogonek", &[0x12F]), ("uni1ECB", &[0x1ECB]), ("idotless", &[0x131]), ("uni0328", &[0x328]), ("uni0323", &[0x323])],
+                &[("idotless", "ogonek"), ("uni0328", "_ogonek"), ("uni0323", "_bottom")],
+                &["iogonek > idotless uni0328"],
+            ),
+            case(&[("iogonek", &[0x12F]), ("idotless", &[0x131])], &[], &[]),
+            case(&[("a", &[0x61]), ("idotless", &[0x131])], &[], &[]),
+        ];
+        for Case { glyphs, anchors, rules: expected } in table {
+            let letter = |(name, cps): &(&str, &[u32])| AutoGlyph { codepoints: cps.to_vec(), ..glyph(name, None, "Letter") };
+            let mut list: Vec<AutoGlyph> = glyphs.iter().map(letter).collect();
+            list.push(glyph("uni030D", Some(0x30D), "Mark"));
+            let cx = cx(list).with_shapes(anchors.iter().map(|(name, anchor)| (name.to_string(), shape(anchor))));
+            let code = ccmp(&cx).unwrap_or_default();
+            let rules: Vec<String> = code
+                .lines()
+                .filter_map(|l| l.trim().strip_prefix("sub ")?.strip_suffix(';')?.split_once("' @"))
+                .filter_map(|(dotted, rest)| Some(format!("{dotted} > {}", rest.split_once(" by ")?.1)))
+                .collect();
+            assert_eq!(rules, expected, "{glyphs:?}\n{code}");
+            assert_eq!(code.matches(" = [uni030D];").count(), code.matches("UseMarkFilteringSet").count(), "{code}");
+        }
     }
 
     /// `anchors.ccmpAlongsideMark`: dotless forms and a top mark call for ccmp; without the
