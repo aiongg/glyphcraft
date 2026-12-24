@@ -72,6 +72,37 @@ fn a_button_that_opens_a_list_shows_its_value_where_a_list_does() {
 }
 
 #[test]
+fn a_typed_text_begins_where_the_value_of_a_list_does_and_a_press_on_its_sign_opens_it() {
+    let (mut fixture, given) = shown(|ui| {
+        let rect = one(ui);
+        List::new("Kind", Some(&1), &[Choice::new(1, "Base")]).show(ui, rect);
+        let rect = one(ui);
+        Text::new("Suffix", Some("alt")).show(ui, rect);
+        let rect = one(ui);
+        Text::new("Folder", Some("")).icon(Icon::Type).show(ui, rect)
+    });
+    let painted = |text: &str| fixture.texts().iter().find(|painted| painted.text == text).unwrap().rect;
+    let (list, typed) = (painted("Base"), painted("alt"));
+    assert!((list.left() - typed.left()).abs() < 0.5 && (list.height() - typed.height()).abs() < 1.5, "{list:?} {typed:?}");
+    let folder = fixture.by_label("Folder").unwrap().rect;
+    fixture.click_at(pos2(folder.left() - 8.0, folder.center().y)).settle();
+    fixture.type_text("out").key(Key::Enter, Modifiers::NONE).settle();
+    assert_eq!(*given.borrow(), ["out"]);
+}
+
+#[test]
+fn the_unit_of_a_number_gives_way_to_its_arrows() {
+    let (mut fixture, _) = shown(|ui| {
+        let ([rect, _], _) = pair(ui);
+        Number::new("Size", Some(28.0)).icon(Icon::Type).unit("pt").common(&[12.0, 28.0]).show(ui, rect)
+    });
+    assert!(has_text(&fixture, "pt"));
+    let field = fixture.by_label("Size").unwrap();
+    fixture.frame(vec![egui::Event::PointerMoved(field.center())]).settle();
+    assert!(has_text(&fixture, "28") && !has_text(&fixture, "pt"));
+}
+
+#[test]
 fn an_id_of_its_own_moves_nothing_under_a_control() {
     let (fixture, _) = shown(|ui| {
         let mut rows = [one(ui); 2];

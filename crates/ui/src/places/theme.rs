@@ -12,7 +12,7 @@ use craft::theme::{
 };
 use craft::theme_store::ThemeRecord;
 
-use super::tokens::{DARK, LIGHT, Look, Sizes, size};
+use super::tokens::{DARK, LIGHT, Look, Sizes, part, size};
 
 /// The id of the theme.
 pub const ID: &str = "glyphcraft.theme";
@@ -105,6 +105,8 @@ pub fn sizes(places: bool, menus: bool) -> Arc<AppSizes> {
                 "size.control.md": sizes.control,
                 "size.row.menu": sizes.control,
                 "typography.body.size": size::TEXT + sizes.words,
+                // The words of craft's own controls are as large as those of a panel.
+                "typography.label.size": part::TEXT + sizes.words,
             })
         };
         let sizes = serde_json::json!({ "compact": of(Size::Compact), "comfortable": of(Size::Comfortable) });

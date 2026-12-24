@@ -3,6 +3,7 @@
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::focus::{self, FocusRequest};
 use craft::ui::runtime::keys;
+use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
 use craft_ext::ui::runtime::shown::passes;
 use craft_ext::ui::text::ClickCaret;
@@ -116,15 +117,20 @@ pub struct Shape {
     pub limit: usize,
     /// All characters are equally wide, as in code.
     pub mono: bool,
+    /// Its words are as large as those of a panel, not as those of the window.
+    pub panel: bool,
 }
 
 impl Default for Shape {
     fn default() -> Shape {
-        Shape { lines: 1, limit: LIMIT, mono: false }
+        Shape { lines: 1, limit: LIMIT, mono: false, panel: false }
     }
 }
 
 impl Shape {
+    /// A field of one line in a panel.
+    pub const PANEL: Shape = Shape { lines: 1, limit: LIMIT, mono: false, panel: true };
+
     fn long(self) -> bool {
         self.lines > 1
     }
@@ -132,6 +138,7 @@ impl Shape {
     /// `field` in this shape. A long text is not selected as the keyboard comes: the next key would replace all of it.
     fn of(self, field: TextField<'_>) -> TextField<'_> {
         let field = field.limit(self.limit);
+        let field = if self.panel { field.role(TypeRole::Label) } else { field };
         let field = if self.mono { field.mono() } else { field };
         if self.long() { field.lines(self.lines).sizing(Sizing::Fill) } else { field.select_on_focus().sizing(Sizing::FillWidth) }
     }
@@ -181,6 +188,11 @@ struct Open {
 /// ([`Typed::stepped`]). What follows the number, a percent or degree sign, stays. In a field that holds something else,
 /// such as a letter to follow, they do nothing.
 pub fn typed_number(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, placeholder: &str, take: bool) -> Typed {
+    typed_number_in(ui, rect, id, (name, text, placeholder), take, Shape::default())
+}
+
+/// [`typed_number`] in a field of another shape.
+pub fn typed_number_in(ui: &mut Ui, rect: Rect, id: Id, (name, text, placeholder): (&str, &str, &str), take: bool, shape: Shape) -> Typed {
     let key = id.with("places.field.number");
     let pass = passes(ui.ctx());
     let open = ui.data(|d| d.get_temp::<Open>(key)).filter(|open| pass.saturating_sub(open.pass) <= 1);
@@ -190,7 +202,7 @@ pub fn typed_number(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, pla
     let next = if by == 0.0 { None } else { moved(now, by) };
     // The new number takes the place of what is typed. A field in which nothing was typed shows it once it is `text`.
     let over = next.clone().filter(|_| draft.is_some());
-    let (mut typed, proposed) = show(ui, rect, id, (name, text, placeholder), take, Some(over.as_deref()), Shape::default());
+    let (mut typed, proposed) = show(ui, rect, id, (name, text, placeholder), take, Some(over.as_deref()), shape);
     let draft = if typed.has_focus && !proposed.ended { proposed.text.or(over).or(draft) } else { None };
     ui.data_mut(|d| {
         if typed.has_focus {
