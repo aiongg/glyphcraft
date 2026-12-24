@@ -45,7 +45,11 @@ Input: the source model plus export options. Output: a list of errors and warnin
 - Remove non-exported glyphs from the build set and inline them where exported glyphs use them
   (`compile.nonExportGlyphs`).
 - Check master compatibility for variable output: same component sequence and same path structure
-  in every master (`compile.interpolationCompatibility`).
+  in every master (`compile.interpolationCompatibility`). Contours are compared, blended and written
+  from their first on-curve point, whatever the point list begins with. **Difference from fontmake:**
+  its own check (3.12.1) compares the lists as they stand and refuses Newsreader, where some masters
+  list the last segment's off-curve points first; with `--no-check-compatibility` it builds the font,
+  each contour from its first on-curve point.
 - Refuse more than 65535 glyphs (`compile.glyphCountLimit`), a codepoint mapped to two glyphs
   (`compile.cmapConflict`), and report advisory items: name lengths (`compile.nameLengthAdvice`),
   weight classes below 250 (`compile.os2WeightAdvice`).

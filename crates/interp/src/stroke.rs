@@ -5,7 +5,7 @@
 //! Joins, caps, fill and masks are choices, not numbers, and stay the heaviest master's.
 
 use glyphcraft_model::node_width::{self, MAX_NODE_WIDTH};
-use glyphcraft_model::{Dimension, Family, Layer, Path, Shape, ShapeAttrs};
+use glyphcraft_model::{Dimension, Family, Layer, Node, Path, Shape, ShapeAttrs};
 
 /// The largest factor between a stroke's width and height the outline builder accepts
 /// (`glyphcraft_pathops::MAX_PEN_RATIO`, a layer above this crate).
@@ -138,15 +138,17 @@ fn blend_path(sources: &[Source<'_>], out: &mut Path, issues: &mut Issues) {
     }
 
     let Ok(positions) = positions else { return };
-    for (j, node) in out.nodes.iter_mut().enumerate() {
+    // Each master's nodes from its start node on, as the nodes of the paths correspond.
+    let nodes: Vec<Vec<&Node>> = sources.iter().map(|(p, ..)| p.from_start().collect()).collect();
+    for (j, node) in out.from_start_mut().enumerate() {
         if !node.on_curve() {
             continue;
         }
-        let own = sources.iter().zip(&stroked).any(|((p, ..), s)| *s && p.nodes.get(j).and_then(node_width::get).is_some());
+        let own = nodes.iter().zip(&stroked).any(|(of, s)| *s && of.get(j).copied().and_then(node_width::get).is_some());
         let sides = own.then(|| {
             let mut sum = [0.0; 2];
-            for (((p, x, _), (w, position)), s) in sources.iter().zip(widths.iter().zip(&positions)).zip(&stroked) {
-                let Some(n) = p.nodes.get(j).filter(|_| *s) else { continue };
+            for ((((_, x, _), of), (w, position)), s) in sources.iter().zip(&nodes).zip(widths.iter().zip(&positions)).zip(&stroked) {
+                let Some(n) = of.get(j).copied().filter(|_| *s) else { continue };
                 let [l, r] = node_width::resolved(n, *w, *position);
                 sum = [sum[0] + x * l, sum[1] + x * r];
             }

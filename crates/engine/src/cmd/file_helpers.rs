@@ -149,12 +149,12 @@ fn with_points(to: &Layer, from: &Layer, points: &[(usize, usize)]) -> std::resu
             return Err(format!("shape {shape} is not a path in both layers"));
         };
         if fits.insert(*shape) {
-            let kinds = now.nodes.iter().zip(&was.nodes).all(|(a, b)| a.kind == b.kind);
-            if now.nodes.len() != was.nodes.len() || now.closed != was.closed || !kinds {
+            if !now.same_structure(was) {
                 return Err(format!("path {shape} has other points in the two layers"));
             }
         }
-        let (Some(now), Some(was)) = (now.nodes.get_mut(*node), was.nodes.get(*node)) else {
+        let there = now.counterpart(*node, was);
+        let (Some(now), Some(was)) = (now.nodes.get_mut(*node), there.and_then(|n| was.nodes.get(n))) else {
             return Err(format!("path {shape} has no point {node}"));
         };
         (now.x, now.y, now.smooth, now.tangent) = (was.x, was.y, was.smooth, was.tangent);
@@ -650,7 +650,7 @@ fn layer_difference(a: &Layer, b: &Layer, tol: f64) -> Option<String> {
                 if pa.nodes.len() != pb.nodes.len() {
                     return Some(format!("path {i} has {} nodes against {}", pa.nodes.len(), pb.nodes.len()));
                 }
-                for (j, (na, nb)) in pa.nodes.iter().zip(&pb.nodes).enumerate() {
+                for (j, (na, nb)) in pa.indices_from_start().zip(pa.from_start().zip(pb.from_start())) {
                     if na.kind != nb.kind {
                         return Some(format!("node {j} of path {i} is of another kind"));
                     }

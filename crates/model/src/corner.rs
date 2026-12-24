@@ -860,7 +860,7 @@ impl CornerComponent {
         };
         let (points, scale) = sized_points(glyph, layer, &anchors, scale);
         let mut points = points.into_iter();
-        for (n, p) in paths.iter_mut().flat_map(|p| p.nodes.iter_mut()).zip(points.by_ref()) {
+        for (n, p) in paths.iter_mut().flat_map(Path::from_start_mut).zip(points.by_ref()) {
             (n.x, n.y) = (p.x, p.y);
         }
         let entry = anchors.entry.and_then(|_| points.next());
@@ -1063,12 +1063,12 @@ struct CornerAnchors {
 }
 
 impl CornerAnchors {
-    /// What is fitted of `layer`, a layer of the corner glyph: every node of its paths, then the
-    /// entry and the exit anchor where the master layer has them, all measured from the origin. An
-    /// anchor `layer` lacks is at the master layer's offset.
+    /// What is fitted of `layer`, a layer of the corner glyph: every node of its paths, each path
+    /// from its start node on, then the entry and the exit anchor where the master layer has them,
+    /// all measured from the origin. An anchor `layer` lacks is at the master layer's offset.
     fn points(&self, layer: &Layer) -> Vec<Point> {
         let origin = anchor_point(layer, "origin").unwrap_or(self.origin).to_vec2();
-        let mut out: Vec<Point> = layer_paths(layer).into_iter().flat_map(|p| p.nodes.iter()).map(|n| n.point() - origin).collect();
+        let mut out: Vec<Point> = layer_paths(layer).into_iter().flat_map(Path::from_start).map(|n| n.point() - origin).collect();
         for &(name, master) in [&self.entry, &self.exit].into_iter().flatten() {
             out.push(anchor_point(layer, name).map_or(master - self.origin.to_vec2(), |p| p - origin));
         }

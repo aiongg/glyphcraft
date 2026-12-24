@@ -417,13 +417,15 @@ impl Difference {
     }
 }
 
-/// Where the paths `p` and `q` first part and how, or `None` when their nodes agree.
+/// Where the paths `p` and `q` first part, as a place counted from their start nodes, and how; `None` when their
+/// nodes agree.
 fn first_difference(p: &Path, q: &Path) -> Option<(usize, Difference)> {
     let (here, there) = (p.nodes.len(), q.nodes.len());
-    match p.nodes.iter().zip(&q.nodes).position(|(m, n)| m.kind != n.kind) {
+    let mut pairs = p.indices_from_start().zip(p.from_start().zip(q.from_start())).enumerate();
+    match pairs.find(|(_, (_, (m, n)))| m.kind != n.kind).map(|(place, (node, _))| (place, node)) {
         // The node counts say more than where the kinds first part.
-        Some(node) if here != there => Some((node, Difference::Nodes { here, there })),
-        Some(node) => Some((node, Difference::Segments { node })),
+        Some((place, _)) if here != there => Some((place, Difference::Nodes { here, there })),
+        Some((place, node)) => Some((place, Difference::Segments { node })),
         None if p.closed != q.closed => Some((0, Difference::Closed)),
         None => (here != there).then(|| (here.min(there), Difference::Nodes { here, there })),
     }
@@ -440,11 +442,12 @@ fn segment_states(font: &Font, layer: &Layer, others: &[&Layer], budget: &mut Bu
     let here_title = layer_title(font, layer);
     for (o, (_, shape)) in outline_shapes(layer).into_iter().enumerate() {
         let Shape::Path(p) = shape else { continue };
-        // Per other layer: its path, and where the two first part.
+        let p_start = p.start();
+        // Per other layer: its path, the path's start node and where the two first part.
         let counterparts: Vec<Option<Counterpart>> = other_shapes
             .iter()
             .map(|shapes| match shapes.get(o) {
-                Some((_, Shape::Path(q))) => Some((q, first_difference(p, q))),
+                Some((_, Shape::Path(q))) => Some((q, q.start(), first_difference(p, q))),
                 _ => None,
             })
             .collect();
@@ -458,7 +461,7 @@ fn segment_states(font: &Font, layer: &Layer, others: &[&Layer], budget: &mut Bu
             let mut worst: Option<(Difference, &Layer)> = None;
             for (counterpart, other) in counterparts.iter().zip(others) {
                 let found = match counterpart {
-                    Some((q, first)) => compare(p, q, *first, &seg),
+                    Some((q, q_start, first)) => compare((p, p_start), (*q, *q_start), *first, &seg),
                     None => Some(Difference::NoPath),
                 };
                 if let Some(found) = found
@@ -487,24 +490,29 @@ fn segment_states(font: &Font, layer: &Layer, others: &[&Layer], budget: &mut Bu
     out
 }
 
-/// A path of another layer at the same place, and where it first parts from this one.
-type Counterpart<'a> = (&'a Path, Option<(usize, Difference)>);
+/// A path of another layer at the same place, the index of its start node, and where it first parts from this one.
+type Counterpart<'a> = (&'a Path, usize, Option<(usize, Difference)>);
 
-/// One segment of `p` against path `q`, given where the two first part.
-fn compare(p: &Path, q: &Path, first: Option<(usize, Difference)>, seg: &Segment) -> Option<Difference> {
+/// One segment of path `p` against path `q`, each with the index of its start node, given where the two first part.
+fn compare(p: (&Path, usize), q: (&Path, usize), first: Option<(usize, Difference)>, seg: &Segment) -> Option<Difference> {
+    // Nodes count from the start node.
+    let len = p.0.nodes.len().max(1);
+    let place = |node: usize| (node + len - p.1.min(len)) % len;
+    let (start, end) = (place(seg.start), place(seg.end));
     if let Some((from, difference)) = first {
-        // The closing segment of a closed path runs back to node 0 (its end is not after its start).
-        let closing = seg.end <= seg.start;
-        if seg.start >= from
-            || seg.end >= from
-            || seg.handles.iter().any(|&h| h >= from)
+        // The closing segment of a closed path runs back to the start node (its end is not after its start).
+        let closing = end <= start;
+        if start >= from
+            || end >= from
+            || seg.handles.iter().any(|&h| place(h) >= from)
             || (closing && matches!(difference, Difference::Nodes { .. }))
         {
             return Some(difference);
         }
     }
-    let chord = |path: &Path| {
-        let (a, b) = (path.nodes.get(seg.start)?, path.nodes.get(seg.end)?);
+    let chord = |(path, from): (&Path, usize)| {
+        let node = |place: usize| path.nodes.get((from + place) % path.nodes.len().max(1)).filter(|_| place < path.nodes.len());
+        let (a, b) = (node(start)?, node(end)?);
         Some((b.x - a.x, b.y - a.y))
     };
     match (chord(p), chord(q)) {
@@ -648,7 +656,7 @@ fn shape_note(s: usize, shapes: &[Option<&Shape>], titles: &[String]) -> String 
 }
 
 /// The lines of the nodes `points` (shape index in the current layer's shapes, node index) across the layers of its
-/// group. A layer without the node gives its (0, 0).
+/// group, matched by their place from the path's start node. A layer without the node gives its (0, 0).
 fn probe_links(placed: &[Placed], layers: &[&Layer], current: &Layer, points: &BTreeSet<(usize, usize)>) -> Vec<Link> {
     if points.is_empty() {
         return Vec::new();
@@ -658,14 +666,26 @@ fn probe_links(placed: &[Placed], layers: &[&Layer], current: &Layer, points: &B
         placed.iter().zip(layers).enumerate().filter(|(_, (p, _))| p.group == group).map(|(i, (p, l))| (i, p, *l)).collect();
     let shapes: Vec<Vec<(usize, &Shape)>> = members.iter().map(|(_, _, l)| outline_shapes(l)).collect();
     let own = outline_shapes(current);
+    let start = |s: &Shape| if let Shape::Path(p) = s { p.start() } else { 0 };
+    let starts: Vec<Vec<usize>> = shapes.iter().map(|list| list.iter().map(|(_, s)| start(*s)).collect()).collect();
+    let own_starts: Vec<usize> = own.iter().map(|(_, s)| start(*s)).collect();
     let per_link = members.len().saturating_sub(1).max(1);
     let mut out = Vec::new();
     for &(shape, node) in points.iter().take(MAX_LINES / per_link) {
         let Some(o) = own.iter().position(|(slot, _)| *slot == shape) else { continue };
         let mut link = Link { kind: LinkKind::Node, group, name: format!("{shape}:{node}"), ..Link::default() };
-        for ((i, p, _), list) in members.iter().zip(&shapes) {
+        // The node's place counted from its path's start node.
+        let place = match own.get(o) {
+            Some((_, Shape::Path(path))) if node < path.nodes.len() => {
+                (node + path.nodes.len() - own_starts.get(o).copied().unwrap_or(0)) % path.nodes.len()
+            }
+            _ => node,
+        };
+        for (((i, p, _), list), starts) in members.iter().zip(&shapes).zip(&starts) {
             let at = match list.get(o) {
-                Some((_, Shape::Path(path))) => path.nodes.get(node).map(|n| n.point()),
+                Some((_, Shape::Path(path))) if place < path.nodes.len() => {
+                    path.nodes.get((place + starts.get(o).copied().unwrap_or(0)) % path.nodes.len()).map(|n| n.point())
+                }
                 _ => None,
             };
             let at = at.unwrap_or(Point::ZERO);

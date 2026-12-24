@@ -475,7 +475,7 @@ fn path_difference(n: usize, a: &Path, b: &Path) -> Option<String> {
     if a.nodes.len() != b.nodes.len() {
         return Some(format!("shape {n} has {} nodes in the first font and {} in the second", a.nodes.len(), b.nodes.len()));
     }
-    let (i, (x, y)) = a.nodes.iter().zip(&b.nodes).enumerate().find(|(_, (x, y))| x.kind != y.kind)?;
+    let (i, (x, y)) = a.indices_from_start().zip(a.from_start().zip(b.from_start())).find(|(_, (x, y))| x.kind != y.kind)?;
     Some(format!("node {} of shape {n} is {} in the first font and {} in the second", i + 1, node_kind(x.kind), node_kind(y.kind)))
 }
 
@@ -539,7 +539,7 @@ fn interpolate_layer(a: &Layer, b: &Layer, t: f64) -> std::result::Result<Layer,
                 if let Some(e) = path_difference(n, p, q) {
                     return Err(e);
                 }
-                for (x, y) in p.nodes.iter_mut().zip(&q.nodes) {
+                for (x, y) in p.from_start_mut().zip(q.from_start()) {
                     (x.x, x.y) = blend.pair((x.x, x.y), (y.x, y.y));
                 }
             }

@@ -732,7 +732,7 @@ fn indexes(font: &Font, target: &Target, glyph: &str, options: &Options, own_pro
     let instructions = hint_settings
         .as_ref()
         .and_then(|s| glyphcraft_hinting::tt::tt_source(g, &s.tt_master, &s.main_master, layer).layer())
-        .and_then(|l| glyphcraft_hinting::tt_instructions(l).ok())
+        .and_then(|l| glyphcraft_hinting::tt_instructions(&glyphcraft_hinting::listed_like(l, layer)).ok())
         .map(|v| v.into_iter().map(|(_, t)| t).collect::<Vec<_>>())
         .unwrap_or_default();
     Ok(exported(layer, &instructions, prepared, options.remove_overlap).map(|e| e.map))

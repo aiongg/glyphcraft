@@ -257,9 +257,7 @@ pub(super) fn compatible(a: &Layer, b: &Layer) -> bool {
     let (sa, sb): (Vec<&Shape>, Vec<&Shape>) = (outline(a).collect(), outline(b).collect());
     sa.len() == sb.len()
         && sa.iter().zip(&sb).all(|(x, y)| match (x, y) {
-            (Shape::Path(p), Shape::Path(q)) => {
-                p.closed == q.closed && p.nodes.len() == q.nodes.len() && p.nodes.iter().zip(&q.nodes).all(|(m, n)| m.kind == n.kind)
-            }
+            (Shape::Path(p), Shape::Path(q)) => p.same_structure(q),
             (Shape::Component(c), Shape::Component(d)) => c.glyph == d.glyph,
             (Shape::Raw(_), Shape::Raw(_)) => true,
             _ => false,
@@ -448,7 +446,9 @@ fn match_paths(rp: &[Path], tp: &[Path]) -> Op<Vec<Path>> {
             return Err(format!("has no path like the reference's path {r} ({} nodes, {})", f.len, if f.closed { "closed" } else { "open" }));
         };
         let aligned = align(reference, &rf, target, &tf).ok_or_else(|| format!("has no start node that lines up with the reference's path {r}"))?;
-        out.push(aligned);
+        // A path that starts at the right node already keeps its list, wherever that begins.
+        let mut own = aligned.clone();
+        out.push(if own.list_like(target) && own == *target { own } else { aligned });
     }
     Ok(out)
 }

@@ -173,6 +173,13 @@ Layers of a glyph interpolate only if they agree in (`compatibility.rules`):
 Start node and path direction follow from 1: the same nodes in a different rotation or direction
 pair the wrong points.
 
+A closed path's start node is its first on-curve node, whatever its node list begins with. A UFO may
+list the off-curve points of the last segment at the end in one master and before the start node in
+another; the nodes still correspond, counted from the start node. A closed path without on-curve
+nodes, and an open path, are taken as listed. Commands that make one edit on several layers
+(`matchLayers`, "in All Masters") name nodes by their index, so they leave a layer alone whose list
+begins elsewhere, and say so.
+
 ### 5.2 Indicators
 
 - Edit View: red bar above the ascender line (`compatibility.editViewRedBar`).

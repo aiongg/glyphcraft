@@ -72,6 +72,7 @@ pub fn carried(app: &mut GlyphCraftApp, old: Option<&Target>, new: Option<&Targe
     let font = app.session.font().ok()?;
     let glyph = font.glyph(&new.glyph)?;
     let layer = glyph.layers.iter().find(|l| l.id == new.layer)?.clone();
+    let from = glyph.layers.iter().find(|l| l.id == old.layer).cloned();
     let designspace = Designspace::new(font).ok()?;
     let sources = GlyphSources::of(font, &designspace, &new.glyph).ok()?;
     let together = |group: &[Source]| [&old.layer, &new.layer].iter().all(|id| group.iter().any(|s| s.layer_id == **id));
@@ -81,7 +82,16 @@ pub fn carried(app: &mut GlyphCraftApp, old: Option<&Target>, new: Option<&Targe
     if !app.session.glyph_compat(&new.glyph).is_some_and(|c| c.ok) {
         return None;
     }
-    Some(carried_selection(&app.tools.selection, &layer))
+    let mut selection = app.tools.selection.clone();
+    if let Some(from) = from {
+        // The same nodes, wherever each layer's lists begin.
+        let there = |&(s, n): &(usize, usize)| match (from.shapes.get(s), layer.shapes.get(s)) {
+            (Some(Shape::Path(a)), Some(Shape::Path(b))) => a.counterpart(n, b).map(|n| (s, n)),
+            _ => Some((s, n)),
+        };
+        selection.points = selection.points.iter().filter_map(there).collect();
+    }
+    Some(carried_selection(&selection, &layer))
 }
 
 /// The part of `selection` that resolves on `layer`: nodes and shapes by index, anchors by name.

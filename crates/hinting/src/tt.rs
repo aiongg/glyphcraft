@@ -558,14 +558,16 @@ pub fn has_tt_instructions(layer: &Layer) -> bool {
     layer.info.hints.iter().any(is_tt)
 }
 
-/// Whether instructions on layer `a` name the same nodes on layer `b`: the same paths in the same
-/// order, open or closed alike, with the same number of nodes, on and off the curve alike.
+/// Whether instructions on layer `a` name nodes that layer `b` has too: the same paths in the same
+/// order, open or closed alike, with the same number of nodes, on and off the curve alike from the
+/// start node on. Where the two list a path's nodes from another one on, [`crate::listed_like`]
+/// renumbers the instructions.
 pub fn same_nodes(a: &Layer, b: &Layer) -> bool {
     let paths = |l: &Layer| -> Vec<(bool, Vec<bool>)> {
         l.shapes
             .iter()
             .filter_map(|s| match s {
-                Shape::Path(p) => Some((p.closed, p.nodes.iter().map(|n| n.on_curve()).collect())),
+                Shape::Path(p) => Some((p.closed, p.from_start().map(|n| n.on_curve()).collect())),
                 _ => None,
             })
             .collect()
@@ -872,6 +874,34 @@ type = TopGhost;
     fn delta_column_keys_list_six_axis_values() {
         assert_eq!(delta_column_key(&[]), "{0, 0, 0, 0, 0, 0}");
         assert_eq!(delta_column_key(&[400.0, 87.5]), "{400, 87.5, 0, 0, 0, 0}");
+    }
+
+    #[test]
+    fn instructions_name_the_same_nodes_on_a_layer_that_lists_a_path_from_another_node_on() {
+        use NodeKind::{Line, OffCurve, QCurve};
+        use glyphcraft_model::{Node, NodeKind, Path};
+
+        let drawn = |x: f64, turn: usize| {
+            let places = [(0.0, 0.0, QCurve), (x, 0.0, Line), (x, 500.0, Line), (0.0, 500.0, OffCurve), (-40.0, 300.0, OffCurve)];
+            let mut nodes: Vec<Node> = places.iter().map(|&(x, y, kind)| Node::new(x, y, kind)).collect();
+            nodes.rotate_right(turn);
+            let mut l = Layer::new("m", 500.0);
+            l.shapes = vec![Shape::Path(Path::new(true, nodes))];
+            l
+        };
+        let point = |node: usize| TtPoint::Node(NodeRef::new(0, node));
+        let mut main = drawn(100.0, 0);
+        set_tt_instructions(
+            &mut main,
+            &[TtInstruction { origin: Some(point(0)), ..TtInstruction::new(TtKind::Shift, Direction::Horizontal, point(2)) }],
+        )
+        .unwrap();
+        for turn in 0..3 {
+            let built = drawn(180.0, turn);
+            assert!(same_nodes(&main, &built), "{turn}");
+            let list = tt_instructions(&crate::listed_like(&main, &built)).unwrap();
+            assert_eq!(list[0].1.points(), [point(turn), point(2 + turn)], "{turn}");
+        }
     }
 
     #[test]

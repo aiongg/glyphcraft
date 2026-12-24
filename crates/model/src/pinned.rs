@@ -251,17 +251,17 @@ impl Drawing<'_> {
             self.layer(layer, Affine::IDENTITY, depth, &mut paths)?;
             drawn.push(paths);
         }
-        let shape = |paths: &[Path]| paths.iter().map(|p| (p.closed, p.nodes.iter().map(|n| n.on_curve()).collect::<Vec<_>>())).collect::<Vec<_>>();
+        let shape = |paths: &[Path]| paths.iter().map(|p| (p.closed, p.from_start().map(|n| n.on_curve()).collect::<Vec<_>>())).collect::<Vec<_>>();
         let mut shapes = drawn.iter().map(|p| shape(p));
         if let Some(first) = shapes.next()
             && shapes.any(|s| s != first)
         {
             return Err(format!("the masters of `{}` are not compatible", base.name));
         }
-        let rows: Vec<Vec<f64>> = drawn.iter().map(|paths| paths.iter().flat_map(|p| p.nodes.iter().flat_map(|n| [n.x, n.y])).collect()).collect();
+        let rows: Vec<Vec<f64>> = drawn.iter().map(|paths| paths.iter().flat_map(|p| p.from_start().flat_map(|n| [n.x, n.y])).collect()).collect();
         let values = sources.model.interpolate(&sources.at, &rows).map_err(|e| format!("`{}` cannot be interpolated: {e}", base.name))?;
         let mut out = drawn.into_iter().next().unwrap_or_default();
-        let nodes = out.iter_mut().flat_map(|p| p.nodes.iter_mut());
+        let nodes = out.iter_mut().flat_map(Path::from_start_mut);
         for (n, &[x, y]) in nodes.zip(values.as_chunks::<2>().0) {
             (n.x, n.y) = (x, y);
         }

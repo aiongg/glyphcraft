@@ -144,9 +144,7 @@ fn heavier_only(font: &Font, a: &str, b: &str) -> bool {
 /// Whether two drawings blend as far as their paths go, and are made of nothing else.
 fn alike(a: &Layer, b: &Layer) -> bool {
     let same = |(a, b): (&Shape, &Shape)| match (a, b) {
-        (Shape::Path(a), Shape::Path(b)) => {
-            a.closed == b.closed && a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(a, b)| a.kind == b.kind)
-        }
+        (Shape::Path(a), Shape::Path(b)) => a.same_structure(b),
         _ => false,
     };
     !a.shapes.is_empty() && a.shapes.len() == b.shapes.len() && a.shapes.iter().zip(&b.shapes).all(same)

@@ -9,6 +9,9 @@
 //!   components counted together; images left out), each path the same node count, the same
 //!   node kinds in the same order and the same closedness, each component the same base glyph,
 //!   and the same anchors by count and name. Shapes the model keeps unread match each other.
+//!   A closed path's nodes count from its start node, its first on-curve node, wherever the list
+//!   has it ([`glyphcraft_model::Path::from_start`]): UFO sources of one font may list the
+//!   off-curve nodes of the last segment at the end in one master and at the beginning in another.
 //!   A variable font is made of layers whose anchors differ too: [`check_outlines`] leaves them out.
 //! - Main sources are checked against each other; each alternate set against itself; each
 //!   intermediate layer against every master layer (a guess on
@@ -44,7 +47,7 @@ use std::fmt;
 use glyphcraft_geom::contour_match::{MAX_MATCHED_CONTOURS, Moments, better_order, contour, outline_moments};
 use glyphcraft_geom::variation::VariationModel;
 use glyphcraft_model::attach::{fitted_glyph, hint_origin, used_glyph};
-use glyphcraft_model::{Font, Glyph, Layer, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, Node, Shape};
 
 use crate::designspace::{Designspace, variable_settings};
 use crate::labels::layer_title;
@@ -78,7 +81,8 @@ pub enum MismatchKind {
     /// Paths at shape index `shape` with different node counts.
     NodeCount { shape: usize, a: usize, b: usize },
     /// Paths at shape index `shape` whose segments differ (line against curve, an on-curve node
-    /// against a control point, or an open path against a closed one) at node `node`.
+    /// against a control point, or an open path against a closed one) at node `node` of the path
+    /// in the first layer.
     SegmentType { shape: usize, node: usize },
     /// Components at shape index `shape` that refer to different glyphs.
     ComponentGlyph { shape: usize, a: String, b: String },
@@ -137,7 +141,7 @@ pub struct AngleWarning {
     pub layer_a: String,
     pub layer_b: String,
     pub shape: usize,
-    /// The on-curve node that ends the segment.
+    /// The on-curve node of `layer_a` that ends the segment.
     pub node: usize,
     /// The turn, in degrees.
     pub degrees: f64,
@@ -430,7 +434,8 @@ fn shape_difference(shape: usize, x: &Shape, y: &Shape) -> Option<MismatchKind> 
             if p.nodes.len() != q.nodes.len() {
                 return Some(MismatchKind::NodeCount { shape, a: p.nodes.len(), b: q.nodes.len() });
             }
-            if let Some(node) = p.nodes.iter().zip(&q.nodes).position(|(m, n)| m.kind != n.kind) {
+            let mut nodes = p.indices_from_start().zip(p.from_start().zip(q.from_start()));
+            if let Some((node, _)) = nodes.find(|(_, (m, n))| m.kind != n.kind) {
                 return Some(MismatchKind::SegmentType { shape, node });
             }
             (p.closed != q.closed).then_some(MismatchKind::SegmentType { shape, node: 0 })
@@ -457,17 +462,19 @@ pub(crate) fn attachment_difference(a: &Layer, b: &Layer, fitted: &Fitted) -> Op
         sa.iter().zip(&sb).enumerate().find_map(|(i, (x, y))| shape_difference(i, x, y))?
     };
     Some(match responsible(a, b, &difference) {
-        Some(Placed { kind, glyph, shape, node }) => MismatchKind::Attachment { kind, glyph, shape, node, difference: Box::new(difference) },
+        Some(Placed { kind, glyph, shape, node, .. }) => MismatchKind::Attachment { kind, glyph, shape, node, difference: Box::new(difference) },
         None => difference,
     })
 }
 
-/// A corner or attachment of a layer: the outline index of its host path and the node there.
+/// A corner or attachment of a layer: the outline index of its host path, the node there, and that
+/// node's place counted from the path's start node.
 struct Placed {
     kind: &'static str,
     glyph: String,
     shape: usize,
     node: usize,
+    place: usize,
 }
 
 fn placed(layer: &Layer) -> Vec<Placed> {
@@ -482,7 +489,8 @@ fn placed(layer: &Layer) -> Vec<Placed> {
             let shape = layer.shapes.iter().take(raw).filter(|s| !matches!(s, Shape::Image(_))).count();
             // The file counts a closed path's start node last.
             let node = if path.closed && node < path.nodes.len() { (node + 1) % path.nodes.len() } else { node };
-            Some(Placed { kind, glyph: glyph.to_string(), shape, node })
+            let place = path.indices_from_start().position(|i| i == node).unwrap_or(node);
+            Some(Placed { kind, glyph: glyph.to_string(), shape, node, place })
         })
         .collect()
 }
@@ -498,7 +506,7 @@ fn responsible(a: &Layer, b: &Layer, difference: &MismatchKind) -> Option<Placed
         _ => None,
     };
     let (mut pa, mut pb) = (placed(a), placed(b));
-    let place = |p: &Placed| (p.kind, p.shape, p.node);
+    let place = |p: &Placed| (p.kind, p.shape, p.place);
     let places_a: HashSet<_> = pa.iter().map(place).collect();
     let places_b: HashSet<_> = pb.iter().map(place).collect();
     if let Some(i) = pa.iter().position(|p| !places_b.contains(&place(p))) {
@@ -518,20 +526,23 @@ fn responsible(a: &Layer, b: &Layer, difference: &MismatchKind) -> Option<Placed
 fn angle_warnings(a: &Layer, sa: &[&Shape], b: &Layer, sb: &[&Shape], out: &mut Vec<AngleWarning>) {
     for (shape, (x, y)) in sa.iter().zip(sb).enumerate() {
         let (Shape::Path(p), Shape::Path(q)) = (x, y) else { continue };
-        let on: Vec<usize> = p.nodes.iter().enumerate().filter(|(_, n)| n.on_curve()).map(|(i, _)| i).collect();
-        for (k, &end) in on.iter().enumerate() {
+        let (of_p, of_q): (Vec<&Node>, Vec<&Node>) = (p.from_start().collect(), q.from_start().collect());
+        // The on-curve nodes, by their place from the start, each with its index in `p`.
+        let on: Vec<(usize, usize)> =
+            p.indices_from_start().enumerate().filter(|(place, _)| of_p.get(*place).is_some_and(|n| n.on_curve())).collect();
+        for (k, &(end, node)) in on.iter().enumerate() {
             let start = match k.checked_sub(1) {
                 Some(prev) => on.get(prev),
                 None if p.closed && on.len() > 1 => on.last(),
                 None => None,
             };
-            let Some(&start) = start else { continue };
-            let (Some(p0), Some(p1), Some(q0), Some(q1)) = (p.nodes.get(start), p.nodes.get(end), q.nodes.get(start), q.nodes.get(end)) else {
+            let Some(&(start, _)) = start else { continue };
+            let (Some(p0), Some(p1), Some(q0), Some(q1)) = (of_p.get(start), of_p.get(end), of_q.get(start), of_q.get(end)) else {
                 continue;
             };
             let Some(degrees) = turn((p1.x - p0.x, p1.y - p0.y), (q1.x - q0.x, q1.y - q0.y)) else { continue };
             if degrees > ANGLE_WARNING_DEGREES {
-                out.push(AngleWarning { layer_a: a.id.clone(), layer_b: b.id.clone(), shape, node: end, degrees });
+                out.push(AngleWarning { layer_a: a.id.clone(), layer_b: b.id.clone(), shape, node, degrees });
             }
         }
     }

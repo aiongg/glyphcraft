@@ -439,7 +439,12 @@ fn read(glyph: &Glyph, report: &Value, matchable: bool) -> Option<Fault> {
         }
         let at = index(m, "shape").and_then(|shape| {
             let Shape::Path(path) = outline(layer(glyph, &id)?).nth(shape)? else { return None };
-            let node = path.nodes.get(index(m, "node").unwrap_or(0))?;
+            // `node` counts in the path of `layerA`.
+            let there = index(m, "node").and_then(|node| match outline(layer(glyph, &text(m, "layerA"))?).nth(shape)? {
+                Shape::Path(own) => own.counterpart(node, path),
+                _ => None,
+            });
+            let node = path.nodes.get(there.unwrap_or_else(|| path.start()))?;
             Some((node.x, node.y))
         });
         let what = match text(m, "kind").as_str() {
@@ -458,7 +463,7 @@ fn read(glyph: &Glyph, report: &Value, matchable: bool) -> Option<Fault> {
         return Some(Fault { what, layer: id, against, at });
     }
     // Where a path starts, for its place on the canvas.
-    let begins = |path: &Shape| if let Shape::Path(path) = path { path.nodes.first().map(|n| (n.x, n.y)) } else { None };
+    let begins = |path: &Shape| if let Shape::Path(path) = path { path.nodes.get(path.start()).map(|n| (n.x, n.y)) } else { None };
     let Some(c) = first("crossings") else {
         let s = first("starts")?;
         let (id, shape) = (text(s, "layerB"), index(s, "shape")?);

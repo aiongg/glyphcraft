@@ -56,6 +56,7 @@
 //! (links survive edits), `hinting.ps.masters.transferByNodeLink`,
 //! `hinting.tt.export.overlapRemovalMovesHints` (the editor half).
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -262,6 +263,28 @@ pub(crate) fn node_moves(old: &[Shape], new: &[Shape], wanted: &BTreeSet<ShapeNo
 /// `None` when nothing needs to change or the layer is left alone (module doc).
 pub fn remap_layer(old: &Layer, new: &Layer, glyph: &str, mode: RemapMode, report: &mut RemapReport) -> Option<Layer> {
     remap_hints(old, new, glyph, &format!("layer `{}`", new.id), mode, None, report)
+}
+
+/// `layer` with each closed path's nodes listed from where the path at the same shape index of
+/// `like`, another layer of the glyph, has them ([`Path::list_like`]) and its hint references
+/// renumbered to match, so that a node reference of its hints names the corresponding node of
+/// `like`. Paths with another number of nodes stay as they are.
+pub fn listed_like<'a>(layer: &'a Layer, like: &Layer) -> Cow<'a, Layer> {
+    let turned = |(a, b): (&Shape, &Shape)| match (a, b) {
+        (Shape::Path(p), Shape::Path(q)) => p.closed && q.closed && p.nodes.len() == q.nodes.len() && p.start() != q.start(),
+        _ => false,
+    };
+    if std::ptr::eq(layer, like) || !layer.shapes.iter().zip(&like.shapes).any(turned) {
+        return Cow::Borrowed(layer);
+    }
+    let mut out = layer.clone();
+    for (shape, other) in out.shapes.iter_mut().zip(&like.shapes) {
+        if let (Shape::Path(p), Shape::Path(q)) = (shape, other) {
+            p.list_like(q);
+        }
+    }
+    let renumbered = remap_layer(layer, &out, "", RemapMode::Edit, &mut RemapReport::default());
+    Cow::Owned(renumbered.unwrap_or(out))
 }
 
 /// The hints of `side` of `new` renumbered for an edit that replaced or renumbered whole paths of

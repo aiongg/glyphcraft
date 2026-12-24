@@ -187,13 +187,14 @@ pub fn handles_to_timing(span: &Span, h1: Point, h2: Point) -> Option<HoiTiming>
     })
 }
 
-/// The span of node `index` from path `lower` to path `upper`, with the paths' automatic
-/// rotation centre; `None` when the paths' node counts differ or there is no such node.
+/// The span of node `index` of path `lower` to the corresponding node of path `upper`
+/// ([`Path::counterpart`]), with the paths' automatic rotation centre; `None` when the paths' node
+/// counts differ or there is no such node.
 pub fn node_span(lower: &Path, upper: &Path, index: usize) -> Option<Span> {
     if lower.nodes.len() != upper.nodes.len() {
         return None;
     }
-    let (n, u) = (lower.nodes.get(index)?, upper.nodes.get(index)?);
+    let (n, u) = (lower.nodes.get(index)?, upper.nodes.get(lower.counterpart(index, upper)?)?);
     let (a, b) = ((n.x, n.y), (u.x, u.y));
     Some(Span { lower: a, upper: b, auto_center: auto_center(lower, upper).unwrap_or_else(|| midpoint_of(a, b)) })
 }
@@ -294,7 +295,8 @@ pub fn has_curves(layer: &Layer) -> bool {
 /// layer has the same coordinates on every other axis and the next greater one on that axis. The
 /// span's share is the sum of its two layers' weights, and `s` the upper layer's part of it;
 /// spans with no share, and spans the location lies outside, add nothing. Nodes are matched by
-/// shape and node index; a span whose shapes do not correspond is skipped.
+/// shape and by their place from the path's start node; a span whose shapes do not correspond is
+/// skipped.
 pub fn apply(
     out: &mut Layer,
     layers: &[&Layer],
@@ -349,7 +351,7 @@ fn bend(out: &mut Layer, lower: &Layer, upper: &Layer, tag: &str, sx: Option<(f6
             continue;
         }
         let center = auto_center(lp, up);
-        for ((n, un), on) in lp.nodes.iter().zip(&up.nodes).zip(op.nodes.iter_mut()) {
+        for ((n, un), on) in lp.from_start().zip(up.from_start()).zip(op.from_start_mut()) {
             let Some(curve) = n.info.hoi.get(tag) else { continue };
             let span = Span { lower: (n.x, n.y), upper: (un.x, un.y), auto_center: center.unwrap_or_else(|| midpoint_of((n.x, n.y), (un.x, un.y))) };
             if let Some((weight, s)) = sx {

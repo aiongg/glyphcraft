@@ -432,13 +432,22 @@ fn segment_states(font: &Font, layer: &Layer, others: &[&Layer], notes: &mut usi
     let other_shapes: Vec<Vec<&Shape>> = others.iter().map(|l| outline_shapes(l)).collect();
     for (o, shape) in outline_shapes(layer).into_iter().enumerate() {
         let Shape::Path(p) = shape else { continue };
+        let p_start = p.start();
+        let p = &from_start(p);
+        let theirs: Vec<Option<Path>> = other_shapes
+            .iter()
+            .map(|shapes| match shapes.get(o) {
+                Some(Shape::Path(q)) => Some(from_start(q)),
+                _ => None,
+            })
+            .collect();
         for seg in segments(&p.node_points(), p.closed) {
             // The first of the worst differences.
             let mut worst: Option<(Difference, &Layer)> = None;
-            for (shapes, other) in other_shapes.iter().zip(others) {
-                let found = match shapes.get(o) {
-                    Some(Shape::Path(q)) => compare(p, q, &seg),
-                    _ => Some(Difference::NoPath),
+            for (theirs, other) in theirs.iter().zip(others) {
+                let found = match theirs {
+                    Some(q) => compare(p, p_start, q, &seg),
+                    None => Some(Difference::NoPath),
                 };
                 if let Some(found) = found
                     && worst.is_none_or(|(w, _)| found.state() > w.state())
@@ -459,13 +468,20 @@ fn segment_states(font: &Font, layer: &Layer, others: &[&Layer], notes: &mut usi
     out
 }
 
-/// One segment of `p` against path `q`.
-fn compare(p: &Path, q: &Path, seg: &glyphcraft_geom::Segment) -> Option<Difference> {
+/// `path` with its nodes listed from its start node on, as the nodes of two layers correspond.
+fn from_start(path: &Path) -> Path {
+    let mut out = path.clone();
+    out.nodes.rotate_left(path.start());
+    out
+}
+
+/// One segment of `p` against path `q`, both listed from their start nodes on; the layer lists the one of `p` at `p_start`.
+fn compare(p: &Path, p_start: usize, q: &Path, seg: &glyphcraft_geom::Segment) -> Option<Difference> {
     let (here, there) = (p.nodes.len(), q.nodes.len());
     let first = match p.nodes.iter().zip(&q.nodes).position(|(m, n)| m.kind != n.kind) {
         // The node counts say more than where the kinds first part.
         Some(node) if here != there => Some((node, Difference::Nodes { here, there })),
-        Some(node) => Some((node, Difference::Segments { node })),
+        Some(node) => Some((node, Difference::Segments { node: (node + p_start) % here.max(1) })),
         None if p.closed != q.closed => Some((0, Difference::Closed)),
         None => (here != there).then(|| (here.min(there), Difference::Nodes { here, there })),
     };
@@ -612,14 +628,14 @@ fn shape_note(s: usize, shapes: &[Option<&&Shape>], titles: &[String]) -> String
     }
 }
 
-/// The lines of the nodes `points` (shape and node index on `current`) across the layers of its group. A layer without
-/// the node gives its (0, 0).
+/// The lines of the nodes `points` (shape and node index on `current`) across the layers of its group, matched from the
+/// paths' start nodes on. A layer without the node gives its (0, 0).
 fn probe_links(placed: &[Placed], layers: &[&Layer], current: &Layer, points: &BTreeSet<(usize, usize)>) -> Vec<Link> {
     let Some(group) = placed.iter().find(|p| p.layer == current.id).map(|p| p.group) else { return Vec::new() };
     let members: Vec<(usize, &Placed, &Layer)> =
         placed.iter().zip(layers).enumerate().filter(|(_, (p, _))| p.group == group).map(|(i, (p, l))| (i, p, *l)).collect();
     let shapes: Vec<Vec<&Shape>> = members.iter().map(|(_, _, l)| outline_shapes(l)).collect();
-    let own = outline_slots(current);
+    let (own, own_shapes) = (outline_slots(current), outline_shapes(current));
     let per_link = members.len().saturating_sub(1).max(1);
     let mut out = Vec::new();
     for &(shape, node) in points.iter().take(MAX_LINES / per_link) {
@@ -627,7 +643,13 @@ fn probe_links(placed: &[Placed], layers: &[&Layer], current: &Layer, points: &B
         let mut link = Link { kind: LinkKind::Node, ..Link::default() };
         for ((i, p, _), list) in members.iter().zip(&shapes) {
             let at = match list.get(o) {
-                Some(Shape::Path(path)) => path.nodes.get(node).map(|n| n.point()),
+                Some(Shape::Path(path)) => {
+                    let there = match own_shapes.get(o) {
+                        Some(Shape::Path(own)) => own.counterpart(node, path),
+                        _ => None,
+                    };
+                    there.and_then(|n| path.nodes.get(n)).map(|n| n.point())
+                }
                 _ => None,
             };
             let at = at.unwrap_or(Point::ZERO);

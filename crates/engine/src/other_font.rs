@@ -308,7 +308,7 @@ fn shift(a: &[Shape], b: &[Shape], renamed: &HashMap<&str, &str>, near: f64) -> 
             (Shape::Path(x), Shape::Path(y)) => {
                 x.closed == y.closed
                     && x.nodes.len() == y.nodes.len()
-                    && x.nodes.iter().zip(&y.nodes).all(|(p, q)| p.kind == q.kind && fits(p.x - q.x, p.y - q.y))
+                    && x.from_start().zip(y.from_start()).all(|(p, q)| p.kind == q.kind && fits(p.x - q.x, p.y - q.y))
             }
             (Shape::Component(x), Shape::Component(y)) => {
                 let name = renamed.get(y.glyph.as_str()).copied().unwrap_or(y.glyph.as_str());

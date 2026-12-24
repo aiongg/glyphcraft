@@ -4,8 +4,8 @@
 //! interpolated layer shows the damage. An export warns of both, and of a thin path that is turned
 //! over, which can be a counter that closes past itself.
 //!
-//! Paths are compared as they are stored. A glyph with higher-order interpolation curves is not
-//! looked at: its nodes do not go straight from one drawing to the next.
+//! Paths are compared from their start nodes on, as they interpolate. A glyph with higher-order
+//! interpolation curves is not looked at: its nodes do not go straight from one drawing to the next.
 
 use std::fmt;
 
@@ -61,7 +61,7 @@ struct Judged<'f> {
 /// `shape` of `layer` if it is a path that can be compared.
 fn path_of<'f>(font: &Font, layer: &'f Layer, shape: &Shape) -> Option<Judged<'f>> {
     let Shape::Path(path) = shape else { return None };
-    let nodes = path.node_points();
+    let nodes: Vec<NodePoint> = path.from_start().map(|n| NodePoint::new(n.point(), n.kind.into())).collect();
     (path.closed && judged(&nodes, f64::from(font.units_per_em))).then_some(Judged { layer, nodes })
 }
 

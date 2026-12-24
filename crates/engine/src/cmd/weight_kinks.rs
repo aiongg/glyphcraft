@@ -293,11 +293,15 @@ impl Contour {
     }
 }
 
-/// The contour `shape` of `layers`; `None` when they differ in more than where the points lie.
+/// The contour `shape` of `layers`, its nodes numbered as the first layer lists them; `None` when they differ in more
+/// than where the points lie.
 fn contour(layers: &[&Layer], shape: usize) -> Option<Contour> {
     let mut out: Option<Contour> = None;
+    let Some(Shape::Path(lead)) = layers.first()?.shapes.get(shape) else { return None };
     for layer in layers {
         let Some(Shape::Path(path)) = layer.shapes.get(shape) else { return None };
+        let mut path = path.clone();
+        path.list_like(lead);
         // Points that move along curves are beyond this.
         if path.nodes.iter().any(|n| !n.info.hoi.0.is_empty()) {
             return None;
@@ -498,6 +502,7 @@ fn repair_kinks(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("node {node} of shape {shape} cannot be made smooth between the layers of glyph `{name}` without moving an outline by more than {limit} units")));
     }
     if !changed.is_empty() {
+        let lead = drawings.layers.first().and_then(|id| glyph.layers.iter().find(|l| l.id == *id)).ok_or_else(none)?;
         s.edit("Smooth between Masters", |font| {
             let mut glyph = font.glyph_mut(name)?;
             for (drawing, id) in drawings.layers.iter().enumerate() {
@@ -506,7 +511,9 @@ fn repair_kinks(s: &mut Session, v: &Value) -> Result<Value> {
                     let (Some(Shape::Path(path)), Some(points)) = (layer.shapes.get_mut(contour.shape), contour.points.get(drawing)) else {
                         continue;
                     };
-                    for (node, to) in path.nodes.iter_mut().zip(points) {
+                    let Some(Shape::Path(listed)) = lead.shapes.get(contour.shape) else { continue };
+                    let places: Vec<Point> = listed.indices_from_start().filter_map(|i| points.get(i).copied()).collect();
+                    for (node, to) in path.from_start_mut().zip(places) {
                         (node.x, node.y) = (to.x, to.y);
                     }
                 }

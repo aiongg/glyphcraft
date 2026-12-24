@@ -72,8 +72,7 @@ pub fn points(cx: &mut PlaceCx<'_>, glyph: &Glyph, own: &Layer, saved: Option<&F
     let shapes: BTreeSet<usize> = chosen.iter().map(|(shape, _)| *shape).collect();
     for shape in shapes {
         let (now, was) = (path(own, shape)?, path(version, shape)?);
-        let same = now.closed == was.closed && now.nodes.len() == was.nodes.len() && now.nodes.iter().zip(&was.nodes).all(|(a, b)| a.kind == b.kind);
-        if !same {
+        if !now.same_structure(&was) {
             return None;
         }
         for (_, node) in chosen.iter().filter(|(s, _)| *s == shape) {

@@ -1146,16 +1146,19 @@ struct Plan {
     anchors: Vec<String>,
 }
 
-/// Whether the paths `p` and `q` have the same segments, node for node. An on-curve node without
-/// handles before it ends a line whatever its kind.
+/// Whether the paths `p` and `q` have the same segments, node for node from their start nodes on.
+/// An on-curve node without handles before it ends a line whatever its kind.
 fn same_segments(p: &Path, q: &Path) -> bool {
-    let after_handle = |i: usize| {
-        let before = i.checked_sub(1).or(if p.closed { p.nodes.len().checked_sub(1) } else { None });
-        before.and_then(|b| p.nodes.get(b)).is_some_and(|n| !n.on_curve())
-    };
-    p.closed == q.closed
-        && p.nodes.len() == q.nodes.len()
-        && p.nodes.iter().zip(&q.nodes).enumerate().all(|(i, (a, b))| a.kind == b.kind || (a.on_curve() && b.on_curve() && !after_handle(i)))
+    if p.closed != q.closed || p.nodes.len() != q.nodes.len() {
+        return false;
+    }
+    // The node before the start node is the last one, going round.
+    let mut after_handle = p.closed && p.from_start().last().is_some_and(|n| !n.on_curve());
+    p.from_start().zip(q.from_start()).all(|(a, b)| {
+        let same = a.kind == b.kind || (a.on_curve() && b.on_curve() && !after_handle);
+        after_handle = !a.on_curve();
+        same
+    })
 }
 
 /// The plan for `layers`, or `None` when their shapes do not correspond.
@@ -1299,7 +1302,8 @@ fn default_vertical_advance(font: &Font, id: &str) -> f64 {
     number("typoAscender", "ascender") - number("typoDescender", "descender")
 }
 
-/// The numbers of `layer` in the plan's order, each with whether it is vertical.
+/// The numbers of `layer` in the plan's order, each with whether it is vertical. A path's nodes go
+/// from its start node on, wherever its list begins.
 fn numbers(layer: &Layer, plan: &Plan, out: &mut Vec<(f64, bool)>) -> Result<(), InterpError> {
     out.push((layer.width, false));
     if plan.vert_width {
@@ -1310,7 +1314,7 @@ fn numbers(layer: &Layer, plan: &Plan, out: &mut Vec<(f64, bool)>) -> Result<(),
     }
     for (shape, how) in layer.shapes.iter().zip(&plan.components) {
         match (shape, how) {
-            (Shape::Path(p), _) => out.extend(p.nodes.iter().flat_map(|n| [(n.x, false), (n.y, true)])),
+            (Shape::Path(p), _) => out.extend(p.from_start().flat_map(|n| [(n.x, false), (n.y, true)])),
             (Shape::Component(c), Some((same_frame, smart))) => {
                 if *same_frame {
                     if let Transform::Decomposed { pos, .. } = c.transform {
@@ -1416,7 +1420,7 @@ fn combine(layers: &[&Layer], weights: &Weights, round: bool, issues: &mut strok
     for (shape, how) in out.shapes.iter_mut().zip(&plan.components) {
         match (shape, how) {
             (Shape::Path(p), _) => {
-                for n in &mut p.nodes {
+                for n in p.from_start_mut() {
                     n.x = r(next());
                     n.y = r(next());
                 }
