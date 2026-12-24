@@ -53,6 +53,9 @@ pub fn fit_polyline(points: &[Point], accuracy: f64, closed: bool) -> BezPath {
 
 /// The quadratic B-spline of `pts` (at least three): an open one starts and ends at the first
 /// and last sample, with a straight piece to the first midpoint and from the last.
+///
+/// The straight pieces are quadratic curves with their control point halfway. The simplifier turns a line into a cubic
+/// whose handles lie on its ends; such a curve has no direction there, and the fit would start and end horizontally.
 fn spline(pts: &[Point], closed: bool) -> BezPath {
     let mut path = BezPath::new();
     let mid = |a: Point, b: Point| a.midpoint(b);
@@ -68,19 +71,22 @@ fn spline(pts: &[Point], closed: bool) -> BezPath {
     }
     let (Some(&first), Some(&second), Some(&last)) = (pts.first(), pts.get(1), pts.last()) else { return path };
     path.move_to(first);
-    path.line_to(mid(first, second));
+    let straight = |path: &mut BezPath, a: Point, b: Point| path.quad_to(mid(a, b), b);
+    straight(&mut path, first, mid(first, second));
     for w in pts.windows(3) {
         if let [_, p, next] = w {
             path.quad_to(*p, mid(*p, *next));
         }
     }
-    path.line_to(last);
+    if let Some(&before) = pts.iter().nth_back(1) {
+        straight(&mut path, mid(before, last), last);
+    }
     path
 }
 
 #[cfg(test)]
 mod tests {
-    use kurbo::{ParamCurve, PathEl, PathSeg, Shape};
+    use kurbo::{ParamCurve, ParamCurveDeriv, PathEl, PathSeg, Shape};
 
     use super::*;
 
@@ -101,6 +107,23 @@ mod tests {
             }
         }
         assert!(matches!(path.elements().first(), Some(PathEl::MoveTo(p)) if p.distance(pts[0]) < 1e-9));
+    }
+
+    #[test]
+    fn an_open_stroke_starts_and_ends_in_the_direction_of_its_samples() {
+        for (dx, dy) in [(3.0, 5.0), (5.0, -2.0), (-4.0, 7.0), (0.0, 6.0), (6.0, 0.0)] {
+            let pts: Vec<Point> = (0..40).map(|i| Point::new(dx * f64::from(i), dy * f64::from(i) + 8.0 * (f64::from(i) / 9.0).sin())).collect();
+            let segs: Vec<PathSeg> = fit_polyline(&pts, 1.0, false).segments().collect();
+            let along = |seg: &PathSeg, t: f64| match seg {
+                PathSeg::Cubic(c) => c.deriv().eval(t).to_vec2(),
+                other => other.end() - other.start(),
+            };
+            let ends = [along(&segs[0], 0.0), along(&segs[segs.len() - 1], 1.0)];
+            for (found, wanted) in ends.into_iter().zip([pts[1] - pts[0], pts[39] - pts[38]]) {
+                let turn = found.cross(wanted).atan2(found.dot(wanted)).to_degrees().abs();
+                assert!(turn < 1.0, "({dx}, {dy}): {found:?} is {turn} degrees off {wanted:?}");
+            }
+        }
     }
 
     #[test]
