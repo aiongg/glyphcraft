@@ -18,6 +18,11 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
   Keep, or typing into it, makes it the person's first text.
 - **Height lines** are all the font has for every letter, on every line of a text that shows them. Names stand at the left
   from 70 points on, on the first line and the held one.
+- **A text has a head** over its first line: size and weight, in the accent for the text one works in. The strip's has its
+  name, Keep and Close. A name of a height that would meet a head or another name is left out.
+- **The first look** (`Canvas::settle_in`). A font without texts shows a word of its own script, as large as the paper takes
+  it, and a save leaves no trace of it until somebody writes (`Stack::made`). Texts somebody made keep their size. Either
+  stands in the middle of the paper, or begins at its edge when it is larger. A font one comes back to stands as it was left.
 - **A tool changes neither text nor view** when it is chosen.
 
 ### Colors
