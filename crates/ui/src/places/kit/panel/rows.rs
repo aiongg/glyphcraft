@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use craft_ext::ui::runtime::shown::passes;
 use egui::{
-    Align2, Color32, Id, Modifiers, Rect, Response, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
+    Align2, Color32, Id, Modifiers, Painter, Rect, Response, Role, ScrollArea, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
+    pos2, vec2,
 };
 
 use super::super::controls::focus_ring;
@@ -633,14 +634,18 @@ pub struct Strip<'a> {
     held: &'a [Arc<str>],
     wrap: bool,
     most: usize,
+    drawn: Option<(&'a str, Drawing<'a>)>,
 }
+
+/// What paints one of a strip in place of its glyph: the number of the one, and where it stands.
+type Drawing<'a> = &'a dyn Fn(&Painter, usize, Cell);
 
 /// The most glyphs a strip draws in rows without [`Strip::most`].
 const STRIP_MOST: usize = 200;
 
 impl<'a> Strip<'a> {
     pub fn new(id: impl Hash + std::fmt::Debug, names: &'a [Arc<str>]) -> Strip<'a> {
-        Strip { id: Id::unique(("panel.strip", id)), names, on: None, held: &[], wrap: false, most: STRIP_MOST }
+        Strip { id: Id::unique(("panel.strip", id)), names, on: None, held: &[], wrap: false, most: STRIP_MOST, drawn: None }
     }
 
     /// The one that is selected.
@@ -665,6 +670,12 @@ impl<'a> Strip<'a> {
     #[must_use]
     pub fn most(self, most: usize) -> Self {
         Strip { most, ..self }
+    }
+
+    /// `paint` draws each one, as wide as the glyph `like`; the names stay what the ones are called.
+    #[must_use]
+    pub fn drawn(self, like: &'a str, paint: Drawing<'a>) -> Self {
+        Strip { drawn: Some((like, paint)), ..self }
     }
 
     pub fn show(self, ui: &mut Ui, view: &View, ink: &Ink) -> Option<StripPick> {
@@ -692,7 +703,8 @@ impl<'a> Strip<'a> {
         let mut at = area.min;
         let mut cells: Vec<(&Arc<str>, Rect)> = Vec::new();
         for (nth, name) in self.names.iter().take(self.most).enumerate() {
-            let wide = cell::width(ui.painter(), look, view, name, part::STRIP_GLYPH, scale) + 2.0 * part::XS;
+            let like = self.drawn.map_or(&**name, |(like, _)| like);
+            let wide = cell::width(ui.painter(), look, view, like, part::STRIP_GLYPH, scale) + 2.0 * part::XS;
             let wide = wide.ceil().max(part::STRIP_LEAST).min(area.width());
             let last = nth + 1 == self.names.len();
             if self.wrap {
@@ -728,7 +740,11 @@ impl<'a> Strip<'a> {
             }
             focus_ring(ui, &response, rect, look);
             let base = rect.center().y + part::STRIP_GLYPH * 0.35;
-            cell::letter(ui.painter(), look, view, ink, name, Cell { room: rect.shrink(2.0), base, scale }, look.ink);
+            let stands = Cell { room: rect.shrink(2.0), base, scale };
+            match self.drawn {
+                Some((_, paint)) => paint(ui.painter(), nth, stands),
+                None => cell::letter(ui.painter(), look, view, ink, name, stands, look.ink),
+            }
             if tip(ui, response, name, "").clicked() {
                 pick = Some(StripPick::Glyph(Arc::clone(name)));
             }
