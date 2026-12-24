@@ -148,7 +148,7 @@ impl Proof {
 
         if self.page == Page::Text && self.wording == Wording::Letters {
             let rect = panel::row(ui, words.words.as_str());
-            let picked = kit::part(ui, rect, "proof.words", Layout::left_to_right(Align::Center), |ui| self.words.picker_in(ui, cx, rect.width()));
+            let picked = kit::part(ui, rect, "proof.words", Layout::left_to_right(Align::Center), |ui| self.words.picker(ui, cx, rect.width()));
             if picked {
                 self.mark = None;
             }
