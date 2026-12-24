@@ -102,6 +102,7 @@ pub mod glyph_selector;
 mod glyph_set;
 pub mod glyph_sources;
 mod glyph_sources_query;
+mod glyph_unicode_swap;
 pub mod guide;
 mod help;
 mod hint_describe;
@@ -563,6 +564,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     decompose::specs,
     glyph_set::specs,
     glyph_alternate::specs,
+    glyph_unicode_swap::specs,
     path::specs,
     spacing::specs,
     vertical_metrics::specs,

@@ -205,6 +205,26 @@ fn kerning_build_groups_finds_round_and_straight_sides() {
     refused(&mut s, "kerning.buildGroups", json!({"glyphs": [], "maxDifference": 10}));
 }
 
+#[test]
+fn similar_sides_come_nearest_first_with_their_groups() {
+    let mut s = Session::with_document();
+    let o = oval(250.0, 250.0, 200.0, 250.0);
+    draw(&mut s, "o", std::slice::from_ref(&o), 500.0);
+    draw(&mut s, "e", &[o, rect(60.0, 240.0, 440.0, 260.0)], 500.0);
+    // A bowl that is a little flatter, a stem, and a capital with the bowl of the o.
+    draw(&mut s, "c", &[oval(260.0, 250.0, 190.0, 250.0)], 500.0);
+    draw(&mut s, "n", &[rect(60.0, 0.0, 140.0, 500.0)], 500.0);
+    draw(&mut s, "O", &[oval(250.0, 250.0, 200.0, 250.0)], 500.0);
+    run(&mut s, "kerning.setLeftGroup", json!({"glyphs": ["e"], "group": "round"}));
+    let names = json!(["n", "c", "e", "O", "o"]);
+    let out = run(&mut s, "kerning.similarGlyphs", json!({"glyph": "o", "side": "left", "maxDifference": 15, "glyphs": names}));
+    let rows: Vec<(&str, &Value)> = out["glyphs"].as_array().unwrap().iter().map(|r| (r["glyph"].as_str().unwrap(), &r["group"])).collect();
+    assert_eq!(rows, [("e", &json!("round")), ("c", &Value::Null)], "{out}");
+    refused(&mut s, "kerning.similarGlyphs", json!({"glyph": "nothing", "side": "left", "maxDifference": 15}));
+    refused(&mut s, "kerning.similarGlyphs", json!({"glyph": "o", "side": "top", "maxDifference": 15}));
+    refused(&mut s, "kerning.similarGlyphs", json!({"glyph": "o", "side": "left"}));
+}
+
 /// T's right group `T`, o and e's left group `o`; a group pair, two exceptions, a small pair.
 fn rule_font() -> Session {
     let mut s = Session::with_document();
