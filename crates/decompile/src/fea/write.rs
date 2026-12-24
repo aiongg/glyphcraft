@@ -19,7 +19,9 @@ use std::sync::Arc;
 
 use skrifa::raw::tables::base::{Base, MinMax};
 use skrifa::raw::tables::gdef::{CaretValue, Gdef};
-use skrifa::raw::tables::gpos::{AnchorTable, MarkArray, PairPos, PositionLookup, PositionSubtables, SinglePos, ValueFormat, ValueRecord};
+use skrifa::raw::tables::gpos::{
+    AnchorTable, MarkArray, PairPos, PairPosFormat1, PairPosFormat2, PositionLookup, PositionSubtables, SinglePos, ValueFormat, ValueRecord,
+};
 use skrifa::raw::tables::gsub::{SingleSubst, SubstitutionLookup, SubstitutionSubtables};
 use skrifa::raw::tables::layout::{
     ChainedSequenceContext, ClassDef, CoverageTable, DeviceOrVariationIndex, FeatureList, FeatureParams, LangSys, ScriptList, SequenceContext,
@@ -30,6 +32,7 @@ use skrifa::raw::types::{BigEndian, F2Dot14, GlyphId16, Tag};
 use skrifa::raw::{FontRef, ReadError, TableProvider};
 
 use super::MAX_NESTING;
+use crate::gpos_kern::moves_with_its_advance;
 use crate::peaks::DeltaWork;
 
 /// Most units of work (records, glyphs, rules) spent reading one font's layout tables.
@@ -2151,8 +2154,11 @@ fn gpos_kind(s: &PositionSubtables) -> u16 {
 /// Whether GPOS lookup `li` is pair kerning the document's kerning gives back in full: pair
 /// subtables whose values are the first glyph's x advance only (with variations in a variable
 /// font, whose default the kerning keeps), a lookup flag of at most right-to-left and
-/// ignore-marks, and class tables small enough for the kerning reader.
-pub(crate) fn plain_pair(font: &FontRef, li: u16, variable: bool, max_class_records: usize) -> bool {
+/// ignore-marks, and class tables small enough for the kerning reader. The values of a lookup
+/// only right-to-left scripts use (`rtl`) may also move the glyph by as much as its advance
+/// changes, as export writes them. `work` is the number of records left to look at for that; with
+/// none left the answer is no.
+pub(crate) fn plain_pair(font: &FontRef, li: u16, variable: bool, max_class_records: usize, rtl: bool, work: &mut usize) -> bool {
     let Ok(list) = font.gpos().and_then(|g| g.lookup_list()) else { return false };
     let Ok(lookup) = list.lookups().get(usize::from(li)) else { return false };
     if lookup.lookup_flag().to_bits() & !0x0009 != 0 {
@@ -2160,18 +2166,62 @@ pub(crate) fn plain_pair(font: &FontRef, li: u16, variable: bool, max_class_reco
     }
     let Ok(PositionSubtables::Pair(subtables)) = lookup.subtables() else { return false };
     let mut allowed = ValueFormat::X_ADVANCE.bits();
+    let mut placement = ValueFormat::X_PLACEMENT.bits();
     if variable {
         allowed |= ValueFormat::X_ADVANCE_DEVICE.bits();
+        placement |= ValueFormat::X_PLACEMENT_DEVICE.bits();
+    }
+    if rtl {
+        allowed |= placement;
     }
     subtables.iter().all(|st| match st {
-        Ok(PairPos::Format1(t)) => t.value_format1().bits() & !allowed == 0 && t.value_format2().is_empty(),
+        Ok(PairPos::Format1(t)) => {
+            let format = t.value_format1().bits();
+            format & !allowed == 0 && t.value_format2().is_empty() && (format & placement == 0 || pairs_move_with_their_advance(&t, work))
+        }
         Ok(PairPos::Format2(t)) => {
-            t.value_format1().bits() & !allowed == 0
+            let format = t.value_format1().bits();
+            format & !allowed == 0
                 && t.value_format2().is_empty()
                 && usize::from(t.class1_count()).saturating_mul(usize::from(t.class2_count())) <= max_class_records
+                && (format & placement == 0 || classes_move_with_their_advance(&t, work))
         }
         Err(_) => false,
     })
+}
+
+/// Takes one from `work`; false when none is left.
+fn spend_one(work: &mut usize) -> bool {
+    let left = work.checked_sub(1);
+    *work = left.unwrap_or(0);
+    left.is_some()
+}
+
+fn pairs_move_with_their_advance(t: &PairPosFormat1, work: &mut usize) -> bool {
+    for set in t.pair_sets().iter() {
+        let Ok(set) = set else { return false };
+        if !spend_one(work) {
+            return false;
+        }
+        for record in set.pair_value_records().iter() {
+            if !spend_one(work) || !record.is_ok_and(|r| moves_with_its_advance(r.value_record1())) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn classes_move_with_their_advance(t: &PairPosFormat2, work: &mut usize) -> bool {
+    let records = t.class_value_records();
+    for c1 in 0..t.class1_count() {
+        for c2 in 0..t.class2_count() {
+            if !spend_one(work) || !records.get(c1, c2).is_some_and(|[v, _]| moves_with_its_advance(&v)) {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 /// Names in use, with the next number to try after each base name, so a run of names on one
