@@ -259,6 +259,12 @@ impl Tool for Outline {
         }
     }
 
+    /// A letter one picks is large enough to draw on.
+    fn pick(&mut self, name: &Arc<str>, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.bring(name, canvas, cx);
+        canvas.approach();
+    }
+
     fn draws(&self) -> bool {
         self.ready
     }

@@ -23,7 +23,9 @@ pub fn size_of(ui: &mut Ui, canvas: &mut Canvas) {
     let Some((id, mut value)) = canvas.text().map(|text| (text.id, text.size)) else { return };
     // Room for the large sizes without crowding the small ones: the slider runs along the logarithm.
     let mut at = value.log2();
-    if kit::size_slider(ui, words.size.as_str(), &mut at, SIZES.start().log2()..=SIZES.end().log2(), TRACK) && at.is_finite() {
+    let hint = words.size_hint.as_str().replace("{key}", &kit::controls::shortcut(ui.ctx(), "Ctrl"));
+    if kit::controls::size_slider_told(ui, (words.size.as_str(), &hint), &mut at, SIZES.start().log2()..=SIZES.end().log2(), TRACK) && at.is_finite()
+    {
         value = at.exp2().round().clamp(*SIZES.start(), *SIZES.end());
         canvas.stack.look(id, |text| text.size = value);
     }

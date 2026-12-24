@@ -32,6 +32,8 @@ craft::ui::words! {
         suggestions: "glyphcraftEditShows.suggestions" = "Suggestions";
         notes: "glyphcraftEditShows.notes" = "Notes";
         heights: "glyphcraftEditShows.heights" = "Height lines";
+        /// The command that fits the held letter, and after that all texts, into the canvas.
+        zoom_letter: "glyphcraftEditShows.zoomLetter" = "Zoom to letter";
         /// The sides and the width under the letter.
         numbers: "glyphcraftEditShows.numbers" = "Sides and width";
     }
@@ -86,6 +88,9 @@ pub const IDLE_ROWS: &[&str] = &[
 
 /// The name of the row of `command` in the menu, when it is one of these.
 pub fn menu_name(words: &ShowWords, command: &str) -> Option<String> {
+    if command == "view.zoomToActiveLayer" {
+        return Some(words.zoom_letter.as_str().to_string());
+    }
     let row = ROWS.iter().find(|row| row.menu && row.commands.contains(&command))?;
     Some((row.name)(words).as_str().to_string())
 }

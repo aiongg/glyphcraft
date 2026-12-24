@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use craft::behavior::kurbo::Point;
-use egui::{Rect, pos2, vec2};
+use egui::{Event, Key, Modifiers, Rect, pos2, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_textlayout::Item;
 
@@ -156,6 +156,41 @@ fn typed_letters_stand_in_the_text_and_undo_takes_them_back() {
     assert!(saved(&mut t, "typed").contains("hoho"));
     chord(&mut t, "z");
     assert!(!saved(&mut t, "undone").contains("hoho"));
+}
+
+/// The keys `names` pressed and let go within one pass, as a slow computer hands them over, with what each writes.
+fn at_once(t: &mut TestApp, names: &str) {
+    let mut events = Vec::new();
+    for c in names.chars() {
+        let key = if c == '!' { Key::Escape } else { Key::from_name(&c.to_uppercase().to_string()).unwrap() };
+        let press = |pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+        events.push(press(true));
+        if c != '!' {
+            events.push(Event::Text(c.to_string()));
+        }
+        events.push(press(false));
+    }
+    t.frame_with(events);
+    t.frames(3);
+}
+
+/// Escape (`!`) ends the typing at the place where it was pressed, however fast the keys come one after the other.
+#[test]
+fn escape_ends_the_typing_for_every_key_after_it() {
+    for (keys, text, tool) in [
+        (&["t", "ho", "!", "s"][..], "ho", "space"),
+        (&["t", "ho", "!s"], "ho", "space"),
+        (&["t", "ho!s"], "ho", "space"),
+        (&["tho!s"], "ho", "space"),
+        (&["t", "ho!tn"], "hon", "text"),
+    ] {
+        let mut t = edit();
+        for pressed in keys {
+            at_once(&mut t, pressed);
+        }
+        let on = t.app.places.as_ref().unwrap().first.made["edit"].held_tool();
+        assert_eq!((written(&t), on), (vec![text.to_string()], tool), "{keys:?}");
+    }
 }
 
 #[test]
@@ -333,6 +368,51 @@ fn a_mark_place_shows_one_mark_until_all_are_asked_for() {
     assert_eq!(widths(&t), [60.0]);
     assert!(!t.app.tools.view.cloud.thin);
     assert_eq!(widths(&cloud("n\u{301}")), [60.0], "the one of the text");
+}
+
+/// The view goes to the held letter by key: near it, all of it, and with the same key again to the whole text.
+#[test]
+fn zooming_by_key_goes_to_the_held_letter() {
+    let mut t = edit_of(with_text("hnhnhnhnhnhnhno", 60.0));
+    go(&mut t, json!({"place": "edit", "glyph": "o"}));
+    let zoom = |t: &mut TestApp, id: &str| {
+        t.ok("engine.execute", json!({"command": id, "params": {}}));
+        t.frames(3);
+        stands(t)
+    };
+    for _ in 0..8 {
+        let (_, left, right) = zoom(&mut t, "view.zoomIn");
+        assert!(left < 1.0 && right > 0.0, "{left} to {right}");
+    }
+    let (size, left, right) = zoom(&mut t, "view.zoomToActiveLayer");
+    assert!(size > 200.0 && left > 0.0 && right < 1.0 && (left + right - 1.0).abs() < 0.1, "{size}, {left} to {right}");
+    assert!((zoom(&mut t, "view.zoomToActiveLayer").0 - 60.0).abs() < 0.01, "the text as it stands without a zoom");
+    assert_eq!(held(&t), "o");
+}
+
+/// A letter picked in the list comes into view, large enough to draw on, however far away its text goes on.
+#[test]
+fn a_letter_picked_in_the_list_is_in_view() {
+    let mut t = edit_of(with_text(&format!("{}o", "hn".repeat(60)), 60.0));
+    press(&mut t, "o");
+    t.frames(3);
+    let (size, left, right) = stands(&t);
+    assert_eq!(held(&t), "o");
+    assert!(size >= 300.0 && left > 0.0 && right < 1.0, "{size}, {left} to {right}");
+}
+
+/// The canvas shows the sign of a letter that has no drawing yet, and draws nothing into it.
+#[test]
+fn a_letter_without_a_drawing_shows_its_sign() {
+    let mut s = font();
+    s.execute("glyph.newGlyph", &json!({"name": "q", "unicodes": ["0071"]})).unwrap();
+    let mut t = edit_of(noted(s, "nq", 200.0));
+    go(&mut t, json!({"place": "edit", "glyph": "q"}));
+    t.frames(4);
+    assert_eq!(held(&t), "q");
+    let on_paper = crate::places::testing::written(&t, t.app.view.canvas.rect);
+    assert!(on_paper.iter().any(|run| run == "q"), "{on_paper:?}");
+    assert!(t.app.session.font().unwrap().glyph("q").unwrap().layers.iter().all(|layer| layer.shapes.is_empty()));
 }
 
 /// Another open font and back: the text stands where one left it.
