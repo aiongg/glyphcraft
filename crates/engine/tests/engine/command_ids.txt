@@ -110,6 +110,9 @@ kerning.listGroups
 kerning.cleanUp
 kerning.compress
 kerning.renameGroup
+kerning.deleteGroup
+kerning.joinGroups
+kerning.newGroup
 kerning.listPairs
 kerning.copyPairs
 kerning.pastePairs
