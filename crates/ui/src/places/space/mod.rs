@@ -422,7 +422,9 @@ impl Place for Space {
     }
 
     fn weight_note(&self, view: &View, cx: &PlaceCx<'_>) -> String {
-        both_sides(view, &cx.focus.glyph)
+        // Between two drawings the sides have fractions nobody set.
+        let letter = view.get(&cx.focus.glyph);
+        format!("{}  {}", number(letter.left().round()), number(letter.right().round()))
     }
 
     fn keys(&self, ui: &Ui, cx: &PlaceCx<'_>) -> Vec<Hint> {

@@ -17,17 +17,27 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let state = std::cell::RefCell::new((places, app));
     let _ = TitleBar::new().edge_pad(craft::ui::contract::Pad::None).show_fitted(
         ui,
-        |ui, _| {
+        |ui, cx| {
             let (places, app) = &mut *state.borrow_mut();
-            ui.spacing_mut().item_spacing = Vec2::ZERO;
-            leading(ui, places, app);
+            whole_height(ui, cx.rect, "leading", |ui| leading(ui, places, app));
         },
-        |ui, _| {
+        |ui, cx| {
             let (places, app) = &mut *state.borrow_mut();
-            ui.spacing_mut().item_spacing = Vec2::ZERO;
-            trailing(ui, places, app);
+            whole_height(ui, cx.rect, "trailing", |ui| trailing(ui, places, app));
         },
     );
+}
+
+/// Lays one end of the bar out over the bar's whole height; craft's region is only as high as a control.
+fn whole_height(ui: &mut Ui, bar: Rect, name: &str, add: impl FnOnce(&mut Ui)) {
+    let left = ui.cursor().left();
+    let room = Rect::from_min_max(pos2(left, bar.top()), pos2(bar.right().max(left), bar.top() + size::TOP));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(Layout::left_to_right(Align::Center)).id_salt(name));
+    child.set_clip_rect(room);
+    child.spacing_mut().item_spacing = Vec2::ZERO;
+    add(&mut child);
+    let used = child.min_rect().width();
+    ui.allocate_space(vec2(used, size::CONTROL));
 }
 
 fn window_width(ui: &Ui) -> f32 {

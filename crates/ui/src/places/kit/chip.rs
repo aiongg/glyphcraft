@@ -50,13 +50,22 @@ pub fn chip(ui: &mut Ui, view: &View, ink: &Ink, chip: &Chip, letter: f32) -> Re
     response.on_hover_text(name)
 }
 
-/// Chips in rows, as many as fit beside each other. Returns the letter that was pressed. `after` draws what follows the
+/// Chips in rows, called `name`, as many as fit beside each other. Returns the letter that was pressed. `after` draws what follows the
 /// last one.
-pub fn chips(ui: &mut Ui, view: &View, ink: &Ink, list: &[Chip], letter: f32, after: impl FnOnce(&mut Ui)) -> Option<std::sync::Arc<str>> {
+pub fn chips(
+    ui: &mut Ui,
+    name: &str,
+    view: &View,
+    ink: &Ink,
+    list: &[Chip],
+    letter: f32,
+    after: impl FnOnce(&mut Ui),
+) -> Option<std::sync::Arc<str>> {
     let mut picked = None;
     let left = ui.max_rect().left() - 5.0;
     let area = Rect::from_min_max(pos2(left, ui.cursor().top()), pos2(ui.max_rect().right() + 5.0, f32::INFINITY));
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true)));
+    let mut child =
+        ui.new_child(egui::UiBuilder::new().max_rect(area).layout(egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true)).id_salt(name));
     child.spacing_mut().item_spacing = vec2(2.0, 2.0);
     for one in list {
         if chip(&mut child, view, ink, one, letter).clicked() {

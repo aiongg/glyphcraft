@@ -37,7 +37,7 @@ impl Space {
             let mut picked = None;
             cx.section(ui, "family", words.family.as_str(), Some(family.len()), false, |ui, cx| {
                 let list: Vec<Chip> = family.iter().take(FAMILY).map(|n| Chip { name: Arc::clone(n), ..Chip::default() }).collect();
-                picked = kit::chips(ui, &cx.view, cx.ink, &list, 32.0, |_| ());
+                picked = kit::chips(ui, "family", &cx.view, cx.ink, &list, 32.0, |_| ());
             });
             if let Some(name) = picked {
                 self.settle(cx);
@@ -136,7 +136,7 @@ impl Space {
             Chip { name: Arc::clone(name), under: number(value), loose: true, off: (value - own).abs() > cx.view.em() / 1000.0, ..Chip::default() }
         }));
         let mut add = false;
-        let picked = kit::chips(ui, &cx.view, cx.ink, &list, LETTER, |ui| {
+        let picked = kit::chips(ui, title, &cx.view, cx.ink, &list, LETTER, |ui| {
             let rect = ui.allocate_space(vec2(28.0, LETTER + 17.0)).1;
             let response = press(ui, rect, ui.scope_id().with(("add", title)), words.add.as_str(), true);
             if response.hovered() {

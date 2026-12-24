@@ -3,6 +3,8 @@
 //!
 //! The colours come in two sets with the same names, light and dark. [`Look::of`] gives the set of the pass.
 
+use craft::theme::Mode;
+use craft::ui::runtime::env::Env;
 use egui::{Color32, FontFamily, FontId, Stroke, Ui};
 
 /// The colours of one appearance.
@@ -139,7 +141,7 @@ pub const DARK: Look = Look {
 impl Look {
     /// The colours `ui` is drawn in.
     pub fn of(ui: &Ui) -> &'static Look {
-        if ui.visuals().dark_mode { &DARK } else { &LIGHT }
+        if Env::of(ui).view().mode() == Mode::Dark { &DARK } else { &LIGHT }
     }
 
     /// A line between two parts of the window.

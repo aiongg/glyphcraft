@@ -603,7 +603,7 @@ fn said(ui: &mut Ui, whole: Rect, places: &mut Places) {
     }
     ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((until - now).max(0.02)));
     let look = Look::of(ui);
-    let painter = ui.ctx().layer_painter(egui::LayerId::unique(egui::Order::Tooltip, Id::unique("places.said")));
+    let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::unique("places.said")));
     let galley = kit::lay(&painter, words, font(size::TEXT), look.paper);
     let rect = Rect::from_center_size(pos2(whole.center().x, whole.bottom() - 52.0 - 16.0), galley.size() + vec2(32.0, 16.0));
     painter.rect_filled(rect, size::RADIUS_MENU, look.text);
