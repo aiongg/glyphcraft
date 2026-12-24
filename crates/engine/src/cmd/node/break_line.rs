@@ -189,7 +189,8 @@ fn open(path: &Path, at: &[usize]) -> Vec<Path> {
     let mut cuts: Vec<usize> = at.to_vec();
     if path.closed {
         let Some(&first) = at.first() else { return vec![path.clone()] };
-        nodes.rotate_left(first.min(nodes.len()));
+        let start = first.min(nodes.len());
+        nodes.rotate_left(start);
         cuts = at.iter().map(|n| n.saturating_sub(first)).collect();
         let Some(mut end) = nodes.first().cloned() else { return vec![path.clone()] };
         if end.info.identifier.is_some() {
