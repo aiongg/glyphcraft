@@ -1025,6 +1025,65 @@ oracle = "fontmake"
 sources = ["manual_bracket_layer_and_component_has_one_too.glyphs › Black"]
 reason = "Known difference: two overlapping bracket ranges swap a glyph twice in fontmake, so e and estroke keep their master outlines (see hmtx; docs/spec/40-compile.md § 4a)."
 
+# --- STAT values of a variable font without a variable font setting ------------------------------
+
+[[allow]]
+table = "STAT"
+key = "STAT value *"
+keys = ["STAT axis ital"]
+theirs = "absent"
+sources = [
+  "decreasing_axis/axis.glyphs",
+  "glyphs2/AlumniSans-wononly.glyphs",
+  "glyphs2/AxisLocationBeyondMasters.glyphs",
+  "glyphs2/AxisLocationInstanceWithout.glyphs",
+  "glyphs2/AxisLocationNonMonotonic.glyphs",
+  "glyphs2/AxisLocationOverridesMaster.glyphs",
+  "glyphs2/AxisMappingsBeyondMasters.glyphs",
+  "glyphs2/BracketTestFontKerning.glyphs",
+  "glyphs2/InstanceMappingBeyondMasters.glyphs",
+  "glyphs2/InstanceMappingDecreasing.glyphs",
+  "glyphs2/InstanceMappingDefaultBetweenInstances.glyphs",
+  "glyphs2/InstanceMappingMissesMaster.glyphs",
+  "glyphs2/InstanceMappingNotExtendable.glyphs",
+  "glyphs2/InstancePostscript.glyphs",
+  "glyphs2/IntermediateLayer.glyphs",
+  "glyphs2/LinkMetricsWithMasterByName.glyphs",
+  "glyphs2/ThreeAxisWithInterpolationCustom.glyphs",
+  "glyphs2/WdthVar.glyphs",
+  "glyphs2/WeightClassCustomParam.glyphs",
+  "glyphs2/WghtVar_Avar.glyphs",
+  "glyphs2/WghtVar_Instances.glyphs",
+  "glyphs2/WghtVar_Instances_implied_axes.glyphs",
+  "glyphs2/WorkSans-minimal-bracketlayer.glyphs",
+  "glyphs2/master_missing_from_instances.glyphs",
+  "glyphs3/ComponentPointRounding.glyphs",
+  "glyphs3/CustomAxisNoAxisLocation.glyphs",
+  "glyphs3/DuplicateNames.glyphs",
+  "glyphs3/GlobalMetrics_font_customParameters.glyphs",
+  "glyphs3/InstanceNoPostscript.glyphs",
+  "glyphs3/InstancePostscript.glyphs",
+  "glyphs3/LibreFranklin-bracketlayer.glyphs",
+  "glyphs3/LinkMetricsWithFirstMaster.glyphs",
+  "glyphs3/LinkMetricsWithIntermediateLayer.glyphs",
+  "glyphs3/LinkMetricsWithMaster.glyphs",
+  "glyphs3/LinkMetricsWithMissingMaster.glyphs",
+  "glyphs3/ManyToOneAxisMap.glyphs",
+  "glyphs3/Oswald-AE-comb.glyphs",
+  "glyphs3/Oswald-O.glyphs",
+  "glyphs3/WdthVar.glyphs",
+  "glyphs3/WghtVar_Avar.glyphs",
+  "glyphs3/WghtVar_Avar_From_Instances.glyphs",
+  "glyphs3/WghtVar_AxisLocation.glyphs",
+  "glyphs3/WghtVar_AxisLocation_InstanceOverride.glyphs",
+  "glyphs3/WghtVar_Instances.glyphs",
+  "glyphs3/bracket-glyph-order.glyphs",
+  "glyphs3/glyph-with-bracket-component.glyphs",
+  "glyphs3/number_value.glyphs",
+  "sources/Oswald.glyphs",
+]
+reason = "A `.glyphs` source with instances and no active variable font setting: both references write the axes of `STAT` without values. GlyphCraft derives the values from the instances, and the `ital` axis with them, as it does for a source with a setting (docs/spec/40-compile.md § 4a)."
+
 # --- Variable fonts: what the two references do not agree on, and what follows from the origin (H.out.2) ---
 # fontc and fontmake disagree on these sources (docs/spec/40-compile.md § 4, "Variable fonts: fontc
 # against fontmake"). GlyphCraft follows the reference named in each reason, so only the other one differs.
