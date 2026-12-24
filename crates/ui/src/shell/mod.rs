@@ -143,9 +143,7 @@ fn title_bar(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut GlyphCraftApp) {
         }
         None => Title::new("GlyphCraft"),
     };
-    let held = craft_ext::menu::held_alternate_labels(ui, &app.catalog.menu, |command| {
-        crate::app::menu_alternates::alternate_label(&command.id).map(str::to_string)
-    });
+    let held = craft_ext::menu::held_alternate_labels(ui, &app.catalog.menu, |command| app.catalog.alternate_label(&command.id));
     // While a held modifier relabels rows the bar is a value of this pass alone; otherwise the catalog's own.
     let relabelled = match held {
         Cow::Owned(bar) => Some(Tracked::new(bar)),
