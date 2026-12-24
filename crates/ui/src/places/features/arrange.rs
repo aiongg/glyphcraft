@@ -11,7 +11,7 @@ use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Modifiers, Pos2, Response, Ui};
 use serde_json::{Value, json};
 
-use super::due::{Due, UPDATE};
+use super::due::{self, Due};
 use super::list::name_of;
 use super::{FeaturesPlace, FeaturesWords, WISH, add};
 use crate::app::models::font_features::{EntryRow, FeaturesModel};
@@ -32,7 +32,7 @@ craft::ui::words! {
         add_list: "glyphcraftFeaturesPane.addList" = "Add a list";
         /// The field over a name.
         name: "glyphcraftFeaturesPane.name" = "New name";
-        /// The menu of the pane. Update adds, changes and takes out what the app writes.
+        /// The menu of the pane. Update changes and takes out what the app writes, and adds nothing.
         more: "glyphcraftFeaturesPane.more" = "More";
         update_all: "glyphcraftFeaturesPane.updateAll" = "Update all";
         import: "glyphcraftFeaturesPane.import" = "Import…";
@@ -360,7 +360,7 @@ impl FeaturesPlace {
             Act::New(EntryKind::Prefix) => cx.ask(ADDED, "font.features.addPrefix", json!({})),
             Act::New(EntryKind::Class) => cx.ask(ADDED, "font.features.addClass", json!({})),
             Act::Fold(group) => self.pane.fold(group),
-            Act::Update => cx.run(UPDATE, json!({})),
+            Act::Update => cx.run(due::UPDATE, due::params()),
             Act::Rename(key) => self.rename(key),
             Act::Typing => {
                 if let Some(edit) = &mut self.pane.edit {
@@ -470,7 +470,7 @@ impl FeaturesPlace {
             Choice::new(More::Export, words.export.as_str().to_string()),
         ];
         match Menu::new(words.more.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked {
-            Some(More::Update) => cx.run(UPDATE, json!({})),
+            Some(More::Update) => cx.run(due::UPDATE, due::params()),
             Some(More::Paste) => cx.edit(CommandRef::new(PASTE_ENTRIES)),
             Some(More::Import) => cx.fire(CommandRef::new("file.importFeatures")),
             Some(More::Export) => cx.fire(CommandRef::new("file.exportFeatures")),

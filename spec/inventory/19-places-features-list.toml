@@ -31,7 +31,7 @@ status = "inferred"
 id = "places.features.update"
 area = "ui-chrome"
 milestone = "M5"
-summary = "A sign with a number at the title of the features says how many entries the app writes are out of date, added and removed ones counted; a press updates all of them in one undo step. The rows that are out of date carry the sign."
+summary = "A sign with a number at the title of the features says how many entries the app writes are out of date, those it would take out counted too; a press updates all of them in one undo step. Features the font has the shapes for and does not have are not counted and not added. The rows that are out of date carry the sign."
 ref = "docs/ui-places.md"
 status = "inferred"
 
