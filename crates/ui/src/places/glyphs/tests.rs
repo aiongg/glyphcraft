@@ -120,9 +120,9 @@ fn a_letter_that_is_taken_out_leaves_the_next_one_chosen() {
 /// The languages a font with the letters `drawn` and the empty ones `empty` suggests.
 fn suggests(drawn: &[u32], empty: &[u32]) -> Vec<String> {
     let mut s = font_of(drawn, empty);
-    let sets = s.language_sets().unwrap();
+    let languages = s.languages().unwrap();
     let doc = Doc::read(&mut s, None).unwrap();
-    suggested(&covers_of(&doc, &sets, &drawn_in(&doc.font)))
+    suggested(&covers_of(&doc, &languages, &drawn_in(&doc.font)))
 }
 
 /// The characters of all of `keys`, each once.
@@ -163,6 +163,7 @@ fn suggestions_take_turns_between_scripts_and_between_what_is_there_and_nearly_t
     let cover = |key: &str, all: usize, undrawn: usize| Cover {
         key: key.to_string(),
         name: key.to_string(),
+        speakers: 0,
         all: (0..all as u32).collect(),
         lack: Vec::new(),
         undrawn,
@@ -175,6 +176,46 @@ fn suggestions_take_turns_between_scripts_and_between_what_is_there_and_nearly_t
     every.push(cover("c/far", 30, 6));
     let expect = ["a/full00", "a/full01", "a/full02", "a/full03", "b/only", "a/near00", "a/near01", "a/near02"];
     assert_eq!(suggested(&every), expect, "a script with one language has its place");
+}
+
+#[test]
+fn suggestions_go_by_speakers_and_variants_of_a_language_share_a_place() {
+    let cover = |key: &str, speakers: u32, all: usize, undrawn: usize| Cover {
+        key: key.to_string(),
+        name: key.to_string(),
+        speakers,
+        all: (0..all as u32).collect(),
+        lack: Vec::new(),
+        undrawn,
+    };
+    let every = [
+        cover("a/aa", 0, 90, 0),
+        cover("a/bb", 0, 50, 0),
+        cover("a/cc", 7, 50, 0),
+        cover("a/dd-XX", 9, 60, 0),
+        cover("a/dd", 9, 50, 0),
+        cover("a/ee", 99, 60, 2),
+        cover("a/ee-XX", 99, 58, 0),
+        cover("a/ff", 999, 60, 11),
+        cover("a/gg", 0, 60, 1),
+        cover("a/hh", 3, 60, 9),
+        cover("a/own-1", 0, 40, 0),
+        cover("a/own-2", 0, 41, 0),
+        cover("b/dd-Yyyy", 1, 30, 0),
+    ];
+    // Of ee the font has only the variant; of ff too little; uncounted languages come last, the one with most letters first.
+    assert_eq!(suggested(&every), ["a/ee-XX", "b/dd-Yyyy", "a/dd", "a/cc", "a/aa", "a/bb", "a/hh", "a/gg"]);
+    let own = [cover("a/own-1", 0, 40, 0), cover("a/own-2", 0, 41, 0)];
+    assert_eq!(suggested(&own), ["a/own-2", "a/own-1"], "the person's own languages are no variants of each other");
+}
+
+#[test]
+fn a_font_with_the_letters_a_to_z_suggests_languages_many_people_use() {
+    let latin: Vec<u32> = ('A'..='Z').chain('a'..='z').map(u32::from).collect();
+    let list = suggests(&latin, &[]);
+    for key in ["latin/en", "latin/sw", "latin/id"] {
+        assert_eq!(list.iter().filter(|k| k.starts_with(key)).count(), 1, "{key}: {list:?}");
+    }
 }
 
 #[test]
