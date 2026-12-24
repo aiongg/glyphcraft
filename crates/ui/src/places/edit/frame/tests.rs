@@ -461,6 +461,21 @@ fn divider_above_layers(t: &mut TestApp) -> egui::Rect {
     across.min_by(|a, b| away(a).total_cmp(&away(b))).unwrap_or_else(|| panic!("no divider across the column in {all}"))
 }
 
+/// Three panels that open over the canvas each show their head.
+#[test]
+fn a_floating_panel_does_not_open_exactly_over_another() {
+    let mut t = edit();
+    for panel in ["edit.compare", "edit.bitmaps", "edit.tables"] {
+        toggle(&mut t, panel);
+        t.frames(2);
+    }
+    let corners: Vec<egui::Pos2> = t.app.view.workspace.layout().floating.iter().map(|window| window.rect.min).collect();
+    assert_eq!(corners.len(), 3);
+    for (nth, corner) in corners.iter().enumerate() {
+        assert!(corners[nth + 1..].iter().all(|other| (other.y - corner.y).abs() >= 20.0), "{corners:?}");
+    }
+}
+
 /// The icons stand between the canvas and Properties, and the panel of one opens over the canvas: Properties and Layers stay
 /// in sight.
 #[test]
