@@ -160,6 +160,46 @@ fn two_marks_become_their_mark_ligature_when_the_font_has_it() {
     assert_eq!(parts(&font, "circumflexcomb_gravecomb"), names(&["circumflexcomb", "gravecomb"]));
 }
 
+/// The parts are found by their characters, whatever the font calls them; the forms of a mark carry the name the font
+/// gives the mark, or a usual one.
+#[test]
+fn parts_are_found_by_their_characters() {
+    let mut font = font_with(&[]);
+    let add = |font: &mut Font, name: &str, code: u32| font.add_glyph(name, vec![code], 0.0).unwrap();
+    add(&mut font, "uni0307", 0x307);
+    assert_eq!(parts(&font, "Ndotaccent"), names(&["N", "uni0307"]));
+    font.add_glyph("uni0307.case", Vec::new(), 0.0).unwrap();
+    assert_eq!(parts(&font, "Ndotaccent"), names(&["N", "uni0307.case"]));
+    assert_eq!(parts(&font, "ndotaccent"), names(&["n", "uni0307"]));
+    // A name of the font's own, the dotless i among them.
+    add(&mut font, "dotlessi", 0x131);
+    add(&mut font, "hat", 0x302);
+    add(&mut font, "back", 0x300);
+    assert_eq!(parts(&font, "i"), names(&["dotlessi", "uni0307"]));
+    assert_eq!(parts(&font, "icircumflex"), names(&["dotlessi", "hat"]));
+    assert_eq!(parts(&font, "Acircumflexgrave"), names(&["A", "hat", "back"]));
+    font.add_glyph("hat_back", Vec::new(), 0.0).unwrap();
+    assert_eq!(parts(&font, "Acircumflexgrave"), names(&["A", "hat_back"]));
+    // The character comes before the name.
+    font.add_glyph("gravecomb", Vec::new(), 0.0).unwrap();
+    assert_eq!(parts(&font, "agrave"), names(&["a", "back"]));
+    // A glyph that has the character but is no mark is not taken for one.
+    font.add_glyph("quotesingle", vec![0x27, 0x301], 300.0).unwrap();
+    assert_eq!(components_for(&font, &data(), "aacute"), Err(missing("aacute", &["acutecomb"])));
+}
+
+/// A glyph data file names glyphs: the one of that name, else the one it stands for.
+#[test]
+fn a_written_name_is_that_glyph_first() {
+    let mut font = font_with(&["gravecomb"]);
+    font.add_glyph("uni0300", vec![0x300], 0.0).unwrap();
+    let custom =
+        GlyphData::with_custom(vec![vec![Record { name: "Agrave".into(), decompose: Some("A, gravecomb".into()), ..Record::default() }]]).unwrap();
+    assert_eq!(components_for(&font, &custom, "Agrave"), Ok(Some(names(&["A", "gravecomb"]))));
+    font.remove_glyph("gravecomb").unwrap();
+    assert_eq!(components_for(&font, &custom, "Agrave"), Ok(Some(names(&["A", "uni0300"]))));
+}
+
 #[test]
 fn a_custom_glyph_data_file_overrides_the_decomposition() {
     let font = font_with(&["gravecomb", "gravecomb.alt"]);
