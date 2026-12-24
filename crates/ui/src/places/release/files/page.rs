@@ -201,7 +201,7 @@ impl Files {
                     let reason = |ui: &Ui, room: Rect| kit::lay_line(ui, room.left_center(), said, face.clone(), ink, room.width());
                     let mut row = Row::new(("file", nth), name).high(part::file()).paint(SAMPLE_WIDE, &paint).quiet(&size);
                     if why.is_some() {
-                        row = row.writes(&named).end(wide + part::XS, &reason);
+                        row = row.drawn(&named).end(wide + part::XS, &reason);
                     }
                     let response = row.show(ui).0;
                     if why.is_some() {
