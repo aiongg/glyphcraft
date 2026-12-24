@@ -472,6 +472,23 @@ fn a_side_and_a_width_cannot_follow_each_other() {
     assert!(!loops(&wide, "H", Some(Side::Right), ("o", Side::Right)));
     assert!(loops(&[(RIGHT, "n", "=o")], "o", None, ("n", Side::Right)));
     assert!(!loops(&[(LEFT, "n", "=o")], "o", None, ("n", Side::Right)));
+
+    // A font may come with such links. A side that is let go is no follower any more, so its number can be set.
+    let links = links::Links::read(keyed(&[(LEFT, "n", "=o"), (LEFT, "o", "=n")]).font().unwrap());
+    let following = |links: &links::Links| links.following("o", Side::Left).iter().any(|(name, _)| &**name == "n");
+    assert!(following(&links) && !following(&links.without("n", Side::Left)));
+}
+
+/// Glyphs added to those that follow a side are asked as well.
+#[test]
+fn a_glyph_that_would_follow_itself_is_not_added() {
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    t.app.session = keyed(&[(WIDTH, "o", "=n")]);
+    t.frames(2);
+    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "o", "side": "right"}));
+    let before = steps(&t);
+    enter(&mut t, "Add glyphs", "n");
+    assert_eq!((said(&mut t), steps(&t)), (json!("It follows this one already"), before));
 }
 
 /// Moving the drawing inside a width that follows another one leaves the width as it is.

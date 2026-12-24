@@ -229,7 +229,7 @@ pub(crate) fn app(setup: Option<fn(&mut Session)>, places: bool) -> TestApp {
     if places {
         crate::places::commands::switch(&mut t.app, true);
         t.frames(2);
-        send(&mut t, Msg::Shell(CommandRef::with_params("places.go", json!({"place": "space", "glyph": "A"}))));
+        send(&mut t, Msg::Shell(CommandRef::with_params("places.go", json!({"place": "weights", "glyph": "A"}))));
     }
     send(&mut t, Msg::View(ViewMsg::SelectGlyph("A".into())));
     t.frames(2);

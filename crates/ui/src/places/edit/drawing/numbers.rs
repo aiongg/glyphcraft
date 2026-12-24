@@ -242,13 +242,14 @@ fn enter(side: Option<Side>, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: 
 /// stands on its own from then on. A letter made of parts keeps the difference to the room of its parts.
 fn move_side(side: Side, delta: f64, cx: &mut PlaceCx<'_>, words: &DrawWords) {
     let Some(weight) = cx.view.weight().cloned() else { return };
-    if delta.abs() < 1e-6 {
-        return;
-    }
     let doc = Rc::clone(&cx.view.doc);
     let held = Arc::clone(&cx.focus.glyph);
-    let label = words.space_of.as_str().replace("{letter}", &doc.show(&held));
     let links = Links::read(&doc.font);
+    // The number a side has already ends its link all the same.
+    if delta.abs() < 1e-6 && links.of(&held, side).is_none() {
+        return;
+    }
+    let label = words.space_of.as_str().replace("{letter}", &doc.show(&held));
     if let Some(command) = links::shift_parts(&doc.font, &links, &weight, &held, side, delta, &label) {
         cx.edit(command);
         return;
