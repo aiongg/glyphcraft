@@ -4,7 +4,7 @@
 //! line is laid out again at any weight, and after a place has moved, without shaping: what stands on a letter goes
 //! where the two places meet. A line is shaped anew when the glyphs, the names of their places or the features change.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -21,6 +21,7 @@ use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Order;
 use crate::places::shared::store::View;
 use crate::places::shared::weights::Weight;
+use crate::shell::line_work::LinesNow;
 
 /// Most lines kept; past it they are shaped again.
 const MAX_KEPT: usize = 20_000;
@@ -280,6 +281,8 @@ struct With {
 pub struct Shapes {
     with: Option<With>,
     kept: HashMap<LineText, Rc<Shape>>,
+    /// The kept lines put together plainly while a font is being built for them.
+    waiting: HashSet<LineText>,
     /// Why the lines are put together without the font's features.
     pub message: Option<String>,
 }
@@ -292,6 +295,7 @@ impl Shapes {
         });
         if !same || self.kept.len() > MAX_KEPT {
             self.kept.clear();
+            self.waiting.clear();
             self.message = None;
             self.with = Some(With { doc: doc.id, order: Rc::clone(&known.order), features: Arc::clone(&known.font.features), named: known.named });
         }
@@ -307,7 +311,7 @@ impl Shapes {
                 LineText::Text(text) => text.chars().count(),
                 LineText::Glyphs(names) => names.len(),
             };
-            if (1..=LONGEST).contains(&long) && !self.kept.contains_key(&text) && !new.contains(&text) {
+            if (1..=LONGEST).contains(&long) && (!self.kept.contains_key(&text) || self.waiting.contains(&text)) && !new.contains(&text) {
                 new.push(text);
             }
         }
@@ -315,9 +319,18 @@ impl Shapes {
         let Some(master) = weight.nearest() else { return };
         for some in new.chunks(BATCH.min(MAX_LINES)) {
             let reply = cx.lines(&LinesAsk::new(some.to_vec(), Place::Master(master.to_string())));
+            if !matches!(reply, Ok(LinesNow::Building)) {
+                for text in self.waiting.drain() {
+                    self.kept.remove(&text);
+                }
+            }
             let shaped = match reply {
-                Ok(lines) if lines.shaped => Some(lines.lines),
-                Ok(lines) => {
+                Ok(LinesNow::Ready(lines)) if lines.shaped => Some(lines.lines),
+                Ok(LinesNow::Building) => {
+                    self.waiting.extend(some.iter().cloned());
+                    None
+                }
+                Ok(LinesNow::Ready(lines)) => {
                     self.message = Some(lines.message.unwrap_or_default());
                     None
                 }
@@ -332,6 +345,11 @@ impl Shapes {
                 self.kept.insert(text.clone(), Rc::new(shape));
             }
         }
+    }
+
+    /// The kept lines that stand in for shaped ones.
+    pub fn waiting(&self) -> &HashSet<LineText> {
+        &self.waiting
     }
 
     /// The shape of `text`, if it was asked for.

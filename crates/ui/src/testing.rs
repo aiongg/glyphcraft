@@ -53,7 +53,8 @@ impl TestApp {
     /// The app over `session` with one Edit View tab showing, after its first frame.
     pub fn with(session: Session) -> TestApp {
         let host = Arc::new(Host::builder(APP).build());
-        let app = GlyphCraftApp::with_edit_tab(session, host);
+        let mut app = GlyphCraftApp::with_edit_tab(session, host);
+        app.line_work.at_once = true;
         TestApp::over(Frames::new(), app)
     }
 

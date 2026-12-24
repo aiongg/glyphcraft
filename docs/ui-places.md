@@ -35,8 +35,9 @@ submenu; on the Mac, where they are at the top of the screen (`app/native_menu.r
   `cx.slot`. Letter and weight are `cx.focus`; change the letter with `cx.hold(name)`.
 - **Read through `cx.view`**: `get(name)` is the letter at the held weight, `at(i)` the font at another weight, `doc`
   the font with its weights, order and facts. A letter between two drawings arrives one pass later, so ask
-  `doc.font.glyph(name)` whether it exists. What an engine query knows comes from `cx.query(id, &params)`; it is worked
-  out at each call, so keep it by the font.
+  `doc.font.glyph(name)` whether it exists. Shaped lines come from `cx.lines(&ask)`, which never waits for a font to be
+  built (`docs/engine-api.md` › Lines of text). What an engine query knows comes from `cx.query(id, &params)`; it is
+  worked out at each call, so keep it by the font.
 - **Change through commands.** `cx.run(id, params)` or `cx.edit(command)` is one undo step, made after the pass.
   `cx.ask(tag, id, params)` does the same and brings the reply or the refusal to your `answer`. `cx.fire(command)` acts
   as a menu does: on the letter and weight one holds, with the command's dialog if it has one. The window shows every

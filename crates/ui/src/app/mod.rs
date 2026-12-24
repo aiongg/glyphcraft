@@ -347,6 +347,8 @@ pub struct GlyphCraftApp {
     /// holds the keyboard focus ([`clipboard::to_focused_list`]).
     /// The Features tab's checks and compiles off the window's thread.
     pub(crate) feature_work: crate::shell::feature_work::FeatureWork,
+    /// The font being built for the places' lines of text, off the window's thread.
+    pub(crate) line_work: crate::shell::line_work::LineWork,
     /// The Exports tab's names as exported, computed off the window's thread.
     pub(crate) export_names: crate::shell::export_names::ExportNamesWork,
     pub(crate) window: Option<egui::Context>,
@@ -436,6 +438,7 @@ impl GlyphCraftApp {
             graphics: None,
             control: crate::control::Control::default(),
             feature_work: Default::default(),
+            line_work: Default::default(),
             export_names: Default::default(),
             window: None,
             places: None,
