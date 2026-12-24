@@ -12,8 +12,18 @@
 //! | [`condense_extend`] | Horizontal positions, piece by piece: vertical stems keep their widths, the spaces between and beside them scale, counters (between two stems) also take `counter_add`, and the sidebearings scale and add their own values. A slanted outline is unslanted by the italic angle first and reslanted after |
 //! | [`change_x_height`] | Vertical positions: the band from the serif height to the x-height minus the serif height stretches; within the serif height of the baseline nothing moves, within it of the x-height everything shifts rigidly; between the x-height band and the ascender the outline is stretched so the ascender stays |
 //!
+//! The stems are those of the joined shape ([`crate::stems::joined`]), also where a letter is made of overlapping shapes,
+//! and so a letter changes alike in one piece and in several. The contours themselves are not joined. What lies inside
+//! the ink goes with the stem around it, so that the pieces stay together: Adjust Stems moves such a node by its place
+//! between the two edges, and Change Weight does not offset an edge that is covered.
+//!
+//! The filters also take the whole drawing when `contours` are only a part of it (the paths of a layer whose components
+//! touch them): stems, counters and bounds are then read from the whole.
+//!
 //! Handles follow their nodes: a node's displacement moves the off-curve node next to it on each
 //! side; the one control point of a quadratic segment takes the mean of both ends.
+
+use std::collections::HashSet;
 
 use glyphcraft_geom::{BezPath, Line, ParamCurve, PathSeg, Point, Rect, Shape, Vec2};
 
@@ -31,6 +41,8 @@ pub const MAX_WEIGHT_CHANGE: f64 = 1_000.0;
 pub const MAX_SCALE: f64 = 10.0;
 /// Largest value added to counters or sidebearings, in font units.
 pub const MAX_ADD: f64 = 10_000.0;
+/// What joining a contour takes from a filter's budget, for each of its nodes.
+const JOIN_WORK: usize = 100;
 /// Widest stem the filters look for, in font units.
 pub const MAX_FILTER_STEM: f64 = 2_000.0;
 /// Steepest italic angle unslanted, in degrees.
@@ -206,6 +218,14 @@ struct Loaded {
     ink: BezPath,
 }
 
+fn path_seg(piece: &Piece) -> PathSeg {
+    match *piece {
+        Piece::Line(a, b) => PathSeg::Line(Line::new(a, b)),
+        Piece::Quad(q) => PathSeg::Quad(q),
+        Piece::Cubic(c) => PathSeg::Cubic(c),
+    }
+}
+
 fn load(contours: &[Contour]) -> Result<Loaded, PathOpError> {
     let total: usize = contours.iter().map(|c| c.nodes.len()).sum();
     if total > MAX_NODES {
@@ -225,12 +245,10 @@ fn load(contours: &[Contour]) -> Result<Loaded, PathOpError> {
             let pieces = seg.pieces();
             let last = pieces.len().saturating_sub(1);
             for (k, piece) in pieces.iter().enumerate() {
-                let seg = match *piece {
-                    Piece::Line(a, b) if a == b => continue,
-                    Piece::Line(a, b) => PathSeg::Line(Line::new(a, b)),
-                    Piece::Quad(q) => PathSeg::Quad(q),
-                    Piece::Cubic(c) => PathSeg::Cubic(c),
-                };
+                if matches!(piece, Piece::Line(a, b) if a == b) {
+                    continue;
+                }
+                let seg = path_seg(piece);
                 let start = if k == 0 { ring.prev(j) } else { None };
                 let end = (k == last).then_some(j);
                 parts.push(Part { seg, contour: ci, start, end });
@@ -295,6 +313,20 @@ fn finite(values: &[(&str, f64)]) -> Result<(), PathOpError> {
         Some((name, v)) => Err(PathOpError::Invalid(format!("{name} must be a finite number, got {v}"))),
         None => Ok(()),
     }
+}
+
+/// [`stems::join`], with what it costs taken from `work`.
+fn join(contours: &[Contour], work: &mut usize) -> Option<Vec<Contour>> {
+    let nodes: usize = contours.iter().map(|c| c.nodes.len()).sum();
+    *work = work.saturating_sub(nodes.saturating_mul(JOIN_WORK));
+    stems::join(contours)
+}
+
+/// The horizontal extents of the vertical stems of a joined shape.
+fn vertical_stems(shape: &[Contour], work: &mut usize) -> Result<Vec<(f64, f64)>, PathOpError> {
+    let loaded = load(shape)?;
+    let options = StemOptions { direction: Some(StemDirection::Vertical), max_width: MAX_FILTER_STEM, ..StemOptions::default() };
+    Ok(vertical_extents(&stems::find_within(&loaded.parts, &loaded.ink, &options, work)))
 }
 
 /// The vertical stems' horizontal extents, overlapping ones joined, left to right.
@@ -395,12 +427,17 @@ fn side_nodes(side: &Side, parts: &[Part], direction: StemDirection) -> Vec<(usi
 /// Changes the widths of the horizontal and vertical stems that `options`' rules name.
 pub fn adjust_stems(contours: &[Contour], options: &AdjustStems) -> Result<Adjusted, PathOpError> {
     let mut work = usize::MAX;
-    adjust_stems_within(contours, options, &mut work)
+    adjust_stems_within(contours, None, options, &mut work)
 }
 
 /// [`adjust_stems`] drawing its stem detection from `work`, a budget shared by every layer a
-/// filter runs on; it is left at 0 when it ran out.
-pub fn adjust_stems_within(contours: &[Contour], options: &AdjustStems, work: &mut usize) -> Result<Adjusted, PathOpError> {
+/// filter runs on; it is left at 0 when it ran out. `whole`: the drawing that `contours` are a part of.
+pub fn adjust_stems_within(
+    contours: &[Contour],
+    whole: Option<&[Contour]>,
+    options: &AdjustStems,
+    work: &mut usize,
+) -> Result<Adjusted, PathOpError> {
     check_rules(&options.vertical, "vertical")?;
     check_rules(&options.horizontal, "horizontal")?;
     let all = || options.vertical.iter().chain(&options.horizontal);
@@ -409,12 +446,23 @@ pub fn adjust_stems_within(contours: &[Contour], options: &AdjustStems, work: &m
     };
     let narrowest = all().map(|r| r.from).fold(f64::INFINITY, f64::min);
     let loaded = load(contours)?;
-    let found = stems::find_within(
-        &loaded.parts,
-        &loaded.ink,
-        &StemOptions { min_width: narrowest.max(0.0), max_width: widest.min(MAX_FILTER_STEM) + 1e-6, ..StemOptions::default() },
-        work,
-    );
+    let wanted = StemOptions { min_width: narrowest.max(0.0), max_width: widest.min(MAX_FILTER_STEM) + 1e-6, ..StemOptions::default() };
+    let joined = join(whole.unwrap_or(contours), work);
+    // The points of the joined shape, when the stems were found on that and not on the contours.
+    let mut outside: Option<HashSet<(i64, i64)>> = None;
+    let found = match (joined.as_deref(), whole) {
+        (None, None) => stems::find_within(&loaded.parts, &loaded.ink, &wanted, work),
+        (joined, _) => {
+            let shape = joined.or(whole).unwrap_or(contours);
+            outside = Some(shape.iter().flat_map(|c| &c.nodes).map(|n| stems::key(n.point)).collect());
+            let shape = load(shape)?;
+            let mut found = stems::find_within(&shape.parts, &shape.ink, &wanted, work);
+            for f in &mut found {
+                f.sides = [&f.stem.first, &f.stem.second].map(|edge| stems::sides_on(edge, f.stem.round, &loaded.parts));
+            }
+            found
+        }
+    };
     let mut acc: Vec<Vec<Sums>> = loaded.rings.iter().map(|r| vec![Sums::default(); r.as_ref().map_or(0, Ring::len)]).collect();
     let mut changed = 0;
     for f in &found {
@@ -452,16 +500,24 @@ pub fn adjust_stems_within(contours: &[Contour], options: &AdjustStems, work: &m
         if nodes.iter().any(Vec::is_empty) {
             continue;
         }
+        if let Some(outside) = &outside {
+            // What ends inside the stem stays inside.
+            let [low, high] = moves;
+            let own: HashSet<(usize, usize)> = nodes.iter().flatten().copied().collect();
+            for (c, (ring, slots)) in loaded.rings.iter().zip(&mut acc).enumerate() {
+                for (j, (r, slot)) in ring.iter().flat_map(|r| &r.nodes).zip(slots).enumerate() {
+                    if own.contains(&(c, j)) || outside.contains(&stems::key(r.node.point)) {
+                        continue;
+                    }
+                    let Some(t) = f.stem.across(r.node.point) else { continue };
+                    slot.add(vertical, low + (high - low) * t);
+                }
+            }
+        }
         for (list, by) in nodes.iter().zip(moves) {
             for &(c, j) in list {
                 if let Some(slot) = acc.get_mut(c).and_then(|r| r.get_mut(j)) {
-                    if vertical {
-                        slot.x += by;
-                        slot.nx += 1;
-                    } else {
-                        slot.y += by;
-                        slot.ny += 1;
-                    }
+                    slot.add(vertical, by);
                 }
             }
         }
@@ -481,6 +537,16 @@ struct Sums {
 }
 
 impl Sums {
+    fn add(&mut self, vertical: bool, by: f64) {
+        if vertical {
+            self.x += by;
+            self.nx += 1;
+        } else {
+            self.y += by;
+            self.ny += 1;
+        }
+    }
+
     fn mean(&self) -> Vec2 {
         let mean = |sum: f64, n: u32| if n > 0 { sum / f64::from(n) } else { 0.0 };
         Vec2::new(mean(self.x, self.nx), mean(self.y, self.ny))
@@ -496,11 +562,16 @@ fn round2(v: f64) -> f64 {
 /// Makes every stem `amount` thicker (see the module table).
 pub fn change_weight(contours: &[Contour], options: &ChangeWeight) -> Result<Reshaped, PathOpError> {
     let mut work = usize::MAX;
-    change_weight_within(contours, options, &mut work)
+    change_weight_within(contours, None, options, &mut work)
 }
 
-/// [`change_weight`] drawing its ink tests from `work`, as [`adjust_stems_within`] does.
-pub fn change_weight_within(contours: &[Contour], options: &ChangeWeight, work: &mut usize) -> Result<Reshaped, PathOpError> {
+/// [`change_weight`] drawing its ink tests from `work`, with `whole` as [`adjust_stems_within`] takes it.
+pub fn change_weight_within(
+    contours: &[Contour],
+    whole: Option<&[Contour]>,
+    options: &ChangeWeight,
+    work: &mut usize,
+) -> Result<Reshaped, PathOpError> {
     let o = options;
     finite(&[("amount", o.amount), ("bottom", o.bottom), ("top", o.top), ("serif height", o.serif_height)])?;
     if o.amount.abs() > MAX_WEIGHT_CHANGE {
@@ -513,6 +584,12 @@ pub fn change_weight_within(contours: &[Contour], options: &ChangeWeight, work: 
         return Err(PathOpError::Invalid(format!("the serif height must be 0 or more, got {}", o.serif_height)));
     }
     let loaded = load(contours)?;
+    let all = whole.unwrap_or(contours);
+    let joined = join(all, work);
+    let covered = match &joined {
+        Some(_) => covered(&loaded.rings, &load(all)?.ink, work),
+        None => HashSet::new(),
+    };
     let h = o.amount / 2.0;
     let side_start = SIDE_WORK.min(*work);
     let mut budget = side_start;
@@ -527,7 +604,7 @@ pub fn change_weight_within(contours: &[Contour], options: &ChangeWeight, work: 
         }
     }
     let mut moves = Vec::with_capacity(loaded.rings.len());
-    for (ring, parts) in loaded.rings.iter().zip(&samples) {
+    for (c, (ring, parts)) in loaded.rings.iter().zip(&samples).enumerate() {
         let Some(ring) = ring else {
             moves.push(Vec::new());
             continue;
@@ -536,7 +613,9 @@ pub fn change_weight_within(contours: &[Contour], options: &ChangeWeight, work: 
         let outward = |t: Vec2| if ink_left { Vec2::new(t.y, -t.x) } else { Vec2::new(-t.y, t.x) };
         let by = (0..ring.len())
             .map(|j| {
-                let (a, b) = (ring.tangent_in(j).map(outward), ring.tangent_out(j).map(outward));
+                let open = |k: Option<usize>| k.is_some_and(|k| !covered.contains(&(c, k)));
+                let a = ring.tangent_in(j).filter(|_| open(Some(j))).map(outward);
+                let b = ring.tangent_out(j).filter(|_| open(ring.next(j))).map(outward);
                 let (na, nb) = match (a, b) {
                     (Some(a), Some(b)) => (a, b),
                     (Some(a), None) => (a, a),
@@ -554,17 +633,7 @@ pub fn change_weight_within(contours: &[Contour], options: &ChangeWeight, work: 
     *work = if budget < cost.saturating_mul(2) && side_start == *work { 0 } else { work.saturating_sub(side_start.saturating_sub(budget)) };
     let offset = apply_moves(contours, &loaded.rings, &moves, 0.0);
 
-    let extents = if o.counters == CounterMode::Retain {
-        let found = stems::find_within(
-            &loaded.parts,
-            &loaded.ink,
-            &StemOptions { direction: Some(StemDirection::Vertical), max_width: MAX_FILTER_STEM, ..StemOptions::default() },
-            work,
-        );
-        vertical_extents(&found)
-    } else {
-        Vec::new()
-    };
+    let extents = if o.counters == CounterMode::Retain { vertical_stems(joined.as_deref().unwrap_or(all), work)? } else { Vec::new() };
     // Stem `i` moves right by `amount * i`; the counters between stems stretch to match.
     let mut spread: Vec<(f64, f64)> = Vec::with_capacity(extents.len() * 2);
     for (i, (l, r)) in extents.iter().enumerate() {
@@ -605,6 +674,33 @@ pub fn change_weight_within(contours: &[Contour], options: &ChangeWeight, work: 
     Ok(Reshaped { contours: out, width_change, rebuilt: false, map })
 }
 
+/// The segments (contour, ring node they end at) with ink on both sides all along: they lie inside the shape.
+fn covered(rings: &[Option<Ring>], ink: &BezPath, work: &mut usize) -> HashSet<(usize, usize)> {
+    let cost = 6 * ink.elements().len().max(1);
+    let mut out = HashSet::new();
+    for (c, ring) in rings.iter().enumerate().filter_map(|(c, r)| Some((c, r.as_ref()?))) {
+        for j in ring.segment_ends() {
+            let Some(left) = work.checked_sub(cost) else {
+                *work = 0;
+                return out;
+            };
+            *work = left;
+            let Some(seg) = ring.seg(j) else { continue };
+            let pieces: Vec<PathSeg> = seg.pieces().iter().map(path_seg).collect();
+            let inside = |piece: &PathSeg, t: f64| {
+                stems::tangent(piece, t).is_some_and(|d| {
+                    let (p, side) = (piece.eval(t), Vec2::new(-d.y, d.x) * PROBE);
+                    ink.winding(p + side) != 0 && ink.winding(p - side) != 0
+                })
+            };
+            if !pieces.is_empty() && pieces.iter().all(|piece| [0.25, 0.5, 0.75].into_iter().all(|t| inside(piece, t))) {
+                out.insert((c, j));
+            }
+        }
+    }
+    out
+}
+
 /// Whether the ink lies left of the direction of travel of ring `ci`: tested beside a few of its
 /// pieces, else read from its direction (counter-clockwise outer contours).
 fn ink_on_left(ring: &Ring, parts: &[&Part], loaded: &Loaded, budget: &mut usize, cost: usize) -> bool {
@@ -629,11 +725,16 @@ fn ink_on_left(ring: &Ring, parts: &[&Part], loaded: &Loaded, budget: &mut usize
 /// Narrows or widens the outline, holding the vertical stems' widths (see the module table).
 pub fn condense_extend(contours: &[Contour], options: &CondenseExtend) -> Result<Reshaped, PathOpError> {
     let mut work = usize::MAX;
-    condense_extend_within(contours, options, &mut work)
+    condense_extend_within(contours, None, options, &mut work)
 }
 
-/// [`condense_extend`] drawing its stem detection from `work`, as [`adjust_stems_within`] does.
-pub fn condense_extend_within(contours: &[Contour], options: &CondenseExtend, work: &mut usize) -> Result<Reshaped, PathOpError> {
+/// [`condense_extend`] drawing its stem detection from `work`, with `whole` as [`adjust_stems_within`] takes it.
+pub fn condense_extend_within(
+    contours: &[Contour],
+    whole: Option<&[Contour]>,
+    options: &CondenseExtend,
+    work: &mut usize,
+) -> Result<Reshaped, PathOpError> {
     let o = options;
     finite(&[
         ("counter scale", o.counter_scale),
@@ -657,8 +758,7 @@ pub fn condense_extend_within(contours: &[Contour], options: &CondenseExtend, wo
         return Err(PathOpError::Invalid(format!("the italic angle must be within ±{MAX_ITALIC_ANGLE}°, got {}", o.italic_angle)));
     }
     let slant = o.italic_angle.to_radians().tan();
-    let upright = map_points(contours, 0.0, |p| Point::new(p.x - p.y * slant, p.y));
-    let loaded = load(&upright)?;
+    let upright = map_points(whole.unwrap_or(contours), 0.0, |p| Point::new(p.x - p.y * slant, p.y));
     let mut bounds: Option<Rect> = None;
     for c in &upright {
         let path = c.to_bez()?;
@@ -672,13 +772,9 @@ pub fn condense_extend_within(contours: &[Contour], options: &CondenseExtend, wo
         return Ok(Reshaped { contours: contours.to_vec(), width_change: 0.0, rebuilt: false, map: PositionMap::Stay });
     };
     let (xmin, xmax) = (bounds.x0, bounds.x1);
-    let found = stems::find_within(
-        &loaded.parts,
-        &loaded.ink,
-        &StemOptions { direction: Some(StemDirection::Vertical), max_width: MAX_FILTER_STEM, ..StemOptions::default() },
-        work,
-    );
-    let stems: Vec<(f64, f64)> = vertical_extents(&found).into_iter().map(|(l, r)| (l.max(xmin), r.min(xmax))).filter(|(l, r)| r > l).collect();
+    let joined = join(&upright, work);
+    let found = vertical_stems(joined.as_deref().unwrap_or(&upright), work)?;
+    let stems: Vec<(f64, f64)> = found.into_iter().map(|(l, r)| (l.max(xmin), r.min(xmax))).filter(|(l, r)| r > l).collect();
 
     let lsb = xmin;
     let rsb = o.width - xmax;
@@ -805,6 +901,70 @@ mod tests {
         assert!(adjust_stems(&h(), &AdjustStems { vertical: vec![rule(70.0, 90.0, None, Some(-85.0))], ..AdjustStems::default() }).is_err());
         assert!(adjust_stems(&h(), &AdjustStems { vertical: vec![rule(70.0, 90.0, Some(5.0), Some(1.0))], ..AdjustStems::default() }).is_err());
         assert!(adjust_stems(&h(), &AdjustStems { vertical: vec![rule(90.0, 70.0, Some(5.0), None)], ..AdjustStems::default() }).is_err());
+    }
+
+    /// [`h`] as three rectangles; the crossbar ends 20 units inside the stems, or at their edges.
+    fn h_of_three(deep: f64) -> Vec<Contour> {
+        let rect = |x0: f64, y0: f64, x1: f64, y1: f64| crate::fixtures::rect(x0, y0, x1, y1);
+        vec![rect(0.0, 0.0, 80.0, 700.0), rect(520.0, 0.0, 600.0, 700.0), rect(80.0 - deep, 300.0, 520.0 + deep, 360.0)]
+    }
+
+    fn joined(contours: &[Contour]) -> Vec<Contour> {
+        stems::join(contours).unwrap_or_else(|| contours.to_vec())
+    }
+
+    /// The area in which two drawings differ is as good as nothing.
+    fn same(a: &[Contour], b: &[Contour]) -> bool {
+        let area = |op| crate::boolean(a, b, op, 0.0).unwrap().iter().map(|c| c.to_bez().unwrap().area()).sum::<f64>();
+        area(crate::BoolOp::Union) - area(crate::BoolOp::Intersection) < 1.0
+    }
+
+    #[test]
+    fn a_letter_changes_alike_in_one_piece_and_in_several() {
+        for deep in [0.0, 20.0] {
+            let pieces = h_of_three(deep);
+            assert_eq!(widths(&pieces, StemDirection::Vertical), vec![80.0, 80.0], "{deep}");
+            for scale in [0.65, 1.4] {
+                let o = CondenseExtend {
+                    counter_scale: scale,
+                    counter_add: 0.0,
+                    sidebearing_scale: 0.85,
+                    sidebearing_add: 0.0,
+                    italic_angle: 0.0,
+                    width: 700.0,
+                    grid: 0.0,
+                };
+                let (one, several) = (condense_extend(&h(), &o).unwrap(), condense_extend(&pieces, &o).unwrap());
+                assert!((one.width_change - several.width_change).abs() < 1e-6, "{deep} {scale}");
+                assert!(same(&one.contours, &joined(&several.contours)), "{deep} {scale}: {:?}", several.contours);
+                // The crossbar and the right stem are parts: the left stem alone moves as in the whole.
+                let part = condense_extend_within(&pieces[..1], Some(&pieces), &o, &mut { usize::MAX }).unwrap();
+                assert_eq!((&part.contours[0], part.width_change), (&several.contours[0], several.width_change));
+            }
+            for offset in [20.0, -50.0] {
+                let rule = StemRule { from: 70.0, to: 90.0, set: None, offset: Some(offset) };
+                let o = AdjustStems { vertical: vec![rule], ..AdjustStems::default() };
+                let (one, several) = (adjust_stems(&h(), &o).unwrap(), adjust_stems(&pieces, &o).unwrap());
+                assert_eq!((one.stems, several.stems), (2, 2), "{deep} {offset}");
+                assert!(same(&one.contours, &joined(&several.contours)), "{deep} {offset}: {:?}", several.contours);
+            }
+        }
+        for amount in [20.0, -36.0] {
+            let o = ChangeWeight {
+                amount,
+                method: WeightMethod::Lcg,
+                bottom: 0.0,
+                top: 700.0,
+                serif_height: 0.0,
+                counters: CounterMode::Retain,
+                cleanup: false,
+                grid: 0.0,
+            };
+            let (one, several) = (change_weight(&h(), &o).unwrap(), change_weight(&h_of_three(20.0), &o).unwrap());
+            assert_eq!(one.width_change, several.width_change);
+            assert_eq!(joined(&several.contours).len(), 1, "{amount}: it stays in one piece: {:?}", several.contours);
+            assert_eq!(widths(&several.contours, StemDirection::Vertical), vec![80.0 + amount; 2], "{amount}");
+        }
     }
 
     #[test]

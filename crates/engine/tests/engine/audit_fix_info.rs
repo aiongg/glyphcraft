@@ -92,6 +92,49 @@ fn font_info_sync_vertical_metrics_clears_the_three_metric_checks() {
     assert!(s.execute("font.info.syncVerticalMetrics", &json!({"masters": ["nope"]})).is_err());
 }
 
+/// The compiled file has whole units: a letter that goes to -120.4 is -120 there, and its last part would be cut off.
+#[test]
+fn font_info_sync_vertical_metrics_rounds_outward() {
+    let mut s = document();
+    s.edit("a part of a unit", |font| {
+        Arc::make_mut(&mut font.instances).push(instance("Regular"));
+        for layer in &mut font.glyph_mut("A")?.layers {
+            for shape in &mut layer.shapes {
+                if let glyphcraft_engine::model::Shape::Path(path) = shape {
+                    path.nodes.iter_mut().for_each(|n| n.y += if n.y < 0.0 { -0.4 } else { 0.4 });
+                }
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "font.info.syncVerticalMetrics", json!({}));
+    let params = &s.font().unwrap().masters[0].params;
+    let get = |k: &str| params.get(k).and_then(|v| v.as_num()).map(|n| n.as_f64());
+    assert_eq!((get("winAscent"), get("winDescent")), (Some(901.0), Some(121.0)));
+    assert_eq!(found(&mut s, "check.metrics.winAscentDescent", json!({})), 0);
+}
+
+/// A no-break space with a width of its own would be the next fault.
+#[test]
+fn a_space_that_is_added_has_the_width_of_the_other_one() {
+    let mut s = document();
+    s.edit("setup", |font| {
+        Arc::make_mut(&mut font.instances).push(instance("Regular"));
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "glyph.addGlyphs", json!({"text": "space"}));
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["space"], "value": 231}));
+    assert!(found(&mut s, "check.glyphset.whitespaceGlyphs", json!({})) > 0);
+    run(&mut s, "audit.fix", json!({"checks": ["check.glyphset.whitespaceGlyphs"], "safeOnly": false}));
+    for check in ["check.glyphset.whitespaceGlyphs", "check.metrics.whitespaceWidths"] {
+        assert_eq!(found(&mut s, check, json!({})), 0, "{check}");
+    }
+    let font = s.font().unwrap();
+    assert_eq!(font.glyphs.iter().find(|g| g.unicodes.contains(&0xA0)).unwrap().layers[0].width, 231.0);
+}
+
 #[test]
 fn font_info_sync_version_writes_the_revision_into_the_version_string() {
     let mut s = document();
