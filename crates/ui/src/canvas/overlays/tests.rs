@@ -356,3 +356,9 @@ fn finishing_a_note_plans_its_commands() {
     assert!(plan(&existing, false, at_add).is_empty());
     assert_eq!(plan(&existing, true, at_add), vec![Msg::run("annotation.update", with(json!({"annotation": 2, "text": "Note"})))]);
 }
+
+/// A level line is at 0 degrees whichever end it was drawn from.
+#[test]
+fn the_angle_of_a_line_does_not_say_where_it_began() {
+    assert_eq!([0.0, 180.0, -180.0, 179.99, 90.0, -90.0, 210.0].map(super::guides::slope), [0.0, 0.0, 0.0, 0.0, 90.0, 90.0, 30.0]);
+}

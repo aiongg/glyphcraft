@@ -248,7 +248,7 @@ fn named(ui: &mut Ui, rect: Rect, id: Id, words: &str, name: &str, choices: &[En
     }
     kit::controls::focus_ring(ui, &response, rect, look);
     kit::lay_line(ui, rect.left_center(), words, font(size::TEXT), look.text, rect.width());
-    Menu::new(name.to_string()).id_salt(id).opened_by(&response, Trigger::Press).pick(ui, choices).picked
+    kit::picked(Menu::new(name.to_string()).id_salt(id).opened_by(&response, Trigger::Press).pick(ui, choices).picked, ui)
 }
 
 /// Where the name and the two numbers of a height stand.
@@ -529,7 +529,7 @@ impl Heights {
             choices.push(Entry::separator());
         }
         choices.push(Entry::new(KINDS.len(), words.other.as_str().to_string()));
-        let picked = Menu::new(words.add_height.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked;
+        let picked = kit::picked(Menu::new(words.add_height.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked, ui);
         let Some(picked) = picked else { return };
         match KINDS.get(picked) {
             Some(kind) => {
@@ -552,7 +552,7 @@ impl Heights {
             let plus = kit::icon_button(ui, Icon::Plus, words.add_stem.as_str(), "", None, true);
             let choices = [(false, &words.vertical), (true, &words.horizontal)]
                 .map(|(horizontal, text)| Entry::new(horizontal, format!("{} {}", sign(horizontal), text.as_str())));
-            let picked = Menu::new(words.add_stem.as_str().to_string()).opened_by(&plus, Trigger::Click).pick(ui, &choices).picked;
+            let picked = kit::picked(Menu::new(words.add_stem.as_str().to_string()).opened_by(&plus, Trigger::Click).pick(ui, &choices).picked, ui);
             if let Some(horizontal) = picked {
                 cx.run("font.stems.add", json!({ "orientation": orientation(horizontal) }));
             }

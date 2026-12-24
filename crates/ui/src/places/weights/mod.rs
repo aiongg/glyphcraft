@@ -1,5 +1,5 @@
 //! Weights: a letter, or a word, in every weight of the font. One corrects its sides, width and thickness here, draws
-//! single letters between the drawings, and puts right the ones that do not blend.
+//! single letters between the drawings, puts right the ones that do not blend and looks at those that may turn.
 //!
 //! | Module | Holds |
 //! |---|---|
@@ -11,7 +11,7 @@
 //! | [`add`] | adding a weight |
 //! | [`between`] | any place between the drawings: the slider, and making the place a style |
 //! | [`pane`] | the right pane |
-//! | [`faults`] | the letters that do not blend, with what puts them right |
+//! | [`faults`] | the letters that do not blend and those that may turn between the drawings, with what puts them right |
 //! | [`edit`] | the commands that change a letter in one weight or in every weight |
 //! | [`axis`] | places on the axis of the row of weights |
 //! | [`stem`] | how thick a letter is |
@@ -101,10 +101,20 @@ craft::ui::words! {
         repair_many: "glyphcraftWeights.repairMany" = "{count} letters to repair";
         repair_tip: "glyphcraftWeights.repairTip" = "Go to the next letter to repair";
         to_repair: "glyphcraftWeights.toRepair" = "Letters to repair";
+        /// As [`WeightsWords::repair_one`], for letters that blend and may turn on the way.
+        look_one: "glyphcraftWeights.lookOne" = "1 letter to look at";
+        look_many: "glyphcraftWeights.lookMany" = "{count} letters to look at";
+        look_tip: "glyphcraftWeights.lookTip" = "Go to the next letter to look at";
+        to_look: "glyphcraftWeights.toLook" = "Letters to look at";
+        to_look_note: "glyphcraftWeights.toLookNote" = "They blend and stop no file. Some may turn or break between the weights.";
         repair_all: "glyphcraftWeights.repairAll" = "Repair {count} at once";
         repair_all_tip: "glyphcraftWeights.repairAllTip" = "Those where only the order or the first point is wrong. No outline changes.";
         repair_all_step: "glyphcraftWeights.repairAllStep" = "Repair Letters";
         fault: "glyphcraftWeights.fault" = "Does not blend";
+        /// The title over what may go wrong between two drawings that blend.
+        may_turn: "glyphcraftWeights.mayTurn" = "May turn between the weights";
+        may_turn_note: "glyphcraftWeights.mayTurnNote" = "It blends. When it looks right in between, leave it.";
+        show_between: "glyphcraftWeights.showBetween" = "Show it in between";
         /// Instead of a weight's name, for a drawing of one letter between the weights.
         single: "glyphcraftWeights.single" = "The drawing in between";
         fault_points: "glyphcraftWeights.faultPoints" = "{weight} has other points than {other}.";
@@ -112,6 +122,7 @@ craft::ui::words! {
         fault_parts: "glyphcraftWeights.faultParts" = "{weight} is not built of the same parts as {other}.";
         fault_order: "glyphcraftWeights.faultOrder" = "The shapes of {weight} stand in another order than in {other}.";
         fault_start: "glyphcraftWeights.faultStart" = "An outline of {weight} begins at another point than in {other}.";
+        fault_reverse: "glyphcraftWeights.faultReverse" = "An outline of {weight} runs the other way than in {other}.";
         fault_anchor: "glyphcraftWeights.faultAnchor" = "Not every drawing has the anchor {anchor}.";
         fault_anchors: "glyphcraftWeights.faultAnchors" = "{weight} has other anchors than {other}.";
         /// The title over a point that is smooth in the drawings and not between them.
@@ -350,21 +361,27 @@ impl Weights {
         }
     }
 
-    /// Holds the next letter that does not blend and shows it large.
-    fn next_fault(&mut self, cx: &mut PlaceCx<'_>) {
-        if let Some(name) = self.faults.next(&cx.view.doc.font, &cx.focus.glyph) {
-            self.finish(cx);
+    /// Holds the letter after the held one in `list` and shows it large.
+    fn next_fault(&mut self, cx: &mut PlaceCx<'_>, list: &[Arc<str>]) {
+        if let Some(name) = faults::next(list, &cx.view.doc.font, &cx.focus.glyph) {
+            self.hold_fault(cx, &name);
             self.mode = Mode::Letter;
-            cx.hold(&name);
-            self.show_fault(cx, &name);
         }
     }
 
-    /// Goes to the place where a point breaks between the drawings, when that is what is wrong with `name`.
+    /// Holds `name` and shows what is wrong with it.
+    fn hold_fault(&mut self, cx: &mut PlaceCx<'_>, name: &Arc<str>) {
+        self.finish(cx);
+        cx.hold(name);
+        self.show_fault(cx, name);
+    }
+
+    /// Goes to the place between the drawings where `name` may turn or breaks. One that does not blend has no picture
+    /// there.
     fn show_fault(&mut self, cx: &PlaceCx<'_>, name: &str) {
-        let Some(fault) = self.faults.of(name) else { return };
-        if let faults::What::Kink(kink) = &fault.what
-            && let Some(at) = kink.place(&cx.view.doc)
+        let Some((fault, glyph)) = self.faults.of(name).zip(cx.view.doc.font.glyph(name)) else { return };
+        if self.faults.blends(&fault)
+            && let Some(at) = fault.place(&cx.view.doc, glyph)
         {
             self.mode = Mode::Letter;
             self.show = Show::Between;
@@ -372,21 +389,26 @@ impl Weights {
         }
     }
 
-    /// The button that says how many letters do not blend and goes to the next one.
-    fn repair_button(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
-        let count = self.faults.list().len();
-        if count == 0 {
-            return;
-        }
+    /// The buttons that say how many letters do not blend, and how many one may look at. Each goes to the next one.
+    fn fault_buttons(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
         let look = Look::of(ui);
-        let text = if count == 1 { words.repair_one.as_str().to_string() } else { fill(words.repair_many.as_str(), "count", &count.to_string()) };
-        let wide = kit::lay(ui.painter(), &text, bold(size::SMALL), look.warn).size().x;
-        let rect = ui.allocate_space(vec2(wide + 2.0 * gap::M, size::line(26.0))).1;
-        let response = press(ui, rect, cx.slot.with("letters to repair"), &text, true);
-        ui.painter().rect_filled(rect, rect.height() / 2.0, look.warn.gamma_multiply(if response.hovered() { 0.28 } else { 0.16 }));
-        say(ui, rect.center(), Align2::CENTER_CENTER, &text, bold(size::SMALL), look.warn);
-        if response.on_hover_text(words.repair_tip.as_str()).clicked() {
-            self.next_fault(cx);
+        let kinds = [
+            (self.faults.list(), "letters to repair", [&words.repair_one, &words.repair_many, &words.repair_tip], look.warn),
+            (self.faults.to_look(), "letters to look at", [&words.look_one, &words.look_many, &words.look_tip], look.quiet),
+        ];
+        for (list, id, [one, many, tip], colour) in kinds {
+            if list.is_empty() {
+                continue;
+            }
+            let text = if list.len() == 1 { one.as_str().to_string() } else { fill(many.as_str(), "count", &list.len().to_string()) };
+            let wide = kit::lay(ui.painter(), &text, bold(size::SMALL), colour).size().x;
+            let rect = ui.allocate_space(vec2(wide + 2.0 * gap::M, size::line(26.0))).1;
+            let response = press(ui, rect, cx.slot.with(id), &text, true);
+            ui.painter().rect_filled(rect, rect.height() / 2.0, colour.gamma_multiply(if response.hovered() { 0.28 } else { 0.16 }));
+            say(ui, rect.center(), Align2::CENTER_CENTER, &text, bold(size::SMALL), colour);
+            if response.on_hover_text(tip.as_str()).clicked() {
+                self.next_fault(cx, &list);
+            }
         }
     }
 }
@@ -428,7 +450,7 @@ impl Place for Weights {
         if self.shows_styles() || single {
             self.add_button(ui, cx, &words);
         }
-        self.repair_button(ui, cx, &words);
+        self.fault_buttons(ui, cx, &words);
         if self.mode != Mode::Letter {
             let width = (ui.available_width() - gap::S).clamp(80.0, 260.0);
             let rect = ui.allocate_space(vec2(width, size::control())).1;
@@ -533,7 +555,10 @@ impl Place for Weights {
                 self.finish(cx);
                 self.all = !self.all;
             }
-            Key::Tab => self.next_fault(cx),
+            Key::Tab => {
+                let list = self.faults.list();
+                self.next_fault(cx, &list);
+            }
             Key::Slash => self.letters.focus_find = true,
             Key::Escape if self.change.is_some() => {
                 cx.cancel();

@@ -18,7 +18,8 @@
 //! With `document` the proof shows the active document (M13.67): the master or instance compiled
 //! in memory with TrueType outlines, without the layout tables for the layouts that read none.
 //! The last build is kept, so a second proof of an unchanged document does not compile again.
-//! Without `output` or `outputDir` the PDF or HTML file comes back as `dataBase64`.
+//! Without `output` or `outputDir` the PDF or HTML file comes back as `dataBase64`. With `color` its PDF shows the
+//! letters in their colors ([`super::proof_color`]).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -32,6 +33,7 @@ use serde_json::{Value, json};
 
 use super::file_io::{self, InputKind, OutputRequest};
 use super::glyph_selector::{Lists, Roster, Rules, wants_cids, wants_codes};
+use super::proof_color::Letters;
 use super::proof_input::{self, Env, Read};
 use super::*;
 use crate::EngineError;
@@ -72,7 +74,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Make Proof Sheet",
         [],
         None,
-        "{fonts: [path] (or document: true), document?: bool, master?: id|name, instance?: name, face?: int|name, layout: \"palette\"|\"outline\"|\"palette+outline\"|\"digi\"|\"boxes\"|\"hints\"|\"waterfall\"|\"compare\"|\"synopsis\"|\"features\"|\"cmap\"|\"vorg\"|\"text\", format?: \"pdf\"|\"svg\"|\"html\", output?: path, outputDir?: path, noClobber?: bool, listSettings?: bool, glyphs?: selector, excludeGlyphs?: selector, glyphsPerPage?: int, size?: number, sizes?: [number], sort?: \"gid\"|\"name\"|\"unicode\"|\"lookup\", text?: string, features?: [tag]|\"*\", location?: {axis: number}, metrics?: \"h\"|\"v\"|\"both\", vertical?: bool, baseline?: number|\"BASE\", show?: [string], hide?: [string], pointLabels?: [\"index\"|\"type\"|\"position\"], hintGroups?: [int], panels?: [{index: int, show?: [string], hide?: [string], settings?: object}], cidLayout?: path, errorLog?: path, glyphNotes?: path, perSubtable?: bool, codes?: \"hex\"|\"decimal\", fitBbox?: [l, b, r, t], scale?: {x: number, y?: number}, units?: \"font\"|1000, precision?: int, paltInKern?: bool, textFeatures?: [string], language?: string, runs?: [{text: string, size?: number, features?: [string], language?: string, font?: string}], black?: bool, header?: bool, pageSize?: [w, h], margins?: [t, r, b, l], settings?: {name: value}, preset?: \"print\", paper?: \"letter\"|\"a4\"|\"a3\", landscape?: bool, pointSize?: number, selected?: [name]} proof sheets of compiled fonts, Type 1 fonts, bare CFF tables and sources, written next to each input as NAME.proof.svg (NAME.proof-001.svg … for several pages), .html or .pdf; format defaults to pdf; a selector is a glyph list as font.listGlyphs reads it, where a-b is also a range of two names; the HTML specimen embeds the font as WOFF2 and shows sample text, a waterfall, the character set, feature switches and axis stops; every layout is built as PDF and SVG, and HTML; compare makes one proof of every font, named after the first; metrics and baseline apply to boxes, hints and digi, hintGroups to hints, panels to digi, features (tags, or \"*\" for all; default all) and sort lookup to features; show and hide take drawing elements (em-box, bbox, advance, baseline, zones, hhints, vhints, points, handles, point-labels, contour-labels, center-marks, name, numeric-labels, sidebearings, hint-counts, path-counts, filled-thumbnail) for every layout but palette, outline, palette+outline and waterfall; header false leaves out the title line of each page; baseline \"BASE\" reads the em-box bottom from the font's BASE table; textFeatures (tag, -tag to turn off, tag=n for alternate n) and language (BCP 47) shape the waterfall and text layouts (ligatures, alternates, marks and mixed-direction text are shaped; a line the shaper refuses is set by character with pair kerning), runs (instead of text) set text runs with their own size, features, language and font (the title of an open document, set from its default master, or the path of a compiled font; at most 8 fonts) on one flowing line set, and the text layout breaks lines at spaces and the other line break opportunities of UAX #14, cutting a word wider than the line anywhere, vertical and paltInKern (default true) apply to the text layout, units (\"font\" or units per em) to boxes, hints, digi, synopsis and vorg, fitBbox to outline and palette+outline, precision (decimal places of the path data, 0 to 6, default 3) to SVG proofs of every layout but waterfall, scale ({x, y?}) to every layout but waterfall and hints, margins ([top, right, bottom, left] points) and pointLabels (index, type, position) to PDF and SVG, cidLayout (a file with one page per line of glyph names, CIDs and CID ranges) to PDF and SVG of font files, errorLog (a file) leaves out glyphs the font lacks and lists them, adding errorLog and skipped to the result; settings take the names listSettings returns, with a number, true/false or [r, g, b] (parts from 0 to 1); document true proofs the active document instead of files: its master, or its static instance (by name, #n for an unnamed one), compiled in memory (default the default master), glyphs named as in the document, and without output or outputDir the PDF or HTML file is returned; a source file in fonts is compiled the same way, takes master, instance or location (not two of them), and its glyphs are selected by the names of the source; face is a number or a full or PostScript name of a face of a collection; glyphNotes (digi; a file of lines `glyph words x,y …`) prints the words under their glyph and marks the points on its left copy; perSubtable lists each cmap subtable on its own and codes picks hexadecimal (default) or decimal code points in the cmap layout; preset \"print\" makes the print dialog's pages of the document (document, format pdf, header on): layout is fontChart, glyphPerPage, glyphWaterfall or sampleText (default fontChart), glyphs a list of names, \"selected\" (the names of `selected`) or \"all\" (default: the selection for glyphPerPage and glyphWaterfall when `selected` has names, else every glyph), text the waterfall's and sample's text (default the characters of the named glyphs), pointSize 4 to 720 the sample's size (default 24), paper letter (default), a4 or a3, landscape, header, and master or instance (not both) → {proofs: [{font, format, layout, pages, files: [path], dataBase64?}], warnings?: [string] (the glyphs preset \"print\" leaves out of a waterfall: those without a character, and those past 16,384 bytes of text)}, or with listSettings {settings: [{name, default, about}]}",
+        "{fonts: [path] (or document: true), document?: bool, master?: id|name, instance?: name, face?: int|name, layout: \"palette\"|\"outline\"|\"palette+outline\"|\"digi\"|\"boxes\"|\"hints\"|\"waterfall\"|\"compare\"|\"synopsis\"|\"features\"|\"cmap\"|\"vorg\"|\"text\", format?: \"pdf\"|\"svg\"|\"html\", output?: path, outputDir?: path, noClobber?: bool, listSettings?: bool, glyphs?: selector, excludeGlyphs?: selector, glyphsPerPage?: int, size?: number, sizes?: [number], sort?: \"gid\"|\"name\"|\"unicode\"|\"lookup\", text?: string, features?: [tag]|\"*\", location?: {axis: number}, metrics?: \"h\"|\"v\"|\"both\", vertical?: bool, baseline?: number|\"BASE\", show?: [string], hide?: [string], pointLabels?: [\"index\"|\"type\"|\"position\"], hintGroups?: [int], panels?: [{index: int, show?: [string], hide?: [string], settings?: object}], cidLayout?: path, errorLog?: path, glyphNotes?: path, perSubtable?: bool, codes?: \"hex\"|\"decimal\", fitBbox?: [l, b, r, t], scale?: {x: number, y?: number}, units?: \"font\"|1000, precision?: int, paltInKern?: bool, textFeatures?: [string], language?: string, runs?: [{text: string, size?: number, features?: [string], language?: string, font?: string}], black?: bool, color?: bool, header?: bool, pageSize?: [w, h], margins?: [t, r, b, l], settings?: {name: value}, preset?: \"print\", paper?: \"letter\"|\"a4\"|\"a3\", landscape?: bool, pointSize?: number, selected?: [name]} proof sheets of compiled fonts, Type 1 fonts, bare CFF tables and sources, written next to each input as NAME.proof.svg (NAME.proof-001.svg … for several pages), .html or .pdf; format defaults to pdf; a selector is a glyph list as font.listGlyphs reads it, where a-b is also a range of two names; the HTML specimen embeds the font as WOFF2 and shows sample text, a waterfall, the character set, feature switches and axis stops; every layout is built as PDF and SVG, and HTML; compare makes one proof of every font, named after the first; metrics and baseline apply to boxes, hints and digi, hintGroups to hints, panels to digi, features (tags, or \"*\" for all; default all) and sort lookup to features; show and hide take drawing elements (em-box, bbox, advance, baseline, zones, hhints, vhints, points, handles, point-labels, contour-labels, center-marks, name, numeric-labels, sidebearings, hint-counts, path-counts, filled-thumbnail) for every layout but palette, outline, palette+outline and waterfall; header false leaves out the title line of each page; baseline \"BASE\" reads the em-box bottom from the font's BASE table; textFeatures (tag, -tag to turn off, tag=n for alternate n) and language (BCP 47) shape the waterfall and text layouts (ligatures, alternates, marks and mixed-direction text are shaped; a line the shaper refuses is set by character with pair kerning), runs (instead of text) set text runs with their own size, features, language and font (the title of an open document, set from its default master, or the path of a compiled font; at most 8 fonts) on one flowing line set, and the text layout breaks lines at spaces and the other line break opportunities of UAX #14, cutting a word wider than the line anywhere, vertical and paltInKern (default true) apply to the text layout, units (\"font\" or units per em) to boxes, hints, digi, synopsis and vorg, fitBbox to outline and palette+outline, precision (decimal places of the path data, 0 to 6, default 3) to SVG proofs of every layout but waterfall, scale ({x, y?}) to every layout but waterfall and hints, margins ([top, right, bottom, left] points) and pointLabels (index, type, position) to PDF and SVG, cidLayout (a file with one page per line of glyph names, CIDs and CID ranges) to PDF and SVG of font files, errorLog (a file) leaves out glyphs the font lacks and lists them, adding errorLog and skipped to the result; settings take the names listSettings returns, with a number, true/false or [r, g, b] (parts from 0 to 1); document true proofs the active document instead of files: its master, or its static instance (by name, #n for an unnamed one), compiled in memory (default the default master), glyphs named as in the document, color true (PDF only, not with black) shows its filled glyphs in the colors of their color layers with the first palette, opaque plain colors as outlines and everything else as pictures of 300 pixels per inch, and without output or outputDir the PDF or HTML file is returned; a source file in fonts is compiled the same way, takes master, instance or location (not two of them), and its glyphs are selected by the names of the source; face is a number or a full or PostScript name of a face of a collection; glyphNotes (digi; a file of lines `glyph words x,y …`) prints the words under their glyph and marks the points on its left copy; perSubtable lists each cmap subtable on its own and codes picks hexadecimal (default) or decimal code points in the cmap layout; preset \"print\" makes the print dialog's pages of the document (document, format pdf, header on): layout is fontChart, glyphPerPage, glyphWaterfall or sampleText (default fontChart), glyphs a list of names, \"selected\" (the names of `selected`) or \"all\" (default: the selection for glyphPerPage and glyphWaterfall when `selected` has names, else every glyph), text the waterfall's and sample's text (default the characters of the named glyphs), pointSize 4 to 720 the sample's size (default 24), paper letter (default), a4 or a3, landscape, header, color, and master or instance (not both) → {proofs: [{font, format, layout, pages, files: [path], dataBase64?}], warnings?: [string] (the glyphs preset \"print\" leaves out of a waterfall: those without a character, and those past 16,384 bytes of text)}, or with listSettings {settings: [{name, default, about}]}",
         always,
         proof
     ).files(const { &[FileParam::read("fonts"), FileParam::read("runs[].font").document(), FileParam::read("cidLayout"), FileParam::read("glyphNotes"), FileParam::write("errorLog"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files()]
@@ -287,7 +289,11 @@ fn proof(s: &mut Session, p: &Value) -> Result<Value> {
     keeps_documents(s, p)?;
     let run_fonts = run_fonts_of(s, p)?;
     let env = Env::of(s);
-    let mut result = proof_with(p, &run_fonts, Some(&env), &mut |p, shaped| build_document(s, p, shaped))?;
+    let mut result = proof_with(p, &run_fonts, Some(&env), &mut |p, shaped| {
+        let source = Source::of(s)?;
+        let built = source.build(s.slot_mut::<KeptBuild>(), p, shaped)?;
+        Ok((built, source))
+    })?;
     if let Some(reply) = result.as_object_mut().filter(|_| !warnings.is_empty()) {
         reply.insert("warnings".into(), json!(warnings));
     }
@@ -367,9 +373,15 @@ fn run_fonts_of(s: &Session, p: &Value) -> Result<Vec<RunFont>> {
         .collect()
 }
 
-/// `font.proof` with the parameters `p`; `build` compiles the document it shows, with layout tables or without;
+/// `font.proof` with the parameters `p`; `build` compiles the document it shows, with layout tables or without, and
+/// gives what it was compiled from;
 /// `run_fonts` are the fonts its runs name; `env` compiles the sources among `fonts`.
-fn proof_with(p: &Value, run_fonts: &[RunFont], env: Option<&Env>, build: &mut dyn FnMut(&Params<'_>, bool) -> Result<Built>) -> Result<Value> {
+fn proof_with(
+    p: &Value,
+    run_fonts: &[RunFont],
+    env: Option<&Env>,
+    build: &mut dyn FnMut(&Params<'_>, bool) -> Result<(Built, Source)>,
+) -> Result<Value> {
     let p = Params::new("font.proof", p)?;
     if p.bool_or("listSettings", false)? {
         let settings: Vec<Value> =
@@ -492,6 +504,13 @@ fn proof_with(p: &Value, run_fonts: &[RunFont], env: Option<&Env>, build: &mut d
     let settings = settings_list;
     let panels = panels(&p)?;
     let black = p.bool_or("black", false)?;
+    let color = p.bool_or("color", false)?;
+    if color && (!document || format != ProofFormat::Pdf) {
+        return Err(p.bad("`color` applies to PDF proofs of `document`"));
+    }
+    if color && black {
+        return Err(p.bad("give `black` or `color`, not both"));
+    }
     let sizes = sizes(&p, &sheet, format, page_size)?;
     let per_page = tiles || (layout == "synopsis" && format != ProofFormat::Html);
     let glyphs_per_page = if per_page { p.opt_int("glyphsPerPage", 1, glyphcraft_proof::MAX_SHEET_GLYPHS as i64)?.map(|n| n as usize) } else { None };
@@ -594,10 +613,15 @@ fn proof_with(p: &Value, run_fonts: &[RunFont], env: Option<&Env>, build: &mut d
         if format == ProofFormat::Svg && req.output.is_none() && req.output_dir.is_none() {
             return Err(p.bad("an SVG proof is one file per page: give `output` or `outputDir`"));
         }
-        let built = build(&p, SHAPED_LAYOUTS.contains(&layout) || format == ProofFormat::Html)?;
+        let (built, source) = build(&p, SHAPED_LAYOUTS.contains(&layout) || format == ProofFormat::Html)?;
         let glyphs = if select { pick(&built.label, &built.bytes, 0, Some(&built), &mut log)? } else { Vec::new() };
         let bytes = if format == ProofFormat::Html { woff2(&built.bytes, 0, &built.label)? } else { built.bytes.to_vec() };
-        let proof = glyphcraft_proof::proof(&bytes, 0, &options(glyphs, Some(&built)))?;
+        let options = options(glyphs, Some(&built));
+        let proof = if color {
+            glyphcraft_proof::proof_in_color(&bytes, 0, &options, &mut source.letters(&p, &built)?)?
+        } else {
+            glyphcraft_proof::proof(&bytes, 0, &options)?
+        };
         let mut out = json!({ "font": built.label, "format": format_name, "layout": layout, "pages": proof.pages, "files": [] });
         if req.output.is_none() && req.output_dir.is_none() {
             let data = proof.files.first().ok_or_else(|| EngineError::Io("the proof has no page".into()))?;
@@ -808,6 +832,7 @@ pub(super) fn build_document(s: &mut Session, p: &Params<'_>, shaped: bool) -> R
 }
 
 /// What a document's or a source file's proof is compiled from.
+#[derive(Clone)]
 pub(super) struct Source {
     id: u64,
     revision: u64,
@@ -815,6 +840,7 @@ pub(super) struct Source {
     font: Arc<Font>,
     glyph_data: Arc<glyphcraft_model::glyphdata::GlyphData>,
     assets: Arc<dyn glyphcraft_color::AssetStore>,
+    include_texts: glyphcraft_fea::IncludeTexts,
 }
 
 impl Source {
@@ -825,7 +851,7 @@ impl Source {
         glyph_data: Arc<glyphcraft_model::glyphdata::GlyphData>,
         assets: Arc<dyn glyphcraft_color::AssetStore>,
     ) -> Source {
-        Source { id: 0, revision: 0, path: Some(path), font: Arc::new(font), glyph_data, assets }
+        Source { id: 0, revision: 0, path: Some(path), font: Arc::new(font), glyph_data, assets, include_texts: Default::default() }
     }
 
     fn of(s: &Session) -> Result<Source> {
@@ -834,7 +860,14 @@ impl Source {
 
     fn from_doc(s: &Session, doc: &crate::DocState) -> Result<Source> {
         let (id, revision, path, font) = (doc.id, doc.revision, doc.path.clone(), doc.font.clone());
-        Ok(Source { id, revision, path, font, glyph_data: s.glyph_data_of(doc)?, assets: s.assets() })
+        let include_texts = doc.changed_includes().clone();
+        Ok(Source { id, revision, path, font, glyph_data: s.glyph_data_of(doc)?, assets: s.assets(), include_texts })
+    }
+
+    /// The colors of the letters of `built`, which was built with the parameters `p`.
+    fn letters(&self, p: &Params<'_>, built: &Built) -> Result<Letters> {
+        let (_, target) = document_target(&self.font, p)?;
+        Ok(Letters::new(Arc::clone(&self.font), self.revision, target, Arc::clone(&self.assets), &built.names))
     }
 
     /// A document that did not change since the build `kept` is not compiled again.
@@ -858,6 +891,7 @@ impl Source {
             ..Options::default()
         };
         super::compile::source_includes(&mut options, self.path.as_deref());
+        options.include_texts = self.include_texts.clone();
         let compiled = glyphcraft_compile::compile(&self.font, &key.2, Flavour::TrueType, &options)?;
         let named = glyphcraft_proof::select_glyphs(&compiled.bytes, 0, &Selection::default())?;
         let names = compiled.glyph_order.into_iter().zip(named).collect();
@@ -897,7 +931,9 @@ impl DocumentProof {
     pub fn run(mut self) -> (Result<Value>, KeptBuild) {
         let (source, kept) = (&self.source, &mut self.kept);
         let made = crate::file_access::confine(self.roots.as_ref(), || {
-            crate::guard::catch_panic(|| proof_with(&self.params, &self.run_fonts, None, &mut |p, shaped| source.build(kept, p, shaped)))
+            crate::guard::catch_panic(|| {
+                proof_with(&self.params, &self.run_fonts, None, &mut |p, shaped| Ok((source.build(kept, p, shaped)?, source.clone())))
+            })
         });
         let made = made.unwrap_or_else(|panic| Err(EngineError::Internal(format!("the proof failed unexpectedly: {panic}"))));
         (made, self.kept)

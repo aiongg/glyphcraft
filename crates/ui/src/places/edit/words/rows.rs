@@ -18,6 +18,7 @@ use super::super::texts::spell;
 use crate::places::PlaceCx;
 use crate::places::kit::press_on;
 use crate::places::kit::text::say_on;
+use crate::places::shared::cell;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Flow;
 use crate::places::shared::store::View;
@@ -115,7 +116,12 @@ impl Lines {
                 match &glyph.shown {
                     Shown::Glyph(name) => {
                         let held = dress.marked && dress.held.is_some() && dress.held == items.get(glyph.item);
-                        cx.ink.letter(&painter, &cx.view.get(name), origin, scale, if held { look.hold } else { look.ink });
+                        if cell::stands(&cx.view, name) {
+                            cx.ink.letter(&painter, &cx.view.get(name), origin, scale, if held { look.hold } else { look.ink });
+                        } else {
+                            let across = origin.x..=origin.x + glyph.advance as f32 * scale;
+                            cell::pale(&painter, look, &cx.view, name, Rect::from_x_y_ranges(across, row.y_range()));
+                        }
                     }
                     Shown::Missing(c) => {
                         // A line with glyphs given by name does not say which character it lacks.

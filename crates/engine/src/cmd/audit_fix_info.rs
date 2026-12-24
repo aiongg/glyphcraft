@@ -384,7 +384,7 @@ fn sync_vertical_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     let whole = p.get("masters").is_none();
     let font = s.font()?;
     let picked = selected_masters(&p, font)?;
-    let options = super::compile::source_options(s.doc()?.path.as_deref());
+    let options = super::compile::document_options(s.doc()?);
     let (mut top, mut bottom) = (0.0_f64, 0.0_f64);
     for m in font.masters.iter() {
         let (high, low) = extents(&p, font, m, &options)?;

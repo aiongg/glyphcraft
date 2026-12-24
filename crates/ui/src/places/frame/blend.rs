@@ -16,10 +16,10 @@ use serde_json::json;
 
 use super::{FrameWords, Places};
 use crate::app::GlyphCraftApp;
-use crate::places::kit::{Icon, icon, press};
+use crate::places::kit::{self, Icon, icon, press};
 use crate::places::tokens::{Look, gap, size};
 use crate::places::weights::WeightsWords;
-use crate::places::weights::faults::{self, Fault, What};
+use crate::places::weights::faults::{self, Fault};
 use crate::places::{Place, PlaceCx, draw, edit, weights};
 
 /// A drawing that does not blend.
@@ -107,19 +107,14 @@ pub fn sign(ui: &mut Ui, cell: Rect, id: Id, bad: &Bad, made: &dyn Place, cx: &m
             cx.fire(CommandRef::with_params(view, json!({ "on": true })));
         }
     }
-    let repair = bad.fault.repair(&cx.focus.glyph);
+    let repair = bad.fault.repair(&cx.focus.glyph, &words);
     let mut choices: Vec<Entry<Do>> = Vec::new();
     if repair.is_some() {
-        let label = match bad.fault.what {
-            What::Start(..) => words.repair_start.as_str(),
-            What::Order(_) | What::Mixed => words.repair_order.as_str(),
-            _ => words.repair_again.as_str(),
-        };
-        choices.push(Entry::new(Do::Repair, label.to_string()));
+        choices.push(Entry::new(Do::Repair, bad.fault.label(&words).to_string()));
     }
     choices.push(Entry::new(Do::Hide, frame.hide_points.as_str().to_string()));
     choices.push(Entry::new(Do::Weights, frame.in_weights.as_str().to_string()));
-    match Menu::new(words.fault.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked {
+    match kit::picked(Menu::new(words.fault.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked, ui) {
         Some(Do::Repair) => {
             if let Some(command) = repair {
                 cx.edit(command);

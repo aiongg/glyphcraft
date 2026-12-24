@@ -98,7 +98,7 @@ pub fn view(ui: &mut Ui, b: &TtBox, sent: &mut Vec<Msg>) {
     let w = Env::of(ui).words::<TtBoxWords>();
     Section::new(w.title.clone()).show(ui, |ui, _| {
         Stack::new().show(ui, |ui, _| {
-            Row::new().wrap(true).show(ui, |ui, _| {
+            Row::new().show(ui, |ui, _| {
                 if Button::new(w.smaller.clone()).tooltip(w.smaller_tip.clone()).enabled(b.ppm > MIN_PPM).show(ui).clicked() {
                     sent.push(shell("hint.tt.decreasePixelSize", json!({})));
                 }
@@ -111,6 +111,14 @@ pub fn view(ui: &mut Ui, b: &TtBox, sent: &mut Vec<Msg>) {
                 if Button::new(w.larger.clone()).tooltip(w.larger_tip.clone()).enabled(b.ppm < MAX_PPM).show(ui).clicked() {
                     sent.push(shell("hint.tt.increasePixelSize", json!({})));
                 }
+            });
+            // The choice takes the rest of its line, so it comes last.
+            Row::new().wrap(true).show(ui, |ui, _| {
+                let (arrow, tip, other) =
+                    if b.vertical { (&w.vertical, &w.vertical_tip, "horizontal") } else { (&w.horizontal, &w.horizontal_tip, "vertical") };
+                if Button::new(arrow.clone()).tooltip(tip.clone()).show(ui).clicked() {
+                    sent.push(shell("hint.tt.toggleDirection", json!({"direction": other})));
+                }
                 let intents: Vec<Entry<String>> = RenderingIntent::ALL
                     .iter()
                     .zip([&w.grayscale, &w.cleartype, &w.directwrite])
@@ -121,11 +129,6 @@ pub fn view(ui: &mut Ui, b: &TtBox, sent: &mut Vec<Msg>) {
                     && *picked != shown
                 {
                     sent.push(shell("hint.tt.setRenderingIntent", json!({"intent": picked})));
-                }
-                let (arrow, tip, other) =
-                    if b.vertical { (&w.vertical, &w.vertical_tip, "horizontal") } else { (&w.horizontal, &w.horizontal_tip, "vertical") };
-                if Button::new(arrow.clone()).tooltip(tip.clone()).show(ui).clicked() {
-                    sent.push(shell("hint.tt.toggleDirection", json!({"direction": other})));
                 }
             });
             if !b.snaps.is_empty()

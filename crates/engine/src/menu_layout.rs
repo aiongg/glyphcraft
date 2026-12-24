@@ -354,6 +354,7 @@ const VIEW: &[Entry] = &[
             Row("view.showCurveTension"),
             Row("view.showCurveLength"),
             Row("view.showCurvature"),
+            Row("view.showMarkCloud"),
             Line,
             Row("view.showGroupMembers"),
             Row("view.showDetailsAcrossGlyphs"),

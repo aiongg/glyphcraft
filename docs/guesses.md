@@ -139,7 +139,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `selection.set` | M3 | inferred | yes | The selection belongs to the showing tab and is cleared when another glyph is edited; the reference's rule is not documented. |
 | `selection.selectInRegion` | M3 | inferred | yes | A turned region rotates about its corner (x, y), our reading of the marquee turned with Ctrl. |
 | `path.reshapeSegment` | M3 | handbook | yes | A handle that lies on its node takes the direction towards the other handle, else towards the other end node. |
-| `path.toggleNodeType` | M3 | handbook | yes | Turning a corner smooth adds missing handles a third of the way along the segment and turns handles that are not collinear to the bisector of their directions, keeping their lengths (03a question 9). |
+| `path.toggleNodeType` | M3 | handbook | yes | Turning a corner smooth adds no handles; two handles that are not collinear are turned to the bisector of their directions, and a handle beside a straight segment onto its line, keeping their lengths (03a question 9). |
 | `path.tidyUpPaths` | M3 | handbook | yes | Points within 0.01 units count as on a line or as one point. |
 | `path.tidyUpPaths` | M3 | handbook | yes | A node counts as smooth when a curve meets it and its two directions are within 1° (03a question 9). |
 | `path.tidyUpPaths` | M3 | handbook | yes | A straight curve becomes a line when either of its end nodes is selected; running Tidy up Paths on one selected end in the reference app would settle it. |

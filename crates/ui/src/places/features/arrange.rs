@@ -12,6 +12,7 @@ use egui::{Modifiers, Pos2, Response, Ui};
 use serde_json::{Value, json};
 
 use super::due::{self, Due};
+use super::included::FILES;
 use super::list::name_of;
 use super::{FeaturesPlace, FeaturesWords, WISH, add};
 use crate::app::models::font_features::{EntryRow, FeaturesModel};
@@ -118,7 +119,7 @@ impl Pane {
     /// Folds the groups that were folded when the pane was kept.
     pub fn restore(&mut self, folded: &Value) {
         let kept: Vec<&str> = folded.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-        self.folded = KINDS.into_iter().map(EntryKind::name).chain([READY]).filter(|g| kept.contains(g)).collect();
+        self.folded = KINDS.into_iter().map(EntryKind::name).chain([FILES, READY]).filter(|g| kept.contains(g)).collect();
     }
 
     /// Whether the search finds something called one of `names`. A list of letters is found with its @ too.
@@ -134,12 +135,15 @@ pub enum Row {
     Entry(EntryKey),
     /// A feature that is no entry.
     Filed(String),
+    /// An included file.
+    File(String),
 }
 
 /// What a press in the pane does.
 pub enum Act {
     Choose(EntryKey, Modifiers),
     Filed(String),
+    File(String),
     Switch(EntryKey, bool),
     /// Adds the feature the font has the shapes for.
     Add(String),
@@ -245,6 +249,10 @@ impl FeaturesPlace {
                 out.extend(filed.map(|f| Row::Filed(f.tag.clone())));
             }
         }
+        if self.pane.open(FILES) {
+            let files = self.included.list.iter().map(|l| &l.file.name).filter(|name| self.pane.finds(&[name.as_str()]));
+            out.extend(files.map(|name| Row::File(name.clone())));
+        }
         out
     }
 
@@ -253,29 +261,32 @@ impl FeaturesPlace {
         !self.pane.searching() || self.pane.finds(&[row.name.as_str(), row.title.as_str(), name_of(cx, kind, row, index, words).as_str()])
     }
 
-    /// The chosen entries; none while a feature is chosen that is no entry.
+    /// The chosen entries; none while a feature is chosen that is no entry, or a file shows.
     pub(super) fn chosen<'a>(&self, model: &'a FeaturesModel) -> &'a [EntryKey] {
-        if self.files.chosen.is_some() { &[] } else { &model.selected }
+        if self.elsewhere() { &[] } else { &model.selected }
     }
 
     /// The row after or before the chosen one.
     pub(super) fn next(&mut self, by: isize, cx: &mut PlaceCx<'_>, words: &FeaturesWords) {
         let model = self.model(cx);
         let rows = self.rows(&model, cx, words);
-        let now = match &self.files.chosen {
-            Some(tag) => rows.iter().position(|r| matches!(r, Row::Filed(t) if t == tag)),
-            None => model.selected.last().and_then(|key| rows.iter().position(|r| matches!(r, Row::Entry(e) if e == key))),
+        let now = match (&self.included.open, &self.files.chosen) {
+            (Some(name), _) => rows.iter().position(|r| matches!(r, Row::File(n) if n == name)),
+            (None, Some(tag)) => rows.iter().position(|r| matches!(r, Row::Filed(t) if t == tag)),
+            (None, None) => model.selected.last().and_then(|key| rows.iter().position(|r| matches!(r, Row::Entry(e) if e == key))),
         };
         let Some(index) = now.map_or(Some(0), |i| i.checked_add_signed(by)) else { return };
         match rows.get(index) {
             Some(Row::Entry(key)) => self.choose(std::slice::from_ref(key), cx),
-            Some(Row::Filed(tag)) => self.choose_filed(tag.clone()),
+            Some(Row::Filed(tag)) => self.choose_filed(tag.clone(), cx),
+            Some(Row::File(name)) => self.open_file(name.clone(), None, cx),
             None => {}
         }
     }
 
     /// Chooses `keys` and scrolls to the last of them, which shows.
     pub(super) fn choose(&mut self, keys: &[EntryKey], cx: &mut PlaceCx<'_>) {
+        self.leave_file(cx);
         self.files.chosen = None;
         self.pane.reveal = keys.last().cloned();
         cx.edit(select_entries(keys));
@@ -344,12 +355,17 @@ impl FeaturesPlace {
             Act::Choose(key, mods) => {
                 let rows = if mods.shift { self.rows(model, cx, words) } else { Vec::new() };
                 let keys = chosen_after(&rows, self.chosen(model), &key, mods);
+                self.leave_file(cx);
                 self.files.chosen = None;
                 cx.edit(select_entries(&keys));
                 to_paper(ui, cx);
             }
             Act::Filed(tag) => {
-                self.choose_filed(tag);
+                self.choose_filed(tag, cx);
+                to_paper(ui, cx);
+            }
+            Act::File(name) => {
+                self.open_file(name, None, cx);
                 to_paper(ui, cx);
             }
             Act::Switch(key, disabled) => {
@@ -390,6 +406,7 @@ impl FeaturesPlace {
                 let keys = if self.chosen(model).contains(&key) {
                     model.selected.clone()
                 } else {
+                    self.leave_file(cx);
                     self.files.chosen = None;
                     cx.edit(select_entries(std::slice::from_ref(&key)));
                     vec![key]
@@ -469,7 +486,7 @@ impl FeaturesPlace {
             Choice::new(More::Import, words.import.as_str().to_string()),
             Choice::new(More::Export, words.export.as_str().to_string()),
         ];
-        match Menu::new(words.more.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked {
+        match kit::picked(Menu::new(words.more.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked, ui) {
             Some(More::Update) => cx.run(due::UPDATE, due::params()),
             Some(More::Paste) => cx.edit(CommandRef::new(PASTE_ENTRIES)),
             Some(More::Import) => cx.fire(CommandRef::new("file.importFeatures")),

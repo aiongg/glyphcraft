@@ -200,10 +200,13 @@ impl Space {
                     self.release(edge.clone(), cx, words);
                 }
             } else {
-                let picked = craft::ui::menu::Menu::new(words.release.as_str().to_string())
-                    .opened_by(&response, craft::ui::contract::Trigger::Click)
-                    .pick(ui, &choices)
-                    .picked;
+                let picked = kit::picked(
+                    craft::ui::menu::Menu::new(words.release.as_str().to_string())
+                        .opened_by(&response, craft::ui::contract::Trigger::Click)
+                        .pick(ui, &choices)
+                        .picked,
+                    ui,
+                );
                 if let Some(edge) = picked.and_then(|i| behind.get(i)) {
                     self.release(edge.clone(), cx, words);
                 }

@@ -143,7 +143,8 @@ craft::ui::words! {
         sort_uneven: "glyphcraftEditKern.sortUneven" = "Uneven across weights";
         looked: "glyphcraftEditKern.looked" = "Looked at";
         no_pairs: "glyphcraftEditKern.noPairs" = "No pairs";
-        more: "glyphcraftEditKern.more" = "More";
+        /// The button of the menu for the list and its chosen pairs.
+        more: "glyphcraftEditKern.more" = "Pair actions";
         /// The switch for the letters that move along, pale behind the held pair.
         behind: "glyphcraftEditKern.behind" = "Groups behind";
         first_values: "glyphcraftEditKern.firstValues" = "First values";

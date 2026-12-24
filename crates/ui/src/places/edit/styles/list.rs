@@ -272,7 +272,7 @@ impl List {
         choices.push(Choice::new(Add::Font, page.own.from_font.as_str().to_string()));
         let name = page.own.add.as_str();
         let button = kit::button(ui, name, true, true);
-        match Menu::new(name.to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked {
+        match kit::picked(Menu::new(name.to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked, ui) {
             Some(Add::Weight(which)) => match add::ready(&cx.view, which, held, &self.stems, page.words) {
                 Some(Ok((plan, command))) => self.send(cx, command, add::place(page.doc, &plan)),
                 Some(Err(why)) => cx.say(why),

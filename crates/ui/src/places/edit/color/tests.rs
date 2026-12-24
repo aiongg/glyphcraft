@@ -46,9 +46,14 @@ fn drawn_on(t: &TestApp, glyph: &str) -> Option<String> {
     glyph.layers.iter().find(|l| l.id == *id).filter(|l| !l.is_master_layer()).map(|l| l.id.clone())
 }
 
+/// Opens the menu of `from` and picks `what`: a control in the window behind the menu may have the same name.
 fn choose(t: &mut TestApp, from: &str, what: &str) {
     press(t, from);
-    press(t, what);
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let rows = all["elements"].as_array().unwrap().iter().filter(|e| e["role"].as_str().is_some_and(|r| r.starts_with("menuItem")));
+    let row = rows.clone().find(|e| e["label"] == what).unwrap_or_else(|| panic!("no `{what}` among {:?}", rows.collect::<Vec<_>>()));
+    t.ok("ui.click", json!({"element": row["id"]}));
+    t.frames(4);
 }
 
 /// Presses a control of the Layers panel, after scrolling to it.

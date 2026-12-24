@@ -28,7 +28,7 @@ use super::texts::{At, Spot, Text};
 use super::{Canvas, Edit, EditWords};
 use crate::places::kit::{self, Icon};
 use crate::places::shared::doc::MAX_TEXT;
-use crate::places::tokens::{Look, gap, size};
+use crate::places::tokens::{AS_IT_IS, Look, gap, size};
 use crate::places::{PlaceCx, inset};
 
 craft::ui::words! {
@@ -371,8 +371,7 @@ impl Preview {
         let smooth = if self.pixels { TextureOptions::NEAREST } else { TextureOptions::LINEAR };
         let texture = TextureCache::texture_with(ui.ctx(), key, smooth, image);
         let rect = Rect::from_min_size(corner, vec2(wide / grid, high / grid));
-        // White leaves the picture its own colors.
-        ui.painter().image(texture, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        ui.painter().image(texture, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), AS_IT_IS);
     }
 }
 

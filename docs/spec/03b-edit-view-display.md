@@ -70,7 +70,8 @@ tab text and start editing it). Offset edits do nothing while the component is a
   `transform.scale`; with the lock closed the other side follows. A handle's dX, dY and length run
   `selection.setHandleVector`, which places the handle relative to its node through
   `selection.setPosition`; a length keeps the handle's direction. A side of size 0, or a length on
-  a handle that lies on its node, is refused.
+  a handle that lies on its node, is refused. A size of 0 typed for points brings them to one line
+  through the reference point, handles moving with their nodes; shapes refuse it.
 - Every number field of the Palette, the Info box and the bottom bar follows the rules above.
   Clicking a field selects its text. Up and Down commit at once. A field left with its text
   unchanged commits nothing, so tabbing through fields adds no undo step.

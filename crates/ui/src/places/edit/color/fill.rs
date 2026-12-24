@@ -15,7 +15,7 @@ use glyphcraft_model::{Color, ColorStop, Dimension, GradientKind, Layer, Shape, 
 use serde_json::{Value, json};
 
 use super::popover::Turn;
-use super::{ColorWords, Colors, Here, Paint, Scheme, follow, popover};
+use super::{ColorWords, Colors, Here, Paint, Scheme, follow, popover, to_paper};
 use crate::canvas::color::knobs::selected_paths;
 use crate::canvas::color::swatch;
 use crate::panels::attributes::{gradient_stops, rgba8};
@@ -291,6 +291,7 @@ impl Colors {
                 let place = FILLS.iter().position(|f| *f == now).unwrap_or_default();
                 let choices: Vec<Entry<usize>> = FILLS.iter().enumerate().map(|(i, f)| Entry::new(i, f.name(&words))).collect();
                 if let Some(to) = kit::pick(ui, words.fill_kind.as_str(), &place, &choices, CHOICE).and_then(|to| FILLS.get(to)) {
+                    to_paper(ui, cx);
                     batch(cx, label, kin.iter().flat_map(|k| k.turn(*to)).collect());
                 }
             });
@@ -348,6 +349,7 @@ impl Colors {
                     let choices: Vec<Entry<usize>> = places.iter().enumerate().map(|(i, (_, w))| Entry::new(i, w.as_str().to_string())).collect();
                     let picked = kit::pick(ui, words.stroke_place.as_str(), &now, &choices, CHOICE);
                     if let Some((place, _)) = picked.and_then(|to| places.get(to)) {
+                        to_paper(ui, cx);
                         batch(cx, label, every("attributes.setStrokeAlignment", &json!({ "alignment": place })));
                     }
                 }
