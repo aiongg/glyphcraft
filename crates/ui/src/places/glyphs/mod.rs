@@ -4,7 +4,6 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`add`] | the page that adds letters |
-//! | [`chosen`] | the languages the person chose for each font |
 //! | [`data`] | which letters a set shows, the states, the languages |
 //! | [`grid`] | the middle: letters in sections, laid out once, drawn where one looks |
 //! | [`left`] | the left pane: sets, states, languages |
@@ -15,7 +14,6 @@
 //! command selects.
 
 pub mod add;
-pub mod chosen;
 pub mod data;
 pub mod grid;
 pub mod left;
@@ -33,7 +31,6 @@ use egui::{Align, Key, Layout, Pos2, Response, Ui};
 use glyphcraft_engine::cmd::font_view::FONT_FILTERS;
 use serde_json::{Value, json};
 
-use self::chosen::Chosen;
 use self::data::{Known, Set, Showing, Sort, Wish};
 use self::grid::{Caption, Grid, Hit, How, SIZES, Style};
 use super::kit::{self, Hint};
@@ -185,8 +182,6 @@ pub struct Glyphs {
     pub size: f32,
     pub caption: Caption,
     pub lines: bool,
-    /// The languages the person follows in each font.
-    chosen: Chosen,
     grid: Grid,
     known: Known,
     /// The chosen letters, in the order they were chosen, and the same for asking.
@@ -229,7 +224,6 @@ impl Default for Glyphs {
             size: 80.0,
             caption: Caption::Name,
             lines: false,
-            chosen: Chosen::default(),
             grid: Grid::default(),
             known: Known::default(),
             picked: Vec::new(),
@@ -267,13 +261,12 @@ impl Glyphs {
 
     /// Brings what is known of the font, and the languages shown, in line with it.
     fn learn(&mut self, cx: &mut PlaceCx<'_>) {
-        let file = cx.old_window().session.active().and_then(|d| d.path.as_ref()).map(|p| p.to_string_lossy().into_owned());
-        self.chosen.show(cx.view.doc.id, file);
+        let chosen = cx.languages.now().map(<[String]>::to_vec);
         let shown = match &self.show.set {
             Set::Language(key) => Some(key.as_str()),
             _ => None,
         };
-        self.known.refresh(cx, self.chosen.languages(), shown);
+        self.known.refresh(cx, chosen.as_deref(), shown);
     }
 
     /// Shows `set`; what was searched for goes.
@@ -693,7 +686,7 @@ impl Place for Glyphs {
                 }
                 Set::Language(key) => {
                     if kit::button(ui, words.unfollow.as_str(), false, true).clicked() {
-                        self.set_followed(&key, false);
+                        self.set_followed(&key, false, cx);
                     }
                 }
                 _ => {}
@@ -877,7 +870,7 @@ impl Place for Glyphs {
             Caption::None => "none",
         };
         let width = self.show.sort == Sort::Width;
-        json!({ "size": self.size, "caption": caption, "byWidth": width, "beside": self.show.beside, "lines": self.lines, "languages": self.chosen.save(), "setsInFont": self.sets_in == Shelf::Font })
+        json!({ "size": self.size, "caption": caption, "byWidth": width, "beside": self.show.beside, "lines": self.lines, "setsInFont": self.sets_in == Shelf::Font })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -896,7 +889,6 @@ impl Place for Glyphs {
         self.show.beside = on("beside");
         self.lines = on("lines");
         self.sets_in = if on("setsInFont") { Shelf::Font } else { Shelf::Computer };
-        self.chosen.restore(state.get("languages"));
     }
 
     fn points_itself(&self) -> bool {

@@ -48,7 +48,8 @@ use self::values::{Alone, Held, Pair};
 use self::words::Found;
 use super::kit::{self, Hint, Icon, number};
 use super::shared::line::Side;
-use super::shared::order::{Flow, Kind, Order};
+use super::shared::order::{Flow, Order};
+use super::shared::scripts::beside;
 use super::shared::store::View;
 use super::shared::words::PICKER;
 use super::{Place, PlaceCx, PlaceDef, Press};
@@ -396,12 +397,8 @@ impl Kern {
             // A font with none of the common letters: the letter beside a round one, or beside itself.
             let doc = &cx.view.doc;
             doc.font.glyph(glyph)?;
-            if doc.order.flow(glyph) == Flow::ToLeft {
-                return Some((Arc::clone(glyph), Arc::clone(glyph)));
-            }
-            let upper = doc.order.entry(glyph).is_some_and(|e| e.kind.plain() == Kind::Upper);
-            let other = doc.letter(if upper { 'O' } else { 'o' }).unwrap_or(glyph);
-            Some((Arc::clone(glyph), Arc::clone(other)))
+            let [_, round] = beside(doc, glyph);
+            Some(reading::pair(doc, Arc::clone(glyph), round.unwrap_or_else(|| Arc::clone(glyph))))
         });
         if let Some(pair) = pair {
             // The letter the window holds stays; the pair moves it only once one goes on to the next.

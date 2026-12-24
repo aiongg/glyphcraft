@@ -76,6 +76,7 @@ mod properties;
 pub mod registry;
 pub mod rename;
 mod resolve;
+pub mod rules;
 pub mod snippets;
 pub mod source_map;
 pub mod target;

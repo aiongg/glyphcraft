@@ -115,10 +115,9 @@ fn an_open_font_is_shown_by_letters_of_each_of_its_scripts() {
         ("", ""),
     ] {
         let s = font_of(&some(drawn), &some("xyz"));
-        let data = s.glyph_data_without_document().unwrap();
         let font = s.font().unwrap();
-        let letters: Vec<u32> = super::first_letters(font, &data).iter().map(|g| g.unicodes[0]).collect();
+        let letters: Vec<u32> = super::first_letters(font).iter().map(|g| g.unicodes[0]).collect();
         assert_eq!(letters, some(shown), "{drawn}");
-        assert_eq!(super::Word::of(font, &data).map_or(0, |w| w.letters.len()), letters.len(), "{drawn}");
+        assert_eq!(super::Word::of(font).map_or(0, |w| w.letters.len()), letters.len(), "{drawn}");
     }
 }

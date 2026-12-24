@@ -9,7 +9,7 @@ use crate::places::shared::letters::mark_of;
 use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, sides, started, steps};
 use crate::testing::TestApp;
 
-/// The window in Glyphs, at n. The grid has H, then h, n and o.
+/// The window in Glyphs, at n. The grid has the letters A to Z, then a to z.
 fn glyphs() -> TestApp {
     let mut t = started();
     go(&mut t, json!({"place": "glyphs", "glyph": "n"}));
@@ -58,16 +58,16 @@ fn several_letters_are_marked_in_one_step_and_shown_by_their_mark() {
     let before = steps(&t);
     key(&mut t, "h", json!({}));
     key(&mut t, "ArrowRight", json!({"shift": true}));
-    assert_eq!(chosen(&t), ["h", "n"]);
+    assert_eq!(chosen(&t), ["h", "i"]);
     // The state in the left pane has the same name as the dot in the right one.
     let dot = called(&mut t, "Done").pop().unwrap();
     click(&mut t, &dot);
     let font = t.app.session.font().unwrap();
-    let marks = ["h", "n", "o"].map(|n| mark_of(font.glyph(n).unwrap().info.color.as_ref()));
+    let marks = ["h", "i", "o"].map(|n| mark_of(font.glyph(n).unwrap().info.color.as_ref()));
     assert_eq!((marks, steps(&t)), ([Some(2), Some(2), None], before + 1));
     let row = called(&mut t, "Done").remove(0);
     click(&mut t, &row);
-    assert_eq!((called(&mut t, "o").len(), called(&mut t, "n").is_empty()), (0, false), "only the marked ones show");
+    assert_eq!((called(&mut t, "o").len(), called(&mut t, "i").is_empty()), (0, false), "only the marked ones show");
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn select_all_of_the_menu_chooses_what_the_grid_shows() {
     t.frames(3);
     let mut names = chosen(&t);
     names.sort();
-    assert_eq!(names, ["h", "n", "o"]);
+    assert_eq!(names, ('a'..='z').map(String::from).collect::<Vec<_>>());
 }
 
 #[test]
@@ -100,13 +100,13 @@ fn letters_typed_on_the_page_are_added_and_chosen() {
     let mut t = glyphs();
     key(&mut t, "Insert", json!({}));
     t.frames(3);
-    t.ok("ui.text", json!({"text": "x n"}));
+    t.ok("ui.text", json!({"text": "é n"}));
     t.frames(3);
     let add = called(&mut t, "Add 1").pop().unwrap();
     click(&mut t, &add);
     t.frames(3);
-    assert!(has(&t, "x"), "n was there already");
-    assert_eq!((first(&mut t)["glyph"].clone(), chosen(&t)), (json!("x"), vec!["x".to_string()]));
+    assert!(has(&t, "eacute"), "n was there already");
+    assert_eq!((first(&mut t)["glyph"].clone(), chosen(&t)), (json!("eacute"), vec!["eacute".to_string()]));
 }
 
 #[test]

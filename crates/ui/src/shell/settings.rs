@@ -176,9 +176,14 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     }
     let Some(opened) = st.opened.take() else { return Ok(()) };
     let draft = std::mem::take(&mut st.draft);
-    if let Some(suite) = &mut app.suite {
-        if cancel || draft == AppearanceDraft::default() { suite.preview(None) } else { suite.commit(draft) }
-    }
+    let kept = if cancel || draft == AppearanceDraft::default() {
+        if let Some(suite) = &mut app.suite {
+            suite.preview(None);
+        }
+        Ok(())
+    } else {
+        keep_theme(app, draft)
+    };
     if cancel {
         return put_back(app.session.settings_mut(), &opened);
     }
@@ -187,7 +192,14 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     if new_window != opened.get_bool(design) {
         crate::places::commands::switch(app, new_window.unwrap_or(false));
     }
-    Ok(())
+    kept
+}
+
+/// Keeps the theme `draft` picks: in the choice of the family, and in our settings where it is GlyphCraft's own.
+fn keep_theme(app: &mut GlyphCraftApp, draft: AppearanceDraft) -> Result<(), String> {
+    let Some(suite) = &mut app.suite else { return Ok(()) };
+    suite.commit(draft);
+    suite.ours().store(app.session.settings_mut()).map_err(|e| e.to_string())
 }
 
 /// The value at `key`, one of the names the family's choice has for it.
@@ -220,10 +232,9 @@ fn appearance(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     if st.open {
         let change = std::mem::take(&mut st.draft.change).then(change);
         st.draft = AppearanceDraft { target, same_as_all_apps, change };
-    } else {
-        suite.commit(AppearanceDraft { target, same_as_all_apps, change });
+        return Ok(());
     }
-    Ok(())
+    keep_theme(app, AppearanceDraft { target, same_as_all_apps, change })
 }
 
 /// Gives the preferences and the data in [`PUT_BACK`] the values they have in `opened`.

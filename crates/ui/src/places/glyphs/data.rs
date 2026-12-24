@@ -16,14 +16,15 @@ use super::GlyphsWords;
 use crate::app::sidebar::{path_value, unique_name};
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
+use crate::places::shared::languages::MAX_FOLLOWED;
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::mine::Shelf;
 use crate::places::shared::order::{Kind, Order};
+use crate::places::shared::scripts::is_drawn;
 
 /// Most missing letters one list looks up and shows.
 pub const MAX_WISHES: usize = 500;
-/// Most languages followed in the left pane, and most suggested there until the person chooses.
-pub const MAX_FOLLOWED: usize = 64;
+/// Most languages suggested in the left pane until the person chooses.
 pub const SUGGESTED: usize = 8;
 /// A language the font nearly has lacks at most one letter in this many.
 const NEARLY: usize = 6;
@@ -203,8 +204,7 @@ fn cover(doc: &Doc, set: &LanguageSet, drawn: &HashSet<u32>) -> Cover {
 
 /// The code points of the letters with something in them. A new font has letters, all of them empty.
 pub fn drawn_in(font: &Font) -> HashSet<u32> {
-    let drawn = font.glyphs.iter().filter(|g| g.layers.iter().any(|l| !l.shapes.is_empty()));
-    drawn.flat_map(|g| g.unicodes.iter().copied()).collect()
+    font.glyphs.iter().filter(|g| is_drawn(g)).flat_map(|g| g.unicodes.iter().copied()).collect()
 }
 
 /// What the font has of each of `sets`: the languages it nearly has first, the ones it has last.
@@ -319,6 +319,8 @@ fn look(cx: &mut PlaceCx<'_>, ask: &Value) -> Option<Rc<Wish>> {
 pub struct Known {
     font: Option<Arc<Font>>,
     order: Option<Rc<Order>>,
+    /// The languages there are. The person can add some, so they may change while the font does not.
+    sets: Option<Arc<Vec<LanguageSet>>>,
     /// The code points that are drawn.
     drawn: HashSet<u32>,
     /// The languages shown, by their keys.
@@ -362,6 +364,11 @@ impl Known {
             self.names.clear();
             self.order = Some(Rc::clone(&doc.order));
         }
+        let sets = cx.old_window().session.language_sets().ok();
+        if self.sets.as_ref().map(Arc::as_ptr) != sets.as_ref().map(Arc::as_ptr) {
+            other = true;
+            self.sets = sets.clone();
+        }
         if other {
             self.every = None;
             self.suggested = None;
@@ -379,7 +386,6 @@ impl Known {
             return;
         }
         self.followed = followed;
-        let sets = cx.old_window().session.language_sets().ok();
         let find = |key: &String| sets.iter().flat_map(|l| l.iter()).find(|l| key_of(l) == *key).map(|l| cover(&doc, l, &self.drawn));
         let covers: Vec<Cover> = self.followed.iter().take(MAX_FOLLOWED).filter_map(find).collect();
         let mut seen = HashSet::new();
@@ -465,8 +471,8 @@ impl Known {
             return Rc::clone(every);
         }
         let doc = Rc::clone(&cx.view.doc);
-        let sets = cx.old_window().session.language_sets().unwrap_or_default();
-        let every = Rc::new(covers_of(&doc, &sets, &self.drawn));
+        let sets = self.sets.as_ref().map(|s| s.as_slice()).unwrap_or_default();
+        let every = Rc::new(covers_of(&doc, sets, &self.drawn));
         self.every = Some(Rc::clone(&every));
         every
     }

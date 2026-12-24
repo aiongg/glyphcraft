@@ -44,6 +44,7 @@ use crate::app::{GlyphCraftApp, Msg, Preview};
 use kit::Hint;
 use shared::doc::Facts;
 use shared::ink::Ink;
+use shared::languages::Chosen;
 use shared::store::View;
 
 /// The places, in the order of the bar.
@@ -256,6 +257,8 @@ pub struct PlaceCx<'a> {
     /// The letter and the weight one holds. Change them with [`PlaceCx::hold`] and [`PlaceCx::hold_weight`].
     pub focus: &'a mut Focus,
     pub ink: &'a Ink,
+    /// The languages the person chose for the font.
+    pub languages: &'a mut Chosen,
     /// Whether no other place has the keyboard's attention.
     pub active: bool,
     asks: &'a mut Vec<Ask>,

@@ -10,7 +10,8 @@ use super::values::Pair;
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::{Flow, Kind};
-use crate::places::shared::words::Words;
+use crate::places::shared::scripts::beside;
+use crate::places::shared::words::{Words, made_up};
 
 /// Most words of a list looked at for a line to read.
 const READ: usize = 40;
@@ -48,11 +49,6 @@ fn own(doc: &Doc, pair: &Pair) -> Option<String> {
 fn bases(doc: &Doc, pair: &Pair) -> Option<String> {
     let base = |n: &str| doc.order.entry(n).and_then(|e| char_of(doc, &e.base));
     Some([base(&pair.0)?, base(&pair.1)?].iter().collect())
-}
-
-/// Whether no word of a language holds `text`: it stands between control letters only.
-fn made_up(list: &[String], text: &str) -> bool {
-    list.iter().all(|w| w.replace(text, "").chars().all(|c| "HOno".contains(c)))
 }
 
 impl Found {
@@ -107,7 +103,7 @@ impl Found {
         let doc = &cx.view.doc;
         let char = |n: &str| char_of(doc, n).or_else(|| char_of(doc, reading::plain(n)));
         let text: Option<String> = [char(&pair.1), char(&pair.0)].into_iter().collect();
-        let from = text.map(|text| self.lists.holding(cx, &text)).unwrap_or_default();
+        let from = text.as_deref().map(|text| self.lists.holding(cx, text)).unwrap_or_default();
         if let Some(kept) = &self.kept
             && kept.pair == *pair
             && Rc::ptr_eq(&kept.from, &from)
@@ -115,8 +111,9 @@ impl Found {
             return Rc::clone(&kept.words);
         }
         let mut words = Vec::new();
-        // What no list holds comes between Latin letters.
-        for word in from.iter().filter(|w| !w.chars().any(|c| c.is_ascii_alphabetic())) {
+        // What no list holds comes between plain letters: that is no word.
+        let real = text.as_deref().is_some_and(|text| !made_up(&from, text));
+        for word in from.iter().filter(|_| real) {
             let Reading { letters, .. } = Reading::of(&cx.view, word);
             let at = letters.iter().zip(letters.iter().skip(1)).position(|(a, b)| (a, b) == (&pair.0, &pair.1));
             if let Some(at) = at {
@@ -139,25 +136,19 @@ impl Found {
     }
 }
 
-/// The letters around a pair that let one judge it: capitals stand between H and O, lowercase between n and o, figures
-/// between 0 and 1. A sign takes the ones of the letter beside it. Outer letters first on both sides. Letters read from
-/// right to left have their own, and nothing stands around a pair no font kerns.
+/// The letters around a pair that let one judge it: a straight and a round one of the script and case of each letter,
+/// figures between 0 and 1. A sign takes the ones of the letter beside it. Outer letters first on both sides. Letters read from
+/// right to left take the forms that join, and nothing stands around a pair no font kerns.
 pub fn around(doc: &Doc, pair: &Pair) -> (Beside, Beside) {
     match doc.order.reads(&pair.0, &pair.1) {
         Some(reads) if reads.direction == Direction::Rtl => return reading::around(doc, &reads),
         Some(_) => {}
         None => return ([None, None], [None, None]),
     }
-    let kind = |n: &str| doc.order.entry(n).map(|e| e.kind.plain());
-    let of = |own: Option<Kind>, other: Option<Kind>| {
-        let letter = |k: &Option<Kind>| matches!(k, Some(Kind::Upper | Kind::Lower | Kind::Figure));
-        let by = match [own, other].into_iter().find(letter).flatten() {
-            Some(Kind::Upper) => ['H', 'O'],
-            Some(Kind::Figure) => ['0', '1'],
-            _ => ['n', 'o'],
-        };
-        by.map(|c| doc.letter(c).cloned())
+    let letter = |n: &&Arc<str>| {
+        let kind = doc.order.entry(n).map(|e| e.kind.plain());
+        matches!(kind, Some(Kind::Upper | Kind::Lower | Kind::Letter | Kind::Figure))
     };
-    let (left, right) = (kind(&pair.0), kind(&pair.1));
-    (of(left, right), of(right, left))
+    let of = |own: &Arc<str>, other: &Arc<str>| beside(doc, [own, other].into_iter().find(letter).unwrap_or(own));
+    (of(&pair.0, &pair.1), of(&pair.1, &pair.0))
 }
