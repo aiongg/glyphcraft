@@ -100,7 +100,8 @@ the pages; a mark stands at a page with something open.
 - **One row of weights.** Change the weight with `cx.hold_weight`. The strip at the bottom (`frame/weights_row.rs`, its
   axes in `frame/scales.rs`) shows every axis the font has drawings along in the same way: a head with name, number and
   reset, the held letter at every stop, a track. As many axes as fit stand open, the rest with head and track only; a press
-  on a head opens its axis and closes the one unused longest. The stops of the row's own axis are the weights in
+  on a head opens its axis and closes the one unused longest. Animate Axes leads the axis used last to both ends and back,
+  and every text and place that follows the held weight goes along. The stops of the row's own axis are the weights in
   `doc.weights`; those of a further axis are the places where something is drawn. A further axis moves the row for the
   whole window: `doc.weights`, `doc.start` and every text go along, and the held weight stays as heavy. Don't make such a
   control in a place. A place on the axes that is no weight of the row is held with `cx.hold_at(location)`, a drawing with
