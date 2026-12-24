@@ -345,6 +345,7 @@ fn the_text_of_an_included_file_is_changed_seen_at_work_and_written_when_the_ans
     let (mut t, folder) = including("changed", was);
     let file = folder.join("caps.fea");
     let on_disk = || std::fs::read_to_string(&file).unwrap();
+    t.app.view.typed_files.edits = true;
     set(&mut t, TEXT, "noh");
     press(&mut t, "Small Capitals smcp, from a file");
     press(&mut t, "Show that code");
@@ -369,8 +370,10 @@ fn the_text_of_an_included_file_is_changed_seen_at_work_and_written_when_the_ans
     let _ = std::fs::remove_dir_all(&folder);
 }
 
-/// Types `words` into the text of `caps.fea` and stays in the field, so only the window has them.
+/// Types `words` into the text of `caps.fea` and stays in the field, so only the window has them. The window takes typing
+/// in files from then on (`included::EDITS_FILES`).
 fn type_in_file(t: &mut TestApp, words: &str) {
+    t.app.view.typed_files.edits = true;
     press(t, "Small Capitals smcp, from a file");
     press(t, "Show that code");
     let field = element(t, "Feature Code");
@@ -380,6 +383,40 @@ fn type_in_file(t: &mut TestApp, words: &str) {
     t.frames(4);
     assert!(!t.app.view.typed_files.is_empty());
     assert!(t.app.session.documents().iter().all(|doc| !doc.modified()), "the document has no word of it yet");
+}
+
+/// What the code field shows.
+fn in_field(t: &mut TestApp) -> String {
+    let field = element(t, "Feature Code");
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let shown = all["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(field));
+    shown.unwrap()["value"].as_str().unwrap_or_default().to_string()
+}
+
+/// `included::EDITS_FILES` is off: one reads a file here and changes it in another program.
+#[test]
+fn an_included_file_takes_no_typing_and_shows_what_another_program_wrote() {
+    let was = "# By hand\nfeature smcp { sub n by n.sc; } smcp;\n";
+    let (mut t, folder) = including("read-only", was);
+    press(&mut t, "Small Capitals smcp, from a file");
+    press(&mut t, "Show that code");
+    let field = element(&mut t, "Feature Code");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(4);
+    t.ok("ui.text", json!({"text": "# typed"}));
+    t.frame_with(vec![egui::Event::Paste("# pasted".into())]);
+    t.frames(4);
+    assert_eq!(in_field(&mut t), was);
+    assert!(t.app.view.typed_files.is_empty() && !t.app.session.active().unwrap().modified());
+    assert_eq!(std::fs::read_to_string(folder.join("caps.fea")).unwrap(), was);
+
+    let now = "# From elsewhere\nfeature smcp { sub n by n.sc; } smcp;\n";
+    std::fs::write(folder.join("caps.fea"), now).unwrap();
+    t.frame_with(vec![egui::Event::WindowFocused(false)]);
+    t.frame_with(vec![egui::Event::WindowFocused(true)]);
+    t.frames(4);
+    assert_eq!(in_field(&mut t), now);
+    let _ = std::fs::remove_dir_all(&folder);
 }
 
 /// Cmd+S while one types: the question comes, and Write writes what stands in the field.
@@ -502,7 +539,7 @@ fn type_in_code(t: &mut TestApp, words: &str) {
     t.frames(4);
     t.ok("ui.text", json!({"text": words}));
     t.frames(4);
-    assert!(t.app.view.font_info.features.draft.is_some());
+    assert!(!t.app.view.font_info.features.drafts.is_empty());
     assert!(!code(t).contains(words), "the font has no word of it yet");
 }
 
@@ -513,19 +550,34 @@ fn saved_as(name: &str) -> PathBuf {
     path
 }
 
-/// Also over code that came from elsewhere while one typed, which undo brings back.
+/// Changes the code of the feature `tag` as a script does while one types.
+fn from_elsewhere(t: &mut TestApp, tag: &str, code: &str) {
+    t.app.session.execute("font.features.setCode", &json!({"kind": "feature", "name": tag, "code": code})).unwrap();
+    t.frames(4);
+}
+
+/// Over code that came from elsewhere while one typed it asks; Use Mine puts the typed code there, and undo brings the
+/// other back.
 #[test]
 fn a_save_while_one_types_in_an_entry_has_what_is_typed() {
     let mut t = feature("ss01", "sub n by o;");
     type_in_code(&mut t, "# typed");
-    t.app.session.execute("font.features.setCode", &json!({"kind": "feature", "name": "ss01", "code": "sub h by o;"})).unwrap();
+    from_elsewhere(&mut t, "ss01", "sub h by o;");
     let path = saved_as("typed-entry");
+    fire(&mut t, "file.saveAs", json!({"path": path}));
+    let asked = question(&t);
+    assert_eq!((&asked["kind"], &asked["texts"][0]["name"]), (&json!("typed"), &json!("ss01")), "{asked}");
+    answer(&mut t, "cancel");
+    assert!(!path.exists());
+    assert_eq!((code(&t), in_field(&mut t)), ("sub h by o;".to_string(), "sub n by o;# typed".to_string()));
+    press(&mut t, "Use Mine");
+    assert_eq!(code(&t), "sub n by o;# typed");
+    assert!(t.app.view.font_info.features.drafts.is_empty());
     fire(&mut t, "file.saveAs", json!({"path": path}));
     assert_eq!(question(&t)["open"], false);
     let mut saved = Session::new();
     saved.execute("file.open", &json!({"path": path})).unwrap();
     assert!(saved.font().unwrap().features.features[0].code.contains("# typed"));
-    assert!(t.app.view.font_info.features.draft.is_none());
     run(&mut t, "edit.undo", json!({}));
     assert_eq!(code(&t), "sub h by o;");
     let _ = std::fs::remove_file(&path);
@@ -543,7 +595,7 @@ fn what_is_typed_in_an_entry_goes_to_its_own_document_and_not_to_the_same_entry_
     let codes: Vec<String> = t.app.session.documents().iter().map(|doc| doc.font.features.features[0].code.to_string()).collect();
     assert!(codes[0].contains("# typed"), "{codes:?}");
     assert_eq!(codes[1], "sub h by o;");
-    assert!(t.app.view.font_info.features.draft.is_none());
+    assert!(t.app.view.font_info.features.drafts.is_empty());
 }
 
 #[test]
@@ -560,9 +612,381 @@ fn what_is_typed_in_an_entry_that_went_away_is_asked_about_before_a_save() {
         answer(&mut t, go_on);
     }
     assert!(path.exists());
-    let features = &t.app.view.font_info.features;
-    assert!(features.draft.is_none() && features.left.is_empty());
+    assert!(t.app.view.font_info.features.drafts.is_empty());
     let _ = std::fs::remove_file(&path);
+}
+
+/// The codes the window holds, each with the place of its entry and whether the font refused it.
+fn held(t: &TestApp) -> Vec<(String, usize, bool)> {
+    t.app.view.font_info.features.drafts.iter().map(|d| (d.code.clone(), d.key.index, d.refused.is_some())).collect()
+}
+
+#[test]
+fn a_text_whose_entry_went_away_is_listed_until_it_is_discarded() {
+    let mut t = feature("ss01", "sub n by o;");
+    run(&mut t, "font.features.addFeature", json!({"tag": "calt", "code": "sub n by o;"}));
+    press(&mut t, "Stylistic Set 1 ss01");
+    type_in_code(&mut t, "# typed");
+    t.app.session.execute("font.features.remove", &json!({"entries": [{"kind": "feature", "name": "ss01"}]})).unwrap();
+    t.frames(4);
+    assert_eq!(held(&t), [("sub n by o;# typed".to_string(), 0, true)]);
+    assert_eq!((code(&t).as_str(), count(&mut t, "Discard"), count(&mut t, "Use Mine")), ("sub n by o;", 1, 0));
+    press(&mut t, "Discard");
+    assert_eq!((held(&t).len(), count(&mut t, "Discard")), (0, 0));
+}
+
+#[test]
+fn a_refused_text_follows_its_entry_to_another_place() {
+    let mut t = feature("ss01", "sub n by o;");
+    run(&mut t, "font.features.addFeature", json!({"tag": "calt", "code": "sub o by n;"}));
+    press(&mut t, "Stylistic Set 1 ss01");
+    type_in_code(&mut t, "# typed");
+    from_elsewhere(&mut t, "ss01", "sub h by o;");
+    let line = exact(&mut t, TEXT);
+    t.ok("ui.click", json!({"element": line}));
+    t.frames(4);
+    run(&mut t, "font.features.reorder", json!({"kind": "feature", "order": [1, 0]}));
+    t.frames(4);
+    assert_eq!(held(&t), [("sub n by o;# typed".to_string(), 1, true)]);
+    press(&mut t, "Stylistic Set 1 ss01");
+    assert_eq!(in_field(&mut t), "sub n by o;# typed");
+    press(&mut t, "Use Mine");
+    let codes: Vec<String> = t.app.session.font().unwrap().features.features.iter().map(|f| f.code.clone()).collect();
+    assert_eq!((codes, held(&t).len()), (vec!["sub o by n;".to_string(), "sub n by o;# typed".to_string()], 0));
+}
+
+/// Escape goes back to what the typing began from: the font's code, or the text that was refused.
+#[test]
+fn escape_takes_back_what_was_typed_since_and_no_refused_text() {
+    let mut t = feature("ss01", "sub n by o;");
+    type_in_code(&mut t, "# typed");
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    assert_eq!((held(&t).len(), in_field(&mut t)), (0, "sub n by o;".to_string()));
+
+    let field = element(&mut t, "Feature Code");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(4);
+    t.ok("ui.text", json!({"text": "# first;"}));
+    t.frames(4);
+    from_elsewhere(&mut t, "ss01", "sub h by o;");
+    let line = exact(&mut t, TEXT);
+    t.ok("ui.click", json!({"element": line}));
+    t.frames(4);
+    let refused = [("sub n by o;# first;".to_string(), 0, true)];
+    assert_eq!(held(&t), refused);
+    let field = element(&mut t, "Feature Code");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(4);
+    t.ok("ui.text", json!({"text": "# second;"}));
+    t.frames(4);
+    assert!(held(&t)[0].0.contains("# second;"));
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    assert_eq!((held(&t).len(), held(&t)[0].0.clone(), in_field(&mut t)), (1, refused[0].0.clone(), refused[0].0.clone()));
+    assert_eq!(code(&t), "sub h by o;");
+}
+
+/// What can happen after one typed in an entry.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Step {
+    Type,
+    /// Another code comes into the entry, as from a script.
+    Elsewhere,
+    Undo,
+    /// Another code comes, and a save finds the typed text refused.
+    Refused,
+    Blur,
+    Save,
+    Close,
+    Quit,
+    OtherDocument,
+    OtherEntry,
+    /// The app writes the entry, and it is by hand again.
+    Automatic,
+    ByHand,
+}
+
+/// Those the table runs through; an entry whose code no rule writes can't be automatic.
+const STEPS: [Step; 10] =
+    [Step::Type, Step::Elsewhere, Step::Undo, Step::Refused, Step::Blur, Step::Save, Step::Close, Step::Quit, Step::OtherDocument, Step::OtherEntry];
+
+/// Two documents of one name with the same entries, and what was typed in the entry `tag` of the first.
+struct Bench {
+    t: TestApp,
+    first: u64,
+    second: u64,
+    tag: &'static str,
+    /// The words typed, and whether the document has had each: from then on its undo and other commands may take it out.
+    typed: Vec<(String, bool)>,
+    /// The code that came from elsewhere last, which nothing writes over.
+    stored: Option<String>,
+    count: usize,
+    folder: PathBuf,
+}
+
+impl Bench {
+    fn new(tag: &'static str) -> Bench {
+        static LAST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let number = LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let folder = std::env::temp_dir().join(format!("glyphcraft-typed-{}-{number}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut s = font();
+        add_letter(&mut s, "n.sc", None);
+        for tag in ["ss01", "smcp", "calt"] {
+            s.execute("font.features.addFeature", &json!({"tag": tag, "code": "sub n by o;"})).unwrap();
+        }
+        let of = s.font().unwrap().clone();
+        let mut t = started();
+        t.app.session = Session::new();
+        for _ in 0..2 {
+            // Without steps to undo.
+            t.app.session.add_document(of.clone(), None).unwrap();
+        }
+        let ids: Vec<u64> = t.app.session.documents().iter().map(|doc| doc.id).collect();
+        let mut bench = Bench { t, first: ids[0], second: ids[1], tag, typed: Vec::new(), stored: None, count: 0, folder };
+        bench.activate(bench.first);
+        bench
+    }
+
+    fn active(&self) -> u64 {
+        self.t.app.session.active().unwrap().id
+    }
+
+    fn activate(&mut self, document: u64) {
+        let index = self.t.app.session.documents().iter().position(|doc| doc.id == document).unwrap();
+        run(&mut self.t, "document.activate", json!({"index": index}));
+        self.t.frames(2);
+        go(&mut self.t, json!({"place": "features"}));
+    }
+
+    /// Whether the code of the entry one types in shows.
+    fn shows(&mut self) -> bool {
+        let chosen = self.t.app.view.font_info.features.selected.last().is_some_and(|key| key.name == self.tag);
+        chosen && self.active() == self.first && count(&mut self.t, "Feature Code") == 1
+    }
+
+    fn show(&mut self) {
+        if self.active() != self.first {
+            self.activate(self.first);
+        }
+        if !self.shows() {
+            press(&mut self.t, if self.tag == "smcp" { "Small Capitals smcp" } else { "Stylistic Set 1 ss01" });
+        }
+        if !self.shows() {
+            let button = exact(&mut self.t, "Code");
+            self.t.ok("ui.click", json!({"element": button}));
+            self.t.frames(3);
+        }
+    }
+
+    /// Runs a command on the entry, as a script does. `setCode` finds its document also when the other one shows.
+    fn script(&mut self, command: &str, name: &str, value: Value) {
+        let mut params = json!({"kind": "feature", "name": self.tag});
+        if command == "font.features.setCode" {
+            params["document"] = json!(self.first);
+        }
+        params[name] = value;
+        self.t.app.session.execute(command, &params).unwrap();
+    }
+
+    /// Looks at the question that came, if one did, and does nothing.
+    fn cancel(&mut self) {
+        self.t.frames(2);
+        if question(&self.t)["open"] == true {
+            answer(&mut self.t, "cancel");
+        }
+        if self.t.app.closing.is_open() {
+            let cancel = CommandRef::with_params("window.closePrompt", json!({"answer": "cancel"}));
+            self.t.app.run_now(Msg::Shell(cancel), false).unwrap();
+        }
+    }
+
+    fn step(&mut self, step: Step) {
+        self.count += 1;
+        match step {
+            Step::Type => {
+                self.show();
+                let field = element(&mut self.t, "Feature Code");
+                self.t.ok("ui.click", json!({"element": field}));
+                self.t.frames(3);
+                let word = format!("# typed {};", self.count);
+                self.t.ok("ui.text", json!({"text": word}));
+                self.typed.push((word, false));
+            }
+            Step::Elsewhere => {
+                let code = format!("sub h by o; # elsewhere {};", self.count);
+                self.script("font.features.setCode", "code", json!(code));
+                self.stored = Some(code);
+            }
+            Step::Undo => {
+                // It may have nothing to undo.
+                let _ = self.t.app.session.execute("edit.undo", &json!({}));
+                self.stored = None;
+            }
+            Step::Refused => {
+                self.step(Step::Elsewhere);
+                self.t.frames(3);
+                self.step(Step::Save);
+            }
+            Step::Blur => {
+                let line = exact(&mut self.t, TEXT);
+                self.t.ok("ui.click", json!({"element": line}));
+            }
+            Step::Save => {
+                let path = self.folder.join(format!("{}.glyphcraft", self.active()));
+                fire(&mut self.t, "file.saveAs", json!({"path": path}));
+                self.cancel();
+            }
+            Step::Close => {
+                crate::app::close::fired(&mut self.t.app, &CommandRef::with_params("file.close", json!({})));
+                self.cancel();
+            }
+            Step::Quit => {
+                let _ = crate::app::close::close_requested(&mut self.t.app);
+                self.cancel();
+            }
+            Step::OtherDocument => self.activate(self.second),
+            Step::OtherEntry => press(&mut self.t, "Contextual Alternates calt"),
+            Step::Automatic | Step::ByHand => {
+                self.script("font.features.setAutomatic", "automatic", json!(step == Step::Automatic));
+                self.stored = None;
+            }
+        }
+        self.t.frames(4);
+    }
+
+    /// The rule of `app/typed.rs`: a typed text is in its field, in the list or in its own document, and nowhere else.
+    fn check(&mut self, after: &[Step]) {
+        for doc in self.t.app.session.documents() {
+            for entry in &doc.font.features.features {
+                let own = doc.id == self.first && entry.name == self.tag;
+                for (word, had) in self.typed.iter_mut().filter(|(word, _)| entry.code.contains(word.as_str())) {
+                    assert!(own, "{word} is in {} of document {} after {after:?}", entry.name, doc.id);
+                    *had = true;
+                }
+                if let Some(code) = self.stored.as_ref().filter(|_| own) {
+                    assert!(entry.code.contains(code), "`{code}` was written over with `{}` after {after:?}", entry.code);
+                }
+            }
+        }
+        let drafts = self.t.app.view.font_info.features.drafts.clone();
+        assert!(drafts.len() <= 1, "{drafts:?} after {after:?}");
+        assert!(drafts.iter().all(|d| d.document == self.first && d.key.name == self.tag), "{drafts:?} after {after:?}");
+        for (word, had) in &self.typed {
+            assert!(*had || drafts.iter().any(|d| d.code.contains(word.as_str())), "{word} is lost after {after:?}");
+        }
+        let Some(draft) = drafts.first() else { return };
+        if self.shows() {
+            assert_eq!(in_field(&mut self.t), draft.code, "after {after:?}");
+        } else {
+            assert!(draft.refused.is_some(), "no field has {draft:?} after {after:?}");
+        }
+        if draft.refused.is_some() && self.active() == self.first {
+            assert_eq!(count(&mut self.t, "Discard"), 1, "{draft:?} after {after:?}");
+        }
+    }
+
+    /// Types in the entry `tag` and goes through `steps`.
+    fn through(tag: &'static str, steps: &[Step]) {
+        let mut bench = Bench::new(tag);
+        bench.step(Step::Type);
+        assert!(!bench.t.app.view.font_info.features.drafts.is_empty(), "the window alone has the text");
+        bench.check(&[]);
+        for (at, step) in steps.iter().enumerate() {
+            bench.step(*step);
+            bench.check(&steps[..=at]);
+        }
+        let _ = std::fs::remove_dir_all(&bench.folder);
+    }
+}
+
+/// Every sequence of `length` steps after `first`.
+fn sequences(first: Step, length: usize) -> Vec<Vec<Step>> {
+    let mut all = vec![vec![first]];
+    for _ in 0..length {
+        all = all.iter().flat_map(|done: &Vec<Step>| STEPS.map(|step| [done.as_slice(), &[step]].concat())).collect();
+    }
+    all
+}
+
+/// What is typed in an entry is never lost, whatever happens after it: a test for each first step, so that they run beside
+/// each other. Each sequence is checked after every step, so the shorter ones are among them.
+macro_rules! never_lost_after {
+    ($($name:ident: $first:ident,)+) => {$(
+        mod $name {
+            use super::{Bench, Step, sequences};
+
+            #[test]
+            fn and_one_more_step_no_typed_text_is_lost() {
+                sequences(Step::$first, 1).iter().for_each(|steps| Bench::through("ss01", steps));
+            }
+
+            #[test]
+            #[ignore = "a hundred windows: run it when the rule in app/typed.rs or the code field changes"]
+            fn and_two_more_steps_no_typed_text_is_lost() {
+                sequences(Step::$first, 2).iter().for_each(|steps| Bench::through("ss01", steps));
+            }
+        }
+    )+};
+}
+
+never_lost_after! {
+    after_more_typing: Type,
+    after_a_change_from_elsewhere: Elsewhere,
+    after_undo: Undo,
+    after_a_refusal: Refused,
+    after_leaving_the_field: Blur,
+    after_save: Save,
+    after_close: Close,
+    after_quit: Quit,
+    after_another_document: OtherDocument,
+    after_another_entry: OtherEntry,
+}
+
+/// The sequences of three that a review found a text lost in, or that lean on one text being refused twice.
+#[test]
+fn what_is_typed_in_an_entry_is_never_lost_in_the_sequences_that_lost_it() {
+    use Step::{Blur, Close, Elsewhere, OtherDocument, OtherEntry, Quit, Refused, Save, Type, Undo};
+    for steps in [
+        [Elsewhere, Blur, Type],
+        [Elsewhere, Undo, Blur],
+        [Elsewhere, OtherDocument, Type],
+        [Refused, Type, Blur],
+        [Refused, Type, Save],
+        [Refused, OtherEntry, Type],
+        [Refused, OtherDocument, Quit],
+        [Refused, Undo, Save],
+        [Refused, Refused, Close],
+        [Save, Undo, Type],
+    ] {
+        Bench::through("ss01", &steps);
+    }
+}
+
+#[test]
+fn what_is_typed_in_an_entry_is_never_lost_when_the_app_writes_it_and_stops() {
+    use Step::{Automatic, Blur, ByHand, OtherEntry, Save, Type};
+    for steps in [[Automatic, ByHand, Blur], [Automatic, Blur, ByHand], [Automatic, Save, Type], [Automatic, OtherEntry, ByHand]] {
+        Bench::through("smcp", &steps);
+    }
+}
+
+/// A text that is refused in one entry stays when another one is refused in the next.
+#[test]
+fn each_entry_keeps_its_own_refused_text() {
+    let mut bench = Bench::new("ss01");
+    for tag in ["ss01", "smcp"] {
+        bench.tag = tag;
+        bench.step(Step::Type);
+        bench.step(Step::Refused);
+    }
+    let held = held(&bench.t);
+    assert_eq!(held.len(), 2, "{held:?}");
+    for ((code, _, refused), (word, _)) in held.iter().zip(&bench.typed) {
+        assert!(*refused && code.contains(word.as_str()), "{held:?}");
+    }
+    let _ = std::fs::remove_dir_all(&bench.folder);
 }
 
 /// Save in the close question, then Font Only: the font is saved, and the message says what still keeps it open.

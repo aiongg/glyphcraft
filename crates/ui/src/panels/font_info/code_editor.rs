@@ -3,7 +3,7 @@
 //!
 //! | Control | Posts |
 //! |---|---|
-//! | the code | `ViewMsg::FeatureLeft` when the field loses the keyboard and the text changed, which runs `font.features.setCode`; read-only for an automatic entry |
+//! | the code | `ViewMsg::FeatureLeft` when the field loses the keyboard and the text changed, which runs `font.features.setCode`; read-only for an automatic entry, and for an included file ([`ReadOnly`]) |
 //! | Discard, Use Mine | over a text the font did not take: throws it away, or puts it over the code that came meanwhile |
 //! | a gutter icon | opens the details of the line's diagnostics (`fontInfo.featureErrorDetails`) |
 //! | a Fix button in the details | `font.features.applyFix {error, fix}` |
@@ -77,6 +77,7 @@ craft::ui::words! {
         code: "glyphcraftFeatureCode.code" = "Feature Code";
         automatic_hint: "glyphcraftFeatureCode.automaticHint" = "Generated automatically: turn off Generate Feature Automatically to edit the code";
         locked_hint: "glyphcraftFeatureCode.lockedHint" = "Can't be changed here";
+        files_hint: "glyphcraftFeatureCode.filesHint" = "Change this file in the program you use for it; GlyphCraft reads it again.";
         line: "glyphcraftFeatureCode.line" = "Line";
         fix: "glyphcraftFeatureCode.fix" = "Fix";
         fix_tip: "glyphcraftFeatureCode.fixTip" = "Make the suggested correction";
@@ -105,8 +106,25 @@ pub struct Room {
     pub under: f32,
     /// Bytes of the stored code that are marked; a new mark is scrolled to. It leaves the caret and the keyboard alone.
     pub mark: Option<(usize, usize)>,
-    /// The code stands in a file that can't be changed here: the tooltip of code that is only read says that.
-    pub locked: bool,
+    /// Why code that is only read is.
+    pub because: ReadOnly,
+}
+
+/// Why code can't be changed here. Its tooltip says it. The text of a file can be selected and copied all the same.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ReadOnly {
+    /// The app writes the entry.
+    #[default]
+    Automatic,
+    /// It stands in a file that can't be changed.
+    Locked,
+    /// It stands in a file, and the window does not change those.
+    Files,
+}
+
+/// Where one changes an included file.
+pub fn files_hint(ui: &Ui) -> String {
+    Env::of(ui).words::<CodeEditorWords>().files_hint.as_str().to_string()
 }
 
 /// What the code editor reports.
@@ -270,7 +288,7 @@ fn says(ctx: &egui::Context, field: egui::Id, entry: &EntryPane, text: Option<St
 }
 
 /// The code field in its box, `height` points tall, with its gutter.
-fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32, Room { mark, locked, .. }: Room) -> CodeOut {
+fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32, Room { mark, because, .. }: Room) -> CodeOut {
     let words = Env::of(ui).words::<CodeEditorWords>();
     let key = &entry.key;
     let mut sent = Vec::new();
@@ -286,12 +304,15 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
         pending
     });
     let read_only = entry.read_only();
+    // The mark is a place in the stored code, which a held text need not come from.
+    let mark = mark.filter(|_| entry.base.is_none());
     let field = TextField::new(words.code.clone(), Bind::given(entry.bound().to_string()))
         .mono()
         .lines(lines)
         .sizing(Sizing::FillWidth)
         .limit(None)
-        .enabled(!read_only)
+        .enabled(!read_only || because != ReadOnly::Automatic)
+        .read_only(read_only && because != ReadOnly::Automatic)
         .id_salt(("glyphcraftFeatureCode", key.kind.name(), key.index, key.name.as_str()))
         .edit_target((entry.document, entry.thrown));
     let completer =
@@ -301,7 +322,11 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
         let range = c.items.first().map_or(c.position..c.position, |i| i.start..i.end);
         completer.answer(CompletionQuery { text: c.code.clone(), caret: c.position }, CompletionAnswer { range, items });
     }
-    let hint = if locked { &words.locked_hint } else { &words.automatic_hint };
+    let hint = match because {
+        ReadOnly::Automatic => &words.automatic_hint,
+        ReadOnly::Locked => &words.locked_hint,
+        ReadOnly::Files => &words.files_hint,
+    };
     let field = if read_only { field.tooltip(hint.clone()) } else { field.complete(completer.clone()).complete_on_enter() };
     let field = match &pending {
         Some(p) if !read_only => field.replace_selection(p.insert.clone()),
@@ -365,7 +390,6 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
         if let Some(c) = caret {
             runs.extend(bracket_pair(text, c).into_iter().map(|at| Highlight::underline(at..at.saturating_add(1), accent)));
         }
-        // The mark is a place in the stored code.
         if let Some((start, end)) = mark.filter(|_| text == entry.code) {
             runs.push(Highlight::background(start..end, fill));
         }

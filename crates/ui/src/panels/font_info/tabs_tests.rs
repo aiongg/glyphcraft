@@ -82,7 +82,7 @@ fn features_model() -> FontInfoModel {
 
 /// What the code field of the shown entry reports once `code` is typed over its stored code `was`.
 fn typed_over(was: &str, code: &str) -> FeatureDraft {
-    FeatureDraft { document: 0, key: key(EntryKind::Feature, "ss01", 1), code: code.into(), was: was.into() }
+    FeatureDraft { document: 0, key: key(EntryKind::Feature, "ss01", 1), code: code.into(), was: was.into(), ..FeatureDraft::default() }
 }
 
 /// The sidebar's plus buttons, the buttons under it and a click on an entry post their commands; the class plus picks
@@ -146,7 +146,7 @@ fn a_typed_statement_is_underlined_from_its_check_without_a_commit() {
     let code = fixture.by_label("Feature Code").expect("the code field");
     fixture.click(&code).key(Key::A, Modifiers::COMMAND).type_text(typed).settle();
     let draft = typed_over("sub a by b;", typed);
-    assert!(posted.borrow().contains(&Msg::View(ViewMsg::FeatureDraft(Some(draft)))), "{:?}", posted.borrow());
+    assert!(posted.borrow().contains(&Msg::View(ViewMsg::FeatureDraft(draft))), "{:?}", posted.borrow());
     assert!(!posted.borrow().iter().any(|m| m.command_id() == Some("font.features.setCode")), "typing commits nothing");
     let galley = fixture
         .frame_shapes()
@@ -183,8 +183,9 @@ fn a_draft_is_checked_after_the_pause_and_stored_code_compiles_in_the_background
         key: key(EntryKind::Feature, "liga", 0),
         code: "sub a by b;\nsub c by qq;".into(),
         was: "sub a by b;".into(),
+        ..FeatureDraft::default()
     };
-    app.sent.push(Msg::View(ViewMsg::FeatureDraft(Some(draft.clone()))));
+    app.sent.push(Msg::View(ViewMsg::FeatureDraft(draft.clone())));
     app.drain();
     assert!(step(&mut app, 10.0).is_some(), "the check waits for the pause");
     assert!(app.view.font_info.features.checked.is_none());
@@ -348,7 +349,7 @@ fn a_snippet_replaces_the_selected_code() {
     );
 }
 
-/// Typed code is committed with `font.features.setCode` when the field loses the keyboard; the automatic box, a Fix
+/// Typed code goes into the font when the field loses the keyboard; the automatic box, a Fix
 /// button and a stylistic set name post their commands.
 #[test]
 fn features_entry_pane_posts_code_fixes_and_names() {
@@ -372,9 +373,7 @@ fn features_entry_pane_posts_code_fixes_and_names() {
         p
     };
     let got = posted.borrow().clone();
-    let mut code = with("code", json!("sub b by c;"));
-    code["document"] = json!(0);
-    assert!(got.contains(&Msg::run("font.features.setCode", code)), "{got:?}");
+    assert!(got.contains(&Msg::View(ViewMsg::FeatureLeft(typed_over("sub a by b;", "sub b by c;")))), "{got:?}");
     assert!(got.contains(&Msg::run("font.features.setAutomatic", with("automatic", json!(true)))), "{got:?}");
     assert!(got.contains(&Msg::run("font.features.applyFix", json!({ "error": 7, "fix": 0 }))), "{got:?}");
     assert!(got.contains(&Msg::run("font.features.removeLabel", json!({ "tag": "ss01", "index": 1, "language": "dflt" }))), "{got:?}");
@@ -1043,7 +1042,7 @@ fn cmd_slash_in_the_code_field_comments_the_lines() {
     fixture.click(&code).key(Key::A, Modifiers::COMMAND).settle();
     fixture.key(Key::Slash, Modifiers::COMMAND).settle();
     let draft = typed_over("sub a by b;\nsub c by d;", "# sub a by b;\n# sub c by d;");
-    assert!(posted.borrow().contains(&Msg::View(ViewMsg::FeatureDraft(Some(draft)))), "{:?}", posted.borrow());
+    assert!(posted.borrow().contains(&Msg::View(ViewMsg::FeatureDraft(draft))), "{:?}", posted.borrow());
     assert!(!posted.borrow().iter().any(|m| m.command_id() == Some("font.features.setCode")), "the key commits nothing");
 }
 
@@ -1057,7 +1056,7 @@ fn arrows_move_the_caret_in_the_code_field() {
     fixture.key(Key::ArrowLeft, Modifiers::NONE).key(Key::ArrowDown, Modifiers::NONE).key(Key::ArrowRight, Modifiers::NONE).settle();
     fixture.key(Key::ArrowRight, Modifiers::SHIFT).type_text("Z").settle();
     let draft = typed_over("sub a by b;\nsub c by d;", "sub a by b;\nsZb c by d;");
-    assert!(posted.borrow().contains(&Msg::View(ViewMsg::FeatureDraft(Some(draft)))), "{:?}", posted.borrow());
+    assert!(posted.borrow().contains(&Msg::View(ViewMsg::FeatureDraft(draft))), "{:?}", posted.borrow());
 }
 
 /// Next selects the matches in turn and wraps past the last; Replace then replaces the selected one, the first.

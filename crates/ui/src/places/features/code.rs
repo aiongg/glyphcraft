@@ -3,7 +3,7 @@
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Layout, Pos2, Rect, Ui, pos2, vec2};
+use egui::{Align2, Layout, Pos2, Rect, ScrollArea, Ui, pos2, vec2};
 use glyphcraft_model::Features;
 use serde_json::{Value, json};
 
@@ -14,7 +14,7 @@ use super::rules::paragraph;
 use super::words::RuleWords;
 use super::{FeaturesPlace, FeaturesWords, SIDE, fill};
 use crate::app::models::font_features::{DiagnosticModel, EntryPane, FeaturesModel};
-use crate::panels::font_info::code_editor::{self, Room};
+use crate::panels::font_info::code_editor::{self, ReadOnly, Room};
 use crate::places::PlaceCx;
 use crate::places::glyphs::data::STANDARD;
 use crate::places::kit::{self, lay_line, say};
@@ -65,6 +65,7 @@ impl FeaturesPlace {
         let words = Env::of(ui).words::<FeaturesWords>();
         let rule_words = Env::of(ui).words::<RuleWords>();
         let look = Look::of(ui);
+        let room = self.unkept(ui, model, room, cx);
         if let Some(filed) = self.files.chosen.as_ref().and_then(|tag| self.files.of(tag)).cloned() {
             self.filed(ui, &filed, room, cx, &words);
             return;
@@ -103,7 +104,7 @@ impl FeaturesPlace {
         let making = self.rules.draft.is_some();
         let both = editor.width() >= BOTH;
         let middle = editor.center().x.round();
-        let shows_code = !pictures || (self.rules.code && (both || !making));
+        let shows_code = self.shows_code(entry, editor.width());
         if pictures && (both || !shows_code) {
             let end = if shows_code { middle - gap::M } else { editor.right() };
             let room = Rect::from_min_max(editor.min, pos2(end, editor.bottom()));
@@ -123,6 +124,37 @@ impl FeaturesPlace {
             self.code(ui, entry, Rect::from_min_max(pos2(start, editor.top()), editor.max), cx);
         }
         problem_lines(ui, &list, editor.left_bottom(), inside.width(), &words);
+    }
+
+    /// Whether the code of `entry` shows in a room `width` wide.
+    fn shows_code(&self, entry: &EntryPane, width: f32) -> bool {
+        // A list of letters has no rules.
+        entry.key.kind == EntryKind::Class || self.rules.code && (width >= BOTH || self.rules.draft.is_none())
+    }
+
+    /// Lists above the rest what was typed in entries, was not taken and stands in no field, and returns the room below.
+    fn unkept(&mut self, ui: &mut Ui, model: &FeaturesModel, room: Rect, cx: &mut PlaceCx<'_>) -> Rect {
+        let entry = model.entry.as_ref().filter(|entry| !self.elsewhere() && self.shows_code(entry, room.width() - 2.0 * SIDE));
+        let shown = entry.map(|entry| &entry.key);
+        if !model.unkept.iter().any(|text| text.gone || shown != Some(&text.key)) {
+            return room;
+        }
+        let list = Rect::from_min_max(pos2(room.left() + SIDE, room.top() + gap::S), pos2(room.right() - SIDE, room.center().y));
+        let mut sent = Vec::new();
+        let out = kit::part(ui, list, "typed and not kept", Layout::top_down(egui::Align::Min), |ui| {
+            ui.spacing_mut().item_spacing = vec2(gap::S, gap::XS);
+            ScrollArea::vertical()
+                .id_salt("typed and not kept")
+                .auto_shrink([false, true])
+                .show(ui, |ui| code_editor::unkept(ui, &model.unkept, shown, &mut sent))
+        });
+        cx.old_window().sent.extend(sent);
+        if let Some(key) = out.inner {
+            self.rules.cancel();
+            self.rules.code = true;
+            self.choose(&[key], cx);
+        }
+        Rect::from_min_max(pos2(room.left(), out.inner_rect.bottom() + gap::S), room.max)
     }
 
     /// A feature that is no entry of the font: where it is written, and the way there.
@@ -165,7 +197,7 @@ impl FeaturesPlace {
         let chosen = self.rules.chosen.as_ref().filter(|c| c.rule.entry == entry.key);
         let mark = chosen.map(|c| c.rule.range);
         let out = kit::part(ui, rect, "code", Layout::top_down(egui::Align::Min), |ui| {
-            let room = Room { top: ui.cursor().min.y, height: rect.height(), under: 0.0, mark, locked: false };
+            let room = Room { top: ui.cursor().min.y, height: rect.height(), under: 0.0, mark, because: ReadOnly::Automatic };
             code_editor::view(ui, entry, room)
         });
         cx.old_window().sent.extend(out.sent);

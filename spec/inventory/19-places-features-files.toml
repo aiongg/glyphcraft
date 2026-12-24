@@ -46,10 +46,20 @@ status = "inferred"
 id = "features.includedFiles.edit"
 area = "ui-chrome"
 milestone = "M5"
-summary = "The files the feature code includes stand by name in a group of their own in the left pane of Features. A press shows the file's text in the code editor, with its colours and the problems the last compile found in it. A change is taken when the editor loses the keyboard, when the person saves, closes or quits, and when another document shows, and always goes to its own document. One that can't be taken stays in the editor with the reason and a Discard button, also when the code stopped including its file, and Save, Save As, Close and Quit ask before they go on without it; the letters, Proof and the checks follow it before anything is written. A file that can't be read or written, is not UTF-8 or lies outside the folders that may be read is marked and can't be changed."
+summary = "The files the feature code includes stand by name in a group of their own in the left pane of Features. A press shows the file's text in the code editor, with its colours and the problems the last compile found in it. The text is read only: it can be selected and copied, and the tooltips of the row and the field say that one changes the file in another program. Coming back to the window reads the files again, so a change shows at once. What `font.features.setIncluded` changed shows in place of the text on disk, and the letters, Proof and the checks follow it before it is written. A file that can't be read is marked, with the reason."
+notes = "Typing in included files is built and switched off (`EDITS_FILES` in `crates/ui/src/places/features/included.rs`)."
 ref = "docs/ui-places.md"
 status = "inferred"
 guesses = ["Included files are listed in the order the code reads them."]
+
+[[behavior]]
+id = "features.typedCode"
+area = "ui-chrome"
+milestone = "M5"
+summary = "What is typed in the code of an entry goes into the font when the editor loses the keyboard, when the person saves, closes or quits, and when another entry or document shows, and always into its own entry and document, also when the entry moved. Until the font has it the editor goes on from the code the typing began from, whatever comes into the font meanwhile. It is not written over code that came from elsewhere, nor over what the app writes: then it stays in the editor with the reason, Discard and Use Mine, which puts it in place of the code that is there. One whose entry is gone or does not show is listed over the editor with Discard, Copy and Show. Save, Save As, Close and Quit ask before they go on without such a text. Escape goes back to what the typing began from."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["A typed text is refused, and not merged, when its entry got other code while one typed."]
 
 [[behavior]]
 id = "features.includedFiles.save"

@@ -406,7 +406,9 @@ fn pane(font: &Font, key: &EntryKey, diagnostics: &[(Option<EntryKey>, Diagnosti
         preview: None,
         find: None,
         compiled: false,
+        base: None,
         draft: None,
+        refused: None,
         check: None,
         diagnostics: diagnostics.iter().filter(|(k, _)| k.as_ref() == Some(key)).map(|(_, d)| d.clone()).take(MAX_SHOWN_ERRORS).collect(),
     })

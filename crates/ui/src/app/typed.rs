@@ -1,5 +1,5 @@
 //! What is typed in the feature code editor and not in a document yet: the code of the font's own entries
-//! ([`FeatureDraft`]) and the texts of included files ([`FileText`]).
+//! ([`FeatureDraft`]) and the texts of included files ([`FileText`]), which the window takes only with [`EDITS_FILES`].
 //!
 //! The rule, for both. While a text is held here, its field is bound to what the text began from (`base`), never to what
 //! the document has by now. A held text goes only when
