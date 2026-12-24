@@ -323,6 +323,30 @@ fn a_bold_that_begins_again_is_as_bold_as_the_letters_that_blend() {
     assert_eq!(boxes(&t, "o"), [(60.0, 90.0, 250.0), (220.0, 90.0, 90.0)]);
 }
 
+/// Black is the last weight, and the line from Regular through Bold would give l 220 units there, where it has 240, and a
+/// right side of 130, where it has 110. An o that would get 150 units on its own line gets 20 more, and 20 less beside it.
+#[test]
+fn a_last_weight_that_begins_again_is_as_bold_as_the_letters_that_blend() {
+    let mut t = drawn_in(&[0, 1], 2);
+    for (i, layer) in masters(&t.app.session).iter().enumerate() {
+        let s = &mut t.app.session;
+        s.execute("path.addRectangle", &json!({"glyph": "l", "layer": layer, "x": 50, "y": 0, "width": [40, 200, 240][i], "height": 700})).unwrap();
+        s.execute("spacing.setWidth", &json!({"glyphs": ["l"], "layer": layer, "value": 400})).unwrap();
+        if i < 2 {
+            s.execute("edit.delete", &json!({"glyph": "o", "layer": layer, "shapes": [0]})).unwrap();
+            s.execute("path.addRectangle", &json!({"glyph": "o", "layer": layer, "x": 90, "y": 0, "width": [60, 140][i], "height": 500})).unwrap();
+            s.execute("spacing.setWidth", &json!({"glyphs": ["o"], "layer": layer, "value": 400})).unwrap();
+        }
+    }
+    t.app.session.execute("glyph.setUnicodes", &json!({"glyphs": ["l"], "unicodes": ["006C"]})).unwrap();
+    t.frames(4);
+    let before = steps(&t);
+    click(&mut t, "Begin again from the other weights");
+    assert_eq!(steps(&t), before + 1);
+    let (wide, left, right) = boxes(&t, "o")[2];
+    assert_eq!((wide.round(), left.round(), right.round()), (170.0, 90.0, 140.0));
+}
+
 #[test]
 fn a_word_stands_in_every_weight_and_the_arrows_go_through_it() {
     let mut t = weights(0);
