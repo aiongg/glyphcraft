@@ -32,7 +32,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1884 rows to check: 3760 guesses and 1252 observe steps.**
+**1884 rows to check: 3762 guesses and 1252 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
@@ -4035,7 +4035,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `font.instance.set` (M7, inferred, live): Edit Export
   - Guess: Several entries change in one undo step, and a value one of them cannot take refuses the whole call; editing several exports at once in the running app would settle it.
 - [ ] `font.instance.add` (M7, handbook, live): Add Instance
-  - Guess: The new instance has Weight Class 400, Width Class 5, the first master's axis coordinates, Active on, no style linking, and goes to the end of the list; adding an instance in the reference app settles the defaults and the position.
+  - Guess: The new instance has Weight Class 400, Width Class 5, the first master's axis coordinates, Active on and no style linking; adding an instance in the reference app settles the defaults.
+  - Guess: A new instance goes behind the last one that differs from it in weight alone and is not heavier, before the first of those when all are heavier, and to the end of the list when there is none, so that a family stays in the order check.variations.instancesInOrder wants; adding a light instance to a font with a bold one in the reference app settles the position.
   - Guess: A new instance outside the range a designspace states for an axis, but within the masters' reach, widens that range, as font.instance.setAxisLocation does. No source describes this.
   - Observe: In font B (m7-two), choose Add Instance on the Exports tab: note the new instance's name, weight and width class, coordinates and position.
 - [ ] `font.instance.reorder` (M7, handbook, live): Reorder Exports
@@ -5459,6 +5460,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The copy is named after the original, the axis and the location (`Regular Width 75`); the secondary reference's name for the new master would settle it.
   - Guess: The external coordinate a copy states in its Axis Location is read off the axis's map, and beyond the map's ends along the nearest segment; adding a variation to a font with Axis Locations in the secondary reference would settle it.
   - Guess: Metrics keys are applied in the copy after the commands, so a side that follows another letter stays with it when a command moves only one of them; a metrics key in a font given a variation with a weight change in the secondary reference would settle it.
+  - Guess: With `keepWidths`, a parameter of ours, every glyph of the copy has the advance width of the original, also where a metrics key asks for another right side.
   - Guess: The commands to run are listed in the call rather than read from a saved action set; a documented action set file format would settle whether a file should be read as well.
   - Observe: Run Add Variation on a one-master font with a new Width axis at 75 and note the new master's name and both masters' coordinates.
 - [ ] `glyph.replaceWithInstance` (M9, docs, live): Adjust by Variation
@@ -6341,7 +6343,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Choose File › New Project, link font B (m7-two) and save: note in the saved file whether the link is a relative or an absolute path.
 - [ ] `project.addInstance` (M7, handbook, live): Add Instance
   - Guess: A new project instance has the defaults of font.instance.add, a new variable font setting those of font.instance.addVariableFontSetting.
-  - Guess: `at` places the new instance in the list (default: the end); the plus button in the reference app adds at the end or after the selection, which observing it settles.
+  - Guess: `at` places the new instance in the list (default: where font.instance.add puts it, and a variable font setting at the end); the plus button in the reference app adds at the end or after the selection, which observing it settles.
   - Observe: In a project, open the plus menu: note which entries it offers, and edit an axis coordinate of an instance.
 - [ ] `project.revertInstances` (M7, handbook, live): Revert to Font Instances
   - Guess: Reverting reads the font file on disk, not an open copy with unsaved changes; reverting with the font open and edited in the reference app settles it.

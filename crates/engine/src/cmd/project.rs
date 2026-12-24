@@ -58,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Instance",
             [],
             None,
-            "{project?: id|path|title, kind?: \"instance\"|\"variableFontSetting\", at?: index, styleName?: string, axes?: {tag: number}, weightClass?: 1–1000, widthClass?: 1–9} add a static instance with the defaults of font.instance.add (Regular, at the linked font's first master, classes 400 and 5), or a variable font setting as font.instance.addVariableFontSetting adds one (called styleName, Regular unless given; the other properties do not apply), at position at (default: the end) → {project, index, warnings}",
+            "{project?: id|path|title, kind?: \"instance\"|\"variableFontSetting\", at?: index, styleName?: string, axes?: {tag: number}, weightClass?: 1–1000, widthClass?: 1–9} add a static instance with the defaults of font.instance.add (Regular, at the linked font's first master, classes 400 and 5), or a variable font setting as font.instance.addVariableFontSetting adds one (called styleName, Regular unless given; the other properties do not apply), at position at (default: where font.instance.add puts it, a variable font setting at the end) → {project, index, warnings}",
             has_project,
             add_instance
         ),
@@ -333,7 +333,7 @@ fn add_instance(s: &mut Session, v: &Value) -> Result<Value> {
     if count >= MAX_PROJECT_INSTANCES {
         return Err(p.bad(format!("a project holds at most {MAX_PROJECT_INSTANCES} instances")));
     }
-    let at = position(&p, "at", count)?.unwrap_or(count);
+    let at = position(&p, "at", count)?;
     let mut forward = Map::new();
     let command = if variable {
         if let Some(key) = ADD_KEYS.iter().find(|key| **key != "styleName" && p.get(key).is_some()) {
@@ -352,8 +352,10 @@ fn add_instance(s: &mut Session, v: &Value) -> Result<Value> {
         "font.instance.add"
     };
     let (instances, added) = on_carrier("project.addInstance", doc, |t| t.execute(command, &Value::Object(forward)))?;
-    let last = instances.len().checked_sub(1).ok_or_else(|| EngineError::Internal("the new instance is missing".into()))?;
-    let list = moved_to(&instances, &[last], at).ok_or_else(|| p.bad("`at` is out of range"))?;
+    let index = added.get("index").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok());
+    let new = index.filter(|n| *n < instances.len()).ok_or_else(|| EngineError::Internal("the new instance is missing".into()))?;
+    let at = at.unwrap_or(new);
+    let list = moved_to(&instances, &[new], at).ok_or_else(|| p.bad("`at` is out of range"))?;
     let mut data = ProjectData::clone(&doc.data);
     data.instances = Arc::new(list);
     s.update_project(i, data, None)?;

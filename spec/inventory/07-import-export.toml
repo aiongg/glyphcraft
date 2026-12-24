@@ -1471,7 +1471,7 @@ kind = "engine"
 params = '{project?: id|path|title, kind?: "instance"|"variableFontSetting", at?: index, styleName?: string, axes?: {tag: number}, weightClass?: 1–1000, widthClass?: 1–9}'
 area = "font-info"
 milestone = "M7"
-summary = "The plus button in the project window: appends a new static instance or a new variable font setting to the project's list."
+summary = "The plus button in the project window: adds a new static instance or a new variable font setting to the project's list."
 ref = "Import & Export › Projects › Setting up a Project"
 status = "handbook"
 notes = "Documented, not yet observed. The project file format of the reference app (.glyphsproject) has no public specification and no sample in the corpus; until a project saved by the reference app is available (M7 plan § 8), projects are saved in GlyphCraft's own project format (M7 plan § 7, question 3). M7 plan § 4: M7.14."
@@ -1480,7 +1480,7 @@ observe = [
 ]
 guesses = [
   "A new project instance has the defaults of font.instance.add, a new variable font setting those of font.instance.addVariableFontSetting.",
-  "`at` places the new instance in the list (default: the end); the plus button in the reference app adds at the end or after the selection, which observing it settles.",
+  "`at` places the new instance in the list (default: where font.instance.add puts it, and a variable font setting at the end); the plus button in the reference app adds at the end or after the selection, which observing it settles.",
 ]
 
 [[command]]

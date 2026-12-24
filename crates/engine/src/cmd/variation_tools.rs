@@ -93,7 +93,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Variation…",
             ["Font"],
             None,
-            "{axis: tag | {tag: string, name?: string}, location: number, from?: id|name|index, name?: string, start?: number, style?: bool, commands?: [{command: id, params?: object}] (at most 1000)} copy a master (the first one by default) with its layers and kerning, and place the copy at `location` on the axis. An axis the font lacks is added first, with every other master, instance and virtual master at `start` (default 0) on it; an axis the font has takes no `start`. A copy of a master with an Axis Location gets the external coordinate of `location` in it, read off the axis's map and beyond its ends along the nearest segment; on a new axis every Axis Location gets the design coordinate. The copy is called `name`, else the original's name, the axis name and the location. Then each command runs, in order, with every text \"$master\" in its params replaced by the copy's id. At the end the metrics keys are applied in the copy, as glyph.updateMetrics with `keepComposites` does. With `style` (default false) the copy also gets a static instance of its name, so that it becomes a file; a font without static instances gets one for every master, since a font that has any writes only those. One undo step; when a command fails, nothing changes → {master: {id, name, index}, axis: {tag, name, added}, results: [value], warnings: [string]}",
+            "{axis: tag | {tag: string, name?: string}, location: number, from?: id|name|index, name?: string, start?: number, style?: bool, keepWidths?: bool, commands?: [{command: id, params?: object}] (at most 1000)} copy a master (the first one by default) with its layers and kerning, and place the copy at `location` on the axis. An axis the font lacks is added first, with every other master, instance and virtual master at `start` (default 0) on it; an axis the font has takes no `start`. A copy of a master with an Axis Location gets the external coordinate of `location` in it, read off the axis's map and beyond its ends along the nearest segment; on a new axis every Axis Location gets the design coordinate. The copy is called `name`, else the original's name, the axis name and the location. Then each command runs, in order, with every text \"$master\" in its params replaced by the copy's id. At the end the metrics keys are applied in the copy, as glyph.updateMetrics with `keepComposites` does. With `keepWidths` (default false) every glyph of the copy then gets the advance width it has in the original, its left side staying where it is. With `style` (default false) the copy also gets a static instance of its name, so that it becomes a file; a font without static instances gets one for every master, since a font that has any writes only those. One undo step; when a command fails, nothing changes → {master: {id, name, index}, axis: {tag, name, added}, results: [value], warnings: [string]}",
             has_doc,
             add_variation
         ),
@@ -659,6 +659,30 @@ fn add_styles(s: &mut Session, copy: &str, original: &str, tag: &str) -> Result<
     Ok(())
 }
 
+/// Gives every glyph of the master `copy` the advance width it has in the master `original`. The left side stays where it
+/// is, so the right one takes what the commands or a metrics key changed.
+fn keep_advance_widths(s: &mut Session, copy: &str, original: &str) -> Result<()> {
+    let mut changes: Vec<(String, f64)> = Vec::new();
+    for g in s.font()?.glyphs.iter() {
+        if let Some((own, wanted)) = g.layer(copy).zip(g.layer(original)).map(|(own, wanted)| (own.width, wanted.width))
+            && own != wanted
+        {
+            changes.push((g.name.clone(), wanted));
+        }
+    }
+    if changes.is_empty() {
+        return Ok(());
+    }
+    s.edit("Add Variation", |font| {
+        for (name, width) in changes {
+            if let Some(layer) = font.glyph_mut(&name)?.layer_mut(copy) {
+                layer.width = width;
+            }
+        }
+        Ok(())
+    })
+}
+
 fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.addVariation", v)?;
     let font = s.font()?;
@@ -687,6 +711,7 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("`start` must be from -{MAX_COORDINATE} to {MAX_COORDINATE}")));
     }
     let style = p.bool_or("style", false)?;
+    let keep_widths = p.bool_or("keepWidths", false)?;
     let name = p.opt_str("name")?.map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
     let steps = p.opt_array("commands")?.map(Vec::as_slice).unwrap_or_default();
     if steps.len() > MAX_VARIATION_STEPS {
@@ -782,6 +807,9 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
         }
         // The commands may have moved a side without those that follow it.
         let unsettled = super::metrics_keys::settle_new(s, &id)?;
+        if keep_widths {
+            keep_advance_widths(s, &id, &from_id)?;
+        }
         if style {
             add_styles(s, &id, &from_id, &tag)?;
         }
