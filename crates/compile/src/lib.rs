@@ -94,7 +94,7 @@ use glyphcraft_model::{Font, ModelError, Resolved, ResolvedGlyph, Target};
 use write_fonts::types::Tag;
 
 pub use glyphcraft_geom::stop;
-pub use marks::token_values;
+pub use marks::{PassedAnchors, token_values};
 pub use outline::Flavour;
 
 /// Largest coordinate, in font units, an outline point may have in a TrueType outline. `glyf`

@@ -143,6 +143,16 @@ fn a_panel_opened_in_another_place_opens_edit_with_it() {
     assert_eq!(state(&t, panels::LETTERS), PanelState::Hidden, "the panels are Edit's");
 }
 
+/// One command goes to Edit from another place and opens a panel there, as the buttons of Font Info do.
+#[test]
+fn a_panel_opens_with_the_step_that_leads_to_edit() {
+    let mut t = started();
+    go(&mut t, json!({"place": "edit", "styles": "axes"}));
+    assert_eq!(state(&t, PanelId::Own("edit.styles")), PanelState::Front);
+    go(&mut t, json!({"place": "space"}));
+    assert_eq!(state(&t, PanelId::Own("edit.styles")), PanelState::Hidden, "the panels are Edit's");
+}
+
 /// However many panels one opens at the right, they stand with Layers.
 #[test]
 fn opened_panels_never_cover_properties() {

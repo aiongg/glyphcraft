@@ -135,14 +135,14 @@ label = "Choose Glyph"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{purpose?: \"addComponent\" (default) | \"addComponentAllMasters\" | \"baseGlyph\" | \"addCorner\" | \"cornerGlyph\" | \"addCap\" | \"capGlyph\" | \"addSegment\" | \"segmentGlyph\" | \"addBrush\" | \"brushGlyph\", glyph?: name, layer?: id, component?: index, components?: [indices], points?: [[shape, node]], extraNodes?: [[x, y]], segments?: [[shape, node]], corners?: [indices], caps?: [indices], segmentComponents?: [indices], brushes?: [indices], query?: string, select?: name, pick?: bool, open?: bool (default true)} → {open, purpose, query, results, total, selected} | the picked command's result"
+params = "{purpose?: \"addComponent\" (default) | \"addComponentAllMasters\" | \"baseGlyph\" | \"addCorner\" | \"cornerGlyph\" | \"addCap\" | \"capGlyph\" | \"addSegment\" | \"segmentGlyph\" | \"addBrush\" | \"brushGlyph\", glyph?: name, layer?: id, component?: index, components?: [indices], points?: [[shape, node]], extraNodes?: [[x, y]], segments?: [[shape, node]], corners?: [indices], caps?: [indices], segmentComponents?: [indices], brushes?: [indices], query?: string, title?: string, select?: name, pick?: bool, open?: bool (default true)} → {open, purpose, query, results, total, selected} | the picked command's result"
 area = "components"
 milestone = "M6"
-summary = "Drives the glyph picker that the component commands open: Add Component, the base glyph name of the component Info box, Add Corner Component and the name of the corner Info box. It fixes what the command acts on when the picker opens, searches, highlights a result and runs the command with it. Our own command, so agents can fill the picker as a person does; not a reference menu item."
+summary = "Drives the glyph picker that the component commands open: Add Component, the base glyph name of the component Info box, Add Corner Component and the name of the corner Info box. It fixes what the command acts on when the picker opens, searches, highlights a result and runs the command with it. `title` stands over it in place of its own: the words of the button that opened it. Our own command, so agents can fill the picker as a person does; not a reference menu item."
 ref = "Reusing Shapes › Components › Building Composites; Corner Components › Using Corner Components"
 status = "inferred"
 own = true
-notes = "M6.11: `crates/ui/src/dialogs/glyph_picker.rs`. A pick that the command refuses leaves the picker open with the message. In `crates/ui` (`dialogs/glyph_picker.rs`) the picker also serves the cap purposes (`addCap` lists `_cap.` glyphs for `capComponent.add`, `capGlyph` runs `capComponent.setGlyph`), and a pick posts its command and closes the picker, so a refusal reaches the status line instead."
+notes = "M6.11: `crates/ui/src/dialogs/glyph_picker.rs`. Each row shows its glyph at the weight one holds; one without a drawing shows the sign of its character pale, as the window's own font writes it. A pick that the command refuses leaves the picker open with the message. In `crates/ui` (`dialogs/glyph_picker.rs`) the picker also serves the cap purposes (`addCap` lists `_cap.` glyphs for `capComponent.add`, `capGlyph` runs `capComponent.setGlyph`), and a pick posts its command and closes the picker, so a refusal reaches the status line instead."
 
 [[panel]]
 id = "dialog.componentFromSelection"

@@ -269,7 +269,8 @@ impl Proof {
             cx.say(words.nothing.as_str());
             return;
         }
-        let mut params = json!({ "layout": "sampleText", "runs": runs });
+        let color = self.colors.some(&cx.view.doc.font) && !self.colors.black;
+        let mut params = json!({ "layout": "sampleText", "runs": runs, "color": color });
         if let (Some(weight), Some(params)) = (cx.view.weight(), params.as_object_mut()) {
             // A weight nobody drew is one of the font's instances.
             match &weight.drawn {

@@ -15,7 +15,7 @@
 //!   edited glyph in its shown layer of the current master) as one PDF or SVG page. The format follows the file's
 //!   extension.
 //!
-//! All of them write files or settings, so nothing runs until OK. Next… or Export… with no folder or file asks the
+//! All of them write files or settings, so nothing runs until OK. Write or Export… with no folder or file asks the
 //! chooser for one; over the control channel a missing destination is an error.
 
 use glyphcraft_engine::Session;
@@ -59,7 +59,7 @@ const OTF: DialogSpec = DialogSpec::new(
     Fields::Shaped(Shaped { fields: otf_fields, given: otf_given, params: kept_params, link: destination_link }),
 )
 .run_on_ok()
-.buttons("Next…", "");
+.buttons("Write", "");
 
 /// One variable font per variable font setting, TrueType only.
 const VARIABLE: DialogSpec = DialogSpec::new(
@@ -69,7 +69,7 @@ const VARIABLE: DialogSpec = DialogSpec::new(
     Fields::Shaped(Shaped { fields: variable_fields, given: variable_given, params: kept_params, link: destination_link }),
 )
 .run_on_ok()
-.buttons("Next…", "");
+.buttons("Write", "");
 
 /// Export All when a document has no ticked export folder: one folder for those documents, asked with the chooser
 /// as the dialog opens ([`export_all_fired`]). Never the menu item's dialog: Export All skips the Export dialog.
@@ -81,11 +81,11 @@ const EXPORT_ALL_FOLDER: DialogSpec = DialogSpec {
 };
 
 /// One UFO per master.
-const UFO: DialogSpec = DialogSpec::new("dialog.exportUfo", "Export", "file.exportUfo", Fields::Fixed(ufo_fields)).run_on_ok().buttons("Next…", "");
+const UFO: DialogSpec = DialogSpec::new("dialog.exportUfo", "Export", "file.exportUfo", Fields::Fixed(ufo_fields)).run_on_ok().buttons("Write", "");
 
 /// One master's spacing and kerning as a metrics file or an AFM file.
 const METRICS: DialogSpec =
-    DialogSpec::new("dialog.exportMetrics", "Export", "file.exportMetrics", Fields::Fixed(metrics_fields)).run_on_ok().buttons("Next…", "");
+    DialogSpec::new("dialog.exportMetrics", "Export", "file.exportMetrics", Fields::Fixed(metrics_fields)).run_on_ok().buttons("Write", "");
 
 const PROFILES: DialogSpec = DialogSpec::new(
     "dialog.exportProfiles",
@@ -116,7 +116,7 @@ const COMMANDS: &[crate::shell::commands::UiCommand] = &[crate::shell::commands:
     label: "Export…",
     menu: &["File"],
     shortcut: Some("Cmd+E"),
-    params: "{tab?: \"otf\" (default) | \"variable\" | \"ufo\" | \"metrics\", params?: {…}} opens the export dialog of the active document on a tab: static OpenType (file.exportStatic), variable fonts (file.exportVariable), UFO (file.exportUfo) or metrics (file.exportMetrics). `params` gives first values as dialog.open does. Next… runs the tab's command; with no export folder it asks for one in the window and is an error over the control channel",
+    params: "{tab?: \"otf\" (default) | \"variable\" | \"ufo\" | \"metrics\", params?: {…}} opens the export dialog of the active document on a tab: static OpenType (file.exportStatic), variable fonts (file.exportVariable), UFO (file.exportUfo) or metrics (file.exportMetrics). `params` gives first values as dialog.open does. Write runs the tab's command; with no export folder it asks for one in the window and is an error over the control channel",
 }];
 
 fn run_command(app: &mut GlyphCraftApp, command: &craft::ui::runtime::commands::CommandRef) -> Result<(), String> {
@@ -140,7 +140,7 @@ fn destination() -> Field {
 
 /// The Export Destination checkbox of the OTF and Variable Fonts tabs.
 fn use_destination() -> Field {
-    Field::bool("useDestination", "Export Destination", true, "Write into the export folder; unticked, Next… asks for a folder every time")
+    Field::bool("useDestination", "Export Destination", true, "Write into the export folder; unticked, Write asks for a folder every time")
 }
 
 /// The tab's values from the settings the document's last successful export kept, under what `given` names.
@@ -163,7 +163,7 @@ fn kept_params(values: &Map<String, Value>) -> Map<String, Value> {
     values.clone()
 }
 
-/// With Export Destination unticked the folder field is emptied, so Next… asks for a folder.
+/// With Export Destination unticked the folder field is emptied, so Write asks for a folder.
 fn destination_link(values: &mut Map<String, Value>, key: &str) {
     if (key.is_empty() || key == "useDestination") && values.get("useDestination") == Some(&Value::Bool(false)) {
         values.insert("destination".into(), json!(""));

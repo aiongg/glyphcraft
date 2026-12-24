@@ -211,9 +211,18 @@ guesses = ["All texts and both places beside each other stand at the same place 
 id = "places.weights.sign"
 area = "interpolation"
 milestone = "M5"
-summary = "A weight whose drawing of the held letter does not blend with the others has a warning sign in the row of weights, and the dot of its width or slant on a scale beside the row has the warning color. A press on the sign holds that drawing, shows in the canvas which point goes with which over all drawings, and opens a menu with the repair, where nothing has to be drawn anew, Hide points, and Open in Weights."
+summary = "A weight whose drawing of the held letter does not blend with the others has a warning sign in the row of weights, by the rule the panel Checks counts faults with: a letter that blends and may only turn on the way has none, and the dot of its width or slant on a scale beside the row has the warning color. A press on the sign holds that drawing, shows in the canvas which point goes with which over all drawings, and opens a menu with the repair, where nothing has to be drawn anew, Hide points, and Open in Weights."
 ref = "docs/ui-places.md"
 status = "inferred"
+
+[[behavior]]
+id = "places.weights.toLook"
+area = "interpolation"
+milestone = "M5"
+summary = "Weights counts under Letters to repair only letters whose drawings do not blend, by the rule the panel Checks counts faults with. Letters that blend and may still turn or break between the drawings (another start point, another order of the shapes, a point that is smooth in the drawings only) stand apart under Letters to look at, with a quieter button in the options row. Going to one shows it at the place between the two drawings where it shows most, so that the person can judge; the repair is offered there for that letter alone."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["A letter to look at is shown halfway between the two drawings that differ, one with a kink where the kink is worst."]
 
 [[behavior]]
 id = "places.edit.pairsMany"
@@ -259,10 +268,10 @@ status = "inferred"
 id = "places.edit.stylesHeights"
 area = "guides-metrics"
 milestone = "M5"
-summary = "The page Heights of the Styles panel has a line per height of the font with its position and overshoot, the slant below them, the usual stems and the alignment zones that belong to no height, for the held weight or for every weight of the row. Where the drawings of the row differ the field shows the range, and a number typed there goes to all of them in one undo step. At a calculated weight the numbers are blended and cannot be changed; a press leads to the nearest drawing. The stems of the held letter can be taken as the usual ones, each drawing getting its own. Recalculate measures the heights, overshoots and stems of those drawings again in their letters. A press on the name of a height line on the canvas opens the page with the field of that height ready to type in."
+summary = "The page Heights of the Styles panel has a line per height of the font with its position and overshoot, the slant below them, the usual stems and the alignment zones that belong to no height, for the held weight or for every weight of the row. An overshoot of more than a tenth of the em is refused in a few words under its field. Where the drawings of the row differ the field shows the range, and a number typed there goes to all of them in one undo step. At a calculated weight the numbers are blended and cannot be changed; a press leads to the nearest drawing. The stems of the held letter can be taken as the usual ones, each drawing getting its own. Recalculate measures the heights, overshoots and stems of those drawings again in their letters. A press on the name of a height line on the canvas opens the page with the field of that height ready to type in."
 ref = "docs/ui-canvas.md"
 status = "inferred"
-guesses = ["A measured stem goes to the stem of its direction that has no width yet, else to the nearest one, else to a new one."]
+guesses = ["An overshoot is at most a tenth of the em; the dialog of a height takes more.", "A measured stem goes to the stem of its direction that has no width yet, else to the nearest one, else to a new one."]
 
 [[behavior]]
 id = "places.edit.stylesAxes"
@@ -365,7 +374,7 @@ guesses = ["Fields outside Space and Kern make an undo step of every press."]
 id = "places.edit.layersTakeBack"
 area = "layers"
 milestone = "M5"
-summary = "Saved versions in Layers has the letter as it was last saved, while a drawing of it differs, and the versions one kept. For the version on the canvas, else the one last shown behind the drawing, a button takes the whole letter from it in every weight. While points are chosen and the version has the same points in those shapes, another button says for how many points it is and takes those alone, with the handles beside them, into the drawing one works on. Each is one undo step; versions kept since the last save stay."
+summary = "Saved versions in Layers has the letter as it was last saved, while a drawing of it differs, and the versions one kept. A press on any of them shows it behind the drawing; the eye takes it away. For the one last shown, else the version on the canvas, a button takes the whole letter from it in every weight, and another opens a version on the canvas or goes back to the drawing. Neither moves the list, and Delete stands only in the menu of a row. While points are chosen and the version has the same points in those shapes, another button says for how many points it is and takes those alone, with the handles beside them, into the drawing one works on. Each is one undo step; versions kept since the last save stay."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 guesses = ["Chosen points go back in the drawing one works on alone, the letter in every weight."]

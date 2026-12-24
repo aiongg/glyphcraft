@@ -1,6 +1,6 @@
 //! Alternates, in-between drawings and the menu of a drawing, driven the way a person does. The row of weights is Light
 //! at 100, Medium at 500, which is calculated, and Bold at 900.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use glyphcraft_model::Layer;
 use serde_json::json;
@@ -27,13 +27,18 @@ fn ranges(t: &TestApp) -> Vec<(Option<f64>, Option<f64>)> {
     layers.iter().filter_map(|l| l.info.attrs.axis_rules.first()).map(|r| (r.min, r.max)).collect()
 }
 
-/// Opens the menu of the row whose name starts with `row`, and picks what starts with each of `picks` in turn.
+/// Opens the menu of the row whose name starts with `row`, and picks each of `picks` in turn, by its whole name: buttons
+/// of the pane behind the menu begin alike.
 fn pick(t: &mut TestApp, row: &str, picks: &[&str]) {
     let id = element(t, row);
     t.ok("ui.click", json!({"element": id, "button": "right"}));
     t.frames(4);
     for name in picks {
-        press(t, name);
+        let all = t.ok("ui.elements", json!({"limit": 1000}));
+        let found = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == *name);
+        let id = found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].clone();
+        t.ok("ui.click", json!({"element": id}));
+        t.frames(4);
     }
 }
 

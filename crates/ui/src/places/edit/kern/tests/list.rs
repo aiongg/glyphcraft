@@ -120,7 +120,7 @@ fn pairs_of_a_letter_the_font_lacks_stand_in_a_list_of_their_own() {
 
 /// Picks an entry of the menu with the dots.
 fn more(t: &mut TestApp, entry: &str) {
-    press(t, "More");
+    press(t, "Pair actions");
     press(t, entry);
 }
 

@@ -6,7 +6,7 @@ use glyphcraft_model::{Layer, Path, Shape};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
-use crate::places::testing::{go, key, masters, started, steps};
+use crate::places::testing::{go, key, masters, reveal, started, steps};
 use crate::testing::TestApp;
 
 /// Edit at n, a box from (50, 0) to (450, 500) in both weights, in a window high enough for the whole of Properties.
@@ -56,13 +56,15 @@ fn both(t: &mut TestApp, id: &str, params: Value) {
     t.frames(4);
 }
 
-/// The highest control named `name` in the pane at the right; `field` asks for one to type in.
+/// The highest control named `name` in the pane at the right, scrolled to where it shows; `field` asks for one to type in.
 fn control(t: &mut TestApp, name: &str, field: bool) -> Value {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let at = |e: &Value, side: usize| e["rect"][side].as_f64().unwrap_or(f64::MIN);
     let fits = |e: &&Value| e["label"] == name && at(e, 0) > 1100.0 && (e["role"] == "textInput") == field;
     let found = all["elements"].as_array().unwrap().iter().filter(fits).min_by(|a, b| at(a, 1).total_cmp(&at(b, 1)));
-    found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].clone()
+    let id = found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].clone();
+    reveal(t, &id);
+    id
 }
 
 fn tap(t: &mut TestApp, name: &str) {
@@ -284,6 +286,74 @@ fn what_is_cut_out_is_a_hole_wherever_the_letter_shows() {
     }
 }
 
+/// A letter that is one open line has its thickness in words, lists and Checks, which draw from one store, and in the small
+/// pictures of Layers.
+#[test]
+fn a_letter_of_one_line_shows_its_thickness_wherever_it_stands() {
+    use std::rc::Rc;
+
+    use craft::behavior::kurbo::{Point, Shape as _};
+
+    use crate::places::edit::layers::behind::Behind;
+    use crate::places::shared::store::{Drawn, View};
+
+    let mut t = edit();
+    t.app
+        .session
+        .edit("one line", |font| {
+            for layer in &mut font.glyph_mut("n")?.layers {
+                if let Some(Shape::Path(path)) = layer.shapes.first_mut() {
+                    path.closed = false;
+                    path.nodes.truncate(2);
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    both(&mut t, "path.setStroke", json!({"shapes": [0], "width": 40}));
+    let ends = drawn(&t, 0);
+    let ((x0, y0), (x1, y1)) = (ends[0], ends[1]);
+    let middle = Point::new((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    let black = |drawn: &Drawn| drawn.bounds.is_some() && drawn.outline.winding(middle) != 0;
+
+    let places = t.app.places.as_ref().unwrap();
+    let doc = Rc::clone(places.doc.as_ref().unwrap());
+    let weight = doc.weights.iter().position(|w| w.drawn.as_deref() == Some(masters(&t.app.session)[0].as_str())).unwrap();
+    let view = View { doc: Rc::clone(&doc), weight, store: Rc::clone(&places.store) };
+    assert!(black(&view.get("n")), "in words and lists");
+    assert!(black(&Behind::default().outline(&doc.font, "n", &layer(&t, 0).id).unwrap()), "in Layers");
+}
+
+/// 0 as the width of two points stands them over each other in one step; a shape says why it cannot take it.
+#[test]
+fn a_width_of_zero_brings_points_to_one_line() {
+    let mut t = edit();
+    let (one, two) = (point(&t, 50.0, 0.0), point(&t, 450.0, 500.0));
+    let before = steps(&t);
+    hold(&mut t, [one, two]);
+    enter(&mut t, "W", "0");
+    let at: Vec<f64> = t.app.tools.selection.points.iter().map(|(_, n)| drawn(&t, 0)[*n].0).collect();
+    assert!(at.len() == 2 && at[0] == at[1], "{at:?}");
+    assert_eq!(steps(&t), before + 1);
+
+    hold(&mut t, [Item::Shape(0)]);
+    enter(&mut t, "H", "0");
+    assert_eq!(steps(&t), before + 1);
+    assert!(crate::places::testing::said(&mut t).to_string().contains("one line"));
+}
+
+/// An oval has four points, whatever its handles.
+#[test]
+fn handles_are_not_counted_as_points() {
+    let mut t = edit();
+    both(&mut t, "path.addEllipse", json!({"x": 150, "y": 100, "width": 200, "height": 300}));
+    let count = layer(&t, 0).path(1).unwrap().nodes.len();
+    assert_eq!(count, 12);
+    hold(&mut t, (0..count).map(|n| Item::Point(1, n)));
+    assert!(crate::places::testing::found(&mut t, "4 points").is_some());
+    assert!(crate::places::testing::found(&mut t, "12 points").is_none());
+}
+
 /// One point has the sections that three have, no box of the window with panels.
 #[test]
 fn one_point_shows_the_same_kind_of_panel_as_several() {
@@ -296,4 +366,46 @@ fn one_point_shows_the_same_kind_of_panel_as_several() {
     };
     assert!(!more(vec![one.clone()]));
     assert!(!more(vec![one, two]));
+}
+
+/// A letter with nothing in it says what it can be built from, in the words of a beginner, and brings what is missing.
+#[test]
+fn an_empty_letter_offers_what_it_can_be_built_from() {
+    let mut t = edit();
+    for name in ["oacute", "o-cy", "zhe-cy"] {
+        t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": name}}));
+    }
+    let at = |t: &mut TestApp, glyph: &str| {
+        go(t, json!({"place": "edit", "glyph": glyph}));
+        t.frames(6);
+        let all = t.ok("ui.elements", json!({"limit": 1000}));
+        let labels = all["elements"].as_array().unwrap().iter().filter_map(|e| e["label"].as_str().map(str::to_string));
+        labels.filter(|l| l.ends_with("and build") || l.starts_with("Build from")).collect::<Vec<_>>()
+    };
+    let parts = |t: &TestApp, glyph: &str| {
+        let font = t.app.session.font().unwrap();
+        let base = |s: &Shape| if let Shape::Component(c) = s { Some(c.glyph.clone()) } else { None };
+        let of = |id: &String| font.glyph(glyph).unwrap().layer(id).unwrap().shapes.iter().filter_map(base).collect::<Vec<_>>();
+        masters(&t.app.session).iter().map(of).collect::<Vec<_>>()
+    };
+    assert!(at(&mut t, "zhe-cy").is_empty(), "nothing is known for it");
+
+    assert_eq!(at(&mut t, "o-cy"), ["Build from o"]);
+    tap(&mut t, "Build from o");
+    assert_eq!(parts(&t, "o-cy"), [["o"], ["o"]]);
+
+    assert_eq!(at(&mut t, "oacute"), ["Add acute accent and build"]);
+    let before = steps(&t);
+    tap(&mut t, "Add acute accent and build");
+    assert_eq!((parts(&t, "oacute"), steps(&t)), (vec![vec!["o".to_string(), "acutecomb".to_string()]; 2], before + 1));
+    assert!(crate::places::testing::said(&mut t).to_string().contains("acute accent"));
+}
+
+/// The list of parts has the words of the button over it.
+#[test]
+fn the_list_of_parts_is_called_as_its_button() {
+    let mut t = edit();
+    tap(&mut t, "Add a part\u{2026}");
+    let picker = t.app.view.components.picker.as_ref().unwrap();
+    assert_eq!(picker.title.as_deref(), Some("Add a part"));
 }

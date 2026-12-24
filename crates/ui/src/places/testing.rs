@@ -294,6 +294,29 @@ pub fn scroll_to(t: &mut TestApp, name: &str, panel: &str) {
     panic!("`{name}` does not come into view");
 }
 
+/// Turns the wheel over the list or the panel the element `id` stands in until it shows.
+pub fn reveal(t: &mut TestApp, id: &Value) {
+    let side = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap_or(f64::NAN) as f32;
+    for _ in 0..40 {
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let all = all["elements"].as_array().unwrap();
+        let Some(at) = all.iter().position(|e| e["id"] == *id) else { return };
+        let target = &all[at];
+        if target["visible"] == true {
+            return;
+        }
+        // What stands next to it in the same list and shows is what the pointer can rest on.
+        let beside = |e: &&Value| {
+            let across = side(e, 0) < side(target, 2) && side(e, 2) > side(target, 0);
+            e["visible"] == true && e["in"] == target["in"] && across && e["role"] != "slider"
+        };
+        let Some(near) = all[..at].iter().rev().find(beside).or_else(|| all[at + 1..].iter().find(beside)) else { return };
+        let rest = pos2((side(near, 0) + side(near, 2)) / 2.0, (side(near, 1) + side(near, 3)) / 2.0);
+        let lines = if side(target, 1) > side(near, 1) { -2.0 } else { 2.0 };
+        wheel(t, rest, lines, Modifiers::NONE);
+    }
+}
+
 /// A pinch on a trackpad with the pointer at `at`, which makes things `by` times as large.
 pub fn pinch(t: &mut TestApp, at: Pos2, by: f32) {
     t.frame_with(vec![Event::PointerMoved(at)]);

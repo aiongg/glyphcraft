@@ -63,6 +63,8 @@ fn one_button_writes_every_format_into_the_folder() {
     wait(&mut t, "Write 4 files");
     let before = steps(&t);
     click(&mut t, "Write 4 files");
+    // A new font has the alphabet, most of it not drawn yet.
+    click(&mut t, "Write anyway");
     wait(&mut t, "Files: Files written: 4");
     assert_eq!(files(&dir), ["Harbor-Medium.otf", "Harbor-Medium.ttf", "Harbor-Medium.woff2", "HarborVF.ttf"]);
     assert_eq!(steps(&t), before, "writing files changes nothing in the font");
@@ -241,4 +243,28 @@ fn the_check_at_a_style_leaves_it_out_of_the_files() {
     assert_eq!(steps(&t), before + 1);
     click(&mut t, "Becomes a file: Medium");
     assert!(t.app.session.font().unwrap().instances[0].exports);
+}
+
+/// A letter without a drawing is named before the files are written; leaving it out changes the files and not the font.
+#[test]
+fn empty_letters_are_asked_about_and_can_be_left_out() {
+    let dir = folder("empty");
+    let mut t = started();
+    t.app.session.execute("glyph.addGlyphs", &json!({"text": "p"})).unwrap();
+    go(&mut t, json!({"place": "release", "page": "files", "folder": dir}));
+    wait(&mut t, "Write 3 files");
+    let before = steps(&t);
+    click(&mut t, "Write 3 files");
+    assert!(there(&mut t, "Empty letters: "));
+    assert!(files(&dir).is_empty(), "nothing is written before the answer");
+    click(&mut t, "Leave them out");
+    wait(&mut t, "Files: Files written: 3");
+    let ttf = files(&dir).into_iter().find(|name| name.ends_with("Medium.ttf")).unwrap();
+    let mut written = glyphcraft_engine::Session::default();
+    written.execute("file.open", &json!({"path": dir.join(ttf)})).unwrap();
+    let font = written.font().unwrap();
+    assert!(font.glyphs.iter().any(|g| g.unicodes.contains(&0x6E)) && !font.glyphs.iter().any(|g| g.unicodes.contains(&0x70)));
+    assert!(t.app.session.font().unwrap().glyph("p").unwrap().export);
+    assert_eq!(steps(&t), before);
+    let _ = std::fs::remove_dir_all(&dir);
 }

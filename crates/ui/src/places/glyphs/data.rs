@@ -47,6 +47,10 @@ const FOUND: usize = 2_000;
 const MAX_OWN: usize = 256;
 const DEPTH: usize = 8;
 
+/// The ligatures whose character has a name of its own, by the name that joins their letters. The generated liga takes them
+/// under the character's name only (`autoFeature.liga`): the other name goes to dlig, which is off in most texts.
+const STANDARD: [(&str, char); 2] = [("f_i", '\u{FB01}'), ("f_l", '\u{FB02}')];
+
 /// A letter the font does not have.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wish {
@@ -850,6 +854,16 @@ impl Known {
         wish
     }
 
+    /// For the joined name of a standard ligature that the font lacks: the letter that stands for it, built from the same
+    /// letters, and the one of that name.
+    pub fn standard(&mut self, cx: &PlaceCx<'_>, name: &str) -> Option<[Rc<Wish>; 2]> {
+        let (_, sign) = STANDARD.iter().find(|(joined, _)| *joined == name)?;
+        let joined = self.wish_named(cx, name)?;
+        let letter = self.wish(cx, u32::from(*sign)).filter(|w| cx.view.doc.letter(*sign).is_none() && cx.view.doc.font.glyph(&w.name).is_none())?;
+        let built = Wish { parts: joined.parts.clone(), away: joined.away.clone(), made: joined.made, renamed: true, ..Wish::clone(&letter) };
+        Some([Rc::new(built), joined])
+    }
+
     /// What the font has of every language there is, in the order of `Session::languages`.
     pub fn languages(&mut self, cx: &mut PlaceCx<'_>) -> Rc<Vec<Cover>> {
         if let Some(every) = &self.every {
@@ -994,18 +1008,21 @@ impl Known {
         };
         let find = show.find.trim();
         if !find.is_empty() {
-            let mut items: Vec<Item> =
-                order.search(find, FOUND).into_iter().filter_map(|i| order.entries.get(i)).map(|e| Item::Has(Arc::clone(&e.name))).collect();
+            let letters = |list: Vec<usize>| list.into_iter().filter_map(|i| order.entries.get(i)).map(|e| Item::Has(Arc::clone(&e.name))).collect();
+            let mut out: Vec<Section> = kinds.finds(doc, find, FOUND).into_iter().map(|(title, list)| Section::new(title, letters(list))).collect();
             // A sign the font lacks stands there pale, so it can be added.
             let mut chars = find.chars();
             if let (Some(c), None) = (chars.next(), chars.next())
                 && doc.letter(c).is_none()
                 && let Some(wish) = self.wish(cx, u32::from(c)).filter(|w| doc.font.glyph(&w.name).is_none())
             {
-                items.insert(0, Item::Lacks(wish));
+                let mut items = vec![Item::Lacks(wish)];
+                if !out.is_empty() {
+                    items.extend(out.remove(0).items);
+                }
+                out.insert(0, Section::new(kinds.found.as_str(), items));
             }
-            let title = if items.is_empty() { &kinds.nothing } else { &kinds.found };
-            return vec![Section::new(title.as_str(), items)];
+            return out;
         }
         let one = |title: &str, items: Vec<Item>| vec![Section::new(if items.is_empty() { kinds.empty.as_str() } else { title }, items)];
         match &show.set {

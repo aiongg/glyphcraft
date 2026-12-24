@@ -4,6 +4,8 @@
 //!   for the document and placed with a matrix wherever it appears; an outlined glyph (outline
 //!   pages) is drawn in place with a light fill and a dark contour. TrueType curves become cubic
 //!   curves, which draw the same shape.
+//! - With [`Colors`], the form of a filled glyph that has colors holds them ([`crate::color`]); outlined glyphs and the
+//!   glyphs of other fonts of the set stay as they are.
 //! - Each glyph a cell or page is about sits in a marked-content sequence
 //!   `/Glyph << /Name (A) /GID 36 >> BDC … EMC`, so the glyph order can be read back from the
 //!   file, as `data-glyph` gives it in SVG.
@@ -25,6 +27,7 @@ use pdf_writer::types::{ActionType, AnnotationType};
 use pdf_writer::{Content, Name, Pdf, Rect, Ref, Str, TextStr};
 
 use crate::ProofError;
+use crate::color::Colors;
 use crate::font::{El, Face, Outline};
 use crate::kern::Kerning;
 use crate::page::{Anchor, Document, GlyphStyle, Item, LINE_WIDTH, OUTLINED_FILL, POINT_RADIUS, Page};
@@ -42,6 +45,8 @@ const PRODUCER: &str = "GlyphCraft";
 const OUTLINE_WIDTH: f64 = 0.6;
 /// Handle length of a quarter circle drawn with one cubic curve, as a fraction of the radius.
 const KAPPA: f64 = 0.552_284_75;
+/// Pixels per inch of a color glyph that is a picture, at the largest size it has in the document.
+const PICTURE_DENSITY: f64 = 300.0;
 /// Largest absolute coordinate written; the layout never comes near it.
 const MAX_COORDINATE: f64 = 1e7;
 /// Characters 0x80 to 0x9F of WinAnsi encoding (PDF 32000-1, annex D.2) that are not Latin-1.
@@ -77,8 +82,13 @@ const WIN_ANSI_HIGH: [(char, u8); 27] = [
 
 /// Writes every page of `doc` as one PDF. `face` is the font the document was laid out from; it
 /// gives the outlines, advances and kerning of waterfall text. Without it (a picture drawn from
-/// outlines the caller gave, `crate::vector`) waterfall text is left out.
-pub(crate) fn write(doc: &Document, face: Option<&Face<'_>>, shaper: Option<&Shaper>) -> Result<Vec<u8>, ProofError> {
+/// outlines the caller gave, `crate::vector`) waterfall text is left out. `colors` gives the colors of the glyphs of `face`.
+pub(crate) fn write(
+    doc: &Document,
+    face: Option<&Face<'_>>,
+    shaper: Option<&Shaper>,
+    colors: Option<&mut dyn Colors>,
+) -> Result<Vec<u8>, ProofError> {
     let mut next = Ref::new(1);
     let catalog = next.bump();
     let tree = next.bump();
@@ -94,7 +104,7 @@ pub(crate) fn write(doc: &Document, face: Option<&Face<'_>>, shaper: Option<&Sha
     pdf.document_info(info).title(TextStr(&doc.title)).producer(TextStr(PRODUCER));
 
     let kerning = face.map(|f| Kerning::new(&f.font).scaled(f.scale[0]));
-    let mut writer = Writer { doc, face, shaper, glyphs: Glyphs::new(doc), kerning, shaped: HashMap::new(), forms: BTreeMap::new(), next };
+    let mut writer = Writer { doc, face, shaper, glyphs: Glyphs::new(doc), kerning, shaped: HashMap::new(), forms: BTreeMap::new(), colors, next };
     for (page, &page_ref) in doc.pages.iter().zip(&page_refs) {
         let (content, used, links) = writer.page(page)?;
         let content_ref = writer.next.bump();
@@ -122,14 +132,19 @@ pub(crate) fn write(doc: &Document, face: Option<&Face<'_>>, shaper: Option<&Sha
             annotation.action().action_type(ActionType::GoTo).destination().page(target).fit();
         }
     }
-    for (key, form) in &writer.forms {
-        let Some(outline) = writer.glyphs.get(*key) else { continue };
+    for (key, (form, scale)) in std::mem::take(&mut writer.forms) {
+        if let Some(drawing) = writer.drawing(key, scale)
+            && crate::color::write(&mut pdf, &mut writer.next, form, &drawing, face.map_or([1.0; 2], |f| f.scale))
+        {
+            continue;
+        }
+        let Some(outline) = writer.glyphs.get(key) else { continue };
         let mut c = Content::new();
         path(&mut c, &outline.els);
         c.fill_nonzero();
         let bytes = c.finish();
         let [x0, y0, x1, y1] = outline.bounds.unwrap_or_default();
-        let mut object = pdf.form_xobject(*form, &bytes);
+        let mut object = pdf.form_xobject(form, &bytes);
         object.bbox(Rect::new(coord(x0), coord(y0), coord(x1), coord(y1)));
         object.resources();
     }
@@ -166,7 +181,7 @@ impl<'d> Glyphs<'d> {
     }
 }
 
-struct Writer<'d, 'f> {
+struct Writer<'d, 'f, 'c> {
     doc: &'d Document,
     face: Option<&'d Face<'f>>,
     shaper: Option<&'d Shaper>,
@@ -174,12 +189,14 @@ struct Writer<'d, 'f> {
     kerning: Option<Kerning<'f>>,
     /// Waterfall lines already set: each glyph with its x offset in font units.
     shaped: HashMap<String, Vec<(u32, f64, f64)>>,
-    /// The form XObject of each filled glyph, written after the pages.
-    forms: BTreeMap<GlyphKey, Ref>,
+    /// The form XObject of each filled glyph, written after the pages, and the largest scale it is placed at, in
+    /// points per font unit.
+    forms: BTreeMap<GlyphKey, (Ref, f64)>,
+    colors: Option<&'c mut dyn Colors>,
     next: Ref,
 }
 
-impl Writer<'_, '_> {
+impl Writer<'_, '_, '_> {
     /// The content stream of `page`, the glyph forms it uses and its links (area, target page).
     #[allow(clippy::type_complexity)]
     fn page(&mut self, page: &Page) -> Result<(Vec<u8>, BTreeMap<GlyphKey, Ref>, Vec<(Rect, usize)>), ProofError> {
@@ -203,7 +220,7 @@ impl Writer<'_, '_> {
                     match style {
                         GlyphStyle::Filled => {
                             let key = (g.font, g.gid);
-                            if let Some(form) = self.form(key) {
+                            if let Some(form) = self.form(key, *scale) {
                                 used.insert(key, form);
                                 c.save_state();
                                 c.set_fill_rgb(0.0, 0.0, 0.0);
@@ -286,7 +303,7 @@ impl Writer<'_, '_> {
                     c.save_state();
                     c.set_fill_rgb(0.0, 0.0, 0.0);
                     for (gid, pen, lift) in placed {
-                        let Some(form) = self.form((0, gid)) else { continue };
+                        let Some(form) = self.form((0, gid), k) else { continue };
                         used.insert((0, gid), form);
                         c.save_state();
                         c.transform([coord(k), 0.0, 0.0, coord(k), coord(x + pen * k), coord(h - y + lift * k)]);
@@ -301,17 +318,30 @@ impl Writer<'_, '_> {
         Ok((c.finish().into_vec(), used, links))
     }
 
-    /// The form XObject of a glyph, made on first use; `None` for a glyph with no contours.
-    fn form(&mut self, key: GlyphKey) -> Option<Ref> {
-        if self.glyphs.get(key).is_none_or(|o| o.els.is_empty()) {
-            return None;
-        }
-        if let Some(form) = self.forms.get(&key) {
+    /// The form XObject of a glyph placed at `scale` points per font unit, made on first use; `None` for a glyph with
+    /// neither contours nor colors.
+    fn form(&mut self, key: GlyphKey, scale: f64) -> Option<Ref> {
+        if let Some((form, largest)) = self.forms.get_mut(&key) {
+            *largest = largest.max(scale);
             return Some(*form);
         }
+        if self.glyphs.get(key).is_none_or(|o| o.els.is_empty()) && !self.has_colors(key) {
+            return None;
+        }
         let form = self.next.bump();
-        self.forms.insert(key, form);
+        self.forms.insert(key, (form, scale));
         Some(form)
+    }
+
+    /// Whether the glyph may have colors: they are for the document's own font.
+    fn has_colors(&self, (font, gid): GlyphKey) -> bool {
+        font == 0 && self.face.is_some_and(|face| self.colors.as_ref().is_some_and(|colors| colors.has(face.name(gid))))
+    }
+
+    /// The colors of a glyph whose largest scale in the document is `scale`; `None` for a black one.
+    fn drawing(&mut self, (font, gid): GlyphKey, scale: f64) -> Option<crate::color::ColorDrawing> {
+        let name = self.face.filter(|_| font == 0)?.name(gid);
+        self.colors.as_mut().filter(|colors| colors.has(name))?.drawing(name, scale * PICTURE_DENSITY / 72.0)
     }
 
     /// The glyphs of a waterfall line with their x offsets and heights in font units: shaped
@@ -356,7 +386,7 @@ fn form_name((font, gid): GlyphKey) -> String {
 }
 
 /// An outline as path construction operators, in font units.
-fn path(c: &mut Content, els: &[El]) {
+pub(crate) fn path(c: &mut Content, els: &[El]) {
     let mut current = (0.0_f32, 0.0_f32);
     let mut start = current;
     for el in els {
@@ -401,7 +431,7 @@ fn circle(c: &mut Content, x: f64, y: f64, r: f64) {
 }
 
 /// A coordinate as the writer takes it; a value that is not finite becomes 0.
-fn coord(v: f64) -> f32 {
+pub(crate) fn coord(v: f64) -> f32 {
     if v.is_finite() { v.clamp(-MAX_COORDINATE, MAX_COORDINATE) as f32 } else { 0.0 }
 }
 

@@ -123,7 +123,7 @@ impl Weights {
             return;
         }
         let button = kit::button(ui, words.add_weight.as_str(), false, true);
-        let picked = Menu::new(words.add_weight.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked;
+        let picked = kit::picked(Menu::new(words.add_weight.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked, ui);
         if let Some(which) = picked {
             self.add(cx, which, words);
         }

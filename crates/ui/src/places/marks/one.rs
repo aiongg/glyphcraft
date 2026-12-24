@@ -352,7 +352,7 @@ impl Marks {
         }
     }
 
-    /// Where the mark that has no anchor would stand once the letter gets one.
+    /// Where the mark that has no anchor would stand once the letter gets one, or where its form for the letter stands.
     fn offered(&mut self, open: &Opened, cx: &PlaceCx<'_>) -> Option<Put> {
         if let Some(offer) = &self.one.offer
             && Rc::ptr_eq(&offer.known, &open.known)
@@ -363,7 +363,16 @@ impl Marks {
         }
         let find = || {
             let (letter, mark) = open.shape.loose(&open.known)?;
-            let (glyph, spot) = open.known.lack(&letter, &mark).filter(|(glyph, _)| *glyph == letter)?;
+            let Some((glyph, spot)) = open.known.lack(&letter, &mark) else {
+                let form = open.known.form_for(&letter, &mark)?;
+                let own = open.known.spots(&open.weight, &form);
+                let on = open.known.spots(&open.weight, &letter);
+                let (at, by) = on.iter().find_map(|at| Some((at, partner(&own, &at.name)?)))?;
+                return Some(Put::new(&form, at.x - by.x, at.y - by.y));
+            };
+            if glyph != letter {
+                return None;
+            }
             let (x, y) = open.known.proposal(&mut Rules::default(), open.weight.nearest()?, &glyph, &spot);
             let own = open.known.spots(&open.weight, &mark);
             let by = partner(&own, &spot)?;
@@ -455,11 +464,11 @@ impl Marks {
         if let Some(put) = offer {
             let mark = cx.view.get(&put.name);
             cx.ink.letter(&clip, &mark, stage.point(put.dx, put.dy), scale, look.pale);
-            if let Some(b) = mark.bounds.filter(|_| !self.clean) {
+            let lack = open.shape.loose(&open.known).and_then(|(letter, mark)| open.known.lack(&letter, &mark));
+            if let (Some(b), Some((glyph, spot))) = (mark.bounds.filter(|_| !self.clean), lack) {
                 let at = stage.point(b.x1 + put.dx, b.center().y + put.dy) + vec2(gap::S, 0.0);
                 let give = Badge::missing().button(ui, at, cx.slot.with("marks missing anchor"), words.give_one.as_str(), true).clicked();
-                let lack = open.shape.loose(&open.known).filter(|_| give).and_then(|(letter, mark)| open.known.lack(&letter, &mark));
-                if let Some((glyph, spot)) = lack {
+                if give {
                     self.give_one(&open.known, glyph, &spot, cx, words);
                 }
             }

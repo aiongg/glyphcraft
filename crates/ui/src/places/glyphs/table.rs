@@ -4,7 +4,6 @@
 //! The order a head gave stays while values change, so a row does not leave from under the cell one types in. Another
 //! press on a head, or other letters in the font, sorts again.
 
-use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -211,8 +210,6 @@ pub struct Writing {
     names: Vec<Arc<str>>,
     /// The field does not have the keyboard yet.
     fresh: bool,
-    /// Where Tab goes once the field has given its text.
-    leaving: Cell<Option<To>>,
 }
 
 /// A choice in the menu of a cell.
@@ -575,19 +572,23 @@ impl Table {
             hits.push(Hit::Choices(writing.col, cell.left_bottom()));
             return;
         }
-        let (enter, tab, back) = ui.input(|input| (input.key_pressed(Key::Enter), input.key_pressed(Key::Tab), input.modifiers.shift));
+        let enter = ui.input(|input| input.key_pressed(Key::Enter));
         let name = format!("{} {}", writing.name, writing.col.words(words));
         let id = cx.slot.with(("table cell", writing.col, &writing.name));
         let typed = kit::typed(ui, cell.shrink2(vec2(1.0, 0.0)), id, &name, shown, "", writing.fresh);
-        if tab && !writing.fresh {
-            writing.leaving.set(Some(if back { To::Back } else { To::Next }));
-        }
         let to = match (writing.fresh, typed.has_focus) {
             (true, false) => return,
             (true, true) => To::Here,
             (false, _) if enter => To::Down,
+            // A press elsewhere enters the text while the field still has the keyboard.
+            (false, true) if typed.entered.is_some() => To::Away,
             (false, true) => return,
-            (false, false) => writing.leaving.take().unwrap_or(To::Away),
+            // The framework takes Tab for itself: the field alone says that it was pressed.
+            (false, false) => match typed.left_by_tab {
+                Some(true) => To::Next,
+                Some(false) => To::Back,
+                None => To::Away,
+            },
         };
         hits.push(Hit::Wrote(i, typed.entered, to));
     }
@@ -687,7 +688,7 @@ impl Glyphs {
                 self.set_export(!on, cx);
             }
             Way::Text | Way::Choice => {
-                self.table.writing = Some(Writing { col, name: Arc::clone(&self.lead), names, fresh: true, leaving: Cell::new(None) });
+                self.table.writing = Some(Writing { col, name: Arc::clone(&self.lead), names, fresh: true });
             }
         }
         true

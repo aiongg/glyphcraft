@@ -152,4 +152,11 @@ fn a_letter_in_color_shows_its_colors_and_the_page_can_be_black() {
     press(&mut t, "Black");
     let black = pictures(&mut t);
     assert_eq!(colored, black + 1, "the letter n is a picture in its colors");
+    // The print is black too.
+    let paper = element(&mut t, "Paper");
+    t.ok("ui.click", json!({"element": paper}));
+    t.frames(2);
+    chord(&mut t, "p");
+    t.frames(3);
+    assert!(t.app.printing.open && !t.app.printing.setup.color);
 }

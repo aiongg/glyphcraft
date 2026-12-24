@@ -161,7 +161,7 @@ impl Kern {
                 Choice::new(Act::Distance, words.distance.as_str().to_string()),
                 Choice::new(Act::Remove, words.remove.as_str().to_string()),
             ];
-            act = Menu::new(words.more.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked;
+            act = kit::picked(Menu::new(words.more.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked, ui);
         });
         let text = fill(&fill(words.looked.as_str(), "seen", &seen.to_string()), "count", &list.len().to_string());
         let line = ui.allocate_space(vec2(ui.available_width(), 16.0)).1;
@@ -172,9 +172,9 @@ impl Kern {
                 self.first(cx);
             }
             Some(Act::FirstValues) => self.first_values(cx, words),
-            Some(Act::Auto) => cx.fire(CommandRef::new("kerning.autoKern")),
-            Some(Act::Distance) => cx.fire(CommandRef::new("kerning.kernToDistance")),
-            Some(Act::Remove) => cx.fire(CommandRef::new("kerning.removePairsByRule")),
+            Some(Act::Auto) => cx.fire(CommandRef::new("dialog.autoKern")),
+            Some(Act::Distance) => cx.fire(CommandRef::new("dialog.kernToDistance")),
+            Some(Act::Remove) => cx.fire(CommandRef::new("dialog.removeKerningPairs")),
             None => {}
         }
     }

@@ -43,6 +43,21 @@ fn started(session: Session, first: &str, second: &str) -> TestApp {
     t
 }
 
+/// After a pick with the pointer the keyboard is not left on the button the menu hangs from.
+#[test]
+fn the_arrows_go_to_the_canvas_after_a_pick_in_a_menu() {
+    let mut t = started(font(), "n", "o");
+    press(&mut t, "Order");
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let rows = all["elements"].as_array().unwrap().iter().filter(|e| e["role"].as_str().is_some_and(|r| r.starts_with("menuItem")));
+    let row = rows.last().unwrap_or_else(|| panic!("no menu in {all}"))["id"].clone();
+    t.ok("ui.click", json!({"element": row}));
+    t.frames(4);
+    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "Tab", json!({}));
+    assert!(kern(&t, "n", "o", 0).is_some_and(|value| value < 0.0));
+}
+
 #[test]
 fn arrows_kern_the_gap_in_the_weight_of_its_line_as_one_step() {
     let mut t = started(font(), "n", "o");

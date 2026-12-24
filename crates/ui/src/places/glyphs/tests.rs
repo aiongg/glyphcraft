@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::data::{Cover, covers_of, drawn_in, suggested};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::mark_of;
-use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, rect, sides, started, steps, written};
+use crate::places::testing::{characters, element, enter, font_of, found, go, keep, kept, key, press, rect, sides, started, steps, written};
 use crate::testing::TestApp;
 
 /// The window in Glyphs, at n. The grid has the letters A to Z, then a to z.
@@ -52,7 +52,19 @@ fn a_typed_letter_is_found_and_enter_opens_it() {
     key(&mut t, "Enter", json!({}));
     t.frames(3);
     let now = first(&mut t);
-    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("draw"), json!("o")));
+    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("edit"), json!("o")));
+}
+
+#[test]
+fn several_chosen_letters_open_side_by_side_in_edit() {
+    let mut t = glyphs();
+    key(&mut t, "h", json!({}));
+    key(&mut t, "ArrowRight", json!({"shift": true}));
+    key(&mut t, "Enter", json!({}));
+    t.frames(4);
+    let now = first(&mut t);
+    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("edit"), json!("h")));
+    assert!(found(&mut t, "h i").is_some(), "the strip has both");
 }
 
 #[test]
@@ -499,6 +511,35 @@ fn a_word_for_signs_finds_their_set_on_the_page_that_adds_letters() {
     assert!(('0'..='9').all(|c| t.app.session.font().unwrap().glyphs.iter().any(|g| g.unicodes == [u32::from(c)])));
 }
 
+/// Only the letter called fi becomes a standard ligature, so it comes first; the joined name takes a press.
+#[test]
+fn a_joined_name_of_a_standard_ligature_proposes_the_letter_first() {
+    for (typed, letter, code) in [("f_i", "fi", 0xFB01), ("f_l", "fl", 0xFB02)] {
+        let mut t = glyphs();
+        press(&mut t, "Add letters…");
+        t.ok("ui.text", json!({"text": typed}));
+        t.frames(3);
+        press(&mut t, "Add 1");
+        let font = t.app.session.font().unwrap();
+        let made = font.glyph(letter).unwrap();
+        assert_eq!((made.unicodes.as_slice(), made.layers[0].shapes.len()), ([code].as_slice(), 2), "{letter} is built from two letters");
+        assert!(font.glyph(typed).is_none());
+        // Once it is there, the joined name means itself.
+        press(&mut t, "Add letters…");
+        t.ok("ui.text", json!({"text": typed}));
+        t.frames(3);
+        press(&mut t, "Add 1");
+        assert!(has(&t, typed), "{typed}");
+    }
+    let mut t = glyphs();
+    press(&mut t, "Add letters…");
+    t.ok("ui.text", json!({"text": "f_i"}));
+    t.frames(3);
+    press(&mut t, "f_i");
+    press(&mut t, "Add 2");
+    assert!(has(&t, "fi") && has(&t, "f_i"), "both are added when one presses the second");
+}
+
 /// The dialog with a name asks before the set is made; letters the font lacks may be in it.
 fn name_the_set(t: &mut TestApp, name: &str) {
     t.ok("ui.dialog.set", json!({"field": "name", "value": name}));
@@ -724,7 +765,34 @@ fn a_typed_sign_is_found_and_enter_in_the_search_opens_the_first() {
     }
     enter(&mut t, "Find a letter", "h");
     let now = first(&mut t);
-    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("draw"), json!("h")));
+    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("edit"), json!("h")));
+}
+
+/// Whatever is built of a letter is found with it, whichever of its parts comes first.
+#[test]
+fn what_is_built_with_a_letter_is_found_under_a_title_of_its_own() {
+    let mut t = glyphs();
+    for (name, parts) in [("b", ["n", "o"]), ("d", ["o", "n"])] {
+        t.ok("engine.execute", json!({"command": "glyph.addGlyphs", "params": {"text": name, "onExisting": "keep"}}));
+        for part in parts {
+            t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": name, "component": part}}));
+        }
+    }
+    t.frames(4);
+    assert!(found(&mut t, "Built with").is_none());
+    let field = element(&mut t, "Find a letter");
+    t.ok("ui.click", json!({"element": field}));
+    t.ok("ui.text", json!({"text": "n"}));
+    t.frames(4);
+    assert!(found(&mut t, "Built with n").is_some());
+    let mut place = |name: &str| {
+        let id = called(&mut t, name).pop().unwrap_or_else(|| panic!("no {name}"));
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        all["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(id)).unwrap()["rect"][1].as_f64().unwrap()
+    };
+    let (n, b, d) = (place("n"), place("b"), place("d"));
+    assert!(n < b && b == d, "{n} {b} {d}");
+    assert!(called(&mut t, "o").is_empty());
 }
 
 #[test]
