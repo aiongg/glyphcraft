@@ -89,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Subtract",
             [],
             None,
-            "{glyph: name, layer?: id, side?, shapes?: [index]} or {glyphs: [names], layer?: id | layers?: [ids]}. Cuts the closed paths in `shapes` out of the other closed paths of the layer; without `shapes`, the frontmost closed path (the last one) is cut out of the rest. Each group is merged first. Needs closed paths on both sides; with `glyphs` a layer without them is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, shapes?: [index]} or {glyphs: [names], layer?: id | layers?: [ids]}. Cuts the closed paths in `shapes` out of the other closed paths of the layer. Two or more `shapes` that reach no other closed path are combined with each other: the frontmost (the last one) is cut out of those behind it. Without `shapes`, the frontmost closed path is cut out of the rest. Each group is merged first. Needs closed paths on both sides; with `glyphs` a layer without them is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
             has_doc,
             boolean_subtract
         )
@@ -99,7 +99,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Intersect",
             [],
             None,
-            "{glyph: name, layer?: id, side?, shapes?: [index]} or {glyphs: [names], layer?: id | layers?: [ids]}. Keeps the area where the closed paths in `shapes` and the other closed paths overlap; without `shapes`, the frontmost closed path (the last one) plays the selected part. Needs closed paths on both sides; with `glyphs` a layer without them is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, shapes?: [index]} or {glyphs: [names], layer?: id | layers?: [ids]}. Keeps the area where the closed paths in `shapes` and the other closed paths overlap. Two or more `shapes` that reach no other closed path are combined with each other, the frontmost (the last one) with those behind it. Without `shapes`, the frontmost closed path plays the selected part. Needs closed paths on both sides; with `glyphs` a layer without them is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
             has_doc,
             boolean_intersect
         )
@@ -749,6 +749,18 @@ fn fills(c: &po::Contour) -> bool {
     c.closed && c.nodes.len() > 1
 }
 
+/// Whether the paths `set` are combined with each other: two or more of them are closed, and none reaches a closed path
+/// outside the set.
+fn among_themselves(input: &Input, set: &BTreeSet<usize>) -> bool {
+    let boxes = |inside: bool| {
+        let on = input.contours.iter().zip(&input.slots).filter(move |(c, slot)| fills(c) && set.contains(*slot) == inside);
+        on.filter_map(|(c, _)| c.nodes.iter().map(|n| Rect::from_points(n.point, n.point)).reduce(|a, b| a.union(b))).collect::<Vec<Rect>>()
+    };
+    let (own, others) = (boxes(true), boxes(false));
+    let meet = |a: &Rect, b: &Rect| a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+    own.len() > 1 && !own.iter().any(|a| others.iter().any(|b| meet(a, b)))
+}
+
 fn boolean_in(layer: &mut Layer, side: LayerSide, t: Option<&Targets>, op: BoolOp, grid: f64) -> Op<Option<Picked>> {
     let shapes = layer.parts_mut(side).shapes;
     let chosen = chosen_paths(t, shapes)?;
@@ -756,18 +768,24 @@ fn boolean_in(layer: &mut Layer, side: LayerSide, t: Option<&Targets>, op: BoolO
         let input = Input::new(shapes, |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
         return apply(shapes, input, TIME_LIMIT, move |c| Ok(Done::merged(po::boolean(&c, &[], BoolOp::Union, grid)?)));
     }
-    let input = Input::new(shapes, |_| true);
-    // The selected paths; without a selection, the frontmost closed path.
-    let selected: Vec<bool> = match &chosen {
-        Some(set) => input.slots.iter().map(|s| set.contains(s)).collect(),
-        None => {
-            let front = input.contours.iter().rposition(fills);
-            (0..input.contours.len()).map(|i| Some(i) == front).collect()
+    let mut input = Input::new(shapes, |_| true);
+    let front = |input: &Input| -> Vec<bool> {
+        let front = input.contours.iter().rposition(fills);
+        (0..input.contours.len()).map(|i| Some(i) == front).collect()
+    };
+    // The selected paths against the others. Without a selection, and with a selection that meets no other path, it is
+    // the frontmost closed path against those behind it.
+    let selected = match &chosen {
+        Some(set) if among_themselves(&input, set) => {
+            input = Input::new(shapes, |i| set.contains(&i));
+            front(&input)
         }
+        Some(set) => input.slots.iter().map(|s| set.contains(s)).collect(),
+        None => front(&input),
     };
     let on = |want: bool| input.contours.iter().zip(&selected).any(|(c, &s)| s == want && fills(c));
     if !(on(true) && on(false)) {
-        return Err("needs closed paths on both sides: among the selected paths and among the others (without a selection, at least two)".into());
+        return Err("needs two closed shapes that lie over each other: select both, or the one in front".into());
     }
     apply(shapes, input, TIME_LIMIT, move |contours| {
         let (mut a, mut b) = (Vec::new(), Vec::new());

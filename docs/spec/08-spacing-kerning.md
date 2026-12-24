@@ -141,6 +141,8 @@ is only how the Info box shows and takes a local key.
 - `glyph.updateMetrics` (Glyph › Update Metrics, Cmd+Ctrl+M): all keys of the current layer, for
   the current glyph or all selected glyphs.
 - `glyph.updateMetricsForAllMasters` (with Option, Cmd+Ctrl+Alt+M): the same on every master.
+- A master made from an instance (`font.instance.toMaster`) or from another master
+  (`font.addVariation`) has its keys applied in the same undo step (ours).
 - Agent queries (ours): `spacing.getMetrics`, `spacing.evaluateMetricsKey`,
   `spacing.listOutOfSyncMetrics`.
 

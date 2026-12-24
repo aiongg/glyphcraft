@@ -254,6 +254,31 @@ fn booleans_work_on_every_master_layer_in_one_step() {
 }
 
 #[test]
+fn two_selected_shapes_are_enough_to_subtract_and_to_intersect() {
+    for (id, first, second) in [("transform.booleanSubtract", 7_500.0, 2_500.0), ("transform.booleanIntersect", 2_500.0, 7_500.0)] {
+        let mut s = session();
+        add(&mut s, "A", "m01", rect(0.0, 0.0, 100.0, 100.0));
+        add(&mut s, "A", "m01", rect(50.0, 50.0, 150.0, 150.0));
+        // A dot that stands apart stays as it is.
+        add(&mut s, "A", "m01", rect(0.0, 300.0, 100.0, 400.0));
+        run(&mut s, id, json!({"glyph": "A", "layer": "m01", "shapes": [0, 1]}));
+        let mut areas: Vec<f64> = paths(&s, "A", "m01").iter().map(|p| area(p).abs().round()).collect();
+        areas.sort_by(f64::total_cmp);
+        let mut want = vec![first, 10_000.0];
+        want.sort_by(f64::total_cmp);
+        assert_eq!(areas, want, "{id}");
+
+        // Selected shapes that lie over a third one are combined with that one.
+        add(&mut s, "B", "m01", rect(0.0, 0.0, 100.0, 100.0));
+        add(&mut s, "B", "m01", rect(0.0, 0.0, 50.0, 25.0));
+        add(&mut s, "B", "m01", rect(0.0, 75.0, 50.0, 100.0));
+        run(&mut s, id, json!({"glyph": "B", "layer": "m01", "shapes": [1, 2]}));
+        let total: f64 = paths(&s, "B", "m01").iter().map(|p| area(p).abs().round()).sum();
+        assert_eq!(total, 10_000.0 - second, "{id}");
+    }
+}
+
+#[test]
 fn booleans_treat_a_locked_path_as_remove_overlap_does() {
     let mut s = session();
     overlapping(&mut s, "A");

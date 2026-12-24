@@ -72,6 +72,7 @@
 # Glyph
 "glyph.newGlyph" = "Adds an empty glyph with a layer for every master."
 "glyph.removeGlyph" = "Removes glyphs from the font. You decide what happens to glyphs that use them as components or in their spacing."
+"glyph.makeAlternate" = "Gives each glyph a second form, such as O.ss01, and writes the feature of a stylistic set that switches it on."
 "glyph.duplicateGlyph" = "Makes a copy of each glyph under a new name, without its code points."
 "glyph.addGlyphs" = "Adds glyphs from a list of names, characters or code point ranges, and can build composites from recipes."
 "glyph.updateGlyphInfo" = "Looks the glyphs up again in the glyph data and renews their names, code points and categories."
@@ -316,6 +317,7 @@
 "places.arrange" = "Arranges the places and panels of the window, or keeps the arrangement as a workspace under a name."
 "view.leftPane" = "Shows or hides the pane at the left."
 "view.rightPane" = "Shows or hides the pane at the right."
+"places.colorShape" = "Gives the selected shapes of a letter a color."
 "view.resetWindow" = "Puts the panes, the places in the bar and the panels back to how they start."
 
 # Commands that are in no menu

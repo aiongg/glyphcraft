@@ -10,7 +10,7 @@ use std::time::Instant;
 use glyphcraft_compile::preview::{PreviewKind, instance_layout_font_of, layout_font_with};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::preview_line::Place;
-use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk, lines};
+use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk, lines, lines_before, lines_now};
 use glyphcraft_engine::live_lines::builds;
 use glyphcraft_engine::model::plist::Value;
 use glyphcraft_engine::model::{
@@ -229,6 +229,39 @@ fn a_live_line_is_the_full_builds_line() {
     }
 }
 
+/// While a font is built after an edit, a line stands as the last one shaped it: joined, with its marks, at the widths of
+/// now. A line that font cannot show is left out.
+#[test]
+fn until_the_next_build_a_line_stands_as_the_last_one_shaped_it() {
+    let mut s = Session::new();
+    s.add_document(font(), None).unwrap();
+    let text = |t: &str| LineText::Text(t.into());
+    let ask = |place: Place| LinesAsk::new(vec![text("fi\u{301}"), text("AVT"), text("OW")], place);
+    assert_eq!(lines_before(&mut s, &ask(Place::Master("thin".into()))).unwrap(), vec![None, None, None], "nothing was built yet");
+    for place in places() {
+        lines(&mut s, &ask(place)).unwrap();
+    }
+    s.edit("a new letter, a wider one and one less", |f| {
+        f.glyphs.push(glyph("T", Some('T'), 500.0, &[]));
+        for l in &mut f.glyphs.get_mut("f_i").unwrap().layers {
+            l.width += 40.0;
+        }
+        f.glyphs.get_mut("W").unwrap().name = "W.new".into();
+        Ok(())
+    })
+    .unwrap();
+    let mut before = |place: &Place| {
+        assert!(lines_now(&mut s, &ask(place.clone())).unwrap().is_err(), "{place:?}: the edit takes a build");
+        lines_before(&mut s, &ask(place.clone())).unwrap()
+    };
+    let before: Vec<_> = places().iter().map(&mut before).collect();
+    for (place, before) in places().into_iter().zip(before) {
+        assert!(before[1].is_none() && before[2].is_none(), "{place:?}: a letter it lacks, and one that is gone");
+        let after = lines(&mut s, &ask(place.clone())).unwrap();
+        assert_eq!(places_of(&[before[0].clone().unwrap()]), places_of(&after.lines[..1]), "{place:?}");
+    }
+}
+
 /// A letter whose form changes along the axis, and code that reads the axis: each place has its own build.
 #[test]
 fn a_place_with_forms_of_its_own_is_built() {
@@ -332,44 +365,68 @@ fn a_font_without_layout_tables_is_followed() {
     assert_eq!(builds(&s), 2);
 }
 
-/// Generated marks go to the language systems of the feature code, generated kerning to the scripts of its letters. A
-/// shaper reads one system: a kerned script the code does not list goes without marks, and so does Hebrew, kerned or
-/// not. The lines show that and say why, and say nothing once the code lists the script.
+/// Generated marks go to the language systems of the feature code, and a shaper reads `GPOS` for Hebrew text only under
+/// `hebr`: without that record the marks are loose. The line shows that and says why, and says nothing once the code
+/// lists the script or a pair is kerned.
 #[test]
-fn marks_a_language_system_goes_without_say_why_they_are_loose() {
-    let hebrew = "\u{5d1}\u{5b7}";
-    let cases = [
-        ("Hebrew without kerning", hebrew, false, "hebr"),
-        ("Hebrew with kerning", hebrew, true, "hebr"),
-        ("Latin with kerning", "a\u{323}", true, "latn"),
-    ];
-    for (what, text, kerned, script) in cases {
+fn hebrew_marks_without_a_record_of_the_script_say_why_they_are_loose() {
+    let listed = "languagesystem hebr dflt;";
+    let list = |f: &mut Font| {
+        let code = format!("languagesystem DFLT dflt;\n{listed}");
+        Arc::make_mut(&mut f.features).prefixes.push(Snippet { name: "Languagesystems".into(), code, ..Snippet::default() });
+    };
+    let kern_bet = |f: &mut Font| {
+        for master in MASTERS {
+            Arc::make_mut(&mut f.kerning).rtl.set(master, "bet-hb", "bet-hb", -20.0);
+        }
+    };
+    let cures: [(&str, &dyn Fn(&mut Font)); 2] = [("listed", &list), ("kerned", &kern_bet)];
+    for (what, cure) in cures {
         let mut f = font();
         f.kerning = Arc::default();
-        if kerned {
-            kern(&mut f, "A", "V", -20.0);
-            for master in MASTERS {
-                Arc::make_mut(&mut f.kerning).rtl.set(master, "bet-hb", "bet-hb", -20.0);
-            }
-        }
         f.glyphs.push(glyph("bet-hb", Some('\u{5d1}'), 600.0, &[("bottom", 310.0, 0.0)]));
         f.glyphs.push(glyph("patah-hb", Some('\u{5b7}'), 0.0, &[("_bottom", 137.0, 0.0)]));
         let mut s = Session::new();
         s.add_document(f, None).unwrap();
-        let ask = |s: &mut Session| lines(s, &LinesAsk::new(vec![LineText::Text(text.into())], Place::Master("thin".into()))).unwrap();
+        let ask = |s: &mut Session| lines(s, &LinesAsk::new(vec![LineText::Text("\u{5d1}\u{5b7}".into())], Place::Master("thin".into()))).unwrap();
         let held = |out: &glyphcraft_engine::cmd::text_preview_lines::Lines| out.lines[0].glyphs.iter().any(|g| g.on.is_some());
         let loose = ask(&mut s);
         assert!(loose.shaped && !held(&loose), "{what}");
-        let listed = format!("languagesystem {script} dflt;");
-        assert!(loose.message.as_ref().is_some_and(|m| m.contains(&listed)), "{what}: {:?}", loose.message);
-        s.edit("a language system", |f| {
-            let code = format!("languagesystem DFLT dflt;\n{listed}");
-            Arc::make_mut(&mut f.features).prefixes.push(Snippet { name: "Languagesystems".into(), code, ..Snippet::default() });
+        assert!(loose.message.as_ref().is_some_and(|m| m.contains(listed)), "{what}: {:?}", loose.message);
+        s.edit("the script's record", |f| {
+            cure(f);
             Ok(())
         })
         .unwrap();
         let held_now = ask(&mut s);
         assert!(held(&held_now) && held_now.message.is_none(), "{what}: {:?}", held_now.message);
+    }
+}
+
+/// The first pair of a script the code does not list, and a change of it: the marks stay where they are on their
+/// letters, and the gap is narrower by the value.
+#[test]
+fn a_first_pair_leaves_the_marks_on_their_letters() {
+    let mut f = font();
+    f.kerning = Arc::default();
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    let place = Place::Master("thin".into());
+    let word = [LineText::Text("A\u{301}AVa\u{323}\u{301}".into())];
+    let line = |s: &mut Session| lines(s, &LinesAsk::new(word.to_vec(), place.clone())).unwrap();
+    let held = |l: &StringLine| l.glyphs.iter().filter_map(|g| g.on.as_ref().map(|on| (g.item, on.offset))).collect::<Vec<_>>();
+    let before = line(&mut s).lines;
+    assert_eq!(held(&before[0]).len(), 3, "{before:?}");
+    for value in [-20.0, -80.0] {
+        s.edit("a pair", |f| {
+            kern(f, "A", "V", value);
+            Ok(())
+        })
+        .unwrap();
+        let after = line(&mut s);
+        assert_eq!((held(&after.lines[0]), after.message), (held(&before[0]), None), "{value}");
+        assert_eq!(after.lines[0].length - before[0].length, value);
+        assert_eq!(places_of(&after.lines), places_of(&from_a_full_build(&s, &place, &word)), "{value}");
     }
 }
 

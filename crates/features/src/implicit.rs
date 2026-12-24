@@ -9,6 +9,7 @@
 //! The kern writer reads the code's language systems and the scripts its substitutions reach
 //! ([`crate::KernRequest::language_systems`], [`crate::KernRequest::gsub`]), ported from fontc's
 //! `properties.rs`; the mark writer registers its features for the code's language systems.
+//! `glyphcraft_fea` completes the records the kerning brings for other scripts.
 
 use std::collections::HashSet;
 

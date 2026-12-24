@@ -40,6 +40,7 @@ fn every_glyph_management_edit_is_one_undo_step() {
         ("glyph.addGlyphs", json!({"text": "a:c uni00E4 f_f_l"})),
         ("glyph.newGlyph", json!({"name": "A.alt"})),
         ("glyph.duplicateGlyph", json!({"glyphs": ["A", "b"]})),
+        ("glyph.makeAlternate", json!({"glyphs": ["A", "b"]})),
         ("glyph.removeGlyph", json!({"glyphs": ["b", "c"]})),
         ("glyph.updateGlyphInfo", json!({"glyphs": ["c"]})),
         ("glyphInfo.addToFont", json!({"names": ["adieresis", "eth"]})),

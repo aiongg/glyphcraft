@@ -82,9 +82,10 @@ fn a_compile_writes_mark_attachment_after_the_kerning_and_the_gdef_classes() {
     let f = font();
     let out = compile_ttf(&f, &Options::default()).unwrap();
     // U+0301's script extensions include abvm scripts, so its stacking also goes to abvm, as the
-    // reference compilers write it. The marks are registered for the default language system.
+    // reference compilers write it. The marks are registered for the default language system, and the record the
+    // kerning brings for Latin has them too.
     let (systems, kinds) = layout(&out);
-    assert_eq!(systems, ["DFLT/dflt abvm[1] kern[0] mark[2] mkmk[3]", "latn/dflt kern[0]"], "{:?}", out.warnings);
+    assert_eq!(systems, ["DFLT/dflt abvm[1] kern[0] mark[2] mkmk[3]", "latn/dflt abvm[1] kern[0] mark[2] mkmk[3]"], "{:?}", out.warnings);
     assert_eq!(kinds, ["pair", "mkmk", "base", "mkmk"]);
 
     let font = FontRef::new(&out.bytes).unwrap();
@@ -110,7 +111,7 @@ fn a_hand_written_mark_feature_keeps_only_the_generated_mark_feature_out() {
     // The code's mark lookup comes first; the generated lookups follow it, with no generated
     // mark feature.
     let (systems, kinds) = layout(&out);
-    assert_eq!(systems, ["DFLT/dflt abvm[2] kern[1] mark[0] mkmk[3]", "latn/dflt kern[1]"]);
+    assert_eq!(systems, ["DFLT/dflt abvm[2] kern[1] mark[0] mkmk[3]", "latn/dflt abvm[2] kern[1] mark[0] mkmk[3]"]);
     assert_eq!(kinds, ["base", "pair", "mkmk", "mkmk"]);
 }
 
