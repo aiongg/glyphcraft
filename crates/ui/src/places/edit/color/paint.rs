@@ -34,6 +34,12 @@ pub struct Setting {
     pub dark: bool,
 }
 
+/// The first palette for dark backgrounds, of the palettes that apply to `master` or of the font's.
+pub fn dark_palette(font: &Font, master: Option<&str>) -> Option<usize> {
+    let info = palette::stored(font, master).ok().flatten().map(palette::palette_info).unwrap_or_default();
+    info.iter().position(|p| p.dark)
+}
+
 struct Kept {
     /// The turn it was last found right in.
     turn: u64,
