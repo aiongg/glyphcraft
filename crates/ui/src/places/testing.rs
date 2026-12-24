@@ -295,10 +295,11 @@ pub fn reveal(t: &mut TestApp, id: &Value) {
         // What stands next to it in the same list and shows is what the pointer can rest on.
         let beside = |e: &&Value| {
             let across = side(e, 0) < side(target, 2) && side(e, 2) > side(target, 0);
-            e["visible"] == true && e["in"] == target["in"] && across && e["role"] != "slider"
+            e["visible"] == true && e["enabled"] == true && e["in"] == target["in"] && across && e["role"] != "slider"
         };
         let Some(near) = all[..at].iter().rev().find(beside).or_else(|| all[at + 1..].iter().find(beside)) else { return };
-        let rest = pos2((side(near, 0) + side(near, 2)) / 2.0, (side(near, 1) + side(near, 3)) / 2.0);
+        // One that the edge of the panel cuts has its middle outside.
+        let Some(rest) = crate::control::shown_at(&t.app, &near["id"]) else { return };
         let lines = if side(target, 1) > side(near, 1) { -2.0 } else { 2.0 };
         wheel(t, rest, lines, Modifiers::NONE);
     }

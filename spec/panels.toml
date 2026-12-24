@@ -1568,8 +1568,8 @@ notes = "Add Glyphs, Find and Replace in glyph names and the import dialogs for 
 [[panel]]
 id = "externalChanges"
 title = "Changed on disk"
-modules = ["dialogs/external_changes.rs", "dialogs/changed_on_disk.rs", "shell/external_changes.rs"]
+modules = ["dialogs/external_changes.rs", "dialogs/changed_on_disk.rs", "shell/disk_watch.rs", "shell/external_changes.rs"]
 queries = ["document.compareWithFile"]
 commands = ["file.reviewExternalChanges", "file.save"]
 refresh = ["document"]
-notes = "The question when the open file changed on disk, and the review of each change before it is taken in."
+notes = "The line that says a file changed on disk, the question at the next save, and the review of each change before it is taken in."

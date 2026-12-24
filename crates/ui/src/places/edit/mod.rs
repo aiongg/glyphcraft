@@ -1618,6 +1618,10 @@ impl Place for Edit {
     }
 
     fn let_go(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        // The canvas hears Escape before [`Place::key`] does.
+        if self.leads_back(cx) {
+            return false;
+        }
         let selection = &mut cx.old_window().tools.selection;
         if !selection.is_empty() {
             *selection = Selection::new();

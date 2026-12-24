@@ -112,10 +112,9 @@ mod tests {
     use super::*;
     use crate::Session;
 
-    /// `corners` as a path in a font, and what `command` makes of it.
+    /// `corners` as a path in the empty n of a new font, and what `command` makes of it.
     fn cut(corners: &[(f64, f64)], command: &str, params: serde_json::Value) -> (Session, Path) {
         let mut s = Session::with_document();
-        s.execute("glyph.newGlyph", &json!({"name": "n"})).unwrap();
         s.edit("draw", |font| {
             for layer in &mut font.glyph_mut("n")?.layers {
                 let nodes = corners.iter().map(|(x, y)| Node::new(*x, *y, NodeKind::Line)).collect();
@@ -150,7 +149,7 @@ mod tests {
         // More than fits is what fits, which is where the size ends.
         let (s, path) = cut(&BOX, "filter.roundCorners", json!({"points": [[0, 2]], "radius": 900}));
         let found = earlier_round(s.font().unwrap(), &path, arc(&path)).unwrap();
-        assert_eq!((found.size, found.largest), (150.0, Some(150.0)));
+        assert!(found.size == 150.0 && (found.largest.unwrap() - 150.0).abs() < 1e-6, "{found:?}");
         // Another curve is no rounding.
         let (s, mut path) = cut(&BOX, "filter.roundCorners", json!({"points": [[0, 2]], "radius": 40}));
         let end = arc(&path);

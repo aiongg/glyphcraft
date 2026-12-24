@@ -15,8 +15,9 @@ use std::borrow::Cow;
 
 use craft::behavior::{Selection, SelectionChange, keyed};
 use craft::ui::buttons::Button;
-use craft::ui::contract::{Bind, CollectionEvent, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _};
+use craft::ui::contract::{Bind, CollectionEvent, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing};
 use craft::ui::display::{Shade, Text};
+use craft::ui::form::Field;
 use craft::ui::layout_components::Row;
 use craft::ui::list::{List, ListRow};
 use craft::ui::runtime::commands::CommandRef;
@@ -149,16 +150,17 @@ pub fn section(ui: &mut Ui, model: &WordListsModel, sent: &mut Vec<Msg>) {
         return;
     }
     if !list.built_in {
-        let name =
-            TextField::new(words.name.clone(), Bind::given(list.name.clone())).limit(MAX_NAME_CHARS).id_salt(("word list name", list.id.as_str()));
-        if let Some(name) = name.show(ui).events.committed()
-            && !name.trim().is_empty()
-        {
+        let mut name = None;
+        Field::new(words.name.clone()).show(ui, |ui, _| {
+            let field = TextField::new(words.name.clone(), Bind::given(list.name.clone())).limit(MAX_NAME_CHARS);
+            name = field.id_salt(("word list name", list.id.as_str())).show(ui).events.committed().cloned();
+        });
+        if let Some(name) = name.filter(|name| !name.trim().is_empty()) {
             sent.push(Msg::run("settings.setWordList", json!({ "list": list.id, "name": name.trim() })));
         }
     }
     let field = TextField::new(words.words.clone(), Bind::given(list.words.join(" "))).lines(LINES).limit(MAX_TEXT);
-    if let Some(typed) = field.id_salt(("word list words", list.id.as_str())).show(ui).events.committed() {
+    if let Some(typed) = field.id_salt(("word list words", list.id.as_str())).sizing(Sizing::FillWidth).show(ui).events.committed() {
         let typed = read(typed);
         if typed != list.words {
             sent.push(Msg::run("settings.setWordList", json!({ "list": list.id, "words": typed })));

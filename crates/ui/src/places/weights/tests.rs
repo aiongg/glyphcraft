@@ -90,6 +90,41 @@ fn a_path_that_begins_elsewhere_is_a_letter_to_look_at_and_can_be_repaired() {
     assert!(!shows(&mut t, "1 letter to look at"));
 }
 
+/// Bold has the triangle beside the box first, in o and in h. The box of n is another matter: Bold has a shape more.
+#[test]
+fn letters_in_another_order_are_repaired_by_one_button_or_one_by_one() {
+    let mut t = started();
+    let bold = masters(&t.app.session)[1].clone();
+    let corners = [(0.0, -200.0), (90.0, -200.0), (40.0, -120.0)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+    t.app
+        .session
+        .edit("triangles", |font| {
+            for name in ["h", "o"] {
+                for (i, layer) in font.glyph_mut(name)?.layers.iter_mut().enumerate() {
+                    let at = if i == 0 { layer.shapes.len() } else { 0 };
+                    layer.shapes.insert(at, Shape::Path(Path::new(true, corners.to_vec())));
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.app.session.execute("path.addRectangle", &json!({"glyph": "n", "layer": bold, "x": 0, "y": 0, "width": 20, "height": 20})).unwrap();
+    let before = steps(&t);
+    let drawn = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).unwrap().layers.clone();
+    let was = drawn(&t, "o");
+    go(&mut t, json!({"place": "weights", "glyph": "o"}));
+    assert!(shows(&mut t, "3 letters to repair") && shows(&mut t, "Fix 2"), "n has to be drawn");
+    click(&mut t, "Take the same order");
+    assert_eq!(steps(&t), before + 1);
+    let now = drawn(&t, "o");
+    let turned: Vec<_> = was[1].shapes.iter().rev().cloned().collect();
+    assert_eq!((now.len(), &now[0], &now[1].shapes), (was.len(), &was[0], &turned));
+    click(&mut t, "Fix 1");
+    t.frames(20);
+    assert_eq!(steps(&t), before + 2);
+    assert!(shows(&mut t, "1 letter to repair") && !shows(&mut t, "Fix "));
+}
+
 /// The letters to repair are those Checks counts, and what it keeps as a detail is only looked at.
 #[test]
 fn letters_to_repair_and_to_look_at_are_parted_as_in_checks() {
@@ -323,7 +358,7 @@ fn a_point_that_breaks_between_the_drawings_is_found_and_smoothed() {
     click(&mut t, "1 letter to look at");
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"], json!("o"));
     assert!(!shows(&mut t, "Show where it is worst"), "it is shown there already");
-    assert!(!shows(&mut t, "Repair 1 at once"), "somebody has to look at it");
+    assert!(!shows(&mut t, "Fix 1"), "somebody has to look at it");
     click(&mut t, "Smooth it in every drawing");
     assert_eq!(steps(&t), before + 1);
     assert!(!shows(&mut t, "1 letter to look at"));

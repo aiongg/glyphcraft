@@ -4,7 +4,7 @@ use glyphcraft_engine::Session;
 use serde_json::json;
 
 use super::*;
-use crate::places::testing::{element, font, go, masters, press, started, steps};
+use crate::places::testing::{chord, element, font, go, key, masters, press, started, steps};
 use crate::testing::TestApp;
 
 fn list(features: &[&str]) -> Vec<String> {
@@ -94,15 +94,34 @@ fn a_rule_is_made_from_the_held_letter() {
     assert_eq!(shown(&mut t).1, ["ss01"]);
 }
 
+/// Keeps the offered lines and gives all texts.
+fn kept(t: &mut TestApp) -> Vec<String> {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let keep = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Keep").unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": keep}));
+    t.frames(4);
+    shown(t).0
+}
+
 /// The two lines have letters the rules of the feature take, also when no text of the font has them side by side.
 #[test]
 fn a_feature_shows_the_letters_its_rules_take() {
     let mut t = panel(Some("sub h h by n.ss01;"));
     press(&mut t, "Without and with: Stylistic Set 1");
-    let all = t.ok("ui.elements", json!({"limit": 2000}));
-    let keep = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Keep").unwrap()["id"].clone();
-    t.ok("ui.click", json!({"element": keep}));
-    t.frames(4);
-    let texts = shown(&mut t).0;
+    let texts = kept(&mut t);
     assert!(texts.iter().any(|text| text.contains("hh")), "{texts:?}");
+}
+
+/// A change far along a line would be out of view in the two lines: they begin with the word that has it.
+#[test]
+fn the_two_lines_begin_with_the_change_when_it_is_out_of_view() {
+    let mut t = panel(Some("sub h h by n.ss01;"));
+    key(&mut t, "t", json!({}));
+    chord(&mut t, "a");
+    t.ok("ui.text", json!({"text": "nonononono nonononono nohho no"}));
+    key(&mut t, "Escape", json!({}));
+    settle(&mut t);
+    press(&mut t, "Without and with: Stylistic Set 1");
+    let texts = kept(&mut t);
+    assert!(texts.iter().any(|text| text == "nohho\nnohho"), "{texts:?}");
 }

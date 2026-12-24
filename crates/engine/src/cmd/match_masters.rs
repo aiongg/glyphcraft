@@ -153,7 +153,8 @@ fn each_glyph(font: &mut Font, glyphs: &[String], single: bool, mut f: impl FnMu
         if changes.is_empty() {
             continue;
         }
-        put(&mut font.glyph_mut(name)?, changes);
+        let mut glyph = font.glyph_mut(name)?;
+        put(&mut glyph, changes);
         out.glyphs.push(name.clone());
     }
     Ok(out)

@@ -312,6 +312,16 @@ fn a_small_window_has_room_for_the_canvas() {
     }
 }
 
+/// The preview goes with the text one works on, which is in the middle of the canvas: it opens under it.
+#[test]
+fn the_preview_opens_under_the_middle_of_the_canvas() {
+    let (preview, area) = (PanelId::Own("edit.preview"), Rect::from_min_size(pos2(290.0, 130.0), vec2(890.0, 620.0)));
+    let mut workspace = panels::default_workspace();
+    open(&mut workspace, preview, area);
+    let rect = workspace.layout().floating.iter().find(|window| window.contains(&preview)).unwrap().rect;
+    assert!(area.contains_rect(rect) && rect.top() > area.center().y, "{rect:?} in {area:?}");
+}
+
 /// A floating panel is a window of the system; Close pressed in it closes the panel and not the font.
 #[test]
 fn close_in_a_floating_panel_closes_the_panel() {
@@ -333,7 +343,14 @@ fn close_in_a_floating_panel_closes_the_panel() {
 fn hint(t: &mut TestApp, at: egui::Pos2) -> Option<String> {
     hover(t, at);
     t.frames(2);
-    craft::ui::contract::tooltip::hovered_hint(&t.frames.ctx).map(|hint| hint.to_string())
+    t.hint.clone()
+}
+
+/// The hint of the control `name` in Properties, scrolled into view.
+fn hint_of(t: &mut TestApp, name: &str) -> Option<String> {
+    scroll_to(t, name, "Properties");
+    let at = rect(t, name).center();
+    hint(t, at)
 }
 
 /// The divider takes the drag of a press on its lower edge and the header under it the click. Dropped where the divider
@@ -343,15 +360,13 @@ fn the_pointer_finds_controls_after_a_divider_was_dropped_away_from_it() {
     let mut t = edit();
     t.frames.screen(vec2(1440.0, 900.0));
     t.frames(4);
-    let dot = rect(&mut t, "Top").center();
-    assert_eq!(hint(&mut t, dot).as_deref(), Some("Top"));
+    assert_eq!(hint_of(&mut t, "Rotate Clockwise").as_deref(), Some("Rotate Clockwise"));
     let layers = rect(&mut t, "Layers");
     // Right of the tab, at the top of the header.
     let edge = egui::pos2(layers.right() + 60.0, layers.top() + 1.0);
-    drag(&mut t, egui::PointerButton::Primary, edge, edge + vec2(0.0, 420.0));
+    drag(&mut t, egui::PointerButton::Primary, edge, egui::pos2(edge.x, 890.0));
     assert!(rect(&mut t, "Layers").top() > layers.top() + 40.0, "the divider moved");
-    let dot = rect(&mut t, "Top").center();
-    assert_eq!(hint(&mut t, dot).as_deref(), Some("Top"));
+    assert_eq!(hint_of(&mut t, "Rotate Clockwise").as_deref(), Some("Rotate Clockwise"));
 }
 
 /// One control of every kind in Transform answers the pointer.
@@ -360,13 +375,15 @@ fn the_controls_of_transform_answer_the_pointer() {
     let mut t = edit();
     t.frames.screen(vec2(1440.0, 2400.0));
     t.frames(4);
-    for name in ["Rotate Clockwise", "Slant Left", "Lock Scale Proportions", "Reference Point"] {
-        let at = rect(&mut t, name).center();
-        assert_eq!(hint(&mut t, at).as_deref(), Some(name));
-    }
     // A number field has no hint; a drag on it changes the number, which its cursor says.
-    let field = rect(&mut t, "Horizontal Scale").center();
+    scroll_to(&mut t, "Horizontal Scale", "Properties");
+    let field = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Horizontal Scale"}));
+    let side = |i: usize| field["elements"][0]["rect"][i].as_f64().unwrap() as f32;
+    let field = egui::pos2((side(0) + side(2)) / 2.0, (side(1) + side(3)) / 2.0);
     assert_eq!(hover(&mut t, field), egui::CursorIcon::ResizeHorizontal);
+    for name in ["Rotate Clockwise", "Slant Left", "Lock Scale Proportions", "Reference Point"] {
+        assert_eq!(hint_of(&mut t, name).as_deref(), Some(name));
+    }
     // Two squares of nine points: the one of Transform stands lower.
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let tops: Vec<f64> = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Top").filter_map(|e| e["rect"][1].as_f64()).collect();

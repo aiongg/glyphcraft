@@ -95,8 +95,10 @@ craft::ui::words! {
     }
 }
 
-/// A letter with nothing in it, and since when one changed, in the engine's rule language.
-const EMPTY: &str = "countOfPaths == 0 AND countOfComponents == 0";
+/// A letter still to be drawn, and since when one changed, in the engine's rule language. A space is meant to be empty.
+const EMPTY: &str = "countOfPaths == 0 AND countOfComponents == 0 AND NOT isBlank";
+/// The same with the spaces: some kept sets have it.
+const EMPTY_OR_SPACE: &str = "countOfPaths == 0 AND countOfComponents == 0";
 const SINCE: &str = "lastChange >= \"";
 /// The day a new rule begins with when no letter of the font has one.
 const LONG_AGO: &str = "2000-01-01";
@@ -156,7 +158,7 @@ fn day_in(text: &str) -> Option<&str> {
 
 fn about(rule: &Rule) -> About {
     match (&rule.value, rule.property) {
-        (RuleValue::Text(text), Property::Custom) if text == EMPTY => About::Empty,
+        (RuleValue::Text(text), Property::Custom) if text == EMPTY || text == EMPTY_OR_SPACE => About::Empty,
         (RuleValue::Text(text), Property::Custom) if rule.op == RuleOp::Is && day_in(text).is_some() => About::Since,
         (_, property) => About::Is(property),
     }
@@ -358,7 +360,7 @@ impl Page<'_> {
         match what {
             About::Empty => {
                 if let Some(yes) = self.yes_no(ui, now.op != RuleOp::IsNot) {
-                    now.op = if yes { RuleOp::Is } else { RuleOp::IsNot };
+                    *now = rule(About::Empty, yes, self.day);
                 }
             }
             About::Since => {
@@ -568,5 +570,22 @@ mod tests {
                 assert_eq!(about(read), what, "{what:?} {on}");
             }
         }
+    }
+
+    /// What is still to be drawn, as Checks counts it. Checks leaves out private use as well: it can't know what shows there.
+    #[test]
+    fn the_rule_empty_leaves_out_what_is_meant_to_be_empty() {
+        let mut s = crate::places::testing::font_of(&[0x6E], &[0x20, 0x61, 0x200D, 0x2800, 0x600, 0xE000]);
+        let mut ask = |rule: Rule| -> Vec<String> {
+            let tree = RuleTree { kind: GroupKind::All, rules: vec![RuleNode::Rule(rule)] };
+            let reply = s.execute("fontView.queryGlyphs", &json!({ "rules": tree.to_json() })).unwrap();
+            reply["glyphs"].as_array().unwrap().iter().map(|n| n.as_str().unwrap().to_string()).collect()
+        };
+        assert_eq!(ask(rule(About::Empty, true, "")), ["uni0061", "uni0600", "uniE000"]);
+        assert_eq!(ask(rule(About::Empty, false, "")), ["uni006E", "uni0020", "uni200D", "uni2800"]);
+        let checks = crate::places::release::letters::empty(&s);
+        assert_eq!(checks.iter().map(|n| &**n).collect::<Vec<_>>(), ["uni0061", "uni0600"]);
+        let kept = Rule { value: RuleValue::Text(EMPTY_OR_SPACE.to_string()), ..rule(About::Empty, true, "") };
+        assert_eq!(about(&kept), About::Empty);
     }
 }

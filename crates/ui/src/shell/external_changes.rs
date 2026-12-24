@@ -1,20 +1,20 @@
-//! The External Changes dialog's state and command (`dialog.externalChanges`), and the check that raises it
-//! (`io.watchSourceOnDisk`).
+//! The External Changes dialog's state and command (`dialog.externalChanges`).
 //!
-//! When the window regains focus, [`on_focus`] compares the stamps of the open documents' files with the ones they
-//! had when last read or written (no file is read). For each document whose files changed, and that was not already
-//! asked about for the same state of its files, the dialog asks first: Review, Reject All or Update All. Review lists
-//! the selected font's changed items grouped by layer, each ticked; Accept Selected takes the ticked items as one undo
-//! step, Reject All keeps the document as it is. Activating an item (double-click, Enter) shows its glyph's stored
-//! text: the file's lines marked as additions, the document's as removals.
+//! `shell::disk_watch` says that another program changed a document's files; its line, the question at a save and the
+//! File menu lead here. For the open documents together the dialog asks first: Review, Reject All or Update All; for one
+//! document it reviews at once. The review lists the selected font's changed items grouped by layer, each ticked; Accept
+//! Selected takes the ticked items as one undo step, Reject All keeps the document as it is. Activating an item
+//! (double-click, Enter) shows its glyph's stored text: the file's lines marked as additions, the document's as
+//! removals.
 //!
 //! Nothing is reloaded without asking, whether or not the document has unsaved edits. Every action runs
-//! `file.reviewExternalChanges`, which never lists what only the document changed. The dialog itself is
+//! `file.reviewExternalChanges`, which never lists what only the document changed. Take In of the line takes every
+//! change at once, but opens the list when the document changed the same things. The dialog itself is
 //! `dialogs::external_changes`.
 
 use std::collections::BTreeSet;
 
-use glyphcraft_engine::cmd::external_changes::{DiskChange, changed_on_disk};
+use glyphcraft_engine::cmd::external_changes::changed_on_disk;
 use serde_json::{Value, json};
 
 use super::commands::UiCommand;
@@ -32,7 +32,7 @@ pub const COMMAND: UiCommand = UiCommand {
     label: "Review External Changes…",
     menu: &["File"],
     shortcut: None,
-    params: "{font?: number, action?: \"review\" | \"updateAll\" | \"rejectAll\" | \"acceptSelected\" | \"showText\" | \"selectFont\" | \"tick\" | \"close\", glyph?: name, index?: number, keys?: [item key], on?: bool} without action: show the External Changes dialog for the open documents whose files changed on disk (else the active document), or for document font (its position among the open documents); refused when nothing changed. The actions answer the dialog as its buttons do: review lists the changed items, updateAll takes every change of every listed font, rejectAll and close keep the documents as they are, acceptSelected takes the ticked items of the selected font, showText shows the stored text of glyph, selectFont shows the items of the listed font at index, tick ticks (on, the default) or unticks the items with these keys",
+    params: "{font?: number, action?: \"review\" | \"updateAll\" | \"takeIn\" | \"rejectAll\" | \"acceptSelected\" | \"showText\" | \"selectFont\" | \"tick\" | \"close\", glyph?: name, index?: number, keys?: [item key], on?: bool} without action: show the External Changes dialog for the open documents whose files changed on disk (else the active document), or the list of changed items of document font (its position among the open documents); refused when nothing changed. The actions answer the dialog as its buttons do: review lists the changed items, updateAll takes every change of every listed font, takeIn takes every change of document font without the dialog, or shows its list when unsaved edits changed the same things, rejectAll and close keep the documents as they are, acceptSelected takes the ticked items of the selected font, showText shows the stored text of glyph, selectFont shows the items of the listed font at index, tick ticks (on, the default) or unticks the items with these keys",
 };
 
 /// The dialog's state.
@@ -55,9 +55,6 @@ pub struct ExternalChanges {
     pub note: Option<String>,
     /// Moves with every change, so the dialog knows to show it again.
     pub revision: u64,
-    /// The file states already asked about, one per document, so returning to the window does not ask again about
-    /// the same change.
-    seen: Vec<DiskChange>,
 }
 
 /// An open document whose files changed, with what `file.reviewExternalChanges` reported.
@@ -87,35 +84,12 @@ pub struct Item {
     pub glyph: Option<String>,
 }
 
-/// The focus hook: when the window has just regained focus, look for files changed on disk.
-pub fn on_focus(app: &mut GlyphCraftApp, ctx: &egui::Context) {
-    if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
-        check(app);
-    }
-}
-
-/// Opens the dialog for the documents whose files changed since they were last read or written and that were not
-/// asked about in that state already. Returns how many fonts it lists.
-pub fn check(app: &mut GlyphCraftApp) -> usize {
-    let fresh: Vec<DiskChange> = changed_on_disk(&app.session).into_iter().filter(|c| !app.view.extensions.external.seen.contains(c)).collect();
-    if fresh.is_empty() {
-        return 0;
-    }
-    let docs: Vec<u64> = fresh.iter().map(|c| c.doc).collect();
-    let st = &mut app.view.extensions.external;
-    for change in fresh {
-        st.seen.retain(|s| s.doc != change.doc);
-        st.seen.push(change);
-    }
-    let found = open_for(app, &docs);
-    app.view_changed();
-    found
-}
-
 /// Reviews each of `docs` and opens the dialog for those whose files changed something the document does not have.
-/// A file that was only touched refreshes its stamp in the review and is not listed.
-fn open_for(app: &mut GlyphCraftApp, docs: &[u64]) -> usize {
+/// A file that was only touched refreshes its stamp in the review and is not listed. Returns how many fonts the dialog
+/// lists; the error of a review counts when there is nothing else to show.
+fn open_for(app: &mut GlyphCraftApp, docs: &[u64]) -> Result<usize, String> {
     let mut found = Vec::new();
+    let mut failed = None;
     for &doc in docs {
         match review(app, doc, json!({})) {
             Ok(report) if report.get("changed").and_then(Value::as_bool) == Some(true) => found.push(ChangedFont {
@@ -125,11 +99,13 @@ fn open_for(app: &mut GlyphCraftApp, docs: &[u64]) -> usize {
                 report,
             }),
             Ok(_) => {}
-            Err(e) => app.view.extensions.external.note = Some(e),
+            Err(e) => {
+                failed.get_or_insert(e);
+            }
         }
     }
     if found.is_empty() {
-        return 0;
+        return failed.map_or(Ok(0), Err);
     }
     let st = &mut app.view.extensions.external;
     for font in found {
@@ -139,7 +115,7 @@ fn open_for(app: &mut GlyphCraftApp, docs: &[u64]) -> usize {
     st.open = true;
     st.selected = st.selected.min(st.fonts.len().saturating_sub(1));
     refresh_lines(st);
-    st.fonts.len()
+    Ok(st.fonts.len())
 }
 
 /// Runs `file.reviewExternalChanges` on the document with this id.
@@ -160,13 +136,57 @@ fn index(params: &Value, key: &str) -> Result<Option<usize>, String> {
 
 /// Runs one `dialog.externalChanges` request.
 pub fn run(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
-    let result = act(app, params);
-    if let Err(e) = &result {
-        app.view.extensions.external.note = Some(e.clone());
+    let mut listed: Vec<u64> = app.view.extensions.external.fonts.iter().map(|f| f.doc).collect();
+    if params.get("action").and_then(Value::as_str) == Some("takeIn") {
+        listed.extend(document(app, params).ok());
     }
+    let result = act(app, params);
     let st = &mut app.view.extensions.external;
+    match &result {
+        Err(e) => st.note = Some(crate::app::plain_text::message(e).into_owned()),
+        // What the person dealt with is not told any more, whatever they left out.
+        Ok(()) => {
+            if let Some(watch) = &mut app.disk_watch {
+                listed.iter().filter(|doc| st.fonts.iter().all(|f| f.doc != **doc)).for_each(|doc| watch.done(*doc));
+            }
+        }
+    }
     st.revision = st.revision.wrapping_add(1);
     result
+}
+
+/// The id of the document `font` names.
+fn document(app: &GlyphCraftApp, params: &Value) -> Result<u64, String> {
+    let at = index(params, "font")?.ok_or("`font` is missing")?;
+    app.session.documents().get(at).map(|d| d.id).ok_or_else(|| format!("there is no open document {at}"))
+}
+
+/// Whether the document changed something its file changed too, as the review `report` says.
+fn conflicts(report: &Value) -> bool {
+    let marked = |v: &Value| v.get("conflict").and_then(Value::as_bool) == Some(true);
+    ["glyphs", "parts"].iter().filter_map(|key| report.get(*key).and_then(Value::as_array)).flatten().any(marked)
+}
+
+/// Takes every change of document `doc`'s files, or shows the list when unsaved edits would be lost by it.
+fn take_in(app: &mut GlyphCraftApp, doc: u64) -> Result<(), String> {
+    let modified = app.session.documents().iter().any(|d| d.id == doc && d.modified());
+    if modified && conflicts(&review(app, doc, json!({}))?) {
+        open_for(app, &[doc])?;
+        app.view.extensions.external.reviewing = true;
+        return Ok(());
+    }
+    let reply = review(app, doc, json!({ "accept": "all" }))?;
+    let count = |key: &str| reply.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let title = reply.get("title").and_then(Value::as_str).unwrap_or_default();
+    let locked = reply.get("skipped").and_then(Value::as_array).map_or(0, Vec::len);
+    let changes = |n: u64| if n == 1 { "1 change".to_string() } else { format!("{n} changes") };
+    app.status = match (count("accepted"), locked) {
+        (0, 0) => format!("{title}: the file holds what the font holds"),
+        (n, 0) => format!("{title}: {} taken in", changes(n)),
+        (n, 1) => format!("{title}: {} taken in, 1 locked glyph stays as it was", changes(n)),
+        (n, locked) => format!("{title}: {} taken in, {locked} locked glyphs stay as they were", changes(n)),
+    };
+    Ok(())
 }
 
 fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
@@ -175,19 +195,23 @@ fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
         None => {
             let font = index(params, "font")?;
             let docs: Vec<u64> = match font {
-                Some(i) => vec![app.session.documents().get(i).ok_or_else(|| format!("there is no open document {i}"))?.id],
+                Some(_) => vec![document(app, params)?],
                 None => {
                     let changed: Vec<u64> = changed_on_disk(&app.session).iter().map(|c| c.doc).collect();
                     if changed.is_empty() { app.session.active().filter(|d| d.path.is_some()).map(|d| d.id).into_iter().collect() } else { changed }
                 }
             };
-            if open_for(app, &docs) == 0 {
+            if open_for(app, &docs)? == 0 {
                 return Err("no open document changed on disk since it was read or saved".into());
             }
             app.view.extensions.external.reviewing = font.is_some();
         }
         Some("review") => app.view.extensions.external.reviewing = true,
         Some("rejectAll" | "close") => close(&mut app.view.extensions.external),
+        Some("takeIn") => {
+            let doc = document(app, params)?;
+            take_in(app, doc)?;
+        }
         Some("updateAll") => {
             let fonts: Vec<u64> = app.view.extensions.external.fonts.iter().map(|f| f.doc).collect();
             let mut failed = None;
@@ -267,11 +291,9 @@ fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Closes the dialog; the files' states stay in `seen`, so they are not asked about again.
+/// Closes the dialog.
 fn close(st: &mut ExternalChanges) {
-    let seen = std::mem::take(&mut st.seen);
-    let revision = st.revision;
-    *st = ExternalChanges { seen, revision, ..Default::default() };
+    *st = ExternalChanges { revision: st.revision, ..Default::default() };
 }
 
 /// Rebuilds the item list of the selected font. Every item starts ticked.
@@ -388,7 +410,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_changed_on_disk_opens_the_dialog_once_and_accepts_the_ticked_items() {
+    fn a_file_changed_on_disk_is_listed_and_the_ticked_items_are_accepted() {
         let dir = std::env::temp_dir().join(format!("glyphcraft-ui-next-external-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -396,22 +418,21 @@ mod tests {
         let mut app = GlyphCraftApp::with_edit_tab(Session::new(), Arc::new(Host::builder(crate::app::APP).build()));
         app.run_now(Msg::run("file.new", json!({})), false).unwrap();
         app.run_now(Msg::run("file.saveAs", json!({ "path": path })), false).unwrap();
-        assert_eq!(check(&mut app), 0, "nothing changed yet");
+        assert!(shell(&mut app, json!({})).is_err(), "nothing changed yet");
         let mut other = Session::new();
         other.execute("file.open", &json!({ "path": path })).unwrap();
         other.execute("spacing.setWidth", &json!({ "glyphs": ["A", "B"], "value": 1234 })).unwrap();
         other.execute("glyph.newGlyph", &json!({ "name": "A.alt" })).unwrap();
         other.execute("file.save", &json!({})).unwrap();
 
-        assert_eq!(check(&mut app), 1);
+        shell(&mut app, json!({})).unwrap();
         let st = &app.view.extensions.external;
         assert!(st.open && !st.reviewing);
         let listed = keys(&app);
         assert!(listed.iter().any(|k| k.starts_with("l:") && k.ends_with(":A")), "{listed:?}");
         assert!(listed.iter().any(|k| k == "g:A.alt"), "{listed:?}");
-        // The same state of the file is not asked about twice.
         shell(&mut app, json!({ "action": "close" })).unwrap();
-        assert_eq!(check(&mut app), 0);
+        assert!(!app.view.extensions.external.open);
 
         shell(&mut app, json!({})).unwrap();
         shell(&mut app, json!({ "action": "review" })).unwrap();

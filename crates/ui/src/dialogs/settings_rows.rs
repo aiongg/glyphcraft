@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 
 use craft::ui::buttons::Button;
 use craft::ui::choice::{Checkbox, Segmented};
-use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _};
+use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::display::{Shade, Text};
 use craft::ui::form::Field;
 use craft::ui::layout_components::Stack;
@@ -163,7 +163,7 @@ fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>,
         Kind::Text => {
             let held = value.as_str().unwrap_or_default().to_string();
             Field::new(label.clone()).show(ui, |ui, _| {
-                let field = TextField::new(label.clone(), Bind::given(held.clone())).limit(MAX_TEXT_BYTES).id_salt(salt);
+                let field = TextField::new(label.clone(), Bind::given(held.clone())).limit(MAX_TEXT_BYTES).id_salt(salt).sizing(Sizing::FillWidth);
                 if let Some(typed) = field.show(ui).events.committed()
                     && *typed != held
                 {

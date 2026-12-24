@@ -6,6 +6,7 @@ use std::sync::Arc;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
 use glyphcraft_engine::Session;
+use glyphcraft_model::glyphdata::{GeneralCategory, is_blank};
 use serde_json::{Value, json};
 
 use super::parts::{self, Stand};
@@ -90,29 +91,13 @@ impl Languages {
     }
 }
 
-/// Characters that show nothing although their kind says they do: fillers, joiners of their own, a blank of Braille and the
-/// signs that choose a variant.
-const BLANK: [(u32, u32); 9] = [
-    (0x034F, 0x034F),
-    (0x115F, 0x1160),
-    (0x17B4, 0x17B5),
-    (0x180B, 0x180F),
-    (0x2800, 0x2800),
-    (0x3164, 0x3164),
-    (0xFE00, 0xFE0F),
-    (0xFFA0, 0xFFA0),
-    (0xE0100, 0xE01EF),
-];
-
 /// The letters that become part of the files without a drawing in any weight, in the order of the font, although people
-/// who type them expect to see something: no spaces, no controls, no signs of private use.
+/// who type them expect to see something: no spaces, no joiners, no signs of private use.
 pub fn empty(session: &Session) -> Vec<Arc<str>> {
     let (Ok(font), Ok(data)) = (session.font(), session.glyph_data()) else { return Vec::new() };
-    let shows = |code: &u32| {
-        let kind = data.general_category(*code);
-        // Z: spaces and ends of lines; C: controls, formats, private use, unassigned.
-        !kind.as_str().starts_with(['Z', 'C']) && !BLANK.iter().any(|(from, to)| (from..=to).contains(&code))
-    };
+    // Nobody knows what a code of private use or one without a character is to show.
+    let unknown = |code: u32| matches!(data.general_category(code), GeneralCategory::Co | GeneralCategory::Cn | GeneralCategory::Cs);
+    let shows = |code: &u32| !is_blank(*code) && !unknown(*code);
     let blank = font.glyphs.iter().filter(|g| g.export && !is_drawn(g) && g.unicodes.iter().any(shows));
     blank.map(|g| Arc::from(g.name.as_str())).collect()
 }

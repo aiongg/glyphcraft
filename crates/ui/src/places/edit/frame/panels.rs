@@ -47,7 +47,7 @@ pub enum Stands {
     Left,
     /// Beside Layers, never over Properties, which is used all the time.
     Right,
-    /// Over the canvas, this wide and high.
+    /// Over the lower edge of the canvas, this wide and high.
     Over(f32, f32),
     /// Over the canvas and in the menu under More. The command opens it, where one does more than show it.
     More(Option<&'static str>),
@@ -88,7 +88,7 @@ pub const PANELS: &[PanelDef] = &[
     PanelDef { id: "edit.features", name: |w| &w.edit_features, purpose: |w| &w.edit_features_for, icon: "ligature", stands: Stands::Right, with: None, replaces: &[], body: Body::Own(bodies::features) },
     PanelDef { id: "edit.styles", name: |w| &w.edit_styles, purpose: |w| &w.edit_styles_for, icon: "weights", stands: Stands::Right, with: None, replaces: &[PanelId::Measurements], body: Body::Own(bodies::styles) },
     PanelDef { id: "edit.usedIn", name: |w| &w.edit_used_in, purpose: |w| &w.edit_used_in_for, icon: "part", stands: Stands::Right, with: None, replaces: &[], body: Body::Old(&[PanelId::RelatedGlyphs]) },
-    PanelDef { id: "edit.preview", name: |w| &w.edit_preview, purpose: |w| &w.edit_preview_for, icon: "eye", stands: Stands::Over(680.0, 320.0), with: None, replaces: &[PanelId::TextPreview], body: Body::Own(super::super::preview::show) },
+    PanelDef { id: "edit.preview", name: |w| &w.edit_preview, purpose: |w| &w.edit_preview_for, icon: "eye", stands: Stands::Over(680.0, 200.0), with: None, replaces: &[PanelId::TextPreview], body: Body::Own(super::super::preview::show) },
     PanelDef { id: "edit.checks", name: |w| &w.edit_checks, purpose: |w| &w.edit_checks_for, icon: "warning", stands: Stands::Right, with: None, replaces: &[PanelId::FontAudit], body: Body::Own(bodies::checks) },
     PanelDef { id: "edit.marks", name: |w| &w.edit_marks, purpose: |w| &w.edit_marks_for, icon: "marks", stands: Stands::Right, with: None, replaces: &[], body: Body::Opens("marks") },
     PanelDef { id: "edit.history", name: |w| &w.edit_history, purpose: |w| &w.edit_history_for, icon: "panel-history", stands: Stands::Right, with: None, replaces: &[], body: Body::Own(bodies::history) },
