@@ -249,6 +249,7 @@ const ORDER: &[&str] = &[
     "path.unlockPath",
     "glyph.setExport",
     "glyph.toggleLocked",
+    "glyph.makeAlternate",
     SHOW_IN_FONT_VIEW,
     "path.expandOutline",
     "path.expandOutlineForAllMasters",

@@ -89,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Update Metrics",
             ["Glyph"],
             Some("Cmd+Ctrl+M"),
-            "{glyphs?: [names] (default: every glyph), layer?: id (default: the first master's layer)} set every metric of that layer of each glyph that has a metrics key to the key's value, in dependency order, so a chain of keys settles in one run. Keys that cannot be evaluated, empty layers, locked glyphs and glyphs without the layer are skipped and listed. Refused when the layer is a master that takes its metrics from another master → {glyphs: [names changed], updated: [{glyph, layer, field, from, to}], skipped: [{glyph, layer?, field?, reason}]}",
+            "{glyphs?: [names] (default: every glyph), layer?: id (default: the first master's layer), keepComposites?: bool (default false)} set every metric of that layer of each glyph that has a metrics key to the key's value, in dependency order, so a chain of keys settles in one run. With `keepComposites`, components placed by hand that show a changed glyph are moved back by as much, so that the glyphs holding them keep their drawing. Keys that cannot be evaluated, empty layers, locked glyphs and glyphs without the layer are skipped and listed. Refused when the layer is a master that takes its metrics from another master → {glyphs: [names changed], updated: [{glyph, layer, field, from, to}], skipped: [{glyph, layer?, field?, reason}]}",
             has_doc,
             update_metrics
         )
@@ -99,7 +99,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Update Metrics for All Masters",
             ["Glyph"],
             Some("Cmd+Ctrl+Alt+M"),
-            "{glyphs?: [names] (default: every glyph)} Update Metrics on every master layer of each glyph and on its layers with attributes (intermediate, alternate, color, smart), leaving out masters that take their metrics from another master → {glyphs: [names changed], updated: [{glyph, layer, field, from, to}], skipped: [{glyph, layer?, field?, reason}]}",
+            "{glyphs?: [names] (default: every glyph), keepComposites?: bool (default false)} Update Metrics on every master layer of each glyph and on its layers with attributes (intermediate, alternate, color, smart), leaving out masters that take their metrics from another master → {glyphs: [names changed], updated: [{glyph, layer, field, from, to}], skipped: [{glyph, layer?, field?, reason}]}",
             has_doc,
             update_metrics_all_masters
         )
@@ -393,7 +393,22 @@ fn update_metrics_all_masters(s: &mut Session, v: &Value) -> Result<Value> {
     run_update(s, &p, "Update Metrics for All Masters", Layers::Scanned)
 }
 
+/// Brings the metrics of a drawing just made for the master `master` in line with their keys, in every glyph; those that
+/// hold a shape of a changed one keep their drawing. The new master is good without it, so what keeps the keys from being
+/// applied comes back as a warning. A master that takes its metrics from another one has none of its own to set.
+pub(super) fn settle_new(s: &mut Session, master: &str) -> Result<Option<String>> {
+    if linked_to(s.font()?, master).is_some() {
+        return Ok(None);
+    }
+    match s.execute("glyph.updateMetrics", &json!({"layer": master, "keepComposites": true})) {
+        Ok(_) => Ok(None),
+        Err(EngineError::Cancelled) => Err(EngineError::Cancelled),
+        Err(e) => Ok(Some(format!("the metrics keys were not applied in the new master: {e}"))),
+    }
+}
+
 fn run_update(s: &mut Session, p: &Params, label: &str, which: Layers) -> Result<Value> {
+    let keep = p.bool_or("keepComposites", false)?;
     let font = s.font()?;
     let names = match p.opt_glyphs("glyphs", font)? {
         Some(n) if n.is_empty() => return Err(p.bad("`glyphs` is empty")),
@@ -448,7 +463,7 @@ fn run_update(s: &mut Session, p: &Params, label: &str, which: Layers) -> Result
                 aligned = font.clone();
             }
             for slot in batch {
-                match update_slot(font, slot, false) {
+                match update_slot(font, slot, keep) {
                     Ok(None) => {}
                     Ok(Some((from, to))) => {
                         updated.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "from": from, "to": to}));

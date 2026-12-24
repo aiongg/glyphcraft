@@ -2107,6 +2107,7 @@ status = "handbook"
 notes = "Documented, not yet observed. The new master holds what the instance exports: outlines, widths, metrics, stems, numbers and kerning, interpolated as static export interpolates them. M7.30: the new master becomes the Masters tab's selection."
 guesses = [
   "The new master goes to the end of the master list; settle with F1 in the reference app.",
+  "Metrics keys are applied in the new master, in the same undo step, so a side that is out of step in a master beside it starts in line; settle with an out-of-sync key in the reference app.",
   "An instance on a master's location is refused, since two masters at one location cannot interpolate; settle by trying it in the reference app.",
   "An intermediate layer at the instance's location is removed, the new master layer holding the same design; settle with a brace layer at the instance's location in the reference app.",
   "The new master gets the main design of glyphs with alternate layers and no alternate layers of its own; settle with F1's alternate glyph in the reference app.",

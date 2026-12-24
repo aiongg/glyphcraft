@@ -1050,6 +1050,15 @@ pub fn change_ended(app: &mut GlyphCraftApp) {
     }
 }
 
+/// A command made the letter `name` for one to draw: Edit goes to it when it has the keys.
+pub(crate) fn go_to_made(app: &mut GlyphCraftApp, name: &str) {
+    let Some(places) = &mut app.places else { return };
+    let slot = places.second.as_mut().filter(|_| places.on_second).unwrap_or(&mut places.first);
+    if slot.place == super::edit::DEF.id {
+        slot.focus.glyph = name.into();
+    }
+}
+
 /// Something from outside the places is about to run (a menu, a shortcut, the control channel, a dialog). What the
 /// places have under way ends first, in the queue before it, and the old window's models follow once, since dialogs
 /// read them.

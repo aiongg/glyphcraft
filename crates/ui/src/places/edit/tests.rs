@@ -108,6 +108,20 @@ fn a_letter_keeps_its_place_through_a_change_before_it() {
     assert_eq!(followed(&items("ho"), &[], 1), 0);
 }
 
+/// The other form one asked for is what one wants to draw: Edit goes to it, and one undo takes it back.
+#[test]
+fn edit_goes_to_the_alternate_one_makes() {
+    let mut t = edit();
+    let before = steps(&t);
+    t.ok("ui.menu.invoke", json!({"command": "glyph.makeAlternate"}));
+    t.frames(4);
+    assert_eq!((held(&t).as_str(), steps(&t)), ("n.ss01", before + 1), "{}", t.app.status);
+    assert!(t.app.status.contains("(ss01): n.ss01"), "{}", t.app.status);
+    chord(&mut t, "z");
+    t.frames(3);
+    assert!(t.app.session.font().unwrap().glyph("n.ss01").is_none());
+}
+
 /// The words of the person's texts as a save writes them into the font.
 fn saved(t: &mut TestApp, name: &str) -> String {
     let dir = std::env::temp_dir().join(format!("glyphcraft-ui-edit-{name}-{}", std::process::id()));

@@ -125,6 +125,7 @@ enum Do {
     Change,
     Like(Like),
     Duplicate,
+    Alternate,
     TakeOut,
     Add,
     SetRight,
@@ -225,6 +226,7 @@ impl Glyphs {
                     entry(Do::PasteSpecial, words.paste_special.as_str()),
                     Choice::separator(),
                     entry(Do::Duplicate, words.duplicate.as_str()),
+                    entry(Do::Alternate, words.alternate.as_str()),
                     entry(Do::TakeOut, words.take_out.as_str()),
                 ];
                 picked.or(rows(ui, &last))
@@ -257,6 +259,7 @@ impl Glyphs {
                 }
             }
             Do::Duplicate => cx.run("glyph.duplicateGlyph", json!({ "glyphs": super::strings(&names) })),
+            Do::Alternate => cx.run("glyph.makeAlternate", json!({ "glyphs": super::strings(&names) })),
             Do::TakeOut => cx.fire(CommandRef::new("glyph.removeGlyph")),
             Do::SetRight => {
                 let stale: Vec<Arc<str>> = names.into_iter().filter(|n| self.known.stale.contains(n)).collect();

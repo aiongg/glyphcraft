@@ -188,6 +188,8 @@ craft::ui::words! {
         mark: "glyphcraftGlyphs.mark" = "Mark";
         rename: "glyphcraftGlyphs.rename" = "Rename…";
         duplicate: "glyphcraftGlyphs.duplicate" = "Duplicate";
+        /// Another form of the letter, in a stylistic set.
+        alternate: "glyphcraftGlyphs.alternate" = "Make an alternate";
         take_out: "glyphcraftGlyphs.takeOut" = "Take out of the font…";
         copy: "glyphcraftGlyphs.copy" = "Copy";
         paste: "glyphcraftGlyphs.paste" = "Paste";
