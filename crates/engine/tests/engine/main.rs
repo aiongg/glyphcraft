@@ -354,6 +354,8 @@ mod versions;
 mod vertical_metrics;
 mod view_export;
 mod view_switches;
+mod weight_kinks;
+mod weight_stems;
 mod whole_file_in_place;
 mod window_commands;
 mod woff2;
