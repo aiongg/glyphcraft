@@ -424,7 +424,12 @@ fn the_language_systems_stay_on_when_a_glyph_name_turns_the_other_entries_off() 
     for (name, cp, width) in [("uni05D0.0", 0x05D0, 600.0), ("uni05D1", 0x05D1, 550.0), ("uni05B7", 0x05B7, 0.0)] {
         f.add_glyph(name, vec![cp], width).unwrap();
     }
-    f.glyph_mut("uni05D0.0").unwrap().layers[0].anchors.push(Anchor::new("bottom", 310.0, 0.0));
+    {
+        let mut alef = f.glyph_mut("uni05D0.0").unwrap();
+        // Else the glyph database gives the file the name its code point has.
+        alef.info.production = Some("uni05D0.0".into());
+        alef.layers[0].anchors.push(Anchor::new("bottom", 310.0, 0.0));
+    }
     f.glyph_mut("uni05B7").unwrap().layers[0].anchors.push(Anchor::new("_bottom", 40.0, 10.0));
     let kerning = Arc::make_mut(&mut f.kerning);
     kerning.ltr.set("m01", "A", "V", -80.0);
