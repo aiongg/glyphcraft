@@ -100,6 +100,8 @@ pub enum Icon {
     /// Curves on the way from one weight to the next.
     Curves,
     Language,
+    /// Written by the app and out of date.
+    Refresh,
 }
 
 impl Icon {
@@ -188,6 +190,7 @@ impl Icon {
             Icon::Hint => "tool-hint",
             Icon::Curves => "tool-hoi",
             Icon::Language => "language",
+            Icon::Refresh => "refresh",
         }
     }
 }
@@ -285,8 +288,9 @@ mod tests {
             Icon::Hint,
             Icon::Curves,
             Icon::Language,
+            Icon::Refresh,
         ];
-        assert_eq!(all.len(), Icon::Language as usize + 1);
+        assert_eq!(all.len(), Icon::Refresh as usize + 1);
         for icon in all {
             assert!(has_icon(&icons::id(icon.name())), "{icon:?}");
         }
