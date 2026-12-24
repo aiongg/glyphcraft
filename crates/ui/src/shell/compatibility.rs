@@ -3,6 +3,8 @@
 //! every compatible layer ([`super::every_weight`]). In the window with places, taking a part out of a letter and
 //! putting another in its place go to every weight, as adding one does ([`parts_everywhere`]).
 
+use std::collections::HashMap;
+
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::interp::{Designspace, GlyphSources, Source};
 use glyphcraft_engine::model::{Layer, Shape};
@@ -86,8 +88,12 @@ pub fn carried(app: &mut GlyphCraftApp, old: Option<&Target>, new: Option<&Targe
     let mut selection = app.tools.selection.clone();
     if let Some(from) = from {
         // The same nodes, wherever each layer's lists begin.
+        let mut by_shape = HashMap::new();
         let there = |&(s, n): &(usize, usize)| match (from.shapes.get(s), layer.shapes.get(s)) {
-            (Some(Shape::Path(a)), Some(Shape::Path(b))) => a.counterpart(n, b).map(|n| (s, n)),
+            (Some(Shape::Path(a)), Some(Shape::Path(b))) => {
+                let there = &*by_shape.entry(s).or_insert_with(|| a.counterparts(b));
+                there(n).map(|n| (s, n))
+            }
             _ => Some((s, n)),
         };
         selection.points = selection.points.iter().filter_map(there).collect();

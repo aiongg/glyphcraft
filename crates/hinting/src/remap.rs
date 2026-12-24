@@ -265,25 +265,29 @@ pub fn remap_layer(old: &Layer, new: &Layer, glyph: &str, mode: RemapMode, repor
     remap_hints(old, new, glyph, &format!("layer `{}`", new.id), mode, None, report)
 }
 
-/// `layer` with each closed path's nodes listed from where the path at the same shape index of
-/// `like`, another layer of the glyph, has them ([`Path::list_like`]) and its hint references
-/// renumbered to match, so that a node reference of its hints names the corresponding node of
-/// `like`. Paths with another number of nodes stay as they are.
+/// `layer` with each closed path's nodes listed from where the same path of `like`, another layer of
+/// the glyph, has them ([`Path::list_like`]) and its hint references renumbered to match, so that a
+/// node reference of its hints names the corresponding node of `like`. The paths go together by their
+/// place among the paths, as node references count them, whatever other shapes stand between them.
+/// Paths with another number of nodes stay as they are, and so does a layer with more hints than are
+/// read.
 pub fn listed_like<'a>(layer: &'a Layer, like: &Layer) -> Cow<'a, Layer> {
-    let turned = |(a, b): (&Shape, &Shape)| match (a, b) {
-        (Shape::Path(p), Shape::Path(q)) => p.closed && q.closed && p.nodes.len() == q.nodes.len() && p.start() != q.start(),
-        _ => false,
-    };
-    if std::ptr::eq(layer, like) || !layer.shapes.iter().zip(&like.shapes).any(turned) {
+    let theirs = paths(like);
+    let turned = |(p, q): (&&Path, &&Path)| p.closed && q.closed && p.nodes.len() == q.nodes.len() && p.start() != q.start();
+    if std::ptr::eq(layer, like) || layer.info.hints.len() > MAX_LAYER_HINTS || !paths(layer).iter().zip(&theirs).any(turned) {
         return Cow::Borrowed(layer);
     }
     let mut out = layer.clone();
-    for (shape, other) in out.shapes.iter_mut().zip(&like.shapes) {
-        if let (Shape::Path(p), Shape::Path(q)) = (shape, other) {
-            p.list_like(q);
-        }
+    let mut turns = Vec::with_capacity(theirs.len());
+    let own = out.shapes.iter_mut().filter_map(|s| match s {
+        Shape::Path(p) => Some(p),
+        _ => None,
+    });
+    for (p, q) in own.zip(theirs) {
+        let first = p.counterpart(0, q).unwrap_or(0);
+        turns.push(if p.list_like(q) { first } else { 0 });
     }
-    let renumbered = remap_layer(layer, &out, "", RemapMode::Edit, &mut RemapReport::default());
+    let renumbered = remap_hints(layer, &out, "", "", RemapMode::Edit, Some(Known::Turns(&turns)), &mut RemapReport::default());
     Cow::Owned(renumbered.unwrap_or(out))
 }
 
@@ -293,8 +297,8 @@ pub fn listed_like<'a>(layer: &'a Layer, like: &Layer) -> Cow<'a, Layer> {
 /// and `new` must still hold the side's hints as they were. `None` when nothing needs to change.
 pub fn renumber_side(old: &Layer, new: &Layer, side: LayerSide, glyph: &str, paths: &[Option<usize>], report: &mut RemapReport) -> Option<Layer> {
     match side {
-        LayerSide::Foreground => remap_hints(old, new, glyph, &format!("layer `{}`", new.id), RemapMode::Edit, Some(paths), report),
-        LayerSide::Background => background(old, new, glyph, RemapMode::Edit, Some(paths), report),
+        LayerSide::Foreground => remap_hints(old, new, glyph, &format!("layer `{}`", new.id), RemapMode::Edit, Some(Known::Paths(paths)), report),
+        LayerSide::Background => background(old, new, glyph, RemapMode::Edit, Some(Known::Paths(paths)), report),
     }
 }
 
@@ -325,8 +329,28 @@ pub fn remap_background(old: &Layer, new: &Layer, glyph: &str, mode: RemapMode, 
     background(old, new, glyph, mode, None, report)
 }
 
-/// [`remap_background`], with the old paths' new indices when the command knows them.
-fn background(old: &Layer, new: &Layer, glyph: &str, mode: RemapMode, known: Option<&[Option<usize>]>, report: &mut RemapReport) -> Option<Layer> {
+/// What a command knows of its edit, which then replaces the steps of the module doc.
+#[derive(Clone, Copy)]
+enum Known<'a> {
+    /// The new index of each old path, `None` for a replaced one. The nodes of the others stay as they
+    /// were.
+    Paths(&'a [Option<usize>]),
+    /// How many places on the nodes of each path went, round its list. The paths stay in their order.
+    Turns(&'a [usize]),
+}
+
+impl Known<'_> {
+    /// Where node `r` of a path of `len` nodes is after the edit; `None` when it is gone.
+    fn locate(self, r: NodeRef, len: usize) -> Option<NodeRef> {
+        match self {
+            Known::Paths(paths) => paths.get(r.path).copied().flatten().map(|path| NodeRef::new(path, r.node)),
+            Known::Turns(turns) => (r.node + turns.get(r.path).copied().unwrap_or(0)).checked_rem(len).map(|node| NodeRef::new(r.path, node)),
+        }
+    }
+}
+
+/// [`remap_background`], with what the command knows of its edit.
+fn background(old: &Layer, new: &Layer, glyph: &str, mode: RemapMode, known: Option<Known<'_>>, report: &mut RemapReport) -> Option<Layer> {
     let (was, now) = (old.info.background.as_ref()?, new.info.background.as_ref()?);
     if now.hints.is_empty() || was.hints != now.hints || was.shapes == now.shapes {
         return None;
@@ -346,14 +370,14 @@ fn background(old: &Layer, new: &Layer, glyph: &str, mode: RemapMode, known: Opt
 }
 
 /// [`remap_layer`] for a layer or a background's stand-in; `place` names it in messages. `known`:
-/// the new index of each old path, when the command gives it ([`renumber_side`]).
+/// what the command says of its edit ([`renumber_side`], [`listed_like`]).
 fn remap_hints(
     old: &Layer,
     new: &Layer,
     glyph: &str,
     place: &str,
     mode: RemapMode,
-    known: Option<&[Option<usize>]>,
+    known: Option<Known<'_>>,
     report: &mut RemapReport,
 ) -> Option<Layer> {
     if old.info.hints != new.info.hints {
@@ -363,7 +387,9 @@ fn remap_hints(
     let (old_slots, new_slots) = (path_slots(old), path_slots(new));
     // An attachment's origin counts shapes, so it changes when only the shapes around a path do.
     let slots_moved = old_slots != new_slots && old.info.hints.iter().any(|h| is_corner(h) || attach::is_attachment(h));
-    if !slots_moved && old_paths.len() == new_paths.len() && old_paths.iter().zip(&new_paths).all(|(a, b)| same_nodes(a, b)) {
+    // Nodes that lie on each other can change places and leave the paths looking the same.
+    let turned = matches!(known, Some(Known::Turns(_)));
+    if !turned && !slots_moved && old_paths.len() == new_paths.len() && old_paths.iter().zip(&new_paths).all(|(a, b)| same_nodes(a, b)) {
         return None;
     }
     if old.info.hints.len() > MAX_LAYER_HINTS {
@@ -721,8 +747,8 @@ impl Place {
 struct Matcher<'a> {
     old: Vec<&'a Path>,
     new: Vec<&'a Path>,
-    /// The new index of each old path, when the command gives it: it replaces the steps.
-    known: Option<&'a [Option<usize>]>,
+    /// What the command says of its edit: it replaces the steps.
+    known: Option<Known<'a>>,
     /// The new index of each old path, when paths were only added (step 0).
     kept: Option<Vec<usize>>,
     /// The new layer's nodes by grid cell, built on first use.
@@ -796,8 +822,9 @@ impl Matcher<'_> {
     /// when it dangled before.
     fn locate(&mut self, r: NodeRef) -> Option<Option<NodeRef>> {
         let o = self.old_node(r).map(Place::of)?;
-        if let Some(paths) = self.known {
-            return Some(paths.get(r.path).copied().flatten().map(|path| NodeRef::new(path, r.node)).filter(|n| self.new_node(*n).is_some()));
+        if let Some(known) = self.known {
+            let len = self.old.get(r.path)?.nodes.len();
+            return Some(known.locate(r, len).filter(|n| self.new_node(*n).is_some()));
         }
         if let Some(path) = self.kept.as_ref().and_then(|paths| paths.get(r.path)) {
             return Some(Some(NodeRef::new(*path, r.node)));

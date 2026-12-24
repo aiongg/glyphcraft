@@ -188,7 +188,7 @@ fn node_points(layer: &Layer) -> Vec<Point> {
     layer.shapes.iter().filter_map(path_of).flat_map(|p| p.nodes.iter()).take(MAX_NODES).map(|n| Point::new(n.x, n.y)).collect()
 }
 
-/// The path of each node from `lower` to `upper`, where the two layers have the same shape with as many nodes.
+/// The path of each node from `lower` to `upper`, one of them the edited layer (`toward` is the way to the other), where the two layers have the same shape with as many nodes.
 fn node_paths(lower: &Layer, upper: &Layer, axis: &str, toward: Toward, out: &mut Vec<Mark>) {
     let mut left = MAX_NODES;
     for (shape, (a, b)) in lower.shapes.iter().zip(&upper.shapes).enumerate() {
@@ -198,13 +198,16 @@ fn node_paths(lower: &Layer, upper: &Layer, axis: &str, toward: Toward, out: &mu
         }
         // One centre for the whole path: `node_span` would find it again for each node.
         let Some(auto_center) = auto_center(a, b) else { continue };
-        for (node, (n, m)) in a.indices_from_start().zip(a.from_start().zip(b.from_start())) {
+        let indices = a.indices_from_start().zip(b.indices_from_start());
+        for ((below, above), (n, m)) in indices.zip(a.from_start().zip(b.from_start())) {
             if left == 0 {
                 return;
             }
             left -= 1;
             let span = Span { lower: (n.x, n.y), upper: (m.x, m.y), auto_center };
-            let curve = curve_of(a, node, axis);
+            // The commands take the node on the edited layer.
+            let node = if toward == Toward::Up { below } else { above };
+            let curve = curve_of(a, below, axis);
             let b = describe_knobs(curve, &span);
             let knobs = if curve.is_none() { vec![span.linear(0.5)] } else { b.knobs };
             let curve: Vec<Point> = match curve {

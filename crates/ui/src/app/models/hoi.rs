@@ -93,6 +93,8 @@ pub fn knob_box(font: &Font, view: &ViewState, glyph: &str, layer: &str, knobs: 
         Toward::Down => (there, here),
     };
     let (a, b) = (path_of(lower.shapes.get(shape)?)?, path_of(upper.shapes.get(shape)?)?);
+    // The knob names the node on `layer`, the part on the layer that keeps the curve.
+    let node = path_of(here.shapes.get(shape)?)?.counterpart(node, a)?;
     let span = node_span(a, b, node)?;
     Some(span_box(glyph, &lower.id, (shape, node), axis, curve_of(a, node, axis), &span))
 }

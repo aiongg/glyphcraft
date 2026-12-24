@@ -11,9 +11,11 @@
 //! | `up` (default) | the layer → the next layer up | the layer's node |
 //! | `down` | the next layer down → the layer | the node of the layer below |
 //!
-//! The node is the same `[shape, node]` on both layers; a path whose node counts differ between
-//! them is refused. A font with no axis or fewer than two masters is refused, as is a locked
-//! glyph. Each command that changes something is one undo step; one that fails changes nothing.
+//! The nodes correspond by their place from the path's start node on (`Path::counterpart`), wherever
+//! each layer's list begins; a path whose node counts differ between the layers is refused. `changed`
+//! in a reply names the nodes on the layer that keeps the curves. A font with no axis or fewer than
+//! two masters is refused, as is a locked glyph. Each command that changes something is one undo
+//! step; one that fails changes nothing.
 
 use glyphcraft_interp::hoi::{self, Span};
 use glyphcraft_interp::{Designspace, GlyphSources};
@@ -33,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Interpolation Type",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), points: [[shape, node]], axis: tag, toward?: \"up\" | \"down\" (default up), type: \"linear\" | \"intermediatePoint\" | \"handles\" | \"rotation\"} sets how the nodes travel along the span: linear removes the curve; intermediatePoint puts the point where the node is halfway along its present path; handles takes the cubic equal to an intermediate point (or to the present path through its halfway position), the straight line for a linear node; rotation turns about the automatic center (the middle of the path's bounding boxes) in the automatic direction. A node already of the type is left as it is. Needs a font with an axis and two masters → {glyph, layer (the layer that keeps the curves), axis, changed: [[shape, node]]}",
+            "{glyph: name, layer?: id (default: the first master's layer), points: [[shape, node]], axis: tag, toward?: \"up\" | \"down\" (default up), type: \"linear\" | \"intermediatePoint\" | \"handles\" | \"rotation\"} sets how the nodes travel along the span: linear removes the curve; intermediatePoint puts the point where the node is halfway along its present path; handles takes the cubic equal to an intermediate point (or to the present path through its halfway position), the straight line for a linear node; rotation turns about the automatic center (the middle of the path's bounding boxes) in the automatic direction. A node already of the type is left as it is. Needs a font with an axis and two masters → {glyph, layer (the layer that keeps the curves), axis, changed: [[shape, node]] (on that layer)}",
             hoi_enabled,
             set_interpolation_type
         )
@@ -43,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Interpolation Control Points",
             [],
             None,
-            "{glyph: name, layer?: id, points: [[shape, node]] (one node), axis: tag, toward?: \"up\" | \"down\" (default up), positions: [[x, y]] (one or two, glyph coordinates)} the headless form of dragging a knob: two positions make the curve's two handles (lower, then upper); one position moves a rotation's center, or makes any other curve an intermediate point there → {glyph, layer, axis, changed: [[shape, node]]}",
+            "{glyph: name, layer?: id, points: [[shape, node]] (one node), axis: tag, toward?: \"up\" | \"down\" (default up), positions: [[x, y]] (one or two, glyph coordinates)} the headless form of dragging a knob: two positions make the curve's two handles (lower, then upper); one position moves a rotation's center, or makes any other curve an intermediate point there → {glyph, layer, axis, changed: [[shape, node]] (on that layer)}",
             hoi_enabled,
             set_control_points
         )
@@ -53,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Convert Intermediate Point to Handles",
             [],
             Some("Return"),
-            "{glyph: name, layer?: id, points: [[shape, node]], axis: tag, toward?: \"up\" | \"down\" (default up)} replaces each intermediate point among the nodes with the two handles of the same curve; other nodes are left alone, and nodes without an intermediate point are refused → {glyph, layer, axis, changed: [[shape, node]]}",
+            "{glyph: name, layer?: id, points: [[shape, node]], axis: tag, toward?: \"up\" | \"down\" (default up)} replaces each intermediate point among the nodes with the two handles of the same curve; other nodes are left alone, and nodes without an intermediate point are refused → {glyph, layer, axis, changed: [[shape, node]] (on that layer)}",
             hoi_enabled,
             convert_to_handles
         )
@@ -64,7 +66,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Center Rotation in Bounds",
             [],
             None,
-            "{glyph: name, layer?: id, points: [[shape, node]], axis: tag, toward?: \"up\" | \"down\" (default up)} puts the center of each rotation among the nodes back at the automatic center, the middle of the path's bounding boxes on the two layers; nodes without a rotation are left alone, and nodes with none are refused → {glyph, layer, axis, changed: [[shape, node]]}",
+            "{glyph: name, layer?: id, points: [[shape, node]], axis: tag, toward?: \"up\" | \"down\" (default up)} puts the center of each rotation among the nodes back at the automatic center, the middle of the path's bounding boxes on the two layers; nodes without a rotation are left alone, and nodes with none are refused → {glyph, layer, axis, changed: [[shape, node]] (on that layer)}",
             hoi_enabled,
             center_rotation
         )
@@ -74,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rotation Direction",
             [],
             None,
-            "{glyph: name, layer?: id, points: [[shape, node]], axis: tag, toward?: \"up\" | \"down\" (default up), direction: \"automatic\" | \"clockwise\" | \"counterclockwise\"} sets the sense of each rotation among the nodes; automatic takes the smaller angle. Nodes without a rotation are left alone, and nodes with none are refused → {glyph, layer, axis, changed: [[shape, node]]}",
+            "{glyph: name, layer?: id, points: [[shape, node]], axis: tag, toward?: \"up\" | \"down\" (default up), direction: \"automatic\" | \"clockwise\" | \"counterclockwise\"} sets the sense of each rotation among the nodes; automatic takes the smaller angle. Nodes without a rotation are left alone, and nodes with none are refused → {glyph, layer, axis, changed: [[shape, node]] (on that layer)}",
             hoi_enabled,
             set_rotation_direction
         )
@@ -84,7 +86,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Interpolation Curve",
             [],
             Some("Delete"),
-            "{glyph: name, layer?: id, points: [[shape, node]], axis: tag, toward?: \"up\" | \"down\" (default up)} removes the nodes' curves on the axis, so they move in a straight line again (the same as type linear); works without a layer on the other side of the span. Nodes without a curve are refused → {glyph, layer, axis, changed: [[shape, node]]}",
+            "{glyph: name, layer?: id, points: [[shape, node]], axis: tag, toward?: \"up\" | \"down\" (default up)} removes the nodes' curves on the axis, so they move in a straight line again (the same as type linear); works without a layer on the other side of the span. Nodes without a curve are refused → {glyph, layer, axis, changed: [[shape, node]] (on that layer)}",
             hoi_enabled,
             remove_curve
         )
@@ -113,6 +115,9 @@ fn hoi_enabled(s: &Session) -> std::result::Result<(), String> {
 /// One addressed node: its address and its span (`None` only when there is no layer on the far
 /// side and the command does not need one).
 struct Target {
+    /// On the layer the command names.
+    named: (usize, usize),
+    /// On the layer that keeps the curve.
     at: (usize, usize),
     span: Option<Span>,
     curve: Option<HoiCurve>,
@@ -171,19 +176,19 @@ impl Scope {
         let upper = upper_id.as_deref().map(layer).transpose()?;
         let mut targets = Vec::with_capacity(t.points.len());
         for &(s, n) in &t.points {
-            let lp = path(lower, s)
-                .filter(|lp| n < lp.nodes.len())
+            let (lp, node) = path(lower, s)
+                .and_then(|lp| Some((lp, path(r.layer, s)?.counterpart(n, lp)?)))
                 .ok_or_else(|| p.bad(format!("node [{s}, {n}] has no counterpart on layer `{lower_id}`")))?;
             let span = match upper {
                 Some(u) => Some(
                     path(u, s)
-                        .and_then(|upath| hoi::node_span(lp, upath, n))
+                        .and_then(|upath| hoi::node_span(lp, upath, node))
                         .ok_or_else(|| p.bad(format!("path {s} does not correspond node for node on layers `{lower_id}` and `{}`", u.id)))?,
                 ),
                 None => None,
             };
-            let curve = lp.nodes.get(n).and_then(|node| node.info.hoi.get(tag)).cloned();
-            targets.push(Target { at: (s, n), span, curve });
+            let curve = lp.nodes.get(node).and_then(|node| node.info.hoi.get(tag)).cloned();
+            targets.push(Target { named: (s, n), at: (s, node), span, curve });
         }
         Ok(Scope { glyph: t.glyph.clone(), lower: lower_id, tag: tag.to_string(), targets })
     }
@@ -232,14 +237,17 @@ fn set_entry(hoi: &mut Hoi, tag: &str, curve: Option<HoiCurve>) {
 
 /// The span of a target that needs one ([`Scope::read`] with `need_span` guarantees it).
 fn span_of(p: &Params, t: &Target) -> Result<Span> {
-    t.span.ok_or_else(|| p.bad(format!("node [{}, {}] has no layer on the other side of the span", t.at.0, t.at.1)))
+    t.span.ok_or_else(|| p.bad(format!("node [{}, {}] has no layer on the other side of the span", t.named.0, t.named.1)))
 }
 
 /// The handles of the cubic equal to the curve through `ip`, refused for a node at the same place
 /// on both layers.
 fn to_handles(p: &Params, t: &Target, span: &Span, ip: hoi::Point) -> Result<HoiCurve> {
     hoi::point_to_handles(span, ip).map(HoiCurve::Timing).ok_or_else(|| {
-        p.bad(format!("node [{}, {}] is at the same place on both layers, or its curve is too far out, so it cannot have handles", t.at.0, t.at.1))
+        p.bad(format!(
+            "node [{}, {}] is at the same place on both layers, or its curve is too far out, so it cannot have handles",
+            t.named.0, t.named.1
+        ))
     })
 }
 

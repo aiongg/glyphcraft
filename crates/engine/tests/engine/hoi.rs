@@ -5,7 +5,7 @@
 
 use glyphcraft_engine::Session;
 use glyphcraft_interp::hoi::{self, Span};
-use glyphcraft_model::{Font, HoiCenter, HoiCurve, HoiDirection, Shape};
+use glyphcraft_model::{Font, HoiCenter, HoiCurve, HoiDirection, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 /// A Weight axis and the masters given as (id, weight, spread): glyph `A` is a triangle whose base
@@ -166,6 +166,54 @@ fn toward_down_edits_the_node_of_the_layer_below() {
     assert_eq!(curve(font, "r", 1), Some(HoiCurve::Point { x: (a.0 + b.0) / 2.0, y: (a.1 + b.1) / 2.0 }));
     assert_eq!(curve(font, "b", 1), None);
     assert_round_trips(&s, "toward down");
+}
+
+/// [`three`] with a path of six nodes, its last segment curved, whose list begins `below` nodes before the start node on
+/// Regular and `above` nodes before it on Bold.
+fn listed_from(below: usize, above: usize) -> Session {
+    use NodeKind::{Curve, Line, OffCurve};
+    let mut s = three();
+    s.edit("paths", |font| {
+        let mut g = font.glyph_mut("A")?;
+        for (id, turn, wide) in [("l", 0, 0.0), ("r", below, 20.0), ("b", above, 60.0)] {
+            let places = [(0.0, Curve), (10.0, Line), (20.0, Line), (30.0, Line), (40.0, OffCurve), (50.0, OffCurve)];
+            let mut nodes: Vec<Node> = places.iter().map(|&(at, kind)| Node::new(at * 10.0 + wide, at * at + wide, kind)).collect();
+            nodes.rotate_right(turn);
+            g.layers.iter_mut().find(|l| l.id == id).unwrap().shapes = vec![Shape::Path(Path::new(true, nodes))];
+        }
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+/// `points` count on the layer the command names, `changed` on the layer that keeps the curve, wherever the list of each
+/// begins.
+#[test]
+fn a_node_is_named_on_the_named_layer_and_changed_on_the_lower_one() {
+    for (below, above) in [(0, 0), (2, 0), (0, 2), (1, 2)] {
+        for (toward, layer, turn) in [("up", "r", below), ("down", "b", above)] {
+            for place in [0, 2, 5] {
+                let what = format!("{toward}, {below} and {above} nodes before the start, node {place} from it");
+                let mut s = listed_from(below, above);
+                let (kept, there) = ((place + below) % 6, (place + above) % 6);
+                let on = json!({"toward": toward, "points": [[0, (place + turn) % 6]]});
+                let mut set = on.clone();
+                set["type"] = json!("intermediatePoint");
+                let out = run(&mut s, "hoi.setInterpolationType", target(layer, set));
+                assert_eq!((&out["layer"], &out["changed"]), (&json!("r"), &json!([[0, kept]])), "{what}");
+                let font = s.font().unwrap();
+                let (a, b) = (node_xy(font, "r", kept), node_xy(font, "b", there));
+                let halfway = HoiCurve::Point { x: (a.0 + b.0) / 2.0, y: (a.1 + b.1) / 2.0 };
+                for n in 0..6 {
+                    assert_eq!(curve(font, "r", n), (n == kept).then(|| halfway.clone()), "{what}: node {n} of the lower layer");
+                    assert_eq!(curve(font, "b", n), None, "{what}: node {n} of the upper layer");
+                }
+                run(&mut s, "hoi.removeCurve", target(layer, on));
+                assert_eq!(curve(s.font().unwrap(), "r", kept), None, "{what}");
+            }
+        }
+    }
 }
 
 #[test]
