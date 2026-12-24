@@ -736,7 +736,7 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     // The fonts the sources are drawn from: every master's first, then each location's own.
     let mut fonts = vec![prepared.clone()];
     let mut stroked: Vec<strokes::Drawn> =
-        designspace.masters().iter().map(|m| strokes::Drawn { font: 0, master: m.id.clone(), label: m.name.clone() }).collect();
+        designspace.masters().iter().map(|m| strokes::Drawn { font: 0, master: m.id.clone(), label: m.label.clone() }).collect();
     let mut intermediate_locations = Vec::with_capacity(drawn.len());
     for (location, glyphs) in drawn {
         crate::check_stop()?;

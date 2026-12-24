@@ -155,7 +155,7 @@ impl FeatureAxes {
             .masters
             .iter()
             .map(|m| FeatureMaster {
-                name: m.name.clone(),
+                name: font.master_label(m).to_string(),
                 location: (0..axes.len()).map(|i| glyphcraft_model::axes::design_value(&m.location, i)).collect(),
                 numbers: font
                     .numbers

@@ -607,7 +607,7 @@ fn font_text_using(font: &Font, map: &Names, out: &mut Vec<GlyphReference>) {
     }
     params_using(&font.info.params, "", map, out);
     for m in font.masters.iter() {
-        params_using(&m.params, &format!(" of master `{}`", m.name), map, out);
+        params_using(&m.params, &format!(" of master `{}`", font.master_label(m)), map, out);
     }
     for i in font.instances.iter() {
         params_using(&i.params, &format!(" of instance `{}`", i.name), map, out);

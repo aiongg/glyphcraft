@@ -532,7 +532,7 @@ impl Font {
         if alternates > 0 {
             notes.push(format!(
                 "{alternates} glyphs have alternate layers for master `{}`; their master layers were used (a variable font makes alternate layers glyphs of their own with feature variations)",
-                master.name
+                self.master_label(master)
             ));
         }
         if undrawable > 0 {
@@ -543,7 +543,7 @@ impl Font {
             notes.push(format!(
                 "{} glyphs have no layer for master `{}` and were written empty: {}{}",
                 missing.len(),
-                master.name,
+                self.master_label(master),
                 shown.join(", "),
                 if missing.len() > shown.len() { ", …" } else { "" }
             ));

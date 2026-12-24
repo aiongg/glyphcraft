@@ -136,7 +136,7 @@ fn edited_feature_code_leaves_the_masters_files_out() {
     assert_eq!(master_code(&f, &f.masters[1]), MasterCode::Outdated);
     let got = merge(&f, &layout);
     assert_eq!(got.code, None);
-    assert_eq!(got.warnings, [outdated_warning(&f.masters[1])]);
+    assert_eq!(got.warnings, [outdated_warning(&f, &f.masters[1])]);
 }
 
 #[test]
