@@ -9,6 +9,7 @@
 //! | [`tool`] | what a tool is, and the list of them |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
 //! | [`frame`] | the dock around the canvas: the rail and the panels |
+//! | [`preview`] | the panel Preview: the text at hand small |
 //! | [`outline`], [`typing`], [`space`], [`kern`], [`hand`] | the tools |
 //!
 //! [`Canvas`] is what every tool works on, [`Edit`] the place: it lays the canvas out, paints it, and hands events to the
@@ -24,6 +25,7 @@ pub mod lay;
 pub mod layers;
 pub mod outline;
 mod pane;
+pub mod preview;
 pub mod space;
 pub mod texts;
 pub mod tool;
@@ -682,6 +684,7 @@ pub struct Edit {
     button: &'static str,
     letters: Letters,
     words: Words,
+    preview: preview::Preview,
     /// The font the texts are of.
     font: Option<u64>,
     /// The texts this computer keeps for fonts that have none.
@@ -703,6 +706,7 @@ impl Default for Edit {
             button,
             letters: Letters::default(),
             words: Words::default(),
+            preview: preview::Preview::default(),
             font: None,
             kept: Value::Null,
             left: Vec::new(),
@@ -1140,13 +1144,16 @@ impl Place for Edit {
         let made = self.font.is_some() && self.canvas.stack.made();
         let texts = if made { self.canvas.stack.saved() } else { self.kept.clone() };
         let tools: Map<String, Value> = TOOLS.iter().zip(&self.tools).map(|(def, tool)| (def.id.to_string(), tool.save())).collect();
-        json!({ "texts": texts, "tool": self.button, "tools": tools, "layers": self.canvas.layers.save() })
+        json!({ "texts": texts, "tool": self.button, "tools": tools, "layers": self.canvas.layers.save(), "preview": self.preview.save() })
     }
 
     fn restore(&mut self, state: &Value) {
         self.kept = state.get("texts").cloned().unwrap_or_default();
         if let Some(layers) = state.get("layers") {
             self.canvas.layers.restore(layers);
+        }
+        if let Some(preview) = state.get("preview") {
+            self.preview.restore(preview);
         }
         for (def, tool) in TOOLS.iter().zip(&mut self.tools) {
             if let Some(state) = state.get("tools").and_then(|t| t.get(def.id)) {

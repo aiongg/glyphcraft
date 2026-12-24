@@ -1,0 +1,28 @@
+# Source: GlyphCraft's own window design (docs/ui-canvas.md); the reference has no counterpart in this form.
+# Date:   2026-12-24
+
+[[behavior]]
+id = "places.edit.preview"
+area = "proofing"
+milestone = "M5"
+summary = "The panel Preview shows the text of the held letter small, with its features, language, direction and colors, and changes while one draws, spaces or kerns. It has a size of its own from 8 to 400 and the weights of the canvas or one chosen for it. Lines break at the edge of the panel, longer pages scroll, and the page follows the held letter. It can show words typed into the panel instead."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = ["Words typed into the panel take the features and the language of the text at hand.", "A line without a space that fits breaks before the letter that does not fit, in every script."]
+
+[[behavior]]
+id = "places.edit.previewLooks"
+area = "proofing"
+milestone = "M5"
+summary = "Three buttons turn the preview upside down, swap the colors of its letters and its paper, and blur it. They combine with each other and with the pixels."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = ["The blur grows with the size of the letters: 8 percent of it."]
+
+[[behavior]]
+id = "places.edit.previewPixels"
+area = "proofing"
+milestone = "M5"
+summary = "A button shows the preview as gray pixels at its size in pixels per em, each 1, 2, 4 or 8 points wide. Letters stand on whole pixels. TrueType hinting fits them once nothing changed for a moment; until then, without hinting, and with more than 200 letters or 8 weights, they show unhinted."
+ref = "docs/ui-canvas.md"
+status = "inferred"

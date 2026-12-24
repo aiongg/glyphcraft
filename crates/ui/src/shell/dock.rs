@@ -319,6 +319,8 @@ craft::ui::words! {
         edit_tables_for: "glyphcraftPanel.editTablesFor" = "The tables of a finished font";
         edit_instances: "glyphcraftPanel.editInstances" = "Preview of Instances";
         edit_instances_for: "glyphcraftPanel.editInstancesFor" = "Text in every instance";
+        edit_text_preview: "glyphcraftPanel.editTextPreview" = "Text Preview";
+        edit_text_preview_for: "glyphcraftPanel.editTextPreviewFor" = "Long texts, find, finished fonts";
         edit_hinting: "glyphcraftPanel.editHinting" = "Hinting Preview";
         edit_hinting_for: "glyphcraftPanel.editHintingFor" = "Letters as hinted pixels";
         edit_kerning: "glyphcraftPanel.editKerning" = "Kerning Table";
