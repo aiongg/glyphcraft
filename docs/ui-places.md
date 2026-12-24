@@ -64,7 +64,7 @@ the pages; a mark stands at a page with something open.
 |---|---|
 | `options`, `left`, `middle`, `right` | what stands in the options row, the panes and the middle; `parts` turns them off |
 | `right_panel` | the least width of a right pane that is one panel with a bottom row and scrolls by itself, as in Export |
-| `weight_cluster` | glyphs that stand on each other, drawn at each weight in the row instead of the letters |
+| `weight_cluster` | glyphs that stand on each other, drawn at each stop of every axis instead of the letters |
 | `has_foot`, `foot` | the row at the bottom of the window; without them it is not there |
 | `key` | what a plain key does here. Name the key in the tooltip of the control that does the same, or in its row of a menu |
 | `open` | going to a thing of this place, from `cx.go("edit", json!({"tool": "space", "glyph": "n", "side": "left"}))` |
