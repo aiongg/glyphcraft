@@ -7,6 +7,7 @@
 
 use std::rc::Rc;
 
+use craft::craft_ui::contract::Props as _;
 use craft::ui::contract::{Entry, ShowContainer as _};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::commands::CommandRef;

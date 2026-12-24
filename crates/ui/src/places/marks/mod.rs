@@ -35,13 +35,11 @@ use self::edit::Grab;
 use self::known::{Keeper, Known, compose_by, live};
 use self::ready::{MissingMark, Unbuilt};
 use super::edit::drawing::{change_every, several};
-use super::kit::Icon;
-use super::kit::panel::{self, IconButton, Number, Segment, Slider, Turn};
+use super::kit::panel::{self, IconButton, Number, Slider, Turn};
 use super::kit::{self, Icon};
 use super::properties::{Of, Thing, p27_mark};
 use super::shared::line::Cluster;
 use super::shared::weights::Weight;
-use super::tokens::part;
 use super::tokens::{Look, part};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, Seen};
 

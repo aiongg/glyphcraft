@@ -60,6 +60,8 @@ craft::ui::words! {
         color: "glyphcraftCanvasLayers.color" = "Color";
         between: "glyphcraftCanvasLayers.between" = "Intermediate: {where}";
         alternate: "glyphcraftCanvasLayers.alternate" = "Range: {where}";
+        /// A range layer whose range has no ends yet.
+        to_alternate: "glyphcraftCanvasLayers.toAlternate" = "Range";
         add_between: "glyphcraftCanvasLayers.addBetween" = "Add Intermediate Layer";
         add_alternate: "glyphcraftCanvasLayers.addAlternate" = "Add Range Layer\u{2026}";
         from: "glyphcraftCanvasLayers.from" = "From";

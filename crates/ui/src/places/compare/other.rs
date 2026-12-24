@@ -203,7 +203,7 @@ impl Overs {
 
 #[cfg(test)]
 mod tests {
-    use craft::behavior::kurbo::Rect;
+    use craft::behavior::kurbo::{Rect, Shape as _};
 
     use super::*;
 

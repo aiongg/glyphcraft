@@ -6,9 +6,8 @@ use std::sync::Arc;
 use glyphcraft_model::{Font, Glyph, Layer, Path, Shape};
 use serde_json::json;
 
-use super::own::{SAVED, shown};
 use super::special::{next_name, together};
-use super::{PaneWords, batch, step};
+use super::{PaneWords, SAVED, batch, shown, step};
 use crate::places::PlaceCx;
 
 /// Points of the drawing that a version has too.
