@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::data::{Cover, covers_of, drawn_in, suggested};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::mark_of;
-use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, rect, sides, started, steps, written};
+use crate::places::testing::{characters, element, enter, font_of, found, go, keep, kept, key, press, rect, sides, started, steps, written};
 use crate::testing::TestApp;
 
 /// The window in Glyphs, at n. The grid has the letters A to Z, then a to z.
@@ -52,7 +52,19 @@ fn a_typed_letter_is_found_and_enter_opens_it() {
     key(&mut t, "Enter", json!({}));
     t.frames(3);
     let now = first(&mut t);
-    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("draw"), json!("o")));
+    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("edit"), json!("o")));
+}
+
+#[test]
+fn several_chosen_letters_open_side_by_side_in_edit() {
+    let mut t = glyphs();
+    key(&mut t, "h", json!({}));
+    key(&mut t, "ArrowRight", json!({"shift": true}));
+    key(&mut t, "Enter", json!({}));
+    t.frames(4);
+    let now = first(&mut t);
+    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("edit"), json!("h")));
+    assert!(found(&mut t, "h i").is_some(), "the strip has both");
 }
 
 #[test]
@@ -724,7 +736,34 @@ fn a_typed_sign_is_found_and_enter_in_the_search_opens_the_first() {
     }
     enter(&mut t, "Find a letter", "h");
     let now = first(&mut t);
-    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("draw"), json!("h")));
+    assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("edit"), json!("h")));
+}
+
+/// Whatever is built of a letter is found with it, whichever of its parts comes first.
+#[test]
+fn what_is_built_with_a_letter_is_found_under_a_title_of_its_own() {
+    let mut t = glyphs();
+    for (name, parts) in [("b", ["n", "o"]), ("d", ["o", "n"])] {
+        t.ok("engine.execute", json!({"command": "glyph.addGlyphs", "params": {"text": name, "onExisting": "keep"}}));
+        for part in parts {
+            t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": name, "component": part}}));
+        }
+    }
+    t.frames(4);
+    assert!(found(&mut t, "Built with").is_none());
+    let field = element(&mut t, "Find a letter");
+    t.ok("ui.click", json!({"element": field}));
+    t.ok("ui.text", json!({"text": "n"}));
+    t.frames(4);
+    assert!(found(&mut t, "Built with n").is_some());
+    let mut place = |name: &str| {
+        let id = called(&mut t, name).pop().unwrap_or_else(|| panic!("no {name}"));
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        all["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(id)).unwrap()["rect"][1].as_f64().unwrap()
+    };
+    let (n, b, d) = (place("n"), place("b"), place("d"));
+    assert!(n < b && b == d, "{n} {b} {d}");
+    assert!(called(&mut t, "o").is_empty());
 }
 
 #[test]

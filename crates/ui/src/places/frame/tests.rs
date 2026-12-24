@@ -151,7 +151,7 @@ fn after_the_font_menu_enter_opens_the_letter_and_no_menu() {
     }
     assert!(!t.app.places.as_ref().unwrap().font_menu);
     let first = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
-    assert_eq!((first["place"].clone(), first["glyph"].clone()), (json!("draw"), json!("o")));
+    assert_eq!((first["place"].clone(), first["glyph"].clone()), (json!("edit"), json!("o")));
 }
 
 /// Signs typed in Glyphs look for their letter: `&`, whose keys craft gives to the opacity of a brush, and one on a key
