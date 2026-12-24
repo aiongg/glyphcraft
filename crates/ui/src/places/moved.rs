@@ -1,10 +1,22 @@
 //! Drawing, spacing and kerning had a place each before Edit did all three. What is kept or asked for under the name of
 //! one of them opens Edit with the tool that does its work: a command, a key, an arrangement, the last place of a file.
+//! So does the name of a place whose work a panel of Edit does; the command shows the panel.
 
 use egui::Key;
 
+use super::edit::panels;
+use crate::shell::dock::PanelId;
+
 /// The id of each of these places, the button of Edit's tool, and the plain key that goes there from every other place.
 pub const MOVED: [(&str, &str, Key); 3] = [("draw", "select", Key::D), ("space", "space", Key::S), ("kern", "kern", Key::K)];
+
+/// The places whose work a panel of Edit does, each with that panel.
+pub const PANELS: [(&str, PanelId); 2] = [("change", panels::batch::DEF.panel()), ("compare", panels::compare::DEF.panel())];
+
+/// The panel that does the work of the place `id`; `None` for every other place.
+pub fn panel(id: &str) -> Option<PanelId> {
+    PANELS.iter().find(|(moved, _)| *moved == id).map(|(_, panel)| *panel)
+}
 
 /// The button of the tool that does the work of the place `id`; `None` for a place there is.
 pub fn tool(id: &str) -> Option<&'static str> {
@@ -18,7 +30,7 @@ pub fn tool_of_key(key: Key) -> Option<&'static str> {
 
 /// The place that is meant by `id`.
 pub fn place(id: &str) -> &str {
-    if tool(id).is_some() { super::edit::DEF.id } else { id }
+    if tool(id).is_some() || panel(id).is_some() { super::edit::DEF.id } else { id }
 }
 
 #[cfg(test)]
@@ -142,6 +154,21 @@ mod tests {
     fn a_visit_leads_to_edit() {
         for (old, ..) in MOVED {
             assert_eq!(Visits::read(&json!([{ "file": "/a", "place": old }])).of("/a"), Some("edit"), "{old}");
+        }
+    }
+
+    /// The names of the places that became panels open Edit with the panel: a command, and the last place of a file.
+    #[test]
+    fn places_that_became_panels_open_edit_with_the_panel() {
+        for (old, panel) in PANELS {
+            assert_eq!(Visits::read(&json!([{ "file": "/a", "place": old }])).of("/a"), Some("edit"), "{old}");
+            let mut t = started();
+            go(&mut t, json!({ "place": "proof", "glyph": "o" }));
+            go(&mut t, json!({ "place": old }));
+            t.frames(3);
+            let places = t.app.places.as_ref().unwrap();
+            assert_eq!((places.first.place, &*places.first.focus.glyph), ("edit", "o"), "{old}");
+            assert!(places.dock.is_open(panel), "{old}");
         }
     }
 

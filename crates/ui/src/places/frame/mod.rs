@@ -1419,8 +1419,7 @@ pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: Comman
     // The state is lent out for the pass, so `outside_command` does not see it.
     places.settle(app);
     if super::commands::compares(&command) {
-        let second = places.on_second && places.second.is_some();
-        places.go(app, second, super::compare::DEF.id, &Value::Null);
+        run(places, app, super::edit::panels::compare::command());
         return;
     }
     if matches!(command.id.as_str(), "edit.undo" | "edit.redo") {

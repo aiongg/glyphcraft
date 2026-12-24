@@ -74,7 +74,7 @@ pub const PARTS: &[Part] = &[
     part("features.text", &[("features", "/text")], 12 * KB, Rule::Last),
     part("weights.text", &[("weights", "/text")], 12 * KB, Rule::Last),
     part("weights.place", &[("weights", "/place")], KB, Rule::Last),
-    part("compare.files", &[("compare", "/files")], 28 * KB, Rule::Recent(compare::FILES)),
+    part("compare.files", &[("edit", "/compare/files"), ("compare", "/files")], 28 * KB, Rule::Recent(compare::FILES)),
     part("proof.texts", &[("proof", "/texts")], 64 * KB, Rule::Each),
     part("release.formats", &[("release", "/files/formats")], KB, Rule::Last),
     part("release.folders", &[("release", "/files/folders")], 56 * KB, Rule::Each),
