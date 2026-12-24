@@ -9,7 +9,7 @@ use super::{FrameWords, Places, split_bottom, split_top, weights_row};
 use crate::app::GlyphCraftApp;
 use crate::app::timing::time;
 use crate::places::kit::{self, Icon};
-use crate::places::tokens::{Look, gap, size};
+use crate::places::tokens::{Look, gap, part, size};
 use crate::places::{Parts, def};
 
 /// Shows a slot in `rect`; `second` is the one beside the first.
@@ -35,11 +35,11 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
         ui.painter().rect_filled(row, 0.0, look.pane);
         ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
         ui.painter().hline(row.x_range(), row.bottom() - 0.5, look.rule());
-        let inside = row.shrink2(vec2(if second { 10.0 } else { gap::L }, 1.0));
+        let inside = row.shrink2(vec2(part::M, 1.0));
         if !clean {
             places.with(app, second, |made, cx| {
                 kit::part(ui, inside, (cx.slot, "options"), Layout::left_to_right(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = gap::L;
+                    ui.spacing_mut().item_spacing.x = part::S;
                     time("options", || made.options(ui, cx));
                 });
             });
