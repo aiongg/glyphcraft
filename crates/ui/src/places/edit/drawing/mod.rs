@@ -447,7 +447,7 @@ impl Draw {
     /// The canvas takes its keys first: arrows, Tab, Space, Enter, Escape and the deletes. The letters come here.
     pub fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         if press.mods != Modifiers::NONE {
-            return false;
+            return self.every_key(press, cx);
         }
         match press.key {
             // Nothing else goes on while a guide is pulled.

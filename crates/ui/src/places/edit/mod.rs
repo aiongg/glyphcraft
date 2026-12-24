@@ -106,28 +106,28 @@ craft::ui::words! {
         close: "glyphcraftEdit.close" = "Close";
         select: "glyphcraftEdit.select" = "Select";
         pen: "glyphcraftEdit.pen" = "Pen";
-        pencil: "glyphcraftEdit.pencil" = "Draw by hand";
+        convert: "glyphcraftEdit.convert" = "Convert Node";
+        pencil: "glyphcraftEdit.pencil" = "Pencil";
         lasso: "glyphcraftEdit.lasso" = "Lasso";
         scale: "glyphcraftEdit.scale" = "Scale";
         rotate: "glyphcraftEdit.rotate" = "Rotate";
-        rapid: "glyphcraftEdit.rapid" = "Rapid";
-        spiro: "glyphcraftEdit.spiro" = "Spiro";
-        thickness: "glyphcraftEdit.thickness" = "Thickness";
+        rapid: "glyphcraftEdit.rapid" = "Rapid Pen";
+        spiro: "glyphcraftEdit.spiro" = "Spiro Pen";
+        thickness: "glyphcraftEdit.thickness" = "Stroke Thickness";
         pixel: "glyphcraftEdit.pixel" = "Pixel";
         rectangle: "glyphcraftEdit.rectangle" = "Rectangle";
-        oval: "glyphcraftEdit.oval" = "Oval";
+        oval: "glyphcraftEdit.oval" = "Ellipse";
         knife: "glyphcraftEdit.knife" = "Knife";
         eraser: "glyphcraftEdit.eraser" = "Eraser";
         note: "glyphcraftEdit.note" = "Note";
         hint: "glyphcraftEdit.hint" = "Hint";
-        interpolate: "glyphcraftEdit.interpolate" = "Curve interpolation";
-        /// The button of the tools that have no button of their own.
-        more_tools: "glyphcraftEdit.moreTools" = "More tools";
+        interpolate: "glyphcraftEdit.interpolate" = "Curve Interpolation";
         measure: "glyphcraftEdit.measure" = "Measure";
         text: "glyphcraftEdit.text" = "Text";
-        space: "glyphcraftEdit.space" = "Space";
-        kern: "glyphcraftEdit.kern" = "Kern";
-        hand: "glyphcraftEdit.hand" = "Move the view";
+        space: "glyphcraftEdit.space" = "Spacing";
+        kern: "glyphcraftEdit.kern" = "Kerning";
+        hand: "glyphcraftEdit.hand" = "Hand";
+        zoom: "glyphcraftEdit.zoom" = "Zoom";
         new_line: "glyphcraftEdit.newLine" = "new line";
         /// What Ctrl+Enter does in the field of a note.
         done: "glyphcraftEdit.done" = "done";
@@ -1714,10 +1714,9 @@ impl Place for Edit {
         let mut chosen = None;
         let rail = frame::rail_shows(cx);
         for slot in SLOTS.iter().filter(|_| !rail) {
-            let face = slot.face(self);
+            let Some(face) = slot.face(self) else { continue };
             let on = slot.has(self.button);
-            let keys = face.map(tool::Button::keys).unwrap_or_default();
-            let response = kit::icon_button(ui, slot.icon(face), &slot.name(ui, face), &keys, Some(on), true);
+            let response = kit::icon_button(ui, face.icon, &(face.name)(ui), &face.keys(), Some(on), true);
             chosen = slot.pressed(ui, self, &response, Side::Below).or(chosen);
         }
         if let Some(button) = chosen {
@@ -1920,9 +1919,7 @@ impl Place for Edit {
         if let Some(button) = button {
             if !press.repeat {
                 self.late = true;
-                // Pressed again it takes the other one of two.
-                let other = rail::slot_of(button.id).filter(|_| self.button == button.id).and_then(|slot| slot.other(button.id));
-                self.choose(other.unwrap_or(button.id), cx);
+                self.choose(button.id, cx);
             }
             return true;
         }

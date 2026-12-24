@@ -26,6 +26,8 @@ const TOOLS: &[(&str, &str)] = &[
     ("tool.scale", "resize, make larger, make smaller"),
     ("tool.rotate", "turn"),
     ("tool.pen", "bezier, draw, add points, vector"),
+    ("tool.convert", "corner, smooth, curve, anchor point, convert anchor point, change direction"),
+    ("tool.thickness", "stroke width, weight of a stroke, bolder"),
     ("tool.pencil", "freehand, sketch, brush, draw"),
     ("tool.shapes", "square, box, shape, shapes"),
     ("tool.oval", "ellipse, circle, round, shape, shapes, hole"),
@@ -39,6 +41,7 @@ const TOOLS: &[(&str, &str)] = &[
     ("tool.space", "spacing, letterspacing, width, sidebearings, side bearings, metrics"),
     ("tool.kern", "kerning, pairs, kern pairs, classes, kerning groups"),
     ("tool.hand", "pan, scroll, grab"),
+    ("tool.zoom", "magnifier, enlarge, loupe"),
 ];
 
 /// Words that mean one thing first, whatever else has them in its name: Search puts it before every equally good answer.

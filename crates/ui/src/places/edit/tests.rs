@@ -1157,24 +1157,40 @@ fn every_drawing_tool_is_chosen_by_its_key() {
         ("l", false, "lasso"),
         ("s", true, "scale"),
         ("r", true, "rotate"),
+        ("c", true, "convert"),
         ("p", false, "draw"),
         ("p", true, "rapid"),
-        ("c", true, "spiro"),
         ("n", false, "pencil"),
-        ("t", true, "thickness"),
-        ("x", false, "pixel"),
+        ("n", true, "thickness"),
         ("o", false, "rectangle"),
-        ("o", false, "ellipse"),
         ("o", false, "rectangle"),
         ("o", true, "ellipse"),
         ("e", false, "knife"),
-        ("e", false, "erase"),
+        ("e", true, "erase"),
+        ("a", false, "annotationText"),
+        ("i", false, "select"),
+        ("i", true, "higherOrderInterpolation"),
         ("r", false, "measurement"),
         ("v", false, "select"),
     ] {
         key(&mut t, name, json!({"shift": shift}));
         assert_eq!(tool(&t), takes, "{name}, Shift {shift}");
     }
+}
+
+/// A click with Zoom comes nearer to the place under the pointer, one with Alt goes away from it.
+#[test]
+fn a_click_with_zoom_comes_nearer_and_alt_goes_away() {
+    let mut t = edit_of(with_text("n", 400.0));
+    key(&mut t, "z", json!({}));
+    let (a, b) = (on_screen(&t, 100.0, 100.0), on_screen(&t, 300.0, 100.0));
+    let wide = |t: &TestApp| on_screen(t, 300.0, 100.0).x - on_screen(t, 100.0, 100.0).x;
+    t.ok("ui.click", json!({"x": a.x, "y": a.y}));
+    t.frames(4);
+    assert!((wide(&t) / (b.x - a.x) - 1.4).abs() < 0.02 && (on_screen(&t, 100.0, 100.0) - a).length() < 1.5, "{}", wide(&t));
+    t.ok("ui.click", json!({"x": a.x, "y": a.y, "mods": ["alt"]}));
+    t.frames(4);
+    assert!((wide(&t) / (b.x - a.x) - 0.98).abs() < 0.02, "{}", wide(&t));
 }
 
 /// A letter pressed while something is dragged belongs to the drag: G leaves a measuring guide where the ruler lies, and no
@@ -1224,24 +1240,23 @@ fn a_tool_keeps_the_keys_it_shares_with_the_rail() {
 #[test]
 fn a_button_opens_its_other_tools_and_keeps_the_last_one() {
     let mut t = edit();
-    let at = rect(&mut t, "Knife").center();
-    assert!(found(&mut t, "Eraser").is_none());
+    let at = rect(&mut t, "Rectangle").center();
+    assert!(found(&mut t, "Ellipse").is_none());
     t.ok("ui.click", json!({"x": at.x, "y": at.y, "button": "right"}));
     t.frames(4);
-    press(&mut t, "Eraser");
-    assert_eq!(tool(&t), "erase");
+    press(&mut t, "Ellipse");
+    assert_eq!(tool(&t), "ellipse");
     key(&mut t, "v", json!({}));
-    assert!(found(&mut t, "Knife").is_none(), "the button shows the eraser");
-    press(&mut t, "Eraser");
-    assert_eq!(tool(&t), "erase");
+    assert!(found(&mut t, "Rectangle").is_none(), "the button shows the other one");
+    press(&mut t, "Ellipse");
+    assert_eq!(tool(&t), "ellipse");
 }
 
-/// Tools that are used seldom stand under one button, and in the search like all others.
+/// Tools that are used seldom have a button of their own, and are in the search like all others.
 #[test]
-fn seldom_used_tools_are_under_more_and_in_the_search() {
+fn seldom_used_tools_are_on_the_rail_and_in_the_search() {
     let mut t = edit();
-    press(&mut t, "More tools");
-    press(&mut t, "Curve interpolation");
+    press(&mut t, "Curve Interpolation");
     assert_eq!(tool(&t), "higherOrderInterpolation");
     key(&mut t, "K", json!({"cmd": true}));
     t.ok("ui.text", json!({"text": "spiro"}));
@@ -1312,7 +1327,7 @@ fn a_letter_at_the_edge_covers_no_name_of_a_height() {
 fn postscript_hints_show_while_one_sets_them() {
     let mut t = edit();
     assert!(!t.app.view.display.hints);
-    key(&mut t, "h", json!({"shift": true}));
+    key(&mut t, "i", json!({}));
     press(&mut t, "Horizontal");
     assert!(t.app.view.display.hints);
     assert_eq!(t.app.models.hint_canvas.ps.hints.len(), 1);
@@ -1326,7 +1341,7 @@ fn postscript_hints_show_while_one_sets_them() {
 #[test]
 fn truetype_instructions_go_to_the_selected_points() {
     let mut t = edit();
-    key(&mut t, "h", json!({"shift": true}));
+    key(&mut t, "i", json!({}));
     press(&mut t, "TrueType");
     assert_eq!(tool(&t), "trueTypeInstructor");
     let intent = rect(&mut t, "Rendering intent");
@@ -1341,7 +1356,7 @@ fn truetype_instructions_go_to_the_selected_points() {
     assert_eq!(glyphcraft_engine::hinting::tt_instructions(&font.glyph("n").unwrap().layers[0]).unwrap().len(), 1);
     key(&mut t, "Escape", json!({}));
     assert_eq!(tool(&t), "select");
-    key(&mut t, "h", json!({"shift": true}));
+    key(&mut t, "i", json!({}));
     assert_eq!(tool(&t), "trueTypeInstructor");
 }
 
@@ -1349,11 +1364,11 @@ fn truetype_instructions_go_to_the_selected_points() {
 #[test]
 fn a_note_is_chosen_in_the_options_row() {
     let mut t = edit();
-    key(&mut t, "n", json!({"shift": true}));
+    key(&mut t, "a", json!({}));
     assert_eq!(tool(&t), "annotationText");
     press(&mut t, "Arrow");
     key(&mut t, "v", json!({}));
-    key(&mut t, "n", json!({"shift": true}));
+    key(&mut t, "a", json!({}));
     assert_eq!(tool(&t), "annotationArrow");
 }
 

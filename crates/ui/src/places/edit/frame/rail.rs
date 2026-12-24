@@ -20,32 +20,36 @@ use crate::places::tokens::{Look, gap};
 /// A button of the rail and the tools it stands for.
 pub struct Slot {
     tools: &'static [&'static str],
-    /// It only opens its menu: its tools are used seldom.
-    more: bool,
-    /// A gap stands before it: after the tools that draw, and before the one that only looks.
+    /// A line stands before it: after the tools that draw, and before those that only look.
     part: bool,
 }
 
 const fn slot(tools: &'static [&'static str]) -> Slot {
-    Slot { tools, more: false, part: false }
+    Slot { tools, part: false }
 }
 
 /// The buttons from the top. Every tool stands in one of them.
 pub const SLOTS: &[Slot] = &[
-    slot(&["select", "lasso", "scale", "rotate"]),
+    slot(&["select", "lasso"]),
+    slot(&["convert"]),
     slot(&["pen", "rapid", "spiro"]),
     slot(&["pencil", "thickness", "pixel"]),
     slot(&["shapes", "oval"]),
-    slot(&["knife", "eraser"]),
+    slot(&["knife"]),
+    slot(&["eraser"]),
+    slot(&["rotate", "scale"]),
     slot(&["measure"]),
     slot(&["note"]),
-    Slot { tools: &["text"], more: false, part: true },
+    slot(&["hint"]),
+    slot(&["interpolate"]),
+    Slot { tools: &["text"], part: true },
     slot(&["space"]),
     slot(&["kern"]),
-    Slot { tools: &["hand"], more: false, part: true },
-    Slot { tools: &["hint", "interpolate"], more: true, part: false },
+    Slot { tools: &["hand"], part: true },
+    slot(&["zoom"]),
 ];
-const PART: f32 = gap::S;
+/// The room of the line between two groups.
+const PART: f32 = 9.0;
 /// The sign of a button that stands for several tools.
 const CORNER: f32 = 4.0;
 
@@ -59,30 +63,16 @@ impl Slot {
         self.tools.contains(&id)
     }
 
-    /// The other tool, where there are two.
-    pub fn other(&self, id: &str) -> Option<&'static str> {
-        let [a, b] = self.tools else { return None };
-        [*a, *b].into_iter().find(|tool| *tool != id).filter(|_| !self.more)
-    }
-
-    /// The tool the button shows and takes: the one that is on or was on last. `None` for one that only opens its menu.
+    /// The tool the button shows and takes: the one that is on or was on last.
     pub fn face(&self, edit: &Edit) -> Option<&'static Button> {
         let last = edit.faces.iter().copied().find(|id| self.has(id)).or(self.tools.first().copied());
-        let id = Some(edit.button).filter(|id| self.has(id)).or(last.filter(|_| !self.more))?;
+        let id = Some(edit.button).filter(|id| self.has(id)).or(last)?;
         tool::button(id).map(|(_, button)| button)
-    }
-
-    pub fn name(&self, ui: &Ui, face: Option<&Button>) -> String {
-        face.map_or_else(|| Env::of(ui).words::<EditWords>().more_tools.as_str().to_string(), |button| (button.name)(ui))
-    }
-
-    pub fn icon(&self, face: Option<&Button>) -> Icon {
-        face.map_or(Icon::Dots, |button| button.icon)
     }
 
     /// The tool that was chosen with the slot's button or in the menu that hangs from it on `side`.
     pub fn pressed(&self, ui: &mut Ui, edit: &Edit, button: &Response, side: Side) -> Option<&'static str> {
-        let face = self.face(edit);
+        let face = self.face(edit)?;
         if self.tools.len() > 1 {
             let corner = button.rect.right_bottom() - Vec2::splat(2.0);
             let points = vec![corner, corner - vec2(CORNER, 0.0), corner - vec2(0.0, CORNER)];
@@ -94,19 +84,18 @@ impl Slot {
                     MenuRow::Shortcut(entry, Label::from(shortcut(ui.ctx(), &tool.keys())))
                 })
                 .collect();
-            let press = if self.more { Trigger::Click } else { Trigger::Hold };
-            let menu = Menu::new(self.name(ui, face))
+            let menu = Menu::new((face.name)(ui))
                 .id_salt(("edit.slot", self.tools.first()))
                 .side(side)
-                .opened_by(button, press)
+                .opened_by(button, Trigger::Hold)
                 .opened_by(button, Trigger::Context)
                 .show(ui, |ui, _| menu_rows(ui, &rows));
             // The body runs only while the menu is open; a release on the button then ends the press that opened it.
-            if self.more || menu.inner.is_some() {
+            if menu.inner.is_some() {
                 return menu.inner.flatten();
             }
         }
-        face.filter(|_| button.clicked()).map(|face| face.id)
+        button.clicked().then_some(face.id)
     }
 }
 
@@ -166,16 +155,21 @@ pub fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         for (i, (slot, at)) in laid.at.iter().enumerate() {
             let corner: Pos2 = pos2(room.left() + at.x, room.top() + at.y);
             let rect = Rect::from_min_size(corner, Vec2::splat(laid.side));
-            let face = slot.face(edit);
-            let name = slot.name(ui, face);
+            let Some(face) = slot.face(edit) else { continue };
+            let name = (face.name)(ui);
+            if slot.part && i > 0 {
+                let y = (rect.top() - PART / 2.0).round() + 0.5;
+                ui.painter().hline(room.x_range().shrink(gap::S), y, look.rule());
+            }
             let on = slot.has(edit.button);
             let response = kit::press_on(ui, rect, cx.slot.with(("rail", i)), &name, true, on);
             if on || response.hovered() {
                 ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
             }
             focus_ring(ui, &response, rect, look);
-            icon::paint(ui.painter(), rect, slot.icon(face), icons, if on { look.hold } else { look.icon });
-            let hint = face.map_or(name.clone(), |face| format!("{name}  {}", shortcut(ui.ctx(), &face.keys())));
+            icon::paint(ui.painter(), rect, face.icon, icons, if on { look.hold } else { look.icon });
+            let keys = face.keys();
+            let hint = if keys.is_empty() { name.clone() } else { format!("{name}  {}", shortcut(ui.ctx(), &keys)) };
             let response = response.on_hover_text(hint);
             chosen = slot.pressed(ui, edit, &response, Side::End).or(chosen);
         }
@@ -190,14 +184,16 @@ pub fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
 mod tests {
     use super::*;
 
-    /// Every tool has a place on the rail, and a key of its own.
+    /// Every tool has a place on the rail, and no key is another tool's. Two that are used seldom have none.
     #[test]
     fn every_tool_stands_in_one_button_and_has_its_key() {
         let all: Vec<&Button> = tool::TOOLS.iter().flat_map(|tool| tool.buttons).collect();
         for button in &all {
             assert_eq!(SLOTS.iter().filter(|slot| slot.has(button.id)).count(), 1, "{}", button.id);
-            assert_eq!(all.iter().filter(|b| b.keys() == button.keys()).count(), 1, "{}", button.keys());
+            let same = all.iter().filter(|b| b.key.is_some() && b.keys() == button.keys()).count();
+            assert_eq!(same, usize::from(button.key.is_some()), "{}", button.keys());
         }
+        assert_eq!(all.iter().filter(|b| b.key.is_none()).map(|b| b.id).collect::<Vec<_>>(), ["spiro", "pixel"]);
         assert_eq!(SLOTS.iter().map(|slot| slot.tools.len()).sum::<usize>(), all.len());
     }
 

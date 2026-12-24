@@ -45,3 +45,35 @@ summary = "Adds a node wherever a line crosses a path, without changing the shap
 ref = "docs/ui-canvas.md"
 status = "inferred"
 own = true
+
+[[tool]]
+id = "convert"
+label = "Convert Node"
+shortcut = "Shift+C"
+group = ""
+gestures = [
+  "click a corner: smooth, with both handles at once",
+  "click a smooth node: a corner without handles",
+  "drag from a node: both handles, opposite and of equal length; Shift keeps to steps of 45 degrees",
+  "drag a handle: its node becomes a corner and the handle moves alone",
+]
+area = "drawing"
+milestone = "M5"
+summary = "Makes corners smooth and smooth nodes corners, by a click or by pulling the handles out."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "tool.options"
+label = "Tool Options"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{convert?: smooth|corner, keepShape?: bool, cut?: shape|open|nodes, eraser?: font units, eraserSquare?: bool}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Sets what the options bar offers for Convert Node, the Knife and the Eraser."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true

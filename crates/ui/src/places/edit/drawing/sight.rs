@@ -2,6 +2,7 @@
 
 use craft::behavior::kurbo::Shape as _;
 use glyphcraft_model::Shape;
+use glyphcraft_tools::node_facts::{locked_handle, on_lock};
 
 use crate::app::GlyphCraftApp;
 use crate::app::models::canvas::EditedGlyph;
@@ -9,7 +10,7 @@ use crate::canvas::camera::Camera;
 use crate::canvas::tools::tokens::ToolTokens;
 use crate::shell::view::ZOOM_RANGE;
 
-/// Whether the edited letter has something under `at`: a point, an anchor or its black.
+/// Whether the edited letter has something under `at`: a point, an anchor, its black, or the lock beside a handle.
 pub fn touches(glyph: &EditedGlyph, app: &GlyphCraftApp, at: egui::Pos2) -> bool {
     let camera = Camera::new(app.view.canvas, glyph.ascender);
     let p = camera.to_font(at);
@@ -19,6 +20,11 @@ pub fn touches(glyph: &EditedGlyph, app: &GlyphCraftApp, at: egui::Pos2) -> bool
         Shape::Path(path) => path.nodes.iter().any(|n| near(n.x, n.y)),
         _ => false,
     });
+    let view = crate::canvas::tools::apply::tools_view(&camera);
+    let on = glyphcraft_geom::Point::new(p.x, p.y);
+    if app.tools.view.locks && locked_handle(&glyph.layer, &app.tools.selection).is_some_and(|locked| on_lock(&locked, &view, on)) {
+        return true;
+    }
     let anchors = glyph.layer.anchors.iter().any(|a| near(a.x, a.y));
     points || anchors || glyph.outline.contains(p)
 }
