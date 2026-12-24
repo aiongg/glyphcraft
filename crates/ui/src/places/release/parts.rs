@@ -10,7 +10,7 @@ use crate::places::kit::{self, Icon, icon, say};
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// The widest a page gets, so that its lines stay readable.
-const WIDTH: f32 = 720.0;
+pub const WIDTH: f32 = 720.0;
 /// The size of a page's title.
 const HEAD: f32 = 18.0;
 /// Most characters a field over several lines takes.

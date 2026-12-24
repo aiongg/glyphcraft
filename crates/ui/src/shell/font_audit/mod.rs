@@ -23,7 +23,7 @@
 //! A run in steps runs on the UI thread, one `audit.step` per frame ([`logic`]), so it works the same on the web.
 
 pub mod profile;
-mod reveal;
+pub mod reveal;
 pub mod run;
 
 #[cfg(test)]
