@@ -19,6 +19,12 @@ use crate::places::tokens::{Look, bold, font, gap, size};
 /// Half the least width of the band that shows which gap a press would take, in points.
 const GHOST: f32 = 3.0;
 
+/// How far under the foot of the letters the values stand, the room the field of the held one takes to each side, and the
+/// least room between two values.
+const UNDER: f32 = 16.0;
+const FIELD: f32 = 34.0;
+const APART: f32 = 4.0;
+
 /// Most letters painted behind each letter of the pair, and how much of their color shows: where letters of both groups
 /// lie over each other it is darker.
 const BEHIND: usize = 80;
@@ -53,6 +59,7 @@ impl Kern {
             let stage = canvas.eye.stage(line, 0.0);
             let (top, foot) = levels(line);
             let (top, foot) = (stage.point(0.0, top).y, stage.point(0.0, foot).y);
+            self.values(painter, look, canvas, l, foot);
             for (i, beside) in line.gaps.iter().enumerate() {
                 let Some(pair) = pair_of(line, i) else { continue };
                 let (from, to) = (stage.x(beside.from), stage.x(beside.to));
@@ -85,6 +92,31 @@ impl Kern {
                     painter.circle_stroke(pos2((from + to) / 2.0, top - 4.0), 3.5, Stroke::new(1.0, look.quiet));
                 }
             }
+        }
+    }
+
+    /// The values under the kerned gaps of the line in use. The held gap has its field there, and the one under the pointer
+    /// its own number; a value without room beside the one before it is left out.
+    fn values(&self, painter: &Painter, look: &Look, canvas: &Canvas, l: usize, foot: f32) {
+        let Some(line) = canvas.laid.lines.get(l).filter(|line| self.numbers && canvas.in_use() == Some(line.text)) else { return };
+        let stage = canvas.eye.stage(line, 0.0);
+        let middle = |gap: &Gap| (stage.x(gap.from) + stage.x(gap.to)) / 2.0;
+        let held = self.target(canvas).filter(|t| t.line == l).map(|t| t.gap);
+        let field = held.and_then(|gap| line.gaps.get(gap)).map(&middle);
+        let mut end = f32::NEG_INFINITY;
+        for (i, gap) in line.gaps.iter().enumerate() {
+            let x = middle(gap);
+            if gap.kern == 0.0 || held == Some(i) || self.ghost == Some((l, i)) || !painter.clip_rect().x_range().contains(x) {
+                continue;
+            }
+            let color = if gap.kern < 0.0 { look.hold } else { look.marks[2] };
+            let galley = lay(painter, &signed(gap.kern), font(size::SMALL), color);
+            let half = galley.size().x / 2.0;
+            if x - half < end + APART || field.is_some_and(|at| (at - x).abs() < FIELD + half) {
+                continue;
+            }
+            end = x + half;
+            painter.galley(pos2(x - half, foot + UNDER - galley.size().y / 2.0), galley, color);
         }
     }
 
