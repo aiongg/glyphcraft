@@ -315,6 +315,7 @@
 "places.arrange" = "Arranges the places and panels of the window, or keeps the arrangement as a workspace under a name."
 "view.leftPane" = "Shows or hides the pane at the left."
 "view.rightPane" = "Shows or hides the pane at the right."
+"places.colorShape" = "Gives the selected shapes of a letter a color."
 "view.resetWindow" = "Puts the panes, the places in the bar and the panels back to how they start."
 
 # Commands that are in no menu
