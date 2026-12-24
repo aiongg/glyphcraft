@@ -49,6 +49,7 @@ pub fn tokens(from: &Tokens, look: &Look, rulers: bool) -> Tokens {
         anchor_width: 1.5,
         anchor_name: look.quiet,
         glyph: look.pale.gamma_multiply(0.55),
+        apart: false,
     });
 
     t.tools.selection = look.hold;
@@ -93,6 +94,17 @@ pub fn tokens(from: &Tokens, look: &Look, rulers: bool) -> Tokens {
     t.text.metrics_label = look.quiet;
     t.text.metrics_label_size = size::SMALL;
     t
+}
+
+/// The marks of a glyph with little room: smaller nodes and anchors, and only what is needed of handles and names.
+pub fn small(t: &mut Tokens) {
+    t.node_size *= 5.0 / 7.0;
+    t.smooth_node_radius *= 5.0 / 8.0;
+    t.anchor_size *= 8.0 / 12.0;
+    if let Some(hollow) = &mut t.hollow {
+        hollow.selected_scale = 6.0 / 5.0;
+        hollow.apart = true;
+    }
 }
 
 /// The strength of the bar of a hint, and of a selected one.

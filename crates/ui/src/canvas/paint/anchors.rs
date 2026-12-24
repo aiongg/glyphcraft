@@ -55,6 +55,9 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     let metrics = Metrics::of(glyph);
     let half = t.anchor_size / 2.0;
     let tool = cx.tokens.tools;
+    // Where a small glyph has room for one name: that of the anchor under the pointer.
+    let apart = t.hollow.as_ref().is_some_and(|mark| mark.apart);
+    let pointer = cx.painter.ctx().pointer_hover_pos().filter(|_| apart);
     let mut names = 0usize;
     let mut out = Vec::new();
     for anchor in glyph.layer.anchors.iter().take(MAX_DRAWN_ANCHORS) {
@@ -82,6 +85,9 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
         };
         if t.hollow.is_none() {
             out.push(solid);
+        }
+        if apart && !picked && !pointer.is_some_and(|p| p.distance(at) <= tool.hit_tolerance) {
+            continue;
         }
         // In a place every anchor has its name; the others are quieter than the one that is picked.
         if !picked && t.hollow.is_none() {

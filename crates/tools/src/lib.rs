@@ -38,6 +38,7 @@
 pub mod aids;
 pub mod all_layers;
 pub mod annotate;
+pub mod apart;
 pub mod attachment;
 pub mod bbox;
 pub mod bitmap;
