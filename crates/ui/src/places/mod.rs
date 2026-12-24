@@ -261,6 +261,12 @@ pub trait Place {
         false
     }
 
+    /// What one looks at here, for Edit when one goes there without naming a letter: `glyph`, the form a letter shows as,
+    /// and a `word` it stands in, at its character `item`. Nothing: the letter one holds.
+    fn leads(&self) -> Value {
+        Value::Null
+    }
+
     /// The place shows parts of the old window, which read the app's view models.
     fn uses_old_models(&self) -> bool {
         false
