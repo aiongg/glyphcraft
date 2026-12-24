@@ -109,6 +109,9 @@ craft::ui::words! {
         space_of: "glyphcraftDraw.spaceOf" = "Space of {letter}";
         add_guide: "glyphcraftDraw.addGuide" = "Add a guide";
         guide: "glyphcraftDraw.guide" = "Guide";
+        guide_angle: "glyphcraftDraw.guideAngle" = "Angle";
+        guide_name: "glyphcraftDraw.guideName" = "Name";
+        guide_measures: "glyphcraftDraw.guideMeasures" = "Measure along it";
         guide_here: "glyphcraftDraw.guideHere" = "This letter";
         guide_every: "glyphcraftDraw.guideEvery" = "Every letter";
         guide_every_tip: "glyphcraftDraw.guideEveryTip" = "Every letter of this weight has the guide";
@@ -271,7 +274,9 @@ impl Draw {
         let want = (cx.view.doc.id, Arc::clone(&cx.focus.glyph), master);
         let app = cx.old_window();
         let on = app.view.layers.master.clone();
-        if self.told.as_ref() == Some(&want)
+        // Font View in front is Glyphs beside this place, which took the old window for a command at its own weight.
+        if !app.view.tabs.font_view_shows()
+            && self.told.as_ref() == Some(&want)
             && on != want.2
             && let Some(i) = drawn(on.as_deref())
         {

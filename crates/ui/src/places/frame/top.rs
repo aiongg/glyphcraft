@@ -1,4 +1,4 @@
-//! The top bar: the font and its menu, the places, save, undo and redo, the panes, setups and search.
+//! The top bar: the font and its menu, the places, save, undo and redo, the panes and search.
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
@@ -52,24 +52,34 @@ fn leading(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let wide = window_width(ui);
     let narrow = wide <= size::NARROW;
     ui.add_space(gap::S);
-    // The font's name opens every menu there is.
     let title = places.doc.as_ref().map_or_else(|| "GlyphCraft".to_string(), |d| d.title.clone());
     let name = lay_in(ui.painter(), &title, bold(size::TEXT), look.text, 176.0);
     let width = if narrow { (name.size().x + 32.0).clamp(104.0, 190.0) } else { 204.0 };
     let rect = ui.allocate_space(vec2(width, size::CONTROL)).1;
-    let button = press(ui, rect, ui.scope_id().with("font"), words.font_menu.as_str(), true);
-    if button.hovered() {
-        ui.painter().rect_filled(rect, look.radius, look.hover);
+    // The name opens a menu, unless that would hold nothing: then it is plain words, and the bar can be dragged there.
+    let button = font_menu::has_rows(app).then(|| press(ui, rect, ui.scope_id().with("font"), words.font_menu.as_str(), true));
+    if let Some(button) = &button {
+        if button.hovered() {
+            ui.painter().rect_filled(rect, look.radius, look.hover);
+        }
+        kit::controls::focus_ring(ui, button, rect, look);
+    } else {
+        let label = ui.interact(rect, ui.scope_id().with("font name"), egui::Sense::hover());
+        label.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &title));
     }
-    kit::controls::focus_ring(ui, &button, rect, look);
     let name = lay_in(ui.painter(), &title, bold(size::TEXT), look.text, width - 34.0);
     let end = rect.left() + gap::S + name.size().x;
     ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + gap::S, rect.center().y), name.size()).min, name, look.text);
-    icon::paint(ui.painter(), Rect::from_center_size(pos2(end + 12.0, rect.center().y), Vec2::splat(16.0)), Icon::Down, size::ICON_SMALL, look.quiet);
-    let was_open = places.font_menu;
-    font_menu::show(ui, words.font_menu.as_str(), &button, &mut places.font_menu, app);
-    if places.font_menu && !was_open {
-        places.menus_open(app);
+    if let Some(button) = &button {
+        let arrow = Rect::from_center_size(pos2(end + 12.0, rect.center().y), Vec2::splat(16.0));
+        icon::paint(ui.painter(), arrow, Icon::Down, size::ICON_SMALL, look.quiet);
+        let was_open = places.font_menu;
+        font_menu::show(ui, words.font_menu.as_str(), button, &mut places.font_menu, app);
+        if places.font_menu && !was_open {
+            places.menus_open(app);
+        }
+    } else {
+        places.font_menu = false;
     }
     ui.add_space(if narrow { gap::M } else { gap::XL });
     nav(ui, places, app, &words, wide);
@@ -173,34 +183,12 @@ fn trailing(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         if kit::icon_button(ui, Icon::Redo, words.redo.as_str(), "Ctrl Shift Z", None, can_redo).clicked() {
             fire(places, app, CommandRef::new("edit.redo"));
         }
-        let bare = places.window.bare;
         if kit::icon_button(ui, Icon::Panes, words.panes.as_str(), "\\", None, true).clicked() {
-            places.window.bare = !bare;
+            places.show_panes(None);
         }
-        setup_button(ui, places, &words);
         search_button(ui, places, &words, wide);
         ui.add_space(gap::S);
     });
-}
-
-fn setup_button(ui: &mut Ui, places: &mut Places, words: &FrameWords) {
-    let look = Look::of(ui);
-    let name = places.setup.clone().unwrap_or_else(|| words.setup.as_str().to_string());
-    let galley = lay_in(ui.painter(), &name, font(size::TEXT), look.icon, 120.0);
-    let rect = ui.allocate_space(vec2(galley.size().x + 54.0, size::CONTROL)).1.translate(vec2(gap::XS, 0.0));
-    ui.add_space(gap::XS);
-    let button = press(ui, rect, ui.scope_id().with("setup"), words.setup.as_str(), true);
-    if button.hovered() || places.panel.open {
-        ui.painter().rect_filled(rect, look.radius, look.hover);
-    }
-    let icon_at = |x: f32| Rect::from_center_size(pos2(x, rect.center().y), Vec2::splat(size::ICON_SMALL));
-    icon::paint(ui.painter(), icon_at(rect.left() + 16.0), Icon::Setup, size::ICON_SMALL, look.icon);
-    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + 30.0, rect.center().y), galley.size()).min, galley, look.icon);
-    icon::paint(ui.painter(), icon_at(rect.right() - 14.0), Icon::Down, size::ICON_SMALL, look.icon);
-    places.panel.under = rect;
-    if button.clicked() {
-        places.panel.open = !places.panel.open;
-    }
 }
 
 fn search_button(ui: &mut Ui, places: &mut Places, words: &FrameWords, wide: f32) {

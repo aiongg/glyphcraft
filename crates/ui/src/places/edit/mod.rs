@@ -327,7 +327,7 @@ impl Canvas {
         let skip = skip.and_then(|spot| self.laid.find(spot));
         let seen = self.laid.seen(&self.eye);
         for (l, line) in self.laid.lines.iter().enumerate().skip(seen.start).take(seen.len()) {
-            for (i, letter) in line.letters.iter().enumerate().filter(|(i, _)| skip != Some((l, *i))) {
+            for (_, letter) in line.letters.iter().enumerate().filter(|(i, _)| skip != Some((l, *i))) {
                 let stage = self.eye.stage(line, letter.x);
                 match letter.missing {
                     None => ink.letter(painter, &letter.drawn, stage.point(0.0, letter.y), stage.scale, look.ink),

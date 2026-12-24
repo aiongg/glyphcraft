@@ -6,7 +6,7 @@ use serde_json::Value;
 use super::frame::{self, Places, arrange};
 use crate::app::GlyphCraftApp;
 use crate::shell::commands::{Module, UiCommand};
-use crate::shell::params::string;
+use crate::shell::params::{flag, string};
 
 /// The setting that opens the new window instead of the old one.
 pub const SETTING: &str = "appearance.newWindow";
@@ -35,7 +35,33 @@ const COMMANDS: &[UiCommand] = &[
         shortcut: None,
         params: "{window?: an arrangement as ui.inspect gives it (what it lacks takes its default), name?: a kept setup to take, saveAs?: a name to keep the arrangement under, which happens after `window` or `name` is taken} arranges the places of the window",
     },
+    UiCommand {
+        id: "view.leftPane",
+        label: "Left Pane",
+        menu: &["View"],
+        shortcut: None,
+        params: "{on?: bool} show or hide the pane at the left of the place that has the keys (omitted: toggle); refused while the window with panels shows",
+    },
+    UiCommand {
+        id: "view.rightPane",
+        label: "Right Pane",
+        menu: &["View"],
+        shortcut: None,
+        params: "{on?: bool} show or hide the pane at the right of the place that has the keys (omitted: toggle); refused while the window with panels shows",
+    },
+    UiCommand {
+        id: "view.resetWindow",
+        label: "Reset Window",
+        menu: &["View"],
+        shortcut: None,
+        params: "{} put the panes, the folded sections, the places in the bar and the panels back to how they start, and stay in the place that shows; refused while the window with panels shows",
+    },
 ];
+
+/// The menu rows that only the window with places has.
+pub const ROWS: &[&str] = &["view.leftPane", "view.rightPane", "view.resetWindow"];
+/// The menu row that only the window with panels has: Reset Window does its work here.
+pub const PANELS_ROW: &str = "window.resetLayout";
 
 /// Shows the new window (`on`) or the old one.
 pub fn switch(app: &mut GlyphCraftApp, on: bool) {
@@ -106,8 +132,21 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             }
             Ok(())
         }),
+        "view.leftPane" | "view.rightPane" => {
+            let on = flag(p, "on")?;
+            with(app, |places, _| places.show_pane(command.id == "view.leftPane", on))
+        }
+        "view.resetWindow" => reset(app),
         other => Err(format!("unknown command {other}")),
     }
+}
+
+/// Puts the window with places back to how it starts.
+pub fn reset(app: &mut GlyphCraftApp) -> Result<(), String> {
+    with(app, |places, app| {
+        places.reset(app);
+        Ok(())
+    })
 }
 
 /// Shows Start, for the command that opens the Start Window of the window with panels.

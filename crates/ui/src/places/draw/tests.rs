@@ -42,14 +42,19 @@ fn press(t: &mut TestApp, name: &str) {
     t.frames(4);
 }
 
-/// Types into the field `name` of the right pane: the list on the left has letters called X and Y.
-fn enter_in_pane(t: &mut TestApp, name: &str, text: &str) {
-    let all = t.ok("ui.elements", json!({"limit": 5000}));
+/// Clicks into the field `name` of the right pane: the list on the left has letters called X and Y.
+fn click_in_pane(t: &mut TestApp, name: &str) {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
     let left = |e: &Value| e["rect"][0].as_f64().unwrap_or(f64::MIN);
     let named = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name);
     let field = named.max_by(|a, b| left(a).total_cmp(&left(b))).unwrap()["id"].clone();
     t.ok("ui.click", json!({"element": field}));
     t.frames(3);
+}
+
+/// Types into the field `name` of the right pane and enters it.
+fn enter_in_pane(t: &mut TestApp, name: &str, text: &str) {
+    click_in_pane(t, name);
     t.ok("ui.text", json!({"text": text}));
     t.ok("ui.key", json!({"key": "Return"}));
     t.frames(3);
@@ -296,12 +301,14 @@ fn rulers(t: &TestApp) -> [egui::Pos2; 2] {
 fn words(t: &mut TestApp) -> Vec<(String, egui::Pos2, egui::Rect)> {
     t.frames.record_paint();
     t.frame();
-    let shapes = t.frames.take_paint().unwrap().shapes;
+    let mut paint = t.frames.take_paint().unwrap();
+    // Nobody draws these frames; egui wants to be told that their textures are not needed.
+    paint.textures_delta.clear();
     let word = |s: &egui::epaint::ClippedShape| match &s.shape {
         egui::Shape::Text(text) => Some((text.galley.job.text.clone(), text.pos, s.clip_rect)),
         _ => None,
     };
-    shapes.iter().filter_map(word).collect()
+    paint.shapes.iter().filter_map(word).collect()
 }
 
 #[test]
@@ -444,6 +451,30 @@ fn a_pulled_guide_is_selected_and_can_be_given_to_every_letter() {
 }
 
 #[test]
+fn a_chosen_guide_has_fields_of_its_own() {
+    let mut t = high("n");
+    let ([top, _], to) = (rulers(&t), on_screen(&t, 240.0, 333.0));
+    drag(&mut t, top, to);
+    let edge = f64::from(t.app.view.canvas.rect.right());
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let in_pane = |name: &str| {
+        all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name && e["rect"][0].as_f64().is_some_and(|x| x >= edge)).count()
+    };
+    // The old inspector's fields are not there, and a guide that lies has no X.
+    assert_eq!((in_pane("Guide Y"), in_pane("X"), in_pane("Y")), (0, 0, 1));
+    let before = steps(&t);
+    enter_in_pane(&mut t, "Y", "250");
+    enter_in_pane(&mut t, "Angle", "90");
+    assert_eq!((guides(&t), steps(&t)), (vec![(240.0, 250.0, 90.0)], before + 2));
+    enter_in_pane(&mut t, "X", "300");
+    enter_in_pane(&mut t, "Name", "stem");
+    press(&mut t, "Measure along it");
+    let font = t.app.session.font().unwrap();
+    let guide = &font.glyph("n").unwrap().layer(&font.masters[0].id).unwrap().info.guides[0];
+    assert_eq!((guide.x, guide.name.as_deref(), guide.show_measurement), (300.0, Some("stem"), true));
+}
+
+#[test]
 fn a_locked_guide_stays_and_says_so() {
     let mut t = at("n");
     let ([top, _], to) = (rulers(&t), on_screen(&t, 240.0, 333.0));
@@ -542,6 +573,12 @@ fn the_paper_moves_and_zooms_by_hand_and_comes_back() {
     let aside = on_screen(&t, 50.0, 500.0);
     assert!(aside.x > now.x + 5.0 && (aside.y - now.y).abs() < 1.0, "Shift with the wheel goes sideways: {now:?} {aside:?}");
 
+    // The keys of the View menu, which the canvas of the family has commands of its own for.
+    let zoom = t.app.view.canvas.zoom;
+    chord(&mut t, "=");
+    assert!((t.app.view.canvas.zoom / zoom - crate::shell::view::ZOOM_STEP).abs() < 0.01);
+    chord(&mut t, "-");
+    assert!((t.app.view.canvas.zoom / zoom - 1.0).abs() < 0.01);
     chord(&mut t, "0");
     t.frames(4);
     let back = on_screen(&t, 50.0, 500.0);
@@ -553,11 +590,28 @@ fn the_paper_moves_and_zooms_by_hand_and_comes_back() {
 #[test]
 fn the_paper_moves_while_a_number_is_typed() {
     let mut t = high("n");
-    let field = element(&mut t, "X");
-    t.ok("ui.click", json!({"element": field}));
-    t.frames(3);
+    click_in_pane(&mut t, "X");
     let corner = on_screen(&t, 50.0, 500.0);
     swipe(&mut t, corner, egui::vec2(20.0, -30.0));
     let now = on_screen(&t, 50.0, 500.0);
     assert!((now - corner - egui::vec2(20.0, -30.0)).length() < 1.0, "{corner:?} {now:?}");
+}
+
+#[test]
+fn enter_in_a_number_gives_the_keyboard_to_the_paper_and_tab_to_the_next_number() {
+    let mut t = high("n");
+    click_in_pane(&mut t, "X");
+    t.ok("ui.text", json!({"text": "90"}));
+    key(&mut t, "Tab", json!({}));
+    t.ok("ui.text", json!({"text": "25"}));
+    key(&mut t, "Return", json!({}));
+    t.frames(2);
+    let low = |points: Vec<(f64, f64)>| points.iter().fold((f64::MAX, f64::MAX), |a, p| (a.0.min(p.0), a.1.min(p.1)));
+    assert_eq!(low(points(&t, "n")), (90.0, 25.0));
+    let before = steps(&t);
+    let corner = on_screen(&t, 90.0, 525.0);
+    drag_with_space(&mut t, corner, corner + egui::vec2(40.0, 30.0));
+    let now = on_screen(&t, 90.0, 525.0);
+    assert!((now - corner - egui::vec2(40.0, 30.0)).length() < 1.0, "{corner:?} {now:?}");
+    assert_eq!(steps(&t), before);
 }

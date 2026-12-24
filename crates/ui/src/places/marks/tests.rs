@@ -307,6 +307,40 @@ fn the_combination_stands_right_in_every_weight() {
     assert!((middle.0 - 175.0).abs() < 0.01 && (middle.1 - 10.0).abs() < 0.01, "between two drawings: {middle:?}");
 }
 
+/// A font opens on letters that take marks, and a mark of one script is not offered on the letters of another.
+#[test]
+fn the_sheet_opens_on_a_script_that_has_marks() {
+    use super::grid::{Ask, Grid};
+    let mut t = window();
+    letter(&mut t, "bet-hb", "center");
+    mark(&mut t, "dagesh-hb", "_center", 50.0, 600.0);
+    give(&mut t, "n", "center", 200.0, 250.0);
+    go(&mut t, json!({"place": "marks", "page": "combinations"}));
+    let (doc, known) = known(&t);
+    let mut ask = Ask { script: Some("latin".into()), ..Ask::default() };
+    assert_eq!(Grid::of(&known, &doc, &ask, None).script.as_deref(), Some("hebrew"));
+    ask.chosen = true;
+    let latin = Grid::of(&known, &doc, &ask, None);
+    assert_eq!((latin.script.as_deref(), latin.columns.len()), (Some("latin"), 0), "a script one chooses is shown");
+    let on = |glyph: &str| known.sitting(&doc.weights[0], glyph, "center").len();
+    assert_eq!((on("bet-hb"), on("n")), (1, 0));
+}
+
+/// Shapers put a dotted circle where a letter does not take a mark: no picture of the combination, and no missing place.
+#[test]
+fn a_dotted_circle_that_was_not_typed_says_that_nobody_writes_this() {
+    use super::shaped::{Shape, State};
+    use glyphcraft_textlayout::strings::{Shown, StringGlyph, StringLine};
+    let mut t = started();
+    run(&mut t, "glyph.addGlyphs", json!({"text": "dottedCircle"}));
+    let (doc, known) = known(&t);
+    let circle: std::sync::Arc<str> = "dottedCircle".into();
+    let glyph = |name: &str, item: usize| StringGlyph { shown: Shown::Glyph(name.into()), item, x: 0.0, y: 0.0, advance: 500.0, on: None };
+    let line = StringLine { glyphs: vec![glyph("n", 0), glyph("dottedCircle", 1)], ..StringLine::default() };
+    let state = |circle: Option<&std::sync::Arc<str>>| Shape::of(&line, &known, &doc.weights[0], circle).state;
+    assert_eq!((state(Some(&circle)), state(None)), (State::Unwritten, State::Sits));
+}
+
 #[test]
 fn the_letter_moves_and_zooms_by_hand_and_its_places_go_along() {
     let mut t = started();
@@ -359,38 +393,4 @@ fn a_letter_moved_as_far_as_it_goes_keeps_a_part_on_the_paper() {
     let gone = found(&mut t, "Height 500").map(|r| r.min.x);
     // The number stands beside the right side of the letter.
     assert!(gone.is_some_and(|x| x > paper.left() && x < usual.min.x - 200.0), "{gone:?} on {paper:?}");
-}
-
-/// A font opens on letters that take marks, and a mark of one script is not offered on the letters of another.
-#[test]
-fn the_sheet_opens_on_a_script_that_has_marks() {
-    use super::grid::{Ask, Grid};
-    let mut t = window();
-    letter(&mut t, "bet-hb", "center");
-    mark(&mut t, "dagesh-hb", "_center", 50.0, 600.0);
-    give(&mut t, "n", "center", 200.0, 250.0);
-    go(&mut t, json!({"place": "marks", "page": "combinations"}));
-    let (doc, known) = known(&t);
-    let mut ask = Ask { script: Some("latin".into()), ..Ask::default() };
-    assert_eq!(Grid::of(&known, &doc, &ask, None).script.as_deref(), Some("hebrew"));
-    ask.chosen = true;
-    let latin = Grid::of(&known, &doc, &ask, None);
-    assert_eq!((latin.script.as_deref(), latin.columns.len()), (Some("latin"), 0), "a script one chooses is shown");
-    let on = |glyph: &str| known.sitting(&doc.weights[0], glyph, "center").len();
-    assert_eq!((on("bet-hb"), on("n")), (1, 0));
-}
-
-/// Shapers put a dotted circle where a letter does not take a mark: no picture of the combination, and no missing place.
-#[test]
-fn a_dotted_circle_that_was_not_typed_says_that_nobody_writes_this() {
-    use super::shaped::{Shape, State};
-    use glyphcraft_textlayout::strings::{Shown, StringGlyph, StringLine};
-    let mut t = started();
-    run(&mut t, "glyph.addGlyphs", json!({"text": "dottedCircle"}));
-    let (doc, known) = known(&t);
-    let circle: std::sync::Arc<str> = "dottedCircle".into();
-    let glyph = |name: &str, item: usize| StringGlyph { shown: Shown::Glyph(name.into()), item, x: 0.0, y: 0.0, advance: 500.0, on: None };
-    let line = StringLine { glyphs: vec![glyph("n", 0), glyph("dottedCircle", 1)], ..StringLine::default() };
-    let state = |circle: Option<&std::sync::Arc<str>>| Shape::of(&line, &known, &doc.weights[0], circle).state;
-    assert_eq!((state(Some(&circle)), state(None)), (State::Unwritten, State::Sits));
 }

@@ -39,3 +39,45 @@ milestone = "M5"
 summary = "Takes an arrangement of the new window, given as data or by the name it was kept under, and keeps the arrangement under a name. What an arrangement lacks takes its default."
 ref = "docs/ui-places.md"
 status = "inferred"
+
+[[command]]
+id = "view.leftPane"
+label = "Left Pane"
+menu = ["View"]
+shortcut = ""
+kind = "ui"
+params = "{on?: bool}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Shows or hides the pane at the left of the place that has the keys, with a check mark while it shows. While all panes are hidden it brings back this one alone. Greyed out in a place without that pane. The window with panels has no such row."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "view.rightPane"
+label = "Right Pane"
+menu = ["View"]
+shortcut = ""
+kind = "ui"
+params = "{on?: bool}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Shows or hides the pane at the right of the place that has the keys, as Left Pane does for the left one."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "view.resetWindow"
+label = "Reset Window"
+menu = ["View"]
+shortcut = ""
+kind = "ui"
+params = "{}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Puts the panes, the folded sections, the places in the bar and the panels back to how they start, and closes the second place. The place that shows, its letter and its weight stay. In the window with panels Window › Reset Layout stands in its place."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true

@@ -3,7 +3,7 @@
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::focus::{self, FocusRequest};
 use craft::ui::text::TextField;
-use egui::{Id, Rect, Response, Ui};
+use egui::{Context, Id, Key, Rect, Response, Ui};
 
 use super::part;
 
@@ -24,6 +24,27 @@ fn holds(ui: &Ui, response: &Response) -> bool {
     response.has_focus() || focus::has(ui.ctx(), response.id)
 }
 
+/// Where the pass is kept in which Enter ended the typing in a field.
+fn ended() -> Id {
+    Id::unique("places.field.ended")
+}
+
+/// `typed`, noted when `enter` was pressed in its field.
+fn noted(ui: &Ui, enter: bool, typed: Typed) -> Typed {
+    if enter && typed.has_focus {
+        let pass = ui.ctx().cumulative_pass_nr();
+        ui.ctx().data_mut(|d| d.insert_temp(ended(), pass));
+    }
+    typed
+}
+
+/// Whether Enter was pressed in a field of one line in this pass. The field keeps the keyboard by itself; the window
+/// gives it back to the paper.
+pub fn enter_ended(ctx: &Context) -> bool {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<u64>(ended())) == Some(pass)
+}
+
 /// A field in `rect` that shows `text` and gives what was typed once it is entered. Escape puts the text back. `take`
 /// asks the keyboard into it: pass it until [`Typed::has_focus`] says it is there.
 pub fn typed(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, placeholder: &str, take: bool) -> Typed {
@@ -38,9 +59,10 @@ pub fn typed(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, placeholde
             field = field.request_focus(FocusRequest::Take);
             ui.ctx().request_repaint();
         }
+        let enter = ui.input(|i| i.key_pressed(Key::Enter));
         let out = field.show(ui);
         let entered = out.events.committed().filter(|t| *t != text).cloned();
-        Typed { entered, has_focus: holds(ui, &out.response) }
+        noted(ui, enter, Typed { entered, has_focus: holds(ui, &out.response) })
     })
 }
 
@@ -57,8 +79,9 @@ pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take
             field = field.request_focus(FocusRequest::Take);
             ui.ctx().request_repaint();
         }
+        let enter = ui.input(|i| i.key_pressed(Key::Enter));
         let out = field.show(ui);
         let entered = (before != *text).then(|| text.clone());
-        Typed { entered, has_focus: holds(ui, &out.response) }
+        noted(ui, enter, Typed { entered, has_focus: holds(ui, &out.response) })
     })
 }

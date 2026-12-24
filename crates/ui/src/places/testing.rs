@@ -174,7 +174,7 @@ pub fn kept(t: &TestApp, name: &str) -> Value {
 
 /// Where the first element whose name starts with `name` stands; `None` when there is none.
 pub fn found(t: &mut TestApp, name: &str) -> Option<Rect> {
-    let all = t.ok("ui.elements", json!({"limit": 5000}));
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
     let all = all["elements"].as_array().unwrap();
     let rect = all.iter().find(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)))?["rect"].clone();
     let at = |i: usize| rect[i].as_f64().map(|v| v as f32);

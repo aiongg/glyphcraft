@@ -37,6 +37,7 @@ use super::kit::{self, Hint};
 use super::shared::letters::LetterWords;
 use super::shared::mine::{self, Shelf};
 use super::{Place, PlaceCx, PlaceDef, Press};
+use crate::app::GlyphCraftApp;
 use crate::app::sidebar::path_value;
 
 craft::ui::words! {
@@ -409,9 +410,12 @@ impl Glyphs {
     }
 
     /// Font View stands behind Glyphs, so the menus act on what is chosen here, at the held weight. `false` when a
-    /// command opened a letter: that is Draw's.
+    /// command opened a letter: that is Draw's. Beside Draw the old window shows Draw's letter, and Font View comes
+    /// only while commands run (`frame::take_old_window`).
     fn stand_in(&mut self, cx: &mut PlaceCx<'_>) -> bool {
-        if !cx.active {
+        if !cx.active || cx.other == Some(super::draw::DEF.id) {
+            // A letter that opens there meanwhile is not one a command opened from here.
+            self.showed = false;
             return true;
         }
         let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string);
@@ -423,17 +427,9 @@ impl Glyphs {
                 cx.go(super::draw::DEF.id, json!({ "glyph": glyph }));
                 return false;
             }
-            crate::shell::tabs::show(app, None);
         }
         self.showed = true;
-        if let Some(id) = master
-            && app.view.layers.master.as_deref() != Some(id.as_str())
-        {
-            if let Err(error) = crate::shell::masters::select_master(app, &json!({ "master": id })) {
-                log::warn!("{error}");
-            }
-            app.view_changed();
-        }
+        take_menus(app, master.as_deref());
         true
     }
 
@@ -900,6 +896,19 @@ impl Place for Glyphs {
 
     fn points_itself(&self) -> bool {
         true
+    }
+}
+
+/// Puts Font View in front in the old window, at the master `master`: commands of the menus act on what is chosen there.
+pub(super) fn take_menus(app: &mut GlyphCraftApp, master: Option<&str>) {
+    if !app.view.tabs.font_view_shows() {
+        crate::shell::tabs::show(app, None);
+    }
+    if master.is_some() && app.view.layers.master.as_deref() != master {
+        if let Err(error) = crate::shell::masters::select_master(app, &json!({ "master": master })) {
+            log::warn!("{error}");
+        }
+        app.view_changed();
     }
 }
 

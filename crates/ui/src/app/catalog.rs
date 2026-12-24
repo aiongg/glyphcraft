@@ -16,8 +16,11 @@ use std::sync::Arc;
 
 use craft::keymap::keymap::Overrides;
 use craft::menu::{ItemKind, MenuBar, Row};
+use craft::ui::canvas::ViewCommands;
 use craft::ui::contract::Tracked;
-use craft::ui::runtime::commands::{AppCatalog, Binding, CommandDef, CommandInput, CommandKind, CommandRef, CommandState, CommandStates, Scope};
+use craft::ui::runtime::commands::{
+    AppCatalog, Binding, CommandDef, CommandInput, CommandKind, CommandRef, CommandSet as _, CommandState, CommandStates, Scope,
+};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::CommandSpec;
 use glyphcraft_engine::menu_layout::{Placed, arrange};
@@ -114,6 +117,8 @@ pub struct Catalog {
     /// The rows greyed out beyond `enabled`, with why, and what they were worked out for.
     greyed: Vec<(&'static str, String)>,
     greyed_key: Option<u64>,
+    /// The window with places shows, not the one with panels.
+    places: bool,
     /// The commands that open a dialog when fired without parameters (`dialogs::for_command`), asked once.
     dialogs: Vec<&'static str>,
 }
@@ -152,6 +157,7 @@ impl Catalog {
             checks: Vec::new(),
             greyed: Vec::new(),
             greyed_key: None,
+            places: false,
             dialogs,
         }
     }
@@ -302,6 +308,14 @@ impl Catalog {
         self.rebuild_menu();
     }
 
+    /// Says which window shows, for the rows only one of them has; the menu bar is rebuilt only when it changed.
+    pub fn set_places(&mut self, on: bool) {
+        if self.places != on {
+            self.places = on;
+            self.rebuild_menu();
+        }
+    }
+
     /// Whether the command `id` opens a dialog when fired without parameters.
     pub fn has_dialog(&self, id: &str) -> bool {
         self.dialogs.contains(&id)
@@ -330,6 +344,7 @@ impl Catalog {
             checks: &self.checks,
             greyed: &self.greyed,
             dialogs: &self.dialogs,
+            places: self.places,
             own_select_all: self.custom.iter().any(|(id, _)| id == SELECT_ALL),
         };
         let rebuilt = menu(|at| enabled.get(at).copied().unwrap_or(true), &states, &self.lists, &self.recent, &self.panels, &extra);
@@ -369,10 +384,13 @@ pub fn chosen_tool(own: &'static str, command: &CommandRef) -> Result<&'static s
 }
 
 /// The catalog of `module_keys` and [`definitions`]. Of two definitions with one combination the keymap runs the first,
-/// and the user's own shortcut comes before a built-in one.
+/// and the user's own shortcut comes before a built-in one. craft's canvas has zoom keys of its own, which it would take
+/// while it has the keyboard; they are dropped, so that they run the View menu's commands and the master keys.
 fn app_catalog(module_keys: &[ModuleKey], generation: u64) -> Result<AppCatalog, String> {
     let defs = module_keys.iter().filter_map(ModuleKey::definition).chain(definitions()).collect();
-    AppCatalog::new(defs, generation).map_err(|e| format!("command catalog: {e:?}"))
+    let catalog = AppCatalog::new(defs, generation).map_err(|e| format!("command catalog: {e:?}"))?;
+    let taken = [ViewCommands::ZoomIn, ViewCommands::ZoomOut, ViewCommands::FitOnScreen, ViewCommands::ActualPixels];
+    Ok(taken.into_iter().fold(catalog, |catalog, command| catalog.replace_defaults(command.id(), Vec::new())))
 }
 
 /// The definitions the keymap knows: commands, numbered keys and tools.
@@ -424,7 +442,9 @@ fn shell_def(command: &UiCommand) -> CommandDef {
     if !command.menu.is_empty() {
         def = def.with_path(command.menu.iter().map(|s| s.to_string()).collect());
     }
-    if let Some(binding) = command.shortcut.and_then(|text| Binding::parse(text).ok()) {
+    // The plus stands on the key of the equals sign, which zooms without Shift too.
+    let second = (command.id == "view.zoomIn").then_some("Cmd+=");
+    for binding in command.shortcut.into_iter().chain(second).filter_map(|text| Binding::parse(text).ok()) {
         def = def.with_default(binding);
     }
     def
@@ -437,6 +457,8 @@ struct MenuStates<'a> {
     greyed: &'a [(&'static str, String)],
     /// The commands with a dialog, whose rows end in an ellipsis (`menu_labels`).
     dialogs: &'a [&'static str],
+    /// The window with places shows, not the one with panels.
+    places: bool,
     /// The user gave Select All a shortcut of their own, which is the app's command's.
     own_select_all: bool,
 }
@@ -448,6 +470,12 @@ impl MenuStates<'_> {
             row.kind = ItemKind::Check(*on);
         }
         row
+    }
+
+    /// Whether the window that shows has a row for `id`.
+    fn has_row(&self, id: &str) -> bool {
+        use crate::places::commands::{PANELS_ROW, ROWS};
+        if self.places { id != PANELS_ROW } else { !ROWS.contains(&id) }
     }
 
     /// Why the selection greys out the row of `id`, if it does.
@@ -478,7 +506,7 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
             None => listed.push((spec.id, spec.menu, row)),
         }
     }
-    for command in shell_commands::MODULES.iter().flat_map(|module| module.commands).filter(|c| has_shell_row(c)) {
+    for command in shell_commands::MODULES.iter().flat_map(|module| module.commands).filter(|c| has_shell_row(c) && states.has_row(c.id)) {
         let label = super::menu_labels::label(command.id, command.label, states.dialogs);
         let mut row = states.checked(Row::new(command.menu, CommandRef::new(command.id), label), command.id);
         if command.id == SELECT_ALL && !states.own_select_all {

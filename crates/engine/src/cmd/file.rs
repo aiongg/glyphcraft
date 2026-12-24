@@ -482,7 +482,8 @@ fn write_document(
     }
     // Another program may have changed the file since it was read or last written here.
     let force = Force::of(p)?;
-    if matches!(force, Force::No | Force::Path) && changed_since_read(doc, &path) {
+    let changed = changed_since_read(doc, &path);
+    if matches!(force, Force::No | Force::Path) && changed {
         let why = if doc.recovered { " or holds something else than this recovered document" } else { "" };
         let what = format!("{} changed on disk since it was opened{why}", path.display());
         return Err(p.bad(format!("{what}; save elsewhere, or pass force: true to overwrite")));
@@ -596,7 +597,9 @@ fn write_document(
     saved.losses.extend(smart.dropped);
     saved.losses.extend(smart.losses);
     let font = Arc::new(font);
+    let written = smart.drawn.map_or_else(|| Arc::clone(&font), Arc::new);
     let doc = s.doc_mut()?;
+    super::external_changes::note_written(doc, written, format, saved.left, changed);
     let (id, old_path) = (doc.id, doc.path.replace(path.clone()));
     doc.title = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| doc.title.clone());
     doc.font = layered.filter(|own| !own.same_as(&font)).map_or_else(|| font.clone(), Arc::new);

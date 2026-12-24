@@ -57,12 +57,13 @@ fn opened(t: &TestApp, panel: PanelId) -> bool {
 fn window(t: &mut TestApp, panel: PanelId) -> Option<(Rect, Vec<Value>)> {
     let title = panel.title(&PanelWords::english()).as_str().to_string();
     let found = t.ok("ui.elements", json!({"limit": 2000}))["elements"].as_array().cloned().unwrap();
+    // An element without a rect is not on screen.
     let rect = |e: &Value| {
-        let [x0, y0, x1, y1]: [f32; 4] = serde_json::from_value(e["rect"].clone()).unwrap();
-        Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1, y1))
+        let [x0, y0, x1, y1]: [f32; 4] = serde_json::from_value(e["rect"].clone()).ok()?;
+        Some(Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1, y1)))
     };
-    let at = found.iter().find(|e| e["role"] == "dialog" && e["label"] == title.as_str()).map(&rect)?;
-    let inside = found.into_iter().filter(|e| e["role"] != "dialog" && at.contains(rect(e).center())).collect();
+    let at = found.iter().find(|e| e["role"] == "dialog" && e["label"] == title.as_str()).and_then(&rect)?;
+    let inside = found.into_iter().filter(|e| e["role"] != "dialog" && rect(e).is_some_and(|r| at.contains(r.center()))).collect();
     Some((at, inside))
 }
 
