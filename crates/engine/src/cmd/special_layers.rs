@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 
 use glyphcraft_hinting::Renumbered;
-use glyphcraft_interp::instance::{interpolate_layer, source_weights};
+use glyphcraft_interp::instance::{interpolate_drawn, interpolate_layer, is_drawn};
 use glyphcraft_interp::labels::{layer_title, special_label};
 use glyphcraft_interp::sources::set_inactive;
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, RangeSet, Source};
@@ -90,7 +90,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Re-Interpolate",
             [],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), location?: {tag: number}} replace each layer's outline, anchors and width with the interpolation of the glyph's other layers at the layer's location: a master layer's master, an intermediate layer's coordinates, an alternate layer's place among the layers of its range. The layer itself is left out of the sources. `location` overrides axes of that location; a backup layer has none and needs `location`, the axes left out taking its master's values. Locations beyond the masters extrapolate. With `glyphs`, a glyph or layer that cannot be interpolated is skipped and named; with `glyph`, it is an error → {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), location?: {tag: number}} replace each layer's outline, anchors and width with the interpolation of the glyph's other layers at the layer's location: a master layer's master, an intermediate layer's coordinates, an alternate layer's place among the layers of its range. The layer itself is left out of the sources, and so is one with nothing drawn on it while another has a drawing; a single drawing is copied. `location` overrides axes of that location; a backup layer has none and needs `location`, the axes left out taking its master's values. Locations beyond the masters extrapolate. With `glyphs`, a glyph or layer that cannot be interpolated is skipped and named; with `glyph`, it is an error → {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             re_interpolate
         )
@@ -663,18 +663,39 @@ fn others_of(
 /// The least part of a source that counts in a blend.
 const LEAST_PART: f64 = 1e-6;
 
-/// The one layer that `layers.reInterpolate` would copy into layer `id` of `glyph`: the glyph's other layers do not
-/// reach its place, as with the Bold of a font that has a Regular beside it and nothing else. `None` when it is blended
-/// from several, or cannot be interpolated.
-pub fn copied_from(font: &Font, glyph: &Glyph, id: &str) -> Option<String> {
-    let designspace = Designspace::new(font).ok()?;
-    let layer = glyph.layers.iter().find(|l| l.id == id)?;
-    let sources = GlyphSources::of(font, &designspace, &glyph.name).ok()?;
-    let (location, others) = others_of(&designspace, glyph, layer, sources, false).ok()?;
-    let weights = source_weights(font, &others, &location, &interp_options(font)).ok()?;
+/// What `layers.reInterpolate` makes a drawing from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Begins {
+    /// Several of the glyph's other drawings.
+    Blend,
+    /// One of them, a layer id: the others do not reach the place, as with the Bold of a font that has a Regular beside it
+    /// and nothing else.
+    Copy(String),
+    /// No other drawing: the glyph has none.
+    Nothing,
+    /// It cannot: the other drawings do not interpolate with each other, for one.
+    Not,
+}
+
+/// What `layers.reInterpolate` would make layer `id` of `glyph` from.
+pub fn begins_from(font: &Font, glyph: &Glyph, id: &str) -> Begins {
+    let others = || {
+        let designspace = Designspace::new(font).ok()?;
+        let layer = glyph.layers.iter().find(|l| l.id == id)?;
+        let sources = GlyphSources::of(font, &designspace, &glyph.name).ok()?;
+        others_of(&designspace, glyph, layer, sources, false).ok()
+    };
+    let Some((location, others)) = others() else { return Begins::Not };
+    let drawn = |s: &Source| glyph.layers.iter().any(|l| l.id == s.layer_id && is_drawn(l));
+    if !others.main.iter().any(drawn) {
+        return Begins::Nothing;
+    }
+    let Ok((_, weights)) = interpolate_drawn(font, &others, &location, &interp_options(font)) else { return Begins::Not };
     let mut parts = weights.into_iter().filter(|(_, part)| part.abs() > LEAST_PART);
-    let (one, _) = parts.next()?;
-    parts.next().is_none().then_some(one)
+    match (parts.next(), parts.next()) {
+        (Some((one, _)), None) => Begins::Copy(one),
+        _ => Begins::Blend,
+    }
 }
 
 /// Whether `layer` holds components elsewhere than automatic alignment would put them, so that a drawing copied from it
@@ -683,15 +704,8 @@ pub fn keeps_its_parts(font: &Font, glyph: &Glyph, layer: &Layer) -> bool {
     crate::stated_placement::stays(font, glyph, layer)
 }
 
-/// The layers of `glyph` that an interpolation at `location` reads.
-fn read_from<'g>(font: &Font, glyph: &'g Glyph, sources: &GlyphSources, location: &Location, options: &InterpOptions) -> Vec<&'g Layer> {
-    let Ok(weights) = source_weights(font, sources, location, options) else { return Vec::new() };
-    let read = |l: &&Layer| weights.iter().any(|(id, part)| *id == l.id && part.abs() > LEAST_PART);
-    glyph.layers.iter().filter(read).collect()
-}
-
 /// Layer `id` of `glyph` with its drawing replaced by the interpolation of the glyph's other
-/// sources at its location; the reason when it cannot be. Components stay in place as `copies` has it.
+/// drawings at its location; the reason when it cannot be. Components stay in place as `copies` has it.
 fn reinterpolated(
     font: &Font,
     copies: &mut Copies,
@@ -716,12 +730,13 @@ fn reinterpolated(
     if others.main.is_empty() {
         return Err("the glyph has no other layer to interpolate from".into());
     }
-    let new = interpolate_layer(font, &others, &location, options).map_err(|e| e.to_string())?;
+    let (new, weights) = interpolate_drawn(font, &others, &location, options).map_err(|e| e.to_string())?;
+    let read = |l: &&Layer| weights.iter().any(|(id, part)| *id == l.id && part.abs() > LEAST_PART);
     let mut out = layer.clone();
     out.width = new.width;
     out.shapes = new.shapes;
     out.anchors = new.anchors;
-    copies.place(&glyph.name, read_from(font, glyph, &others, &location, options), &mut out);
+    copies.place(&glyph.name, glyph.layers.iter().filter(read), &mut out);
     out.info.vert_width = new.info.vert_width;
     out.info.vert_origin = new.info.vert_origin;
     Ok(out)

@@ -538,6 +538,29 @@ impl Designspace {
         }
     }
 
+    /// This designspace with `sources`, given by master and place, as its masters: the axes span them, and the model
+    /// starts from the first that reaches the others along each axis, else from the first.
+    pub(crate) fn spanned_by<'s>(mut self, sources: impl Iterator<Item = (&'s str, &'s Location)>) -> Designspace {
+        let master = |(index, (id, at)): (usize, (&str, &Location))| MasterInfo { id: id.into(), name: id.into(), index, location: at.clone() };
+        self.masters = sources.enumerate().map(master).collect();
+        self.virtual_masters.clear();
+        for (k, axis) in self.axes.iter_mut().enumerate() {
+            let values = || self.masters.iter().filter_map(|m| m.location.0.get(k).copied());
+            let (low, high) = (values().fold(f64::INFINITY, f64::min), values().fold(f64::NEG_INFINITY, f64::max));
+            if low <= high {
+                let falls = axis.internal.minimum > axis.internal.maximum;
+                let (minimum, maximum) = if falls { (high, low) } else { (low, high) };
+                axis.internal = AxisRange { minimum, default: minimum, maximum };
+            }
+        }
+        let start = self.masters.iter().position(|m| self.unreached_from(&m.location.0).is_none()).unwrap_or(0);
+        if let Some(at) = self.masters.get(start).map(|m| m.location.0.clone()) {
+            self.axes.iter_mut().zip(at).for_each(|(axis, v)| axis.internal.default = v);
+            self.origin = Some(start);
+        }
+        self
+    }
+
     /// The first axis, and the side of `o` on it ("below", "above"), where masters or virtual
     /// masters lie but none that differs from `o` on that axis alone.
     pub(crate) fn unreached_from(&self, o: &[f64]) -> Option<(&str, &'static str)> {
