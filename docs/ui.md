@@ -3,7 +3,8 @@
 GlyphCraft's UI is the crate `glyphcraft-ui` (layer L6) on the craft framework. The desktop app
 `apps/glyphcraft` runs it.
 
-This page is the contract for panel writers. The worked example is the Metrics panel:
+This page is the contract for panel writers and explains the app's layers. The window with places, which replaces the
+panels piece by piece, has its own contract: [`ui-places.md`](ui-places.md). The worked example is the Metrics panel:
 `crates/ui/src/panels/glyph_metrics.rs` and its view model in `crates/ui/src/app/models/glyph.rs`.
 
 ## Module layout
@@ -20,6 +21,7 @@ This page is the contract for panel writers. The worked example is the Metrics p
 | `shell/commands.rs` | shell commands (view and window state): `MODULES` |
 | `panels/<panel>.rs` | one panel: props, view, words, its Fixture test |
 | `panels/widgets.rs` | the controls panels share: number fields, the key-or-number field, the nine-point grid, the scrolling panel body |
+| `places/` | the window with places ([`ui-places.md`](ui-places.md)) |
 | `canvas/` | the document area: `camera.rs`, `layers.rs` (`LAYERS`), the active-tool slot in `mod.rs` |
 | `dialogs/` | dialogs on the window's `DialogHost`: `MODULES` |
 | `control/` | the control channel's method table: `MODULES` |
