@@ -92,7 +92,7 @@ fn read(view: &View, side: Side) -> Cards {
     for entry in &doc.order.entries {
         let Some(glyph) = doc.font.glyph(&entry.name) else { continue };
         let Some(group) = facing.of(&glyph.kern_groups) else {
-            if entry.base == entry.name && !matches!(entry.kind, Kind::Mark | Kind::Other) {
+            if entry.base == entry.name && !matches!(entry.kind, Kind::Mark | Kind::Blank | Kind::Other) {
                 loose.push(Arc::clone(&entry.name));
             }
             continue;

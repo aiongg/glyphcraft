@@ -190,7 +190,7 @@ fn words_of(text: &str) -> String {
 
 /// What fonts join, then the font's own characters.
 fn characters(view: &View) -> String {
-    let codes = view.doc.order.entries.iter().filter(|e| e.kind != Kind::Mark).filter_map(|e| e.code).filter_map(char::from_u32);
+    let codes = view.doc.order.letters().filter(|e| e.kind != Kind::Mark).filter_map(|e| e.code).filter_map(char::from_u32);
     JOINED.chars().chain(codes.filter(|c| !c.is_control())).take(CHARACTERS).collect()
 }
 

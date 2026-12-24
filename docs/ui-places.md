@@ -236,6 +236,9 @@ the ranking by speakers are the owner's decision; keep them.
 - **Drawn** counts letters with something in them, and blanks such as the space once they are there. Of a set whose script
   the font is not made for, only the letters of that script count, not the figures and signs it shares with others.
 - **"Missing for languages"** counts what the followed languages lack, and shows once there is such a language.
+- **Spaces and joiners** are letters of the lists (`Kind::Blank` in `shared/order.rs`), with a bracket drawn by
+  `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All letters in Change, the
+  effects of Proof. The lists of letters without a kerning group leave them out too.
 - **The number of letters** in Release is that of Glyphs; letters that stay out of the files are named beside it.
 - **Adding** is one `glyph.addGlyphs`: `Plan` in `glyphs/data.rs` puts parts before what is built from them and counts both
   kinds for the button.

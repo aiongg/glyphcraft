@@ -25,7 +25,7 @@ use crate::places::shared::language_list::{key_of, plain_id};
 use crate::places::shared::languages::MAX_FOLLOWED;
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::mine::Shelf;
-use crate::places::shared::order::{Kind, Order};
+use crate::places::shared::order::{Kind, Order, blank, separator};
 use crate::places::shared::ready_sets::{Ready, ReadySet};
 use crate::places::shared::scripts::is_drawn;
 
@@ -109,12 +109,6 @@ impl Plan {
     }
 }
 
-/// Whether nothing is to be drawn for a character: spaces, joiners and the signs that steer a text.
-fn blank(code: u32) -> bool {
-    let steers = matches!(code, 0xAD | 0x61C | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x206F | 0xFEFF);
-    steers || char::from_u32(code).is_some_and(|c| c.is_whitespace() || c.is_control())
-}
-
 /// Whether a letter of the font is finished: something is drawn, or nothing has to be.
 fn stands(glyph: &Glyph) -> bool {
     is_drawn(glyph) || glyph.unicodes.first().is_some_and(|c| blank(*c))
@@ -122,7 +116,7 @@ fn stands(glyph: &Glyph) -> bool {
 
 /// `code` as text that can be written on its own.
 pub fn sign(code: Option<u32>) -> Option<String> {
-    code.and_then(char::from_u32).filter(|c| !c.is_control() && !c.is_whitespace()).map(String::from)
+    code.filter(|c| !blank(*c)).and_then(char::from_u32).map(String::from)
 }
 
 /// A letter in the grid.
@@ -535,6 +529,7 @@ fn look(doc: &Doc, data: &GlyphData, others: &HashMap<String, Arc<str>>, name: &
         (Some(Category::Number), _) => Kind::Figure,
         (Some(Category::Punctuation), _) => Kind::Punctuation,
         (Some(Category::Symbol), _) => Kind::Symbol,
+        (Some(Category::Separator | Category::Space), _) => separator(code),
         _ => Kind::Other,
     };
     let made = !parts.is_empty() && away.is_empty();

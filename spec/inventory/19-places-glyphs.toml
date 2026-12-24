@@ -5,7 +5,7 @@
 id = "places.glyphs.grid"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Glyphs shows the letters of the font in sections by kind, at the held weight, and the letters its languages lack in pale. Under a letter stands its name, its sides, its width or its code. Letters stand in columns or, as in a text, each with its own width; accented ones stand apart or beside their base."
+summary = "Glyphs shows the letters of the font in sections by kind, at the held weight, and the letters its languages lack in pale. Under a letter stands its name, its sides, its width or its code. Letters stand in columns or, as in a text, each with its own width; accented ones stand apart or beside their base. Spaces, joiners and the other signs for which nothing is drawn have a section of their own: each shows a bracket as wide as it, or a stroke when it has no width, with the width as a number. They are counted and found like letters, by name, by code and by `space`, and their width is set in the right pane or in the table."
 ref = "docs/ui-places.md"
 status = "inferred"
 
