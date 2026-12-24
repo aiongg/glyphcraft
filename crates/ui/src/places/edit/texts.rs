@@ -110,6 +110,9 @@ pub struct Text {
     pub features: Vec<String>,
     /// From right to left; `None`: each line as its first letter is read.
     pub rtl: Option<bool>,
+    /// The letters stand side by side as they are, not joined or taken apart by the font's features, until somebody
+    /// writes in the text.
+    pub plain: bool,
 }
 
 impl Text {
@@ -125,6 +128,7 @@ impl Text {
             black: false,
             features: Vec::new(),
             rtl: None,
+            plain: false,
         };
         let _ = text.replace(0..0, items);
         text
@@ -167,6 +171,7 @@ impl Text {
         if self.items.replace(range, items).is_err() {
             return false;
         }
+        self.plain = false;
         if gone != new {
             let own = std::mem::take(&mut self.own);
             let here = own.get(&row).cloned();
@@ -183,7 +188,7 @@ impl Text {
     pub fn saved(&self) -> Value {
         let mut out = json!({
             "text": spell(self.items.items()), "weight": self.at.write(), "size": self.size, "lead": self.lead,
-            "heights": self.heights, "black": self.black, "features": self.features, "rtl": self.rtl,
+            "heights": self.heights, "black": self.black, "features": self.features, "rtl": self.rtl, "plain": self.plain,
         });
         let lines: Map<String, Value> = self
             .own
@@ -208,6 +213,7 @@ impl Text {
         text.black = value.get("black").and_then(Value::as_bool).unwrap_or(false);
         text.features = features(value.get("features")).unwrap_or_default();
         text.rtl = value.get("rtl").and_then(Value::as_bool);
+        text.plain = value.get("plain").and_then(Value::as_bool).unwrap_or(false);
         let rows = text.rows().len();
         for (row, own) in value.get("lines").and_then(Value::as_object).into_iter().flatten().take(rows) {
             if let Some(row) = row.parse::<usize>().ok().filter(|row| *row < rows) {

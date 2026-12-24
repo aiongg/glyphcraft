@@ -324,7 +324,7 @@ fn shape(rows: &[Row<'_>], cx: &mut PlaceCx<'_>) -> (Vec<Option<StringLine>>, bo
     let mut out: Vec<Option<StringLine>> = rows.iter().map(|_| None).collect();
     let weights = Rc::clone(&cx.view.doc.weights);
     let mut whole = true;
-    let mut left: Vec<usize> = (0..rows.len()).collect();
+    let mut left: Vec<usize> = (0..rows.len()).filter(|i| rows.get(*i).is_some_and(|row| !row.text.plain)).collect();
     while let Some(first) = left.first().and_then(|i| rows.get(*i)) {
         let alike = |r: &Row<'_>| r.weight == first.weight && r.features == first.features && r.text.rtl == first.text.rtl;
         let (same, rest): (Vec<usize>, Vec<usize>) = left.iter().copied().partition(|i| rows.get(*i).is_some_and(alike));
@@ -367,7 +367,7 @@ fn typed(row: &Row<'_>) -> LineText {
     LineText::Glyphs(items.iter().enumerate().map(name).collect())
 }
 
-/// The letters of a line side by side with their kerning, where it could not be shaped.
+/// The letters of a line side by side with their kerning, where it could not be shaped or its text is [`Text::plain`].
 fn plain(row: &Row<'_>, view: &View) -> StringLine {
     let flow = |name: &str| view.doc.order.flow(name);
     let items = row.items.clone().map(|i| (i, row.text.items.item_glyph(i).filter(|n| view.doc.font.glyph(n).is_some())));

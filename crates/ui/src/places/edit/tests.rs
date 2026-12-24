@@ -474,3 +474,30 @@ fn the_view_menu_says_what_the_eye_says() {
     let old = bar(&mut t);
     assert!(old.contains("\"Show Anchors\"") && old.contains("\"view.newTab\""));
 }
+
+/// Typing goes on in view, however long the line gets, also after a click at its end; the view stays while one scrolls.
+#[test]
+fn the_view_goes_with_the_caret() {
+    let mut t = edit();
+    key(&mut t, "t", json!({}));
+    key(&mut t, "End", json!({}));
+    t.ok("ui.text", json!({"text": "honohonohonohonohonohono"}));
+    t.frames(6);
+    // The held letter is the one before the caret; Select opens it where it stands.
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    let (_, left, right) = stands(&t);
+    assert!(left > 0.0 && right < 1.0, "{left} to {right}");
+}
+
+/// A letter that the features of the font take apart or give another form opens as itself.
+#[test]
+fn a_letter_asked_for_opens_also_when_the_font_makes_another_of_it() {
+    let mut s = font();
+    s.execute("glyph.newGlyph", &json!({"name": "H.alt"})).unwrap();
+    s.execute("font.features.addFeature", &json!({"tag": "ccmp", "automatic": false, "code": "sub H by H.alt;"})).unwrap();
+    let mut t = edit_of(s);
+    go(&mut t, json!({"place": "edit", "glyph": "H"}));
+    t.frames(8);
+    assert_eq!(held(&t), "H");
+}
