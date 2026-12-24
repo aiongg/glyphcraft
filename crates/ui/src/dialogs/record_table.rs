@@ -284,7 +284,7 @@ impl StackDialog for RecordTableDialog {
         let RecordTableDialog { name, records, open, .. } = self;
         let shown = FormDialog::new(name.clone(), Bind::bound(records)).shaped(windows::form(ui, "recordTable")).opened(Bind::bound(open)).show(
             ui,
-            |ui, _, records| {
+            |ui, cx, records| {
                 let mut removed = None;
                 Stack::new().show(ui, |ui, _| {
                     for (at, record) in records.iter_mut().enumerate() {
@@ -311,6 +311,7 @@ impl StackDialog for RecordTableDialog {
                 if let Some(message) = &refused {
                     Text::new(message.clone()).tone(Tone::Bad).show(ui);
                 }
+                windows::fits(ui, cx);
                 refused.is_none()
             },
         );
