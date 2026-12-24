@@ -144,6 +144,42 @@ fn escape_and_the_key_of_the_search_in_a_field_of_a_window_beside_the_font() {
     }
 }
 
+/// Cut and Cmd+Delete in the window of an opened panel act on its selected rows and not on the glyphs chosen in the main
+/// window.
+#[test]
+fn cut_and_delete_in_a_window_reach_its_rows() {
+    let mut t = NativeApp::places();
+    let run = |t: &mut NativeApp, command: &str, params: Value| t.ok("engine.execute", json!({"command": command, "params": params}));
+    run(&mut t, "font.instance.add", json!({}));
+    let at = t.app.session.font().unwrap().instances.len() - 1;
+    let keys = ["fileName", "Filter"];
+    for (name, value) in keys.into_iter().zip(["Sample", "RemoveOverlap"]) {
+        run(&mut t, "font.customParameters.add", json!({"scope": "instance", "targets": [at], "name": name, "value": value}));
+    }
+    run(&mut t, "glyph.newGlyph", json!({"name": "A.alt"}));
+    let held = |t: &NativeApp| {
+        let font = t.app.session.font().unwrap();
+        (font.instances[at].params.0.len(), font.glyphs.len())
+    };
+    let (rows, glyphs) = held(&t);
+    let panel = opened(&mut t, "font.info", json!({"tab": "exports"}));
+    run(&mut t, "font.info.exports.select", json!({"instances": [at]}));
+    for (nth, key) in keys.into_iter().enumerate() {
+        t.app.view.font_view.selected = vec!["A.alt".into()];
+        run(&mut t, "font.info.rows.select", json!({"scope": "instance", "rows": [{"kind": "param", "key": key}]}));
+        t.focus(panel);
+        if nth == 0 {
+            // The system gives Cut as an event of its own and not as a key.
+            t.window_frame(panel, vec![Event::Cut]);
+            t.frames(3);
+        } else {
+            t.press(panel, Key::Delete, COMMAND);
+        }
+        assert_eq!(held(&t), (rows - nth - 1, glyphs), "{key}");
+        assert_eq!(t.windows(), vec![panel], "{key}: nothing is asked about glyphs");
+    }
+}
+
 /// A window opens wholly on its screen: one too far out moves in, one larger than the screen gets its size.
 #[test]
 fn a_window_goes_onto_its_screen() {
