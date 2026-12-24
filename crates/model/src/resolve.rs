@@ -615,7 +615,7 @@ pub const ORIGIN_ANCHOR: &str = "*origin";
 /// Moves the drawing and the other anchors so that the `*origin` anchor's position becomes
 /// (0, 0), and drops that anchor. The advance stays.
 fn apply_origin_anchor(g: &mut ResolvedGlyph) {
-    let Some(origin) = g.anchors.iter().find(|(n, _)| n == ORIGIN_ANCHOR).map(|(_, p)| *p) else { return };
+    let Some(origin) = g.anchors.iter().rfind(|(n, _)| n == ORIGIN_ANCHOR).map(|(_, p)| *p) else { return };
     if !(origin.x.is_finite() && origin.y.is_finite()) {
         return;
     }

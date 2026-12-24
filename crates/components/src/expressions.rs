@@ -128,7 +128,7 @@ pub fn lookup(font: &Font, layer: &Layer, anchors: &[Anchor], name: &str) -> Opt
     }
     if let Some(rest) = name.strip_prefix("anchor:") {
         let (anchor, axis) = split_axis(rest)?;
-        let a = anchors.iter().find(|a| a.name == anchor)?;
+        let a = anchors.iter().rfind(|a| a.name == anchor)?;
         return Some(if axis == 'x' { a.x } else { a.y });
     }
     if let Some(rest) = name.strip_prefix("guide:") {

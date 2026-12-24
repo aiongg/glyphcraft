@@ -41,7 +41,7 @@ impl Grab {
         let ids: Vec<&str> = if every { font.masters.iter().map(|m| m.id.as_str()).collect() } else { weight.sources().collect() };
         for id in ids {
             let Some(layer) = drawn.layer(id) else { continue };
-            if let Some(a) = layer.anchors.iter().find(|a| a.name == **spot) {
+            if let Some(a) = layer.anchors.iter().rfind(|a| a.name == **spot) {
                 at.push((id.to_string(), a.x, a.y, true));
                 continue;
             }

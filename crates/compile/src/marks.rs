@@ -23,13 +23,13 @@ use glyphcraft_components::propagate::{EffectiveAnchor, effective_anchors_for_ma
 use glyphcraft_features::marks::{MarkAnchor, MarkGlyph, MarkInput, MarkTags, MasterAnchors, mark_tags};
 use glyphcraft_features::{AnchorSource, FEATURE_WRITERS_KEY, FeatureError, MasterValues};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, ORIGIN_ANCHOR, Params, Resolved, ResolvedGlyph, is_ufo_family, ufo_classes};
+use glyphcraft_model::{Font, Layer, ORIGIN_ANCHOR, Params, Resolved, ResolvedGlyph, is_ufo_family, ufo_classes};
 
 use crate::components_opt::{Scope, listed_filter, reaches};
 use crate::layout::{OtherMaster, VariableLayout};
 use crate::marks_located::{Located, located};
 
-/// How many anchors a warning names.
+/// How many glyphs, anchors and drawings a warning names.
 const DOUBLED_NAMED: usize = 5;
 
 /// The ufo2ft filter that propagates anchors, as [`listed_filter`] spells it.
@@ -131,7 +131,7 @@ pub(crate) fn input(
             None => g.anchors.iter().map(|(name, p)| MarkAnchor { name: name.clone(), x: p.x, y: p.y }).collect(),
         }
     };
-    let glyphs: Vec<MarkGlyph> = order
+    let glyphs = order
         .iter()
         .zip(&names)
         .map(|(g, name)| {
@@ -160,35 +160,77 @@ pub(crate) fn input(
             }
         })
         .collect();
-    warn_doubled(&glyphs, font, warnings);
+    warn_doubled(font, &resolved.master, order, &names, variable, warnings);
     MarkInput { glyphs, explicit_classes: ufo, language_systems }
 }
 
-/// Warns about anchors that have the name of another one of the same drawing. The mark writer takes the last.
-fn warn_doubled(glyphs: &[MarkGlyph], font: Option<&Font>, warnings: &mut Vec<String>) {
-    let master_name = |id: &str| font.and_then(|f| f.masters.iter().find(|m| m.id == id)).map_or_else(|| id.to_string(), |m| m.name.clone());
-    let (mut named, mut count): (Vec<String>, usize) = (Vec::new(), 0);
-    for glyph in glyphs {
-        for drawing in &glyph.anchors {
-            let mut seen = HashSet::new();
-            let mut doubled = BTreeSet::new();
-            for anchor in &drawing.anchors {
-                if !seen.insert(anchor.name.as_str()) {
-                    doubled.insert(anchor.name.as_str());
-                }
-            }
-            for name in doubled {
-                count += 1;
-                if named.len() < DOUBLED_NAMED {
-                    named.push(format!("`{name}` of `{}` in {}", glyph.name, master_name(&drawing.master)));
-                }
+/// Warns about anchors that have the name of another one of the same drawing; the mark writer takes the last. Each
+/// glyph is named once, with its anchors and the drawings they stand in.
+fn warn_doubled(
+    font: Option<&Font>,
+    master: &str,
+    order: &[ResolvedGlyph],
+    names: &[String],
+    variable: Option<&VariableLayout>,
+    warnings: &mut Vec<String>,
+) {
+    let mut told = HashSet::new();
+    let mut glyphs = Vec::new();
+    for (g, name) in order.iter().zip(names) {
+        if !told.insert(name.as_str()) {
+            continue;
+        }
+        let (mut doubled, mut places): (BTreeSet<&str>, Vec<&str>) = (BTreeSet::new(), Vec::new());
+        for (anchors, place) in drawings(font, master, g, name, variable) {
+            let mut once = HashSet::new();
+            let twice: Vec<&str> = anchors.into_iter().filter(|a| !once.insert(*a)).collect();
+            doubled.extend(twice.iter().copied());
+            if !twice.is_empty() && !place.is_empty() && !places.contains(&place) {
+                places.push(place);
             }
         }
+        if !doubled.is_empty() {
+            let anchors = listed(&doubled.into_iter().map(|a| format!("`{a}`")).collect::<Vec<_>>(), ", ");
+            let at = if places.is_empty() { String::new() } else { format!(" in {}", listed(&places, ", ")) };
+            glyphs.push(format!("{anchors} of `{name}`{at}"));
+        }
     }
-    if count > 0 {
-        let more = if count > named.len() { format!(" and {} more", count - named.len()) } else { String::new() };
-        warnings.push(format!("anchors that stand more than once in one drawing, the last of each counts: {}{more}", named.join(", ")));
+    if !glyphs.is_empty() {
+        warnings.push(format!("anchors that stand more than once in one drawing, the last of each counts: {}", listed(&glyphs, "; ")));
     }
+}
+
+/// The names of the anchors of each drawing of the glyph `name` that the export reads, with the words for the drawing;
+/// none for a glyph the source does not have.
+fn drawings<'a>(
+    font: Option<&'a Font>,
+    master: &str,
+    g: &'a ResolvedGlyph,
+    name: &str,
+    variable: Option<&VariableLayout>,
+) -> Vec<(Vec<&'a str>, &'a str)> {
+    let Some((font, glyph)) = font.and_then(|f| Some((f, f.glyph(name)?))) else {
+        return vec![(g.anchors.iter().map(|(n, _)| n.as_str()).collect(), "")];
+    };
+    let sources = variable.and_then(|v| v.glyph_sources.get(name));
+    let read = |l: &Layer| match sources {
+        Some(sources) => sources.main.iter().any(|s| s.layer_id == l.id),
+        None => l.is_master_layer() && l.master == master,
+    };
+    let place = |l: &Layer| match font.masters.iter().find(|m| m.id == l.master) {
+        Some(m) if l.is_master_layer() => m.name.as_str(),
+        _ => "an intermediate layer",
+    };
+    let doubles = glyph.layers.iter().filter(|l| l.anchors.len() > 1 && read(l));
+    doubles.map(|l| (l.anchors.iter().map(|a| a.name.as_str()).collect(), place(l))).collect()
+}
+
+/// The first few of `items` with `between` them, and how many more there are.
+fn listed(items: &[impl AsRef<str>], between: &str) -> String {
+    let named: Vec<&str> = items.iter().take(DOUBLED_NAMED).map(AsRef::as_ref).collect();
+    let more = items.len().saturating_sub(named.len());
+    let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
+    format!("{}{rest}", named.join(between))
 }
 
 /// Whether the glyph `name` varies with `master`: it has a layer there that takes part in the
@@ -228,9 +270,9 @@ fn propagated(font: Option<&Font>, data: Option<&GlyphData>, master: &str, scope
     }
 }
 
-/// `anchors` moved by minus the first `*origin` anchor's position, without the `*origin` anchors.
+/// `anchors` moved by minus the last `*origin` anchor's position, without the `*origin` anchors.
 fn origin_adjusted(anchors: Vec<MarkAnchor>) -> Vec<MarkAnchor> {
-    let Some((ox, oy)) = anchors.iter().find(|a| a.name == ORIGIN_ANCHOR).map(|a| (a.x, a.y)) else { return anchors };
+    let Some((ox, oy)) = anchors.iter().rfind(|a| a.name == ORIGIN_ANCHOR).map(|a| (a.x, a.y)) else { return anchors };
     anchors.into_iter().filter(|a| a.name != ORIGIN_ANCHOR).map(|a| MarkAnchor { x: a.x - ox, y: a.y - oy, ..a }).collect()
 }
 

@@ -88,7 +88,7 @@ pub struct AutoShape {
 impl AutoShape {
     /// The horizontal position of the anchor `name`.
     pub fn anchor(&self, name: &str) -> Option<f64> {
-        self.anchors.iter().find(|a| a.name == name).map(|a| a.x)
+        self.anchors.iter().rfind(|a| a.name == name).map(|a| a.x)
     }
 
     /// The shape with non-finite numbers replaced by 0 and at most [`MAX_AUTO_ANCHORS`] anchors.

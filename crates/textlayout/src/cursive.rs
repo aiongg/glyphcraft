@@ -14,7 +14,7 @@ type Point = (f64, f64);
 /// The layer's `entry` and `exit` anchors, when finite.
 pub(crate) fn anchors(layer: Option<&Layer>) -> (Option<Point>, Option<Point>) {
     let Some(layer) = layer else { return (None, None) };
-    let find = |name: &str| layer.anchors.iter().find(|a| a.name == name && a.x.is_finite() && a.y.is_finite()).map(|a| (a.x, a.y));
+    let find = |name: &str| layer.anchors.iter().rfind(|a| a.name == name && a.x.is_finite() && a.y.is_finite()).map(|a| (a.x, a.y));
     (find(ENTRY), find(EXIT))
 }
 

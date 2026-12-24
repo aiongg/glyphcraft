@@ -385,7 +385,7 @@ impl Edit {
         let mut anchors = selection.anchors.iter();
         let contextual = match (anchors.next(), anchors.next()) {
             (Some(name), None) if name.starts_with('*') => {
-                scene.layer.anchors.iter().find(|a| a.name == *name).map(|a| (name.clone(), anchor_context(a).unwrap_or_default().to_string()))
+                scene.layer.anchors.iter().rfind(|a| a.name == *name).map(|a| (name.clone(), anchor_context(a).unwrap_or_default().to_string()))
             }
             _ => None,
         };

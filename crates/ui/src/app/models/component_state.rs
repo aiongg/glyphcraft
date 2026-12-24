@@ -129,7 +129,7 @@ fn layer_label(font: &Font, l: &Layer) -> String {
 /// The expressions part for the anchor of `layer` selected alone; `None` with anything else selected.
 pub fn anchor_box(glyph: &str, layer: &Layer, selection: &Selection) -> Option<AnchorBox> {
     let name = selection.anchors.first().filter(|_| selection.len() == 1)?;
-    let a = layer.anchors.iter().find(|a| a.name == *name)?;
+    let a = layer.anchors.iter().rfind(|a| a.name == *name)?;
     let e = anchor_expressions(a).unwrap_or_default();
     Some(AnchorBox {
         glyph: glyph.to_string(),

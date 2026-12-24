@@ -116,9 +116,9 @@ impl<'a> LayerParts<'a> {
         self.path(shape)?.nodes.get(node)
     }
 
-    /// The anchor called `name` and its index.
+    /// The anchor called `name` and its index; of two of that name the last, which is the one an export reads.
     pub fn anchor(&self, name: &str) -> Option<(usize, &'a Anchor)> {
-        self.anchors.iter().enumerate().find(|(_, a)| a.name == name)
+        self.anchors.iter().enumerate().rfind(|(_, a)| a.name == name)
     }
 }
 

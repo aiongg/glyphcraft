@@ -252,7 +252,7 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
                     .parts_mut(t.side)
                     .anchors
                     .iter_mut()
-                    .find(|a| a.name == old)
+                    .rfind(|a| a.name == old)
                     .ok_or_else(|| p.bad(format!("the layer has no anchor `{old}`")))?;
                 a.name.clone_from(&new);
                 Ok(())
@@ -337,7 +337,7 @@ fn set_position(s: &mut Session, v: &Value) -> Result<Value> {
     s.edit("Move Anchor", |font| {
         t.edit_layer(font, |l| {
             let a =
-                l.parts_mut(t.side).anchors.iter_mut().find(|a| a.name == name).ok_or_else(|| p.bad(format!("the layer has no anchor `{name}`")))?;
+                l.parts_mut(t.side).anchors.iter_mut().rfind(|a| a.name == name).ok_or_else(|| p.bad(format!("the layer has no anchor `{name}`")))?;
             (a.x, a.y) = to;
             Ok(())
         })
@@ -511,7 +511,7 @@ fn align_anchor(font: &mut Font, p: &Params, t: &Targets, name: &str) -> Result<
     if moved > 0 {
         t.edit_layer(font, |l| {
             let a =
-                l.parts_mut(t.side).anchors.iter_mut().find(|a| a.name == name).ok_or_else(|| p.bad(format!("the layer has no anchor `{name}`")))?;
+                l.parts_mut(t.side).anchors.iter_mut().rfind(|a| a.name == name).ok_or_else(|| p.bad(format!("the layer has no anchor `{name}`")))?;
             a.x = x;
             Ok(())
         })?;
@@ -560,7 +560,7 @@ fn align_component(font: &mut Font, p: &Params, t: &Targets, shape: usize) -> Re
 /// baseline at x = 0, and the origin point is on the baseline below where that line reaches half
 /// the x-height, as Align Selection slants anchors.
 fn component_origin(font: &Font, glyph: &str, base: Option<&Layer>, master: &str) -> Point {
-    let anchor = base.and_then(|l| l.anchors.iter().find(|a| a.name == ORIGIN_ANCHOR)).filter(|a| in_range(a.x) && in_range(a.y));
+    let anchor = base.and_then(|l| l.anchors.iter().rfind(|a| a.name == ORIGIN_ANCHOR)).filter(|a| in_range(a.x) && in_range(a.y));
     if let Some(a) = anchor {
         return Point::new(a.x, a.y);
     }

@@ -107,6 +107,20 @@ fn a_mark_made_of_marks_keeps_the_first_attaching_anchor_unless_it_has_anchors_o
     assert_anchors(&f, "acutegravecomb.own", &[("_top", 5.0, 6.0)]);
 }
 
+/// A `.glyphs` file has no such layer, so the places are the ones the UFO compiler's mark writer takes.
+#[test]
+fn of_two_anchors_of_one_name_the_last_is_passed_on() {
+    let twice = [("_top", 1.0, 2.0), ("top", 3.0, 4.0), ("_top", 100.0, 500.0), ("top", 100.0, 700.0)];
+    let f = with(vec![
+        mark("twicecomb", &twice, &[]),
+        mark("stackcomb", &[], &[("twicecomb", at(10.0, 0.0), None)]),
+        letter("atwice", &[("top", 9.0, 9.0), ("top", 250.0, 500.0)], &[("f", ID, None)]),
+    ]);
+    assert_anchors(&f, "twicecomb", &[("_top", 100.0, 500.0), ("top", 100.0, 700.0)]);
+    assert_anchors(&f, "stackcomb", &[("_top", 110.0, 500.0), ("top", 110.0, 700.0)]);
+    assert_anchors(&f, "atwice", &[("top", 250.0, 500.0), ("bottom", 100.0, 0.0)]);
+}
+
 #[test]
 fn a_vertically_flipped_mark_attaches_as_a_bottom_mark() {
     let f = with(vec![

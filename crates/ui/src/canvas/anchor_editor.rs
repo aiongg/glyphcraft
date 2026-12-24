@@ -105,7 +105,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 fn anchor(app: &GlyphCraftApp, edit: (&str, &str, LayerSide), name: &str) -> Option<Anchor> {
     let (glyph, layer, side) = edit;
     let layer = app.session.font().ok()?.glyph(glyph)?.layers.iter().find(|l| l.id == layer)?;
-    layer.parts(side).anchors.iter().find(|a| a.name == name).cloned()
+    layer.parts(side).anchors.iter().rfind(|a| a.name == name).cloned()
 }
 
 fn open(app: &mut GlyphCraftApp, name: &str) -> Result<(), String> {

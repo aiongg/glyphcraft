@@ -534,9 +534,9 @@ pub(super) fn step_calls(fix: &str, font: &Font, glyph: &Glyph, layer: &Layer, f
         "removeDuplicateAnchors" => {
             let names: BTreeSet<&str> = findings.iter().flat_map(|f| f.location.anchors.iter().map(String::as_str)).collect();
             for name in names {
-                let Some(first) = layer.anchors.iter().find(|a| a.name == name) else { continue };
+                let Some(last) = layer.anchors.iter().rfind(|a| a.name == name) else { continue };
                 out.calls.push(("anchor.remove", json!({"glyph": g, "layer": l, "anchors": [name]})));
-                out.calls.push(("anchor.add", json!({"glyph": g, "layer": l, "name": name, "x": first.x, "y": first.y})));
+                out.calls.push(("anchor.add", json!({"glyph": g, "layer": l, "name": name, "x": last.x, "y": last.y})));
             }
         }
         "addAnchors" => out.calls.push(("glyph.setAnchors", json!({"glyph": g, "layer": l}))),

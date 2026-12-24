@@ -1051,7 +1051,7 @@ fn layer_paths(layer: &Layer) -> Vec<&Path> {
 }
 
 fn anchor_point(layer: &Layer, name: &str) -> Option<Point> {
-    layer.anchors.iter().find(|a| a.name == name).map(|a| Point::new(a.x, a.y))
+    layer.anchors.iter().rfind(|a| a.name == name).map(|a| Point::new(a.x, a.y))
 }
 
 /// The anchors of the corner glyph's master layer that the fitting reads: the place of `origin`
