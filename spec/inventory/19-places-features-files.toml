@@ -1,0 +1,74 @@
+# Source: GlyphCraft's own window design (docs/ui-places.md) over the include statement of the feature file format;
+# the reference's handling of the text of included files has not been observed.
+# Date:   2026-12-24
+
+[[command]]
+id = "font.features.includedFiles"
+label = "Included Files"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{include?: string}"
+area = "features"
+milestone = "M5"
+summary = "Lists the files on disk the feature code includes, directly or through another file, with what is changed and not written, what changed on disk since, and why one can't be read or changed. With a name it gives that file's text and the last compile's problems in it."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[command]]
+id = "font.features.setIncluded"
+label = "Edit Included File"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{include: string, code: string, version?: string}"
+area = "features"
+milestone = "M5"
+summary = "Changes the text of an included file without writing it, as one undo step of the font. Compiles, previews, checks and exports read the changed text. Lines keep the ends they have in the file, and a byte order mark stays."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["The change of an included file is a step of the font's undo history, not of a history of its own."]
+
+[[command]]
+id = "font.features.writeIncluded"
+label = "Write Included Files"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{includes?: [string], force?: bool | [string]}"
+area = "features"
+milestone = "M5"
+summary = "Writes the changed texts of included files to disk, all or those named. Every file is checked before the first is written; one that changed on disk since it was read is replaced only when `force` names it."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "features.includedFiles.edit"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The files the feature code includes stand by name in a group of their own in the left pane of Features. A press shows the file's text in the code editor, with its colours and the problems the last compile found in it. A change is taken when the editor loses the keyboard; the letters, Proof and the checks follow it before anything is written. A file that can't be read or written, is not UTF-8 or lies outside the folders that may be read is marked and can't be changed."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["Included files are listed in the order the code reads them."]
+
+[[behavior]]
+id = "features.includedFiles.save"
+area = "import-export"
+milestone = "M5"
+summary = "A changed text of an included file is unsaved work: the document shows as changed and closing it asks. A person's Save or Save As asks before it writes files beside the font and names them: Write, Font Only, which leaves the texts unsaved, or Cancel. Those that changed on disk too are marked, and Write replaces them. A file that can't be written stops the save, and the change stays."
+notes = "A save into another folder follows features.includedFiles.along."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["Save asks each time while a text is not written; an answer is not remembered."]
+
+[[behavior]]
+id = "features.includedFiles.along"
+area = "import-export"
+milestone = "M5"
+summary = "A save into another folder takes the files the feature code includes along, also those a file includes: each goes to the place it has beside the font, with its text as changed here, and the old file stays as it was. A file outside the font's folder stays where it is. A different file that has the place is replaced only when the answer Write or `replaceIncluded` says so. The font is saved in any case, and the message after the save names every file that did not go along, with the reason."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = [
+  "The files go along without a question when nothing is in their way.",
+  "The folder of the font's file counts as the font's folder, so a designspace with its UFOs in a folder takes files beside that folder along too.",
+]
