@@ -160,6 +160,13 @@ craft::ui::words! {
         /// `{count}` more marks or letters than there is room for.
         and_more: "glyphcraftMarks.andMore" = "+{count}";
         no_font_marks: "glyphcraftMarks.noFontMarks" = "No marks";
+        no_font_places: "glyphcraftMarks.noFontPlaces" = "No mark places";
+        /// Shown in a font none of whose marks sits on a letter, above the button for the next step.
+        what_accents_are: "glyphcraftMarks.whatAccentsAre" = "An accented letter is a letter and a mark.";
+        draw_first: "glyphcraftMarks.drawFirst" = "Draw an acute accent";
+        /// `{mark}` is a name such as Acute accent.
+        draw_one: "glyphcraftMarks.drawOne" = "Draw: {mark}";
+        usual_places: "glyphcraftMarks.usualPlaces" = "Add usual places";
         add_letters: "glyphcraftMarks.addLetters" = "Go to Glyphs";
         to_features: "glyphcraftMarks.toFeatures" = "Go to Features";
         normal: "glyphcraftMarks.normal" = "Normal";
@@ -557,7 +564,10 @@ impl Place for Marks {
         self.one.settle();
     }
 
-    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut PlaceCx<'_>) {
+    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+        if tag == table::FIRST && out.is_ok() {
+            self.first_added(cx);
+        }
         if tag == "built"
             && let Ok(reply) = out
         {

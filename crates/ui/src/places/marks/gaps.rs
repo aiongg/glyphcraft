@@ -14,7 +14,7 @@ use super::known::{Known, partner_named};
 use super::ready::{Unbuilt, old_form};
 use super::shaped::{Shape, Shapes, State};
 use super::stand::Side;
-use super::{Marks, MarksWords, Mode, draw, edit, fill, for_marks, table};
+use super::{Marks, MarksWords, Mode, draw, edit, fill, for_marks};
 use crate::places::kit::{self, Chip, press, say};
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, bold, font, gap, size};
@@ -280,7 +280,7 @@ impl Marks {
         let Some(known) = self.known(cx) else { return };
         let Some(weight) = cx.view.weight().cloned() else { return };
         if known.marks.is_empty() {
-            table::no_marks(ui, cx, words);
+            self.no_marks(ui, cx, &known, words);
             return;
         }
         let (gaps, whole_list) = self.gaps.of(&known, cx);
