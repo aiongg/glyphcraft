@@ -17,7 +17,7 @@
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::settings::Reserved;
-use glyphcraft_glyphquery::{Filter, RuleTree, default_filters, filter_at};
+use glyphcraft_glyphquery::{Filter, RuleTree, default_filters};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Field, MAX_LIST_ROWS};
@@ -63,13 +63,8 @@ fn stored(s: &Session) -> Vec<Filter> {
 
 /// The stored filter at the sidebar path `filter` (`filters/Folder/Name`); `kind` names the filter kind in the message.
 fn stored_filter(s: &Session, filter: &Value, kind: &str) -> Result<Filter, String> {
-    let mut path = path_of(filter).ok_or_else(|| format!("`filter` is the path of a {kind} filter, such as filters/Name"))?;
-    let shown = path.join("/");
-    if path.len() > 1 && path.first().is_some_and(|p| p == "filters") {
-        path.remove(0);
-    }
-    let items = stored(s);
-    filter_at(&items, &path).cloned().map_err(|_| format!("there is no filter `{shown}`"))
+    let path = path_of(filter).ok_or_else(|| format!("`filter` is the path of a {kind} filter, such as filters/Name"))?;
+    glyphcraft_engine::cmd::font_view::filter_named(s, &path).ok_or_else(|| format!("there is no filter `{}`", path.join("/")))
 }
 
 /// `base`, or `base 2`, `base 3`…: the first name no top-level filter has.

@@ -26,6 +26,7 @@ use self::links::{Entered, Link, Links};
 use super::kit::{self, Hint, number};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
+use super::shared::mine::{CHOICE, Shelf, Texts};
 use super::shared::store::View;
 use super::shared::words::{PICKER, Words};
 use super::tokens::gap;
@@ -87,6 +88,10 @@ const RUN: f64 = 0.7;
 /// The sizes of the letters, in points per em.
 const SIZES: std::ops::RangeInclusive<f32> = 160.0..=1600.0;
 
+/// My text at first, and its key among the texts a font keeps.
+const FIRST: &str = "hamburgefonstiv";
+const OWN: &str = "own";
+
 /// What the letter stands in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Text {
@@ -123,8 +128,9 @@ pub enum Typing {
 /// The state of one instance of Space.
 pub struct Space {
     pub text: Text,
-    /// My text, and which of its letters is held.
+    /// My text on this computer, the texts the font keeps, and which letter of the one that shows is held.
     pub own: String,
+    texts: Texts,
     pub at: usize,
     pub size: f32,
     pub side: Side,
@@ -157,7 +163,8 @@ impl Default for Space {
     fn default() -> Self {
         Space {
             text: Text::Control,
-            own: "hamburgefonstiv".into(),
+            own: FIRST.into(),
+            texts: Texts::new("space.texts", super::shared::doc::MAX_TEXT),
             at: 0,
             size: 300.0,
             side: Side::Left,
@@ -195,6 +202,11 @@ fn side_of(letter: &super::shared::store::Drawn, side: Side) -> f64 {
 }
 
 impl Space {
+    /// My text: the font's own, else this computer's.
+    fn my_text(&mut self, font: &Font) -> String {
+        self.texts.get(font, OWN).unwrap_or_else(|| self.own.clone())
+    }
+
     fn links(&mut self, cx: &PlaceCx<'_>) -> Rc<Links> {
         let font = &cx.view.doc.font;
         match &self.links {
@@ -385,13 +397,29 @@ impl Place for Space {
             self.typing = None;
         }
         if self.text == Text::Own {
-            let width = (ui.available_width() - 200.0 - PICKER).clamp(80.0, 320.0);
+            let width = (ui.available_width() - 200.0 - PICKER - CHOICE).clamp(80.0, 320.0);
             let rect = egui::Rect::from_center_size(ui.max_rect().center(), egui::vec2(0.0, 28.0));
             let rect = egui::Rect::from_min_size(egui::pos2(ui.cursor().left(), rect.top()), egui::vec2(width, 28.0));
-            let mut own = self.own.clone();
-            kit::find(ui, rect, cx.slot.with("own text"), words.text.as_str(), &mut own, false);
+            let font = Arc::clone(&cx.view.doc.font);
+            let before = self.my_text(&font);
+            let mut own = before.clone();
+            let typed = kit::find(ui, rect, cx.slot.with("own text"), words.text.as_str(), &mut own, false);
             ui.allocate_space(egui::vec2(width, 28.0));
-            if own != self.own {
+            if own == before {
+                if !typed.has_focus {
+                    self.texts.rest(cx);
+                }
+            } else if self.texts.shelf(&font, OWN) == Shelf::Font {
+                // The same text on this computer goes along.
+                if self.own == before {
+                    self.own.clone_from(&own);
+                }
+                self.texts.typed(cx, OWN, &own, words.own.as_str());
+            } else {
+                self.own.clone_from(&own);
+            }
+            let mine = self.own != FIRST;
+            if let Some(own) = self.texts.choice(ui, cx, OWN, &own, mine) {
                 self.own = own;
             }
         }
@@ -519,6 +547,7 @@ impl Place for Space {
     fn settle(&mut self) {
         self.change = None;
         self.drag = None;
+        self.texts.settle();
     }
 
     fn save(&self) -> Value {

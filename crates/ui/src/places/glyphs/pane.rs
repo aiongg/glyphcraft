@@ -18,6 +18,7 @@ use super::{Glyphs, GlyphsWords, fill, strings};
 use crate::places::kit::{self, Chip, number, press, say};
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::line::Side;
+use crate::places::shared::mine;
 use crate::places::space::links::{self, Entered, Links};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
@@ -620,6 +621,9 @@ impl Glyphs {
             }
             if wide(ui, words.make_set.as_str()) {
                 self.make_set(cx);
+            }
+            if let Some(to) = mine::choice(ui, self.sets_in) {
+                self.sets_in = to;
             }
             if wide(ui, words.replace_names.as_str()) {
                 cx.fire(CommandRef::new("edit.findAndReplace"));

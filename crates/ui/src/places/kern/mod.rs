@@ -32,6 +32,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Key, Response, Ui};
+use glyphcraft_engine::DocState;
 use glyphcraft_model::Font;
 use glyphcraft_textlayout::bidi::is_strong_rtl;
 use serde_json::{Value, json};
@@ -337,6 +338,7 @@ impl Kern {
     /// Keeps the held pair in step with the font, my text and the letter the window holds.
     fn sync(&mut self, cx: &mut PlaceCx<'_>) {
         let font = Arc::clone(&cx.view.doc.font);
+        self.seen.follow(&font);
         let there = |p: &Pair| font.glyph(&p.0).is_some() && font.glyph(&p.1).is_some();
         if self.pair.as_ref().is_some_and(|p| !there(p)) {
             self.pair = None;
@@ -778,6 +780,10 @@ impl Place for Kern {
             self.share = share;
         }
         self.inherit(state);
+    }
+
+    fn notes(&mut self, doc: &DocState) -> Vec<(&'static str, Value)> {
+        self.seen.note(doc).map(|note| (seen::NOTE, note)).into_iter().collect()
     }
 
     fn inherit(&mut self, state: &Value) {

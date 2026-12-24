@@ -28,6 +28,7 @@ use self::effects::Effects;
 use self::page::{Block, Mark, Sheet};
 use self::set::Shapers;
 use super::kit::{self, Hint, Icon, icon};
+use super::shared::mine::Texts;
 use super::shared::words::{PICKER, Words};
 use super::tokens::{Look, font, gap, size};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
@@ -167,8 +168,9 @@ struct Made {
 /// The state of one instance of Proof.
 pub struct Proof {
     page: Page,
-    /// The texts one changed; the others are the ones of [`texts`].
+    /// The texts one changed on this computer, and the ones the font keeps; the others are the ones of [`texts`].
     own: HashMap<Page, String>,
+    kept: Texts,
     /// The list the words come from.
     words: Words,
     /// The first texts of the pages, for the words the font can set.
@@ -197,6 +199,7 @@ impl Default for Proof {
         Proof {
             page: Page::default(),
             own: HashMap::new(),
+            kept: Texts::new("proof.texts", texts::MAX_TEXT),
             words: Words::default(),
             first: None,
             zoom: 1.0,
@@ -218,6 +221,9 @@ impl Default for Proof {
 impl Proof {
     /// The text of the page that shows.
     fn text(&mut self, cx: &PlaceCx<'_>) -> String {
+        if let Some(kept) = self.kept.get(&cx.view.doc.font, self.page.id()) {
+            return kept;
+        }
         if let Some(own) = self.own.get(&self.page) {
             return own.clone();
         }
@@ -367,6 +373,10 @@ impl Place for Proof {
             _ => return false,
         }
         true
+    }
+
+    fn settle(&mut self) {
+        self.kept.settle();
     }
 
     fn save(&self) -> Value {
