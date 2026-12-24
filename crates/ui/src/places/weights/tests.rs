@@ -33,22 +33,24 @@ fn layers(t: &TestApp, glyph: &str) -> usize {
 fn a_number_under_a_drawing_changes_that_drawing_alone() {
     let mut t = weights(0);
     let (light, bold) = (sides(&t, "n", 0), sides(&t, "n", 1));
+    let before = steps(&t);
     enter(&mut t, "Width Bold", "600");
     assert_eq!((sides(&t, "n", 0), sides(&t, "n", 1)), (light, (bold.0, 600.0)));
     enter(&mut t, "Left Regular", "70");
     assert_eq!((sides(&t, "n", 0).0, sides(&t, "n", 1).0), (70.0, bold.0));
     assert_eq!(sides(&t, "h", 0).0, 70.0, "h follows n");
-    assert_eq!(steps(&t), 2);
+    assert_eq!(steps(&t), before + 2);
 }
 
 #[test]
 fn a_change_can_go_to_every_drawing() {
     let mut t = weights(0);
     let (light, bold) = (sides(&t, "n", 0), sides(&t, "n", 1));
+    let before = steps(&t);
     key(&mut t, "A", json!({}));
     enter(&mut t, "Left Regular", &format!("{}", light.0 + 12.0));
     assert_eq!((sides(&t, "n", 0).0, sides(&t, "n", 1).0), (light.0 + 12.0, bold.0 + 12.0));
-    assert_eq!(steps(&t), 1);
+    assert_eq!(steps(&t), before + 1);
 }
 
 #[test]
@@ -129,22 +131,24 @@ fn drawings(t: &TestApp) -> Vec<(String, Vec<f64>)> {
 #[test]
 fn a_calculated_style_becomes_a_drawing_and_is_calculated_again() {
     let mut t = styles(1);
+    let before = steps(&t);
     click(&mut t, "Drawn");
     assert_eq!(drawings(&t).last().unwrap(), &("Medium".to_string(), vec![500.0]));
     click(&mut t, "Calculated");
     assert_eq!(drawings(&t).len(), 2);
     assert_eq!(t.app.session.font().unwrap().instances.len(), 1, "the style stays");
-    assert_eq!(steps(&t), 2);
+    assert_eq!(steps(&t), before + 2);
     // The font starts from Regular.
     click(&mut t, "Style Regular");
     click(&mut t, "Calculated");
-    assert_eq!((drawings(&t).len(), steps(&t)), (2, 2));
+    assert_eq!((drawings(&t).len(), steps(&t)), (2, before + 2));
     assert!(said(&mut t).to_string().contains("starts from this drawing"));
 }
 
 #[test]
 fn a_style_gets_a_name_a_number_and_a_place() {
     let mut t = styles(1);
+    let before = steps(&t);
     enter(&mut t, "Name of the style", "Middle");
     enter(&mut t, "Weight number", "550");
     enter(&mut t, "Place on the axis", "600");
@@ -155,7 +159,7 @@ fn a_style_gets_a_name_a_number_and_a_place() {
     enter(&mut t, "Place on the axis", "950");
     enter(&mut t, "Place on the axis", "900");
     assert_eq!(t.app.session.font().unwrap().instances[0].location, vec![600.0]);
-    assert_eq!(steps(&t), 3);
+    assert_eq!(steps(&t), before + 3);
 }
 
 /// The list of styles at Medium, with an l whose stem is 40 units wide in Regular and 200 in Bold.
@@ -281,10 +285,11 @@ fn a_font_with_one_weight_gets_a_second_one() {
 #[test]
 fn a_weight_beyond_the_drawings_blends_with_them() {
     let mut t = styles(0);
+    let before = steps(&t);
     click(&mut t, "Add a weight");
     click(&mut t, "Heavier");
     let font = t.app.session.font().unwrap().clone();
-    assert_eq!((font.masters.len(), font.instances.len(), steps(&t)), (3, 2, 1));
+    assert_eq!((font.masters.len(), font.instances.len(), steps(&t)), (3, 2, before + 1));
     assert!(font.masters[2].location[0] > 900.0);
     let shapes = |glyph: &str| font.glyph(glyph).unwrap().layers.iter().map(|l| l.shapes.len()).collect::<Vec<_>>();
     assert_eq!(shapes("n"), [1, 1, 1]);
@@ -293,8 +298,9 @@ fn a_weight_beyond_the_drawings_blends_with_them() {
 #[test]
 fn the_weight_axis_goes_with_its_styles() {
     let mut t = styles(1);
+    let before = steps(&t);
     click(&mut t, "Take Weight out");
     let font = t.app.session.font().unwrap();
     assert_eq!((font.axes.len(), font.masters.len(), font.instances.len()), (0, 1, 0));
-    assert_eq!(steps(&t), 1);
+    assert_eq!(steps(&t), before + 1);
 }
