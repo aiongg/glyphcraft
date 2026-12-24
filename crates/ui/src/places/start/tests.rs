@@ -101,3 +101,11 @@ fn the_start_window_command_goes_to_start() {
     assert_eq!(place(&mut t), json!("start"));
     assert!(!t.app.view.start.open);
 }
+
+#[test]
+fn an_open_font_is_shown_by_its_first_letters_when_it_cannot_write_the_word() {
+    let t = started();
+    let word = super::Word::of(t.app.session.font().unwrap()).unwrap();
+    assert_eq!(word.letters.len(), 4, "n, o, h and H are drawn");
+    assert!(super::Word::of(&glyphcraft_model::Font::new("Empty")).is_none());
+}
