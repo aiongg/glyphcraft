@@ -212,7 +212,8 @@ the ranking by speakers are the owner's decision; keep them.
   engine works this out from the language data (`ready_letters::covers`).
 - **Sets for a region** (Western Europe) are made from the language data when it is read (`glyphdata/src/regions.rs`).
 - **Sets of signs** (Figures, Punctuation, Currency, Arrows and others, `glyphdata/src/signs.rs`) stand after the sets of the
-  scripts, and other words for them find them too. They never stand at the top.
+  scripts, and other words for them find them too. They never stand at the top. The capitals and the small letters A to Z are
+  sets of the same kind behind the other Latin ones.
 - **Languages** hold characters only. Joined forms and conjuncts are not counted.
 - **At the top** of a list stand the sets the scripts of the font begin with and those it has half of. No script is a special
   case.
@@ -228,6 +229,15 @@ the ranking by speakers are the owner's decision; keep them.
   `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All letters in Change, the
   effects of Proof. The lists of letters without a kerning group leave them out too.
 - **The number of letters** in Release is that of Glyphs; letters that stay out of the files are named beside it.
+- **A new letter that joins** brings the forms Unicode's joining type asks for (`engine::joined_letters`): initial, medial and
+  final, only a final one for a letter such as reh, none for hamza. It holds for typed letters, languages and lists of one's
+  own, in every joining script; a ready-made set names its forms itself. Names are of the kind most letters of that script
+  have in the font: `uni067E` beside `uni0628` (`glyphs/joins.rs`). Dotted Arabic letters are built from the font's letter
+  without dots and its dots, by a list of our own, because Unicode has no decomposition for them; what lacks a part is to be
+  drawn. The features `init`, `medi`, `fina` lead to the new forms in the same undo step (`joins` of `glyph.addGlyphs`).
+- **A letter the font's rules put together** (`ccmp` replaces it by a letter without dots and the dots) comes alone, under the
+  name and with the parts of the rule, and the page says so: forms of its own would never be reached.
+- **Ranges** are two code points or two letters or figures of one kind: `U+1E00-1EFF`, `A-Z`, `а-я`, `0-9`, `A-Za-z`.
 - **Adding** is one `glyph.addGlyphs`: `Plan` in `glyphs/data.rs` puts parts before what is built from them and counts both
   kinds for the button.
 - **`f_i` and `f_l`** typed on the page that adds letters propose `fi` and `fl` first, built from the same letters: only under

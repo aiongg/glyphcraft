@@ -44,6 +44,7 @@ use crate::FeatureError;
 use crate::lower::{TopLevel, top_level};
 use crate::source_map::{EntryKind, EntryRef};
 
+pub use joining::{POSITIONAL_SUFFIXES, positional_forms};
 pub use locl::locl_languages;
 
 /// Most bytes of code one generated entry may hold.
