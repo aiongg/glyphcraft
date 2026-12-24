@@ -88,6 +88,7 @@ const QUERIES: &[&str] = &[
     "settings.get",
     "settings.listSampleStrings",
     "settings.listShortcuts",
+    "settings.listWordLists",
     "smart.describe",
     "smartGlyph.listProperties",
     "spaceCenter.layout",

@@ -13,6 +13,7 @@ pub mod params;
 pub mod params_doc;
 pub mod sample_strings;
 pub mod settings;
+pub mod word_lists;
 pub mod work;
 
 pub use clock::Clock;

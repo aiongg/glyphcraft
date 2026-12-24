@@ -234,6 +234,7 @@ pub const SECTIONS: &[SectionDef] = &[
     SectionDef { id: "appearance", label: "Appearance", unbuilt: None },
     SectionDef { id: "userSettings", label: "User Settings", unbuilt: None },
     SectionDef { id: "sampleStrings", label: "Sample Strings", unbuilt: None },
+    SectionDef { id: "wordLists", label: "Word Lists", unbuilt: None },
     SectionDef { id: "sharing", label: "Sharing", unbuilt: None },
     SectionDef { id: "addons", label: "Extensions", unbuilt: None },
     SectionDef { id: "shortcuts", label: "Shortcuts", unbuilt: None },
@@ -571,6 +572,8 @@ pub enum Reserved {
     ChooserPicks,
     /// The groups of sample strings Edit View offers, `[{name, strings}]`.
     SampleStrings,
+    /// What the user changed of the word lists, `{words, removed, own}` ([`crate::word_lists`]).
+    WordLists,
     /// The user's audit profiles and the application's default audit profile,
     /// `{default?, profiles: [profile]}` (`audit.profile.*`).
     AuditProfiles,
@@ -592,12 +595,13 @@ pub enum Reserved {
 }
 
 impl Reserved {
-    pub const ALL: [Reserved; 12] = [
+    pub const ALL: [Reserved; 13] = [
         Reserved::Filters,
         Reserved::VisibleScripts,
         Reserved::RecentDocuments,
         Reserved::ChooserPicks,
         Reserved::SampleStrings,
+        Reserved::WordLists,
         Reserved::AuditProfiles,
         Reserved::ExportProfiles,
         Reserved::TrustedDevices,
@@ -614,6 +618,7 @@ impl Reserved {
             Reserved::RecentDocuments => "file.recentDocuments",
             Reserved::ChooserPicks => "start.chooserPicks",
             Reserved::SampleStrings => "sampleStrings.groups",
+            Reserved::WordLists => "words.lists",
             Reserved::AuditProfiles => "audit.userProfiles",
             Reserved::ExportProfiles => glyphcraft_model::fc_keys::EXPORT_PROFILES,
             Reserved::TrustedDevices => "sharing.trustedDevices",
@@ -632,6 +637,7 @@ impl Reserved {
             Reserved::RecentDocuments => "opening and saving documents",
             Reserved::ChooserPicks => "the Start Window",
             Reserved::SampleStrings => "the Sample Strings settings",
+            Reserved::WordLists => "the Word Lists settings",
             Reserved::AuditProfiles => "the audit.profile commands",
             Reserved::ExportProfiles => "file.saveExportProfile and file.removeExportProfile",
             Reserved::TrustedDevices => "sharing.answerDevice and settings.resetTrustedDevices",

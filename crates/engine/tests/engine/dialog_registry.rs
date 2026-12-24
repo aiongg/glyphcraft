@@ -140,6 +140,7 @@ const WINDOW_DIALOGS: &[(&str, Answer)] = &[
     ("tt/preview_address.rs", Query("hint.tt.renderPreview")),
     ("tt/zones.rs", Query("hint.tt.zonesList")),
     ("unsaved.rs", Query("app.closePlan")),
+    ("word_lists.rs", Query("settings.listWordLists")),
 ];
 
 /// Files of the folder that show no dialog of their own: the framework, widgets and tests.
