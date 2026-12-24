@@ -172,11 +172,11 @@ pub enum MacroError {
     BadArg(String, String),
     #[error("step {step}: {why}")]
     BadChosen { step: usize, why: String },
-    #[error("nothing is chosen: choose letters first")]
+    #[error("nothing is chosen: choose glyphs first")]
     NothingChosen,
-    #[error("the font has no letter of the category {0}")]
+    #[error("the font has no glyph of the category {0}")]
     EmptyCategory(String),
-    #[error("step {step} works on {what} of a letter: open one and {CHOOSE_FIRST}")]
+    #[error("step {step} works on {what} of a glyph: open one and {CHOOSE_FIRST}")]
     PartNotChosen { step: usize, what: &'static str },
     #[error("macros nested more than {MAX_MACRO_NESTING} deep")]
     Nesting,
