@@ -142,11 +142,45 @@ fn a_font_without_styles_gets_one_for_each_drawing() {
 #[test]
 fn the_parts_are_reached_by_key_and_the_checks_show() {
     let mut t = page("files");
-    for _ in 0..3 {
+    for _ in 0..4 {
         key(&mut t, "ArrowUp", json!({}));
     }
     t.frames(4);
     assert!(t.app.view.panel_shows(crate::shell::dock::PanelId::FontAudit), "Drawing lends the checks its room");
     key(&mut t, "ArrowDown", json!({}));
-    assert!(there(&mut t, "Family name"));
+    assert!(there(&mut t, "Above"));
+}
+
+#[test]
+fn typed_lines_go_to_every_weight_and_every_kind_of_program_as_one_step() {
+    let mut t = page("lines");
+    let before = steps(&t);
+    enter(&mut t, "Above", "930");
+    let font = t.app.session.font().unwrap();
+    let texts: Vec<String> = font.masters.iter().map(|m| format!("{:?} {:?}", m.params.get("typoAscender"), m.params.get("hheaAscender"))).collect();
+    assert!(texts.iter().all(|t| t.matches("930").count() == 2), "{texts:?}");
+    assert_eq!((font.masters.len(), steps(&t)), (2, before + 1));
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    assert!(t.app.session.font().unwrap().masters.iter().all(|m| m.params.get("hheaAscender").is_none()));
+}
+
+#[test]
+fn letters_that_windows_cuts_off_get_room() {
+    let mut t = started();
+    t.app.session.execute("path.addRectangle", &json!({"glyph": "H", "x": 80, "y": 0, "width": 100, "height": 1900})).unwrap();
+    go(&mut t, json!({"place": "release", "page": "lines"}));
+    wait(&mut t, "Line spacing: Letters cut off: 1");
+    click(&mut t, "Make room for every letter");
+    wait(&mut t, "Line spacing: ");
+    assert!(!there(&mut t, "Make room for every letter"));
+    let font = t.app.session.font().unwrap();
+    assert!(font.masters.iter().all(|m| format!("{:?}", m.params.get("winAscent")).contains("1900")));
+}
+
+#[test]
+fn letters_without_a_drawing_are_named() {
+    let mut t = started();
+    t.app.session.execute("glyph.addGlyphs", &json!({"text": "p"})).unwrap();
+    go(&mut t, json!({"place": "release", "page": "letters"}));
+    wait(&mut t, "Letters: Still empty: ");
 }

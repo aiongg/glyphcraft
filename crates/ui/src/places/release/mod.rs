@@ -5,6 +5,8 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`files`] | what will be written, what stops it, writing it, what came of it |
+//! | [`letters`] | the languages the font can write, and the letters a few more need |
+//! | [`lines`] | the room of a line, and where letters are cut off |
 //! | [`names`] | the family, its styles, what menus show |
 //! | [`credits`] | the version, who made it, what others may do with it |
 //! | [`parts`] | what the pages are made of |
@@ -28,6 +30,8 @@ use work::Checked;
 
 mod credits;
 mod files;
+mod letters;
+mod lines;
 mod names;
 mod parts;
 mod work;
@@ -53,7 +57,9 @@ fn title(ui: &Ui) -> String {
 /// The parts of a release, in the order one does them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Page {
+    Letters,
     Drawing,
+    Lines,
     Names,
     Credits,
     #[default]
@@ -61,12 +67,14 @@ enum Page {
 }
 
 impl Page {
-    const ALL: [Page; 4] = [Page::Drawing, Page::Names, Page::Credits, Page::Files];
+    const ALL: [Page; 6] = [Page::Letters, Page::Drawing, Page::Lines, Page::Names, Page::Credits, Page::Files];
 
     /// Its name in saved setups and on the control channel.
     fn id(self) -> &'static str {
         match self {
+            Page::Letters => "letters",
             Page::Drawing => "drawing",
+            Page::Lines => "lines",
             Page::Names => "names",
             Page::Credits => "credits",
             Page::Files => "files",
@@ -90,6 +98,8 @@ pub struct Release {
     /// The font the pages were last about.
     doc: Option<u64>,
     files: files::Files,
+    letters: letters::Letters,
+    lines: lines::Measured,
     names: Checked<(u64, u64), Result<Vec<Named>, String>>,
 }
 
@@ -100,6 +110,8 @@ impl Release {
         if self.doc != Some(id) {
             self.doc = Some(id);
             self.names = Checked::default();
+            self.lines = Checked::default();
+            self.letters = letters::Letters::default();
             self.files.enter(cx);
         }
     }
@@ -112,6 +124,14 @@ impl Release {
     fn stand(&self, ui: &Ui, cx: &PlaceCx<'_>, page: Page) -> (String, String, Stand) {
         let env = Env::of(ui);
         let (name, (state, stand)) = match page {
+            Page::Letters => {
+                let words = env.words::<letters::LettersWords>();
+                (words.title.as_str().to_string(), self.letters.stand(&words))
+            }
+            Page::Lines => {
+                let words = env.words::<lines::LinesWords>();
+                (words.title.as_str().to_string(), lines::stand(cx, self.lines.last(), &words))
+            }
             Page::Drawing => {
                 let words = env.words::<ReleaseWords>();
                 (words.drawing.as_str().to_string(), (words.drawing_state.as_str().to_string(), Stand::Unknown))
@@ -156,6 +176,8 @@ impl Place for Release {
         let now = (cx.view.doc.id, cx.view.doc.revision);
         self.names.keep(cx, ui.ctx(), &now, "release names", names::read);
         match self.page {
+            Page::Letters => self.letters.page(ui, cx),
+            Page::Lines => lines::page(ui, cx, &mut self.lines),
             Page::Drawing => {
                 let room = ui.max_rect();
                 kit::part(ui, room, "release.checks", Layout::top_down(egui::Align::Min), |ui| cx.old_panel(ui, PanelId::FontAudit));
