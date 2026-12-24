@@ -124,7 +124,7 @@ fn held(t: &TestApp) -> Arc<str> {
     Arc::clone(&t.app.places.as_ref().unwrap().first.focus.glyph)
 }
 
-/// Nobody is made to wait for minutes, or to lose the window for want of memory, by going to Release. The held letter
+/// Nobody is made to wait for minutes, or to lose the window for want of memory, by opening the panel. The held letter
 /// goes on having its sign.
 #[test]
 fn a_large_font_is_checked_only_when_one_asks() {
@@ -141,21 +141,22 @@ fn a_large_font_is_checked_only_when_one_asks() {
         .unwrap();
     assert!(large(t.app.session.font().unwrap()));
     assert!(wait(&mut t, |t| found(t, "Faults: ").is_some()), "the sign at the held letter");
-    for page in ["checks", "files", "checks"] {
-        go(&mut t, json!({"place": "release", "page": page}));
+    open(&mut t);
+    let unchecked = |t: &TestApp| t.frames.texts().iter().any(|run| run.text == "Not checked");
+    for segment in ["Files", "Font"] {
+        about(&mut t, segment);
         t.frames(10);
-        assert!(found(&mut t, "Checks: Not checked yet").is_some(), "{page}");
+        assert!(unchecked(&t), "{segment}");
     }
     assert!(found(&mut t, FAULT).is_none());
     press(&mut t, "Check Again");
-    assert!(wait(&mut t, |t| found(t, "Checks: Faults: ").is_some()), "the font and its files were looked at");
-    assert!(found(&mut t, FAULT).is_some());
+    assert!(wait(&mut t, |t| found(t, FAULT).is_some()), "the font was looked at");
     t.frames(20);
     assert!(!fix_all(&mut t), "Fix All is not tried");
     // Another font, and nothing begins by itself again.
     t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["o"], "value": 700}}));
     t.frames(10);
-    assert!(found(&mut t, "Checks: Not checked yet").is_some());
+    assert!(unchecked(&t));
 }
 
 #[test]
