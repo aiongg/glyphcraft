@@ -20,6 +20,7 @@ use craft::ui::text::TextField;
 use egui::{
     Align, Align2, EventFilter, Id, Key, Layout, Modifiers, PointerButton, Pos2, Rect, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
+use glyphcraft_engine::cmd::variation_tools::usual_places;
 use glyphcraft_model::{Axis, Font, axes};
 use serde_json::{Value, json};
 
@@ -794,7 +795,15 @@ fn add_axis(ui: &mut Ui, cx: &mut PlaceCx<'_>, doc: &Doc, words: &AxesWords) {
     let row = kit::row(ui, None, words.add.as_str(), "", false);
     match kit::picked(Menu::new(words.add.as_str().to_string()).opened_by(&row, Trigger::Click).pick(ui, &choices).picked, ui) {
         Some(OTHER) => cx.fire(CommandRef::new("font.addVariation")),
-        Some(tag) => cx.run("font.axes.add", json!({ "tag": tag })),
+        Some(tag) => {
+            // The drawings the font has stand at the usual place of the axis, not at 0.
+            let mut steps = vec![json!({ "command": "font.axes.add", "params": { "tag": tag } })];
+            let (start, _) = usual_places(tag);
+            if start != 0.0 {
+                steps.push(json!({ "command": "font.setMasterLocations", "params": { "axis": tag, "offset": start } }));
+            }
+            cx.run("command.batch", json!({ "label": words.add.as_str(), "steps": steps }));
+        }
         None => {}
     }
 }

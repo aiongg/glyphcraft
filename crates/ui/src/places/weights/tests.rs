@@ -6,7 +6,7 @@ use glyphcraft_model::{Node, NodeKind, Path, Shape};
 use serde_json::json;
 
 use crate::places::testing::{
-    chord, drag, drag_with_space, element, enter, go, hover, key, masters, pinch, rect, said, sides, started, steps, swipe, two_axes,
+    chord, drag, drag_with_space, element, enter, go, hover, key, masters, pinch, rect, reveal, said, sides, started, steps, swipe, two_axes,
 };
 use crate::testing::TestApp;
 
@@ -352,8 +352,8 @@ fn the_bold_button_leads_to_the_style_chosen_for_it() {
     assert_eq!(super::family::bold_of(t.app.session.font().unwrap(), 0), None);
 }
 
-#[test]
-fn a_font_with_one_weight_gets_a_second_one() {
+/// The list of styles of a font with one drawing, without axes and styles.
+fn one_drawing() -> TestApp {
     let mut t = started();
     for (command, params) in [
         ("font.instance.remove", json!({"instances": [0]})),
@@ -362,9 +362,59 @@ fn a_font_with_one_weight_gets_a_second_one() {
     ] {
         t.app.session.execute(command, &params).unwrap();
     }
-    let before = steps(&t);
     go(&mut t, json!({"place": "weights", "glyph": "n"}));
     click(&mut t, "Styles");
+    t
+}
+
+#[test]
+fn a_second_weight_keeps_the_side_spaces_where_one_asks_for_it() {
+    let mut t = one_drawing();
+    click(&mut t, "Keep the side spaces");
+    click(&mut t, "Heavier: Bold");
+    let [light, bold] = boxes(&t, "n")[..] else { panic!("two drawings") };
+    assert!(bold.0 > light.0 && (bold.1, bold.2) == (light.1, light.2), "{light:?} {bold:?}");
+}
+
+/// Until its first style a font writes every drawing, and after it only styles.
+#[test]
+fn the_first_style_of_a_font_brings_one_for_every_drawing() {
+    let mut t = started();
+    t.app.session.execute("font.instance.remove", &json!({"instances": [0]})).unwrap();
+    go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "styles"}));
+    let before = steps(&t);
+    click(&mut t, "Add a weight");
+    click(&mut t, "In between");
+    let styles: Vec<_> = t.app.session.font().unwrap().instances.iter().map(|i| (i.name.clone(), i.location[0])).collect();
+    assert_eq!(styles, [("Regular".to_string(), 100.0), ("Bold".to_string(), 900.0), ("Medium".to_string(), 500.0)]);
+    assert_eq!(steps(&t), before + 1);
+}
+
+/// Narrow has one drawing: the Bold calculated there becomes a style, and so does a drawing that has none.
+#[test]
+fn a_place_without_a_style_is_made_one() {
+    let mut t = started();
+    t.app.session = two_axes();
+    t.app.session.execute("font.master.remove", &json!({"masters": [{"id": "m04"}]})).unwrap();
+    t.frames(3);
+    go(&mut t, json!({"place": "weights", "glyph": "n", "axes": {"wdth": 75}, "weight": 2}));
+    click(&mut t, "Make it a style");
+    click(&mut t, "Styles");
+    click(&mut t, "Style Narrow Regular");
+    click(&mut t, "Make it a style");
+    let styles: Vec<_> = t.app.session.font().unwrap().instances.iter().skip(1).map(|i| (i.name.clone(), i.location.clone())).collect();
+    assert_eq!(styles, [("Narrow Bold".to_string(), vec![900.0, 75.0]), ("Narrow Regular".to_string(), vec![100.0, 75.0])]);
+    assert!(!shows(&mut t, "Make it a style"));
+    let details = json!(element(&mut t, "Every detail of the styles"));
+    reveal(&mut t, &details);
+    click(&mut t, "Every detail of the styles");
+    assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
+}
+
+#[test]
+fn a_font_with_one_weight_gets_a_second_one() {
+    let mut t = one_drawing();
+    let before = steps(&t);
     click(&mut t, "Heavier: Bold");
     let font = t.app.session.font().unwrap().clone();
     assert_eq!(font.axes.iter().map(|a| a.tag.as_str()).collect::<Vec<_>>(), ["wght"]);

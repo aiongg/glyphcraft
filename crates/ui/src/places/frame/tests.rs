@@ -782,6 +782,17 @@ fn the_scale_of_a_second_axis_leads_to_its_drawings_and_between_them() {
     assert_eq!(held(&t).0.as_deref(), Some("m02"), "and back");
 }
 
+/// A drawing whose name says nothing of its weight is not called by the weight of the usual width.
+#[test]
+fn a_condensed_drawing_is_named_as_itself_in_the_row() {
+    let mut t = started();
+    t.app.session = crate::places::testing::two_axes();
+    t.app.session.execute("font.master.set", &json!({"masters": [{"id": "m03"}], "name": "Condensed"})).unwrap();
+    t.frames(3);
+    go(&mut t, json!({"place": "edit", "glyph": "n", "axes": {"wdth": 75}}));
+    assert_eq!(*t.app.places.as_ref().unwrap().doc.as_ref().unwrap().names, ["Condensed", "Bold"]);
+}
+
 /// Bold has a shape more than Light: a sign stands at it. A press holds Bold, shows on the canvas which point goes with
 /// which, and leads to the place that repairs it.
 #[test]

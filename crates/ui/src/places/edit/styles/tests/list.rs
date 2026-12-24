@@ -1,7 +1,7 @@
 //! The page Styles.
 
 use super::panel;
-use crate::places::testing::{enter, press, steps};
+use crate::places::testing::{enter, press, scroll_to, steps};
 use crate::testing::TestApp;
 
 /// Where the held weight lies on the axes, and what is drawn there.
@@ -30,6 +30,7 @@ fn the_held_style_gets_a_name_a_width_class_and_another_place() {
     press(&mut t, "Style Medium");
     let before = steps(&t);
     enter(&mut t, "Name of the style", "Book");
+    scroll_to(&mut t, "Width class", "Styles");
     enter(&mut t, "Width class", "3");
     let style = t.app.session.font().unwrap().instances[0].clone();
     assert_eq!(style.name, "Book");
@@ -37,6 +38,7 @@ fn the_held_style_gets_a_name_a_width_class_and_another_place() {
     assert_eq!(steps(&t), before + 2);
     enter(&mut t, "Width class", "12");
     assert_eq!(steps(&t), before + 2, "there are nine");
+    scroll_to(&mut t, "Style Book", "Styles");
     press(&mut t, "Style Book");
     assert_eq!(held(&t).0, [500.0, 100.0]);
 }

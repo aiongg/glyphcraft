@@ -81,7 +81,7 @@ use super::shared::pan::{self, Move};
 use super::shared::rulers;
 use super::shared::scripts;
 use super::shared::store::View;
-use super::shared::weights::Weight;
+use super::shared::weights::{Beside, Weight};
 use super::shared::words::Words;
 use super::tokens::{Look, font, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press};
@@ -234,8 +234,8 @@ pub struct Canvas {
     from: Option<From>,
     /// `laid` need not be made again in the next pass.
     whole: bool,
-    /// The letter and the weight the window was told last, to notice when it changes them.
-    told: Option<(Arc<str>, usize)>,
+    /// The letter, the weight and the place of the row of weights the window was told last, to notice when it changes them.
+    told: Option<(Arc<str>, usize, Beside)>,
     /// The view from before the strip came.
     before: Option<Eye>,
     fresh: Option<Fresh>,
@@ -305,7 +305,7 @@ impl Canvas {
     }
 
     fn tell(&mut self, cx: &PlaceCx<'_>) {
-        self.told = Some((Arc::clone(&cx.focus.glyph), cx.focus.weight));
+        self.told = Some((Arc::clone(&cx.focus.glyph), cx.focus.weight, cx.view.doc.stands().clone()));
     }
 
     /// Holds the letter `name` where a text has it: in the text one works in, else in the first one from the top.
@@ -716,6 +716,12 @@ impl Canvas {
         done
     }
 
+    /// The weight of the held line, else of the text one works in.
+    fn weight_at(&self) -> Option<&At> {
+        let text = self.text()?;
+        Some(self.held.map_or(&text.at, |spot| text.at_of(text.row_of(spot.item))))
+    }
+
     /// The weight one holds was changed in the row: the text one works in goes there. A line with a weight of its own
     /// leaves its text alone: the line of that weight is held, or the line itself goes there.
     fn weigh(&mut self, weight: usize, cx: &PlaceCx<'_>) {
@@ -786,13 +792,16 @@ impl Canvas {
     /// window went to since the last one.
     fn follow(&mut self, types: bool, cx: &mut PlaceCx<'_>) -> Option<Arc<str>> {
         let row = cx.focus.weight;
-        if self.told.as_ref().is_some_and(|(_, weight)| *weight != row) {
+        // Where the row went to another width, the text goes along to the weight as heavy, and the window may hold another.
+        let doc = &cx.view.doc;
+        let left = |stood: &Beside| stood != doc.stands() && self.weight_at().and_then(|at| at.find(&doc.weights)) != Some(row);
+        if self.told.as_ref().is_some_and(|(_, weight, stood)| *weight != row || left(stood)) {
             self.weigh(row, cx);
         }
         self.lay(cx);
         self.insist(cx);
         let glyph = Arc::clone(&cx.focus.glyph);
-        let other = self.told.as_ref().is_none_or(|(told, _)| *told != glyph);
+        let other = self.told.as_ref().is_none_or(|(told, ..)| *told != glyph);
         // Lines that are still being shaped have other letters for a pass, and a change that is open must not end for them.
         if !other && self.whole && !cx.changing() {
             self.agree(types, cx);
@@ -1109,7 +1118,7 @@ impl Edit {
         if self.font == Some(doc.id) {
             return;
         }
-        let told = self.canvas.told.take().map(|(glyph, _)| glyph);
+        let told = self.canvas.told.take().map(|(glyph, ..)| glyph);
         if let Some(before) = self.font {
             let stack = &self.canvas.stack;
             let (texts, made, changed) = (stack.saved(), stack.made(), stack.noted().is_some());
