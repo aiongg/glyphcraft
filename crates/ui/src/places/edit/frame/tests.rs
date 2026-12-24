@@ -59,6 +59,8 @@ const DONE_BY: &[(PanelId, &str)] = &[
     (PanelId::ShapeOrder, "Layers: the shapes of the letter"),
     (PanelId::ReferenceFont, "Layers: what stands behind"),
     (PanelId::Measurements, "Styles: the page Heights"),
+    (PanelId::Transformations, "Transform: its three tabs"),
+    (PanelId::FitCurve, "Properties: Curvature; Transform: Harmonize Curves"),
 ];
 
 /// Whoever replaces a panel says where its work went, or shows it as it was under More.
@@ -427,21 +429,15 @@ fn the_controls_of_transform_answer_the_pointer() {
     let mut t = edit();
     t.frames.screen(vec2(1440.0, 2400.0));
     t.frames(4);
-    // A number field has no hint; a drag on it changes the number, which its cursor says.
-    scroll_to(&mut t, "Horizontal Scale", "Properties");
-    let field = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Horizontal Scale"}));
+    toggle(&mut t, "edit.transform");
+    let field = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Scale"}));
     let side = |i: usize| field["elements"][0]["rect"][i].as_f64().unwrap() as f32;
     let field = egui::pos2((side(0) + side(2)) / 2.0, (side(1) + side(3)) / 2.0);
     assert_eq!(hover(&mut t, field), egui::CursorIcon::ResizeHorizontal);
-    for name in ["Rotate Clockwise", "Slant Left", "Lock Scale Proportions", "Reference Point"] {
-        assert_eq!(hint_of(&mut t, name).as_deref(), Some(name));
+    for name in ["Rotate Clockwise", "Slant Left", "Keep proportions", "Reference point"] {
+        let at = rect(&mut t, name).center();
+        assert_eq!(hint(&mut t, at).as_deref(), Some(name));
     }
-    // A dot of the square; "Top left" begins with the same word.
-    let all = t.ok("ui.elements", json!({"limit": 2000}));
-    let dot = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Top").unwrap();
-    let side = |i: usize| dot["rect"][i].as_f64().unwrap() as f32;
-    let dot = egui::pos2((side(0) + side(2)) / 2.0, (side(1) + side(3)) / 2.0);
-    assert_eq!(hint(&mut t, dot).as_deref(), Some("Top"));
 }
 
 /// Properties opens for each kind of thing with every control at one place.
