@@ -135,7 +135,10 @@ fn differences(bytes: &[u8], limit: usize) -> (usize, Vec<String>) {
             checked += 1;
             let expected = gpos_value(&font, &lookups, GlyphId16::new(a), GlyphId16::new(b));
             let (n1, n2) = (&names[usize::from(a)], &names[usize::from(b)]);
-            let ours = index.lookup(direction, &master, n1, n2).unwrap().map_or(0.0, |p| p.value);
+            // A pair of a lookup both directions use is in the table of the direction it is written in.
+            let other = if direction == Direction::Rtl { Direction::Ltr } else { Direction::Rtl };
+            let find = |direction| index.lookup(direction, &master, n1, n2).unwrap().map(|p| p.value);
+            let ours = find(direction).or_else(|| find(other)).unwrap_or(0.0);
             if ours != f64::from(expected) && out.len() < limit {
                 out.push(format!("{} {n1} {n2}: GPOS {expected}, document {ours} (lookups {lookups:?})", direction.name()));
             }

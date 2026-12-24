@@ -12,7 +12,13 @@
 //! do not give is stored as a glyph pair. A glyph keeps the first class it is found in on each
 //! side; a later class with other members is spelled out as glyph pairs. Feature records that
 //! only right-to-left scripts use fill the right-to-left table, in logical order, as the GPOS
-//! stores it. The document has one value per pair and direction: when two feature records of one
+//! stores it. A lookup that records of both directions use (the kerning of punctuation, or one
+//! lookup for every script) is shared out: a pair goes to the direction its glyphs are written in,
+//! left to right when neither glyph has one, and to the other as well where that direction adds to
+//! it by a lookup of its own. At export a glyph with right-to-left kerning has its groups read for
+//! that direction, so a glyph both directions kern is in no group: its pairs are glyph pairs.
+//!
+//! The document has one value per pair and direction: when two feature records of one
 //! direction give a pair different values, or one language of a script kerns by other lookups than
 //! the script's default, the first record's value is taken and a warning says so, which keeps the
 //! `kern` feature as code ([`crate::fea`]).
@@ -29,13 +35,15 @@
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use glyphcraft_features::{is_right_to_left, is_right_to_left_script};
 use glyphcraft_model::{KernFirst, KernGroups, Kerning, MasterKerning};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, MAX_GROUP_NAME_LEN, Position, Side, check_group_name, facing};
+use skrifa::MetadataProvider;
 use skrifa::raw::tables::gpos::{Gpos, PairPos, PairPosFormat1, PairPosFormat2, PositionSubtables, ValueRecord};
 use skrifa::raw::tables::layout::DeviceOrVariationIndex;
 use skrifa::raw::tables::variations::{DeltaSetIndex, ItemVariationStore};
 use skrifa::raw::types::{F2Dot14, GlyphId16, Tag};
-use skrifa::raw::{FontRef, TableProvider};
+use skrifa::raw::{FontRef, ReadError, TableProvider};
 
 use crate::peaks::DeltaWork;
 
@@ -45,12 +53,6 @@ pub const MAX_KERN_PAIRS: usize = 2_000_000;
 pub const MAX_CLASS_RECORDS: usize = 1_000_000;
 /// Most units of work (records, glyphs, offsets looked at) spent on one font's kerning.
 pub(crate) const MAX_STEPS: usize = 16 * MAX_KERN_PAIRS;
-
-/// Scripts written right to left, by OpenType script tag.
-const RTL_SCRIPTS: [&[u8; 4]; 26] = [
-    b"arab", b"hebr", b"syrc", b"thaa", b"nko ", b"adlm", b"rohg", b"mand", b"samr", b"mend", b"yezi", b"ougr", b"sogd", b"sogo", b"chrs", b"elym",
-    b"hatr", b"nbat", b"palm", b"phnx", b"phli", b"phlp", b"prti", b"sarb", b"narb", b"avst",
-];
 
 /// The start of the warning that scripts or languages kern a pair differently.
 pub(crate) const DIFFERS: &str = "scripts or languages kern differently";
@@ -87,14 +89,29 @@ pub(crate) fn read_at(
     warnings: &mut Vec<String>,
 ) -> Recovered {
     let Some((records, cache, mut reader)) = collect(font, names.len(), coords, deltas, warnings) else { return Recovered::default() };
-    let mut groups = Groups::new(names);
-    let mut kerning = Kerning::default();
+    let sharing = Sharing::new(font, names, &records, &cache, &mut reader.budget);
+    let mut read: Vec<(Direction, Vec<u16>, Values)> = Vec::new();
     for direction in [Direction::Ltr, Direction::Rtl] {
-        let mine: Vec<&KernRecord> = records.iter().filter(|r| if direction == Direction::Rtl { r.rtl } else { r.ltr }).collect();
+        let mine: Vec<&KernRecord> = records.iter().filter(|r| r.kerns(direction)).collect();
         if mine.is_empty() {
             continue;
         }
-        let table = direction_table(direction, &mine, &cache, &mut groups, &mut reader.budget, &mut reader.conflicts, names);
+        let keeps = |li: u16, k: u32| sharing.keeps(direction, li, k);
+        let effective = effective_values(&mine, &cache, keeps, &mut reader.budget, &mut reader.conflicts);
+        read.push((direction, sharing.lookups(direction, &mine), effective));
+    }
+    let mut groups = Groups::new(names);
+    if let [(first, lookups1, values1), (second, lookups2, values2)] = read.as_slice() {
+        let ours = sharing.glyphs(*first, lookups1, values1, &cache, &mut reader.budget);
+        let theirs = sharing.glyphs(*second, lookups2, values2, &cache, &mut reader.budget);
+        groups.ungrouped = ours.intersection(&theirs).copied().collect();
+    }
+    let mut kerning = Kerning::default();
+    for (direction, lookups, effective) in read {
+        if direction == Direction::Rtl {
+            groups.keep_names_apart();
+        }
+        let table = direction_table(direction, &lookups, effective, &cache, &sharing, &mut groups, names);
         if !table.is_empty() {
             direction.table_mut(&mut kerning).0.push(MasterKerning { master: master.to_string(), firsts: table });
         }
@@ -180,7 +197,7 @@ pub fn legacy_pairs(font: &[u8], limit: usize) -> Result<LegacyPairs, String> {
     let mut out = LegacyPairs::default();
     let Some((records, cache, mut reader)) = collect(&font, glyph_count, &[], DeltaWork::default(), &mut out.warnings) else { return Ok(out) };
     let ltr: Vec<&KernRecord> = records.iter().filter(|r| r.ltr).collect();
-    let effective = effective_values(&ltr, &cache, &mut reader.budget, &mut reader.conflicts);
+    let effective = effective_values(&ltr, &cache, |_, _| true, &mut reader.budget, &mut reader.conflicts);
     reader.warn(&mut out.warnings);
     let encoded = encoded_glyphs(&font);
     let mut sorted: Vec<(u32, i32)> = effective.into_iter().map(|(k, (v, _))| (k, v)).filter(|&(_, v)| v != 0).collect();
@@ -245,6 +262,14 @@ struct KernRecord {
     lookups: Vec<u16>,
     ltr: bool,
     rtl: bool,
+    /// A left-to-right script uses it, not only `DFLT`.
+    ltr_script: bool,
+}
+
+impl KernRecord {
+    fn kerns(&self, direction: Direction) -> bool {
+        if direction == Direction::Rtl { self.rtl } else { self.ltr }
+    }
 }
 
 /// The `kern` feature records, in feature-list order, and whether a language of a script kerns by
@@ -282,7 +307,7 @@ fn kern_records(gpos: &Gpos, budget: &mut Budget) -> (Vec<KernRecord>, bool) {
                 return nothing();
             }
             let tag = rec.script_tag();
-            let rtl = RTL_SCRIPTS.iter().any(|t| Tag::new(t) == tag);
+            let rtl = is_right_to_left_script(tag.to_be_bytes());
             let dflt = tag == Tag::new(b"DFLT");
             let Ok(script) = rec.script(scripts.offset_data()) else { continue };
             let defaults = script.default_lang_sys().into_iter().flatten();
@@ -323,7 +348,7 @@ fn kern_records(gpos: &Gpos, budget: &mut Budget) -> (Vec<KernRecord>, bool) {
     for (fi, (_, lookups)) in kern {
         // A record no script uses is never applied.
         let Some(&(ltr, rtl, dflt)) = used.get(&fi) else { continue };
-        out.push(KernRecord { lookups, ltr: ltr || (dflt && !rtl), rtl });
+        out.push(KernRecord { lookups, ltr: ltr || (dflt && !rtl), rtl, ltr_script: ltr });
     }
     (out, by_language)
 }
@@ -334,6 +359,183 @@ pub(crate) fn has_feature(font: &FontRef) -> bool {
     font.gpos().is_ok_and(|gpos| !kern_records(&gpos, &mut Budget::new()).0.is_empty())
 }
 
+/// The lookups of the `kern` feature that right-to-left scripts use and no left-to-right script
+/// does; the default script may.
+pub(crate) fn right_to_left_lookups(font: &FontRef) -> HashSet<u16> {
+    let Ok(gpos) = font.gpos() else { return HashSet::new() };
+    let (records, _) = kern_records(&gpos, &mut Budget::new());
+    let used = |by: fn(&KernRecord) -> bool| records.iter().filter(move |r| by(r)).flat_map(|r| r.lookups.iter().copied()).collect::<HashSet<u16>>();
+    used(|r| r.rtl).difference(&used(|r| r.ltr_script)).copied().collect()
+}
+
+/// Whether a pair value moves the glyph by as much as its advance changes, as the kerning of a
+/// right-to-left pair does, at every location of a variable font.
+pub(crate) fn moves_with_its_advance(v: &ValueRecord) -> bool {
+    type Device<'a> = Option<Result<DeviceOrVariationIndex<'a>, ReadError>>;
+    // `None` for a device that is no variation index.
+    let index = |device: Device| match device {
+        None => Some(None),
+        Some(Ok(DeviceOrVariationIndex::VariationIndex(i))) => Some(Some((i.delta_set_outer_index(), i.delta_set_inner_index()))),
+        Some(_) => None,
+    };
+    let (placement, advance) = (index(v.x_placement_device()), index(v.x_advance_device()));
+    v.x_placement().unwrap_or(0) == v.x_advance().unwrap_or(0) && placement.is_some() && placement == advance
+}
+
+/// How the lookups of a font are shared out between the two directions.
+#[derive(Default)]
+struct Sharing {
+    /// Lookups that records of both directions use, whose pairs are told apart by their glyphs.
+    both: HashSet<u16>,
+    /// Right-to-left kerning that `DFLT` uses as well, for a font without left-to-right kerning.
+    rtl_only: HashSet<u16>,
+    /// The pairs of the lookups only one direction uses, by [`key`], when some lookup is in `both`.
+    own_ltr: HashSet<u32>,
+    own_rtl: HashSet<u32>,
+    /// By glyph id: whether the glyph is of a script written right to left.
+    rtl_glyphs: Vec<bool>,
+}
+
+/// The part of a class subtable one direction reads.
+struct ClassPart {
+    rtl: bool,
+    /// By class: whether a member is written right to left.
+    rtl_firsts: Vec<bool>,
+    rtl_seconds: Vec<bool>,
+}
+
+impl ClassPart {
+    /// Whether the direction reads the pair of these classes.
+    fn has(&self, first: u16, second: u16) -> bool {
+        let rtl = |classes: &[bool], class: u16| classes.get(usize::from(class)) == Some(&true);
+        (rtl(&self.rtl_firsts, first) || rtl(&self.rtl_seconds, second)) == self.rtl
+    }
+}
+
+impl Sharing {
+    fn new(font: &FontRef, names: &[String], records: &[KernRecord], cache: &HashMap<u16, LookupPairs>, budget: &mut Budget) -> Sharing {
+        let used =
+            |by: fn(&KernRecord) -> bool| records.iter().filter(move |r| by(r)).flat_map(|r| r.lookups.iter().copied()).collect::<HashSet<u16>>();
+        let (ltr, rtl, ltr_script) = (used(|r| r.ltr), used(|r| r.rtl), used(|r| r.ltr_script));
+        let (rtl_only, both): (HashSet<u16>, HashSet<u16>) =
+            ltr.intersection(&rtl).copied().partition(|li| !ltr_script.contains(li) && cache.get(li).is_some_and(|p| p.moves));
+        if both.is_empty() {
+            return Sharing { rtl_only, ..Sharing::default() };
+        }
+        let mut own = |lookups: &HashSet<u16>| -> HashSet<u32> {
+            let mut pairs = HashSet::new();
+            for li in lookups.iter().filter(|li| !both.contains(*li)) {
+                let Some(found) = cache.get(li) else { continue };
+                if !budget.step(found.values.len()) {
+                    break;
+                }
+                pairs.extend(found.values.keys().copied());
+            }
+            pairs
+        };
+        let own_ltr = own(&ltr.difference(&rtl_only).copied().collect());
+        let own_rtl = own(&rtl);
+        Sharing { both, rtl_only, own_ltr, own_rtl, rtl_glyphs: right_to_left_glyphs(font, names) }
+    }
+
+    fn is_rtl(&self, glyph: u16) -> bool {
+        self.rtl_glyphs.get(usize::from(glyph)) == Some(&true)
+    }
+
+    /// The lookups of `records` that kern `direction`, each once, in the order they apply.
+    fn lookups(&self, direction: Direction, records: &[&KernRecord]) -> Vec<u16> {
+        let mut seen = HashSet::new();
+        let all = records.iter().flat_map(|r| r.lookups.iter().copied());
+        all.filter(|li| direction == Direction::Rtl || !self.rtl_only.contains(li)).filter(|li| seen.insert(*li)).collect()
+    }
+
+    /// Whether the value lookup `li` gives the pair `k` counts in `direction`.
+    fn keeps(&self, direction: Direction, li: u16, k: u32) -> bool {
+        let rtl = direction == Direction::Rtl;
+        if !self.both.contains(&li) {
+            return rtl || !self.rtl_only.contains(&li);
+        }
+        let (first, second) = split(k);
+        let own = if rtl { &self.own_rtl } else { &self.own_ltr };
+        (self.is_rtl(first) || self.is_rtl(second)) == rtl || own.contains(&k)
+    }
+
+    /// The part of `sub`, a class subtable of lookup `li`, that `direction` reads; `None` for all
+    /// of it.
+    fn part(&self, direction: Direction, li: u16, sub: &ClassSub) -> Option<ClassPart> {
+        if !self.both.contains(&li) {
+            return None;
+        }
+        let rtl = |classes: &[Vec<u16>]| classes.iter().map(|members| members.iter().any(|&g| self.is_rtl(g))).collect();
+        Some(ClassPart { rtl: direction == Direction::Rtl, rtl_firsts: rtl(&sub.firsts), rtl_seconds: rtl(&sub.seconds) })
+    }
+
+    /// The first and second classes of `sub` that kern in `direction`, empty ones for the others.
+    fn classes<'s>(&self, direction: Direction, li: u16, sub: &'s ClassSub) -> [Vec<&'s [u16]>; 2] {
+        let Some(part) = self.part(direction, li, sub) else {
+            return [&sub.firsts, &sub.seconds].map(|classes| classes.iter().map(Vec::as_slice).collect());
+        };
+        let (mut firsts, mut seconds) = (HashSet::new(), HashSet::new());
+        for &(c1, c2) in sub.kerned.iter().filter(|(c1, c2)| part.has(*c1, *c2)) {
+            firsts.insert(usize::from(c1));
+            seconds.insert(usize::from(c2));
+        }
+        let kept = |classes: &'s [Vec<u16>], kept: HashSet<usize>| -> Vec<&'s [u16]> {
+            classes.iter().enumerate().map(|(i, members)| if kept.contains(&i) { members.as_slice() } else { &[] }).collect()
+        };
+        [kept(&sub.firsts, firsts), kept(&sub.seconds, seconds)]
+    }
+
+    /// Every glyph `direction` kerns by itself or by a class. The answer is the same at every
+    /// location of a variable font.
+    fn glyphs(
+        &self,
+        direction: Direction,
+        lookups: &[u16],
+        effective: &Values,
+        cache: &HashMap<u16, LookupPairs>,
+        budget: &mut Budget,
+    ) -> HashSet<u16> {
+        let mut out = HashSet::new();
+        if !budget.step(effective.len()) {
+            return out;
+        }
+        for &k in effective.keys() {
+            let (first, second) = split(k);
+            out.extend([first, second]);
+        }
+        for li in lookups {
+            for sub in cache.get(li).map(|pairs| pairs.classes.as_slice()).unwrap_or_default() {
+                for members in self.classes(direction, *li, sub).into_iter().flatten() {
+                    if !budget.step(members.len()) {
+                        return out;
+                    }
+                    out.extend(members);
+                }
+            }
+        }
+        out
+    }
+}
+
+/// By glyph id, whether a character of the glyph is written right to left, or one of the glyph
+/// its name is a form of (`reh-ar.fina`).
+fn right_to_left_glyphs(font: &FontRef, names: &[String]) -> Vec<bool> {
+    let mut out = vec![false; names.len()];
+    for (cp, gid) in font.charmap().mappings() {
+        if is_right_to_left(cp)
+            && let Some(slot) = usize::try_from(gid.to_u32()).ok().and_then(|g| out.get_mut(g))
+        {
+            *slot = true;
+        }
+    }
+    let encoded: HashSet<&str> = names.iter().zip(&out).filter(|(_, rtl)| **rtl).map(|(name, _)| name.as_str()).collect();
+    for (name, slot) in names.iter().zip(out.iter_mut()) {
+        *slot = *slot || name.split_once('.').is_some_and(|(base, _)| encoded.contains(base));
+    }
+    out
+}
+
 /// What one lookup gives.
 #[derive(Default)]
 struct LookupPairs {
@@ -341,6 +543,8 @@ struct LookupPairs {
     values: HashMap<u32, i32>,
     /// Its class subtables, in order.
     classes: Vec<ClassSub>,
+    /// A value moves the glyph with its advance: right-to-left kerning.
+    moves: bool,
 }
 
 /// A class subtable as the lookup applies it.
@@ -352,6 +556,9 @@ struct ClassSub {
     seconds: Vec<Vec<u16>>,
     /// The non-zero values of class pairs with a second class other than 0.
     values: Vec<(u16, u16, i32)>,
+    /// The class pairs of `values`, and those whose value is 0 here and may not be elsewhere in a
+    /// variable font.
+    kerned: Vec<(u16, u16)>,
 }
 
 fn key(first: u16, second: u16) -> u32 {
@@ -360,6 +567,11 @@ fn key(first: u16, second: u16) -> u32 {
 
 fn split(key: u32) -> (u16, u16) {
     ((key >> 16) as u16, (key & 0xFFFF) as u16)
+}
+
+/// Whether the value is right-to-left kerning: it moves the glyph, by as much as its advance.
+fn moves(v: &ValueRecord) -> bool {
+    (v.x_placement().unwrap_or(0) != 0 || v.x_placement_device().is_some()) && moves_with_its_advance(v)
 }
 
 /// The first glyph's advance adjustment of a pair value, the variation delta included when the
@@ -540,6 +752,7 @@ impl<'a> Reader<'a> {
                         return;
                     }
                     slot.insert(advance(record.value_record1(), &mut self.varied));
+                    out.moves |= moves(record.value_record1());
                 }
             }
         }
@@ -606,7 +819,7 @@ impl<'a> Reader<'a> {
 
         let records = t.class_value_records();
         let mut unlisted: Option<Vec<u16>> = None;
-        let mut values = Vec::new();
+        let (mut values, mut kerned) = (Vec::new(), Vec::new());
         for (c1, members1) in firsts.iter().enumerate() {
             if members1.is_empty() {
                 continue;
@@ -616,7 +829,12 @@ impl<'a> Reader<'a> {
                 if !self.budget.step(1) {
                     return;
                 }
-                let value = records.get(c1, c2).map_or(0, |[v, _]| advance(&v, &mut self.varied));
+                let Some([record, _]) = records.get(c1, c2) else { continue };
+                let value = advance(&record, &mut self.varied);
+                out.moves |= moves(&record);
+                if c2 != 0 && (value != 0 || record.x_advance_device().is_some()) {
+                    kerned.push((c1, c2));
+                }
                 if value == 0 {
                     continue;
                 }
@@ -650,7 +868,7 @@ impl<'a> Reader<'a> {
                 }
             }
         }
-        out.classes.push(ClassSub { firsts, seconds, values });
+        out.classes.push(ClassSub { firsts, seconds, values, kerned });
     }
 }
 
@@ -669,12 +887,21 @@ struct Groups<'a> {
     glyph_names: &'a [String],
     left: SideGroups,
     right: SideGroups,
+    /// Glyphs that get no group, by glyph id.
+    ungrouped: HashSet<u16>,
 }
 
 impl<'a> Groups<'a> {
     fn new(glyph_names: &'a [String]) -> Groups<'a> {
         let side = || SideGroups { of: vec![None; glyph_names.len()], ..Default::default() };
-        Groups { glyph_names, left: side(), right: side() }
+        Groups { glyph_names, left: side(), right: side(), ungrouped: HashSet::new() }
+    }
+
+    /// No group made from now on has the name of one made before, on either side.
+    fn keep_names_apart(&mut self) {
+        let used: HashSet<String> = self.left.used.union(&self.right.used).cloned().collect();
+        self.left.used.clone_from(&used);
+        self.right.used = used;
     }
 
     fn side(&mut self, side: GroupSide) -> Option<&mut SideGroups> {
@@ -705,9 +932,11 @@ impl<'a> Groups<'a> {
 
     /// The group that stands for a class with these members (in glyph order) on `side`: a new
     /// group of the members that have none on that side yet, else the group that has exactly
-    /// these members, else none (the class's pairs are then stored glyph by glyph).
+    /// these members, else none (the class's pairs are then stored glyph by glyph). Glyphs that
+    /// get no group are left out.
     fn represent(&mut self, side: GroupSide, members: &[u16]) -> Option<u32> {
         let names = self.glyph_names;
+        let members: Vec<u16> = members.iter().copied().filter(|g| !self.ungrouped.contains(g)).collect();
         let groups = self.side(side)?;
         let unassigned: Vec<u16> = members.iter().copied().filter(|&g| groups.of.get(usize::from(g)) == Some(&None)).collect();
         if let Some(&first) = unassigned.first() {
@@ -767,16 +996,20 @@ fn unique(groups: &mut SideGroups, base: String) -> String {
     }
 }
 
-/// The value of every covered pair, by [`key`]: the first record that covers it, its lookups
-/// added up, with that record's index. `conflicts` counts the pairs a later record gives another
-/// value.
+/// The value of every covered pair, by [`key`], with the index of the record it is from.
+type Values = HashMap<u32, (i32, usize)>;
+
+/// The value of every covered pair: the first record that covers it, its lookups added up.
+/// `keeps` says whether the value a lookup gives a pair counts. `conflicts` counts the pairs a
+/// later record gives another value.
 fn effective_values(
     records: &[&KernRecord],
     cache: &HashMap<u16, LookupPairs>,
+    keeps: impl Fn(u16, u32) -> bool,
     budget: &mut Budget,
     conflicts: &mut usize,
-) -> HashMap<u32, (i32, usize)> {
-    let mut effective: HashMap<u32, (i32, usize)> = HashMap::new();
+) -> Values {
+    let mut effective: Values = HashMap::new();
     let mut differing: HashSet<u32> = HashSet::new();
     for (ri, rec) in records.iter().enumerate() {
         // The record's own values of pairs an earlier record has.
@@ -786,7 +1019,7 @@ fn effective_values(
             if !budget.step(pairs.values.len()) {
                 break;
             }
-            for (&k, &v) in &pairs.values {
+            for (&k, &v) in pairs.values.iter().filter(|(k, _)| keeps(*li, **k)) {
                 match effective.entry(k) {
                     Entry::Occupied(mut slot) if slot.get().1 == ri => slot.get_mut().0 = slot.get().0.saturating_add(v),
                     Entry::Occupied(_) => {
@@ -805,40 +1038,35 @@ fn effective_values(
     effective
 }
 
-/// One direction's kerning: group pairs for the class pairs, then a glyph pair for every covered
-/// pair whose value the group pairs do not give.
+/// One direction's kerning, from its `lookups` and the value of every pair they cover: group pairs
+/// for the class pairs, then a glyph pair for every covered pair whose value the group pairs do not
+/// give.
 fn direction_table(
     direction: Direction,
-    records: &[&KernRecord],
+    lookups: &[u16],
+    effective: Values,
     cache: &HashMap<u16, LookupPairs>,
+    sharing: &Sharing,
     groups: &mut Groups,
-    budget: &mut Budget,
-    conflicts: &mut usize,
     names: &[String],
 ) -> Vec<KernFirst> {
     let (side1, side2) = (facing(direction, Position::First), facing(direction, Position::Second));
 
-    let effective = effective_values(records, cache, budget, conflicts);
-
     // Group pairs, the first for each pair of groups.
     let mut group_pairs: HashMap<(u32, u32), i32> = HashMap::new();
     let mut order: Vec<(u32, u32, i32)> = Vec::new();
-    let mut seen = HashSet::new();
-    for rec in records {
-        for li in &rec.lookups {
-            if !seen.insert(*li) {
-                continue;
-            }
-            let Some(pairs) = cache.get(li) else { continue };
-            for sub in &pairs.classes {
-                let reps1: Vec<Option<u32>> = sub.firsts.iter().map(|m| groups.represent(side1, m)).collect();
-                let reps2: Vec<Option<u32>> = sub.seconds.iter().map(|m| groups.represent(side2, m)).collect();
-                for &(c1, c2, value) in &sub.values {
-                    let (Some(Some(a)), Some(Some(b))) = (reps1.get(usize::from(c1)), reps2.get(usize::from(c2))) else { continue };
-                    if let Entry::Vacant(slot) = group_pairs.entry((*a, *b)) {
-                        slot.insert(value);
-                        order.push((*a, *b, value));
-                    }
+    for li in lookups {
+        let Some(pairs) = cache.get(li) else { continue };
+        for sub in &pairs.classes {
+            let part = sharing.part(direction, *li, sub);
+            let [firsts, seconds] = sharing.classes(direction, *li, sub);
+            let reps1: Vec<Option<u32>> = firsts.iter().map(|m| groups.represent(side1, m)).collect();
+            let reps2: Vec<Option<u32>> = seconds.iter().map(|m| groups.represent(side2, m)).collect();
+            for &(c1, c2, value) in sub.values.iter().filter(|(c1, c2, _)| part.as_ref().is_none_or(|p| p.has(*c1, *c2))) {
+                let (Some(Some(a)), Some(Some(b))) = (reps1.get(usize::from(c1)), reps2.get(usize::from(c2))) else { continue };
+                if let Entry::Vacant(slot) = group_pairs.entry((*a, *b)) {
+                    slot.insert(value);
+                    order.push((*a, *b, value));
                 }
             }
         }

@@ -94,6 +94,7 @@ pub use assemble::{Assembly, assemble};
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::KernIndex;
 pub use kern::KernScripts;
+pub use properties::{is_right_to_left, is_right_to_left_script};
 use resolve::KernPair;
 pub use source_map::{EntryDiagnostic, EntryKind, EntryRange, EntryRef, OffsetMap, SourceMap};
 pub use target::{AnchorMap, AnchorSource, GlyphMetric, MasterValues, Target, TargetValues};

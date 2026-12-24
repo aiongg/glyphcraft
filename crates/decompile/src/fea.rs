@@ -29,9 +29,10 @@
 //! the `kern` feature's pair lookups are left out, and when the feature holds other lookups
 //! (contextual kerning), or later lookups follow it, a `kern` entry keeps them with an
 //! `# Automatic Code` line where the pair lookups were, so the kerning generated at export lands
-//! there. When the kerning cannot give every pair lookup back (values other than the first
-//! glyph's advance, device tables, other lookup flags, kerning read only in part, a script or
-//! language that kerns differently from the others), the document's
+//! there. The kerning gives back values of the first glyph's advance only, and in a lookup only
+//! right-to-left scripts use, values that move the glyph by as much as its advance changes. When it
+//! cannot give every pair lookup back (other values, device tables, other lookup flags, kerning
+//! read only in part, a script or language that kerns differently from the others), the document's
 //! kerning is cleared and the `kern` feature stays code, so export does not kern twice.
 //!
 //! `GSUB` feature variations that open turns into alternate layers ([`crate::feature_variations`])
@@ -141,7 +142,8 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Altern
     // Without feature code, the anchors are all the mark attachment the document keeps.
     let layer_ids: HashSet<u16> = layers.keys().copied().collect();
     let mut leaving = Leaving { alternates, layers: layer_ids.clone(), work: Work::default() };
-    let mut rebuilt = match rebuild(font, &names, &masters, kerning_read, false, &candidates, &mut leaving) {
+    let mut kerning = GivenBack::new(font, kerning_read);
+    let mut rebuilt = match rebuild(font, &names, &masters, &mut kerning, false, &candidates, &mut leaving) {
         Ok(r) => r,
         Err(e) => {
             crate::anchors::apply(&found, &candidates, d);
@@ -153,7 +155,7 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Altern
     // would kern every pair a second time.
     if rebuilt.kerning_as_code && rebuilt.turned_off() && !d.font.kerning.is_empty() {
         leaving.work = Work::default();
-        rebuilt = match rebuild(font, &names, &masters, kerning_read, true, &candidates, &mut leaving) {
+        rebuilt = match rebuild(font, &names, &masters, &mut kerning, true, &candidates, &mut leaving) {
             Ok(r) => r,
             Err(e) => {
                 crate::anchors::apply(&found, &candidates, d);
@@ -409,15 +411,47 @@ struct Leaving<'a> {
     work: Work,
 }
 
-/// Lays out the entries. `kerning_read`: the document's kerning was read in full from the
-/// `kern` feature's pair lookups. `kerning_stays`: the kerning stays whatever those lookups hold,
+/// Which pair lookups the document's kerning gives back, worked out once for all the rounds of
+/// [`rebuild`].
+#[derive(Default)]
+struct GivenBack {
+    /// The document's kerning was read in full from the `kern` feature's pair lookups.
+    read: bool,
+    /// The lookups only right-to-left scripts use.
+    rtl: HashSet<u16>,
+    known: HashMap<u16, bool>,
+    /// The work left for finding out.
+    work: usize,
+}
+
+impl GivenBack {
+    fn new(font: &FontRef, read: bool) -> Self {
+        let rtl = if read { crate::gpos_kern::right_to_left_lookups(font) } else { HashSet::new() };
+        GivenBack { read, rtl, known: HashMap::new(), work: crate::gpos_kern::MAX_STEPS }
+    }
+
+    fn has(&mut self, font: &FontRef, lookup: u16, variable: bool) -> bool {
+        if !self.read {
+            return false;
+        }
+        if let Some(known) = self.known.get(&lookup) {
+            return *known;
+        }
+        let given = write::plain_pair(font, lookup, variable, MAX_CLASS_RECORDS, self.rtl.contains(&lookup), &mut self.work);
+        self.known.insert(lookup, given);
+        given
+    }
+}
+
+/// Lays out the entries. `kerning`: which pair lookups the document's kerning gives back.
+/// `kerning_stays`: the kerning stays whatever those lookups hold,
 /// so they are left out of the code even when the kerning gives them back only in part.
 /// `anchored`: the GPOS lookups anchors can give back; those only mark features use are left out.
 fn rebuild(
     font: &FontRef,
     names: &[String],
     masters: &[Vec<(String, f64)>],
-    kerning_read: bool,
+    kerning: &mut GivenBack,
     kerning_stays: bool,
     anchored: &HashSet<u16>,
     leaving: &mut Leaving,
@@ -427,7 +461,7 @@ fn rebuild(
     // a dropped record brings in code that names more layer glyphs, so two rounds more than twice
     // the records reach a plan that holds. All rounds share one budget of work.
     for round in 0..leaving.alternates.len().saturating_mul(2).saturating_add(2).min(MAX_ROUNDS) {
-        match rebuild_once(font, names, masters, kerning_read, kerning_stays, anchored, leaving) {
+        match rebuild_once(font, names, masters, kerning, kerning_stays, anchored, leaving) {
             Ok(Ok(r)) => return Ok(r),
             Ok(Err(named)) => {
                 leaving.alternates.keep(&named);
@@ -444,7 +478,7 @@ fn rebuild(
     leaving.alternates.clear();
     leaving.layers.clear();
     leaving.work = Work::default();
-    rebuild_once(font, names, masters, kerning_read, kerning_stays, anchored, leaving)?
+    rebuild_once(font, names, masters, kerning, kerning_stays, anchored, leaving)?
         .map_err(|_| FeaError::Invalid("the feature variations could not be left out of the feature code".into()))
 }
 
@@ -454,7 +488,7 @@ fn rebuild_once(
     font: &FontRef,
     names: &[String],
     masters: &[Vec<(String, f64)>],
-    kerning_read: bool,
+    kerning: &mut GivenBack,
     kerning_stays: bool,
     anchored: &HashSet<u16>,
     leaving: &mut Leaving,
@@ -474,8 +508,7 @@ fn rebuild_once(
         .get(&KERN)
         .map(|s| s.values().flat_map(|(_, ids)| ids.iter().copied()).filter(|id| id.0 == GPOS && kinds.get(id) == Some(&2)).collect())
         .unwrap_or_default();
-    let replace = !kern_pairs.is_empty()
-        && (kerning_stays || kerning_read && kern_pairs.iter().all(|id| write::plain_pair(font, id.1, variable, MAX_CLASS_RECORDS)));
+    let replace = !kern_pairs.is_empty() && (kerning_stays || kern_pairs.iter().all(|id| kerning.has(font, id.1, variable)));
     let kerning_as_code = !replace && !kern_pairs.is_empty();
     let dropped: HashSet<Id> = if replace { kern_pairs.iter().copied().collect() } else { HashSet::new() };
 
