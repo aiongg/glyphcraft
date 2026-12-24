@@ -799,8 +799,12 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     }
     places.ink.begin();
     edit_frame::begin(&mut places, app);
+    let searching = places.search.open;
     app.places = Some(places);
     panels::begin(app);
+    if searching {
+        crate::dialogs::windows::note_search(ui.ctx());
+    }
     AppShell::new(WindowKey::main())
         .title_bar(
             |_: &GlyphCraftApp| None,
@@ -954,8 +958,10 @@ const EDITING: [Key; 11] = [
 /// The keys that nothing took: the place's first, then the window's.
 fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let ctx = ui.ctx().clone();
-    // What came in the windows of floating panels and nothing there took is for the window too.
-    let floating = std::mem::take(&mut places.dock.keys);
+    // What came in the windows of floating panels and nothing there took is for the window too, and the key of the search
+    // from every window one works beside.
+    let mut floating = std::mem::take(&mut places.dock.keys);
+    floating.extend(crate::dialogs::windows::passed_on(&ctx));
     if places.search.open || crate::dialogs::windows::modal_open(&ctx) {
         return;
     }
@@ -1025,7 +1031,7 @@ fn one(text: &str) -> Option<char> {
 
 fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press: Press) {
     let bare = press.mods == Modifiers::NONE;
-    if press.mods.command && press.key == Key::K && !press.mods.shift && !press.mods.alt {
+    if search::is_key(press.key, press.mods) {
         places.menus_open(app);
         places.font_menu = false;
         places.search.begin();

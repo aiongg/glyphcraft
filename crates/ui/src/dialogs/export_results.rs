@@ -89,12 +89,15 @@ impl StackDialog for ExportResultsDialog {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
+        if windows::waits(ui) {
+            return None;
+        }
         let words = Env::of(ui).words::<ExportResultsWords>();
         let ExportResultsDialog { results, selected, outbox, open, .. } = self;
         let dialog = Dialog::new(words.title.clone()).opened(Bind::bound(open)).modeless().resizable(true);
         let shown = windows::tool(ui, "exportResults", dialog).show(ui, |ui, cx| {
             view(ui, results, selected, outbox);
-            windows::close_on_escape(ui, cx);
+            windows::own_keys(ui, cx);
         });
         shown.output.closed.map(|_| DialogResult::Ok(()))
     }
