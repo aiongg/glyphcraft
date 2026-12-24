@@ -2,7 +2,7 @@
 //! the rows named in `compose.rs` and `default_anchors.rs`.
 
 use glyphcraft_glyphdata::{GlyphData, Record};
-use glyphcraft_model::{Anchor, Component, Font, Node, NodeKind, Path, Shape, metric};
+use glyphcraft_model::{Anchor, Component, Font, Node, NodeKind, Path, Shape, Transform, metric};
 
 use crate::ComponentsError;
 use crate::compose::{components_for, composite_glyph};
@@ -322,6 +322,51 @@ fn letters_get_top_and_bottom_on_the_metric_lines() {
     );
     assert_eq!(anchor_map(&font, "A"), expect(&[("top", 300.0, 700.0), ("bottom", 300.0, 0.0), ("ogonek", 600.0, 0.0)]));
     assert_eq!(anchor_map(&font, "n"), expect(&[("top", 250.0, 500.0), ("bottom", 250.0, 0.0)]));
+}
+
+/// A mark made of a part has the part's places where the part is moved, scaled, slanted or mirrored to the other side. A
+/// part that is turned, or mirrored so that its places change their names, gives none: the drawing as it stands does. The
+/// same with a glyph in between, unless that has places of its own.
+#[test]
+fn a_mark_made_of_a_turned_part_gets_its_places_from_the_drawing() {
+    // About the middle of the macron, (200, 580).
+    let turn = |degrees: f64| {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        [cos, sin, -sin, cos, 200.0 - cos * 200.0 + sin * 580.0, 580.0 - sin * 200.0 - cos * 580.0]
+    };
+    let drawing = |top: f64| expect(&[("_top", 200.0, 500.0), ("top", 200.0, top)]);
+    let part = |x: f64, by: f64| expect(&[("_top", x, 510.0 + by), ("top", x, 590.0 + by)]);
+    for (matrix, there) in [
+        ([1.0, 0.0, 0.0, 1.0, 0.0, 0.0], part(210.0, 0.0)),
+        ([1.0, 0.0, 0.0, 1.0, 30.0, 200.0], part(240.0, 200.0)),
+        ([0.65, 0.0, 0.0, 1.0, 0.0, 0.0], part(136.5, 0.0)),
+        ([-1.0, 0.0, 0.0, 1.0, 400.0, 0.0], part(190.0, 0.0)),
+        ([1.0, 0.0, 0.2, 1.0, 0.0, 0.0], expect(&[("_top", 312.0, 510.0), ("top", 328.0, 590.0)])),
+        ([1.0, 0.0, 0.0, -1.0, 0.0, 1160.0], drawing(600.0)),
+        (turn(180.0), drawing(600.0)),
+        (turn(90.0), drawing(680.0)),
+        (turn(-90.0), drawing(680.0)),
+        (turn(45.0), drawing(664.85)),
+    ] {
+        let mut font = font_with(&[]);
+        draw(&mut font, "macroncomb", 0.0, Some((100.0, 560.0, 300.0, 600.0)), &[("_top", 210.0, 510.0), ("top", 210.0, 590.0)]);
+        draw(&mut font, "between", 0.0, None, &[]);
+        draw(&mut font, "verticallineabovecomb", 0.0, None, &[]);
+        let put = |font: &mut Font, glyph: &str, part: &str, matrix: [f64; 6]| {
+            let mut c = Component::new(part, 0.0, 0.0);
+            c.transform = Transform::Matrix(matrix);
+            font.glyph_mut(glyph).unwrap().layer_mut(MASTER).unwrap().shapes = vec![Shape::Component(c)];
+        };
+        put(&mut font, "verticallineabovecomb", "macroncomb", matrix);
+        assert_eq!(anchor_map(&font, "verticallineabovecomb"), there, "{matrix:?}");
+
+        put(&mut font, "between", "macroncomb", matrix);
+        put(&mut font, "verticallineabovecomb", "between", [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+        assert_eq!(anchor_map(&font, "verticallineabovecomb"), there, "between, {matrix:?}");
+        font.glyph_mut("between").unwrap().layer_mut(MASTER).unwrap().anchors =
+            vec![Anchor::new("_top", 205.0, 505.0), Anchor::new("top", 205.0, 690.0)];
+        assert_eq!(anchor_map(&font, "verticallineabovecomb"), expect(&[("_top", 205.0, 505.0), ("top", 205.0, 690.0)]), "its own, {matrix:?}");
+    }
 }
 
 #[test]

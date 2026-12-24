@@ -31,7 +31,7 @@ use glyphcraft_model::{Alignment, Anchor, Component, Font, Glyph, Layer, Shape};
 use crate::compose::is_mark;
 use crate::default_anchors::{PLACED, default_anchor_names, default_anchors, usual_place};
 use crate::metrics::changed_glyphs;
-use crate::propagate::effective_anchors_with;
+use crate::propagate::{effective_anchors_with, upright_anchors};
 use crate::{AnchorCache, ComponentIndex, ComponentsError, MAX_LAYER_COMPONENTS, align};
 
 /// How many letters built with a mark are asked where it sits.
@@ -56,9 +56,10 @@ fn target(name: &str) -> Option<&str> {
     name.strip_prefix('_').filter(|n| !n.is_empty())
 }
 
-/// The names of the anchors of `glyph` in `master`, those of its parts among them.
+/// The names of the anchors of `glyph` in `master`, those of its parts among them but not the ones a turned part has at its
+/// side.
 fn names(font: &Font, data: &GlyphData, glyph: &str, master: &str) -> Vec<String> {
-    effective_anchors_with(font, Some(data), glyph, master).map(|all| all.into_iter().map(|a| a.name).collect()).unwrap_or_default()
+    upright_anchors(font, Some(data), glyph, master).map(|all| all.into_iter().map(|a| a.name).collect()).unwrap_or_default()
 }
 
 /// The anchor a mark should attach by, one of `usual`, when those it has from its parts, `names`, are all of another kind
@@ -137,7 +138,7 @@ pub fn ready_parts(font: &mut Font, data: &GlyphData, name: &str, parts: &[Strin
             given.push(part.to_string());
         }
     }
-    if given.is_empty() || moves_placed_parts(font, &next, &given, name) {
+    if given.is_empty() || moves_placed_parts(font, data, &next, &given, name) {
         return Ok(Vec::new());
     }
     *font = next;
@@ -372,7 +373,7 @@ enum Plan {
 /// Whether the anchors of `base` and `mark` put the mark where `said` has it. Also when they do not meet on the base itself.
 fn agrees(font: &Font, data: &GlyphData, base: &str, mark: &str, said: &Said) -> bool {
     said.iter().all(|(master, at)| {
-        let of = |glyph: &str| effective_anchors_with(font, Some(data), glyph, master).unwrap_or_default();
+        let of = |glyph: &str| upright_anchors(font, Some(data), glyph, master).unwrap_or_default();
         let (on, own) = (of(base), of(mark));
         let held = own.iter().find_map(|a| on.iter().find(|o| target(&a.name) == Some(o.name.as_str())).map(|o| (o.x - a.x, o.y - a.y)));
         held.is_none_or(|(x, y)| (x - at.x).abs() <= AGREES && (y - at.y).abs() <= AGREES)
@@ -457,7 +458,7 @@ pub(crate) fn as_in_other_letters(
         // The parts since the last base, it among them, and where they stand.
         let mut below: Vec<(&str, Point)> = Vec::new();
         for ((part, mark), plan) in parts.iter().zip(marks).zip(&plans) {
-            let has = effective_anchors_with(font, Some(data), part, &master.id).unwrap_or_default();
+            let has = upright_anchors(font, Some(data), part, &master.id).unwrap_or_default();
             let mut anchors: Vec<(String, Point)> = has.into_iter().map(|a| (a.name, Point::new(a.x, a.y))).collect();
             if !matches!(plan, Plan::Anchors) {
                 // What the next mark of its side stands on.
@@ -515,7 +516,7 @@ fn usual_spot(font: &Font, data: &GlyphData, below: &[(&str, Point)], side: &str
     let last = marks.iter().rfind(|(mark, _)| side_of(font, data, mark).as_deref() == Some(side));
     let (on, at) = last.unwrap_or(letter);
     let own = last.and_then(|(mark, _)| {
-        let all = effective_anchors_with(font, Some(data), mark, master).ok()?;
+        let all = upright_anchors(font, Some(data), mark, master).ok()?;
         all.iter().find(|a| a.name == side).map(|a| (a.x, a.y))
     });
     let (x, y) = own.or_else(|| usual_place(font, data, on, master, side))?;
@@ -523,8 +524,16 @@ fn usual_spot(font: &Font, data: &GlyphData, below: &[(&str, Point)], side: &str
 }
 
 /// Whether a letter other than `name` that uses one of `given` has a part which a person or the font placed ([`placed`]),
-/// and which stands elsewhere in `next` than in `font`.
-fn moves_placed_parts(font: &Font, next: &Font, given: &[String], name: &str) -> bool {
+/// and which stands elsewhere in `next` than in `font`. A letter that hangs together by an anchor at the side of a turned
+/// part of `given` counts too: it was made that way.
+fn moves_placed_parts(font: &Font, data: &GlyphData, next: &Font, given: &[String], name: &str) -> bool {
+    let at_side = |glyph: &&String| {
+        font.masters.iter().any(|m| {
+            let all = effective_anchors_with(font, Some(data), glyph, &m.id).map_or(0, |all| all.len());
+            all > names(font, data, glyph, &m.id).len()
+        })
+    };
+    let turned: Vec<&String> = given.iter().filter(at_side).collect();
     let users = ComponentIndex::new(font).dependents(given.iter().map(String::as_str));
     let (mut before, mut after) = (AnchorCache::new(), AnchorCache::new());
     users.iter().filter(|user| *user != name).filter_map(|user| font.glyph(user)).any(|glyph| {
@@ -532,7 +541,9 @@ fn moves_placed_parts(font: &Font, next: &Font, given: &[String], name: &str) ->
             let Ok(Some(new)) = align::align_layer_cached(next, glyph, layer, &mut after) else { return false };
             let moved = |i: &usize| layer.shapes.get(*i) != new.shapes.get(*i);
             let stated = align::align_layer_cached(font, glyph, layer, &mut before).ok().flatten().is_some_and(|l| l.shapes != layer.shapes);
-            (0..layer.shapes.len()).filter(moved).any(|i| placed(font, glyph, layer, i, &mut before)) || (stated && layer.shapes != new.shapes)
+            let sideways = layer.shapes.iter().any(|s| matches!(s, Shape::Component(c) if turned.contains(&&c.glyph)));
+            (0..layer.shapes.len()).filter(moved).any(|i| placed(font, glyph, layer, i, &mut before))
+                || ((stated || sideways) && layer.shapes != new.shapes)
         })
     })
 }

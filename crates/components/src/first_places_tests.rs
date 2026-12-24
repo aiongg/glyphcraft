@@ -2,7 +2,7 @@
 //! `first_places.rs`.
 
 use glyphcraft_glyphdata::GlyphData;
-use glyphcraft_model::{Alignment, Anchor, Component, Font, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Alignment, Anchor, Component, Font, Node, NodeKind, Path, Shape, Transform};
 
 use crate::compose::composite_glyph;
 use crate::first_places::{drawn_now, follow_drawings, ready_parts};
@@ -232,6 +232,33 @@ fn a_letter_of_the_same_parts_counts_more_than_the_anchors() {
         assert_eq!(part(&font, "new", 1), (there, 398.0, there + 136.0, 536.0), "{other} {at}");
         assert_eq!(follows(&font, "new"), by_anchors, "{other} {at}");
     }
+}
+
+/// A mark made of a turned part has the part's places at its sides. The first letter built with it gives it its own, so
+/// that it stands upright over the middle; where a letter hangs by such a side already, none moves.
+#[test]
+fn a_mark_made_of_a_turned_part_stands_over_its_letter() {
+    let mut font = font(&[
+        ("o", Some(O), &[("top", 300.0, 500.0)]),
+        ("macroncomb", Some((100.0, 560.0, 300.0, 600.0)), &[("_top", 200.0, 500.0), ("top", 200.0, 600.0)]),
+        ("verticallineabovecomb", None, &[]),
+    ]);
+    let mut quarter = Component::new("macroncomb", 0.0, 0.0);
+    // Its `_top` comes to (280, 580).
+    quarter.transform = Transform::Matrix([0.0, 1.0, -1.0, 0.0, 780.0, 380.0]);
+    shapes(&mut font, "verticallineabovecomb", vec![Shape::Component(quarter)]);
+    let mut before = font.clone();
+    assert_eq!(build(&mut font, "one", &["o", "verticallineabovecomb"]), strings(&["verticallineabovecomb"]));
+    assert_eq!(part(&font, "one", 1), (280.0, 480.0, 320.0, 680.0));
+
+    before.add_glyph("other", Vec::new(), 600.0).unwrap();
+    shapes(
+        &mut before,
+        "other",
+        vec![Shape::Component(Component::new("o", 0.0, 0.0)), Shape::Component(Component::new("verticallineabovecomb", 20.0, -80.0))],
+    );
+    assert!(build(&mut before, "one", &["o", "verticallineabovecomb"]).is_empty());
+    assert_eq!(part(&before, "one", 1), part(&before, "other", 1));
 }
 
 /// One dot drawn for the letters with a dot above and for those with a dot below, as in many Arabic fonts: the letter that
