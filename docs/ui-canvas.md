@@ -114,9 +114,19 @@ above the canvas and the row of weights under it. An Edit beside another place h
 | `replaces` | the panels of that window whose place it takes: a command that opens one of them opens this one |
 
 Nothing a panel of that window could do is lost. One whose replacement lacks a part of it is also the content of an entry
-of its own in Window › More; the entry goes once the new panel does all of it. Properties has the controls for strokes, colors,
-smart components, contexts of anchors and kept selections as sections (`edit/outline/more.rs`), each while such a thing is
-selected.
+of its own in Window › More; the entry goes once the new panel does all of it.
+
+**What is held, in Properties** (`edit/held/`). Each kind of thing has its section, only while it is held: points and
+handles, corners, the font's own corners and caps, lines, parts, mark places. `edit/outline/more.rs` adds the attributes
+of paths with colors and the kept selections.
+
+- What a thing *is* goes to every weight: line or curve, the start point, the kind of a corner, the ends of a line, the
+  name of a mark place. *Numbers* are those of the held weight. A sketch, a version and a color layer stand for
+  themselves. Corner or smooth goes to every weight while points move there too.
+- A corner is a change that stays open: another size or kind starts from the outline as it was, Sharp and Escape take it
+  back, and whatever is done elsewhere keeps it. The outline stores the points alone, so a corner made earlier can be made
+  sharp but not given another size.
+- Things that differ show `–`.
 
 **What a panel promises**
 
@@ -127,16 +137,28 @@ selected.
 - It stays open when the tool changes. Only its content follows the tool, as Properties does (`Tool::right`).
 - What a tool cannot do without stands in the options row too, since any panel can be closed.
 
+**Text** (`edit/words/`) offers texts: from its field (`/name` for a letter without a character), words of the word lists,
+the sample strings of the settings, and the person's own, kept in the font as `edit.mine` or on this computer. A press
+keeps the held letter, so the rows stay where they are while one tries several. `Lines` (`words/rows.rs`) draws a list of
+texts in the font and asks only for the rows in view. Lists of pairs from a file and Auto Kern on them are in
+Pairs & Phrases, under Window › More.
+
 **The workspace one begins with:** the rail and Letters at the left, with Pairs behind it; Properties over Layers at the
 right; the weights under the canvas. Kern brings Pairs to the front, and the next tool puts Letters back. Whoever goes
-back to Letters while Kern is on keeps them there, until they press Pairs themselves. Features and Marks open their
-place. Styles (`edit/styles/`) has three pages, Styles, Heights and Axes; `places.go {place: edit, styles: heights}` opens
+back to Letters while Kern is on keeps them there, until they press Pairs themselves. Marks opens its place.
+Styles (`edit/styles/`) has three pages, Styles, Heights and Axes; `places.go {place: edit, styles: heights}` opens
 one.
 
 **Features** (`edit/features/`) acts on the text of the held letter, or on the held line when that has features of its own.
 A tag as a pill switches the feature there, through `Stack::look`: no undo step, nothing in the font. The place Features has a
 switch with a knob, which turns the feature off in the font. A rule that is being made is tried on a copy of the font
 (`features/trial.rs`), and `Stack::show_trial` has one line shaped with that copy until the rule is kept.
+
+**Preview** (`edit/preview/`) shows the text of the held letter, or words of its own, through the same `lay` as the canvas,
+in a `Stack` of its own at one size: another size only scales the page, and a new text, font or line break lays it out
+again. The picture is a texture kept until what it shows changes. As pixels, the letters come from a small font of those
+that show, built 0.3 s after the last change and never during a drag. Text Preview under More has what it lacks: find and
+replace, written font files, one line at many sizes, vertical text.
 
 **Workspaces** are arrangements kept under a name (`frame/arrange.rs`), in Window › Workspace. One holds the panels, the
 places that show and their panes, but nothing of the work: the canvas, its texts and their undo go over into the next
@@ -176,6 +198,18 @@ A tool that types gets every key without Cmd or Ctrl, and what they write in `ty
 with Enter or `/`, since T is Text; Q, E, 0, G, A and X stay Kern's.
 
 ## Drawing
+
+**Buttons and tools.** Every drawing tool is a button of `outline::DEF`, and stands for a tool of today's canvas
+(`Outline::behind`). Hint has PostScript and TrueType in its options row (`outline/options.rs`): under PostScript the
+canvas selects, with the hints visible for as long as the tool is on. Properties then shows the values of the held hint
+or instruction alone, as it does for the curve of a point with Curve interpolation.
+
+**What shows** is switched at the eye in the options row (`shows.rs`), by the commands of the View menu. `IDLE_ROWS` are
+the rows of that menu that do nothing here and are left out.
+
+**A letter asked for** opens as itself: where the font's features take it apart or give it another form, the text offered
+for it shows its letters unshaped (`Text::plain`) until somebody writes in it.
+
 
 Today's canvas reads the app's one `ViewState`: a camera, a letter, a master, a text, a tool, a selection. Edit lends it
 the held letter alone, and paints every other letter itself.
@@ -222,6 +256,7 @@ and `pair`.
 | Layers | `edit/layers/` |
 | Checks | `edit/checks/` |
 | The dock, its list of panels, the rail | `edit/frame/` |
+| Text | `edit/words/` |
 
 A tool that needs something of the core adds a method in a commit of its own and changes no signature.
 
