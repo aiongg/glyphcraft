@@ -76,6 +76,8 @@ pub struct Look {
     pub unsaved: Color32,
     /// The marks a letter can carry: in progress, to be looked at, done.
     pub marks: [Color32; 3],
+    /// The two color labels after those of [`Look::marks`]: blue and purple.
+    pub tints: [Color32; 2],
     /// The shade around menus and sheets, and over the window behind a sheet.
     pub shade: Color32,
     pub veil: Color32,
@@ -104,7 +106,7 @@ pub const LIGHT: Look = Look {
     split: rgb(0xc9ced3),
     edge: rgb(0xd3d7db),
     hover: rgb(0xe4e7ea),
-    band: rgb(0xf0f2f3),
+    band: rgb(0xeceef0),
     hold: rgb(0x1a5fd6),
     soft: rgb(0xdbe7fc),
     on_hold: rgb(0xffffff),
@@ -122,6 +124,7 @@ pub const LIGHT: Look = Look {
     good: rgb(0x0a7849),
     unsaved: rgb(0xe0a21b),
     marks: [rgb(0xe0a21b), rgb(0xd4483b), rgb(0x2f9e6b)],
+    tints: [rgb(0x4a86e8), rgb(0x9a62c9)],
     shade: Color32::from_black_alpha(48),
     veil: Color32::from_black_alpha(46),
     radius: size::RADIUS,
@@ -162,6 +165,7 @@ pub const DARK: Look = Look {
     good: rgb(0x5cc794),
     unsaved: rgb(0xe0a21b),
     marks: [rgb(0xe0a21b), rgb(0xe5685c), rgb(0x45b883)],
+    tints: [rgb(0x4a86e8), rgb(0x9a62c9)],
     shade: Color32::from_black_alpha(140),
     veil: Color32::from_black_alpha(110),
     radius: size::RADIUS,
@@ -278,6 +282,136 @@ pub mod size {
     /// The window widths below which the top bar gives up air.
     pub const NARROW: f32 = 1320.0;
     pub const NARROWEST: f32 = 1080.0;
+}
+
+/// The sizes of the parts every panel is made of (`kit::panel`), in points. The functions follow the interface size of the
+/// settings, as those of [`size`] do.
+pub mod part {
+    use super::SIZES;
+
+    /// What a control has grown by since Compact.
+    fn grown() -> f32 {
+        SIZES.get().control - super::Sizes::COMPACT.control
+    }
+
+    /// The width of a panel as it opens, and the least one.
+    pub const WIDTH: f32 = 256.0;
+    pub const LEAST: f32 = 232.0;
+    /// The margin at both sides of a panel, and that of a dialog.
+    pub const SIDE: f32 = 12.0;
+    pub const DIALOG_SIDE: f32 = 16.0;
+    /// The distances: between a sign and its value, between rows, between fields, and under a section.
+    pub const XS: f32 = 4.0;
+    pub const S: f32 = 6.0;
+    pub const M: f32 = 8.0;
+    pub const L: f32 = 12.0;
+
+    /// The row of the tabs, the head of a section, and the head of what is selected.
+    pub fn tabs() -> f32 {
+        32.0 + grown()
+    }
+    pub fn head() -> f32 {
+        32.0 + grown()
+    }
+    pub fn what() -> f32 {
+        44.0 + grown()
+    }
+
+    /// A field, a list, a button with words, segments and a switch.
+    pub fn field() -> f32 {
+        26.0 + grown()
+    }
+    /// A row of a list, a row of the tree of layers, and the row of the words over a list.
+    pub fn row() -> f32 {
+        28.0 + grown()
+    }
+    pub fn layer() -> f32 {
+        30.0 + grown()
+    }
+    pub fn over_list() -> f32 {
+        26.0 + grown()
+    }
+    /// The bottom row of a panel, and that of a dialog.
+    pub fn foot() -> f32 {
+        36.0 + grown()
+    }
+    pub fn dialog_foot() -> f32 {
+        50.0 + grown()
+    }
+    /// A chip, a check, and a button that is only an icon: in a bar, in the slot beside two fields, and in a row.
+    pub fn chip() -> f32 {
+        22.0 + grown()
+    }
+    pub fn check() -> f32 {
+        22.0 + grown()
+    }
+    pub fn icon() -> f32 {
+        28.0 + grown()
+    }
+    pub fn slot() -> f32 {
+        24.0 + grown()
+    }
+    pub fn row_icon() -> f32 {
+        22.0 + grown()
+    }
+    /// The strip of glyphs: its height, the least width of one, and the size its glyphs are drawn at.
+    pub fn strip() -> f32 {
+        32.0 + grown()
+    }
+    pub const STRIP_LEAST: f32 = 26.0;
+    pub const STRIP_GLYPH: f32 = 20.0;
+
+    /// How far the slot and the icons of a head stand out over the margin.
+    pub const OUT: f32 = 6.0;
+    /// The square with the picture of what is selected.
+    pub const PICTURE: f32 = 28.0;
+    /// The widest the words before the fields of a form get: in a panel and in a dialog. And their distance to the fields.
+    pub const WORDS: f32 = 118.0;
+    pub const DIALOG_WORDS: f32 = 180.0;
+    pub const AFTER_WORDS: f32 = 10.0;
+    /// The room in a field before its text, that of its chevron, of its arrows, and the side of a sign and of a chevron.
+    pub const INSET: f32 = 7.0;
+    pub const CHEVRON_ROOM: f32 = 18.0;
+    pub const ARROWS: f32 = 14.0;
+    pub const SIGN: f32 = 14.0;
+    pub const CHEVRON: f32 = 10.0;
+    pub const ARROW: f32 = 8.0;
+    /// The field beside a slider; the slider's track, thumb and the dots on it.
+    pub const SLIDER_FIELD: f32 = 64.0;
+    pub const TRACK: f32 = 2.0;
+    pub const THUMB: f32 = 6.0;
+    pub const THUMB_EDGE: f32 = 2.0;
+    pub const DOT: f32 = 3.0;
+    /// A switch and its knob, and the box of a check.
+    pub const SWITCH: [f32; 2] = [28.0, 16.0];
+    pub const KNOB: f32 = 6.0;
+    pub const BOX: f32 = 14.0;
+    pub const BOX_CORNER: f32 = 3.0;
+    /// The reference point, and a dot of it: at rest and chosen.
+    pub const REFERENCE: f32 = 58.0;
+    pub const REFERENCE_DOTS: [f32; 2] = [2.0, 4.0];
+    /// A color label: the room to press, the dot and the ring around the chosen one.
+    pub const LABEL: f32 = 22.0;
+    pub const LABEL_DOT: f32 = 6.0;
+    /// A swatch of a color.
+    pub const SWATCH: f32 = 20.0;
+    pub const SWATCH_CORNER: f32 = 4.0;
+    /// A row of the tree of layers: the eye, the chevron, a step inwards, the picture and the sign of export.
+    pub const EYE: f32 = 28.0;
+    pub const FOLD: f32 = 18.0;
+    pub const STEP: f32 = 14.0;
+    pub const THUMBNAIL: [f32; 2] = [26.0, 24.0];
+    /// A popover, and the list with search in one.
+    pub const POPOVER: f32 = 216.0;
+    pub const FIND_HEIGHT: f32 = 296.0;
+    /// The room to drop something in, and what stands in an empty list.
+    pub const DROP: f32 = 64.0;
+    /// Words: text, the title of what is selected, and the head of a list.
+    pub const TEXT: f32 = 12.0;
+    pub const TITLE: f32 = 13.0;
+    pub const OVER_LIST: f32 = 11.0;
+    /// What is off shows this much of its colour.
+    pub const OFF: f32 = 0.38;
 }
 
 /// The sizes that follow the interface size of the settings. In Compact they are this window's own; in Comfortable each
