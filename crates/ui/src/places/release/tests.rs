@@ -129,8 +129,8 @@ fn a_pressed_button_writes_inside_the_automation_roots() {
     let (dir, root) = (folder("beyond"), folder("root"));
     let mut t = page("names");
     enter(&mut t, "Family name", "Harbor");
-    let there = CommandRef::with_params("places.go", json!({"place": "release", "page": "files", "folder": dir}));
-    t.app.run_now(Msg::Shell(there), false).unwrap();
+    let to_files = CommandRef::with_params("places.go", json!({"place": "release", "page": "files", "folder": dir}));
+    t.app.run_now(Msg::Shell(to_files), false).unwrap();
     t.frames(3);
     t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
     wait(&mut t, "Write 3 files");
