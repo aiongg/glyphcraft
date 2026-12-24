@@ -321,7 +321,7 @@ impl Layers {
                 behind::Source::Open(id) => {
                     cx.old_window().session.documents().iter().find(|d| d.id == *id).map(|d| d.title.clone()).unwrap_or_default()
                 }
-                behind::Source::File(path) => path.rsplit(['/', '\\']).next().unwrap_or_default().to_string(),
+                behind::Source::File(path) => behind::file_name(path).to_string(),
             };
             let letter = entry.letter.as_ref().map(|l| cx.view.doc.show(l));
             let (name, value) = match letter {

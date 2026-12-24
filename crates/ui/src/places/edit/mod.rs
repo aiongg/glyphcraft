@@ -1877,6 +1877,7 @@ fn left_by_press(ui: &Ui) -> bool {
 /// The keys under which a file that was chosen for a panel comes to [`Edit::take_file`].
 pub const IMPORT_TEXTS: &str = "importTexts";
 pub const SAVE_PICTURE: &str = "savePicture";
+pub const BACKGROUND_FONT: &str = "backgroundFont";
 
 impl Edit {
     /// Hands a file one chose to the panel that asked for it. Whether there was one: nothing else changes then.
@@ -1886,6 +1887,8 @@ impl Edit {
             self.text_panel.import(&path, cx);
         } else if let Some(path) = file(SAVE_PICTURE) {
             self.preview.write(&path, cx);
+        } else if let Some(path) = file(BACKGROUND_FONT) {
+            self.canvas.layers.choose_font(&path);
         } else {
             return false;
         }
