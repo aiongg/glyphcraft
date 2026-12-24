@@ -29,6 +29,7 @@ use serde_json::json;
 use skrifa::raw::TableProvider as _;
 
 use super::common::master_metrics;
+use super::instances::{WeightOrder, is_static};
 use super::stroke::{outward, shown_outline};
 use super::*;
 use crate::EngineError;
@@ -194,7 +195,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Clean Up Instances",
             [],
             None,
-            "{dryRun?: bool = false} removes each static instance that repeats an earlier one (same name, location and export setting) and sorts the static instances by their weight coordinate, then by their other coordinates in axis order, so the named instances of a variable font come in rising weight. Other instances keep their places. One undo step → {changed: [{scope: \"instance\", target, field: \"removed\"|\"order\", old, new}], dryRun}",
+            "{dryRun?: bool = false} removes each static instance that repeats an earlier one (same name, location and export setting) and puts those that differ in weight alone in rising weight, within the places they have in the list, as the named instances of a variable font should come. Variable font settings keep their places. One undo step → {changed: [{scope: \"instance\", target, field: \"removed\"|\"order\", old, new}], dryRun}",
             has_doc,
             clean_instances
         ),
@@ -847,21 +848,13 @@ fn same_instance(a: &Instance, b: &Instance, axes: usize) -> bool {
             .all(|i| (coordinate(&a.location, i) - coordinate(&b.location, i)).abs() <= SAME_LOCATION)
 }
 
-/// Rising weight, then the other coordinates in axis order.
-fn instance_order(a: &Instance, b: &Instance, weight: Option<usize>, axes: usize) -> std::cmp::Ordering {
-    let key = |i: &Instance| weight.into_iter().chain(0..axes).map(|axis| coordinate(&i.location, axis)).collect::<Vec<f64>>();
-    let (ka, kb) = (key(a), key(b));
-    ka.iter().zip(&kb).map(|(x, y)| x.total_cmp(y)).find(|o| o.is_ne()).unwrap_or(std::cmp::Ordering::Equal)
-}
-
 fn clean_instances(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new(CLEAN_INSTANCES, v)?;
     let dry = p.bool_or("dryRun", false)?;
     apply(s, "Clean Up Instances", dry, |font, log| {
         let axes = font.axes.len();
-        let weight = font.axes.iter().position(|a| a.tag == "wght");
         let mut kept: Vec<Instance> = Vec::new();
-        for inst in font.instances.iter().filter(|i| i.kind.is_none()) {
+        for inst in font.instances.iter().filter(|i| is_static(i)) {
             if kept.iter().any(|k| same_instance(k, inst, axes)) {
                 log.note("instance", &inst.name, "removed", json!(inst.name), Value::Null);
             } else {
@@ -870,10 +863,9 @@ fn clean_instances(s: &mut Session, v: &Value) -> Result<Value> {
         }
         let names = |list: &[Instance]| list.iter().map(|i| i.name.clone()).collect::<Vec<String>>();
         // Compared by location: two instances of one name can be out of order.
-        if !kept.is_sorted_by(|a, b| instance_order(a, b, weight, axes).is_le()) {
-            let before = names(&kept);
-            kept.sort_by(|a, b| instance_order(a, b, weight, axes));
-            log.note("instance", "", "order", json!(before), json!(names(&kept)));
+        if let Some(sorted) = WeightOrder::of(font).map(|order| order.sorted(&kept)).filter(|sorted| *sorted != kept) {
+            log.note("instance", "", "order", json!(names(&kept)), json!(names(&sorted)));
+            kept = sorted;
         }
         if log.0.is_empty() {
             return Ok(());
@@ -882,7 +874,7 @@ fn clean_instances(s: &mut Session, v: &Value) -> Result<Value> {
         let mut sorted = kept.into_iter();
         let mut out = Vec::with_capacity(font.instances.len());
         for inst in font.instances.iter() {
-            if inst.kind.is_some() {
+            if !is_static(inst) {
                 out.push(inst.clone());
             } else if let Some(next) = sorted.next() {
                 out.push(next);

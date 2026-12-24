@@ -44,6 +44,7 @@ use crate::FeatureError;
 use crate::lower::{TopLevel, top_level};
 use crate::source_map::{EntryKind, EntryRef};
 
+pub use ccmp::{LacksForm, SoftDottedLetter, is_soft_dotted, soft_dotted_letters};
 pub use joining::{POSITIONAL_SUFFIXES, positional_forms};
 pub use locl::locl_languages;
 
@@ -416,9 +417,28 @@ pub fn is_generated(kind: EntryKind, name: &str) -> bool {
     generators().iter().any(|g| g.kind() == kind && g.names().contains(&name))
 }
 
+/// Where Update puts a new entry `name` among `snippets`, those of its kind: before the first entry that sorts after it,
+/// or last; aalt and the Languagesystems prefix go first.
+pub fn place_of(snippets: &[Snippet], kind: EntryKind, name: &str) -> usize {
+    let r = rank(kind, name);
+    let at = if kind == EntryKind::Feature && name != "aalt" {
+        snippets.iter().position(|s| rank(kind, &s.name) != usize::MAX && rank(kind, &s.name) > r).unwrap_or(snippets.len())
+    } else if name == "aalt" || (kind == EntryKind::Prefix && name == langsys::NAME) {
+        0
+    } else {
+        snippets.len()
+    };
+    // vatu calls lookups the rkrf entry defines, and a lookup is defined before it is called.
+    if kind == EntryKind::Feature && name == "vatu" {
+        at.max(snippets.iter().rposition(|s| s.name == "rkrf").map_or(0, |i| i.saturating_add(1)))
+    } else {
+        at
+    }
+}
+
 /// Puts `entry` into `entries` by Update's rules for one entry: an automatic entry of that name
-/// takes its code (all of them, when the name is repeated); a new entry goes before the first
-/// entry that sorts after it, or last; aalt and the Languagesystems prefix go first.
+/// takes its code (all of them, when the name is repeated); a new entry goes where [`place_of`]
+/// says.
 fn merge_one(entries: &mut Features, entry: AutoEntry, report: &mut UpdateReport) {
     let kind = entry.kind;
     let snippets = list_mut(entries, kind);
@@ -436,20 +456,7 @@ fn merge_one(entries: &mut Features, entry: AutoEntry, report: &mut UpdateReport
     if entry.optional {
         return;
     }
-    let r = rank(kind, &entry.name);
-    let at = if kind == EntryKind::Feature && entry.name != "aalt" {
-        snippets.iter().position(|s| rank(kind, &s.name) != usize::MAX && rank(kind, &s.name) > r).unwrap_or(snippets.len())
-    } else if entry.name == "aalt" || (kind == EntryKind::Prefix && entry.name == langsys::NAME) {
-        0
-    } else {
-        snippets.len()
-    };
-    // vatu calls lookups the rkrf entry defines, and a lookup is defined before it is called.
-    let at = if kind == EntryKind::Feature && entry.name == "vatu" {
-        at.max(snippets.iter().rposition(|s| s.name == "rkrf").map_or(0, |i| i.saturating_add(1)))
-    } else {
-        at
-    };
+    let at = place_of(snippets, kind, &entry.name);
     report.added.push((kind, entry.name.clone()));
     snippets.insert(at, Snippet { name: entry.name, code: entry.code, automatic: true, ..Snippet::default() });
 }

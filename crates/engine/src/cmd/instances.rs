@@ -16,7 +16,7 @@
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, WEIGHT_CLASS_RANGE, WIDTH_CLASS_RANGE, target, value, warnings as warn};
-use glyphcraft_model::axes::design_value;
+use glyphcraft_model::axes::{design_value, mapping};
 use glyphcraft_model::{Font, Instance, PropertyValue, StyleClass};
 use serde_json::{Map, json};
 
@@ -64,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Instance",
             [],
             None,
-            "{styleName?: string, axes?: {tag: number}, weightClass?: 1–1000, widthClass?: 1–9} add an active static instance at the end of the list, named Regular unless a name is given, at the first master's coordinates unless axes are given; the classes are 400 and 5 unless given; warns about an unsafe or long style name and a weight class outside the standard steps → {index, name, warnings: [string]}",
+            "{styleName?: string, axes?: {tag: number}, weightClass?: 1–1000, widthClass?: 1–9} add an active static instance to the list, behind the last one that differs from it in weight alone and is not heavier, else at the end, named Regular unless a name is given, at the first master's coordinates unless axes are given; the classes are 400 and 5 unless given; warns about an unsafe or long style name and a weight class outside the standard steps → {index, name, warnings: [string]}",
             has_doc,
             add
         ),
@@ -483,6 +483,86 @@ fn set_width_class(s: &mut Session, v: &Value) -> Result<Value> {
     edit_instances(s, &p, "instances", "Set Width Class", &Changes { width_class: Some(class), ..Changes::default() }).map(Edited::targets_only)
 }
 
+/// Two coordinates closer than this, in design units, are the same place on an axis.
+const SAME_PLACE: f64 = 1e-5;
+
+/// Whether an export entry is one static font, and no setting for a variable one.
+pub(super) fn is_static(inst: &Instance) -> bool {
+    inst.kind.as_deref() != Some("variable")
+}
+
+/// The order static instances stand in: those that differ in weight alone rise in weight, since some applications show a
+/// family in stored order (`check.variations.instancesInOrder`). A new instance and Clean Up Instances both go by it.
+pub(super) struct WeightOrder {
+    /// The weight axis, among `axes` axes.
+    weight: usize,
+    axes: usize,
+    /// The design values of the axis fall while the weights rise.
+    falls: bool,
+}
+
+impl WeightOrder {
+    /// The order in `font`, `None` without a weight axis. An axis without a map of its own takes its map from the
+    /// instances, so all of them have to be in the font.
+    pub(super) fn of(font: &Font) -> Option<Self> {
+        let weight = font.axes.iter().position(|a| a.tag == "wght")?;
+        let map = mapping(font, weight);
+        let falls = map.pairs().first().zip(map.pairs().last()).is_some_and(|(light, heavy)| heavy.1 < light.1);
+        Some(Self { weight, axes: font.axes.len(), falls })
+    }
+
+    /// A number that rises with the weight of `inst`.
+    fn weight_of(&self, inst: &Instance) -> f64 {
+        let at = design_value(&inst.location, self.weight);
+        if self.falls { -at } else { at }
+    }
+
+    fn differ_in_weight_alone(&self, a: &Instance, b: &Instance) -> bool {
+        let apart = |i: usize| (design_value(&a.location, i) - design_value(&b.location, i)).abs();
+        (0..self.axes).all(|i| i == self.weight || apart(i) < SAME_PLACE)
+    }
+
+    /// The index `new` goes to in `list`: behind the last of its line that is not heavier, else before the first of the
+    /// line, and to the end when nothing differs from it in weight alone.
+    fn place(&self, list: &[Instance], new: &Instance) -> usize {
+        let beside = list.iter().enumerate().filter(|(_, i)| is_static(i) && self.differ_in_weight_alone(i, new));
+        let line: Vec<(usize, f64)> = beside.map(|(n, i)| (n, self.weight_of(i))).collect();
+        let own = self.weight_of(new);
+        let behind = line.iter().rfind(|(_, weight)| *weight <= own).map(|(n, _)| n.saturating_add(1));
+        behind.or_else(|| line.first().map(|(n, _)| *n)).unwrap_or(list.len())
+    }
+
+    /// The static instances `list` in order: the ones that differ in weight alone share out the places they have by
+    /// weight, and those of one weight keep their order.
+    pub(super) fn sorted(&self, list: &[Instance]) -> Vec<Instance> {
+        let mut out = list.to_vec();
+        let mut left: Vec<(usize, &Instance)> = list.iter().enumerate().collect();
+        while let Some((_, first)) = left.first().copied() {
+            let (line, others): (Vec<_>, Vec<_>) = left.into_iter().partition(|(_, i)| self.differ_in_weight_alone(first, i));
+            left = others;
+            let mut by_weight: Vec<&Instance> = line.iter().map(|(_, i)| *i).collect();
+            by_weight.sort_by(|a, b| self.weight_of(a).total_cmp(&self.weight_of(b)));
+            for ((n, _), inst) in line.iter().zip(by_weight) {
+                if let Some(slot) = out.get_mut(*n) {
+                    *slot = inst.clone();
+                }
+            }
+        }
+        out
+    }
+}
+
+/// Adds a static instance to the export entries of `font` at its place by weight, and gives its index.
+pub(super) fn insert_in_order(font: &mut Font, inst: Instance) -> usize {
+    let end = font.instances.len();
+    std::sync::Arc::make_mut(&mut font.instances).push(inst);
+    let at = WeightOrder::of(font).zip(font.instances.split_last()).map_or(end, |(order, (new, others))| order.place(others, new));
+    if let Some(tail) = std::sync::Arc::make_mut(&mut font.instances).get_mut(at..) {
+        tail.rotate_right(1);
+    }
+    at
+}
+
 fn add(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.instance.add", v)?;
     let name = opt_style_name(&p)?.unwrap_or_else(|| DEFAULT_STYLE_NAME.to_string());
@@ -508,9 +588,9 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
         };
         let mut warnings = warn::style_name(font, &inst);
         warnings.extend(warn::instance_weight_class(&inst));
-        let out = json!({ "index": font.instances.len(), "name": inst.name, "warnings": warnings });
-        std::sync::Arc::make_mut(&mut font.instances).push(inst);
-        Ok(out)
+        let name = inst.name.clone();
+        let index = insert_in_order(font, inst);
+        Ok(json!({ "index": index, "name": name, "warnings": warnings }))
     })
 }
 

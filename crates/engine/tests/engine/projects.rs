@@ -364,6 +364,25 @@ fn saved_two_axis_font(dir: &Path) -> PathBuf {
     path
 }
 
+/// A new instance goes among the weights of the project as it does in a font, unless `at` says where.
+#[test]
+fn a_new_instance_of_a_project_goes_to_its_place_by_weight() {
+    let dir = temp("order");
+    let font_path = saved_two_axis_font(&dir);
+    let mut s = Session::new();
+    run(&mut s, "file.newProject", json!({}));
+    run(&mut s, "project.linkFont", json!({"font": font_path.to_string_lossy()}));
+    for (name, wght, at, index) in [("Bold", 700, None, 0), ("Light", 300, None, 0), ("Medium", 500, None, 1), ("Last", 200, Some(3), 3)] {
+        let mut params = json!({"styleName": name, "axes": {"wght": wght}});
+        if let Some(at) = at {
+            params["at"] = json!(at);
+        }
+        assert_eq!(run(&mut s, "project.addInstance", params)["index"], index, "{name}");
+    }
+    assert_eq!(names(&active(&mut s)), ["Light", "Medium", "Bold", "Last"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn stored_instance(project: &Path) -> Value {
     let text = std::fs::read_to_string(project).unwrap();
     let file: Value = serde_json::from_str(&text).unwrap();
