@@ -1,4 +1,4 @@
-//! The glyph set: glyph.addGlyphs, glyph.duplicateGlyph, glyph.removeGlyph with its answers,
+//! The glyph set: glyph.addGlyphs, glyph.duplicateGlyph, glyph.makeAlternate, glyph.removeGlyph with its answers,
 //! glyphInfo.addToFont, whole glyphs through edit.copy and edit.paste, and edit.pasteSpecial.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Component, Glyph, Shape, Transform};
+use glyphcraft_engine::model::{Component, Glyph, Localized, Shape, Transform};
 use glyphcraft_testkit::{Fixture, rect};
 use serde_json::{Value, json};
 
@@ -255,6 +255,64 @@ fn duplicate_glyph_names_copies_with_counter_suffixes() {
     let r = run(&mut s, "glyph.duplicateGlyph", json!({"glyphs": ["A"], "suffix": ".ss01"}));
     assert_eq!(strings(&r["glyphs"]), ["A.ss01.001"]);
     assert!(s.execute("glyph.duplicateGlyph", &json!({"glyphs": ["A"], "suffix": "a b"})).is_err());
+}
+
+fn feature(s: &Session, tag: &str) -> String {
+    s.font().unwrap().features.features.iter().filter(|e| e.name == tag).map(|e| e.code.clone()).collect()
+}
+
+/// A letter and its form are one step: the glyph, and the feature that changes the letter into it. The next form of the
+/// letter takes the next set, one of a form is one more of the letter.
+#[test]
+fn an_alternate_is_a_glyph_and_the_feature_that_switches_it_on() {
+    let mut s = Fixture::Drawn.session();
+    let before = s.doc().unwrap().font.clone();
+    let r = run(&mut s, "glyph.makeAlternate", json!({"glyphs": ["O"]}));
+    assert_eq!((strings(&r["glyphs"]), &r["feature"], &r["added"]), (vec!["O.ss01".to_string()], &json!("ss01"), &json!(true)));
+    assert_eq!((glyph(&s, "O.ss01").layers.clone(), feature(&s, "ss01").trim()), (glyph(&s, "O").layers.clone(), "sub O by O.ss01;"));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "one undo takes the glyph and the feature back");
+
+    run(&mut s, "edit.redo", json!({}));
+    let r = run(&mut s, "glyph.makeAlternate", json!({"glyphs": ["O.ss01"]}));
+    assert_eq!((strings(&r["glyphs"]), feature(&s, "ss02").trim()), (vec!["O.ss02".to_string()], "sub O by O.ss02;"));
+    run(&mut s, "glyph.makeAlternate", json!({"glyphs": ["A"]}));
+    let both = feature(&s, "ss01");
+    assert!(both.contains("sub O by O.ss01;") && both.contains("sub A by A.ss01;"), "{both}");
+    assert!(s.execute("glyph.makeAlternate", &json!({"glyphs": ["O", "O.ss01"]})).is_err(), "two forms of one letter at once");
+}
+
+/// A set written by hand keeps its code and gets a rule; one that has a rule for the letter, one that is turned off and
+/// one with a name of its own are left alone.
+#[test]
+fn an_alternate_goes_into_the_first_set_that_is_free_for_it() {
+    let mut s = Fixture::Drawn.session();
+    for name in ["O.round", "B.wide"] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name}));
+    }
+    for (tag, code) in
+        [("ss01", "sub O by O.round;"), ("ss02", "sub B by B.wide;"), ("ss03", "sub B by B.wide;"), ("ss04", "# mine\nsub B by B.wide;")]
+    {
+        run(&mut s, "font.features.addFeature", json!({"tag": tag, "code": code}));
+    }
+    s.edit("a set turned off and one with a name", |f| {
+        for entry in &mut Arc::make_mut(&mut f.features).features {
+            entry.disabled = entry.name == "ss02";
+            if entry.name == "ss03" {
+                entry.labels.push(Localized { language: "dflt".into(), value: "Wide".into(), extra: Default::default() });
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "glyph.makeAlternate", json!({"glyphs": ["O", "A"]}));
+    assert_eq!((strings(&r["glyphs"]), &r["added"]), (vec!["O.ss04".to_string(), "A.ss04".to_string()], &json!(false)));
+    let code = feature(&s, "ss04");
+    assert!(code.starts_with("# mine\nsub B by B.wide;") && code.contains("sub [O A] by [O.ss04 A.ss04];"), "{code}");
+    let e = s.execute("glyph.makeAlternate", &json!({"glyphs": ["O"], "set": 1})).unwrap_err().to_string();
+    assert!(e.contains("already changes `O`"), "{e}");
+    let r = run(&mut s, "glyph.makeAlternate", json!({"glyphs": ["O"], "set": 3}));
+    assert_eq!(strings(&r["glyphs"]), ["O.ss03"], "a set with a name is used when it is asked for");
 }
 
 /// A font where B uses A as a component (moved 10 units right) and C's left metrics key is `=A`.

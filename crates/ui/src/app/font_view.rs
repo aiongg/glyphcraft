@@ -20,6 +20,8 @@ pub const MIN_CELL_SIZE: f64 = 16.0;
 pub const MAX_CELL_SIZE: f64 = 512.0;
 /// Cells at least this large show the glyph name under the outline (`fontView.cell.contentBySize`).
 pub const LABEL_MIN_CELL: f64 = 64.0;
+/// Makes another form of a letter and the feature that switches it on.
+pub const ALTERNATE: &str = "glyph.makeAlternate";
 /// Longest search term, in bytes (`fontView.queryGlyphs` refuses longer ones).
 pub const MAX_SEARCH_BYTES: usize = 1024;
 /// The fields a search can be limited to.
@@ -285,6 +287,8 @@ craft::ui::words! {
         existing: "glyphcraftNotice.existing" = "already in the font";
         renamed: "glyphcraftNotice.renamed" = "renamed";
         left_out: "glyphcraftNotice.leftOut" = "skipped";
+        /// Before the other forms that were made: the set that switches them on.
+        alternates: "glyphcraftNotice.alternates" = "Stylistic Set {set} ({feature})";
     }
 }
 
@@ -305,6 +309,16 @@ pub fn incompatible_notice(id: &str, reply: &Value) -> Option<String> {
         return None;
     }
     Some(listed(NoticeWords::english().incompatible.as_str(), &names))
+}
+
+/// `Stylistic Set 1 (ss01): O.ss01, A.ss01`: the forms Make an Alternate made and the feature that switches them on.
+fn alternates_notice(id: &str, reply: &Value) -> Option<String> {
+    let feature = reply.get("feature").and_then(Value::as_str).filter(|_| id == ALTERNATE)?;
+    let names: Vec<&str> = reply.get("glyphs")?.as_array()?.iter().filter_map(Value::as_str).collect();
+    let set = feature.trim_start_matches("ss").trim_start_matches('0');
+    let words = NoticeWords::english();
+    let what = words.alternates.as_str().replace("{set}", set).replace("{feature}", feature);
+    (!names.is_empty()).then(|| listed(&what, &names))
 }
 
 /// [`incompatible_notice`] of `command`, or of the steps of a batch.
@@ -365,7 +379,7 @@ pub fn results(id: &str, reply: &Value) -> Vec<String> {
             // Nothing new: the glyphs asked for are shown where they are.
             if added.is_empty() { names("existing") } else { added }
         }
-        "glyph.duplicateGlyph" => names("glyphs"),
+        "glyph.duplicateGlyph" | ALTERNATE => names("glyphs"),
         "edit.paste" if reply.get("flavour").and_then(Value::as_str) == Some("glyphs") => names("glyphs"),
         "edit.pasteSpecial" => [names("glyphs"), names("added")].concat(),
         _ => Vec::new(),
@@ -439,10 +453,13 @@ impl GlyphCraftApp {
         }
         let made = results(&command.id, reply);
         if !made.is_empty() {
+            if let Some(first) = made.first().filter(|_| command.id == ALTERNATE) {
+                crate::places::frame::go_to_made(self, first);
+            }
             self.select_and_reveal(made);
         }
         let added = || {
-            let added = added_notice(&command.id, reply)?;
+            let added = added_notice(&command.id, reply).or_else(|| alternates_notice(&command.id, reply))?;
             // What a save in the document's format would lose is said too.
             Some(match notices::notice(&command.id, reply) {
                 Some(warning) => format!("{added} · {warning}"),

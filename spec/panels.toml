@@ -69,6 +69,7 @@ commands = [
     "glyph.addGlyphs",
     "glyph.addImage",
     "glyph.duplicateGlyph",
+    "glyph.makeAlternate",
     "glyph.newGlyph",
     "glyph.removeGlyph",
     "glyph.rename",

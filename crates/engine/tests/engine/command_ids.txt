@@ -51,6 +51,7 @@ glyph.addGlyphs
 glyph.duplicateGlyph
 glyphInfo.addToFont
 edit.pasteSpecial
+glyph.makeAlternate
 path.addPath
 spacing.setLeftSidebearing
 spacing.setRightSidebearing

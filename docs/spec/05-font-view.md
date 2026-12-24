@@ -183,6 +183,11 @@ the database record of its name (§4).
 suffix `.001`, or `.002` when that is taken, and so on; the copies become the selection (tutorial
 "Adding glyphs to your font").
 
+`glyph.makeAlternate` is ours: it names the copy for a stylistic set (`O.ss01`) and has the set's
+feature change the letter into it, in one undo step. Without a number it takes the first set that
+has no form for any of the glyphs, has no name of its own and is not turned off. A generated set is
+generated again; one written by hand gets a rule. An alternate of `O.ss01` is `O.ss02`.
+
 ### 3.3 Copy and paste between fonts
 
 `edit.copy` / `edit.paste` in Font View transfer whole glyphs.
@@ -532,6 +537,7 @@ custom files again.
 |---|---|---|---|
 | Glyph → Remove Glyph | Cmd+Delete | | |
 | Glyph → Duplicate Glyph | Cmd+D | | |
+| Glyph → Make an Alternate | | | |
 | Glyph → Update Glyph Info | | | |
 | Glyph → Update Metrics | Cmd+Ctrl+M | ✓ | |
 | Glyph → Transform Metrics | | | |

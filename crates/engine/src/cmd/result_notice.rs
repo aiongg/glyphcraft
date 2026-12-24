@@ -5,7 +5,7 @@
 //! | Command | Reply | Notice / selection |
 //! |---|---|---|
 //! | Tidy up Paths, Round Coordinates (and their All Masters forms), also as steps of `command.batch`: `incompatible` | `glyphcraftNotice.incompatible`: the glyphs no longer compatible across masters |
-//! | the commands that add glyphs (Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Paste of glyphs, Paste Special) | `glyphcraftNotice.addedGlyphs`: how many glyphs were added, replaced, renamed, already there and skipped, then the first format warning |
+//! | the commands that add glyphs (Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Make an Alternate, Paste of glyphs, Paste Special) | `glyphcraftNotice.addedGlyphs`: how many glyphs were added, replaced, renamed, already there and skipped, then the first format warning |
 //! | Match Masters, Relocate Start Points, the two glyph Autohints, Set Component Transform and Anchor, the edits that take `matchLayers`, the commands "in All Masters": `skipped` | `glyphcraftNotice.skipped`: each skipped glyph or component base, with its reason |
 //! | `font.info.pasteRows`: `skipped` | `glyphcraftNotice.skipped`: each skipped row key once, with its first reason |
 //! | `font.features.compile`: `errors`, `warnings`, `targetErrors`, `targetWarnings` | `glyphcraftNotice.compiled`: how many errors and warnings |
@@ -182,7 +182,7 @@ fn results(id: &str, reply: &Value) -> Vec<String> {
             // Nothing new: the glyphs asked for are shown where they are.
             if added.is_empty() { names("existing") } else { added }
         }
-        "glyph.duplicateGlyph" => names("glyphs"),
+        "glyph.duplicateGlyph" | "glyph.makeAlternate" => names("glyphs"),
         "edit.paste" if is_glyph_paste(reply) => names("glyphs"),
         "edit.pasteSpecial" => [names("glyphs"), names("added")].concat(),
         _ => Vec::new(),
@@ -246,10 +246,20 @@ fn notice(id: &str, reply: &Value) -> Option<Notice> {
     match id {
         "font.features.compile" => Some(compiled(reply)),
         "font.features.update" => Some(updated(reply)),
+        "glyph.makeAlternate" => alternates(reply),
         "font.info.pasteRows" => skipped_rows(id, reply),
         "color.generateDarkPalette" => dark_palette(reply),
         _ => format_warning(reply),
     }
+}
+
+/// `Stylistic Set 1 (ss01): O.ss01, A.ss01`: the forms made and the feature that switches them on.
+fn alternates(reply: &Value) -> Option<Notice> {
+    let feature = reply.get("feature").and_then(Value::as_str)?;
+    let names: Vec<&str> = list(reply, "glyphs").filter_map(glyph_name).collect();
+    let set = feature.trim_start_matches("ss").trim_start_matches('0');
+    let made = names_notice("glyphcraftNotice.alternates", &format!("Stylistic Set {set} ({feature})"), &names);
+    (!names.is_empty()).then_some(made)
 }
 
 /// `Match Masters: skipped B (reason), C, …`.

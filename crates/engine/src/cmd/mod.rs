@@ -92,6 +92,7 @@ pub mod font_view;
 mod font_view_rows;
 pub(crate) mod format_warnings;
 mod glyph;
+mod glyph_alternate;
 mod glyph_info;
 mod glyph_menu;
 mod glyph_properties;
@@ -552,6 +553,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     glyph::specs,
     decompose::specs,
     glyph_set::specs,
+    glyph_alternate::specs,
     path::specs,
     spacing::specs,
     vertical_metrics::specs,

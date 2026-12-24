@@ -315,6 +315,26 @@ observe = [
 ]
 
 [[command]]
+id = "glyph.makeAlternate"
+label = "Make an Alternate"
+menu = ["Glyph"]
+context = ["canvas"]
+shortcut = ""
+kind = "engine"
+params = "{glyphs: [names], set?: 1 to 20} → {glyphs: [copies], copies: [{glyph, copy}], feature: tag, added: bool}"
+area = "font-view"
+milestone = "M8"
+summary = "Gives every selected glyph a second form: a copy named for a stylistic set (O.ss01) and, in the same undo step, the substitution in that set's feature. The copies become the selection, and Edit goes to the first of them."
+ref = "docs/spec/05-font-view.md § 3; Font Info › Features"
+status = "inferred"
+notes = "Our addition: the reference app leaves the name and the update of the features to the person. A drawing that applies from some weight on is `layers.setAlternate`."
+guesses = [
+  "Without a number the forms go into the first set that has none for any of the glyphs, so an O and an A made one after the other share ss01. Our choice; nothing to settle.",
+  "A set somebody gave a name is left out unless its number is given, because it stands for something of its own. Our choice; nothing to settle.",
+  "An alternate of O.ss01 is one more form of O (O.ss02) that starts from the drawing of O.ss01. Our choice; nothing to settle.",
+]
+
+[[command]]
 id = "glyph.removeGlyph"
 label = "Remove Glyph"
 menu = ["Glyph"]
