@@ -125,8 +125,8 @@ fn select_all_of_the_menu_chooses_what_the_grid_shows() {
 fn glyphs_and_edit_stand_beside_each_other() {
     let mut t = glyphs();
     go(&mut t, json!({"place": "edit", "second": true}));
-    t.app.places.as_mut().unwrap().on_second = false;
     t.frames(6);
+    assert!(!t.app.places.as_ref().unwrap().on_second, "the keys stay with Glyphs");
     let there = |t: &mut TestApp| {
         let places = t.ok("ui.inspect", json!({}))["places"].clone();
         (places["first"]["place"].clone(), places["second"]["place"].clone(), places["second"]["glyph"].clone())
@@ -139,6 +139,7 @@ fn glyphs_and_edit_stand_beside_each_other() {
     t.frames(4);
     assert!(chosen(&t).len() > 50, "{:?}", chosen(&t));
     assert_eq!(there(&mut t).0, json!("glyphs"));
+    assert!(!t.app.view.tabs.font_view_shows(), "Edit has its letter back");
 }
 
 /// Enter opens the letter in the Edit that shows beside, and the keys go there.
