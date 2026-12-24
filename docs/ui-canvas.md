@@ -34,14 +34,20 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
 - **The other colors stay around it**: in full while one draws on a color layer, pale under the black drawing. The eye in
   Layers takes a layer out of this picture only; the font keeps it.
 - **A color layer stands in every weight.** Adding, removing, moving and recoloring go to the layers at the same place in
-  every weight that has the same ones (`Here::kin`). `gaps` finds the weights that lack some: Layers names them, with a
-  press that adds them, and the row of weights writes them in the warning color.
+  every weight that has the same drawn ones (`Here::kin`). `gaps` finds the weights that lack some: Layers names them,
+  with a press that adds them, and the row of weights writes them in the warning color.
+- **A new color layer** is a copy of the drawing in a color of the palettes, a copy whose shapes have fills of their own, or
+  a file: SVG or a picture (`color/files.rs`). A file layer comes with its file; closing the file window adds nothing.
+  Files do not blend, so a weight may lack them. Layers shows each layer as it paints, and under the list the file of the
+  one that is on, with the size of a picture.
+- **A change is seen while it is made**: colors in the picker, and the stops of a gradient while one is dragged. It is one
+  undo step.
 - **A palette color is changed where it is used**, for everything painted in it. The chain counts the layers of the held
   weight that are; a press on it makes a color of its own.
 - **One palette shows**, on the held letter and in the texts. Until one is chosen it is the first one for dark backgrounds
   in a dark theme, else the first.
-- **Letters show their colors** at weights somebody drew. Between two drawings they are black. A text can be black
-  throughout (`Text::black`).
+- **Letters show their colors**, between two drawings as the engine blends their color layers (`Art::between`). A letter
+  whose color layers do not blend is black there. A text can be black throughout (`Text::black`).
 
 ### Texts are noted, not made
 
