@@ -21,6 +21,7 @@ use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::{
     AppCatalog, Binding, CommandDef, CommandInput, CommandKind, CommandRef, CommandSet as _, CommandState, CommandStates, ModalRule, Scope,
 };
+use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::CommandSpec;
 use glyphcraft_engine::menu_layout::{Placed, arrange};

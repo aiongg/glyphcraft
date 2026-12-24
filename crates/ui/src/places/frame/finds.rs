@@ -207,7 +207,9 @@ pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
 fn commands(app: &GlyphCraftApp, out: &mut Vec<Thing>) {
     let mut seen: Vec<&str> = SKIPPED.to_vec();
     seen.extend(crate::places::edit::frame::REPLACED_ROWS);
-    seen.extend(PANELS.iter().filter_map(opener));
+    for id in PANELS.iter().filter_map(opener) {
+        seen.push(id);
+    }
     let hidden = seen.len();
     let mut rows = Vec::new();
     for menu in &app.catalog.menu.menus {
