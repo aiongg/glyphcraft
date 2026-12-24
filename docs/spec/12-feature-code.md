@@ -894,6 +894,36 @@ sub f_f_i by f_f_i.swsh;
 The name behind the colon is their maker, the part of the app they were made in. A mark without its
 end marks nothing.
 
+### Writing (`font.features.addRule`, `setRule`, `moveRule`, `removeRules`)
+
+Each command changes one stretch of one entry, one undo step; every other byte stays as it is.
+
+- **Letters** are given as a glyph name, `"@Class"` or a list of both. Substitutions of every kind
+  can be written, with letters before and after, and exceptions. Moving and spacing rules can be
+  read, moved and taken out, not yet changed; so can rules that run named lookups on their letters,
+  of which `before` and `after` can be changed.
+- **A new rule** goes between the marks of its maker, in the entry of its feature, which is made
+  when the font has none. Rules that look at neighbors go before the first rule of their language,
+  others behind its last one: a general rule that comes first takes the letter away from the rule
+  that needs it. Within a block: exceptions, contextual rules, ligatures, then `multiple` and
+  `delete`, `single`, `alternates`; more letters first. A rule for a language goes to the rules of
+  that language, which are started behind those of its script when there are none.
+- An exception holds for the contextual rules that follow it in the same lookup. To except a letter
+  from one certain rule, put it `above` that rule.
+- Rules of a language are written behind the rules for all languages and run after them.
+- Where lookup flags are in force, a block turns them off for its rules and on again behind them.
+- **Taking out** a rule takes its line when nothing else stands on it. The marks go with the last
+  rule between them, and a feature entry that held nothing but rules of the app goes with its last.
+- **Moving** is for two rules at places that hold the same.
+- **The check.** The code is compiled for the first master, and for the variable font when the entry
+  has code for it, before the font changes. An error refuses the edit; the message names the rule and
+  quotes the compiler. Where the stored code has errors already, only one in the rule itself does,
+  so that broken code can be mended. Warnings about the rule come back in
+  `warnings`, for example that another rule for the same letter loses its effect. An entry that is
+  turned off is compiled for the check as if it were on.
+- **Generated code** is refused with the reason: Update would write it anew. `takeOver` makes the
+  entry one written by hand in the same undo step.
+
 ## Open questions
 
 Editor
