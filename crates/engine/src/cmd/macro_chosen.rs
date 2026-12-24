@@ -22,7 +22,7 @@ use serde_json::{Map, Value, json};
 use super::targets::{self, Chosen, Front, GlyphLayers};
 use super::{CommandSpec, find_command};
 use crate::extensions::ExtensionState;
-use crate::macros::{BATCH, LayerScope, Macro, MacroError, Scope, Step, chosen_word};
+use crate::macros::{BATCH, GlyphScope, LayerScope, Macro, MacroError, Scope, Step, chosen_word};
 use crate::model::Font;
 use crate::params::Params;
 use crate::selection_targets::{LayerParam, layer_param};
@@ -321,11 +321,13 @@ impl On {
             None => (Vec::new(), font.masters.first().map(|m| (m.id.clone(), m.id.clone())).unwrap_or_default()),
         };
         let mut on = On { held: now, hand: hand.clone(), person: value.is_some() || m.scope.is_some(), value };
-        if let Some(scope) = m.scope.as_ref().filter(|_| !named || !layered) {
+        let scope = m.scope.as_ref().filter(|scope| !scope.is_choice());
+        if let Some(scope) = scope.filter(|_| !named || !layered) {
             let given: Option<Vec<String>> = args.get("glyphs").filter(|_| named).and_then(names);
             let (glyphs, layers) = of_scope(s, &font, scope, &on, given)?;
             if glyphs.is_empty() {
-                return Err(MacroError::NothingChosen.into());
+                let of_category = scope.glyphs == GlyphScope::Category;
+                return Err(if of_category { MacroError::EmptyCategory(scope.category.clone()) } else { MacroError::NothingChosen }.into());
             }
             if !named {
                 args.insert("glyphs".into(), json!(glyphs));
@@ -347,7 +349,7 @@ impl On {
             args.insert("layers".into(), json!([on.hand.0]));
         }
         // Letters named for the run stand for the chosen ones, in the layers named or in the one in hand.
-        if (named || m.scope.is_some())
+        if (named || scope.is_some())
             && let Some(glyphs) = args.get("glyphs").and_then(names)
         {
             let layers = args.get("layers").and_then(|v| layer_ids(&font, v)).filter(|l| !l.is_empty()).unwrap_or_else(|| vec![hand.0.clone()]);
