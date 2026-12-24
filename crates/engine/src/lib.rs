@@ -177,6 +177,38 @@ fn realigned(what: &str, old: &Arc<Font>, new: &Arc<Font>, stamp: Option<&str>) 
     Ok(Some(Arc::new(next)))
 }
 
+/// A document's font before a save and after it, as the format written reads it.
+struct SavedFont {
+    doc: u64,
+    before: Arc<Font>,
+    after: Arc<Font>,
+}
+
+/// The font whose differences from document `doc`'s are the running command's edits: `old`, the font from before the
+/// command, with what `saves` made of it. A save fits the font to its format (a UFO's filter list goes to every master),
+/// which moves nothing: aligned for it, the document would differ from the file just written.
+fn since_saves(old: &Arc<Font>, doc: u64, saves: &[SavedFont]) -> Arc<Font> {
+    let mut from = Arc::clone(old);
+    for save in saves.iter().filter(|save| save.doc == doc) {
+        if Arc::ptr_eq(&from, &save.before) {
+            from = Arc::clone(&save.after);
+            continue;
+        }
+        // The command edited the font before it saved it. A change of the masters or the font info reaches every
+        // composite, so the save's own is taken over; the edited glyphs still count as edited.
+        let masters = Arc::ptr_eq(&from.masters, &save.before.masters);
+        let info = Arc::ptr_eq(&from.info, &save.before.info);
+        let next = Arc::make_mut(&mut from);
+        if masters {
+            next.masters = Arc::clone(&save.after.masters);
+        }
+        if info {
+            next.info = Arc::clone(&save.after.info);
+        }
+    }
+    from
+}
+
 /// `new` with the hint node references and power-guide links of each layer whose nodes changed
 /// since `old` kept on the same nodes (`glyphcraft_hinting::remap`); `None` when none needs to
 /// change. Remove Overlap moves TrueType instructions on removed nodes to the nearest node it created.
@@ -567,6 +599,8 @@ pub struct Session {
     /// The glyphs the running command renamed so far, by document id; the hint upkeep compares each with the one
     /// it was.
     renamed: HashMap<u64, GlyphRenames>,
+    /// What the saves of the running command made of the documents they wrote ([`Session::note_saved`]).
+    saves: Vec<SavedFont>,
     untitled: u32,
     next_id: u64,
     /// While `command.batch` runs: the font of each document it changed, as it was before.
@@ -1341,6 +1375,7 @@ impl Session {
         self.depth = 1;
         self.renumbered = glyphcraft_hinting::Renumbered::default();
         self.renamed.clear();
+        self.saves.clear();
         self.dropped_steps.clear();
         let (outcome, written) = glyphcraft_format::written::collect(|| guard::catch_panic_in(id, || (spec.run)(self, params)));
         self.depth = 0;
@@ -1403,13 +1438,15 @@ impl Session {
     /// in place, as part of the command's own undo step. `before` is the documents as they were
     /// (`None` for a query). Undo and redo put back fonts as they were and are left alone; a
     /// document the command opened has no `before` and is not aligned. Previews run through
-    /// [`Session::run_command`], so each preview is aligned too.
+    /// [`Session::run_command`], so each preview is aligned too. What a save made of the font to
+    /// write it is no change to follow ([`since_saves`]).
     ///
     /// Then the hint node references of every layer whose nodes the command changed are kept on
     /// the same nodes ([`hint_upkeep`]); what that removed or unlinked is returned.
     fn realign_after(&mut self, id: &str, before: Option<&[DocState]>) -> Result<glyphcraft_hinting::RemapReport> {
         let mut skip = std::mem::take(&mut self.renumbered);
         let renamed = std::mem::take(&mut self.renamed);
+        let saves = std::mem::take(&mut self.saves);
         let mut upkeep = skip.report.clone();
         let Some(before) = before else { return Ok(upkeep) };
         if matches!(id, "edit.undo" | "edit.redo") {
@@ -1418,7 +1455,7 @@ impl Session {
         let stamp = self.stamp();
         for doc in &mut self.docs {
             let Some(old) = before.iter().find(|d| d.id == doc.id) else { continue };
-            if let Some(font) = realigned(id, &old.font, &doc.font, stamp.as_deref())? {
+            if let Some(font) = realigned(id, &since_saves(&old.font, doc.id, &saves), &doc.font, stamp.as_deref())? {
                 doc.font = font;
             }
             skip.set_renames(&renamed.get(&doc.id).map(GlyphRenames::pairs).unwrap_or_default());
@@ -1427,6 +1464,12 @@ impl Session {
             }
         }
         Ok(upkeep)
+    }
+
+    /// Tells the session that the running command saved document `doc`, whose font was `before` until then and is
+    /// `after` as its new file reads.
+    pub(crate) fn note_saved(&mut self, doc: u64, before: Arc<Font>, after: Arc<Font>) {
+        self.saves.push(SavedFont { doc, before, after });
     }
 
     /// Tells the session that the running command renumbered the hints of the layer sides in
