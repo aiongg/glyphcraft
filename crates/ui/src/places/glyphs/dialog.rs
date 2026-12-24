@@ -41,6 +41,11 @@ pub(in crate::places) fn show<R>(ui: &mut Ui, id: &'static str, title: &str, wid
         ui.set_width(if own { ui.available_width().max(least) } else { least });
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         let around = -margin as i8;
+        // craft's body scrolls, and clips at the margin that the kit's body takes back.
+        let mut clip = ui.clip_rect();
+        clip.min.x -= margin;
+        clip.max += Vec2::splat(margin);
+        ui.set_clip_rect(clip);
         let whole = Frame::new().outer_margin(Margin { left: around, right: around, top: 0, bottom: around });
         let out = whole.show(ui, &mut body).inner;
         windows::fits(ui, cx);
