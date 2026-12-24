@@ -3957,7 +3957,7 @@ label = "Revert Glyph"
 menu = ["File"]
 shortcut = ""
 kind = "engine"
-params = "{glyphs?, layers?: [id]}"
+params = "{glyphs?, layers?: [id], points?: [[shape, node]]}"
 area = "import-export"
 milestone = "M13"
 summary = "Restores the selected glyphs to their state in the saved source file, leaving the rest of the document's unsaved changes alone."
@@ -3968,6 +3968,7 @@ notes = "Documented in the secondary reference's manual, not yet observed. Glyph
 guesses = [
   "Without glyphs, every glyph that differs from the saved file is reverted; glyphs added since the save are left alone and naming one is refused. Reverting a glyph added since the save in the secondary reference would settle it.",
   "With layers, a layer added since the save is removed and a deleted one is put back. The secondary reference reverts whole glyphs only, so nothing there settles it.",
+  "With points, only their places and whether each is smooth go back, in one layer of one glyph, where the shape has the same points in both; the secondary reference has nothing like it.",
   "A reverted glyph keeps its layers of masters added since the save and leaves out the saved ones of masters deleted since; the secondary reference has no masters, so nothing there settles it.",
 ]
 
@@ -4001,7 +4002,7 @@ label = "Copy Layer to Layer…"
 menu = ["Edit", "Copy and Paste"]
 shortcut = ""
 kind = "engine"
-params = "{glyphs?, from: id | fromName: name, to: id | toName: name, mode?: 'replace' | 'append'}"
+params = "{glyphs?, from: id | fromName: name, to: id | toName: name, mode?: 'replace' | 'append', points?: [[shape, node]]}"
 area = "layers"
 milestone = "M13"
 summary = "Copies the paths and components of one layer into another for all selected glyphs, either replacing the target's contents or adding to them."

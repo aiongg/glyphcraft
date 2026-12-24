@@ -292,7 +292,7 @@ fn the_letters_behind_a_pair_are_those_that_move_with_it() {
     run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h", "H"], "group": "n"}));
     run(&mut t, "kerning.setPair", json!({"left": "@n", "right": "o", "value": -30}));
     run(&mut t, "kerning.setPair", json!({"left": "H", "right": "o", "value": 10}));
-    let doc = std::rc::Rc::new(Doc::read(&mut t.app.session, None).unwrap());
+    let doc = Doc::read(&mut t.app.session, None).unwrap();
     let view = View { doc, weight: 0, store: Default::default() };
     let mut kern = Kern::default();
     let reach = kern.reach(&Target { line: 0, gap: 0, pair: ("n".into(), "o".into()), view });

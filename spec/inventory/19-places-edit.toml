@@ -282,7 +282,7 @@ guesses = [
 id = "places.edit.layersAlternate"
 area = "layers"
 milestone = "M5"
-summary = "Layers in Edit adds an alternate from the held weight to the end of the axis, at the lowest weight up to it, with a drawing for every weight, and an in-between drawing at a calculated weight or in the middle to the next drawing. The one shown has From and To for each axis, or its place, in the numbers a user of the font sees; a change goes to the whole alternate as one undo step. A right click or the menu key on a drawing, the sketch or a saved version renames it, copies it to the sketch, a version or another weight, uses it as the drawing, turns a version into an alternate or in-between drawing and back, and deletes it. Versions of one name and drawings of one alternate change together in every weight."
+summary = "The plus at the head of Layers in Edit adds an alternate from the held weight to the end of the axis, at the lowest weight up to it, with a drawing for every weight, and an in-between drawing at a calculated weight or in the middle to the next drawing. The one shown has From and To for each axis, or its place, in the numbers a user of the font sees; a change goes to the whole alternate as one undo step. A right click or the menu key on a drawing, the sketch or a saved version renames it, copies it to the sketch, a version or another weight, takes the letter or the chosen points from it, turns a version into an alternate or in-between drawing and back, and deletes it. Versions of one name and drawings of one alternate change together in every weight."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
@@ -360,3 +360,12 @@ summary = "In a field for a number Up and Down move it by 1, with Shift by 10 an
 ref = "docs/ui-places.md"
 status = "inferred"
 guesses = ["Fields outside Space and Kern make an undo step of every press."]
+
+[[behavior]]
+id = "places.edit.layersTakeBack"
+area = "layers"
+milestone = "M5"
+summary = "Saved versions in Layers has the letter as it was last saved, while a drawing of it differs, and the versions one kept. For the version on the canvas, else the one last shown behind the drawing, a button takes the whole letter from it in every weight. While points are chosen and the version has the same points in those shapes, another button says for how many points it is and takes those alone, with the handles beside them, into the drawing one works on. Each is one undo step; versions kept since the last save stay."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = ["Chosen points go back in the drawing one works on alone, the letter in every weight."]

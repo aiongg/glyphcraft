@@ -156,7 +156,7 @@ craft::ui::words! {
         keep: "glyphcraftDraw.keep" = "Keep";
         keep_tip: "glyphcraftDraw.keepTip" = "Keep this version";
         show_behind: "glyphcraftDraw.showBehind" = "Show behind";
-        go_back: "glyphcraftDraw.goBack" = "Use this version";
+        go_back: "glyphcraftDraw.goBack" = "Use for the letter";
         remove_version: "glyphcraftDraw.removeVersion" = "Remove version";
         related: "glyphcraftDraw.related" = "Related letters";
         related_tip: "glyphcraftDraw.relatedTip" = "Show behind; two clicks: draw";

@@ -33,7 +33,7 @@ use egui::Ui;
 use serde_json::{Value, json};
 
 use crate::app::Msg;
-use crate::app::models::font_audit::{AuditGroup, AuditRow, FontAuditModel};
+use crate::app::models::font_audit::{AuditGroup, AuditList, Entry as AuditEntry, FontAuditModel};
 use crate::shell::font_audit::run::{GROUP_BY, GROUPS, SEVERITIES, TARGETS};
 use crate::shell::font_audit::{EXPORT_FORMATS, MAX_TEXT};
 
@@ -151,6 +151,10 @@ craft::ui::words! {
 
 /// Rows the result list shows before it scrolls: the panel body around it scrolls too.
 const LIST_ROWS: u16 = 16;
+
+/// The widths of the columns, in points. A column as wide as its widest cell would have every result laid out.
+const SEVERITY_WIDTH: f32 = 90.0;
+const NAME_WIDTH: f32 = 130.0;
 
 const SEVERITY: ColumnKey = ColumnKey::new("severity");
 const PLACE: ColumnKey = ColumnKey::new("place");
@@ -375,62 +379,64 @@ fn filters(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel, sent: &m
     });
 }
 
-/// One entry of the result tree: a group heading or a result.
-#[derive(Clone, Copy)]
-enum Node<'a> {
-    Group(&'a AuditGroup),
-    Result(&'a AuditRow),
-}
+/// Counts the entries a pass asks for, for the test of a long list.
+#[cfg(test)]
+pub mod asked {
+    use std::cell::Cell;
 
-/// The tree's entries: each group's heading, then its results while it is open. Keys are `g:<group key>` and
-/// `r:<result id>`.
-struct Tree<'a> {
-    entries: Vec<Node<'a>>,
-}
-
-impl<'a> Tree<'a> {
-    fn new(groups: &'a [AuditGroup]) -> Tree<'a> {
-        let mut entries = Vec::new();
-        for g in groups {
-            entries.push(Node::Group(g));
-            if g.open {
-                entries.extend(g.rows.iter().map(Node::Result));
-            }
-        }
-        Tree { entries }
+    thread_local! {
+        static ASKED: Cell<usize> = const { Cell::new(0) };
     }
 
-    fn key_of(e: &Node<'_>) -> String {
-        match e {
-            Node::Group(g) => format!("g:{}", g.key),
-            Node::Result(r) => format!("r:{}", r.id),
-        }
+    pub fn one() {
+        ASKED.set(ASKED.get() + 1);
     }
 
-    fn find(&self, key: &str) -> Option<Node<'a>> {
-        self.entries.iter().find(|e| Tree::key_of(e) == key).copied()
+    pub fn take() -> usize {
+        ASKED.replace(0)
+    }
+}
+
+/// The result tree: each group's heading, then its results while it is open.
+struct Tree<'a>(&'a AuditList);
+
+impl Tree<'_> {
+    fn entry(&self, at: usize) -> Option<AuditEntry> {
+        #[cfg(test)]
+        asked::one();
+        self.0.entries.get(at).copied()
+    }
+
+    fn heading(&self, at: usize) -> Option<&AuditGroup> {
+        self.entry(at).filter(|e| e.row.is_none()).and_then(|e| self.0.group(e))
     }
 }
 
 impl DisplayOrder<String> for Tree<'_> {
     fn len(&self) -> usize {
-        self.entries.len()
+        self.0.entries.len()
     }
 
     fn key(&self, at: usize) -> String {
-        self.entries.get(at).map(Tree::key_of).unwrap_or_default()
+        #[cfg(test)]
+        asked::one();
+        self.0.keys.get(at).cloned().unwrap_or_default()
+    }
+
+    fn index_of(&self, key: &String) -> Option<usize> {
+        self.0.index.get(key).copied()
     }
 
     fn depth(&self, at: usize) -> usize {
-        usize::from(matches!(self.entries.get(at), Some(Node::Result(_))))
+        self.entry(at).map_or(0, |e| usize::from(e.row.is_some()))
     }
 
     fn has_children(&self, at: usize) -> bool {
-        matches!(self.entries.get(at), Some(Node::Group(_)))
+        self.heading(at).is_some()
     }
 
     fn open(&self, at: usize) -> bool {
-        matches!(self.entries.get(at), Some(Node::Group(g)) if g.open)
+        self.heading(at).is_some_and(|g| g.open)
     }
 
     fn is_section(&self, at: usize) -> bool {
@@ -442,14 +448,20 @@ impl DisplayOrder<String> for Tree<'_> {
     }
 
     fn text(&self, at: usize) -> Option<Cow<'_, str>> {
-        self.entries.get(at).map(|e| match e {
-            Node::Group(g) => Cow::Borrowed(g.name.as_str()),
-            Node::Result(r) => Cow::Borrowed(r.message.as_str()),
-        })
+        let entry = self.entry(at)?;
+        self.0.row(entry).map(|r| r.message.as_str()).or_else(|| self.0.group(entry).map(|g| g.name.as_str())).map(Cow::Borrowed)
+    }
+
+    fn revision(&self) -> Option<u64> {
+        Some(self.0.number)
     }
 }
 
-impl ItemSource<String> for Tree<'_> {}
+impl ItemSource<String> for Tree<'_> {
+    fn indexed_auto_rows(&self) -> bool {
+        self.0.index.len() == self.0.keys.len()
+    }
+}
 
 fn group_title(words: &FontAuditWords, g: &AuditGroup) -> String {
     let name = match (g.by.as_str(), g.name.as_str()) {
@@ -471,19 +483,19 @@ fn severity_word(words: &FontAuditWords, severity: &str) -> Label {
 }
 
 fn results(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel, sent: &mut Vec<Msg>) {
-    if model.groups.is_empty() {
+    if model.list.groups.is_empty() {
         Text::new(if model.no_results { words.no_issues.clone() } else { words.no_match.clone() }).shade(Shade::Muted).show(ui);
         return;
     }
-    let tree = Tree::new(&model.groups);
+    let tree = Tree(&model.list);
     let keys: Vec<String> = model.selected.iter().map(|id| format!("r:{id}")).collect();
     let lead = model.current.as_ref().map(|c| format!("r:{c}"));
     let before = Selection::new(keys, lead.clone(), lead.clone());
     let mut after = before.clone();
     let columns = vec![
-        ColumnSpec::new(SEVERITY, words.severity.clone(), ColumnWidth::Content),
-        ColumnSpec::new(PLACE, words.place.clone(), ColumnWidth::Content),
-        ColumnSpec::new(MASTER, words.master.clone(), ColumnWidth::Content),
+        ColumnSpec::new(SEVERITY, words.severity.clone(), ColumnWidth::Fixed(SEVERITY_WIDTH)),
+        ColumnSpec::new(PLACE, words.place.clone(), ColumnWidth::Fixed(NAME_WIDTH)),
+        ColumnSpec::new(MASTER, words.master.clone(), ColumnWidth::Fixed(NAME_WIDTH)),
         ColumnSpec::new(MESSAGE, words.message.clone(), ColumnWidth::fill(1.0)),
     ];
     let out = List::<String>::new(words.results.clone())
@@ -491,29 +503,32 @@ fn results(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel, sent: &m
         .columns(columns)
         .max_rows(LIST_ROWS)
         .selection(Bind::bound(&mut after))
-        .show_items(ui, &tree, &mut |key, icx| match tree.find(key) {
-            Some(Node::Group(g)) => ListRow::new(group_title(words, g)).section_heading().group(g.open),
-            Some(Node::Result(r)) => {
-                let mut message = r.message.clone();
-                if r.ignored {
-                    message = format!("{message} {}", words.ignored_mark.as_str());
-                }
-                if r.stale {
-                    message = format!("{message} {}", words.stale_mark.as_str());
-                }
-                let mut row = ListRow::new(severity_word(words, &r.severity))
-                    .depth(1)
-                    .cells(icx.cells())
-                    .state(icx.row.clone())
-                    .cell(PLACE, r.place.clone())
-                    .cell(MASTER, r.master.clone())
-                    .cell(MESSAGE, message);
-                if r.ignored || r.stale {
-                    row = row.ink(RowInk::Muted);
-                }
-                row
+        .show_items(ui, &tree, &mut |key, icx| {
+            let Some(entry) = tree.index_of(key).and_then(|at| tree.entry(at)) else { return ListRow::new(String::new()) };
+            let Some(r) = tree.0.row(entry) else {
+                return tree
+                    .0
+                    .group(entry)
+                    .map_or_else(|| ListRow::new(String::new()), |g| ListRow::new(group_title(words, g)).section_heading().group(g.open));
+            };
+            let mut message = r.message.clone();
+            if r.ignored {
+                message = format!("{message} {}", words.ignored_mark.as_str());
             }
-            None => ListRow::new(String::new()),
+            if r.stale {
+                message = format!("{message} {}", words.stale_mark.as_str());
+            }
+            let mut row = ListRow::new(severity_word(words, &r.severity))
+                .depth(1)
+                .cells(icx.cells())
+                .state(icx.row.clone())
+                .cell(PLACE, r.place.clone())
+                .cell(MASTER, r.master.clone())
+                .cell(MESSAGE, message);
+            if r.ignored || r.stale {
+                row = row.ink(RowInk::Muted);
+            }
+            row
         });
     if after.items != before.items || after.lead != before.lead {
         let ids: Vec<&str> = after.items.iter().filter_map(|k| k.strip_prefix("r:")).collect();
@@ -622,11 +637,11 @@ fn buttons(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel, sent: &m
         }
         if Button::new(words.fix_all_safe.clone())
             .tooltip(tip(&words.fix_all_safe_tip))
-            .enabled(editable && !model.safe.is_empty())
+            .enabled(editable && !model.list.safe.is_empty())
             .show(ui)
             .clicked()
         {
-            sent.push(shell("audit.panel.fix", json!({ "results": model.safe, "safeOnly": true })));
+            sent.push(shell("audit.panel.fix", json!({ "results": model.list.safe, "safeOnly": true })));
         }
     });
     let _ = Row::new().fill_width().show(ui, |ui, _| {
@@ -662,11 +677,16 @@ mod tests {
 
     use std::cell::RefCell;
     use std::rc::Rc;
+    use std::sync::Arc;
 
     use craft::ui::testing::Fixture;
 
     use super::*;
-    use crate::app::models::font_audit::Counts;
+    use crate::app::models::font_audit::{AuditRow, Counts};
+
+    fn list(groups: Vec<AuditGroup>) -> Arc<AuditList> {
+        Arc::new(AuditList::new(groups, Vec::new()))
+    }
 
     fn model() -> FontAuditModel {
         let row = |id: &str, severity: &str, place: &str| AuditRow {
@@ -684,14 +704,13 @@ mod tests {
             has_run: true,
             counts: Counts { fail: 1, warn: 1, ..Counts::default() },
             filter: crate::shell::font_audit::run::Filter::default(),
-            groups: vec![AuditGroup {
+            list: list(vec![AuditGroup {
                 key: "check:check.outlines.openPath".into(),
                 by: "check".into(),
                 name: "Open paths".into(),
                 open: true,
                 rows: vec![row("r1", "fail", "B"), row("r2", "warn", "A")],
-            }],
-            listed: 2,
+            }]),
             selected: vec!["r1".into()],
             current: Some("r1".into()),
             fixable: vec!["r1".into()],
@@ -775,5 +794,34 @@ mod tests {
             fixture.click(&button).settle();
         }
         assert!(posted.borrow().is_empty(), "{:?}", posted.borrow());
+    }
+
+    /// Of 6,000 results only those that show are laid out, in the first pass and in every later one.
+    #[test]
+    fn a_long_list_costs_what_shows() {
+        let row = |i: usize| AuditRow {
+            id: format!("r{i}"),
+            severity: "warn".into(),
+            place: "A".into(),
+            message: format!("message {i}"),
+            ..AuditRow::default()
+        };
+        let group = |g: usize| AuditGroup {
+            key: format!("check:{g}"),
+            by: "check".into(),
+            name: format!("Check {g}"),
+            open: true,
+            rows: (g * 1_000..(g + 1) * 1_000).map(row).collect(),
+        };
+        let model = Tracked::new(FontAuditModel { list: list((0..6).map(group).collect()), selected: vec!["r5999".into()], ..model() });
+        let mut fixture = Fixture::new(move |ui| {
+            let mut sent = Vec::new();
+            show(ui, Props { model: &model, sent: &mut sent });
+        });
+        fixture.settle();
+        asked::take();
+        fixture.settle();
+        let again = asked::take();
+        assert!(again < 6_000, "a pass asked for {again} entries");
     }
 }

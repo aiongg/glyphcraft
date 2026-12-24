@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::rows::{self, Act, Picture, Row};
 use super::special::{self, Reach};
-use super::{Layers, PaneWords, batch, note, step, wide};
+use super::{Layers, PaneWords, batch, note, step, take, wide};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon};
 use crate::places::shared::store::Drawn;
@@ -31,6 +31,7 @@ const KEPT: usize = 32;
 /// The keys of the rows that stand for no layer of their own.
 pub(super) const DRAWING: &str = "drawing";
 pub(super) const SKETCH: &str = "sketch";
+pub(super) const SAVED: &str = "saved";
 
 /// The pictures of the shapes of one drawing.
 struct Shapes {
@@ -60,7 +61,7 @@ pub(super) fn name_of(layer: &Layer) -> &str {
 }
 
 /// The id of the drawing the canvas shows for `glyph`.
-fn shown(font: &Font, cx: &mut PlaceCx<'_>, glyph: &Glyph) -> Option<String> {
+pub(super) fn shown(font: &Font, cx: &mut PlaceCx<'_>, glyph: &Glyph) -> Option<String> {
     masters::shown_layer(font, &cx.old_window().view.layers, glyph).map(|l| l.id.clone())
 }
 
@@ -87,7 +88,7 @@ fn selected_shapes(cx: &mut PlaceCx<'_>) -> Vec<usize> {
 
 impl Layers {
     /// The section of the letter's drawings.
-    pub(super) fn letter(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &PaneWords) {
+    pub(super) fn letter(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, reaches: &[Reach], words: &PaneWords) {
         let font = Arc::clone(&cx.view.doc.font);
         let held = Arc::clone(&cx.focus.glyph);
         let Some(glyph) = font.glyph(&held).cloned() else { return };
@@ -98,7 +99,6 @@ impl Layers {
         cx.section(ui, "layers.letter", words.this_letter.as_str(), None, false, |ui, cx| {
             let Some(master) = drawn else {
                 kit::sign(ui, Icon::Bolder, &between, words.calculated.as_str(), Look::of(ui).quiet);
-                self.add_buttons(ui, cx, &font, &glyph, &special::reaches(&font), words);
                 return;
             };
             let Some(own) = glyph.layer(&master) else {
@@ -106,9 +106,7 @@ impl Layers {
                 kit::sign(ui, Icon::Warning, &text, &text, Look::of(ui).quiet);
                 return;
             };
-            let reaches = special::reaches(&font);
-            self.drawings(ui, cx, &font, &glyph, own, &weight, &reaches, words);
-            self.add_buttons(ui, cx, &font, &glyph, &reaches, words);
+            self.drawings(ui, cx, &font, &glyph, own, &weight, reaches, words);
         });
     }
 
@@ -235,29 +233,35 @@ impl Layers {
         let Some(glyph) = font.glyph(&held).cloned() else { return };
         let (font, glyph) = (&font, &glyph);
         let Some(master) = cx.view.weight().and_then(|w| w.drawn.clone()) else { return };
-        if glyph.layer(&master).is_none() {
-            return;
-        }
+        let Some(own) = glyph.layer(&master) else { return };
         let kept: Vec<&Layer> = glyph.layers.iter().filter(|l| l.master == master && is_version(l)).rev().collect();
         let count = (!kept.is_empty()).then_some(kept.len());
         cx.section(ui, "layers.versions", words.versions.as_str(), count, false, |ui, cx| {
             let em = cx.view.em();
             let most = if self.own.all_versions { MOST } else { FEW };
-            let list: Vec<Row> = kept
-                .iter()
-                .take(most)
-                .map(|layer| {
-                    let name = name_of(layer);
-                    Row {
-                        key: layer.id.clone(),
-                        name: if name.is_empty() { words.unnamed.as_str().into() } else { name.into() },
-                        picture: self.behind.outline(font, &held, &layer.id).map(|drawn| Picture { drawn, em, color: None }),
-                        eye: Some(self.behind.compares(&layer.id)),
-                        renames: true,
-                        ..Row::default()
-                    }
-                })
-                .collect();
+            let mut list: Vec<Row> = Vec::new();
+            // The letter as the file has it, while it differs.
+            let saved = take::saved(cx, glyph);
+            if let Some(font) = &saved {
+                list.push(Row {
+                    key: SAVED.into(),
+                    name: words.saved.as_str().into(),
+                    picture: self.behind.outline(font, &held, &master).map(|drawn| Picture { drawn, em, color: None }),
+                    eye: Some(self.behind.compares(SAVED)),
+                    ..Row::default()
+                });
+            }
+            list.extend(kept.iter().take(most).map(|layer| {
+                let name = name_of(layer);
+                Row {
+                    key: layer.id.clone(),
+                    name: if name.is_empty() { words.unnamed.as_str().into() } else { name.into() },
+                    picture: self.behind.outline(font, &held, &layer.id).map(|drawn| Picture { drawn, em, color: None }),
+                    eye: Some(self.behind.compares(&layer.id)),
+                    renames: true,
+                    ..Row::default()
+                }
+            }));
             let shown = shown(font, cx, glyph).unwrap_or_default();
             let out = rows::show(ui, cx.ink, "versions", words.versions.as_str(), &list, Some(&shown), false);
             if let Some(key) = &out.menu {
@@ -266,6 +270,11 @@ impl Layers {
             // A version is kept, renamed, taken back and removed in every weight together, by its name.
             for act in out.acts {
                 match act {
+                    // It is no layer of the font: it can only show behind the drawing.
+                    Act::Press(id) if id == SAVED => {
+                        let on = !self.behind.compares(SAVED);
+                        self.behind.compare(SAVED, on);
+                    }
                     Act::Press(id) => {
                         edit_sketch(cx, false);
                         if id != shown {
@@ -297,13 +306,21 @@ impl Layers {
                     note(ui, &format!("… {}", kept.len() - MOST));
                 }
             }
-            if !kept.iter().any(|l| l.id == shown) {
-                return;
+            // The one on the canvas, else the one that was last put behind the drawing.
+            let stands = kept.iter().any(|l| l.id == shown);
+            let there = |id: &&String| (id.as_str() == SAVED && saved.is_some()) || kept.iter().any(|l| l.id == **id);
+            let from = if stands { Some(shown.clone()) } else { self.behind.compared().iter().rfind(there).cloned() };
+            let Some(from) = from else { return };
+            let points = take::points(cx, glyph, own, saved.as_deref(), &from);
+            if let Some(points) = &points
+                && wide(ui, Icon::Check, &points.words(words))
+            {
+                take::some(cx, glyph, &master, &from, points);
             }
-            if wide(ui, Icon::Check, words.bring_back.as_str()) {
-                special::use_version(cx, glyph, &shown, words);
+            if wide(ui, Icon::Check, words.use_letter.as_str()) {
+                take::all(cx, glyph, &from, words);
             }
-            if wide(ui, Icon::Close, words.remove_version.as_str()) {
+            if stands && wide(ui, Icon::Close, words.remove_version.as_str()) {
                 special::delete(cx, glyph, &shown);
             }
         });

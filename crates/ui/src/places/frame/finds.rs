@@ -297,7 +297,7 @@ fn reason(app: &GlyphCraftApp, id: &str, label: &str, tooltip: Option<&str>) -> 
     let why = tooltip.map(str::to_string).or_else(refused).or_else(greyed).unwrap_or_default();
     let why = plain_text::message(&why);
     let name = label.trim_end_matches('…');
-    let why = why.strip_prefix(name).and_then(|rest| rest.strip_prefix(": ")).unwrap_or(why);
+    let why = why.strip_prefix(name).and_then(|rest| rest.strip_prefix(": ")).unwrap_or(&why);
     let mut letters = why.chars();
     letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }

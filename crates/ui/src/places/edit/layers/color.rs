@@ -8,7 +8,8 @@ use glyphcraft_engine::color::layers::ColorLayerKind;
 use serde_json::json;
 
 use super::rows::{self, Act, Colored, Picture, Row};
-use super::{Layers, batch, wide};
+use super::special::{self, Reach};
+use super::{Layers, PaneWords, batch, wide};
 use crate::places::PlaceCx;
 use crate::places::edit::color::{ColorWords, New, Paint, gaps, name_of};
 use crate::places::kit::{self, Icon};
@@ -18,12 +19,16 @@ use crate::places::tokens::{Look, gap, size};
 const AT: &str = "layers";
 
 impl Layers {
-    /// The `+` at the head of the panel, whose top is that of `room`, with the color layers one can add. It takes no height
-    /// from the panel, and it is there before a font has any color.
-    pub(super) fn new_layer(&mut self, ui: &mut Ui, room: Rect, cx: &mut PlaceCx<'_>) {
+    /// The `+` at the head of the panel, whose top is that of `room`, with the drawings and color layers one can add. It
+    /// takes no height from the panel, and it is there before a font has any color.
+    pub(super) fn new_layer(&mut self, ui: &mut Ui, room: Rect, cx: &mut PlaceCx<'_>, reaches: &[Reach], pane: &PaneWords) {
         let look = Look::of(ui);
         let words = Env::of(ui).words::<ColorWords>();
-        let Some(here) = self.color.here(cx, look) else { return };
+        let drawings = special::adds(cx, reaches, pane);
+        let here = self.color.here(cx, look);
+        if drawings.is_empty() && here.is_none() {
+            return;
+        }
         // On the line of the first section's title.
         let middle = pos2(room.right() - gap::L - size::icon_button() / 2.0, room.top() + gap::M + 2.0 + size::line(20.0) / 2.0);
         let rect = Rect::from_center_size(middle, vec2(size::icon_button(), size::control()));
@@ -35,10 +40,19 @@ impl Layers {
         kit::icon::paint(ui.painter(), rect, Icon::Plus, size::icon(), look.icon);
         let button = button.on_hover_text(words.new_layer.as_str());
         let kinds = [(New::Palette, &words.add), (New::Full, &words.add_full), (New::Svg, &words.add_svg), (New::Picture, &words.add_picture)];
-        let choices: Vec<Entry<usize>> = kinds.iter().enumerate().map(|(i, (_, name))| Entry::new(i, name.as_str().to_string())).collect();
+        let mut choices: Vec<Entry<usize>> = drawings.iter().enumerate().map(|(i, (_, name))| Entry::new(i, name.clone())).collect();
+        if here.is_some() {
+            if !choices.is_empty() {
+                choices.push(Entry::separator());
+            }
+            choices.extend(kinds.iter().enumerate().map(|(i, (_, name))| Entry::new(drawings.len() + i, name.as_str().to_string())));
+        }
         let picked = Menu::new(words.new_layer.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked;
-        if let Some((new, _)) = picked.and_then(|i| kinds.get(i)) {
-            self.color.add(&here, *new, &words, cx);
+        let Some(picked) = picked else { return };
+        if let Some((add, _)) = drawings.get(picked) {
+            self.add_drawing(ui, cx, add);
+        } else if let (Some(here), Some((new, _))) = (&here, picked.checked_sub(drawings.len()).and_then(|i| kinds.get(i))) {
+            self.color.add(here, *new, &words, cx);
         }
     }
 

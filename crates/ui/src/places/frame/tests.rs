@@ -5,7 +5,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use egui::{PointerButton, pos2};
+use craft::ui::testing::input::key_press;
+use egui::{Key, Modifiers, PointerButton, pos2};
 use serde_json::{Value, json};
 
 use crate::places::testing::{drag, element, enter, go, key, masters, press, rect, said, started, steps, window};
@@ -77,18 +78,70 @@ fn a_menu_command_acts_on_the_letter_and_the_weight_one_holds() {
     assert_eq!(t.app.view.glyph.as_deref(), Some("h"));
 }
 
+/// A refusal goes by itself; a file that was not saved is said until somebody closes it. Neither shows the id of a
+/// command, and both stand above the row of weights.
 #[test]
-fn a_refused_command_says_why_until_it_is_pressed() {
+fn a_refusal_goes_by_itself_and_a_lost_file_waits() {
     let mut t = started();
     t.app.sent.push(crate::app::Msg::run("glyph.removeGlyph", json!({"glyphs": ["nowhere"]})));
     t.frames(3);
-    let words = said(&mut t);
-    assert!(words.as_str().is_some_and(|w| w.contains("nowhere")), "{words}");
-    t.frames(400);
-    let id = element(&mut t, words.as_str().unwrap());
-    t.ok("ui.click", json!({"element": id}));
-    t.frames(2);
+    let words = said(&mut t).to_string();
+    assert!(words.contains("nowhere") && !words.contains("glyph.removeGlyph"), "{words}");
+    t.frames(600);
     assert_eq!(said(&mut t), Value::Null);
+
+    t.app.sent.push(crate::app::Msg::run("file.saveAs", json!({"path": "/nowhere/at/all.glyphs"})));
+    t.frames(3);
+    assert_ne!(said(&mut t), Value::Null);
+    t.frames(600);
+    let cross = rect(&mut t, "Close this message");
+    let row = t.app.places.as_ref().unwrap().weights_row.unwrap();
+    assert!(cross.bottom() <= row.top(), "{cross} over {row}");
+    press(&mut t, "Close this message");
+    assert_eq!(said(&mut t), Value::Null);
+}
+
+/// The menu under the font's name gives its button the keyboard back. The next letter goes to the place, and with it the
+/// keyboard, so that Enter opens the letter and not the menu once more.
+#[test]
+fn after_the_font_menu_enter_opens_the_letter_and_no_menu() {
+    let mut t = window();
+    go(&mut t, json!({"place": "glyphs"}));
+    press(&mut t, "Font menu");
+    assert!(t.app.places.as_ref().unwrap().font_menu);
+    for name in [Key::Escape, Key::O, Key::Enter] {
+        t.frame_with(vec![key_press(name, Modifiers::NONE)]);
+        t.frame_with(vec![egui::Event::Key { key: name, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE }]);
+        t.frames(3);
+    }
+    assert!(!t.app.places.as_ref().unwrap().font_menu);
+    let first = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
+    assert_eq!((first["place"].clone(), first["glyph"].clone()), (json!("draw"), json!("o")));
+}
+
+/// Signs typed in Glyphs look for their letter: `&`, whose keys craft gives to the opacity of a brush, and one on a key
+/// without a name.
+#[test]
+fn a_sign_typed_in_glyphs_looks_for_it() {
+    let mut t = window();
+    go(&mut t, json!({"place": "glyphs"}));
+    let sign = |text: &str| egui::Event::Text(text.into());
+    t.frames.hold(Modifiers::SHIFT);
+    t.frame_with(vec![key_press(Key::Num7, Modifiers::SHIFT), sign("&")]);
+    t.frames.hold(Modifiers::NONE);
+    t.frames(3);
+    assert_eq!(said(&mut t), Value::Null);
+    assert!(holds(&mut t, "&"));
+    key(&mut t, "Escape", json!({}));
+    t.frame_with(vec![sign("ß")]);
+    t.frames(3);
+    assert!(holds(&mut t, "ß"));
+}
+
+/// Whether a field holds `text`.
+fn holds(t: &mut TestApp, text: &str) -> bool {
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    all["elements"].as_array().unwrap().iter().any(|e| e["role"] == "textInput" && e["value"] == text)
 }
 
 #[test]

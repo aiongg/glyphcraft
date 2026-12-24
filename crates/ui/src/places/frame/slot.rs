@@ -156,6 +156,9 @@ pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraft
     if weights {
         let (above, row) = split_bottom(middle, size::WEIGHTS.min(middle.height() / 2.0));
         middle = above;
+        if places.weights_row.is_none_or(|lowest| lowest.bottom() < row.bottom()) {
+            places.weights_row = Some(row);
+        }
         ui.painter().rect_filled(row, 0.0, look.pane);
         ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
         if !clean {
