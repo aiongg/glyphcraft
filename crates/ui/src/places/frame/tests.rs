@@ -405,6 +405,8 @@ fn search_finds_everything_by_the_words_people_use() {
         ("unite", "Remove Overlap"),
         ("metrics window", "Space"),
         ("undo history", "History"),
+        ("ellipse", "Oval"),
+        ("square", "Rectangle"),
         ("fstype", "Embedding"),
         ("vendor url", "Web page of the publisher"),
         ("openTypeOS2TypoAscender", "typoAscender"),

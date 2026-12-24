@@ -56,7 +56,15 @@ pub fn is_drawn(glyph: &Glyph) -> bool {
     glyph.layers.iter().any(|l| !l.shapes.is_empty())
 }
 
-/// The script most letters of `font` belong to, the first of them where two have as many. Drawn letters count, or all of
+/// Whether the name of a family has the name of a script in it as a word: `Noto Sans Hebrew`, `AlefHebrew`.
+fn names(family: &str, script: &str) -> bool {
+    let script = script.replace('_', " ");
+    let ends = |(at, _): (usize, &str)| family.get(at + script.len()..).and_then(|rest| rest.chars().next()).is_none_or(|c| !c.is_lowercase());
+    !script.is_empty() && family.match_indices(script.as_str()).any(ends)
+}
+
+/// The script a font is made for: one its name says and it has letters of, else the one most letters of it belong to, the
+/// first of them where two have as many. Drawn letters count, or all of
 /// them while none is drawn. Accented letters do not count, and a letter in two cases counts once: otherwise the Latin
 /// letters beside another alphabet would outnumber it.
 pub fn main_of(font: &Font) -> Option<&'static str> {
@@ -75,7 +83,8 @@ pub fn main_of(font: &Font) -> Option<&'static str> {
             }
         }
         scripts.sort_by_key(|(_, letters)| std::cmp::Reverse(letters.len()));
-        scripts.first().map(|(script, _)| *script)
+        let named = scripts.iter().find(|(script, _)| names(&font.family_name, script));
+        named.or(scripts.first()).map(|(script, _)| *script)
     };
     most(false).or_else(|| most(true))
 }
@@ -178,6 +187,19 @@ mod tests {
     fn doc(drawn: &str, empty: &str) -> std::rc::Rc<Doc> {
         let codes = |text: &str| text.chars().map(u32::from).collect::<Vec<u32>>();
         Doc::read(&mut font_of(&codes(drawn), &codes(empty)), None).unwrap()
+    }
+
+    #[test]
+    fn the_name_of_a_family_says_its_script() {
+        let begun = |family: &str, drawn: &str| {
+            let mut font = Font::clone(font_of(&drawn.chars().map(u32::from).collect::<Vec<u32>>(), &[]).font().unwrap());
+            font.family_name = family.into();
+            main_of(&font)
+        };
+        assert_eq!(begun("Noto Rashi Hebrew", "abcdeאב"), Some("Hebrew"));
+        assert_eq!(begun("Test", "abcdeאב"), Some("Latin"));
+        assert_eq!(begun("Noto Sans Thai", "abcאב"), Some("Latin"), "no letter of it is there");
+        assert_eq!(begun("Hebrewish", "abcאב"), Some("Latin"));
     }
 
     #[test]

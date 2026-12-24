@@ -1,5 +1,5 @@
 //! What else people call the things Search finds: the usual words of other font editors, drawing programs and script
-//! collections, and plain words for the job. Each entry is the id of a command, a panel of Edit, a place or a setting,
+//! collections, and plain words for the job. Each entry is the id of a command, a tool or panel of Edit, a place or a setting,
 //! and phrases in small letters, parted by commas. The name shown stays ours; add a phrase when somebody looked for
 //! something and did not find it.
 //!
@@ -20,6 +20,28 @@ const PLACES: &[(&str, &str)] = &[
     ("place.compare", "diff, merge, differences, versions, what changed"),
     ("place.proof", "specimen, test text, waterfall, print, proofing, text sample"),
     ("place.release", "export, generate fonts, build, otf, ttf, webfont, woff, finish"),
+];
+
+/// Tools of Edit, by the ids of their buttons after `tool.`.
+const TOOLS: &[(&str, &str)] = &[
+    ("tool.select", "arrow, pointer, move points, edit points, direct selection"),
+    ("tool.lasso", "free selection, select by hand"),
+    ("tool.scale", "resize, make larger, make smaller"),
+    ("tool.rotate", "turn"),
+    ("tool.pen", "bezier, draw, add points, vector"),
+    ("tool.pencil", "freehand, sketch, brush, draw"),
+    ("tool.shapes", "square, box, shape, shapes"),
+    ("tool.oval", "ellipse, circle, round, shape, shapes"),
+    ("tool.knife", "cut, slice, scissors, split"),
+    ("tool.eraser", "erase, delete points, rubber"),
+    ("tool.measure", "ruler, measurement, distance, dimensions, angle"),
+    ("tool.note", "annotation, comment, sticky note"),
+    ("tool.hint", "truetype instructions, postscript hints, instructor"),
+    ("tool.pixel", "bitmap, pixel font"),
+    ("tool.text", "type, write, typing, caret"),
+    ("tool.space", "spacing, sidebearings, side bearings, metrics"),
+    ("tool.kern", "kerning, pairs"),
+    ("tool.hand", "pan, scroll, grab"),
 ];
 
 /// Panels of Edit.
@@ -195,18 +217,21 @@ const SETTINGS: &[(&str, &str)] = &[
 
 /// The phrases `id` is also looked for by.
 pub fn of(id: &str) -> Vec<&'static str> {
-    let tables = [PLACES, PANELS, COMMANDS, SETTINGS].into_iter().flatten();
+    let tables = [PLACES, TOOLS, PANELS, COMMANDS, SETTINGS].into_iter().flatten();
     tables.filter(|(own, _)| *own == id).flat_map(|(_, phrases)| phrases.split(", ")).collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{COMMANDS, PANELS, PLACES, SETTINGS};
+    use super::{COMMANDS, PANELS, PLACES, SETTINGS, TOOLS};
 
     #[test]
     fn every_entry_is_of_something_that_exists() {
         for (id, _) in PLACES {
             assert!(id.strip_prefix("place.").is_some_and(|id| crate::places::def(id).is_some()), "{id}");
+        }
+        for (id, _) in TOOLS {
+            assert!(id.strip_prefix("tool.").is_some_and(|id| crate::places::edit::tool::button(id).is_some()), "{id}");
         }
         for (id, _) in PANELS {
             assert!(crate::places::edit::frame::panels::def(id).is_some(), "{id}");
@@ -222,7 +247,7 @@ mod tests {
 
     #[test]
     fn phrases_are_in_small_letters_and_none_is_empty() {
-        for (id, phrases) in [PLACES, PANELS, COMMANDS, SETTINGS].into_iter().flatten() {
+        for (id, phrases) in [PLACES, TOOLS, PANELS, COMMANDS, SETTINGS].into_iter().flatten() {
             assert!(phrases.split(", ").all(|p| !p.trim().is_empty() && p.to_lowercase() == p), "{id}: {phrases}");
         }
     }

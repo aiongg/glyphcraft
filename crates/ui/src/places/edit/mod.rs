@@ -50,6 +50,7 @@ use std::sync::Arc;
 
 use craft::behavior::kurbo::{Affine, Rect as Area};
 use craft::behavior::overlay::Side;
+use craft::keymap::Chord;
 use craft::ui::runtime::env::Env;
 use egui::layers::ShapeIdx;
 use egui::{
@@ -60,6 +61,7 @@ use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
 use glyphcraft_engine::{DocState, font_record};
 use glyphcraft_model::Font;
 use glyphcraft_textlayout::Item;
+use glyphcraft_tools::Selection;
 use serde_json::{Map, Value, json};
 
 use self::eye::Eye;
@@ -68,7 +70,7 @@ use self::hit::Hit;
 use self::lay::{Around, Block, Laid, Letter, Line};
 use self::texts::{At, Offer, RECORD, SIZES, Spot, Stack, Text, TextId};
 use self::tool::{Phase, Pointer, TOOLS, Tool};
-use super::kit::text::say_on;
+use super::kit::text::{number, say_on};
 use super::kit::{self, Hint};
 use super::shared::doc::{Doc, MAX_TEXT};
 use super::shared::ink::Ink;
@@ -130,6 +132,8 @@ craft::ui::words! {
         new_text: "glyphcraftEdit.newText" = "New text";
         no_number: "glyphcraftEdit.noNumber" = "Not a number";
         full: "glyphcraftEdit.full" = "No room for another text";
+        /// What Escape does with the held letter.
+        let_go: "glyphcraftEdit.letGo" = "let go";
     }
 }
 
@@ -182,6 +186,8 @@ pub struct Canvas {
     pub laid: Rc<Laid>,
     pub eye: Eye,
     held: Option<Spot>,
+    /// The text of the letter one let go of: it stays the one that is worked in.
+    last: Option<TextId>,
     /// What stands between the letters of the texts ([`Canvas::surround`]).
     around: Option<Around>,
     from: Option<From>,
@@ -235,9 +241,15 @@ impl Canvas {
         self.reveal(area);
     }
 
-    /// The text one works in: that of the held letter, else the first one.
+    /// The text one works in: that of the letter one holds or let go of last, else the first one.
     pub fn text(&self) -> Option<&Text> {
-        self.held.and_then(|spot| self.stack.get(spot.text)).or_else(|| self.stack.texts().next())
+        let id = self.held.map(|spot| spot.text).or(self.last);
+        id.and_then(|id| self.stack.get(id)).or_else(|| self.stack.texts().next())
+    }
+
+    /// Holds no letter, until one is pressed or asked for.
+    fn let_go(&mut self) {
+        self.last = self.held.take().map(|spot| spot.text).or(self.last);
     }
 
     /// Holds a letter. The window goes to it and to the weight of its line; that ends a change that is open for another.
@@ -789,6 +801,26 @@ pub fn item(doc: &Doc, name: &Arc<str>) -> Item {
     Item::Glyph { name: Arc::clone(name), typed: code.filter(|c| doc.letter(*c) == Some(name)) }
 }
 
+/// The drawing at `at` as the heads of texts name it: its weight, and where it stands on each other axis the font has
+/// drawings along. `None` for a font with one drawing.
+fn drawing_of(doc: &Doc, at: &At) -> Option<String> {
+    let place = at.find(&doc.weights).filter(|_| doc.facts.weights)?;
+    let mut name = doc.names.get(place)?.clone();
+    for scale in doc.scales.iter() {
+        let Some(at) = doc.weights.get(place).and_then(|weight| weight.location.get(scale.axis)) else { continue };
+        let at = number(scale.shown(*at).round());
+        // A name may say it already: `Regular 16pt`.
+        if name.split(|c: char| !c.is_ascii_digit() && c != '.').any(|said| said == at) {
+            continue;
+        }
+        if !name.is_empty() {
+            name.push_str(", ");
+        }
+        name.push_str(&if scale.tag == "opsz" { format!("{at} pt") } else { format!("{} {at}", scale.name) });
+    }
+    Some(name)
+}
+
 /// How many undo steps the font has: where a step of the texts stands among them.
 fn depth(cx: &mut PlaceCx<'_>) -> usize {
     cx.old_window().session.active().map_or(0, |doc| doc.history.undo.len())
@@ -1060,18 +1092,16 @@ impl Edit {
         rulers::Rulers::new(self.canvas.eye.paper, (f64::from(zero.x), f64::from(zero.y)).into(), f64::from(stage.scale)).paint(ui);
     }
 
-    /// The heads of the person's texts: size and weight, in the accent for the one that is worked in.
+    /// The heads of the person's texts: size and drawing, in the accent for the one that is worked in.
     fn heads(&self, ui: &Ui, cx: &PlaceCx<'_>) {
         let look = Look::of(ui);
-        let weights = &cx.view.doc.weights;
         let (now, strip) = (self.canvas.text().map(|text| text.id), self.canvas.strip_id());
         for block in self.canvas.laid.blocks.iter().filter(|block| Some(block.text) != strip) {
             let Some((y, text)) = self.canvas.head_of(block).zip(self.canvas.stack.get(block.text)) else { continue };
-            let weight = text.at.find(weights).and_then(|at| weights.get(at)).filter(|_| weights.len() > 1);
             let mut head = text.size.round().to_string();
-            if let Some(weight) = weight {
+            if let Some(drawing) = drawing_of(&cx.view.doc, &text.at) {
                 head.push_str(" · ");
-                head.push_str(&weight.name);
+                head.push_str(&drawing);
             }
             let color = if now == Some(block.text) { look.hold } else { look.quiet };
             let head = kit::text::lay(ui.painter(), &head, font(size::SMALL), color);
@@ -1100,19 +1130,26 @@ impl Edit {
         }
     }
 
-    /// The head of the strip: what it shows, Keep and Close.
+    /// The head of the strip: what it shows, in which drawing, Keep and Close.
     fn head(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
-        let Some(name) = self.canvas.stack.strip().map(|offer| offer.name.clone()) else { return };
+        let Some(offer) = self.canvas.stack.strip() else { return };
+        let name = offer.name.clone();
+        // Lines with weights of their own say them themselves.
+        let one = offer.text.own.values().all(|own| own.at.is_none());
+        let drawing = drawing_of(&cx.view.doc, &offer.text.at).filter(|_| one).unwrap_or_default();
         let Some(y) = self.canvas.laid.blocks.first().and_then(|block| self.canvas.head_of(block)) else { return };
         let words = Env::of(ui).words::<EditWords>();
         let look = Look::of(ui);
         let mut x = self.canvas.desk().left() + gap::S;
         // Under the ruler it can stand over letters.
-        let ground = [name.as_str(), words.keep.as_str(), words.close.as_str()]
-            .map(|word| kit::text::lay(ui.painter(), word, font(size::TEXT), look.text).size().x + gap::L);
-        let ground = Rect::from_min_size(Pos2::new(x - gap::XS, y - HEAD_DOWN), vec2(ground.iter().sum(), 2.0 * HEAD_DOWN));
+        let ground = [name.as_str(), drawing.as_str(), words.keep.as_str(), words.close.as_str()].into_iter().filter(|word| !word.is_empty());
+        let ground = ground.map(|word| kit::text::lay(ui.painter(), word, font(size::TEXT), look.text).size().x + gap::L);
+        let ground = Rect::from_min_size(Pos2::new(x - gap::XS, y - HEAD_DOWN), vec2(ground.sum(), 2.0 * HEAD_DOWN));
         ui.painter().rect_filled(ground, size::RADIUS_CHIP, look.pane);
         x = kit::say(ui, Pos2::new(x, y), Align2::LEFT_CENTER, &name, font(size::TEXT), look.text).right() + gap::L;
+        if !drawing.is_empty() {
+            x = kit::say(ui, Pos2::new(x, y), Align2::LEFT_CENTER, &drawing, font(size::TEXT), look.quiet).right() + gap::L;
+        }
         let mut pressed = [false; 2];
         for (word, pressed) in [words.keep.as_str(), words.close.as_str()].into_iter().zip(&mut pressed) {
             let rect = kit::say(ui, Pos2::new(x, y), Align2::LEFT_CENTER, word, font(size::TEXT), look.hold);
@@ -1258,7 +1295,13 @@ impl Place for Edit {
     }
 
     fn keys(&self, ui: &Ui, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        self.tool_on().map(|tool| tool.keys(ui, &self.canvas, cx)).unwrap_or_default()
+        let mut keys = self.tool_on().map(|tool| tool.keys(ui, &self.canvas, cx)).unwrap_or_default();
+        let words = Env::of(ui).words::<EditWords>();
+        let escape = if self.on != 0 { Some(&words.select) } else { self.canvas.held.map(|_| &words.let_go) };
+        if let Some(does) = escape.filter(|_| keys.iter().all(|hint| hint.keys != "Esc")) {
+            keys.push(Hint::new("Esc", does.as_str()));
+        }
+        keys
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
@@ -1292,12 +1335,31 @@ impl Place for Edit {
                 }
                 true
             }
+            Key::Escape => self.let_go(cx),
             Key::Slash if !types && press.mods == Modifiers::NONE => {
                 self.letters.focus_find = true;
                 true
             }
             _ => types && !chord,
         }
+    }
+
+    fn claims(&self) -> &'static [Chord] {
+        self.tool_on().map(|tool| tool.claims()).unwrap_or_default()
+    }
+
+    fn let_go(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        let selection = &mut cx.old_window().tools.selection;
+        if selection.is_empty() {
+            self.canvas.let_go();
+        } else {
+            *selection = Selection::new();
+        }
+        true
+    }
+
+    fn select_all(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        self.tool(|tool, canvas| tool.select_all(canvas, cx)).unwrap_or(false)
     }
 
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
@@ -1312,7 +1374,7 @@ impl Place for Edit {
         }
         // A font that shows here for the first time began with a letter of its text: the one asked for is brought.
         let asked = at.get("glyph").and_then(Value::as_str).map(Arc::<str>::from).or(chosen);
-        if let Some(name) = asked.filter(|name| *name != cx.focus.glyph && cx.view.doc.font.glyph(name).is_some()) {
+        if let Some(name) = asked.filter(|name| (*name != cx.focus.glyph || self.canvas.held.is_none()) && cx.view.doc.font.glyph(name).is_some()) {
             self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
         }
         self.tool(|tool, canvas| tool.open(at, canvas, cx));

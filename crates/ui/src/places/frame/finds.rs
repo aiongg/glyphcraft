@@ -188,7 +188,9 @@ pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
     for button in TOOLS.iter().flat_map(|tool| tool.buttons) {
         let goal = Goal::Place(edit::DEF.id, json!({ "tool": button.id }));
         let key = Some(crate::places::kit::controls::shortcut(ui.ctx(), &button.keys()));
-        out.push(Thing::new((button.name)(ui), words.tool.as_str(), goal).near("tool").with_key(key).unless(no_font.clone()));
+        let id = format!("tool.{}", button.id);
+        let thing = Thing::new((button.name)(ui), words.tool.as_str(), goal).called_all(other_words::of(&id));
+        out.push(thing.near("tool").with_key(key).unless(no_font.clone()));
     }
     for entry in info::entries(ui) {
         let under = format!("{} › {}", words.info.as_str(), entry.page.name(ui));

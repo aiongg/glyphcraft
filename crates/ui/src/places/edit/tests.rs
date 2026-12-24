@@ -69,17 +69,31 @@ fn edit() -> TestApp {
 
 /// Edit over a font that has the letters of [`font`], at n.
 fn edit_of(session: Session) -> TestApp {
+    opened(session, json!({"place": "edit", "glyph": "n"}))
+}
+
+fn opened(session: Session, at: serde_json::Value) -> TestApp {
     let mut t = TestApp::with(session);
     t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
     t.frames(2);
-    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    go(&mut t, at);
     t.frames(4);
     t
 }
 
+/// What stands in the person's texts now.
+fn written(t: &TestApp) -> Vec<String> {
+    let texts = t.app.places.as_ref().unwrap().first.made["edit"].save()["texts"]["texts"].clone();
+    texts.as_array().unwrap().iter().map(|text| text["text"].as_str().unwrap().to_string()).collect()
+}
+
 /// The font of [`font`] with a text it keeps.
 fn with_text(text: &str, size: f32) -> Session {
-    let mut s = font();
+    noted(font(), text, size)
+}
+
+/// A font that keeps a text.
+fn noted(mut s: Session, text: &str, size: f32) -> Session {
     s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": text, "size": size}]}})).unwrap();
     s
 }
@@ -233,6 +247,78 @@ fn a_kept_text_keeps_its_size() {
     let (size, left, right) = stands(&t);
     assert!((size - 60.0).abs() < 0.01, "{size}");
     assert!(left > 0.3 && right < 0.7, "in the middle: {left} to {right}");
+}
+
+/// Keys choose by letter, word, line and the whole text, and what is typed takes the place of the choice.
+#[test]
+fn keys_select_what_typing_replaces() {
+    let after = |keys: &[(&str, serde_json::Value)]| {
+        let mut t = edit_of(with_text("hno hnh", 100.0));
+        key(&mut t, "t", json!({}));
+        key(&mut t, "End", json!({}));
+        for (name, mods) in keys {
+            key(&mut t, name, mods.clone());
+        }
+        t.ok("ui.text", json!({"text": "o"}));
+        t.frames(3);
+        written(&t).join("|")
+    };
+    let shift = json!({"shift": true});
+    assert_eq!(after(&[("Home", shift.clone())]), "o");
+    assert_eq!(after(&[("a", json!({"cmd": true}))]), "o");
+    assert_eq!(after(&[("ArrowLeft", shift.clone()), ("ArrowLeft", shift.clone())]), "hno ho");
+    assert_eq!(after(&[("ArrowLeft", json!({"alt": true}))]), "hno ohnh");
+    assert_eq!(after(&[("ArrowLeft", json!({"alt": true, "shift": true}))]), "hno o");
+    assert_eq!(after(&[("Home", json!({"cmd": true}))]), "ohno hnh");
+    assert_eq!(after(&[("Home", json!({"cmd": true})), ("End", json!({"cmd": true, "shift": true}))]), "o");
+}
+
+/// In a line read from right to left the left arrow goes on in the text.
+#[test]
+fn the_left_arrow_selects_onwards_in_a_line_from_right_to_left() {
+    let font = crate::places::testing::font_of(&[0x5D0, 0x5D1, 0x5D2], &[]);
+    let mut t = opened(noted(font, "אבג", 100.0), json!({"place": "edit"}));
+    key(&mut t, "t", json!({}));
+    key(&mut t, "Home", json!({}));
+    key(&mut t, "ArrowLeft", json!({"shift": true}));
+    t.ok("ui.text", json!({"text": "ג"}));
+    t.frames(3);
+    assert_eq!(written(&t), ["גבג"]);
+}
+
+/// A chosen place of a mark shows one mark, the one that stands there in the text; all of them are a switch of the eye.
+#[test]
+fn a_mark_place_shows_one_mark_until_all_are_asked_for() {
+    let cloud = |text: &str| {
+        let mut s = font();
+        for (name, code, width) in [("gravecomb", "0300", 40), ("acutecomb", "0301", 60)] {
+            s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
+            s.execute("glyph.setUnicodes", &json!({"glyphs": [name], "unicodes": [code]})).unwrap();
+            for master in masters(&s) {
+                s.execute("path.addRectangle", &json!({"glyph": name, "layer": master, "x": 0, "y": 600, "width": width, "height": 20})).unwrap();
+                s.execute("anchor.add", &json!({"glyph": name, "layer": master, "name": "_top", "x": 0, "y": 600})).unwrap();
+            }
+        }
+        for master in masters(&s) {
+            s.execute("anchor.add", &json!({"glyph": "n", "layer": master, "name": "top", "x": 250, "y": 600})).unwrap();
+        }
+        let mut t = edit_of(noted(s, text, 200.0));
+        t.app.tools.selection.anchors.insert("top".into());
+        t.frames(4);
+        t
+    };
+    let widths = |t: &TestApp| -> Vec<f64> {
+        let parts = &t.app.tools.view.cloud.parts;
+        parts.iter().map(|part| craft::behavior::kurbo::Shape::bounding_box(&part.shape.outline).width()).collect()
+    };
+    let mut t = cloud("n");
+    assert_eq!(widths(&t), [40.0], "the common one");
+    assert!(t.app.tools.view.cloud.thin);
+    press(&mut t, "Show on canvas");
+    press(&mut t, "All marks there");
+    assert_eq!(widths(&t), [60.0]);
+    assert!(!t.app.tools.view.cloud.thin);
+    assert_eq!(widths(&cloud("n\u{301}")), [60.0], "the one of the text");
 }
 
 /// Another open font and back: the text stands where one left it.
@@ -641,4 +727,121 @@ fn undo_shows_what_it_changes() {
     chord(&mut t, "z");
     t.frames(6);
     assert_eq!((held(&t), master(&t)), ("H".to_string(), Some("m02".to_string())));
+}
+
+/// The head of a text says which drawing it is in on every axis the font has drawings along.
+#[test]
+fn a_text_says_its_drawing_on_every_axis() {
+    let said = |tag: &str, name: Option<&str>| {
+        let mut s = crate::places::testing::two_axes();
+        s.edit("names", |font| {
+            if let Some(axis) = std::sync::Arc::make_mut(&mut font.axes).get_mut(1) {
+                axis.tag = tag.into();
+            }
+            if let Some(first) = std::sync::Arc::make_mut(&mut font.masters).first_mut() {
+                first.name = name.unwrap_or("Light").into();
+            }
+            Ok(())
+        })
+        .unwrap();
+        let doc = crate::places::shared::doc::Doc::read(&mut s, None).unwrap();
+        super::drawing_of(&doc, &At::of(&doc.weights[0])).unwrap()
+    };
+    assert_eq!(said("wdth", None), "Light, Breadth 100");
+    assert_eq!(said("opsz", None), "Light, 100 pt");
+    assert_eq!(said("opsz", Some("Light 100pt")), "Light 100pt");
+    let mut one = crate::places::testing::font_of(&[0x6E], &[]);
+    let doc = crate::places::shared::doc::Doc::read(&mut one, None).unwrap();
+    assert_eq!(super::drawing_of(&doc, &At::of(&doc.weights[0])), None);
+}
+
+/// Where a point of the held letter stands on the screen.
+fn on_screen(t: &TestApp, x: f64, y: f64) -> egui::Pos2 {
+    let top = t.app.models.canvas.glyph.as_ref().unwrap().ascender;
+    crate::canvas::camera::Camera::new(t.app.view.canvas, top).to_screen(Point::new(x, y))
+}
+
+fn click(t: &mut TestApp, at: egui::Pos2) {
+    t.ok("ui.click", json!({"x": at.x, "y": at.y}));
+    t.frames(4);
+}
+
+/// Escape lets go of the points, then of the letter, and stays in Edit; a press on a letter opens it.
+#[test]
+fn escape_lets_go_and_stays() {
+    let mut t = edit_of(with_text("n", 400.0));
+    let middle = on_screen(&t, 250.0, 250.0);
+    chord(&mut t, "a");
+    assert!(!t.app.tools.selection.is_empty());
+    key(&mut t, "Escape", json!({}));
+    assert!(t.app.tools.selection.is_empty());
+    assert!(draws(&mut t), "the letter is still open");
+    for _ in 0..4 {
+        key(&mut t, "Escape", json!({}));
+    }
+    t.frames(3);
+    assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
+    assert!(!draws(&mut t));
+    click(&mut t, middle);
+    assert!(draws(&mut t));
+}
+
+/// A click beside the held letter leaves it open; the one next to it opens with a click on its black, or with two beside it.
+#[test]
+fn the_next_letter_opens_with_a_click_on_it_or_two_beside_it() {
+    let at = |x: f64| {
+        let t = edit_of(with_text("no", 600.0));
+        let at = on_screen(&t, x, 250.0);
+        (t, at)
+    };
+    // The room of n ends at 480, and the black of o begins 40 further on.
+    let (mut t, beside) = at(500.0);
+    click(&mut t, beside);
+    assert_eq!(held(&t), "n");
+    let (mut t, on) = at(700.0);
+    click(&mut t, on);
+    assert_eq!(held(&t), "o");
+    let (mut t, beside) = at(500.0);
+    t.ok("ui.click", json!({"x": beside.x, "y": beside.y, "count": 2}));
+    t.frames(4);
+    assert_eq!(held(&t), "o");
+}
+
+/// Every press of an arrow counts, also when several come in one pass.
+#[test]
+fn arrows_pressed_in_one_pass_all_count() {
+    let mut t = edit();
+    let before = sides(&t, "n", 0).0;
+    chord(&mut t, "a");
+    let arrow =
+        |pressed| egui::Event::Key { key: egui::Key::ArrowRight, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+    t.frame_with([true, false, true, false, true, false].map(arrow).to_vec());
+    t.frames(3);
+    assert_eq!(sides(&t, "n", 0).0, before + 3.0);
+}
+
+/// Nothing is typed into words nobody wrote: those the font is shown with go, and beside an offered text or a click on the
+/// empty paper a new one begins.
+#[test]
+fn typing_begins_a_text_of_ones_own() {
+    let mut t = edit();
+    key(&mut t, "t", json!({}));
+    t.ok("ui.text", json!({"text": "hoho"}));
+    t.frames(3);
+    assert_eq!(written(&t), ["hoho"]);
+
+    let mut t = edit_of(with_text("nn", 100.0));
+    go(&mut t, json!({"place": "edit", "glyph": "H"}));
+    key(&mut t, "t", json!({}));
+    t.ok("ui.text", json!({"text": "oo"}));
+    t.frames(3);
+    assert_eq!(written(&t), ["nn", "oo"]);
+
+    let mut t = edit_of(with_text("nn", 100.0));
+    let paper = t.app.view.canvas.rect;
+    key(&mut t, "t", json!({}));
+    click(&mut t, egui::pos2(paper.center().x, paper.bottom() - 30.0));
+    t.ok("ui.text", json!({"text": "o"}));
+    t.frames(3);
+    assert_eq!(written(&t), ["nn", "o"]);
 }
