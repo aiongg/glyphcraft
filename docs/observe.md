@@ -32,7 +32,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1858 rows to check: 3692 guesses and 1250 observe steps.**
+**1858 rows to check: 3693 guesses and 1251 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
@@ -4385,14 +4385,16 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of every entry it creates: compare each with GlyphCraft's generators and note the order in which the entries are added.
 - [ ] `autoFeature.languageSystems` (behavior, M8, inferred): Generated code is preceded by languagesystem statements for the scripts in the…
   - Guess: Update does not add the prefix, or an automatic feature, where another enabled prefix has `languagesystem` statements or a `feature` block of that tag (a UFO's feature file read as one prefix); it lists them under `notGenerated`.
-  - Guess: Apart from the Indic and joining scripts, only the scripts the locl code names get lines, as in every corpus source (Andika Mini, with Latin glyphs and no locl, has the DFLT line alone); Update on a font with Latin, Cyrillic and Greek glyphs and no locl would settle it.
+  - Guess: Apart from the Indic and joining scripts and Hebrew, only the scripts the locl code names get lines, as in every corpus source (Andika Mini, with Latin glyphs and no locl, has the DFLT line alone); Update on a font with Latin, Cyrillic and Greek glyphs and no locl would settle it.
   - Guess: With several scripts, each script's group follows a blank line, in the order locl first names the scripts; Update on a font with .loclBGR and .loclTRK glyphs would settle it.
   - Guess: A language that locl names before any `script` statement gets a `languagesystem DFLT <language>;` line after the DFLT line.
   - Guess: A font with glyphs of one of the nine Indic scripts the Indic generators serve (by the glyph's effective script, else its name's script suffix) gets that script's group after the locl scripts, in the order its first glyph comes: the newer tag with its locl languages, then `languagesystem <older tag> dflt;`; Update on a font with Devanagari and Tamil glyphs and no locl would settle it.
   - Guess: A font with an `.init`, `.medi`, `.med2`, `.fina`, `.fin2` or `.fin3` form of a letter of a joining script other than Arabic (by the letter's code point, else its effective script, else its name's script suffix) gets `languagesystem <tag> dflt;` and the script's locl languages, in one order with the Indic groups: that of the first glyph that calls for each. Arabic gets no line, since shapers join it under DFLT; Update on a font with Syriac and Arabic positional forms and no locl would settle both.
+  - Guess: A font with letters of a script whose shaper reads `GPOS` only under the script's own tag (Hebrew alone; by the letter's code point, else its effective script, else its name's script suffix) gets `languagesystem hebr dflt;` and the script's locl languages, in one order with the Indic and joining groups; letters whose names feature code cannot hold count after the others. Update on a font with Hebrew letters and no locl would settle it.
   - Observe: In F1 (Latin features) plus a few Greek and Cyrillic letters, press Update in Font Info › Features: copy the Languagesystems prefix and note its script list and order.
   - Observe: In a font with ka-deva, ssa-deva, halant-deva and k_ssa-deva and a few Tamil letters, press Update in Font Info › Features: copy the Languagesystems prefix and note whether dev2, deva, tml2 and taml lines appear and in which order.
   - Observe: In a font with beth-syriac, beth-syriac.init, beh-ar and beh-ar.init, press Update in Font Info › Features: copy the Languagesystems prefix and note whether syrc and arab lines appear.
+  - Observe: In a font with alef-hb, bet-hb and patah-hb and no locl feature, press Update in Font Info › Features: copy the Languagesystems prefix and note whether a hebr line appears.
 - [ ] `autoFeature.aalt` (behavior, M8, handbook): aalt (All Alternatives)
   - Guess: Generated as one `feature xxxx;` line per other feature with substitutions, in sidebar order, leaving the grouping to the compiler, as the corpus shows; cv features and features listed after aalt included.
   - Guess: Left out: ccmp and all four ligature features (hlig and rlig by analogy with liga and dlig), and disabled features; Update on a font with hlig and a disabled ss01 would settle it.
@@ -6302,8 +6304,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The languagesystem statements go into a prefix named Languagesystems; the handbook names only the Prefix entry.
   - Guess: A lookup only one feature uses is written inside that feature, where the feature first uses it; the handbook says only where shared lookups go.
   - Guess: When the document's kerning cannot give back every kern pair lookup (other values, device tables, other lookup flags, kerning read in part), the kerning is cleared and the kern feature stays code, so export does not kern twice; opening such a font in the reference app would settle it.
-  - Guess: A font whose glyph names feature syntax cannot hold opens with every reconstructed entry turned off and a warning; no source says what the reference does.
-  - Guess: A font whose layout rules use glyph ids past its glyph count opens with every reconstructed entry turned off, a warning, and the kerning read kept; no source says what the reference does.
+  - Guess: A font whose glyph names feature syntax cannot hold opens with every reconstructed entry but the Languagesystems prefix, which names no glyph, turned off and a warning; no source says what the reference does.
+  - Guess: A font whose layout rules use glyph ids past its glyph count opens with every reconstructed entry but the Languagesystems prefix turned off, a warning, and the kerning read kept; no source says what the reference does.
   - Guess: When the reconstructed entries open turned off, the kerning read stays and the kern entry leaves out the pair lookups it was read from, even ones whose values the kerning cannot hold (those values are lost, with a warning), because the handbook treats kerning as generated beside any kern code; opening such a font in the reference app and turning the kern feature on would settle it.
   - Guess: A stylistic set's name comes back as the default-language label, read from the name table's English record.
   - Guess: A mark class read from a compiled font takes the name of the class whose marks it shares (same glyph, same position) from an earlier lookup, else `top` when its attachment points average at least half the x-height, `bottom` below that, and `m1`, `m2`… when that name is taken; no source says how the reference names recovered anchors.

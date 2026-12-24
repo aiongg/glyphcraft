@@ -267,6 +267,33 @@ fn default_language_systems_need_dflt_and_latin_defaults() {
     assert!(run(&bytes, "check.layout.defaultLanguageSystems").findings.is_empty());
 }
 
+#[test]
+fn hebrew_needs_its_own_script_for_what_the_default_script_does_to_its_glyphs() {
+    // 1: A, 2: alef, 3: patah, 4: acutecomb. Lookup 0 attaches patah, lookup 1 acutecomb.
+    let id = "check.layout.scriptWithoutLanguageSystem";
+    let map = [(0x41, 1), (0x05D0, 2), (0x05B7, 3), (0x0301, 4)];
+    let gpos = |scripts: &[Script], lookup: u16| {
+        layout(
+            scripts,
+            &[Feature(b"mark", vec![lookup], None)],
+            &[Lookup(4, vec![mark_to_base(&[3], &[2])]), Lookup(4, vec![mark_to_base(&[4], &[1])])],
+        )
+    };
+    let found = |scripts: &[Script], lookup: u16, map: &[(u32, u16)]| {
+        run(&font(&[0, 600, 600, 0, 0], map, vec![(b"GPOS", gpos(scripts, lookup))]), id).findings
+    };
+    let missing = found(&[DFLT, Script(b"latn", true, &[])], 0, &map);
+    assert_eq!(codes(&missing), ["missing-script"]);
+    assert_eq!(missing[0].location.script.as_deref(), Some("hebr"));
+    assert!(missing[0].message.contains("'mark'") && missing[0].fix.is_some(), "{}", missing[0].message);
+    // The script has a record that holds nothing by default.
+    assert_eq!(codes(&found(&[DFLT, Script(b"hebr", false, &[b"JII "])], 0, &map)), ["missing-features"]);
+
+    assert!(found(&[DFLT, Script(b"hebr", true, &[])], 0, &map).is_empty());
+    assert!(found(&[DFLT], 1, &map).is_empty(), "nothing is done to a Hebrew glyph");
+    assert!(found(&[DFLT], 0, &[(0x41, 1), (0x05B7, 3)]).is_empty(), "no Hebrew letters");
+}
+
 fn source_findings(font: &Font, id: &str) -> LayerReport {
     let spec = find(id).unwrap();
     let audit = AuditContext::new(font);

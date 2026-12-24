@@ -1946,6 +1946,21 @@ status = "docs"
 notes = "Reads the language-system statements of the switched-on prefixes, classes and features in that order, comments left out. The fix addDefaultLanguagesystem runs font.features.setCode on the entry with the first languagesystem statement, inserting 'languagesystem DFLT dflt;' before it, and on each entry with a later 'languagesystem DFLT dflt;', removing it (docs/spec/21-qa.md § 5). It is skipped when one of those entries is automatic."
 
 [[check]]
+id = "check.layout.scriptWithoutLanguageSystem"
+severity = "warn"
+scope = "binary"
+fixable = true
+area = "qa"
+milestone = "M12"
+summary = "The font has Hebrew letters and its default script positions Hebrew glyphs (marks, kerning), but GPOS does not list those features for the script hebr, so Hebrew text goes without them. The fix adds the script's languagesystem statement."
+ref = "Editor audit convention (language systems of the feature code); harfrust gpos_tag"
+status = "inferred"
+notes = "HarfBuzz and harfrust ignore the whole GPOS table for Hebrew text when it has no hebr record. The generated marks go to the language systems the feature code lists, as in ufo2ft and fontc; the generated kerning also goes to the scripts of its glyphs, so a font with Hebrew pairs has a hebr record without marks. Message codes: missing-script (no record), missing-features (a record that lacks features the default script has). The fix addScriptLanguagesystem adds the statement after the last one written by hand, runs font.features.updateEntry on an automatic prefix, or adds the automatic Languagesystems prefix before the others (docs/spec/21-qa.md § 5)."
+guesses = [
+  "The script tags are those harfrust names for its shapers, Hebrew alone; a feature counts as lost when a lookup of the default script covers a mapped character of the script's blocks, contextual lookups aside.",
+]
+
+[[check]]
 id = "check.layout.gdefMarkClass"
 severity = "warn"
 scope = "binary"

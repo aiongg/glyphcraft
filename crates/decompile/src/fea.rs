@@ -52,7 +52,9 @@
 //!
 //! Whatever has no feature syntax is written as a `# not written:` comment and listed among the
 //! warnings. Glyph names feature syntax cannot hold, and glyph ids past the font's glyphs, leave
-//! every entry disabled, with a warning, so the font still exports. The kerning read then stays,
+//! every entry but `Languagesystems` disabled, with a warning, so the font still exports. That prefix
+//! names no glyph, and the kerning and marks generated at export are registered for its scripts and
+//! languages. The kerning read then stays,
 //! and the `kern` entry leaves out every pair lookup the kerning was read from, even one the
 //! kerning gives back only in part, so turning the entry back on does not kern twice. A font
 //! whose layout tables cannot be read opens without feature code and a warning; opening never
@@ -195,7 +197,7 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Altern
         unsupported.retain(|u| !u.ends_with(BEYOND));
         let shown: Vec<String> = rebuilt.beyond.iter().take(MAX_LISTED).map(u16::to_string).collect();
         d.warnings.push(format!(
-            "the feature code made from the layout tables is turned off: its rules use glyph ids the font does not have ({}), which feature code cannot name",
+            "the feature code made from the layout tables is turned off, except its list of scripts and languages: its rules use glyph ids the font does not have ({}), which feature code cannot name",
             shown.join(", ")
         ));
     }
@@ -208,7 +210,7 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Altern
     if !rebuilt.bad_names.is_empty() {
         let shown: Vec<&str> = rebuilt.bad_names.iter().take(MAX_LISTED).map(String::as_str).collect();
         d.warnings.push(format!(
-            "the feature code made from the layout tables is turned off: feature code cannot name the glyphs {}; rename them and turn the entries on",
+            "the feature code made from the layout tables is turned off, except its list of scripts and languages: feature code cannot name the glyphs {}; rename them and turn the entries on",
             shown.join(", ")
         ));
     }
@@ -276,7 +278,8 @@ struct Rebuilt {
 }
 
 impl Rebuilt {
-    /// The entries open turned off: feature code cannot name some of the glyphs they use.
+    /// The entries but the language systems open turned off: feature code cannot name some of the
+    /// glyphs they use.
     fn turned_off(&self) -> bool {
         !self.bad_names.is_empty() || !self.beyond.is_empty()
     }
@@ -718,6 +721,12 @@ fn rebuild_once(
     let rendered = w.render(&chunks, true, MAX_TEXT)?;
     let disabled = !rendered.bad_names.is_empty() || !rendered.beyond.is_empty();
     let snippet = |name: String, code: &str| Snippet { name, code: code.trim_end().to_string(), disabled, ..Default::default() };
+    // A damaged tag that is no word of feature code would stop the export the other entries are turned off for.
+    let is_word = |tag: T4| {
+        let text = fea_tag(tag);
+        !text.is_empty() && text.bytes().all(|b| b.is_ascii_alphanumeric())
+    };
+    let plain_systems = layout.systems.iter().all(|(_, script, _, language)| is_word(*script) && is_word(*language));
     let mut features = Features::default();
     for (name, members) in &rendered.classes {
         features.classes.push(snippet(name.clone(), members));
@@ -727,7 +736,10 @@ fn rebuild_once(
         if let Some(text) = texts.next()
             && !text.trim().is_empty()
         {
-            features.prefixes.push(snippet(name.to_string(), text));
+            let mut entry = snippet(name.to_string(), text);
+            // `languagesystem` statements hold two tags and no glyph.
+            entry.disabled = disabled && !(name == LANGUAGESYSTEMS && plain_systems);
+            features.prefixes.push(entry);
         }
     }
     for (tag, text) in tags.iter().zip(texts) {
