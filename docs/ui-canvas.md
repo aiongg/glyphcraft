@@ -301,6 +301,11 @@ have a command elsewhere, such as Cmd with an arrow, come to it when it names th
 keys of the engine's spacing commands so; with a drawing tool Ctrl and an arrow move the selection by the font's step. Kern types a pair
 with Enter or `/`, since T is Text; Q, E, 0, G, A and X stay Kern's.
 
+B, W and U show and hide what one draws by (`layers/peek.rs`): a similar glyph, the styles one added, the glyph as it was last
+saved. The menu of the panel Layers has a row for each and Search a command (`places.showSimilarGlyph`, `places.showStyles`,
+`places.showLastSaved`); all of them ask `Layers::want`, and the next pass of Edit does it. While no style is added, W opens
+the list of Add Style to Background; it adds none by itself.
+
 ## Drawing
 
 **Buttons and tools.** Every drawing tool is a button of `outline::DEF`, and stands for a tool of today's canvas
