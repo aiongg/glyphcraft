@@ -4,6 +4,8 @@
 //! The canvas, the tools and the panels read the app's one [`crate::app::ViewState`], so only one Draw can be live: a
 //! second one shows the same letter.
 
+mod look;
+
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -142,12 +144,13 @@ impl Place for Draw {
             rail::show(ui, rail::RailProps { slots: tool_slots, current: &view.tool, last_used: &view.tools_last_used, sent });
         });
         let GlyphCraftApp { view, models, sent, active_tool, tools, overlays, .. } = app;
+        let tokens = look::tokens(&models.canvas_tokens, look);
         let hinting = canvas::hinting::HintPaint { model: &models.hint_canvas, view: &view.hinting, tokens: &models.hint_tokens };
         let display = canvas::text::display(view);
         let mut props = canvas::CanvasProps {
             view: &mut view.canvas,
             model: &models.canvas,
-            tokens: &models.canvas_tokens,
+            tokens: &tokens,
             display,
             edit_background: view.edit_background,
             tools: &tools.view,
@@ -158,6 +161,7 @@ impl Place for Draw {
             note: &mut overlays.note,
             anchor: &mut overlays.anchor,
             hinting,
+            bars: false,
         };
         kit::part(ui, paper, "canvas", Layout::top_down(egui::Align::Min), |ui| canvas::show(ui, &mut props, sent));
     }
