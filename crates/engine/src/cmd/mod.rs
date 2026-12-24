@@ -332,6 +332,7 @@ mod view_switches;
 use serde::Serialize;
 use serde_json::Value;
 
+pub(crate) use self::edit::in_document;
 pub(crate) use self::file::{keep_file_notes, of_active};
 pub use self::file_params::{FileAccess, FileForm, FileParam};
 pub use self::image::file_pixel_size;

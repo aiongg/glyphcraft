@@ -25,10 +25,11 @@
 //!
 //! 1. The file is *changed* while the text differs from the state on disk. Only then the text stands for the file;
 //!    otherwise the document reads what the file holds now, also what another program wrote into it.
-//! 2. It is in *conflict* while it is changed and the file holds neither the state on disk nor the text. Then it is
-//!    written only when the caller names it.
-//! 3. A change of an unchanged file begins from the text that was read: that becomes the state on disk. A change of a
-//!    changed file, undo and redo leave the state as it is. A write makes the text the state.
+//! 2. It is in *conflict* while it is changed and the file holds neither the state on disk nor the text, or holds a state
+//!    the change did not begin from ([`OnDisk::unseen`]). Then it is written only when the caller names it.
+//! 3. A change of an unchanged file makes what the file holds the state on disk, also when it began from an older text, so
+//!    undo comes back to an unchanged file. A change of a changed file, undo and redo leave the state as it is. A write
+//!    makes the text the state.
 //! 4. When the font goes to another folder, both facts go along to the file's new place. A changed text that was written
 //!    there is the state there. An unchanged file keeps both facts, so a text that comes back by undo or redo is in
 //!    conflict with what another program had written before.
@@ -60,12 +61,28 @@ const ROOT: &str = "features.fea";
 pub struct IncludeState {
     /// The text of every file changed here, also of one written or put back since.
     texts: IncludeTexts,
-    /// What each of these files was when its text was read or written here ([`version`]).
-    disk: Arc<BTreeMap<PathBuf, u64>>,
+    /// What each of these files was when its text was read or written here.
+    disk: Arc<BTreeMap<PathBuf, OnDisk>>,
     /// Those of `texts` that differ from it.
     changed: IncludeTexts,
     /// The files the running command wrote ([`IncludeState::begin_command`]).
     writes: Vec<Write>,
+}
+
+/// The state of a file on disk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct OnDisk {
+    /// Its [`version`].
+    version: u64,
+    /// The changes of its text began from another state: writing them would replace what nobody saw here.
+    unseen: bool,
+}
+
+impl OnDisk {
+    /// The state of a file that was read or written here.
+    fn known(version: u64) -> Self {
+        Self { version, unseen: false }
+    }
 }
 
 /// A file a command wrote its changed text into.
@@ -91,7 +108,7 @@ impl IncludeState {
     }
 
     fn compare(&mut self) {
-        let differs = |path: &Path, text: &str| self.disk.get(path) != Some(&version(text.as_bytes()));
+        let differs = |path: &Path, text: &str| self.disk.get(path).map(|disk| disk.version) != Some(version(text.as_bytes()));
         self.changed = self.texts.iter().filter(|(path, text)| differs(path, text)).map(|(path, text)| (path.clone(), Arc::clone(text))).collect();
     }
 
@@ -110,7 +127,7 @@ impl IncludeState {
         before
     }
 
-    fn set(&mut self, path: PathBuf, text: Arc<str>, disk: u64) {
+    fn set(&mut self, path: PathBuf, text: Arc<str>, disk: OnDisk) {
         Arc::make_mut(&mut self.disk).insert(path.clone(), disk);
         self.texts.insert(path, text);
         self.compare();
@@ -119,7 +136,7 @@ impl IncludeState {
     /// The text of the file at `path` was written into it; it held `before`.
     fn written(&mut self, path: PathBuf, text: &str, before: Option<Arc<str>>) {
         let now = version(text.as_bytes());
-        Arc::make_mut(&mut self.disk).insert(path.clone(), now);
+        Arc::make_mut(&mut self.disk).insert(path.clone(), OnDisk::known(now));
         self.writes.push(Write { path, now, before });
         self.compare();
     }
@@ -144,7 +161,7 @@ impl IncludeState {
             if let Some(before) = before.filter(|_| here && self.changed.get(&write.path).is_none()) {
                 self.texts.insert(write.path.clone(), before);
             }
-            Arc::make_mut(&mut self.disk).insert(write.path.clone(), write.now);
+            Arc::make_mut(&mut self.disk).insert(write.path.clone(), OnDisk::known(write.now));
         }
         self.compare();
     }
@@ -159,9 +176,9 @@ impl IncludeState {
         for m in moves {
             let known = self.texts.get(&m.from).is_some();
             let state = match m.written {
-                Some(there) if self.changed.get(&m.from).is_some() => Some(there),
+                Some(there) if self.changed.get(&m.from).is_some() => Some(OnDisk::known(there)),
                 // A file this document knew already gave its place to one it never changed: it reads the one there.
-                Some(_) if !known => self.texts.get(&m.to).map(|text| version(text.as_bytes())),
+                Some(_) if !known => self.texts.get(&m.to).map(|text| OnDisk::known(version(text.as_bytes()))),
                 _ => was.get(&m.from).copied(),
             };
             if let Some(state) = state {
@@ -321,15 +338,16 @@ fn writable(path: &Path, folder: bool) -> bool {
     folder || !std::fs::OpenOptions::new().write(true).open(path).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
 }
 
-/// Whether the file at `path` is neither what it was when its text was read here nor `text` already. A file that is
-/// gone counts as changed; `Err` says why it cannot be read.
+/// Whether writing `text` into the file at `path` would replace what was not read here (rule 2 of the module). A file that
+/// is gone counts as such; `Err` says why it cannot be read.
 fn moved_on(doc: &DocState, path: &Path, text: &str) -> std::result::Result<bool, String> {
     let now = match std::fs::read(path) {
         Ok(bytes) => version(&bytes),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(true),
         Err(e) => return Err(format!("{} could not be read: {e}", path.display())),
     };
-    Ok(doc.includes.disk.get(path) != Some(&now) && now != version(text.as_bytes()))
+    let seen = doc.includes.disk.get(path) == Some(&OnDisk::known(now));
+    Ok(!seen && now != version(text.as_bytes()))
 }
 
 // ── Line ends ───────────────────────────────────────────────────────────────────────────────────
@@ -405,13 +423,7 @@ fn named(s: &Session, p: &Params, name: &str) -> Result<File> {
 
 /// `font.features.setIncluded`, on the document it names, which need not be the active one.
 pub(crate) fn set(s: &mut Session, p: &Params) -> Result<Value> {
-    let Some(id) = p.opt_int("document", 0, i64::MAX)? else { return set_active(s, p) };
-    let at = s.docs.iter().position(|d| i64::try_from(d.id).ok() == Some(id));
-    let at = at.ok_or_else(|| p.bad(format!("no open document has the id {id}")))?;
-    let shown = s.active.replace(at);
-    let out = set_active(s, p);
-    s.active = shown;
-    out
+    crate::cmd::in_document(s, p, |s| set_active(s, p))
 }
 
 fn set_active(s: &mut Session, p: &Params) -> Result<Value> {
@@ -441,10 +453,10 @@ fn set_active(s: &mut Session, p: &Params) -> Result<Value> {
     let i = s.active.filter(|i| *i < s.docs.len()).ok_or(EngineError::NoDocument)?;
     let budget = s.undo_budget();
     let doc = s.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
-    // A text begun from another state of the file than the one there now would replace what changed in between.
+    let there = version(file.stored.as_bytes());
     let disk = match doc.includes.disk.get(&path) {
         Some(disk) if file.changed => *disk,
-        _ => read.unwrap_or_else(|| version(file.stored.as_bytes())),
+        _ => OnDisk { version: there, unseen: read.is_some_and(|read| read != there) },
     };
     let before: IncludeTexts = std::iter::once((path.clone(), Arc::clone(&file.stored))).collect();
     let (font, revision) = (Arc::clone(&doc.font), doc.revision);
@@ -493,16 +505,19 @@ pub struct Waiting {
     pub conflict: bool,
     /// It goes along into the folder the font is saved into, and a different file has its place there.
     pub taken: bool,
+    /// The code does not read it from where the font is now: a changed text that could not go along into the folder the
+    /// font was saved into, or one the code stopped including. The name is the whole path, and Write changes that file.
+    pub elsewhere: bool,
 }
 
 impl Waiting {
     /// As `file.questions` and `ui.inspect` list it.
     pub fn json(&self) -> Value {
         let mut out = json!({ "include": self.name, "conflict": self.conflict });
-        if self.taken
-            && let Some(map) = out.as_object_mut()
-        {
-            map.insert("taken".into(), json!(true));
+        if let Some(map) = out.as_object_mut() {
+            for (key, _) in [("taken", self.taken), ("elsewhere", self.elsewhere)].into_iter().filter(|(_, is)| *is) {
+                map.insert(key.into(), json!(true));
+            }
         }
         out
     }
@@ -516,11 +531,13 @@ pub fn waiting(s: &Session, given: &Value) -> Result<Vec<Waiting>> {
     let mut out = Vec::new();
     for (name, path, text) in unwritten(s)? {
         if !goes(&going, &path) {
-            out.push(Waiting { name, conflict: moved_on(doc, &path, &text).unwrap_or(true), taken: false });
+            // Only a file the code does not read is called by its whole path ([`unwritten`]).
+            let elsewhere = Path::new(&name) == path;
+            out.push(Waiting { conflict: moved_on(doc, &path, &text).unwrap_or(true), name, taken: false, elsewhere });
         }
     }
     let taken = going.into_iter().filter(|a| matches!(a.fate, Fate::Goes { there: There::Another, .. }));
-    out.extend(taken.map(|a| Waiting { name: a.name, conflict: false, taken: true }));
+    out.extend(taken.map(|a| Waiting { name: a.name, conflict: false, taken: true, elsewhere: false }));
     Ok(out)
 }
 

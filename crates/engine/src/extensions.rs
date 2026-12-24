@@ -289,9 +289,10 @@ impl ExtensionState {
 
     /// The hook `Session::execute` calls after every top-level command it runs (not previews):
     /// logs it, and hands a successful font-changing command (`journal`) other than undo and redo
-    /// to the recording.
+    /// to the recording. Both get it without what means something in this session alone
+    /// ([`without_session_params`]).
     pub fn after_command(&mut self, command: &str, params: &Value, journal: bool, result: &crate::Result<Value>) {
-        let logged = without_session_params(command, params);
+        let logged = for_log(command, params);
         let logged = without_index_passwords(command, logged.as_ref());
         let shown = result.as_ref().map(|r| without_index_passwords(command, r));
         self.log.push_command(command, logged.as_ref(), shown.as_ref().map(|r| r.as_ref()).map_err(ToString::to_string));
@@ -311,7 +312,7 @@ impl ExtensionState {
                     None => {}
                 }
             } else {
-                recording.record(command, params);
+                recording.record(command, without_session_params(command, params).as_ref());
             }
         }
     }
@@ -676,33 +677,77 @@ pub fn poll_folders(ext: &mut ExtensionState) -> Vec<String> {
     problems
 }
 
-/// Parameters that name something by its id in this session only, as the app passes them, or
-/// that may hold index bytes and credentials: left out of the log, whose lines can be copied and
-/// run again in another session.
-const SESSION_PARAMS: &[(&str, &str)] = &[
-    ("file.save", "document"),
-    ("pluginManager.reloadIndexes", "fetched"),
-    ("pluginManager.reloadIndexes", "indexes"),
-    ("pluginManager.install", "dataBase64"),
-];
+/// Parameters with what the host read for one call, which may hold credentials: left out of the log and of recorded
+/// macros, which can be copied and run again in another session.
+const SESSION_PARAMS: &[(&str, &str)] = &[("pluginManager.reloadIndexes", "fetched"), ("pluginManager.reloadIndexes", "indexes")];
+
+/// Parameters too long for the log. A recorded macro keeps them: it can't run without them.
+const LONG_PARAMS: &[(&str, &str)] = &[("pluginManager.install", "dataBase64")];
 
 /// Parameters that hold the location of an index, which may have a user name and password: logged without them.
 const INDEX_PARAMS: &[(&str, &str)] = &[("pluginManager.install", "index")];
 
-/// `params` without the [`SESSION_PARAMS`] of `command` and the passwords of its [`INDEX_PARAMS`].
+/// Whether the parameter `key` with this `value` names open documents or projects by the ids this session gave them. The
+/// rule is one for every command: a title, a path and `true` mean the same in another session and stay.
+fn names_session_ids(key: &str, value: &Value) -> bool {
+    match key {
+        "document" | "project" => value.is_number(),
+        "documents" | "projects" | "discard" => value.as_array().is_some_and(|ids| ids.iter().any(Value::is_number)),
+        _ => false,
+    }
+}
+
+/// The steps of `command.batch` with the parameters each has without its session's, when that changes one.
+fn steps_without_session_params(params: &Value, log: bool, depth: u32) -> Option<Value> {
+    let steps = params.get("steps")?.as_array()?;
+    let mut changed = false;
+    let kept = steps.iter().map(|step| {
+        let (Some(command), Some(given)) = (step.get("command").and_then(Value::as_str), step.get("params")) else { return step.clone() };
+        let std::borrow::Cow::Owned(clean) = without_params(command, given, log, depth) else { return step.clone() };
+        changed = true;
+        let mut step = step.clone();
+        if let Some(map) = step.as_object_mut() {
+            map.insert("params".into(), clean);
+        }
+        step
+    });
+    let kept: Vec<Value> = kept.collect();
+    changed.then_some(Value::Array(kept))
+}
+
+/// `params` without the ids of this session ([`names_session_ids`]), also in the steps of a batch, without the
+/// [`SESSION_PARAMS`] of `command` and without the passwords of its [`INDEX_PARAMS`].
 pub(crate) fn without_session_params<'a>(command: &str, params: &'a Value) -> std::borrow::Cow<'a, Value> {
-    let keys: Vec<&str> = SESSION_PARAMS.iter().filter(|(c, k)| *c == command && params.get(k).is_some()).map(|(_, k)| *k).collect();
+    without_params(command, params, false, 0)
+}
+
+/// [`without_session_params`], and without the [`LONG_PARAMS`]: as the log shows the command.
+pub(crate) fn for_log<'a>(command: &str, params: &'a Value) -> std::borrow::Cow<'a, Value> {
+    without_params(command, params, true, 0)
+}
+
+/// `depth`: how many batches the command is a step of. They are looked through as deep as commands may run each other.
+fn without_params<'a>(command: &str, params: &'a Value, log: bool, depth: u32) -> std::borrow::Cow<'a, Value> {
+    let named = params.as_object().into_iter().flatten().filter(|(k, v)| names_session_ids(k, v)).map(|(k, _)| k.as_str());
+    let long = LONG_PARAMS.iter().filter(|_| log);
+    let mut keys: Vec<&str> = SESSION_PARAMS.iter().chain(long).filter(|(c, k)| *c == command && params.get(k).is_some()).map(|(_, k)| *k).collect();
+    keys.extend(named);
+    let nested = command == "command.batch" && depth < crate::MAX_DEPTH;
+    let steps = if nested { steps_without_session_params(params, log, depth.saturating_add(1)) } else { None };
     let location = |key: &str| params.get(key).and_then(Value::as_str);
     let shown: Vec<(&str, String)> = INDEX_PARAMS
         .iter()
         .filter(|(c, _)| *c == command)
         .filter_map(|(_, k)| location(k).map(|at| (*k, crate::extension_index::redact(at))).filter(|(k, clean)| location(k) != Some(clean.as_str())))
         .collect();
-    if keys.is_empty() && shown.is_empty() {
+    if keys.is_empty() && shown.is_empty() && steps.is_none() {
         return std::borrow::Cow::Borrowed(params);
     }
     let mut kept = params.clone();
     if let Some(map) = kept.as_object_mut() {
+        if let Some(steps) = steps {
+            map.insert("steps".into(), steps);
+        }
         for k in keys {
             map.remove(k);
         }

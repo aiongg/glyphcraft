@@ -176,7 +176,8 @@ and view commands, undo and redo are left out.
 `{"action": "cancel"}` drops the recording.
 
 A recording keeps the parameters each command ran with, so a recorded macro repeats the same
-edits on the same glyphs. To make it work on other glyphs, replace the glyph lists in its steps
+edits on the same glyphs. What names an open document or project by the number this session gave it
+is left out, as in the command log: the step then works on the active one. To make it work on other glyphs, replace the glyph lists in its steps
 with `{"$arg": "glyphs"}`.
 
 A recording holds at most 100,000 steps and 64 MiB of step parameters. Past either limit it

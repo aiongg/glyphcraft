@@ -122,7 +122,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Feature Code",
             [],
             None,
-            "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?, code: string (at most 4 MB)} replace the code of one entry. An automatic entry is refused: turn off Generate Feature Automatically (font.features.setAutomatic) first → {kind, name, index}",
+            "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?, code: string (at most 4 MB), document?: number (the session id of the document that has the entry; default the active one)} replace the code of one entry. An automatic entry is refused: turn off Generate Feature Automatically (font.features.setAutomatic) first → {kind, name, index}",
             has_doc,
             set_code
         ),
@@ -651,9 +651,13 @@ fn reorder(s: &mut Session, raw: &Value) -> Result<Value> {
 
 fn set_code(s: &mut Session, raw: &Value) -> Result<Value> {
     let p = Params::new("font.features.setCode", raw)?;
+    super::edit::in_document(s, &p, |s| set_active_code(s, &p))
+}
+
+fn set_active_code(s: &mut Session, p: &Params) -> Result<Value> {
     let f = &s.font()?.features;
-    let entry = entry_param(&p, f)?;
-    let e = snippet(&p, f, entry)?;
+    let entry = entry_param(p, f)?;
+    let e = snippet(p, f, entry)?;
     if e.automatic {
         return Err(p.bad(format!(
             "the {} `{}` is generated automatically: turn off Generate Feature Automatically to edit its code",
@@ -663,7 +667,7 @@ fn set_code(s: &mut Session, raw: &Value) -> Result<Value> {
     }
     let name = e.name.clone();
     let code = p.str("code")?.to_string();
-    check_code(&p, &code)?;
+    check_code(p, &code)?;
     let command = p.command();
     s.edit("Set Feature Code", |font| {
         snippet_mut(Arc::make_mut(&mut font.features), entry, command)?.code = code;

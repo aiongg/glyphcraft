@@ -132,10 +132,15 @@ fn an_include_outside_the_fonts_folder_stays_and_is_named_after_a_save_elsewhere
     std::fs::write(base.join("shared.fea"), "sub a by b;\n").unwrap();
     let to = base.join("far/away");
     std::fs::create_dir_all(&to).unwrap();
+    run(&mut s, "font.features.setIncluded", json!({"include": "../shared.fea", "code": "# changed\n"}));
     let reply = run(&mut s, "file.saveAs", json!({"path": to.join("Font.glyphcraft")}));
     assert_eq!(reply["includedFilesLeft"][0]["include"], "../shared.fea", "{reply}");
     assert!(reply["warnings"][0].as_str().unwrap().contains("../shared.fea"), "{reply}");
     assert!(to.join("Font.glyphcraft").exists() && !base.join("far/shared.fea").exists());
+    // The change stays with the old file, and the next save says that this font does not read it.
+    let asked = run(&mut s, "file.questions", json!({"command": "file.save"}));
+    let old = base.join("shared.fea").canonicalize().unwrap();
+    assert_eq!(asked["questions"][0]["includes"], json!([{"include": old, "conflict": false, "elsewhere": true}]), "{asked}");
     // From a folder beside the first the code finds the same file.
     let (mut s, _) = including("includes-stay", "../shared.fea");
     std::fs::create_dir_all(base.join("beside")).unwrap();
@@ -192,12 +197,20 @@ fn letter(text: &str) -> &str {
 /// is changed and in conflict, and what the file holds. It holds A at first.
 #[test]
 fn a_text_is_told_from_the_file_after_any_sequence_of_edits_writes_undo_and_saves() {
-    let rows: [(&[&str], (&str, bool, bool, &str)); 16] = [
+    let rows: [(&[&str], (&str, bool, bool, &str)); 23] = [
         (&["edit B", "write", "undo"], ("A", true, false, "B")),
         (&["edit B", "write", "undo", "write", "redo"], ("B", true, false, "A")),
         (&["edit B", "theirs C", "undo"], ("C", false, false, "C")),
         (&["edit B", "theirs C", "undo", "redo"], ("B", true, true, "C")),
         (&["edit B", "write", "theirs C", "edit D"], ("D", true, false, "C")),
+        // Begun from the text the file had at first: "begun".
+        (&["theirs C", "begun D"], ("D", true, true, "C")),
+        (&["theirs C", "begun D", "undo"], ("C", false, false, "C")),
+        (&["theirs C", "begun D", "undo", "redo"], ("D", true, true, "C")),
+        (&["theirs C", "begun D", "undo", "edit E"], ("E", true, false, "C")),
+        (&["theirs C", "begun D", "edit E"], ("E", true, true, "C")),
+        (&["theirs C", "begun D", "theirs D"], ("D", true, false, "D")),
+        (&["theirs C", "begun D", "away"], ("D", false, false, "D")),
         // Into another folder.
         (&["edit B", "write", "theirs C", "away"], ("C", false, false, "C")),
         (&["edit B", "write", "theirs C", "away", "undo"], ("A", true, true, "C")),
@@ -217,11 +230,17 @@ fn a_text_is_told_from_the_file_after_any_sequence_of_edits_writes_undo_and_save
         let base = dir.parent().unwrap().to_path_buf();
         let mut folder = dir;
         std::fs::write(folder.join("rules.fea"), "# A\n").unwrap();
+        let first = listed(&mut s, "rules.fea")["version"].clone();
         for step in steps {
             let (what, text) = step.split_once(' ').unwrap_or((*step, ""));
             let edit = |text: &str| json!({"include": "rules.fea", "code": format!("# {text}\n")});
             match what {
                 "edit" => drop(run(&mut s, "font.features.setIncluded", edit(text))),
+                "begun" => {
+                    let mut params = edit(text);
+                    params["version"] = first.clone();
+                    run(&mut s, "font.features.setIncluded", params);
+                }
                 "theirs" => std::fs::write(folder.join("rules.fea"), format!("# {text}\n")).unwrap(),
                 "write" => drop(run(&mut s, "font.features.writeIncluded", json!({}))),
                 "undo" | "redo" => drop(run(&mut s, &format!("edit.{what}"), json!({}))),
@@ -304,6 +323,59 @@ fn a_save_for_another_document_writes_nothing_and_a_text_goes_to_the_document_it
     run(&mut s, "file.save", json!({"document": first, "includedFiles": "write"}));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "sub b by a;\r\n");
     std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
+
+/// What is recorded or logged can run in another session, where the ids of this one name nothing or another document.
+#[test]
+fn a_recorded_macro_and_the_log_name_no_document_of_this_session() {
+    let (mut s, dir) = including("includes-recorded", "rules.fea");
+    let id = s.active().unwrap().id;
+    let edit = |code: &str| json!({"document": id, "include": "rules.fea", "code": code});
+    run(&mut s, "script.recordMacro", json!({"action": "start"}));
+    run(&mut s, "font.features.setIncluded", edit("# one\n"));
+    run(&mut s, "command.batch", json!({"steps": [{"command": "font.features.setIncluded", "params": edit("# two\n")}]}));
+    let code = "include(rules.fea);\n# by hand";
+    run(&mut s, "font.features.setCode", json!({"document": id, "kind": "feature", "name": "liga", "code": code}));
+    let edits = run(&mut s, "script.recordMacro", json!({"action": "stop"}));
+    run(&mut s, "script.recordMacro", json!({"action": "start"}));
+    run(&mut s, "file.save", json!({"document": id, "includedFiles": "write"}));
+    let save = run(&mut s, "script.recordMacro", json!({"action": "stop"}));
+    for (recorded, steps) in [(&edits, 3), (&save, 1)] {
+        assert_eq!(recorded["steps"], steps, "{recorded}");
+        assert!(!recorded["macro"].to_string().contains("\"document\""), "{recorded}");
+    }
+    for line in s.extensions().log.since(0).map(|entry| entry.to_line()) {
+        let command = line.split(" → ").next().unwrap();
+        assert!(!command.contains("\"document\":"), "{line}");
+    }
+
+    // In a session with several documents it changes the one that shows.
+    let (mut other, second) = including("includes-replayed", "rules.fea");
+    run(&mut other, "file.new", json!({}));
+    run(&mut other, "document.activate", json!({"index": 0}));
+    run(&mut other, "script.run", json!({"macro": edits["macro"]}));
+    assert_eq!(listed(&mut other, "rules.fea")["code"], "# two\n");
+    assert_eq!(other.font().unwrap().features.features[0].code, code);
+    assert_eq!(other.documents().iter().map(|d| d.modified()).collect::<Vec<_>>(), [true, false]);
+    std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    std::fs::remove_dir_all(second.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn the_code_of_an_entry_goes_to_the_document_it_names() {
+    let mut s = Session::with_document();
+    let first = s.active().unwrap().id;
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "# old"}));
+    run(&mut s, "file.new", json!({}));
+    let second = s.active().unwrap().id;
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "# old"}));
+    let entry = |document: u64| json!({"document": document, "kind": "feature", "name": "liga", "code": "# new"});
+    run(&mut s, "font.features.setCode", entry(first));
+    assert_eq!(s.active().unwrap().id, second);
+    let codes: Vec<String> = s.documents().iter().map(|d| d.font.features.features[0].code.to_string()).collect();
+    assert_eq!(codes, ["# new", "# old"]);
+    assert!(refused(&mut s, "font.features.setCode", entry(first + second + 1)).contains("no open document"));
+    assert_eq!(s.active().unwrap().id, second);
 }
 
 /// Every way to build a static font reads the changed text, not the file.
