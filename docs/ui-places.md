@@ -22,7 +22,8 @@ submenu; on the Mac, where they are at the top of the screen (`app/native_menu.r
 | `open` | going to a thing of this place, from `cx.go("space", json!({"glyph": "n", "side": "left"}))` |
 | `settle` | forgetting your drag: the window made the change you had open an undo step |
 | `answer` | the reply to a command you gave to `cx.ask` |
-| `save`, `restore` | what is kept of this place between runs |
+| `save`, `restore` | what is kept of this place between runs, on this computer |
+| `notes` | what the place noted about the font by itself, such as the pairs looked at; a save writes it into the font |
 
 `space/` is the worked example of a new place, `draw/` and `glyphs/` of today's canvas and panels in the frame.
 
@@ -55,6 +56,17 @@ submenu; on the Mac, where they are at the top of the screen (`app/native_menu.r
   closes by its cross or Escape. While your place lends the same panel room, the command opens no second one.
 - **If the engine lacks something, leave the control out** and note it.
 
+## What stays, and where
+
+- **Made by a person, kept in the font** (a set, a text): an undo step, saved with the font in every source format. Use
+  `shared/mine.rs` for texts, the filter commands with a path under `fontFilters` for sets of letters, `font.record.set`
+  for anything else. Offer the choice "In this font / On this computer" where it is made.
+- **Noted by a place** (looked at): `notes`. No undo step, and it does not mark the font as changed. Give nothing when
+  the person did nothing: opening and saving a font must leave no trace of the window in it.
+- **On this computer** (the arrangement, sizes, lists for all fonts): `save` and `restore`.
+- A name in the record is `<place>.<thing>`. What a font holds there is untrusted: read it with `font_record::get`, which
+  checks sizes and depth, and check the rest yourself.
+
 ## Shared pieces
 
 Add to them rather than making a second one.
@@ -66,6 +78,7 @@ Add to them rather than making a second one.
 | `kit/` | buttons, segments, lists, slider, fields, chips, words. The name you give a control is how tests and agents find it |
 | `shared/line.rs` | a line of letters with kerning: draw it, and ask which letter or side a point is on. It does not shape |
 | `shared/letters.rs` | the list of letters on the left |
+| `shared/mine.rs` | what a person made, in this font or on this computer: `choice` for the control, `Texts` for the texts of a place |
 | `shared/words.rs` | real words that hold a letter or a pair and that the font can set (`Words::holding`), words to read (`Words::text`), and the choice of the word list (`Words::picker`, for the options row). Keep one `Words` in your struct and save its `choice` |
 | `cx.ink.letter(…)` | fills a letter at any size and keeps the fill |
 | `cx.section(…)` | a section of the right pane that folds |

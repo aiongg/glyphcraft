@@ -245,6 +245,7 @@ impl Space {
         let links = self.links(cx);
         let Some(at) = cx.view.weight().cloned() else { return };
         if !goes_on {
+            self.texts.rest(cx);
             cx.begin(&label);
         }
         cx.preview(links::shift(&cx.view.doc.font, &links, &at, &glyph, self.side, delta, &label));
@@ -410,6 +411,9 @@ impl Place for Space {
                     self.texts.rest(cx);
                 }
             } else if self.texts.shelf(&font, OWN) == Shelf::Font {
+                if self.change.is_some() {
+                    self.finish(cx);
+                }
                 // The same text on this computer goes along.
                 if self.own == before {
                     self.own.clone_from(&own);
