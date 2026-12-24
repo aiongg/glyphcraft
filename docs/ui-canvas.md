@@ -306,6 +306,9 @@ saved. The menu of the panel Layers has a row for each and Search a command (`pl
 `places.showLastSaved`); all of them ask `Layers::want`, and the next pass of Edit does it. While no style is added, W opens
 the list of Add Style to Background; it adds none by itself.
 
+While the canvas shows a layer to draw on, `Layers::glyph_under` gives the drawing of the glyph as a pale shape under everything
+else, and `look::on_layer` draws the layer as an outline in its own color (`layers::own_color`), which its picture in Layers has too.
+
 ## Drawing
 
 **Buttons and tools.** Every drawing tool is a button of `outline::DEF`, and stands for a tool of today's canvas
