@@ -2,8 +2,10 @@
 //! `features.includedFiles.save`.
 //!
 //! - Save and Save As, when texts of files the feature code includes were changed and not written: Write, Font Only (they
-//!   stay unsaved) or Cancel. It names the files, and those that changed on disk too, which Write replaces. It comes first,
-//!   and its answer goes into the command as `includedFiles`; a command that gives that, or `strict`, is not asked.
+//!   stay unsaved) or Cancel. It names the files, and those that changed on disk too, which Write replaces. A save into
+//!   another folder takes the included files along and asks only about those that stay, and those whose place there a
+//!   different file has. The question comes first, and its answer goes into the command as `includedFiles`; a command that
+//!   gives that, or `strict`, is not asked.
 //! - Save, Save As and Export UFO, when the format cannot hold part of the document that its file does not already
 //!   leave out (the `fresh` entries of `file.lossReport`): Save Anyway or Cancel, and for a UFO format whether smart
 //!   components are drawn as outlines. Nothing is written before the answer. A command that gives `strict` has its
@@ -20,6 +22,7 @@ use std::path::Path;
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
+use glyphcraft_engine::include_files::Waiting;
 use serde_json::{Map, Value, json};
 
 use super::{GlyphCraftApp, Msg};
@@ -31,7 +34,7 @@ pub const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "File Question",
     menu: &[],
     shortcut: None,
-    params: "{answer?: \"proceed\" | \"fontOnly\" | \"cancel\", faces?: [number], smartComponents?: \"components\" | \"outlines\"} the question a person's Save, Save As, Export UFO or File › Open… of a font collection asked before running. With answer, answers it as its buttons do: proceed saves although the format leaves data out (smartComponents draws smart components as outlines in a UFO, or keeps them), opens the collection members faces lists, by index, or writes the included files and then the font; fontOnly saves the font and leaves the included files unsaved; cancel does nothing. Refused when no question is open. ui.inspect reports it as fileQuestion: {open, kind: \"losses\" | \"collection\" | \"includes\" | null, command, document?, format?, losses?: [{what, entries, details}], smartComponents?: number, file?, members?: [{index, family, style, postscriptName, glyphs}], includes?: [{include, conflict}], waiting: number}",
+    params: "{answer?: \"proceed\" | \"fontOnly\" | \"cancel\", faces?: [number], smartComponents?: \"components\" | \"outlines\"} the question a person's Save, Save As, Export UFO or File › Open… of a font collection asked before running. With answer, answers it as its buttons do: proceed saves although the format leaves data out (smartComponents draws smart components as outlines in a UFO, or keeps them), opens the collection members faces lists, by index, or writes the included files and then the font; fontOnly saves the font and leaves the included files unsaved; cancel does nothing. Refused when no question is open. ui.inspect reports it as fileQuestion: {open, kind: \"losses\" | \"collection\" | \"includes\" | null, command, document?, format?, losses?: [{what, entries, details}], smartComponents?: number, file?, members?: [{index, family, style, postscriptName, glyphs}], includes?: [{include, conflict, taken?}], waiting: number}",
 }];
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -98,14 +101,13 @@ pub struct MembersQuestion {
     pub members: Vec<Member>,
 }
 
-/// The question before a save while texts of included files are not written.
+/// The question before a save that leaves included files unwritten.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IncludesQuestion {
     command: CommandRef,
     doc: u64,
     pub title: String,
-    /// The files by name, and whether each changed on disk too.
-    pub files: Vec<(String, bool)>,
+    pub files: Vec<Waiting>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -175,7 +177,7 @@ fn given<'a>(command: &'a CommandRef, key: &str) -> Option<&'a Value> {
     command.params.get(key).filter(|v| !v.is_null())
 }
 
-/// The included files with changes the save `command` would leave unsaved.
+/// The included files the save `command` would leave unwritten.
 fn includes(app: &GlyphCraftApp, command: &CommandRef) -> Option<IncludesQuestion> {
     if given(command, "includedFiles").is_some() || given(command, "strict").is_some() {
         return None;
@@ -184,7 +186,7 @@ fn includes(app: &GlyphCraftApp, command: &CommandRef) -> Option<IncludesQuestio
     if given(command, "document").is_some_and(|d| d.as_u64() != Some(doc.id)) {
         return None;
     }
-    let files = glyphcraft_engine::include_files::waiting(&app.session).ok().filter(|files| !files.is_empty())?;
+    let files = glyphcraft_engine::include_files::waiting(&app.session, &command.params).ok().filter(|files| !files.is_empty())?;
     Some(IncludesQuestion { command: command.clone(), doc: doc.id, title: doc.title.clone(), files })
 }
 
@@ -389,7 +391,7 @@ pub fn state(app: &GlyphCraftApp) -> Value {
     match app.view.file_questions.first() {
         None => json!({ "open": false, "kind": null, "waiting": waiting }),
         Some((_, Question::Includes(q))) => {
-            let includes: Vec<Value> = q.files.iter().map(|(name, conflict)| json!({ "include": name, "conflict": conflict })).collect();
+            let includes: Vec<Value> = q.files.iter().map(Waiting::json).collect();
             json!({
                 "open": true, "kind": "includes", "command": q.command.id, "document": q.title, "includes": includes, "waiting": waiting,
             })

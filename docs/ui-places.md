@@ -55,6 +55,9 @@ editor (`features/included.rs`).
   disk, so the letters, Proof and the checks follow it. It is unsaved work, and a change is one step of the font's undo.
 - Save asks: Write, Font Only (the texts stay unsaved) or Cancel (`app/file_questions.rs`). A file that changed on disk too is
   named as such, and only Write replaces it.
+- A save into another folder takes the files along (`include_files::bring_along`): each to the place it has beside the font,
+  with its text as changed here. It asks only about those that stay unwritten and those whose place a different file has. A
+  file outside the font's folder stays where it is; the message after the save names it.
 - A file that can't be written, is not UTF-8 or lies outside the folders that may be read is shown as far as it can be read,
   with a lock or a warning, and not changed.
 - Texts that are not written are lost in a crash: the recovery copy holds the font alone. Revert to Saved leaves them.

@@ -1,4 +1,4 @@
-//! The question before a save while texts of files the feature code includes are changed and not written
+//! The question before a save that leaves files the feature code includes unwritten
 //! (`app/file_questions.rs`): the files by name, Write, Font Only and Cancel. An answer posts `window.fileQuestion`.
 
 use craft::theme::variant::Tone;
@@ -21,9 +21,11 @@ craft::ui::words! {
     pub struct IncludeQuestionWords {
         title: "glyphcraftIncludeQuestion.title" = "Write Included Files?";
         /// Before the names; `{title}` is the document's.
-        message: "glyphcraftIncludeQuestion.message" = "{title} includes files you changed:";
+        message: "glyphcraftIncludeQuestion.message" = "Files {title} includes:";
         /// After the name of a file that is not as it was read.
         conflict: "glyphcraftIncludeQuestion.conflict" = "changed on disk too";
+        /// After the name of a file that goes along into another folder.
+        taken: "glyphcraftIncludeQuestion.taken" = "a different file is there";
         /// The number of files that are not named; `{count}` is it.
         more: "glyphcraftIncludeQuestion.more" = "and {count} more";
         write: "glyphcraftIncludeQuestion.write" = "Write";
@@ -82,12 +84,12 @@ impl StackDialog for IncludeDialog {
             .extra_buttons([FooterButton::new(words.font_only.clone(), DialogRole::Other).tooltip(words.font_only_tip.clone())])
             .show(ui, |ui, _, _| {
                 Text::new(words.message.as_str().replace("{title}", &question.title)).show(ui);
-                for (name, conflict) in question.files.iter().take(NAMED) {
-                    if *conflict {
-                        Text::new(format!("{name}: {}", words.conflict.as_str())).tone(Tone::Bad).show(ui);
-                    } else {
-                        Text::new(name.clone()).show(ui);
-                    }
+                for file in question.files.iter().take(NAMED) {
+                    let replaces = if file.taken { Some(&words.taken) } else { file.conflict.then_some(&words.conflict) };
+                    match replaces {
+                        Some(what) => Text::new(format!("{}: {}", file.name, what.as_str())).tone(Tone::Bad).show(ui),
+                        None => Text::new(file.name.clone()).show(ui),
+                    };
                 }
                 let more = question.files.len().saturating_sub(NAMED);
                 if more > 0 {

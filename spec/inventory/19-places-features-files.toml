@@ -56,6 +56,19 @@ id = "features.includedFiles.save"
 area = "import-export"
 milestone = "M5"
 summary = "A changed text of an included file is unsaved work: the document shows as changed and closing it asks. A person's Save or Save As asks before it writes files beside the font and names them: Write, Font Only, which leaves the texts unsaved, or Cancel. Those that changed on disk too are marked, and Write replaces them. A file that can't be written stops the save, and the change stays."
+notes = "A save into another folder follows features.includedFiles.along."
 ref = "docs/ui-places.md"
 status = "inferred"
 guesses = ["Save asks each time while a text is not written; an answer is not remembered."]
+
+[[behavior]]
+id = "features.includedFiles.along"
+area = "import-export"
+milestone = "M5"
+summary = "A save into another folder takes the files the feature code includes along, also those a file includes: each goes to the place it has beside the font, with its text as changed here, and the old file stays as it was. A file outside the font's folder stays where it is. A different file that has the place is replaced only when the answer Write or `replaceIncluded` says so. The font is saved in any case, and the message after the save names every file that did not go along, with the reason."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = [
+  "The files go along without a question when nothing is in their way.",
+  "The folder of the font's file counts as the font's folder, so a designspace with its UFOs in a folder takes files beside that folder along too.",
+]

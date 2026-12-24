@@ -8,10 +8,12 @@
 //! [`files`] lists what the code includes, within the compiler's limits and the folders that may be read
 //! ([`crate::file_access`]). A file that changed on disk since its text was read here is written only when the caller
 //! names it. Recovery copies hold the font alone: a crash loses texts that were not written.
+//!
+//! [`bring_along`] writes the files into another folder the font goes to; a save there uses it ([`with_save`]).
 
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_compile::live::feature_code;
@@ -21,6 +23,8 @@ use serde_json::{Map, Value, json};
 
 use crate::cmd::features_compile::positions;
 use crate::feature_state::SessionFeaturesExt as _;
+use crate::file_access::{Access, AutomationRoots};
+use crate::io::{self, SaveFormat};
 use crate::params::Params;
 use crate::{DocState, EngineError, Result, Session, file_access, push_undo};
 
@@ -82,6 +86,38 @@ impl IncludeState {
         Arc::make_mut(&mut self.disk).insert(path, disk);
         self.compare();
     }
+
+    /// Goes on with the files of `moves` at their new paths.
+    fn relocate(&mut self, moves: &[Move]) {
+        let was = Arc::clone(&self.disk);
+        let disk = Arc::make_mut(&mut self.disk);
+        for m in moves {
+            disk.remove(&m.from);
+        }
+        for m in moves.iter().filter(|m| self.texts.get(&m.from).is_some()) {
+            if let Some(now) = m.written.or_else(|| was.get(&m.from).copied()) {
+                disk.insert(m.to.clone(), now);
+            }
+        }
+        self.texts = relocated(&self.texts, moves);
+        self.compare();
+    }
+}
+
+/// `texts` with those of the files of `moves` at their new paths.
+fn relocated(texts: &IncludeTexts, moves: &[Move]) -> IncludeTexts {
+    let mut out = IncludeTexts::default();
+    for (path, text) in texts.iter() {
+        let mut stays = true;
+        for m in moves.iter().filter(|m| m.from == *path) {
+            out.insert(m.to.clone(), Arc::clone(text));
+            stays = false;
+        }
+        if stays && out.get(path).is_none() {
+            out.insert(path.clone(), Arc::clone(text));
+        }
+    }
+    out
 }
 
 /// The bytes `texts` hold.
@@ -148,19 +184,25 @@ impl File {
 /// The files on disk the active document's feature code includes, in the order it reads them. They are read now.
 pub fn files(s: &Session) -> Result<Vec<File>> {
     let doc = s.doc()?;
+    let dir = doc.path.as_deref().and_then(crate::cmd::source_feature_dir);
+    Ok(included(doc, dir).into_iter().map(|file| describe(doc, file)).collect())
+}
+
+/// The files the code of `doc` includes, read from the folder `dir`.
+fn included(doc: &DocState, dir: Option<PathBuf>) -> Vec<IncludedFile> {
     let code: Vec<&str> = feature_code(&doc.font).filter(|code| code.contains("include")).collect();
     if code.is_empty() {
-        return Ok(Vec::new());
+        return Vec::new();
     }
-    let Ok(mut code) = VirtualFiles::new(ROOT, &code.join("\n")) else { return Ok(Vec::new()) };
-    if let Some(dir) = doc.path.as_deref().and_then(crate::cmd::source_feature_dir) {
+    let Ok(mut code) = VirtualFiles::new(ROOT, &code.join("\n")) else { return Vec::new() };
+    if let Some(dir) = dir {
         code = code.with_include_dir(dir);
     }
     if let Some(check) = file_access::include_check() {
         code = code.with_include_check(check);
     }
     code = code.with_include_texts(doc.changed_includes().clone());
-    Ok(included_files(&code, &Limits::default()).into_iter().map(|file| describe(doc, file)).collect())
+    included_files(&code, &Limits::default())
 }
 
 fn describe(doc: &DocState, file: IncludedFile) -> File {
@@ -345,18 +387,50 @@ fn unwritten(s: &Session) -> Result<Vec<(String, PathBuf, Arc<str>)>> {
     Ok(doc.changed_includes().iter().map(|(path, text)| (name(path), path.clone(), Arc::clone(text))).collect())
 }
 
-/// The included files with changes that are not written, by name, and whether each changed on disk too: writing it would
-/// replace that.
-pub fn waiting(s: &Session) -> Result<Vec<(String, bool)>> {
-    let doc = s.doc()?;
-    Ok(unwritten(s)?.into_iter().map(|(name, path, text)| (name, moved_on(doc, &path, &text).unwrap_or(true))).collect())
+/// An included file a save asks about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    pub name: String,
+    /// Its text was changed here, and the file by something else on disk since: writing it would replace that.
+    pub conflict: bool,
+    /// It goes along into the folder the font is saved into, and a different file has its place there.
+    pub taken: bool,
 }
 
-/// The parameters `given` of a save that writes `includes` too, those that changed on disk among them.
-pub fn write_with(given: &Map<String, Value>, includes: &[(String, bool)]) -> Map<String, Value> {
+impl Waiting {
+    /// As `file.questions` and `ui.inspect` list it.
+    pub fn json(&self) -> Value {
+        let mut out = json!({ "include": self.name, "conflict": self.conflict });
+        if self.taken
+            && let Some(map) = out.as_object_mut()
+        {
+            map.insert("taken".into(), json!(true));
+        }
+        out
+    }
+}
+
+/// The included files the save with the parameters `given` asks about: those changed here that it would leave unwritten
+/// where they are, and those whose place in the folder it goes to another file has.
+pub fn waiting(s: &Session, given: &Value) -> Result<Vec<Waiting>> {
+    let doc = s.doc()?;
+    let going = going(s, &Params::new("file.saveAs", given)?);
+    let mut out = Vec::new();
+    for (name, path, text) in unwritten(s)? {
+        if !goes(&going, &path) {
+            out.push(Waiting { name, conflict: moved_on(doc, &path, &text).unwrap_or(true), taken: false });
+        }
+    }
+    let taken = going.into_iter().filter(|a| matches!(a.fate, Fate::Goes { there: There::Another, .. }));
+    out.extend(taken.map(|a| Waiting { name: a.name, conflict: false, taken: true }));
+    Ok(out)
+}
+
+/// The parameters `given` of a save that writes `includes` too, also over what it would replace.
+pub fn write_with(given: &Map<String, Value>, includes: &[Waiting]) -> Map<String, Value> {
     let mut out = given.clone();
     out.insert("includedFiles".into(), json!("write"));
-    let replace: Vec<&str> = includes.iter().filter(|(_, conflict)| *conflict).map(|(name, _)| name.as_str()).collect();
+    let replace: Vec<&str> = includes.iter().filter(|w| w.conflict || w.taken).map(|w| w.name.as_str()).collect();
     if !replace.is_empty() {
         out.insert("replaceIncluded".into(), json!(replace));
     }
@@ -404,27 +478,71 @@ pub(crate) fn write_command(s: &mut Session, p: &Params) -> Result<Value> {
     Ok(json!({ "written": written, "unwritten": left }))
 }
 
-/// Saves the font with `save`; `includedFiles` of `p` says what becomes of the included files changed here, and the
-/// reply names them.
+/// Saves the font with `save`; `includedFiles` of `p` says what becomes of the included files changed here. When the save
+/// makes the code read its includes from another folder, they go along ([`bring_along`]), as they were changed here. The
+/// reply names what was written and what was not.
 pub(crate) fn with_save(s: &mut Session, p: &Params, save: impl FnOnce(&mut Session) -> Result<Value>) -> Result<Value> {
-    // First, so that a file that is refused leaves the font as it is too.
     let replace = p.opt_strings("replaceIncluded")?.unwrap_or_default();
-    let written = match p.opt_str("includedFiles")? {
-        Some("write") if s.active().is_some() => write(s, p, None, &|name| replace.contains(&name))?,
-        None | Some("write" | "leave") => Vec::new(),
+    let replaced = |name: &str| replace.contains(&name);
+    let writes = match p.opt_str("includedFiles")? {
+        Some("write") => s.active().is_some(),
+        None | Some("leave") => false,
         Some(other) => return Err(p.bad(format!("`includedFiles` is \"write\" or \"leave\", got \"{other}\""))),
     };
-    let mut left: Vec<String> = unwritten(s).unwrap_or_default().into_iter().map(|(name, ..)| name).collect();
-    left.sort();
+    let places = next_folder(s, p);
+    // First, so that a file that is refused leaves the font as it is too. One that goes along is written there alone.
+    let written = if writes {
+        let going = going(s, p);
+        let stay: Vec<String> = unwritten(s)?.into_iter().filter(|(_, path, _)| !goes(&going, path)).map(|(name, ..)| name).collect();
+        let stay: Vec<&str> = stay.iter().map(String::as_str).collect();
+        write(s, p, Some(&stay), &replaced)?
+    } else {
+        Vec::new()
+    };
     let mut reply = save(s)?;
+    let brought = places.map(|(from, to)| follow_font(s, &from, to, &replaced)).unwrap_or_default();
+    let mut unsaved: Vec<String> = unwritten(s).unwrap_or_default().into_iter().map(|(name, ..)| name).collect();
+    unsaved.sort();
     if let Some(map) = reply.as_object_mut() {
-        for (key, names) in [("includedFilesWritten", written), ("includedFilesUnsaved", left)] {
+        for (key, names) in [("includedFilesWritten", written), ("includedFilesBrought", brought.names), ("includedFilesUnsaved", unsaved)] {
             if !names.is_empty() {
                 map.insert(key.into(), json!(names));
             }
         }
+        if !brought.left.is_empty() {
+            let whys: Vec<&str> = brought.left.iter().map(|(_, why)| why.as_str()).collect();
+            map.insert("warnings".into(), json!([whys.join("; ")]));
+            let left: Vec<Value> = brought.left.iter().map(|(name, why)| json!({ "include": name, "why": why })).collect();
+            map.insert("includedFilesLeft".into(), json!(left));
+        }
     }
     Ok(reply)
+}
+
+/// After a save that took the font from the folder `from` to `to`: the included files go along, and the document and its
+/// undo steps go on with them there.
+fn follow_font(s: &mut Session, from: &IncludeFolder, to: IncludeFolder, replace: &dyn Fn(&str) -> bool) -> Brought {
+    let Ok(doc) = s.doc_mut() else { return Brought::default() };
+    // The file says it better than the forecast; a dry run wrote none.
+    let to = doc.path.as_deref().and_then(|path| IncludeFolder::at(path, io::feature_dir)).unwrap_or(to);
+    if from.same(&to) {
+        return Brought::default();
+    }
+    let brought = bring_along(doc, from, &to, replace);
+    let id = doc.id;
+    doc.includes.relocate(&brought.moves);
+    for step in doc.history.undo.iter_mut().chain(doc.history.redo.iter_mut()).filter(|step| !step.includes.is_empty()) {
+        step.includes = relocated(&step.includes, &brought.moves);
+    }
+    if !brought.moves.is_empty() || !brought.left.is_empty() {
+        doc.bump_revision();
+    }
+    if let Some(batch) = s.batch.as_mut() {
+        for b in batch.before.iter_mut().filter(|b| b.doc == id) {
+            b.includes = relocated(&b.includes, &brought.moves);
+        }
+    }
+    brought
 }
 
 /// Refuses to close a document with changed texts, which a save of the font does not write.
@@ -437,6 +555,209 @@ pub(crate) fn refuse_loss(s: &Session, p: &Params) -> Result<()> {
         "included files have unsaved changes ({}): write them with font.features.writeIncluded, or pass discard: true",
         names.join(", ")
     )))
+}
+
+// ── Into another folder ─────────────────────────────────────────────────────────────────────────
+
+/// The folder a font's includes are read from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct IncludeFolder {
+    dir: PathBuf,
+    /// The folder of the font's file when `dir` lies in it (a designspace with its UFOs in a folder), else `dir`. Nothing
+    /// is brought along from outside of it, or written there.
+    root: PathBuf,
+}
+
+impl IncludeFolder {
+    /// That of the source at `path`, which `dir` gives for its absolute path.
+    pub(crate) fn at(path: &Path, dir: impl FnOnce(&Path) -> Option<PathBuf>) -> Option<Self> {
+        let path = glyphcraft_format::output::absolute(path).ok()?;
+        let dir = dir(path.as_path())?;
+        let holds = |root: &&Path| dir.strip_prefix(root).is_ok_and(|rest| rest.components().all(|c| matches!(c, Component::Normal(_))));
+        let root = path.parent().filter(holds).map_or_else(|| dir.clone(), Path::to_path_buf);
+        Some(Self { dir, root })
+    }
+
+    /// How many folders `dir` lies below `root`.
+    fn depth(&self) -> usize {
+        self.dir.strip_prefix(&self.root).map_or(0, |rest| rest.components().count())
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        crate::cmd::file_io::resolved(&self.dir) == crate::cmd::file_io::resolved(&other.dir)
+    }
+
+    /// `path` with links followed; `Err` when one leads out of the folder.
+    fn inside(&self, path: &Path) -> std::result::Result<PathBuf, String> {
+        // A folder still to be made holds no links.
+        if !self.root.exists() {
+            return Ok(path.to_path_buf());
+        }
+        let text = path.to_str().ok_or("its path is not UTF-8 text")?;
+        let root = AutomationRoots::new(None, Some(&self.root))?.ok_or("the folder cannot be read")?;
+        root.resolved(text, Access::Write).map_err(|_| "a link there leads out of the font's folder".to_string())
+    }
+}
+
+/// What stands at the place a file goes to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum There {
+    Nothing,
+    /// A file with the same content.
+    Same,
+    Another,
+}
+
+/// What becomes of an included file when the font goes to another folder.
+enum Fate {
+    /// The code finds it from there too.
+    Found,
+    /// It is not written, for the reason this sentence gives.
+    Stays(String),
+    /// Both paths have links followed.
+    Goes { from: PathBuf, to: PathBuf, bytes: Vec<u8>, there: There },
+}
+
+struct Along {
+    name: String,
+    fate: Fate,
+}
+
+/// A file that has another path in the new folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Move {
+    from: PathBuf,
+    to: PathBuf,
+    /// The [`version`] of the file there when it holds the text of this one; `None`: a different file has its place.
+    written: Option<u64>,
+}
+
+/// What [`bring_along`] did.
+#[derive(Debug, Default)]
+pub(crate) struct Brought {
+    /// The files that are in the new folder now.
+    pub(crate) names: Vec<String>,
+    /// Those that are not and that the code does not find from there, each with a sentence that says why.
+    pub(crate) left: Vec<(String, String)>,
+    moves: Vec<Move>,
+}
+
+/// The folders the code reads its includes from now and after the save `p` describes, when they are two.
+fn next_folder(s: &Session, p: &Params) -> Option<(IncludeFolder, IncludeFolder)> {
+    // The browser reads no includes.
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
+    let text = |key: &str| p.opt_str(key).ok().flatten();
+    let doc = s.active()?;
+    let now = IncludeFolder::at(doc.path.as_deref()?, crate::cmd::source_feature_dir)?;
+    let next = IncludeFolder::at(Path::new(text("path")?), |path| {
+        let folder = path.parent()?;
+        if text("format").map_or_else(|| SaveFormat::of_path(path), SaveFormat::parse) != Some(SaveFormat::Designspace) {
+            return Some(folder.to_path_buf());
+        }
+        let first = match text("masterDir") {
+            Some(masters) => return Some(folder.join(masters)),
+            None if p.get("normalize") == Some(&Value::Bool(true)) => None,
+            None => glyphcraft_io_ufo::designspace::master_files(&doc.font).into_iter().next(),
+        };
+        first.and_then(|ufo| folder.join(ufo).parent().map(Path::to_path_buf)).or_else(|| Some(folder.to_path_buf()))
+    })?;
+    (!now.same(&next)).then_some((now, next))
+}
+
+/// What becomes of the included files with the save `p` describes; none when they stay where they are.
+fn going(s: &Session, p: &Params) -> Vec<Along> {
+    match (s.active(), next_folder(s, p)) {
+        (Some(doc), Some((from, to))) => along(doc, &from, &to),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether the file at `path` is one of `going` that goes to the new folder.
+fn goes(going: &[Along], path: &Path) -> bool {
+    going.iter().any(|a| matches!(&a.fate, Fate::Goes { from, .. } if from == path))
+}
+
+/// What becomes of each file the code of `doc` includes when the font goes from the folder `from` to `to`.
+fn along(doc: &DocState, from: &IncludeFolder, to: &IncludeFolder) -> Vec<Along> {
+    let up = from.depth().min(to.depth());
+    let decide = |file: IncludedFile| {
+        let fate = fate(&file, to, up).unwrap_or_else(Fate::Stays);
+        Along { name: file.name, fate }
+    };
+    included(doc, Some(from.dir.clone())).into_iter().map(decide).collect()
+}
+
+/// What becomes of `file`, whose name may climb `up` folders above the one includes are read from.
+fn fate(file: &IncludedFile, to: &IncludeFolder, up: usize) -> std::result::Result<Fate, String> {
+    let name = &file.name;
+    if name.starts_with(['/', '\\']) || Path::new(name).is_absolute() {
+        return Err(format!("`{name}` is an absolute path, which feature code cannot include"));
+    }
+    let place = to.dir.join(name);
+    let (Some(from), Ok(text)) = (&file.path, &file.text) else {
+        let why = file.text.as_ref().err().cloned().unwrap_or_else(|| format!("`{name}` was not read"));
+        return if place.is_file() { Ok(Fate::Found) } else { Err(why) };
+    };
+    if place.canonicalize().is_ok_and(|there| there == *from) {
+        return Ok(Fate::Found);
+    }
+    if name.split('/').take_while(|part| *part == "..").count() > up {
+        return Err(format!("`{name}` lies outside the font's folder and stays where it is"));
+    }
+    let refused = |why: String| format!("`{name}` was not brought along: {why}");
+    let path = to.inside(&place).map_err(refused)?;
+    file_access::check_write(&path).map_err(refused)?;
+    // The text of one that is not UTF-8 is not what stands in it.
+    let bytes = if file.lossy { io::read_file(from).map_err(|e| refused(e.to_string()))? } else { text.as_bytes().to_vec() };
+    let there = if !glyphcraft_format::output::exists(&path) {
+        There::Nothing
+    } else if io::read_file(&path).map_err(|e| refused(e.to_string()))? == bytes {
+        There::Same
+    } else {
+        There::Another
+    };
+    Ok(Fate::Goes { from: from.clone(), to: path, bytes, there })
+}
+
+/// Writes the files the code of `doc` includes, also those a file includes, into the folder `to`, where the font went from
+/// the folder `from`: each at the place it has beside the font, with its text as changed here. The limits are those of the
+/// compiler, and a file that includes itself is written once. The document itself stays as it is.
+///
+/// Not written, and named in [`Brought::left`]: a file outside the font's folder, one that cannot be read or written, and
+/// one whose place a different file has, unless `replace` says yes to its name. A file the code finds from the new folder
+/// too is neither written nor named.
+pub(crate) fn bring_along(doc: &DocState, from: &IncludeFolder, to: &IncludeFolder, replace: &dyn Fn(&str) -> bool) -> Brought {
+    let mut out = Brought::default();
+    let mut created = io::Created::default();
+    for Along { name, fate } in along(doc, from, to) {
+        let (from, to, bytes, there) = match fate {
+            Fate::Found => continue,
+            Fate::Stays(why) => {
+                out.left.push((name, why));
+                continue;
+            }
+            Fate::Goes { from, to, bytes, there } => (from, to, bytes, there),
+        };
+        if there == There::Another && !replace(&name) {
+            let why = format!("`{name}` was not brought along: a different file is there");
+            out.left.push((name, why));
+            out.moves.push(Move { from, to, written: None });
+            continue;
+        }
+        if there != There::Same {
+            let folder = to.parent().map_or(Ok(()), |folder| created.folder(folder));
+            if let Err(e) = folder.and_then(|()| created.file(&to, &bytes)) {
+                let why = format!("`{name}` was not brought along: {e}");
+                out.left.push((name, why));
+                continue;
+            }
+        }
+        out.moves.push(Move { from, to, written: Some(version(&bytes)) });
+        out.names.push(name);
+    }
+    out
 }
 
 // ── Problems ────────────────────────────────────────────────────────────────────────────────────
