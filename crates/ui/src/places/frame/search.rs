@@ -7,7 +7,7 @@ use std::cmp::Reverse;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::keys;
-use egui::{Align2, Id, Key, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, Context, Id, Key, Rect, Role, Sense, Ui, ViewportCommand, ViewportId, WidgetInfo, pos2, vec2};
 use glyphcraft_engine::language_list::folded;
 use serde_json::{Value, json};
 
@@ -48,6 +48,17 @@ const LETTERS: usize = 12;
 const FEW: usize = 6;
 const ROW: f32 = 34.0;
 const WIDTH: f32 = 580.0;
+const TOP: f32 = 88.0;
+
+/// The room of a sheet with `rows` answers.
+fn sheet_size(rows: usize) -> egui::Vec2 {
+    vec2(WIDTH, 54.0 + rows as f32 * size::row(ROW) + gap::S)
+}
+
+/// Where the search lies in the window at its longest.
+pub fn room(ctx: &Context) -> Rect {
+    Rect::from_min_size(pos2(ctx.content_rect().center().x - WIDTH / 2.0, TOP), sheet_size(ROWS))
+}
 
 /// The search's state.
 #[derive(Default)]
@@ -200,7 +211,8 @@ fn find(ui: &Ui, places: &mut Places, app: &GlyphCraftApp, raw: &str) -> Vec<Ans
         let open = things.iter().filter(|thing| thing.why.is_none());
         return open.filter(|thing| matches!(&thing.goal, Goal::Place(_, at) if at.is_null())).map(answer).collect();
     }
-    let mut out: Vec<(u8, Answer)> = Vec::new();
+    // How well each answers, and how many of the typed words its own name lacks.
+    let mut out: Vec<((u8, usize), Answer)> = Vec::new();
     if let Some(doc) = &places.doc {
         for i in doc.order.search(raw, LETTERS) {
             let Some(e) = doc.order.entries.get(i) else { continue };
@@ -208,23 +220,23 @@ fn find(ui: &Ui, places: &mut Places, app: &GlyphCraftApp, raw: &str) -> Vec<Ans
             let words_of = if shown == *e.name { shown } else { format!("{shown}   {}", e.name) };
             // One character means the letter; longer words more likely something else.
             let r = if raw.chars().count() == 1 || *e.name == *raw { 0 } else { 3 };
-            out.push((r, Answer::new(words_of, words.letter.as_str(), Goal::Letter(e.name.clone()))));
+            out.push(((r, 0), Answer::new(words_of, words.letter.as_str(), Goal::Letter(e.name.clone()))));
         }
         let names = Env::of(ui).words::<crate::places::change::ChangeWords>();
         for ready in crate::places::change::recipe::Ready::all() {
             let title = ready.title(&names);
             if let Some(r) = rank(&folded(title), text) {
-                out.push((r, Answer::new(title.to_string(), names.title.as_str(), Goal::Change(ready))));
+                out.push(((r, 0), Answer::new(title.to_string(), names.title.as_str(), Goal::Change(ready))));
             }
         }
     }
     for setup in &places.setups.named {
         if let Some(r) = rank(&folded(&setup.name), text) {
-            out.push((r, Answer::new(setup.name.clone(), words.setup.as_str(), Goal::Setup(setup.name.clone()))));
+            out.push(((r, 0), Answer::new(setup.name.clone(), words.setup.as_str(), Goal::Setup(setup.name.clone()))));
         }
     }
-    out.extend(things.iter().filter_map(|thing| thing.rank(&typed).map(|r| (r, answer(thing)))));
-    out.extend(lists.into_iter().map(|(r, answer)| (r + 1, answer)));
+    out.extend(things.iter().filter_map(|thing| thing.rank(&typed).map(|r| ((r, thing.lacks(&typed, r)), answer(thing)))));
+    out.extend(lists.into_iter().map(|(r, answer)| ((r + 1, 0), answer)));
     // Of as good answers those one can choose come first.
     out.sort_by_key(|(r, answer)| (*r, answer.off));
     out.into_iter().map(|(_, a)| a).take(MOST).collect()
@@ -234,19 +246,22 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     if !places.search.open {
         return;
     }
+    if places.search.fresh && ui.input(|i| i.viewport().focused == Some(false)) {
+        // Its key was pressed in the window of a floating panel, which would keep what is typed.
+        ui.ctx().send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
+    }
     let words = Env::of(ui).words::<SearchWords>();
-    let window = ui.ctx().content_rect();
     let list = answers(ui, places, app);
     let shown = list.len().clamp(1, ROWS);
     let mut chosen = None;
     let mut close = false;
     let modal = egui::Modal::new(Id::unique("places.search"))
-        .area(egui::Area::new(Id::unique("places.search.area")).order(egui::Order::Foreground).fixed_pos(pos2(window.center().x - WIDTH / 2.0, 88.0)))
+        .area(egui::Area::new(Id::unique("places.search.area")).order(egui::Order::Foreground).fixed_pos(room(ui.ctx()).min))
         .frame(egui::Frame::NONE)
         .backdrop_color(Look::of(ui).veil)
         .show(ui.ctx(), |ui| {
             let look = Look::of(ui);
-            let sheet = ui.allocate_space(vec2(WIDTH, 54.0 + shown as f32 * size::row(ROW) + gap::S)).1;
+            let sheet = ui.allocate_space(sheet_size(shown)).1;
             sheet_ground(ui, sheet);
             let field = Rect::from_min_size(sheet.min + vec2(gap::S, gap::S), vec2(sheet.width() - 2.0 * gap::S, 34.0));
             let mut text = std::mem::take(&mut places.search.text);

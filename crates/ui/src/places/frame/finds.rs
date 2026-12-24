@@ -158,6 +158,15 @@ impl Thing {
         }
         None
     }
+
+    /// How many of the typed words stand in no word of its name, where they were found around it (`rank` 3 and more):
+    /// for "panel preview" Preview comes before a panel that others call a preview.
+    pub fn lacks(&self, typed: &Typed, rank: u8) -> usize {
+        if rank < 3 {
+            return 0;
+        }
+        typed.words.iter().filter(|word| !self.words.iter().any(|w| w.starts_with(word.as_str()))).count()
+    }
 }
 
 /// What was typed, made ready to compare.
@@ -397,6 +406,14 @@ mod tests {
         let ranks = ["remove overlap", "Remove", "unite", "over rem", "overlap unite", "verla", "merges shapes"].map(rank);
         assert_eq!(ranks, [Some(0), Some(1), Some(1), Some(2), Some(3), Some(4), Some(6)]);
         assert_eq!((rank("kern"), rank("me")), (None, None), "two letters do not look through what it does");
+    }
+
+    #[test]
+    fn of_two_with_all_the_words_the_one_named_by_them_lacks_fewer() {
+        let typed = Typed::new("panel preview");
+        let lacks = |thing: Thing| thing.rank(&typed).map(|rank| (rank, thing.lacks(&typed, rank)));
+        assert_eq!(lacks(thing("Preview").near("panel")), Some((3, 1)));
+        assert_eq!(lacks(thing("Pairs").called("Kerning Pairs Preview").near("panel")), Some((3, 2)));
     }
 
     #[test]
