@@ -518,6 +518,26 @@ fn the_view_goes_with_the_caret() {
     assert!(left > 0.0 && right < 1.0, "{left} to {right}");
 }
 
+/// Also from line to line, when one line is higher than the paper.
+#[test]
+fn the_view_goes_with_the_caret_to_the_next_line_of_large_letters() {
+    let mut t = edit_of(with_text("n", 1500.0));
+    key(&mut t, "t", json!({}));
+    key(&mut t, "End", json!({}));
+    for _ in 0..2 {
+        key(&mut t, "Enter", json!({}));
+        t.ok("ui.text", json!({"text": "o"}));
+    }
+    t.frames(6);
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    assert_eq!(held(&t), "o");
+    let top = t.app.models.canvas.glyph.as_ref().unwrap().ascender;
+    let view = t.app.view.canvas;
+    let baseline = crate::canvas::camera::Camera::new(view, top).to_screen(Point::ZERO).y;
+    assert!(view.rect.y_range().contains(baseline), "{baseline} in {:?}", view.rect);
+}
+
 /// A letter that the features of the font take apart or give another form opens as itself.
 #[test]
 fn a_letter_asked_for_opens_also_when_the_font_makes_another_of_it() {
