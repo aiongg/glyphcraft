@@ -52,12 +52,11 @@ use self::stem::Stems;
 use self::steps::Proposal;
 use self::styles::{ADDED, Chosen};
 use super::edit::space::links::Links;
-use super::kit::{self, Hint, number, press, say};
+use super::kit::{self, press, say};
 use super::properties::{Of, Properties, Thing};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
 use super::shared::pan::{self, Move, Pan, Sizes};
-use super::shared::store::View;
 use super::shared::words::{Words, typed};
 use super::tokens::{Look, bold, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press};
@@ -66,7 +65,7 @@ craft::ui::words! {
     /// The words of Weights.
     pub struct WeightsWords {
         /// The place's name in the bar.
-        title: "glyphcraftWeights.title" = "Weights";
+        title: "glyphcraftWeights.title" = "Masters";
         letter: "glyphcraftWeights.letter" = "One glyph";
         word: "glyphcraftWeights.word" = "A word";
         text: "glyphcraftWeights.text" = "Word";
@@ -216,12 +215,6 @@ craft::ui::words! {
         add_axis: "glyphcraftWeights.addAxis" = "Add an axis…";
         axis_points: "glyphcraftWeights.axisPoints" = "Numbers along the axis…";
         all_details: "glyphcraftWeights.allDetails" = "Every detail of the styles…";
-        key_style: "glyphcraftWeights.keyStyle" = "style";
-        key_weight: "glyphcraftWeights.keyWeight" = "weight";
-        key_letter: "glyphcraftWeights.keyLetter" = "glyph";
-        key_repair: "glyphcraftWeights.keyRepair" = "next to repair";
-        key_all: "glyphcraftWeights.keyAll" = "change every weight";
-        key_draw: "glyphcraftWeights.keyDraw" = "draw";
     }
 }
 
@@ -551,29 +544,6 @@ impl Place for Weights {
         } else {
             self.pane(ui, cx);
         }
-    }
-
-    fn weight_note(&self, view: &View, cx: &PlaceCx<'_>) -> String {
-        self.stems.of(&view.get(&cx.focus.glyph), view.em()).map(|v| number(v.round())).unwrap_or_default()
-    }
-
-    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<WeightsWords>();
-        if self.shows_styles() {
-            return vec![Hint::new("↑ ↓", words.key_style.as_str()), Hint::new("D", words.key_draw.as_str())];
-        }
-        let (across, down) = if self.mode == Mode::Word {
-            (words.key_letter.as_str(), words.key_weight.as_str())
-        } else {
-            (words.key_weight.as_str(), words.key_letter.as_str())
-        };
-        let mut keys = vec![Hint::new("← →", across), Hint::new("↑ ↓", down), Hint::new("A", words.key_all.as_str())];
-        if !self.faults.list().is_empty() {
-            keys.push(Hint::new("Tab", words.key_repair.as_str()));
-        }
-        keys.extend(pan::hints(ui, self.pan.moved()));
-        keys.push(Hint::new("D", words.key_draw.as_str()));
-        keys
     }
 
     fn key(&mut self, _: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {

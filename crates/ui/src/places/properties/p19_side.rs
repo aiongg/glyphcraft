@@ -383,7 +383,7 @@ mod tests {
     fn the_height_of_the_line_is_that_of_the_tool() {
         let mut t = at("n");
         press(&mut t, "Measure at height");
-        enter(&mut t, "Height in the options row", "120");
+        enter(&mut t, "Height", "120");
         assert!(found(&mut t, "At 120, left of n").is_some());
     }
 }

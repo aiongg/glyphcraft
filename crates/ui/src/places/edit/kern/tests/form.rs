@@ -9,11 +9,16 @@ use crate::testing::TestApp;
 
 /// Presses Exception in the section `glyph`: First glyph or Second glyph.
 pub(super) fn exception(t: &mut TestApp, glyph: &str) {
+    choose(t, glyph, "Exception");
+}
+
+/// Presses `how`, Group or Exception, in the section `glyph`.
+pub(super) fn choose(t: &mut TestApp, glyph: &str, how: &str) {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let all = all["elements"].as_array().unwrap();
     let top = |e: &Value| e["rect"][1].as_f64().unwrap_or(f64::MAX);
     let head = all.iter().find(|e| e["label"] == glyph).unwrap_or_else(|| panic!("no `{glyph}`"));
-    let under = all.iter().filter(|e| e["label"] == "Exception" && top(e) >= top(head));
+    let under = all.iter().filter(|e| e["label"] == how && top(e) >= top(head));
     let id = under.min_by(|a, b| top(a).total_cmp(&top(b))).unwrap()["id"].clone();
     t.ok("ui.click", json!({"element": id}));
     t.frames(4);

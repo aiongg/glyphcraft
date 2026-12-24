@@ -77,12 +77,6 @@ impl Styles {
         cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": "edit.styles", "show": true })));
     }
 
-    /// Opens the page Heights with the field of the height `name` ready to type in.
-    pub fn open_height(&mut self, name: &str, cx: &mut PlaceCx<'_>) {
-        self.heights.ask(name);
-        self.open(Page::Heights, cx);
-    }
-
     /// The content of the panel.
     pub fn show(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<StylesWords>();

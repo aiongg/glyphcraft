@@ -116,7 +116,15 @@ pub fn all(cx: &mut PlaceCx<'_>, glyph: &Glyph, from: &str, words: &PaneWords) {
     }
     let was = next_name(glyph, words);
     let one = |id: &String| step("layers.useAsMaster", json!({ "glyphs": [glyph.name], "layer": id, "name": was }));
-    batch(cx, words.use_letter.as_str(), together(glyph, from).iter().map(one).collect());
+    // The version goes to the end of its master's layers first: what the glyph was then comes right under the top.
+    let last = |id: &String| {
+        let master = &glyph.layers.iter().find(|l| l.id == *id)?.master;
+        let under = glyph.layers.iter().filter(|l| l.master == *master && !l.is_master_layer()).count();
+        Some(step("layers.reorder", json!({ "glyph": glyph.name, "layer": id, "toIndex": under.checked_sub(1)? })))
+    };
+    let ids = together(glyph, from);
+    let steps = ids.iter().filter_map(last).chain(ids.iter().map(one)).collect();
+    batch(cx, words.use_letter.as_str(), steps);
 }
 
 #[cfg(test)]

@@ -6,9 +6,11 @@
 //! Contract:
 //! - [`default_anchor_names`] lists the anchors a glyph should have, by its name and category:
 //!   a custom glyph data file's `anchors` first, then our table.
+//! - [`font_anchors`], which Set Anchors adds, gives them the names the font uses for the same places
+//!   ([`crate::own_names`]), and none for a place the layer has an anchor for. The names of a custom glyph data file stay
+//!   as they are written there. [`font_anchor_names`] gives the names alone.
 //! - [`default_anchors`] places them on one layer from its outline bounds and the master's
-//!   metrics, and returns only the names the layer does not have yet (Set Anchors adds the
-//!   missing ones and keeps the rest). On a layer with components, one that propagation already gives the layer
+//!   metrics, and returns only the names the layer does not have yet. On a layer with components, one that propagation already gives the layer
 //!   ([`crate::propagate`]) stands where that puts it, unless a part was turned by other than half a turn on the way: its
 //!   places lie at the sides then, and the drawing as it stands gives them. At most [`crate::MAX_LAYER_ANCHORS`] in total.
 //! - [`usual_place`] says where an anchor of one name goes, also on a letter the table gives none of that name.
@@ -43,6 +45,7 @@ use glyphcraft_glyphdata::{Case, Category, Direction, GlyphData, SubCategory};
 use glyphcraft_model::{Anchor, Font, Glyph, Layer, Shape, metric, shown_metrics};
 
 use crate::compose::{case_of, category_of};
+use crate::own_names::{Named, On, OwnNames};
 use crate::propagate::upright_anchors;
 use crate::{ComponentsError, MAX_ANCHOR_NAME_LEN, MAX_LAYER_ANCHORS};
 
@@ -69,7 +72,7 @@ pub(crate) const PLACED: &[&str] =
 
 /// What a glyph is, for the table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Role {
+pub(crate) enum Role {
     Segment,
     Brush,
     MarkAbove,
@@ -89,22 +92,37 @@ pub fn default_anchor_names(font: &Font, data: &GlyphData, glyph: &str) -> Vec<S
     if glyph.is_empty() || glyph.len() > glyphcraft_model::MAX_NAME_LEN {
         return Vec::new();
     }
+    custom_names(data, glyph).unwrap_or_else(|| table_names(role(font, data, glyph), data.split_suffix(glyph).0))
+}
+
+/// The names a custom glyph data file lists for `glyph`, or for it without its suffix.
+fn custom_names(data: &GlyphData, glyph: &str) -> Option<Vec<String>> {
     let (base, _) = data.split_suffix(glyph);
-    for name in [glyph, base] {
-        if let Some(list) = data.record(name).and_then(|r| r.anchors) {
-            let names: Vec<String> = list
-                .split(',')
-                .map(str::trim)
-                .filter(|n| !n.is_empty() && n.len() <= MAX_ANCHOR_NAME_LEN)
-                .take(MAX_LAYER_ANCHORS)
-                .map(str::to_string)
-                .collect();
-            if !names.is_empty() {
-                return dedup(names);
-            }
-        }
-    }
-    table_names(role(font, data, glyph), base)
+    [glyph, base].into_iter().find_map(|name| {
+        let list = data.record(name)?.anchors?;
+        let names: Vec<String> = list
+            .split(',')
+            .map(str::trim)
+            .filter(|n| !n.is_empty() && n.len() <= MAX_ANCHOR_NAME_LEN)
+            .take(MAX_LAYER_ANCHORS)
+            .map(str::to_string)
+            .collect();
+        (!names.is_empty()).then(|| dedup(names))
+    })
+}
+
+/// [`default_anchor_names`] as the font names them, for `glyph`'s layer `layer`. `here`: the anchors the layer has; one that
+/// does the job of a default stands for it.
+pub fn font_anchor_names(font: &Font, data: &GlyphData, own: &OwnNames, glyph: &str, layer: &str, here: &[&str]) -> Vec<String> {
+    let Some(g) = font.glyph(glyph) else { return Vec::new() };
+    named(font, data, own, On { glyph: g, layer, here, given: &[] }).into_iter().map(|n| n.name).collect()
+}
+
+fn named(font: &Font, data: &GlyphData, own: &OwnNames, on: On<'_>) -> Vec<Named> {
+    let defaults = default_anchor_names(font, data, &on.glyph.name);
+    let custom = !own.is_plain() && custom_names(data, &on.glyph.name).is_some();
+    let plain = OwnNames::default();
+    (if custom { &plain } else { own }).named(font, data, on, defaults)
 }
 
 /// Where an anchor called `name` goes on `glyph`'s layer `layer`, whether or not it has one: the place [`default_anchors`]
@@ -129,6 +147,11 @@ pub fn mark_line(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Opt
 
 /// The default anchors `glyph`'s layer `layer` lacks, placed on that layer.
 pub fn default_anchors(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Result<Vec<Anchor>, ComponentsError> {
+    font_anchors(font, data, &OwnNames::default(), glyph, layer)
+}
+
+/// [`default_anchors`] by the names the font uses, `own`: those Set Anchors adds.
+pub fn font_anchors(font: &Font, data: &GlyphData, own: &OwnNames, glyph: &str, layer: &str) -> Result<Vec<Anchor>, ComponentsError> {
     let g = font.glyph(glyph).ok_or_else(|| ComponentsError::MissingGlyph(glyph.to_string()))?;
     let l = g
         .layers
@@ -136,21 +159,26 @@ pub fn default_anchors(font: &Font, data: &GlyphData, glyph: &str, layer: &str) 
         .find(|l| l.id == layer)
         .ok_or_else(|| ComponentsError::MissingLayer { glyph: glyph.to_string(), layer: layer.to_string() })?;
     let room = MAX_LAYER_ANCHORS.saturating_sub(l.anchors.len());
-    let names: Vec<String> =
-        default_anchor_names(font, data, glyph).into_iter().filter(|n| !l.anchors.iter().any(|a| a.name == *n)).take(room).collect();
+    let here: Vec<&str> = l.anchors.iter().map(|a| a.name.as_str()).collect();
+    // A letter made of components has the anchors of its base already, where that puts them.
+    let parts = l.shapes.iter().any(|s| matches!(s, Shape::Component(_)));
+    let of_parts = || if parts { upright_anchors(font, Some(data), glyph, layer).unwrap_or_default() } else { Vec::new() };
+    let given = if own.is_plain() { Vec::new() } else { of_parts() };
+    let given_names: Vec<&str> = given.iter().map(|a| a.name.as_str()).collect();
+    let mut names = named(font, data, own, On { glyph: g, layer, here: &here, given: &given_names });
+    names.retain(|n| !here.contains(&n.name.as_str()));
+    names.truncate(room);
     if names.is_empty() {
         return Ok(Vec::new());
     }
-    // A letter made of components has the anchors of its base already, where that puts them.
-    let parts = l.shapes.iter().any(|s| matches!(s, Shape::Component(_)));
-    let of_parts = if parts { upright_anchors(font, Some(data), glyph, layer).unwrap_or_default() } else { Vec::new() };
+    let given = if own.is_plain() { of_parts() } else { given };
     let place = Placer::new(font, data, g, l)?;
-    let carets = names.iter().filter(|n| caret_index(n).is_some()).count() + l.anchors.iter().filter(|a| caret_index(&a.name).is_some()).count();
+    let carets = names.iter().filter(|n| caret_index(&n.name).is_some()).count() + here.iter().filter(|n| caret_index(n).is_some()).count();
     Ok(names
         .into_iter()
-        .map(|name| {
-            let given = of_parts.iter().find(|a| a.name == name).map(|a| (a.x, a.y));
-            let (x, y) = given.unwrap_or_else(|| place.position(&name, carets));
+        .map(|Named { name, like }| {
+            let given = given.iter().find(|a| a.name == name).map(|a| (a.x, a.y));
+            let (x, y) = given.unwrap_or_else(|| place.position(&like, carets));
             Anchor::new(name, finite(x), finite(y))
         })
         .collect())
@@ -170,7 +198,7 @@ fn caret_index(name: &str) -> Option<usize> {
     name.strip_prefix("caret_")?.parse().ok()
 }
 
-fn role(font: &Font, data: &GlyphData, glyph: &str) -> Role {
+pub(crate) fn role(font: &Font, data: &GlyphData, glyph: &str) -> Role {
     if glyph.starts_with("_segment.") {
         return Role::Segment;
     }

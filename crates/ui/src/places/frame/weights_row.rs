@@ -1,6 +1,6 @@
 //! The strip of the axes at the bottom: every axis with its name, its number and a track, and as many as fit open, with the
-//! held letter drawn at every stop. The axis the row of weights runs along has the weights as stops, and what the place says
-//! of the letter there; a further axis has the places where something is drawn. The other axes stand closed at the right, two
+//! held letter drawn at every stop. The axis the row of weights runs along has the weights as stops; a further axis has the
+//! places where something is drawn. The other axes stand closed at the right, two
 //! under each other; a press on a head opens its axis and closes the one unused longest. The parts of an axis are in
 //! [`super::scales`].
 
@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Align, Align2, Galley, Id, Painter, Rect, ScrollArea, Ui, pos2, vec2};
+use egui::{Align, Align2, Galley, Id, Rect, ScrollArea, Ui, pos2, vec2};
 use glyphcraft_model::axes;
 use serde_json::json;
 
@@ -22,7 +22,7 @@ use crate::places::shared::doc::Doc;
 use crate::places::shared::line::{Line, Placed, Stage};
 use crate::places::shared::store::View;
 use crate::places::shared::weights::{self, APART, Weight};
-use crate::places::tokens::{Look, bold, font, size};
+use crate::places::tokens::{Look, font, size};
 use crate::places::weights::{WeightsWords, add, fill, names};
 use crate::places::{Place, PlaceCx};
 
@@ -45,8 +45,6 @@ const TOP: f32 = 6.0;
 const BOTTOM: f32 = 8.0;
 const TRACK: f32 = 18.0;
 
-/// What a name keeps at least beside a number, in sizes of its words.
-const SHORT: f32 = 3.0;
 /// The least room between the labels of two stops, and under them.
 const ROOM: f32 = 4.0;
 const FOOT: f32 = 4.0;
@@ -54,32 +52,23 @@ const FOOT: f32 = 4.0;
 const FULL: f32 = 64.0;
 const BASELINE: f32 = 46.0;
 
-/// The room between the name of a stop and what the place says of it.
-fn between(note: f32) -> f32 {
-    if note > 0.0 { 7.0 } else { 0.0 }
-}
-
 /// How the stops share an axis.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Shares {
     /// How many show, and the room of each.
     fit: usize,
     column: f32,
-    /// What the place says stands beside the name, else under it. All stops are alike.
-    beside: bool,
+    /// Every stop shows its name; else every one shows its number. All stops are alike.
+    names: bool,
 }
 
 impl Shares {
-    /// Shares `inside` points among the stops whose names and notes are so wide. `size` is that of the words, in points.
-    /// A note is never cut: first the names beside the notes get shorter, then the notes go under the names, then fewer
-    /// stops show.
-    fn of(widths: &[(f32, f32)], inside: f32, size: f32) -> Shares {
-        let widest = widths.iter().map(|(_, note)| *note).fold(0.0, f32::max);
-        let least = (COLUMN * size / size::CAPTION).max(widest + ROOM);
+    /// Shares `inside` points among the stops whose names are so wide. `size` is that of the words, in points.
+    fn of(widths: &[f32], inside: f32, size: f32) -> Shares {
+        let least = COLUMN * size / size::CAPTION;
         let fit = ((inside / least).floor() as usize).clamp(1, widths.len().max(1));
         let column = inside / fit as f32;
-        let beside = widths.iter().all(|(name, note)| name.min(SHORT * size) + between(*note) + note <= column - ROOM);
-        Shares { fit, column, beside }
+        Shares { fit, column, names: widths.iter().all(|name| *name <= column - ROOM) }
     }
 }
 
@@ -164,7 +153,7 @@ fn strip(ui: &mut Ui, rect: Rect, bad: &[Bad], made: &dyn Place, cx: &mut PlaceC
     let look = Look::of(ui);
     let words = Env::of(ui).words::<FrameWords>();
     let doc = std::rc::Rc::clone(&cx.view.doc);
-    let list = scales::of(&doc, cx.focus.weight, bad, words.axis.as_str());
+    let list = scales::of(ui, &doc, cx.focus.weight, bad, words.axis.as_str());
     let used_id = cx.slot.with("axes used");
     let mut used: Vec<String> = ui.data(|d| d.get_temp(used_id)).unwrap_or_default();
     let tags: Vec<&str> = list.iter().map(|axis| axis.scale.tag.as_str()).collect();
@@ -255,12 +244,6 @@ fn closed_axis(ui: &mut Ui, cell: Rect, id: Id, axis: &Axis, words: &FrameWords)
     (did.pressed, did.to.or(went))
 }
 
-/// The name of a stop, and what the place says of the held letter there.
-fn labels(on: &Painter, note: &str, off: bool, name: &str, look: &Look, held: bool) -> (Arc<Galley>, Arc<Galley>) {
-    let (face, colour) = if off { (bold(size::CAPTION), look.warn) } else { (font(size::CAPTION), if held { look.hold } else { look.text }) };
-    (lay(on, name, font(size::CAPTION), if held { look.hold } else { look.quiet }), lay(on, note, face, colour))
-}
-
 /// The letters at `weight`, a place that need not stand in the row, with the kerning they have at the held one.
 fn line_at(view: &View, weight: &Weight, names: &[Arc<str>]) -> Line {
     let mut line = Line::default();
@@ -281,18 +264,10 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
     let held = cx.view.weight().cloned()?;
     let on = |v: f64| (v - axis.scale.at).abs() < APART;
     // Measured for every stop, so that the labels stay as they are when the axis scrolls.
-    let said: Vec<(Arc<Galley>, Arc<Galley>)> = axis
-        .stops
-        .iter()
-        .map(|stop| {
-            let view = stop.weight.map(|i| cx.view.at(i));
-            let note = view.as_ref().map(|view| made.weight_note(view, cx)).unwrap_or_default();
-            let off = view.as_ref().is_some_and(|view| made.weight_off(view, cx));
-            labels(ui.painter(), &note, off, &stop.name, look, on(stop.v))
-        })
-        .collect();
-    let widths: Vec<(f32, f32)> = said.iter().map(|(name, note)| (name.size().x, note.size().x)).collect();
-    let Shares { fit, column, beside } = Shares::of(&widths, rect.width(), font(size::CAPTION).size);
+    let face = font(size::CAPTION);
+    let laid: Vec<Arc<Galley>> = axis.stops.iter().map(|stop| lay(ui.painter(), &stop.name, face.clone(), look.quiet)).collect();
+    let widths: Vec<f32> = laid.iter().map(|name| name.size().x).collect();
+    let Shares { fit, column, names: named } = Shares::of(&widths, rect.width(), face.size);
     // While the track is dragged the stops stand still under the pointer.
     let track_id = id.with("track");
     let place = scales::along(axis.stops.iter().enumerate().map(|(i, stop)| (stop.v, i as f64)), axis.scale.at);
@@ -303,8 +278,8 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
     let track = Rect::from_min_max(pos2(rect.left(), (rect.bottom() - BOTTOM - TRACK).max(rect.top())), pos2(rect.right(), rect.bottom() - BOTTOM));
     let high = track.top() - rect.top();
     // The letters have what the labels leave.
-    let line = said.iter().map(|(name, note)| name.size().y.max(note.size().y)).fold(0.0, f32::max);
-    let over = high - FOOT - if beside { line } else { 2.0 * line };
+    let line = laid.iter().map(|name| name.size().y).fold(0.0, f32::max);
+    let over = high - FOOT - line;
     let part = (over / FULL).clamp(0.2, 1.0);
     let mut to = None;
     let mut dots = Vec::with_capacity(fit);
@@ -340,27 +315,14 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
         for (name, x, y) in cluster.iter().flat_map(|c| &c.glyphs) {
             cx.ink.letter(&clip, &view.get(name), stage.point(*x, *y), scale, ink);
         }
-        // The name, or its number where it has no room, and what the place says: in one line, or the second under the first.
-        let Some((name, note)) = said.get(i).cloned() else { continue };
-        let space = between(note.size().x);
-        let most = column - ROOM / 2.0 - if beside { space + note.size().x } else { 0.0 };
-        let name = if name.size().x > most {
+        let most = column - ROOM / 2.0;
+        let words = if named || stop.short.is_empty() { stop.name.as_str() } else { stop.short.as_str() };
+        if words != stop.name || widths.get(i).is_some_and(|name| *name > most) {
             response = response.on_hover_text(&called);
-            let short = if stop.short.is_empty() { stop.name.as_str() } else { stop.short.as_str() };
-            lay_in(&clip, short, font(size::CAPTION), if on { look.hold } else { look.quiet }, most)
-        } else {
-            name
-        };
-        let y = cell.bottom() - FOOT - line / 2.0;
-        if beside {
-            let x = cell.center().x - (name.size().x + space + note.size().x) / 2.0;
-            let end = x + name.size().x + space;
-            clip.galley(Align2::LEFT_CENTER.anchor_size(pos2(x, y), name.size()).min, name, look.quiet);
-            clip.galley(Align2::LEFT_CENTER.anchor_size(pos2(end, y), note.size()).min, note, look.text);
-        } else {
-            clip.galley(Align2::CENTER_CENTER.anchor_size(pos2(cell.center().x, y - line), name.size()).min, name, look.quiet);
-            clip.galley(Align2::CENTER_CENTER.anchor_size(pos2(cell.center().x, y), note.size()).min, note, look.text);
         }
+        let name = lay_in(&clip, words, face.clone(), if on { look.hold } else { look.quiet }, most);
+        let at = pos2(cell.center().x, cell.bottom() - FOOT - line / 2.0);
+        clip.galley(Align2::CENTER_CENTER.anchor_size(at, name.size()).min, name, look.quiet);
         let drawn = stop.weight.and_then(|weight| view.doc.weights.get(weight)).and_then(|w| w.drawn.as_deref());
         if let Some(bad) = bad.iter().find(|bad| drawn == Some(bad.master.as_str())) {
             blend::sign(ui, cell, cx.slot.with(("blend", i)), bad, made, cx);
@@ -425,38 +387,17 @@ mod tests {
 
     const NAMES: [f32; 7] = [52.0, 26.0, 38.0, 41.0, 48.0, 23.0, 49.0];
 
-    /// The stops of an axis `inside` points wide that all say something `note` points wide.
-    fn shares(names: &[f32], note: f32, inside: f32) -> Shares {
-        Shares::of(&names.iter().map(|name| (*name, note)).collect::<Vec<_>>(), inside, 11.0)
-    }
-
     #[test]
-    fn a_number_is_beside_the_name_then_under_it_and_then_fewer_weights_show() {
-        let look = |s: Shares| (s.fit, s.beside);
-        assert_eq!(look(shares(&NAMES, 21.0, 800.0)), (7, true), "all in full");
-        assert_eq!(look(shares(&NAMES, 21.0, 460.0)), (7, true), "a name is cut, not the number");
-        assert_eq!(look(shares(&NAMES, 21.0, 440.0)), (7, false));
-        assert_eq!(look(shares(&NAMES, 21.0, 290.0)), (6, false));
-        assert_eq!(look(shares(&NAMES, 0.0, 440.0)), (7, true), "nothing said takes no line");
-        assert_eq!(look(shares(&[180.0; 12], 40.0, 500.0)), (11, false), "long names of many weights");
-    }
-
-    /// At every width what a weight says has its room, and so has a name one can read.
-    #[test]
-    fn no_label_is_wider_than_its_weight() {
-        for count in [1, 2, 7, 10, 40] {
-            for note in [0.0, 21.0, 60.0, 130.0] {
-                for size in [11.0, 13.0, 18.0] {
-                    for inside in (150..1600).step_by(7) {
-                        let inside = inside as f32;
-                        let s = Shares::of(&vec![(180.0, note); count], inside, size);
-                        assert!(s.fit >= 1 && s.fit <= count && s.fit as f32 * s.column <= inside + 0.01);
-                        let taken = if s.beside { SHORT * size + between(note) + note } else { note };
-                        assert!(taken + ROOM <= s.column + 0.01, "{count} {note} {size} {inside}: {s:?}");
-                    }
-                }
-            }
-        }
+    fn all_stops_show_their_names_or_all_their_numbers() {
+        let look = |names: &[f32], inside: f32| {
+            let s = Shares::of(names, inside, 11.0);
+            (s.fit, s.names)
+        };
+        assert_eq!(look(&NAMES, 800.0), (7, true));
+        assert_eq!(look(&NAMES, 392.0), (7, true), "the widest name just fits");
+        assert_eq!(look(&NAMES, 391.0), (7, false), "one that does not fit turns all into numbers");
+        assert_eq!(look(&NAMES, 290.0), (6, false), "fewer show");
+        assert_eq!(look(&[], 290.0), (1, true));
     }
 
     const SIX: [usize; 6] = [7, 3, 3, 3, 3, 3];

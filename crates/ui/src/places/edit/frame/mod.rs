@@ -51,9 +51,6 @@ use crate::shell::kept_layout;
 craft::ui::words! {
     /// The words of Edit's panels.
     pub struct EditPanelWords {
-        /// A step of the history that was taken back.
-        undone: "glyphcraftEditPanel.undone" = "undone";
-        opened: "glyphcraftEditPanel.opened" = "Opened";
         /// `{place}` is the place it goes to.
         go_to: "glyphcraftEditPanel.goTo" = "Open {place}";
         save_workspace: "glyphcraftEditPanel.saveWorkspace" = "Save Workspace…";
@@ -364,7 +361,7 @@ pub const REPLACED_ROWS: &[&str] = &[
     "window.macroPanel",
 ];
 
-/// Whether the rail shows beside the Edit that `cx` is lent to; else the options row has the buttons of the tools.
+/// Whether the rail shows beside the Edit that `cx` is lent to; else the options bar has the buttons of the tools.
 pub fn rail_shows(cx: &mut PlaceCx<'_>) -> bool {
     let slot = cx.slot;
     cx.old_window().view.lent.rail == Some(slot)

@@ -109,14 +109,6 @@ craft::ui::words! {
         /// Before a warning of the engine.
         warning: "glyphcraftRules.warning" = "Look at this: {why}";
 
-        key_rule: "glyphcraftRules.keyRule" = "rule";
-        key_make: "glyphcraftRules.keyMake" = "make a rule";
-        key_change: "glyphcraftRules.keyChange" = "change";
-        key_out: "glyphcraftRules.keyOut" = "take out";
-        key_order: "glyphcraftRules.keyOrder" = "earlier, later";
-        key_code: "glyphcraftRules.keyCode" = "code";
-        key_keep: "glyphcraftRules.keyKeep" = "keep the rule";
-        key_back: "glyphcraftRules.keyBack" = "back";
     }
 }
 

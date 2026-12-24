@@ -5,7 +5,7 @@
 //! | [`paint`] | the bands of the gaps, the marks, the value at the held gap |
 //! | [`panel`] | the panel Kerning: its tabs, its menu and its bottom row |
 //! | [`form`] | the pair in the panel Properties |
-//! | [`pane`] | the options row |
+//! | [`pane`] | the options bar |
 //! | [`reach`] | how many letters the value of the held pair goes to |
 //! | [`members`] | changing a group, and what that does to the kerning |
 //! | [`groups_tab`], [`groups_page`] | every group with the groups it is kerned with |
@@ -69,7 +69,7 @@ use super::texts::{Offer, Spot, TextId};
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, item};
 use crate::places::kit::panel::Turn;
-use crate::places::kit::{self, Hint, Icon, number};
+use crate::places::kit::{self, Icon, number};
 use crate::places::properties::Thing;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
@@ -88,20 +88,13 @@ craft::ui::words! {
     /// The words of the Kern tool.
     pub struct KernToolWords {
         value: "glyphcraftEditKern.value" = "Kerning value";
-        closer: "glyphcraftEditKern.closer" = "Closer";
-        wider: "glyphcraftEditKern.wider" = "Wider";
-        /// What a press on the sign under a letter does, and the undo step of the second one. `{letter}` is that letter.
+        /// The undo steps of one letter that is kerned without its group, and with it again. `{letter}` is that letter.
         only: "glyphcraftEditKern.only" = "Kern {letter} alone";
         back: "glyphcraftEditKern.back" = "Kern {letter} with group";
         /// The undo step. `{pair}` is the pair, such as Vo.
         kern_of: "glyphcraftEditKern.kernOf" = "Kern {pair}";
-        /// The names of signs, for tooltips and screen readers. The first is on the sign for feature code.
-        open_rule: "glyphcraftEditKern.openRule" = "Open rule in Features";
-        /// Between a figure and a letter read from right to left.
-        turns: "glyphcraftEditKern.turns" = "Text direction changes";
         /// The weight has the kerning of the weight `{weight}`.
         locked: "glyphcraftEditKern.locked" = "Kerning of {weight}";
-        off: "glyphcraftEditKern.off" = "Kerning off";
         touch: "glyphcraftEditKern.touch" = "Touching";
         moves: "glyphcraftEditKern.moves" = "Glyphs in the group";
         kerns: "glyphcraftEditKern.kerns" = "Pairs that change";
@@ -196,7 +189,11 @@ craft::ui::words! {
         show_groups: "glyphcraftEditKern.showGroups" = "Show Kerning Groups";
         delete_exception: "glyphcraftEditKern.deleteException" = "Delete Exception";
         /// The switch for the letters that move along, pale behind the held pair.
-        behind: "glyphcraftEditKern.behind" = "Groups behind";
+        behind: "glyphcraftEditKern.behind" = "Show Group Members";
+        /// The options bar.
+        pair: "glyphcraftEditKern.pair" = "Pair";
+        no_such_pair: "glyphcraftEditKern.noSuchPair" = "No such pair";
+        numbers: "glyphcraftEditKern.numbers" = "Show Numbers";
         /// The drawing kerning is taken from, the button, which names the drawing it goes into, and the undo step.
         take_from: "glyphcraftEditKern.takeFrom" = "Copy from";
         take_into: "glyphcraftEditKern.takeInto" = "Copy into {weight}";
@@ -215,16 +212,6 @@ craft::ui::words! {
         calculated: "glyphcraftEditKern.calculated" = "Weights that change";
         changed_in: "glyphcraftEditKern.changedIn" = "Changed in {weights}";
         unknown_number: "glyphcraftEditKern.unknownNumber" = "Not a number";
-        key_move: "glyphcraftEditKern.keyMove" = "closer, wider";
-        key_move_left: "glyphcraftEditKern.keyMoveLeft" = "wider, closer";
-        key_gap: "glyphcraftEditKern.keyGap" = "next gap";
-        key_only: "glyphcraftEditKern.keyOnly" = "only this glyph";
-        key_member: "glyphcraftEditKern.keyMember" = "next in group";
-        key_none: "glyphcraftEditKern.keyNone" = "no kerning";
-        key_value: "glyphcraftEditKern.keyValue" = "type the value";
-        key_type: "glyphcraftEditKern.keyType" = "type a pair";
-        key_groups: "glyphcraftEditKern.keyGroups" = "all groups";
-        key_sheet: "glyphcraftEditKern.keySheet" = "collisions";
     }
 }
 
@@ -960,37 +947,8 @@ impl Tool for Kern {
         Some(self)
     }
 
-    fn keys(&self, ui: &Ui, canvas: &Canvas, _: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<KernToolWords>();
-        let left = self.target(canvas).is_some_and(|t| to_left(&t.view, &t.pair));
-        let moves = if left { &words.key_move_left } else { &words.key_move };
-        let [_, shift, alt] = STEPS;
-        vec![
-            Hint::new("← →", moves.as_str()),
-            Hint::new("Tab", words.key_gap.as_str()),
-            Hint::new("Shift", number(shift)),
-            Hint::new("Alt", number(alt)),
-            Hint::new("Q E", words.key_only.as_str()),
-            Hint::new("Alt ↑ ↓", words.key_member.as_str()),
-            Hint::new("Del", words.key_none.as_str()),
-            Hint::new("=", words.key_value.as_str()),
-            Hint::new("Enter", words.key_type.as_str()),
-            Hint::new("G", words.key_groups.as_str()),
-            Hint::new("A", words.key_sheet.as_str()),
-        ]
-    }
-
-    fn weight_note(&self, view: &View, canvas: &Canvas) -> String {
-        let target = self.target(canvas).filter(|t| reading::reads(view, &t.pair).is_some());
-        target.map_or_else(String::new, |t| signed(view.kern(&t.pair.0, &t.pair.1).round()))
-    }
-
     fn weight_letters(&self, canvas: &Canvas) -> Option<Vec<Arc<str>>> {
         self.target(canvas).map(|t| vec![t.pair.0, t.pair.1])
-    }
-
-    fn weight_off(&self, view: &View, canvas: &Canvas) -> bool {
-        self.target(canvas).is_some_and(|t| values::off(view, &t.pair))
     }
 
     fn settle(&mut self) {

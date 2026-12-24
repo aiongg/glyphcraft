@@ -17,7 +17,6 @@ use crate::places::compare;
 use crate::places::edit::kern::seen;
 use crate::places::edit::texts::MAX_TEXTS;
 use crate::places::edit::words::MOST as MAX_OWN;
-use crate::places::marks::looked;
 use crate::places::{Place, def, moved};
 
 /// What is kept when both sides have a part, and when it is too large.
@@ -68,7 +67,6 @@ pub const PARTS: &[Part] = &[
     part("edit.behind", &[("edit", "/layers/behind")], 16 * KB, Rule::Last),
     part("edit.previewWeight", &[("edit", "/preview/weight")], 2 * KB, Rule::Last),
     part("kern.seen", &[("edit", "/tools/kern/seen"), ("kern", "/seen")], 48 * KB, Rule::Marks(seen::join)),
-    part("marks.looked", &[("marks", "/sheet/looked")], 40 * KB, Rule::Marks(looked::join)),
     part("features.text", &[("features", "/text")], 12 * KB, Rule::Last),
     part("weights.text", &[("weights", "/text")], 12 * KB, Rule::Last),
     part("weights.place", &[("weights", "/place")], KB, Rule::Last),

@@ -38,7 +38,8 @@ use crate::draw::params;
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
-use crate::tool::{Context, Tool};
+use crate::stroked::{self, curved, stroked};
+use crate::tool::{Context, Tool, ToolSettings};
 
 /// The tension used when nothing else gives one, in percent (the engine's default too).
 pub const DEFAULT_TENSION: f64 = 55.0;
@@ -254,6 +255,8 @@ pub struct RapidTool {
     /// The command target and the number of shapes of the layer, from the last event.
     target: Map<String, Value>,
     shapes: usize,
+    /// The settings of the last pointer event.
+    settings: ToolSettings,
     /// The layer's new curves are quadratic, from the last event.
     quadratic: bool,
 }
@@ -267,6 +270,7 @@ impl Default for RapidTool {
             default_tension: DEFAULT_TENSION,
             held: None,
             target: Map::new(),
+            settings: ToolSettings::default(),
             shapes: 0,
             quadratic: false,
         }
@@ -340,7 +344,10 @@ impl RapidTool {
         let tension_of = |i: usize| tensions.get(i).copied().flatten();
         let segs = segments(&nodes, closed, |i| tension_of(i).unwrap_or(self.default_tension));
         match commit(&self.target, self.shapes, &segs, closed, |i| !self.quadratic && tension_of(i).is_none()) {
-            Some(invocation) => Output::with(Action::Run { invocation }),
+            Some(invocation) => {
+                let add = curved(invocation, &self.settings);
+                Output::with(Action::Run { invocation: stroked(add, &self.target, self.shapes, stroked::pen(&self.settings)) })
+            }
             None => Output::handled(),
         }
     }
@@ -424,7 +431,8 @@ impl Tool for RapidTool {
         }
         self.target = cx.scene.target();
         self.shapes = cx.scene.layer.shapes.len();
-        self.quadratic = cx.scene.draws_quadratic();
+        self.quadratic = cx.settings.options.quadratic.unwrap_or_else(|| cx.scene.draws_quadratic());
+        self.settings = cx.settings;
         self.set_default_tension(cx.settings.curve_tension);
         match ev.kind {
             PointerKind::Down => {

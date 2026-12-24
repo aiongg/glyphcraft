@@ -33,8 +33,16 @@ pub struct State {
     forms: Properties,
 }
 
+impl State {
+    /// No change that one can take back is open any more.
+    pub fn settle(&mut self) {
+        self.forms.settle();
+    }
+}
+
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let thing = selected(edit, cx);
+    let open = edit.panels.properties.forms.tend(ui, &edit.canvas, cx);
+    let thing = open.unwrap_or_else(|| selected(edit, cx));
     let Edit { panels, canvas, tools, .. } = edit;
     if !panels.properties.forms.show(ui, &mut Of { thing: &thing, canvas: Some(canvas), kern: bodies::kern(tools) }, cx) {
         bodies::properties(edit, ui, cx);

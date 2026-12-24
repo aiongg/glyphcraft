@@ -6,7 +6,7 @@ use craft::ui::testing::input::key_press;
 use egui::{Event, Key, Modifiers, PointerButton};
 use serde_json::{Value, json};
 
-use crate::places::testing::{go, press, rect, started, steps};
+use crate::places::testing::{go, press, rect, show, started, steps};
 use crate::testing::TestApp;
 
 /// `text` as the keyboard sends it: each key with what it types.
@@ -64,12 +64,10 @@ type Row = (&'static str, Value, fn(&mut TestApp), &'static str, Option<&'static
 #[test]
 fn what_is_typed_into_a_field_at_once_is_the_fields() {
     let none: fn(&mut TestApp) = |_| {};
-    let rows: [Row; 7] = [
-        ("search in a list", json!({"place": "glyphs"}), none, "Find a glyph", Some("ev")),
-        ("letters to show", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), none, "Type a pair", None),
-        ("number", json!({"place": "edit", "tool": "space", "glyph": "n"}), none, "Left side in the options row", Some("ev")),
+    let rows: [Row; 5] = [
+        ("search in a list", json!({"place": "glyphs"}), none, "Find glyph", Some("ev")),
+        ("letters to show", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), none, "Find pair", None),
         ("cell of a table", json!({"place": "weights", "glyph": "n"}), none, "Width Bold", Some("ev")),
-        ("value of a pair", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), none, "Kerning value", Some("ev")),
         ("name", json!({"place": "release", "page": "names"}), none, "Family name", Some("ev")),
         ("color code", json!({"place": "edit", "glyph": "n"}), color, "Hex color", None),
     ];
@@ -99,13 +97,12 @@ fn what_is_typed_into_a_field_at_once_is_the_fields() {
 /// and does nothing else. The search of Glyphs gives the letters the keys as it is emptied.
 #[test]
 fn escape_lets_go_of_a_field_with_nothing_to_put_back() {
-    let rows: [(&str, Value, &str, usize); 7] = [
-        ("search of Glyphs", json!({"place": "glyphs"}), "Find a glyph", 1),
-        ("search in a list", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), "Type a pair", 2),
-        ("number", json!({"place": "edit", "tool": "space", "glyph": "n"}), "Left side in the options row", 2),
+    let rows: [(&str, Value, &str, usize); 6] = [
+        ("search of Glyphs", json!({"place": "glyphs"}), "Find glyph", 1),
+        ("search in a list", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), "Find pair", 2),
+        ("number", json!({"place": "edit", "tool": "space", "glyph": "n"}), "Left sidebearing", 2),
         ("number with steps", json!({"place": "edit", "glyph": "n"}), "Left side", 2),
         ("cell of a table", json!({"place": "weights", "glyph": "n"}), "Width Bold", 2),
-        ("value of a pair", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), "Kerning value", 2),
         ("name", json!({"place": "release", "page": "names"}), "Family name", 2),
     ];
     let mut wrong = Vec::new();
@@ -113,6 +110,7 @@ fn escape_lets_go_of_a_field_with_nothing_to_put_back() {
         for (text, presses) in [("", 1), ("ev", after_typing)] {
             let mut t = started();
             go(&mut t, place.clone());
+            show(&mut t, "view.showInfo");
             let typing = |t: &TestApp| WindowHost::of(&t.frames.ctx).typing();
             let before = state(&t);
             let press = on(&mut t, field);
@@ -158,7 +156,7 @@ fn a_word_typed_a_letter_a_frame_stays_whole_in_actions() {
 #[test]
 fn the_key_of_print_opens_the_dialog_in_every_place() {
     let chord = || vec![key_press(Key::P, Modifiers::COMMAND)];
-    for (place, field) in [("edit", None), ("glyphs", None), ("edit", Some("Left side in the options row")), ("proof", None)] {
+    for (place, field) in [("edit", None), ("glyphs", None), ("edit", Some("Left sidebearing")), ("proof", None)] {
         let mut t = started();
         go(&mut t, json!({"place": place, "glyph": "n"}));
         if let Some(field) = field {

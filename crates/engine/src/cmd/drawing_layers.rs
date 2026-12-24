@@ -1,0 +1,99 @@
+//! Layers to draw on beside the drawing of a glyph. Such a layer is a backup layer that says so in its user data: every
+//! source format keeps it with its glyph and no export writes it.
+
+use glyphcraft_model::plist::Value as Stored;
+use glyphcraft_model::{Layer, LayerAttrs};
+use serde_json::{Value, json};
+
+use super::layers::{MAX_LAYERS, new_layer_id};
+use super::*;
+use crate::params::{Params, TargetKind};
+
+/// The key of a layer's user data that makes it a layer to draw on.
+pub const DRAWING_LAYER: &str = "com.glyphcraft.drawingLayer";
+/// Most bytes in a layer name.
+const MAX_NAME: usize = 255;
+
+/// Whether `layer` is one to draw on, not a kept version of the drawing.
+pub fn is_drawing_layer(layer: &Layer) -> bool {
+    !layer.is_master_layer() && layer.info.attrs.is_empty() && layer.info.user_data.get(DRAWING_LAYER).is_some()
+}
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![
+        cmd!(
+            "layers.addDrawingLayer",
+            "New Layer",
+            [],
+            None,
+            "{glyph: name, master?: id (default: the first master), name: string} add an empty layer to draw on under the master. No export writes it; the source formats keep it → {glyph, layer: id, name}",
+            has_doc,
+            add
+        )
+        .targets(&[TargetKind::Glyphs]),
+    ]
+}
+
+fn add(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("layers.addDrawingLayer", v)?;
+    let font = s.font()?;
+    let name = p.str("name")?.to_string();
+    if name.trim().is_empty() || name.len() > MAX_NAME || name.chars().any(char::is_control) {
+        return Err(p.bad(format!("`name` must be a line of at most {MAX_NAME} bytes")));
+    }
+    let master = match p.opt_str("master")? {
+        Some(id) => font.master(id).map_err(|_| p.bad(format!("there is no master `{id}`")))?.id.clone(),
+        None => font.default_master()?.id.clone(),
+    };
+    let glyph = p.str("glyph")?.to_string();
+    let held = font.glyph(&glyph).ok_or_else(|| p.bad(format!("there is no glyph `{glyph}`")))?;
+    crate::check_unlocked(held)?;
+    if held.layers.len() >= MAX_LAYERS {
+        return Err(p.bad(format!("glyph `{glyph}` has {} layers; at most {MAX_LAYERS} are allowed", held.layers.len())));
+    }
+    let width = held.layer(&master).ok_or_else(|| p.bad(format!("glyph `{glyph}` has no drawing for master `{master}`")))?.width;
+    let id = new_layer_id(&format!("{glyph}|{master}|draw|{}", held.layers.len()), |id| held.layers.iter().any(|l| l.id == id))
+        .ok_or_else(|| p.bad("could not find a free layer id"))?;
+    s.edit("New Layer", |font| {
+        let mut g = font.glyph_mut(&glyph)?;
+        let mut layer = Layer::new(master.clone(), width);
+        layer.id = id.clone();
+        layer.info.name = Some(name.clone());
+        layer.info.attrs = LayerAttrs::default();
+        layer.info.visible = true;
+        layer.info.user_data.0.insert(DRAWING_LAYER, Stored::Bool(true));
+        let at = g.layers.iter().rposition(|l| l.master == master).map_or(g.layers.len(), |i| i + 1);
+        g.layers.insert(at, layer);
+        Ok(())
+    })?;
+    Ok(json!({"glyph": glyph, "layer": id, "name": name}))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+    use super::*;
+    use crate::Session;
+
+    #[test]
+    fn a_layer_to_draw_on_comes_back_from_every_source_format() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-drawing-layer-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for file in ["a.glyphcraft", "a.glyphs", "a.ufo"] {
+            let mut s = Session::with_document();
+            let glyph = s.font().unwrap().glyphs.first().unwrap().name.clone();
+            let made = s.execute("layers.addDrawingLayer", &json!({"glyph": glyph, "name": "Layer 1"})).unwrap();
+            let id = made["layer"].as_str().unwrap().to_string();
+            let path = dir.join(file).to_string_lossy().into_owned();
+            s.execute("file.saveAs", &json!({"path": path})).unwrap();
+            let mut again = Session::new();
+            again.execute("file.open", &json!({"path": path})).unwrap();
+            let font = again.font().unwrap();
+            let layer = font.glyph(&glyph).unwrap().layers.iter().find(|l| is_drawing_layer(l));
+            let layer = layer.unwrap_or_else(|| panic!("{file} lost the layer {id}"));
+            assert_eq!(layer.info.name.as_deref(), Some("Layer 1"), "{file}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
