@@ -935,6 +935,9 @@ fn set_flags(s: &mut Session, v: &Value, id: &'static str, label: &str, flag: Fl
     let layer_id = r.layer.id.clone();
     s.edit(label, |f| {
         t.edit_layer(f, |layer| {
+            if let Flag::Align(_) = flag {
+                crate::stated_placement::alignment_chosen(layer);
+            }
             for &i in &list {
                 let Some(c) = component_at_mut(layer, i) else { continue };
                 match flag {

@@ -14,8 +14,9 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   `crates/io-ufo/src/ownkeys.rs` (`carried`). In a font of 22,000 glyphs a new glyph or a global guide takes about 220 ms in any
   format; why is not looked into.
 - **UI.22 (opening keeps the source as it is): built.** `file.open` renames no glyph of a UFO or designspace and moves no
-  component of any font. Where automatic alignment would change a composite, its alignment is turned off in the document
-  (`crates/engine/src/stated_placement.rs`), and a UFO gets that written only when the composite is edited. A save after one
+  component of any font. Where automatic alignment would change a composite, it is aligned horizontally only or not at all in the
+  document (`crates/engine/src/stated_placement.rs`), and a UFO gets that written only where opening it again would not
+  work it out. A save after one
   edit writes the glyph's files. The choices are guesses in the rows `open.appliesNamingScheme` and
   `open.alignsCompositeMetrics`.
 - **The window (UI.1 to UI.14, on craft-libs 8f2543c): the technical base for a redesign.** The owner wants a design pass

@@ -12,7 +12,10 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::preview_line::Place;
 use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk, lines};
 use glyphcraft_engine::live_lines::builds;
-use glyphcraft_engine::model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape, Snippet};
+use glyphcraft_engine::model::plist::Value;
+use glyphcraft_engine::model::{
+    Anchor, Axis, Component, Family, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape, Snippet, SourceFormat,
+};
 use glyphcraft_engine::preview_shapers::{build_options, shaper_of};
 use glyphcraft_textlayout::strings::{Look, Reach, Shown, StringLine, shape_string};
 use serde_json::json;
@@ -248,6 +251,58 @@ fn a_place_with_forms_of_its_own_is_built() {
     assert_eq!(builds(&s), before);
 }
 
+/// Code that includes files: a build is kept while the files stay as they are, and serves every place.
+#[test]
+fn a_build_with_included_files_is_kept_until_one_changes() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-text-lines-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("more.fea"), "sub f i by f_i; # (a note)\n").unwrap();
+    let mut f = font();
+    Arc::make_mut(&mut f.features).features[0].code = "include(more.fea);".into();
+    let mut s = Session::new();
+    s.add_document(f, Some(dir.join("Lines.glyphcraft"))).unwrap();
+    let widen = |s: &mut Session| {
+        s.edit("a side", |f| {
+            layer(&mut f.glyphs.get_mut("A").unwrap(), "thin").width += 37.0;
+            Ok(())
+        })
+        .unwrap();
+    };
+    check(&mut s, "included");
+    widen(&mut s);
+    check(&mut s, "included and a side");
+    assert_eq!(builds(&s), 1);
+    std::fs::write(dir.join("more.fea"), "sub f i by f_i; sub A V by O;\n").unwrap();
+    widen(&mut s);
+    check(&mut s, "another file and a side");
+    assert_eq!(builds(&s), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A designspace's rule swaps two glyphs from 600 on: the places below share a build, the ones above have their own,
+/// which follows the glyph the line does not name.
+#[test]
+fn a_place_where_a_rule_swaps_glyphs_is_built() {
+    let mut f = font();
+    f.source.format = SourceFormat::Designspace;
+    let document = r#"<designspace format="5.0"><rules><rule name="heavy"><conditionset><condition name="Weight" minimum="600" maximum="900"/></conditionset><sub name="a" with="a.alt"/></rule></rules></designspace>"#;
+    Arc::make_mut(&mut f.extra).insert(Family::Designspace, "document", Value::String(document.into()));
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    check(&mut s, "a rule");
+    assert_eq!(builds(&s), 2);
+    s.edit("a side of the other glyph", |f| {
+        layer(&mut f.glyphs.get_mut("a.alt").unwrap(), "thin").width += 37.0;
+        Ok(())
+    })
+    .unwrap();
+    let (heavy, alone) = (Place::Location(vec![777.0]), vec![LineText::Text("aa\u{301}V".into())]);
+    let live = lines(&mut s, &LinesAsk::new(alone.clone(), heavy.clone())).unwrap();
+    assert_eq!(places_of(&live.lines), places_of(&from_a_full_build(&s, &heavy, &alone)));
+    check(&mut s, "a rule and a side");
+    assert_eq!(builds(&s), 2);
+}
+
 /// `U+200D` joins the letters beside it in a font without a glyph for it, in `text` as in `lines`.
 #[test]
 fn a_joiner_the_font_lacks_draws_nothing() {
@@ -292,4 +347,33 @@ fn timing() {
     let from = Instant::now();
     from_a_full_build(&s, &Place::Master("thin".into()), &texts());
     println!("a full build and the lines: {:.1} ms", from.elapsed().as_secs_f64() * 1000.0);
+}
+
+/// How long a word takes at each master after an edit of one of its letters in the font at `GLYPHCRAFT_LINES_FONT`. Run
+/// by hand: `cargo test -p glyphcraft-engine --test engine text_lines::timing_of_a_file -- --ignored --nocapture`.
+#[test]
+#[ignore = "prints times of a font named in the environment"]
+fn timing_of_a_file() {
+    let Ok(path) = std::env::var("GLYPHCRAFT_LINES_FONT") else {
+        eprintln!("GLYPHCRAFT_LINES_FONT names no font: skipped");
+        return;
+    };
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": path})).unwrap();
+    let masters: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    let texts = || vec![LineText::Text("Hamburgefonstiv AVATAR".into())];
+    for round in 0..4 {
+        for (i, master) in masters.iter().enumerate() {
+            let before = builds(&s);
+            let from = Instant::now();
+            let out = lines(&mut s, &LinesAsk::new(texts(), Place::Master(master.clone()))).unwrap();
+            let ms = from.elapsed().as_secs_f64() * 1000.0;
+            println!("round {round}, master {i}: {ms:.1} ms, {} builds, shaped {}", builds(&s) - before, out.shaped);
+        }
+        s.edit("a side", |f| {
+            f.glyphs.get_mut("a").unwrap().layers[0].width += 1.0;
+            Ok(())
+        })
+        .unwrap();
+    }
 }

@@ -35,8 +35,9 @@ submenu; on the Mac, where they are at the top of the screen (`app/native_menu.r
   `cx.slot`. Letter and weight are `cx.focus`; change the letter with `cx.hold(name)`.
 - **Read through `cx.view`**: `get(name)` is the letter at the held weight, `at(i)` the font at another weight, `doc`
   the font with its weights, order and facts. A letter between two drawings arrives one pass later, so ask
-  `doc.font.glyph(name)` whether it exists. What an engine query knows comes from `cx.query(id, &params)`; it is worked
-  out at each call, so keep it by the font.
+  `doc.font.glyph(name)` whether it exists. Shaped lines come from `cx.lines(&ask)`, which never waits for a font to be
+  built (`docs/engine-api.md` › Lines of text). What an engine query knows comes from `cx.query(id, &params)`; it is
+  worked out at each call, so keep it by the font.
 - **Change through commands.** `cx.run(id, params)` or `cx.edit(command)` is one undo step, made after the pass.
   `cx.ask(tag, id, params)` does the same and brings the reply or the refusal to your `answer`. `cx.fire(command)` acts
   as a menu does: on the letter and weight one holds, with the command's dialog if it has one. The window shows every
@@ -92,6 +93,11 @@ Add to them rather than making a second one.
 ## Who owns what
 
 - Your folder `places/<id>/`, with its tests, and your rows in a file of your own, `spec/inventory/19-places-<id>.toml`.
+- **Icons** are SVG files in `assets/icons/`, on a grid of 16 units with a stroke of 1, listed in
+  `crates/ui/src/icons/set.rs`, each with its row in `ASSETS.md`. A place names one by what it says (`kit::Icon`), a
+  control of craft takes `icons::button("plus")` or `icons::id("lock")`. An icon shows at 16 points in every place:
+  centre lines of straight strokes on .5 and edges of fills on whole units keep it sharp. A sign has one meaning; draw a
+  new one rather than use one that says something else.
 - `places/mod.rs`, `tokens.rs`, `kit/`, `shared/` and `frame/` belong to everybody. A small addition (an icon, a method, a
   control) goes there in a commit of its own, without changing what is there. A change to what is there goes through
   the coordinator.
