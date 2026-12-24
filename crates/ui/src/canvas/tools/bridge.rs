@@ -6,7 +6,7 @@
 //! arrows, Enter, Escape, the deletes, the tool letters and Space reach the toolbox as its keys.
 //!
 //! While something else on the canvas has the pointer (a guide on its way out of a ruler), the tools hear nothing: an
-//! input of theirs would end the change that is being made.
+//! input of theirs would end the change that is being made. Escape is handed on to it (`take_escape`).
 
 use craft::behavior::{CancelReason, Cursor, CursorIcon, PointerButton};
 use craft::keymap::{Chord, Key as CKey, Mods};
@@ -132,6 +132,8 @@ pub struct ToolBridge {
     button_down: bool,
     /// The press under way is the tool's.
     pressed: bool,
+    /// Escape came while something else had the pointer.
+    escaped: bool,
 }
 
 /// Modifiers of a pointer event. Off the Mac, Control is the command key and also counts as `ctrl`, which suspends
@@ -231,6 +233,7 @@ impl CanvasTool for ToolBridge {
 
     fn key(&mut self, key: &ToolKey, cx: &mut ToolContext<'_>) -> bool {
         if self.elsewhere() {
+            self.escaped |= matches!(key, ToolKey::Cancel);
             return true;
         }
         let mods = key_mods(cx.mods);
@@ -308,5 +311,9 @@ impl ActiveTool for ToolBridge {
     fn set_button_down(&mut self, down: bool) {
         self.button_down = down;
         self.pressed &= down;
+    }
+
+    fn take_escape(&mut self) -> bool {
+        std::mem::take(&mut self.escaped)
     }
 }

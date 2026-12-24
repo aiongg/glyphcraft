@@ -133,7 +133,8 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
             });
         }
         ui.painter().vline(left_rect.right() - 0.5, left_rect.y_range(), look.rule());
-        let edge = Rect::from_x_y_ranges(left_rect.right() - 4.0..=left_rect.right() + 5.0, rect.y_range());
+        // Little of it lies over the paper, where Draw has a ruler.
+        let edge = Rect::from_x_y_ranges(left_rect.right() - 5.0..=left_rect.right() + 3.0, rect.y_range());
         if let Some(at) = grip(ui, edge, (second, "left"), words.width_left.as_str(), CursorIcon::ResizeColumn) {
             set_width(places, second, true, at.x - rect.left());
         }

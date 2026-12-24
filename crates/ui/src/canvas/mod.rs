@@ -124,6 +124,12 @@ pub trait ActiveTool: CanvasTool {
     /// Whether a button of the pointer is down in the coming pass, or comes up in it. When the press is not the
     /// tool's own, something else has the pointer (a ruler a guide is pulled out of), and the tool hears nothing.
     fn set_button_down(&mut self, _down: bool) {}
+
+    /// Whether Escape came, since the last call, for what has the pointer instead of the tool. craft gives a key the
+    /// canvas has to its tool alone, so the tool hands it on.
+    fn take_escape(&mut self) -> bool {
+        false
+    }
 }
 
 impl ActiveTool for NoTool {}
