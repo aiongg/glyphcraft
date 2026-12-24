@@ -28,6 +28,8 @@ pub struct SvgOutlines {
     pub paths: Vec<Path>,
     /// The root `viewBox` as `[x, y, width, height]`, in SVG user units, when it has one.
     pub view_box: Option<[f64; 4]>,
+    /// The box of the drawing as `[x, y, width, height]`: the `viewBox`, or else its width and height from (0, 0).
+    pub frame: [f64; 4],
     /// What was left out because it is not geometry.
     pub dropped: Dropped,
 }
@@ -66,7 +68,7 @@ pub fn read_svg(data: &[u8], placement: Placement) -> Result<SvgOutlines, SvgErr
     let mapping = Mapping::new(placement, frame)?;
     let mut out = Collected { paths: Vec::new(), nodes: 0 };
     collect_group(tree.root(), &mapping, &mut out, 0)?;
-    Ok(SvgOutlines { paths: out.paths, view_box, dropped })
+    Ok(SvgOutlines { paths: out.paths, view_box, frame, dropped })
 }
 
 /// SVG user space to glyph coordinates: `x' = (x - x0) * scale`, `y' = top - (y - y0) * scale`.

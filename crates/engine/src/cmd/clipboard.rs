@@ -20,7 +20,8 @@ use glyphcraft_model::guide_follow::{place_x, placed_x};
 use glyphcraft_model::plist::openstep::{self, Dialect};
 use glyphcraft_model::plist::{Array, Dict, Number, Str, Value as PlistValue};
 use glyphcraft_model::{
-    Component, Font, Glyph, Guide, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_LAYER_GUIDES, MAX_NAME_LEN, NodeKind, Path, Shape, Transform, metric,
+    Component, Font, Glyph, Guide, Layer, LayerSide, MAX_COORDINATE, MAX_GLYPHS, MAX_LAYER_GUIDES, MAX_NAME_LEN, NodeKind, Path, Shape, Transform,
+    metric,
 };
 use serde_json::{Value, json};
 
@@ -34,6 +35,9 @@ use crate::params::{GuideRef, GuideScope, Params, TargetKind, Targets};
 const MAX_IMPORT_FILES: usize = 4096;
 /// Most nodes one `file.importOutlines` call adds, over all its files.
 const MAX_IMPORT_NODES: usize = 2_000_000;
+/// How far the height of an imported drawing's box may be from the letter field's to count as the same, in units: drawing
+/// apps round a page to whole points.
+const SAME_HEIGHT: f64 = 1.0;
 /// Largest PDF `edit.paste` reads from the clipboard, in bytes.
 const MAX_PASTED_PDF_BYTES: usize = 64 << 20;
 /// Largest GLIF or `.glyphs` text `edit.paste` reads, in bytes.
@@ -86,7 +90,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Outlines…",
             ["File", "Import"],
             None,
-            "{files: [paths], glyphs?: [names], layer?: id (default: the first master's layer), onMissingGlyph?: \"add\" | \"skip\" (default skip), scale?: \"unscaled\" | \"em\" (default unscaled)} imports SVG, EPS or PDF files (EPS by its `%!` or DOS EPS header, PDF by its `%PDF-` header) as outlines, added to the glyph's layer after its shapes, as one undo step. Each file goes to the glyph named by its base name (A.svg into A), or to the glyph at the same position in `glyphs`. A file whose glyph does not exist is listed in `unmatched`, or with add the glyph is created. unscaled reads one font unit per SVG unit with SVG y = 0 at the master's ascender (a PDF: one unit per point with the top of its page at the ascender); em scales the drawing's box to the em with its top edge at the ascender. Coordinates are rounded to the grid; styling is dropped and named in `notes`; a PDF path's line width is kept as its stroke width. A PDF gives the paths of its first page. A file whose glyph is locked is listed in `skipped`. A file that cannot be read is listed in `failed`; when no file is imported and one failed, the command fails. At most 4096 files and 2,000,000 nodes → {imported: [{file, glyph, paths, notes?}], added: [names], unmatched: [files], failed: [{file, error}], skipped: [{file, glyph, reason}]}",
+            "{files: [paths], glyphs?: [names], layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", onMissingGlyph?: \"add\" | \"skip\" (default skip), scale?: \"unscaled\" | \"em\" (default unscaled)} imports SVG, EPS or PDF files (EPS by its `%!` or DOS EPS header, PDF by its `%PDF-` header) as outlines, added to the glyph's layer after its shapes, as one undo step. Each file goes to the glyph named by its base name (A.svg into A), or to the glyph at the same position in `glyphs`. A file whose glyph does not exist is listed in `unmatched`, or with add the glyph is created. unscaled reads one font unit per SVG unit, or per point of a PDF or EPS. A drawing whose box (`viewBox` or width and height, page, bounding box) is as high as the letter field, from the master's descender to its ascender, keeps its place in it, the top of the box at the ascender; any other drawing is moved up or down until its lowest point is on the baseline. em scales the drawing's box to the em with its top edge at the ascender. Coordinates are rounded to the grid; styling is dropped and named in `notes`; a PDF path's line width is kept as its stroke width. A PDF gives the paths of its first page. A file whose glyph is locked is listed in `skipped`. A file that cannot be read is listed in `failed`; when no file is imported and one failed, the command fails. At most 4096 files and 2,000,000 nodes → {imported: [{file, glyph, paths, notes?}], added: [names], unmatched: [files], failed: [{file, error}], skipped: [{file, glyph, reason}]}",
             has_doc,
             import_outlines
         ).files(const { &[FileParam::read("files")] }),
@@ -829,6 +833,30 @@ struct ImportJob {
     notes: Option<String>,
 }
 
+/// The outlines of a file, read with the top of its page at the ascender.
+struct Drawing {
+    paths: Vec<Path>,
+    /// What the reader left out.
+    notes: Option<String>,
+    /// The top of the drawing's box, as far under the ascender as this, and its height. `None` when the file names no box.
+    frame: Option<(f64, f64)>,
+}
+
+/// Puts a drawing where a letter stands, in a letter field `field` high. One whose box is as high as the field was drawn in
+/// it and keeps its place there; the page of any other says nothing about the letter, so its lowest point goes on the
+/// baseline. `false` when that takes it out of the range of coordinates.
+fn stand(drawing: &mut Drawing, field: f64) -> bool {
+    let up = match drawing.frame {
+        Some((top, height)) if (height - field).abs() <= SAME_HEIGHT => top,
+        _ => drawing.paths.iter().filter_map(super::transform::path_box).reduce(|a, b| a.union(b)).map_or(0.0, |b| -b.min_y()),
+    };
+    let mut nodes = drawing.paths.iter_mut().flat_map(|path| path.nodes.iter_mut());
+    nodes.all(|n| {
+        n.y += up;
+        in_range(n.y)
+    })
+}
+
 fn read_bytes(path: &str) -> Result<Vec<u8>> {
     crate::io::read_file(std::path::Path::new(path))
 }
@@ -870,6 +898,10 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
         None | Some("unscaled") => false,
         Some("em") => true,
         Some(other) => return Err(p.bad(format!("`scale` must be \"unscaled\" or \"em\", got \"{other}\""))),
+    };
+    let side = match p.opt_str("side")? {
+        None => LayerSide::Foreground,
+        Some(side) => LayerSide::parse(side).ok_or_else(|| p.bad(format!("`side` must be \"foreground\" or \"background\", got \"{side}\"")))?,
     };
     let font = s.font()?;
     let layer_id = match p.opt_str("layer")? {
@@ -924,35 +956,46 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
         };
         let master = font.master(&master_id)?;
         let ascender = font.metric_pos(master, metric::ASCENDER, em * 0.8);
+        let field = ascender - font.metric_pos(master, metric::DESCENDER, -em * 0.2);
         let placement = if fit_em { Placement::FitEm { units_per_em: em, ascender } } else { Placement::Unscaled { top: ascender } };
         let pdf_placement =
             if fit_em { io_pdf::Placement::FitEm { units_per_em: em, ascender } } else { io_pdf::Placement::Unscaled { top: ascender } };
         // PDF and EPS files are told apart by their headers; everything else is read as SVG.
         let read = read_bytes(file).and_then(|bytes| {
             if looks_like_eps(&bytes) {
-                read_eps(&bytes, placement).map(|r| (r.paths, r.dropped.summary())).map_err(|e| EngineError::Io(e.to_string()))
+                let read = read_eps(&bytes, placement).map_err(|e| EngineError::Io(e.to_string()))?;
+                let frame = read.bounding_box.map(|[_, bottom, _, top]| (0.0, top - bottom));
+                Ok(Drawing { paths: read.paths, notes: read.dropped.summary(), frame })
             } else if io_pdf::looks_like_pdf(&bytes) {
-                io_pdf::read_pdf(&bytes, pdf_placement).map(|r| (r.paths, r.dropped.summary())).map_err(|e| EngineError::Io(e.to_string()))
+                let read = io_pdf::read_pdf(&bytes, pdf_placement).map_err(|e| EngineError::Io(e.to_string()))?;
+                let frame = read.frame.map(|[_, bottom, _, top]| (0.0, top - bottom));
+                Ok(Drawing { paths: read.paths, notes: read.dropped.summary(), frame })
             } else {
-                read_svg(&bytes, placement).map(|r| (r.paths, r.dropped.summary())).map_err(|e| EngineError::Io(e.to_string()))
+                let read = read_svg(&bytes, placement).map_err(|e| EngineError::Io(e.to_string()))?;
+                let [_, top, _, height] = read.frame;
+                Ok(Drawing { paths: read.paths, notes: read.dropped.summary(), frame: Some((top, height)) })
             }
         });
-        let (paths, notes) = match read {
+        let mut drawing = match read {
             Ok(read) => read,
             Err(e) => {
                 failed.push((file.into(), e.to_string()));
                 continue;
             }
         };
-        if paths.is_empty() {
+        if drawing.paths.is_empty() {
             failed.push((file.into(), "the file has no outlines".into()));
             continue;
         }
+        if !fit_em && !stand(&mut drawing, field) {
+            failed.push((file.into(), format!("the drawing reaches beyond ±{MAX_COORDINATE}")));
+            continue;
+        }
+        let Drawing { mut paths, notes, .. } = drawing;
         total_nodes = paths.iter().fold(total_nodes, |sum, path| sum.saturating_add(path.nodes.len()));
         if total_nodes > MAX_IMPORT_NODES {
             return Err(p.bad(format!("the files hold more than {MAX_IMPORT_NODES} nodes together: import fewer at a time")));
         }
-        let mut paths = paths;
         for n in paths.iter_mut().flat_map(|path| path.nodes.iter_mut()) {
             n.x = round_to_grid(n.x, step);
             n.y = round_to_grid(n.y, step);
@@ -983,7 +1026,7 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
             let count = job.paths.len();
             let t = Targets::new("file.importOutlines", job.glyph.clone(), Some(layer_id.clone()));
             t.edit_layer(font, |layer| {
-                layer.shapes.extend(job.paths.into_iter().map(Shape::Path));
+                layer.parts_mut(side).shapes.extend(job.paths.into_iter().map(Shape::Path));
                 Ok(())
             })?;
             let mut entry = json!({"file": job.file, "glyph": job.glyph, "paths": count});
