@@ -105,6 +105,8 @@ the pages; a mark stands at a page with something open.
 - **A field for a number** is `kit::typed_number`, never `kit::typed`: Up and Down move the number and give it as entered.
   `Typed::stepped` says so: what closes after Enter stays open then, and where presses can be joined into one undo step,
   join them.
+- **Escape in a field** is the kit's work: it puts back what is typed, or empties a search, and one that finds nothing to put
+  back lets go of the field. The next Escape is the place's.
 - **A panel nobody built into a place** opens in a window of its own from its command (the font menu, Search, `cx.fire`)
   and closes by its cross, Escape or Close. While your place lends the same panel room, the command opens no second one.
 - **If the engine lacks something, leave the control out** and note it.

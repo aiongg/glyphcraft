@@ -1,6 +1,7 @@
 //! What a quick hand types for a field reaches no tool, no letter and no place under it.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+use craft::ui::runtime::windows::WindowHost;
 use craft::ui::testing::input::key_press;
 use egui::{Event, Key, Modifiers, PointerButton};
 use serde_json::{Value, json};
@@ -81,6 +82,49 @@ fn what_is_typed_into_a_field_at_once_is_the_fields() {
         }
         if holds.is_some_and(|text| !shows(&mut t, text)) {
             wrong.push(format!("{kind}: the field lacks what was typed"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Escape puts back what is typed in a field, or empties a search. One that finds nothing to put back lets go of the field
+/// and does nothing else. The search of Glyphs gives the letters the keys as it is emptied.
+#[test]
+fn escape_lets_go_of_a_field_with_nothing_to_put_back() {
+    let rows: [(&str, Value, &str, usize); 7] = [
+        ("search of Glyphs", json!({"place": "glyphs"}), "Find a letter", 1),
+        ("search in a list", json!({"place": "kern", "pair": ["n", "o"]}), "Type a pair or more", 2),
+        ("number", json!({"place": "space", "glyph": "n"}), "Left side 50", 2),
+        ("number with steps", json!({"place": "draw", "glyph": "n"}), "Left side", 2),
+        ("cell of a table", json!({"place": "weights", "glyph": "n"}), "Width Bold", 2),
+        ("value of a pair", json!({"place": "kern", "pair": ["n", "o"]}), "Kerning 0", 2),
+        ("name", json!({"place": "release", "page": "names"}), "Family name", 2),
+    ];
+    let mut wrong = Vec::new();
+    for (kind, place, field, after_typing) in rows {
+        for (text, presses) in [("", 1), ("ev", after_typing)] {
+            let mut t = started();
+            go(&mut t, place.clone());
+            let typing = |t: &TestApp| WindowHost::of(&t.frames.ctx).typing();
+            let before = state(&t);
+            let press = on(&mut t, field);
+            t.frame_with(press);
+            t.frames(3);
+            t.frame_with(typed(text));
+            t.frames(3);
+            for press in 0..presses {
+                if !typing(&t) {
+                    wrong.push(format!("{kind}, `{text}` typed: no field has the keyboard before press {press}"));
+                }
+                t.frame_with(vec![alone(Key::Escape)]);
+                t.frames(3);
+            }
+            if typing(&t) || shows(&mut t, "ev") {
+                wrong.push(format!("{kind}, `{text}` typed: the field goes on"));
+            }
+            if state(&t) != before {
+                wrong.push(format!("{kind}, `{text}` typed: {before:?} became {:?}", state(&t)));
+            }
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
