@@ -65,7 +65,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Compile Plan",
             [],
             None,
-            "{formats?, containers?, instances?, mastersAsInstances?, strict?, variableFonts?, familyName?, destination?, outputLayout?, nameBy?, outlines?, skipFeatures?, features?, cff?, glyphs?, notdef?, glyphData?, productionNames?, postFormat?, bumpVersion?, excludeTables?, tables?, cbdt?, subset?, stubDsig?, passThroughTables?, keepOutlineTable?, deviceTables?, projectFile?, projectOptions?, fontinfo?, menuNames?, goadb?, projectDefaults?, cidCmap?, cidCmapV?, cidMacCmap?, cidMacScript?, cidMacLanguage?, featureFile?, licenseCode?, os2BitsOn?, os2BitsOff?, os2Version?, uvsFile?, sections?: [\"outputs\"|\"glyphOrder\"|\"productionNames\"|\"tables\"|\"features\"|\"instances\"]} what font.compile would build with the same parameters, without building or writing (a project compile's glyph names, order and code points and a CID-keyed font's CID order included): per output the instance, format, PostScript name, glyph count, whether overlaps are removed, the files (paths with a destination, names without) and the tables; a variable font's output (source variable) has its setting, format, PostScript name, style and files, without glyph count or tables; the final glyph order of the first output, by source name; the name each glyph of it is written under where that differs from its source name (its production name, made valid); each instance's master and location; per static output the feature code it would compile (features, null without code; the text features.debugFile receives for the first font). glyphs, notdef, glyphData, productionNames and bumpVersion change the plan as they change the build; the tables listed are those built before excludeTables, and no raw table file is written. sections: the parts to return (default all) → {outputs?: [{instance, source, format, postscriptName, style, glyphs, removeOverlap, files, tables?, features?}], glyphOrder?, productionNames?: {source name: written name}, instances?: [{instance, source, master, location}], skipped, warnings}",
+            "{formats?, containers?, instances?, mastersAsInstances?, strict?, variableFonts?, familyName?, destination?, outputLayout?, nameBy?, outlines?, skipFeatures?, features?, cff?, glyphs?, notdef?, glyphData?, productionNames?, postFormat?, bumpVersion?, excludeTables?, tables?, cbdt?, subset?, stubDsig?, passThroughTables?, keepOutlineTable?, deviceTables?, projectFile?, projectOptions?, fontinfo?, menuNames?, goadb?, projectDefaults?, cidCmap?, cidCmapV?, cidMacCmap?, cidMacScript?, cidMacLanguage?, featureFile?, licenseCode?, os2BitsOn?, os2BitsOff?, os2Version?, uvsFile?, sections?: [\"outputs\"|\"glyphOrder\"|\"productionNames\"|\"tables\"|\"features\"|\"instances\"]} what font.compile would build with the same parameters, without building or writing (a project compile's glyph names, order and code points and a CID-keyed font's CID order included): per output the instance, format, PostScript name, glyph count, whether overlaps are removed, the files (paths with a destination, names without) and the tables; a variable font's output (source variable) has its setting, format, PostScript name, style and files, without glyph count or tables; the final glyph order of the first output, by source name; the name each glyph of it is written under where that differs from its source name (its production name, made valid); each instance's master and location; per static output the feature code it would compile (features, null without code; the text features.debugFile receives for the first font). glyphs, notdef, glyphData, productionNames and bumpVersion change the plan as they change the build; the tables listed are those built before excludeTables, and no raw table file is written. sections: the parts to return (default all) → {outputs?: [{instance, source, format, postscriptName, style, glyphs, removeOverlap, files, tables?, features?}], glyphOrder?, productionNames?: {source name: written name}, instances?: [{instance, source, master, location}], skipped: [{instance, source, reason, files? (of an instance that cannot be interpolated, with the names they would have)}], warnings}",
             has_doc,
             compile_plan
         ).files(const { &[FileParam::read("projectFile"), FileParam::read("menuNames"), FileParam::read("goadb"), FileParam::read("fontinfo"), FileParam::read("cidCmap"), FileParam::read("cidCmapV"), FileParam::read("cidMacCmap"), FileParam::read("uvsFile"), FileParam::read("featureFile")] }),
@@ -2163,6 +2163,24 @@ pub(super) fn nothing_built(report: &Report) -> EngineError {
     super::export_check::nothing_built(&report.skipped)
 }
 
+/// The files of an instance of `font` that cannot be interpolated, by the names they would have. A name comes from the
+/// instance and the origin master, not from the outlines between the masters, so it is read with the instance at that master.
+/// `None` where the font does not give the names.
+fn unbuilt_files(font: &Font, job: &Job, req: &Request, source: &str) -> Option<Vec<Value>> {
+    let Target::Instance(index) = job.target else { return None };
+    let origin = glyphcraft_model::axes::origin(font).or(font.masters.first())?.location.clone();
+    let mut font = font.clone();
+    Arc::make_mut(&mut font.instances).get_mut(index)?.location = origin;
+    let font = &font;
+    let resolved = glyphcraft_compile::drawing::resolve(font, &job.target).ok()?;
+    let stem = stem(font, &job.target, &resolved, &req.options, source, req.naming.postscript_names);
+    let folder = crate::export_steps::export_folder(&resolved, &req.options).ok()?;
+    let (flavours, containers) = req.outputs(font, job, &mut Vec::new()).ok()?;
+    let name = |flavour: Flavour, container: Container| req.placed(folder.as_deref(), req.file_name(job, &stem, flavour, container));
+    let files = flavours.iter().flat_map(|&f| containers.iter().map(move |&c| (f, c)));
+    Some(files.map(|(f, c)| json!({ "name": name(f, c), "container": c.name() })).collect())
+}
+
 fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("font.compilePlan", p)?;
     let (jobs, mut req, sel) = compile_request(s, &p)?;
@@ -2228,7 +2246,11 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
                     if req.strict && is_incompatible(&e) {
                         return Err(e.into());
                     }
-                    skipped.push(skip(job, &format!("it cannot be interpolated: {e}")));
+                    let mut entry = skip(job, &format!("it cannot be interpolated: {e}"));
+                    if let (Some(files), Some(entry)) = (unbuilt_files(&prepared, job, &req, source), entry.as_object_mut()) {
+                        entry.insert("files".into(), json!(files));
+                    }
+                    skipped.push(entry);
                     continue;
                 }
             };

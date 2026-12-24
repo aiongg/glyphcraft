@@ -814,6 +814,31 @@ fn kerning_between(font: &Font, names: &[String]) -> Kerning {
     Kerning { ltr: between(&all.ltr), rtl: between(&all.rtl), vertical: between(&all.vertical), context: all.context.clone() }
 }
 
+/// The first of `name` and its parts that `view` lacks although `font` has it: a view leaves out
+/// what does not blend.
+pub fn unblended(font: &Font, view: Option<&Font>, name: &Arc<str>) -> Option<Arc<str>> {
+    let Some((view, master)) = view.and_then(|view| Some((view, view.masters.first()?))) else { return Some(Arc::clone(name)) };
+    let mut seen: HashSet<Arc<str>> = HashSet::from([Arc::clone(name)]);
+    let mut open = vec![Arc::clone(name)];
+    while let Some(name) = open.pop() {
+        let Some(layer) = view.glyph(&name).and_then(|glyph| glyph.layer(&master.id)) else {
+            if font.glyph(&name).is_some() {
+                return Some(name);
+            }
+            continue;
+        };
+        for shape in &layer.shapes {
+            if let Shape::Component(c) = shape {
+                let part: Arc<str> = c.glyph.as_str().into();
+                if seen.insert(Arc::clone(&part)) {
+                    open.push(part);
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Refuses a location or a number of glyphs past the limits of a view.
 fn within_limits(location: &[f64], glyphs: &[String]) -> Result<(), InterpError> {
     if location.len() > MAX_AXES {

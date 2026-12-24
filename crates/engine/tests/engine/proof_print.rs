@@ -114,3 +114,66 @@ fn a_print_in_color_shows_plain_colors_and_gradients_and_a_black_one_neither() {
         assert!(s.execute("font.proof", &bad).unwrap_err().to_string().contains("color"), "{bad}");
     }
 }
+
+/// Pages that were set elsewhere print with every line where it was given, a glyph without a drawing as
+/// a frame; what is not a page is refused.
+#[test]
+fn placed_pages_keep_their_lines_and_refuse_what_they_cannot_hold() {
+    let mut s = Session::with_document();
+    let square = json!([{"x": 60, "y": 0}, {"x": 540, "y": 0}, {"x": 540, "y": 700}, {"x": 60, "y": 700}]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": square}));
+    s.edit("no drawing", |font| {
+        font.glyph_mut("B")?.layers.clear();
+        Ok(())
+    })
+    .unwrap();
+    let master = s.font().unwrap().masters[0].id.clone();
+    let line = json!({"size": 20, "at": [50, 60], "glyphs": ["A", "A", "B"], "offsets": [0, 500, 1000], "raised": [0, 100, 0]});
+    let label = json!({"text": "Bold", "size": 7, "at": [50, 30]});
+    let ask = |line: &Value, more: Value| {
+        let sheets = json!([{"lines": [line], "labels": [label], "boxes": [[40, 40, 30, 20]]}, {}]);
+        let placed = json!({"styles": [{"master": master}], "sheets": sheets});
+        let mut p = json!({"document": true, "layout": "placed", "pageSize": [200, 200], "placed": placed});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        p
+    };
+    let r = run(&mut s, "font.proof", ask(&line, json!({})));
+    assert_eq!(r["proofs"][0]["pages"], 2);
+    let data = r["proofs"][0]["dataBase64"].as_str().unwrap();
+    let pdf = String::from_utf8_lossy(&base64::engine::general_purpose::STANDARD.decode(data).unwrap()).into_owned();
+    // The second A stands 500 units to the right and 100 up. B leaves a frame.
+    for there in ["0.02 0 0 0.02 50 140 cm", "0.02 0 0 0.02 60 142 cm", "(Bold)", "40 140 30 20 re", "71 140 "] {
+        assert!(pdf.contains(there), "{there}");
+    }
+
+    let with = |key: &str, value: Value| {
+        let mut line = line.clone();
+        line[key] = value;
+        line
+    };
+    for (bad, more) in [
+        (with("glyphs", json!(["A", "A", "nobody"])), json!({})),
+        (with("offsets", json!([0, 500])), json!({})),
+        (with("raised", json!([0])), json!({})),
+        (with("size", json!(0.5)), json!({})),
+        (with("size", json!(1e9)), json!({})),
+        (with("at", json!([50, 1e9])), json!({})),
+        (with("at", json!([50])), json!({})),
+        (with("style", json!(1)), json!({})),
+        (with("style", json!(-1)), json!({})),
+        (with("weight", json!(1)), json!({})),
+        (line.clone(), json!({"text": "A"})),
+        (line.clone(), json!({"document": false})),
+        (line.clone(), json!({"format": "svg"})),
+        (line.clone(), json!({"pageSize": [200, -1]})),
+        (line.clone(), json!({"placed": null})),
+        (line.clone(), json!({"placed": {"styles": [], "sheets": []}})),
+        (line.clone(), json!({"placed": {"styles": [], "sheets": vec![json!({}); 501]}})),
+        (line.clone(), json!({"placed": {"styles": vec![json!({"master": master}); 65], "sheets": [{}]}})),
+        (line.clone(), json!({"placed": {"styles": [{"location": [1, 2, 3]}], "sheets": [{}]}})),
+        (line.clone(), json!({"placed": {"sheets": [{"boxes": vec![json!([0, 0, 1, 1]); 250_001]}]}})),
+    ] {
+        let refused = s.execute("font.proof", &ask(&bad, more));
+        assert!(refused.is_err(), "{bad}");
+    }
+}
