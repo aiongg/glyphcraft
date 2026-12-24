@@ -423,8 +423,7 @@ impl Info {
         let typed = Typed::new(&self.find);
         let mut found: Vec<(u8, &Thing)> = things.iter().filter_map(|thing| Some((thing.rank(&typed)?, thing))).collect();
         found.sort_by_key(|(rank, _)| *rank);
-        let out: Vec<_> =
-            found.into_iter().take(MOST).map(|(_, thing)| (thing.goal.clone(), thing.name.clone(), thing.under.clone())).collect();
+        let out: Vec<_> = found.into_iter().take(MOST).map(|(_, thing)| (thing.goal.clone(), thing.name.clone(), thing.under.clone())).collect();
         self.at = self.at.min(out.len().saturating_sub(1));
         out
     }
