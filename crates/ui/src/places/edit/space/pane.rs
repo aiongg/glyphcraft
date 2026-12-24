@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Rect, Ui, pos2, vec2};
+use egui::{Align2, Id, Rect, StrokeKind, Ui, Vec2, pos2, vec2};
 
 use super::super::Canvas;
 use super::sides::Kind;
@@ -12,6 +12,7 @@ use super::{Held, Space, SpaceToolWords, fill, held, side_of};
 use crate::places::kit::{self, Chip, Icon, number, press, say};
 use crate::places::shared::line::Side;
 use crate::places::shared::words::PICKER;
+use crate::places::space::links::{self, Entered};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
 
@@ -45,6 +46,15 @@ pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             if let Some(text) = labelled(ui, cx, label, &name, &Space::reads(cx, &links, &one, side)) {
                 tool.enter(side, &text, canvas, cx, &words);
             }
+            if let Some(to) = tool.off(&one.name, &one.view, side) {
+                let room = set_to_size(ui, to);
+                let rect = ui.allocate_space(vec2(room.x, size::control())).1;
+                let id = cx.slot.with(("edit space set to in the row", side == Side::Left));
+                if set_to(ui, Rect::from_center_size(rect.center(), room), id, to, &words) {
+                    tool.agree(side, canvas, cx, &words);
+                }
+                ui.add_space(gap::M);
+            }
         }
         let name = format!("{} in the options row", words.width.as_str());
         if let Some(text) = labelled(ui, cx, words.width.as_str(), &name, &number(one.drawn.width.round())) {
@@ -61,6 +71,21 @@ pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
     if kit::icon_button(ui, Icon::Sides, words.numbers.as_str(), "", Some(tool.numbers), true).clicked() {
         tool.numbers = !tool.numbers;
     }
+    if kit::icon_button(ui, Icon::Ruler, words.at_height.as_str(), "", Some(tool.level.on), true).clicked() {
+        tool.level.on = !tool.level.on;
+    }
+    if tool.level.on {
+        let view = held(canvas).map_or_else(|| cx.view.clone(), |one| one.view);
+        let height = number(tool.level.height(&view));
+        ui.add_space(gap::S);
+        let name = format!("{} in the options row", words.height.as_str());
+        if let Some(text) = labelled(ui, cx, words.height.as_str(), &name, &height) {
+            match links::read(&text, Side::Left, |_| None) {
+                Some(Entered::Value(height)) => tool.level.set(height, &view),
+                _ => cx.say(words.unknown_number.as_str()),
+            }
+        }
+    }
     ui.add_space(gap::M);
     if ui.available_width() >= PICKER {
         tool.words.picker(ui, cx);
@@ -68,6 +93,28 @@ pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
     if kit::button(ui, words.words.as_str(), false, held(canvas).is_some()).clicked() {
         tool.words_line(canvas, cx, &words);
     }
+}
+
+/// What the sign at a side that no longer follows says.
+fn arrow(to: f64) -> String {
+    format!("→ {}", number(to.round()))
+}
+
+/// The room [`set_to`] takes.
+pub(super) fn set_to_size(ui: &Ui, to: f64) -> Vec2 {
+    vec2(kit::lay(ui.painter(), &arrow(to), font(size::SMALL), Look::of(ui).warn).size().x + 2.0 * gap::S, 22.0)
+}
+
+/// The sign at a side that no longer has the room of the one it follows: the room it should have. Whether it was pressed,
+/// which sets it.
+pub(super) fn set_to(ui: &mut Ui, rect: Rect, id: Id, to: f64, words: &SpaceToolWords) -> bool {
+    let look = Look::of(ui);
+    let name = fill(words.set_to.as_str(), "value", &number(to.round()));
+    let response = press(ui, rect, id, &name, true);
+    ui.painter().rect(rect, look.radius_chip, look.paper, look.control_edge(response.hovered()), StrokeKind::Inside);
+    kit::controls::focus_ring(ui, &response, rect, look);
+    say(ui, rect.center(), Align2::CENTER_CENTER, &arrow(to), font(size::SMALL), look.warn);
+    response.on_hover_text(name).clicked()
 }
 
 /// Signs for what is special about the held letter. Returns the letter its space comes from when that was pressed.
@@ -121,10 +168,11 @@ fn together(ui: &mut Ui, cx: &PlaceCx<'_>, kin: usize, free: usize, at: &str, wo
 enum Followed {
     Stop,
     Show,
+    Agree,
 }
 
-/// The link and the letter that the side of the held letter follows.
-fn follows(ui: &mut Ui, cx: &PlaceCx<'_>, one: &Held, side: Side, to: &Arc<str>, words: &SpaceToolWords) -> Option<Followed> {
+/// The link and the letter that the side of the held letter follows, and the room it should have where it has another one.
+fn follows(ui: &mut Ui, cx: &PlaceCx<'_>, one: &Held, side: Side, to: &Arc<str>, off: Option<f64>, words: &SpaceToolWords) -> Option<Followed> {
     let mut out = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap::XS;
@@ -137,6 +185,14 @@ fn follows(ui: &mut Ui, cx: &PlaceCx<'_>, one: &Held, side: Side, to: &Arc<str>,
         }
         if ui.push_id(side == Side::Left, |ui| kit::chip(ui, &one.view, cx.ink, &chip, LETTER).clicked()).inner {
             out = Some(Followed::Show);
+        }
+        if let Some(to) = off {
+            let room = set_to_size(ui, to);
+            let rect = ui.allocate_space(vec2(room.x, LETTER)).1;
+            let id = cx.slot.with(("edit space set to in the page", side == Side::Left));
+            if set_to(ui, Rect::from_center_size(rect.center(), room), id, to, words) {
+                out = Some(Followed::Agree);
+            }
         }
     });
     out
@@ -189,11 +245,12 @@ pub(super) fn page(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut 
             }
             if let Some(to) = &to {
                 ui.add_space(gap::XS);
-                asked = follows(ui, cx, &one, side, to, &words);
+                asked = follows(ui, cx, &one, side, to, tool.off(&one.name, &one.view, side), &words);
             }
         });
         match (asked, to) {
             (Some(Followed::Stop), _) => tool.release(&[(Arc::clone(&one.name), side)], cx, &words),
+            (Some(Followed::Agree), _) => tool.agree(side, canvas, cx, &words),
             (Some(Followed::Show), Some(to)) => {
                 tool.line(&to, canvas, cx);
                 return;

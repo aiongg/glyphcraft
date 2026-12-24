@@ -51,7 +51,8 @@ use craft::behavior::overlay::Side;
 use craft::ui::runtime::env::Env;
 use egui::layers::ShapeIdx;
 use egui::{
-    Align2, CursorIcon, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, vec2,
+    Align2, CursorIcon, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui, Vec2,
+    WidgetInfo, vec2,
 };
 use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
 use glyphcraft_engine::{DocState, font_record};
@@ -414,6 +415,11 @@ impl Canvas {
         let hold = names.iter().position(|n| *n == name);
         let text = self.like(names.into_iter().map(|n| item(&doc, n)).collect(), cx);
         self.offer(Offer { by: "letter", name: doc.show(name), text, hold }, cx);
+        self.want(name, cx);
+    }
+
+    /// The text just offered is for the letter `name`: it opens as itself, whatever the font's features make of it.
+    pub fn want(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
         self.wanted = self.strip_id().map(|id| (id, Arc::clone(name)));
         self.insist(cx);
     }
@@ -1154,6 +1160,7 @@ impl Place for Edit {
         let (laid, names) = (Rc::clone(&self.canvas.laid), self.canvas.paint_ground(&painter, look, heights));
         if let Some(tool) = self.tools.get(self.on).filter(|_| !space) {
             tool.under(&painter, look, &self.canvas);
+            tool.behind(&painter, look, ink, &self.canvas);
         }
         time("colors", || self.canvas.find_colors(look, cx));
         time("letters", || self.canvas.paint_letters(&painter, look, ink, open));

@@ -285,3 +285,28 @@ milestone = "M5"
 summary = "Layers in Edit adds an alternate from the held weight to the end of the axis, at the lowest weight up to it, with a drawing for every weight, and an in-between drawing at a calculated weight or in the middle to the next drawing. The one shown has From and To for each axis, or its place, in the numbers a user of the font sees; a change goes to the whole alternate as one undo step. A right click or the menu key on a drawing, the sketch or a saved version renames it, copies it to the sketch, a version or another weight, uses it as the drawing, turns a version into an alternate or in-between drawing and back, and deletes it. Versions of one name and drawings of one alternate change together in every weight."
 ref = "docs/ui-canvas.md"
 status = "inferred"
+
+[[behavior]]
+id = "places.edit.groupBehind"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A switch in the options row of Kern shows the letters that take the value of the held pair pale behind it: those of the left letter's group end where it ends, those of the right one's begin where it begins. Letters with a value of their own are left out."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.sideOff"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A side that follows another letter and no longer has the room its key gives has a dot over it on the canvas in Space, and its weight a warning color in the row of weights. At the held letter a sign shows the room it should have, on the canvas, in the options row and in Properties; a press sets it, and the sides that follow it, in the held weight as one undo step."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = ["The sign brings only the held weight in line, not every weight at once."]
+
+[[behavior]]
+id = "places.edit.spaceAtHeight"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A switch in the options row of Space puts a line across every text that measures the room left and right of each letter where the line crosses it, at first at half the x-height. The pointer drags it up and down, a field takes its height; neither is an undo step. A number typed at the held letter on the line moves its side by the difference. The other fields go on meaning the whole side."
+ref = "docs/ui-canvas.md"
+status = "inferred"

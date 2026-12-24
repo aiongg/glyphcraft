@@ -10,6 +10,7 @@ use serde_json::Value;
 use super::Canvas;
 use super::hit::Hit;
 use crate::places::kit::{Hint, Icon};
+use crate::places::shared::ink::Ink;
 use crate::places::shared::store::View;
 use crate::places::tokens::Look;
 use crate::places::{PlaceCx, Press};
@@ -172,6 +173,11 @@ pub trait Tool {
     /// Paints between the height lines and the letters.
     fn under(&self, painter: &Painter, look: &Look, canvas: &Canvas) {
         let _ = (painter, look, canvas);
+    }
+
+    /// Paints letters behind those of the texts, over what [`Tool::under`] painted.
+    fn behind(&self, painter: &Painter, look: &Look, ink: &Ink, canvas: &Canvas) {
+        let _ = (painter, look, ink, canvas);
     }
 
     /// Paints over the letters and puts controls there: numbers, handles, a field. Ids start from `cx.slot`.

@@ -1,23 +1,24 @@
-//! The sides on the canvas: every letter shows both, the held one its room and numbers at all its places.
+//! The sides on the canvas: every letter shows both, the held one its room and numbers at all its places. And the line that
+//! measures at a height.
 
 use craft::behavior::kurbo::Point;
 use craft::ui::runtime::env::Env;
-use egui::{Align2, CursorIcon, Painter, Rangef, Rect, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Color32, CursorIcon, Painter, Rangef, Rect, Stroke, Ui, pos2, vec2};
 
 use super::super::Canvas;
 use super::sides::{self, Kind};
-use super::{Space, SpaceToolWords, Typing, fill, held, side_of};
+use super::{Space, SpaceToolWords, Typing, fill, held, pane, side_of};
 use crate::places::PlaceCx;
 use crate::places::kit::text::say_on;
 use crate::places::kit::{self, Icon, lay, number, press};
 use crate::places::shared::line::Side;
-use crate::places::shared::store::Drawn;
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// The dashes of a joined side, and the space between them, in points.
 const DASH: (f32, f32) = (4.0, 3.0);
 
-/// The small numbers under a letter: over the end of its sides, and how far apart when they have to stand in two rows.
+/// The small numbers under a letter: how far from the end of its sides, and how far apart when they have to stand in two
+/// rows.
 const LOW: f32 = 8.0;
 const ROW: f32 = 11.0;
 /// The least room between two numbers beside each other, and the narrowest letter that has any.
@@ -27,23 +28,22 @@ const LEAST: f32 = 14.0;
 /// Half the least width of the band that shows which side a press would take, in points.
 const GHOST: f32 = 3.0;
 
-/// The room at both sides of a letter in small numbers at the foot of `across`; where they don't fit beside each other the
-/// right one stands under the left one.
-fn small(painter: &Painter, look: &Look, across: Rangef, bottom: f32, drawn: &Drawn) {
+/// Two small numbers at the ends of `across`; where they don't fit beside each other the right one stands under the left
+/// one. `foot` is the middle of the lowest row, or with `down` that of the highest.
+fn small(painter: &Painter, colour: Color32, across: Rangef, foot: f32, down: bool, rooms: [f64; 2]) {
     if across.span() < LEAST {
         return;
     }
-    let texts = [drawn.left(), drawn.right()].map(|room| number(room.round()));
-    let [left, right] = texts.map(|text| lay(painter, &text, font(size::CAPTION), look.quiet));
-    let foot = bottom - LOW;
+    let [left, right] = rooms.map(|room| lay(painter, &number(room.round()), font(size::CAPTION), colour));
     let beside = left.size().x + right.size().x + APART + 4.0 <= across.span();
     let places = if beside {
         [(across.min + 2.0, foot), (across.max - 2.0 - right.size().x, foot)]
     } else {
-        [(across.center() - left.size().x / 2.0, foot - ROW), (across.center() - right.size().x / 2.0, foot)]
+        let (first, second) = if down { (foot, foot + ROW) } else { (foot - ROW, foot) };
+        [(across.center() - left.size().x / 2.0, first), (across.center() - right.size().x / 2.0, second)]
     };
     for (galley, (x, y)) in [left, right].into_iter().zip(places) {
-        painter.galley(pos2(x, y - galley.size().y / 2.0), galley, look.quiet);
+        painter.galley(pos2(x, y - galley.size().y / 2.0), galley, colour);
     }
 }
 
@@ -57,6 +57,10 @@ pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canva
         let y = |y: f64| canvas.eye.to_screen(Point::new(line.left, y)).y;
         let (top, bottom) = (y(line.top) + 2.0, y(line.bottom) - 2.0);
         let weight = line.view.weight();
+        let level = tool.level.on.then(|| stage.point(0.0, tool.level.height(&line.view)).y);
+        if let Some(level) = level {
+            painter.hline(across, level, Stroke::new(1.0, look.good));
+        }
         for (i, letter) in line.letters.iter().enumerate().filter(|(_, l)| l.stands() && l.missing.is_none()) {
             let (from, to) = (stage.x(letter.x), stage.x(letter.x + letter.drawn.width));
             if to < across.min || from > across.max {
@@ -65,7 +69,23 @@ pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canva
             let ours = held.as_ref() == Some(&letter.name);
             // The held letter has large ones, which one can type into.
             if tool.numbers && spot != Some((l, i)) {
-                small(painter, look, Rangef::new(from, to), bottom, &letter.drawn);
+                small(painter, look.quiet, Rangef::new(from, to), bottom - LOW, false, [letter.drawn.left(), letter.drawn.right()]);
+            }
+            if let Some(level) = level
+                && let Some(rooms) = tool.level.rooms(&line.view, letter)
+            {
+                for (edge, ink) in [(from, rooms.first), (to, rooms.last)] {
+                    let ink = stage.x(letter.x + ink);
+                    painter.hline(edge.min(ink)..=edge.max(ink), level, Stroke::new(3.0, look.good));
+                }
+                if spot != Some((l, i)) {
+                    small(painter, look.good, Rangef::new(from, to), bottom + LOW, true, [rooms.left, rooms.right]);
+                }
+            }
+            for (side, edge) in [(Side::Left, from + 4.0), (Side::Right, to - 4.0)] {
+                if tool.off(&letter.name, &line.view, side).is_some() {
+                    painter.circle_filled(pos2(edge, top - 6.0), 2.5, look.warn);
+                }
             }
             for (side, edge) in [(Side::Left, from), (Side::Right, to)] {
                 let on = ours && tool.side == side;
@@ -103,7 +123,13 @@ pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canva
     }
 }
 
-/// The numbers of the held letter under its sides and its width over it, each one a field once it is pressed.
+/// The height of a number of the held letter, and what the letter has to leave free for it.
+const HIGH: f32 = 24.0;
+const FREE: f32 = 26.0;
+
+/// The numbers of the held letter under its sides and its width over it, each one a field once it is pressed. Where the
+/// letter itself reaches into their room they stand outside of the line. Under them: the sign at a side that no longer
+/// follows, and the rooms at the line that measures.
 pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
     let Some(one) = held(canvas) else { return };
     if !one.stands || one.missing {
@@ -114,6 +140,8 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
     let y = |y: f64| canvas.eye.to_screen(Point::new(line.left, y)).y;
     let (top, bottom) = (y(line.top), y(line.bottom));
     let (left, right) = (stage.x(letter.x), stage.x(letter.x + letter.drawn.width));
+    let ink = |y: f64| stage.point(0.0, y + letter.y).y;
+    let (ink_top, ink_foot) = letter.drawn.bounds.map_or((bottom, top), |b| (ink(b.y1), ink(b.y0)));
     let look = Look::of(ui);
     let words = Env::of(ui).words::<SpaceToolWords>();
     let links = tool.links(cx);
@@ -122,7 +150,29 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
     let middle = (left + right) / 2.0;
     // Narrow letters have no room for both numbers inside.
     let (at_left, at_right) = if right - left > 90.0 { (left, right) } else { (middle - 45.0, middle + 45.0) };
-    for what in [Typing::Side(Side::Left), Typing::Side(Side::Right), Typing::Width] {
+    let sides_at = if ink_foot > bottom - FREE { bottom + 2.0 } else { bottom - FREE };
+    let width_at = if ink_top < top + FREE { top - FREE } else { top + 2.0 };
+    let mut foot = bottom.max(sides_at + HIGH) + 2.0;
+    let mut agreed = None;
+    let off = [Side::Left, Side::Right].map(|side| (side, tool.off(&one.name, &one.view, side)));
+    for (side, to) in off.into_iter().filter_map(|(side, to)| Some((side, to?))) {
+        let room = pane::set_to_size(ui, to);
+        let x = if side == Side::Left { at_left } else { at_right - room.x };
+        let id = cx.slot.with(("edit space set to", side == Side::Left));
+        if pane::set_to(ui, Rect::from_min_size(pos2(x, foot), room), id, to, &words) {
+            agreed = Some(side);
+        }
+    }
+    if off.iter().any(|(_, to)| to.is_some()) {
+        foot += HIGH;
+    }
+    let rooms = tool.level.on.then(|| tool.level.rooms(&one.view, letter)).flatten();
+    let height = number(tool.level.height(&one.view));
+    let mut whats = vec![Typing::Side(Side::Left), Typing::Side(Side::Right), Typing::Width];
+    if rooms.is_some() {
+        whats.extend([Typing::Level(Side::Left), Typing::Level(Side::Right)]);
+    }
+    for what in whats {
         let (text, name) = match what {
             Typing::Side(side) if Space::joined(&one, cx, side) => {
                 let of = if side == Side::Left { words.left_of.as_str() } else { words.right_of.as_str() };
@@ -133,17 +183,29 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
                 (Space::reads(cx, &links, &one, side), fill(of, "letter", &shown))
             }
             Typing::Width => (number(one.drawn.width.round()), fill(words.width_of.as_str(), "letter", &shown)),
+            Typing::Level(side) => {
+                let of = if side == Side::Left { words.left_at.as_str() } else { words.right_at.as_str() };
+                let room = rooms.map_or(0.0, |rooms| rooms.at(side));
+                (number(room.round()), fill(&fill(of, "height", &height), "letter", &shown))
+            }
         };
         let on = what == Typing::Side(tool.side);
         let face = if on { bold(size::ON_PAPER) } else { font(size::ON_PAPER) };
-        let galley = lay(ui.painter(), &text, face, if on { look.on_hold } else { look.ink });
+        let colour = match what {
+            _ if on => look.on_hold,
+            Typing::Level(_) => look.good,
+            _ => look.ink,
+        };
+        let galley = lay(ui.painter(), &text, face, colour);
         let wide = galley.size().x + 14.0;
         let at = match what {
-            Typing::Side(Side::Left) => pos2(at_left, bottom - 26.0),
-            Typing::Side(Side::Right) => pos2(at_right - wide, bottom - 26.0),
-            Typing::Width => pos2(middle - wide / 2.0, top + 2.0),
+            Typing::Side(Side::Left) => pos2(at_left, sides_at),
+            Typing::Side(Side::Right) => pos2(at_right - wide, sides_at),
+            Typing::Width => pos2(middle - wide / 2.0, width_at),
+            Typing::Level(Side::Left) => pos2(at_left, foot),
+            Typing::Level(Side::Right) => pos2(at_right - wide, foot),
         };
-        let rect = Rect::from_min_size(at, vec2(wide, 24.0));
+        let rect = Rect::from_min_size(at, vec2(wide, HIGH));
         if let Some((typing, fresh)) = tool.typing
             && typing == what
         {
@@ -159,12 +221,13 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
                 match what {
                     Typing::Side(side) => tool.enter(side, &text, canvas, cx, &words),
                     Typing::Width => tool.enter_width(&text, canvas, cx, &words),
+                    Typing::Level(side) => tool.enter_at_height(side, &text, canvas, cx, &words),
                 }
             }
             continue;
         }
         let can = match what {
-            Typing::Side(side) => kind.moves(side),
+            Typing::Side(side) | Typing::Level(side) => kind.moves(side),
             Typing::Width => matches!(kind, Kind::Free | Kind::Empty),
         };
         let response = press(ui, rect, cx.slot.with(("edit space number", &name)), &format!("{name} {text}"), can).on_hover_cursor(CursorIcon::Text);
@@ -180,10 +243,13 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
         // The name of a number that cannot change stands there all the same.
         if response.clicked() && can {
             tool.finish(cx);
-            if let Typing::Side(side) = what {
+            if let Typing::Side(side) | Typing::Level(side) = what {
                 tool.side = side;
             }
             tool.typing = Some((what, true));
         }
+    }
+    if let Some(side) = agreed {
+        tool.agree(side, canvas, cx, &words);
     }
 }

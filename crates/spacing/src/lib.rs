@@ -79,6 +79,7 @@
 //! sidebearings_at_height(font: &Font, layer: &Layer, y: f64) -> Result<Option<(f64, f64)>, EvalError>
 //! measure::measured_outline(font: &Font, layer: &Layer) -> Result<BezPath, EvalError>
 //! glyph_metric / glyph_sidebearings_at_height / measure::glyph_measured_outline: the same, given the layer's glyph too
+//! measure::crossings(path: &BezPath, y: f64) -> Option<(f64, f64)>;  measure::slant_at(font: &Font, glyph: &Glyph, layer: &Layer, y: f64) -> f64
 //! profile::profiles(outline: &BezPath, band: Band, step: f64) -> Result<(SideProfile, SideProfile), ProfileError>
 //! effective_key<'a>(glyph: &'a Glyph, layer: &'a Layer, field: Field) -> Option<(Scope, &'a str)>
 //! centres_in_width(font: &Font, glyph: &Glyph, layer: &Layer, field: Field) -> bool;  key_centres_in_width(glyph, layer, field, key: &Key) -> bool

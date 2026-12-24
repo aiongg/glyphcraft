@@ -12,6 +12,10 @@ use serde_json::{Value, json};
 mod list;
 
 use super::members::merge;
+use super::{Kern, Target};
+use crate::places::shared::doc::Doc;
+use crate::places::shared::line::Side;
+use crate::places::shared::store::View;
 use crate::places::testing::{drag, element, enter, font, font_of, found, go, hover, key, masters, press, rect, steps};
 use crate::testing::TestApp;
 
@@ -246,4 +250,26 @@ fn two_groups_that_join_keep_what_only_one_of_them_had() {
         assert_eq!(kern_in(&s, Direction::Ltr, letter, "o", 0), Some(-30.0), "{letter}: the group joined counts");
         assert_eq!(kern_in(&s, Direction::Ltr, letter, "H", 0), Some(-20.0), "{letter}");
     }
+}
+
+/// Behind the held pair stand the letters that take its value: not the pair's own ones, nor one with a value of its own.
+#[test]
+fn the_letters_behind_a_pair_are_those_that_move_with_it() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h", "H"], "group": "n"}));
+    run(&mut t, "kerning.setPair", json!({"left": "@n", "right": "o", "value": -30}));
+    run(&mut t, "kerning.setPair", json!({"left": "H", "right": "o", "value": 10}));
+    let doc = std::rc::Rc::new(Doc::read(&mut t.app.session, None).unwrap());
+    let view = View { doc, weight: 0, store: Default::default() };
+    let mut kern = Kern::default();
+    let reach = kern.reach(&Target { line: 0, gap: 0, pair: ("n".into(), "o".into()), view });
+    assert_eq!(reach.along(Side::Left).map(|n| &**n).collect::<Vec<_>>(), ["h"]);
+    assert_eq!(reach.along(Side::Right).count(), 0);
+    press(&mut t, "Groups behind");
+    let on = t.ok("ui.elements", json!({"limit": 2000}))["elements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["label"] == "Groups behind" && e["toggled"] == true);
+    assert!(on, "the switch is on");
 }
