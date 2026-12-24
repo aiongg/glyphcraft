@@ -83,16 +83,22 @@ fn paste_pdf_flavour_adds_the_pages_outlines() {
     assert_eq!(v["pasted"], 2);
     assert_eq!(v["selection"]["shapes"], json!([0, 1]));
 
-    // One unit per point, the page's bottom-left corner on the origin.
+    // One unit per point from the page's left edge, the lowest point on the baseline.
     let pasted = paths(&s, "A");
     assert_eq!(pasted.len(), 2);
     assert!(pasted[0].closed);
-    assert_eq!(points(&pasted[0]), vec![(10.0, 10.0), (50.0, 10.0), (50.0, 50.0), (10.0, 50.0)]);
+    assert_eq!(points(&pasted[0]), vec![(10.0, 0.0), (50.0, 0.0), (50.0, 40.0), (10.0, 40.0)]);
     assert!(!pasted[1].closed);
-    assert_eq!(points(&pasted[1]), vec![(50.0, 80.0), (100.0, 80.0)]);
+    assert_eq!(points(&pasted[1]), vec![(50.0, 70.0), (100.0, 70.0)]);
     assert_eq!(pasted[1].info.attrs.stroke_width, Some(Dimension::Number(6.0)));
     run(&mut s, "edit.undo", json!({}));
     assert!(paths(&s, "A").is_empty(), "the paste is one undo step");
+
+    // A page as high as the letter field (800 to -200) keeps the drawing's place in it.
+    let field = one_page("50 20 650 1020", "60 30 40 40 re f");
+    run(&mut s, "edit.paste", json!({"glyph": "A", "pdf": b64(&field)}));
+    assert_eq!(points(&paths(&s, "A")[0]), vec![(10.0, -190.0), (50.0, -190.0), (50.0, -150.0), (10.0, -150.0)]);
+    run(&mut s, "edit.undo", json!({}));
 
     // `at` puts the bottom left of the pasted box there; JSON that cannot be read gives way.
     let v = run(&mut s, "edit.paste", json!({"glyph": "A", "json": "not a fragment", "pdf": b64(&pdf), "at": [100, 0]}));
