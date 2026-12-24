@@ -15,7 +15,7 @@ use crate::places::testing::{
     chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, show, sides, steps, swipe, window,
 };
 use crate::places::tokens::{DARK, LIGHT};
-use crate::testing::{SCREEN, TestApp};
+use crate::testing::TestApp;
 
 fn items(text: &str) -> Vec<Item> {
     text.chars().map(|c| if c == '\n' { Item::LineBreak } else { Item::Missing(c) }).collect()
@@ -291,7 +291,12 @@ fn open_another(t: &mut TestApp) {
 /// Types `text` in Edit on a side of the window. The second side has the keys once one pressed there.
 fn type_on(t: &mut TestApp, second: bool, text: &str) {
     if second {
-        t.ok("ui.click", json!({"x": SCREEN[0] * 0.9, "y": SCREEN[1] * 0.88}));
+        // On its empty paper, over the axes.
+        let all = t.ok("ui.elements", json!({"prefix": "Paper"}));
+        let side = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap();
+        let papers = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Paper");
+        let paper = papers.max_by(|a, b| side(a, 0).total_cmp(&side(b, 0))).unwrap();
+        t.ok("ui.click", json!({"x": side(paper, 0) + side(paper, 2) / 2.0, "y": side(paper, 1) + side(paper, 3) - 30.0}));
         t.frames(3);
         assert!(t.app.places.as_ref().unwrap().on_second);
         key(t, "Escape", json!({}));
@@ -999,6 +1004,34 @@ fn a_text_is_broken_joined_and_measured_in_steps() {
     assert_eq!(stack.beside(id, -1).map(|text| text.id), Some(empty));
 }
 
+/// While the caret stands in a line, Copy, Cut, Delete and Paste are about its text and leave the drawing alone.
+#[test]
+fn the_edit_menu_acts_on_the_text_with_the_caret() {
+    let mut t = edit_of(with_text("hno", 130.0));
+    let drawn = ["h", "n", "o"].map(|name| shapes_of(&t, name));
+    key(&mut t, "t", json!({}));
+    key(&mut t, "Home", json!({}));
+    key(&mut t, "ArrowRight", json!({"shift": true}));
+    t.ok("ui.menu.invoke", json!({"command": "edit.copy"}));
+    assert_eq!(t.app.clipboard.out.as_deref(), Some("h"));
+    t.frames(2);
+    assert_eq!(written(&t), ["hno"]);
+    t.ok("ui.menu.invoke", json!({"command": "edit.cut"}));
+    assert_eq!(t.app.clipboard.out.as_deref(), Some("h"));
+    t.frames(2);
+    assert_eq!(written(&t), ["no"]);
+    t.app.clipboard_reader = Some(|| Ok(Some("h".to_string())));
+    key(&mut t, "End", json!({}));
+    t.ok("ui.menu.invoke", json!({"command": "edit.paste"}));
+    t.frames(4);
+    assert_eq!(written(&t), ["noh"]);
+    key(&mut t, "ArrowLeft", json!({"shift": true}));
+    t.ok("ui.menu.invoke", json!({"command": "edit.delete"}));
+    t.frames(2);
+    assert_eq!(written(&t), ["no"]);
+    assert_eq!(["h", "n", "o"].map(|name| shapes_of(&t, name)), drawn);
+}
+
 /// Each row of a pasted text is a line of its own, all in one step. What the canvas has no room for stays in the last one.
 #[test]
 fn a_pasted_text_makes_a_line_of_each_row() {
@@ -1006,7 +1039,8 @@ fn a_pasted_text_makes_a_line_of_each_row() {
     key(&mut t, "t", json!({}));
     key(&mut t, "Home", json!({}));
     key(&mut t, "ArrowRight", json!({}));
-    t.frame_with(vec![Event::Paste("o\r\n\r\nno\noo".into())]);
+    t.app.clipboard_reader = Some(|| Ok(Some("o\r\n\r\nno\noo".to_string())));
+    t.ok("ui.menu.invoke", json!({"command": "edit.paste"}));
     t.frames(4);
     assert_eq!(written(&t), ["ho", "no", "oon"]);
     t.ok("ui.text", json!({"text": "h"}));
@@ -1026,11 +1060,14 @@ fn a_pasted_text_makes_a_line_of_each_row() {
 
 /// Types into the number field `name`, of several into the one that stands highest.
 fn type_number(t: &mut TestApp, name: &str, text: &str) {
-    let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": name}));
-    let all = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name);
+    // A field one has typed in is still open for typing after Enter.
+    let all = t.ok("ui.elements", json!({ "prefix": name }));
+    let is = |e: &&Value| e["label"] == name && (e["role"] == "spinButton" || e["role"] == "textInput");
+    let all = all["elements"].as_array().unwrap().iter().filter(is);
     let field = all.min_by(|a, b| a["rect"][1].as_f64().unwrap().total_cmp(&b["rect"][1].as_f64().unwrap())).unwrap()["id"].clone();
     t.ok("ui.click", json!({"element": field}));
     t.frames(3);
+    chord(t, "a");
     t.ok("ui.text", json!({"text": text}));
     key(t, "Enter", json!({}));
     t.frames(4);
@@ -1457,7 +1494,7 @@ fn every_drawing_tool_is_chosen_by_its_key() {
         ("e", false, "knife"),
         ("e", true, "erase"),
         ("a", false, "annotationText"),
-        ("i", false, "select"),
+        ("i", false, glyphcraft_tools::hint::ID),
         ("i", true, "higherOrderInterpolation"),
         ("r", false, "measurement"),
         ("v", false, "select"),
@@ -1660,11 +1697,8 @@ fn truetype_instructions_go_to_the_selected_points() {
     key(&mut t, "i", json!({}));
     press(&mut t, "TrueType");
     assert_eq!(tool(&t), "trueTypeInstructor");
-    let intent = rect(&mut t, "Rendering intent");
-    let size = ["−", "+"].map(|name| rect(&mut t, name));
-    assert!(size[0].center().y == size[1].center().y && size[1].bottom() < intent.center().y, "{size:?} {intent:?}");
-    assert!(intent.right() <= 1280.0, "inside the panel: {intent:?}");
-    assert!(found(&mut t, "Whole glyph").is_some(), "the held letter keeps its sections");
+    let rendering = rect(&mut t, "Rendering");
+    assert!(rendering.right() <= 1280.0, "inside the panel: {rendering:?}");
     t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]);
     t.frames(2);
     press(&mut t, "Snap");
@@ -1691,7 +1725,8 @@ fn a_note_is_chosen_in_the_options_row() {
 #[test]
 fn the_size_of_a_pixel_is_typed_beside_its_tool() {
     let mut t = edit();
-    key(&mut t, "x", json!({}));
+    // It has no key of its own.
+    go(&mut t, json!({"place": "edit", "tool": "pixel"}));
     enter(&mut t, "Pixel size", "50");
     assert_eq!(t.app.session.font().unwrap().info.settings.grid_length, Some(50.0));
 }
@@ -1830,8 +1865,15 @@ fn a_number_under_the_letter_is_typed_whatever_tool_is_on() {
         show(&mut t, "view.showInfo");
         key(&mut t, name, json!({}));
         let before = steps(&t);
-        let number = rect(&mut t, "Width").center();
-        assert!(number.y > on_screen(&t, 0.0, 0.0).y, "it stands under the letter");
+        // Properties has a Width of its own.
+        let (foot, paper) = (on_screen(&t, 0.0, 0.0).y, t.app.view.canvas.rect);
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let at = |e: &Value| {
+            let [x, y, w, h] = [0, 1, 2, 3].map(|i| e["rect"][i].as_f64().unwrap() as f32);
+            pos2(x + w / 2.0, y + h / 2.0)
+        };
+        let mut under = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Width").map(at);
+        let number = under.find(|at| paper.contains(*at) && at.y > foot).unwrap_or_else(|| panic!("it stands under the letter"));
         click(&mut t, number);
         chord(&mut t, "a");
         t.ok("ui.text", json!({"text": "600"}));

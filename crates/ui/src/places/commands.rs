@@ -6,6 +6,7 @@ use serde_json::Value;
 use super::frame::{self, Places, arrange};
 use super::moved;
 use crate::app::GlyphCraftApp;
+use crate::app::clipboard::PasteKind;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::dock::PanelId;
 use crate::shell::params::{flag, quoted, string};
@@ -251,27 +252,59 @@ pub fn compares(command: &CommandRef) -> bool {
     command.id == COMPARE && (command.params.is_null() || command.params.as_object().is_some_and(serde_json::Map::is_empty))
 }
 
-/// Hands Undo, Redo and Select All to the place that has the keys, and shows Compare for its menu row. `false` when the
-/// command is still to run.
+/// Runs `f` with the place that has the keys. `None` where there is none.
+fn at_keys<R>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut dyn super::Place, &mut super::PlaceCx<'_>) -> R) -> Option<R> {
+    let mut out = None;
+    let _ = with(app, |places, app| {
+        let second = places.on_second && places.second.is_some();
+        out = places.with(app, second, f);
+        Ok(())
+    });
+    out
+}
+
+/// The text of the clipboard goes to the caret of the place that has the keys.
+pub fn paste_text(app: &mut GlyphCraftApp, text: &str) {
+    let _ = at_keys(app, |place, cx| place.paste_text(text, cx));
+}
+
+/// Copy, Cut, Delete and Paste while a caret stands in a text of a place are about that text. Returns whether they were.
+fn edits_text(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
+    let id = command.id.as_str();
+    match id {
+        "edit.copy" | "edit.cut" | "edit.delete" => {
+            let Some(text) = at_keys(app, |place, cx| place.copy_text(id != "edit.copy", cx)).flatten() else { return false };
+            if let Some(text) = text.filter(|_| id != "edit.delete") {
+                app.clipboard.out = Some(text);
+            }
+            true
+        }
+        "edit.paste" | "edit.pasteSpecial" => {
+            if at_keys(app, |place, _| place.takes_text()) != Some(true) {
+                return false;
+            }
+            match command.params.get("text").and_then(Value::as_str) {
+                Some(text) => paste_text(app, text),
+                None => app.clipboard.request = Some(PasteKind::Text),
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Hands Undo, Redo, Select All and what is about a text to the place that has the keys, and shows Compare for its menu
+/// row. `false` when the command is still to run.
 pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     if matches!(command.id.as_str(), "edit.undo" | "edit.redo") && app.places.is_some() {
         let redo = command.id == "edit.redo";
-        let mut taken = false;
-        let _ = with(app, |places, app| {
-            let second = places.on_second && places.second.is_some();
-            taken = places.with(app, second, |place, cx| place.undo(redo, cx)).unwrap_or(false);
-            Ok(())
-        });
-        return taken;
+        return at_keys(app, |place, cx| place.undo(redo, cx)).unwrap_or(false);
     }
     if command.id == "edit.selectAll" && app.places.is_some() {
-        let mut taken = false;
-        let _ = with(app, |places, app| {
-            let second = places.on_second && places.second.is_some();
-            taken = places.with(app, second, |place, cx| place.select_all(cx)).unwrap_or(false);
-            Ok(())
-        });
-        return taken;
+        return at_keys(app, |place, cx| place.select_all(cx)).unwrap_or(false);
+    }
+    if app.places.is_some() && edits_text(app, command) {
+        return true;
     }
     if !compares(command) || app.places.is_none() {
         return false;

@@ -1742,22 +1742,14 @@ impl Edit {
         });
     }
 
-    /// Hands what was written and pasted to a tool that types, up to the Escape that leaves it.
+    /// Hands what was written to a tool that types, up to the Escape that leaves it. Copy, Cut and Paste come as commands
+    /// ([`Place::copy_text`]).
     fn write(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         for event in ui.input(|i| i.events.clone()) {
             match event {
                 Event::Key { key: Key::Escape, pressed: true, .. } => return,
                 Event::Text(text) => {
                     self.tool(|tool, canvas| tool.typed(&text, canvas, cx));
-                }
-                Event::Paste(text) => {
-                    self.tool(|tool, canvas| tool.typed(&text, canvas, cx));
-                }
-                Event::Copy | Event::Cut => {
-                    let cut = event == Event::Cut;
-                    if let Some(text) = self.tool(|tool, canvas| tool.copy(cut, canvas, cx)).flatten() {
-                        ui.ctx().copy_text(text);
-                    }
                 }
                 _ => {}
             }
@@ -2087,6 +2079,23 @@ impl Place for Edit {
             return true;
         }
         self.tool(|tool, _| tool.close_page()).unwrap_or(false)
+    }
+
+    fn takes_text(&self) -> bool {
+        self.tool_on().is_some_and(|tool| tool.types())
+    }
+
+    fn copy_text(&mut self, takes: bool, cx: &mut PlaceCx<'_>) -> Option<Option<String>> {
+        if !self.takes_text() {
+            return None;
+        }
+        self.tool(|tool, canvas| tool.copy(takes, canvas, cx))
+    }
+
+    fn paste_text(&mut self, text: &str, cx: &mut PlaceCx<'_>) {
+        if self.takes_text() {
+            self.tool(|tool, canvas| tool.typed(text, canvas, cx));
+        }
     }
 
     fn select_all(&mut self, cx: &mut PlaceCx<'_>) -> bool {

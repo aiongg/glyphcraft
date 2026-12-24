@@ -242,15 +242,13 @@ impl Outline {
         canvas.eye = eye;
     }
 
-    /// A press holds the letter, and with a tool that draws comes near to one that is too small for it. A letter that is small is
-    /// pressed anywhere in its room, others as [`spot_at`] says.
+    /// A press holds the letter, and with a tool that draws comes near to one that is too small for it. No letter is open here
+    /// and there are no points to let go of, so one is pressed anywhere in its room.
     fn press(&self, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if matches!(pointer.phase, Phase::Click | Phase::Double)
             && let Some(hit) = &pointer.hit
         {
-            let line = canvas.laid.lines.get(hit.line);
-            let small = line.is_some_and(|line| canvas.points(line) < AIM);
-            let Some(spot) = spot_at(hit, canvas, pointer.phase == Phase::Double || small) else { return };
+            let Some(spot) = spot_at(hit, canvas, true) else { return };
             canvas.hold(spot, cx);
             if self.button != Some("select") && canvas.held().is_some_and(|(line, _)| canvas.points(line) < AIM) {
                 canvas.approach();
@@ -282,11 +280,11 @@ impl Outline {
 }
 
 /// The letter whose black a press was on. The one whose room it was in counts too with `room` set, when it has nothing drawn,
-/// while no letter is held, and in another text than that of the held letter: elsewhere such a click lets go of the points.
+/// and in another text than that of the held letter: elsewhere such a click lets go of the points.
 fn spot_at(hit: &Hit, canvas: &Canvas, room: bool) -> Option<Spot> {
     let line = canvas.laid.lines.get(hit.line)?;
     let empty = hit.letter.and_then(|at| line.letters.get(at)).is_some_and(|letter| letter.drawn.bounds.is_none());
-    let room = room || empty || canvas.held_spot().is_none_or(|held| held.text != line.text);
+    let room = room || empty || canvas.held_spot().is_some_and(|held| held.text != line.text);
     line.spot(line.ink_at(hit.x, hit.y).or(hit.letter.filter(|_| room))?)
 }
 

@@ -432,6 +432,8 @@ pub struct Stack {
     trial: Option<Trial>,
     /// Moves with every change of what shows.
     pub revision: u64,
+    /// How many of these changes were about how a text looks ([`Stack::look`]).
+    looks: u64,
 }
 
 impl Stack {
@@ -485,6 +487,12 @@ impl Stack {
             return;
         }
         self.revision += 1;
+        self.looks += 1;
+    }
+
+    /// Moves with every change of what stands in the texts, and not with a change of how they look.
+    pub fn rewritten(&self) -> u64 {
+        self.revision.saturating_sub(self.looks)
     }
 
     /// Gives a text another size or line spacing. Changes that follow each other in one text are one step until
@@ -891,7 +899,7 @@ impl Stack {
 
     /// Takes texts as [`Stack::saved`] gives them: at the first pass over a font. The value is untrusted.
     pub fn read(&mut self, value: &Value, doc: &Doc) {
-        *self = Stack { made: self.made, revision: self.revision + 1, known: std::mem::take(&mut self.known), ..Stack::default() };
+        *self = Stack { made: self.made, revision: self.revision + 1, looks: self.looks, known: std::mem::take(&mut self.known), ..Stack::default() };
         for value in value.get("texts").and_then(Value::as_array).into_iter().flatten().take(MAX_TEXTS) {
             if let Some(mut text) = Text::read(value, doc, MAX_LETTERS.saturating_sub(self.letters())) {
                 text.id = self.name();
