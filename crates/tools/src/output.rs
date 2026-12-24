@@ -126,6 +126,10 @@ pub enum Sign {
     Circle,
     /// Goes on from an open end, or joins it.
     Slash,
+    /// Sets a hint that lies.
+    Lie,
+    /// Sets a hint that stands.
+    Stand,
 }
 
 /// Something a tool asks the canvas to draw, in font units.
