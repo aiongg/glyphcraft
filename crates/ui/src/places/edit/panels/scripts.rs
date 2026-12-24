@@ -17,14 +17,16 @@ use serde_json::{Value, json};
 
 use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
-use crate::app::menus_dynamic::runs_macro;
 use crate::app::console::{CONSOLE_COMMAND, MAX_LINE_BYTES, Suggestion, complete};
+use crate::app::menus_dynamic::runs_macro;
 use crate::app::models::console::ConsoleModel;
 use crate::app::notices::notice;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::command_console::{ConsoleWords, editor_field};
 use crate::panels::font_info::code_editor::paint_numbers;
-use crate::places::kit::panel::{Button, HeadIcon, IconButton, MenuRow, Row, RowTurn, Text, body_and_foot, empty, list, long_list, one, popover, shut};
+use crate::places::kit::panel::{
+    Button, HeadIcon, IconButton, MenuRow, Row, RowTurn, Text, body_and_foot, empty, list, long_list, one, popover, shut,
+};
 use crate::places::kit::{self, Icon, bare_scroll, lay_line};
 use crate::places::tokens::{Look, font, part, size};
 use crate::places::{PlaceCx, inset};

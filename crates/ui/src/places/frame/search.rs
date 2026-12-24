@@ -593,10 +593,10 @@ mod tests {
         ]);
         let names: Vec<&str> = found.iter().map(|answer| answer.words.as_str()).collect();
         assert_eq!(names, ["Add Line", "Add Guide", "Line spacing", "underscore", "Edit", "Line"]);
-        let many = (0..20).map(|n| answer(&format!("Command {n}"), Goal::Command(CommandRef::new(format!("a.{n}"))));
-        let mut found = vec![answer("Edit", Goal::Place("edit", Value::Null)), answer("lines", Goal::Letter("lines".into()))];
-        found.extend(many);
-        let shown = grouped(found);
+        let many = (0..20).map(|n| answer(&format!("Command {n}"), Goal::Command(CommandRef::new(format!("a.{n}")))));
+        let mut crowd = vec![answer("Edit", Goal::Place("edit", Value::Null)), answer("lines", Goal::Letter("lines".into()))];
+        crowd.extend(many);
+        let shown = grouped(crowd);
         let groups: Vec<Group> = shown.iter().map(|answer| Group::of(&answer.goal)).collect();
         assert_eq!((shown.len(), groups[0], groups[1], groups.last()), (8, Group::Places, Group::Commands, Some(&Group::Letters)));
         let heads: Vec<Group> = lines(&found).into_iter().filter_map(|line| if let Line::Head(group) = line { Some(group) } else { None }).collect();
