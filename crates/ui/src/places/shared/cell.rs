@@ -2,8 +2,8 @@
 //! name where that font has no such sign or the letter has no character. Every list of letters draws its cells with this,
 //! so that a new font is no page of empty boxes.
 //!
-//! [`letter`] stands a letter in the middle of a cell, [`line`] draws letters beside each other, and [`pale`] is for a list
-//! that places its drawn letters by itself and asks [`stands`] first.
+//! [`letter`] stands a letter in the middle of a cell on its baseline, [`fitted`] a mark by its own box, [`line`] draws
+//! letters beside each other, and [`pale`] is for a list that places its drawn letters by itself and asks [`stands`] first.
 
 use std::sync::Arc;
 
@@ -100,6 +100,21 @@ pub fn letter(painter: &Painter, look: &Look, view: &View, ink: &Ink, name: &str
     } else {
         pale(painter, look, view, name, cell.room);
     }
+}
+
+/// Draws `name` with the middle of its outline in the middle of `room`, at most `most` points per font unit and as small
+/// as it takes to fit; pale when it is not drawn. For marks, whose place over a letter says nothing in a list.
+pub fn fitted(painter: &Painter, look: &Look, view: &View, ink: &Ink, name: &str, (room, most): (Rect, f32), colour: Color32) {
+    if !stands(view, name) {
+        pale(painter, look, view, name, room);
+        return;
+    }
+    let drawn = view.get(name);
+    let Some(b) = drawn.bounds else { return };
+    let fits = (room.width() / b.width().max(1.0) as f32).min(room.height() / b.height().max(1.0) as f32);
+    let (scale, middle) = (most.min(fits), b.center());
+    let origin = pos2(room.center().x - middle.x as f32 * scale, room.center().y + middle.y as f32 * scale);
+    ink.letter(painter, &drawn, origin, scale, colour);
 }
 
 /// Draws the letters of `line` where `stage` stands them, those that are not drawn pale in the room they have.

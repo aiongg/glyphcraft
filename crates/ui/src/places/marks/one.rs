@@ -21,6 +21,7 @@ use super::sheet::shown;
 use super::stand::{Piece, Point, Side, Stand, changed};
 use super::{Marks, MarksWords, Mode, SIZE, fill, note, table};
 use crate::places::kit::{self, Chip, Icon, press_on};
+use crate::places::shared::cell;
 use crate::places::shared::line::{Cluster, Stage};
 use crate::places::shared::pan::{Scene, key};
 use crate::places::shared::store::View;
@@ -286,13 +287,8 @@ impl Marks {
             let line = rect.bottom() - 26.0;
             let foot = Rect::from_min_max(pos2(rect.left(), line), rect.max);
             let place = Rect::from_min_max(rect.min, pos2(rect.right(), line)).shrink(6.0);
-            let drawn = cx.view.get(&told.glyph);
-            if let Some(b) = drawn.bounds {
-                let fits = (place.width() / b.width().max(1.0) as f32).min(place.height() / b.height().max(1.0) as f32);
-                let (scale, middle) = (fits.min(PICTURE / cx.view.em() as f32), b.center());
-                let origin = pos2(place.center().x - middle.x as f32 * scale, place.center().y + middle.y as f32 * scale);
-                cx.ink.letter(ui.painter(), &drawn, origin, scale, look.ink);
-            }
+            let most = PICTURE / cx.view.em() as f32;
+            cell::fitted(ui.painter(), look, &cx.view, cx.ink, &told.glyph, (place, most), look.ink);
             if let Some(badge) = self.badge(open, side) {
                 badge.paint(ui, foot, on);
             }

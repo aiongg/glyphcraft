@@ -20,6 +20,7 @@ use super::ready::apart;
 use super::shaped::{Laid, Shape, Shapes, State};
 use super::{Marks, MarksWords, fill, note, table};
 use crate::places::kit::{self, press_on, say};
+use crate::places::shared::cell;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::language_list::{Finder, Row, key_of};
 use crate::places::shared::order::{Kind, Order};
@@ -615,14 +616,8 @@ impl Marks {
                     ui.painter().rect_filled(rect.shrink(2.0), look.radius, if on { look.soft } else { look.hover });
                 }
                 if let Some(glyph) = &sign.glyph {
-                    let drawn = cx.view.get(glyph);
-                    if let Some(b) = drawn.bounds {
-                        let room = rect.shrink(5.0);
-                        let fits = (room.width() / b.width().max(1.0) as f32).min(room.height() / b.height().max(1.0) as f32);
-                        let (scale, middle) = (scale.min(fits), b.center());
-                        let origin = pos2(rect.center().x - middle.x as f32 * scale, rect.center().y + middle.y as f32 * scale);
-                        cx.ink.letter(ui.painter(), &drawn, origin, scale, if on { look.hold } else { look.quiet });
-                    }
+                    let ink = if on { look.hold } else { look.quiet };
+                    cell::fitted(ui.painter(), look, &cx.view, cx.ink, glyph, (rect.shrink(5.0), scale), ink);
                 } else if let Some(c) = sign.char() {
                     say(ui, rect.center(), Align2::CENTER_CENTER, &format!("\u{25CC}{c}"), font(letter * 0.5), look.pale);
                 }

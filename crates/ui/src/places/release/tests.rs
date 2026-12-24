@@ -69,11 +69,9 @@ fn one_button_writes_every_format_into_the_folder() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-#[test]
-fn letters_that_do_not_match_are_named_and_can_be_matched() {
-    let dir = folder("stops");
+/// The window with a font whose o does not blend: Bold's lacks a corner that Light's has.
+fn unmatched() -> TestApp {
     let mut t = started();
-    // Bold's o lacks a corner that Light's has.
     t.app
         .session
         .edit("a corner less", |font| {
@@ -84,6 +82,42 @@ fn letters_that_do_not_match_are_named_and_can_be_matched() {
             Ok(())
         })
         .unwrap();
+    t
+}
+
+/// Checks says that not every file could be looked at and leads to Files, which has the repair and the way back.
+#[test]
+fn checks_and_files_lead_to_each_other() {
+    let mut t = unmatched();
+    go(&mut t, json!({"place": "release", "page": "checks"}));
+    wait(&mut t, "Files not checked");
+    assert!(!there(&mut t, "No faults"));
+    click(&mut t, "Files not checked");
+    wait(&mut t, "Match their points");
+    click(&mut t, "All checks");
+    wait(&mut t, "Files not checked");
+}
+
+/// The audit report takes the room of the list: one stays in Release, also when a run ends in it.
+#[test]
+fn the_audit_report_opens_over_the_page_one_is_on() {
+    let mut t = page("checks");
+    wait(&mut t, "Details");
+    click(&mut t, "List of checks");
+    click(&mut t, "Audit report");
+    wait(&mut t, "Back");
+    t.ok("engine.execute", json!({"command": "audit.start", "params": {"scope": ["source"]}}));
+    t.frames(10);
+    assert_eq!(t.app.places.as_ref().unwrap().first.place, "release");
+    assert!(!there(&mut t, "List of checks"));
+    click(&mut t, "Back");
+    wait(&mut t, "List of checks");
+}
+
+#[test]
+fn letters_that_do_not_match_are_named_and_can_be_matched() {
+    let dir = folder("stops");
+    let mut t = unmatched();
     go(&mut t, json!({"place": "release", "page": "files", "folder": dir}));
     wait(&mut t, "Files: To settle first: 1");
     assert!(there(&mut t, "Match their points"));
@@ -145,8 +179,7 @@ fn the_parts_are_reached_by_key_and_the_checks_show() {
     for _ in 0..4 {
         key(&mut t, "ArrowUp", json!({}));
     }
-    // The list has what the letters lack and what the files would.
-    wait(&mut t, "Names and files");
+    wait(&mut t, "Details");
     assert!(there(&mut t, "Font for"));
     key(&mut t, "ArrowDown", json!({}));
     assert!(there(&mut t, "Above"));

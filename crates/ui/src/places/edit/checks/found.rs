@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use glyphcraft_engine::{AuditMemory, Session};
+use glyphcraft_engine::{AUDIT_NOT_COMPILED, AuditMemory, Session};
 use serde_json::{Value, json};
 
 use crate::places::release::work::Desk;
@@ -19,7 +19,7 @@ const MAX_POINTS: usize = 200;
 const MAX_PROFILES: usize = 256;
 
 /// The groups of checks whose faults one sees while drawing.
-const OF_A_LETTER: [&str; 5] = ["outlines", "components", "anchors", "metrics", "color"];
+const OF_A_LETTER: [&str; 6] = ["outlines", "components", "anchors", "metrics", "color", "variations"];
 
 /// Where a fault is repaired, in the order of the list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,9 +66,45 @@ impl Repair {
         }
     }
 
-    /// Seen while one draws: what the sign at the held letter counts.
+    /// Whether a fault of a letter repaired there counts in the sign at the held letter.
     pub fn while_drawing(self) -> bool {
-        matches!(self, Repair::Drawing | Repair::Spacing | Repair::Marks)
+        matches!(self, Repair::Drawing | Repair::Spacing | Repair::Marks | Repair::Weights)
+    }
+}
+
+/// What a result means for the files that are written, by the check that made it. Only [`Grade::Detail`] is left out of
+/// the sign, the number of faults and Fix all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Grade {
+    /// The files are right all the same: overlaps the export removes, points off the grid, near misses, hints, taste.
+    Detail,
+    /// Something in a file is wrong.
+    Fault,
+    /// Some file can't be written.
+    Stop,
+}
+
+impl Grade {
+    /// `overlaps_stay`: the single styles are written with their overlaps. A check that isn't named here counts as a
+    /// fault when its result is a failure.
+    pub fn of(check: &str, severity: Severity, overlaps_stay: bool) -> Grade {
+        match check.strip_prefix("check.").unwrap_or(check) {
+            "variations.pathCount" | "variations.nodeCount" | "variations.nodeTypeMismatch" | "variations.componentMismatch" => Grade::Stop,
+            "metrics.negativeAdvance" | "layout.undefinedGlyphInFeatures" | "sources.designspaceLoads" => Grade::Stop,
+            // A counter that fills in, and a part that draws nothing.
+            "outlines.pathDirection" | "components.emptyBase" => Grade::Fault,
+            "outlines.overlap" | "outlines.duplicateContour" | "components.overlap" | "components.duplicate" => {
+                if overlaps_stay {
+                    Grade::Fault
+                } else {
+                    Grade::Detail
+                }
+            }
+            // The export takes these apart.
+            "components.nested" | "components.transformed" => Grade::Detail,
+            _ if severity == Severity::Fail => Grade::Fault,
+            _ => Grade::Detail,
+        }
     }
 }
 
@@ -101,10 +137,14 @@ pub struct Letter {
     pub said: String,
 }
 
+/// What tells one kind from another: its check, what it is about and what it means.
+pub type KindKey = (String, About, Grade);
+
 /// One kind of fault: what one check found.
 #[derive(Clone, Debug)]
 pub struct Kind {
     pub check: String,
+    pub grade: Grade,
     /// What it is called, and what the check looks for.
     pub label: String,
     pub description: String,
@@ -123,14 +163,24 @@ pub struct Kind {
     pub ignored: usize,
 }
 
+impl Kind {
+    pub fn key(&self) -> KindKey {
+        (self.check.clone(), self.about, self.grade)
+    }
+
+    /// Something in the files is wrong, or can't be written.
+    pub fn fault(&self) -> bool {
+        self.grade > Grade::Detail
+    }
+}
+
 /// The answer of a run.
 #[derive(Clone)]
 pub struct Found {
     /// The worst kinds first.
     pub kinds: Vec<Arc<Kind>>,
-    /// The sets of checks one can choose from, by id and the name somebody gave them, and the one that ran.
-    pub profiles: Vec<(String, Option<String>)>,
-    pub profile: String,
+    /// Why files could not be made to be checked, a few of the reasons.
+    pub unmade: Vec<String>,
     /// What the next run need not examine again.
     pub memory: Option<AuditMemory>,
 }
@@ -166,33 +216,48 @@ pub fn look(session: &mut Session, desk: &Desk, scope: &Scope, memory: Option<Au
     }
     let report = desk.run(session, "audit.run", &params)?;
     let memory = (*scope == Scope::Source).then(|| AuditMemory::of(session)).flatten();
-    let (profiles, listed) = match scope {
-        Scope::Source => (
-            session.execute("audit.profile.list", &json!({})).map_err(|e| e.to_string())?,
-            session.execute("audit.list", &json!({})).map_err(|e| e.to_string())?,
-        ),
-        _ => (Value::Null, session.execute("audit.list", &json!({})).map_err(|e| e.to_string())?),
-    };
-    Ok(Found { kinds: kinds(report.get("results"), &checks(&listed)), profiles: named(&profiles), profile: text(&report, "profile"), memory })
+    let listed = session.execute("audit.list", &json!({})).map_err(|e| e.to_string())?;
+    // What the last export with today's dialog left on; the page Files always removes overlaps.
+    let kept = session.execute("file.exportSettings", &json!({ "tab": "otf" })).unwrap_or_default();
+    let overlaps_stay = kept.pointer("/settings/removeOverlap").and_then(Value::as_bool) == Some(false);
+    Ok(Found { kinds: kinds(report.get("results"), &checks(&listed), overlaps_stay), unmade: unmade(&report), memory })
+}
+
+fn unmade(report: &Value) -> Vec<String> {
+    let notes = report.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    notes.filter(|note| note.contains(AUDIT_NOT_COMPILED)).take(MAX_SAID).map(str::to_string).collect()
 }
 
 fn text(v: &Value, key: &str) -> String {
     v.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
-fn named(list: &Value) -> Vec<(String, Option<String>)> {
-    let list = list.get("profiles").and_then(Value::as_array).into_iter().flatten().take(MAX_PROFILES);
-    let mut out: Vec<(String, Option<String>)> = Vec::new();
-    for profile in list {
-        let id = text(profile, "id");
-        if id.is_empty() || out.iter().any(|(there, _)| *there == id) {
-            continue;
+/// The sets of checks one can choose from, by id and the name somebody gave them, and the one the font uses.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Profiles {
+    pub all: Vec<(String, Option<String>)>,
+    pub chosen: String,
+}
+
+impl Profiles {
+    /// From the reply of `audit.profile.list`.
+    pub fn read(list: &Value) -> Profiles {
+        let list = list.get("profiles").and_then(Value::as_array).into_iter().flatten().take(MAX_PROFILES);
+        let mut out = Profiles::default();
+        for profile in list {
+            let id = text(profile, "id");
+            if id.is_empty() || out.all.iter().any(|(there, _)| *there == id) {
+                continue;
+            }
+            let is = |key: &str| profile.get(key).and_then(Value::as_bool) == Some(true);
+            if is("default") {
+                out.chosen = id.clone();
+            }
+            let label = Some(text(profile, "label")).filter(|label| !is("builtIn") && !label.is_empty());
+            out.all.push((id, label));
         }
-        let own = profile.get("builtIn").and_then(Value::as_bool) != Some(true);
-        let label = Some(text(profile, "label")).filter(|label| own && !label.is_empty());
-        out.push((id, label));
+        out
     }
-    out
 }
 
 /// What the engine says of a check.
@@ -222,11 +287,12 @@ fn stands_for(item: &Item) -> usize {
     count.map_or(1, |n| n.min(1e9) as usize)
 }
 
-/// The results of a run by the check that made them, the worst first.
-pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>) -> Vec<Arc<Kind>> {
-    let mut out: BTreeMap<(String, About), Kind> = BTreeMap::new();
+/// The results of a run by the check that made them, the worst first. A letter whose drawings don't match from weight to
+/// weight counts once in its kind, not once for each point.
+pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, overlaps_stay: bool) -> Vec<Arc<Kind>> {
+    let mut out: BTreeMap<KindKey, Kind> = BTreeMap::new();
     // Where a letter stands in its kind.
-    let mut at: HashMap<(String, Arc<str>, Option<Arc<str>>, bool), usize> = HashMap::new();
+    let mut at: HashMap<(KindKey, Arc<str>, Option<Arc<str>>, bool), usize> = HashMap::new();
     for item in results.and_then(Value::as_array).into_iter().flatten().filter_map(|raw| Item::from_result(raw.clone())) {
         let pair = pair(&item);
         // A fault of the font has an empty name there.
@@ -237,10 +303,13 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>) -> Vec<Ar
             (None, None) => About::Font,
         };
         let known = checks.get(&item.check);
-        let kind = out.entry((item.check.clone(), about)).or_insert_with(|| {
+        let grade = Grade::of(&item.check, item.severity, overlaps_stay);
+        let of: KindKey = (item.check.clone(), about, grade);
+        let kind = out.entry(of.clone()).or_insert_with(|| {
             let group = known.map_or("", |c| c.group.as_str());
             Kind {
                 check: item.check.clone(),
+                grade,
                 label: known.map(|c| c.label.clone()).filter(|l| !l.is_empty()).unwrap_or_else(|| item.check.clone()),
                 description: known.map(|c| c.description.clone()).unwrap_or_default(),
                 repair: Repair::of(group, about == About::Letters),
@@ -255,6 +324,19 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>) -> Vec<Ar
                 ignored: 0,
             }
         });
+        let key = match (&glyph, &pair) {
+            (Some(name), _) => Some((of, Arc::clone(name), None, item.ignored)),
+            (None, Some([first, second])) => Some((of, Arc::clone(first), Some(Arc::clone(second)), item.ignored)),
+            (None, None) => None,
+        };
+        let there = key.as_ref().and_then(|key| at.get(key)).copied();
+        if kind.repair == Repair::Weights
+            && about == About::Letters
+            && let Some(letter) = there.and_then(|i| kind.letters.get_mut(i))
+        {
+            letter.worst = letter.worst.max(item.severity);
+            continue;
+        }
         let count = stands_for(&item);
         if item.ignored {
             kind.ignored += count;
@@ -267,23 +349,19 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>) -> Vec<Ar
         if kind.field.is_none() {
             kind.field = item.source_field.clone();
         }
-        let (name, second) = match (glyph, pair) {
-            (Some(glyph), _) => (glyph, None),
-            (None, Some([first, second])) => (first, Some(second)),
-            (None, None) => {
-                if kind.said.len() < MAX_SAID && !kind.said.contains(&item.message) {
-                    kind.said.push(item.message);
-                }
-                continue;
+        let Some(key) = key else {
+            if kind.said.len() < MAX_SAID && !kind.said.contains(&item.message) {
+                kind.said.push(item.message);
             }
+            continue;
         };
-        let key = (item.check.clone(), Arc::clone(&name), second.clone(), item.ignored);
-        if let Some(letter) = at.get(&key).and_then(|i| kind.letters.get_mut(*i)) {
+        if let Some(letter) = there.and_then(|i| kind.letters.get_mut(i)) {
             letter.count += 1;
             letter.fixable += usize::from(item.fixable);
             letter.safe += usize::from(item.fixable && item.safe);
             letter.worst = letter.worst.max(item.severity);
         } else if kind.letters.len() < MAX_LETTERS {
+            let (name, second) = (Arc::clone(&key.1), key.2.clone());
             at.insert(key, kind.letters.len());
             let mut points = item.addresses("points");
             points.extend(item.addresses("segments"));
@@ -304,7 +382,10 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>) -> Vec<Ar
         }
     }
     let mut out: Vec<Kind> = out.into_values().collect();
-    out.sort_by(|a, b| b.worst.cmp(&a.worst).then(b.count.cmp(&a.count)).then_with(|| a.check.cmp(&b.check)));
+    out.sort_by(|a, b| {
+        let worse = b.grade.cmp(&a.grade).then(b.worst.cmp(&a.worst));
+        worse.then(b.count.cmp(&a.count)).then_with(|| a.check.cmp(&b.check))
+    });
     out.into_iter().map(Arc::new).collect()
 }
 
@@ -336,7 +417,7 @@ mod tests {
             {"id": "r6", "check": "c", "severity": "fail", "message": "line", "location": {"glyph": "", "layer": ""}, "ignored": false},
             {"id": "r7", "check": "d", "severity": "info", "code": "too-many-results", "message": "many", "location": {}, "data": {"count": 340.0}},
         ]);
-        let kinds = kinds(Some(&results), &checks);
+        let kinds = kinds(Some(&results), &checks, false);
         let of = |repair: Repair| kinds.iter().find(|k| k.repair == repair).unwrap();
         assert_eq!(kinds[0].worst, Severity::Fail);
         let drawing = of(Repair::Drawing);
@@ -345,5 +426,41 @@ mod tests {
         assert_eq!(of(Repair::Kerning).letters[0].second.as_deref(), Some("o"));
         assert_eq!(of(Repair::Spacing).count, 1, "a width is repaired where one spaces");
         assert_eq!(kinds.iter().filter(|k| k.repair == Repair::Files).map(|k| k.count).collect::<Vec<_>>(), [1, 340]);
+    }
+
+    #[test]
+    fn a_fault_is_what_makes_the_files_wrong() {
+        use Severity::{Fail, Info, Warn};
+        let of = |check: &str, severity| Grade::of(check, severity, false);
+        for check in ["outlines.overlap", "outlines.coincidentPoints", "outlines.nodesOffGrid", "outlines.nearAlignmentZone", "anchors.missing"] {
+            assert_eq!(of(&format!("check.{check}"), Warn), Grade::Detail, "{check}");
+        }
+        assert_eq!(of("check.components.transformed", Fail), Grade::Detail, "the export takes it apart");
+        assert_eq!(of("check.outlines.pathDirection", Warn), Grade::Fault);
+        assert_eq!(of("check.outlines.openPath", Fail), Grade::Fault);
+        assert_eq!(of("check.variations.nodeCount", Fail), Grade::Stop);
+        assert_eq!((of("somebody.elses", Fail), of("somebody.elses", Info)), (Grade::Fault, Grade::Detail));
+        assert_eq!(Grade::of("check.outlines.overlap", Warn, true), Grade::Fault, "a style written with its overlaps");
+    }
+
+    #[test]
+    fn a_letter_that_does_not_blend_counts_once() {
+        let checks = HashMap::from([("check.variations.nodeTypeMismatch".to_string(), check("variations"))]);
+        let result = |id: usize, glyph: &str| json!({"id": format!("r{id}"), "check": "check.variations.nodeTypeMismatch", "severity": "fail", "message": "a point", "location": {"glyph": glyph}});
+        let results = json!([result(1, "j"), result(2, "j"), result(3, "j"), result(4, "thorn")]);
+        let kinds = kinds(Some(&results), &checks, false);
+        assert_eq!((kinds.len(), kinds[0].count, kinds[0].grade), (1, 2, Grade::Stop));
+        assert_eq!(kinds[0].letters.iter().map(|l| (&*l.name, l.count)).collect::<Vec<_>>(), [("j", 1), ("thorn", 1)]);
+    }
+
+    #[test]
+    fn the_set_of_checks_of_a_font_is_known_without_a_run() {
+        let list = json!({"profiles": [
+            {"id": "outlines", "label": "outlines", "builtIn": true, "default": false},
+            {"id": "ours", "label": "Our house", "builtIn": false, "default": true},
+        ]});
+        let read = Profiles::read(&list);
+        assert_eq!(read.chosen, "ours");
+        assert_eq!(read.all, [("outlines".to_string(), None), ("ours".to_string(), Some("Our house".to_string()))]);
     }
 }
