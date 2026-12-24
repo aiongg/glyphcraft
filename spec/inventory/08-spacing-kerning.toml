@@ -1926,7 +1926,7 @@ milestone = "M5"
 summary = "Pastes kerning pairs as kerning.pastePairs does and, when pasted pairs already exist with other values, pastes nothing and asks whether to overwrite them or keep the existing ones."
 ref = "Spacing & Kerning › Kerning › Kerning Window › Editing Kerning Pairs"
 status = "handbook"
-notes = "With neither text nor pairs it pastes the clipboard's text into the master and direction the Kerning window lists. Opens the warning (`dialog.pasteKerningConflict` panel) listing the conflicting pairs; Overwrite and Keep Existing paste again with that answer, Cancel pastes nothing. Documented, not yet observed."
+notes = "With neither text nor pairs it pastes the clipboard's text into `master` in the text's direction, or without `master` into the master and direction the Kerning window lists. Opens the warning (`dialog.pasteKerningConflict` panel) listing the conflicting pairs; Overwrite and Keep Existing paste again with that answer, Cancel pastes nothing. Documented, not yet observed."
 
 [[command]]
 id = "kerning.setPairs"

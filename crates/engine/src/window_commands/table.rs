@@ -556,7 +556,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Paste Kerning: existing pairs",
         &[],
         None,
-        "{text?: kerning-text, pairs?: [{left, right, value}] (neither: the clipboard's text, into the master and direction the Kerning window lists), master?: id, direction?: \"ltr\"|\"rtl\"|\"vertical\"} paste the pairs as kerning.pastePairs does with onConflict ask; when pasted pairs exist with other values nothing is pasted and the question lists them: Overwrite and Keep Existing paste again with that answer, Cancel pastes nothing",
+        "{text?: kerning-text, pairs?: [{left, right, value}] (neither: the clipboard's text, into `master` in the text's direction, or without `master` into the master and direction the Kerning window lists), master?: id, direction?: \"ltr\"|\"rtl\"|\"vertical\"} paste the pairs as kerning.pastePairs does with onConflict ask; when pasted pairs exist with other values nothing is pasted and the question lists them: Overwrite and Keep Existing paste again with that answer, Cancel pastes nothing",
     ),
     window(
         "dialog.auditKerningExceptions",
