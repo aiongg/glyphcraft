@@ -8,6 +8,7 @@ use super::super::text::{lay, lay_in, say};
 use super::super::{part as room, press_on};
 use super::{IconButton, MenuRow, form, menu, salted};
 use crate::places::tokens::{Look, bold, font, part, size};
+use crate::places::used::Thing;
 use crate::places::{Ask, PlaceCx};
 
 /// Takes the distances between the things of a panel: 8 across, 6 down.
@@ -61,12 +62,13 @@ pub struct HeadIcon<'a> {
     button: IconButton<'a>,
     name: &'a str,
     rows: Vec<MenuRow>,
-    deletes: bool,
+    /// What it deletes, when the key Delete presses it.
+    deletes: Option<Thing>,
 }
 
 impl<'a> HeadIcon<'a> {
     pub fn new(id: &'static str, icon: Icon, name: &'a str) -> HeadIcon<'a> {
-        HeadIcon { id, button: IconButton::new(icon, name), name, rows: Vec::new(), deletes: false }
+        HeadIcon { id, button: IconButton::new(icon, name), name, rows: Vec::new(), deletes: None }
     }
 
     #[must_use]
@@ -90,15 +92,15 @@ impl<'a> HeadIcon<'a> {
         HeadIcon { button: self.button.flies(), rows, ..self }
     }
 
-    /// It is the trash can of what one picks in the panel ([`IconButton::deletes`]).
+    /// It is the trash can of `thing`, which one picks in the panel ([`IconButton::deletes`]).
     #[must_use]
-    pub fn deletes(self) -> Self {
-        HeadIcon { deletes: true, ..self }
+    pub fn deletes(self, thing: Thing) -> Self {
+        HeadIcon { deletes: Some(thing), ..self }
     }
 
     pub(super) fn show(self, ui: &mut Ui, rect: Rect) -> Option<&'static str> {
-        if self.deletes {
-            return self.button.deletes(ui, rect).then_some(self.id);
+        if let Some(thing) = self.deletes {
+            return self.button.deletes(ui, rect, || thing).then_some(self.id);
         }
         let response = self.button.show(ui, rect);
         if self.rows.is_empty() {

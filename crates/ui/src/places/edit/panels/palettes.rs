@@ -17,7 +17,7 @@ use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, Choice, HeadIcon, List, MenuRow, Row, RowTurn, Section, Segment, Turn, follow};
 use crate::places::kit::{self, Icon};
 use crate::places::tokens::{Look, font, part};
-use crate::places::used;
+use crate::places::used::{self, Thing};
 
 pub const DEF: PanelDef =
     PanelDef::new("edit.palettes", |w| &w.edit_palettes, |w| &w.edit_palettes_for, "swatches", Stands::Dock, Body::Own(show)).menu(rows, picked);
@@ -102,6 +102,11 @@ enum Act {
     Color(u16, Turn<Rgba>),
 }
 
+/// The color in the row `row` of the palette that shows, for the key Delete.
+fn thing(scheme: &Scheme, row: Option<usize>) -> Thing {
+    Thing::of((scheme.shown, row))
+}
+
 fn count(scheme: &Scheme) -> usize {
     scheme.palettes.palettes().len()
 }
@@ -139,7 +144,8 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
                 HeadIcon::new("add", Icon::Plus, words.add_color.as_str()),
                 HeadIcon::new("copy", Icon::Copy, words.duplicate_palette.as_str()).off(count(&scheme) == 0),
             ];
-            let right = vec![HeadIcon::new("delete", Icon::Trash, words.delete_color.as_str()).key("Del").off(on.is_none()).deletes()];
+            let right =
+                vec![HeadIcon::new("delete", Icon::Trash, words.delete_color.as_str()).key("Del").off(on.is_none()).deletes(thing(&scheme, on))];
             panel::foot(ui, left, right)
         },
     );
@@ -272,10 +278,11 @@ fn color_row(
     if turn.is_some() {
         acts.push(Act::On(nth));
     }
-    match turn {
-        Some(RowTurn::Press(_)) => used::picks(ui.ctx()),
-        Some(RowTurn::Open) => *open = Some(nth),
-        _ => {}
+    if matches!(turn, Some(RowTurn::Press(_) | RowTurn::Open)) {
+        used::picks(ui.ctx(), thing(scheme, Some(nth)));
+    }
+    if turn == Some(RowTurn::Open) {
+        *open = Some(nth);
     }
     let at = place.get();
     let at = Rect::from_min_max(pos2(at.right() - part::SWATCH, at.top()), at.max);
@@ -283,6 +290,7 @@ fn color_row(
     let button = panel::salted(ui, ("palettes.swatch", nth), |ui| panel::swatch(ui, at, words.edit_color.as_str(), shade, false));
     if button.clicked() {
         acts.push(Act::On(nth));
+        used::picks(ui.ctx(), thing(scheme, Some(nth)));
         *open = (*open != Some(nth)).then_some(nth);
     }
     let Ok(row) = u16::try_from(nth) else { return };

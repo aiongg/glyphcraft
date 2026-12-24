@@ -31,7 +31,8 @@ use crate::places::kit::{self, Icon, press_on};
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, part};
-use crate::places::{PlaceCx, put, used};
+use crate::places::used::{self, Thing};
+use crate::places::{PlaceCx, put};
 
 /// The height of a row, the size of its letters and the width of its field.
 const ROW: f32 = 36.0;
@@ -131,6 +132,19 @@ impl Kern {
         ordered
     }
 
+    /// The chosen rows of the list that shows, for the key Delete, in an order that does not follow that of the list.
+    pub(super) fn marked(&mut self, cx: &PlaceCx<'_>) -> Thing {
+        if self.idle_shows() {
+            let list = self.idle_pairs(&cx.view);
+            let mut rows = self.list.idle.rows(&list).to_vec();
+            rows.sort_unstable();
+            return Thing::of(("unused", rows));
+        }
+        let mut rows = self.chosen_pairs().to_vec();
+        rows.sort_unstable();
+        Thing::of(("pairs", rows))
+    }
+
     /// The chosen pairs of the list that shows.
     pub(super) fn chosen_pairs(&mut self) -> Rc<Vec<Pair>> {
         match self.list.shown.clone().filter(|_| !self.idle_shows()) {
@@ -228,16 +242,17 @@ impl Kern {
             self.list.keys.take();
         }
         // Delete with other keys held is the list's own, and it too is only for pairs one picked in it.
-        let picked = used::picked(ui.ctx());
+        let everywhere = Keys::everywhere(ui, response.id);
+        let picked = (everywhere || given.contains(&EditCommand::Delete)) && used::takes_own(ui.ctx(), self.marked(cx));
         let given = given.into_iter().filter(|edit| picked || *edit != EditCommand::Delete).collect();
-        let everywhere = (Keys::everywhere(ui, response.id) && picked).then_some(Act::DeleteAll);
+        let everywhere = (everywhere && picked).then_some(Act::DeleteAll);
         (given, everywhere)
     }
 
     fn pairs_list(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) -> Option<Act> {
         let list = self.listed(cx);
         self.list.shown = Some(Rc::clone(&list));
-        self.follow_held(canvas, cx);
+        self.follow_held(ui, canvas, cx);
         let (given, mut act) = self.keyboard(ui, cx, words);
         if list.is_empty() {
             self.none(ui, cx, words);
@@ -257,7 +272,7 @@ impl Kern {
                 EditCommand::Delete => self.act(Act::Delete, cx, words),
                 EditCommand::SelectAll => {
                     self.list.chosen.all(&list);
-                    used::picks(ui.ctx());
+                    used::picks(ui.ctx(), self.marked(cx));
                 }
                 _ => {}
             }
@@ -274,7 +289,7 @@ impl Kern {
                 if self.list.chosen.press(list, &pair, ui.input(|i| i.modifiers)) {
                     self.show_pair(&pair, canvas, cx);
                 }
-                used::picks(ui.ctx());
+                used::picks(ui.ctx(), self.marked(cx));
             }
             Hand::Open(pair) => {
                 self.finish(cx);
@@ -285,7 +300,7 @@ impl Kern {
             Hand::Second(pair) => {
                 self.list.keys.take();
                 self.finish(cx);
-                used::picks(ui.ctx());
+                used::picks(ui.ctx(), self.marked(cx));
                 if !self.list.chosen.has(&pair) {
                     self.list.chosen.only(&pair);
                     self.show_pair(&pair, canvas, cx);
@@ -349,7 +364,7 @@ impl Kern {
             self.list.keys.take();
             if !deletes {
                 self.list.idle.press(&list, &pair, mods);
-                used::picks(ui.ctx());
+                used::picks(ui.ctx(), self.marked(cx));
             } else if !self.list.idle.has(&pair) {
                 self.list.idle.only(&pair);
             }
@@ -359,7 +374,7 @@ impl Kern {
             match edit {
                 EditCommand::SelectAll => {
                     self.list.idle.all(&list);
-                    used::picks(ui.ctx());
+                    used::picks(ui.ctx(), self.marked(cx));
                 }
                 EditCommand::Delete => act = Some(Act::DeleteAll),
                 _ => {}
@@ -385,8 +400,11 @@ impl Kern {
     }
 
     /// The pair held on the canvas is the chosen one once it changes there.
-    fn follow_held(&mut self, canvas: &Canvas, cx: &PlaceCx<'_>) {
+    fn follow_held(&mut self, ui: &Ui, canvas: &Canvas, cx: &PlaceCx<'_>) {
         let held = self.target(canvas).map(|t| t.pair);
+        if self.list.going.is_some() {
+            used::goes(ui.ctx());
+        }
         // A pair that was offered stands on the canvas a little later. Until then another one is held.
         if self.list.going.as_ref().is_some_and(|(pair, since)| held.as_ref() != Some(pair) && cx.now() - since < COMING) {
             return;
@@ -455,7 +473,7 @@ impl Kern {
         let any = if idle { self.list.idle.lead().is_some() } else { !self.chosen_pairs().is_empty() };
         let copies = IconButton::new(Icon::Copy, words.copy_pairs.as_str()).off(idle || !any).show(ui, square(left + side)).clicked();
         let trash = square(line.right() - part::S - side);
-        let deletes = IconButton::new(Icon::Trash, words.delete.as_str()).key("Del").off(!any).deletes(ui, trash);
+        let deletes = IconButton::new(Icon::Trash, words.delete.as_str()).key("Del").off(!any).deletes(ui, trash, || self.marked(cx));
         if !idle && let Some(list) = self.list.shown.clone() {
             let text = format!("{} / {}", self.count_checked(cx, &list), list.len());
             let at = pos2(trash.left() - part::S - kit::mark_width(ui, &text), line.center().y);

@@ -198,6 +198,12 @@ impl Layers {
             self.selected = None;
             self.rows.clear();
         }
+        // Nor does a layer that is gone, or one of another weight, stay among the rows.
+        let font = Arc::clone(&cx.view.doc.font);
+        if let Some((glyph, master)) = font.glyph(&cx.focus.glyph).zip(cx.view.weight().and_then(|w| w.drawn.as_deref())) {
+            let there = |id: &str| id == master || glyph.layers.iter().any(|l| l.id == id && l.master == master);
+            self.rows.retain(|row| act::layer_of(row, master).is_none_or(there));
+        }
         if self.new.is_some()
             && let Some(glyph) = cx.view.doc.font.glyph(&cx.focus.glyph).cloned()
         {

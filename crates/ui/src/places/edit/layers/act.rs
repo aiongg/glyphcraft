@@ -20,7 +20,7 @@ use crate::places::kit::Icon;
 use crate::places::kit::panel::{self, Edge, IconButton, MenuRow, RowTurn, Strip, StripPick, Text};
 use crate::places::properties::Thing as Chosen;
 use crate::places::tokens::{Look, part};
-use crate::places::used;
+use crate::places::used::{self, Thing};
 
 /// Most other masters a drawing is copied to, and most users of a glyph listed.
 const MASTERS: usize = 64;
@@ -74,7 +74,7 @@ fn layer<'a>(glyph: &'a Glyph, id: &str) -> Option<&'a Layer> {
 }
 
 /// The id of the layer a row stands for.
-fn layer_of<'a>(key: &'a Key, master: &'a str) -> Option<&'a str> {
+pub(super) fn layer_of<'a>(key: &'a Key, master: &'a str) -> Option<&'a str> {
     match key {
         Key::Drawing => Some(master),
         Key::Version(id) | Key::Special(id) | Key::Color(id) | Key::Free(id) => Some(id),
@@ -633,7 +633,7 @@ impl Layers {
         let mut x = line.right() - part::S - side;
         // The trash can takes what is lit, also by the canvas alone; the key only what one picked here.
         let trash = IconButton::new(Icon::Trash, "Delete Layer").key("Del").off(!can_delete(&lit)).show(ui, square(x)).clicked();
-        let by_key = can_delete(&picked) && used::takes(ui);
+        let by_key = can_delete(&picked) && used::takes(ui, || Thing::of(&picked));
         x -= side;
         let layer = IconButton::new(Icon::LayerAdd, "New Layer").off(none).show(ui, square(x));
         // A group is made of the rows of the background that are selected.

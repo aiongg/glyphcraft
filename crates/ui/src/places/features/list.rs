@@ -21,6 +21,7 @@ use crate::places::kit::{self, Icon};
 use crate::places::proof::effects::{self, Sample};
 use crate::places::shared::order::Order;
 use crate::places::tokens::{Look, part};
+use crate::places::used::Thing;
 use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 
 /// The room of the picture of a feature, the size of its glyphs, and the room its grip has in the row, which other
@@ -93,6 +94,7 @@ impl FeaturesPlace {
         let (_, picked) = panel::tabs(ui, cx.slot.with("features tabs"), &[words.title.as_str()], 0, (pane_words.more.as_str(), &more));
         acts.extend(picked.map(Act::More));
         let none = self.chosen(&model).is_empty();
+        let thing = Thing::of(self.chosen(&model));
         let ((), pressed) = panel::body_and_foot(
             ui,
             "features",
@@ -105,7 +107,7 @@ impl FeaturesPlace {
                     HeadIcon::new("add", Icon::Plus, pane_words.add.as_str()).key("A"),
                     HeadIcon::new("update", Icon::Refresh, pane_words.update_all.as_str()),
                 ];
-                panel::foot(ui, left, vec![HeadIcon::new("remove", Icon::Trash, pane_words.remove.as_str()).key("Del").off(none).deletes()])
+                panel::foot(ui, left, vec![HeadIcon::new("remove", Icon::Trash, pane_words.remove.as_str()).key("Del").off(none).deletes(thing)])
             },
         );
         acts.extend(pressed.map(|id| match id {

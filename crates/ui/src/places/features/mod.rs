@@ -445,8 +445,8 @@ impl Place for FeaturesPlace {
             Key::C if !press.repeat => self.rules.code = !self.rules.code,
             Key::ArrowUp | Key::ArrowDown => {
                 let by = if press.key == Key::ArrowUp { -1 } else { 1 };
-                self.next(by, cx, &Env::of(ui).words::<FeaturesWords>());
-                cx.picks_in(ui.ctx(), used::LEFT);
+                let keys = self.next(by, cx, &Env::of(ui).words::<FeaturesWords>());
+                cx.picks_in(ui.ctx(), used::LEFT, used::Thing::of(keys));
             }
             Key::F2 if !press.repeat => self.rename_chosen(cx),
             Key::Slash => self.look_for(),

@@ -17,7 +17,7 @@ use crate::places::kit::{self, Icon, say};
 use crate::places::shared::cell;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, bold, gap, part, size};
-use crate::places::used;
+use crate::places::used::{self, Thing};
 
 /// How many base glyphs stand beside each other, and how high their row is.
 const ACROSS: usize = 5;
@@ -88,7 +88,7 @@ impl Marks {
             HeadIcon::new("add", Icon::Plus, words.add_mark.as_str()),
             HeadIcon::new("anchors", Icon::Anchor, words.set_anchors.as_str()).key("Ctrl U"),
         ];
-        let right = vec![HeadIcon::new("delete", Icon::Trash, words.delete_mark.as_str()).key("Del").off(off).deletes()];
+        let right = vec![HeadIcon::new("delete", Icon::Trash, words.delete_mark.as_str()).key("Del").off(off).deletes(Thing::of(&chosen))];
         let by = self.by;
         let (_, pressed) = panel::body_and_foot(
             ui,
@@ -161,7 +161,7 @@ impl Marks {
         let (response, turn) = row.show(ui);
         if turn.is_some() {
             self.choose(mark, cx);
-            used::picks(ui.ctx());
+            used::picks(ui.ctx(), Thing::of(mark));
         }
         let case = format!("{mark}.case");
         let has = mark.ends_with(".case") || cx.view.doc.font.glyph(&case).is_some();

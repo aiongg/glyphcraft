@@ -17,7 +17,8 @@ use super::{FeaturesPlace, FeaturesWords, WISH, add};
 use crate::app::models::font_features::{EntryRow, FeaturesModel};
 use crate::places::kit::controls::shortcut;
 use crate::places::proof::effects;
-use crate::places::{Ask, PlaceCx, used};
+use crate::places::used::{self, Thing};
+use crate::places::{Ask, PlaceCx};
 use crate::shell::font_info_tabs::{EntryKey, EntryKind, PASTE_ENTRIES, select_entries};
 
 craft::ui::words! {
@@ -250,19 +251,24 @@ impl FeaturesPlace {
         if self.files.chosen.is_some() { &[] } else { &model.selected }
     }
 
-    /// The row after or before the chosen one.
-    pub(super) fn next(&mut self, by: isize, cx: &mut PlaceCx<'_>, words: &FeaturesWords) {
+    /// Chooses the row after or before the chosen one; past the ends it stays. Gives the entries that are chosen then.
+    pub(super) fn next(&mut self, by: isize, cx: &mut PlaceCx<'_>, words: &FeaturesWords) -> Vec<EntryKey> {
         let model = self.model(cx);
         let rows = self.rows(&model, cx, words);
         let now = match &self.files.chosen {
             Some(tag) => rows.iter().position(|r| matches!(r, Row::Filed(t) if t == tag)),
             None => model.selected.last().and_then(|key| rows.iter().position(|r| matches!(r, Row::Entry(e) if e == key))),
         };
-        let Some(index) = now.map_or(Some(0), |i| i.checked_add_signed(by)) else { return };
-        match rows.get(index) {
-            Some(Row::Entry(key)) => self.choose(std::slice::from_ref(key), cx),
-            Some(Row::Filed(tag)) => self.choose_filed(tag.clone()),
-            None => {}
+        match now.map_or(Some(0), |i| i.checked_add_signed(by)).and_then(|index| rows.get(index)) {
+            Some(Row::Entry(key)) => {
+                self.choose(std::slice::from_ref(key), cx);
+                vec![key.clone()]
+            }
+            Some(Row::Filed(tag)) => {
+                self.choose_filed(tag.clone());
+                Vec::new()
+            }
+            None => self.chosen(&model).to_vec(),
         }
     }
 
@@ -341,7 +347,7 @@ impl FeaturesPlace {
                 let keys = chosen_after(&rows, self.chosen(model), &key, mods);
                 self.files.chosen = None;
                 if !keys.is_empty() {
-                    used::picks(ui.ctx());
+                    used::picks(ui.ctx(), Thing::of(&keys));
                 }
                 cx.edit(select_entries(&keys));
                 to_paper(ui, cx);

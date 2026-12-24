@@ -19,7 +19,7 @@ use crate::places::edit::drawing::{DrawWords, build};
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, list};
 use crate::places::kit::{Icon, number};
 use crate::places::tokens::{part, size};
-use crate::places::used;
+use crate::places::used::{self, Thing};
 
 /// The anchors the menu names.
 const ANCHORS: [&str; 6] = ["top", "bottom", "center", "ogonek", "topright", "_top"];
@@ -69,6 +69,10 @@ impl Parts {
             })
             .collect();
         let selected = self.component.filter(|nth| all.iter().any(|(at, _)| at == nth));
+        let component = |nth: Option<usize>| {
+            let name = nth.and_then(|nth| all.iter().find(|(at, _)| *at == nth)).map(|(_, component)| &component.glyph);
+            Thing::of(("component", &glyph.name, &layer.id, nth, name))
+        };
         let (mut way, mut picked) = (None, None);
         // Building replaces what every master has, so it is offered only while none has an outline.
         if on_canvas && layer.shapes.is_empty() && build::wanted(&cx.view.doc.font, glyph) {
@@ -82,7 +86,7 @@ impl Parts {
         let mut section = Section::new("glyph.components", "Components")
             .empty(all.is_empty() && recipe.is_none())
             .icon(HeadIcon::new("add", Icon::Plus, "Add Component"))
-            .icon(HeadIcon::new("delete", Icon::Trash, "Delete Component").key("Del").off(selected.is_none()).deletes());
+            .icon(HeadIcon::new("delete", Icon::Trash, "Delete Component").key("Del").off(selected.is_none()).deletes(component(selected)));
         if !all.is_empty() {
             section = section.count(all.len());
         }
@@ -119,7 +123,7 @@ impl Parts {
             } else {
                 (self.component, self.anchor) = (if selected == Some(nth) { None } else { Some(nth) }, None);
                 if self.component.is_some() {
-                    used::picks(ui.ctx());
+                    used::picks(ui.ctx(), component(self.component));
                 }
             }
         }
@@ -146,6 +150,7 @@ impl Parts {
             }
         }
         self.anchor.take_if(|name| !has(name));
+        let thing = |name: &Option<String>| Thing::of(("anchor", &glyph.name, &layer.id, name));
         let doc = Rc::clone(&cx.view.doc);
         let usual = cx.old_window().session.glyph_data().map(|data| default_anchor_names(&doc.font, &data, &glyph.name)).unwrap_or_default();
         let mut rows = vec![MenuRow::new("usual", "Set Default Anchors").off(usual.iter().all(|name| has(name))), MenuRow::Line];
@@ -155,7 +160,7 @@ impl Parts {
         let mut section = Section::new("glyph.anchors", "Anchors")
             .empty(layer.anchors.is_empty())
             .icon(HeadIcon::new("add", Icon::Plus, "Add Anchor").rows(rows))
-            .icon(HeadIcon::new("delete", Icon::Trash, "Delete Anchor").key("Del").off(self.anchor.is_none()).deletes());
+            .icon(HeadIcon::new("delete", Icon::Trash, "Delete Anchor").key("Del").off(self.anchor.is_none()).deletes(thing(&self.anchor)));
         if !layer.anchors.is_empty() {
             section = section.count(layer.anchors.len());
         }
@@ -179,7 +184,7 @@ impl Parts {
             } else {
                 (self.component, self.anchor) = (None, if self.anchor.as_ref() == Some(&name) { None } else { Some(name) });
                 if self.anchor.is_some() {
-                    used::picks(ui.ctx());
+                    used::picks(ui.ctx(), thing(&self.anchor));
                 }
             }
         }

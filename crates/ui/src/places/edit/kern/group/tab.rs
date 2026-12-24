@@ -14,7 +14,7 @@ use crate::places::kit::text::{lay, lay_in};
 use crate::places::kit::{self, Icon};
 use crate::places::properties::p28_groups::{Both, Pick};
 use crate::places::tokens::{Look, bold, part};
-use crate::places::used;
+use crate::places::used::{self, Thing};
 
 /// The highest the members get under the list, and the height of the line with the name of their group.
 pub(super) const LOW: f32 = 170.0;
@@ -37,6 +37,11 @@ pub fn show(kern: &mut Kern, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<
 }
 
 impl Page {
+    /// The selected glyphs of the group that shows, for the key Delete.
+    fn glyphs_thing(&self) -> Thing {
+        Thing::of(("glyphs", self.side, self.shown(), &self.glyphs))
+    }
+
     /// The name and the number of the glyphs of the group, what opens it large, adds a glyph and takes one out, and the
     /// glyphs.
     fn members(&mut self, ui: &mut Ui, all: &Both, cx: &mut PlaceCx<'_>, words: &GroupWords) -> Option<Act> {
@@ -52,7 +57,7 @@ impl Page {
         let adds = IconButton::new(Icon::Plus, words.add_glyph.as_str()).off(group.is_none()).show(ui, square(2.0));
         self.add(ui, &adds, all, cx, words);
         let none = self.glyphs.is_empty() || group.is_none();
-        let removes = IconButton::new(Icon::Trash, words.remove.as_str()).key("Del").off(none).deletes(ui, square(1.0));
+        let removes = IconButton::new(Icon::Trash, words.remove.as_str()).key("Del").off(none).deletes(ui, square(1.0), || self.glyphs_thing());
 
         // Of a name that is too long the end goes, never the number.
         let many = match &group {
@@ -86,7 +91,7 @@ impl Page {
             Some(StripPick::Glyph(name)) => {
                 self.press(&name, ui.input(|i| i.modifiers), &names);
                 if !self.glyphs.is_empty() {
-                    used::picks(ui.ctx());
+                    used::picks(ui.ctx(), self.glyphs_thing());
                 }
             }
             Some(StripPick::More) => act = Some(Act::Large),

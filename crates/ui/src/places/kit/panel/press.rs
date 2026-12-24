@@ -11,7 +11,7 @@ use super::super::text::{lay, lay_in};
 use super::super::{press, press_on};
 use super::{faded, tip};
 use crate::places::tokens::{Look, bold, font, part, size};
-use crate::places::used;
+use crate::places::used::{self, Thing};
 
 /// A row of a menu: what it is called where it is picked, and its words.
 #[derive(Clone, Debug)]
@@ -170,11 +170,12 @@ impl<'a> IconButton<'a> {
         tip(ui, response, self.name, self.key)
     }
 
-    /// Shows it in `rect` as the trash can of what is selected in this part of the window: Delete and Backspace press it too
-    /// while the part is the one used last and something is picked in it ([`used::picks`]). Whether it was pressed.
-    pub fn deletes(self, ui: &mut Ui, rect: Rect) -> bool {
+    /// Shows it in `rect` as the trash can of `thing`, which is what is selected in this part of the window: Delete and
+    /// Backspace press it too while the part is the one used last and `thing` was picked in it ([`used::picks`]). Whether it
+    /// was pressed.
+    pub fn deletes(self, ui: &mut Ui, rect: Rect, thing: impl FnOnce() -> Thing) -> bool {
         let clicked = self.show(ui, rect).clicked();
-        clicked || (!self.off && used::takes(ui))
+        clicked || (!self.off && used::takes(ui, thing))
     }
 
     /// Shows it as the next thing of a row, `side` points wide and high.

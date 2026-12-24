@@ -4,13 +4,14 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use egui::{PointerButton, Pos2, Rect, pos2, vec2};
+use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
+use glyphcraft_engine::color::palette;
 use glyphcraft_model::{Font, Shape};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
-use crate::places::testing::{choose, chord, drag, go, key, masters, press, rect, reveal, started};
+use crate::places::testing::{choose, chord, drag, go, key, masters, press, rect, reveal, started, two_axes};
 use crate::testing::TestApp;
 
 fn run(t: &mut TestApp, command: &str, params: Value) {
@@ -117,16 +118,93 @@ fn lists(view: &str) -> TestApp {
     t
 }
 
-/// A panel with something selected in it, and how much of that kind the font has.
+/// The masters, styles or axes of a font drawn at two weights in each of two widths.
+fn wide(view: &str) -> TestApp {
+    let mut t = started();
+    t.app.session = two_axes();
+    t.frames(2);
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": view}));
+    t
+}
+
+/// The panel Palettes with two colors.
+fn colored() -> TestApp {
+    let mut t = drawing();
+    panel(&mut t, "edit.palettes", true);
+    click_first(&mut t, "New Palette");
+    click_first(&mut t, "Add Color");
+    t
+}
+
+fn colors(t: &TestApp) -> usize {
+    palette::read(t.app.session.font().unwrap(), None).unwrap().rows()
+}
+
+/// The first color of the panel Palettes: its row goes over the trash can of the panel.
+fn color(t: &mut TestApp) -> Value {
+    let trash = f64::from(rect(t, "Delete Color").center().x);
+    let over = |e: &&Value| e["rect"][0].as_f64().is_some_and(|x| x < trash) && e["rect"][2].as_f64().is_some_and(|x| x > trash);
+    called(t, "Color").iter().find(over).unwrap()["id"].clone()
+}
+
+/// All pairs in the panel Kerning, n o on the canvas, and h o kerned at both weights.
+fn paired() -> TestApp {
+    let mut t = started();
+    for master in masters(&t.app.session) {
+        run(&mut t, "kerning.setPair", json!({"left": "h", "right": "o", "value": -20, "master": master}));
+    }
+    go(&mut t, json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}));
+    choose(&mut t, "Which pairs", "All pairs");
+    t
+}
+
+/// At how many weights h o is kerned.
+fn pairs(t: &TestApp) -> usize {
+    let index = KernIndex::new(t.app.session.font().unwrap());
+    masters(&t.app.session).iter().filter(|id| index.lookup(Direction::Ltr, id, "h", "o").unwrap().is_some()).count()
+}
+
+/// n with a version called Kept, which every master has.
+fn kept() -> TestApp {
+    let mut t = drawing();
+    press(&mut t, "New Version");
+    let glyph = Arc::clone(font(&t).glyph("n").unwrap());
+    let versions = glyph.layers.iter().filter(|layer| !layer.is_master_layer());
+    for id in versions.map(|layer| layer.id.clone()) {
+        run(&mut t, "layers.rename", json!({"glyph": "n", "layer": id, "name": "Kept"}));
+    }
+    t
+}
+
+fn panel(t: &mut TestApp, id: &str, show: bool) {
+    run(t, "window.togglePanel", json!({"panel": id, "show": show}));
+}
+
+/// Goes to another place and comes back.
+fn away(t: &mut TestApp) {
+    let place = t.app.places.as_ref().unwrap().first.place;
+    go(t, json!({"place": if place == "proof" { "weights" } else { "proof" }}));
+    go(t, json!({"place": place}));
+}
+
+/// A panel with something selected in it, how much of that kind the font has, and what takes the panel or its tab away.
 struct Row {
     name: &'static str,
     open: fn() -> TestApp,
     select: fn(&mut TestApp),
     count: fn(&TestApp) -> usize,
+    leave: fn(&mut TestApp),
 }
 
-const ROWS: [Row; 6] = [
-    Row { name: "a glyph of a kerning group", open: kerned, select: letter, count: |t| canvas(t).1.len() },
+const ROWS: [Row; 13] = [
+    Row { name: "a glyph of a kerning group", open: kerned, select: letter, count: |t| canvas(t).1.len(), leave: |t| press(t, "Collisions") },
+    Row {
+        name: "a pair that comes to the canvas with the press",
+        open: paired,
+        select: |t| press(t, "ho "),
+        count: pairs,
+        leave: |t| press(t, "Collisions"),
+    },
     Row {
         name: "a layer",
         open: drawing,
@@ -135,6 +213,38 @@ const ROWS: [Row; 6] = [
             click_first(t, "Layer 1");
         },
         count: |t| t.app.session.font().unwrap().glyph("n").unwrap().layers.len(),
+        leave: |t| panel(t, "edit.layers", false),
+    },
+    Row {
+        name: "a version, of one weight",
+        open: kept,
+        select: |t| click_first(t, "Kept"),
+        count: |t| t.app.session.font().unwrap().glyph("n").unwrap().layers.len(),
+        leave: |t| panel(t, "edit.layers", false),
+    },
+    Row {
+        name: "a color",
+        open: colored,
+        select: |t| {
+            let id = color(t);
+            t.ok("ui.click", json!({"element": id}));
+            t.frames(4);
+        },
+        count: colors,
+        leave: |t| panel(t, "edit.palettes", false),
+    },
+    Row {
+        name: "a color pressed twice",
+        open: colored,
+        select: |t| {
+            let id = color(t);
+            t.ok("ui.click", json!({"element": id, "count": 2}));
+            t.frames(4);
+            // What opened to change the color is left.
+            key(t, "Escape", json!({}));
+        },
+        count: colors,
+        leave: |t| panel(t, "edit.palettes", false),
     },
     Row {
         name: "a component in Properties",
@@ -153,6 +263,7 @@ const ROWS: [Row; 6] = [
             t.frames(3);
         },
         count: |t| t.app.session.font().unwrap().glyph("x").map_or(9, |glyph| glyph.layers[0].shapes.len()),
+        leave: away,
     },
     Row {
         name: "a feature",
@@ -164,6 +275,7 @@ const ROWS: [Row; 6] = [
         },
         select: |t| press(t, "Contextual Alternates"),
         count: |t| t.app.session.font().unwrap().features.features.len(),
+        leave: away,
     },
     Row {
         name: "a master",
@@ -171,14 +283,182 @@ const ROWS: [Row; 6] = [
         // The row in the list at the left: it has a longer name in the middle.
         select: |t| click_first(t, "Bold"),
         count: |t| masters(&t.app.session).len(),
+        leave: |t| click_first(t, "Styles"),
+    },
+    Row {
+        name: "a master beside others that can go",
+        open: || wide("masters"),
+        select: |t| click_first(t, "Narrow Light"),
+        count: |t| masters(&t.app.session).len(),
+        leave: |t| click_first(t, "Styles"),
+    },
+    Row {
+        name: "a style",
+        open: || lists("styles"),
+        select: |t| click_first(t, "Medium"),
+        count: |t| t.app.session.font().unwrap().instances.len(),
+        leave: |t| click_first(t, "Axes"),
     },
     Row {
         name: "a master one came to with the arrows",
         open: || lists("masters"),
         select: |t| key(t, "ArrowDown", json!({})),
         count: |t| masters(&t.app.session).len(),
+        leave: |t| click_first(t, "Styles"),
+    },
+    Row {
+        name: "an axis",
+        open: || wide("axes"),
+        select: |t| click_first(t, "Breadth"),
+        count: |t| t.app.session.font().unwrap().axes.len(),
+        leave: |t| click_first(t, "Styles"),
     },
 ];
+
+/// The glyph and the weight one looks at.
+fn looks(t: &TestApp) -> (String, usize) {
+    let focus = &t.app.places.as_ref().unwrap().first.focus;
+    (focus.glyph.to_string(), focus.weight)
+}
+
+/// Changes something the panel has nothing to do with.
+fn change(t: &mut TestApp, value: i32) {
+    run(t, "kerning.setPair", json!({"left": "H", "right": "H", "value": value}));
+}
+
+/// Goes to the last weight of the row, or from there to the first one, with its number.
+fn turn_weight(t: &mut TestApp) {
+    let before = looks(t).1;
+    let numbers: &[&str] = if before == 0 { &["3", "2"] } else { &["1"] };
+    for number in numbers {
+        // The number of a weight the row does not have does nothing.
+        if looks(t).1 == before {
+            key(t, number, json!({}));
+            t.frames(2);
+        }
+    }
+}
+
+/// Goes to another glyph in the same place, as an agent does.
+fn turn_glyph(t: &mut TestApp) {
+    let glyph = if looks(t).0 == "H" { "o" } else { "H" };
+    let place = t.app.places.as_ref().unwrap().first.place;
+    go(t, json!({"place": place, "glyph": glyph}));
+    t.frames(4);
+}
+
+/// The button goes down and comes up where nothing is.
+fn press_nothing(t: &mut TestApp) {
+    let pos = pos2(-20.0, -20.0);
+    let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.frame_with(vec![Event::PointerMoved(pos)]);
+    t.frame_with(vec![button(true)]);
+    t.frame_with(vec![button(false)]);
+    t.frames(2);
+}
+
+fn undo(t: &mut TestApp) {
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    t.frames(4);
+}
+
+/// Whatever comes between the pick and the key takes the pick away. Then Delete changes nothing, in the panel or on the
+/// canvas, until something is picked again.
+#[test]
+fn delete_takes_the_very_thing_that_was_picked_or_nothing() {
+    let between: [(&str, fn(&mut TestApp)); 5] = [
+        ("another weight", turn_weight),
+        ("another glyph", turn_glyph),
+        ("undo", undo),
+        ("a command of an agent", |t| change(t, -7)),
+        ("another press", press_nothing),
+    ];
+    let mut wrong = Vec::new();
+    for row in &ROWS {
+        for (what, happens) in &between {
+            let mut t = (row.open)();
+            change(&mut t, -5);
+            (row.select)(&mut t);
+            let (was, seen) = (font(&t), looks(&t));
+            happens(&mut t);
+            let bites = match *what {
+                "another weight" | "another glyph" => looks(&t) != seen,
+                "another press" => true,
+                _ => *font(&t) != *was,
+            };
+            if !bites {
+                wrong.push(format!("{}, {what}: it did not happen", row.name));
+            }
+            let (before, selected) = (font(&t), t.app.tools.selection.clone());
+            key(&mut t, "Delete", json!({}));
+            key(&mut t, "Backspace", json!({}));
+            t.frames(2);
+            if *before != *font(&t) || t.app.tools.selection != selected || t.app.dialogs.open.is_some() {
+                let counts = ((row.count)(&t), t.app.tools.selection.len());
+                wrong.push(format!("{}, {what}: Delete did something, {counts:?} are left", row.name));
+            }
+        }
+        let mut t = (row.open)();
+        (row.select)(&mut t);
+        let before = (row.count)(&t);
+        (row.leave)(&mut t);
+        key(&mut t, "Delete", json!({}));
+        t.frames(2);
+        if (row.count)(&t) != before {
+            wrong.push(format!("{}, its panel or tab gone: it went", row.name));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Once the glyph that was picked has left the group, Delete is not for the group.
+#[test]
+fn delete_never_asks_for_the_group_of_a_glyph_that_was_picked() {
+    let mut t = kerned();
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["H"], "group": "n"}));
+    let glyph = in_kerning(&mut t, "H").last().unwrap().center();
+    click(&mut t, glyph, &[]);
+    undo(&mut t);
+    assert_eq!(canvas(&t).1.len(), 2);
+    key(&mut t, "Delete", json!({}));
+    assert!(called(&mut t, "Cancel").is_empty(), "nothing is asked");
+    let group = in_kerning(&mut t, "h")[0].center();
+    click(&mut t, group, &[]);
+    key(&mut t, "Delete", json!({}));
+    t.frames(2);
+    assert!(!called(&mut t, "Cancel").is_empty(), "a group that is pressed is asked about");
+}
+
+/// Undo with a selection on the canvas does not give the canvas the key.
+#[test]
+fn undo_after_a_press_in_a_panel_leaves_the_canvas_alone() {
+    let mut t = colored();
+    run(&mut t, "path.addRectangle", json!({"glyph": "n", "x": 500, "y": 0, "width": 40, "height": 40}));
+    t.app.tools.selection = Selection::from_items((0..2).flat_map(|shape| (0..4).map(move |node| Item::Point(shape, node))));
+    t.frames(2);
+    let id = color(&mut t);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+    undo(&mut t);
+    let before = font(&t);
+    key(&mut t, "Delete", json!({}));
+    t.frames(2);
+    assert!(*before == *font(&t), "{:?}", shapes(&t));
+}
+
+/// The list of the pairs takes Delete for itself, once for a pick.
+#[test]
+fn the_list_of_pairs_deletes_once_for_a_press() {
+    let mut t = paired();
+    press(&mut t, "ho ");
+    key(&mut t, "Delete", json!({"alt": true}));
+    assert_eq!(pairs(&t), 0);
+    undo(&mut t);
+    assert_eq!(pairs(&t), 2);
+    key(&mut t, "Delete", json!({"alt": true}));
+    key(&mut t, "Delete", json!({}));
+    assert_eq!(pairs(&t), 2);
+}
 
 /// What is selected in a panel goes, once, and the rest of the font stays. A second press finds nothing and does nothing.
 #[test]
@@ -193,7 +473,7 @@ fn delete_takes_what_is_selected_in_the_panel_used_last() {
             key(&mut t, with, json!({}));
             t.frames(2);
             let (after, stays) = ((row.count)(&t), canvas(&t));
-            if after + 1 != before || (stays.0, stays.2) != (value, shapes) {
+            if after >= before || (stays.0, stays.2) != (value, shapes) {
                 wrong.push(format!("{} with {with}: {before} became {after}, and {:?} {:?}", row.name, (value, shapes), stays));
             }
             if t.app.dialogs.open.is_some() || t.app.session.font().unwrap().glyphs.len() != glyphs {
@@ -403,13 +683,17 @@ fn delete_in_all_masters_runs_after_a_press_in_a_panel() {
     assert_eq!(shapes(&t), [0, 0]);
 }
 
-/// A dragged edge of a pane is neither the pane nor the middle.
+/// A dragged edge of a pane is neither the pane nor the middle, and a press as any other.
 #[test]
-fn a_dragged_edge_leaves_what_was_picked() {
+fn a_dragged_edge_lets_go_of_what_was_picked() {
     let mut t = lists("masters");
     click_first(&mut t, "Bold");
     let edge = rect(&mut t, "Width of the left pane").center();
     drag(&mut t, PointerButton::Primary, edge, edge + vec2(20.0, 0.0));
+    key(&mut t, "Delete", json!({}));
+    t.frames(2);
+    assert_eq!(masters(&t.app.session).len(), 2);
+    click_first(&mut t, "Bold");
     key(&mut t, "Delete", json!({}));
     t.frames(2);
     assert_eq!(masters(&t.app.session).len(), 1);

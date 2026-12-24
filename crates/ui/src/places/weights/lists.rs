@@ -27,7 +27,7 @@ use crate::places::shared::doc::Doc;
 use crate::places::shared::scripts;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, part};
-use crate::places::used;
+use crate::places::used::{self, Thing};
 
 craft::ui::words! {
     /// The words of the lists of the screen Masters.
@@ -267,6 +267,15 @@ impl Lists {
         }
     }
 
+    /// The row that is selected in the front list, for the key Delete.
+    pub(super) fn thing(&self, font: &Font) -> Thing {
+        match self.tab {
+            Tab::Masters => Thing::of(("master", &self.master)),
+            Tab::Styles => Thing::of(("style", self.style, font.instances.get(self.style).map(|style| &style.name))),
+            Tab::Axes => Thing::of(("axis", self.axis, font.axes.get(self.axis).map(|axis| &axis.tag))),
+        }
+    }
+
     /// Selects what lies where one looks, once one looks elsewhere, and what was to come once it is there.
     fn keep_up(&mut self, cx: &mut PlaceCx<'_>, listing: &Listing) {
         let doc = Rc::clone(&cx.view.doc);
@@ -386,10 +395,7 @@ impl Lists {
             }
             turn = match (did, &listed.pick) {
                 (Some(RowTurn::Icon(_)), Pick::Style(i)) => Some(Turn::Export(*i, !listed.exports)),
-                (Some(RowTurn::Press(_)), pick) => {
-                    used::picks(ui.ctx());
-                    Some(Turn::Pick(pick.clone(), false))
-                }
+                (Some(RowTurn::Press(_)), pick) => Some(Turn::Pick(pick.clone(), false)),
                 (Some(RowTurn::Open), pick) => Some(Turn::Pick(pick.clone(), true)),
                 _ => turn,
             };
@@ -410,10 +416,7 @@ impl Lists {
                 }
                 turn = match did {
                     Some(RowTurn::Icon(_)) => Some(Turn::Hidden(i, !axis.hidden)),
-                    Some(RowTurn::Press(_) | RowTurn::Open) => {
-                        used::picks(ui.ctx());
-                        Some(Turn::Axis(i))
-                    }
+                    Some(RowTurn::Press(_) | RowTurn::Open) => Some(Turn::Axis(i)),
                     _ => turn,
                 };
             }
@@ -524,7 +527,11 @@ impl Weights {
             |ui| foot(ui, left, right),
         );
         if let Some(turn) = turn {
+            let picks = matches!(turn, Turn::Pick(..) | Turn::Axis(_));
             self.turn(cx, turn, &listing, &words);
+            if picks {
+                used::picks(ui.ctx(), self.lists.thing(&cx.view.doc.font));
+            }
         }
         if let Some(id) = row.or(pressed) {
             self.act(cx, id, &listing, &words, &shared);
@@ -615,6 +622,7 @@ impl Weights {
         shared: &WeightsWords,
     ) -> (Vec<HeadIcon<'w>>, Vec<HeadIcon<'w>>) {
         let doc = &cx.view.doc;
+        let thing = self.lists.thing(&doc.font);
         let held = cx.focus.weight;
         let choices = |between: bool| {
             let all = add::choices(doc, held, shared).into_iter();
@@ -635,7 +643,7 @@ impl Weights {
                     HeadIcon::new("copy", Icon::Copy, words.duplicate.as_str()).off(self.lists.master.is_none()),
                 ];
                 let stays = self.lists.master.as_ref().is_none_or(|id| !master_goes(doc, id));
-                (left, vec![HeadIcon::new("delete", Icon::Trash, words.delete_master.as_str()).key("Del").off(stays).deletes()])
+                (left, vec![HeadIcon::new("delete", Icon::Trash, words.delete_master.as_str()).key("Del").off(stays).deletes(thing)])
             }
             Tab::Styles => {
                 let mut rows: Vec<MenuRow> = choices(true).collect();
@@ -649,14 +657,14 @@ impl Weights {
                     HeadIcon::new("even", Icon::DistributeH, words.distribute.as_str()).off(!spreads(&cx.view.doc, listing)),
                 ];
                 let stays = listing.of(&Pick::Style(self.lists.style)).is_none();
-                (left, vec![HeadIcon::new("delete", Icon::Trash, words.delete_style.as_str()).key("Del").off(stays).deletes()])
+                (left, vec![HeadIcon::new("delete", Icon::Trash, words.delete_style.as_str()).key("Del").off(stays).deletes(thing)])
             }
             Tab::Axes => {
                 let lacks = usual(words).into_iter().filter(|(tag, _)| doc.font.axes.iter().all(|a| a.tag != *tag));
                 let mut rows: Vec<MenuRow> = lacks.map(|(tag, name)| MenuRow::new(tag, name)).collect();
                 rows.extend([MenuRow::Line, MenuRow::new("axis", words.other_axis.as_str())]);
                 let left = vec![HeadIcon::new("add", Icon::Plus, words.add_axis.as_str()).rows(rows)];
-                (left, vec![HeadIcon::new("delete", Icon::Trash, words.delete_axis.as_str()).key("Del").off(doc.font.axes.is_empty()).deletes()])
+                (left, vec![HeadIcon::new("delete", Icon::Trash, words.delete_axis.as_str()).key("Del").off(doc.font.axes.is_empty()).deletes(thing)])
             }
         }
     }

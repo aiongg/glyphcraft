@@ -17,7 +17,7 @@ use crate::places::kit::Icon;
 use crate::places::kit::panel::{self, Edge, HeadIcon, LayerRow, LayerTurn};
 use crate::places::shared::store::Drawn;
 use crate::places::tokens::{Look, part};
-use crate::places::used;
+use crate::places::used::{self, Thing};
 
 /// Most versions, shapes of one drawing, special drawings and drawings whose shapes are kept.
 const VERSIONS: usize = 200;
@@ -479,7 +479,7 @@ impl Layers {
                     if !self.rows.contains(&item.key) {
                         self.rows = vec![item.key.clone()];
                     }
-                    used::picks(ui.ctx());
+                    used::picks(ui.ctx(), Thing::of(self.pressed()));
                 }
                 let rows = self.row_menu(cx, glyph, master, &item.key, item, words);
                 if let Some(picked) = panel::context_menu(ui, &response, &item.name, &rows) {
@@ -494,11 +494,11 @@ impl Layers {
             match turn {
                 LayerTurn::Press(keys) => {
                     self.press(cx, glyph, master, &items, key, keys);
-                    used::picks(ui.ctx());
+                    used::picks(ui.ctx(), Thing::of(self.pressed()));
                 }
                 LayerTurn::Open if renames => self.renaming = Some(key),
                 // The second press of a quick pair, on the row that the first one picked.
-                LayerTurn::Open => used::picks(ui.ctx()),
+                LayerTurn::Open => used::picks(ui.ctx(), Thing::of(self.pressed())),
                 LayerTurn::Fold => {
                     if !self.turned.remove(&key) {
                         self.turned.insert(key);
@@ -524,10 +524,16 @@ impl Layers {
         }
     }
 
-    /// The rows one picked in the panel, which the key Delete is for: those pressed, else the shape that was pressed, while it
-    /// is `lit` by the canvas.
+    /// The rows pressed last, else the shape: the canvas lights that one, once it shows its drawing.
+    fn pressed(&self) -> Vec<Key> {
+        if self.rows.is_empty() { self.shape.iter().cloned().collect() } else { self.rows.clone() }
+    }
+
+    /// The rows one pressed in the panel, which the key Delete is for, while they are `lit`.
     pub(super) fn picked(&self, lit: &[Key]) -> Vec<Key> {
-        if self.rows.is_empty() { self.shape.iter().filter(|shape| lit.contains(shape)).cloned().collect() } else { self.rows.clone() }
+        let mut rows = self.pressed();
+        rows.retain(|row| lit.contains(row));
+        rows
     }
 
     /// The rows that show as selected: those pressed, else what is selected on the canvas, else the drawing shown.

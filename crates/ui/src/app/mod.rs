@@ -629,7 +629,7 @@ impl GlyphCraftApp {
                 }
                 if origin == Origin::Person
                     && result.is_ok()
-                    && crate::places::used::SELECTS.contains(&id.as_str())
+                    && crate::places::used::is_for_canvas(&id)
                     && let Some(ctx) = &self.window
                 {
                     crate::places::used::middle(ctx);
@@ -1084,9 +1084,6 @@ impl GlyphCraftApp {
     /// the status line.
     pub(crate) fn fire(&mut self, command: CommandRef) {
         crate::places::frame::outside_command(self);
-        if let Some(ctx) = &self.window {
-            crate::places::used::fired(ctx, (&self.tools.selection, self.tools.image));
-        }
         match self.fired(command) {
             Ok(Some(msg)) => self.sent.push(msg),
             Ok(None) => {}

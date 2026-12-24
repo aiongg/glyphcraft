@@ -79,7 +79,7 @@ impl Kern {
         match press.key {
             Key::ArrowUp | Key::ArrowDown => {
                 drop(self.list.idle.step(&list, if press.key == Key::ArrowUp { -1 } else { 1 }, press.mods.shift));
-                cx.picks_in(ui.ctx(), PAIRS.id());
+                cx.picks_in(ui.ctx(), PAIRS.id(), self.marked(cx));
             }
             // It comes only when the canvas was used last.
             Key::Delete | Key::Backspace => return false,

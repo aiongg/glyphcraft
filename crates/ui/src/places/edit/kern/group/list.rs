@@ -17,7 +17,7 @@ use crate::places::kit::{self, Icon, icon};
 use crate::places::properties::p28_groups::{Both, Group, LEAD, Pick, draw_others, others, picture};
 use crate::places::shared::line::Side;
 use crate::places::tokens::{Look, part, size};
-use crate::places::used;
+use crate::places::used::{self, Thing};
 
 /// How near the upper or the lower end of the list the pointer scrolls it while glyphs are dragged, and how far in a pass.
 const EDGE: f32 = 24.0;
@@ -158,7 +158,7 @@ impl Page {
             match turn {
                 Some(RowTurn::Press(mods)) => {
                     self.press_group(name, mods.command || mods.ctrl);
-                    used::picks(ui.ctx());
+                    used::picks(ui.ctx(), self.groups_thing());
                 }
                 Some(RowTurn::Open) => act = Some(Act::Large),
                 _ => {}
@@ -170,7 +170,7 @@ impl Page {
                     self.reveal = false;
                 }
                 self.glyphs.clear();
-                used::picks(ui.ctx());
+                used::picks(ui.ctx(), self.groups_thing());
             }
             let rows = menu(words, self.chosen.len());
             if let Some(row) = panel::context_menu(ui, &response, words.group_menu.as_str(), &rows) {
@@ -178,6 +178,11 @@ impl Page {
             }
         });
         act
+    }
+
+    /// The chosen groups, for the key Delete.
+    fn groups_thing(&self) -> Thing {
+        Thing::of(("groups", self.side, &self.chosen))
     }
 
     /// A press on the group `name`, or on the glyphs without one. With `adds` it is chosen beside the others, or no longer.
@@ -241,8 +246,7 @@ impl Page {
         let shapes = IconButton::new(Icon::Similar, words.from_shapes.as_str()).show(ui, square(left + side)).clicked();
         let joins = IconButton::new(Icon::Join, words.join.as_str()).off(self.chosen.len() != 2).show(ui, square(right - side)).clicked();
         let trash = IconButton::new(Icon::Trash, words.delete.as_str()).key("Del").off(self.chosen.is_empty());
-        // With glyphs of the group selected, the key is for them.
-        let deletes = if self.glyphs.is_empty() { trash.deletes(ui, square(right)) } else { trash.show(ui, square(right)).clicked() };
+        let deletes = trash.deletes(ui, square(right), || self.groups_thing());
         let act = shapes.then_some(Act::Shapes).or(joins.then_some(Act::Join));
         act.or(deletes.then_some(Act::Delete))
     }

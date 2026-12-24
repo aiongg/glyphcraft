@@ -222,7 +222,7 @@ impl Kern {
         match press.key {
             Key::ArrowUp | Key::ArrowDown => {
                 self.next_row(if press.key == Key::ArrowUp { -1 } else { 1 }, press.mods.shift, canvas, cx);
-                cx.picks_in(ui.ctx(), PAIRS.id());
+                cx.picks_in(ui.ctx(), PAIRS.id(), self.marked(cx));
             }
             Key::ArrowLeft | Key::ArrowRight => {
                 // The held pair is kerned as on the canvas, with what one chose there for its letters.

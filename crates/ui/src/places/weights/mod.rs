@@ -492,7 +492,7 @@ impl Place for Weights {
         match press.key {
             Key::ArrowUp | Key::ArrowDown if lists => {
                 self.step_row(cx, by);
-                cx.picks_in(ui.ctx(), used::LEFT);
+                cx.picks_in(ui.ctx(), used::LEFT, self.lists.thing(&cx.view.doc.font));
             }
             Key::ArrowLeft | Key::ArrowRight | Key::A | Key::Slash if lists => return false,
             Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown => {

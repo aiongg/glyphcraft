@@ -872,6 +872,14 @@ impl Places {
         }
     }
 
+    /// The glyph and the weight one looks at in the place that has the keys.
+    fn looks(&self) -> used::Looks {
+        let focus = &self.active().focus;
+        let weight = self.doc.as_ref().and_then(|doc| doc.weights.get(focus.weight));
+        let (place, drawn) = weight.map(|weight| (weight.location.clone(), weight.drawn.clone())).unwrap_or_default();
+        used::Looks { glyph: Arc::clone(&focus.glyph), place, drawn }
+    }
+
     /// Where the row is to stand when the drawing one holds moved on the other axes since the last pass.
     fn moved(&self, app: &GlyphCraftApp) -> Option<weights::Beside> {
         let old = self.doc.as_ref()?;
@@ -965,15 +973,15 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     }
     places.ink.begin();
     let searching = places.search.open;
-    let ran = app.sent.is_empty() && app.clipboard.request.is_none();
     let now = used::Begin {
         slot: places.active().id,
         place: places.active().place,
-        font: app.session.active().map(|doc| doc.id),
+        font: app.session.active().map(|doc| (doc.id, doc.revision)),
+        looks: places.looks(),
+        ran: app.sent.is_empty(),
         waits: searching,
-        held: ran.then_some((&app.tools.selection, app.tools.image)),
     };
-    if used::begin(ui.ctx(), &now) {
+    if used::begin(ui.ctx(), now) {
         let words = Env::of(ui).words::<FrameWords>();
         places.say(ui.input(|i| i.time), words.nothing_to_delete.as_str().to_string());
     }
