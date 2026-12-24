@@ -1,10 +1,12 @@
 //! The steps of a recipe: what each does, its numbers, and the commands it becomes.
 
-use glyphcraft_model::Font;
+use glyphcraft_engine::components::align::is_aligned;
+use glyphcraft_model::{Font, Layer};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::BatchWords;
+use super::skipped::{Why, without_paths};
 
 /// Most steps in a row.
 pub const MAX_STEPS: usize = 12;
@@ -248,6 +250,26 @@ impl Step {
     pub fn scales_widths(&self) -> bool {
         !self.idle() && matches!(self.kind, Kind::Size | Kind::Width)
     }
+
+    /// Why its commands leave `layer`, or a part of what they do in it, without a word. `stem` is the thickness of the stems
+    /// of its master.
+    pub fn leaves(&self, font: &Font, layer: &Layer, stem: Option<f64>) -> Option<Why> {
+        if self.idle() {
+            return None;
+        }
+        match (self.kind, self.way) {
+            (Kind::Thickness, Way::Percent) if stem.is_none() => without_paths(layer).or(Some(Why::NoStem)),
+            (Kind::Size, Way::Keep | Way::Thinner) if stem.is_none() && without_paths(layer).is_none() => Some(Why::NoStem),
+            (Kind::OneWidth, _) if is_aligned(font, layer) => Some(Why::Aligned),
+            (kind, _) => {
+                let outlines = matches!(
+                    kind,
+                    Kind::Thickness | Kind::Corners | Kind::Outline | Kind::Roughen | Kind::Hatch | Kind::Extrude | Kind::Extremes | Kind::Overlap
+                );
+                if outlines { without_paths(layer) } else { None }
+            }
+        }
+    }
 }
 
 /// A command with its parameters.
@@ -339,7 +361,7 @@ pub fn commands(step: &Step, font: &Font, glyphs: &[String], stems: &mut Stems) 
                 // Automatic alignment gives a letter made of parts its width.
                 let free = |name: &&String| {
                     let layer = font.glyph(name).and_then(|g| g.layer(layer));
-                    layer.is_some_and(|l| !glyphcraft_engine::components::align::is_aligned(font, l))
+                    layer.is_some_and(|l| !is_aligned(font, l))
                 };
                 let own: Vec<&String> = glyphs.iter().filter(free).collect();
                 if !own.is_empty() {

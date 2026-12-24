@@ -150,8 +150,7 @@ impl Arrangement {
     /// ([`work::lift`]), which takes their states out.
     fn moved(mut self) -> Arrangement {
         /// The place, what it kept, and where Edit has it.
-        const LOOKS: [(&str, &str, &str); 3] =
-            [("draw", "stems", "/tools/outline/stems"), ("space", "words", "/tools/space/words"), ("kern", "words", "/tools/kern/words")];
+        const LOOKS: [(&str, &str, &str); 1] = [("draw", "stems", "/tools/outline/stems")];
         let id = edit::DEF.id;
         for slot in std::iter::once(&mut self.first).chain(self.second.as_mut()) {
             let tool = moved::tool(&slot.place);

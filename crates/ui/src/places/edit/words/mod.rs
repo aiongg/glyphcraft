@@ -473,7 +473,7 @@ impl Panel {
         let read = || -> std::io::Result<String> {
             use std::io::Read as _;
             let mut text = Vec::new();
-            std::fs::File::open(path)?.take(MOST_READ).read_to_end(&mut text)?;
+            glyphcraft_engine::file_access::open(path)?.take(MOST_READ).read_to_end(&mut text)?;
             Ok(String::from_utf8_lossy(&text).into_owned())
         };
         match read() {

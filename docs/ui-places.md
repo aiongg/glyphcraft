@@ -188,7 +188,7 @@ Add to them rather than making a second one.
 | `cx.language_list()` (`shared/language_list.rs`) | the one list of languages: the order, "More languages", the search; see below |
 | `shared/ready_sets.rs` | the ready-made sets of letters: `Ready::sets` with their letters, `rows` for a list with the usual ones first and the others behind "More sets", `ReadySet::about` for the line that says what a set covers, `share` for "84 / 312". See below |
 | `suggested` in `glyphs/data.rs` | the up to eight languages Glyphs shows until the person chooses. See below |
-| `shared/words.rs` | real words that hold a letter or a pair and that the font can set (`Words::holding`), words to read (`Words::text`), and the choice of the word list (`Words::picker`, for the options row). Automatic takes the languages the person chose for the font, else all it covers, in turn. Keep one `Words` in your struct and save its `choice` |
+| `shared/words.rs` | real words that hold a letter or a pair and that the font can set (`Words::holding`), words to read (`Words::text`), and the choice of the word list (`Words::picker`). Automatic takes the languages the person chose for the font, else all it covers, in turn. Keep one `Words` in your struct and save its `choice` |
 | `cx.ink.letter(…)` | fills a letter at any size and keeps the fill |
 | `cx.section(…)` | a section of the right pane that folds |
 
@@ -278,8 +278,8 @@ the ranking by speakers are the owner's decision; keep them.
 - **"Missing"** under Status counts what the followed languages lack. In the grid the missing letters are a group of their own:
   before "Present" when one language or set shows, else after the last group. A plus adds one letter or the whole group.
 - **Spaces and joiners** are letters of the lists (`Kind::Blank` in `shared/order.rs`), with a bracket drawn by
-  `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All glyphs in Batch Edit, the
-  effects of Proof. The lists of letters without a kerning group leave them out too.
+  `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All glyphs in Batch Edit, which
+  lists them as skipped, and the effects of Proof. The lists of letters without a kerning group leave them out too.
 - **A new letter that joins** brings the forms Unicode's joining type asks for (`engine::joined_letters`): initial, medial and
   final, only a final one for a letter such as reh, none for hamza. It holds for typed letters, languages and lists of one's
   own, in every joining script; a ready-made set names its forms itself. Names are of the kind most letters of that script

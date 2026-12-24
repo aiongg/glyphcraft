@@ -31,7 +31,6 @@ use craft::ui::runtime::env::Env;
 use egui::{CursorIcon, Key, Pos2, Ui};
 use glyphcraft_engine::shortcuts::Custom;
 use glyphcraft_model::Font;
-use glyphcraft_textlayout::Item;
 use glyphcraft_tools::{Key as ToolKey, Modifiers as ToolMods};
 use serde_json::{Value, json};
 
@@ -51,11 +50,10 @@ use super::{Canvas, EditWords, item};
 use crate::canvas::text::input;
 use crate::places::kit::{self, Icon, number};
 use crate::places::properties::Thing;
-use crate::places::shared::doc::{Doc, MAX_TEXT};
+use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::{Drawn, View};
 use crate::places::shared::weights::Weight;
-use crate::places::shared::words::Words;
 use crate::places::{PlaceCx, Press};
 
 /// Both sides of the letter `name`, for the list of letters.
@@ -77,8 +75,6 @@ craft::ui::words! {
         right_of: "glyphcraftEditSpace.rightOf" = "Right of {letter}";
         width_of: "glyphcraftEditSpace.widthOf" = "Width of {letter}";
         joined: "glyphcraftEditSpace.joined" = "joined";
-        words: "glyphcraftEditSpace.words" = "Words";
-        words_with: "glyphcraftEditSpace.wordsWith" = "Words with {letter}";
         /// Said of a letter made of parts.
         aligned: "glyphcraftEditSpace.aligned" = "Space comes from {base}";
         /// Said when a change at a weight between drawings begins.
@@ -133,8 +129,6 @@ const CMD_SHIFT: Mods = Mods { shift: true, ..Mods::CMD };
 const ALT_SHIFT: Mods = Mods { shift: true, ..Mods::ALT };
 /// How long after the last press a run of presses is one undo step.
 const RUN: f64 = 0.7;
-/// Most words offered in the strip.
-const OFFERED: usize = 8;
 /// How near the line of a side of the held letter the pointer takes it, whichever letter it is on, in points.
 const ON_LINE: f64 = 3.0;
 
@@ -362,7 +356,6 @@ struct Space {
     links: Option<(Arc<Font>, Rc<Links>)>,
     mono: Option<(Arc<Font>, bool)>,
     compare: Compare,
-    words: Words,
     /// Under every letter of the line in use stand the rooms at its sides, not only under the held one.
     numbers: bool,
     /// Where the numbers of the letters that are not held stand, as they were painted last.
@@ -385,7 +378,6 @@ impl Default for Space {
             links: None,
             mono: None,
             compare: Compare::default(),
-            words: Words::default(),
             numbers: true,
             low: RefCell::default(),
             on_number: [None; 2],
@@ -689,24 +681,6 @@ impl Space {
         canvas.want(name, cx);
     }
 
-    /// Offers words from the list that hold the held letter.
-    fn words_line(&mut self, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
-        self.finish(cx);
-        let Some(held) = held(canvas) else { return };
-        let doc = Rc::clone(&cx.view.doc);
-        let Some(c) = doc.order.entry(&held.name).and_then(|e| e.code).and_then(char::from_u32) else { return };
-        let found = self.words.holding(cx, c.encode_utf8(&mut [0; 4]));
-        let line = found.iter().take(OFFERED).map(String::as_str).collect::<Vec<_>>().join(" ");
-        let items = doc.items(&line, MAX_TEXT);
-        if items.is_empty() {
-            return;
-        }
-        let hold = items.iter().position(|i| matches!(i, Item::Glyph { name, .. } if **name == *held.name));
-        let name = fill(words.words_with.as_str(), "letter", &doc.show(&held.name));
-        let text = canvas.like(items, cx);
-        canvas.offer(Offer { by: "space", name, text, hold }, cx);
-    }
-
     /// The numbers of a letter that one can type and that stand in the row of `like`, in the order one reads. A side that joins
     /// its neighbour has none. A letter in which nothing is drawn has its width in place of the sides.
     fn numbers_of(&self, height: &Height, line: &Line, letter: &Letter, like: Typing, mono: bool) -> Vec<Typing> {
@@ -1000,13 +974,10 @@ impl Tool for Space {
     }
 
     fn save(&self) -> Value {
-        json!({ "words": self.words.choice(), "showNumbers": self.numbers, "between": self.between.save() })
+        json!({ "showNumbers": self.numbers, "between": self.between.save() })
     }
 
     fn restore(&mut self, state: &Value) {
-        if let Some(list) = state.get("words").and_then(Value::as_str) {
-            self.words.choose(list);
-        }
         self.numbers = state.get("showNumbers").and_then(Value::as_bool).unwrap_or(true);
         self.between.restore(state.get("between"));
     }

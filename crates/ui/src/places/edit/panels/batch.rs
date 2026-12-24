@@ -10,11 +10,12 @@ use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::places::PlaceCx;
 use crate::places::change::recipe::{Make, Recipe, ending_of};
+use crate::places::change::skipped::Report;
 use crate::places::change::steps::{Kind, MAX_STEPS, Step, Way};
 use crate::places::change::{Batch, BatchWords, File, Who};
 use crate::places::kit::panel::{
-    Button, Choice, HeadIcon, IconButton, List, MenuRow, Number, Section, Segment, Slider, Text, Turn, body_and_foot, check, chips, menu, one, pair,
-    row, segments,
+    Button, Choice, HeadIcon, IconButton, List, MenuRow, Number, Row, RowTurn, Section, Segment, Slider, Text, Turn, body_and_foot, check, chips,
+    long_list, menu, one, pair, row, segments,
 };
 use crate::places::kit::{Icon, say};
 use crate::places::shared::letters::LetterWords;
@@ -28,6 +29,8 @@ const SAVE: &str = "batch.save";
 const OPEN: &str = "batch.open";
 /// The suffixes behind the chevron.
 const SUFFIXES: [&str; 3] = [".alt", ".ss01", ".sc"];
+/// So many skipped glyphs show without scrolling.
+const SEEN: f32 = 8.0;
 
 /// What the panel keeps from pass to pass.
 #[derive(Default)]
@@ -77,7 +80,8 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     batch.tend(ui, cx);
     batch.list(cx);
     let mut recipe = batch.recipe().clone();
-    let (going, ready, beside) = (batch.progress(), batch.can_go(), batch.beside());
+    let (going, ready, last) = (batch.progress(), batch.can_go(), batch.report(&cx.view.doc.font));
+    let fresh = last.is_some() && batch.take_unseen();
     let label = match (recipe.makes_new(), batch.count()) {
         (true, 1) => words.add_one.as_str().to_string(),
         (true, n) => words.add_many.fill(&[("n", n.to_string().as_str())]),
@@ -87,7 +91,10 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let body = |ui: &mut Ui| {
         let who = which(ui, cx, batch, &mut recipe, &words);
         steps(ui, cx, &mut recipe, begun, &words);
-        result(ui, cx, &mut recipe, begun, beside, &words);
+        result(ui, cx, batch, &mut recipe, begun, &words);
+        if let Some(last) = &last {
+            last_run(ui, cx, last, fresh, &words);
+        }
         who
     };
     let (who, pressed) = body_and_foot(ui, "edit.batch", body, |ui| below(ui, going, &label, ready, &words));
@@ -234,7 +241,7 @@ fn fields(ui: &mut Ui, step: &mut Step, em: f64, begun: &mut Option<f64>, words:
 }
 
 /// Whether the glyphs themselves change or new ones are made, and which.
-fn result(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &mut Recipe, begun: &mut Option<f64>, beside: [usize; 3], words: &BatchWords) {
+fn result(ui: &mut Ui, cx: &mut PlaceCx<'_>, batch: &Batch, recipe: &mut Recipe, begun: &mut Option<f64>, words: &BatchWords) {
     let em = cx.view.em();
     let mut bad = None;
     Section::new("batch.result", words.result.as_str()).show(ui, cx, |ui, _| {
@@ -246,15 +253,51 @@ fn result(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &mut Recipe, begun: &mut Op
             None => {}
         }
         bad = made(ui, recipe, em, begun, words);
-        for (name, count) in [&words.existing, &words.locked, &words.decomposed].into_iter().zip(beside) {
-            if count > 0 {
-                let rect = row(ui, name.as_str());
-                say(ui, rect.left_center(), Align2::LEFT_CENTER, &count.to_string(), font(part::TEXT), Look::of(ui).text);
-            }
+        for (why, count) in batch.beside() {
+            counted(ui, why.words(words), count);
+        }
+        if batch.decomposed() > 0 {
+            counted(ui, words.decomposed.as_str(), batch.decomposed());
         }
     });
     if let Some(text) = bad {
         cx.say(words.bad_suffix.fill(&[("text", text.as_str())]));
+    }
+}
+
+/// A row with a number that cannot be changed.
+fn counted(ui: &mut Ui, name: &str, count: usize) {
+    let rect = row(ui, name);
+    say(ui, rect.left_center(), Align2::LEFT_CENTER, &count.to_string(), font(part::TEXT), Look::of(ui).text);
+}
+
+/// What the last run did, and the glyphs it skipped with the reason. A press on one holds it. A `fresh` one comes into view.
+fn last_run(ui: &mut Ui, cx: &mut PlaceCx<'_>, last: &Report, fresh: bool, words: &BatchWords) {
+    let top = ui.cursor().min;
+    let mut hold = None;
+    Section::new("batch.last", words.last_run.as_str()).show(ui, cx, |ui, cx| {
+        counted(ui, if last.new { words.run_added.as_str() } else { words.run_changed.as_str() }, last.changed);
+        counted(ui, words.run_skipped.as_str(), last.skipped.len());
+        if last.skipped.is_empty() {
+            return;
+        }
+        long_list(ui, "batch.skipped", SEEN * part::row(), last.skipped.len(), |ui, nth| {
+            let Some(skipped) = last.skipped.get(nth) else { return };
+            let there = cx.view.doc.font.glyph(&skipped.glyph).is_some();
+            let brief = skipped.brief(words);
+            let (response, turn) = Row::new(nth, &skipped.glyph).quiet(&brief).on(there && cx.focus.glyph == skipped.glyph).off(!there).show(ui);
+            let _ = response.on_hover_text(skipped.lines(words).join("\n"));
+            if matches!(turn, Some(RowTurn::Press(_) | RowTurn::Open)) {
+                hold = Some(&skipped.glyph);
+            }
+        });
+    });
+    if fresh {
+        let all = Rect::from_min_max(top, pos2(ui.max_rect().right(), ui.cursor().top()));
+        ui.scroll_to_rect_animation(all, None, egui::style::ScrollAnimation::none());
+    }
+    if let Some(name) = hold {
+        cx.hold(name);
     }
 }
 

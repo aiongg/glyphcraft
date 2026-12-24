@@ -8,6 +8,7 @@ use glyphcraft_model::glyphdata::{Category, GlyphData};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::skipped::{Skipped, Why};
 use super::steps::{MAX_STEPS, Step};
 
 /// Most characters of a name ending.
@@ -143,10 +144,8 @@ pub struct Pair {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pairs {
     pub list: Vec<Pair>,
-    /// Letters that are there already under the new name and stay as they are.
-    pub there: usize,
-    /// Locked letters, which stay as they are.
-    pub locked: usize,
+    /// The letters nothing comes of. One that is there already or locked goes by the new name.
+    pub skipped: Vec<Skipped>,
 }
 
 /// The capital and the small letter of a character that has both.
@@ -165,39 +164,71 @@ fn cased(c: char) -> Option<(char, char)> {
 /// The pairs `recipe` makes of `names`, in their order. A letter that has the ending already gets no second one.
 pub fn pairs(font: &Font, data: Option<&GlyphData>, recipe: &Recipe, names: &[Arc<str>]) -> Pairs {
     let mut out = Pairs::default();
-    let mut seen: HashSet<Arc<str>> = HashSet::new();
-    let mut add = |out: &mut Pairs, from: &Arc<str>, to: String, redraw: bool| {
-        let to: Arc<str> = to.into();
-        if !seen.insert(Arc::clone(&to)) {
-            return;
+    let mut made: HashMap<Arc<str>, Arc<str>> = HashMap::new();
+    let mut told: HashSet<(Arc<str>, Why)> = HashSet::new();
+    let mut skip = |out: &mut Pairs, name: &Arc<str>, why: Why| {
+        if told.insert((Arc::clone(name), why.clone())) {
+            out.skipped.push(Skipped::new(name, why));
         }
+    };
+    let mut add = |out: &mut Pairs, from: &Arc<str>, to: String, redraw: bool| -> Option<(Arc<str>, Why)> {
+        let to: Arc<str> = to.into();
+        if let Some(first) = made.get(&to) {
+            // The capital and its small letter ask for the same one; two capitals cannot both have it.
+            return (first != from).then(|| (Arc::clone(from), Why::Existing));
+        }
+        made.insert(Arc::clone(&to), Arc::clone(from));
         match font.glyph(&to) {
             Some(g) if *to == **from || redraw => {
                 if g.info.locked {
-                    out.locked += 1;
-                } else {
-                    out.list.push(Pair { from: Arc::clone(from), to });
+                    return Some((to, Why::Locked));
                 }
             }
-            Some(_) => out.there += 1,
-            None => out.list.push(Pair { from: Arc::clone(from), to }),
+            Some(_) => return Some((to, Why::Existing)),
+            None => {}
         }
+        out.list.push(Pair { from: Arc::clone(from), to });
+        None
     };
+    let mut there: Vec<&Arc<str>> = Vec::with_capacity(names.len());
+    for name in names {
+        if font.glyph(name).is_some() {
+            there.push(name);
+        } else {
+            skip(&mut out, name, Why::Missing);
+        }
+    }
     match &recipe.make {
         Make::Same => {
-            for name in names.iter().filter(|n| font.glyph(n).is_some()) {
-                add(&mut out, name, name.to_string(), false);
+            for name in there {
+                if let Some((name, why)) = add(&mut out, name, name.to_string(), false) {
+                    skip(&mut out, &name, why);
+                }
             }
         }
         Make::New { ending } => {
-            for name in names.iter().filter(|n| font.glyph(n).is_some() && !n.ends_with(ending.as_str())) {
-                add(&mut out, name, format!("{name}{ending}"), false);
+            for name in there {
+                let left = if name.ends_with(ending.as_str()) {
+                    Some((Arc::clone(name), Why::Suffix))
+                } else {
+                    add(&mut out, name, format!("{name}{ending}"), false)
+                };
+                if let Some((name, why)) = left {
+                    skip(&mut out, &name, why);
+                }
             }
         }
         Make::Small { sets, .. } => {
             for set in sets.iter().filter(|s| s.on) {
-                for name in names.iter().filter(|n| font.glyph(n).is_some() && !n.ends_with(set.ending.as_str())) {
-                    add(&mut out, name, format!("{name}{}", set.ending), recipe.again);
+                for name in there.iter().copied() {
+                    let left = if name.ends_with(set.ending.as_str()) {
+                        Some((Arc::clone(name), Why::Suffix))
+                    } else {
+                        add(&mut out, name, format!("{name}{}", set.ending), recipe.again)
+                    };
+                    if let Some((name, why)) = left {
+                        skip(&mut out, &name, why);
+                    }
                 }
             }
         }
@@ -208,22 +239,30 @@ pub fn pairs(font: &Font, data: Option<&GlyphData>, recipe: &Recipe, names: &[Ar
                     codes.entry(*code).or_insert(glyph.name.as_str());
                 }
             }
-            for name in names {
-                let Some(code) = font.glyph(name).and_then(|g| g.unicodes.first().copied()) else { continue };
+            // The glyph a small capital is made from, and what it is called.
+            let made_of = |name: &Arc<str>| -> Result<(Arc<str>, String), Why> {
+                let code = font.glyph(name).and_then(|g| g.unicodes.first().copied()).ok_or(Why::NoCapital)?;
                 if let Some((upper, lower)) = char::from_u32(code).and_then(cased) {
-                    let Some(upper) = codes.get(&u32::from(upper)) else { continue };
+                    let upper = codes.get(&u32::from(upper)).ok_or(Why::NoCapital)?;
                     let lower = match (codes.get(&u32::from(lower)), data) {
                         (Some(name), _) => (*name).to_string(),
                         (None, Some(data)) => data.nice_name(u32::from(lower)),
-                        (None, None) => continue,
+                        (None, None) => return Err(Why::NotMade),
                     };
-                    add(&mut out, &Arc::from(*upper), format!("{lower}{ending}"), recipe.again);
-                } else if *symbols
-                    && data.is_some_and(|d| {
-                        matches!(d.general_category(code).glyph_category().0, Category::Number | Category::Punctuation | Category::Symbol)
-                    })
-                {
-                    add(&mut out, name, format!("{name}{ending}"), recipe.again);
+                    return Ok((Arc::from(*upper), format!("{lower}{ending}")));
+                }
+                let sign = |d: &GlyphData| {
+                    matches!(d.general_category(code).glyph_category().0, Category::Number | Category::Punctuation | Category::Symbol)
+                };
+                if *symbols && data.is_some_and(sign) { Ok((Arc::clone(name), format!("{name}{ending}"))) } else { Err(Why::NoCapital) }
+            };
+            for name in there {
+                let left = match made_of(name) {
+                    Ok((from, to)) => add(&mut out, &from, to, recipe.again),
+                    Err(why) => Some((Arc::clone(name), why)),
+                };
+                if let Some((name, why)) = left {
+                    skip(&mut out, &name, why);
                 }
             }
         }
@@ -233,7 +272,7 @@ pub fn pairs(font: &Font, data: Option<&GlyphData>, recipe: &Recipe, names: &[Ar
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
     use glyphcraft_model::{Font, Glyph};
 
@@ -251,10 +290,13 @@ mod tests {
         font
     }
 
-    fn made(font: &Font, recipe: &Recipe, names: &[&str]) -> (Vec<(String, String)>, usize) {
+    fn made(font: &Font, recipe: &Recipe, names: &[&str]) -> (Vec<(String, String)>, Vec<(String, Why)>) {
         let names: Vec<Arc<str>> = names.iter().map(|n| Arc::from(*n)).collect();
         let out = pairs(font, None, recipe, &names);
-        (out.list.iter().map(|p| (p.from.to_string(), p.to.to_string())).collect(), out.there)
+        (
+            out.list.iter().map(|p| (p.from.to_string(), p.to.to_string())).collect(),
+            out.skipped.iter().map(|left| (left.glyph.to_string(), left.why[0].0.clone())).collect(),
+        )
     }
 
     fn pair(from: &str, to: &str) -> (String, String) {
@@ -267,18 +309,21 @@ mod tests {
         let font = font(&[("A", Some('A')), ("a", Some('a')), ("De-cy", Some('Д')), ("de-cy", Some('д')), ("beh-ar", Some('ب')), ("one", Some('1'))]);
         let recipe = Recipe { make: Make::small_caps(), ..Recipe::default() };
         let all = ["A", "a", "de-cy", "beh-ar", "one", "gone"];
-        assert_eq!(made(&font, &recipe, &all).0, [pair("A", "a.sc"), pair("De-cy", "de-cy.sc")]);
+        let left: Vec<(String, Why)> =
+            ["gone", "beh-ar", "one"].map(String::from).into_iter().zip([Why::Missing, Why::NoCapital, Why::NoCapital]).collect();
+        assert_eq!(made(&font, &recipe, &all), (vec![pair("A", "a.sc"), pair("De-cy", "de-cy.sc")], left));
     }
 
     #[test]
-    fn a_letter_that_is_there_already_stays_unless_one_asks() {
+    fn a_letter_that_is_there_already_is_told_unless_one_asks_for_it_again() {
         let font = font(&[("one", Some('1')), ("two", Some('2')), ("one.sups", None)]);
         let mut recipe = Recipe { make: Make::scripts(), ..Recipe::default() };
         let Make::Small { sets, .. } = &mut recipe.make else { return };
         sets.truncate(1);
-        assert_eq!(made(&font, &recipe, &["one", "two", "one.sups"]), (vec![pair("two", "two.sups")], 1));
+        let left = vec![("one.sups".to_string(), Why::Existing), ("one.sups".to_string(), Why::Suffix)];
+        assert_eq!(made(&font, &recipe, &["one", "two", "one.sups"]), (vec![pair("two", "two.sups")], left));
         recipe.again = true;
-        assert_eq!(made(&font, &recipe, &["one", "two"]), (vec![pair("one", "one.sups"), pair("two", "two.sups")], 0));
+        assert_eq!(made(&font, &recipe, &["one", "two"]), (vec![pair("one", "one.sups"), pair("two", "two.sups")], Vec::<(String, Why)>::new()));
     }
 
     #[test]
