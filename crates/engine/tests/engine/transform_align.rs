@@ -124,6 +124,90 @@ fn align_moves_single_nodes_and_leaves_the_rest_of_their_paths() {
     assert_eq!((n[0][0], n[1][2]), ((0.0, 0.0), (250.0, 0.0)));
 }
 
+/// How far the nodes of a shape go: all of them, or the one named.
+type Moves<'a> = &'a [(usize, Option<usize>, (f64, f64))];
+
+/// A path is one object when all its nodes are selected, as a window selects a path, and so is a shape named as such. A
+/// node of any other path is an object of its own. All of them go to the box around the whole selection.
+#[test]
+fn align_moves_a_whole_path_as_one_object_and_other_nodes_by_themselves() {
+    // Two rectangles, x 0..100, y 0..100 and x 200..250, y 50..300, and a round shape, x 300..400, y 400..500.
+    let round = json!([
+        {"x": 400, "y": 450, "type": "curve", "smooth": true}, {"x": 400, "y": 480, "type": "offcurve"}, {"x": 380, "y": 500, "type": "offcurve"},
+        {"x": 350, "y": 500, "type": "curve", "smooth": true}, {"x": 320, "y": 500, "type": "offcurve"}, {"x": 300, "y": 480, "type": "offcurve"},
+        {"x": 300, "y": 450, "type": "curve", "smooth": true}, {"x": 300, "y": 420, "type": "offcurve"}, {"x": 320, "y": 400, "type": "offcurve"},
+        {"x": 350, "y": 400, "type": "curve", "smooth": true}, {"x": 380, "y": 400, "type": "offcurve"}, {"x": 400, "y": 420, "type": "offcurve"}
+    ]);
+    let drawn = || {
+        let mut s = two_rects();
+        run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": round}));
+        s
+    };
+    let all = |shape: usize, nodes: &[usize]| nodes.iter().map(|n| json!([shape, n])).collect::<Vec<_>>();
+    let points = |lists: &[Vec<Value>]| json!({"points": lists.concat()});
+    let (first, second) = (all(0, &[0, 1, 2, 3]), all(1, &[0, 1, 2, 3]));
+    // The on-curve nodes of the round shape, which is what a window has selected of it, and those with their handles.
+    let (corners, every) = (all(2, &[0, 3, 6, 9]), all(2, &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]));
+    let mut mixed = points(&[first.clone()]);
+    mixed["shapes"] = json!([1]);
+    // What is selected, the command, and how far each node goes: a shape's nodes all alike, or those named here.
+    let cases: &[(&str, Value, &str, Moves)] = &[
+        ("two paths by their nodes", points(&[first.clone(), second.clone()]), "transform.alignLeft", &[(1, None, (-200.0, 0.0))]),
+        (
+            "two paths by their nodes",
+            points(&[first.clone(), second.clone()]),
+            "transform.alignCenterHorizontal",
+            &[(0, None, (75.0, 0.0)), (1, None, (-100.0, 0.0))],
+        ),
+        ("two paths by their nodes", points(&[first.clone(), second.clone()]), "transform.alignRight", &[(0, None, (150.0, 0.0))]),
+        ("two paths by their nodes", points(&[first.clone(), second.clone()]), "transform.alignTop", &[(0, None, (0.0, 200.0))]),
+        (
+            "two paths by their nodes",
+            points(&[first.clone(), second.clone()]),
+            "transform.alignCenterVertical",
+            &[(0, None, (0.0, 100.0)), (1, None, (0.0, -25.0))],
+        ),
+        ("two paths by their nodes", points(&[first.clone(), second.clone()]), "transform.alignBottom", &[(1, None, (0.0, -50.0))]),
+        ("a path by its nodes, one as a shape", mixed, "transform.alignLeft", &[(1, None, (-200.0, 0.0))]),
+        ("curves by their on-curve nodes", points(&[first.clone(), corners]), "transform.alignLeft", &[(2, None, (-300.0, 0.0))]),
+        ("curves with their handles", points(&[first.clone(), every]), "transform.alignBottom", &[(2, None, (0.0, -400.0))]),
+        ("a whole path and a node of another", points(&[first.clone(), all(1, &[2])]), "transform.alignRight", &[(0, None, (150.0, 0.0))]),
+        ("a whole path and a node of another", points(&[first.clone(), all(1, &[2])]), "transform.alignLeft", &[(1, Some(2), (-250.0, 0.0))]),
+        (
+            "nodes of two paths",
+            points(&[all(0, &[0, 1]), all(1, &[2])]),
+            "transform.alignRight",
+            &[(0, Some(0), (250.0, 0.0)), (0, Some(1), (150.0, 0.0))],
+        ),
+        (
+            "all nodes of a path but one",
+            points(&[all(0, &[0, 1, 2])]),
+            "transform.alignLeft",
+            &[(0, Some(1), (-100.0, 0.0)), (0, Some(2), (-100.0, 0.0))],
+        ),
+        ("one whole path", points(&[first]), "transform.alignLeft", &[]),
+    ];
+    for (what, chosen, command, moves) in cases {
+        let mut s = drawn();
+        let mut wanted = nodes(&mut s, "A");
+        for (shape, node, (x, y)) in *moves {
+            for (_, at) in wanted[*shape].iter_mut().enumerate().filter(|(n, _)| node.is_none_or(|node| node == *n)) {
+                *at = (at.0 + x, at.1 + y);
+            }
+        }
+        let mut params = chosen.clone();
+        params["glyph"] = json!("A");
+        if moves.is_empty() {
+            let steps = undo_steps(&s);
+            assert_eq!(run(&mut s, command, params)["moved"], 0, "{what}");
+            assert_eq!(undo_steps(&s), steps, "{what}: no undo step");
+        } else {
+            one_undo_step(&mut s, command, params);
+        }
+        assert_eq!(nodes(&mut s, "A"), wanted, "{what}, {command}");
+    }
+}
+
 #[test]
 fn align_moves_components_and_anchors_by_their_outline_box() {
     let mut s = Session::with_document();
