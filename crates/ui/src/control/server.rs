@@ -319,6 +319,13 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
         for (to, _) in server.after_input.drain(..) {
             let _ = to.send(json!({"ok": false, "error": INPUT_CANCELLED}));
         }
+        // A change of an element that is under way stands first.
+        if super::unfinished(app) && !server.elements.is_empty() {
+            app.control.stage = None;
+            let (incoming, ..) = server.elements.remove(0);
+            drop(incoming.registered);
+            settle(&mut server, incoming.request, Err(INPUT_CANCELLED.into()), 0);
+        }
     }
     let all = super::may_answer(app);
     answer_elements(app, &mut server, all);

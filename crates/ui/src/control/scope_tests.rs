@@ -364,6 +364,64 @@ fn a_hidden_window_drops_the_input_the_person_waits_for() {
     assert_eq!(after.join().unwrap()["ok"], true);
 }
 
+/// What a dropped drag holds is let go in the first frame the window draws again, and that is still the request's doing.
+#[test]
+fn a_window_that_shows_again_lets_go_of_what_a_dropped_drag_holds() {
+    let folders = Folders::new("holds");
+    let mut t = TestApp::new();
+    folders.confine(&mut t);
+    let addr = listens(&mut t);
+    let down = |t: &TestApp| t.frames.ctx.input(|i| i.pointer.any_down());
+    let drag = ask(addr, json!({"method": "ui.drag", "params": {"x": 5, "y": 5, "toX": 60, "toY": 5, "steps": 50}}));
+    for _ in 0..500 {
+        t.frame();
+        if down(&t) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(down(&t));
+    gate::acted(&t.frames.ctx);
+    undrawn_until(&mut t, false, |_| drag.is_finished());
+    drag.join().unwrap();
+    undrawn_until(&mut t, false, |t| t.app.control.by == super::By::Person);
+    assert!(down(&t), "a hidden window carries no release");
+    t.frame();
+    assert!(confined(&mut t), "the release");
+    t.frames(12);
+    assert!(!down(&t));
+    assert!(!confined(&mut t), "the person acted last");
+}
+
+/// A change of an element that needs several frames ends with the rest of a request's input, in the same words.
+#[test]
+fn a_hidden_window_drops_a_change_of_an_element_that_is_under_way() {
+    let folders = Folders::new("staged");
+    let mut t = TestApp::new();
+    folders.confine(&mut t);
+    t.ok("engine.execute", json!({"command": "font.info", "params": {}}));
+    t.frames(3);
+    let list = t.ok("ui.elements", json!({"prefix": "family name"}));
+    let field = list["elements"].as_array().unwrap().iter().find(|e| e["role"] == "textInput").unwrap()["id"].clone();
+    let addr = listens(&mut t);
+    let set = ask(addr, json!({"method": "ui.set", "params": {"element": field, "value": "Late Sans"}}));
+    for _ in 0..500 {
+        t.frame();
+        if super::unfinished(&t.app) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert!(super::unfinished(&t.app));
+    gate::acted(&t.frames.ctx);
+    let since = std::time::Instant::now();
+    undrawn_until(&mut t, false, |_| set.is_finished());
+    let reply = set.join().unwrap();
+    assert!(reply["error"].as_str().is_some_and(|error| error.contains("input cancelled")), "{reply}");
+    assert!(since.elapsed() < std::time::Duration::from_secs(5), "not after the time a hidden window has");
+    assert!(!super::unfinished(&t.app));
+}
+
 /// The person chooses the place in a file window, whoever opened it.
 #[test]
 fn the_answer_of_a_file_window_is_the_persons() {

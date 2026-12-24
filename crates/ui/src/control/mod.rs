@@ -178,6 +178,8 @@ pub struct Control {
     stage: Option<elements::Stage>,
     /// Where the window input requests queued stands.
     input: Input,
+    /// Window input was dropped while a button or a key of it may be held: it is let go once the window draws again.
+    holds: bool,
     /// The window input of a request that has not settled presses keys.
     keys: bool,
     /// What the person chose in the Mac's menu bar since the last frame.
@@ -309,7 +311,9 @@ fn with_id(reply: Value, id: &Value) -> Value {
 /// names, whatever the app allows the user.
 fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
     app.control.queued = 0;
-    request_acts(app, method, params);
+    if let Err(busy) = request_acts(app, method, params) {
+        return Answer::Reply(Err(busy));
+    }
     Scope::request(app.control.roots.clone()).run(|| {
         #[cfg(not(target_arch = "wasm32"))]
         if method == "ui.screenshot" {
@@ -366,7 +370,7 @@ pub(crate) fn unfinished(app: &GlyphCraftApp) -> bool {
 /// Runs a request [`answer`] put off, in the scope of a request.
 fn run(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
     app.control.queued = 0;
-    request_acts(app, method, params);
+    request_acts(app, method, params)?;
     Scope::request(app.control.roots.clone()).run(|| run_method(app, method, params))
 }
 
@@ -408,6 +412,7 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
         app.control.undrawn = app.control.undrawn.saturating_add(1);
     } else {
         app.control.drawn = Some(now);
+        let_go(app, now);
     }
     #[cfg(not(target_arch = "wasm32"))]
     server::logic(app, ctx);
@@ -438,18 +443,21 @@ fn only_reads(method: &str, params: &Value) -> bool {
     READS.contains(&method) || method == "engine.execute" && engine::command_id(method, params).is_ok_and(crate::app::only_reads)
 }
 
-/// A request for `method` begins. Unless it only reads, what happens from now on is the request's.
-fn request_acts(app: &mut GlyphCraftApp, method: &str, params: &Value) {
+/// A request for `method` begins. Unless it only reads, what happens from now on is the request's. With roots it is
+/// refused while what the person did goes on posting more, which would run as the request's.
+fn request_acts(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<(), String> {
     // What the person pressed before it is theirs. A request that reads may run what waits too: `ui.menu.list` does.
-    if !app.control.scope().is_request() {
-        run_sent(app, &Scope::PERSON);
-    }
+    let ran = app.control.scope().is_request() || run_sent(app, &Scope::PERSON);
     if only_reads(method, params) {
-        return;
+        return Ok(());
+    }
+    if !ran && app.control.roots.is_some() {
+        return Err(format!("{method}: the app is still busy with what the person did; ask again"));
     }
     let now = now(app);
     let control = &mut app.control;
     (control.by, control.request_at, control.person_waits) = (By::Request, Some(now), false);
+    Ok(())
 }
 
 /// Runs what was posted, and what that posts, in `scope`. Answers whether nothing is left.
@@ -464,7 +472,7 @@ fn run_sent(app: &mut GlyphCraftApp, scope: &Scope) -> bool {
 }
 
 /// Drops the window input of a request that a hidden window does not carry, once the person waits for its end. Answers
-/// whether there was any.
+/// whether there was any. What it holds is let go in the first frame that is drawn ([`let_go`]).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn drop_input(app: &mut GlyphCraftApp) -> bool {
     note(app);
@@ -474,12 +482,29 @@ fn drop_input(app: &mut GlyphCraftApp) -> bool {
         return false;
     }
     let Some(host) = &control.window else { return false };
-    if control.input != Input::InFlight && host.injected_idle() {
+    // A change of an element that takes several rounds has no input in flight between two of them.
+    if control.input != Input::InFlight && control.stage.is_none() && host.injected_idle() {
         return false;
     }
     host.cancel_injected();
-    (control.input, control.queued_in) = (Input::Idle, None);
+    (control.input, control.queued_in, control.holds) = (Input::Idle, None, true);
     true
+}
+
+/// The window draws again: lets go of the button and keys that dropped input holds. What the release sets off, such as the
+/// press of a button under the pointer, is the request's.
+fn let_go(app: &mut GlyphCraftApp, now: Moment) {
+    let control = &mut app.control;
+    if !std::mem::take(&mut control.holds) {
+        return;
+    }
+    let Some(host) = &control.window else { return };
+    host.end_injection();
+    if host.injected_idle() {
+        return;
+    }
+    control.person_waits |= control.by == By::Person;
+    (control.by, control.request_at, control.input) = (By::Request, Some(now), Input::InFlight);
 }
 
 /// Sees who acted since it was last asked.
