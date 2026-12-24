@@ -12,10 +12,12 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::testing::Fixture;
 use egui::{Key, Modifiers};
 use glyphcraft_engine::Session;
+use glyphcraft_engine::fontinfo::Scope;
+use glyphcraft_engine::fontinfo::rows::RowKind;
 use serde_json::json;
 
 use super::{Props, param_value, show};
-use crate::app::models::font_info::{Editor, FieldWarning, FontInfoModel, RowModel, RowSort};
+use crate::app::models::font_info::{Editor, FieldWarning, FontInfoModel, RowModel, RowOf, RowSort, rows};
 use crate::app::{APP, GlyphCraftApp, Msg};
 use crate::dialogs::os2_bits::{BitSet, Os2BitsDialog, toggle};
 use crate::shell::dock::PanelId;
@@ -158,6 +160,85 @@ fn a_refused_long_text_stays_until_it_is_put_right() {
         fixture.key(Key::Escape, Modifiers::NONE).settle();
         assert_eq!(given(), [set_param(name, json!("liga; sub b by a;"))]);
     }
+}
+
+/// A refused text is of one row of one font: it does not stand in another font or master, stays while the stored value becomes
+/// another one, and goes with its font.
+#[test]
+fn a_refused_long_text_stays_with_its_row_and_goes_with_its_font() {
+    let name = "Replace Feature";
+    let row = |doc: u64, targets: u64, text: &str| RowModel {
+        of: RowOf { doc, targets },
+        ..param(name, Editor::Code { text: text.into(), problem: None })
+    };
+    let stored = "liga; sub a by b;";
+    let (shown, closed) = (Rc::new(RefCell::new(row(1, 1, stored))), Rc::new(RefCell::new(None)));
+    let (model, gone) = (Rc::clone(&shown), Rc::clone(&closed));
+    let mut fixture = Fixture::new(move |ui| {
+        if let Some(gone) = gone.borrow_mut().take() {
+            param_value::retain_refused(ui.ctx(), |doc: u64| doc != gone);
+        }
+        let row = model.borrow().clone();
+        super::rows::one(ui, &row, &[], &[]);
+    });
+    fixture.room(ROOM).settle();
+    let field = fixture.by_label(name).expect("the field");
+    fixture.click(&field).key(Key::A, Modifiers::COMMAND).type_text("liga sub a by b").settle();
+    fixture.key(Key::Escape, Modifiers::NONE).settle();
+    let mut refused = |of: RowModel| {
+        *shown.borrow_mut() = of;
+        fixture.settle();
+        fixture.texts().iter().any(|run| run.text.contains("semicolon"))
+    };
+    assert!(refused(row(1, 1, stored)));
+    assert!(!refused(row(2, 1, stored)), "another font");
+    assert!(!refused(row(1, 2, stored)), "another master");
+    assert!(refused(row(1, 1, "liga; sub a by c;")), "the stored value is another one");
+    *closed.borrow_mut() = Some(2);
+    assert!(refused(row(1, 1, stored)), "another font closed");
+    *closed.borrow_mut() = Some(1);
+    assert!(!refused(row(1, 1, stored)), "its font closed");
+}
+
+/// The rows of a master are told from those of the others by its id, wherever it stands in the font, and those of a style by
+/// its id or, without one, by its place in a list that did not change.
+#[test]
+fn rows_know_their_master_by_its_id() {
+    let mut session = crate::places::testing::font();
+    for at in [0, 1] {
+        session.execute("font.customParameters.add", &json!({"scope": "master", "targets": at, "name": "Axis Location"})).unwrap();
+    }
+    let of = |session: &Session, scope: Scope, at: usize| RowOf::targets(session.font().unwrap(), &Target { scope, indices: vec![at] });
+    let rows = rows(session.font().unwrap(), &Target { scope: Scope::Master, indices: vec![0] }, RowKind::Param);
+    let light = of(&session, Scope::Master, 0);
+    assert_eq!(rows.iter().map(|row| row.of.targets).collect::<Vec<_>>(), [light]);
+    let bold = of(&session, Scope::Master, 1);
+    assert_ne!(light, bold);
+    let edit = |session: &mut Session, change: fn(&mut glyphcraft_model::Font)| {
+        session
+            .edit("a change", |font| {
+                change(font);
+                Ok(())
+            })
+            .unwrap();
+    };
+    edit(&mut session, |font| Arc::make_mut(&mut font.masters).reverse());
+    assert_eq!((of(&session, Scope::Master, 0), of(&session, Scope::Master, 1)), (bold, light));
+
+    let style = of(&session, Scope::Instance, 0);
+    edit(&mut session, |font| {
+        let new = glyphcraft_model::Instance { name: "Book".into(), location: vec![400.0], ..Default::default() };
+        Arc::make_mut(&mut font.instances).insert(0, new);
+    });
+    assert!(![of(&session, Scope::Instance, 0), of(&session, Scope::Instance, 1)].contains(&style), "the list is another one");
+    edit(&mut session, |font| {
+        for (at, style) in Arc::make_mut(&mut font.instances).iter_mut().enumerate() {
+            style.id = Some(format!("s{at}"));
+        }
+    });
+    let ids = [0, 1].map(|at| of(&session, Scope::Instance, at));
+    edit(&mut session, |font| Arc::make_mut(&mut font.instances).reverse());
+    assert_eq!([1, 0].map(|at| of(&session, Scope::Instance, at)), ids);
 }
 
 /// The check boxes of a multiple-choice parameter post the whole list.

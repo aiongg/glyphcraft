@@ -7,6 +7,8 @@
 //! under the row, and nothing is sent. A refused text of several lines stays there when one leaves the field, too
 //! ([`long_text`]).
 
+use std::collections::HashMap;
+
 use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Validity};
@@ -16,14 +18,13 @@ use craft::ui::pickers::Select;
 use craft::ui::runtime::env::{Env, Label, Message};
 use craft::ui::text::{NumberField, TextField};
 use craft_ext::ui::text::HighlightText as _;
-use egui::{Id, Ui};
+use egui::{Context, Id, Ui};
 use glyphcraft_engine::fontinfo::{catalog, value as fv};
 use serde_json::{Map, Value as Json, json};
 
 use super::FontInfoWords;
 use crate::app::models::font_info::{DictEntry, Editor, RowDialog, RowModel, RowSort};
 use crate::icons;
-use crate::shell::font_info::Target;
 
 /// Lines the list field shows.
 const LIST_LINES: usize = 4;
@@ -49,9 +50,8 @@ pub enum Edit {
     RemoveLanguage(String),
 }
 
-/// Draws the editor of `row`, of what [`holder`] calls `of`; `masters` are the font's masters as (id, name). Returns what
-/// the user did.
-pub fn editor(ui: &mut Ui, row: &RowModel, of: Id, masters: &[(String, String)], language_list: &[Entry<String>]) -> Option<Edit> {
+/// Draws the editor of `row`; `masters` are the font's masters as (id, name). Returns what the user did.
+pub fn editor(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], language_list: &[Entry<String>]) -> Option<Edit> {
     let words = Env::of(ui).words::<FontInfoWords>();
     let label: Label = row.label.clone().into();
     let name = row.key.as_str();
@@ -77,9 +77,7 @@ pub fn editor(ui: &mut Ui, row: &RowModel, of: Id, masters: &[(String, String)],
         }
         Editor::Lines(text) => {
             let shown = if mixed { "" } else { text };
-            long_text(ui, (row, of), shown, |ui, bind| {
-                TextField::new(label, bind).lines(LIST_LINES).escape_keeps().show(ui).events.committed().cloned()
-            })
+            long_text(ui, row, shown, |ui, bind| TextField::new(label, bind).lines(LIST_LINES).escape_keeps().show(ui).events.committed().cloned())
         }
         Editor::Choice { choices, value } => {
             let entries: Vec<Entry<String>> = choices.iter().map(|c| Entry::new(c.clone(), c.clone())).collect();
@@ -125,7 +123,7 @@ pub fn editor(ui: &mut Ui, row: &RowModel, of: Id, masters: &[(String, String)],
         }
         Editor::Code { text, problem } => {
             let shown = if mixed { "" } else { text };
-            let edit = long_text(ui, (row, of), shown, |ui, bind| {
+            let edit = long_text(ui, row, shown, |ui, bind| {
                 let field = TextField::new(label, bind).mono().lines(CODE_LINES).limit(None).escape_keeps();
                 let out = field.id_salt((name, row.occurrence, "code")).show(ui);
                 let env = Env::of(ui);
@@ -140,20 +138,42 @@ pub fn editor(ui: &mut Ui, row: &RowModel, of: Id, masters: &[(String, String)],
     }
 }
 
-/// What the rows of `target` in the font `doc` keep by: the same row of another master has a text of its own.
-pub fn holder(target: &Target, doc: u64) -> Id {
-    Id::unique(("fontInfo.holder", target.scope.name(), &target.indices, doc))
+/// The long texts the font did not take, by the document and the row each was typed in.
+#[derive(Clone, Default)]
+struct Refused(HashMap<(u64, Id), String>);
+
+fn refused<R>(ctx: &Context, act: impl FnOnce(&mut HashMap<(u64, Id), String>) -> R) -> R {
+    ctx.data_mut(|data| act(&mut data.get_temp_mut_or_default::<Refused>(Id::unique("fontInfo.refused")).0))
+}
+
+/// Where the refused text of `row` is kept. The same row of another master, or of another font, has one of its own. A row
+/// that is of no open font keeps its text by where it stands.
+fn place_of(ui: &Ui, row: &RowModel) -> (u64, Id) {
+    let name = (row.key.as_str(), row.occurrence);
+    let id = if row.of.doc == 0 { ui.scope_id().with(name) } else { Id::unique(("fontInfo.refused", row.of.targets, name)) };
+    (row.of.doc, id)
+}
+
+/// Drops the refused texts of every document but those `stays` lets through.
+pub fn retain_refused(ctx: &Context, stays: impl Fn(u64) -> bool) {
+    refused(ctx, |all| all.retain(|(doc, _), _| stays(*doc)));
+}
+
+/// `row` is taken out of the font, and the text that was refused in it too.
+pub fn drop_refused(ui: &Ui, row: &RowModel) {
+    let place = place_of(ui, row);
+    refused(ui.ctx(), |all| all.remove(&place));
 }
 
 /// A field of several lines, drawn by `field`, for the text of `row`, which is `stored`. What one types there can be long,
 /// so a text the check refuses is not dropped when one leaves the field: it stands in it, with the reason under it, until
-/// it is put right, or typed back to what is stored.
-fn long_text(ui: &mut Ui, (row, of): (&RowModel, Id), stored: &str, field: impl FnOnce(&mut Ui, Bind<'_, String>) -> Option<String>) -> Option<Edit> {
+/// it is put right, or typed back to what is stored, also when the stored value becomes another one meanwhile.
+fn long_text(ui: &mut Ui, row: &RowModel, stored: &str, field: impl FnOnce(&mut Ui, Bind<'_, String>) -> Option<String>) -> Option<Edit> {
     let check = (row.sort == RowSort::Param).then_some(row.key.as_str());
-    let kept = of.with((row.key.as_str(), row.occurrence, stored));
-    let refused: Option<String> = ui.data(|data| data.get_temp(kept));
+    let place = place_of(ui, row);
+    let kept = refused(ui.ctx(), |all| all.get(&place).cloned());
     // An error is shown as a refusal is, and what is typed is still handed over.
-    let bind = Bind::given(refused.clone().unwrap_or_else(|| stored.to_string())).check_with(check, |check, text: &String| {
+    let bind = Bind::given(kept.clone().unwrap_or_else(|| stored.to_string())).check_with(check, |check, text: &String| {
         match validity(*check, &Json::String(text.clone())) {
             Validity::Refuse(why) => Validity::Error(why),
             fine => fine,
@@ -161,16 +181,17 @@ fn long_text(ui: &mut Ui, (row, of): (&RowModel, Id), stored: &str, field: impl 
     });
     let typed = field(ui, bind);
     let why = |text: &str| check.and_then(|name| refusal(name, &Json::String(text.to_string())));
-    if let Some(why) = typed.as_deref().or(refused.as_deref()).and_then(why) {
+    let back = typed.as_deref() == Some(stored) && !row.mixed;
+    if let Some(why) = typed.as_deref().or(kept.as_deref()).filter(|_| !back).and_then(why) {
         Text::new(why).tone(craft::theme::variant::Tone::Bad).show(ui);
         if let Some(typed) = typed {
-            ui.data_mut(|data| data.insert_temp(kept, typed));
+            refused(ui.ctx(), |all| all.insert(place, typed));
         }
         return None;
     }
     let typed = typed?;
-    ui.data_mut(|data| data.remove_temp::<String>(kept));
-    (typed != stored || row.mixed).then_some(Edit::Value(Json::String(typed)))
+    refused(ui.ctx(), |all| all.remove(&place));
+    (!back).then_some(Edit::Value(Json::String(typed)))
 }
 
 /// Lines the feature code of an Add or Replace parameter shows.

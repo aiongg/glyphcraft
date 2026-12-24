@@ -716,6 +716,7 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
             let exported = if person { crate::app::export_results::after_run(app, &command, &result) } else { None };
             app.status = exported.or_else(|| crate::app::notices::notice(&command, &result)).or(left_out).unwrap_or_else(|| format!("{title}: done"));
             super::after::after_run(app, &command, &params, &result);
+            crate::app::kept_texts::after_run(app, &command);
             Ok(json!({"confirmed": true, "command": command, "params": params, "result": result}))
         }
         Err(e) => {

@@ -21,6 +21,7 @@ pub mod files;
 pub mod first_name;
 pub mod font_view;
 pub(crate) mod item_targets;
+pub mod kept_texts;
 pub mod menu_alternates;
 pub mod menu_drawn;
 pub mod menu_labels;
@@ -792,6 +793,7 @@ impl GlyphCraftApp {
                     clipboard::after_run(self, &command.id, &reply);
                     crate::shell::font_info_tabs::after_run(self, &command.id, &reply);
                 }
+                kept_texts::after_run(self, &command.id);
                 crate::dialogs::languages::after_run(self, &command.id, &reply);
                 crate::dialogs::word_lists::after_run(self, &command.id, &reply);
                 crate::shell::project::after_run(self, &command.id, &reply);

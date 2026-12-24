@@ -37,8 +37,23 @@ pub struct TtState {
     pub asks: Vec<Ask>,
     /// The programs one types and has not parsed yet.
     drafts: Drafts,
+    /// The fonts that were taken back to their file since [`run`].
+    reverted: Vec<u64>,
     /// The document revision the open dialogs last read.
     read_at: Option<(u64, u64)>,
+}
+
+impl TtState {
+    /// The font `doc` was taken back to its file: the texts typed for it go.
+    pub fn revert(&mut self, doc: u64) {
+        self.drafts.retain(|other| other != doc);
+        self.reverted.push(doc);
+    }
+
+    /// Only the fonts `open` lets through are still open.
+    pub fn retain(&self, open: impl Fn(u64) -> bool) {
+        self.drafts.retain(open);
+    }
 }
 
 /// A request to [`run`].
@@ -175,8 +190,15 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     preview_address::run(host, app);
     let revision = app.session.active().map(|d| (d.id, d.revision));
     let moved = app.tt.read_at != revision;
+    let other = app.tt.read_at.is_some_and(|(doc, _)| Some(doc) != revision.map(|(doc, _)| doc));
     app.tt.read_at = revision;
+    let reverted = std::mem::take(&mut app.tt.reverted);
     if let Some(dialog) = host.get_mut::<InstructionsDialog>() {
+        reverted.iter().for_each(|doc| dialog.reverted(*doc));
+        match revision {
+            Some((doc, _)) => dialog.go_to(doc),
+            None => dialog.closing = true,
+        }
         if moved && let Ok(font) = app.session.font() {
             dialog.program = Program::read(font, &dialog.request);
         }
@@ -185,6 +207,10 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(dialog) = host.get_mut::<DefinitionsDialog>() {
         if moved {
             dialog.list = app.session.font().ok().and_then(|font| List::at(font, dialog.kind, &dialog.place).ok());
+        }
+        if other {
+            // What was pressed in the last pass was for the font that was in front then.
+            dialog.outbox.clear();
         }
         app.sent.append(&mut dialog.outbox);
     }

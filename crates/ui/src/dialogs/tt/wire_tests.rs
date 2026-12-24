@@ -203,18 +203,25 @@ fn the_instructions_dialog_gives_what_set_assembly_gives_and_cancel_changes_noth
     assert_eq!(*font(&t), *wired);
 }
 
+/// Reads or changes the TrueType Instructions dialog that is open in `t`.
+fn held<R>(t: &TestApp, read: impl FnOnce(&mut InstructionsDialog) -> R) -> Option<R> {
+    WindowDialogs::of(&t.frames.ctx, &WindowKey::main()).with(|host| host.get_mut::<InstructionsDialog>().map(read))
+}
+
+/// The text one types in it, and whether it says why that does not parse.
+fn shown(t: &TestApp) -> Option<(Option<String>, bool)> {
+    held(t, |d| (d.draft.clone(), d.error.is_some()))
+}
+
+fn asks(t: &mut TestApp, params: Value) {
+    t.ok("engine.execute", json!({"command": "hint.tt.editInstructions", "params": params}));
+    t.frames(4);
+}
+
 /// A text that does not parse is there again, with the reason, when the dialog opens on the same program after it closed or
 /// went on to another program. Cancel drops it for good.
 #[test]
 fn a_program_that_does_not_parse_is_there_when_the_dialog_opens_again() {
-    fn held<R>(t: &TestApp, read: impl FnOnce(&mut InstructionsDialog) -> R) -> Option<R> {
-        WindowDialogs::of(&t.frames.ctx, &WindowKey::main()).with(|host| host.get_mut::<InstructionsDialog>().map(read))
-    }
-    fn asks(t: &mut TestApp, params: Value) {
-        t.ok("engine.execute", json!({"command": "hint.tt.editInstructions", "params": params}));
-        t.frames(4);
-    }
-    let shown = |t: &TestApp| held(t, |d| (d.draft.clone(), d.error.is_some()));
     let bogus = Some((Some("BOGUS[ ]".to_string()), true));
 
     let mut t = TestApp::new();
@@ -234,4 +241,47 @@ fn a_program_that_does_not_parse_is_there_when_the_dialog_opens_again() {
     t.frames(2);
     asks(&mut t, json!({"target": "prep"}));
     assert_eq!(shown(&t), Some((None, false)));
+}
+
+/// The dialog goes over to the font that comes to the front. A text stays with the font it was typed for, also when Parse was
+/// pressed just before, and goes when that font is taken back to its file.
+#[test]
+fn a_program_is_never_stored_in_another_font() {
+    let front = |t: &mut TestApp, index: usize| {
+        t.app.run_request(Msg::run("document.activate", json!({"index": index}))).expect("an open font");
+        t.frames(4);
+    };
+    let bogus = Some((Some("BOGUS[ ]".to_string()), true));
+    let mut t = TestApp::new();
+    let first = font(&t);
+    asks(&mut t, json!({"target": "prep"}));
+    held(&t, |d| d.draft = Some("BOGUS[ ]".into())).expect("the dialog is open");
+    t.frames(2);
+
+    t.app.session.add_document(Font::new("Another"), None).expect("a second font");
+    front(&mut t, 1);
+    assert_eq!(shown(&t), Some((None, false)), "nothing was typed for this font");
+    held(&t, |d| {
+        d.draft = Some("SVTCA[1]".into());
+        d.press(Press::Parse);
+    });
+    front(&mut t, 0);
+    assert!(*font(&t) == *first, "the program of the second font is not stored in the first");
+    assert_eq!(shown(&t), bogus);
+    front(&mut t, 1);
+    assert_eq!(shown(&t), Some((Some("SVTCA[1]".into()), false)));
+    held(&t, |d| d.press(Press::Parse));
+    t.frames(4);
+    let request = Request { target: json!("prep"), master: None };
+    assert_eq!(Program::read(&font(&t), &request).text.as_deref(), Some("SVTCA[1]"));
+
+    front(&mut t, 0);
+    assert_eq!(shown(&t), bogus);
+    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "probe"}}));
+    t.ok("engine.execute", json!({"command": "file.revertToSaved"}));
+    t.frames(4);
+    assert_eq!(shown(&t), Some((None, false)));
+    asks(&mut t, json!({"open": false}));
+    asks(&mut t, json!({"target": "prep"}));
+    assert_eq!(shown(&t), Some((None, false)), "it does not come back");
 }

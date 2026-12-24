@@ -204,6 +204,7 @@ fn queued(app: &GlyphCraftApp, id: &str) -> bool {
 
 /// Runs every dialog module for this pass.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+    crate::app::kept_texts::closed(app);
     for module in MODULES {
         module(host, app);
     }

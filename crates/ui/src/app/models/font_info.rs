@@ -3,7 +3,8 @@
 //! [`rows`] turns the rows of a target (the font, masters or exports) into [`RowModel`]s with the editor each value
 //! takes; the Masters and Exports tabs use it too.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use craft::ui::contract::{PlainData, Tracked};
 use glyphcraft_engine::fontinfo::rows::{Row, RowKind, builtin_row, rows_of};
@@ -55,6 +56,13 @@ impl FontInfoModel {
             }
             _ => None,
         }
+    }
+
+    /// The rows are those of the open document `doc`.
+    fn belong_to(&mut self, doc: u64) {
+        let rows = self.font.fields.iter_mut().chain(&mut self.font.params);
+        let rows = rows.chain(self.masters_tab.name.iter_mut()).chain(&mut self.masters_tab.params);
+        rows.chain(&mut self.exports.rows).chain(&mut self.exports.params).for_each(|row| row.of.doc = doc);
     }
 
     /// Marks the rows `view` selects, on the tab of the scope they were selected in, when `doc` is their document.
@@ -154,9 +162,43 @@ pub enum RowSort {
     Param,
 }
 
+/// Whose value a row is: it stays the same while the masters and styles change their places in the font, or their other
+/// values.
+#[derive(PlainData, Clone, Debug, Default, PartialEq)]
+pub struct RowOf {
+    /// The id of the document. 0: no open font.
+    pub doc: u64,
+    /// The hash of what names the masters or styles.
+    pub targets: u64,
+}
+
+impl RowOf {
+    /// `target` goes by the ids of its masters or styles. Without an id of its own a style is one place in the list of the
+    /// names, and another one once that list changes.
+    pub fn targets(font: &Font, target: &Target) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        target.scope.name().hash(&mut hasher);
+        let mut seen = HashSet::new();
+        let named = font.instances.iter().all(|style| style.id.as_deref().is_some_and(|id| seen.insert(id)));
+        for at in &target.indices {
+            match target.scope {
+                Scope::Font => {}
+                Scope::Master => font.masters.get(*at).map(|master| &master.id).hash(&mut hasher),
+                Scope::Instance if named => font.instances.get(*at).map(|style| &style.id).hash(&mut hasher),
+                Scope::Instance => at.hash(&mut hasher),
+            }
+        }
+        if target.scope == Scope::Instance && !named {
+            font.instances.iter().for_each(|style| style.name.hash(&mut hasher));
+        }
+        hasher.finish()
+    }
+}
+
 /// One row of a target: a General field or a custom parameter, with the editor of its value.
 #[derive(PlainData, Clone, Debug, Default, PartialEq)]
 pub struct RowModel {
+    pub of: RowOf,
     pub sort: RowSort,
     /// The property key or the parameter name.
     pub key: String,
@@ -330,7 +372,9 @@ pub fn project(model: &mut Tracked<FontInfoModel>, cx: &mut ProjectCx<'_>) {
         exports,
         masters_tab: super::font_masters::project(font, &cx.view.font_info.masters, map.then_some(cx.view.font_info.exports.selected.as_slice())),
     };
-    value.mark_rows(&cx.view.font_info.rows, cx.session.active().map(|d| d.id));
+    let doc = cx.session.active().map(|d| d.id);
+    value.belong_to(doc.unwrap_or_default());
+    value.mark_rows(&cx.view.font_info.rows, doc);
     super::set(model, value);
 }
 
@@ -393,8 +437,10 @@ pub fn rows(font: &Font, target: &Target, kind: RowKind) -> Vec<RowModel> {
             }
         }
     }
+    let of = RowOf { doc: 0, targets: RowOf::targets(font, target) };
     let model = |(row, occurrence, holders, mixed): (Row, usize, Vec<usize>, bool)| {
         let mut model = row_model(&row, target.scope, font);
+        model.of = of.clone();
         model.occurrence = occurrence;
         model.mixed = mixed;
         if holders.len() < indices.len() {
@@ -428,6 +474,7 @@ fn row_model(row: &Row, scope: Scope, font: &Font) -> RowModel {
                 Editor::Text(plain_text(&row.value).unwrap_or_default())
             };
             RowModel {
+                of: RowOf::default(),
                 sort: RowSort::Field,
                 key: row.key.clone(),
                 occurrence: 0,
@@ -443,6 +490,7 @@ fn row_model(row: &Row, scope: Scope, font: &Font) -> RowModel {
             }
         }
         RowKind::Param => RowModel {
+            of: RowOf::default(),
             sort: RowSort::Param,
             key: row.key.clone(),
             occurrence: 0,

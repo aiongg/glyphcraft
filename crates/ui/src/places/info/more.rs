@@ -144,8 +144,8 @@ fn all(scope: Scope) -> Vec<Add> {
     out
 }
 
-/// The rows of `target`: the fields that are always there, the added ones, the parameters.
-fn read(font: &Font, target: &Target) -> Vec<RowModel> {
+/// The rows of `target` in the font of the document `doc`: the fields that are always there, the added ones, the parameters.
+fn read(doc: u64, font: &Font, target: &Target) -> Vec<RowModel> {
     let variable = target.scope == Scope::Instance && target.indices.iter().all(|at| font.instances.get(*at).is_some_and(|i| i.kind.is_some()));
     let built_in = BUILT_IN.iter().filter(|(scope, _)| *scope == target.scope && !variable).map(|(scope, key)| {
         // A style that states no class has a field for it all the same.
@@ -157,7 +157,9 @@ fn read(font: &Font, target: &Target) -> Vec<RowModel> {
             ..RowModel::default()
         })
     });
-    built_in.chain(rows_of(font, target, RowKind::Field)).chain(rows_of(font, target, RowKind::Param)).collect()
+    let mut rows: Vec<RowModel> = built_in.chain(rows_of(font, target, RowKind::Field)).chain(rows_of(font, target, RowKind::Param)).collect();
+    rows.iter_mut().for_each(|row| row.of.doc = doc);
+    rows
 }
 
 /// What a row is called on this page: rows of one name are told apart by their number.
@@ -218,7 +220,7 @@ impl More {
         let shown = Rc::new(Rows {
             of,
             target: target.clone(),
-            rows: read(&doc.font, target),
+            rows: read(doc.id, &doc.font, target),
             lists: if of_font { font_lists::project(&doc.font) } else { FontLists::default() },
             own_profiles,
         });
@@ -475,6 +477,7 @@ impl RowsOf<'_> {
             && !matches!(&row.editor, Editor::Languages(texts) if !texts.is_empty())
             && IconButton::new(Icon::Trash, self.words.remove.as_str()).show(ui, slot).clicked()
         {
+            param_value::drop_refused(ui, row);
             action = Some(RowAction::Remove);
         }
         if short {
@@ -483,9 +486,8 @@ impl RowsOf<'_> {
             if fields.reach(ui, key, line) {
                 fields.found();
             }
-            let of = param_value::holder(self.target, cx.old_window().session.active().map_or(0, |doc| doc.id));
             let edit = inset(ui, part::M, |ui| {
-                let edit = param_value::editor(ui, row, of, self.masters, self.languages);
+                let edit = param_value::editor(ui, row, self.masters, self.languages);
                 let dialog = row.picker.filter(|_| fields::button(ui, Button::new(self.words.edit.as_str())).clicked());
                 dialog.map(Edit::Dialog).or(edit)
             });

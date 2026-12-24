@@ -10,10 +10,11 @@
 //! | Cancel | drops the text and shows the listing |
 //!
 //! A text that is not parsed yet when the dialog closes, however it closes, is there again when it opens on the same
-//! program ([`Drafts`]).
+//! program ([`Drafts`]), until its font is closed or taken back to its file.
 //!
 //! The dialog module reads the program again whenever the document moves, so the dialog follows undo and edits made
-//! elsewhere. It blocks nothing. Without a master, a glyph's program is its main master layer's, and the `fpgm` or
+//! elsewhere. When another font comes to the front the dialog goes over to the same program there, and each font has a text
+//! of its own ([`InstructionsDialog::go_to`]): Parse stores it in the font it was typed for. It blocks nothing. Without a master, a glyph's program is its main master layer's, and the `fpgm` or
 //! `prep` text Parse stores goes to every master, as `hint.tt.setAssembly` does without one.
 
 use std::sync::{Arc, Mutex};
@@ -128,6 +129,13 @@ impl Drafts {
         all.iter().find(|(id, of, _)| *id == doc && of == request).map(|(.., text)| text.clone())
     }
 
+    /// Drops the texts of every font but those `stays` lets through.
+    pub fn retain(&self, stays: impl Fn(u64) -> bool) {
+        if let Ok(mut all) = self.0.lock() {
+            all.retain(|(doc, ..)| stays(*doc));
+        }
+    }
+
     fn keep(&self, doc: u64, request: &Request, text: Option<&str>) {
         let Ok(mut all) = self.0.lock() else { return };
         let known = all.iter().position(|(id, of, _)| *id == doc && of == request);
@@ -182,9 +190,40 @@ impl InstructionsDialog {
 
     /// The dialog on `request` in the font `doc`, with the text that was left there and why it does not parse.
     pub fn with_drafts(request: Request, doc: u64, drafts: &Drafts) -> Self {
-        let draft = drafts.of(doc, &request);
-        let error = draft.as_deref().and_then(|text| assemble(text).err()).map(|e| e.to_string());
-        InstructionsDialog { draft, error, doc, drafts: drafts.clone(), ..Self::new(request) }
+        let mut dialog = InstructionsDialog { doc, drafts: drafts.clone(), ..Self::new(request) };
+        dialog.take_draft();
+        dialog
+    }
+
+    fn take_draft(&mut self) {
+        self.draft = self.drafts.of(self.doc, &self.request);
+        self.error = self.draft.as_deref().and_then(|text| assemble(text).err()).map(|e| e.to_string());
+    }
+
+    /// The font `doc` is in front now: the dialog shows the same program there, with the text that was left in it. The
+    /// text that stands in the dialog stays with the font it was typed for, also one that was parsed and is not stored yet.
+    pub fn go_to(&mut self, doc: u64) {
+        if self.doc == doc {
+            return;
+        }
+        let text = |msg: Msg| match msg {
+            Msg::Run(command) => command.params.get("assembly").and_then(Value::as_str).map(str::to_string),
+            _ => None,
+        };
+        let parsed = self.outbox.drain(..).filter_map(text).next_back();
+        match parsed {
+            Some(text) => self.drafts.keep(self.doc, &self.request, Some(&text)),
+            None => self.keep(),
+        }
+        self.doc = doc;
+        self.take_draft();
+    }
+
+    /// The font `doc` was taken back to its file: what was typed for it is gone.
+    pub fn reverted(&mut self, doc: u64) {
+        if self.doc == doc {
+            (self.draft, self.error) = (None, None);
+        }
     }
 
     /// Keeps the text as it is now for the next time. One that is the stored text is none.
