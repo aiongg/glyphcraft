@@ -202,8 +202,13 @@ impl Held {
             draw.part.as_str().replace("{name}", &cx.view.doc.show(base))
         } else if matches!(s.kind, SelectionKind::Node | SelectionKind::Handle) {
             draw.one_point.as_str().to_string()
-        } else if points.on.len() + points.off.len() > 1 {
-            count(points.on.len() + points.off.len())
+        } else if points.on.len() == 1 {
+            draw.one_point.as_str().to_string()
+        } else if !points.on.is_empty() {
+            // Handles belong to their points and are not counted with them.
+            count(points.on.len())
+        } else if points.off.len() > 1 {
+            here.words.handles.as_str().replace("{count}", &points.off.len().to_string())
         } else {
             draw.selected.as_str().to_string()
         }

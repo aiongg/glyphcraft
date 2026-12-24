@@ -342,6 +342,18 @@ fn a_width_of_zero_brings_points_to_one_line() {
     assert!(crate::places::testing::said(&mut t).to_string().contains("one line"));
 }
 
+/// An oval has four points, whatever its handles.
+#[test]
+fn handles_are_not_counted_as_points() {
+    let mut t = edit();
+    both(&mut t, "path.addOval", json!({"x": 150, "y": 100, "width": 200, "height": 300}));
+    let count = layer(&t, 0).path(1).unwrap().nodes.len();
+    assert_eq!(count, 12);
+    hold(&mut t, (0..count).map(|n| Item::Point(1, n)));
+    assert!(crate::places::testing::found(&mut t, "4 points").is_some());
+    assert!(crate::places::testing::found(&mut t, "12 points").is_none());
+}
+
 /// One point has the sections that three have, no box of the window with panels.
 #[test]
 fn one_point_shows_the_same_kind_of_panel_as_several() {
