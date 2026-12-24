@@ -26,6 +26,15 @@ pub fn first(row: usize) -> Rgba {
     FIRST.get(row % FIRST.len()).copied().unwrap_or(Rgba::BLACK)
 }
 
+/// A color that can be told from `c`, for the other end of a new gradient: halfway to white from a dark one, halfway to
+/// black from a light one, as opaque as `c`. One that does not show gets an opaque one.
+pub fn beside(c: Rgba) -> Rgba {
+    let light = 299 * u32::from(c.r) + 587 * u32::from(c.g) + 114 * u32::from(c.b);
+    let end = if light < 128_000 { 0xff } else { 0 };
+    let half = |v: u8| u8::midpoint(v, end);
+    Rgba::new(half(c.r), half(c.g), half(c.b), if c.a == 0 { 0xff } else { c.a })
+}
+
 pub fn shade(c: Rgba) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
 }
