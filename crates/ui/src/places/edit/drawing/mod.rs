@@ -15,7 +15,7 @@
 //! | [`pane`] | what Properties shows of a glyph |
 
 mod behind;
-mod build;
+pub(crate) mod build;
 mod look;
 mod numbers;
 pub mod pane;
