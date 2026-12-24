@@ -17,8 +17,11 @@ use glyphcraft_spacing::WIDTH_RANGE;
 /// The custom parameter that sets the width of new glyphs and layers.
 pub(crate) const DEFAULT_LAYER_WIDTH: &str = "Default Layer Width";
 
-/// The width of a new layer when no *Default Layer Width* parameter applies.
+/// The width of a new layer when no *Default Layer Width* parameter applies. The built-in widths are for
+/// [`BUILT_IN_UNITS`] units per em and follow those of the font ([`in_units_of`]). A file that leaves a width out is read
+/// by the rule of its own format, not this one.
 pub(crate) const BUILT_IN_LAYER_WIDTH: f64 = 600.0;
+const BUILT_IN_UNITS: f64 = 1000.0;
 
 /// The built-in width of a new layer of a CJK glyph.
 const CJK_LAYER_WIDTH: f64 = 1000.0;
@@ -61,8 +64,13 @@ pub(crate) fn new_glyph_layers(font: &Font, data: Option<&GlyphData>, name: &str
     font.masters.iter().map(|m| Layer::new(m.id.as_str(), width_for(font, script.as_deref(), name, &m.id))).collect()
 }
 
-/// The *Default Layer Width* entry for `script`, else the entry without a script, else the
-/// built-in width. Entries come from the master's parameters, then the font's; an entry that is
+/// A built-in width in the units per em of `font`, in whole units.
+fn in_units_of(font: &Font, width: f64) -> f64 {
+    (width * f64::from(font.units_per_em) / BUILT_IN_UNITS).round().clamp(*WIDTH_RANGE.start(), *WIDTH_RANGE.end())
+}
+
+/// The *Default Layer Width* entry for `script`, as it stands, else the entry without a script, else the
+/// built-in width for the font's units per em. Entries come from the master's parameters, then the font's; an entry that is
 /// not a width is ignored.
 fn width_for(font: &Font, script: Option<&str>, glyph: &str, master: &str) -> f64 {
     let master_params = font.masters.iter().find(|m| m.id == master).map(|m| &m.params);
@@ -75,9 +83,9 @@ fn width_for(font: &Font, script: Option<&str>, glyph: &str, master: &str) -> f6
     let for_script = script.and_then(|sc| entries.iter().find(|(s, _)| s.as_deref() == Some(sc)));
     match for_script.or_else(|| entries.iter().find(|(s, _)| s.is_none())) {
         Some((_, width)) => *width,
-        None if glyph.starts_with(CORNER_PREFIX) => CORNER_LAYER_WIDTH,
-        None if script.is_some_and(|s| CJK_SCRIPTS.contains(&s)) => CJK_LAYER_WIDTH,
-        None => BUILT_IN_LAYER_WIDTH,
+        None if glyph.starts_with(CORNER_PREFIX) => in_units_of(font, CORNER_LAYER_WIDTH),
+        None if script.is_some_and(|s| CJK_SCRIPTS.contains(&s)) => in_units_of(font, CJK_LAYER_WIDTH),
+        None => in_units_of(font, BUILT_IN_LAYER_WIDTH),
     }
 }
 

@@ -61,10 +61,16 @@ fn mac_shortcut(keys: &str, signs: bool) -> String {
     }
 }
 
-/// The accent around what holds the keyboard.
+/// How far the ring stands out from what it goes around: its distance, and how thick it is.
+const RING_OFF: f32 = 1.0;
+const RING: f32 = 2.0;
+
+/// The accent around what holds the keyboard. It shows whole around a control that fills the part of the window it is
+/// drawn in ([`super::part`]).
 pub fn focus_ring(ui: &Ui, response: &Response, rect: Rect, look: &Look) {
     if response.has_focus() {
-        ui.painter().rect_stroke(rect.expand(1.0), look.radius, Stroke::new(2.0, look.hold), egui::StrokeKind::Outside);
+        let painter = ui.painter().with_clip_rect(ui.clip_rect().expand(RING_OFF + RING));
+        painter.rect_stroke(rect.expand(RING_OFF), look.radius, Stroke::new(RING, look.hold), egui::StrokeKind::Outside);
     }
 }
 
@@ -133,6 +139,14 @@ pub fn nav_button(ui: &mut Ui, words: &str, id: &str, on: bool, band: bool, side
     response
 }
 
+/// The room of [`pick`] beside its words: before them, and with the arrow after them.
+const BESIDE_WORDS: f32 = gap::S + gap::XL;
+
+/// How wide [`pick`] must be to show `words` whole.
+pub fn pick_width(ui: &Ui, words: &str) -> f32 {
+    (lay(ui.painter(), words, bold(size::TEXT), Look::of(ui).text).size().x + BESIDE_WORDS).ceil()
+}
+
 /// Words with an arrow that open a list of choices. An entry can have other words while the list is closed
 /// (`Entry::closed_label`). Returns the choice picked.
 pub fn pick<T: craft::behavior::Value>(ui: &mut Ui, name: &str, now: &T, choices: &[craft::ui::contract::Entry<T>], width: f32) -> Option<T> {
@@ -149,7 +163,7 @@ pub fn pick<T: craft::behavior::Value>(ui: &mut Ui, name: &str, now: &T, choices
         ui.painter().rect_filled(rect, look.radius, look.hover);
     }
     focus_ring(ui, &response, rect, look);
-    let galley = lay_in(ui.painter(), &words, bold(size::TEXT), look.text, rect.width() - gap::S - gap::XL);
+    let galley = lay_in(ui.painter(), &words, bold(size::TEXT), look.text, rect.width() - BESIDE_WORDS);
     let at = Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + gap::S, rect.center().y), galley.size()).min;
     ui.painter().galley(at, galley, look.text);
     let arrow = Rect::from_center_size(pos2(rect.right() - gap::M - 2.0, rect.center().y), Vec2::splat(size::icon()));

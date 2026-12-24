@@ -166,6 +166,7 @@ fn private_dict(p: &PrivateDict, font: &mut Font, index: usize, warnings: &mut V
         }
     }
 
+    let label = font.masters.get(index).map(|m| font.master_label(m).to_string()).unwrap_or_default();
     let masters = Arc::make_mut(&mut font.masters);
     let Some(master) = masters.get_mut(index) else { return };
     let mut zones = Vec::new();
@@ -200,7 +201,6 @@ fn private_dict(p: &PrivateDict, font: &mut Font, index: usize, warnings: &mut V
             if same {
                 master.stem_values = widths;
             } else {
-                let label = font.masters.get(index).map(|m| font.master_label(m)).unwrap_or_default();
                 warnings.push(format!("the stem widths of master `{label}` do not match the default master's stems, so they were not kept"));
             }
         }

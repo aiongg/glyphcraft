@@ -234,6 +234,14 @@ impl RuleWords {
     }
 }
 
+/// The marks by the color each is kept as: orange, red and dark green, as `glyph.setColorLabel` numbers them.
+const COLORS: [(u8, usize); 3] = [(1, 0), (0, 1), (5, 2)];
+
+/// The color a rule about marks looks for.
+fn mark_in(rule: &Rule) -> Option<u8> {
+    if let RuleValue::Number(n) = rule.value { Some(n as u8) } else { None }
+}
+
 /// What the rows are drawn with.
 struct Page<'a> {
     words: &'a RuleWords,
@@ -397,14 +405,8 @@ impl Page<'_> {
         kit::typed(ui, rect, id, self.words.value.as_str(), text, hint, false).entered
     }
 
-    /// The comparison and the value of a rule.
+    /// The comparison and the value of a rule, beside each other where the words of both have room, else in two rows.
     fn compared(&self, ui: &mut Ui, now: &mut Rule, property: Property) {
-        let columns = columns(ui, 2);
-        let [compare, value] = columns.as_slice() else { return };
-        let ops: Vec<Choice<RuleOp>> = property.ops().iter().map(|op| Choice::new(*op, self.words.op(*op).to_string())).collect();
-        if let Some(op) = pick_in(ui, *compare, self.words.comparison.as_str(), &now.op, &ops) {
-            now.op = op;
-        }
         // A value kept by its text, with the words for each; one that is not among them stays as it is.
         let words = self.words;
         let of_text: Vec<(&str, &str)> = match property.value_kind() {
@@ -428,12 +430,26 @@ impl Page<'_> {
                 ("other", words.other.as_str()),
                 ("noCase", words.no_case.as_str()),
             ],
-            "color" => {
-                self.mark(ui, *value, now);
-                return;
-            }
             _ => Vec::new(),
         };
+        let marks = property.value_kind() == "color";
+        let picked = match &now.value {
+            _ if marks => self.mark_words(mark_in(now)),
+            RuleValue::Text(text) => of_text.iter().find(|(value, _)| value == text).map(|(_, words)| (*words).to_string()).unwrap_or_default(),
+            _ => String::new(),
+        };
+        let half = (ui.available_width() - gap::XS) / 2.0;
+        let whole = [words.op(now.op), &picked].iter().all(|words| kit::pick_width(ui, words) <= half);
+        let rooms = if whole { columns(ui, 2) } else { [columns(ui, 1), columns(ui, 1)].concat() };
+        let [compare, value] = rooms.as_slice() else { return };
+        let ops: Vec<Choice<RuleOp>> = property.ops().iter().map(|op| Choice::new(*op, words.op(*op).to_string())).collect();
+        if let Some(op) = pick_in(ui, *compare, words.comparison.as_str(), &now.op, &ops) {
+            now.op = op;
+        }
+        if marks {
+            self.mark(ui, *value, now);
+            return;
+        }
         if of_text.is_empty() {
             let shown = match &now.value {
                 RuleValue::Text(text) => text.clone(),
@@ -460,16 +476,18 @@ impl Page<'_> {
         }
     }
 
+    /// What a mark kept as `color` is called; another color of the font by its number.
+    fn mark_words(&self, color: Option<u8>) -> String {
+        let Some(color) = color else { return self.kinds.no_mark.as_str().to_string() };
+        COLORS.iter().find(|(known, _)| *known == color).map_or_else(|| color.to_string(), |(_, mark)| self.kinds.mark(*mark).to_string())
+    }
+
     /// The marks by the color each is kept as; another color of the font stays among them by its number.
     fn mark(&self, ui: &mut Ui, rect: Rect, now: &mut Rule) {
-        // Orange, red and dark green, as `glyph.setColorLabel` numbers them.
-        const COLORS: [(u8, usize); 3] = [(1, 0), (0, 1), (5, 2)];
-        let color = if let RuleValue::Number(n) = now.value { Some(n as u8) } else { None };
-        let mut choices = vec![Choice::new(None, self.kinds.no_mark.as_str().to_string())];
-        choices.extend(COLORS.iter().map(|(color, mark)| Choice::new(Some(*color), self.kinds.mark(*mark).to_string())));
-        if let Some(other) = color.filter(|c| COLORS.iter().all(|(known, _)| known != c)) {
-            choices.push(Choice::new(Some(other), other.to_string()));
-        }
+        let color = mark_in(now);
+        let other = color.filter(|c| COLORS.iter().all(|(known, _)| known != c));
+        let all = std::iter::once(None).chain(COLORS.iter().map(|(color, _)| Some(*color))).chain(other.map(Some));
+        let choices: Vec<Choice<Option<u8>>> = all.map(|color| Choice::new(color, self.mark_words(color))).collect();
         if let Some(picked) = pick_in(ui, rect, self.words.value.as_str(), &color, &choices) {
             now.value = picked.map_or(RuleValue::NotSet, |c| RuleValue::Number(f64::from(c)));
         }

@@ -2247,6 +2247,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Entries are looked up in the master's parameters before the font's, as for the other per-script parameters; the reference app with the parameter on a master would settle it.
   - Guess: A value that is not a number from 0 to 65535 is ignored; the reference app with such a value would settle it.
   - Guess: The CJK scripts are han, hangul, kana and bopomofo; a new layer of a glyph of each script in the reference app would settle it.
+  - Guess: The built-in widths follow the units per em, in whole units: a new letter is 1200 wide in a font of 2000. The handbook gives 600, 1000 and 200 without naming an em; a new glyph in a font of 2000 units in the reference app would settle it.
 - [ ] `Link Metrics With First Master` (parameter, M5, handbook): Set on a master to mirror the spacing and kerning of the…
   - Guess: Spacing and kerning commands refuse to edit a linked master and name the master it follows; no source says what the reference does with such an edit.
 - [ ] `Preview Descender` (parameter, M5, handbook): Master parameter, float, the counterpart of Preview Ascender for the lower edge
