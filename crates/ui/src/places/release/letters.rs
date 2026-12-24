@@ -20,6 +20,8 @@ craft::ui::words! {
     pub struct LettersWords {
         title: "glyphcraftReleaseLetters.title" = "Letters";
         about: template "glyphcraftReleaseLetters.about" = "The font has {n} letters and signs.";
+        /// After it, when some are left out.
+        kept_out: template "glyphcraftReleaseLetters.keptOut" = "{n} of them stay out of the files.";
         empty: "glyphcraftReleaseLetters.empty" = "Still empty";
         empty_about: "glyphcraftReleaseLetters.emptyAbout" = "These letters have no drawing. People who type them see a blank. Press one to draw it.";
         state_empty: template "glyphcraftReleaseLetters.stateEmpty" = "Still empty: {n}";
@@ -164,8 +166,15 @@ impl Letters {
         }
         parts::page(ui, words.title.as_str(), |ui| {
             let look = Look::of(ui);
-            let count = cx.view.doc.font.glyphs.iter().filter(|g| g.export).count();
-            parts::note(ui, words.about.fill(&[("n", count.to_string().as_str())]).as_str());
+            // As many as Glyphs shows: signs such as `.notdef` are no letters.
+            let order = &cx.view.doc.order;
+            let mut about = words.about.fill(&[("n", order.entries.len().to_string().as_str())]);
+            let kept_out = cx.view.doc.font.glyphs.iter().filter(|g| !g.export && order.entry(&g.name).is_some()).count();
+            if kept_out > 0 {
+                about.push(' ');
+                about.push_str(&words.kept_out.fill(&[("n", kept_out.to_string().as_str())]));
+            }
+            parts::note(ui, about.as_str());
             let (Some(languages), Some(sorted)) = (self.known.last().and_then(|l| l.as_ref().ok()), &self.sorted) else {
                 ui.add_space(gap::S);
                 match self.known.last() {

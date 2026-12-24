@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use crate::code_point_name;
 use crate::sets::{GlyphSet, SetGlyph, Sets};
 
 /// A set for the languages of a region.
@@ -47,17 +48,14 @@ pub(crate) fn add(sets: &mut Sets) {
         codes.retain(|c| !there.contains(c) && char::from_u32(*c).is_some_and(|c| !c.is_whitespace() && !c.is_control()));
         let named: HashMap<u32, &str> =
             sets.glyph_sets.iter().flat_map(|s| &s.glyphs).filter_map(|g| Some((g.code_point?, g.name.as_str()))).collect();
-        let glyph = |code: u32| SetGlyph { name: named.get(&code).map_or_else(|| uni(code), |n| (*n).to_string()), code_point: Some(code) };
+        let glyph =
+            |code: u32| SetGlyph { name: named.get(&code).map_or_else(|| code_point_name(code), |n| (*n).to_string()), code_point: Some(code) };
         glyphs.extend(codes.into_iter().map(glyph));
         let set = GlyphSet { id: region.id.to_string(), name: region.name.to_string(), script: region.script.to_string(), default: false, glyphs };
         let first = sets.glyph_sets.iter().position(|s| s.script == region.script && s.default);
         let at = first.map_or(sets.glyph_sets.len(), |at| at + 1);
         sets.glyph_sets.insert(at, set);
     }
-}
-
-fn uni(code: u32) -> String {
-    if code > 0xFFFF { format!("u{code:X}") } else { format!("uni{code:04X}") }
 }
 
 #[cfg(test)]

@@ -335,6 +335,7 @@ fn a_new_font_asks_which_languages_and_finds_every_one_by_its_own_name() {
     let mut t = started();
     t.ok("engine.execute", json!({"command": "file.new", "params": {}}));
     go(&mut t, json!({"place": "glyphs"}));
+    assert!(called(&mut t, "Missing for languages").is_empty(), "without a language nothing says what is missing");
     let choose = element(&mut t, "Choose languages");
     click(&mut t, &choose);
     element(&mut t, "English");
@@ -346,6 +347,7 @@ fn a_new_font_asks_which_languages_and_finds_every_one_by_its_own_name() {
     click(&mut t, &follow);
     // The left pane has a language now, so its last row offers the others.
     element(&mut t, "All languages");
+    element(&mut t, "Missing for languages");
 }
 
 /// The names of the filters in the settings that are not built in.
@@ -442,6 +444,57 @@ fn letters_are_known_by_their_character_and_built_from_the_fonts_own_parts() {
     }
     assert!(font.glyph("a").is_none() && font.glyph("uni0061").is_some());
     assert!(letters(&t)["aacute"], "built from uni0061 and uni0301");
+}
+
+/// A font may keep its joined forms under any names: its rules say what they are.
+#[test]
+fn a_form_is_there_when_the_rules_of_the_font_give_it_whatever_its_name() {
+    let lacks = |forms: bool| {
+        let mut t = glyphs();
+        let mut s = font_of(&characters("arabic/ar"), &[]);
+        if forms {
+            for (name, tag) in [("Q1", "init"), ("Q2", "medi"), ("Q3", "fina")] {
+                s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
+                s.execute("font.features.addFeature", &json!({"tag": tag, "automatic": false, "code": format!("sub uni0628 by {name};")})).unwrap();
+            }
+        }
+        t.app.session = s;
+        t.frames(3);
+        go(&mut t, json!({"place": "glyphs", "set": "arabic-kernel"}));
+        t.frames(3);
+        let (built, empty) = adds(&mut t).unwrap();
+        built + empty
+    };
+    let (all, fewer) = (lacks(false), lacks(true));
+    assert_eq!(fewer, all - 3, "beh has its three forms");
+}
+
+/// Figures and punctuation are in the sets of every script: a font with them has not begun with Cyrillic.
+#[test]
+fn a_set_of_another_script_is_not_begun_by_the_signs_it_shares() {
+    let data = std::sync::Arc::new(glyphcraft_model::glyphdata::GlyphData::new().unwrap());
+    let sets = crate::places::shared::ready_sets::Ready::default().sets(&data);
+    let set = sets.iter().find(|s| s.id == "cyrillic-core").unwrap();
+    assert!(set.shared.len() * 2 > set.letters.len(), "half of the set are signs, else this shows nothing");
+    let mut drawn: Vec<u32> = set.shared.iter().copied().chain(('A'..='Z').chain('a'..='z').map(u32::from)).collect();
+    drawn.sort_unstable();
+    drawn.dedup();
+    let mut t = glyphs();
+    t.app.session = font_of(&drawn, &[]);
+    t.frames(4);
+    assert_eq!((called(&mut t, "Latin Core").len(), called(&mut t, "Cyrillic Core").len()), (1, 0));
+}
+
+#[test]
+fn a_word_for_signs_finds_their_set_on_the_page_that_adds_letters() {
+    let mut t = glyphs();
+    press(&mut t, "Add letters…");
+    t.ok("ui.text", json!({"text": "figures"}));
+    t.frames(3);
+    press(&mut t, "Figures");
+    let add = element(&mut t, "Add 10");
+    click(&mut t, &add);
+    assert!(('0'..='9').all(|c| t.app.session.font().unwrap().glyphs.iter().any(|g| g.unicodes == [u32::from(c)])));
 }
 
 /// The dialog with a name asks before the set is made; letters the font lacks may be in it.

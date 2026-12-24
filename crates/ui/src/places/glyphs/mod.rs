@@ -5,6 +5,7 @@
 //! |---|---|
 //! | [`add`] | the page that adds letters |
 //! | [`data`] | which letters a set shows, the states, the languages, what comes out when letters are added |
+//! | [`forms`] | the joined forms a font has under names of its own |
 //! | [`fields`] | what one letter or many have in common, and the commands that change it for all of them |
 //! | [`grid`] | the middle: letters in sections, laid out once, drawn where one looks |
 //! | [`left`] | the left pane: letters by kind, states, sets, languages |
@@ -19,6 +20,7 @@
 pub mod add;
 pub mod data;
 pub mod fields;
+pub mod forms;
 pub mod grid;
 pub mod left;
 pub mod menu;
@@ -92,9 +94,11 @@ craft::ui::words! {
         unfollow: "glyphcraftGlyphs.unfollow" = "Don't follow";
         // The page that adds letters.
         add_field: "glyphcraftGlyphs.addField" = "A set, a language, or the letters";
-        add_hint: "glyphcraftGlyphs.addHint" = "Choose a language, or type letters, names or codes such as U+1E00-1EFF.";
+        add_hint: "glyphcraftGlyphs.addHint" = "Choose a set or a language, or type letters, names or codes such as U+1E00-1EFF.";
         add_count: "glyphcraftGlyphs.addCount" = "Add {count}";
         all_there: "glyphcraftGlyphs.allThere" = "The font has them all.";
+        /// The same for letters that were typed.
+        has_letters: "glyphcraftGlyphs.hasLetters" = "In the font: {letters}";
         close: "glyphcraftGlyphs.close" = "Close";
         follow: "glyphcraftGlyphs.follow" = "Follow this language";
         // The left pane.
@@ -102,7 +106,7 @@ craft::ui::words! {
         all_sets: "glyphcraftGlyphs.allSets" = "All sets…";
         new_set: "glyphcraftGlyphs.newSet" = "New set…";
         state: "glyphcraftGlyphs.state" = "State";
-        missing: "glyphcraftGlyphs.missing" = "Missing";
+        missing: "glyphcraftGlyphs.missing" = "Missing for languages";
         noted: "glyphcraftGlyphs.noted" = "With a note";
         changed: "glyphcraftGlyphs.changed" = "Last changed";
         changed_on: "glyphcraftGlyphs.changedOn" = "Changed on {day}";

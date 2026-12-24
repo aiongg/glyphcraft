@@ -18,7 +18,7 @@ use crate::places::kit::{self, Icon, icon, press, press_on, say};
 use crate::places::shared::language_list::Row;
 use crate::places::shared::letters::LetterWords;
 use crate::places::shared::order::{Kind, Order};
-use crate::places::shared::ready_sets::share;
+use crate::places::shared::ready_sets::{ReadyWords, share};
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 const ROW: f32 = 27.0;
@@ -227,7 +227,12 @@ impl Glyphs {
         let look = Look::of(ui);
         let facts = Rc::clone(&self.known.facts);
         head(ui, words.state.as_str());
-        let mut rows = vec![(Set::Missing, words.missing.as_str(), Before::Dot(Some(look.pale)), self.known.missing.len())];
+        let lacks = self.known.missing.len();
+        let mut rows = Vec::new();
+        // What is missing is missing for the languages one follows.
+        if lacks > 0 || self.shows(&Set::Missing) || !self.known.followed().is_empty() {
+            rows.push((Set::Missing, words.missing.as_str(), Before::Dot(Some(look.pale)), lacks));
+        }
         let marks = facts.marks.iter().zip(look.marks).enumerate();
         rows.extend(marks.map(|(i, (count, colour))| (Set::Mark(i), kinds.mark(i), Before::Dot(Some(colour)), *count)));
         // These come up once there is something in them.
@@ -245,7 +250,11 @@ impl Glyphs {
         let mut go = None;
         for (set, name, before, count) in rows {
             let row = Line { before, words: name, end: count.to_string(), on: self.shows(&set), part: None };
-            if line(ui, cx, ("state", name), &row).clicked() {
+            let mut response = line(ui, cx, ("state", name), &row);
+            if set == Set::Missing && response.hovered() && !self.known.followed().is_empty() {
+                response = response.on_hover_text(self.known.followed_names());
+            }
+            if response.clicked() {
                 go = Some(set);
             }
         }
@@ -320,14 +329,20 @@ impl Glyphs {
             self.open_rules(&path, ui);
         }
         let have = Rc::clone(&self.known.sets_have);
-        for one in have.iter() {
+        let ready = self.known.ready_sets();
+        let names = Env::of(ui).words::<ReadyWords>();
+        for (one, ready) in have.iter().zip(ready.iter()) {
             let set = Set::Ready(one.id.clone());
             let on = self.shows(&set);
-            if !(if query.is_some() { finds(&one.name) } else { one.usual || on }) {
+            if !query.as_ref().map_or(one.usual || on, |q| ready.finds(q)) {
                 continue;
             }
             let row = Line { before: Before::Nothing, words: &one.name, end: share(one.drawn, one.all), on, part: part(one.drawn, one.all) };
-            if line(ui, cx, ("ready", &one.id), &row).clicked() {
+            let mut response = line(ui, cx, ("ready", &one.id), &row);
+            if response.hovered() {
+                response = response.on_hover_text(ready.about(&names));
+            }
+            if response.clicked() {
                 go = Some(set);
             }
         }
