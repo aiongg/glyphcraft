@@ -23,7 +23,7 @@ use crate::places::tokens::{Look, bold, font, gap, size};
 /// The sizes a letter can have.
 pub const SIZES: std::ops::RangeInclusive<f32> = 30.0..=200.0;
 /// The margin at the sides, the height of a section's title, the room after a section.
-const SIDE: f32 = 28.0;
+pub const SIDE: f32 = 28.0;
 const HEAD: f32 = 40.0;
 const AFTER: f32 = 18.0;
 /// Below this size there is no room for words under a letter.
@@ -287,6 +287,11 @@ impl Grid {
         self.height = y + 20.0;
     }
 
+    /// How far down the last row reaches.
+    pub fn end(&self) -> f32 {
+        self.rows.last().map_or(0.0, |r| r.y + r.height)
+    }
+
     pub fn len(&self) -> usize {
         self.cells.len()
     }
@@ -544,7 +549,8 @@ fn letter(
         Item::Lacks(wish) => {
             let sign = wish.sign();
             if !sign.is_empty() {
-                say(ui, pos2(rect.center().x, rect.top() + style.size * 0.5), Align2::CENTER_CENTER, &sign, font(style.size * 0.55), look.pale);
+                let room = Rect::from_min_size(rect.min, vec2(rect.width(), style.size)).shrink(2.0);
+                cell::stand_sign(ui.painter(), view, &sign, cell::Cell { room, base, scale: scale_of(view, style.size) }, look.pale);
             }
             if cap > 6.0 && (response.hovered() || on || sign.is_empty()) { wish.name.to_string() } else { String::new() }
         }

@@ -238,7 +238,7 @@ pub(crate) fn app(setup: Option<fn(&mut Session)>, places: bool) -> TestApp {
 
 /// Every dialog of [`super::MODULES`]; `dir` holds the font collection `Two.ttc`.
 fn modules(dir: &Path) -> Vec<Row> {
-    let (ttc, ufo) = (dir.join("Two.ttc"), dir.join("Font.ufo"));
+    let (ttc, designspace) = (dir.join("Two.ttc"), dir.join("Font.designspace"));
     let mut rows = vec![
         info("FieldPicker", "fieldPicker", ""),
         info("ParameterPicker", "parameterPicker", ""),
@@ -268,7 +268,7 @@ fn modules(dir: &Path) -> Vec<Row> {
         shell("StartDialog", "window.startWindow", json!({"chooser": true})),
         shell("SettingsDialog", "app.settings", json!({})),
         shell("ShortcutsEditor", "settings.editShortcuts", json!({})),
-        row("LossDialog", move |t| send(t, Msg::run("file.saveAs", json!({"path": ufo})))),
+        row("LossDialog", move |t| send(t, Msg::run("file.saveAs", json!({"path": designspace})))),
         row("MembersDialog", move |t| send(t, Msg::run("file.open", json!({"path": ttc})))),
         row("OpenReportDialog", |t| {
             crate::app::open_report::after_run(&mut t.app, "file.open", &json!({"viewOnly": false, "warnings": ["first thing"]}));

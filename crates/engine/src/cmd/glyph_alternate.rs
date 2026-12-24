@@ -43,11 +43,11 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 /// A letter that gets another form.
-struct Letter {
+pub(super) struct Letter {
     /// The glyph whose drawing the form starts from.
-    from: String,
+    pub from: String,
     /// The glyph the feature changes.
-    base: String,
+    pub base: String,
 }
 
 fn tag(set: u8) -> String {
@@ -91,14 +91,14 @@ fn letters(p: &Params, font: &Font) -> Result<Vec<Letter>> {
 
 /// What the code of a feature does.
 #[derive(Default)]
-struct Written {
+pub(super) struct Written {
     /// The glyphs its rules change.
-    changes: HashSet<String>,
+    pub changes: HashSet<String>,
     /// A prefix holds rules of it.
-    in_prefix: bool,
+    pub in_prefix: bool,
 }
 
-fn written(s: &mut Session, tag: &str) -> Result<Written> {
+pub(super) fn written(s: &mut Session, tag: &str) -> Result<Written> {
     let mut out = Written::default();
     let mut from = 0;
     loop {
@@ -161,7 +161,7 @@ fn choose(s: &mut Session, p: &Params, asked: Option<u8>, letters: &[Letter]) ->
 }
 
 /// Has the feature `tag` change each letter into its form; whether the feature is new.
-fn write_feature(s: &mut Session, tag: &str, in_prefix: bool, letters: &[Letter], forms: &[String]) -> Result<bool> {
+pub(super) fn write_feature(s: &mut Session, tag: &str, in_prefix: bool, letters: &[Letter], forms: &[String]) -> Result<bool> {
     let entries = &s.font()?.features.features;
     let has = entries.iter().any(|e| e.name == tag);
     let generated = entries.iter().position(|e| e.name == tag && e.automatic);

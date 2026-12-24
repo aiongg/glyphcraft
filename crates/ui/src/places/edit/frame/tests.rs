@@ -376,6 +376,20 @@ fn hint_of(t: &mut TestApp, name: &str) -> Option<String> {
     hint(t, at)
 }
 
+/// The strip that grips the divider between Properties and Layers.
+fn divider_above_layers(t: &mut TestApp) -> egui::Rect {
+    let layers = rect(t, "Layers");
+    let all = t.ok("ui.elements", json!({"role": "splitter", "limit": 200}));
+    let strip = |e: &Value| {
+        let side = |i: usize| e["rect"][i].as_f64().map(|v| v as f32);
+        Some(egui::Rect::from_min_max(egui::pos2(side(0)?, side(1)?), egui::pos2(side(2)?, side(3)?)))
+    };
+    let strips = all["elements"].as_array().unwrap().iter().filter_map(strip);
+    let across = strips.filter(|strip| strip.width() > strip.height() && strip.x_range().contains(layers.center().x));
+    let away = |strip: &egui::Rect| (strip.center().y - layers.top()).abs();
+    across.min_by(|a, b| away(a).total_cmp(&away(b))).unwrap_or_else(|| panic!("no divider across the column in {all}"))
+}
+
 /// The divider takes the drag of a press on its lower edge and the header under it the click. Dropped where the divider
 /// can't follow, the header must not keep that press: no control of craft would show hover any more.
 #[test]
@@ -385,8 +399,9 @@ fn the_pointer_finds_controls_after_a_divider_was_dropped_away_from_it() {
     t.frames(4);
     assert_eq!(hint_of(&mut t, "Rotate Clockwise").as_deref(), Some("Rotate Clockwise"));
     let layers = rect(&mut t, "Layers");
-    // Right of the tab, at the top of the header.
-    let edge = egui::pos2(layers.right() + 60.0, layers.top() + 1.0);
+    // The lower half of the strip lies over the header of Layers.
+    let strip = divider_above_layers(&mut t);
+    let edge = egui::pos2(strip.center().x, strip.bottom() - 1.0);
     drag(&mut t, egui::PointerButton::Primary, edge, egui::pos2(edge.x, 890.0));
     assert!(rect(&mut t, "Layers").top() > layers.top() + 40.0, "the divider moved");
     assert_eq!(hint_of(&mut t, "Rotate Clockwise").as_deref(), Some("Rotate Clockwise"));
@@ -407,13 +422,10 @@ fn the_controls_of_transform_answer_the_pointer() {
     for name in ["Rotate Clockwise", "Slant Left", "Lock Scale Proportions", "Reference Point"] {
         assert_eq!(hint_of(&mut t, name).as_deref(), Some(name));
     }
-    // Two squares of nine points: the one of Transform stands lower.
+    // A dot of the square; "Top left" begins with the same word.
     let all = t.ok("ui.elements", json!({"limit": 2000}));
-    let tops: Vec<f64> = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Top").filter_map(|e| e["rect"][1].as_f64()).collect();
-    assert_eq!(tops.len(), 2, "{all}");
-    let lower = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Top");
-    let lower = lower.max_by(|a, b| a["rect"][1].as_f64().unwrap().total_cmp(&b["rect"][1].as_f64().unwrap())).unwrap();
-    let side = |i: usize| lower["rect"][i].as_f64().unwrap() as f32;
+    let dot = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Top").unwrap();
+    let side = |i: usize| dot["rect"][i].as_f64().unwrap() as f32;
     let dot = egui::pos2((side(0) + side(2)) / 2.0, (side(1) + side(3)) / 2.0);
     assert_eq!(hint(&mut t, dot).as_deref(), Some("Top"));
 }

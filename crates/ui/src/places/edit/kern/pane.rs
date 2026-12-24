@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::super::Canvas;
 use super::reach::with;
-use super::{Kern, KernToolWords, Target, call, fill, locked, signed, value};
+use super::{Kern, KernToolWords, Target, call, drawings_beside, fill, locked, signed, value};
 use crate::places::kern::reading::{reads, to_left};
 use crate::places::kern::values::{self, Pair};
 use crate::places::kit::{self, Chip, Icon, press, say};
@@ -290,6 +290,9 @@ impl Kern {
             ui.add_space(gap::M);
             if let Some(t) = self.target(canvas) {
                 self.head(ui, canvas, cx, &t, &words);
+                if let Some((text, name)) = drawings_beside(&t.view, &words).filter(|_| locked(&t.view).is_none()) {
+                    kit::sign(ui, Icon::Bolder, &text, &name, look.quiet);
+                }
                 if reads(&t.view, &t.pair).is_some() {
                     ui.add_space(gap::S);
                     ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), look.rule());

@@ -11,7 +11,7 @@ use craft::ui::contract::{Bind, ShowContainer as _, Trigger};
 use craft::ui::menu::Menu;
 use egui::{Response, Ui};
 
-use crate::app::{GlyphCraftApp, document_menu, menu_alternates};
+use crate::app::{GlyphCraftApp, document_menu};
 
 /// Every menu of `bar` as one, a submenu each.
 fn all_menus(bar: &MenuBar) -> Vec<Node> {
@@ -45,7 +45,7 @@ pub fn show(ui: &mut Ui, name: &str, opener: &Response, open: &mut bool, app: &G
         let nodes = if app.native_menu.is_some() {
             open_fonts(app)
         } else {
-            let label = |command: &craft::menu::CommandRef| menu_alternates::alternate_label(&command.id).map(str::to_string);
+            let label = |command: &craft::menu::CommandRef| app.catalog.alternate_label(&command.id);
             all_menus(&craft_ext::menu::held_alternate_labels(ui, &app.catalog.menu, label))
         };
         context::rows(ui, &nodes);

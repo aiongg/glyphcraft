@@ -34,9 +34,22 @@ fn holds(ui: &Ui, response: &Response) -> bool {
     response.has_focus() || focus::has(ui.ctx(), response.id)
 }
 
-/// Where the pass is kept in which a key ended the typing in a field.
-fn ended() -> Id {
-    Id::unique("places.field.ended")
+/// Where the pass of this window is kept in which a key ended the typing in a field.
+fn ended(ctx: &Context) -> Id {
+    Id::unique(("places.field.ended", ctx.viewport_id()))
+}
+
+/// Whether Escape was pressed in this pass.
+fn escape(ui: &Ui) -> bool {
+    !keys::escape_places(ui.ctx()).is_empty()
+}
+
+/// What an Escape does that found nothing to put back or to empty: the field lets go of the keyboard at the end of the
+/// pass, so that this Escape does nothing else and the next one is the window's.
+fn let_go(ui: &Ui, has_focus: bool) {
+    if has_focus {
+        focus::release_keyboard(ui.ctx());
+    }
 }
 
 /// `typed`, noted when a key that ends the typing was pressed in its field.
@@ -50,14 +63,14 @@ fn noted(ui: &Ui, ends: bool, typed: Typed) -> Typed {
 /// Notes that Enter ended the typing in this pass, for a field of craft's own that [`typed`] did not show.
 pub fn end_typing(ctx: &Context) {
     let pass = ctx.cumulative_pass_nr();
-    ctx.data_mut(|d| d.insert_temp(ended(), pass));
+    ctx.data_mut(|d| d.insert_temp(ended(ctx), pass));
 }
 
-/// Whether typing ended in this pass by Enter in a field of one line, or by Escape in an empty search field. The field
-/// keeps the keyboard by itself; the window gives it back to the paper.
+/// Whether typing ended in this pass, in the window that runs: by Enter in a field of one line, which keeps the keyboard by
+/// itself, or by an Escape that had nothing to put back. The window gives the keyboard back to the paper.
 pub fn typing_ended(ctx: &Context) -> bool {
     let pass = ctx.cumulative_pass_nr();
-    ctx.data(|d| d.get_temp::<u64>(ended())) == Some(pass)
+    ctx.data(|d| d.get_temp::<u64>(ended(ctx))) == Some(pass)
 }
 
 /// Where the pass is kept in which a menu left the keyboard on the button it hangs from.
@@ -86,10 +99,20 @@ fn room(rect: Rect) -> Rect {
     Rect::from_center_size(rect.center(), vec2(rect.width(), rect.height().max(size::control())))
 }
 
-/// A field in `rect` that shows `text` and gives what was typed once it is entered. Escape puts the text back. `take`
-/// asks the keyboard into it: pass it until [`Typed::has_focus`] says it is there.
+/// A field in `rect` that shows `text` and gives what was typed once it is entered. Escape puts the text back, and
+/// leaves the field when nothing is typed. `take` asks the keyboard into it: pass it until [`Typed::has_focus`] says it is
+/// there.
 pub fn typed(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, placeholder: &str, take: bool) -> Typed {
     show(ui, rect, id, (name, text, placeholder), take, None).0
+}
+
+/// The number of `row` to go on typing at when Tab ended the typing in `from` ([`Typed::left_by_tab`]): the next one, or the
+/// one before. After the last comes the first: the numbers of a letter are few, and nothing typed goes to a control beside
+/// them. `None` when `from` is not in the row.
+pub fn after_tab<T: Copy + PartialEq>(row: &[T], from: T, forward: bool) -> Option<T> {
+    let at = row.iter().position(|what| *what == from)?;
+    let on = if forward { 1 } else { row.len().saturating_sub(1) };
+    row.iter().cycle().nth(at + on).copied()
 }
 
 /// How far Up and Down move the number in a field: plain, with Shift, with Cmd.
@@ -218,8 +241,12 @@ fn show(
         let proposed = Proposed { text: out.events.value().cloned(), ended: committed.is_some() || out.escaped };
         let entered = committed.filter(|t| *t != text).cloned();
         let has_focus = holds(ui, &out.response);
+        let leaves = escape(ui) && !out.escaped;
+        if leaves {
+            let_go(ui, has_focus);
+        }
         let typed = Typed { entered, has_focus, left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped };
-        (noted(ui, enter, typed), proposed)
+        (noted(ui, enter || leaves, typed), proposed)
     })
 }
 
@@ -241,12 +268,15 @@ pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take
             field = field.request_focus(FocusRequest::Take);
             ui.ctx().request_repaint();
         }
-        let leaves = before.is_empty() && !keys::escape_places(ui.ctx()).is_empty();
+        let leaves = before.is_empty() && escape(ui);
         let ends = leaves || ui.input(|i| i.key_pressed(Key::Enter));
         let out = field.show(ui);
         click.end(ui, &out.response);
         let entered = (before != *text).then(|| text.clone());
         let has_focus = holds(ui, &out.response);
+        if leaves {
+            let_go(ui, has_focus);
+        }
         noted(ui, ends, Typed { entered, has_focus, left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped })
     })
 }

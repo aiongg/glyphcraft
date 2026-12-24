@@ -148,6 +148,31 @@ fn our_exceptions_to_the_unicode_decomposition() {
     assert_eq!(parts(&font, "Ohornacute"), names(&["Ohorn", "acutecomb"]));
 }
 
+/// The other letters with a hamza stand on a letter that has no dots, and keep it.
+#[test]
+fn a_yeh_with_hamza_is_built_from_the_yeh_without_dots_in_every_form() {
+    let mut all = vec!["hamzaabove-ar", "yeh-ar", "yeh-ar.init", "yeh-ar.medi", "yeh-ar.fina", "yehFarsi-ar", "yehFarsi-ar.init"];
+    let dotted = font_with(&all);
+    all.extend(["alefMaksura-ar", "alefMaksura-ar.fina", "behDotless-ar", "behDotless-ar.init", "behDotless-ar.medi", "waw-ar", "waw-ar.fina"]);
+    let own = ["uni0654", "uni064A.init", "uni0649", "uni0649.fina", "uni066E.init", "uni066E.medi"];
+    for (font, name, base, hamza) in [
+        (font_with(&all), "yehHamzaabove-ar", "alefMaksura-ar", "hamzaabove-ar"),
+        (font_with(&all), "yehHamzaabove-ar.fina", "alefMaksura-ar.fina", "hamzaabove-ar"),
+        (font_with(&all), "yehHamzaabove-ar.init", "behDotless-ar.init", "hamzaabove-ar"),
+        (font_with(&all), "yehHamzaabove-ar.medi", "behDotless-ar.medi", "hamzaabove-ar"),
+        (font_with(&all), "wawHamzaabove-ar.fina", "waw-ar.fina", "hamzaabove-ar"),
+        (font_with(&own), "yehHamzaabove-ar", "uni0649", "uni0654"),
+        (font_with(&own), "yehHamzaabove-ar.init", "uni066E.init", "uni0654"),
+        // The Farsi yeh that ends a word has no dots either.
+        (dotted.clone(), "yehHamzaabove-ar", "yehFarsi-ar", "hamzaabove-ar"),
+    ] {
+        assert_eq!(parts(&font, name), names(&[base, hamza]), "{name}");
+    }
+    // Rather nothing than a letter with dots it does not have.
+    let name = "yehHamzaabove-ar.init";
+    assert_eq!(components_for(&dotted, &data(), name), Err(missing(name, &["behDotless-ar.init"])));
+}
+
 #[test]
 fn two_marks_become_their_mark_ligature_when_the_font_has_it() {
     let mut font = font_with(&["circumflexcomb", "gravecomb"]);
@@ -314,6 +339,11 @@ fn marks_get_their_attaching_and_stacking_anchors() {
     assert_eq!(anchor_map(&font, "ogonekcomb"), expect(&[("_ogonek", 20.0, 0.0)]));
     assert_eq!(anchor_map(&font, "horncomb"), expect(&[("_topright", -10.0, 500.0)]));
     assert_eq!(anchor_map(&font, "caroncomb.alt"), expect(&[("_topright", -5.0, 790.0)]));
+    // Drawn above the capitals, and off the middle of its advance.
+    draw(&mut font, "dotaccentcomb", 600.0, Some((100.0, 760.0, 200.0, 860.0)), &[]);
+    assert_eq!(anchor_map(&font, "dotaccentcomb"), expect(&[("_top", 150.0, 700.0), ("top", 150.0, 860.0)]));
+    draw(&mut font, "dotaboverightcomb", 0.0, Some((-50.0, 550.0, 50.0, 650.0)), &[]);
+    assert_eq!(anchor_map(&font, "dotaboverightcomb"), expect(&[("_topright", -50.0, 500.0)]));
 }
 
 #[test]

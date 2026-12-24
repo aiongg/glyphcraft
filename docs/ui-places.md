@@ -105,6 +105,8 @@ the pages; a mark stands at a page with something open.
 - **A field for a number** is `kit::typed_number`, never `kit::typed`: Up and Down move the number and give it as entered.
   `Typed::stepped` says so: what closes after Enter stays open then, and where presses can be joined into one undo step,
   join them.
+- **Escape in a field** is the kit's work: it puts back what is typed, or empties a search, and one that finds nothing to put
+  back lets go of the field. The next Escape is the place's.
 - **A panel nobody built into a place** opens in a window of its own from its command (the font menu, Search, `cx.fire`)
   and closes by its cross, Escape or Close. While your place lends the same panel room, the command opens no second one.
 - **If the engine lacks something, leave the control out** and note it.
@@ -190,6 +192,10 @@ the ranking by speakers are the owner's decision; keep them.
   a second after another one goes on with it (`Glyphs::sign`): both go into the search field, which has the keyboard from
   there on. In such a name figures and `.` count as signs. Enter opens the first letter found; Escape empties the field and
   gives the keyboard back to the letters.
+- **A letter the font lacks** is added by Enter, and the line under the letters says so before (`Glyphs::says_adds`). What a
+  person may not have wanted is told with `PlaceCx::say_undo`: its button takes that step back while it is the last one.
+- **Enter and Space on the paper count as a click** for egui: ask `canvas.clicked_by(PointerButton::Primary)` for a press.
+- **A letter in a cell** stands where `cell::stand` says: on the line, or in the middle of the cell when it would leave it.
 - **A search field owns what is typed for it.** What comes after the press on it, or after the key that asks for it, waits
   until it holds the keyboard (`craft_ext`'s `keys::gate`). Use `kit::find` for every field of that kind.
 - **Search** (`Order::search`) finds the letters a text means: by sign, name, code point and Unicode name (`alef`, `ka`), and
@@ -206,7 +212,8 @@ the ranking by speakers are the owner's decision; keep them.
   engine works this out from the language data (`ready_letters::covers`).
 - **Sets for a region** (Western Europe) are made from the language data when it is read (`glyphdata/src/regions.rs`).
 - **Sets of signs** (Figures, Punctuation, Currency, Arrows and others, `glyphdata/src/signs.rs`) stand after the sets of the
-  scripts, and other words for them find them too. They never stand at the top.
+  scripts, and other words for them find them too. They never stand at the top. The capitals and the small letters A to Z are
+  sets of the same kind behind the other Latin ones.
 - **Languages** hold characters only. Joined forms and conjuncts are not counted.
 - **At the top** of a list stand the sets the scripts of the font begin with and those it has half of. No script is a special
   case.
@@ -222,6 +229,15 @@ the ranking by speakers are the owner's decision; keep them.
   `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All letters in Change, the
   effects of Proof. The lists of letters without a kerning group leave them out too.
 - **The number of letters** in Release is that of Glyphs; letters that stay out of the files are named beside it.
+- **A new letter that joins** brings the forms Unicode's joining type asks for (`engine::joined_letters`): initial, medial and
+  final, only a final one for a letter such as reh, none for hamza. It holds for typed letters, languages and lists of one's
+  own, in every joining script; a ready-made set names its forms itself. Names are of the kind most letters of that script
+  have in the font: `uni067E` beside `uni0628` (`glyphs/joins.rs`). Dotted Arabic letters are built from the font's letter
+  without dots and its dots, by a list of our own, because Unicode has no decomposition for them; what lacks a part is to be
+  drawn. The features `init`, `medi`, `fina` lead to the new forms in the same undo step (`joins` of `glyph.addGlyphs`).
+- **A letter the font's rules put together** (`ccmp` replaces it by a letter without dots and the dots) comes alone, under the
+  name and with the parts of the rule, and the page says so: forms of its own would never be reached.
+- **Ranges** are two code points or two letters or figures of one kind: `U+1E00-1EFF`, `A-Z`, `а-я`, `0-9`, `A-Za-z`.
 - **Adding** is one `glyph.addGlyphs`: `Plan` in `glyphs/data.rs` puts parts before what is built from them and counts both
   kinds for the button.
 - **`f_i` and `f_l`** typed on the page that adds letters propose `fi` and `fl` first, built from the same letters: only under

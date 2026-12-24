@@ -16,7 +16,7 @@ use super::{Kern, Target};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
-use crate::places::testing::{clashes, drag, element, enter, font, font_of, found, go, hover, key, masters, press, rect, steps};
+use crate::places::testing::{clashes, drag, element, enter, font, font_of, found, go, hover, key, masters, press, rect, said, steps, two_axes};
 use crate::testing::TestApp;
 
 /// What applies between two letters in a drawing, the one read first first.
@@ -84,6 +84,59 @@ fn a_typed_value_and_the_buttons_of_the_options_row_kern_and_0_takes_it_away() {
     assert_eq!(kern(&t, "n", "o", 0), Some(-35.0));
     key(&mut t, "0", json!({}));
     assert_eq!(kern(&t, "n", "o", 0), None);
+}
+
+/// Tab writes the value that is typed at a gap and goes on typing at the next one.
+#[test]
+fn tab_writes_a_typed_value_and_goes_to_the_next_gap() {
+    let mut t = started(font(), "n", "o");
+    let before = steps(&t);
+    key(&mut t, "=", json!({}));
+    for (text, end) in [("-30", "Tab"), ("-20", "Return")] {
+        t.frames(4);
+        t.ok("ui.text", json!({"text": text}));
+        key(&mut t, end, json!({}));
+    }
+    t.frames(4);
+    let letters = ["n", "o", "h", "H"];
+    let pairs = || letters.iter().flat_map(|a| letters.iter().map(move |b| (*a, *b)));
+    let having = |value: f64| pairs().filter(|(a, b)| kern(&t, a, b, 0) == Some(value)).collect::<Vec<_>>();
+    assert_eq!(having(-30.0), [("n", "o")]);
+    assert_eq!(having(-20.0).len(), 1, "{:?}", having(-20.0));
+    assert_eq!(steps(&t), before + 2);
+    key(&mut t, "=", json!({}));
+    t.frames(4);
+    t.ok("ui.text", json!({"text": "close"}));
+    key(&mut t, "Return", json!({}));
+    assert_eq!((said(&mut t), steps(&t)), (json!("Not a number"), before + 2));
+}
+
+/// At a width between two drawn ones a change goes to the drawings on both sides as one step. The sign names them, and so
+/// does the window at each way to change the pair.
+#[test]
+fn a_change_between_the_drawings_names_those_it_goes_to() {
+    let mut t = started(two_axes(), "n", "o");
+    key(&mut t, "ArrowLeft", json!({}));
+    assert!(!said(&mut t).to_string().contains("Changed in"), "at a drawn weight");
+    key(&mut t, "0", json!({}));
+    assert!(found(&mut t, "Weights that change").is_none());
+    go(&mut t, json!({"place": "edit", "axes": {"wdth": 88}, "weight": 0}));
+    t.frames(4);
+    assert!(found(&mut t, "Weights that change: Light, Narrow Light").is_some());
+    for (how, value) in [("arrow", Some(-20.0)), ("typed", Some(-50.0)), ("button", Some(-55.0)), ("none", None)] {
+        let before = steps(&t);
+        match how {
+            "arrow" => key(&mut t, "ArrowLeft", json!({"shift": true})),
+            "typed" => enter(&mut t, "Kerning value", "-50"),
+            "button" => press(&mut t, "Closer"),
+            _ => key(&mut t, "0", json!({})),
+        }
+        assert_eq!(said(&mut t), "Changed in Light, Narrow Light", "{how}");
+        // Long enough for a run of presses to end.
+        t.frames(60);
+        assert_eq!([0, 1, 2, 3].map(|master| kern(&t, "n", "o", master)), [value, None, value, None], "{how}");
+        assert_eq!(steps(&t), before + 1, "{how}");
+    }
 }
 
 #[test]

@@ -11,8 +11,9 @@ use egui::{Align, Align2, Key, Rect, Stroke, Ui, pos2, vec2};
 use serde_json::json;
 
 use super::known::{Known, partner};
+use super::ready::takes_general;
 use super::stand::Side;
-use super::{Marks, MarksWords, for_marks, note};
+use super::{Marks, MarksWords, fill, for_marks, note};
 use crate::places::kit::{self, Chip, press_on, say};
 use crate::places::shared::order::Kind;
 use crate::places::shared::{cell, heading};
@@ -32,6 +33,10 @@ const USERS: usize = 42;
 const STACKS: usize = 24;
 /// Capitals looked at for the places marks sit at there.
 const CAPITALS: usize = 40;
+
+/// The first accent of a font, and what the answer to adding it is called.
+const ACUTE: &str = "acutecomb";
+pub(super) const FIRST: &str = "first mark";
 
 /// A form of a mark: a column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -231,17 +236,76 @@ impl Table {
     }
 }
 
-/// The font has no marks: the way to where one adds some.
-pub(super) fn no_marks(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords) {
-    let look = Look::of(ui);
-    let at = ui.max_rect().center() - vec2(0.0, 24.0);
-    say(ui, at, Align2::CENTER_CENTER, words.no_font_marks.as_str(), bold(size::TITLE), look.quiet);
-    let button = Rect::from_center_size(at + vec2(0.0, 40.0), vec2(150.0, 32.0));
-    kit::part(ui, button, "no marks", egui::Layout::top_down(Align::Center), |ui| {
-        if kit::button(ui, words.add_letters.as_str(), true, true).clicked() {
-            cx.go(crate::places::glyphs::DEF.id, json!(null));
+/// How a font without a mark that sits on a letter gets one.
+enum Start {
+    /// It has no marks, and letters that take accents.
+    First,
+    /// Its marks are not drawn yet: this one.
+    Draw(Arc<str>),
+    /// There are drawn marks, and none of them has a place.
+    Places,
+    /// It has no marks, and which one comes first is not known for its script.
+    Glyphs,
+}
+
+impl Start {
+    /// `None` when the font has marks that sit somewhere.
+    fn of(known: &Known) -> Option<Start> {
+        let drawn = |name: &str| known.font.glyph(name).is_some_and(|g| g.layers.iter().any(|l| !l.shapes.is_empty()));
+        let mut marks = known.marks.iter().filter(|m| known.stands_on(m)).peekable();
+        if marks.peek().is_none() {
+            let mut scripts = known.order.entries.iter().filter(|e| known.letter(e)).filter_map(|e| known.script(&e.name)).peekable();
+            let accents = scripts.peek().is_none() || scripts.any(|s| takes_general(&known.data, &s));
+            return Some(if accents { Start::First } else { Start::Glyphs });
         }
-    });
+        if known.sits_any() {
+            return None;
+        }
+        let first = marks.peek().map(|m| Arc::clone(m));
+        if marks.any(|m| drawn(m)) { Some(Start::Places) } else { first.map(Start::Draw) }
+    }
+}
+
+impl Marks {
+    /// The page of a font none of whose marks sits on a letter: what an accent is, and the button for the next step.
+    /// `false`, with nothing shown, when some do.
+    pub(super) fn no_marks(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, known: &Known, words: &MarksWords) -> bool {
+        let Some(start) = Start::of(known) else { return false };
+        let look = Look::of(ui);
+        let at = ui.max_rect().center() - vec2(0.0, 48.0);
+        let (head, button) = match &start {
+            Start::First => (words.no_font_marks.as_str(), words.draw_first.as_str().to_string()),
+            Start::Draw(mark) => (words.no_font_marks.as_str(), fill(words.draw_one.as_str(), "mark", &title(known, mark))),
+            Start::Places => (words.no_font_places.as_str(), words.usual_places.as_str().to_string()),
+            Start::Glyphs => (words.no_font_marks.as_str(), words.add_letters.as_str().to_string()),
+        };
+        say(ui, at, Align2::CENTER_CENTER, head, bold(size::TITLE), look.quiet);
+        say(ui, at + vec2(0.0, 26.0), Align2::CENTER_CENTER, words.what_accents_are.as_str(), font(size::TEXT), look.quiet);
+        let place = Rect::from_center_size(at + vec2(0.0, 64.0), vec2(260.0, 32.0));
+        let pressed = kit::part(ui, place, "no marks", egui::Layout::top_down(Align::Center), |ui| kit::button(ui, &button, true, true).clicked());
+        if !pressed {
+            return true;
+        }
+        self.finish(cx);
+        match start {
+            Start::First => cx.ask(FIRST, "glyph.addGlyphs", json!({ "text": ACUTE, "onExisting": "keep" })),
+            Start::Draw(mark) => cx.open_in_edit(Seen::letter(&mark)),
+            Start::Places => {
+                let drawn = |name: &str| known.font.glyph(name).is_some_and(|g| !g.info.locked && g.layers.iter().any(|l| !l.shapes.is_empty()));
+                let marks = known.marks.iter().filter(|m| known.stands_on(m));
+                let letters = known.order.entries.iter().filter(|e| known.letter(e) && known.places(&e.name).is_empty()).map(|e| &e.name);
+                let glyphs: Vec<&str> = marks.chain(letters).map(|n| &**n).filter(|n| drawn(n)).collect();
+                cx.run("glyph.setAnchorsForAllMasters", json!({ "glyphs": glyphs }));
+            }
+            Start::Glyphs => cx.go(crate::places::glyphs::DEF.id, json!(null)),
+        }
+        true
+    }
+
+    /// Opens the first mark of a font to be drawn, once it is there.
+    pub(super) fn first_added(&self, cx: &mut PlaceCx<'_>) {
+        cx.open_in_edit(Seen::letter(&ACUTE.into()));
+    }
 }
 
 impl Marks {
@@ -251,7 +315,7 @@ impl Marks {
         let rows = self.table.rows(&known);
         let whole = ui.max_rect();
         if rows.rows.is_empty() {
-            no_marks(ui, cx, words);
+            self.no_marks(ui, cx, &known, words);
             return;
         }
         self.table.sync(&rows, cx);

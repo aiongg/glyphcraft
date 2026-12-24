@@ -79,6 +79,16 @@ struct Lacking {
     count: usize,
 }
 
+/// The letters of a column that lack the same place.
+struct Alike {
+    grid: Rc<Grid>,
+    known: Rc<Known>,
+    joint: Joint,
+    column: usize,
+    spot: Arc<str>,
+    letters: Rc<Vec<Arc<str>>>,
+}
+
 /// A combination as a word shows it.
 pub struct Lead {
     pub line: LineText,
@@ -118,6 +128,7 @@ pub struct Sheet {
     pub looked: Looked,
     progress: Option<Progress>,
     lacking: Option<Lacking>,
+    alike: Option<Alike>,
     pub words: Words,
 }
 
@@ -145,6 +156,7 @@ impl Default for Sheet {
             looked: Looked::default(),
             progress: None,
             lacking: None,
+            alike: None,
             words: Words::default(),
         }
     }
@@ -394,6 +406,37 @@ impl Sheet {
         Some(count)
     }
 
+    /// The letters that lack the place `spot` for the held mark, in its column of the sheet: ò, ó and ô for the dot of o͘.
+    /// Looked for once per change of the font; none until the column is shaped.
+    pub(super) fn alike(&mut self, spot: &Arc<str>, known: &Rc<Known>, cx: &mut PlaceCx<'_>) -> Rc<Vec<Arc<str>>> {
+        let grid = self.grid(known, cx);
+        let Some((_, column)) = grid.exact(&self.held).filter(|(_, column)| *column > 0) else { return Rc::default() };
+        if let Some(a) = &self.alike
+            && Rc::ptr_eq(&a.grid, &grid)
+            && Rc::ptr_eq(&a.known, known)
+            && (a.joint, a.column) == (self.joint, column)
+            && a.spot == *spot
+        {
+            return Rc::clone(&a.letters);
+        }
+        let cells = (0..grid.rows.len()).map(|row| (row, column)).filter(|at| grid.wants(*at)).take(MAX_COUNTED);
+        let lines: Vec<LineText> = cells.map(|at| text(&grid.signs(at), self.joint)).collect();
+        self.shape(lines.clone(), known, cx);
+        if lines.iter().any(|line| self.shapes.waiting().contains(line)) {
+            return Rc::default();
+        }
+        let mut letters: Vec<Arc<str>> = Vec::new();
+        for shape in lines.iter().filter_map(|line| self.shapes.get(line)).filter(|shape| shape.state == State::Loose) {
+            let lack = shape.loose(known).and_then(|(letter, mark)| known.lack(&letter, &mark));
+            if let Some((glyph, _)) = lack.filter(|(glyph, at)| at == spot && !letters.contains(glyph)) {
+                letters.push(glyph);
+            }
+        }
+        let letters = Rc::new(letters);
+        self.alike = Some(Alike { grid, known: Rc::clone(known), joint: self.joint, column, spot: Arc::clone(spot), letters: Rc::clone(&letters) });
+        letters
+    }
+
     pub fn save(&self) -> Value {
         json!({ "language": self.ask.language, "script": self.ask.script.as_ref().filter(|_| self.ask.chosen), "upper": self.ask.upper, "size": self.size, "looked": self.looked.write() })
     }
@@ -563,9 +606,7 @@ impl Marks {
         let grid = self.sheet.grid(&known, cx);
         let whole = ui.max_rect();
         if grid.rows.is_empty() || grid.columns.is_empty() {
-            if known.marks.is_empty() {
-                table::no_marks(ui, cx, words);
-            } else {
+            if !self.no_marks(ui, cx, &known, words) {
                 say(ui, whole.center(), Align2::CENTER_CENTER, words.no_font_marks.as_str(), bold(size::TITLE), look.quiet);
             }
             return;

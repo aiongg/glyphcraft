@@ -186,6 +186,71 @@ fn what_cannot_be_spaced_says_why() {
     assert_eq!(kind(s.font().unwrap(), "a.alt", true, false), Kind::Aligned("uni0061".into()));
 }
 
+/// The window over the test font with `nmod`, a letter made of the n alone, in every weight.
+fn with_parts() -> TestApp {
+    let mut s = font();
+    s.execute("glyph.newGlyph", &json!({"name": "nmod"})).unwrap();
+    s.execute("glyph.addComponentAllMasters", &json!({"glyph": "nmod", "component": "n"})).unwrap();
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    t.app.session = s;
+    t.frames(2);
+    t
+}
+
+/// A letter made of parts takes every number that is typed, in the weight it is typed for, and goes on with its base; the
+/// arrows leave it alone and say whose room it has.
+#[test]
+fn a_letter_made_of_parts_takes_a_typed_number_and_goes_on_with_its_base() {
+    let mut t = with_parts();
+    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "nmod"}));
+    let bold = sides(&t, "nmod", 1);
+    assert_eq!(sides(&t, "nmod", 0), (50.0, 480.0));
+    let mut before = steps(&t);
+    for (field, text, then) in [
+        ("Left side value", "55", (55.0, 485.0)),
+        ("Right side value", "40", (55.0, 495.0)),
+        ("Width in the options row", "500", (55.0, 500.0)),
+        ("Left side in the options row", "= n + 10", (60.0, 505.0)),
+        ("Left side value", "= n", (50.0, 495.0)),
+        ("Left side value", "60", (60.0, 505.0)),
+    ] {
+        enter(&mut t, field, text);
+        assert_eq!(sides(&t, "nmod", 0), then, "{field}: {text}");
+        assert_eq!(steps(&t), before + 1, "{field}: {text}");
+        before += 1;
+    }
+    assert_eq!(sides(&t, "nmod", 1), bold);
+    let light = masters(&t.app.session)[0].clone();
+    t.ok("engine.execute", json!({"command": "spacing.increaseLeftSidebearing", "params": {"glyphs": ["n"], "layer": light, "amount": 5}}));
+    t.frames(3);
+    assert_eq!(sides(&t, "nmod", 0).0, 65.0, "10 more than the n still");
+    let before = steps(&t);
+    key(&mut t, "ArrowLeft", json!({}));
+    run_over(&mut t);
+    assert_eq!((said(&mut t), steps(&t)), (json!("Space comes from n"), before));
+}
+
+/// Between the drawings a change goes to those beside the weight, which the window says.
+#[test]
+fn a_change_between_the_drawings_names_them() {
+    let mut t = opened("o");
+    key(&mut t, "ArrowLeft", json!({}));
+    assert!(!said(&mut t).to_string().contains("Changed in"), "at a drawn weight");
+    run_over(&mut t);
+    key(&mut t, "2", json!({}));
+    for how in ["arrow", "typed"] {
+        let before = [0, 1].map(|master| sides(&t, "o", master).0);
+        if how == "arrow" {
+            key(&mut t, "ArrowLeft", json!({}));
+        } else {
+            enter(&mut t, "Left side value", "80");
+        }
+        assert_eq!(said(&mut t), "Changed in Light, Bold", "{how}");
+        run_over(&mut t);
+        assert!([0, 1].iter().all(|master| sides(&t, "o", *master).0 > before[*master]), "{how}");
+    }
+}
+
 /// a to z of one width, drawn at Light and Bold with Medium between them.
 fn mono() -> TestApp {
     let codes: Vec<u32> = (0x61..=0x7A).collect();

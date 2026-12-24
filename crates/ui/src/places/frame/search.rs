@@ -208,8 +208,12 @@ fn find(ui: &Ui, places: &mut Places, app: &GlyphCraftApp, raw: &str) -> Vec<Ans
     };
     let things = places.search.things.as_ref().map(|(_, things)| things.as_slice()).unwrap_or_default();
     if text.is_empty() {
-        let open = things.iter().filter(|thing| thing.why.is_none());
-        return open.filter(|thing| matches!(&thing.goal, Goal::Place(_, at) if at.is_null())).map(answer).collect();
+        // The places, in the order of the bar.
+        let place = |id: &str| {
+            let is = |thing: &&Thing| thing.why.is_none() && matches!(&thing.goal, Goal::Place(of, at) if *of == id && at.is_null());
+            things.iter().find(is).map(answer)
+        };
+        return crate::places::PLACES.iter().filter_map(|def| place(def.id)).collect();
     }
     // How well each answers, and how many of the typed words its own name lacks.
     let mut out: Vec<((u8, usize), Answer)> = Vec::new();

@@ -11,6 +11,7 @@ use super::{Answer, Compare, CompareWords, Way, Wish};
 use crate::places::PlaceCx;
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, lay, number, press, press_on, say};
+use crate::places::shared::cell;
 use crate::places::shared::store::{Drawn, View};
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, bold, font, gap, size};
@@ -114,6 +115,9 @@ impl Compare {
     /// per unit. `at_once` does not wait for a later pass.
     pub(super) fn draw_both(&self, painter: &Painter, look: &Look, cx: &PlaceCx<'_>, both: &Both, stand: (Rect, f32, f32), at_once: bool) {
         let (rect, base, scale) = stand;
+        // What is far over or under its line stands in the middle, both drawings alike.
+        let boxes = [&both.then, &both.now].into_iter().flatten().filter_map(|drawn| drawn.bounds);
+        let base = cell::baseline(boxes, rect, (base, scale), 0.0);
         let ink = |letter: &Drawn, middle: f32, colour| {
             cx.ink.letter(painter, letter, pos2(middle - letter.width as f32 * scale / 2.0, base), scale, colour);
         };

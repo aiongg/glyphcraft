@@ -1,6 +1,6 @@
 //! What two of the engine's switches do in the window: Edit › Keep Layer Selection in Sync carries the canvas selection
-//! to another master of a compatible glyph ([`carried`]), and Edit › Match When Editing makes the window's structural
-//! edits on every compatible layer ([`with_matching`]). In the window with places, taking a part out of a letter and
+//! to another master of a compatible glyph ([`carried`]), and Edit › Match When Editing makes the window's edits on
+//! every compatible layer ([`super::every_weight`]). In the window with places, taking a part out of a letter and
 //! putting another in its place go to every weight, as adding one does ([`parts_everywhere`]).
 
 use craft::ui::runtime::commands::CommandRef;
@@ -12,22 +12,6 @@ use serde_json::{Value, json};
 
 use crate::app::GlyphCraftApp;
 use crate::canvas::tools::Target;
-
-/// The commands that take `matchLayers`.
-pub const MATCHED: &[&str] = &["path.insertNode", "edit.delete", "path.makeNodeFirst", "path.reverseContours"];
-
-/// The parameters of a command the person ran: while Match When Editing is on, the structural edits get `matchLayers`
-/// unless they say. In the window with places a point that is added goes to every weight in any case: it changes no
-/// outline, and a weight without it would no longer blend.
-pub fn with_matching(app: &GlyphCraftApp, id: &str, mut params: Value) -> Value {
-    let every = app.places.is_some() && id == "path.insertNode";
-    if (every || (app.view.display.match_when_editing && MATCHED.contains(&id)))
-        && let Some(map) = params.as_object_mut()
-    {
-        map.entry("matchLayers").or_insert(Value::Bool(true));
-    }
-    params
-}
 
 /// `command`, which the person ran in the window with places, for every weight when it deletes parts of a letter or takes
 /// another glyph for them: a batch that does the same on each other source layer with the same part at the same place.

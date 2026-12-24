@@ -129,12 +129,22 @@ impl Draw {
             if typed.entered.is_some() && !typed.stepped {
                 self.entry = None;
             }
+            self.tabbed = typed.left_by_tab.map(|forward| (what, forward));
             return typed.entered;
         }
         if self.press_paper(ui, cx, label) {
             self.entry = Some((label.what, true));
         }
         None
+    }
+
+    /// Goes on typing at the next number of `row`, or the one before, when Tab ended the typing in one of them.
+    pub(super) fn after_tab(&mut self, ui: &Ui, row: &[Typing]) {
+        let Some((from, forward)) = self.tabbed else { return };
+        let Some(next) = kit::after_tab(row, from, forward) else { return };
+        self.tabbed = None;
+        self.entry = Some((next, true));
+        ui.ctx().request_repaint();
     }
 
     /// The sides and the width under the letter.
@@ -183,6 +193,7 @@ impl Draw {
         if let Some(text) = self.on_paper(ui, cx, &one, free) {
             enter(Side::Right, &text, edited.right, cx, &words);
         }
+        self.after_tab(ui, &[Typing::Side(true), Typing::Width, Typing::Side(false)]);
     }
 }
 
@@ -198,6 +209,10 @@ fn enter(side: Side, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: &DrawWor
         Some(Entered::Value(value)) => move_side(side, value - now, cx, words),
         Some(Entered::Follow(to, extra)) => {
             let me = (Arc::clone(&cx.focus.glyph), side);
+            if let Some(base) = cx.view.weight().and_then(|weight| links::base(&doc.font, weight, &me.0)) {
+                cx.say(words.aligned.as_str().replace("{base}", &doc.show(&base)));
+                return;
+            }
             let links = Links::read(&doc.font);
             if to == me || links.following(&me.0, side).contains(&to) {
                 cx.say(words.loops.as_str());
@@ -210,7 +225,7 @@ fn enter(side: Side, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: &DrawWor
 }
 
 /// Moves a side of the held letter by `delta` units, with the sides that follow it. A side that followed another one
-/// stands on its own from then on.
+/// stands on its own from then on. A letter made of parts keeps the difference to the room of its parts.
 fn move_side(side: Side, delta: f64, cx: &mut PlaceCx<'_>, words: &DrawWords) {
     let Some(weight) = cx.view.weight().cloned() else { return };
     if delta.abs() < 1e-6 {
@@ -220,6 +235,10 @@ fn move_side(side: Side, delta: f64, cx: &mut PlaceCx<'_>, words: &DrawWords) {
     let held = Arc::clone(&cx.focus.glyph);
     let label = words.space_of.as_str().replace("{letter}", &doc.show(&held));
     let links = Links::read(&doc.font);
+    if let Some(command) = links::shift_parts(&doc.font, &links, &weight, &held, side, delta, &label) {
+        cx.edit(command);
+        return;
+    }
     if links.of(&held, side).is_none() {
         cx.edit(links::shift(&doc.font, &links, &weight, &held, side, delta, &label));
         return;

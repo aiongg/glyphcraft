@@ -48,6 +48,7 @@ pub mod help;
 mod image_carry;
 pub mod interp_cache;
 pub mod io;
+pub mod joined_letters;
 pub(crate) mod linked;
 pub mod live_lines;
 pub mod log;
@@ -1458,6 +1459,7 @@ impl Session {
         if matches!(id, "edit.undo" | "edit.redo") {
             return Ok(upkeep);
         }
+        self.follow_first_drawings(id, before)?;
         let stamp = self.stamp();
         for doc in &mut self.docs {
             let Some(old) = before.iter().find(|d| d.id == doc.id) else { continue };
@@ -1470,6 +1472,34 @@ impl Session {
             }
         }
         Ok(upkeep)
+    }
+
+    /// Gives the parts of built letters that command `id` drew first their default anchors
+    /// (`glyphcraft_components::first_places`), as part of the command's own undo step. The letters follow in
+    /// [`Session::realign_after`].
+    fn follow_first_drawings(&mut self, id: &str, before: &[DocState]) -> Result<()> {
+        use glyphcraft_components::first_places::{drawn_now, follow_drawings};
+        let mut changed: Vec<(u64, Arc<Font>)> = Vec::new();
+        for doc in &self.docs {
+            let Some(old) = before.iter().find(|d| d.id == doc.id) else { continue };
+            let drawn = drawn_now(&old.font, &doc.font);
+            if drawn.is_empty() {
+                continue;
+            }
+            let data = self.glyph_data_of(doc)?;
+            let next = follow_drawings(&old.font, &doc.font, &data, &drawn)
+                .map_err(|e| EngineError::Disabled(id.to_string(), format!("the anchors of what was drawn cannot be placed: {e}")))?;
+            if let Some(next) = next {
+                next.check_changed(&doc.font)?;
+                changed.push((doc.id, Arc::new(next)));
+            }
+        }
+        for (id, font) in changed {
+            if let Some(doc) = self.docs.iter_mut().find(|d| d.id == id) {
+                doc.font = font;
+            }
+        }
+        Ok(())
     }
 
     /// Tells the session that the running command saved document `doc`, or took it back to a version of its file: its font

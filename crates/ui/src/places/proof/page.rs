@@ -10,9 +10,10 @@ use glyphcraft_textlayout::preview::{FALLBACK_RAISE, Source};
 use glyphcraft_textlayout::shaping::FeatureSetting;
 use serde_json::json;
 
+use super::lacking::{self, Lacking};
 use super::set::{self, Letter, Room, SetLine, Setting, sooner};
 use super::{Page, Proof, ProofWords, colors, styles, texts};
-use crate::places::kit::{number, say};
+use crate::places::kit::{lay_line, number, say};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::pan;
 use crate::places::shared::store::View;
@@ -52,6 +53,8 @@ const AFTER: f32 = 0.7;
 const FIRST: f32 = 0.95;
 const OVER: f32 = 0.85;
 const UNDER: f32 = 0.3;
+/// The height of a line of what there is to say over the page.
+const NOTICE: f32 = 32.0;
 /// The largest letters drawn in place of ones the font lacks, in points.
 const STAND_IN: f32 = 120.0;
 
@@ -369,6 +372,7 @@ impl Proof {
         let left = room.center().x - width / 2.0;
         let pointer = canvas.hover_pos();
         let mut under = None;
+        let mut lacking = Lacking::default();
         let slot = cx.slot;
         let ink = cx.ink;
         egui::ScrollArea::vertical().id_salt(("proof", self.page.id())).auto_shrink([false, false]).show_viewport(ui, |ui, seen| {
@@ -414,6 +418,15 @@ impl Proof {
                         }
                         let held = self.mark == Some(at) || under.as_ref().is_some_and(|(u, ..)| *u == at);
                         let Some(art) = self.colors.of(letter, weight) else {
+                            if let Source::Glyph(name) = &letter.source {
+                                let drawn = view.letter_at(weight, name);
+                                if let Some(why) = &drawn.lacks {
+                                    lacking.add(&view.doc, name, why, &weight.name);
+                                    let y = y - letter.y as f32 * scale;
+                                    lacking::sign(ui.painter(), (x, y), wide, piece.size, if held { look.hold } else { look.warn });
+                                    continue;
+                                }
+                            }
                             draw(ui, (view, weight), ink, letter, (x, y), scale, (if held { look.hold } else { paper.ink }, paper.note));
                             continue;
                         };
@@ -431,13 +444,19 @@ impl Proof {
                 say(ui, pos2(left, top + sheet.height - FOOT), Align2::LEFT_CENTER, &more, font(size::TEXT), paper.note);
             }
         });
-        if let Some(error) = sheet.key.settings.iter().find_map(|s| s.error.as_ref()) {
-            let line = error.lines().next().unwrap_or_default();
-            crate::places::kit::lay_line(ui, room.left_top() + vec2(16.0, 16.0), line, font(size::SMALL), look.warn, room.width() - 32.0);
+        let error = sheet.key.settings.iter().find_map(|s| s.error.as_ref()).and_then(|error| error.lines().next());
+        for (i, line) in error.map(str::to_string).into_iter().chain(lacking.says(&words)).enumerate() {
+            // The page scrolls under it, and its bar beside it.
+            let rect = Rect::from_min_size(room.left_top() + vec2(0.0, i as f32 * NOTICE), vec2(room.width() - 16.0, NOTICE));
+            ui.painter().rect_filled(rect, 0.0, paper.ground);
+            lay_line(ui, rect.left_center() + vec2(16.0, 0.0), &line, font(size::SMALL), look.warn, rect.width() - 16.0);
+            let response = ui.interact(rect, slot.with(("proof notice", i)), Sense::hover());
+            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, line.as_str()));
+            response.on_hover_text(line.as_str());
         }
         let Some((mark, setting, name)) = under else { return };
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        if canvas.clicked() {
+        if canvas.clicked_by(egui::PointerButton::Primary) {
             let features = sheet.key.features.iter().map(|(tag, on)| if *on { tag.clone() } else { format!("-{tag}") }).collect();
             let style = sheet.key.settings.get(setting).map(|setting| &setting.weight);
             let row = style.and_then(|style| styles::in_row(&cx.view.doc, style));

@@ -7,8 +7,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_components::compose;
 use glyphcraft_components::recipe::{self, Recipe};
+use glyphcraft_components::{compose, first_places};
 use glyphcraft_fontinfo::ScaleError;
 use glyphcraft_geom::{Rect, Shape as _};
 use glyphcraft_model::glyphdata::{GlyphData, items, validate};
@@ -45,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Glyphs…",
             ["Glyph"],
             Some("Cmd+Shift+G"),
-            "{text: string, onExisting?: \"ask\" | \"replace\" | \"keep\" | \"cancel\" (default keep)} adds a glyph for every item of the text, items separated by spaces, tabs or line breaks: a glyph name (a legacy or production name becomes the nice name, unless the font uses custom naming), a single character, uniXXXX or uXXXXX, or a range first:last of two such items (code points Unicode does not assign are left out; at most 65,536 code points per range), or a recipe: component=glyph, base+mark=glyph or base+base=glyph builds the glyph after `=` from the components named before it, marks aligned to their base by anchors (at most 4,096 bytes and 64 components; the components may be glyphs the same text adds). New glyphs get the code points the glyph data gives their names and their place in the default sort order; a new glyph the glyph data describes as a composite is built from its components when the font has all of them, and stays empty otherwise. Names already in the font: keep leaves them; replace makes each a fresh empty glyph in its place (a recipe's glyph is rebuilt from the recipe) and skips locked glyphs; ask and cancel change nothing when there are any. Invalid names and recipes that cannot be built are listed in `skipped`. A glyph built from components also gets bitmaps referring to its parts' in every strike that has them all, as glyph.createComposite gives them. Text at most 512 KB, 65,535 items → {added: [names], replaced: [names], existing: [names], skipped: [{item, glyph? (a locked one), reason}], composed: [names built from components], notComposed: [{glyph, reason}], warnings?: [string]}",
+            "{text: string, onExisting?: \"ask\" | \"replace\" | \"keep\" | \"cancel\" (default keep), keepNames?: bool (default false), joins?: bool (default false)} adds a glyph for every item of the text, items separated by spaces, tabs or line breaks: a glyph name (a legacy or production name becomes the nice name, unless the font uses custom naming or `keepNames` is true: then a name, uniXXXX among them, stays as typed and still gets its code point), a single character, uniXXXX or uXXXXX, or a range first:last of two such items (code points Unicode does not assign are left out; at most 65,536 code points per range), or a recipe: component=glyph, base+mark=glyph or base+base=glyph builds the glyph after `=` from the components named before it, marks aligned to their base by anchors (at most 4,096 bytes and 64 components; the components may be glyphs the same text adds). New glyphs get the code points the glyph data gives their names and their place in the default sort order; a new glyph the glyph data describes as a composite is built from its components when the font has all of them, and stays empty otherwise. Names already in the font: keep leaves them; replace makes each a fresh empty glyph in its place (a recipe's glyph is rebuilt from the recipe) and skips locked glyphs; ask and cancel change nothing when there are any. Invalid names and recipes that cannot be built are listed in `skipped`. A glyph built from components also gets bitmaps referring to its parts' in every strike that has them all, as glyph.createComposite gives them. With `joins`, the features init, medi, med2, fina, fin2 and fin3 lead to the added joined forms of the font's letters (`beh-ar.init`), in the same undo step: a feature the font lacks or generates is generated, one written by hand gets a rule where it does not change the letter yet; a feature that refuses is named in `warnings`. Text at most 512 KB, 65,535 items → {added: [names], replaced: [names], existing: [names], skipped: [{item, glyph? (a locked one), reason}], composed: [names built from components], notComposed: [{glyph, reason}], warnings?: [string]}",
             has_doc,
             add_glyphs
         ),
@@ -128,7 +128,15 @@ fn add_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     let data = s.glyph_data()?;
     let font = s.font()?;
     let custom = custom_naming(font);
-    let resolved = items::resolve(&data, &plain, custom).map_err(|e| p.bad(e.to_string()))?;
+    let keep = p.bool_or("keepNames", false)?;
+    // Only names can be kept: a character and a range name none.
+    let (named, plain): (Vec<items::Item>, Vec<items::Item>) =
+        plain.into_iter().partition(|i| keep && matches!(i, items::Item::Name(_) | items::Item::CodePointName(..)));
+    let mut resolved = items::resolve(&data, &plain, custom).map_err(|e| p.bad(e.to_string()))?;
+    let kept = items::resolve(&data, &named, true).map_err(|e| p.bad(e.to_string()))?;
+    let there: HashSet<String> = resolved.glyphs.iter().map(|w| w.name.clone()).collect();
+    resolved.glyphs.extend(kept.glyphs.into_iter().filter(|w| !there.contains(&w.name)));
+    resolved.skipped.extend(kept.skipped);
     let mut skipped: Vec<Value> = resolved.skipped.iter().map(|k| json!({"item": k.item, "reason": k.reason})).collect();
     // Each recipe target once; a name a recipe builds is not also added empty.
     let mut recipes: Vec<(String, Recipe)> = Vec::new();
@@ -223,11 +231,16 @@ fn add_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     added.extend(added_by_recipe);
     let mut replaced: Vec<String> = replace_plain.iter().map(|w| w.name.clone()).collect();
     replaced.extend(replaced_by_recipe);
-    let warnings = super::bitmap_region::reference_composites(&mut next, &composed);
-    s.edit("Add Glyphs", |f| {
-        *f = next;
-        Ok(())
+    let mut warnings = super::bitmap_region::reference_composites(&mut next, &composed);
+    let joins = p.bool_or("joins", false)?;
+    let refused = s.one_step("Add Glyphs", |s| {
+        s.edit("Add Glyphs", |f| {
+            *f = next;
+            Ok(())
+        })?;
+        Ok(if joins { super::joined_forms::lead_to(s, &added) } else { Vec::new() })
     })?;
+    warnings.extend(refused);
     let mut out = json!({
         "added": added,
         "replaced": replaced,
@@ -273,6 +286,7 @@ fn build_recipe(next: &mut Font, font: &Font, data: &GlyphData, r: &Recipe, read
         let mut slot = next.glyph_mut(&r.target).map_err(|e| e.to_string())?;
         *slot = fresh_glyph(font, data, &r.target, &original.unicodes);
     }
+    first_places::ready_parts(next, data, &r.target, &parts).map_err(|e| e.to_string())?;
     let glyph = compose::composite_glyph(next, data, &r.target, &parts).map_err(|e| e.to_string())?;
     let mut slot = next.glyph_mut(&r.target).map_err(|e| e.to_string())?;
     *slot = glyph;
@@ -288,7 +302,7 @@ fn auto_compose(font: &mut Font, data: &GlyphData, names: &[String]) -> (Vec<Str
     for name in names {
         let built = match compose::components_for(font, data, name) {
             Ok(None) => continue,
-            Ok(Some(parts)) => compose::composite_glyph(font, data, name, &parts),
+            Ok(Some(parts)) => first_places::ready_parts(font, data, name, &parts).and_then(|_| compose::composite_glyph(font, data, name, &parts)),
             Err(e) => Err(e),
         };
         let result = built.map_err(|e| e.to_string()).and_then(|g| {

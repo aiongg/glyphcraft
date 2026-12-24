@@ -176,7 +176,7 @@ impl FeaturesPlace {
         let look = Look::of(ui);
         let key = &entry.key;
         let title = match key.kind {
-            EntryKind::Feature => title_of(model, &key.name),
+            EntryKind::Feature => title_of(model, &cx.view.doc, &key.name),
             EntryKind::Prefix if key.name.trim().is_empty() => unnamed(&entry.code, words),
             _ => key.name.clone(),
         };

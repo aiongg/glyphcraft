@@ -1182,7 +1182,11 @@ pub(crate) fn undefined_glyph_in_features(ctx: &SourceCtx<'_>, _: &Params<'_>, s
         let message = format!("Line {} of the {} '{}' names the glyph '{}', {why}.", u.line, u.kind, u.entry, u.glyph);
         let glyph = if u.not_exported { u.glyph } else { String::new() };
         let place = Location { glyph, feature: Some(u.entry), ..Location::default() };
-        sink.push(Hit::new("undefined-glyph", message).place(place).data("line", u.line as f64));
+        // Numbers, as all data: which group, and the entry in it.
+        let group = ["prefix", "class", "feature"].iter().position(|kind| *kind == u.kind).unwrap_or_default();
+        let hit = Hit::new("undefined-glyph", message).place(place).data("line", u.line as f64);
+        let hit = hit.data("group", group as f64).data("entry", u.index as f64);
+        sink.push(hit.data("start", u.span.start as f64).data("end", u.span.end as f64));
     }
 }
 

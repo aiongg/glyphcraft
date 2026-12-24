@@ -20,7 +20,7 @@
 "file.openFolder" = "Opens a font source that is stored as a folder."
 "file.newProject" = "Starts a new project, which keeps a set of instances to export apart from the font they come from."
 "file.newFromGlyphSets" = "Starts a new font with empty glyphs for the character sets you choose."
-"file.importOutlines" = "Adds the outlines in SVG, EPS or PDF files to glyphs, matching each file to a glyph by its name."
+"file.importOutlines" = "Adds the outlines in SVG, EPS or PDF files to glyphs, matching each file to a glyph by its name. One file goes into the letter that is open."
 "file.importFeatures" = "Adds the classes, prefixes and features of a feature file after the ones the font has."
 "file.importMetrics" = "Copies kerning, kerning groups or spacing into this font from a kerning file or another open font."
 "file.importMetricsFile" = "Merges the kerning pairs of an AFM or PFM file into the font's kerning."

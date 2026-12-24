@@ -269,10 +269,116 @@ fn the_table_holds_each_mark_with_its_forms_and_starts_one_that_is_missing() {
 #[test]
 fn a_font_without_marks_says_so() {
     let mut t = window();
-    go(&mut t, json!({"place": "marks", "page": "marks"}));
-    element(&mut t, "Go to Glyphs");
-    go(&mut t, json!({"place": "marks", "page": "missing"}));
-    element(&mut t, "Go to Glyphs");
+    for page in ["marks", "missing", "combinations"] {
+        go(&mut t, json!({"place": "marks", "page": page}));
+        element(&mut t, "Draw an acute accent");
+    }
+    press(&mut t, "Draw an acute accent");
+    let first = &t.app.places.as_ref().unwrap().first;
+    assert_eq!((first.place, &*first.focus.glyph), ("edit", "acutecomb"));
+}
+
+/// The marks of a new font one after the other: not drawn, drawn without a place, and sitting on the letters.
+#[test]
+fn a_font_whose_marks_sit_nowhere_offers_the_next_step() {
+    let mut t = window();
+    run(&mut t, "glyph.addGlyphs", json!({"text": "acutecomb"}));
+    go(&mut t, json!({"place": "marks"}));
+    element(&mut t, "Draw: Acute accent");
+    for layer in masters(&t.app.session) {
+        run(&mut t, "path.addRectangle", json!({"glyph": "acutecomb", "layer": layer, "x": 0, "y": 560, "width": 80, "height": 80}));
+    }
+    let before = steps(&t);
+    press(&mut t, "Add usual places");
+    assert_eq!(steps(&t), before + 1);
+    assert!((0..2).all(|m| at(&t, "acutecomb", "_top", m).is_some() && at(&t, "n", "top", m).is_some()));
+    assert_eq!(found(&mut t, "Add usual places"), None);
+}
+
+/// The dot of o͘ made of the dot above asks for the place of its own kind, not for that of its part. A UFO passes on
+/// no places, so that every letter with a tone needs its own: they are found for one press and get it beside the letter.
+#[test]
+fn a_dot_above_right_goes_to_the_side_of_every_letter_at_once() {
+    use super::grid::Sign;
+    use super::sheet::Sheet;
+    use crate::places::shared::language_list::key_of;
+    use glyphcraft_model::SourceFormat;
+    let lack = |t: &TestApp, letter: &str| known(t).1.lack(&letter.into(), &"dotaboverightcomb".into()).map(|(g, s)| format!("{g} {s}"));
+    for (format, passes) in [(SourceFormat::Native, true), (SourceFormat::Designspace, false)] {
+        let mut session = crate::places::testing::font();
+        let set = |font: &mut glyphcraft_model::Font| {
+            font.source.format = format;
+            Ok(())
+        };
+        session.edit("the kind of source", set).unwrap();
+        let mut t = TestApp::with(session);
+        run(&mut t, "window.newWindow", json!({"on": true}));
+        for name in ["dotaccentcomb", "acutecomb", "gravecomb"] {
+            mark(&mut t, name, "_top", 100.0, 500.0);
+        }
+        give(&mut t, "o", "top", 250.0, 500.0);
+        give(&mut t, "n", "top", 250.0, 500.0);
+        run(&mut t, "glyph.addGlyphs", json!({"text": "dotaccentcomb=dotaboverightcomb"}));
+        run(&mut t, "glyph.setUnicodes", json!({"glyphs": ["dotaboverightcomb"], "unicodes": ["0358"]}));
+        run(&mut t, "glyph.addGlyphs", json!({"text": "\u{F3} \u{F2} \u{144}"}));
+        assert_eq!(lack(&t, "o").as_deref(), Some("dotaboverightcomb _topright"), "{passes}");
+        run(&mut t, "glyph.setAnchorsForAllMasters", json!({"glyphs": ["dotaboverightcomb"]}));
+        assert_eq!(lack(&t, "o").as_deref(), Some("o topright"));
+
+        // The right edge of o is at 460, that of n at 450; an accent on it changes nothing.
+        let (_, all) = known(&t);
+        let master = masters(&t.app.session)[0].clone();
+        let there = |letter: &str| all.proposal(&mut super::known::Rules::default(), &master, letter, "topright");
+        let (o, n) = ((460.0, 500.0), (450.0, 500.0));
+        assert_eq!(["o", "oacute", "ograve", "n", "nacute"].map(there), [o, o, o, n, n], "{passes}");
+
+        go(&mut t, json!({"place": "marks"}));
+        let mut sheet = Sheet::default();
+        let mut alike = |t: &mut TestApp| {
+            let (doc, all) = known(t);
+            let all = std::rc::Rc::new(all);
+            let mut places = t.app.places.take().unwrap();
+            let found = places.with(&mut t.app, false, |_, cx| {
+                let languages = cx.app.session.languages().unwrap();
+                sheet.ask.language = languages.iter().find(|l| l.name.starts_with("Taiwanese")).map(|l| key_of(l));
+                sheet.grid(&all, cx);
+                sheet.held = [0x6F, 0x358].map(|c| Sign::typed(&doc, c)).to_vec();
+                sheet.alike(&"topright".into(), &all, cx)
+            });
+            t.app.places = Some(places);
+            (all, found.unwrap())
+        };
+        let (all, letters) = alike(&mut t);
+        assert_eq!(letters.iter().map(|l| l.to_string()).collect::<Vec<_>>(), ["o", "ograve", "oacute"], "{passes}");
+        let command = super::edit::give(&all, &letters, "topright", "all").unwrap();
+        run(&mut t, &command.id, command.params.clone());
+        assert_eq!(["o", "ograve", "oacute"].map(|l| lack(&t, l)), [None, None, None]);
+        assert!(alike(&mut t).1.is_empty());
+    }
+}
+
+/// Tab writes the typed number and goes on to the other one; Escape puts back what stood there.
+#[test]
+fn tab_goes_from_one_number_of_a_mark_to_the_other() {
+    let mut t = started();
+    key(&mut t, "E", json!({}));
+    let before = steps(&t);
+    press(&mut t, "Height 540");
+    t.ok("ui.text", json!({"text": "570"}));
+    key(&mut t, "Tab", json!({}));
+    t.frames(4);
+    t.ok("ui.text", json!({"text": "10"}));
+    key(&mut t, "Return", json!({}));
+    t.frames(4);
+    let (_, y) = at(&t, "n", "top", 0).unwrap();
+    assert_eq!((y, steps(&t)), (530.0, before + 2));
+    assert!(found(&mut t, "Off the middle 10").is_some());
+    press(&mut t, "Off the middle 10");
+    t.ok("ui.text", json!({"text": "99"}));
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    assert_eq!((at(&t, "n", "top", 0).unwrap().1, steps(&t)), (530.0, before + 2));
+    assert!(found(&mut t, "Off the middle 10").is_some());
 }
 
 /// A letter with an outline and a place at the same spot in every drawing.

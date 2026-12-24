@@ -1,6 +1,6 @@
 //! Dialogs and panels in windows of the operating system, over the stand-in for the window system.
 
-use egui::{Key, Modifiers, Rect, Vec2, ViewportId, WindowLevel, pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Rect, Vec2, ViewportId, WindowLevel, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::onto;
@@ -99,6 +99,26 @@ fn a_panel_is_a_window_beside_the_font() {
     t.press(panel, Key::W, COMMAND);
     assert!(t.windows().is_empty(), "Close closes it");
     assert_eq!(fonts(&t), 1);
+}
+
+/// Escape leaves the search of Font Info, and the next one closes its window.
+#[test]
+fn escape_leaves_an_empty_search_and_then_closes_the_window() {
+    let mut t = NativeApp::places();
+    let info = opened(&mut t, "font.info", json!({}));
+    let pos = t.window(info, |window| {
+        let tree = window.tree.as_ref().unwrap();
+        let field = tree.keys().into_iter().find(|key| tree.name_of(*key) == Some("Search all fields")).unwrap();
+        tree.bounds_of(field).unwrap().center()
+    });
+    let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.window_frame(info, vec![Event::PointerMoved(pos), button(true)]);
+    t.window_frame(info, vec![button(false)]);
+    t.frames(2);
+    t.press(info, Key::Escape, Modifiers::NONE);
+    assert_eq!(t.windows(), vec![info], "the first one leaves the field");
+    t.press(info, Key::Escape, Modifiers::NONE);
+    assert!(t.windows().is_empty(), "the second one closes the window");
 }
 
 /// A window opens wholly on its screen: one too far out moves in, one larger than the screen gets its size.

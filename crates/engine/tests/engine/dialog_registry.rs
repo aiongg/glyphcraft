@@ -152,6 +152,7 @@ const NOT_DIALOGS: &[&str] = &[
     "after.rs",
     "axis_mappings_tests.rs",
     "closing_tests.rs",
+    "external_changes_tests.rs",
     "export_tests.rs",
     "fields.rs",
     "font_data_tests.rs",

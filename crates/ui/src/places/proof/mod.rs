@@ -8,11 +8,13 @@
 //! | [`styles`] | the styles that show below each other |
 //! | [`set`] | a text set in the font with its features, at any weight |
 //! | [`colors`] | the letters in their colors |
+//! | [`lacking`] | the sign and the words for letters without a picture at a weight |
 //! | [`effects`] | what a feature changes, shown in a few letters |
 //! | [`pane`] | the right pane: the pages, the text, the features |
 
 pub mod colors;
 pub mod effects;
+pub mod lacking;
 pub mod page;
 pub mod pane;
 pub mod set;
@@ -81,6 +83,9 @@ craft::ui::words! {
         /// On the paper of My text before anything was typed.
         empty: "glyphcraftProof.empty" = "Type or paste a text on the right";
         nothing: "glyphcraftProof.nothing" = "Nothing to show here";
+        /// Over the page: `{letters}` are the letters with their weights, `j (Light, Medium)`.
+        no_blend: "glyphcraftProof.noBlend" = "No picture where the sign stands: the drawings of {letters} do not blend";
+        no_drawing: "glyphcraftProof.noDrawing" = "No picture where the sign stands: there is no drawing of {letters}";
         cut: "glyphcraftProof.cut" = "Only the first part of the page is printed: it is longer than the Print dialog takes";
         key_click: "glyphcraftProof.keyClick" = "Click";
         /// `{place}` is Edit, or its tool Space.
@@ -91,7 +96,7 @@ craft::ui::words! {
     }
 }
 
-pub const DEF: PlaceDef = PlaceDef { id: "proof", title, key: None, group: None, shows: |_| true, make: || Box::new(Proof::default()) };
+pub const DEF: PlaceDef = PlaceDef { id: "proof", title, key: None, group: None, shows: true, make: || Box::new(Proof::default()) };
 
 fn title(ui: &Ui) -> String {
     Env::of(ui).words::<ProofWords>().title.as_str().to_string()

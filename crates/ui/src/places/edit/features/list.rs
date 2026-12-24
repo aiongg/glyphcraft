@@ -60,7 +60,7 @@ pub struct Listed {
 fn title(doc: &Doc, tag: &str, index: Option<usize>) -> String {
     let entry = index.and_then(|index| doc.font.features.features.get(index));
     let own = entry.and_then(|e| e.labels.first()).map(|label| label.value.trim()).filter(|name| !name.is_empty());
-    own.unwrap_or_else(|| effects::name(tag)).to_string()
+    own.map_or_else(|| effects::title(doc, tag), str::to_string)
 }
 
 /// The items of characters, a stroke among them.

@@ -16,3 +16,19 @@ milestone = "M5"
 summary = "In a font whose drawn letters do not make the text of a page, Proof fills the page with words of the drawn letters, and with rows of them where they make few words. A font without letters has rows of its figures and signs. Beside Proof the row of weights shows A and a, or the first capital and the first small letter that are drawn."
 ref = "docs/ui-places.md"
 status = "inferred"
+
+[[behavior]]
+id = "places.proof.noPicture"
+area = "proofing"
+milestone = "M5"
+summary = "A letter that has no picture at a weight has a sign in its place in Proof, in the lines of Features and in the small pictures of features, and an empty box in the panel Preview: one whose drawings do not blend, one made of such a letter, and one without a drawing at a drawn weight. Over the page Proof says which of the letters in view they are, by the letter or the part that is at fault, with the weights. In Features the line says it when one points at it. A press on the sign opens the letter in Edit."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.proof.featureNames"
+area = "proofing"
+milestone = "M5"
+summary = "Proof, the place Features and the panel Features of Edit call a feature by the name it was given in the font, else by its registered name. The small pictures of what a feature does have letters that are read from right to left in that order, each side of the arrow for itself; figures keep theirs."
+ref = "docs/ui-places.md"
+status = "inferred"

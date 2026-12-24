@@ -38,8 +38,8 @@ use egui::{Context, Pos2, Rect, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
-use self::found::{About, Found, Kind, KindKey, Profiles, Repair, Scope, Start, Tried};
-use self::list::{List, ListKey};
+use self::found::{About, Alone, Found, Kind, KindKey, Profiles, Repair, Scope, Start, Tried};
+use self::list::{List, ListKey, Row};
 use self::plain::PlainWords;
 use self::repairs::{Pressed, nothing_done};
 use crate::places::PlaceCx;
@@ -48,6 +48,7 @@ use crate::places::release::work::{Checked, Desk};
 use crate::places::tokens::{Look, gap};
 use crate::shell::font_audit::reveal::font_info_tab;
 use crate::shell::font_audit::run::Severity;
+use crate::shell::font_info_tabs::show_code;
 
 craft::ui::words! {
     /// The words of the panel Checks.
@@ -75,6 +76,8 @@ craft::ui::words! {
         fix_all: "glyphcraftChecks.fixAll" = "Fix all";
         /// Under a fault that can be fixed and that Fix all leaves alone.
         left_alone: "glyphcraftChecks.leftAlone" = "Not in Fix all: it can change how a text looks.";
+        /// Under one that Fix all tried and took back.
+        left_out: "glyphcraftChecks.leftOut" = "Not in Fix all: look at the result after this one.";
         nothing_fixed: "glyphcraftChecks.nothingFixed" = "Nothing could be fixed";
         /// A repair was not taken: the font is another one than at the press.
         moved: "glyphcraftChecks.moved" = "The font changed meanwhile. Press Fix again.";
@@ -202,6 +205,8 @@ pub struct Checks {
     files: Checked<At, Answer>,
     /// What Fix all does with what is known of the font and its files, or with one letter.
     tried: Checked<TryKey, Result<Tried, String>>,
+    /// What the buttons of the single kinds in the list do.
+    alone: Checked<ListKey, Result<Vec<Alone>, String>>,
     /// The font whose files somebody asked to be checked.
     asked: Option<At>,
     /// The repairs that had ended without a change when the list last looked ([`repairs::Repairs::vain`]).
@@ -276,6 +281,7 @@ impl Checks {
         self.whole.halt(|of| *of != at);
         self.files.halt(|of| *of != at);
         self.tried.halt(|(of, _, _)| *of != at);
+        self.alone.halt(|of| of.whole != Some(at));
         if !files && self.asked.is_some_and(|asked| asked != at && !self.files.fresh(&asked)) {
             self.asked = self.files.known().map(|(of, _)| *of);
         }
@@ -287,6 +293,7 @@ impl Checks {
         self.held.halt(|_| true);
         self.files.halt(|_| true);
         self.tried.halt(|_| true);
+        self.alone.halt(|_| true);
     }
 
     /// Tries Fix all once what there is to repair in the font `at` is known.
@@ -311,6 +318,44 @@ impl Checks {
         };
         let key = (at, start.scopes.contains(&Scope::Files).then_some(at), letter);
         self.tried.keep(cx, ctx, &key, "trial of the repairs", move |session: &mut Session, desk: &Desk| found::try_all(session, desk, start));
+    }
+
+    /// Tries the buttons of the single kinds in the list `key`, once Fix all was tried.
+    fn attempt_alone(&mut self, ctx: &Context, cx: &mut PlaceCx<'_>, key: &ListKey, list: &List) {
+        let at = now(cx);
+        let looked = self.whole.fresh(&at) && key.whole == Some(at) && self.asked.is_none_or(|asked| self.files.fresh(&asked));
+        let tried = self.tried.known().is_some_and(|((of, _, _), _)| *of == at);
+        if !looked || !tried || self.alone.fresh(key) || cx.changing() || cx.repairs().busy(at.0) {
+            return;
+        }
+        let rows = list.rows().chain(&list.details).filter(|row| row.fixable > 0);
+        let rows: Vec<(Arc<Kind>, Vec<usize>)> = rows.map(|row| (Arc::clone(&row.kind), row.letters.clone())).collect();
+        self.alone.keep(cx, ctx, key, "trial of each repair", move |session: &mut Session, desk: &Desk| found::try_alone(session, desk, &rows));
+    }
+
+    /// What the button of `kind` does by itself, and whether that is of the list as it is now. `None` while nobody knows. A
+    /// button that did nothing before a change of the font stays away until it is tried again.
+    fn alone(&self, kind: &Kind) -> Option<(&Alone, bool)> {
+        let (key, _) = self.list.as_ref()?;
+        let (of, alone) = self.alone.known()?;
+        let same = of.here == key.here && of.whole.map(|at| at.0) == key.whole.map(|at| at.0);
+        let of_kind = |a: &&Alone| a.kind.0 == kind.check && a.kind.1 == kind.about && a.kind.2 == kind.grade;
+        let alone = alone.as_ref().ok().filter(|_| same)?.iter().find(of_kind)?;
+        Some((alone, of == key))
+    }
+
+    /// How much of a row its button repairs: nothing where a trial showed that it repairs nothing.
+    fn fixable(&self, row: &Row) -> usize {
+        if self.alone(&row.kind).is_some_and(|(alone, _)| alone.font.is_none()) { 0 } else { row.fixable }
+    }
+
+    /// Why Fix all does not repair what the button of `row` repairs.
+    fn left_out<'w>(&self, row: &Row, words: &'w ChecksWords, cx: &PlaceCx<'_>) -> Option<&'w str> {
+        let (tried, _) = self.tried(cx).filter(|_| self.fixable(row) > 0)?;
+        if tried.left.get(&row.kind.key()) != Some(&row.count) {
+            return None;
+        }
+        Some(if row.kind.left_alone() { words.left_alone.as_str() } else { words.left_out.as_str() })
     }
 
     /// What Fix all does in what the list shows, and whether that holds for the font as it is now.
@@ -395,30 +440,21 @@ impl Checks {
         match act {
             Act::Go(kind, letter) => self.go(&kind, letter, cx),
             Act::Fix(kind, letters) => {
-                let mut params = json!({ "checks": [kind.check], "safeOnly": false });
-                if let Some(letters) = letters.filter(|_| kind.about == About::Letters) {
-                    let names: Vec<Arc<str>> = letters
-                        .iter()
-                        .filter_map(|i| kind.letters.get(*i))
-                        .filter(|letter| letter.fixable > 0 && !letter.ignored)
-                        .map(|letter| Arc::clone(&letter.name))
-                        .collect();
-                    if blending::UNMATCHED.contains(&kind.check.as_str()) {
-                        params = blending::call(&names);
-                    } else if let Some(o) = params.as_object_mut() {
-                        o.insert("glyphs".into(), json!(names.iter().map(|name| &**name).collect::<Vec<&str>>()));
-                    }
-                    for name in names {
-                        self.wait(&kind, Some(name), cx);
-                    }
-                } else {
+                let (params, names) = found::fix(&kind, letters.as_deref());
+                if names.is_empty() {
                     self.wait(&kind, None, cx);
+                }
+                for name in names {
+                    self.wait(&kind, Some(name), cx);
                 }
                 if recorded(cx) {
                     cx.ask(FIXED, "audit.fix", params);
                 } else {
                     let label = self.words.as_ref().map(|words| words.fix.as_str().to_string()).unwrap_or_default();
-                    cx.repair(Pressed { label, calls: vec![params], ready: None });
+                    // The trial made the same font already.
+                    let made = self.alone(&kind).filter(|(alone, fresh)| *fresh && alone.call == params).and_then(|(alone, _)| alone.font.clone());
+                    let ready = made.map(|font| (cx.view.doc.revision, font));
+                    cx.repair(Pressed { label, calls: vec![params], ready });
                 }
             }
             Act::FixAll(tried) => {
@@ -497,7 +533,14 @@ impl Checks {
                 }
                 match repair {
                     Repair::Marks => cx.go("marks", if name.is_some() { json!({ "page": "one" }) } else { json!({}) }),
-                    Repair::Features => cx.go("features", json!({})),
+                    Repair::Features => {
+                        let spot = letter.map_or(&kind.spot, |letter| &letter.spot);
+                        let code = Arc::clone(&cx.view.doc.font.features);
+                        cx.go("features", json!({}));
+                        if let Some((entry, bytes)) = spot.as_ref().and_then(|spot| spot.now(&code)) {
+                            show_code(cx.old_window(), entry, bytes);
+                        }
+                    }
                     Repair::Weights => cx.go("weights", json!({ "view": if name.is_some() { "letter" } else { "styles" } })),
                     Repair::Letters if name.is_some() => self.show_letters(kind, cx),
                     Repair::Letters => cx.go("glyphs", json!({})),

@@ -51,6 +51,7 @@ use crate::places::kit::{self, Hint, Icon, number};
 use crate::places::shared::doc::{Doc, MAX_TEXT};
 use crate::places::shared::line::Side;
 use crate::places::shared::store::{Drawn, View};
+use crate::places::shared::weights::Weight;
 use crate::places::shared::words::Words;
 use crate::places::space::links::{self, Entered, Links};
 use crate::places::{PlaceCx, Press};
@@ -105,6 +106,8 @@ craft::ui::words! {
         mono_tip: "glyphcraftEditSpace.monoTip" = "Sides move the drawing";
         /// Beside the names of the weights a change at a weight between them goes to.
         calculated: "glyphcraftEditSpace.calculated" = "Weights that change";
+        /// Said when such a change begins.
+        changed_in: "glyphcraftEditSpace.changedIn" = "Changed in {weights}";
         space_of: "glyphcraftEditSpace.spaceOf" = "Space of {letter}";
         followed: "glyphcraftEditSpace.followed" = "Follow {letter}";
         released: "glyphcraftEditSpace.released" = "{letter} on its own";
@@ -333,6 +336,14 @@ impl What {
             What::Drawing => matches!(kind, Kind::Free | Kind::Mono),
         }
     }
+
+    /// Whether the number of it can be typed.
+    fn takes(self, kind: &Kind) -> bool {
+        match self {
+            What::Side(side) => kind.takes(side),
+            What::Drawing => self.moves(kind),
+        }
+    }
 }
 
 /// A change under way: shown on the canvas, not yet an undo step.
@@ -494,10 +505,11 @@ impl Space {
                 cx.commit();
             }
             let kind = self.kind(&held, cx);
-            if !what.moves(&kind) {
-                cx.say(words.cannot.as_str());
+            if !what.takes(&kind) {
+                Self::refuse(&kind, cx, words);
                 return;
             }
+            Self::tell_between(&weight, cx, words);
             let base = Base { font: Arc::clone(&cx.view.doc.font), links: self.links(cx) };
             cx.begin(&fill(words.space_of.as_str(), "letter", &cx.view.doc.show(&held.name)));
             self.change = Some(Change { name: held.name, weight: held.view.weight, what, every, delta: 0.0, pressed, base, kind });
@@ -510,6 +522,35 @@ impl Space {
             What::Side(side) => sides::shift(&change.base, &change.kind, &weight, &change.name, side, delta, &label),
             What::Drawing => sides::slide(&change.base, &change.kind, &weight, &change.name, delta, &label),
         });
+    }
+
+    /// Says why the room of a letter cannot be changed, or whose it is.
+    fn refuse(kind: &Kind, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        let why = match kind {
+            Kind::Aligned(base) => fill(words.aligned.as_str(), "base", &cx.view.doc.show(base)),
+            _ => words.cannot.as_str().to_string(),
+        };
+        cx.say(why);
+    }
+
+    /// Whether the keys leave a side or the drawing of the held letter alone, which is said. A letter made of parts has the
+    /// room of its parts: one gives it another by typing a number.
+    fn refuses(&mut self, what: What, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) -> bool {
+        let Some(held) = held(canvas) else { return false };
+        let kind = self.kind(&held, cx);
+        if what.moves(&kind) {
+            return false;
+        }
+        Self::refuse(&kind, cx, words);
+        true
+    }
+
+    /// At a weight between the drawings, says which of them a change goes to.
+    fn tell_between(weight: &Weight, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        let names = weight.between(&cx.view.doc.font).join(", ");
+        if !names.is_empty() {
+            cx.say(fill(words.changed_in.as_str(), "weights", &names));
+        }
     }
 
     /// One more press of a key gives `side` of the held letter `by` units more room.
@@ -574,7 +615,7 @@ impl Space {
     fn type_into(&mut self, what: Typing, canvas: &Canvas, cx: &PlaceCx<'_>) {
         let Some(held) = held(canvas) else { return };
         let can = match what {
-            Typing::Side(side) | Typing::Level(side) => self.kind(&held, cx).moves(side),
+            Typing::Side(side) | Typing::Level(side) => self.kind(&held, cx).takes(side),
             Typing::Width => self.has_width(&held, cx),
         };
         if can {
@@ -584,7 +625,7 @@ impl Space {
 
     /// Whether the width of the held letter can be given: it is the sum of the letter and its sides.
     fn has_width(&mut self, held: &Held, cx: &PlaceCx<'_>) -> bool {
-        matches!(self.kind(held, cx), Kind::Free | Kind::Empty)
+        self.kind(held, cx).has_width()
     }
 
     /// The room of a side at a master.
@@ -624,8 +665,8 @@ impl Space {
         let Some(held) = held(canvas) else { return };
         let Some(weight) = held.view.weight().cloned() else { return };
         let kind = self.kind(&held, cx);
-        if !kind.moves(side) {
-            cx.say(words.cannot.as_str());
+        if !kind.takes(side) {
+            Self::refuse(&kind, cx, words);
             return;
         }
         let doc = Rc::clone(&cx.view.doc);
@@ -634,19 +675,24 @@ impl Space {
         let label = fill(words.space_of.as_str(), "letter", &doc.show(&held.name));
         // What names no side to follow is a sum: its value counts now and follows nothing.
         let sum = || sides::sum(&doc.font, &weight, links::field(side), text, letter).map(Entered::Value);
+        let mut by = |delta: f64| {
+            if delta.abs() > 1e-6 {
+                let base = Base { font: Arc::clone(&doc.font), links: Rc::clone(&links) };
+                Self::tell_between(&weight, cx, words);
+                cx.edit(sides::shift(&base, &kind, &weight, &held.name, side, delta, &label));
+            }
+        };
         match links::read(text, side, letter).or_else(sum) {
             None => cx.say(words.unknown.as_str()),
-            Some(Entered::Value(value)) => {
-                let delta = value - side_of(&held.drawn, side);
-                if delta.abs() > 1e-6 {
-                    let base = Base { font: Arc::clone(&doc.font), links };
-                    cx.edit(sides::shift(&base, &kind, &weight, &held.name, side, delta, &label));
-                }
+            Some(Entered::Value(value)) => by(value - side_of(&held.drawn, side)),
+            // A letter made of parts follows its base already: what is typed is the difference.
+            Some(Entered::Follow(to, extra)) if matches!(&kind, Kind::Aligned(base) if **base == *to.0) && to.1 == side => {
+                by(extra - links::offset(&doc.font, &weight, &held.name, side).unwrap_or(0.0));
             }
             Some(Entered::Follow(to, extra)) => {
                 let me = (Arc::clone(&held.name), side);
                 if kind != Kind::Free {
-                    cx.say(words.cannot.as_str());
+                    Self::refuse(&kind, cx, words);
                 } else if to == me || links.following(&held.name, side).contains(&to) {
                     cx.say(words.loops.as_str());
                 } else {
@@ -665,8 +711,9 @@ impl Space {
             cx.say(words.unknown.as_str());
             return;
         };
-        if !self.has_width(&held, cx) {
-            cx.say(words.cannot.as_str());
+        let kind = self.kind(&held, cx);
+        if !kind.has_width() {
+            Self::refuse(&kind, cx, words);
             return;
         }
         let side = self.side;
@@ -808,14 +855,14 @@ impl Space {
         let Some(weight) = line.view.weight().filter(|_| letter.missing.is_none()) else { return Vec::new() };
         let font = &line.view.doc.font;
         let kind = sides::kind(font, weight, &letter.name, letter.stands(), mono);
-        let drawn = matches!(kind, Kind::Free | Kind::Mono);
+        let drawn = kind.takes(Side::Left);
         let mut both = [Side::Left, Side::Right];
         if letter.to_left {
             both.reverse();
         }
         let free = both.into_iter().filter(|side| drawn && !sides::joined(font, weight, &letter.name, letter.to_left, *side));
         match like {
-            Typing::Width if matches!(kind, Kind::Free | Kind::Empty) => vec![Typing::Width],
+            Typing::Width if kind.has_width() => vec![Typing::Width],
             Typing::Side(_) => free.map(Typing::Side).collect(),
             Typing::Level(_) if self.level.rooms(&line.view, letter).is_some() => free.map(Typing::Level).collect(),
             _ => Vec::new(),
@@ -999,7 +1046,9 @@ impl Tool for Space {
             if let What::Side(side) = what {
                 self.side = side;
             }
-            self.press(what, by, canvas, cx, &words);
+            if !self.refuses(what, canvas, cx, &words) {
+                self.press(what, by, canvas, cx, &words);
+            }
             return true;
         }
         if press.mods.command || press.mods.ctrl {
@@ -1017,7 +1066,9 @@ impl Tool for Space {
                 } else {
                     plain
                 };
-                self.press_by(self.side, way * sign * units(part, cx.view.em()), canvas, cx, &words);
+                if !self.refuses(What::Side(self.side), canvas, cx, &words) {
+                    self.press_by(self.side, way * sign * units(part, cx.view.em()), canvas, cx, &words);
+                }
             }
             Key::ArrowUp => self.next(-1, canvas, cx),
             Key::ArrowDown => self.next(1, canvas, cx),

@@ -233,7 +233,9 @@ fn picker_request(s: &mut Session, raw: &Value) -> Result<Value> {
             one(Picker::new("save", "export", "Export").filter("Module format", &all).named(format!("{}.{first}", doc.file_name()), first))
         }),
         "file.save" if s.active().is_some_and(needs_save_path) => save_as(s, "Save").and_then(one),
-        "file.importOutlines" => Some((Picker::new("openMany", "import", "Import Outlines").filter("SVG or EPS", &["svg", "eps"]), "all")),
+        "file.importOutlines" => {
+            Some((Picker::new("openMany", "import", "Import Outlines").filter("SVG, PDF or EPS", &["svg", "pdf", "eps"]), "all"))
+        }
         "file.print" if params.get("saveAs").and_then(Value::as_bool) == Some(true) => {
             let title = s.active().map_or_else(|| "Proof".to_string(), |doc| doc.file_name());
             one(Picker::new("save", "print", "Save as PDF").filter("PDF", &["pdf"]).named(format!("{title}.pdf"), "pdf"))

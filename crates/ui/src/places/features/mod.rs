@@ -112,7 +112,7 @@ craft::ui::words! {
     }
 }
 
-pub const DEF: PlaceDef = PlaceDef { id: "features", title, key: None, group: None, shows: |_| true, make: || Box::new(FeaturesPlace::default()) };
+pub const DEF: PlaceDef = PlaceDef { id: "features", title, key: None, group: None, shows: true, make: || Box::new(FeaturesPlace::default()) };
 
 fn title(ui: &Ui) -> String {
     Env::of(ui).words::<FeaturesWords>().title.as_str().to_string()
@@ -218,6 +218,12 @@ impl FeaturesPlace {
     /// Later changes are compiled by themselves (`shell/feature_work.rs`).
     fn attend(&mut self, model: &FeaturesModel, cx: &mut PlaceCx<'_>) {
         let doc = cx.view.doc.id;
+        // A fault somebody went to is selected in the code.
+        if let Some((key, _, _)) = &cx.old_window().view.font_info.features.jump {
+            self.pane.reveal = Some(key.clone());
+            self.files.chosen = None;
+            self.rules.code = true;
+        }
         let list = features(model);
         let added = self.count.is_some_and(|(of, count)| of == doc && list.len() == count + 1);
         self.count = Some((doc, list.len()));

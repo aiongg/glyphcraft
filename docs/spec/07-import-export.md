@@ -245,8 +245,13 @@ add formats (`open.compiledFormats`).
 
 GlyphCraft's choices where the handbook is silent:
 
-- Scale: one font unit per SVG unit, with SVG y = 0 at the master's ascender. `scale: em` fits the
-  drawing's box (its `viewBox`, or its width and height) to the em instead.
+- Scale: one font unit per SVG unit, or per point of a PDF or EPS. `scale: em` fits the drawing's
+  box (an SVG's `viewBox`, or its width and height; a PDF's page; an EPS's bounding box) to the em
+  instead, its top at the ascender.
+- Place: a drawing whose box is as high as the letter field, from the master's descender to its
+  ascender, was drawn in that field and keeps its place in it. The page of any other drawing says
+  nothing about the letter, so its lowest point goes on the baseline. Sideways nothing moves.
+- Several files chosen in Edit View go into the glyphs their names match, as in Font View.
 - Imported paths are added after the layer's shapes and rounded to the grid, as a paste is.
 - A file that cannot be read is listed in `failed` and the others are imported. The command fails
   only when no file was imported and at least one failed.
@@ -319,8 +324,10 @@ GlyphCraft's clipboard (`edit.copy`, `edit.cut`, `edit.paste`):
   the font's units per em) and an SVG document. The engine never touches the system clipboard; the desktop shell does.
 - A path is copied whole when it is a target shape or all its on-curve nodes are target points.
   Otherwise each run of its selected segments becomes an open path.
-- Paste prefers the fragment and falls back to SVG. SVG is read at one unit per SVG unit with
-  SVG y = 0 on the baseline, so our own SVG flavour pastes back at the copied coordinates.
+- Paste prefers the fragment and falls back to SVG. A pasted SVG or PDF of another app is placed as
+  an imported file is (§ 4.1): on the baseline, or where it was drawn when its page is as high as
+  the letter field. The SVG flavour of our own copies says that its y = 0 is the baseline (the root
+  attribute `data-on-baseline`) and pastes back at the copied coordinates.
 - Things copied in a font of other units per em are scaled to the target's (a guess of ours, in
   the `edit.paste` row). `edit.paste`, `edit.pasteSpecial`, `edit.pasteAfter` and
   `edit.pasteAttributes` share the rule: every length is multiplied by target ÷ source and rounded

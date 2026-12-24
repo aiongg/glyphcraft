@@ -170,7 +170,7 @@ pub const DEF: PlaceDef = PlaceDef {
     key: None,
     group: None,
     // The bar has no room for it by itself: Search, Glyphs and the list of places lead here.
-    shows: |_| false,
+    shows: false,
     make: || Box::new(Change::default()),
 };
 

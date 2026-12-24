@@ -414,15 +414,11 @@ impl Places {
         self.old_models_due = true;
     }
 
-    /// The places the bar shows for the font.
+    /// The places the bar shows: with no font open only Start.
     pub fn shown(&self) -> impl Iterator<Item = &'static PlaceDef> + '_ {
-        let facts = self.doc.as_ref().map(|d| d.facts.clone()).unwrap_or_default();
         let start = super::start::DEF.id;
         let some = self.doc.is_some();
-        super::PLACES
-            .iter()
-            .filter(move |d| some || d.id == start)
-            .filter(move |d| self.window.shown.get(d.id).copied().unwrap_or_else(|| (d.shows)(&facts)))
+        super::PLACES.iter().filter(move |d| some || d.id == start).filter(move |d| self.window.shown.get(d.id).copied().unwrap_or(d.shows))
     }
 
     /// Whether the first slot shows Edit, which has a dock around its canvas.
@@ -685,6 +681,10 @@ impl Places {
                     let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
                     self.say(now, words);
                 }
+                Ask::SayUndo(words) => {
+                    let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
+                    self.said = Some(said::Said::undoable(words, said::step_of(app), now));
+                }
                 Ask::Fire(command) => fire(self, app, command),
                 Ask::Fold { section, folded } => self.window.fold(place, section, folded),
             }
@@ -710,7 +710,7 @@ impl Places {
             self.met.push(doc.id);
         }
         if new || (other && self.first.place == start) {
-            let kept = file.and_then(|file| self.visits.of(file)).and_then(def).filter(|d| (d.shows)(&doc.facts));
+            let kept = file.and_then(|file| self.visits.of(file)).and_then(def).filter(|d| d.shows);
             let drawn = doc.font.glyphs.iter().any(|g| !g.unicodes.is_empty() && g.layers.iter().any(|l| !l.shapes.is_empty()));
             let first = if drawn { super::edit::DEF.id } else { super::glyphs::DEF.id };
             let place = kept.map_or(first, |d| d.id);
@@ -723,7 +723,7 @@ impl Places {
         }
         self.before = None;
         // Change and Compare show for a job, and Start for no font: none of them is where one works on this one.
-        let works = self.first.place != start && (self.first.def().shows)(&doc.facts);
+        let works = self.first.place != start && self.first.def().shows;
         if let Some(file) = file.filter(|_| works) {
             self.visits.note(file, self.first.place);
         }
@@ -1205,6 +1205,11 @@ pub(crate) fn give_back(app: &mut GlyphCraftApp, taken: Option<Shown>) {
     app.places = Some(places);
 }
 
+/// Whether a letter is open to draw in: in Edit and in Draw. The window with panels says so by its tabs.
+pub fn letter_open(app: &GlyphCraftApp) -> bool {
+    app.places.as_ref().is_none_or(|places| [super::edit::DEF.id, super::draw::DEF.id].contains(&places.active().place))
+}
+
 /// Hands a view command of the menus to the place that has the keys. `false` when it is for the canvas: in the window
 /// with panels, and in Draw as far as Draw leaves it.
 pub fn view(app: &mut GlyphCraftApp, what: Move) -> bool {
@@ -1271,6 +1276,11 @@ pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: Comman
             return;
         }
     }
+    run(places, app, command);
+}
+
+/// The rest of [`fire`], past what the places would do with `command` themselves. Commit an open change first.
+fn run(places: &mut Places, app: &mut GlyphCraftApp, command: CommandRef) {
     places.point(app);
     places.old_models_due = true;
     app.fire(command);

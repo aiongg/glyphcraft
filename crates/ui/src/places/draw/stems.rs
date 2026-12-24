@@ -237,6 +237,8 @@ impl Draw {
                 }
             }
         }
+        let row = [Typing::Stem(0), Typing::Stem(1)];
+        self.after_tab(ui, row.get(..shown.iter().flatten().count()).unwrap_or_default());
     }
 
     /// Gives a stem another width: both of its edges move.

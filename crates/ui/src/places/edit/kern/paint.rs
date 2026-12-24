@@ -6,7 +6,7 @@ use egui::{Align2, CursorIcon, Painter, Rect, Stroke, Ui, pos2, vec2};
 
 use super::super::Canvas;
 use super::super::lay::{Gap, Line};
-use super::{BY_CODE, Kern, KernToolWords, call, fill, locked, pair_of, signed, value};
+use super::{BY_CODE, Kern, KernToolWords, call, drawings_beside, fill, locked, pair_of, signed, value};
 use crate::places::PlaceCx;
 use crate::places::kern::reading::{joined, reads, to_left};
 use crate::places::kern::values::{alone, letter};
@@ -144,6 +144,16 @@ impl Kern {
                 self.typing = None;
             }
             self.typed_value(&typed, canvas, cx, &words);
+            if let Some(forward) = typed.left_by_tab {
+                // On to the value of the next gap, or the one before; at the end the keys are the canvas's again.
+                self.next(if forward { 1 } else { -1 }, canvas, cx);
+                let there = self.target(canvas).filter(|now| (now.line, now.gap) != (t.line, t.gap));
+                self.typing = there.filter(|now| locked(&now.view).is_none()).map(|_| true);
+                if self.typing.is_none() {
+                    kit::end_typing(ui.ctx());
+                }
+                ui.ctx().request_repaint();
+            }
             return;
         }
         let galley = lay(ui.painter(), &text, bold(size::TITLE), colour);
@@ -165,6 +175,9 @@ impl Kern {
         let mut notes: Vec<(Option<Icon>, String, egui::Color32)> = Vec::new();
         if from.is_some() {
             notes.push((Some(Icon::Lock), String::new(), look.quiet));
+        }
+        if let Some((text, _)) = drawings_beside(&t.view, &words).filter(|_| from.is_none()) {
+            notes.push((Some(Icon::Bolder), text, look.quiet));
         }
         let own = self.alone(&t.view, &t.pair);
         for side in [Side::Left, Side::Right] {

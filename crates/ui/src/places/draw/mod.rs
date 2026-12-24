@@ -115,6 +115,8 @@ craft::ui::words! {
         no_number: "glyphcraftDraw.noNumber" = "Not a number";
         no_size: "glyphcraftDraw.noSize" = "A size is more than 0. Only points take 0: it brings them to one line.";
         loops: "glyphcraftDraw.loops" = "It follows this one already";
+        /// A letter made of parts has the room of its first one, `{base}`.
+        aligned: "glyphcraftDraw.aligned" = "Space comes from {base}";
         space_of: "glyphcraftDraw.spaceOf" = "Space of {letter}";
         add_guide: "glyphcraftDraw.addGuide" = "Add a guide";
         guide: "glyphcraftDraw.guide" = "Guide";
@@ -199,7 +201,7 @@ pub const DEF: PlaceDef = PlaceDef {
     title: |ui| Env::of(ui).words::<DrawWords>().title.as_str().to_string(),
     key: Some(Key::D),
     group: Some("letters"),
-    shows: |facts| facts.letters,
+    shows: true,
     make: || Box::new(Draw::default()),
 };
 
@@ -236,6 +238,8 @@ pub struct Draw {
     held: Held,
     /// A number on the paper is a field; `true` until it has the keyboard.
     entry: Option<(Typing, bool)>,
+    /// Tab (`true`) or Shift+Tab ended the typing of this number in this pass.
+    tabbed: Option<(Typing, bool)>,
     /// The pointer is on something that stands on the paper.
     over: bool,
     /// A guide is pulled out of a ruler.
@@ -272,6 +276,7 @@ impl Default for Draw {
             in_edit: false,
             held: Held::default(),
             entry: None,
+            tabbed: None,
             over: false,
             guide: None,
             lock_told: false,

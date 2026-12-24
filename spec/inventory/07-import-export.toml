@@ -1042,15 +1042,16 @@ label = "Outlines…"
 menu = ["File", "Import"]
 shortcut = ""
 kind = "engine"
-params = "{files: [paths], glyphs?: [names], layer?: id, onMissingGlyph?: add|skip, scale?: unscaled|em} → {imported: [{file, glyph, paths, notes?}], added: [names], unmatched: [files], failed: [{file, error}]}"
+params = "{files: [paths], glyphs?: [names], layer?: id, side?: foreground|background, onMissingGlyph?: add|skip, scale?: unscaled|em} → {imported: [{file, glyph, paths, notes?}], added: [names], unmatched: [files], failed: [{file, error}]}"
 area = "import-export"
 milestone = "M3"
 summary = "Imports the vector paths of PDF, EPS or SVG files as glyph outlines. From Font View several files are matched to glyphs by file name; from Edit View one file goes into the current glyph. With an explicit glyph parameter the file-name matching is bypassed."
 ref = "Import & Export › Importing Font Data › Importing Outlines"
 status = "handbook"
-notes = "SVG, EPS and PDF files import (EPS through the fixed PostScript subset of the SVG crate's EPS reader, PDF through `glyphcraft-io-pdf`, each recognised by its header). A PDF gives the paths of its first page; unscaled puts the top of its page (crop box, else media box) at the ascender, one unit per point. `scale: em` fits the drawing's box to the em, and points are rounded to the grid as a paste does. File › Import › Outlines… in the desktop app opens the system file chooser (SVG files, several at once) and imports them as the person's run, so dialog.importOutlinesMissingGlyph can follow; without a chooser it says to run the command with `files`. From Edit View the files are matched by name too, not put into the current glyph (not built). A file whose glyph is locked is listed in `skipped`; the other files are imported."
+notes = "SVG, EPS and PDF files import (EPS through the fixed PostScript subset of the SVG crate's EPS reader, PDF through `glyphcraft-io-pdf`, each recognised by its header). A PDF gives the paths of its first page. A drawing whose box (an SVG's `viewBox`, or its width and height; a PDF's crop box, else its media box; an EPS's bounding box) is within one unit as high as the letter field, from descender to ascender, keeps its place in it; any other one is moved until its lowest point is on the baseline. `scale: em` fits the drawing's box to the em, and points are rounded to the grid as a paste does. File › Import › Outlines… in the desktop app opens the system file chooser (SVG, PDF and EPS files, several at once) and imports them as the person's run, so dialog.importOutlinesMissingGlyph can follow; without a chooser it says to run the command with `files`. From Edit View one file goes into the current glyph, on the layer and the side being edited; several go by their names into the current master. In the places window that holds in Edit and Draw; the other places go by names. A file whose glyph is locked is listed in `skipped`; the other files are imported."
 guesses = [
-  "An SVG reads as one font unit per SVG unit with SVG y = 0 at the ascender; the handbook does not say how a drawing is scaled.",
+  "An SVG reads as one font unit per SVG unit, a PDF or EPS as one per point; the handbook does not say how a drawing is scaled.",
+  "A drawing as high as the letter field keeps its place in it, any other one stands on the baseline; the handbook does not say where a drawing lands.",
 ]
 
 [[panel]]

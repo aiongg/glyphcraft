@@ -18,7 +18,7 @@ use craft::behavior::kurbo::{BezPath, Rect, Shape as _};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
-use glyphcraft_model::{Font, Glyph, Shape};
+use glyphcraft_model::{Font, Glyph, Shape, metric};
 
 use super::doc::Doc;
 use super::weights::Weight;
@@ -30,6 +30,15 @@ const BATCH: usize = 400;
 /// How deep parts are followed.
 const DEPTH: usize = 12;
 
+/// Why a letter has no picture at a weight.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Lacks {
+    /// The drawings of this letter do not blend: the letter itself, or a part it is made of.
+    Blend(Arc<str>),
+    /// It has no drawing at a weight that is drawn.
+    Drawing,
+}
+
 /// A letter at a weight.
 #[derive(Debug)]
 pub struct Drawn {
@@ -39,6 +48,8 @@ pub struct Drawn {
     pub width: f64,
     /// The outline's box; `None` for an empty letter.
     pub bounds: Option<Rect>,
+    /// Why there is nothing to show, or less than the whole letter. An empty letter lacks nothing.
+    pub lacks: Option<Lacks>,
 }
 
 impl Drawn {
@@ -46,7 +57,7 @@ impl Drawn {
     pub fn new(outline: BezPath, width: f64) -> Drawn {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let bounds = (!outline.elements().is_empty()).then(|| outline.bounding_box()).filter(|b| b.is_finite());
-        Drawn { id: NEXT.fetch_add(1, Ordering::Relaxed), outline, width, bounds }
+        Drawn { id: NEXT.fetch_add(1, Ordering::Relaxed), outline, width, bounds, lacks: None }
     }
 
     /// `glyph` as `master` draws it, for a font no place shows: nothing keeps it.
@@ -117,6 +128,30 @@ pub fn parts(font: &Font, glyph: &Arc<Glyph>, depth: usize, out: &mut Vec<Arc<Gl
     }
 }
 
+/// The first of `name` and its parts that `view` lacks although `font` has it: the engine leaves out what it can't blend.
+fn unblended(font: &Font, view: Option<&Font>, name: &Arc<str>) -> Option<Arc<str>> {
+    let Some((view, master)) = view.and_then(|view| Some((view, view.masters.first()?))) else { return Some(Arc::clone(name)) };
+    let mut seen: HashSet<Arc<str>> = HashSet::from([Arc::clone(name)]);
+    let mut open = vec![Arc::clone(name)];
+    while let Some(name) = open.pop() {
+        let Some(layer) = view.glyph(&name).and_then(|glyph| glyph.layer(&master.id)) else {
+            if font.glyph(&name).is_some() {
+                return Some(name);
+            }
+            continue;
+        };
+        for shape in &layer.shapes {
+            if let Shape::Component(c) = shape {
+                let part: Arc<str> = c.glyph.as_str().into();
+                if seen.insert(Arc::clone(&part)) {
+                    open.push(part);
+                }
+            }
+        }
+    }
+    None
+}
+
 fn masters_of(font: &Font) -> usize {
     Arc::as_ptr(&font.masters) as usize
 }
@@ -173,7 +208,8 @@ impl Store {
         });
         let mut made_of = Vec::new();
         parts(font, glyph, 0, &mut made_of);
-        let drawn = Rc::new(made.unwrap_or_else(|| Drawn::new(BezPath::new(), 0.0)));
+        let lacks = unblended(font, view, name).map(Lacks::Blend);
+        let drawn = Rc::new(Drawn { lacks, ..made.unwrap_or_else(|| Drawn::new(BezPath::new(), 0.0)) });
         let at = location.iter().map(|v| v.to_bits()).collect();
         let mut kept = self.kept.borrow_mut();
         if kept.len() > MAX_KEPT {
@@ -201,8 +237,10 @@ impl Store {
         if kept.len() > MAX_KEPT {
             kept.clear();
         }
-        let width = glyph.layer(master).map_or(0.0, |l| l.width);
-        let drawn = Rc::new(Drawn::new(shown_outline(font, glyph, master).unwrap_or_default(), width));
+        let layer = glyph.layer(master);
+        let lacks = layer.is_none().then_some(Lacks::Drawing);
+        let width = layer.map_or(0.0, |l| l.width);
+        let drawn = Rc::new(Drawn { lacks, ..Drawn::new(shown_outline(font, glyph, master).unwrap_or_default(), width) });
         let mut made_of = Vec::new();
         parts(font, glyph, 0, &mut made_of);
         kept.insert(at, Kept { drawn: Rc::clone(&drawn), made_of, masters: masters_of(font) });
@@ -258,5 +296,21 @@ impl View {
     /// Font units per em, at least 1.
     pub fn em(&self) -> f64 {
         f64::from(self.doc.font.units_per_em.max(1))
+    }
+
+    /// A height of the font at this weight, in font units; without it `or` parts of the em.
+    pub fn level(&self, kind: &str, or: f64) -> f64 {
+        let font = &self.doc.font;
+        let Some(weight) = self.weight() else { return or * self.em() };
+        let of = |(id, part): &(String, f64)| font.master(id).ok().map(|m| font.metric_pos(m, kind, or * self.em()) * part);
+        let sum: f64 = weight.blend.iter().filter_map(of).sum();
+        if sum.is_finite() { sum } else { or * self.em() }
+    }
+
+    /// How high the small letters of the font are, or its capitals, in font units: more than 0.
+    pub fn letter_height(&self, small: bool) -> f64 {
+        let (kind, or) = if small { (metric::X_HEIGHT, 0.5) } else { (metric::CAP_HEIGHT, 0.7) };
+        let high = self.level(kind, or);
+        if high > 0.0 { high } else { or * self.em() }
     }
 }
