@@ -576,6 +576,7 @@
 "image.setTransform" = "Sets the position, size or rotation of a layer's background image."
 "image.lock" = "Locks the image on a layer against moving, resizing, rotating and cropping."
 "image.unlock" = "Unlocks the image on a layer."
+"image.setOpacity" = "Sets how strongly the image on a layer is drawn."
 "image.setCrop" = "Shows only a chosen rectangle of the layer's image."
 "image.setCropToLayerBounds" = "Crops the image to the width of the layer and the height from descender to ascender."
 "image.resetCrop" = "Removes the crop so the whole image shows again."
