@@ -40,6 +40,8 @@ mod outline_cleanup;
 
 /// The `format` of an instance compiled as TrueType.
 const TRUETYPE_FORMAT: &str = "ttf";
+/// What the note of a run says of a font that could not be made to be checked, after its name.
+pub const NOT_COMPILED: &str = "could not be compiled";
 /// The `format` of an instance compiled as CFF.
 pub(super) const CFF_FORMAT: &str = "otf";
 
@@ -424,7 +426,7 @@ impl EngineServices {
                         bytes: c.bytes,
                         map: source_map(Some(name.clone()), params, c.glyph_order),
                     }),
-                    Err(e) => notes.push(format!("the instance {name} could not be compiled, so {readers} skip it: {e}")),
+                    Err(e) => notes.push(format!("the instance {name} {NOT_COMPILED}, so {readers} skip it: {e}")),
                 }
             }
             if flavour != Flavour::TrueType || font.masters.len() < 2 {
@@ -438,7 +440,7 @@ impl EngineServices {
                     bytes: v.compiled.bytes,
                     map: source_map(None, None, v.compiled.glyph_order),
                 }),
-                Err(e) => notes.push(format!("the variable font could not be compiled, so the binary checks skip it: {e}")),
+                Err(e) => notes.push(format!("the variable font {NOT_COMPILED}, so the binary checks skip it: {e}")),
             }
         }
         (out, notes)

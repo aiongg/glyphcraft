@@ -239,6 +239,7 @@ impl Place for Release {
                 let (name, state, stand) = self.stand(ui, cx, page);
                 if parts::part_row(ui, &name, &state, stand, self.page == page).clicked() {
                     self.page = page;
+                    self.checks.close_report();
                 }
             }
             ui.add_space(gap::M);
@@ -259,6 +260,9 @@ impl Place for Release {
         match self.page {
             Page::Letters => self.letters.page(ui, cx),
             Page::Lines => self.pages.lines(ui, cx),
+            Page::Checks if self.checks.reports() => {
+                kit::part(ui, ui.max_rect(), "release.report", Layout::top_down(egui::Align::Min), |ui| self.checks.report(ui, cx));
+            }
             Page::Checks => {
                 let room = ui.max_rect();
                 let wide = room.width().min(parts::WIDTH);
