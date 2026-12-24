@@ -24,7 +24,8 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::contract::Entry as Choice;
+use craft::ui::contract::{Entry as Choice, Trigger};
+use craft::ui::menu::Menu;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Key, Layout, Pos2, Response, Ui};
@@ -36,6 +37,7 @@ use self::grid::{Caption, Grid, Hit, How, SIZES, Style};
 use super::kit::{self, Hint};
 use super::shared::letters::LetterWords;
 use super::shared::mine::{self, Shelf};
+use super::tokens::{Look, font, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press};
 use crate::app::GlyphCraftApp;
 use crate::app::sidebar::path_value;
@@ -68,6 +70,8 @@ craft::ui::words! {
         widths: "glyphcraftGlyphs.widths" = "Show widths";
         codes: "glyphcraftGlyphs.codes" = "Show codes";
         only_letters: "glyphcraftGlyphs.onlyLetters" = "Only letters";
+        /// The menu of the options row in a narrow window.
+        more: "glyphcraftGlyphs.more" = "Order, and what shows";
         add: "glyphcraftGlyphs.add" = "Add letters…";
         size: "glyphcraftGlyphs.size" = "Size of the letters";
         make_all: "glyphcraftGlyphs.makeAll" = "Make {count} from parts";
@@ -639,68 +643,171 @@ fn typed_letter(ui: &Ui, press: Press) -> Option<char> {
     }
 }
 
+/// What the options row does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Act {
+    Sort(Sort),
+    Beside(bool),
+    Under(Caption),
+    /// Adds the letters that can be made from parts.
+    Make,
+    /// Keeps the set of one's own there.
+    Keep(Shelf),
+    Change,
+    Remove,
+    Unfollow,
+}
+
+/// One choice of how the letters show.
+struct Looks<'w> {
+    name: &'w str,
+    width: f32,
+    now: Act,
+    choices: Vec<(Act, String)>,
+}
+
+/// The room of the slider for the size, narrow and wide, and that of the letters at its ends.
+const SLIDER: [f32; 2] = [72.0, 120.0];
+const AROUND: f32 = 34.0;
+
+impl Glyphs {
+    /// Does what was picked in the options row; `made` are the letters that can be made from parts.
+    fn take(&mut self, act: Act, made: &[Arc<str>], ui: &Ui, cx: &mut PlaceCx<'_>) {
+        match (act, self.show.set.clone()) {
+            (Act::Sort(sort), _) => {
+                self.show.sort = sort;
+                self.grid.reveal = Some(Arc::clone(&self.lead));
+            }
+            (Act::Beside(beside), _) => {
+                self.show.beside = beside;
+                self.grid.reveal = Some(Arc::clone(&self.lead));
+            }
+            (Act::Under(caption), _) => self.caption = caption,
+            (Act::Make, _) => self.add_names(made, "made", cx),
+            (Act::Keep(to), Set::Own(path)) => self.move_set(&path, to, ui, cx),
+            (Act::Change, Set::Own(path)) => {
+                let params = json!({ "filter": path_value(&path) });
+                cx.run("dialog.open", json!({ "dialog": "dialog.listFilterEditor", "params": params }));
+            }
+            (Act::Remove, Set::Own(path)) => cx.ask("own", "fontView.removeFilter", json!({ "filter": path_value(&path) })),
+            (Act::Unfollow, Set::Language(key)) => self.set_followed(&key, false, cx),
+            (Act::Keep(_) | Act::Change | Act::Remove | Act::Unfollow, _) => {}
+        }
+    }
+}
+
 impl Place for Glyphs {
     fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<GlyphsWords>();
-        ui.spacing_mut().item_spacing.x = super::tokens::gap::S;
+        ui.spacing_mut().item_spacing.x = gap::S;
         let ways = [(false, words.grid.as_str(), words.grid_tip.as_str()), (true, words.lines.as_str(), words.lines_tip.as_str())];
         if let Some(lines) = kit::segments(ui, self.lines, &ways) {
             self.lines = lines;
             self.grid.reveal = Some(Arc::clone(&self.lead));
         }
         let word = |w: &str| w.to_string();
-        let sorts = [Choice::new(Sort::Alphabet, word(words.alphabet.as_str())), Choice::new(Sort::Width, word(words.by_width.as_str()))];
-        if let Some(sort) = kit::pick(ui, words.order.as_str(), &self.show.sort, &sorts, 108.0) {
-            self.show.sort = sort;
-            self.grid.reveal = Some(Arc::clone(&self.lead));
-        }
-        let accents = [Choice::new(false, word(words.apart.as_str())), Choice::new(true, word(words.beside.as_str()))];
-        if let Some(beside) = kit::pick(ui, words.accents.as_str(), &self.show.beside, &accents, 192.0) {
-            self.show.beside = beside;
-            self.grid.reveal = Some(Arc::clone(&self.lead));
-        }
-        let captions = [
-            Choice::new(Caption::Name, word(words.names.as_str())),
-            Choice::new(Caption::Sides, word(words.sides.as_str())),
-            Choice::new(Caption::Width, word(words.widths.as_str())),
-            Choice::new(Caption::Code, word(words.codes.as_str())),
-            Choice::new(Caption::None, word(words.only_letters.as_str())),
+        let looks = [
+            Looks {
+                name: words.order.as_str(),
+                width: 108.0,
+                now: Act::Sort(self.show.sort),
+                choices: vec![(Act::Sort(Sort::Alphabet), word(words.alphabet.as_str())), (Act::Sort(Sort::Width), word(words.by_width.as_str()))],
+            },
+            Looks {
+                name: words.accents.as_str(),
+                width: 192.0,
+                now: Act::Beside(self.show.beside),
+                choices: vec![(Act::Beside(false), word(words.apart.as_str())), (Act::Beside(true), word(words.beside.as_str()))],
+            },
+            Looks {
+                name: words.under.as_str(),
+                width: 124.0,
+                now: Act::Under(self.caption),
+                choices: vec![
+                    (Act::Under(Caption::Name), word(words.names.as_str())),
+                    (Act::Under(Caption::Sides), word(words.sides.as_str())),
+                    (Act::Under(Caption::Width), word(words.widths.as_str())),
+                    (Act::Under(Caption::Code), word(words.codes.as_str())),
+                    (Act::Under(Caption::None), word(words.only_letters.as_str())),
+                ],
+            },
         ];
-        if let Some(caption) = kit::pick(ui, words.under.as_str(), &self.caption, &captions, 124.0) {
-            self.caption = caption;
-        }
         let made = self.makeable();
-        if !made.is_empty() && kit::button(ui, &fill(words.make_all.as_str(), "count", &made.len().to_string()), false, true).clicked() {
-            self.add_names(&made, "made", cx);
+        let mut acts = Vec::new();
+        if !made.is_empty() {
+            acts.push((Act::Make, fill(words.make_all.as_str(), "count", &made.len().to_string())));
         }
+        let mut shelf = None;
         if self.show.find.trim().is_empty() {
-            match self.show.set.clone() {
+            match &self.show.set {
                 Set::Own(path) => {
-                    let filter = path_value(&path);
-                    if let Some(to) = mine::choice(ui, data::shelf_of(&path)) {
-                        self.move_set(&path, to, ui, cx);
-                    }
-                    if kit::button(ui, words.change_set.as_str(), false, true).clicked() {
-                        cx.run("dialog.open", json!({ "dialog": "dialog.listFilterEditor", "params": { "filter": filter } }));
-                    }
-                    if kit::button(ui, words.remove_set.as_str(), false, true).clicked() {
-                        cx.ask("own", "fontView.removeFilter", json!({ "filter": filter }));
-                    }
+                    shelf = Some(data::shelf_of(path));
+                    acts.push((Act::Change, word(words.change_set.as_str())));
+                    acts.push((Act::Remove, word(words.remove_set.as_str())));
                 }
-                Set::Language(key) => {
-                    if kit::button(ui, words.unfollow.as_str(), false, true).clicked() {
-                        self.set_followed(&key, false, cx);
-                    }
-                }
+                Set::Language(_) => acts.push((Act::Unfollow, word(words.unfollow.as_str()))),
                 _ => {}
             }
         }
+
+        // What does not fit beside "Add letters…" and the size goes into one menu: first how the letters show, then what
+        // one does with the set.
+        let step = gap::S;
+        let button = |text: &str| kit::lay(ui.painter(), text, font(size::TEXT), Look::of(ui).text).size().x + 2.0 * gap::M;
+        let add = button(words.add.as_str());
+        let room = ui.available_width() - add - 2.0 * step - SLIDER[0] - AROUND;
+        let looks_wide = looks.iter().map(|l| l.width + step).sum::<f32>();
+        let acts_wide = shelf.map_or(0.0, |_| mine::CHOICE + step) + acts.iter().map(|(_, text)| button(text) + step).sum::<f32>();
+        let all_fit = looks_wide + acts_wide <= room;
+        let acts_fit = all_fit || size::icon_button() + step + acts_wide <= room;
+        let mut act = None;
+        if all_fit {
+            for l in &looks {
+                let choices: Vec<Choice<Act>> = l.choices.iter().map(|(act, text)| Choice::new(*act, text.clone())).collect();
+                act = kit::pick(ui, l.name, &l.now, &choices, l.width).or(act);
+            }
+        } else {
+            let mut choices: Vec<Choice<Act>> = Vec::new();
+            for (i, l) in looks.iter().enumerate() {
+                if i > 0 {
+                    choices.push(Choice::separator());
+                }
+                choices.extend(l.choices.iter().map(|(act, text)| Choice::new(*act, text.clone()).checked(*act == l.now)));
+            }
+            if !acts_fit {
+                choices.push(Choice::separator());
+                if let Some(now) = shelf {
+                    let to = if now == Shelf::Font { Shelf::Computer } else { Shelf::Font };
+                    choices.push(Choice::new(Act::Keep(to), mine::label(ui, to)));
+                }
+                choices.extend(acts.iter().map(|(act, text)| Choice::new(*act, text.clone())));
+            }
+            let more = kit::icon_button(ui, kit::Icon::Dots, words.more.as_str(), "", None, true);
+            act = Menu::new(words.more.as_str().to_string()).opened_by(&more, Trigger::Click).pick(ui, &choices).picked;
+        }
+        if acts_fit {
+            if let Some(now) = shelf {
+                act = mine::choice(ui, now).map(Act::Keep).or(act);
+            }
+            for (does, text) in &acts {
+                if kit::button(ui, text, false, true).clicked() {
+                    act = Some(*does);
+                }
+            }
+        }
+        if let Some(act) = act {
+            self.take(act, &made, ui, cx);
+        }
+
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let track = if ui.available_width() < 320.0 { 72.0 } else { 120.0 };
-            if kit::size_slider(ui, words.size.as_str(), &mut self.size, SIZES, track) {
+            let room = ui.available_width() - add - 2.0 * step - AROUND;
+            let track = SLIDER.into_iter().rev().find(|track| *track <= room);
+            if let Some(track) = track
+                && kit::size_slider(ui, words.size.as_str(), &mut self.size, SIZES, track)
+            {
                 self.grid.reveal = Some(Arc::clone(&self.lead));
             }
-            ui.add_space(super::tokens::gap::S);
+            ui.add_space(step);
             if kit::button(ui, words.add.as_str(), false, true).clicked() {
                 self.adding = Some(add::Adding::default());
             }

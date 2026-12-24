@@ -47,7 +47,8 @@ pub struct Row {
 pub enum Act {
     Press(String),
     Eye(String, bool),
-    Lock(String, bool),
+    /// One row of a list has a lock at most.
+    Lock(bool),
     Dot(String),
     Rename(String, String),
     Move(ReorderMove<String>),
@@ -167,8 +168,7 @@ pub fn list(ui: &mut Ui, ink: &Ink, id: &str, name: &str, rows: &[Row], current:
             }
             CollectionEvent::Toggle(edit) => {
                 if let Some(cell) = done(edit) {
-                    let act = if cell.column == LOCK { Act::Lock } else { Act::Eye };
-                    acts.push(act(cell.key.clone(), cell.on));
+                    acts.push(if cell.column == LOCK { Act::Lock(cell.on) } else { Act::Eye(cell.key.clone(), cell.on) });
                 }
             }
             CollectionEvent::Rename(edit) => {

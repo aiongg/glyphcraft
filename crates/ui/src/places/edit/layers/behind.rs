@@ -633,7 +633,7 @@ impl Layers {
         for act in rows::list(ui, cx.ink, "picture", words.picture.as_str(), &[row], None, false) {
             match act {
                 Act::Eye(_, on) => self.picture = on,
-                Act::Lock(_, on) => {
+                Act::Lock(on) => {
                     let command = if on { "image.lock" } else { "image.unlock" };
                     cx.run(command, json!({ "glyph": &*held, "layer": layer.id }));
                 }

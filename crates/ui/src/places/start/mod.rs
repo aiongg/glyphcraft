@@ -73,6 +73,8 @@ pub struct Start {
     at: usize,
     /// Bring it into view in the next pass.
     reveal: bool,
+    /// There are fonts to choose from.
+    some: bool,
     /// The letters of the open fonts, made once per change of a font.
     words: Vec<(Arc<Font>, Option<Word>)>,
 }
@@ -269,6 +271,7 @@ impl Place for Start {
         let fonts = fonts(cx.old_window());
         self.at = self.at.min(fonts.len().saturating_sub(1));
         self.set_words(&fonts);
+        self.some = !fonts.is_empty();
         if fonts.is_empty() {
             let at = whole.center() - vec2(0.0, 40.0);
             let title = say(ui, at, Align2::CENTER_CENTER, words.none.as_str(), bold(size::TITLE), look.text);
@@ -316,7 +319,7 @@ impl Place for Start {
             let look = Look::of(ui);
             let head = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
             say(ui, head.left_center(), Align2::LEFT_CENTER, words.begin.as_str(), bold(size::TEXT), look.text);
-            for (name, command) in [(&words.sets, NEW_FROM_GLYPH_SETS), (&words.open, "file.open"), (&words.folder, "file.openFolder")] {
+            for (name, command) in [(&words.sets, NEW_FROM_GLYPH_SETS), (&words.folder, "file.openFolder")] {
                 if kit::row(ui, None, name.as_str(), "", false).clicked() {
                     cx.fire(CommandRef::new(command));
                 }
@@ -328,12 +331,14 @@ impl Place for Start {
 
     fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
         let words = Env::of(ui).words::<StartWords>();
-        vec![
-            Hint::new("↑ ↓", words.key_choose.as_str()),
-            Hint::new("Enter", words.key_open.as_str()),
-            Hint::new("N", words.key_new.as_str()),
-            Hint::new("O", words.key_file.as_str()),
-        ]
+        let mut keys = Vec::new();
+        if self.some {
+            keys.push(Hint::new("↑ ↓", words.key_choose.as_str()));
+            keys.push(Hint::new("Enter", words.key_open.as_str()));
+        }
+        keys.push(Hint::new("N", words.key_new.as_str()));
+        keys.push(Hint::new("O", words.key_file.as_str()));
+        keys
     }
 
     fn key(&mut self, _: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {

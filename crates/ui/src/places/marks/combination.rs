@@ -1,4 +1,4 @@
-//! The right pane of the sheet: the held combination large, what holds each of its marks, what is missing, and words
+//! The right pane of the sheet: the held combination large, what each of its marks moves with, what is missing, and words
 //! with it. The same combination stands at every weight in the row of weights.
 
 use std::rc::Rc;
@@ -6,17 +6,16 @@ use std::sync::Arc;
 
 use egui::{Ui, pos2, vec2};
 use glyphcraft_engine::cmd::text_preview_lines::LineText;
-use glyphcraft_model::Shape as Part;
 use serde_json::{Value, json};
 
+use super::badge::fact;
 use super::grid::Sign;
-use super::known::{Known, live};
-use super::pane::note;
+use super::known::Known;
 use super::ready::whole;
-use super::shaped::{Hold, Laid, State};
+use super::shaped::{Laid, State};
 use super::sheet::shown;
-use super::{Marks, MarksWords, Mode, edit, fill, table};
-use crate::places::kit::{self, number};
+use super::{Marks, MarksWords, Mode, edit, fill, note, table};
+use crate::places::kit::{self, Icon};
 use crate::places::shared::line::Cluster;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, gap, size};
@@ -32,34 +31,7 @@ const WORD_LETTER: f32 = 34.0;
 /// Longest word shown, in characters.
 const LONGEST: usize = 16;
 
-/// The glyphs a glyph is put together from; `None` when it has an outline of its own.
-fn parts(known: &Known, glyph: &str) -> Option<Vec<Arc<str>>> {
-    let layer = known.font.glyph(glyph)?.layers.first()?;
-    let part = |shape: &Part| match shape {
-        Part::Component(c) => Some(Arc::from(c.glyph.as_str())),
-        _ => None,
-    };
-    layer.shapes.iter().map(part).collect::<Option<Vec<_>>>().filter(|p| p.len() > 1)
-}
-
 impl Marks {
-    /// What holds each mark of the held combination. A letter with a glyph of its own is held as its parts are.
-    pub(super) fn holding(&self, known: &Known, cx: &PlaceCx<'_>) -> Vec<Hold> {
-        let Some(shape) = self.sheet.shapes.get(&self.sheet.line()) else { return Vec::new() };
-        let mut out = Vec::new();
-        for name in shape.names() {
-            let Some((weight, parts)) = cx.view.weight().zip(parts(known, name)) else { continue };
-            let puts = known.compose(weight, &parts).unwrap_or_default();
-            out.extend(puts.iter().filter_map(|put| {
-                let on = put.on.as_ref()?;
-                let holder = Arc::clone(&puts.get(on.glyph)?.name);
-                Some(Hold { mark: Arc::clone(&put.name), by: Arc::clone(&on.by), holder, at: Arc::clone(&on.at) })
-            }));
-        }
-        out.extend(shape.holds());
-        out
-    }
-
     pub(super) fn combination_pane(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords) {
         let look = Look::of(ui);
         let Some(known) = self.known(cx) else { return };
@@ -77,7 +49,7 @@ impl Marks {
         let signs = self.sheet.held.clone();
         inset(ui, gap::L, |ui| {
             ui.add_space(gap::M);
-            let rect = ui.allocate_space(vec2(ui.available_width(), 22.0)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::line(22.0))).1;
             kit::text::lay_line(ui, rect.left_center(), &shown(&signs, &known, &cx.view.doc), bold(size::TITLE), look.text, rect.width());
             let codes: Vec<String> = signs.iter().filter_map(|s| s.code).map(|c| format!("U+{c:04X}")).collect();
             note(ui, &codes.join(" + "));
@@ -86,39 +58,46 @@ impl Marks {
             State::Sits => {}
             State::Loose => self.no_place(ui, cx, &known, shape.loose(&known), words),
             State::Lacks => self.not_there(ui, cx, &known, &signs, words),
-            State::Unwritten => inset(ui, gap::L, |ui| note(ui, words.unwritten_text.as_str())),
+            State::Unwritten => inset(ui, gap::L, |ui| fact(ui, Icon::Warning, words.unwritten.as_str(), "")),
         }
-        self.held_by(ui, cx, &known, words);
+        if shape.state == State::Sits {
+            self.held_by(ui, cx, words);
+        }
         self.as_one(ui, cx, &known, &signs, &shape, words);
         self.in_words(ui, cx, &known, &signs, words);
     }
 
-    /// The mark has nowhere to sit: which place is missing, and the way to give it.
-    fn no_place(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, known: &Known, loose: Option<(Arc<str>, Arc<str>)>, words: &MarksWords) {
+    /// The mark has nowhere to sit: which anchor is missing on what, and the way to give it.
+    pub(super) fn no_place(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, known: &Known, loose: Option<(Arc<str>, Arc<str>)>, words: &MarksWords) {
         let lack = loose.and_then(|(letter, mark)| known.lack(&letter, &mark));
         let mut give = false;
         inset(ui, gap::L, |ui| {
             let Some((glyph, spot)) = &lack else {
-                note(ui, words.mark_loose.as_str());
+                fact(ui, Icon::Warning, words.no_place.as_str(), "");
                 return;
             };
-            note(ui, &fill(&fill(words.lacks_place.as_str(), "letter", &self.name(known, glyph, cx)), "place", &words.place(spot)));
+            fact(ui, Icon::Warning, &words.place(spot), &self.name(known, glyph, cx));
             give = kit::button(ui, words.give_one.as_str(), true, true).clicked();
         });
-        if give && let Some((glyph, spot)) = lack {
-            self.finish(cx);
-            let label = fill(&fill(words.added.as_str(), "place", &words.place(&spot)), "letter", &self.name(known, &glyph, cx));
-            if let Some(command) = edit::give(known, &[glyph], &spot, &label) {
-                cx.edit(command);
-            }
+        if let Some((glyph, spot)) = lack.filter(|_| give) {
+            self.give_one(known, glyph, &spot, cx, words);
+        }
+    }
+
+    /// Gives `glyph` the anchor `spot` in every drawing that lacks it.
+    pub(super) fn give_one(&mut self, known: &Known, glyph: Arc<str>, spot: &str, cx: &mut PlaceCx<'_>, words: &MarksWords) {
+        self.finish(cx);
+        let label = fill(&fill(words.added.as_str(), "place", &words.place(spot)), "letter", &self.name(known, &glyph, cx));
+        if let Some(command) = edit::give(known, &[glyph], spot, &label) {
+            cx.edit(command);
         }
     }
 
     /// The font lacks a letter or a mark of the combination.
-    fn not_there(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, known: &Known, signs: &[Sign], words: &MarksWords) {
+    pub(super) fn not_there(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, known: &Known, signs: &[Sign], words: &MarksWords) {
         inset(ui, gap::L, |ui| {
             for code in signs.iter().filter(|s| s.glyph.is_none()).filter_map(|s| s.code) {
-                note(ui, &fill(words.font_lacks.as_str(), "letter", &known.data.nice_name(code)));
+                fact(ui, Icon::Warning, &known.data.nice_name(code), &format!("U+{code:04X}"));
             }
             if kit::button(ui, words.add_letters.as_str(), true, true).clicked() {
                 cx.go(crate::places::glyphs::DEF.id, Value::Null);
@@ -131,38 +110,38 @@ impl Marks {
         if known.stands_on(glyph) { table::title(known, glyph) } else { cx.view.doc.show(glyph) }
     }
 
-    /// Each mark with the two places that hold it; a press opens that place, where one moves it.
-    fn held_by(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, known: &Known, words: &MarksWords) {
-        let holds = self.holding(known, cx);
-        if holds.is_empty() {
+    /// What each mark can move with; a press opens the combination large, where one moves the mark so.
+    fn held_by(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords) {
+        let Some(mut open) = self.opened(cx) else { return };
+        let marks: Vec<usize> = open.still.marks().collect();
+        if marks.is_empty() {
             return;
         }
-        let Some(weight) = cx.view.weight().cloned() else { return };
-        let mut open = None;
-        cx.section(ui, "marks holds", words.held_by.as_str(), None, false, |ui, cx| {
-            note(ui, words.held_by_text.as_str());
-            for (i, hold) in holds.iter().enumerate() {
-                ui.push_id(i, |ui| {
-                    let height = |glyph: &str, at: &str| known.spot(&weight, glyph, at).map(|s| number(s.y)).unwrap_or_default();
-                    let letter = fill(words.all_marks_on.as_str(), "letter", &self.name(known, &hold.holder, cx));
-                    let end = format!("{} {}", words.place(&hold.at), height(&hold.holder, &hold.at));
-                    if kit::row(ui, None, &letter, &end, false).clicked() {
-                        open = Some((Arc::clone(&hold.holder), Arc::clone(&hold.at)));
-                    }
-                    let mark = fill(words.on_all_letters.as_str(), "mark", &self.name(known, &hold.mark, cx));
-                    if kit::row(ui, None, &mark, &height(&hold.mark, &hold.by), false).clicked() {
-                        open = Some((Arc::clone(&hold.mark), Arc::clone(&hold.by)));
-                    }
-                });
+        let mut go = None;
+        cx.section(ui, "marks holds", words.moves.as_str(), None, false, |ui, cx| {
+            for mark in marks {
+                open.held = Some(mark);
+                let side = ui.push_id(mark, |ui| self.moves(ui, cx, &open, None, words)).inner;
+                if let Some((side, piece)) = side.zip(open.piece()) {
+                    go = Some((side, Arc::clone(&piece.name)));
+                }
             }
         });
-        if let Some((glyph, spot)) = open {
-            self.open_place(&glyph, Some(spot), cx);
+        if let Some((side, mark)) = go {
+            self.to_one(Some(side), Some(mark), cx);
         }
     }
 
     /// The letter with a code of its own that is written the same: it is there, or can be built.
-    fn as_one(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, known: &Rc<Known>, signs: &[Sign], shape: &super::shaped::Shape, words: &MarksWords) {
+    pub(super) fn as_one(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut PlaceCx<'_>,
+        known: &Rc<Known>,
+        signs: &[Sign],
+        shape: &super::shaped::Shape,
+        words: &MarksWords,
+    ) {
         let codes: Vec<u32> = signs.iter().filter_map(|s| s.code).collect();
         if codes.len() < 2 || codes.len() != signs.len() {
             return;
@@ -175,10 +154,9 @@ impl Marks {
         inset(ui, gap::L, |ui| {
             ui.add_space(gap::M);
             if let Some(name) = &there {
-                note(ui, &fill(words.one_letter.as_str(), "name", name));
+                fact(ui, Icon::Joined, name, "");
                 draw = kit::button(ui, words.draw.as_str(), true, true).clicked();
             } else if ready.is_some() && shape.state == State::Sits {
-                note(ui, words.not_one_letter.as_str());
                 build = kit::button(ui, words.build_one.as_str(), true, true).clicked();
             }
         });
@@ -191,7 +169,7 @@ impl Marks {
     }
 
     /// Words that hold the combination, shaped.
-    fn in_words(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, known: &Rc<Known>, signs: &[Sign], words: &MarksWords) {
+    pub(super) fn in_words(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, known: &Rc<Known>, signs: &[Sign], words: &MarksWords) {
         let codes: Vec<u32> = signs.iter().filter_map(|s| s.code).collect();
         if codes.len() != signs.len() || signs.iter().any(|s| s.glyph.is_none()) {
             return;
@@ -220,26 +198,17 @@ impl Marks {
         });
     }
 
-    /// The held combination at a weight of the row: in the sheet the cell, in Places the letter with the one mark shown.
+    /// The held combination at a weight of the row.
     pub(super) fn cluster(&self, view: &View, cx: &PlaceCx<'_>) -> Option<Cluster> {
-        let known = self.keeper.last().filter(|_| self.mode != Mode::Table)?;
-        let weight = view.weight()?;
-        if self.mode == Mode::Sheet {
-            let laid: Laid = self.sheet.shapes.get(&self.sheet.line())?.lay(known, weight);
-            let glyphs = laid.puts.into_iter().map(|p| (p.name, p.dx, p.dy)).collect();
-            return Some(Cluster { glyphs, width: laid.width });
+        match self.mode {
+            Mode::Sheet => {
+                let known = self.keeper.last()?;
+                let laid: Laid = self.sheet.shapes.get(&self.sheet.line())?.lay(known, view.weight()?);
+                let glyphs = laid.puts.into_iter().map(|p| (p.name, p.dx, p.dy)).collect();
+                Some(Cluster { glyphs, width: laid.width })
+            }
+            Mode::One => self.one_cluster(view, cx),
+            Mode::Gaps | Mode::Table => None,
         }
-        let (at, mark) = (self.spot.as_ref()?, self.only.as_ref()?);
-        let held = &cx.focus.glyph;
-        // While the place moves, what is known is from before.
-        let spots = |glyph: &Arc<str>| match cx.app.session.interaction() {
-            Some(_) => live(&view.doc.font, &known.data, weight, glyph),
-            None => known.spots(weight, glyph),
-        };
-        let own = spots(mark);
-        let by = super::known::partner(&own, at)?;
-        let there = spots(held).into_iter().find(|s| s.name == *at)?;
-        let glyphs = vec![(Arc::clone(held), 0.0, 0.0), (Arc::clone(mark), there.x - by.x, there.y - by.y)];
-        Some(Cluster { glyphs, width: view.get(held).width })
     }
 }

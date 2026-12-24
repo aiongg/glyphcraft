@@ -14,8 +14,8 @@ use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk, MAX_LINES};
 use glyphcraft_model::{Features, Font};
 use glyphcraft_textlayout::strings::{Shown, StringLine, is_ignorable};
 
-use super::known::{Known, On, Put};
-use super::paper::draw;
+use super::draw;
+use super::known::{Known, On, Put, Spots};
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Order;
@@ -157,34 +157,6 @@ impl Shape {
         })
     }
 
-    /// Each held mark with what holds it, in the order they stand on each other.
-    pub fn holds(&self) -> Vec<Hold> {
-        let name = |p: &Piece| match &p.shown {
-            Shown::Glyph(name) => Some(Arc::clone(name)),
-            Shown::Missing(_) => None,
-        };
-        let held = self.pieces.iter().filter_map(|p| Some((p, p.on.as_ref()?)));
-        let mut out: Vec<(usize, Hold)> = held
-            .filter_map(|(p, on)| {
-                let holder = name(self.pieces.get(on.glyph)?)?;
-                Some((self.depth(on), Hold { mark: name(p)?, by: Arc::clone(&on.by), holder, at: Arc::clone(&on.at) }))
-            })
-            .collect();
-        out.sort_by_key(|(depth, _)| *depth);
-        out.into_iter().map(|(_, hold)| hold).collect()
-    }
-
-    /// How many glyphs lie between this mark and the letter.
-    fn depth(&self, on: &On) -> usize {
-        let mut at = Some(on);
-        let mut depth = 0;
-        while let Some(on) = at.filter(|_| depth < self.pieces.len()) {
-            depth += 1;
-            at = self.pieces.get(on.glyph).and_then(|p| p.on.as_ref());
-        }
-        depth
-    }
-
     /// The first mark without a place, and the glyph it was meant for: the nearest one that is no mark.
     pub fn loose(&self, known: &Known) -> Option<(Arc<str>, Arc<str>)> {
         let mut letters = self.names().filter(|n| !known.stands_on(n));
@@ -198,6 +170,12 @@ impl Shape {
 
     /// The line at a weight, with the places as `known` has them.
     pub fn lay(&self, known: &Known, weight: &Weight) -> Laid {
+        self.lay_by(known, weight, &|glyph| known.spots(weight, glyph))
+    }
+
+    /// The line at a weight, with the places `spots` gives, which may be those of a change under way.
+    pub fn lay_by(&self, known: &Known, weight: &Weight, spots: Spots<'_>) -> Laid {
+        let spot = |glyph: &str, name: &str| spots(glyph).into_iter().find(|s| *s.name == *name);
         let mut out = Laid::default();
         let mut at: Vec<Option<(f64, f64)>> = Vec::with_capacity(self.pieces.len());
         for p in &self.pieces {
@@ -221,7 +199,7 @@ impl Shape {
                 };
                 let holder = self.pieces.get(on.glyph).map(|h| &h.shown);
                 let there = match (holder, &p.shown) {
-                    (Some(Shown::Glyph(holder)), Shown::Glyph(mark)) => known.spot(weight, holder, &on.at).zip(known.spot(weight, mark, &on.by)),
+                    (Some(Shown::Glyph(holder)), Shown::Glyph(mark)) => spot(holder, &on.at).zip(spot(mark, &on.by)),
                     _ => None,
                 };
                 let (dx, dy) = there.map_or((0.0, 0.0), |(a, b)| (a.x - b.x, a.y - b.y));
@@ -293,8 +271,10 @@ pub struct Shapes {
     kept: HashMap<LineText, Rc<Shape>>,
     /// The kept lines put together plainly while a font is being built for them.
     waiting: HashSet<LineText>,
-    /// Why the lines are put together without the font's features.
+    /// What keeps the lines from standing as the font means them.
     pub message: Option<String>,
+    /// They are put together without the font's features.
+    pub plain: bool,
 }
 
 impl Shapes {
@@ -307,6 +287,7 @@ impl Shapes {
             self.kept.clear();
             self.waiting.clear();
             self.message = None;
+            self.plain = false;
             self.with = Some(With { doc: doc.id, order: Rc::clone(&known.order), features: Arc::clone(&known.font.features), named: known.named });
         }
     }
@@ -336,17 +317,24 @@ impl Shapes {
                 }
             }
             let shaped = match reply {
-                Ok(LinesNow::Ready(lines)) if lines.shaped => Some(lines.lines),
+                Ok(LinesNow::Ready(lines)) if lines.shaped => {
+                    if let Some(why) = lines.message {
+                        self.message = Some(why);
+                    }
+                    Some(lines.lines)
+                }
                 Ok(LinesNow::Building) => {
                     self.waiting.extend(some.iter().cloned());
                     None
                 }
                 Ok(LinesNow::Ready(lines)) => {
                     self.message = Some(lines.message.unwrap_or_default());
+                    self.plain = true;
                     None
                 }
                 Err(why) => {
                     self.message = Some(why);
+                    self.plain = true;
                     None
                 }
             };
