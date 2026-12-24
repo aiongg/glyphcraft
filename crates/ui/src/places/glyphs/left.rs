@@ -252,7 +252,9 @@ impl Glyphs {
         }
         let plus = |words| Line { before: Before::Plus, words, end: String::new(), on: false, part: None };
         if line(ui, cx, "all sets", &plus(words.all_sets.as_str())).clicked() {
-            self.adding = Some(Adding { sets_open: true, ..Adding::default() });
+            let mut adding = Adding::default();
+            adding.sets_open = true;
+            self.adding = Some(adding);
             ui.ctx().request_repaint();
         }
         if line(ui, cx, "new set", &plus(words.new_set.as_str())).clicked() {
