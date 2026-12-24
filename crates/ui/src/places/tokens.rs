@@ -310,7 +310,7 @@ pub mod part {
 
     /// The row of the tabs, the head of a section, and the head of what is selected.
     pub fn tabs() -> f32 {
-        32.0 + grown()
+        SIZES.get().tabs()
     }
     pub fn head() -> f32 {
         32.0 + grown()
@@ -455,6 +455,11 @@ impl Sizes {
         line: 0.0,
         words: 0.0,
     };
+
+    /// The row of the tabs over a panel.
+    pub fn tabs(&self) -> f32 {
+        32.0 + self.control - Sizes::COMPACT.control
+    }
 
     /// The sizes in the interface size `interface`.
     pub fn of(interface: Size) -> Sizes {
