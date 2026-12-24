@@ -175,7 +175,7 @@ fn measure(cx: &mut PlaceCx<'_>, side: Side, group: &Group, names: &[Arc<str>]) 
     if let Some(lead) = group.lead().filter(|lead| measured(&doc, lead)) {
         let glyphs: Vec<&str> = names.iter().map(|name| &**name).filter(|name| measured(&doc, name)).take(MEASURED).collect();
         let params = json!({
-            "glyph": &**lead, "side": group_side(side).name(), "maxDifference": MAX_COORDINATE, "depthShare": DEPTH,
+            "glyph": &**lead, "side": group_side(side).name(), "maxDifference": MAX_COORDINATE,
             "limit": ALIKE * cx.view.em(), "glyphs": glyphs,
         });
         // A glyph that cannot be measured, as one without an outline, is like no other one.

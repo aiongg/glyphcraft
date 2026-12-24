@@ -28,7 +28,7 @@ use crate::places::shared::store::View;
 use crate::places::tokens::{Look, part};
 
 /// How far two sides may differ to have the same shape, in parts of the em, by the measure of `kerning.similarGlyphs`.
-pub(crate) const ALIKE: f64 = 0.015;
+pub(crate) const ALIKE: f64 = glyphcraft_engine::cmd::GROUP_DIFFERENCE;
 /// The room of the glyph a group goes by, in a row of the list.
 pub(crate) const LEAD: f32 = 26.0;
 /// Up to so many members show without a number of the others; of a larger group one fewer does.

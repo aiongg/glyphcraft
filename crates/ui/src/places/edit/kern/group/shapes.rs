@@ -27,7 +27,7 @@ use crate::places::tokens::{Look, font, part};
 /// The tag of the reply of the engine.
 pub(super) const TAG: &str = "kern.groups.shapes";
 /// How deep from the outermost point the shapes are compared, in parts of the x-height: past the serifs.
-pub(super) const DEPTH: f64 = 0.4;
+pub(super) const DEPTH: f64 = glyphcraft_engine::cmd::GROUP_DEPTH_SHARE;
 /// Most letters groups are made of from their shapes.
 const MEASURED: usize = 2_000;
 /// The least and the largest difference one can allow, in parts of the em.
@@ -159,7 +159,7 @@ impl Shaping {
         }
         let glyphs: Vec<&str> = self.compared.iter().map(|name| &**name).collect();
         let params = json!({
-            "side": group_side(self.side).name(), "maxDifference": self.most, "depthShare": DEPTH, "glyphs": glyphs,
+            "side": group_side(self.side).name(), "maxDifference": self.most, "glyphs": glyphs,
             "replaceExisting": !self.only, "apply": false,
         });
         cx.ask(TAG, "kerning.buildGroups", params);

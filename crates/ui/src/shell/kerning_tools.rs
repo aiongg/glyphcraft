@@ -26,8 +26,8 @@ pub const MODULE: Module = Module { commands: COMMANDS, run };
 /// The render sizes the preview offers, in pixels per em.
 pub const SIZES: [u32; 6] = [24, 36, 48, 72, 96, 144];
 pub const DEFAULT_SIZE: u32 = 48;
-/// Default limit a proposal is asked with, in font units.
-pub const DEFAULT_MAX_DIFFERENCE: f64 = 20.0;
+/// Default limit a proposal is asked with, in font units: that of the engine for an em of 1,000.
+pub const DEFAULT_MAX_DIFFERENCE: f64 = 1_000.0 * glyphcraft_engine::cmd::GROUP_DIFFERENCE;
 /// Largest limit the editor's field takes, in font units.
 pub const MAX_DIFFERENCE: f64 = 1_000.0;
 
