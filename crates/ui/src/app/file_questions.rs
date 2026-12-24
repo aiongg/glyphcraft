@@ -1,5 +1,9 @@
-//! The questions a person's file commands ask before they run. Rows: `roundtrip.lossReport`, `ttc.open`.
+//! The questions a person's file commands ask before they run. Rows: `roundtrip.lossReport`, `ttc.open`,
+//! `features.includedFiles.save`.
 //!
+//! - Save and Save As, when texts of files the feature code includes were changed and not written: Write, Font Only (they
+//!   stay unsaved) or Cancel. It names the files, and those that changed on disk too, which Write replaces. It comes first,
+//!   and its answer goes into the command as `includedFiles`; a command that gives that, or `strict`, is not asked.
 //! - Save, Save As and Export UFO, when the format cannot hold part of the document that its file does not already
 //!   leave out (the `fresh` entries of `file.lossReport`): Save Anyway or Cancel, and for a UFO format whether smart
 //!   components are drawn as outlines. Nothing is written before the answer. A command that gives `strict` has its
@@ -9,8 +13,8 @@
 //!
 //! Only what the person does in the window asks ([`ask`]). A request that names the command (`engine.execute`, MCP)
 //! runs as given: its reply lists the `losses`, and a collection without `face` is an error. `window.fileQuestion`
-//! answers the question, and `ui.inspect` reports it. `dialogs/loss_question.rs` and `dialogs/collection_members.rs`
-//! show it. Questions wait in order; the first one shows.
+//! answers the question, and `ui.inspect` reports it. `dialogs/loss_question.rs`, `dialogs/collection_members.rs` and
+//! `dialogs/include_question.rs` show it. Questions wait in order; the first one shows.
 
 use std::path::Path;
 
@@ -27,7 +31,7 @@ pub const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "File Question",
     menu: &[],
     shortcut: None,
-    params: "{answer?: \"proceed\" | \"cancel\", faces?: [number], smartComponents?: \"components\" | \"outlines\"} the question a person's Save, Save As, Export UFO or File › Open… of a font collection asked before running. With answer, answers it as its buttons do: proceed saves although the format leaves data out (smartComponents draws smart components as outlines in a UFO, or keeps them), or opens the collection members faces lists, by index; cancel does nothing. Refused when no question is open. ui.inspect reports it as fileQuestion: {open, kind: \"losses\" | \"collection\" | null, command, document?, format?, losses?: [{what, entries, details}], smartComponents?: number, file?, members?: [{index, family, style, postscriptName, glyphs}], waiting: number}",
+    params: "{answer?: \"proceed\" | \"fontOnly\" | \"cancel\", faces?: [number], smartComponents?: \"components\" | \"outlines\"} the question a person's Save, Save As, Export UFO or File › Open… of a font collection asked before running. With answer, answers it as its buttons do: proceed saves although the format leaves data out (smartComponents draws smart components as outlines in a UFO, or keeps them), opens the collection members faces lists, by index, or writes the included files and then the font; fontOnly saves the font and leaves the included files unsaved; cancel does nothing. Refused when no question is open. ui.inspect reports it as fileQuestion: {open, kind: \"losses\" | \"collection\" | \"includes\" | null, command, document?, format?, losses?: [{what, entries, details}], smartComponents?: number, file?, members?: [{index, family, style, postscriptName, glyphs}], includes?: [{include, conflict}], waiting: number}",
 }];
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -94,8 +98,19 @@ pub struct MembersQuestion {
     pub members: Vec<Member>,
 }
 
+/// The question before a save while texts of included files are not written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IncludesQuestion {
+    command: CommandRef,
+    doc: u64,
+    pub title: String,
+    /// The files by name, and whether each changed on disk too.
+    pub files: Vec<(String, bool)>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Question {
+    Includes(IncludesQuestion),
     Losses(LossQuestion),
     Members(MembersQuestion),
 }
@@ -115,7 +130,11 @@ impl FileQuestions {
 
     /// Whether a save of document `doc` waits for its answer.
     pub fn saving(&self, doc: u64) -> bool {
-        self.waiting.iter().any(|(_, q)| matches!(q, Question::Losses(l) if l.doc == doc && !l.export()))
+        self.waiting.iter().any(|(_, q)| match q {
+            Question::Includes(i) => i.doc == doc,
+            Question::Losses(l) => l.doc == doc && !l.export(),
+            Question::Members(_) => false,
+        })
     }
 
     fn push(&mut self, question: Question) {
@@ -125,8 +144,10 @@ impl FileQuestions {
 
     /// Drops the questions about documents that were closed meanwhile.
     pub fn prune(&mut self, session: &Session) {
+        let open = |doc: u64| session.documents().iter().any(|d| d.id == doc);
         self.waiting.retain(|(_, q)| match q {
-            Question::Losses(l) => session.documents().iter().any(|d| d.id == l.doc),
+            Question::Includes(i) => open(i.doc),
+            Question::Losses(l) => open(l.doc),
             Question::Members(_) => true,
         });
     }
@@ -137,9 +158,12 @@ pub fn ask(app: &mut GlyphCraftApp, command: &CommandRef) -> Option<Value> {
     if app.view.file_questions.waiting.len() >= MAX_WAITING {
         return None;
     }
-    let (kind, question) = match command.id.as_str() {
-        "file.open" => ("collection", Question::Members(members(app, command)?)),
-        "file.save" | "file.saveAs" | "file.exportUfo" => ("losses", Question::Losses(losses(app, command)?)),
+    let saves = matches!(command.id.as_str(), "file.save" | "file.saveAs");
+    let includes = if saves { includes(app, command) } else { None };
+    let (kind, question) = match (command.id.as_str(), includes) {
+        (_, Some(question)) => ("includes", Question::Includes(question)),
+        ("file.open", None) => ("collection", Question::Members(members(app, command)?)),
+        ("file.save" | "file.saveAs" | "file.exportUfo", None) => ("losses", Question::Losses(losses(app, command)?)),
         _ => return None,
     };
     app.view.file_questions.push(question);
@@ -149,6 +173,19 @@ pub fn ask(app: &mut GlyphCraftApp, command: &CommandRef) -> Option<Value> {
 
 fn given<'a>(command: &'a CommandRef, key: &str) -> Option<&'a Value> {
     command.params.get(key).filter(|v| !v.is_null())
+}
+
+/// The included files with changes the save `command` would leave unsaved.
+fn includes(app: &GlyphCraftApp, command: &CommandRef) -> Option<IncludesQuestion> {
+    if given(command, "includedFiles").is_some() || given(command, "strict").is_some() {
+        return None;
+    }
+    let doc = app.session.active()?;
+    if given(command, "document").is_some_and(|d| d.as_u64() != Some(doc.id)) {
+        return None;
+    }
+    let files = glyphcraft_engine::include_files::waiting(&app.session).ok().filter(|files| !files.is_empty())?;
+    Some(IncludesQuestion { command: command.clone(), doc: doc.id, title: doc.title.clone(), files })
 }
 
 /// The members of the collection a `file.open` names, when it names no `face` and there are several.
@@ -245,14 +282,18 @@ fn loss(entry: &Value) -> Loss {
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     app.view.file_questions.prune(&app.session);
-    let proceed = match params::string(p, "answer")? {
+    let (proceed, font_only) = match params::string(p, "answer")? {
         None => return Ok(()),
-        Some("proceed") => true,
-        Some("cancel") => false,
-        Some(other) => return Err(format!("`answer` is proceed or cancel, not `{}`", params::quoted(other))),
+        Some("proceed") => (true, false),
+        Some("fontOnly") => (true, true),
+        Some("cancel") => (false, false),
+        Some(other) => return Err(format!("`answer` is proceed, fontOnly or cancel, not `{}`", params::quoted(other))),
     };
     if app.view.file_questions.waiting.is_empty() {
         return Err("window.fileQuestion: no question is open".into());
+    }
+    if font_only && !matches!(app.view.file_questions.first(), Some((_, Question::Includes(_)))) {
+        return Err("`answer`: fontOnly answers the question about included files".into());
     }
     let smart = params::string(p, "smartComponents")?;
     let faces = match p.get("faces").filter(|v| !v.is_null()) {
@@ -275,12 +316,13 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     app.view_changed();
     if !proceed {
         app.status = match question {
-            Question::Losses(_) => "Nothing was written.".into(),
+            Question::Includes(_) | Question::Losses(_) => "Nothing was written.".into(),
             Question::Members(q) => format!("{} was not opened.", q.file),
         };
         return Ok(());
     }
     match question {
+        Question::Includes(q) => save_includes(app, &q, font_only),
         Question::Losses(q) => save(app, q, smart),
         Question::Members(q) => open_members(app, &q, &faces),
     }
@@ -289,6 +331,19 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 /// The command's parameters as a map.
 fn params_of(command: &CommandRef) -> Map<String, Value> {
     command.params.as_object().cloned().unwrap_or_default()
+}
+
+/// Write or Font Only: the command as it came, with the answer, on the document it was asked about. It may ask what else
+/// there is to ask.
+fn save_includes(app: &mut GlyphCraftApp, q: &IncludesQuestion, font_only: bool) -> Result<(), String> {
+    super::close::activate(app, q.doc)?;
+    let mut given = params_of(&q.command);
+    if font_only {
+        given.insert("includedFiles".into(), json!("leave"));
+    } else {
+        given = glyphcraft_engine::include_files::write_with(&given, &q.files);
+    }
+    app.apply_msg(Msg::run(&q.command.id, Value::Object(given)))
 }
 
 /// Save Anyway: the command as it came, with the answer, on the document it was asked about.
@@ -333,6 +388,12 @@ pub fn state(app: &GlyphCraftApp) -> Value {
     let waiting = app.view.file_questions.waiting.len();
     match app.view.file_questions.first() {
         None => json!({ "open": false, "kind": null, "waiting": waiting }),
+        Some((_, Question::Includes(q))) => {
+            let includes: Vec<Value> = q.files.iter().map(|(name, conflict)| json!({ "include": name, "conflict": conflict })).collect();
+            json!({
+                "open": true, "kind": "includes", "command": q.command.id, "document": q.title, "includes": includes, "waiting": waiting,
+            })
+        }
         Some((_, Question::Losses(q))) => {
             let losses: Vec<Value> = q.losses.iter().map(|l| json!({ "what": l.what, "entries": l.entries, "details": l.details })).collect();
             json!({

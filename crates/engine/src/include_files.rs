@@ -17,7 +17,7 @@ use std::sync::Arc;
 use glyphcraft_compile::live::feature_code;
 pub use glyphcraft_fea::IncludeTexts;
 use glyphcraft_fea::{IncludedFile, Limits, VirtualFiles, included_files};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::cmd::features_compile::positions;
 use crate::feature_state::SessionFeaturesExt as _;
@@ -345,6 +345,24 @@ fn unwritten(s: &Session) -> Result<Vec<(String, PathBuf, Arc<str>)>> {
     Ok(doc.changed_includes().iter().map(|(path, text)| (name(path), path.clone(), Arc::clone(text))).collect())
 }
 
+/// The included files with changes that are not written, by name, and whether each changed on disk too: writing it would
+/// replace that.
+pub fn waiting(s: &Session) -> Result<Vec<(String, bool)>> {
+    let doc = s.doc()?;
+    Ok(unwritten(s)?.into_iter().map(|(name, path, text)| (name, moved_on(doc, &path, &text).unwrap_or(true))).collect())
+}
+
+/// The parameters `given` of a save that writes `includes` too, those that changed on disk among them.
+pub fn write_with(given: &Map<String, Value>, includes: &[(String, bool)]) -> Map<String, Value> {
+    let mut out = given.clone();
+    out.insert("includedFiles".into(), json!("write"));
+    let replace: Vec<&str> = includes.iter().filter(|(_, conflict)| *conflict).map(|(name, _)| name.as_str()).collect();
+    if !replace.is_empty() {
+        out.insert("replaceIncluded".into(), json!(replace));
+    }
+    out
+}
+
 /// Writes the changed texts into their files: those named in `only`, or all. Every file is checked before the first
 /// is written. A file that changed on disk since it was read here is replaced only when `force` names it.
 fn write(s: &mut Session, p: &Params, only: Option<&[&str]>, force: &dyn Fn(&str) -> bool) -> Result<Vec<String>> {
@@ -390,8 +408,9 @@ pub(crate) fn write_command(s: &mut Session, p: &Params) -> Result<Value> {
 /// reply names them.
 pub(crate) fn with_save(s: &mut Session, p: &Params, save: impl FnOnce(&mut Session) -> Result<Value>) -> Result<Value> {
     // First, so that a file that is refused leaves the font as it is too.
+    let replace = p.opt_strings("replaceIncluded")?.unwrap_or_default();
     let written = match p.opt_str("includedFiles")? {
-        Some("write") if s.active().is_some() => write(s, p, None, &|_| false)?,
+        Some("write") if s.active().is_some() => write(s, p, None, &|name| replace.contains(&name))?,
         None | Some("write" | "leave") => Vec::new(),
         Some(other) => return Err(p.bad(format!("`includedFiles` is \"write\" or \"leave\", got \"{other}\""))),
     };
