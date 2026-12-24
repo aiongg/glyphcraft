@@ -43,6 +43,7 @@ use crate::app::{GlyphCraftApp, Msg, Preview};
 use kit::Hint;
 use shared::doc::Facts;
 use shared::ink::Ink;
+use shared::line::Cluster;
 use shared::store::View;
 
 /// The places, in the order of the bar.
@@ -129,6 +130,12 @@ pub trait Place {
     /// What the row of weights draws at every weight: the held letter, or the letters this place works on together.
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         vec![Arc::clone(&cx.focus.glyph)]
+    }
+
+    /// What the row draws at the weight of `view` instead of those letters: glyphs that stand on each other.
+    fn weight_cluster(&self, view: &View, cx: &PlaceCx<'_>) -> Option<Cluster> {
+        let _ = (view, cx);
+        None
     }
 
     /// Whether what [`Place::weight_note`] says at a weight does not fit the other weights: the row marks it.

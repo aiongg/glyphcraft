@@ -18,6 +18,7 @@ submenu; on the Mac, where they are at the top of the screen (`app/native_menu.r
 |---|---|
 | `options`, `left`, `middle`, `right` | what stands in the options row, the panes and the middle; `parts` turns them off |
 | `weight_note` | the words beside each weight in the row |
+| `weight_cluster` | glyphs that stand on each other, drawn at each weight in the row instead of the letters |
 | `keys`, `key` | the line at the bottom, and what a plain key does here |
 | `open` | going to a thing of this place, from `cx.go("space", json!({"glyph": "n", "side": "left"}))` |
 | `settle` | forgetting your drag: the window made the change you had open an undo step |
