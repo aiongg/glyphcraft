@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_engine::cmd::text_preview_lines::LineText;
+use glyphcraft_engine::language_list::Entry;
 use glyphcraft_model::glyphdata::sets::Language;
 use glyphcraft_model::glyphdata::{GeneralCategory, GlyphData};
 
@@ -290,27 +291,36 @@ fn combinations(data: &GlyphData, language: &Language) -> Vec<Vec<u32>> {
     all.into_iter().collect()
 }
 
-/// The marks a language lists by themselves: they go on any letter.
+/// The marks a language lists by themselves: they go on any letter. A vowel sign with room of its own does too, unless
+/// it is only listed with a letter.
 fn free(data: &GlyphData, language: &Language) -> BTreeSet<u32> {
     let bound: HashSet<u32> = language.sequences.iter().flat_map(|s| s.chars()).flat_map(|c| taken(data, u32::from(c))).collect();
-    language.characters.iter().copied().filter(|c| is_mark(data, *c) && !bound.contains(c)).collect()
+    let beside = |c: &u32| data.general_category(*c) == GeneralCategory::Mc && !bound.contains(c);
+    language.free_marks.iter().copied().chain(language.characters.iter().copied().filter(beside)).collect()
 }
 
 /// A language that writes letters with marks.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Entry {
+pub struct Listed {
     pub key: String,
     pub name: String,
+    /// Its name in the language itself; may be empty.
+    pub own_name: String,
     /// How many of its characters the font lacks.
     pub lack: usize,
 }
 
 /// Those of `all` that write marks: the ones the font has every character of, then the others, by name.
-pub fn languages(all: &[Language], data: &GlyphData, doc: &Doc) -> Rc<Vec<Entry>> {
-    let marks = |l: &&Language| !l.sequences.is_empty() || l.characters.iter().any(|c| apart(data, *c).is_some() || is_mark(data, *c));
+pub fn languages(all: &[Entry], data: &GlyphData, doc: &Doc) -> Rc<Vec<Listed>> {
+    let marks = |l: &&Entry| {
+        !l.free_marks.is_empty() || !l.sequences.is_empty() || l.characters.iter().any(|c| apart(data, *c).is_some() || is_mark(data, *c))
+    };
     let lacks = |c: &&u32| char::from_u32(**c).is_some_and(|c| !c.is_whitespace() && !c.is_control() && doc.letter(c).is_none());
-    let mut list: Vec<Entry> =
-        all.iter().filter(marks).map(|l| Entry { key: key(l), name: l.name.clone(), lack: l.characters.iter().filter(lacks).count() }).collect();
+    let mut list: Vec<Listed> = all
+        .iter()
+        .filter(marks)
+        .map(|l| Listed { key: key(l), name: l.name.clone(), own_name: l.own_name.clone(), lack: l.characters.iter().filter(lacks).count() })
+        .collect();
     list.sort_by(|a, b| (a.lack > 0).cmp(&(b.lack > 0)).then_with(|| a.name.cmp(&b.name)));
     Rc::new(list)
 }

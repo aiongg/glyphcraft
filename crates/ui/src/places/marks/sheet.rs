@@ -10,10 +10,10 @@ use std::sync::Arc;
 use craft::ui::contract::Entry as Choice;
 use egui::{Align, Align2, Key, Layout, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_engine::cmd::text_preview_lines::LineText;
-use glyphcraft_model::glyphdata::sets::{self, Language};
+use glyphcraft_engine::language_list::Entry;
 use serde_json::{Value, json};
 
-use super::grid::{self, Ask, Entry, Grid, Joint, Sign, text};
+use super::grid::{self, Ask, Grid, Joint, Listed, Sign, text};
 use super::known::Known;
 use super::looked::{self, Looked};
 use super::pane::note;
@@ -21,7 +21,7 @@ use super::ready::apart;
 use super::shaped::{Laid, Shape, Shapes, State};
 use super::{Marks, MarksWords, Mode, fill, table};
 use crate::places::kit::{self, press_on, say};
-use crate::places::shared::order::Kind;
+use crate::places::shared::order::{Kind, Order};
 use crate::places::shared::words::Words;
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, Press, inset};
@@ -41,15 +41,23 @@ const MAX_WALK: usize = 20_000;
 /// The width of a choice in the options.
 const PICK: f32 = 132.0;
 
-/// Every language there is.
-fn source() -> &'static [Language] {
-    sets::builtin().map(|s| s.languages.as_slice()).unwrap_or_default()
+/// Every language there is, the person's own among them: the same list until one of them changes.
+fn source(cx: &PlaceCx<'_>) -> Arc<Vec<Entry>> {
+    cx.app.session.languages().unwrap_or_default()
+}
+
+/// The languages in the left pane, and what they were read from.
+struct Languages {
+    source: Arc<Vec<Entry>>,
+    order: Rc<Order>,
+    list: Rc<Vec<Listed>>,
 }
 
 /// What the grid was made from.
 struct Made {
     named: u64,
-    known: Rc<Known>,
+    order: Rc<Order>,
+    source: Arc<Vec<Entry>>,
     ask: Ask,
     grid: Rc<Grid>,
 }
@@ -70,7 +78,7 @@ pub struct Sheet {
     pub size: f32,
     pub focus_find: bool,
     find: String,
-    languages: Option<(Rc<crate::places::shared::order::Order>, Rc<Vec<Entry>>)>,
+    languages: Option<Languages>,
     made: Option<Made>,
     /// The held cell: row and column, and what stands there.
     at: (usize, usize),
@@ -126,19 +134,25 @@ impl Sheet {
     }
 
     pub fn grid(&mut self, known: &Rc<Known>, cx: &PlaceCx<'_>) -> Rc<Grid> {
+        let source = source(cx);
         if let Some(made) = &self.made
+            && Arc::ptr_eq(&made.source, &source)
             && made.named == known.named
-            && Rc::ptr_eq(&made.known.order, &known.order)
+            && Rc::ptr_eq(&made.order, &known.order)
             && made.ask == self.ask
         {
             return Rc::clone(&made.grid);
         }
-        let language = self.ask.language.as_deref().and_then(|id| source().iter().find(|l| grid::key(l) == id));
-        let grid = Rc::new(Grid::of(known, &cx.view.doc, &self.ask, language));
+        let language = self.ask.language.as_deref().and_then(|id| source.iter().find(|l| grid::key(l) == id));
+        if language.is_none() {
+            // A language that was taken out of the list.
+            self.ask.language = None;
+        }
+        let grid = Rc::new(Grid::of(known, &cx.view.doc, &self.ask, language.map(|l| &**l)));
         if !grid.joins {
             self.joint = Joint::Alone;
         }
-        self.made = Some(Made { named: known.named, known: Rc::clone(known), ask: self.ask.clone(), grid: Rc::clone(&grid) });
+        self.made = Some(Made { named: known.named, order: Rc::clone(&known.order), ask: self.ask.clone(), grid: Rc::clone(&grid), source });
         self.at = grid.find(&self.held).unwrap_or((self.at.0.min(grid.rows.len().saturating_sub(1)), self.at.1.min(grid.columns.len())));
         self.held = grid.signs(self.at);
         self.reveal = true;
@@ -251,7 +265,7 @@ impl Sheet {
 
     pub fn restore(&mut self, state: &Value) {
         let short = |key: &str| state.get(key).and_then(Value::as_str).filter(|s| s.len() <= 64).map(str::to_string);
-        self.ask.language = short("language").filter(|id| source().iter().any(|l| grid::key(l) == *id));
+        self.ask.language = short("language");
         self.ask.script = short("script");
         self.ask.upper = state.get("upper").and_then(Value::as_bool) == Some(true);
         if let Some(size) = state.get("size").and_then(Value::as_f64).filter(|s| s.is_finite()) {
@@ -316,11 +330,12 @@ impl Marks {
     pub(super) fn languages(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords) {
         let look = Look::of(ui);
         let Some(known) = self.known(cx) else { return };
+        let all = source(cx);
         let list = match &self.sheet.languages {
-            Some((order, list)) if Rc::ptr_eq(order, &known.order) => Rc::clone(list),
+            Some(l) if Rc::ptr_eq(&l.order, &known.order) && Arc::ptr_eq(&l.source, &all) => Rc::clone(&l.list),
             _ => {
-                let list = grid::languages(source(), &known.data, &cx.view.doc);
-                self.sheet.languages = Some((Rc::clone(&known.order), Rc::clone(&list)));
+                let list = grid::languages(&all, &known.data, &cx.view.doc);
+                self.sheet.languages = Some(Languages { source: all, order: Rc::clone(&known.order), list: Rc::clone(&list) });
                 list
             }
         };
@@ -351,7 +366,8 @@ impl Marks {
             });
         }
         let sought = self.sheet.find.trim().to_lowercase();
-        let found: Vec<&Entry> = list.iter().filter(|l| sought.is_empty() || l.name.to_lowercase().contains(&sought)).collect();
+        let named = |l: &&Listed| [&l.name, &l.own_name].iter().any(|n| n.to_lowercase().contains(&sought));
+        let found: Vec<&Listed> = list.iter().filter(|l| sought.is_empty() || named(l)).collect();
         let now = self.sheet.ask.language.clone();
         egui::ScrollArea::vertical().id_salt("marks languages").auto_shrink([false, false]).show_viewport(ui, |ui, seen| {
             let origin = ui.max_rect().min;

@@ -230,12 +230,14 @@ fn a_language_shows_the_combinations_it_writes() {
     use glyphcraft_model::glyphdata::sets::Language;
     let t = window();
     let (doc, known) = known(&t);
-    let language = |characters: &str, sequences: &[&str]| Language {
+    let language = |characters: &str, sequences: &[&str], free: &str| Language {
         id: "x".into(),
         name: "X".into(),
         script: "latin".into(),
         characters: characters.chars().map(u32::from).collect(),
         sequences: sequences.iter().map(|s| s.to_string()).collect(),
+        free_marks: free.chars().map(u32::from).collect(),
+        ..Language::default()
     };
     let shown = |l: &Language| {
         let grid = Grid::of(&known, &doc, &Ask::default(), Some(l));
@@ -244,11 +246,11 @@ fn a_language_shows_the_combinations_it_writes() {
         cells.sort();
         cells
     };
-    assert_eq!(shown(&language("no\u{10d}\u{17e}", &[])), ["c\u{30c}", "z\u{30c}"], "nothing a language does not write");
-    assert_eq!(shown(&language("a\u{1ea5}", &[])), ["a\u{302}\u{301}"], "two marks on one letter");
+    assert_eq!(shown(&language("no\u{10d}\u{17e}", &[], "")), ["c\u{30c}", "z\u{30c}"], "nothing a language does not write");
+    assert_eq!(shown(&language("a\u{1ea5}", &[], "")), ["a\u{302}\u{301}"], "two marks on one letter");
     // The mark of a sequence belongs to that letter; one listed by itself goes on every letter.
-    assert_eq!(shown(&language("en\u{1eb9}\u{301}\u{323}", &["\u{1eb9}\u{301}"])), ["e\u{323}", "e\u{323}\u{301}"]);
-    assert_eq!(shown(&language("no\u{301}", &[])), ["n\u{301}", "o\u{301}"]);
+    assert_eq!(shown(&language("en\u{1eb9}\u{301}\u{323}", &["\u{1eb9}\u{301}"], "")), ["e\u{323}", "e\u{323}\u{301}"]);
+    assert_eq!(shown(&language("no", &[], "\u{301}")), ["n\u{301}", "o\u{301}"]);
 }
 
 #[test]
