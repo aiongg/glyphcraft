@@ -297,9 +297,10 @@ view models; views read props and push messages, and only `drain()` runs command
 generated from the command catalog: a command with a menu path appears by itself. Tests run frames
 without a window. [`ui.md`](ui.md) is the contract for writing panels, dialogs and canvas layers.
 
-Planned: text in the UI stays English in code and is translated at draw time from per-language
-catalogues, as in the sibling apps. Command ids, the control channel, the CLI and MCP always use
-the English ids and labels.
+Text is English in code and in everything the app keeps, and is translated where it is drawn, from
+the catalogs of craft-i18n that a build embeds ([decision 0011](decisions/0011-interface-languages.md),
+`app/tongue.rs`). Command ids, the control channel, the CLI and MCP always use the English ids and
+labels. How to write a text that can be translated: [`ui.md`](ui.md) › Words.
 
 ## Plug-ins and scripting (planned, M13)
 
