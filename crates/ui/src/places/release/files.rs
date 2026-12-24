@@ -4,7 +4,7 @@
 //! formats or the folder change. Writing runs `font.compile` once per kind of file; each run writes all its files or
 //! none.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -19,6 +19,7 @@ use serde_json::{Map, Value, json};
 
 use super::parts::{self, Stand};
 use super::work::{Checked, Desk, Running};
+use crate::places::edit::checks::blending;
 use crate::places::kit::{self, Chip};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::weights::faults::{self, What};
@@ -51,8 +52,8 @@ craft::ui::words! {
         blend: "glyphcraftReleaseFiles.blend" = "The outlines of these letters do not match from weight to weight, so the styles between the drawings cannot be made, nor all weights in one file. Press a letter to draw it.";
         /// A letter and what keeps it from matching.
         why: template "glyphcraftReleaseFiles.why" = "{letter}: {why}";
-        match_points: "glyphcraftReleaseFiles.matchPoints" = "Match their points";
-        match_note: "glyphcraftReleaseFiles.matchNote" = "Starts every outline at its lowest point and puts the outlines in one order, in all weights. Most of these letters blend then. Some may still turn between the weights: Weights shows them under Letters to look at. You can undo it.";
+        /// Under the button that repairs some of them.
+        fix_note: "glyphcraftReleaseFiles.fixNote" = "Puts the shapes and first points of these letters in the same order in all weights. No outline changes, and you can undo it. Some may still turn between the weights: Weights shows them under Letters to look at.";
         /// Asked before files are written: letters without a drawing, which show as blanks where people type them.
         empty: template "glyphcraftReleaseFiles.empty" = "Empty letters: {n}";
         write_anyway: "glyphcraftReleaseFiles.writeAnyway" = "Write anyway";
@@ -198,6 +199,8 @@ struct Plan {
     /// The runs that can write something.
     steps: Vec<Step>,
     blockers: Vec<Blocker>,
+    /// The letters among them that match once their shapes and first points stand in one order.
+    matchable: BTreeSet<Arc<str>>,
     /// The styles that are left out while something stops them.
     left_out: Vec<String>,
     /// How many of the files are in the folder already.
@@ -276,6 +279,13 @@ fn plan(session: &mut Session, desk: &Desk, asked: Vec<Step>, folder: Option<Pat
             }
             Err(message) => out.blockers.push(Blocker { letter: None, message, whole }),
         }
+    }
+    let letters = out.letters();
+    if !letters.is_empty() {
+        let names: Vec<&str> = letters.iter().map(|name| &**name).collect();
+        // Without an answer no repair is offered.
+        let reply = desk.run(session, "interpolation.checkCompatibility", &json!({ "glyphs": names, "enforceAll": true })).unwrap_or_default();
+        out.matchable = texts(&reply, "matchable").into_iter().map(Arc::from).collect();
     }
     for step in asked {
         // Letters that do not match cost the styles between the drawings, and the file of all weights.
@@ -670,7 +680,7 @@ impl Files {
             self.ready(ui, cx, &words, self.plan.fresh(&question));
             self.test_came(ui, cx, &words);
             self.came(ui, cx, &words);
-            self.stops(ui, cx, &words);
+            self.stops(ui, cx, &words, self.plan.fresh(&question));
             self.names(ui, cx, &words);
         });
     }
@@ -812,8 +822,8 @@ impl Files {
         }
     }
 
-    /// What stops files from being written, and the ways out of it.
-    fn stops(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords) {
+    /// What stops files from being written, and the ways out of it. `fresh`: that is known of the font as it is now.
+    fn stops(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords, fresh: bool) {
         let Some(plan) = self.plan.last().filter(|p| !p.blockers.is_empty()) else { return };
         parts::head(ui, words.stops.as_str());
         let letters = plan.letters();
@@ -831,10 +841,11 @@ impl Files {
             and_more(ui, letters.len(), LETTERS, words);
             ui.add_space(gap::S);
             let doc = Rc::clone(&cx.view.doc);
-            let known = self.by_hand.take().filter(|known| Arc::ptr_eq(&known.font, &doc.font) && known.of == letters);
+            let (repaired, left): (Vec<Arc<str>>, Vec<Arc<str>>) = letters.into_iter().partition(|name| plan.matchable.contains(name));
+            let known = self.by_hand.take().filter(|known| Arc::ptr_eq(&known.font, &doc.font) && known.of == left);
             let known = known.unwrap_or_else(|| {
-                let told = by_hand(cx, &letters, &Env::of(ui).words::<WeightsWords>());
-                ByHand { font: Arc::clone(&doc.font), of: letters, told }
+                let told = by_hand(cx, &left, &Env::of(ui).words::<WeightsWords>());
+                ByHand { font: Arc::clone(&doc.font), of: left, told }
             });
             for (name, why) in known.told.iter().take(MESSAGES) {
                 let text = words.why.fill(&[("letter", doc.show(name).as_str()), ("why", why.as_str())]);
@@ -843,16 +854,11 @@ impl Files {
                 }
             }
             and_more(ui, known.told.len(), MESSAGES, words);
-            // The others have the same points in another order.
-            let turns = |name: &&Arc<str>| doc.font.glyph(name).is_some() && known.told.iter().all(|(other, _)| other != *name);
-            let names: Vec<&str> = known.of.iter().filter(turns).map(|name| &**name).collect();
-            if !names.is_empty() {
+            if !repaired.is_empty() {
                 ui.add_space(gap::S);
-                if kit::button(ui, words.match_points.as_str(), false, true).clicked() {
-                    cx.run("path.correctPathDirectionForAllMasters", json!({ "glyphs": names }));
-                }
+                blending::button(ui, cx, &repaired, false, fresh);
                 ui.add_space(gap::XS);
-                parts::note(ui, words.match_note.as_str());
+                parts::note(ui, words.fix_note.as_str());
             }
             self.by_hand = Some(known);
         }
@@ -992,14 +998,15 @@ impl Files {
     }
 }
 
-/// Which of `letters` no order and no first point makes match, with what is wrong with each.
+/// What is wrong with each of `letters`, which no order and no first point makes match.
 fn by_hand(cx: &mut PlaceCx<'_>, letters: &[Arc<str>], words: &WeightsWords) -> Vec<(Arc<str>, String)> {
     let doc = Rc::clone(&cx.view.doc);
     let mut out = Vec::new();
     for name in letters.iter().take(LETTERS) {
         let Some(glyph) = doc.font.glyph(name) else { continue };
         let faults = faults::of_one(cx, glyph);
-        if let Some(fault) = faults.iter().find(|f| f.begins_again() || matches!(f.what, What::Anchors(_))) {
+        let worst = faults.iter().find(|f| f.begins_again() || matches!(f.what, What::Anchors(_))).or_else(|| faults.first());
+        if let Some(fault) = worst {
             out.push((Arc::clone(name), tell(words, &doc, fault)));
         }
     }

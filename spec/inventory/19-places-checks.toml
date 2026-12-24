@@ -13,7 +13,7 @@ status = "inferred"
 id = "places.edit.checksRepair"
 area = "qa"
 milestone = "M5"
-summary = "A kind of fault the engine can repair has Fix with the number of faults, and a letter has it on the right click; each is one undo step. A letter or a kind can be ignored. Ignored ones count nowhere, show pale on request, and can be taken back."
+summary = "A kind of fault the engine can repair has Fix with the number of faults, and a letter has it on the right click; each is one undo step. A letter or a kind can be ignored. Ignored ones count nowhere, show pale on request, and can be taken back. Letters whose shapes or first points only stand in another order from weight to weight have the same button in Checks and among what stops the files, with the number of letters it makes match; a letter that needs a new drawing has none."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 

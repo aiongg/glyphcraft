@@ -532,12 +532,12 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     t.frames(4);
     let held = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.glyph.to_string();
     let text = |t: &mut TestApp| t.ok("ui.inspect", json!({}))["places"]["window"]["first"]["states"]["edit"]["texts"].clone();
-    // From the first o to the h.
+    // From the first o to the h, by the numbers over their middles.
     let apart = |t: &mut TestApp| {
-        let h = rect(t, "Left of h").left();
+        let h = rect(t, "Width of h").center().x;
         key(t, "ArrowUp", json!({}));
         assert_eq!(held(t), "o", "{}", text(t));
-        let o = rect(t, "Left of o").left();
+        let o = rect(t, "Width of o").center().x;
         key(t, "ArrowDown", json!({}));
         h - o
     };
@@ -547,9 +547,7 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     // The o is 490 units wide and the h 470: 480 from middle to middle, and one n of 480 more.
     let far = apart(&mut t);
     assert!(near > 10.0 && (far - 2.0 * near).abs() < 1.0, "{near} {far}");
-    // The number of a narrow letter begins 45 points before its middle.
-    let number = rect(&mut t, "Left of h");
-    let n = pos2(number.left() + 45.0 - near, number.top() - 30.0);
+    let n = pos2(rect(&mut t, "Width of h").center().x - near, rect(&mut t, "Left of h").top() - 30.0);
     drag(&mut t, PointerButton::Primary, n, pos2(n.x + 1.0, n.y));
     assert_eq!(held(&t), "h", "a press on the n holds nothing");
     key(&mut t, "ArrowDown", json!({}));

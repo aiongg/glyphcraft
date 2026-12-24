@@ -3,6 +3,7 @@
 //!
 //! | Module | Holds |
 //! |---|---|
+//! | [`blending`] | the button for letters whose shapes stand in another order from weight to weight |
 //! | [`found`] | a run of the checks and its answer, sorted for the list |
 //! | [`list`] | what shows: the head, the groups, the letters |
 //! | [`plain`] | the common faults in plain words |
@@ -21,6 +22,7 @@
 //! A run away from the document leaves the one the engine keeps for commands and agents alone. So a repair names its
 //! checks and letters instead of results, and finds them again in the font as it is then.
 
+pub mod blending;
 pub mod found;
 mod list;
 mod plain;
@@ -71,6 +73,8 @@ craft::ui::words! {
         fix: "glyphcraftChecks.fix" = "Fix";
         /// Before a number, and the name of the step in the history.
         fix_all: "glyphcraftChecks.fixAll" = "Fix all";
+        /// Under a fault that can be fixed and that Fix all leaves alone.
+        left_alone: "glyphcraftChecks.leftAlone" = "Not in Fix all: it can change how a text looks.";
         nothing_fixed: "glyphcraftChecks.nothingFixed" = "Nothing could be fixed";
         /// A repair was not taken: the font is another one than at the press.
         moved: "glyphcraftChecks.moved" = "The font changed meanwhile. Press Fix again.";
@@ -399,7 +403,9 @@ impl Checks {
                         .filter(|letter| letter.fixable > 0 && !letter.ignored)
                         .map(|letter| Arc::clone(&letter.name))
                         .collect();
-                    if let Some(o) = params.as_object_mut() {
+                    if blending::UNMATCHED.contains(&kind.check.as_str()) {
+                        params = blending::call(&names);
+                    } else if let Some(o) = params.as_object_mut() {
                         o.insert("glyphs".into(), json!(names.iter().map(|name| &**name).collect::<Vec<&str>>()));
                     }
                     for name in names {
@@ -513,7 +519,7 @@ impl Checks {
 
     /// What a kind is called: in plain words where there are some.
     fn label<'k>(&'k self, kind: &'k Kind) -> &'k str {
-        self.plain.as_ref().and_then(|plain| plain.of(&kind.check)).map_or(kind.label.as_str(), |[name, _]| name)
+        self.plain.as_ref().and_then(|plain| plain.of(kind)).map_or(kind.label.as_str(), |[name, _]| name)
     }
 
     /// Remembers the points of a fault, when they are still those of the drawing that will show.

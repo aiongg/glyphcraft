@@ -26,6 +26,7 @@ use glyphcraft_color::paint::{
     MasterPaints, Paint, PaintVariation, ShapeRef, interpolate_paint_attrs, numbered_shape_refs, same_structure, shape_refs,
 };
 use glyphcraft_interp::instance::{InterpOptions, interpolate_layer_in, master_weights};
+use glyphcraft_interp::labels::layer_title;
 use glyphcraft_interp::{Designspace, GlyphSources, MasterPairs};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 
@@ -55,7 +56,7 @@ fn same_kind(a: &Layer, b: &Layer) -> bool {
 /// The palette and full-colour layers of `glyph` for the origin master, each with the layers of
 /// `masters` (the origin first) that match it by position and kind, and its intermediate palette
 /// layers. Intermediate layers that pair with nothing are named in `warnings`.
-fn slots<'a>(glyph: &'a Glyph, masters: &[&'a str], warnings: &mut Vec<String>) -> Vec<Slot<'a>> {
+fn slots<'a>(font: &Font, glyph: &'a Glyph, masters: &[&'a str], warnings: &mut Vec<String>) -> Vec<Slot<'a>> {
     let own = |m: &str| -> Vec<&'a Layer> {
         glyph.layers.iter().filter(|l| l.master == m && l.info.attrs.coordinates.is_empty() && is_vector(l)).take(MAX_COLOR_LAYERS).collect()
     };
@@ -85,8 +86,9 @@ fn slots<'a>(glyph: &'a Glyph, masters: &[&'a str], warnings: &mut Vec<String>) 
             match k.filter(|&k| matched.get(k).copied().unwrap_or(false)).and_then(|k| slots.get_mut(k)) {
                 Some(slot) => slot.braces.push(b),
                 None => warnings.push(format!(
-                    "glyph `{}`: its intermediate colour layer `{}` matches no colour layer of its master and was left out",
-                    glyph.name, b.id
+                    "glyph `{}`: the intermediate color layer {} matches no color layer of its master and was left out",
+                    glyph.name,
+                    layer_title(font, b)
                 )),
             }
         }
@@ -164,7 +166,7 @@ pub fn interpolate_color_layers(
             }
         }
         drop(target_glyph);
-        for (k, slot) in slots(g, &masters, warnings).into_iter().enumerate() {
+        for (k, slot) in slots(font, g, &masters, warnings).into_iter().enumerate() {
             let mut name = format!("{}.colorlayer{k}", g.name);
             while !taken.insert(name.clone()) {
                 name.push('_');
@@ -194,8 +196,9 @@ pub fn interpolate_color_layers(
             Ok(layer) => layer,
             Err(e) => {
                 warnings.push(format!(
-                    "glyph `{}`: its colour layer `{}` could not be interpolated ({e}); the instance takes the origin master's",
-                    job.glyph, job.origin.id
+                    "glyph `{}`: its color layer {} could not be interpolated ({e}); the instance takes the origin master's",
+                    job.glyph,
+                    layer_title(font, job.origin)
                 ));
                 job.origin.clone()
             }
@@ -315,7 +318,7 @@ pub fn split_layer_glyphs(
         let refs = numbered_refs(&cg.paint);
         let paints: Vec<Option<Paint>> =
             per_master.iter_mut().map(|mp| mp.paint(source, &mut Vec::new()).ok().flatten().filter(|p| same_structure(&cg.paint, p))).collect();
-        let slots = slots(source, &all, warnings);
+        let slots = slots(font, source, &all, warnings);
         for (i, name) in split {
             let Some(default) = refs.get(&i).and_then(|s| layer_glyph_layer(source, s, &origin)) else { continue };
             let mut glyph = Glyph::new(name.clone());

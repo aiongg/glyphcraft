@@ -715,7 +715,9 @@ mod tests {
         let letters = [("f", "0066"), ("i", "0069"), ("j", "006A"), ("underscore", "005F"), ("fi", "FB01"), ("f_i", "")];
         for (name, code) in letters {
             let codes: Vec<&str> = Some(code).filter(|code| !code.is_empty()).into_iter().collect();
-            session.execute("glyph.newGlyph", &json!({ "name": name, "unicodes": codes })).unwrap();
+            if session.font().unwrap().glyph(name).is_none() {
+                session.execute("glyph.newGlyph", &json!({ "name": name, "unicodes": codes })).unwrap();
+            }
         }
         Doc::read(&mut session, None).unwrap()
     }
@@ -738,7 +740,7 @@ mod tests {
             ("/fi", "fi", "fi"),
             ("j/f_i", "j f_i", "j f_i"),
             ("f_j", "f underscore j", " -f_j"),
-            ("fx", "f -x", " -fx"),
+            ("fß", "f -ß", " -fß"),
         ] {
             assert_eq!((holds(&doc, text, false).as_str(), holds(&doc, text, true).as_str()), (several, one), "{text}");
         }

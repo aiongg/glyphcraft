@@ -47,6 +47,7 @@ use glyphcraft_model::attach::{fitted_glyph, hint_origin, used_glyph};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 
 use crate::designspace::{Designspace, variable_settings};
+use crate::labels::layer_title;
 use crate::params::{self, enforce_compatibility};
 use crate::regions;
 use crate::sources::{GlyphSources, Source};
@@ -116,25 +117,16 @@ pub struct Mismatch {
     /// Layer ids.
     pub layer_a: String,
     pub layer_b: String,
+    /// What a message calls the two ([`layer_title`]).
+    pub names: [String; 2],
     pub kind: MismatchKind,
 }
 
+/// The difference as a person reads it: `Light and Bold differ: shape 2 has 12 nodes against 13`.
 impl fmt::Display for Mismatch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "layers `{}` and `{}` differ: {}", self.layer_a, self.layer_b, self.kind)
-    }
-}
-
-impl Mismatch {
-    /// The difference as a person reads it, with the layers' names: `Light and Bold differ: shape 2 has 12 nodes
-    /// against 13`. A layer the font does not have keeps its id.
-    pub fn describe(&self, font: &Font) -> String {
-        let glyph = font.glyph(&self.glyph);
-        let name = |id: &str| match glyph.and_then(|g| g.layers.iter().find(|l| l.id == id)) {
-            Some(layer) => crate::labels::layer_title(font, layer),
-            None => id.to_string(),
-        };
-        format!("{} and {} differ: {}", name(&self.layer_a), name(&self.layer_b), self.kind)
+        let [a, b] = &self.names;
+        write!(f, "{a} and {b} differ: {}", self.kind)
     }
 }
 
@@ -205,7 +197,7 @@ fn check_fitted(font: &Font, sources: &GlyphSources, scope: &MasterPairs, fitted
     };
     for (layers, complete) in layer_groups(font, glyph, sources, scope) {
         out.ok &= complete;
-        check_group(&glyph.name, &layers, fitted, anchors, &mut out);
+        check_group(font, &glyph.name, &layers, fitted, anchors, &mut out);
     }
     out
 }
@@ -362,7 +354,7 @@ fn outline_shapes(layer: &Layer) -> Vec<&Shape> {
     layer.shapes.iter().filter(|s| !matches!(s, Shape::Image(_))).collect()
 }
 
-fn check_group(glyph: &str, layers: &[&Layer], fitted: &Fitted, anchors: bool, out: &mut Compat) {
+fn check_group(font: &Font, glyph: &str, layers: &[&Layer], fitted: &Fitted, anchors: bool, out: &mut Compat) {
     if layers.len() < 2 {
         return;
     }
@@ -397,7 +389,8 @@ fn check_group(glyph: &str, layers: &[&Layer], fitted: &Fitted, anchors: bool, o
     for &i in others {
         let (Some(kind), Some((a, _)), Some((b, _))) = (differ(reference, i), item(reference), item(i)) else { continue };
         out.ok = false;
-        out.first_mismatch.push(Mismatch { glyph: glyph.to_string(), layer_a: a.id.clone(), layer_b: b.id.clone(), kind });
+        let names = [layer_title(font, a), layer_title(font, b)];
+        out.first_mismatch.push(Mismatch { glyph: glyph.to_string(), layer_a: a.id.clone(), layer_b: b.id.clone(), names, kind });
     }
     for c in &classes {
         for pair in c.windows(2) {
@@ -761,7 +754,7 @@ mod tests {
             assert!(!c.ok, "{kind:?}");
             let m = c.first_mismatch.first().unwrap();
             assert_eq!((m.layer_a.as_str(), m.layer_b.as_str(), &m.kind), ("thin", "black", &kind));
-            assert!(m.to_string().starts_with("layers `thin` and `black` differ: "), "{m}");
+            assert!(m.to_string().starts_with("Thin and Black differ: "), "{m}");
             let anchors = matches!(kind, MismatchKind::AnchorCount { .. } | MismatchKind::AnchorName { .. });
             assert_eq!(outlines_match(&black), anchors, "{kind:?}");
         }
