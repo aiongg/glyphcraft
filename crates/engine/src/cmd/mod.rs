@@ -62,6 +62,7 @@ mod decompose;
 mod designspace_layout;
 pub(crate) mod dialog;
 mod dimensions;
+mod drawing_layers;
 mod edit;
 mod edit_view_input;
 mod edit_view_layout;
@@ -138,6 +139,7 @@ mod kerning_views;
 mod kerning_window;
 mod language_list;
 mod layer;
+pub use drawing_layers::{DRAWING_LAYER, is_drawing_layer};
 mod layers;
 pub mod layers_menu;
 pub mod layers_rows;
@@ -591,6 +593,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     annotation::specs,
     background::specs,
     layers::specs,
+    drawing_layers::specs,
     layers_rows::specs,
     layers_menu::specs,
     transform::specs,
