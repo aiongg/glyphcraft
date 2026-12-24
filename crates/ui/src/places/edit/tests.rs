@@ -1277,6 +1277,34 @@ fn the_other_letters_show_while_one_is_drawn() {
     assert!(letters(&shapes[..ground]).is_empty(), "nothing is painted under the canvas");
 }
 
+#[test]
+fn a_letter_at_the_edge_covers_no_name_of_a_height() {
+    let mut t = edit_of(with_text("hhhnhhh", 200.0));
+    assert!(draws(&mut t));
+    let inside = t.app.view.canvas.rect.left() + rulers::band();
+    // An h, wherever it stands, passes under the name at one of these places.
+    let mut covered = 0;
+    for _ in 0..12 {
+        let middle = t.app.view.canvas.rect.center();
+        swipe(&mut t, middle, vec2(-12.0, 0.0));
+        t.frames.record_paint();
+        t.frame();
+        let mut paint = t.frames.take_paint().unwrap();
+        // Nobody draws this frame; egui wants to be told that its textures are not needed.
+        paint.textures_delta.clear();
+        let shapes: Vec<_> = paint.shapes.iter().map(|s| &s.shape).collect();
+        let name = shapes.iter().position(|s| matches!(s, egui::Shape::Text(w) if w.galley.job.text.eq_ignore_ascii_case("baseline")));
+        let name = name.unwrap();
+        let place = shapes[name].visual_bounding_rect();
+        assert!(place.left() >= inside);
+        assert!(matches!(shapes[name - 1], egui::Shape::Rect(ground) if ground.rect.contains_rect(place.shrink(1.0))), "it has a ground");
+        let letter = |s: &&&egui::Shape| matches!(s, egui::Shape::Mesh(_)) && s.visual_bounding_rect().intersects(place);
+        covered += shapes[..name].iter().filter(letter).count();
+        assert_eq!(shapes[name..].iter().filter(letter).count(), 0, "no letter is painted over it");
+    }
+    assert!(covered > 0, "a letter was behind the name");
+}
+
 /// The hints one sets show on the letter while the tool is on, and no longer than that; Escape goes back to Select.
 #[test]
 fn postscript_hints_show_while_one_sets_them() {

@@ -75,7 +75,7 @@ use self::hit::Hit;
 use self::lay::{Around, Block, Laid, Letter, Line};
 use self::texts::{At, Known, LEADS, Offer, Own, RECORD, SIZES, Spot, Stack, Text, TextId};
 use self::tool::{Phase, Pointer, TOOLS, Tool};
-use super::kit::text::{number, say_on};
+use super::kit::text::{lay, number, say_on};
 use super::kit::{self, Hint};
 use super::proof::lacking;
 use super::shared::cell;
@@ -1046,8 +1046,8 @@ impl Canvas {
         other.then_some(glyph)
     }
 
-    /// The tint of the strip, and the height lines with their names where `heights` and the text have them. Returns where the
-    /// names stand, each with the place of its line and of its height there.
+    /// The tint of the strip, and the height lines where `heights` and the text have them. Returns where their names stand
+    /// ([`Canvas::paint_names`]), each with the place of its line and of its height there.
     fn paint_ground(&self, painter: &Painter, look: &Look, heights: bool) -> Vec<(Rect, usize, usize)> {
         let paper = self.eye.paper;
         let y = |y: f64| self.eye.to_screen((0.0, y).into()).y;
@@ -1072,13 +1072,26 @@ impl Canvas {
                 let free = |names: &[f32], apart: f32| names.iter().all(|other| (other - middle).abs() >= apart);
                 if named && free(&names, NAMES_APART) && free(&heads, HEAD_APART) {
                     let from = Pos2::new(paper.left() + rulers::band() + gap::S, at - 2.0);
-                    let rect = say_on(painter, from, Align2::LEFT_BOTTOM, &height.name, font(size::CAPTION), look.quiet);
+                    let name = lay(painter, &height.name, font(size::CAPTION), look.quiet);
+                    let rect = Align2::LEFT_BOTTOM.anchor_size(from, name.size());
                     names.push(middle);
                     named_at.push((rect, l, h));
                 }
             }
         }
         named_at
+    }
+
+    /// The names of the height lines, over the letters: each on a ground of its own, so that a letter at the edge of the
+    /// paper covers none of them.
+    fn paint_names(&self, painter: &Painter, look: &Look, names: &[(Rect, usize, usize)]) {
+        let strip = self.stack.strip().map(|offer| offer.text.id);
+        for &(rect, l, h) in names {
+            let Some((line, height)) = self.laid.lines.get(l).and_then(|line| Some((line, line.heights.get(h)?))) else { continue };
+            let ground = if Some(line.text) == strip { look.pane } else { look.paper };
+            painter.rect_filled(rect.expand2(vec2(gap::XS, 0.0)), gap::XS, ground);
+            say_on(painter, rect.min, Align2::LEFT_TOP, &height.name, font(size::CAPTION), look.quiet);
+        }
     }
 
     /// Whether a letter of a text has colors.
@@ -1795,6 +1808,7 @@ impl Place for Edit {
         time("colors", || self.canvas.find_colors(look, cx));
         self.canvas.find_signs(cx);
         time("letters", || self.canvas.paint_letters(&painter, look, ink, open));
+        self.canvas.paint_names(&painter, look, &names);
         self.canvas.painted = Some((painter.layer_id(), first.0..painter.add(Shape::Noop).0));
         if !space {
             self.tool(|tool, canvas| tool.over(ui, canvas, cx));
