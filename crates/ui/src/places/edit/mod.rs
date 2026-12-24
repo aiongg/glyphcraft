@@ -1427,6 +1427,10 @@ impl Place for Edit {
         true
     }
 
+    fn close_page(&mut self) -> bool {
+        self.tool(|tool, _| tool.close_page()).unwrap_or(false)
+    }
+
     fn select_all(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         self.tool(|tool, canvas| tool.select_all(canvas, cx)).unwrap_or(false)
     }

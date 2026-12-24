@@ -154,6 +154,9 @@ pub trait Tool {
     fn claims(&self) -> &'static [Chord] {
         &[]
     }
+    fn close_page(&mut self) -> bool {
+        false
+    }
     fn select_all(&mut self, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
         let _ = (canvas, cx);
         false

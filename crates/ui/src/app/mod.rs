@@ -1122,6 +1122,7 @@ impl ShellApp for GlyphCraftApp {
             // A held tool key fires again on release; the tool stays.
             if fired.phase != FirePhase::Release
                 && !crate::dialogs::windows::closes_window(self, &command, fired.source)
+                && !crate::places::frame::close_page::closes_page(self, &command, fired.source)
                 && !clipboard::to_focused_list(self, &command, by_key)
             {
                 self.fire(command);

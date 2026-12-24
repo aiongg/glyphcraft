@@ -436,6 +436,10 @@ impl Place for Start {
         keys
     }
 
+    fn close_page(&mut self) -> bool {
+        self.picking.take().is_some()
+    }
+
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         if !press.mods.is_none() {
             return false;

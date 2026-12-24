@@ -5,6 +5,7 @@
 //! |---|---|
 //! | [`arrange`] | the arrangement as plain data, saved under names |
 //! | [`font_menu`] | the menu under the font's name: every menu of the app, or the open fonts |
+//! | [`close_page`] | Close closes a page that lies over a place before the font |
 //! | [`top`] | the top bar: the font and its menu, the places, save, undo, redo, panes, search |
 //! | [`pane_switches`] | the panes on and off, from the bar, the keys and the View menu |
 //! | [`slot`] | one place with its options row, panes and row of weights |
@@ -19,6 +20,7 @@
 
 pub mod arrange;
 pub mod blend;
+pub mod close_page;
 pub mod finds;
 pub mod font_menu;
 pub mod other_words;
@@ -222,6 +224,8 @@ pub struct Places {
     pub dock: Dock,
     /// The menu under the font's name shows.
     pub font_menu: bool,
+    /// It was opened by the pointer or F10: once it closes, the keyboard goes from the name to the place.
+    leaves_name: bool,
     /// What the line over the bottom says.
     said: Option<said::Said>,
     /// Where the row of weights stands that ends lowest in this pass.
@@ -275,6 +279,7 @@ impl Places {
             info: Default::default(),
             dock: Dock::default(),
             font_menu: false,
+            leaves_name: false,
             said: None,
             weights_row: None,
             status_seen: String::new(),
@@ -904,6 +909,14 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         let _ = focus::request(&ctx, FocusTarget::Id(places.active().id.with("canvas")));
     }
     let canvas = places.active().id.with("canvas");
+    // The menu under the font's name gives the keyboard back to the name, in a pass after the one it closes in.
+    if places.leaves_name && !places.font_menu {
+        let on_name = ctx.memory(|m| m.focused()) == Some(top::font_name());
+        if on_name {
+            let _ = focus::request(&ctx, FocusTarget::Id(canvas));
+        }
+        places.leaves_name = !on_name && !focus::document_focused(&ctx);
+    }
     // A button that has the keyboard, as the opener of a menu that was closed: Enter and Space press it.
     let on_canvas = focus::document_focused(&ctx) || crate::canvas::text::text_mode(&app.view);
     let focused = ctx.memory(|m| m.focused()).filter(|id| !typing && !on_canvas && !kit::keeps_keys(&ctx, *id));
@@ -973,6 +986,7 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         Key::F10 if app.native_menu.is_none() => {
             places.menus_open(app);
             places.font_menu = true;
+            places.leaves_name = true;
         }
         Key::Backslash => places.show_panes(None),
         Key::Escape => {

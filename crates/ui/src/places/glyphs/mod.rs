@@ -1137,6 +1137,10 @@ impl Place for Glyphs {
         true
     }
 
+    fn close_page(&mut self) -> bool {
+        self.adding.take().is_some()
+    }
+
     fn typed(&mut self, ui: &Ui, typed: char, cx: &mut PlaceCx<'_>) -> bool {
         let finds = self.adding.is_none() && findable(typed);
         if finds {

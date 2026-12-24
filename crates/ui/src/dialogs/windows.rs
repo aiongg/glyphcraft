@@ -116,6 +116,7 @@ pub fn place_key(ui: &Ui, name: &str) -> Option<SaveKey> {
 /// place nothing is known of, and a window that takes its size from its content each time forgets the last one.
 fn prepare(ctx: &Context, name: &str, first: Option<Rect>, keeps_size: bool) -> SaveKey {
     let key = SaveKey::named(format!("glyphcraft.{name}"));
+    ctx.data_mut(|data| data.insert_temp(prepared(), key.as_str().to_string()));
     if !is_opening(ctx, name) {
         return key;
     }
@@ -136,6 +137,46 @@ fn prepare(ctx: &Context, name: &str, first: Option<Rect>, keeps_size: bool) -> 
         store.set(key.as_str(), &ready);
     }
     key
+}
+
+/// Where the key [`prepare`] gave last is kept: its window's body runs right after.
+fn prepared() -> Id {
+    Id::unique("glyphcraft.windowPrepared")
+}
+
+/// The keys of the windows whose bodies called [`note_key`].
+type Keys = HashMap<ViewportId, String>;
+
+fn keys_of_windows() -> Id {
+    Id::unique("glyphcraft.windowKeys")
+}
+
+/// Notes under which key the place of the window around `ui` is kept. craft sends a window one works beside back to its
+/// kept place in every frame, so [`keep_on_screen`] has to move both. Call it in the body of such a window.
+pub fn note_key(ui: &Ui) {
+    if !is_apart(ui) {
+        return;
+    }
+    let window = ui.ctx().viewport_id();
+    ui.ctx().data_mut(|data| {
+        if let Some(key) = data.get_temp::<String>(prepared()) {
+            data.get_temp_mut_or_default::<Keys>(keys_of_windows()).insert(window, key);
+        }
+    });
+}
+
+/// Moves the kept place of `window` to `to`, in points of that window.
+fn move_kept(ctx: &Context, window: ViewportId, to: Rect) {
+    let key = ctx.data(|data| data.get_temp::<Keys>(keys_of_windows())).and_then(|mut keys| keys.remove(&window));
+    let (Some(key), Some(store)) = (key, places(ctx)) else { return };
+    let mut store = store.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(mut kept) = store.get(key.as_str()) else { return };
+    let zoom = ctx.zoom_factor().max(f32::EPSILON);
+    let at = to.min * zoom;
+    kept.normal.size = (to.size() * zoom).into();
+    kept.normal.pos = at.into();
+    kept.position_px = Some([(at.x * kept.scale).round() as i32, (at.y * kept.scale).round() as i32]);
+    store.set(key.as_str(), &kept);
 }
 
 /// Whether the window `name` did not show in the frame before this one.
@@ -174,12 +215,13 @@ pub fn is_apart(ui: &Ui) -> bool {
     ui.ctx().viewport_id() != ViewportId::ROOT
 }
 
-/// Closes the window of a modeless dialog on an Escape nothing in it took. Call it after the body. craft closes only
+/// Closes the window of a modeless dialog on an Escape nothing in it took, and does [`note_key`]. Call it after the body. craft closes only
 /// dialogs with buttons by Escape. One in a text field leaves the field, and the next one closes the window.
 pub fn close_on_escape(ui: &Ui, cx: &mut BodyCx<'_>) {
     if !is_apart(ui) || ui.is_sizing_pass() {
         return;
     }
+    note_key(ui);
     let escape =
         |event: &egui::Event| matches!(event, egui::Event::Key { key: Key::Escape, pressed: true, modifiers, .. } if *modifiers == Modifiers::NONE);
     // craft gives an Escape to the window, and leaves it among the events only while a canvas or a widget of egui has the
@@ -190,10 +232,15 @@ pub fn close_on_escape(ui: &Ui, cx: &mut BodyCx<'_>) {
     }
 }
 
+/// Whether `command` is Close or Close Tab.
+pub fn is_close(command: &CommandRef) -> bool {
+    command.id == CLOSE || command.id == CLOSE_TAB
+}
+
 /// Close or Close Tab was chosen or pressed. It is for the window that has the keyboard, when that is not the main one.
 /// While a dialog inside the main window waits for an answer it does nothing. `true` when the font stays open.
 pub fn closes_window(app: &GlyphCraftApp, command: &CommandRef, source: FireSource) -> bool {
-    if command.id != CLOSE && command.id != CLOSE_TAB {
+    if !is_close(command) {
         return false;
     }
     if let Some(ctx) = app.window.as_ref().filter(|_| matches!(source, FireSource::Key | FireSource::Menu)) {
@@ -232,6 +279,7 @@ pub fn keep_on_screen(ctx: &Context) {
         let screen = host.monitor_of(window).or_else(|| host.monitor_of(ViewportId::ROOT)).zip(facts.scale);
         if let Some(to) = screen.and_then(|(screen, scale)| onto(outer, screen.work_points_at(scale))) {
             host.set_outer(window, to);
+            move_kept(ctx, window, to);
         }
     }
     ctx.data_mut(|data| data.insert_temp(id, seen));

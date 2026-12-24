@@ -206,6 +206,11 @@ pub trait Place {
         false
     }
 
+    /// Close was asked for: a page that lies over the place closes, and the font stays open. `true` when there was one.
+    fn close_page(&mut self) -> bool {
+        false
+    }
+
     /// Select All was asked for. `true` when the place chose what it has.
     fn select_all(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         let _ = cx;
