@@ -277,7 +277,6 @@ fn records(ui: &mut Ui, words: &TableViewerWords, model: &TableViewerModel, befo
                 let says = format!("{} {MAX_HELD_NODES}", words.left_out.as_str());
                 let rect = ui.allocate_space(vec2(ui.available_width(), tall)).1.shrink2(vec2(part::SIDE, 0.0));
                 lay_line(ui, rect.left_center(), &says, font(part::TEXT), Look::of(ui).quiet, rect.width());
-                kit::tip(ui, "tables.cut", rect, &says);
                 continue;
             };
             asked = record(ui, row, model.selected == Some(row.id), digit).or(asked.take());
