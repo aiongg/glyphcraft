@@ -20,10 +20,10 @@ label = "Go to Place"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{place: string, glyph?: name, side?: left|right, weight?: int (index in the row of weights), layer?: id (draw), pair?: [name, name] (kern), spot?: anchor name (marks), page?: combinations|places|marks (marks), letters|drawing|lines|names|credits|files (release), folder?: path (release), ready?: own|smallCaps|smallFigures|ending|size|weight|width|slant|oneWidth|sides|corners (change), names?: [name] or text?: the letters (change), second?: bool}"
+params = "{place: string, glyph?: name, side?: left|right, weight?: int (index in the row of weights), layer?: id (draw), pair?: [name, name] (kern), spot?: anchor name (marks), page?: combinations|places|marks (marks), letters|drawing|lines|names|credits|files (release), letters|text|kerning|more (compare), folder?: path (release), ready?: own|smallCaps|smallFigures|ending|size|weight|width|slant|oneWidth|sides|corners (change), names?: [name] or text?: the letters (change), with?: saved|version id or path?: path (compare), second?: bool}"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Shows a place of the new window, at a letter, a side and a weight, Draw at a drawing, Kern at a pair, Release at a page and with a folder to write to, Change at a ready change and with its letters. With second it shows in the place beside the first, which opens when there is none. Refused while the window with panels shows."
+summary = "Shows a place of the new window, at a letter, a side and a weight, Draw at a drawing, Kern at a pair, Release at a page and with a folder to write to, Change at a ready change and with its letters, Compare at a page and with an older version or another font. With second it shows in the place beside the first, which opens when there is none. Refused while the window with panels shows."
 ref = "docs/ui-places.md"
 status = "inferred"
 
