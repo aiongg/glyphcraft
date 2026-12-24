@@ -22,7 +22,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.outlines.overlap",
         label: "Overlapping contours",
-        description: "Contours cross each other or themselves, or a contour lies inside another that runs the same way. Components take part as their outlines.",
+        description: "Contours cross each other or themselves. Components take part as their outlines.",
         family: Some(Contours),
         severity: Warn,
         profile: Outlines,
@@ -30,7 +30,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
         fix: REMOVE_OVERLAP,
         skip_variable: false,
         capped: false,
-        codes: &["crossing", "nested-same-direction"],
+        codes: &["crossing"],
         run: Runner::Layer(contours::overlap),
         ..LAYER_OUTLINES
     },
@@ -117,7 +117,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
         severity: Warn,
         profile: Outlines,
         thresholds: &[],
-        fix: fix("correctPathDirection", Some("path.correctPathDirection"), false, "Recompute every contour's direction from its nesting."),
+        fix: fix("correctPathDirection", Some("path.reverseContours"), true, "Turn the contours that run the wrong way."),
         skip_variable: false,
         capped: false,
         codes: &["outer-clockwise", "counter-same-direction", "nested-clockwise"],
@@ -338,7 +338,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.outlines.openPath",
         label: "Open paths",
-        description: "A path is open; open paths are left out of exported fonts.",
+        description: "A path without a thickness is open; such paths are left out of exported fonts.",
         family: Some(Contours),
         severity: Fail,
         profile: Outlines,

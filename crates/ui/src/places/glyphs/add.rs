@@ -175,7 +175,8 @@ impl Glyphs {
                 Some(Pick::Language(key)) => every.iter().find(|c| c.key == *key).map(|c| c.name.as_str()),
                 _ => None,
             };
-            self.make_set_of(&adding.names, name, make, cx);
+            let names: Vec<Arc<str>> = adding.names.iter().filter(|n| !adding.without.contains(*n)).cloned().collect();
+            self.make_set_of(&names, name, make, cx);
             close = true;
         } else if add && !wanted.wishes.is_empty() {
             match &adding.picked {
@@ -213,6 +214,7 @@ impl Glyphs {
         if adding.asked.as_ref().is_some_and(same) {
             return;
         }
+        let mut second = HashSet::new();
         let items = match &adding.picked {
             Some(Pick::Set(id)) => self.known.letters_of_set(cx, id),
             Some(Pick::Language(key)) => {
@@ -223,7 +225,7 @@ impl Glyphs {
                 let mut items = Vec::new();
                 let mut lacks = 0;
                 for word in text.split_whitespace() {
-                    self.look_up_word(word, &mut items, &mut lacks, cx);
+                    self.look_up_word(word, &mut items, &mut second, &mut lacks, cx);
                 }
                 items
             }
@@ -235,17 +237,24 @@ impl Glyphs {
             Item::Lacks(wish) if font.glyph(&wish.name).is_none() => Some(wish),
             _ => None,
         })));
-        adding.without.clear();
+        adding.without = second;
         adding.wanted = None;
         adding.asked = Some(Asked { font, text, picked: adding.picked.clone(), epoch });
     }
 
-    /// A range of codes, a name, or letters. At most [`MAX_WISHES`] the font lacks are looked up.
-    fn look_up_word(&mut self, word: &str, items: &mut Vec<Item>, lacks: &mut usize, cx: &mut PlaceCx<'_>) {
+    /// A range of codes, a name, or letters. At most [`MAX_WISHES`] the font lacks are looked up. Those in `second` are left
+    /// out until one presses them: another letter stands before them.
+    fn look_up_word(&mut self, word: &str, items: &mut Vec<Item>, second: &mut HashSet<Arc<str>>, lacks: &mut usize, cx: &mut PlaceCx<'_>) {
         let doc = Rc::clone(&cx.view.doc);
         let several = word.chars().count() > 1;
         if several && let Some(glyph) = doc.font.glyph(word) {
             items.push(Item::Has(glyph.name.as_str().into()));
+            return;
+        }
+        if let Some([letter, joined]) = self.known.standard(cx, word).filter(|_| *lacks < MAX_WISHES) {
+            *lacks += 2;
+            second.insert(Arc::clone(&joined.name));
+            items.extend([letter, joined].map(Item::Lacks));
             return;
         }
         let code = word.strip_prefix("U+").or_else(|| word.strip_prefix("u+")).and_then(|h| u32::from_str_radix(h, 16).ok());

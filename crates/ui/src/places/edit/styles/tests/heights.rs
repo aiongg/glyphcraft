@@ -26,6 +26,23 @@ fn a_height_goes_to_one_drawing_or_to_every_one_of_the_row() {
     assert_eq!(steps(&t), first + 2, "one step for one drawing and one for all");
 }
 
+/// The height typed into the field of the overshoot is refused there, and a plain number takes the words away again.
+#[test]
+fn an_overshoot_far_beyond_the_usual_is_refused_at_its_field() {
+    let mut t = panel("heights");
+    let over = |t: &TestApp| {
+        let font = t.app.session.font().unwrap();
+        font.metric(&font.masters[0], metric::X_HEIGHT).unwrap().over
+    };
+    let (before, first) = (over(&t), steps(&t));
+    enter(&mut t, "Overshoot: x-height", "600");
+    assert_eq!((over(&t), steps(&t)), (before, first));
+    assert!(found(&mut t, "An overshoot is at most 100").is_some());
+    enter(&mut t, "Overshoot: x-height", "14");
+    assert_eq!((over(&t), steps(&t)), (14.0, first + 1));
+    assert!(found(&mut t, "An overshoot is at most").is_none());
+}
+
 #[test]
 fn the_name_on_the_canvas_opens_the_field_of_its_height() {
     let mut t = panel("list");

@@ -5,7 +5,8 @@ use glyphcraft_model::Shape;
 use glyphcraft_tools::{Item, Selection};
 use serde_json::json;
 
-use crate::places::testing::{found, go, press, started, steps};
+use crate::places::testing::{found, go, press, rect, started, steps};
+use crate::shell::masters::shown_layer;
 use crate::testing::TestApp;
 
 /// The points of n at a weight.
@@ -49,6 +50,32 @@ fn takes_back(t: &mut TestApp, version: &str) {
     assert!(found(t, "Use for 2 points").is_some());
     press(t, "Use for the letter");
     assert_eq!((drawn(t, 0), drawn(t, 1), steps(t)), (was, bold, before + 2));
+}
+
+/// The id of the drawing of n on the canvas.
+fn on_canvas(t: &TestApp) -> String {
+    let font = t.app.session.font().unwrap();
+    shown_layer(font, &t.app.view.layers, font.glyph("n").unwrap()).unwrap().id.clone()
+}
+
+/// A press on a version only shows it behind the drawing. Opening it and going back are said by a button, and neither
+/// moves the list under the pointer.
+#[test]
+fn a_press_shows_a_version_behind_and_a_button_opens_it() {
+    let mut t = started();
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    press(&mut t, "Keep version");
+    let master = on_canvas(&t);
+    assert!(found(&mut t, "Open version").is_none(), "no version is chosen");
+    press(&mut t, "Version 1");
+    assert_eq!(on_canvas(&t), master);
+    let row = rect(&mut t, "Version 1");
+    press(&mut t, "Open version");
+    assert_ne!(on_canvas(&t), master);
+    assert_eq!(rect(&mut t, "Version 1"), row);
+    assert!(found(&mut t, "Delete version").is_none(), "it is in the menu of the row");
+    press(&mut t, "Back to drawing");
+    assert_eq!((on_canvas(&t), rect(&mut t, "Version 1")), (master, row));
 }
 
 #[test]

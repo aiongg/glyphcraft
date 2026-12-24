@@ -46,22 +46,6 @@ the pages; a mark stands at a page with something open.
 - The panel with tabs opens for `tab: masters`, `exports` and `features`, and from Window › More. It alone has the order of
   parameters, copying and pasting of rows, and As Exported.
 
-## Included feature files
-
-The group Files of Features lists the files the code includes, also those a file includes. A press shows the text in the code
-editor (`features/included.rs`).
-
-- A changed text stays with the document, beside the font (`DocState::changed_includes`). Every compile reads it before the
-  disk, so the letters, Proof and the checks follow it. It is unsaved work, and a change is one step of the font's undo.
-- Save asks: Write, Font Only (the texts stay unsaved) or Cancel (`app/file_questions.rs`). A file that changed on disk too is
-  named as such, and only Write replaces it.
-- A save into another folder takes the files along (`include_files::bring_along`): each to the place it has beside the font,
-  with its text as changed here. It asks only about those that stay unwritten and those whose place a different file has. A
-  file outside the font's folder stays where it is; the message after the save names it.
-- A file that can't be written, is not UTF-8 or lies outside the folders that may be read is shown as far as it can be read,
-  with a lock or a warning, and not changed.
-- Texts that are not written are lost in a crash: the recovery copy holds the font alone. Revert to Saved leaves them.
-
 ## Build a place
 
 1. Work in `places/<id>/`. Every place of the first cut has that folder with a quiet page: replace what is in it.
@@ -200,8 +184,12 @@ the ranking by speakers are the owner's decision; keep them.
   came without a key the window knows. Figures are the weights; `+ / , .` keep their own work.
 - **A search field owns what is typed for it.** `kit::find` takes the typing that comes in the pass of the press on it or of
   the `/` that asks for it, before it holds the keyboard. Use it for every field of that kind.
-- **Search** (`Order::search`) knows the Unicode names (`alef`, `ka`). One character brings its forms, what is made of it and,
-  among letters without case, what stands on the same part.
+- **A letter opens in Edit** (`Glyphs::open_letters`). Several stand side by side in the strip: `glyphs`, a list of names, in
+  what Edit is opened at. Only a Draw that already shows beside Glyphs takes the letters itself.
+- **Search** (`Order::search`) finds the letters a text means: by sign, name, code point and Unicode name (`alef`, `ka`), and
+  the forms of a letter. `Order::find` adds in groups of their own what is built with the best one ("Built with l", over
+  several levels, whichever part comes first) and, among letters without case, what stands on the same part. Lists of
+  letters show the groups (`LetterWords::finds`); Enter and Search (Ctrl K) take only the letters.
 
 ### Sets of letters
 
@@ -227,6 +215,8 @@ the ranking by speakers are the owner's decision; keep them.
 - **The number of letters** in Release is that of Glyphs; letters that stay out of the files are named beside it.
 - **Adding** is one `glyph.addGlyphs`: `Plan` in `glyphs/data.rs` puts parts before what is built from them and counts both
   kinds for the button.
+- **`f_i` and `f_l`** typed on the page that adds letters propose `fi` and `fl` first, built from the same letters: only under
+  those names the generated `liga` takes them. The joined name stands beside, left out until one presses it.
 - **In Start** a language also brings its marks, figures, punctuation and the space (`ready_letters::of_language`), so its
   number is larger there than in Glyphs, which counts letters.
 

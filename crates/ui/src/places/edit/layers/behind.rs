@@ -198,9 +198,13 @@ impl Behind {
         &self.compare
     }
 
+    /// Shows a version behind the drawing or takes it away. One too many takes the place of the first.
     pub fn compare(&mut self, layer: &str, on: bool) {
         self.compare.retain(|l| l != layer);
-        if on && self.compare.len() < ENTRIES {
+        if on {
+            if self.compare.len() >= ENTRIES {
+                self.compare.remove(0);
+            }
             self.compare.push(layer.to_string());
         }
     }
