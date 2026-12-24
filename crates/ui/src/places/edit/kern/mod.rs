@@ -1,26 +1,712 @@
 //! Kern: the gap between any two letters, in the weight of its line.
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`paint`] | the bands of the gaps, the marks, the value at the held gap |
+//! | [`pane`] | the options row and the pair in the panel Properties |
+//! | [`members`] | changing a group, and what that does to the kerning |
+//! | [`groups_page`] | every group with the groups it is kerned with |
+//! | [`list`] | the panel Pairs |
+//!
+//! The held gap follows the held letter ([`Line::gap_of`]); a gap taken by the pointer or the keys is kept by the two
+//! letters beside it. Values, groups and lists of pairs are those of [`crate::places::kern`].
 
-use egui::{Key, Ui};
+pub mod groups_page;
+pub mod list;
+pub mod members;
+pub mod paint;
+pub mod pane;
 
-use super::tool::{Button, Pointer, Tool, ToolDef};
-use super::{Canvas, EditWords};
-use crate::places::PlaceCx;
-use crate::places::kit::Icon;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use craft::behavior::kurbo::Rect as Area;
+use craft::ui::runtime::env::Env;
+use egui::{CursorIcon, Key, Painter, Ui};
+use glyphcraft_engine::DocState;
+use serde_json::{Value, json};
+
+use super::lay::Line;
+use super::texts::{Offer, Spot};
+use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
+use super::{Canvas, EditWords, item};
+use crate::places::kern::near::Near;
+use crate::places::kern::pairs::Pairs;
+use crate::places::kern::reading::{self, to_left};
+use crate::places::kern::seen::{NOTE, Seen};
+use crate::places::kern::values::{self, Alone, Held, Pair};
+use crate::places::kern::words::{self, Found};
+use crate::places::kit::{Hint, Icon, number};
+use crate::places::shared::line::Side;
+use crate::places::shared::order::Flow;
+use crate::places::shared::store::View;
+use crate::places::tokens::Look;
+use crate::places::{PlaceCx, Press};
 
 pub const DEF: ToolDef = ToolDef {
     id: "kern",
-    buttons: &[Button {
-        id: "kern",
-        icon: Icon::Kerning,
-        key: Key::K,
-        name: |ui| craft::ui::runtime::env::Env::of(ui).words::<EditWords>().kern.as_str().to_string(),
-    }],
-    make: || Box::new(Kern),
+    buttons: &[Button { id: "kern", icon: Icon::Kerning, key: Key::K, name: |ui| Env::of(ui).words::<EditWords>().kern.as_str().to_string() }],
+    make: || Box::new(Kern::default()),
 };
 
+craft::ui::words! {
+    /// The words of the Kern tool.
+    pub struct KernToolWords {
+        value: "glyphcraftEditKern.value" = "Kerning value";
+        closer: "glyphcraftEditKern.closer" = "Closer";
+        wider: "glyphcraftEditKern.wider" = "Wider";
+        /// `{letter}` is a letter of the pair.
+        only: "glyphcraftEditKern.only" = "Only this {letter}";
+        back: "glyphcraftEditKern.back" = "{letter} with its group";
+        /// Under the value of a gap where a letter has a value of its own.
+        own: "glyphcraftEditKern.own" = "only {letter}";
+        /// The undo step. `{pair}` is the pair, such as Vo.
+        kern_of: "glyphcraftEditKern.kernOf" = "Kern {pair}";
+        /// `{first}` and `{second}` count letters.
+        at_once: "glyphcraftEditKern.atOnce" = "This kerns {first} × {second} letters at once";
+        /// `{first}` and `{second}` count the letters of the two groups.
+        count: "glyphcraftEditKern.count" = "{first} × {second} letters";
+        only_pair: "glyphcraftEditKern.onlyPair" = "This kerns only this pair";
+        with: "glyphcraftEditKern.with" = "with";
+        pick_gap: "glyphcraftEditKern.pickGap" = "Click a gap between two letters, or pick a pair.";
+        /// Between a figure and a letter read from right to left.
+        turns: "glyphcraftEditKern.turns" = "Not kerned: text turns around here";
+        /// `{units}` is what feature code adds to the gap.
+        by_code: "glyphcraftEditKern.byCode" = "Feature code moves this gap by {units}. Change it in Features.";
+        by_code_short: "glyphcraftEditKern.byCodeShort" = "features {units}";
+        off: "glyphcraftEditKern.off" = "Kerning is off in this text.";
+        touch: "glyphcraftEditKern.touch" = "They touch";
+        change_group: "glyphcraftEditKern.changeGroup" = "Change the group";
+        type_letters: "glyphcraftEditKern.typeLetters" = "Type letters to add";
+        loose: "glyphcraftEditKern.loose" = "Without a group";
+        take_out_hint: "glyphcraftEditKern.takeOutHint" = "Press a letter of the group to take it out.";
+        add: "glyphcraftEditKern.add" = "Add {letters}";
+        take_out: "glyphcraftEditKern.takeOut" = "Take out {letters}";
+        move_only: "glyphcraftEditKern.moveOnly" = "Move only these";
+        join_whole: "glyphcraftEditKern.joinWhole" = "Join the whole groups";
+        cancel: "glyphcraftEditKern.cancel" = "Cancel";
+        /// `{count}` pairs get another value.
+        changes: "glyphcraftEditKern.changes" = "{count} pairs change at this weight.";
+        changes_none: "glyphcraftEditKern.changesNone" = "No value changes.";
+        keeps: "glyphcraftEditKern.keeps" = "A letter taken out keeps its kerning, as pairs of its own.";
+        takes: "glyphcraftEditKern.takes" = "Added letters take the group's kerning. What only they had, they keep.";
+        /// The undo step.
+        groups: "glyphcraftEditKern.groups" = "Kerning groups";
+        all_groups: "glyphcraftEditKern.allGroups" = "All groups";
+        back_to_pair: "glyphcraftEditKern.backToPair" = "Back to the pair";
+        right_sides: "glyphcraftEditKern.rightSides" = "Right sides";
+        right_sides_tip: "glyphcraftEditKern.rightSidesTip" = "Groups for the letter at the left of a gap";
+        left_sides: "glyphcraftEditKern.leftSides" = "Left sides";
+        left_sides_tip: "glyphcraftEditKern.leftSidesTip" = "Groups for the letter at the right of a gap";
+        find_group: "glyphcraftEditKern.findGroup" = "Find a group or letter";
+        name: "glyphcraftEditKern.name" = "Name of the group";
+        kerned_with: "glyphcraftEditKern.kernedWith" = "Kerned with";
+        kerned_with_none: "glyphcraftEditKern.kernedWithNone" = "Not kerned yet";
+        dissolve: "glyphcraftEditKern.dissolve" = "Dissolve the group";
+        no_groups: "glyphcraftEditKern.noGroups" = "No groups on this side yet";
+        from_shapes: "glyphcraftEditKern.fromShapes" = "Groups from shapes";
+        /// `{count}` new groups, `{letters}` letters.
+        shaped: "glyphcraftEditKern.shaped" = "{count} new groups, {letters} letters placed. Undo takes them back.";
+        shaped_none: "glyphcraftEditKern.shapedNone" = "No letters without a group look alike";
+        find: "glyphcraftEditKern.find" = "Type a pair or more";
+        which: "glyphcraftEditKern.which" = "Which pairs";
+        common: "glyphcraftEditKern.common" = "Common pairs";
+        common_hebrew: "glyphcraftEditKern.commonHebrew" = "Common Hebrew pairs";
+        common_arabic: "glyphcraftEditKern.commonArabic" = "Common Arabic pairs";
+        all: "glyphcraftEditKern.all" = "Every pair in the font";
+        sort: "glyphcraftEditKern.sort" = "Order";
+        sort_list: "glyphcraftEditKern.sortList" = "In the order of the list";
+        sort_unseen: "glyphcraftEditKern.sortUnseen" = "Not looked at yet";
+        sort_value: "glyphcraftEditKern.sortValue" = "By value";
+        sort_tight: "glyphcraftEditKern.sortTight" = "Closest first";
+        sort_uneven: "glyphcraftEditKern.sortUneven" = "Uneven across weights";
+        looked: "glyphcraftEditKern.looked" = "{seen} of {count} looked at";
+        no_pairs: "glyphcraftEditKern.noPairs" = "No pairs here";
+        more: "glyphcraftEditKern.more" = "More for this list";
+        first_values: "glyphcraftEditKern.firstValues" = "First values where there are none";
+        auto: "glyphcraftEditKern.auto" = "Automatic kerning…";
+        distance: "glyphcraftEditKern.distance" = "Kern to a distance…";
+        remove: "glyphcraftEditKern.remove" = "Remove kerning…";
+        valued: "glyphcraftEditKern.valued" = "First values for {count} pairs. Undo takes them back.";
+        valued_none: "glyphcraftEditKern.valuedNone" = "Every pair of this list has its value";
+        key_move: "glyphcraftEditKern.keyMove" = "closer, wider";
+        key_move_left: "glyphcraftEditKern.keyMoveLeft" = "wider, closer";
+        key_gap: "glyphcraftEditKern.keyGap" = "next gap";
+        key_only: "glyphcraftEditKern.keyOnly" = "only this letter";
+        key_none: "glyphcraftEditKern.keyNone" = "no kerning";
+        key_value: "glyphcraftEditKern.keyValue" = "type the value";
+        key_type: "glyphcraftEditKern.keyType" = "type a pair";
+        key_groups: "glyphcraftEditKern.keyGroups" = "all groups";
+    }
+}
+
+/// How far one press moves, in units: plain, with Shift, with Alt.
+const STEPS: [f64; 3] = [5.0, 20.0, 1.0];
+/// How long after the last press a run of presses is one undo step, in seconds.
+const RUN: f64 = 0.7;
+/// How near a gap the pointer takes it, in points.
+const REACH: f64 = 12.0;
+/// How far the shaped gap may differ from the kerning before feature code is said to move it, in units.
+const BY_CODE: f64 = 1.5;
+
+/// `text` with `{name}` filled in.
+fn fill(text: &str, name: &str, value: &str) -> String {
+    text.replace(&format!("{{{name}}}"), value)
+}
+
+/// A value with its sign.
+fn signed(v: f64) -> String {
+    let text = number(v);
+    if v > 0.0 && text != "0" { format!("+{text}") } else { text }
+}
+
+/// The letter as it is called in words.
+fn call(view: &View, name: &str) -> String {
+    if view.doc.order.flow(name) == Flow::ToLeft { reading::called(&view.doc, name) } else { view.doc.show(name) }
+}
+
+/// The pair as it is called, in the order one reads.
+fn show(view: &View, pair: &Pair) -> String {
+    let (first, second) = if to_left(view, pair) { (&pair.1, &pair.0) } else { (&pair.0, &pair.1) };
+    format!("{}{}", call(view, first), call(view, second))
+}
+
+/// The kerning of the pair at the weight of `view`. Between two drawings it has fractions nobody set.
+fn value(view: &View, pair: &Pair) -> f64 {
+    let value = view.kern(&pair.0, &pair.1);
+    if view.weight().is_some_and(|w| w.drawn.is_some()) { value } else { value.round() }
+}
+
+/// The two letters of a gap of a line.
+fn pair_of(line: &Line, gap: usize) -> Option<Pair> {
+    let gap = line.gaps.get(gap)?;
+    Some((Arc::clone(&line.letters.get(gap.left)?.name), Arc::clone(&line.letters.get(gap.right)?.name)))
+}
+
+/// The gap nearest to `x` units within `reach` units.
+fn gap_at(line: &Line, x: f64, reach: f64) -> Option<usize> {
+    let far = |from: f64, to: f64| (from.min(to) - x).max(x - from.max(to)).max(0.0);
+    let all = line.gaps.iter().enumerate().map(|(i, g)| (far(g.from, g.to), ((g.from + g.to) / 2.0 - x).abs(), i));
+    let near = all.filter(|(d, ..)| *d <= reach).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    near.map(|(.., i)| i)
+}
+
+/// The room of a gap on the canvas.
+fn area_of(line: &Line, gap: usize) -> Option<Area> {
+    let gap = line.gaps.get(gap)?;
+    let x = |units: f64| line.left + units * line.scale;
+    Some(Area::new(x(gap.from.min(gap.to)), line.top, x(gap.from.max(gap.to)), line.bottom))
+}
+
+/// The held gap.
+struct Target {
+    line: usize,
+    gap: usize,
+    pair: Pair,
+    /// The font at the weight of the line.
+    view: View,
+}
+
+/// A change under way: shown on the canvas, not yet an undo step.
+struct Change {
+    pair: Pair,
+    weight: usize,
+    only: Alone,
+    /// What it writes, with the values from before it.
+    held: Vec<Held>,
+    /// Units added so far.
+    delta: f64,
+    how: How,
+}
+
+#[derive(Clone, Copy)]
+enum How {
+    /// The pointer has the gap.
+    Drag,
+    /// Arrow presses, the last one at `at` seconds.
+    Presses { at: f64 },
+}
+
 /// The Kern tool.
-struct Kern;
+#[derive(Default)]
+pub struct Kern {
+    /// The letters beside the gap that was taken, the left one first.
+    pick: Option<(Spot, Spot)>,
+    /// The sides that kern alone from the next change on.
+    only: Alone,
+    change: Option<Change>,
+    /// Points on the screen per unit where the drag of a gap began, and whether the pair is read from right to left.
+    drag: Option<(f64, bool)>,
+    /// The value is being typed at the gap; `true` until its field has the keyboard.
+    typing: Option<bool>,
+    /// The field of the panel Pairs wants the keyboard.
+    ask_find: bool,
+    pairs: Pairs,
+    near: Near,
+    seen: Seen,
+    words: Found,
+    list: list::List,
+    editing: Option<members::Editing>,
+    page: groups_page::Page,
+    /// Replies to act on in the next pass: the groups the engine found, and how many pairs got a first value.
+    shapes: Option<Value>,
+    valued: Option<usize>,
+}
+
+impl Kern {
+    fn target(&self, canvas: &Canvas) -> Option<Target> {
+        let spot = canvas.held_spot()?;
+        let (at, letter) = canvas.laid.find(spot)?;
+        let line = canvas.laid.lines.get(at)?;
+        let kept = self.pick.filter(|(a, b)| spot == *a || spot == *b);
+        let taken = kept.and_then(|(a, b)| line.gaps.iter().position(|g| line.spot(g.left) == Some(a) && line.spot(g.right) == Some(b)));
+        let gap = taken.or_else(|| line.gap_of(letter))?;
+        Some(Target { line: at, gap, pair: pair_of(line, gap)?, view: line.view.clone() })
+    }
+
+    /// Makes what is under way an undo step.
+    fn finish(&mut self, cx: &mut PlaceCx<'_>) {
+        cx.commit();
+        self.change = None;
+        self.drag = None;
+    }
+
+    /// What one says about a pair does not carry over to the next one.
+    fn fresh(&mut self) {
+        self.only = Alone::default();
+        self.typing = None;
+        self.editing = None;
+    }
+
+    /// Takes the gap `gap` of the line `at`: holds the letter after it as one reads. The pair one leaves counts as looked
+    /// at.
+    fn hold_gap(&mut self, at: usize, gap: usize, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let laid = Rc::clone(&canvas.laid);
+        let Some(line) = laid.lines.get(at) else { return };
+        let (Some(beside), Some(pair)) = (line.gaps.get(gap), pair_of(line, gap)) else { return };
+        let (Some(a), Some(b)) = (line.spot(beside.left), line.spot(beside.right)) else { return };
+        let before = self.target(canvas);
+        if before.as_ref().is_none_or(|t| (t.line, t.gap) != (at, gap)) {
+            self.finish(cx);
+            self.fresh();
+            if let Some(before) = before {
+                self.seen.mark(&before.view, &before.pair);
+            }
+        }
+        self.pick = Some((a, b));
+        canvas.hold(if to_left(&line.view, &pair) { a } else { b }, cx);
+    }
+
+    /// Goes `by` gaps on in the order one reads, through all lines of all texts.
+    fn next(&mut self, by: isize, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let laid = Rc::clone(&canvas.laid);
+        let mut all: Vec<(usize, usize)> = Vec::new();
+        for (l, line) in laid.lines.iter().enumerate() {
+            let read = |g: usize| {
+                let gap = line.gaps.get(g)?;
+                Some(line.letters.get(gap.left)?.items.start.min(line.letters.get(gap.right)?.items.start))
+            };
+            let mut gaps: Vec<usize> =
+                (0..line.gaps.len()).filter(|g| pair_of(line, *g).is_some_and(|p| reading::reads(&line.view, &p).is_some())).collect();
+            gaps.sort_by_key(|g| read(*g));
+            all.extend(gaps.into_iter().map(|g| (l, g)));
+        }
+        let now = self.target(canvas).and_then(|t| all.iter().position(|at| *at == (t.line, t.gap)));
+        let to = now.map_or(0, |now| now.saturating_add_signed(by).min(all.len().saturating_sub(1)));
+        if let Some((l, g)) = all.get(to).copied() {
+            self.hold_gap(l, g, canvas, cx);
+            if let Some(area) = laid.lines.get(l).and_then(|line| area_of(line, g)) {
+                canvas.reveal(area);
+            }
+        }
+    }
+
+    /// The sides that kern alone: those with a value of their own in the font, and those chosen here.
+    fn alone(&self, view: &View, pair: &Pair) -> Alone {
+        values::alone(view, pair).or(self.only)
+    }
+
+    fn label(view: &View, pair: &Pair, words: &KernToolWords) -> String {
+        fill(words.kern_of.as_str(), "pair", &show(view, pair))
+    }
+
+    /// The held gap stands `delta` units off where it was when this drag or run of presses began.
+    fn move_by(&mut self, delta: f64, how: How, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        let Some(target) = self.target(canvas) else { return };
+        let label = Self::label(&target.view, &target.pair, words);
+        if !self.goes_on(&target, matches!(how, How::Drag)) {
+            if self.change.take().is_some() {
+                cx.commit();
+            }
+            let held = values::hold(&target.view, &target.pair, self.only);
+            if held.is_empty() {
+                return;
+            }
+            cx.begin(&label);
+            let (pair, weight) = (target.pair.clone(), target.view.weight);
+            self.change = Some(Change { pair, weight, only: self.only, held, delta: 0.0, how });
+        }
+        if let Some(change) = &mut self.change {
+            change.delta = delta;
+            change.how = how;
+            cx.preview(values::change(&change.held, delta, &label));
+        }
+    }
+
+    fn goes_on(&self, target: &Target, drag: bool) -> bool {
+        let same = |c: &Change| c.pair == target.pair && c.weight == target.view.weight && c.only == self.only && matches!(c.how, How::Drag) == drag;
+        self.change.as_ref().is_some_and(same)
+    }
+
+    /// The held gap `delta` units wider, as one step.
+    fn nudge(&mut self, delta: f64, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        self.finish(cx);
+        let Some(t) = self.target(canvas) else { return };
+        let held = values::hold(&t.view, &t.pair, self.only);
+        if !held.is_empty() {
+            cx.edit(values::change(&held, delta, &Self::label(&t.view, &t.pair, words)));
+        }
+    }
+
+    /// Gives the held pair the value that was typed.
+    fn enter(&mut self, text: &str, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        let Some(t) = self.target(canvas) else { return };
+        let text = text.trim().replace(['\u{2212}', '–'], "-");
+        let typed = text.strip_prefix('+').unwrap_or(&text).parse::<f64>().ok().filter(|v| v.is_finite());
+        let Some(to) = typed else { return };
+        let delta = to - value(&t.view, &t.pair);
+        if delta.abs() > 1e-6 {
+            self.nudge(delta, canvas, cx, words);
+        }
+    }
+
+    /// Takes the held pair's kerning away.
+    fn clear(&mut self, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        self.finish(cx);
+        let Some(t) = self.target(canvas) else { return };
+        let label = Self::label(&t.view, &t.pair, words);
+        if let Some(command) = values::clear(&values::hold(&t.view, &t.pair, self.only), &label) {
+            cx.edit(command);
+        }
+    }
+
+    /// Kerns one letter of the pair alone from now on, or gives it back to its group.
+    fn toggle_only(&mut self, side: Side, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        self.finish(cx);
+        let Some(t) = self.target(canvas) else { return };
+        if t.view.doc.kerning.as_ref().and_then(|index| values::group(index, &t.pair, side)).is_none() {
+            return;
+        }
+        if values::alone(&t.view, &t.pair).has(side) {
+            let label = fill(words.back.as_str(), "letter", &call(&t.view, values::letter(&t.pair, side)));
+            if let Some(command) = values::back(&t.view, &t.pair, side, &label) {
+                cx.edit(command);
+            }
+            self.only.set(side, false);
+        } else {
+            self.only.set(side, !self.only.has(side));
+        }
+    }
+
+    /// Offers the pair in the strip, in a word that has it, or else between control letters.
+    fn offer_pair(&mut self, pair: &Pair, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.finish(cx);
+        self.fresh();
+        let doc = Rc::clone(&cx.view.doc);
+        let turned = to_left(&cx.view, pair);
+        let found = self.words.with(cx, pair);
+        let (mut names, mut at): (Vec<Arc<str>>, usize) = match found.first().filter(|w| w.letters.len() > 2) {
+            Some(word) => (word.letters.clone(), word.at),
+            None => {
+                let (before, after) = words::around(&doc, pair);
+                let mut names: Vec<Arc<str>> = before.into_iter().flatten().collect();
+                let at = names.len();
+                names.extend([Arc::clone(&pair.0), Arc::clone(&pair.1)]);
+                names.extend(after.into_iter().rev().flatten());
+                (names, at)
+            }
+        };
+        // The words of letters read from right to left come as they stand on the paper, a text as it is typed. Joined forms
+        // are typed as their letters, so that the text joins them.
+        if turned {
+            names.reverse();
+            at = names.len().saturating_sub(at + 2);
+            for name in &mut names {
+                let plain = reading::plain(name);
+                if plain != &**name && doc.font.glyph(plain).is_some() {
+                    *name = plain.into();
+                }
+            }
+        }
+        let items = names.iter().map(|n| item(&doc, n)).collect();
+        let text = canvas.like(items, cx);
+        self.pick = None;
+        canvas.offer(Offer { by: "kern", name: show(&cx.view, pair), text, hold: Some(at + 1) }, cx);
+    }
+
+    /// The first gap on the canvas with this pair, taken and shown; without one the pair is offered.
+    fn go_to(&mut self, pair: &Pair, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let laid = Rc::clone(&canvas.laid);
+        let found =
+            laid.lines.iter().enumerate().find_map(|(l, line)| Some((l, (0..line.gaps.len()).find(|g| pair_of(line, *g).as_ref() == Some(pair))?)));
+        match found {
+            Some((l, g)) => {
+                self.hold_gap(l, g, canvas, cx);
+                if let Some(area) = laid.lines.get(l).and_then(|line| area_of(line, g)) {
+                    canvas.reveal(area);
+                }
+            }
+            None => self.offer_pair(pair, canvas, cx),
+        }
+    }
+
+    fn step(press: Press) -> f64 {
+        let [plain, shift, alt] = STEPS;
+        if press.mods.shift {
+            shift
+        } else if press.mods.alt {
+            alt
+        } else {
+            plain
+        }
+    }
+}
 
 impl Tool for Kern {
-    fn pointer(&mut self, _: &Ui, _: &Pointer, _: &mut Canvas, _: &mut PlaceCx<'_>) {}
+    fn take(&mut self, _: &'static str, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        if self.target(canvas).is_none() {
+            let text = canvas.text().map(|t| t.id);
+            let laid = Rc::clone(&canvas.laid);
+            let first = laid.lines.iter().enumerate().find(|(_, l)| Some(l.text) == text && !l.gaps.is_empty());
+            if let Some((at, line)) = first {
+                self.hold_gap(at, if line.to_left { line.gaps.len() - 1 } else { 0 }, canvas, cx);
+            }
+        }
+    }
+
+    fn leave(&mut self, _: &mut Canvas, _: &mut PlaceCx<'_>) {
+        self.fresh();
+        self.page.open = false;
+    }
+
+    fn pass(&mut self, ui: &Ui, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.seen.follow(&cx.view.doc.font);
+        if self.shapes.is_some() || self.valued.is_some() {
+            self.answered(cx, &Env::of(ui).words::<KernToolWords>());
+        }
+        if let Some(Change { how: How::Presses { at }, .. }) = &self.change {
+            let left = at + RUN - ui.input(|i| i.time);
+            if left <= 0.0 {
+                self.finish(cx);
+            } else {
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left + 0.01));
+            }
+        }
+    }
+
+    fn pointer(&mut self, ui: &Ui, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<KernToolWords>();
+        match pointer.phase {
+            Phase::Press => {
+                let Some(hit) = &pointer.hit else { return };
+                let laid = Rc::clone(&canvas.laid);
+                let Some(line) = laid.lines.get(hit.line) else { return };
+                let points = line.scale * canvas.eye.zoom;
+                let Some(gap) = gap_at(line, hit.x, REACH / points) else { return };
+                self.finish(cx);
+                self.hold_gap(hit.line, gap, canvas, cx);
+                if let Some(pair) = pair_of(line, gap).filter(|p| reading::reads(&line.view, p).is_some()) {
+                    self.drag = Some((points, to_left(&line.view, &pair)));
+                }
+            }
+            Phase::Drag => {
+                let Some((points, turned)) = self.drag else { return };
+                // The second letter goes with the pointer.
+                let right = (f64::from(pointer.at.x - pointer.from.x) / points).round();
+                let delta = if turned { -right } else { right };
+                if delta.is_finite() && delta != self.change.as_ref().map_or(0.0, |c| c.delta) {
+                    self.move_by(delta, How::Drag, canvas, cx, &words);
+                }
+            }
+            Phase::Drop | Phase::Click | Phase::Double => {
+                if self.drag.is_some() {
+                    self.finish(cx);
+                }
+            }
+            Phase::Hover => {}
+        }
+    }
+
+    fn cursor(&self, pointer: &Pointer, canvas: &Canvas) -> CursorIcon {
+        let over = pointer.hit.as_ref().is_some_and(|hit| {
+            let line = canvas.laid.lines.get(hit.line);
+            line.is_some_and(|line| gap_at(line, hit.x, REACH / (line.scale * canvas.eye.zoom)).is_some())
+        });
+        if self.drag.is_some() || over { CursorIcon::ResizeHorizontal } else { CursorIcon::Default }
+    }
+
+    fn key(&mut self, ui: &Ui, press: Press, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+        if press.mods.command || press.mods.ctrl {
+            return false;
+        }
+        let words = Env::of(ui).words::<KernToolWords>();
+        let target = self.target(canvas);
+        let open = target.as_ref().is_some_and(|t| reading::reads(&t.view, &t.pair).is_some());
+        match press.key {
+            Key::ArrowLeft | Key::ArrowRight => {
+                let Some(t) = target else { return false };
+                if !open {
+                    return true;
+                }
+                // The second letter goes where the arrow points.
+                let way = if (press.key == Key::ArrowRight) != to_left(&t.view, &t.pair) { 1.0 } else { -1.0 };
+                let run = match &self.change {
+                    Some(c) if self.goes_on(&t, false) => c.delta,
+                    _ => 0.0,
+                };
+                let at = cx.now();
+                self.move_by(run + way * Self::step(press), How::Presses { at }, canvas, cx, &words);
+            }
+            Key::ArrowUp => self.next(-1, canvas, cx),
+            Key::ArrowDown => self.next(1, canvas, cx),
+            Key::Tab => self.next(if press.mods.shift { -1 } else { 1 }, canvas, cx),
+            Key::Escape if self.change.is_some() => {
+                self.change = None;
+                self.drag = None;
+                cx.cancel();
+            }
+            Key::Escape if self.editing.is_some() => self.editing = None,
+            Key::Escape if self.page.open => self.page.open = false,
+            // What follows does something once, however long the key is held.
+            Key::Q | Key::E | Key::Num0 | Key::G | Key::X | Key::Slash | Key::Enter | Key::Equals if press.repeat => {}
+            Key::Q if open => self.toggle_only(Side::Left, canvas, cx, &words),
+            Key::E if open => self.toggle_only(Side::Right, canvas, cx, &words),
+            Key::Num0 if open => self.clear(canvas, cx, &words),
+            Key::Equals if open => {
+                self.finish(cx);
+                self.typing = Some(true);
+            }
+            Key::G => self.page.open = !self.page.open,
+            Key::X => {
+                if let Some(t) = target {
+                    self.offer_pair(&(t.pair.1, t.pair.0), canvas, cx);
+                }
+            }
+            Key::Slash | Key::Enter => self.ask_find = true,
+            Key::Q | Key::E | Key::Num0 => {}
+            _ => return false,
+        }
+        true
+    }
+
+    fn under(&self, painter: &Painter, look: &Look, canvas: &Canvas) {
+        self.bands(painter, look, canvas);
+    }
+
+    fn over(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.at_gap(ui, canvas, cx);
+    }
+
+    fn options(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.row(ui, canvas, cx);
+    }
+
+    fn left(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+        self.pairs_panel(ui, canvas, cx);
+        true
+    }
+
+    fn right(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        if self.page.open {
+            self.all_groups(ui, canvas, cx);
+        } else {
+            self.pane(ui, canvas, cx);
+        }
+    }
+
+    fn keys(&self, ui: &Ui, canvas: &Canvas, _: &PlaceCx<'_>) -> Vec<Hint> {
+        let words = Env::of(ui).words::<KernToolWords>();
+        let left = self.target(canvas).is_some_and(|t| to_left(&t.view, &t.pair));
+        let moves = if left { &words.key_move_left } else { &words.key_move };
+        let [_, shift, alt] = STEPS;
+        vec![
+            Hint::new("← →", moves.as_str()),
+            Hint::new("Tab", words.key_gap.as_str()),
+            Hint::new("Shift", number(shift)),
+            Hint::new("Alt", number(alt)),
+            Hint::new("Q E", words.key_only.as_str()),
+            Hint::new("0", words.key_none.as_str()),
+            Hint::new("=", words.key_value.as_str()),
+            Hint::new("Enter", words.key_type.as_str()),
+            Hint::new("G", words.key_groups.as_str()),
+        ]
+    }
+
+    fn weight_note(&self, view: &View, canvas: &Canvas) -> String {
+        let target = self.target(canvas).filter(|t| reading::reads(view, &t.pair).is_some());
+        target.map_or_else(String::new, |t| signed(view.kern(&t.pair.0, &t.pair.1).round()))
+    }
+
+    fn weight_letters(&self, canvas: &Canvas) -> Option<Vec<Arc<str>>> {
+        self.target(canvas).map(|t| vec![t.pair.0, t.pair.1])
+    }
+
+    fn weight_off(&self, view: &View, canvas: &Canvas) -> bool {
+        self.target(canvas).is_some_and(|t| values::off(view, &t.pair))
+    }
+
+    fn settle(&mut self) {
+        self.change = None;
+        self.drag = None;
+    }
+
+    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let out = match out {
+            Ok(out) => out,
+            Err(why) => {
+                cx.say(why.as_str());
+                return;
+            }
+        };
+        if tag == "shapes" {
+            self.shapes = Some(out.clone());
+        }
+        if tag == "first values" {
+            let rows = out.get("pairs").and_then(Value::as_array);
+            let set = rows.into_iter().flatten().filter(|row| row.get("result").and_then(Value::as_str) == Some("set"));
+            let side = |row: &Value, key: &str| row.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+            let pairs: std::collections::HashSet<(String, String)> = set.map(|row| (side(row, "left"), side(row, "right"))).collect();
+            self.valued = Some(pairs.len());
+        }
+    }
+
+    /// `pair` names the letters in the order one reads, as commands take them.
+    fn open(&mut self, at: &Value, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let name = |i: usize| at.get("pair").and_then(|p| p.get(i)).and_then(Value::as_str).filter(|n| cx.view.doc.font.glyph(n).is_some());
+        let pair = name(0).zip(name(1)).map(|(first, second)| reading::pair(&cx.view.doc, Arc::from(first), Arc::from(second)));
+        match pair {
+            Some(pair) => self.go_to(&pair, canvas, cx),
+            None => self.take("kern", canvas, cx),
+        }
+    }
+
+    fn save(&self) -> Value {
+        json!({ "seen": self.seen.write(), "list": self.list.save() })
+    }
+
+    fn restore(&mut self, state: &Value) {
+        if let Some(seen) = state.get("seen").and_then(Value::as_str) {
+            self.seen.read(seen);
+        }
+        if let Some(list) = state.get("list") {
+            self.list.restore(list);
+        }
+    }
+
+    fn notes(&mut self, doc: &DocState) -> Vec<(&'static str, Value)> {
+        self.seen.note(doc).map(|note| (NOTE, note)).into_iter().collect()
+    }
 }
+
+#[cfg(test)]
+mod tests;

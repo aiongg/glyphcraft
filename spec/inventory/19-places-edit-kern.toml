@@ -1,0 +1,10 @@
+# Source: GlyphCraft's own window design (docs/ui-canvas.md); the reference has no counterpart.
+# Date:   2026-12-24
+
+[[behavior]]
+id = "places.edit.kern"
+area = "spacing-kerning"
+milestone = "M5"
+summary = "With Kern, every kerned gap of every text shows its band and any gap can be dragged, moved with the arrows or given a typed value, in the weight of its line. The pane Properties says how many letters the value goes to, shows the letters of both groups and changes them, saying first which values change; the panel Pairs lists pairs and offers one in a word."
+ref = "docs/ui-canvas.md"
+status = "inferred"
