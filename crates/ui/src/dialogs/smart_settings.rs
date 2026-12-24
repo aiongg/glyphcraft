@@ -18,7 +18,7 @@ use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::Row;
-use craft::ui::patterns::form_dialogs::{FormButtons, FormDialog};
+use craft::ui::patterns::form_dialogs::FormDialog;
 use craft::ui::pickers::Select;
 use craft::ui::runtime::env::Env;
 use craft::ui::text::TextField;
@@ -168,8 +168,7 @@ impl StackDialog for SmartGlyphDialog {
         let out = FormDialog::new(title, Bind::bound(&mut held))
             .shaped(windows::form(ui, "smartGlyph"))
             .opened(Bind::bound(open))
-            .buttons(FormButtons::Close)
-            .cancel_label(words.close.clone())
+            .ok_label(words.close.clone())
             .show(ui, |ui, _, _| {
                 if !data.exists {
                     Text::new(words.missing.clone()).shade(Shade::Muted).show(ui);
@@ -276,8 +275,7 @@ impl StackDialog for SmartComponentDialog {
         let out = FormDialog::new(words.component_title.clone(), Bind::bound(&mut held))
             .shaped(windows::form(ui, "smartComponent"))
             .opened(Bind::bound(open))
-            .buttons(FormButtons::Close)
-            .cancel_label(words.close.clone())
+            .ok_label(words.close.clone())
             .show(ui, |ui, _, _| {
                 controls(ui, model, outbox);
                 true
