@@ -92,6 +92,7 @@ use super::{Place, PlaceCx, PlaceDef, Press};
 use crate::app::catalog::SELECT_TOOL;
 use crate::app::timing::time;
 use crate::canvas::color::swatch;
+use crate::canvas::paint::components;
 use crate::canvas::text::TEXT_TOOL;
 
 craft::ui::words! {
@@ -1769,7 +1770,10 @@ impl Place for Edit {
         if draws && let Some((line, letter)) = self.canvas.held() {
             let area = letter_area(line, letter);
             let corner = self.canvas.eye.to_screen((area.x1, area.y1).into());
-            self.checks.sign(ui, corner, self.canvas.desk(), cx);
+            let app = cx.old_window();
+            let glyph = app.models.canvas.glyph.as_ref().filter(|g| g.name == *letter.name && !app.view.edit_background);
+            let boxes = glyph.map(|g| components::boxes(g, app.view.canvas)).unwrap_or_default();
+            self.checks.sign(ui, corner, (self.canvas.desk(), &boxes), cx);
         }
     }
 
