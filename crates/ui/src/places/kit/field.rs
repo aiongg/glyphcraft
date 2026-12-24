@@ -92,6 +92,15 @@ pub fn typed(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, placeholde
     show(ui, rect, id, (name, text, placeholder), take, None).0
 }
 
+/// The number of `row` to go on typing at when Tab ended the typing in `from` ([`Typed::left_by_tab`]): the next one, or the
+/// one before. After the last comes the first: the numbers of a letter are few, and nothing typed goes to a control beside
+/// them. `None` when `from` is not in the row.
+pub fn after_tab<T: Copy + PartialEq>(row: &[T], from: T, forward: bool) -> Option<T> {
+    let at = row.iter().position(|what| *what == from)?;
+    let on = if forward { 1 } else { row.len().saturating_sub(1) };
+    row.iter().cycle().nth(at + on).copied()
+}
+
 /// How far Up and Down move the number in a field: plain, with Shift, with Cmd.
 const STEPS: [f64; 3] = [1.0, 10.0, 100.0];
 /// The largest number they reach.
