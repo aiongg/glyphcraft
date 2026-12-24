@@ -209,6 +209,12 @@ fn show(view: &View, pair: &Pair) -> String {
     format!("{}{}", call(view, first), call(view, second))
 }
 
+/// Whether the font kerns the pair in a drawing that the weight of `view` is made of, by whatever value.
+fn has_value(view: &View, pair: &Pair) -> bool {
+    let masters: Vec<String> = view.weight().map(|w| w.sources().map(str::to_string).collect()).unwrap_or_default();
+    !values::stored_for(view, std::slice::from_ref(pair), &masters).is_empty()
+}
+
 /// The kerning of the pair at the weight of `view`. Between two drawings it has fractions nobody set.
 fn value(view: &View, pair: &Pair) -> f64 {
     let value = view.kern(&pair.0, &pair.1);
@@ -752,10 +758,16 @@ impl Tool for Kern {
             Key::Escape if self.editing.is_some() => self.editing = None,
             Key::Escape if self.page.open => self.page.open = false,
             // What follows does something once, however long the key is held.
-            Key::Q | Key::E | Key::Num0 | Key::G | Key::X | Key::Slash | Key::Enter | Key::Equals if press.repeat => {}
+            Key::Q | Key::E | Key::Num0 | Key::G | Key::X | Key::Slash | Key::Enter | Key::Equals | Key::Delete | Key::Backspace if press.repeat => {}
             Key::Q if open => self.toggle_only(Side::Left, canvas, cx, &words),
             Key::E if open => self.toggle_only(Side::Right, canvas, cx, &words),
-            Key::Num0 if open => self.clear(canvas, cx, &words),
+            // As in the list of pairs: with Alt out of every weight.
+            Key::Delete | Key::Backspace if press.mods.alt => {
+                if let Some(t) = target {
+                    self.delete_rows(&[t.pair], true, cx, &words);
+                }
+            }
+            Key::Num0 | Key::Delete | Key::Backspace if open => self.clear(canvas, cx, &words),
             Key::Equals if open => {
                 self.finish(cx);
                 self.typing = Some(true);
@@ -767,7 +779,7 @@ impl Tool for Kern {
                 }
             }
             Key::Slash | Key::Enter => self.ask_find = true,
-            Key::Q | Key::E | Key::Num0 => {}
+            Key::Q | Key::E | Key::Num0 | Key::Delete | Key::Backspace => {}
             _ => return false,
         }
         true
@@ -818,7 +830,7 @@ impl Tool for Kern {
             Hint::new("Alt", number(alt)),
             Hint::new("Q E", words.key_only.as_str()),
             Hint::new("Alt ↑ ↓", words.key_member.as_str()),
-            Hint::new("0", words.key_none.as_str()),
+            Hint::new("Del", words.key_none.as_str()),
             Hint::new("=", words.key_value.as_str()),
             Hint::new("Enter", words.key_type.as_str()),
             Hint::new("G", words.key_groups.as_str()),

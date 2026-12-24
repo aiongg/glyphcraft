@@ -201,10 +201,10 @@ impl Doc {
         self.map.glyph(c)
     }
 
-    /// The character of `name`, or the name itself where the window's font has no such character: how a letter is called
-    /// in words.
+    /// The character of `name`, or the name itself where the window's font has no such character, and for a mark, which
+    /// would sit on the word before it: how a letter is called in words.
     pub fn show(&self, name: &str) -> String {
-        let code = self.order.entry(name).and_then(|e| e.code).and_then(char::from_u32);
+        let code = self.order.entry(name).filter(|e| e.kind != Kind::Mark).and_then(|e| e.code).and_then(char::from_u32);
         code.filter(|c| !c.is_control() && !c.is_whitespace() && self.writes(*c)).map_or_else(|| name.to_string(), |c| c.to_string())
     }
 

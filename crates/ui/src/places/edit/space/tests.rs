@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use egui::{CursorIcon, Modifiers, PointerButton, Pos2, pos2};
-use glyphcraft_model::{Anchor, Axis, Instance};
+use glyphcraft_model::{Anchor, Axis, Component, Instance, Shape};
 use glyphcraft_spacing::Field;
 use serde_json::{Value, json};
 
@@ -62,6 +62,34 @@ fn a_letter_that_follows_moves_with_the_one_it_follows() {
     key(&mut t, "ArrowLeft", json!({}));
     run_over(&mut t);
     assert_eq!((sides(&t, "n", 0).0, sides(&t, "h", 0).0), (n.0 + 1.0, h.0 + 1.0));
+}
+
+/// An h that is an n with a stem of its own stays whole when n gets more room, and gets as much room itself.
+#[test]
+fn a_letter_built_on_the_held_one_keeps_its_drawing() {
+    let mut s = font();
+    s.edit("an h made of n", |font| {
+        for layer in &mut font.glyph_mut("h")?.layers {
+            layer.shapes.push(Shape::Component(Component::new("n", 0.0, 0.0)));
+        }
+        Ok(())
+    })
+    .unwrap();
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    t.app.session = s;
+    t.frames(2);
+    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "n"}));
+    // Where the stem of h begins, and how far the n in it stands from its own place.
+    let drawing = |t: &TestApp| {
+        let layer = &t.app.session.font().unwrap().glyph("h").unwrap().layers[0];
+        let part = layer.shapes.iter().find_map(|s| if let Shape::Component(c) = s { Some(c.affine().as_coeffs()[4]) } else { None });
+        let stem = layer.shapes.iter().find_map(|s| if let Shape::Path(p) = s { p.nodes.iter().map(|n| n.x).reduce(f64::min) } else { None });
+        (stem.unwrap(), part.unwrap())
+    };
+    let (n, h, (stem, part)) = (sides(&t, "n", 0), sides(&t, "h", 0), drawing(&t));
+    enter(&mut t, "Left side value", &(n.0 + 40.0).to_string());
+    assert_eq!(sides(&t, "h", 0), (h.0 + 40.0, h.1 + 40.0));
+    assert_eq!(drawing(&t), (stem + 40.0, part), "the n in it went along with n and h, once");
 }
 
 #[test]

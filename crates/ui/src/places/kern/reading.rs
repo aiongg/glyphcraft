@@ -14,13 +14,13 @@
 
 use std::sync::Arc;
 
-use glyphcraft_spacing::kerning::Direction;
+use glyphcraft_spacing::kerning::{Direction, GroupSide};
 use glyphcraft_textlayout::{Item, KerningMode, Layout, Options, Text, layout};
 
 use super::values::Pair;
 use crate::places::shared::doc::Doc;
-use crate::places::shared::order::{Flow, Kind, Reads};
-use crate::places::shared::scripts::plain_beside;
+use crate::places::shared::order::{Entry, Flow, Kind, Reads};
+use crate::places::shared::scripts::{letter_name, plain_beside};
 use crate::places::shared::store::View;
 
 /// Arabic letters that join the letter before them only, from the Unicode Character Database, `ArabicShaping.txt`.
@@ -112,6 +112,35 @@ fn form(name: &str) -> Option<(bool, bool)> {
         "isol" => Some((false, false)),
         _ => None,
     })
+}
+
+/// What tells the letter that the glyph `name` is or is a form of, and whether it is joined to the letter before it and to
+/// the one after it.
+fn letter_of(doc: &Doc, name: &str) -> (String, (bool, bool)) {
+    let of = |n: &str| doc.order.entry(n).and_then(|e| e.code).and_then(char::from_u32).and_then(letter_name);
+    if let Some(joined) = form(name) {
+        let plain = plain(name);
+        return (of(plain).map_or_else(|| plain.to_string(), |(letter, _)| letter), joined);
+    }
+    of(name).map_or_else(|| (name.to_string(), (false, false)), |(letter, joined)| (letter, joined.unwrap_or_default()))
+}
+
+/// The other forms of the letters `names` whose side at a gap is free: what is kerned at that side as they are. One that is
+/// made of another one of them, as a letter with dots is, is left out.
+pub fn free_forms(doc: &Doc, names: &[Arc<str>], side: GroupSide) -> Vec<Arc<str>> {
+    let to_left = |n: &str| doc.order.flow(n) == Flow::ToLeft;
+    let letters: HashSet<String> = names.iter().filter(|n| to_left(n)).map(|n| letter_of(doc, n).0).collect();
+    if letters.is_empty() {
+        return Vec::new();
+    }
+    let free = |name: &str| {
+        let (letter, (before, after)) = letter_of(doc, name);
+        letters.contains(&letter) && !(if side == GroupSide::Right { before } else { after })
+    };
+    let others = doc.order.entries.iter().filter(|e| e.kind != Kind::Mark && e.flow == Flow::ToLeft && !names.contains(&e.name));
+    let found: Vec<_> = others.filter(|e| free(&e.name)).collect();
+    let alone = |e: &&&Entry| e.base == e.name || !found.iter().any(|other| other.name == e.base);
+    found.iter().filter(alone).map(|e| Arc::clone(&e.name)).collect()
 }
 
 /// Whether a letter can join the one before it and the one after it. A form does what it shows.
@@ -408,6 +437,25 @@ mod tests {
         let (left, right) = around(&view.doc, &reads(&view, &deep).unwrap());
         assert_eq!((left[1].as_deref(), right[1].as_deref()), (Some("alef-ar.fina"), Some("beh-ar.init")));
         assert!(joined(&view.doc, &("reh-ar.fina".into(), "beh-ar.init".into())) && !joined(&view.doc, &deep));
+    }
+
+    /// Reh has its left side free after a letter it is joined to; beh has it free alone and at the end. Forms are known by
+    /// their names and by codes of their own.
+    #[test]
+    fn the_forms_of_a_letter_with_the_same_free_side_go_together() {
+        let named = [("beh-ar", 'ب'), ("beh-ar.init", '\0'), ("beh-ar.medi", '\0'), ("beh-ar.fina", '\0'), ("reh-ar", 'ر'), ("reh-ar.fina", '\0')];
+        let coded = [("uni0631", 'ر'), ("uniFEAE", '\u{FEAE}'), ("uni0628", 'ب'), ("uniFE91", '\u{FE91}'), ("uniFE90", '\u{FE90}')];
+        let forms = |font: &[(&str, char)], of: &str, side: GroupSide| {
+            free_forms(&view_of(font).doc, &[of.into()], side).iter().map(|n| n.to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(forms(&named, "reh-ar", GroupSide::Left), ["reh-ar.fina"]);
+        assert_eq!(forms(&named, "reh-ar.fina", GroupSide::Left), ["reh-ar"], "from the form, the letter");
+        assert!(forms(&named, "reh-ar", GroupSide::Right).is_empty(), "it is joined there");
+        assert_eq!(forms(&named, "beh-ar", GroupSide::Left), ["beh-ar.fina"]);
+        assert_eq!(forms(&named, "beh-ar", GroupSide::Right), ["beh-ar.init"]);
+        assert_eq!(forms(&coded, "uni0631", GroupSide::Left), ["uniFEAE"]);
+        assert_eq!(forms(&coded, "uni0628", GroupSide::Right), ["uniFE91"]);
+        assert!(forms(&[("n", 'n'), ("o", 'o')], "n", GroupSide::Right).is_empty());
     }
 
     #[test]

@@ -12,6 +12,7 @@ use super::{Kern, KernToolWords, Target, call, fill, locked, signed, value};
 use crate::places::kern::reading::{reads, to_left};
 use crate::places::kern::values::{self, Pair};
 use crate::places::kit::{self, Chip, Icon, press, say};
+use crate::places::shared::cell;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
@@ -41,13 +42,12 @@ pub(super) fn wrapped(ui: &mut Ui, text: &str, face: egui::FontId, colour: egui:
 }
 
 /// The letter `name` in the middle of `room`, `em` points to the em or as much smaller as it takes to fit. One that draws
-/// nothing shows its name.
+/// nothing stands there pale.
 fn letter(ui: &Ui, ink: &Ink, view: &View, name: &str, room: Rect, em: f32) {
     let look = Look::of(ui);
     let drawn = view.get(name);
     let Some(bounds) = drawn.bounds.filter(|b| b.x0.is_finite() && b.x1.is_finite() && b.y0.is_finite() && b.y1.is_finite()) else {
-        let galley = kit::text::lay_in(ui.painter(), &call(view, name), font(size::SMALL), look.quiet, room.width());
-        ui.painter().galley(room.center() - galley.size() / 2.0, galley, look.quiet);
+        cell::pale(ui.painter(), look, view, name, room);
         return;
     };
     let (up, down) = (room.height() * 0.78, room.height() * 0.22);
