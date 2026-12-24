@@ -1,0 +1,297 @@
+//! `textPreview.layout` with `lines`: many short lines in one call, each laid out by itself, and for each mark the
+//! glyph and the anchors that hold it (row `textPreview.layout`).
+//!
+//! [`lines`] is the same for a caller in Rust: a window asks once for everything it shows at one place on the axes.
+//! The shaping is `glyphcraft_textlayout::strings`'. The font a line is shaped with is the document's as it is now:
+//! substitutions, kerning, marks and advances of the place asked for.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use glyphcraft_model::{Font, GlyphTable};
+use glyphcraft_textlayout::shaping::{FeatureSetting, Tag};
+use glyphcraft_textlayout::strings::{self, AnchorAt, Held, Look, MAX_STRING_ITEMS, Reach, Shown, StringGlyph, StringLine};
+use glyphcraft_textlayout::{Charmap, PreviewShaper, opentype_language, tag};
+use serde_json::{Map, Value, json};
+
+use super::preview_line::{Place, place};
+use super::text_preview::features_of;
+use super::*;
+use crate::EngineError;
+use crate::params::Params;
+
+/// Most lines of one call.
+pub const MAX_LINES: usize = 2_000;
+/// Most characters and glyphs of all lines of one call.
+pub const MAX_LINE_ITEMS: usize = 20_000;
+
+/// What stands in one line.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum LineText {
+    Text(String),
+    /// Glyphs by name; they join, combine and kern as typed ones do.
+    Glyphs(Vec<String>),
+}
+
+/// Lines to lay out, all at one place and shaped alike.
+#[derive(Clone, Debug)]
+pub struct LinesAsk {
+    pub lines: Vec<LineText>,
+    pub place: Place,
+    /// OpenType script and language; `None` is the shaper's own choice from the text.
+    pub script: Option<Tag>,
+    pub language: Option<Tag>,
+    /// Features beyond the defaults, or turning defaults off.
+    pub features: Vec<FeatureSetting>,
+    /// The direction of every line; `None`: that of its first letter.
+    pub rtl: Option<bool>,
+}
+
+impl LinesAsk {
+    /// `lines` at `place` with the default features.
+    pub fn new(lines: Vec<LineText>, place: Place) -> Self {
+        Self { lines, place, script: None, language: None, features: Vec::new(), rtl: None }
+    }
+}
+
+/// The lines laid out, in the order asked for.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lines {
+    pub units_per_em: f64,
+    /// The lines are shaped; `false`: one glyph per item side by side, and `message` says why.
+    pub shaped: bool,
+    pub message: Option<String>,
+    pub lines: Vec<StringLine>,
+}
+
+/// Lays out `ask`'s lines in the active document.
+pub fn lines(s: &mut Session, ask: &LinesAsk) -> Result<Lines> {
+    let command = "textPreview.layout";
+    let refuse = |message: String| EngineError::BadParams { command: command.into(), message };
+    if ask.lines.len() > MAX_LINES {
+        return Err(refuse(format!("`lines` holds at most {MAX_LINES} lines")));
+    }
+    let counts: Vec<usize> = ask
+        .lines
+        .iter()
+        .map(|l| match l {
+            LineText::Text(text) => text.chars().take(MAX_LINE_ITEMS + 1).count(),
+            LineText::Glyphs(names) => names.len(),
+        })
+        .collect();
+    if counts.iter().any(|n| *n > MAX_STRING_ITEMS) {
+        return Err(refuse(format!("one of `lines` holds at most {MAX_STRING_ITEMS} characters or glyphs")));
+    }
+    if counts.iter().sum::<usize>() > MAX_LINE_ITEMS {
+        return Err(refuse(format!("`lines` hold at most {MAX_LINE_ITEMS} characters and glyphs together")));
+    }
+    let font = Arc::clone(&s.doc()?.font);
+    let units_per_em = f64::from(font.units_per_em.max(1));
+    let shaper = match shaper_at(s, &ask.place)? {
+        Ok(shaper) => shaper,
+        Err(why) => {
+            let names = plain_names(&font, &ask.lines);
+            let dress = Dress::of(s, &ask.place, &names)?;
+            let lines = names.iter().map(|line| plain_line(line, &dress, units_per_em, ask.rtl)).collect();
+            return Ok(Lines { units_per_em, shaped: false, message: Some(format!("The text is not shaped: {why}")), lines });
+        }
+    };
+    let items: Vec<Vec<Reach>> = ask.lines.iter().map(|l| reaches(&font, &shaper, l)).collect();
+    let language = match (ask.script, ask.language) {
+        (None, None) => None,
+        (script, language) => opentype_language(script.unwrap_or(Tag::new(b"DFLT")), language.unwrap_or(Tag::new(b"dflt"))),
+    };
+    let shape = |advance: &dyn Fn(u16) -> Option<i32>| -> Vec<StringLine> {
+        let look = Look { shaper: &shaper, language: language.as_deref(), features: &ask.features, advance, units_per_em };
+        items.iter().map(|line| strings::shape_string(line, ask.rtl, &look)).collect()
+    };
+    // Which glyphs the lines hold, then the lines with those glyphs' advances now.
+    let first = shape(&|_| None);
+    let dress = Dress::of(s, &ask.place, &[names_of(&first)])?;
+    let mut lines = shape(&|gid| dress.advance(shaper.glyph_name(gid)?));
+    for line in &mut lines {
+        strings::hold(line, &|name| dress.anchors(name));
+    }
+    let message = lines.iter().find_map(|l| l.error.clone());
+    Ok(Lines { units_per_em, shaped: true, message, lines })
+}
+
+fn shaper_at(s: &mut Session, place: &Place) -> Result<std::result::Result<Arc<PreviewShaper>, String>> {
+    use crate::preview_shapers::{PreviewPlace, full_shaper};
+    let at = match place {
+        Place::Master(m) => PreviewPlace::Master(m.clone()),
+        Place::Instance(i) => PreviewPlace::Instance(*i),
+        Place::Location(_) => match s.doc()?.font.masters.first() {
+            Some(m) => PreviewPlace::Master(m.id.clone()),
+            None => return Ok(Err("the font has no master".into())),
+        },
+    };
+    full_shaper(s, &at)
+}
+
+/// The items of a line as the shaper reads them. A glyph the preview font lacks is left out.
+fn reaches(font: &Font, shaper: &PreviewShaper, line: &LineText) -> Vec<Reach> {
+    match line {
+        LineText::Text(text) => {
+            let known = shaper.nominal(text.chars());
+            text.chars().zip(known).map(|(c, gid)| if gid.is_some() { Reach::Glyph(c) } else { Reach::Missing(c) }).collect()
+        }
+        // A glyph that is not there keeps its place in the count of items.
+        LineText::Glyphs(names) => names.iter().map(|n| shaper.char_of(font, n, None).map_or(Reach::Missing('\u{FFFD}'), Reach::Glyph)).collect(),
+    }
+}
+
+fn names_of(lines: &[StringLine]) -> Vec<Option<Arc<str>>> {
+    let mut seen = std::collections::HashSet::new();
+    let shown = lines.iter().flat_map(|l| &l.glyphs).filter_map(|g| match &g.shown {
+        Shown::Glyph(name) => Some(name),
+        Shown::Missing(_) => None,
+    });
+    shown.filter(|n| seen.insert(Arc::clone(n))).map(|n| Some(Arc::clone(n))).collect()
+}
+
+/// The glyph of each item of each line by its code point or name.
+fn plain_names(font: &Font, lines: &[LineText]) -> Vec<Vec<Option<Arc<str>>>> {
+    let map = Charmap::new(font);
+    let of = |line: &LineText| match line {
+        LineText::Text(text) => text.chars().map(|c| map.glyph(c).cloned()).collect(),
+        LineText::Glyphs(names) => names.iter().map(|n| font.glyphs.get(n).map(|g| Arc::from(g.name.as_str()))).collect(),
+    };
+    lines.iter().map(of).collect()
+}
+
+/// A line without shaping: its glyphs side by side.
+fn plain_line(names: &[Option<Arc<str>>], dress: &Dress, units_per_em: f64, rtl: Option<bool>) -> StringLine {
+    let mut line = StringLine { rtl: rtl.unwrap_or(false), ..StringLine::default() };
+    let mut order: Vec<(usize, &Option<Arc<str>>)> = names.iter().enumerate().collect();
+    if line.rtl {
+        order.reverse();
+    }
+    for (item, name) in order {
+        let (shown, advance) = match name {
+            Some(name) => (Shown::Glyph(Arc::clone(name)), dress.advance(name).map_or(0.0, f64::from)),
+            None => (Shown::Missing('\u{FFFD}'), units_per_em / 2.0),
+        };
+        line.glyphs.push(StringGlyph { shown, item, x: line.length, y: 0.0, advance, on: None });
+        line.length += advance;
+    }
+    line
+}
+
+/// The advances and anchors of some glyphs at a place.
+#[derive(Default)]
+struct Dress {
+    advances: HashMap<String, i32>,
+    anchors: HashMap<String, Vec<AnchorAt>>,
+}
+
+impl Dress {
+    fn of(s: &mut Session, place: &Place, lines: &[Vec<Option<Arc<str>>>]) -> Result<Dress> {
+        let mut names: Vec<String> = lines.iter().flatten().flatten().map(|n| n.to_string()).collect();
+        names.sort_unstable();
+        names.dedup();
+        let p = Params::new("textPreview.layout", &Value::Null)?;
+        let (view, master) = super::preview_line::view_at(s, &p, place, &names, false)?;
+        let mut part = Font::clone(&view);
+        let held = crate::interp_cache::with_components(&view, &names);
+        part.glyphs = GlyphTable::from_glyphs(held.iter().filter_map(|n| view.glyphs.get(n).cloned()).collect());
+        let mut out = Dress::default();
+        for g in part.glyphs.iter() {
+            if let Some(layer) = g.layer(&master)
+                && layer.width.is_finite()
+            {
+                out.advances.insert(g.name.clone(), layer.width.round() as i32);
+            }
+        }
+        let data = s.glyph_data_of(s.doc()?)?;
+        let anchors = glyphcraft_components::propagate::effective_anchors_for_master_with(&part, Some(&data), &master);
+        let anchors = anchors.map(|a| a.anchors).unwrap_or_default();
+        out.anchors = anchors.into_iter().map(|(name, list)| (name, list.into_iter().map(|a| (a.name, a.x, a.y)).collect())).collect();
+        Ok(out)
+    }
+
+    fn advance(&self, name: &str) -> Option<i32> {
+        self.advances.get(name).copied()
+    }
+
+    fn anchors(&self, name: &str) -> &[AnchorAt] {
+        self.anchors.get(name).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// `textPreview.layout` with `lines`.
+pub(super) fn query(s: &mut Session, p: &Params) -> Result<Value> {
+    if let Some(key) = ["text", "font", "color", "palette", "orientation", "runs"].iter().find(|k| p.get(k).is_some()) {
+        return Err(p.bad(format!("give `lines` without `{key}`")));
+    }
+    let bad = || p.bad("each of `lines` is a string or a list of glyph names");
+    let lines = p.opt_array("lines")?.ok_or_else(bad)?;
+    if lines.len() > MAX_LINES {
+        return Err(p.bad(format!("`lines` holds at most {MAX_LINES} lines")));
+    }
+    let lines = lines
+        .iter()
+        .map(|line| match line {
+            Value::String(text) => Ok(LineText::Text(text.clone())),
+            Value::Array(names) => {
+                names.iter().map(|n| n.as_str().map(str::to_string)).collect::<Option<Vec<_>>>().map(LineText::Glyphs).ok_or_else(bad)
+            }
+            _ => Err(bad()),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let tag_of = |key: &str| -> Result<Option<Tag>> {
+        let Some(text) = p.opt_str(key)? else { return Ok(None) };
+        tag(text).map(Some).ok_or_else(|| p.bad(format!("`{key}`: a tag is one to four printable ASCII characters")))
+    };
+    let rtl = match p.opt_str("direction")? {
+        None | Some("default") => None,
+        Some("ltr") => Some(false),
+        Some("rtl") => Some(true),
+        Some(_) => return Err(p.bad("`direction` must be 'default', 'ltr' or 'rtl'")),
+    };
+    let font = Arc::clone(&s.doc()?.font);
+    let ask = LinesAsk { lines, place: place(p, &font)?, script: tag_of("script")?, language: tag_of("language")?, features: features_of(p)?, rtl };
+    Ok(self::lines(s, &ask)?.json())
+}
+
+impl Lines {
+    /// As `textPreview.layout` replies.
+    pub fn json(&self) -> Value {
+        let lines: Vec<Value> = self
+            .lines
+            .iter()
+            .map(|l| json!({"length": l.length, "rtl": l.rtl, "glyphs": l.glyphs.iter().map(glyph_json).collect::<Vec<_>>()}))
+            .collect();
+        json!({"unitsPerEm": self.units_per_em, "shaped": self.shaped, "message": self.message, "lines": lines})
+    }
+}
+
+fn glyph_json(g: &StringGlyph) -> Value {
+    let mut out = Map::new();
+    let (key, name, source) = match &g.shown {
+        Shown::Glyph(name) => ("name", name.to_string(), "font"),
+        Shown::Missing(c) => ("char", c.to_string(), "fallback"),
+    };
+    out.insert(key.into(), json!(name));
+    out.insert("source".into(), json!(source));
+    out.insert("item".into(), json!(g.item));
+    out.insert("x".into(), json!(g.x));
+    out.insert("y".into(), json!(g.y));
+    out.insert("advance".into(), json!(g.advance));
+    if let Some(on) = &g.on {
+        out.insert("on".into(), held_json(on));
+    }
+    Value::Object(out)
+}
+
+/// `on` of a reply: the glyph that holds a mark.
+pub(super) fn held_json(on: &Held) -> Value {
+    json!({
+        "glyph": on.glyph,
+        "anchor": on.anchor,
+        "anchorAt": [on.anchor_at.0, on.anchor_at.1],
+        "mark": on.mark,
+        "markAt": [on.mark_at.0, on.mark_at.1],
+        "offset": [on.offset.0, on.offset.1],
+    })
+}

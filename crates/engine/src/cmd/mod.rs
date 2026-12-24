@@ -188,6 +188,7 @@ mod text;
 mod text_preview;
 mod text_preview_find;
 mod text_preview_fonts;
+pub mod text_preview_lines;
 mod text_preview_picture;
 mod text_preview_waterfall;
 mod tokens;
