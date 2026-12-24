@@ -175,7 +175,11 @@ pub fn masters(now: &Font, then: &Font) -> Vec<(String, String)> {
 
 /// The names of the parts of `glyph`, in any drawing.
 pub fn parts(glyph: &Glyph) -> impl Iterator<Item = &str> {
-    glyph.layers.iter().filter(|l| l.is_master_layer()).flat_map(|l| &l.shapes).filter_map(|s| match s {
+    glyph.layers.iter().filter(|l| l.is_master_layer()).flat_map(parts_of_layer)
+}
+
+fn parts_of_layer(layer: &Layer) -> impl Iterator<Item = &str> {
+    layer.shapes.iter().filter_map(|s| match s {
         Shape::Component(c) => Some(c.glyph.as_str()),
         _ => None,
     })
@@ -374,17 +378,22 @@ pub struct Plan {
 
 impl Matched<'_> {
     /// What comes along when the letters the other font calls `chosen` are taken, `with_parts` or without those they are
-    /// made of. A name the other font lacks is passed over.
-    pub fn plan<'n>(&self, chosen: impl IntoIterator<Item = &'n str>, with_parts: bool) -> Plan {
+    /// made of, at the drawing `only` of the font or at all of them. `kin` says that both are the same font at different
+    /// times: then the layers beside the drawings come too. A name the other font lacks is passed over.
+    pub fn plan<'n>(&self, chosen: impl IntoIterator<Item = &'n str>, with_parts: bool, only: Option<&str>, kin: bool) -> Plan {
         let mut out = Plan::default();
         let mut black = BLACK;
-        // By the names there: the letters met, and those whose parts are looked at. By the names here: what changes.
+        // Whether a letter that is taken gets the layers beside its drawings too, as `take` does it.
+        let layered = |added: bool| kin && (added || only.is_none());
+        // By the names there: the letters met, and those whose parts are looked at, with whether their other layers come.
+        // By the names here: what changes.
         let mut met: HashSet<&str> = HashSet::new();
-        let mut names: Vec<&str> = Vec::new();
+        let mut names: Vec<(&str, bool)> = Vec::new();
         let mut changed: HashSet<&str> = HashSet::new();
         for name in chosen {
             let Some(old) = self.then.glyph(name).filter(|g| met.insert(g.name.as_str())) else { continue };
-            if let Some(here) = self.here(&old.name) {
+            let here = self.here(&old.name);
+            if let Some(here) = here {
                 if here.info.locked {
                     out.locked.push(here.name.clone());
                     continue;
@@ -394,21 +403,23 @@ impl Matched<'_> {
                 }
             }
             out.letters.push(old.name.clone());
-            names.push(&old.name);
+            names.push((old.name.as_str(), layered(here.is_none())));
         }
         // Every part of them, also of those that are the same themselves.
         let mut at = 0;
-        while let Some(name) = names.get(at).copied().filter(|_| with_parts) {
+        while let Some((name, others)) = names.get(at).copied().filter(|_| with_parts) {
             at += 1;
             let Some(glyph) = self.then.glyph(name).filter(|_| names.len() < MAX_PARTS) else { continue };
-            for part in parts(glyph) {
+            for part in self.parts_taken(glyph, others) {
                 let Some(old) = self.then.glyph(part).filter(|g| met.insert(g.name.as_str())) else { continue };
-                names.push(&old.name);
                 let Some(here) = self.here(&old.name) else {
+                    names.push((old.name.as_str(), layered(true)));
                     out.along.push(old.name.clone());
                     continue;
                 };
-                if !self.what(here, old, &mut black).0.matters() {
+                let differs = self.what(here, old, &mut black).0.matters();
+                names.push((old.name.as_str(), differs && !here.info.locked && layered(false)));
+                if !differs {
                     continue;
                 }
                 if here.info.locked {
@@ -423,6 +434,13 @@ impl Matched<'_> {
             out.follow = followers(self.now, &changed);
         }
         out
+    }
+
+    /// The parts of `glyph` of the other font: those of its drawings, and with `others` those of the layers beside them
+    /// that come with it.
+    fn parts_taken<'g>(&'g self, glyph: &'g Glyph, others: bool) -> impl Iterator<Item = &'g str> {
+        let comes = move |l: &&Layer| l.is_master_layer() || (others && self.masters.iter().any(|(_, there)| *there == l.master));
+        glyph.layers.iter().filter(comes).flat_map(parts_of_layer)
     }
 
     /// The letters of `plan` the font lacks.
@@ -636,6 +654,14 @@ pub fn regrouped(now: &Font, then: &Font, side: GroupSide, group: &str, here: im
     members(then, side, group).into_iter().map(here).filter(free).collect()
 }
 
+/// The letters among `sides` that `font` lacks: a pair gets no value without them.
+pub fn lacking<'s>(font: &Font, sides: [&'s Side; 2]) -> impl Iterator<Item = &'s str> {
+    sides.into_iter().filter_map(move |side| match side {
+        Side::Glyph(name) if font.glyph(name).is_none() => Some(name.as_str()),
+        _ => None,
+    })
+}
+
 /// Whether the font spells its kerning groups as a UFO does.
 fn spelled_as_ufo(font: &Font) -> bool {
     let mut pairs = Direction::ALL.into_iter().flat_map(|d| &d.table(&font.kerning).0).flat_map(|m| &m.firsts);
@@ -704,8 +730,8 @@ impl<'f> Matched<'f> {
     }
 
     /// What it takes for `pairs`, each named once, to have the values they have there, at the drawing `only` or wherever
-    /// they differ. A pair neither font has is refused, and one to store for a letter that is neither in the font nor
-    /// among `added`.
+    /// they differ. A pair neither font has is refused, and a value for a letter that is neither in the font nor among
+    /// `added` ([`lacking`]).
     pub(crate) fn pairs(&self, pairs: &[KernPair], only: Option<&str>, added: &[String]) -> std::result::Result<PairWrites, String> {
         let mut out = PairWrites::default();
         if pairs.is_empty() {
@@ -716,7 +742,7 @@ impl<'f> Matched<'f> {
         let mut grouped: HashSet<(GroupSide, &str)> = HashSet::new();
         for (i, pair) in pairs.iter().enumerate() {
             let named = || format!("{} pair {} {}", pair.direction.name(), pair.first.command(), pair.second.command());
-            let (mut any, mut there, mut differs) = (false, false, false);
+            let (mut any, mut there, mut differs, mut stores) = (false, false, false, false);
             for (m, (here, _)) in self.masters.iter().enumerate().filter(|(_, (here, _))| only.is_none_or(|o| o == here)) {
                 let Some(held) = stored.remove(&(i, m)) else { continue };
                 any = true;
@@ -727,6 +753,7 @@ impl<'f> Matched<'f> {
                     continue;
                 }
                 differs = true;
+                stores |= held.then.is_some();
                 let (first, second) = match held.now {
                     Some((first, second, _)) => (first.to_string(), second.to_string()),
                     None => {
@@ -739,23 +766,19 @@ impl<'f> Matched<'f> {
             if !any {
                 return Err(format!("neither font has the {}", named()));
             }
+            if stores && let Some(name) = lacking(self.now, [&pair.first, &pair.second]).find(|n| !added.iter().any(|a| a == n)) {
+                return Err(format!("the font has no glyph `{name}` for the {}: take the glyph too", named()));
+            }
             if there {
                 for (side, position) in [(&pair.first, Position::First), (&pair.second, Position::Second)] {
-                    match side {
-                        Side::Glyph(name) if differs && self.now.glyph(name).is_none() && !added.contains(name) => {
-                            return Err(format!("the font has no glyph `{name}` for the {}: take the glyph too", named()));
-                        }
-                        Side::Glyph(_) => {}
-                        Side::Group(group) => {
-                            let side = facing(pair.direction, position);
-                            if !grouped.insert((side, group.as_str())) {
-                                continue;
-                            }
-                            let back = regrouped(self.now, self.then, side, group, |n| self.name_here(n).to_string());
-                            differs |= !back.is_empty();
-                            out.groups.extend(back.into_iter().map(|name| (name, side, group.clone())));
-                        }
+                    let Side::Group(group) = side else { continue };
+                    let side = facing(pair.direction, position);
+                    if !grouped.insert((side, group.as_str())) {
+                        continue;
                     }
+                    let back = regrouped(self.now, self.then, side, group, |n| self.name_here(n).to_string());
+                    differs |= !back.is_empty();
+                    out.groups.extend(back.into_iter().map(|name| (name, side, group.clone())));
                 }
             }
             out.changed += usize::from(differs);

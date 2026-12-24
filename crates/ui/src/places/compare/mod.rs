@@ -136,6 +136,7 @@ craft::ui::words! {
         // Pairs.
         same_pairs: "glyphcraftCompare.samePairs" = "Every pair is the same";
         listed: template "glyphcraftCompare.listed" = "The {n} largest differences are listed.";
+        lacking: template "glyphcraftCompare.lacking" = "Pairs of letters this font lacks: {n}";
         group_of: template "glyphcraftCompare.groupOf" = "{letter} and {n} more";
         empty_group: template "glyphcraftCompare.emptyGroup" = "Group {name}, empty now";
         regroup: template "glyphcraftCompare.regroup" = "These letters get their group back: {letters}";
@@ -633,7 +634,7 @@ impl Compare {
             return Some(Rc::clone(plan));
         }
         let there = answer.found.letters.get(i)?.there.clone();
-        let plan = Rc::new(Matched::of(&cx.view.doc.font, &answer.other.read.font).plan(there.as_deref(), true));
+        let plan = Rc::new(Matched::of(&cx.view.doc.font, &answer.other.read.font).plan(there.as_deref(), true, None, answer.of.with.kin()));
         self.planned = Some((answer.serial, i, Rc::clone(&plan)));
         Some(plan)
     }
