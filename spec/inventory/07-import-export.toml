@@ -745,7 +745,7 @@ milestone = "M1"
 summary = "For a particular UFO, the two import behaviours (renaming glyphs to the built-in scheme, auto-aligning components) are controlled per file in Font Info › Other through Use Custom Naming and Disable Automatic Alignment, independently of the application-wide settings."
 ref = "Import & Export › Source Formats › Unified Font Object"
 status = "handbook"
-notes = "Documented, not yet observed. A UFO's lib key com.schriftgestaltung.useNiceNames set to 0 reads as Use Custom Naming on, and file.open then keeps its glyph names (M1.9); Disable Automatic Alignment keeps its components where the file puts them (M6.15)."
+notes = "Documented, not yet observed. A UFO's lib key com.schriftgestaltung.useNiceNames set to 0 reads as Use Custom Naming on, and file.open then keeps its glyph names even with keepGlyphNames false (M1.9); Disable Automatic Alignment switches alignment off for every component (M6.15)."
 
 [[behavior]]
 id = "interop.otherEditors"
@@ -916,8 +916,9 @@ milestone = "M1"
 summary = "On opening a font file, glyphs are renamed to the built-in naming scheme where possible. The setting Keep Glyph Names from Imported Files turns this off and keeps the file's names."
 ref = "Import & Export › Opening Font Files › Font File Importing Behaviors"
 status = "handbook"
-notes = "Documented, not yet observed. Built in M1.9 (`cmd/import_naming.rs`): file.open renames the glyphs of a UFO, a designspace or a compiled font (also SFD and bitmap fonts, which open as compiled fonts do) to the nice names the glyph data gives their names, after the glyph data files beside the source are read, and reports how many in `renamed`. Components, kerning, groups and the glyphOrder parameter follow; code points stay. The renamed font is the document as read: no undo step, not marked as edited. keepGlyphNames on file.open overrides user.keepGlyphNamesFromImportedFiles. The command line opens files with keepGlyphNames, so it writes the names its input gives. The web app adds documents from bytes without this step."
+notes = "Documented, not yet observed. Built in M1.9 (`cmd/import_naming.rs`): file.open renames the glyphs of a compiled font (also SFD and bitmap fonts, which open as compiled fonts do) to the nice names the glyph data gives their names, after the glyph data files beside the source are read, and reports how many in `renamed`. Components, kerning, groups and the glyphOrder parameter follow; code points stay. The renamed font is the document as read: no undo step, not marked as edited. A UFO or designspace keeps the names its file gives, whatever the setting, unless file.open gets keepGlyphNames false; Update Glyph Info renames on purpose. keepGlyphNames on file.open overrides user.keepGlyphNamesFromImportedFiles. The command line opens files with keepGlyphNames, so it writes the names its input gives. The web app adds documents from bytes without this step."
 guesses = [
+  "A UFO or designspace is a source, so opening it renames nothing: people keep such files under version control, and new names would rewrite most of the files on the first save. The handbook says every imported font is renamed; whether the reference app writes the new names back into the UFO is not known.",
   "Only names the glyph data knows are renamed (production, alternative, legacy and code-point names, with their suffixes); names it does not know stay as they are. Opening a TTF with such names in the reference app would settle it.",
   "A glyph whose name occurs in feature code, a custom parameter, a hint or a display string keeps it, with a warning, because those texts are not rewritten and the font would stop compiling. Opening a UFO whose features.fea names a uni-named glyph would settle it.",
   "A nice name that is already a glyph's name, or that an earlier glyph takes, is not used, and the glyph keeps its name without a warning.",
@@ -937,11 +938,12 @@ milestone = "M6"
 summary = "On opening a font file, composite glyphs are put under automatic alignment so their metrics follow their base glyphs. The setting Disable Automatic Alignment for Imported Files turns this off."
 ref = "Import & Export › Opening Font Files › Font File Importing Behaviors"
 status = "handbook"
-notes = "Documented, not yet observed. Built in M6.15 (`cmd/file.rs`): file.open aligns every composite of a UFO or designspace before the document is shown and reports how many glyphs changed (`aligned`); a font whose own Disable Automatic Alignment option is on is left as read. A compiled font whose mark attachment came back as anchors (`open.reconstructsFeatures`) is aligned the same way; one without anchors is left as compiled, since alignment would set its mark components side by side as bases. The web app adds documents from bytes without this step."
+notes = "Documented, not yet observed. Built in M6.15 and UI.22 (`crates/engine/src/stated_placement.rs`): file.open moves no component and changes no width of a UFO, a designspace or a compiled font. On a layer that alignment would change, it turns off the alignment of the components that follow the usual rules, and reports how many glyphs that is (`unaligned`); every other composite follows its bases from then on. In a UFO or designspace a composite's alignment is written with the first edit of its components or width, so an unedited glyph's file stays as it is. A font whose own Disable Automatic Alignment option is on is left as read. The web app adds documents from bytes without this step."
 guesses = [
-  "A UFO counts as an imported file and is aligned on opening, because the Source Formats page points a UFO to the importing behaviours and gives it its own Disable Automatic Alignment option in Font Info; the running app opening a UFO with an out-of-date composite would settle it.",
-  "Aligning on opening is not an undo step and does not mark the document as edited; the reference app's edited mark after opening a UFO with an out-of-date composite settles it.",
-  "A compiled font is aligned on opening only when it opened with anchors; one without mark attachment keeps its composites as compiled.",
+  "A composite that alignment would move or make wider stays where the file puts it, with its alignment turned off, and is not aligned on opening: a drawing never changes because a file was opened, and `equal` made of two `minus` would otherwise get its bars side by side. The running app opening a UFO with an out-of-date composite would show what the reference does.",
+  "Positions and widths less than half a unit from the aligned ones count as aligned, since files round them, as in import.metricsBreaksAutoAlignment. Such a composite takes the exact values when a base of it is edited.",
+  "Alignment is worked out for each master's layer alone, so a composite can follow its base in one master and stand still in another.",
+  "A component whose alignment the file states (forced or horizontal only) keeps that statement, and moves with the next edit that reaches it.",
 ]
 
 [[behavior]]

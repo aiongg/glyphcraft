@@ -487,6 +487,23 @@ fn apply_source(el: &mut Element, source: Option<&str>, x: Option<&Extra>) {
     }
     if xml::same_attributes(&parsed, el) {
         el.set_start_source(src);
+    } else {
+        whole_as_read(el, &parsed);
+    }
+}
+
+/// Spells the whole numbers of `el` without a decimal point where the file's tag `read` did, in a
+/// file that spells most others with one (glyphsLib writes `width="1105"` beside `x="10.0"`).
+fn whole_as_read(el: &mut Element, read: &Element) {
+    let whole = |v: &str| v.trim().parse::<i64>().is_ok();
+    let spelled: Vec<(String, String)> = el
+        .attrs()
+        .iter()
+        .filter(|a| read.attr(&a.name).is_some_and(whole))
+        .filter_map(|a| a.value.strip_suffix(".0").filter(|v| whole(v)).map(|v| (a.name.clone(), v.to_string())))
+        .collect();
+    for (name, value) in spelled {
+        el.set_attr(name, value);
     }
 }
 
@@ -1579,6 +1596,21 @@ mod tests {
         assert!(g.style.float_numbers);
         assert_eq!(hints(&g), 0);
         assert_eq!(round_trip(&text), text);
+    }
+
+    #[test]
+    fn an_edited_number_that_was_whole_stays_whole_in_a_float_styled_file() {
+        let mut text = A.to_string();
+        for n in ["300", "500", "447", "434", "250", "520", "214", "504", "100"] {
+            text = text.replace(&format!("\"{n}\""), &format!("\"{n}.0\""));
+        }
+        let mut g = read(&text, "a.glif", "m", "m").unwrap();
+        assert!(g.style.float_numbers && text.contains("width=\"600\""), "{text}");
+        g.layer.width = 610.0;
+        let out = write(Head::of(&g), &g.layer, 2, &g.style).unwrap();
+        assert_eq!(out, text.replace("width=\"600\"", "width=\"610\""));
+        g.layer.width = 610.5;
+        assert!(write(Head::of(&g), &g.layer, 2, &g.style).unwrap().contains("width=\"610.5\""));
     }
 
     #[test]
