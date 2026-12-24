@@ -141,11 +141,12 @@ fn compare(font: &Font, data: &GlyphData) -> (Vec<Compared>, Vec<(EntryKind, Str
     (out, report.added)
 }
 
-/// Stored automatic entries Update reproduces exactly, by source and entry name.
+/// Stored automatic entries Update reproduces exactly, by source and entry name. Oswald's `frac` is not among them: its
+/// stored rules have no context, and make 1¼ of 11/4.
 const EQUAL: &[(&str, &[&str])] = &[
     ("markow/sources/Markow.glyphs", &["Languagesystems", "locl", "pnum", "tnum", "case", "ss01", "ss02"]),
-    ("oswald/sources/Oswald.glyphs", &["Languagesystems", "Uppercase", "aalt", "sups", "frac", "ordn", "case", "dlig", "liga"]),
-    ("oswald/sources/Italic_WIP/Oswald-Italic.glyphs", &["Languagesystems", "aalt", "sups", "frac", "ordn", "liga"]),
+    ("oswald/sources/Oswald.glyphs", &["Languagesystems", "Uppercase", "aalt", "sups", "ordn", "case", "dlig", "liga"]),
+    ("oswald/sources/Italic_WIP/Oswald-Italic.glyphs", &["Languagesystems", "aalt", "sups", "ordn", "liga"]),
     ("glyphspack/tests/fixtures/Andika Mini 4.glyphs", &["Languagesystems", "Uppercase"]),
 ];
 
