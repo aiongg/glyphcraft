@@ -1,10 +1,14 @@
 //! The Settings window (`app.settings`), called Preferences on Windows and Linux: the list of sections at the left, the
-//! shown section's groups under bold headings at the right, Cancel and OK below. Its state and commands are
-//! `shell/settings.rs`; this module shows it while `ViewState::settings.open` and posts what the person does.
+//! shown section's groups under bold headings at the right, a search field above, Cancel and OK below. The window is the
+//! family's (craft's `PreferencesWindow`); its state and commands are `shell/settings.rs`; this module shows it while
+//! `ViewState::settings.open` and posts what the person does.
 //!
 //! A change applies at once, so the window behind shows it. OK keeps the changes; Cancel, Escape and the close box put
 //! the settings back as they were when the window opened (`app.settings {cancel: true}`). The theme shows at once and is
 //! kept with OK; the switch between the two window designs waits for OK.
+//!
+//! The search lists the sections with a setting of that name ([`PAGES`]). Reset Section, at the end of the sections with
+//! preferences of the engine's table, gives those their defaults ([`reset`]).
 //!
 //! | Section | Body |
 //! |---|---|
@@ -18,27 +22,26 @@
 //! A device that asks to see External Preview while the window is closed gets a notice that asks Accept or Refuse
 //! ([`run`]); Later leaves it waiting in the Sharing section.
 
-use std::borrow::Cow;
+use std::sync::LazyLock;
 
-use craft::behavior::{Selection, keyed};
 use craft::ui::buttons::Button;
 use craft::ui::choice::{Checkbox, Segmented};
-use craft::ui::contract::{
-    Bind, Entry, Gap, Pad, Props as _, RowHeight, Scroll, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
-};
+use craft::ui::contract::{Bind, Entry, Gap, Props as _, Show as _, ShowContainer as _};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, PromptChoice, StackDialog, StandardPrompt, dialog_id};
-use craft::ui::display::{Divider, Shade, Text};
+use craft::ui::display::{Shade, Text};
 use craft::ui::form::Field;
 use craft::ui::layout_components::{Row, Stack};
-use craft::ui::list::{List, ListRow};
-use craft::ui::patterns::form_dialogs::FormDialog;
+use craft::ui::patterns::preferences::{
+    Closed, PageSpec, PrefValue, PreferencesDraft, PreferencesMode, PreferencesModel, PreferencesState, PreferencesWindow,
+};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, Label, WordSet as _};
+use craft::ui::runtime::overlay::Backdrop;
 use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
 use egui::{Ui, Vec2, vec2};
 use glyphcraft_engine::cmd::sharing::{self, ENABLE_SETTING};
-use glyphcraft_engine::settings::SCREEN;
+use glyphcraft_engine::settings::{SCREEN, SectionDef};
 use serde_json::{Value, json};
 
 use super::extension_indexes;
@@ -56,7 +59,6 @@ craft::ui::words! {
         /// The window's name on Windows and Linux.
         title_pc: "glyphcraftSettings.titlePc" = "Preferences";
         open_manager: "glyphcraftSettings.openManager" = "Open Extension Manager…";
-        sections: "glyphcraftSettings.sections" = "Sections";
         all: "glyphcraftSettings.all" = "All Settings";
         crash_note: "glyphcraftSettings.crashNote" = "After a crash, GlyphCraft saves a report on this computer. It sends nothing.";
         groups: "glyphcraftSettings.groups" = "Group";
@@ -80,12 +82,35 @@ craft::ui::words! {
     }
 }
 
-/// The size the window opens at, and the least it can be made.
-const SIZE: Vec2 = vec2(760.0, 580.0);
-const LEAST: Vec2 = vec2(560.0, 400.0);
+/// The size the window opens at.
+const SIZE: Vec2 = vec2(760.0, 620.0);
 
-/// The sections whose body takes the whole height and scrolls inside itself.
-const OWN_SCROLL: &[&str] = &["wordLists"];
+/// The switch between the window designs. Reset Section leaves it: a reset is not a wish for the other window.
+const WINDOW_DESIGN: &str = crate::places::commands::SETTING;
+
+/// What the search finds a section by, beside its name and the names of its preferences in the engine's table.
+const FOUND_BY: &[(&str, &str)] = &[
+    ("userSettings", "text crash report"),
+    ("appearance", "theme dark light system mode contrast size text motion color colour"),
+    ("sampleStrings", "sample text strings groups"),
+    ("wordLists", "words languages"),
+    ("sharing", "external preview device phone address"),
+    ("addons", "extension plugin index"),
+    ("shortcuts", "keys keyboard shortcut"),
+];
+
+/// The listed sections, each with the words the search finds it by.
+static PAGES: LazyLock<Vec<(&'static SectionDef, String)>> = LazyLock::new(|| {
+    settings_state::listed()
+        .map(|section| {
+            let mut found: Vec<&str> = FOUND_BY.iter().filter(|(id, _)| *id == section.id).map(|(_, words)| *words).collect();
+            for def in SCREEN.iter().filter(|def| def.section == section.id && def.inert.is_none()) {
+                found.extend([def.group, def.label]);
+            }
+            (section, found.join(" "))
+        })
+        .collect()
+});
 
 /// External Preview as the Sharing section shows it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -144,47 +169,74 @@ fn shell(id: &str, params: Value) -> Msg {
     Msg::Shell(CommandRef::with_params(id, params))
 }
 
-/// The window's body: the sections at the left, the shown one at the right.
-pub fn body(ui: &mut Ui, model: &SettingsModel, look: &mut LookGroup, new_index: &mut String, sent: &mut Vec<Msg>) {
-    let words = Env::of(ui).words::<SettingsWords>();
-    let _ = Row::new().id_salt("glyphcraftSettings.columns").fill().show(ui, |ui, _| {
-        if let Some(picked) = section_list(ui, &model.section, &words) {
-            sent.push(shell("app.settings", json!({ "section": picked })));
-        }
-        Divider::vertical().show(ui);
-        // Each section keeps a scroll position of its own.
-        let mut shown = Stack::new().id_salt(("glyphcraftSettings.body", model.section.as_str())).fill().pad(Pad::Control).gap(Gap::Section);
-        if !OWN_SCROLL.contains(&model.section.as_str()) {
-            shown = shown.scroll(Scroll::vertical());
-        }
-        let _ = shown.show(ui, |ui, _| {
-            if model.section == "appearance" {
-                look.show(ui);
-            }
-            section(ui, model, new_index, sent);
-        });
-    });
+/// Whether Reset Section sets the preference `id` back.
+fn resets(id: &str) -> bool {
+    id != WINDOW_DESIGN && !settings_rows::has_own_body(id)
 }
 
-/// The list of sections: one Tab stop, and the arrow keys pick as a click does. Gives the section picked in this pass.
-fn section_list(ui: &mut Ui, current: &str, words: &SettingsWords) -> Option<&'static str> {
-    let sections: Vec<_> = settings_state::listed().collect();
-    let at = sections.iter().position(|s| s.id == current).unwrap_or(0);
-    let positions: Vec<usize> = (0..sections.len()).collect();
-    let label = |at: &usize| sections.get(*at).map_or("", |s| s.label);
-    let source = keyed(&positions, |at| *at).with_text(|at| Cow::Borrowed(label(at)));
-    let mut selected = Selection::single(at);
-    let _ = List::<usize>::new(words.sections.clone())
-        .id_salt("glyphcraftSettings.sections")
-        .row_height(RowHeight::Tree)
-        .select(SelectMode::Single)
-        .arrows_select(true)
-        .allow_empty(false)
-        .header(false)
-        .sizing(Sizing::Content)
-        .selection(Bind::bound(&mut selected))
-        .show_items(ui, &source, &mut |at, _| ListRow::new(label(at)));
-    selected.items.first().filter(|picked| **picked != at).and_then(|picked| sections.get(*picked)).map(|s| s.id)
+/// Gives the preferences of `section` their defaults, the colours too. The theme and what the sections keep beside the
+/// table (sample strings, shortcuts, trusted devices) stay: those have buttons of their own.
+fn reset(section: &str, sent: &mut Vec<Msg>) {
+    let rows = SCREEN.iter().filter(|def| def.section == section && def.inert.is_none() && resets(def.id));
+    sent.extend(rows.map(|def| set(def.id, Value::Null)));
+    if section == "appearance" {
+        sent.push(Msg::run("settings.resetColors", json!({})));
+    }
+}
+
+/// The sections as craft's window asks for them.
+struct Pages<'a> {
+    model: &'a mut SettingsModel,
+    look: &'a mut LookGroup,
+    new_index: &'a mut String,
+    sent: &'a mut Vec<Msg>,
+}
+
+impl PreferencesModel for Pages<'_> {
+    fn pages(&self) -> Vec<PageSpec<'_>> {
+        let resettable = |id: &str| SCREEN.iter().any(|def| def.section == id && def.inert.is_none() && resets(def.id));
+        PAGES.iter().map(|(section, found)| PageSpec::custom(section.id, section.label).keywords(found).resettable(resettable(section.id))).collect()
+    }
+
+    /// Every section draws its own controls, so the window has no rows to report.
+    fn set(&mut self, _: &str, _: PrefValue) {}
+
+    fn custom_row(&mut self, _: &mut Ui, _: &str) -> bool {
+        false
+    }
+
+    fn custom_page(&mut self, ui: &mut Ui, page: &str) -> bool {
+        // The search can show another section than the one last picked.
+        if self.model.section != page {
+            self.model.section = page.to_string();
+        }
+        let before = self.sent.len();
+        let _ = Stack::new().id_salt(("glyphcraftSettings.section", page)).fill_width().gap(Gap::Section).show(ui, |ui, _| {
+            if page == "appearance" {
+                self.look.show(ui);
+            }
+            section(ui, self.model, self.new_index, self.sent);
+        });
+        self.sent.len() != before
+    }
+
+    fn reset_page(&mut self, page: &str) {
+        reset(page, self.sent);
+    }
+}
+
+/// Every change is a command that applies at once, so there is no draft here: Cancel puts the settings back
+/// (`shell::settings`).
+impl PreferencesDraft for Pages<'_> {
+    fn differs(&self) -> bool {
+        false
+    }
+
+    fn apply(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn cancel(&mut self) {}
 }
 
 /// The shown section. `new_index` is the Extensions section's Add field.
@@ -301,7 +353,8 @@ pub struct SettingsDialog {
     pub outbox: Vec<Msg>,
     /// The app closed the window: the next pass ends the dialog.
     pub close: bool,
-    open: bool,
+    /// The picked section and the text in the search field, as craft's window keeps them.
+    state: PreferencesState,
     /// The Extensions section's Add field.
     new_index: String,
     /// The Appearance section's theme group.
@@ -315,7 +368,7 @@ impl SettingsDialog {
             model,
             outbox: Vec::new(),
             close: false,
-            open: true,
+            state: PreferencesState::default(),
             new_index: String::new(),
             look: LookGroup::default(),
         }
@@ -336,21 +389,27 @@ impl StackDialog for SettingsDialog {
         }
         let words = Env::of(ui).words::<SettingsWords>();
         let title = if cfg!(target_os = "macos") { &words.title } else { &words.title_pc };
-        let SettingsDialog { model, outbox, open, new_index, look, .. } = self;
-        let mut value = false;
-        let shown = FormDialog::new(title.clone(), Bind::bound(&mut value))
-            .opened(Bind::bound(open))
-            // Return ends an edit in a field; it does not close the window.
-            .enter_confirms(false)
-            .alt_resets(false)
-            .collection_body(true)
-            .shaped(|dialog| dialog.resizable(true).overlay(|overlay| overlay.size(SIZE).min_size(LEAST)))
-            .show(ui, |ui, _, _| {
-                body(ui, model, look, new_index, outbox);
-                true
-            });
-        shown.closed?;
-        Some(if shown.accepted.is_some() { DialogResult::Ok(std::mem::take(&mut self.outbox)) } else { DialogResult::Cancel })
+        let SettingsDialog { model, outbox, state, new_index, look, .. } = self;
+        let section = model.section.clone();
+        state.selected.clone_from(&section);
+        let mut pages = Pages { model, look, new_index, sent: outbox };
+        let shown = PreferencesWindow::new(Bind::bound(state))
+            .title(title.clone())
+            .mode(PreferencesMode::LiveCancel)
+            .size(SIZE)
+            // The window behind shows the theme and the colours as they are picked, so nothing dims it.
+            .backdrop(Backdrop::None)
+            .embedded()
+            .show(ui, &mut pages);
+        // A click in the list picks a section; a search that hides the picked one shows the first it lists.
+        let picked = if self.state.selected == section { shown.page } else { Some(self.state.selected.clone()) };
+        if let Some(picked) = picked.filter(|picked| *picked != section) {
+            self.outbox.push(shell("app.settings", json!({ "section": picked })));
+        }
+        Some(match shown.closed? {
+            Closed::Ok => DialogResult::Ok(std::mem::take(&mut self.outbox)),
+            _ => DialogResult::Cancel,
+        })
     }
 }
 
@@ -598,6 +657,44 @@ mod tests {
             assert!(!t.app.view.settings.open, "keep: {keep}");
             assert_eq!(*t.app.session.settings().stored() == before, !keep, "keep: {keep}");
         }
+    }
+
+    /// The search finds each section by its name and by the name of every preference in it.
+    #[test]
+    fn the_search_words_name_every_preference() {
+        for (section, found) in super::PAGES.iter() {
+            for def in glyphcraft_engine::settings::SCREEN.iter().filter(|d| d.section == section.id && d.inert.is_none()) {
+                assert!(found.contains(def.label), "{} in {}", def.label, section.label);
+            }
+        }
+        assert_eq!(super::PAGES.len(), settings_state::listed().count());
+    }
+
+    /// Reset Section gives the section's preferences their defaults, leaves the other sections and the window design, and
+    /// Cancel undoes it.
+    #[test]
+    fn reset_section_gives_its_preferences_their_defaults() {
+        use crate::testing::TestApp;
+
+        let mut t = TestApp::new();
+        let run = |t: &mut TestApp, id: &str, params: serde_json::Value| t.ok("engine.execute", json!({"command": id, "params": params}));
+        run(&mut t, "settings.set", json!({"id": "editing.leverRatio", "value": 9}));
+        run(&mut t, "settings.set", json!({"id": "appearance.handleSize", "value": "large"}));
+        run(&mut t, "app.settings", json!({"section": "editing"}));
+        t.frames(3);
+        let before = t.app.session.settings().stored().clone();
+        let mut sent = Vec::new();
+        super::reset("editing", &mut sent);
+        t.app.sent.append(&mut sent);
+        t.frames(3);
+        assert!(t.app.session.settings().stored().get("editing.leverRatio").is_none());
+        assert_eq!(t.app.session.settings().stored().get("appearance.handleSize"), before.get("appearance.handleSize"));
+        run(&mut t, "app.settings", json!({"cancel": true}));
+        t.frames(3);
+        assert_eq!(*t.app.session.settings().stored(), before);
+
+        super::reset("appearance", &mut sent);
+        assert!(!sent.contains(&settings_rows::set(super::WINDOW_DESIGN, serde_json::Value::Null)));
     }
 
     /// The switch between the window designs waits for OK.
