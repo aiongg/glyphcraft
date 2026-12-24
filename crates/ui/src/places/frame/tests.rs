@@ -705,6 +705,27 @@ fn the_languages_chosen_for_a_font_outlive_the_window() {
     assert_eq!(again.languages.now(), places.languages.now());
 }
 
+/// Work that is too large to keep is said once, with the place it is of.
+#[test]
+fn work_that_does_not_fit_is_said_once() {
+    let mut t = window();
+    go(&mut t, json!({"place": "edit"}));
+    let texts = |n: usize| (0..n).map(|i| json!(format!("{i}{}", "n".repeat(10_000)))).collect::<Value>();
+    let mut keep = |own: Value| {
+        t.app.places.as_mut().unwrap().first.made.get_mut("edit").unwrap().take_work("edit.own", &own);
+        let kept = t.app.places.as_ref().unwrap().stored_value()["work"]["edit.own"].as_array().unwrap().len();
+        t.frames(2);
+        let said = t.ok("ui.inspect", json!({}))["places"]["said"].as_str().is_some_and(|said| said.contains("holds more than"));
+        t.app.places.as_mut().unwrap().said = None;
+        (kept, said)
+    };
+    assert_eq!(keep(texts(2)), (2, false));
+    assert_eq!(keep(texts(9)), (6, true));
+    assert_eq!(keep(texts(10)), (6, false), "it was said");
+    assert_eq!(keep(texts(3)), (3, false));
+    assert_eq!(keep(texts(9)), (6, true), "after all of it fitted it is new");
+}
+
 #[test]
 fn enter_in_a_field_ends_the_typing_and_the_next_one_is_the_places() {
     let mut t = started();

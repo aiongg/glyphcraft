@@ -56,7 +56,7 @@ fn settle(t: &mut TestApp) {
 fn shown(t: &mut TestApp) -> (Vec<String>, Vec<String>) {
     let app = &mut t.app;
     let mut places = app.places.take().unwrap();
-    let out = places.with(app, false, |place, _| place.save()).unwrap();
+    let out = places.with(app, false, |place, _| crate::places::frame::work::whole("edit", place)).unwrap();
     app.places = Some(places);
     let of = |text: &Value| text["features"].as_array().unwrap().iter().map(|f| f.as_str().unwrap().to_string()).collect();
     let texts = out["texts"]["texts"].as_array().unwrap();

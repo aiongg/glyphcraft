@@ -340,17 +340,20 @@ impl Place for Release {
         self.files.answer(tag, out);
     }
 
-    fn save(&self) -> Value {
-        json!({ "files": self.files.save() })
+    /// The formats are what one makes of the font: another workspace does not change them.
+    fn work(&self) -> Vec<(&'static str, Value)> {
+        let mut files = self.files.save();
+        let part = |(name, key): (&'static str, &str)| Some((name, files.get_mut(key)?.take()));
+        [("release.formats", "formats"), ("release.folders", "folders")].into_iter().filter_map(part).collect()
     }
 
     fn returns(&self) -> bool {
         true
     }
 
-    fn restore(&mut self, state: &Value) {
-        if let Some(files) = state.get("files") {
-            self.files.restore(files);
+    fn take_work(&mut self, part: &str, value: &Value) {
+        if let Some(key) = part.strip_prefix("release.") {
+            self.files.restore(&json!({ key: value }));
         }
     }
 }

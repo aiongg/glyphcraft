@@ -272,10 +272,11 @@ fn a_file_that_cannot_be_read_says_so() {
 #[test]
 fn what_is_kept_comes_back_and_odd_values_are_left_alone() {
     let mut place = super::Compare::default();
-    let state = json!({"page": "kerning", "way": "beside", "size": 1e9, "files": ["relative.otf", 7, "/a/b.otf"], "words": "de"});
+    let state = json!({"page": "kerning", "way": "beside", "size": 1e9, "words": "de"});
     crate::places::Place::restore(&mut place, &state);
     crate::places::Place::restore(&mut place, &json!({"page": "no such", "way": 3, "size": "large"}));
-    let kept = crate::places::Place::save(&place);
+    crate::places::Place::take_work(&mut place, "compare.files", &json!(["relative.otf", 7, "/a/b.otf"]));
+    let kept = crate::places::frame::work::whole("compare", &place);
     assert_eq!((&kept["page"], &kept["way"], &kept["size"]), (&json!("kerning"), &json!("beside"), &json!(240.0)));
     if cfg!(unix) {
         assert_eq!(kept["files"], json!(["/a/b.otf"]));

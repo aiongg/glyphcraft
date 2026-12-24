@@ -4,6 +4,7 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`arrange`] | the arrangement as plain data, saved under names |
+//! | [`work`] | the work kept on this computer, once for the window and outside every arrangement |
 //! | [`font_menu`] | the menu under the font's name: every menu of the app, or the open fonts |
 //! | [`close_page`] | Close closes a page that lies over a place before the font |
 //! | [`top`] | the top bar: the font and its menu, the places, save, undo, redo, panes, search |
@@ -35,8 +36,9 @@ pub mod search;
 pub mod slot;
 pub mod top;
 pub mod weights_row;
+pub mod work;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -99,6 +101,8 @@ craft::ui::words! {
         key_all: "glyphcraftFrame.keyAll" = "all letters";
         /// `{place}` is the place one came from.
         key_back: "glyphcraftFrame.keyBack" = "back to {place}";
+        /// `{place}` is a place, or several with commas.
+        too_large: "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
     }
 }
 
@@ -153,18 +157,22 @@ impl Slot {
         }
     }
 
-    /// Hands every place what it kept before another arrangement was taken.
-    fn inherit(&mut self, kept: &SlotSetup) {
+    /// Hands every place its parts of the window's work. A place that has some is made for it.
+    fn take_work(&mut self, work: &work::Work) {
         for d in super::PLACES {
-            if let Some(state) = kept.states.get(d.id) {
-                self.made.entry(d.id).or_insert_with(d.make).inherit(state);
+            for (part, value) in work.of(d.id) {
+                self.made.entry(d.id).or_insert_with(d.make).take_work(part, value);
             }
         }
     }
 
-    /// Takes over the places of `before` that go on as they are ([`Place::stays`]).
+    /// Takes over the places of `before` that go on as they are ([`Place::stays`]), unless one does so here already.
     fn keep(&mut self, before: &mut Slot) {
         for d in super::PLACES {
+            if self.made.get(d.id).is_some_and(|place| place.stays()) {
+                continue;
+            }
+            // What does not go on stays there: it has notes to give ([`Places::leave`]).
             if before.made.get(d.id).is_some_and(|place| place.stays())
                 && let Some(place) = before.made.remove(d.id)
             {
@@ -172,7 +180,7 @@ impl Slot {
             }
         }
         if let Some(info) = before.made.remove(info::ID) {
-            self.made.insert(info::ID, info);
+            self.made.entry(info::ID).or_insert(info);
         }
     }
 
@@ -205,6 +213,8 @@ impl Slot {
 pub struct Places {
     pub window: Arrangement,
     pub setups: Setups,
+    /// The work this computer keeps ([`Place::work`]).
+    kept: RefCell<work::Kept>,
     /// The languages the person chose for each font.
     pub languages: Chosen,
     pub first: Slot,
@@ -272,7 +282,7 @@ impl Default for Places {
 }
 
 impl Places {
-    pub fn of(window: Arrangement, setups: Setups) -> Places {
+    pub fn of(window: Arrangement, mut setups: Setups) -> Places {
         let mut languages = Chosen::default();
         languages.restore(&setups.languages);
         let mut places = Places {
@@ -282,6 +292,7 @@ impl Places {
             window,
             visits: Visits::read(&setups.places),
             met: Vec::new(),
+            kept: RefCell::new(work::Kept::new(std::mem::take(&mut setups.work))),
             setups,
             languages,
             on_second: false,
@@ -310,7 +321,49 @@ impl Places {
         };
         places.on_second = false;
         places.dock.take(places.window.dock.as_ref());
+        places.hand_work();
+        let given = places.given_work();
+        places.kept.borrow_mut().begin(given);
         places
+    }
+
+    /// Hands the places of both sides the work that is kept.
+    fn hand_work(&mut self) {
+        let kept = self.kept.borrow();
+        for slot in std::iter::once(&mut self.first).chain(self.second.as_mut()) {
+            slot.take_work(&kept.work);
+        }
+    }
+
+    /// The work every place of both sides has.
+    fn given_work(&self) -> Vec<work::Given> {
+        let slots = std::iter::once(&self.first).chain(self.second.as_ref());
+        let mut given = Vec::new();
+        for slot in slots {
+            for (id, place) in &slot.made {
+                given.extend(work::given(slot.id, *id, place.as_ref()));
+            }
+        }
+        given
+    }
+
+    /// Notes what the places changed of the work since the last time.
+    fn note_work(&self) {
+        let given = self.given_work();
+        self.kept.borrow_mut().follow(given);
+    }
+
+    /// Whether [`Places::too_large`] has something to say.
+    pub fn work_too_large(&self) -> bool {
+        self.kept.borrow().work.tells()
+    }
+
+    /// Says which places have more than this computer keeps, once until all of it fits again.
+    fn too_large(&self, ui: &Ui) -> Option<String> {
+        let untold = self.kept.borrow_mut().work.untold();
+        let names: Vec<String> = untold.into_iter().filter_map(def).map(|d| (d.title)(ui)).collect();
+        let words = Env::of(ui).words::<FrameWords>();
+        (!names.is_empty()).then(|| words.too_large.as_str().replace("{place}", &names.join(", ")))
     }
 
     /// The window as it was left last.
@@ -320,10 +373,12 @@ impl Places {
         Places::of(window, setups)
     }
 
-    /// What is kept of the window between runs: the setups and the arrangement as it is.
+    /// What is kept of the window between runs: the setups, the arrangement as it is, and the work.
     pub fn stored_value(&self) -> Value {
+        self.note_work();
         let (named, languages, places) = (self.setups.named.clone(), self.languages.save(), self.visits.save());
-        Setups { last: Some(self.arrangement().write()), named, languages, places }.write()
+        let last = Some(self.arrangement().kept(arrange::MAX_LAST));
+        Setups { last, named, work: self.kept.borrow().work.clone(), languages, places }.write()
     }
 
     /// Holds the weight at a place in the row.
@@ -365,7 +420,7 @@ impl Places {
         }
     }
 
-    /// The arrangement as it is now, with what each place keeps of itself.
+    /// The arrangement as it is now, with how each place looks and nothing of the work.
     pub fn arrangement(&self) -> Arrangement {
         let mut window = self.window.clone();
         window.dock = self.dock.stored();
@@ -380,23 +435,42 @@ impl Places {
         window
     }
 
-    /// Takes an arrangement: every slot is made anew from it.
-    pub fn arrange(&mut self, window: Arrangement) {
+    /// The arrangement as `ui.inspect` gives it: every place has its work in it too.
+    fn arrangement_and_work(&self) -> Arrangement {
+        let mut window = self.arrangement();
+        let second = self.second.as_ref().zip(window.second.as_mut());
+        for (slot, setup) in std::iter::once((&self.first, &mut window.first)).chain(second) {
+            for (id, place) in &slot.made {
+                match work::whole(id, place.as_ref()) {
+                    Value::Null => {}
+                    state => {
+                        setup.states.insert((*id).to_string(), state);
+                    }
+                }
+            }
+        }
+        window
+    }
+
+    /// Takes an arrangement: every slot is made anew from it. The work stays as it is; what `window` has of it inside is
+    /// taken only where there is none yet, or joined.
+    pub fn arrange(&mut self, mut window: Arrangement) {
+        self.note_work();
+        self.kept.borrow_mut().work.take_over(work::lift(&mut window));
         let focus = self.first.focus.clone();
-        let mut kept = SlotSetup::default();
-        self.first.save_into(&mut kept);
         let n = self.slots_made;
         self.slots_made += 2;
         let mut before = std::mem::replace(&mut self.first, Slot::new(n, &window.first));
-        self.first.inherit(&kept);
+        let mut beside = std::mem::replace(&mut self.second, window.second.as_ref().map(|s| Slot::new(n + 1, s)));
+        self.hand_work();
         self.first.keep(&mut before);
         self.first.focus = focus.clone();
         self.leave(before);
-        let mut beside = std::mem::replace(&mut self.second, window.second.as_ref().map(|s| Slot::new(n + 1, s)));
+        if let Some(beside) = &mut beside {
+            // Without a second side, what goes on there goes on in the first one, if nothing does so there.
+            self.second.as_mut().unwrap_or(&mut self.first).keep(beside);
+        }
         if let Some(second) = &mut self.second {
-            if let Some(beside) = &mut beside {
-                second.keep(beside);
-            }
             second.focus = focus;
         }
         if let Some(beside) = beside {
@@ -406,6 +480,8 @@ impl Places {
         self.window = window;
         self.on_second = false;
         self.old_models_due = true;
+        let given = self.given_work();
+        self.kept.borrow_mut().begin(given);
     }
 
     /// Puts the place `id` beside the first one, or takes the second one away.
@@ -825,6 +901,9 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
         places.deliver(app);
     }
     if let Some(words) = repaired {
+        places.say(ui.input(|i| i.time), words);
+    }
+    if let Some(words) = places.too_large(ui) {
         places.say(ui.input(|i| i.time), words);
     }
     places.ink.begin();
@@ -1257,7 +1336,7 @@ fn describe(places: &Places) -> Value {
         "axes": places.doc.as_ref().map(|doc| doc.scales.iter().map(|s| (s.tag.clone(), json!(s.at))).collect::<serde_json::Map<_, _>>()),
         "first": slot(&places.first),
         "second": places.second.as_ref().map(slot),
-        "window": places.arrangement().write(),
+        "window": places.arrangement_and_work().write(),
         "setups": places.setups.named.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
         "said": places.said.as_ref().map(|said| &said.words),
         "passes": { "count": times.len(), "medianMs": part(0.5), "p95Ms": part(0.95), "maxMs": times.last(), "newestMs": places.times.iter().rev().take(NEWEST).collect::<Vec<_>>() },

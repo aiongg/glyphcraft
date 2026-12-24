@@ -141,8 +141,9 @@ fn the_choice_of_the_words_opens_the_lists_and_is_kept() {
 #[test]
 fn my_text_is_mine_only_once_it_is_typed() {
     use crate::places::Place;
+    let own_of = |space: &super::Space| space.work().into_iter().find(|(part, _)| *part == "space.own").unwrap().1;
     let mut space = super::Space::default();
-    assert_eq!(space.save()["own"], json!(null), "a word of the font is not saved as typed");
+    assert_eq!(own_of(&space), json!(null), "a word of the font is not saved as typed");
     for (saved, own) in [
         (json!("noh"), json!("noh")),
         (json!(7), json!("noh")),
@@ -150,8 +151,8 @@ fn my_text_is_mine_only_once_it_is_typed() {
         (json!(""), json!("")),
         (json!(null), json!(null)),
     ] {
-        space.restore(&json!({"own": saved}));
-        assert_eq!(space.save()["own"], own, "{saved}");
+        space.take_work("space.own", &saved);
+        assert_eq!(own_of(&space), own, "{saved}");
     }
 }
 

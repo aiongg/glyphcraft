@@ -102,9 +102,10 @@ fn raised_and_lowered_letters_are_made_at_every_weight() {
 #[test]
 fn the_settings_come_back_and_odd_ones_are_put_right() {
     let mut place = super::Change::default();
-    let state = json!({"ready": "slant", "used": {"slant": {"steps": [{"kind": "slant", "a": 14.0}]}, "size": 7}, "size": 1e9});
-    crate::places::Place::restore(&mut place, &state);
-    let kept = crate::places::Place::save(&place);
+    crate::places::Place::restore(&mut place, &json!({"ready": "slant", "size": 1e9}));
+    let used = json!({"slant": {"steps": [{"kind": "slant", "a": 14.0}]}, "size": 7});
+    crate::places::Place::take_work(&mut place, "change.used", &used);
+    let kept = crate::places::frame::work::whole("change", &place);
     assert_eq!((&kept["ready"], &kept["used"]["slant"]["steps"][0]["a"], &kept["size"]), (&json!("slant"), &json!(14.0), &json!(240.0)));
 }
 

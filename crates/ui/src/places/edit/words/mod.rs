@@ -64,7 +64,7 @@ const BY: &str = "words";
 /// The name of the person's texts in the font's record.
 const RECORD: &str = "edit.mine";
 /// Most texts a person keeps in a font or on the computer, and most characters of one.
-const MOST: usize = 100;
+pub const MOST: usize = 100;
 const LONGEST: usize = 16_000;
 /// Most letters found by the beginning of a name, their size, and how much of a name stands under one.
 const FOUND: usize = 12;
@@ -566,18 +566,26 @@ impl Panel {
     // ── What is kept of the panel ──
 
     pub fn save(&self) -> Value {
-        json!({ "own": self.own, "inFont": self.shelf == Shelf::Font, "words": self.words.choice(), "more": self.more })
+        json!({ "inFont": self.shelf == Shelf::Font, "words": self.words.choice(), "more": self.more })
     }
 
     pub fn restore(&mut self, state: &Value) {
         let is = |key: &str| state.get(key).and_then(Value::as_bool).unwrap_or(false);
-        let own = state.get("own").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
-        self.own = own.filter(|text| text.chars().count() <= LONGEST).take(MOST).map(str::to_string).collect();
         self.shelf = if is("inFont") { Shelf::Font } else { Shelf::Computer };
         self.more = is("more");
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.choose(list);
         }
+    }
+
+    /// The texts kept on this computer.
+    pub fn own(&self) -> Value {
+        json!(self.own)
+    }
+
+    pub fn take_own(&mut self, own: &Value) {
+        let own = own.as_array().into_iter().flatten().filter_map(Value::as_str);
+        self.own = own.filter(|text| text.chars().count() <= LONGEST).take(MOST).map(str::to_string).collect();
     }
 }
 

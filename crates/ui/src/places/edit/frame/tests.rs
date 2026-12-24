@@ -267,7 +267,12 @@ fn a_workspace_is_saved_taken_and_deleted_and_leaves_the_texts() {
     t.frames(3);
     let written = texts(&mut t);
     assert!(written.to_string().contains("hoho"), "{written}");
+    let work = |t: &TestApp| t.app.places.as_ref().unwrap().stored_value()["work"].clone();
+    let kept = work(&t);
+    assert_eq!(kept["edit.texts"], written);
     arrange(&mut t, json!({"name": "Drawing"}));
+    assert_eq!(work(&t), kept);
+    assert!(!t.app.places.as_ref().unwrap().setups.named[0].window.to_string().contains("\"texts\""));
     assert_eq!(state(&t, PanelId::Own("edit.history")), PanelState::Front);
     assert!(!t.app.places.as_ref().unwrap().dock.weights);
     assert_eq!(texts(&mut t), written);

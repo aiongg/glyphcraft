@@ -1,7 +1,7 @@
 //! Which pairs one has looked at, kept on this computer and in the font.
 //!
 //! A mark holds what the pair's values were, so a pair that changed since is told apart. On this computer all marks are
-//! one text, which goes with the state of the place: `F` and the font, then one line per pair, newest first. The font
+//! one text, a part of the window's work (`frame/work.rs`): `F` and the font, then one line per pair, newest first. The font
 //! carries its own marks as such lines, sorted, so that whoever opens it sees what was looked at ([`Seen::note`]). A
 //! pair counts as looked at when either knows it with the values it has.
 
@@ -14,9 +14,10 @@ use glyphcraft_model::{Font, FontInfo};
 use serde_json::Value;
 
 use super::values::{Pair, row};
+use crate::places::frame::work::written;
 use crate::places::shared::store::View;
 
-/// Most bytes the marks take on disk; the oldest go first. The state of a place has room for 64 KB.
+/// Most bytes the marks take in the settings file, as JSON; the oldest go first.
 const MAX_TEXT: usize = 48 * 1024;
 /// Most bytes the marks take in the font, as the font's record counts them.
 const MAX_NOTE: usize = 200 * 1024;
@@ -62,6 +63,66 @@ fn carried(font: &Font) -> HashMap<String, u32> {
 fn mark_of(line: &str) -> Option<(u32, &str)> {
     let (values, pair) = line.split_once('\t')?;
     Some((u32::from_str_radix(values, 16).ok()?, pair)).filter(|(_, pair)| pair.contains('\t'))
+}
+
+/// The font whose marks follow the line.
+fn font_of(line: &str) -> Option<&str> {
+    line.strip_prefix('F').filter(|_| !line.contains('\t'))
+}
+
+/// Lines of marks, as many as fit in `room` bytes of the settings file.
+struct Lines {
+    text: String,
+    bytes: usize,
+    room: usize,
+}
+
+impl Lines {
+    fn new(room: usize) -> Lines {
+        Lines { text: String::new(), bytes: 2, room }
+    }
+
+    /// Adds `line`, or says that it has no room.
+    fn push(&mut self, line: &str) -> bool {
+        // The quotes are counted once, for the whole text.
+        let bytes = self.bytes.saturating_add(written(line).saturating_sub(2));
+        let fits = bytes <= self.room;
+        if fits {
+            self.text.push_str(line);
+            self.bytes = bytes;
+        }
+        fits
+    }
+}
+
+/// The marks of two texts of [`Seen::write`] in one, in `room` bytes: those of `now` count and stand before those of
+/// `before`, so the oldest go when there are too many. What cannot be read is left out.
+pub fn join(now: &Value, before: &Value, room: usize) -> Value {
+    let mut fonts: Vec<(&str, Vec<&str>)> = Vec::new();
+    let mut known: HashSet<(usize, &str)> = HashSet::new();
+    for text in [now, before].into_iter().filter_map(Value::as_str) {
+        let mut at = None;
+        for line in text.lines() {
+            if let Some(font) = font_of(line) {
+                at = fonts.iter().position(|(name, _)| *name == font).or_else(|| {
+                    fonts.push((font, Vec::new()));
+                    fonts.len().checked_sub(1)
+                });
+            } else if let (Some(at), Some((_, pair))) = (at, mark_of(line))
+                && let Some((_, lines)) = fonts.get_mut(at)
+                && known.insert((at, pair))
+            {
+                lines.push(line);
+            }
+        }
+    }
+    let mut out = Lines::new(room);
+    for (font, lines) in fonts {
+        if !out.push(&format!("F{font}\n")) || !lines.iter().all(|line| out.push(&format!("{line}\n"))) {
+            break;
+        }
+    }
+    Value::String(out.text)
 }
 
 fn key(pair: &Pair) -> String {
@@ -157,24 +218,20 @@ impl Seen {
     }
 
     fn make(&self) -> String {
-        let mut out = String::new();
+        let mut out = Lines::new(MAX_TEXT);
         for marks in self.fonts.iter().rev() {
-            let head = format!("F{}\n", marks.font);
-            if out.len() + head.len() > MAX_TEXT {
+            if !out.push(&format!("F{}\n", marks.font)) {
                 break;
             }
-            out.push_str(&head);
             let mut pairs: Vec<_> = marks.pairs.iter().filter(|(k, _)| !k.contains('\n')).collect();
             pairs.sort_by(|a, b| b.1.1.cmp(&a.1.1).then_with(|| a.0.cmp(b.0)));
             for (pair, (values, _)) in pairs {
-                let line = format!("{values:x}\t{pair}\n");
-                if out.len() + line.len() > MAX_TEXT {
+                if !out.push(&format!("{values:x}\t{pair}\n")) {
                     break;
                 }
-                out.push_str(&line);
             }
         }
-        out
+        out.text
     }
 
     /// Takes the marks of `text` in, beside the ones there are. What cannot be read is left out.
@@ -196,7 +253,7 @@ impl Seen {
             }
         };
         for line in text.lines() {
-            if let Some(font) = line.strip_prefix('F').filter(|_| !line.contains('\t')) {
+            if let Some(font) = font_of(line) {
                 close(&mut lines, &mut fonts, &mut self.clock);
                 fonts.push(Marks { font: font.to_string(), ..Marks::default() });
             } else {
@@ -244,5 +301,18 @@ mod tests {
         assert_eq!(back.write(), text, "the order stays");
         back.read("nonsense\n\tx\nFother\nzz\ta\tb\n");
         assert_eq!(back.fonts.len(), 2);
+    }
+
+    #[test]
+    fn joined_marks_count_as_the_newer_has_them_and_the_oldest_go() {
+        let text = |lines: &[&str]| Value::String(lines.iter().map(|line| format!("{line}\n")).collect());
+        let now = text(&["FOne", "1\ta\tb", "2\ta\tc"]);
+        let before = text(&["FTwo", "7\tx\ty", "nonsense", "FOne", "9\ta\tb", "3\ta\td"]);
+        let both = text(&["FOne", "1\ta\tb", "2\ta\tc", "3\ta\td", "FTwo", "7\tx\ty"]);
+        assert_eq!(join(&now, &before, MAX_TEXT), both);
+        assert_eq!(join(&now, &Value::Null, MAX_TEXT), now);
+        // Tabs and line ends take two bytes each.
+        assert_eq!(join(&now, &before, 2 + 6 + 9 + 9), now);
+        assert_eq!(join(&now, &before, 2 + 6 + 9 + 8), text(&["FOne", "1\ta\tb"]));
     }
 }

@@ -572,7 +572,7 @@ impl Place for Space {
             Text::Own => "own",
             Text::Margin => "margin",
         };
-        json!({ "text": text, "own": self.own, "size": self.size, "words": self.words.choice() })
+        json!({ "text": text, "size": self.size, "words": self.words.choice() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -581,14 +581,21 @@ impl Place for Space {
             Some("margin") => Text::Margin,
             _ => Text::Control,
         };
-        if let Some(own) = typed(state.get("own")) {
-            self.own = own;
-        }
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.choose(list);
         }
         if let Some(size) = state.get("size").and_then(Value::as_f64).filter(|s| s.is_finite()) {
             self.size = (size as f32).clamp(*SIZES.start(), *SIZES.end());
+        }
+    }
+
+    fn work(&self) -> Vec<(&'static str, Value)> {
+        vec![("space.own", json!(self.own))]
+    }
+
+    fn take_work(&mut self, part: &str, value: &Value) {
+        if let Some(own) = typed(Some(value)).filter(|_| part == "space.own") {
+            self.own = own;
         }
     }
 }

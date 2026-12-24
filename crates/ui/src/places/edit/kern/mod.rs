@@ -931,17 +931,24 @@ impl Tool for Kern {
     }
 
     fn save(&self) -> Value {
-        json!({ "seen": self.seen.write(), "list": self.list.save(), "behind": self.behind })
+        json!({ "list": self.list.save(), "behind": self.behind })
     }
 
     fn restore(&mut self, state: &Value) {
-        if let Some(seen) = state.get("seen").and_then(Value::as_str) {
-            self.seen.read(seen);
-        }
         if let Some(list) = state.get("list") {
             self.list.restore(list);
         }
         self.behind = state.get("behind").and_then(Value::as_bool).unwrap_or(false);
+    }
+
+    fn work(&self) -> Vec<(&'static str, Value)> {
+        vec![("kern.seen", Value::String(self.seen.write()))]
+    }
+
+    fn take_work(&mut self, part: &str, value: &Value) {
+        if let Some(seen) = value.as_str().filter(|_| part == "kern.seen") {
+            self.seen.read(seen);
+        }
     }
 
     fn notes(&mut self, doc: &DocState) -> Vec<(&'static str, Value)> {

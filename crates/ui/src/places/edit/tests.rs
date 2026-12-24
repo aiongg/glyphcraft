@@ -84,7 +84,8 @@ fn opened(session: Session, at: serde_json::Value) -> TestApp {
 
 /// What stands in the person's texts now.
 fn written(t: &TestApp) -> Vec<String> {
-    let texts = t.app.places.as_ref().unwrap().first.made["edit"].save()["texts"]["texts"].clone();
+    let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
+    let texts = state["texts"]["texts"].clone();
     texts.as_array().unwrap().iter().map(|text| text["text"].as_str().unwrap().to_string()).collect()
 }
 

@@ -1,15 +1,16 @@
-//! Which combinations one has looked at, kept on this computer with the state of the place.
+//! Which combinations one has looked at, kept on this computer as a part of the window's work (`frame/work.rs`).
 //!
 //! Each is kept with the sum of where its marks stood in every drawing, so that one that moved since is told apart.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glyphcraft_engine::cmd::text_preview_lines::LineText;
 use serde_json::{Value, json};
 
 use super::known::Known;
 use super::shaped::Shape;
+use crate::places::frame::work::written;
 use crate::places::shared::weights::Weight;
 
 /// Most combinations kept, and the most bytes they take when they are written; the oldest go first.
@@ -26,7 +27,7 @@ pub struct Looked {
     /// The sum it was seen with, and when.
     at: HashMap<Key, (u32, u64)>,
     clock: u64,
-    /// As it is written, while nothing is added: the state of a place is asked for often.
+    /// As it is written, while nothing is added: the work of a place is asked for often.
     written: RefCell<Option<Value>>,
 }
 
@@ -51,6 +52,33 @@ pub fn sum(shape: &Shape, known: &Known, weights: &[Weight]) -> u32 {
         }
     }
     hash
+}
+
+/// The bytes one combination takes: the two texts, the number, the brackets and the commas.
+fn bytes(title: &str, text: &str) -> usize {
+    written(title) + written(text) + 20
+}
+
+/// What two calls of [`Looked::write`] gave in one, in `room` bytes: the combinations of `now` count and stand before
+/// those of `before`, so the oldest go when there are too many. What cannot be read is left out.
+pub fn join(now: &Value, before: &Value, room: usize) -> Value {
+    let (mut known, mut size) = (HashSet::new(), 2_usize);
+    let mut out = Vec::new();
+    for one in [now, before].into_iter().filter_map(Value::as_array).flatten() {
+        let part = |i: usize| one.get(i);
+        let texts = part(0).and_then(Value::as_str).zip(part(1).and_then(Value::as_str));
+        let sum = part(2).and_then(Value::as_u64).filter(|sum| u32::try_from(*sum).is_ok());
+        let (Some((title, text)), Some(sum)) = (texts, sum) else { continue };
+        if !known.insert((title, text)) {
+            continue;
+        }
+        size = size.saturating_add(bytes(title, text));
+        if size > room || out.len() >= MAX_KEPT {
+            break;
+        }
+        out.push(json!([title, text, sum]));
+    }
+    Value::Array(out)
 }
 
 impl Looked {
@@ -82,10 +110,9 @@ impl Looked {
     fn make(&self) -> Value {
         let mut all: Vec<(&Key, &(u32, u64))> = self.at.iter().collect();
         all.sort_by_key(|a| std::cmp::Reverse(a.1.1));
-        let mut size = 0;
+        let mut size = 2;
         let room = |((title, text), _): &(&Key, &(u32, u64))| {
-            // Quotes, commas and the number; a character takes at most twice its bytes.
-            size += 2 * (title.len() + text.len()) + 20;
+            size += bytes(title, text);
             size <= MAX_TEXT
         };
         Value::Array(all.into_iter().take_while(room).map(|((title, text), (sum, _))| json!([title, text, sum])).collect())
@@ -128,5 +155,13 @@ mod tests {
         assert_eq!(back.seen("Frost\u{e9}", &LineText::Text("a2999\u{301}".into())), Some(2_999));
         assert_eq!(back.seen("Frost\u{e9}", &LineText::Text("a0\u{301}".into())), None, "the oldest went");
         assert_eq!(back.write(), kept, "the order stays");
+    }
+
+    #[test]
+    fn joined_combinations_count_as_the_newer_has_them() {
+        let now = json!([["One", "a", 1], ["One", "b", 2]]);
+        let before = json!([["One", "a", 9], 7, ["Two", "a", 3], ["Two", "b"]]);
+        assert_eq!(join(&now, &before, MAX_TEXT), json!([["One", "a", 1], ["One", "b", 2], ["Two", "a", 3]]));
+        assert_eq!(join(&now, &before, 2 + 2 * bytes("One", "a")), now);
     }
 }

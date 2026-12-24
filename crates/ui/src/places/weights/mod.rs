@@ -678,7 +678,7 @@ impl Place for Weights {
             Show::Every => "every",
             Show::Between => "between",
         };
-        json!({ "view": mode, "show": show, "text": self.text, "place": self.place })
+        json!({ "view": mode, "show": show })
     }
 
     fn returns(&self) -> bool {
@@ -697,10 +697,22 @@ impl Place for Weights {
             Some("between") => Show::Between,
             _ => Show::Drawings,
         };
-        if let Some(text) = typed(state.get("text")) {
-            self.text = text;
+    }
+
+    fn work(&self) -> Vec<(&'static str, Value)> {
+        vec![("weights.text", json!(self.text)), ("weights.place", json!(self.place))]
+    }
+
+    fn take_work(&mut self, part: &str, value: &Value) {
+        match part {
+            "weights.text" => {
+                if let Some(text) = typed(Some(value)) {
+                    self.text = text;
+                }
+            }
+            "weights.place" => self.place = value.as_f64().filter(|v| v.is_finite()),
+            _ => {}
         }
-        self.place = state.get("place").and_then(Value::as_f64).filter(|v| v.is_finite());
     }
 }
 

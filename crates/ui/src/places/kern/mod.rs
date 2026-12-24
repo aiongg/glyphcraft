@@ -791,7 +791,7 @@ impl Place for Kern {
             Mode::Own => "own",
             Mode::Groups => "groups",
         };
-        json!({ "words": self.words.lists.choice(), "mode": mode, "own": self.own, "size": self.size, "share": self.share, "seen": self.seen.write() })
+        json!({ "words": self.words.lists.choice(), "mode": mode, "size": self.size, "share": self.share })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -803,25 +803,27 @@ impl Place for Kern {
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.lists.choose(list);
         }
-        if let Some(own) = state.get("own").and_then(Value::as_str) {
-            self.own = own.chars().take(super::shared::doc::MAX_TEXT).collect();
-        }
         if let Some(size) = state.get("size").and_then(Value::as_f64).filter(|s| s.is_finite()) {
             self.size = (size as f32).clamp(*SIZES.start(), *SIZES.end());
         }
         if let Some(share) = state.get("share").and_then(Value::as_bool) {
             self.share = share;
         }
-        self.inherit(state);
     }
 
     fn notes(&mut self, doc: &DocState) -> Vec<(&'static str, Value)> {
         self.seen.note(doc).map(|note| (seen::NOTE, note)).into_iter().collect()
     }
 
-    fn inherit(&mut self, state: &Value) {
-        if let Some(seen) = state.get("seen").and_then(Value::as_str) {
-            self.seen.read(seen);
+    fn work(&self) -> Vec<(&'static str, Value)> {
+        vec![("kern.own", json!(self.own)), ("kern.seen", Value::String(self.seen.write()))]
+    }
+
+    fn take_work(&mut self, part: &str, value: &Value) {
+        match (part, value.as_str()) {
+            ("kern.own", Some(own)) => self.own = own.chars().take(super::shared::doc::MAX_TEXT).collect(),
+            ("kern.seen", Some(seen)) => self.seen.read(seen),
+            _ => {}
         }
     }
 }
