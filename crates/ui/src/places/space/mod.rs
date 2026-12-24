@@ -294,7 +294,10 @@ impl Space {
                 let delta = value - side_of(&cx.view.get(&name), side);
                 let link = links.of(&name, side).is_some();
                 let Some(weight) = cx.view.weight().cloned() else { return };
-                if link {
+                let parts = links::shift_parts(&doc.font, &links, &weight, &name, side, delta, &label);
+                if let Some(command) = parts.filter(|_| delta.abs() > 1e-6) {
+                    cx.edit(command);
+                } else if link {
                     // A number takes the side off what it followed.
                     let edge = (Arc::clone(&name), side);
                     let release = links::release(&doc.font, &[edge], |n, m, s| self.now(cx, n, m, s), &label);
