@@ -138,7 +138,7 @@ pub fn specs() -> Vec<CommandSpec> {
 /// Why `master` cannot have kerning of its own, when it takes it from another master.
 pub(super) fn linked(font: &Font, m: &Master) -> Option<String> {
     let source = metrics_source(font, &m.id)?;
-    (source.id != m.id).then(|| format!("master `{}` takes its kerning from master `{}`", m.name, source.name))
+    (source.id != m.id).then(|| format!("master `{}` takes its kerning from master `{}`", font.master_label(m), font.master_label(source)))
 }
 
 /// `direction` for the commands that measure outlines side by side.
@@ -405,7 +405,7 @@ impl Kit {
         let bands = [lower, caps];
         if let Some(step) = step {
             for b in bands {
-                profile::profiles(&BezPath::new(), b, step).map_err(|e| format!("master `{}`: {e}", m.name))?;
+                profile::profiles(&BezPath::new(), b, step).map_err(|e| format!("master `{}`: {e}", font.master_label(m)))?;
             }
         }
         let depth = depth.unwrap_or((depth_share * metrics.x_height).max(0.0));
@@ -424,7 +424,7 @@ impl Kit {
             if slot.is_some() {
                 continue;
             }
-            let (l, r) = profile::profiles(&outline.path, *band, step).map_err(|e| format!("master `{}`: {e}", m.name))?;
+            let (l, r) = profile::profiles(&outline.path, *band, step).map_err(|e| format!("master `{}`: {e}", font.master_label(m)))?;
             *slot = Some((l.inked_rows() > 0).then(|| (profile::clip_depth(&l, depth), profile::clip_depth(&r, depth))));
         }
         if fine {
@@ -649,7 +649,7 @@ pub(super) fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
         let [lower, caps] = refs;
         targets.insert(id.clone(), json!({"lowercase": lower, "capitals": caps}));
         if separation.is_none() && refs.iter().any(Option::is_none) {
-            return Err(p.bad(format!("master `{}` has neither n nor H to measure the target on; give `separation`", m.name)));
+            return Err(p.bad(format!("master `{}` has neither n nor H to measure the target on; give `separation`", font.master_label(m))));
         }
         let stored = stored_by_sides(font, direction, id);
         crate::work::plan(jobs.len());

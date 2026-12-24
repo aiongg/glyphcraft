@@ -181,7 +181,7 @@ pub(crate) fn read_warnings(font: &Font) -> Vec<String> {
     }
     for m in font.masters.iter() {
         if let Some(Err(reason)) = m.user_data.get(INSTRUCTIONS).map(font_programs) {
-            found.push(format!("the font programs of master `{}` ({reason})", m.name));
+            found.push(format!("the font programs of master `{}` ({reason})", font.master_label(m)));
         }
     }
     listed(found).map(|list| format!("this TrueType hinting was kept as it is but will not be compiled: {list}")).into_iter().collect()

@@ -339,7 +339,7 @@ fn label(font: &Font, layer: &Layer) -> String {
     if layer.is_master_layer()
         && let Ok(m) = font.master(&layer.master)
     {
-        return m.name.clone();
+        return font.master_label(m).to_string();
     }
     layer.info.name.clone().unwrap_or_else(|| layer.id.clone())
 }
@@ -365,7 +365,14 @@ pub fn structural_report(font: &Font) -> CompatibilityReport {
         let present = font.masters.iter().filter(|m| glyph.layer(&m.id).is_some()).count();
         if present >= 2 {
             for m in font.masters.iter().filter(|m| glyph.layer(&m.id).is_none()) {
-                issues.push(issue(glyph, [&report.default_master, &m.id], CompatKind::MissingGlyph, None, None, format!("no layer for {}", m.name)));
+                issues.push(issue(
+                    glyph,
+                    [&report.default_master, &m.id],
+                    CompatKind::MissingGlyph,
+                    None,
+                    None,
+                    format!("no layer for {}", font.master_label(m)),
+                ));
             }
         }
         for part in &parts {
@@ -493,7 +500,7 @@ fn report_issues(ctx: &SourceCtx<'_>, sink: &mut Sink, kind: CompatKind, code: &
         let layer_of = |id: &str| glyph.and_then(|g| g.layers.iter().find(|l| l.id == id));
         let name = |id: &str| match layer_of(id) {
             Some(l) => label(font, l),
-            None => font.master(id).map(|m| m.name.clone()).unwrap_or_else(|_| id.to_string()),
+            None => font.master(id).map(|m| font.master_label(m).to_string()).unwrap_or_else(|_| id.to_string()),
         };
         let [first, second] = &i.masters;
         let target = layer_of(second);
@@ -588,7 +595,13 @@ pub(crate) fn masters_share_location(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: 
         for (b, lb) in masters.iter().zip(&locations).skip(i + 1) {
             if same(la, lb) {
                 let place = Location { master: Some(b.id.clone()), masters: vec![a.id.clone(), b.id.clone()], ..Location::default() };
-                sink.push(Hit::new("masters-share-location", format!("Masters {} and {} sit at the same location.", a.name, b.name)).place(place));
+                sink.push(
+                    Hit::new(
+                        "masters-share-location",
+                        format!("Masters {} and {} sit at the same location.", font.master_label(a), font.master_label(b)),
+                    )
+                    .place(place),
+                );
             }
         }
     }
