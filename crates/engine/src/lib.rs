@@ -86,6 +86,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use cmd::audit::AuditMemory;
+pub use cmd::audit_services::NOT_COMPILED as AUDIT_NOT_COMPILED;
 pub use cmd::{CommandInfo, CommandSpec, command_specs, find_command};
 pub use detached::Detached;
 use glyph_renames::GlyphRenames;
