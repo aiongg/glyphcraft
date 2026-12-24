@@ -260,7 +260,7 @@ fn a_typed_sum_counts_with_the_sides_and_widths_of_letters() {
     let between = Weight { drawn: None, blend, ..weight(&ids[0]) };
     let sum = |text: &str| rules::sum(font, &between, Field::Width, text, |n| font.glyph(n).map(|g| g.name.as_str().into()));
     assert_eq!(sum("n * 2"), Some(1020.0), "480 and 540");
-    for wrong in ["n + q", "n / 0", "(n", ""] {
+    for wrong in ["n + none", "n / 0", "(n", ""] {
         assert_eq!(sum(wrong), None, "{wrong}");
     }
 }
@@ -382,4 +382,29 @@ fn a_drawing_without_a_key_is_left_alone() {
     assert_eq!(links::keyed(font, "h", Side::Left), [ids[0].as_str()]);
     let bold = weight(&ids[1]);
     assert_eq!((agree::asked(font, &weight(&ids[0]), "h", Side::Left), agree::asked(font, &bold, "h", Side::Left)), (Some(80.0), None));
+}
+
+/// Tab ends one number and goes to the next, over the end of the letter to the one after it; Shift with Tab goes back.
+#[test]
+fn tab_goes_from_number_to_number_through_the_word() {
+    let mut t = opened("h");
+    // Chosen after another letter it stands between those one compares with: n n o n.
+    go(&mut t, json!({"place": "edit", "glyph": "o"}));
+    let write = |t: &mut TestApp, text: &str, end: &str, shift: bool| {
+        t.frames(4);
+        t.ok("ui.text", json!({"text": text}));
+        key(t, end, json!({"shift": shift}));
+        t.frames(4);
+    };
+    key(&mut t, "=", json!({}));
+    write(&mut t, "60", "Tab", false);
+    write(&mut t, "50", "Tab", false);
+    write(&mut t, "70", "Return", false);
+    assert_eq!(sides(&t, "o", 0), (60.0, 530.0));
+    assert_eq!(sides(&t, "n", 0).0, 70.0, "the letter after the o in its line");
+    key(&mut t, "=", json!({}));
+    t.frames(4);
+    key(&mut t, "Tab", json!({"shift": true}));
+    write(&mut t, "40", "Return", false);
+    assert_eq!((sides(&t, "o", 0), sides(&t, "n", 0).0), ((60.0, 520.0), 70.0));
 }

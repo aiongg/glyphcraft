@@ -19,6 +19,8 @@ pub struct Typed {
     pub entered: Option<String>,
     /// It has the keyboard, whether or not the window is in front.
     pub has_focus: bool,
+    /// Tab (`true`) or Shift+Tab (`false`) ended the typing in this pass, whether or not the text differs.
+    pub left_by_tab: Option<bool>,
 }
 
 /// Whether the field that gave `response` has the keyboard.
@@ -69,7 +71,7 @@ pub fn typed(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, placeholde
         let enter = ui.input(|i| i.key_pressed(Key::Enter));
         let out = field.show(ui);
         let entered = out.events.committed().filter(|t| *t != text).cloned();
-        noted(ui, enter, Typed { entered, has_focus: holds(ui, &out.response) })
+        noted(ui, enter, Typed { entered, has_focus: holds(ui, &out.response), left_by_tab: out.left_by_tab })
     })
 }
 
@@ -91,6 +93,6 @@ pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take
         let ends = leaves || ui.input(|i| i.key_pressed(Key::Enter));
         let out = field.show(ui);
         let entered = (before != *text).then(|| text.clone());
-        noted(ui, ends, Typed { entered, has_focus: holds(ui, &out.response) })
+        noted(ui, ends, Typed { entered, has_focus: holds(ui, &out.response), left_by_tab: out.left_by_tab })
     })
 }

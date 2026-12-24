@@ -310,3 +310,27 @@ milestone = "M5"
 summary = "A switch in the options row of Space puts a line across every text that measures the room left and right of each letter where the line crosses it, at first at half the x-height. The pointer drags it up and down, a field takes its height; neither is an undo step. A number typed at the held letter on the line moves its side by the difference. The other fields go on meaning the whole side."
 ref = "docs/ui-canvas.md"
 status = "inferred"
+
+[[behavior]]
+id = "places.edit.spaceTab"
+area = "ui-chrome"
+milestone = "M5"
+summary = "While a side, a width or a room at a height is typed at the held letter in Space, Tab enters it and goes to the next number of that kind as one reads, over the end of the letter to the next one of the text that has one; Shift with Tab goes back. Letters whose sides cannot be moved are passed over. Without typing Tab goes to the other side."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.kernMember"
+area = "ui-chrome"
+milestone = "M5"
+summary = "In Kern Alt with Down or Up holds the pair with the next or the previous letter of the left letter's group, with Shift of the right one's; where that letter has no group, of the other's. After the last letter comes the first."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.kernAsked"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A pair chosen in a list or typed is held as itself. Where the features of the font put other letters in its place, the offered text shows its letters unshaped. Letters that join stand in the form their neighbours give them."
+ref = "docs/ui-canvas.md"
+status = "inferred"
