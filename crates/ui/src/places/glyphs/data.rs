@@ -994,18 +994,21 @@ impl Known {
         };
         let find = show.find.trim();
         if !find.is_empty() {
-            let mut items: Vec<Item> =
-                order.search(find, FOUND).into_iter().filter_map(|i| order.entries.get(i)).map(|e| Item::Has(Arc::clone(&e.name))).collect();
+            let letters = |list: Vec<usize>| list.into_iter().filter_map(|i| order.entries.get(i)).map(|e| Item::Has(Arc::clone(&e.name))).collect();
+            let mut out: Vec<Section> = kinds.finds(doc, find, FOUND).into_iter().map(|(title, list)| Section::new(title, letters(list))).collect();
             // A sign the font lacks stands there pale, so it can be added.
             let mut chars = find.chars();
             if let (Some(c), None) = (chars.next(), chars.next())
                 && doc.letter(c).is_none()
                 && let Some(wish) = self.wish(cx, u32::from(c)).filter(|w| doc.font.glyph(&w.name).is_none())
             {
-                items.insert(0, Item::Lacks(wish));
+                let mut items = vec![Item::Lacks(wish)];
+                if !out.is_empty() {
+                    items.extend(out.remove(0).items);
+                }
+                out.insert(0, Section::new(kinds.found.as_str(), items));
             }
-            let title = if items.is_empty() { &kinds.nothing } else { &kinds.found };
-            return vec![Section::new(title.as_str(), items)];
+            return out;
         }
         let one = |title: &str, items: Vec<Item>| vec![Section::new(if items.is_empty() { kinds.empty.as_str() } else { title }, items)];
         match &show.set {
