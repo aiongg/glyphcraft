@@ -5042,7 +5042,7 @@ summary = "Gives each master one consistent set of vertical metrics without chan
 ref = "Our design; docs/spec/21-qa.md § 5 (fix syncVerticalMetrics)"
 status = "inferred"
 own = true
-notes = "The source side of the audit fix syncVerticalMetrics (check.metrics.hheaMatchesTypo, winAscentDescent, lineGaps); added by M12.63. The glyph extents come from compiling each master, as the checks read them."
+notes = "The source side of the audit fix syncVerticalMetrics (check.metrics.hheaMatchesTypo, winAscentDescent, lineGaps); added by M12.63. The glyph extents come from compiling each master, as the checks read them, and from the drawings where those reach a part of a unit further."
 guesses = [
   "The line gap moves into the ascenders so the hhea line height stays as it was; a reference tool that recommends vertical metrics would settle it.",
   "winAscent and winDescent take the extremes of all masters, so every instance between them is covered; a reference tool's recommendation would settle it.",

@@ -22,12 +22,14 @@
 use std::sync::Arc;
 
 use glyphcraft_compile::{Flavour, Options, ot_round};
+use glyphcraft_geom::Shape as _;
 use glyphcraft_model::plist::{Num, Number, Str, Value as Plist};
 use glyphcraft_model::{Font, Instance, Master, Params as InfoParams, Properties, PropertyValue, Target};
 use serde_json::json;
 use skrifa::raw::TableProvider as _;
 
 use super::common::master_metrics;
+use super::stroke::{outward, shown_outline};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -147,7 +149,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Sync Vertical Metrics",
             [],
             None,
-            "{masters?: [id|name] (default every master), dryRun?: bool = false} gives each master one consistent set of vertical metrics, keeping its current line height: the typo and hhea ascenders become the hhea ascender plus the hhea line gap the master compiles to today, both descenders its hhea descender, both line gaps 0, and winAscent and winDescent the highest and lowest point of any glyph of any master. All eight are written as the master's custom parameters; without `masters` the same parameters are removed from the instances, which would override them. One undo step → {changed: [{scope: \"font\"|\"master\"|\"instance\", target, field, old, new}], dryRun}",
+            "{masters?: [id|name] (default every master), dryRun?: bool = false} gives each master one consistent set of vertical metrics, keeping its current line height: the typo and hhea ascenders become the hhea ascender plus the hhea line gap the master compiles to today, both descenders its hhea descender, both line gaps 0, and winAscent and winDescent the highest and lowest point of any exported glyph of any master, a part of a unit rounded outward. All eight are written as the master's custom parameters; without `masters` the same parameters are removed from the instances, which would override them. One undo step → {changed: [{scope: \"font\"|\"master\"|\"instance\", target, field, old, new}], dryRun}",
             has_doc,
             sync_vertical_metrics
         ),
@@ -368,14 +370,31 @@ impl Vertical {
     }
 }
 
-/// The highest and lowest point of any glyph of master `m`, as its compiled font's `head` table
-/// gives them, counting 0 as `check.metrics.winAscentDescent` does.
+/// The highest and lowest point of any glyph of master `m`, counting 0 as `check.metrics.winAscentDescent` does: as its
+/// compiled font's `head` table gives them, or as the glyphs are drawn where that is further. The compiler rounds to whole
+/// units, so a curve that ends between two of them can lose a part of one.
 fn extents(p: &Params, font: &Font, m: &Master, options: &Options) -> Result<(f64, f64)> {
     let compiled = glyphcraft_compile::compile(font, &Target::Master(m.id.clone()), Flavour::TrueType, options)
         .map_err(|e| p.bad(format!("the master {} could not be compiled to measure its glyphs: {e}", m.name)))?;
-    let font = skrifa::FontRef::new(&compiled.bytes).map_err(|e| EngineError::Internal(format!("the compiled master cannot be read: {e}")))?;
-    let head = font.head().map_err(|e| EngineError::Internal(format!("the compiled master has no readable head table: {e}")))?;
-    Ok((f64::from(head.y_max().max(0)), f64::from(head.y_min().min(0))))
+    let built = skrifa::FontRef::new(&compiled.bytes).map_err(|e| EngineError::Internal(format!("the compiled master cannot be read: {e}")))?;
+    let head = built.head().map_err(|e| EngineError::Internal(format!("the compiled master has no readable head table: {e}")))?;
+    let (high, low) = (f64::from(head.y_max().max(0)), f64::from(head.y_min().min(0)));
+    let (mut top, mut bottom) = (high, -low);
+    for glyph in font.glyphs.iter().filter(|g| g.export) {
+        crate::work::check()?;
+        let outline = shown_outline(font, glyph, &m.id).unwrap_or_default();
+        if outline.elements().is_empty() {
+            continue;
+        }
+        let bounds = outline.bounding_box();
+        if bounds.is_finite() {
+            top = top.max(outward(bounds.y1));
+            bottom = bottom.max(outward(-bounds.y0));
+        }
+    }
+    // More than twice what the file reaches is the check's other fault.
+    let kept = |drawn: f64, built: f64| if drawn > 2.0 * built { built } else { drawn };
+    Ok((kept(top, high), -kept(bottom, -low)))
 }
 
 fn sync_vertical_metrics(s: &mut Session, v: &Value) -> Result<Value> {
