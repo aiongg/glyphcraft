@@ -13,7 +13,7 @@
 //! | `dialog.renameKerningGroup {side, from, to?, pair, master?, direction?}` | asks whether a group rename covers the font or the pair |
 //! | `dialog.pasteKerningConflict {text? \| pairs?, master?, direction?}` | pastes (neither: the clipboard's text); when a pasted pair clashes with a stored one, asks what to do |
 //! | `dialog.auditKerningExceptions {threshold?, masters?, direction?, fix?}` | runs `kerning.auditExceptions` and shows what it found |
-//! | `dialog.autoKern`, `dialog.kernToDistance`, `dialog.removeKerningPairs`, `dialog.verticalKerning` | open `dialogs::kerning_batch` |
+//! | `dialog.autoKern`, `dialog.kernToDistance`, `dialog.removeKerningPairs` `{pairs?, direction?, master?}`, `dialog.verticalKerning` | open `dialogs::kerning_batch` |
 //! | `dialog.matchKerning {run?, mainMaster?, masters?}` | asks for the main master, then runs `kerning.matchAcrossMasters` and shows a summary |
 //!
 //! The list itself is the projection's (`app::models::kerning_window`): the stored pairs of the current master,
@@ -137,21 +137,21 @@ const COMMANDS: &[UiCommand] = &[
         label: "Auto Kern…",
         menu: &["Font", "Kerning"],
         shortcut: None,
-        params: "{} ask where the pairs come from (the Kerning window's selected rows, the Font View selection with itself or a typed list, the Pairs & Phrases list, every stored pair) and the options of kerning.autoKern; Preview lists what it would store, Apply stores the ticked rows in one undo step",
+        params: "{pairs?: [[left, right]], direction?: \"ltr\"|\"rtl\", master?: id} ask where the pairs come from (`pairs`, chosen at first when given, the Kerning window's selected rows, the Font View selection with itself or a typed list, the Pairs & Phrases list, every stored pair) and the options of kerning.autoKern; Preview lists what it would store, Apply stores the ticked rows in one undo step",
     },
     UiCommand {
         id: "dialog.kernToDistance",
         label: "Kern to Distance…",
         menu: &["Font", "Kerning"],
         shortcut: None,
-        params: "{} ask for the pairs, as dialog.autoKern does, and the distance; Preview lists what kerning.kernToDistance would store, Apply stores the ticked rows in one undo step",
+        params: "{pairs?: [[left, right]], direction?: \"ltr\"|\"rtl\", master?: id} ask for the pairs, as dialog.autoKern does, and the distance; Preview lists what kerning.kernToDistance would store, Apply stores the ticked rows in one undo step",
     },
     UiCommand {
         id: "dialog.removeKerningPairs",
         label: "Remove Pairs…",
         menu: &["Font", "Kerning"],
         shortcut: None,
-        params: "{} ask for the rules of kerning.removePairsByRule; Preview lists and counts the pairs, Apply deletes them",
+        params: "{pairs?: [[left, right]], direction?: \"ltr\"|\"rtl\", master?: id} ask for the rules of kerning.removePairsByRule, for `pairs` alone when given; Preview lists and counts the pairs, Apply deletes them",
     },
     UiCommand {
         id: "dialog.verticalKerning",
@@ -351,6 +351,8 @@ pub struct KerningView {
     pub matching: Option<Matching>,
     /// The batch dialog asked for and not yet opened.
     pub batch: Option<Batch>,
+    /// The pairs it was asked for with, until it opens.
+    pub batch_given: Given,
     /// The batch dialog that is open.
     pub batch_open: Option<Batch>,
 }
@@ -364,13 +366,58 @@ pub enum Batch {
     Vertical,
 }
 
-fn batch(app: &mut GlyphCraftApp, kind: Batch) -> Result<(), String> {
+/// The pairs a batch dialog is opened for.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Given {
+    /// As the commands spell them: the side read first, then the other one.
+    pub pairs: Vec<(String, String)>,
+    pub direction: Option<String>,
+    /// A master id.
+    pub master: Option<String>,
+}
+
+/// Most pairs a batch dialog is opened for.
+const MAX_GIVEN: usize = 20_000;
+
+fn given(app: &GlyphCraftApp, p: &Map<String, Value>) -> Result<Given, String> {
+    let text = |key: &str| match p.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.clone())),
+        Some(_) => Err(format!("`{key}` must be text")),
+    };
+    let direction = text("direction")?;
+    if direction.as_deref().is_some_and(|d| !["ltr", "rtl"].contains(&d)) {
+        return Err("`direction` must be ltr or rtl".into());
+    }
+    let master = text("master")?;
+    if let Some(id) = &master {
+        let font = app.session.font().map_err(|e| e.to_string())?;
+        font.master(id).map_err(|e| e.to_string())?;
+    }
+    let pairs = match p.get("pairs") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(list)) if list.len() > MAX_GIVEN => return Err(format!("`pairs` holds more than {MAX_GIVEN} pairs")),
+        Some(Value::Array(list)) => {
+            let pair = |item: &Value| match item.as_array().map(Vec::as_slice) {
+                Some([Value::String(left), Value::String(right)]) => Some((left.clone(), right.clone())),
+                _ => None,
+            };
+            list.iter().map(pair).collect::<Option<Vec<_>>>().ok_or("each of `pairs` must be a list of two sides")?
+        }
+        Some(_) => return Err("`pairs` must be a list".into()),
+    };
+    Ok(Given { pairs, direction, master })
+}
+
+fn batch(app: &mut GlyphCraftApp, kind: Batch, p: &Map<String, Value>) -> Result<(), String> {
     app.session.font().map_err(|e| e.to_string())?;
+    let given = given(app, p)?;
     let kerning = &mut app.view.kerning;
     if kerning.batch.or(kerning.batch_open).is_some_and(|other| other != kind) {
         return Err("another kerning dialog is open: close it first".into());
     }
     kerning.batch = Some(kind);
+    kerning.batch_given = given;
     Ok(())
 }
 
@@ -420,10 +467,10 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         "dialog.pasteKerningConflict" => paste(app, p),
         "dialog.auditKerningExceptions" => audit(app, p),
         "dialog.matchKerning" => matching(app, p),
-        "dialog.autoKern" => batch(app, Batch::AutoKern),
-        "dialog.kernToDistance" => batch(app, Batch::Distance),
-        "dialog.removeKerningPairs" => batch(app, Batch::Remove),
-        "dialog.verticalKerning" => batch(app, Batch::Vertical),
+        "dialog.autoKern" => batch(app, Batch::AutoKern, p),
+        "dialog.kernToDistance" => batch(app, Batch::Distance, p),
+        "dialog.removeKerningPairs" => batch(app, Batch::Remove, p),
+        "dialog.verticalKerning" => batch(app, Batch::Vertical, p),
         other => Err(format!("no Kerning window command `{other}`")),
     }
 }

@@ -5,8 +5,15 @@ use std::collections::HashSet;
 use std::hash::Hash;
 use std::rc::Rc;
 
+use craft::keymap::{Chord, Key, Mods};
 use craft::ui::runtime::focus::{self, FocusTarget};
+use craft::ui::runtime::keys;
 use egui::{EventFilter, Id, Modifiers, Rect, Response, Role, Sense, Ui, WidgetInfo};
+
+use crate::places::kit;
+
+/// Delete in every weight. Elsewhere these keys delete points of an outline, so what has the keyboard claims them.
+pub const EVERYWHERE: &[Chord] = &[Chord::new(Mods::ALT, Key::Delete), Chord::new(Mods::ALT, Key::Backspace)];
 
 /// How long the note counts that the list has the keyboard, in seconds: the list may show in a window of its own, and stops
 /// showing without a word.
@@ -175,6 +182,11 @@ impl Keys {
         self.seen.is_some_and(|at| now - at < FRESH)
     }
 
+    /// Whether Delete was pressed with Alt while the list had the keyboard.
+    pub fn everywhere(ui: &Ui, id: Id) -> bool {
+        keys::take_first_claimed(ui.ctx(), id, EVERYWHERE).is_some()
+    }
+
     /// The list as a widget over `rect`, `now` seconds after the window opened; draw its rows after it.
     pub fn widget(&mut self, ui: &Ui, rect: Rect, id: Id, name: &str, now: f64) -> Response {
         let response = ui.interact(rect, id, Sense::click());
@@ -191,6 +203,10 @@ impl Keys {
         if has {
             let arrows = EventFilter { tab: false, horizontal_arrows: true, vertical_arrows: true, escape: true };
             ui.memory_mut(|m| m.set_focus_lock_filter(id, arrows));
+            kit::keep_keys(ui.ctx(), id);
+            for chord in EVERYWHERE {
+                keys::claim(ui.ctx(), id, *chord);
+            }
         }
         self.seen = has.then_some(now);
         response

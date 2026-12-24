@@ -98,18 +98,14 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool) -> Vec<Arc<str>> {
         } else {
             follow_glyphs(doc, &current, &glyph_renames::reversed(&step.renames));
         }
-        let includes = doc.includes.swap(&step.includes);
         // The step's size counts against the font that now replaces it, as when it was first recorded.
-        let approx_bytes = crate::unshared_bytes(&current, &doc.font)
-            .saturating_add(glyph_renames::approx_bytes(&step.renames))
-            .saturating_add(crate::include_files::bytes(&includes));
+        let approx_bytes = crate::unshared_bytes(&current, &doc.font).saturating_add(glyph_renames::approx_bytes(&step.renames));
         let entry = HistoryEntry {
             label: step.label.clone(),
             font: current,
             path: doc.path.clone(),
             revision: doc.revision,
             renames: step.renames,
-            includes,
             approx_bytes,
         };
         if redoing {
@@ -172,7 +168,7 @@ fn step_json(doc: &DocState, entry: &HistoryEntry, older: &Font, newer: &Font) -
 
 /// Where the saved font is: `current`, `undo:N`, `redo:N` (N in listing order), or null.
 fn saved_at(doc: &DocState) -> Value {
-    if !doc.font_modified() {
+    if !doc.modified() {
         return json!("current");
     }
     if let Some(n) = doc.history.undo.iter().rev().position(|e| Arc::ptr_eq(&e.font, &doc.saved)) {
