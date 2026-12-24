@@ -5,9 +5,10 @@ use craft::ui::runtime::commands::CommandRef;
 use serde_json::{Value, json};
 
 use super::data::{Cover, covers_of, drawn_in, suggested};
+use crate::places::Place;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::mark_of;
-use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, sides, started, steps};
+use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, rect, sides, started, steps};
 use crate::testing::TestApp;
 
 /// The window in Glyphs, at n. The grid has the letters A to Z, then a to z.
@@ -111,6 +112,31 @@ fn glyphs_and_draw_stand_beside_each_other() {
     t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": {"first": {"place": "glyphs"}}}}));
     t.frames(4);
     assert_eq!((there(&mut t).0, t.app.view.tabs.font_view_shows()), (json!("glyphs"), true));
+}
+
+/// In a narrow half the options row keeps its controls apart: what has no room is in its menu.
+#[test]
+fn the_options_row_folds_into_a_menu_beside_another_place() {
+    let mut t = started();
+    go(&mut t, json!({"place": "draw"}));
+    go(&mut t, json!({"place": "glyphs", "second": true}));
+    t.frames(6);
+    // Draw stands to the left and has controls of the same names.
+    let from = rect(&mut t, "Order, and what shows").left() - 200.0;
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let edges = |name: &str| {
+        let here = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name);
+        let edge = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap();
+        here.map(|e| (edge(e, 0), edge(e, 2))).find(|(left, _)| *left > f64::from(from)).unwrap_or_else(|| panic!("no {name}"))
+    };
+    let stands = ["Grid", "Lines", "Order, and what shows", "Add letters…", "Size of the letters"].map(edges);
+    assert!(stands.windows(2).all(|w| w[0].1 <= w[1].0), "{stands:?}");
+    for picked in ["Show widths", "By width"] {
+        press(&mut t, "Order, and what shows");
+        press(&mut t, picked);
+    }
+    let kept = t.app.places.as_ref().unwrap().second.as_ref().unwrap().made["glyphs"].save();
+    assert_eq!((&kept["caption"], &kept["byWidth"]), (&json!("width"), &json!(true)));
 }
 
 #[test]
