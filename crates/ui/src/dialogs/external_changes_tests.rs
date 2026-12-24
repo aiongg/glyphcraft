@@ -1,0 +1,52 @@
+//! The External Changes dialog in the window: what of it is in view.
+
+use egui::{Rect, vec2};
+use serde_json::json;
+
+use crate::shell::external_changes::{Item, Line};
+use crate::testing::TestApp;
+
+fn item(n: usize) -> Line {
+    let label = format!("changed{n:03}");
+    Line::Item(Item { key: format!("l:m01:{label}"), accept: json!({ "glyph": label }), glyph: Some(label.clone()), label })
+}
+
+/// The labels in view that start with `start`, with their places.
+fn in_view(t: &TestApp, start: &str) -> Vec<(String, Rect)> {
+    let screen = t.frames.ctx.content_rect();
+    let shown = |text: &str, rect: Rect| text.starts_with(start) && screen.contains_rect(rect);
+    t.frames.texts().iter().filter(|run| shown(&run.text, run.rect)).map(|run| (run.text.clone(), run.rect)).collect()
+}
+
+/// Review… in the question gives a window with the list in it, whatever the number of changes, also in a small main
+/// window and with a glyph's text below the list.
+#[test]
+fn the_review_opens_with_its_list_in_view() {
+    for (count, rows) in [(1, 1), (200, 8)] {
+        let mut t = TestApp::new();
+        t.frames.screen(vec2(1000.0, 700.0));
+        t.frames(2);
+        let external = &mut t.app.view.extensions.external;
+        external.lines = std::iter::once(Line::Header("Layer Regular".into())).chain((0..count).map(item)).collect();
+        external.open = true;
+        t.frames(4);
+        assert!(in_view(&t, "changed0").is_empty(), "the question comes first");
+        let external = &mut t.app.view.extensions.external;
+        external.reviewing = true;
+        external.revision += 1;
+        t.frames(4);
+
+        let buttons = in_view(&t, "Accept Selected");
+        let foot = buttons.first().expect("the button is in view").1.top();
+        let above = in_view(&t, "changed").iter().filter(|(_, rect)| rect.bottom() <= foot).count();
+        assert!(above >= rows, "{above} of {count} rows above the buttons");
+
+        let external = &mut t.app.view.extensions.external;
+        external.text = Some(("changed000".into(), (0..300).map(|n| ("+".into(), format!("line{n:03}"))).collect()));
+        external.revision += 1;
+        t.frames(4);
+        let foot = in_view(&t, "Accept Selected").first().expect("the button stays in view").1.top();
+        let lines = in_view(&t, "line").iter().filter(|(_, rect)| rect.bottom() <= foot).count();
+        assert!(lines >= 3, "{lines} lines of the glyph's text");
+    }
+}

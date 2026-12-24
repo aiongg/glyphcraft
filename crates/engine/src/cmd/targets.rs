@@ -36,7 +36,9 @@ const HINT_GLYPH_COMMANDS: &[&str] = &["hint.ps.autohintGlyph", "hint.ps.clearGl
 
 /// The commands that run a filter module or a macro; their targets are filled by [`module_targets`].
 const RUN_FILTER: &str = "plugin.runFilter";
-const RUN_MACROS: &[&str] = &["script.run", "script.runText"];
+const RUN_MACROS: &[&str] = &["script.run", "script.runText", "script.runActionSet", "script.rerunLast", "script.repeatLastAction"];
+/// The keys that say what is chosen, which `script.run` takes as `chosen`.
+const CHOICE_KEYS: &[&str] = &["front", "glyphs", "editedGlyph", "master", "layer", "side", "selection", "image"];
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
@@ -44,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Resolve Command Targets",
         [],
         None,
-        "{command: id, params?: object (what the command was fired with; default none), front: \"fontView\" | \"editView\" | \"text\" (what is in front: Font View, the edit view on one glyph, or the edit view in text mode), glyphs?: [{glyph: name, layer?: id} | name] (the glyphs selected in Font View, or the glyphs of the text selection in text order, each with the layer its item shows), editedGlyph?: name (the glyph the edit view shows), master?: id (the current master; default the first), layer?: id (the layer the edit view shows; default the current master's), side?: \"foreground\" | \"background\" (default foreground), selection?: {points?, shapes?, anchors?, guides?, annotations?, hints?} (the canvas selection, as `contextMenu.items` takes it), image?: bool (a placed image is selected)} → {run: {command, params}, batch?: {label, steps: [{command, params}]}} | {refused: text}: the command with the targets it acts on filled in, when it takes targets and was fired with none. Font View's selection gives `glyphs` in the current master; the text selection gives `glyphs` to commands that take them, one step per layer the items show (one `command.batch`, which `run` names); the edit view gives the edited glyph, its layer and the selected objects. `glyph.addComponent` and its All Masters form run once per glyph. The hint commands on glyphs take the main master. A filter or macro run gets `glyphs` (and `layers`). Refusals: `<label>: select a glyph first` with nothing chosen; `<label>: edit a glyph first` or `<label>: edit a glyph and select nodes first` for a command on one glyph's parts while Font View is in front",
+        "{command: id, params?: object (what the command was fired with; default none), front: \"fontView\" | \"editView\" | \"text\" (what is in front: Font View, the edit view on one glyph, or the edit view in text mode), glyphs?: [{glyph: name, layer?: id} | name] (the glyphs selected in Font View, or the glyphs of the text selection in text order, each with the layer its item shows), editedGlyph?: name (the glyph the edit view shows), master?: id (the current master; default the first), layer?: id (the layer the edit view shows; default the current master's), side?: \"foreground\" | \"background\" (default foreground), selection?: {points?, shapes?, anchors?, guides?, annotations?, hints?} (the canvas selection, as `contextMenu.items` takes it), image?: bool (a placed image is selected)} → {run: {command, params}, batch?: {label, steps: [{command, params}]}} | {refused: text}: the command with the targets it acts on filled in, when it takes targets and was fired with none. Font View's selection gives `glyphs` in the current master; the text selection gives `glyphs` to commands that take them, one step per layer the items show (one `command.batch`, which `run` names); the edit view gives the edited glyph, its layer and the selected objects. `glyph.addComponent` and its All Masters form run once per glyph. The hint commands on glyphs take the main master. A filter run gets `glyphs` and `layers`; a run of a macro, an action set or macro text gets all of this as `chosen`. Refusals: `<label>: select a glyph first` with nothing chosen; `<label>: edit a glyph first` or `<label>: edit a glyph and select nodes first` for a command on one glyph's parts while Font View is in front",
         has_doc,
         resolve_targets
     )]
@@ -52,17 +54,18 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// What is in front.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Front {
+pub(super) enum Front {
     FontView,
     EditView,
     Text,
 }
 
 /// Glyphs a command acts on in one of their layers: the layer has the same id in every one.
-struct GlyphLayers {
-    layer: String,
-    master: String,
-    glyphs: Vec<String>,
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct GlyphLayers {
+    pub layer: String,
+    pub master: String,
+    pub glyphs: Vec<String>,
 }
 
 /// The resolved command.
@@ -86,13 +89,15 @@ impl Resolved {
 }
 
 /// What the caller says is in front and selected.
-struct Chosen<'v> {
-    front: Front,
+pub(super) struct Chosen<'v> {
+    pub front: Front,
     /// Font View's selection or the text selection, grouped by layer.
-    groups: Vec<GlyphLayers>,
+    pub groups: Vec<GlyphLayers>,
+    /// The current master.
+    pub master: String,
     /// The edited glyph, when the font has it.
-    edited: Option<&'v str>,
-    layer: Option<&'v str>,
+    pub edited: Option<&'v str>,
+    pub layer: Option<&'v str>,
     side: LayerSide,
     selection: Option<&'v Value>,
     image: bool,
@@ -100,7 +105,7 @@ struct Chosen<'v> {
 
 impl Chosen<'_> {
     /// Whether the person chose what a fired command acts on: glyphs in Font View, or an edited glyph elsewhere.
-    fn any(&self) -> bool {
+    pub fn any(&self) -> bool {
         match self.front {
             Front::FontView => !self.groups.is_empty(),
             Front::EditView | Front::Text => self.edited.is_some(),
@@ -117,6 +122,18 @@ fn resolve_targets(s: &mut Session, v: &Value) -> Result<Value> {
         Some(Value::Object(m)) => m.clone(),
         Some(_) => return Err(p.bad("`params` must be an object")),
     };
+    let font = s.font()?;
+    let chosen = chosen(&p, font)?;
+    let resolved = if id == RUN_FILTER || RUN_MACROS.contains(&id) {
+        module_targets(font, spec, given, &chosen, &p)?
+    } else {
+        resolve(font, spec, given, &chosen, &p)?
+    };
+    Ok(resolved.reply())
+}
+
+/// What `p` says is in front and chosen, in the keys of [`CHOICE_KEYS`].
+pub(super) fn chosen<'v>(p: &Params<'v>, font: &Font) -> Result<Chosen<'v>> {
     let front = match p.str("front")? {
         "fontView" => Front::FontView,
         "editView" => Front::EditView,
@@ -129,7 +146,6 @@ fn resolve_targets(s: &mut Session, v: &Value) -> Result<Value> {
         Some(other) => return Err(p.bad(format!("`side` is \"foreground\" or \"background\", not \"{other}\""))),
     };
     let image = p.bool_or("image", false)?;
-    let font = s.font()?;
     let master = match p.opt_str("master")? {
         Some(m) => font.masters.iter().find(|x| x.id == m).ok_or_else(|| p.bad(format!("there is no master `{m}`")))?.id.clone(),
         None => font.masters.first().map(|m| m.id.clone()).ok_or_else(|| p.bad("the font has no master"))?,
@@ -138,13 +154,7 @@ fn resolve_targets(s: &mut Session, v: &Value) -> Result<Value> {
     let layer = p.opt_str("layer")?;
     let entries = glyph_entries(&p)?;
     let groups = group(font, &entries, &master, front);
-    let chosen = Chosen { front, groups, edited, layer, side, selection: p.get("selection"), image };
-    let resolved = if id == RUN_FILTER || RUN_MACROS.contains(&id) {
-        module_targets(font, spec, given, &chosen, &p)?
-    } else {
-        resolve(font, spec, given, &chosen, &p)?
-    };
-    Ok(resolved.reply())
+    Ok(Chosen { front, groups, master, edited, layer, side, selection: p.get("selection"), image })
 }
 
 /// The `glyphs` entries: names with an optional layer.
@@ -242,7 +252,7 @@ fn resolve(font: &Font, spec: &CommandSpec, given: Map<String, Value>, chosen: &
 }
 
 /// The targets the canvas selection gives `spec` on the edited glyph `glyph`.
-fn canvas_targets(font: &Font, spec: &CommandSpec, glyph: &str, chosen: &Chosen, p: &Params) -> Result<Map<String, Value>> {
+pub(super) fn canvas_targets(font: &Font, spec: &CommandSpec, glyph: &str, chosen: &Chosen, p: &Params) -> Result<Map<String, Value>> {
     let scene = Scene::from_font_side(font, None, glyph, chosen.layer, chosen.side)
         .ok_or_else(|| p.bad(format!("glyph `{glyph}` has no layer `{}`", chosen.layer.unwrap_or("of the first master"))))?;
     let selection = match chosen.selection {
@@ -354,17 +364,22 @@ fn select_glyph_first(spec: &CommandSpec) -> String {
     format!("{}: select a glyph first", spec.label)
 }
 
-/// A filter or macro run with the chosen targets added, when its parameters name none: Font View's glyphs in the
-/// current master, the text selection's glyphs, or the edited glyph and its layer. A macro takes them as `glyphs`, and
-/// from the edit view their layer as `layers`; a filter takes `glyphs` and `layers`, one run per layer. With nothing
-/// chosen a macro runs without targets and a filter refuses.
+/// A filter or macro run with the chosen targets added, when its parameters name none. A macro takes what is chosen as
+/// `chosen`, and says itself when it needs letters and none is. A filter takes `glyphs` and `layers`, one run per layer:
+/// Font View's glyphs in the current master, the text selection's glyphs, or the edited glyph and its layer; with
+/// nothing chosen it refuses.
 fn module_targets(font: &Font, spec: &CommandSpec, given: Map<String, Value>, chosen: &Chosen, p: &Params) -> Result<Resolved> {
-    if ["glyph", "glyphs", "layer", "layers"].iter().any(|k| given.contains_key(*k)) {
+    if ["glyph", "glyphs", "layer", "layers", "chosen"].iter().any(|k| given.contains_key(*k)) {
         return Ok(Resolved::Run(spec.id.to_string(), given));
     }
-    let is_macro = spec.id != RUN_FILTER;
+    if spec.id != RUN_FILTER {
+        let now: Map<String, Value> = CHOICE_KEYS.iter().filter_map(|key| Some(((*key).to_string(), p.get(key)?.clone()))).collect();
+        let mut params = given;
+        params.insert("chosen".into(), Value::Object(now));
+        return Ok(Resolved::Run(spec.id.to_string(), params));
+    }
     if !chosen.any() {
-        return Ok(if is_macro { Resolved::Run(spec.id.to_string(), given) } else { Resolved::Refused(select_glyph_first(spec)) });
+        return Ok(Resolved::Refused(select_glyph_first(spec)));
     }
     // What a command on glyphs that changes one layer gets: one set per layer.
     let sets: Vec<Map<String, Value>> = match chosen.front {
@@ -380,28 +395,6 @@ fn module_targets(font: &Font, spec: &CommandSpec, given: Map<String, Value>, ch
             vec![m]
         }
     };
-    if is_macro {
-        let mut params = given;
-        let mut seen = HashSet::new();
-        let glyphs: Vec<Value> = sets
-            .iter()
-            .filter_map(|set| set.get("glyphs").and_then(Value::as_array))
-            .flatten()
-            .filter(|g| g.as_str().is_some_and(|name| seen.insert(name.to_string())))
-            .cloned()
-            .collect();
-        if !glyphs.is_empty() {
-            params.insert("glyphs".into(), Value::Array(glyphs));
-        }
-        // Only the edit view's one glyph passes its layer to a macro.
-        if matches!(chosen.front, Front::EditView | Front::Text)
-            && chosen.groups.is_empty()
-            && let Some(layers) = sets.first().and_then(|set| set.get("layers")).cloned()
-        {
-            params.insert("layers".into(), layers);
-        }
-        return Ok(Resolved::Run(spec.id.to_string(), params));
-    }
     let runs: Vec<Map<String, Value>> = sets
         .into_iter()
         .map(|set| {
