@@ -57,6 +57,9 @@ pub mod p28_groups;
 pub mod p29_style;
 pub mod p30_axis;
 pub mod p31_feature;
+#[cfg(test)]
+mod paths_tests;
+mod stroke;
 mod shapes;
 #[cfg(test)]
 mod things_tests;

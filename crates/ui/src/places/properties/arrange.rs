@@ -203,7 +203,7 @@ pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>) {
     if let Some((label, turn)) = turned {
         follow(cx, label, turn, |command| command);
     }
-    if let Some(point) = picked.and_then(|nth| BOX_POINTS.get(nth)) {
+    if let Some(point) = picked.and_then(|nth| BOX_POINTS.get(nth).copied()) {
         cx.run("infoBox.setReferencePoint", json!({ "point": point }));
     }
     if link {
