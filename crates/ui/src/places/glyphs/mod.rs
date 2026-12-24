@@ -950,7 +950,7 @@ impl Place for Glyphs {
                 choices.extend(acts.iter().map(|(act, text)| Choice::new(*act, text.clone())));
             }
             let more = kit::icon_button(ui, kit::Icon::Dots, words.more.as_str(), "", None, true);
-            act = Menu::new(words.more.as_str().to_string()).opened_by(&more, Trigger::Click).pick(ui, &choices).picked;
+            act = kit::picked(Menu::new(words.more.as_str().to_string()).opened_by(&more, Trigger::Click).pick(ui, &choices).picked, ui);
         }
         if acts_fit {
             if let Some(now) = shelf {

@@ -469,7 +469,7 @@ impl FeaturesPlace {
             Choice::new(More::Import, words.import.as_str().to_string()),
             Choice::new(More::Export, words.export.as_str().to_string()),
         ];
-        match Menu::new(words.more.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked {
+        match kit::picked(Menu::new(words.more.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked, ui) {
             Some(More::Update) => cx.run(due::UPDATE, due::params()),
             Some(More::Paste) => cx.edit(CommandRef::new(PASTE_ENTRIES)),
             Some(More::Import) => cx.fire(CommandRef::new("file.importFeatures")),

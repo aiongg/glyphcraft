@@ -899,7 +899,7 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let second = places.on_second && places.second.is_some();
     // Whether a field had the keyboard when these keys came.
     let typing = WindowHost::of(&ctx).typing();
-    if typing && kit::typing_ended(&ctx) {
+    if kit::menu_left(&ctx) || (typing && kit::typing_ended(&ctx)) {
         let _ = focus::request(&ctx, FocusTarget::Id(places.active().id.with("canvas")));
     }
     let canvas = places.active().id.with("canvas");

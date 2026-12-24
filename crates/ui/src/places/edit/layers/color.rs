@@ -47,7 +47,7 @@ impl Layers {
             }
             choices.extend(kinds.iter().enumerate().map(|(i, (_, name))| Entry::new(drawings.len() + i, name.as_str().to_string())));
         }
-        let picked = Menu::new(words.new_layer.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked;
+        let picked = kit::picked(Menu::new(words.new_layer.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked, ui);
         let Some(picked) = picked else { return };
         to_paper(ui, cx);
         if let Some((add, _)) = drawings.get(picked) {

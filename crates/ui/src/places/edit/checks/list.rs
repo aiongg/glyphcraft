@@ -320,7 +320,7 @@ impl Checks {
             entry(More::Profile, words.edit_profile.as_str()),
             entry(More::Report, words.report.as_str()),
         ];
-        match Menu::new(words.more.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked {
+        match kit::picked(Menu::new(words.more.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked, ui) {
             Some(More::Ignored) => self.ignored = !self.ignored,
             Some(More::Least(least)) => self.least = least,
             Some(More::Files) => self.asked = Some(now(cx)),

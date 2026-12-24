@@ -496,7 +496,8 @@ impl Panel {
                 kit::part(ui, rect, ("own text", at), Layout::left_to_right(Align::Center), |ui| {
                     let response = kit::icon_button(ui, Icon::Dots, words.act.as_str(), "", None, true);
                     let choices = [Choice::new(Act::Move(to), mine::label(ui, to)), Choice::new(Act::Remove, words.remove.as_str().to_string())];
-                    let picked = Menu::new(words.act.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked;
+                    let picked =
+                        kit::picked(Menu::new(words.act.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked, ui);
                     act = picked.map(|picked| (at, picked)).or(act);
                 });
             }

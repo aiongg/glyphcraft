@@ -402,7 +402,7 @@ impl Kern {
         let choices = self.choices(words);
         kit::part(ui, button, "kern more", Layout::left_to_right(Align::Center), |ui| {
             let response = kit::icon_button(ui, Icon::Dots, words.more.as_str(), "", None, true);
-            Menu::new(words.more.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked
+            kit::picked(Menu::new(words.more.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked, ui)
         })
     }
 

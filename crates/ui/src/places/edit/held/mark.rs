@@ -83,7 +83,7 @@ impl Held {
             }
             names.retain(|name| here.layer.parts(here.side).anchor(name).is_none());
             let choices: Vec<Entry<String>> = names.into_iter().map(|name| Entry::new(name.clone(), name)).collect();
-            Menu::new(words.usual_names.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked
+            kit::picked(Menu::new(words.usual_names.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked, ui)
         });
         let Some(name) = typed.entered.map(|text| text.trim().to_string()).or(picked).filter(|name| !name.is_empty() && name != now) else {
             return;
