@@ -57,7 +57,8 @@ fn a_letter_of_the_group_that_collides_is_red_and_counted() {
     {
         let mut t = shown(session, first, second);
         let bad = touching(&mut t);
-        assert!(bad.len() == 1 && bad[0].contains(collides) && !bad[0].contains(free), "{bad:?}");
+        let pair = bad.first().and_then(|name| name.split(' ').next()).unwrap_or_default();
+        assert!(bad.len() == 1 && pair.contains(collides) && !pair.contains(free), "{bad:?}");
         assert!(found(&mut t, "Pairs with this kerning: 2").is_some(), "{collides}");
         assert!(found(&mut t, "Touching: 1").is_some(), "{collides}");
         // Kerned far enough apart nothing touches any more, and the panel follows.

@@ -158,10 +158,11 @@ fn a_word_typed_a_letter_a_frame_stays_whole_in_actions() {
 #[test]
 fn the_key_of_print_opens_the_dialog_in_every_place() {
     let chord = || vec![key_press(Key::P, Modifiers::COMMAND)];
-    for (place, field) in [("edit", None), ("glyphs", None), ("edit", Some("Left side value")), ("proof", None)] {
+    for (place, field) in [("edit", None), ("glyphs", None), ("edit", Some("Left side in the options row")), ("proof", None)] {
         let mut t = started();
         go(&mut t, json!({"place": place, "glyph": "n"}));
         if let Some(field) = field {
+            go(&mut t, json!({"place": place, "tool": "space"}));
             let press = on(&mut t, field);
             t.frame_with(press);
             t.frames(2);
