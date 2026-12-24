@@ -1,24 +1,149 @@
-//! Glyphs: today's glyph grid in the new frame, not redesigned (`docs/ui-places.md`).
+//! Glyphs: every letter of the font, and what it lacks. One finds letters here, marks them, says what they are, and
+//! adds new ones.
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`data`] | which letters a set shows, the states, the languages |
+//! | [`grid`] | the middle: letters in sections, laid out once, drawn where one looks |
+//! | [`left`] | the left pane: sets, states, languages |
+//! | [`pane`] | the right pane: the chosen letter, or the chosen letters |
+//! | [`menu`] | the menu of a right click, and letters like one |
+//!
+//! The menus of the app act on the letters selected in Font View. Glyphs writes its choice there and takes over what a
+//! command selects.
 
+pub mod data;
+pub mod grid;
+pub mod left;
+pub mod menu;
+pub mod pane;
+
+use std::collections::HashSet;
+use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::ui::contract::Entry as Choice;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Key, Response, Ui};
-use serde_json::json;
+use egui::{Align, Key, Layout, Pos2, Response, Ui};
+use serde_json::{Value, json};
 
-use super::kit;
-use super::tokens::gap;
-use super::{Parts, Place, PlaceCx, PlaceDef, Press};
-use crate::app::{GlyphCraftApp, Msg};
-use crate::panels::font_view;
-use crate::shell::dock::PanelId;
+use self::data::{Known, MAX_FOLLOWED, Set, Showing, Sort, Wish};
+use self::grid::{Caption, Grid, Hit, How, SIZES, Style};
+use super::kit::{self, Hint};
+use super::shared::letters::LetterWords;
+use super::{Place, PlaceCx, PlaceDef, Press};
+use crate::app::sidebar::path_value;
 
 craft::ui::words! {
     /// The words of Glyphs.
     pub struct GlyphsWords {
         /// The place's name in the bar.
         title: "glyphcraftGlyphs.title" = "Glyphs";
+        // The grid.
+        from_parts: "glyphcraftGlyphs.fromParts" = "Can be made from parts";
+        to_draw: "glyphcraftGlyphs.toDraw" = "To be drawn";
+        nothing_missing: "glyphcraftGlyphs.nothingMissing" = "Nothing is missing";
+        some_of: "glyphcraftGlyphs.someOf" = "{has} of {of}";
+        lacks: "glyphcraftGlyphs.lacks" = "not in the font";
+        // The options row.
+        grid: "glyphcraftGlyphs.grid" = "Grid";
+        grid_tip: "glyphcraftGlyphs.gridTip" = "In columns";
+        lines: "glyphcraftGlyphs.lines" = "Lines";
+        lines_tip: "glyphcraftGlyphs.linesTip" = "Each letter with its own width";
+        order: "glyphcraftGlyphs.order" = "Order";
+        alphabet: "glyphcraftGlyphs.alphabet" = "Alphabet";
+        by_width: "glyphcraftGlyphs.byWidth" = "By width";
+        accents: "glyphcraftGlyphs.accents" = "Accented letters";
+        apart: "glyphcraftGlyphs.apart" = "Accented letters apart";
+        beside: "glyphcraftGlyphs.beside" = "Accented letters beside";
+        under: "glyphcraftGlyphs.under" = "Under the letters";
+        names: "glyphcraftGlyphs.names" = "Show names";
+        sides: "glyphcraftGlyphs.sides" = "Show sides";
+        widths: "glyphcraftGlyphs.widths" = "Show widths";
+        codes: "glyphcraftGlyphs.codes" = "Show codes";
+        only_letters: "glyphcraftGlyphs.onlyLetters" = "Only letters";
+        add: "glyphcraftGlyphs.add" = "Add letters…";
+        size: "glyphcraftGlyphs.size" = "Size of the letters";
+        make_all: "glyphcraftGlyphs.makeAll" = "Make {count} from parts";
+        change_set: "glyphcraftGlyphs.changeSet" = "Change this set…";
+        remove_set: "glyphcraftGlyphs.removeSet" = "Remove this set";
+        unfollow: "glyphcraftGlyphs.unfollow" = "Don't follow";
+        // The left pane.
+        new_set: "glyphcraftGlyphs.newSet" = "New set…";
+        state: "glyphcraftGlyphs.state" = "State";
+        missing: "glyphcraftGlyphs.missing" = "Missing";
+        noted: "glyphcraftGlyphs.noted" = "With a note";
+        changed: "glyphcraftGlyphs.changed" = "Last changed";
+        changed_on: "glyphcraftGlyphs.changedOn" = "Changed on {day}";
+        off: "glyphcraftGlyphs.off" = "Not in the files";
+        languages: "glyphcraftGlyphs.languages" = "Languages";
+        lack_count: "glyphcraftGlyphs.lackCount" = "{count} missing";
+        // The right pane.
+        name: "glyphcraftGlyphs.name" = "Name";
+        code: "glyphcraftGlyphs.code" = "Code";
+        no_code: "glyphcraftGlyphs.noCode" = "no code";
+        bad_code: "glyphcraftGlyphs.badCode" = "A code is written 00C4 or U+00C4, or as the letter itself";
+        code_taken: "glyphcraftGlyphs.codeTaken" = "{letter} had this code and has none now";
+        left: "glyphcraftGlyphs.left" = "Left";
+        width: "glyphcraftGlyphs.width" = "Width";
+        right: "glyphcraftGlyphs.right" = "Right";
+        bad_number: "glyphcraftGlyphs.badNumber" = "A number, or = and a letter of this font";
+        space_of: "glyphcraftGlyphs.spaceOf" = "Space of {letter}";
+        about: "glyphcraftGlyphs.about" = "About";
+        kind: "glyphcraftGlyphs.kind" = "Kind";
+        capital: "glyphcraftGlyphs.capital" = "Capital";
+        small: "glyphcraftGlyphs.small" = "Lowercase";
+        letter: "glyphcraftGlyphs.letter" = "Letter";
+        figure: "glyphcraftGlyphs.figure" = "Figure";
+        punctuation: "glyphcraftGlyphs.punctuation" = "Punctuation";
+        symbol: "glyphcraftGlyphs.symbol" = "Symbol";
+        accent: "glyphcraftGlyphs.accent" = "Mark";
+        other: "glyphcraftGlyphs.other" = "Other";
+        by_code: "glyphcraftGlyphs.byCode" = "As its name says";
+        script: "glyphcraftGlyphs.script" = "Script";
+        in_files: "glyphcraftGlyphs.inFiles" = "In the files";
+        note: "glyphcraftGlyphs.note" = "Add a note";
+        built_from: "glyphcraftGlyphs.builtFrom" = "Built from";
+        used_in: "glyphcraftGlyphs.usedIn" = "Used in";
+        in_grid: "glyphcraftGlyphs.inGrid" = "Show these in the grid";
+        used_title: "glyphcraftGlyphs.usedTitle" = "Built from {letter}";
+        like: "glyphcraftGlyphs.like" = "Show letters like it";
+        like_family: "glyphcraftGlyphs.likeFamily" = "With and without accents";
+        like_part: "glyphcraftGlyphs.likePart" = "With the same part";
+        like_shape: "glyphcraftGlyphs.likeShape" = "With a related shape";
+        like_alternates: "glyphcraftGlyphs.likeAlternates" = "Its alternates";
+        like_width: "glyphcraftGlyphs.likeWidth" = "With the same width";
+        like_title: "glyphcraftGlyphs.likeTitle" = "Like {letter}";
+        like_none: "glyphcraftGlyphs.likeNone" = "No other letter is like {letter} in this";
+        letters: "glyphcraftGlyphs.letters" = "{count} letters";
+        open_line: "glyphcraftGlyphs.openLine" = "Open them in one line";
+        make_set: "glyphcraftGlyphs.makeSet" = "Make a set of them…";
+        replace_names: "glyphcraftGlyphs.replaceNames" = "Change their names…";
+        take_in: "glyphcraftGlyphs.takeIn" = "Put into the files";
+        leave_out: "glyphcraftGlyphs.leaveOut" = "Leave out of the files";
+        add_it: "glyphcraftGlyphs.addIt" = "Add it to the font";
+        absent: "glyphcraftGlyphs.absent" = "Not in the font yet";
+        make: "glyphcraftGlyphs.make" = "Make it from these";
+        draw: "glyphcraftGlyphs.draw" = "Draw it";
+        add_empty: "glyphcraftGlyphs.addEmpty" = "Add {count} empty ones to draw";
+        // The menu of a right click.
+        menu: "glyphcraftGlyphs.menu" = "Letter menu";
+        open: "glyphcraftGlyphs.open" = "Open in Draw";
+        space: "glyphcraftGlyphs.space" = "Space it";
+        kern: "glyphcraftGlyphs.kern" = "Kern it";
+        mark: "glyphcraftGlyphs.mark" = "Mark";
+        rename: "glyphcraftGlyphs.rename" = "Rename…";
+        duplicate: "glyphcraftGlyphs.duplicate" = "Duplicate";
+        take_out: "glyphcraftGlyphs.takeOut" = "Take out of the font…";
+        // The keys.
+        key_jump: "glyphcraftGlyphs.keyJump" = "jump to a letter";
+        key_find: "glyphcraftGlyphs.keyFind" = "find";
+        key_move: "glyphcraftGlyphs.keyMove" = "move";
+        key_open: "glyphcraftGlyphs.keyOpen" = "open";
+        key_several: "glyphcraftGlyphs.keySeveral" = "choose several";
+        key_add: "glyphcraftGlyphs.keyAdd" = "add letters";
+        key_rename: "glyphcraftGlyphs.keyRename" = "rename";
     }
 }
 
@@ -31,73 +156,689 @@ pub const DEF: PlaceDef = PlaceDef {
     make: || Box::new(Glyphs::default()),
 };
 
-#[derive(Default)]
+/// The languages followed until the person says otherwise, in a font with Latin letters.
+const FOLLOWED: [&str; 4] = ["latin/en", "latin/es", "latin/fr", "latin/de"];
+/// How much one press of a key changes the size.
+const ZOOM: f32 = 1.2;
+/// How many passes the own sets are read again for after something may have changed them: the command that changes them
+/// runs after the pass that sent it.
+const OWN_DUE: u8 = 3;
+
+/// The state of one instance of Glyphs.
 pub struct Glyphs {
-    /// The grid was in front in the last pass: when it no longer is, the person opened a letter.
+    pub show: Showing,
+    pub size: f32,
+    pub caption: Caption,
+    pub lines: bool,
+    /// The languages the person follows; `None` before they chose any.
+    followed: Option<Vec<String>>,
+    grid: Grid,
+    known: Known,
+    /// The chosen letters, in the order they were chosen, and the same for asking.
+    picked: Vec<Arc<str>>,
+    on: HashSet<Arc<str>>,
+    /// The letter the right pane shows, which may be one the font lacks, and where it stood in the grid.
+    lead: Arc<str>,
+    lead_at: usize,
+    /// Where a range starts.
+    anchor: Arc<str>,
+    /// What was chosen before the drag over the letters that is going on.
+    band: Option<Vec<Arc<str>>>,
+    /// The window's letter as last seen: another one came from outside.
+    held: Arc<str>,
+    /// Font View's selection as last written or read.
+    told: Vec<String>,
+    /// Font View was the showing tab in the last pass: when it no longer is, a command opened a letter.
     showed: bool,
-    /// The selected letter last seen.
-    selected: Option<Arc<str>>,
-    /// The master the grid was last told to draw.
-    master: Option<String>,
+    doc: Option<u64>,
+    /// The set and the search of the last pass.
+    seen: Option<(Set, String)>,
+    /// How many more passes read the own sets again, and whether a dialog was open.
+    own_due: u8,
+    dialog: bool,
+    focus_find: bool,
+    /// The menu of a right click is open here.
+    menu: Option<Pos2>,
+    pane: pane::Pane,
+}
+
+impl Default for Glyphs {
+    fn default() -> Self {
+        Glyphs {
+            show: Showing::default(),
+            size: 80.0,
+            caption: Caption::Name,
+            lines: false,
+            followed: None,
+            grid: Grid::default(),
+            known: Known::default(),
+            picked: Vec::new(),
+            on: HashSet::new(),
+            lead: "".into(),
+            lead_at: 0,
+            anchor: "".into(),
+            band: None,
+            held: "".into(),
+            told: Vec::new(),
+            showed: false,
+            doc: None,
+            seen: None,
+            own_due: OWN_DUE,
+            dialog: false,
+            focus_find: false,
+            menu: None,
+            pane: pane::Pane::default(),
+        }
+    }
+}
+
+/// `text` with `{name}` filled in.
+fn fill(text: &str, name: &str, value: &str) -> String {
+    text.replace(&format!("{{{name}}}"), value)
+}
+
+impl Glyphs {
+    fn style(&self) -> Style {
+        Style { size: self.size, caption: self.caption, lines: self.lines }
+    }
+
+    fn follows(&self, cx: &PlaceCx<'_>) -> Vec<String> {
+        let latin = cx.view.doc.letter('n').is_some() || cx.view.doc.order.entries.is_empty();
+        match &self.followed {
+            Some(list) => list.clone(),
+            None if latin => FOLLOWED.iter().map(|l| (*l).to_string()).collect(),
+            None => Vec::new(),
+        }
+    }
+
+    /// Shows `set`; what was searched for goes.
+    fn show_set(&mut self, set: Set, ui: &Ui) {
+        self.show.set = set;
+        self.show.find.clear();
+        ui.ctx().request_repaint();
+    }
+
+    /// Makes `names` the chosen letters, `lead` the one the right pane shows.
+    fn choose(&mut self, names: Vec<Arc<str>>, lead: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        self.on = names.iter().cloned().collect();
+        self.picked = names;
+        self.lead = Arc::clone(lead);
+        self.lead_at = self.grid.place_of(lead).unwrap_or(self.lead_at);
+        cx.hold(lead);
+        self.held = Arc::clone(&cx.focus.glyph);
+        self.tell(cx);
+    }
+
+    fn choose_one(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        self.anchor = Arc::clone(name);
+        self.choose(vec![Arc::clone(name)], name, cx);
+    }
+
+    /// Writes the choice where the menus read what they act on.
+    fn tell(&mut self, cx: &mut PlaceCx<'_>) {
+        let font = Arc::clone(&cx.view.doc.font);
+        let real: Vec<String> = self.picked.iter().filter(|n| font.glyph(n).is_some()).map(|n| n.to_string()).collect();
+        let app = cx.old_window();
+        if app.view.font_view.selected != real {
+            app.view.font_view.anchor = real.last().cloned();
+            app.view.font_view.selected.clone_from(&real);
+            app.view_changed();
+        }
+        self.told = real;
+    }
+
+    /// The chosen letters the font has; the one that is shown when none is chosen.
+    fn real(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
+        let there = |n: &&Arc<str>| cx.view.doc.font.glyph(n).is_some();
+        let list: Vec<Arc<str>> = self.picked.iter().filter(there).cloned().collect();
+        if list.is_empty() && self.picked.is_empty() { std::iter::once(&self.lead).filter(there).cloned().collect() } else { list }
+    }
+
+    /// The chosen letters the font lacks.
+    fn absent(&mut self, cx: &mut PlaceCx<'_>) -> Vec<Rc<Wish>> {
+        let font = Arc::clone(&cx.view.doc.font);
+        let names: Vec<Arc<str>> = self.picked.iter().filter(|n| font.glyph(n).is_none()).take(data::MAX_WISHES).cloned().collect();
+        names.iter().filter_map(|n| self.wish(n, cx)).collect()
+    }
+
+    /// What is known of a letter the font lacks: from the grid, else from the glyph data.
+    fn wish(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) -> Option<Rc<Wish>> {
+        match self.grid.place_of(name).and_then(|i| self.grid.item(i)) {
+            Some(data::Item::Lacks(wish)) => Some(Rc::clone(wish)),
+            _ => self.known.wish_named(cx, name),
+        }
+    }
+
+    /// The letters shown now that can be made of parts the font has.
+    fn makeable(&self) -> Vec<Arc<str>> {
+        let lacks = matches!(self.show.set, Set::Missing | Set::Language(_) | Set::Own(_)) && self.show.find.trim().is_empty();
+        let made = |item: &data::Item| match item {
+            data::Item::Lacks(wish) if wish.made => Some(Arc::clone(&wish.name)),
+            _ => None,
+        };
+        if lacks { self.grid.items().filter_map(made).collect() } else { Vec::new() }
+    }
+
+    /// Adds letters. `tag` says what happens once they are there: `"made"` chooses them, `"draw"` opens the first.
+    fn add_names(&mut self, names: &[Arc<str>], tag: &'static str, cx: &mut PlaceCx<'_>) {
+        if !names.is_empty() {
+            cx.ask(tag, "glyph.addGlyphs", json!({ "text": names.join(" "), "onExisting": "keep" }));
+        }
+    }
+
+    /// Opens the chosen letters in Draw; one the font lacks is made first.
+    fn open_chosen(&mut self, cx: &mut PlaceCx<'_>) {
+        let names = self.real(cx);
+        let Some(first) = names.first().cloned() else {
+            let wishes = self.absent(cx);
+            let made: Vec<Arc<str>> = wishes.iter().filter(|w| w.made).map(|w| Arc::clone(&w.name)).collect();
+            if let (true, Some(wish)) = (made.is_empty(), wishes.first()) {
+                self.add_names(&[Arc::clone(&wish.name)], "draw", cx);
+            } else {
+                self.add_names(&made, "made", cx);
+            }
+            return;
+        };
+        if names.len() > 1 {
+            let list: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+            if let Err(error) = crate::shell::tabs::edit_glyphs(cx.old_window(), &list) {
+                cx.say(error);
+                return;
+            }
+        }
+        self.showed = false;
+        cx.go(super::draw::DEF.id, json!({ "glyph": &*first }));
+    }
+
+    fn set_mark(&mut self, mark: Option<usize>, cx: &mut PlaceCx<'_>) {
+        let names = self.real(cx);
+        if !names.is_empty() {
+            let label = mark.and_then(|m| super::shared::letters::MARK_LABELS.get(m)).map_or(Value::Null, |l| json!(l));
+            cx.run("glyph.setColorLabel", json!({ "glyphs": strings(&names), "color": label }));
+        }
+    }
+
+    fn set_export(&mut self, export: bool, cx: &mut PlaceCx<'_>) {
+        let names = self.real(cx);
+        if !names.is_empty() {
+            cx.run("glyph.setExport", json!({ "glyphs": strings(&names), "export": export }));
+        }
+    }
+
+    fn make_set(&mut self, cx: &mut PlaceCx<'_>) {
+        let names = strings(&self.real(cx)).join(" ");
+        cx.run("dialog.open", json!({ "command": "fontView.addListFilter", "params": { "glyphs": names } }));
+    }
+
+    /// Font View stands behind Glyphs, so the menus act on what is chosen here, at the held weight. `false` when a
+    /// command opened a letter: that is Draw's.
+    fn stand_in(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        if !cx.active {
+            return true;
+        }
+        let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string);
+        let app = cx.old_window();
+        if !app.view.tabs.font_view_shows() {
+            let opened = app.view.glyph.clone().filter(|_| self.showed);
+            self.showed = false;
+            if let Some(glyph) = opened {
+                cx.go(super::draw::DEF.id, json!({ "glyph": glyph }));
+                return false;
+            }
+            crate::shell::tabs::show(app, None);
+        }
+        self.showed = true;
+        if let Some(id) = master
+            && app.view.layers.master.as_deref() != Some(id.as_str())
+        {
+            if let Err(error) = crate::shell::masters::select_master(app, &json!({ "master": id })) {
+                log::warn!("{error}");
+            }
+            app.view_changed();
+        }
+        true
+    }
+
+    /// Another font shows: nothing of the last one stays chosen.
+    fn begin(&mut self, cx: &mut PlaceCx<'_>) {
+        let id = cx.view.doc.id;
+        if self.doc.replace(id) == Some(id) {
+            return;
+        }
+        self.told.clone_from(&cx.old_window().view.font_view.selected);
+        self.showed = false;
+        self.held = "".into();
+        self.lead = "".into();
+        self.picked.clear();
+        self.on.clear();
+        self.show.find.clear();
+        if !matches!(self.show.set, Set::All | Set::Kind(_) | Set::Missing) {
+            self.show.set = Set::All;
+        }
+        self.seen = None;
+        self.own_due = OWN_DUE;
+    }
+
+    fn lay(&mut self, width: f32, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) {
+        let style = self.style();
+        let (known, show) = (&mut self.known, &self.show);
+        let epoch = known.epoch;
+        self.grid.lay_out(cx, width, &style, show, epoch, |cx, master| known.sections(cx, show, master, words, kinds));
+    }
+
+    /// Brings `name` into view, among all letters when the set does not show it.
+    fn reveal(&mut self, name: &Arc<str>, width: f32, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) {
+        if self.grid.place_of(name).is_none() {
+            self.show.set = Set::All;
+            self.show.find.clear();
+            self.lay(width, cx, words, kinds);
+        }
+        self.grid.reveal = Some(Arc::clone(name));
+    }
+
+    /// Takes over what was chosen elsewhere: the letter of the window, or the selection a command made.
+    fn follow(&mut self, width: f32, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) {
+        let focus = Arc::clone(&cx.focus.glyph);
+        if !self.held.is_empty() && cx.view.doc.font.glyph(&self.held).is_none() {
+            // The letter was taken out: the one that stands in its place now is chosen.
+            let at = self.lead_at.min(self.grid.len().saturating_sub(1));
+            match self.grid.item(at).map(|i| Arc::clone(i.name())) {
+                Some(next) => self.choose_one(&next, cx),
+                None => self.held = focus,
+            }
+        } else if focus != self.held {
+            self.choose_one(&focus, cx);
+            self.reveal(&focus, width, cx, words, kinds);
+            self.lead_at = self.grid.place_of(&focus).unwrap_or(0);
+        }
+        let selected = cx.old_window().view.font_view.selected.clone();
+        if selected == self.told {
+            return;
+        }
+        let names: Vec<Arc<str>> = selected.iter().map(|n| Arc::from(n.as_str())).collect();
+        self.told = selected;
+        if let Some(first) = names.first()
+            && !names.iter().any(|n| self.grid.place_of(n).is_some())
+        {
+            self.reveal(first, width, cx, words, kinds);
+        }
+        let there: Vec<Arc<str>> = names.into_iter().filter(|n| self.grid.place_of(n).is_some()).collect();
+        let Some(first) = there.first().cloned() else {
+            self.picked.clear();
+            self.on.clear();
+            return;
+        };
+        let lead = if there.contains(&self.lead) {
+            Arc::clone(&self.lead)
+        } else {
+            self.grid.reveal = Some(Arc::clone(&first));
+            first
+        };
+        self.anchor = Arc::clone(&lead);
+        self.choose(there, &lead, cx);
+    }
+
+    /// A set or a search that does not show the letter one holds chooses its first.
+    fn enter_set(&mut self, cx: &mut PlaceCx<'_>) {
+        let now = (self.show.set.clone(), self.show.find.trim().to_string());
+        if self.seen.as_ref() == Some(&now) {
+            return;
+        }
+        let first = self.seen.replace(now).is_none();
+        if first || self.grid.place_of(&self.lead).is_some() {
+            self.grid.reveal.get_or_insert_with(|| Arc::clone(&self.lead));
+        } else if let Some(name) = self.grid.item(0).map(|i| Arc::clone(i.name())) {
+            self.choose_one(&name, cx);
+            self.grid.reveal = Some(name);
+        }
+    }
+
+    fn act(&mut self, hits: Vec<Hit>, cx: &mut PlaceCx<'_>) {
+        if !hits.iter().any(|h| matches!(h, Hit::Band(..))) {
+            self.band = None;
+        }
+        for hit in hits {
+            match hit {
+                Hit::Press(i, how) => self.press(i, how, cx),
+                Hit::Open(i) => {
+                    if let Some(name) = self.grid.item(i).map(|t| Arc::clone(t.name())) {
+                        self.choose_one(&name, cx);
+                        self.open_chosen(cx);
+                    }
+                }
+                Hit::Menu(i, at) => {
+                    if let Some(name) = self.grid.item(i).map(|t| Arc::clone(t.name()))
+                        && !self.on.contains(&name)
+                    {
+                        self.choose_one(&name, cx);
+                    }
+                    self.menu = Some(at);
+                }
+                Hit::Band(cells, adds) => {
+                    let picked = &self.picked;
+                    let mut names = self.band.get_or_insert_with(|| if adds { picked.clone() } else { Vec::new() }).clone();
+                    let mut seen: HashSet<Arc<str>> = names.iter().cloned().collect();
+                    let touched = cells.iter().filter_map(|i| self.grid.item(*i)).map(|t| Arc::clone(t.name()));
+                    names.extend(touched.filter(|n| seen.insert(Arc::clone(n))));
+                    if names.is_empty() {
+                        names.push(Arc::clone(&self.lead));
+                    }
+                    if names != self.picked
+                        && let Some(last) = names.last().cloned()
+                    {
+                        self.anchor = names.first().cloned().unwrap_or_else(|| Arc::clone(&last));
+                        self.choose(names, &last, cx);
+                    }
+                }
+            }
+        }
+    }
+
+    fn press(&mut self, i: usize, how: How, cx: &mut PlaceCx<'_>) {
+        let Some(name) = self.grid.item(i).map(|t| Arc::clone(t.name())) else { return };
+        match how {
+            How::Alone => self.choose_one(&name, cx),
+            How::Toggle => {
+                self.anchor = Arc::clone(&name);
+                let mut names = self.picked.clone();
+                if self.on.contains(&name) && names.len() > 1 {
+                    names.retain(|n| *n != name);
+                } else if !self.on.contains(&name) {
+                    names.push(name);
+                }
+                if let Some(last) = names.last().cloned() {
+                    self.choose(names, &last, cx);
+                }
+            }
+            How::Range => {
+                let from = self.grid.place_of(&self.anchor).unwrap_or(i);
+                let mut seen = HashSet::new();
+                let names = self.grid.between(from, i).map(|t| Arc::clone(t.name())).filter(|n| seen.insert(Arc::clone(n))).collect();
+                self.choose(names, &name, cx);
+            }
+        }
+    }
+
+    /// Goes to the letter for `c`, or shows it pale so it can be added.
+    fn jump(&mut self, c: char, cx: &mut PlaceCx<'_>) {
+        match cx.view.doc.letter(c).cloned() {
+            Some(name) => self.go_to(&name, cx),
+            None => self.show.find = c.to_string(),
+        }
+    }
+
+    /// Chooses `name` and brings it into view, among all letters when the set does not show it.
+    fn go_to(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        if self.grid.place_of(name).is_none() {
+            self.show.set = Set::All;
+            self.show.find.clear();
+        }
+        self.choose_one(name, cx);
+        self.grid.reveal = Some(Arc::clone(name));
+    }
+
+    fn zoom(&mut self, by: f32) {
+        self.size = (self.size * by).clamp(*SIZES.start(), *SIZES.end());
+        self.grid.reveal = Some(Arc::clone(&self.lead));
+    }
+}
+
+fn strings(names: &[Arc<str>]) -> Vec<String> {
+    names.iter().map(|n| n.to_string()).collect()
+}
+
+/// The letter a key types: what the system says was typed, else the key's own name.
+fn typed_letter(ui: &Ui, press: Press) -> Option<char> {
+    let text = ui.input(|i| {
+        i.events.iter().rev().find_map(|e| match e {
+            egui::Event::Text(t) => Some(t.clone()),
+            _ => None,
+        })
+    });
+    let name = press.key.symbol_or_name();
+    let text = text.unwrap_or_else(|| if press.mods.shift { name.to_string() } else { name.to_lowercase() });
+    let mut chars = text.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if c.is_alphabetic() => Some(c),
+        _ => None,
+    }
 }
 
 impl Place for Glyphs {
-    fn parts(&self, _: &PlaceCx<'_>) -> Parts {
-        Parts { options: false, left: true, right: false, weights: false }
-    }
-
-    fn left(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        let inside = ui.max_rect().shrink2(egui::vec2(gap::S, gap::S));
-        kit::part(ui, inside, "sidebar", egui::Layout::top_down(egui::Align::Min), |ui| {
-            cx.old_panel(ui, PanelId::Sidebar);
+    fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<GlyphsWords>();
+        ui.spacing_mut().item_spacing.x = super::tokens::gap::S;
+        let ways = [(false, words.grid.as_str(), words.grid_tip.as_str()), (true, words.lines.as_str(), words.lines_tip.as_str())];
+        if let Some(lines) = kit::segments(ui, self.lines, &ways) {
+            self.lines = lines;
+            self.grid.reveal = Some(Arc::clone(&self.lead));
+        }
+        let word = |w: &str| w.to_string();
+        let sorts = [Choice::new(Sort::Alphabet, word(words.alphabet.as_str())), Choice::new(Sort::Width, word(words.by_width.as_str()))];
+        if let Some(sort) = kit::pick(ui, words.order.as_str(), &self.show.sort, &sorts, 108.0) {
+            self.show.sort = sort;
+            self.grid.reveal = Some(Arc::clone(&self.lead));
+        }
+        let accents = [Choice::new(false, word(words.apart.as_str())), Choice::new(true, word(words.beside.as_str()))];
+        if let Some(beside) = kit::pick(ui, words.accents.as_str(), &self.show.beside, &accents, 192.0) {
+            self.show.beside = beside;
+            self.grid.reveal = Some(Arc::clone(&self.lead));
+        }
+        let captions = [
+            Choice::new(Caption::Name, word(words.names.as_str())),
+            Choice::new(Caption::Sides, word(words.sides.as_str())),
+            Choice::new(Caption::Width, word(words.widths.as_str())),
+            Choice::new(Caption::Code, word(words.codes.as_str())),
+            Choice::new(Caption::None, word(words.only_letters.as_str())),
+        ];
+        if let Some(caption) = kit::pick(ui, words.under.as_str(), &self.caption, &captions, 124.0) {
+            self.caption = caption;
+        }
+        let made = self.makeable();
+        if !made.is_empty() && kit::button(ui, &fill(words.make_all.as_str(), "count", &made.len().to_string()), false, true).clicked() {
+            self.add_names(&made, "made", cx);
+        }
+        if self.show.find.trim().is_empty() {
+            match self.show.set.clone() {
+                Set::Own(path) => {
+                    let filter = path_value(&path);
+                    if kit::button(ui, words.change_set.as_str(), false, true).clicked() {
+                        cx.run("dialog.open", json!({ "dialog": "dialog.listFilterEditor", "params": { "filter": filter } }));
+                    }
+                    if kit::button(ui, words.remove_set.as_str(), false, true).clicked() {
+                        cx.ask("own", "fontView.removeFilter", json!({ "filter": filter }));
+                    }
+                }
+                Set::Language(key) => {
+                    if kit::button(ui, words.unfollow.as_str(), false, true).clicked() {
+                        let mut list = self.follows(cx);
+                        list.retain(|l| *l != key);
+                        self.followed = Some(list);
+                    }
+                }
+                _ => {}
+            }
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let track = if ui.available_width() < 320.0 { 72.0 } else { 120.0 };
+            if kit::size_slider(ui, words.size.as_str(), &mut self.size, SIZES, track) {
+                self.grid.reveal = Some(Arc::clone(&self.lead));
+            }
+            ui.add_space(super::tokens::gap::S);
+            if kit::button(ui, words.add.as_str(), false, true).clicked() {
+                cx.fire(CommandRef::new("glyph.addGlyphs"));
+            }
         });
     }
 
-    fn middle(&mut self, ui: &mut Ui, _: &Response, cx: &mut PlaceCx<'_>) {
-        let active = cx.active;
-        let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string);
-        let app = cx.old_window();
-        // The cells draw the held weight, or the drawing nearest to it.
-        if master.is_some() && self.master != master {
-            if let Some(id) = &master {
-                app.sent.push(Msg::Shell(CommandRef::with_params("view.selectMaster", json!({ "master": id }))));
-            }
-            self.master = master;
-        }
-        let shows = app.view.tabs.font_view_shows();
-        if !shows && std::mem::take(&mut self.showed) {
-            // The grid opened a letter: that is Draw's.
-            let name = app.view.glyph.clone();
-            if let Some(name) = name {
-                cx.go(super::draw::DEF.id, json!({ "glyph": name }));
-                return;
-            }
-        } else if !shows && active {
-            app.sent.push(Msg::Shell(CommandRef::new("fontView.show")));
-        }
-        self.showed = shows;
-        let lead: Option<Arc<str>> = app.view.font_view.selected.last().map(|n| n.as_str().into());
-        let GlyphCraftApp { models, sent, .. } = app;
-        font_view::show(ui, font_view::Props { model: &models.font_view, images: &models.cell_images, sent });
-        if lead.is_some() && lead != self.selected {
-            self.selected.clone_from(&lead);
-            if let Some(name) = lead {
-                cx.hold(&name);
-            }
-        }
+    fn left(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        self.sets(ui, cx);
     }
 
-    fn key(&mut self, _: &Ui, press: Press, _: &mut PlaceCx<'_>) -> bool {
-        // The grid has its own arrows and Return.
-        !matches!(press.key, Key::D | Key::S | Key::K | Key::Backslash) && !press.mods.command
+    fn middle(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<GlyphsWords>();
+        let kinds = Env::of(ui).words::<LetterWords>();
+        self.begin(cx);
+        if !self.stand_in(cx) {
+            return;
+        }
+        let followed = self.follows(cx);
+        self.known.refresh(cx, &followed);
+        let dialog = ui.ctx().memory(|m| m.top_modal_layer().is_some());
+        if std::mem::replace(&mut self.dialog, dialog) && !dialog {
+            self.own_due = OWN_DUE;
+        }
+        if self.own_due > 0 {
+            self.own_due -= 1;
+            self.known.read_own(cx);
+            ui.ctx().request_repaint();
+        }
+        if !self.known.has(&self.show.set) {
+            self.show.set = Set::All;
+        }
+        let width = ui.available_width();
+        self.lay(width, cx, &words, &kinds);
+        self.follow(width, cx, &words, &kinds);
+        self.enter_set(cx);
+        let style = self.style();
+        let hits = self.grid.show(ui, canvas, cx, &style, &self.on, &words);
+        self.act(hits, cx);
+        if canvas.clicked() {
+            let lead = Arc::clone(&self.lead);
+            self.choose_one(&lead, cx);
+        }
+        self.letter_menu(ui, canvas, cx, &words);
     }
 
-    fn open(&mut self, _: &serde_json::Value, _: &mut PlaceCx<'_>) {
+    fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        self.about(ui, cx);
+    }
+
+    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
+        let words = Env::of(ui).words::<GlyphsWords>();
+        vec![
+            Hint::new("A–z", words.key_jump.as_str()),
+            Hint::new("/", words.key_find.as_str()),
+            Hint::new("← ↑ → ↓", words.key_move.as_str()),
+            Hint::new("Enter", words.key_open.as_str()),
+            Hint::new("Shift", words.key_several.as_str()),
+            Hint::new("+", words.key_add.as_str()),
+            Hint::new("F2", words.key_rename.as_str()),
+        ]
+    }
+
+    fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        if press.mods.command || press.mods.ctrl || press.mods.alt {
+            return false;
+        }
+        match press.key {
+            Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown | Key::PageUp | Key::PageDown | Key::Home | Key::End => {
+                let to = match self.grid.place_of(&self.lead) {
+                    Some(from) => self.grid.step(from, press.key),
+                    None => Some(0),
+                };
+                if let Some(to) = to {
+                    self.press(to, if press.mods.shift { How::Range } else { How::Alone }, cx);
+                    self.grid.reveal = Some(Arc::clone(&self.lead));
+                }
+            }
+            Key::Enter if !press.repeat => self.open_chosen(cx),
+            Key::Delete | Key::Backspace if !press.repeat => {
+                if !self.real(cx).is_empty() {
+                    cx.fire(CommandRef::new("glyph.removeGlyph"));
+                }
+            }
+            Key::F2 => {
+                let names = self.real(cx);
+                self.pane.rename(&names);
+            }
+            Key::Plus | Key::Insert => cx.fire(CommandRef::new("glyph.addGlyphs")),
+            Key::Slash => self.focus_find = true,
+            Key::Comma => self.zoom(1.0 / ZOOM),
+            Key::Period => self.zoom(ZOOM),
+            Key::Escape if !self.show.find.is_empty() => self.show.find.clear(),
+            Key::Escape if self.show.set != Set::All => self.show.set = Set::All,
+            Key::Escape if self.picked.len() > 1 => {
+                let lead = Arc::clone(&self.lead);
+                self.choose_one(&lead, cx);
+            }
+            _ => match typed_letter(ui, press) {
+                Some(c) => self.jump(c, cx),
+                None => return false,
+            },
+        }
+        ui.ctx().request_repaint();
+        true
+    }
+
+    fn open(&mut self, at: &Value, _: &mut PlaceCx<'_>) {
         self.showed = false;
-        self.master = None;
+        if !self.lead.is_empty() {
+            self.grid.reveal = Some(Arc::clone(&self.lead));
+        }
+        // Other places send lists: `{"show": {"title": "…", "names": […]}}`.
+        if let Some(show) = at.get("show") {
+            let names = show.get("names").and_then(Value::as_array).into_iter().flatten();
+            let names: Vec<Arc<str>> = names.filter_map(Value::as_str).map(Arc::from).collect();
+            let title = show.get("title").and_then(Value::as_str).unwrap_or_default().to_string();
+            self.show.set = Set::Shown(Rc::new(data::Shown { title, names }));
+            self.show.find.clear();
+        }
     }
 
-    fn uses_old_models(&self) -> bool {
+    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+        self.own_due = OWN_DUE;
+        let Ok(reply) = out else { return };
+        match tag {
+            "renamed" => {
+                if let Some(name) = reply.get("glyph").and_then(Value::as_str) {
+                    self.choose_one(&name.into(), cx);
+                    self.grid.reveal = Some(Arc::clone(&self.lead));
+                }
+            }
+            "draw" => {
+                let added = reply.get("added").and_then(Value::as_array).and_then(|l| l.first()).and_then(Value::as_str);
+                if let Some(name) = added {
+                    self.showed = false;
+                    cx.go(super::draw::DEF.id, json!({ "glyph": name }));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn save(&self) -> Value {
+        let caption = match self.caption {
+            Caption::Name => "name",
+            Caption::Sides => "sides",
+            Caption::Width => "width",
+            Caption::Code => "code",
+            Caption::None => "none",
+        };
+        let width = self.show.sort == Sort::Width;
+        json!({ "size": self.size, "caption": caption, "byWidth": width, "beside": self.show.beside, "lines": self.lines, "followed": self.followed })
+    }
+
+    fn restore(&mut self, state: &Value) {
+        if let Some(size) = state.get("size").and_then(Value::as_f64).filter(|s| s.is_finite()) {
+            self.size = (size as f32).clamp(*SIZES.start(), *SIZES.end());
+        }
+        self.caption = match state.get("caption").and_then(Value::as_str) {
+            Some("sides") => Caption::Sides,
+            Some("width") => Caption::Width,
+            Some("code") => Caption::Code,
+            Some("none") => Caption::None,
+            _ => Caption::Name,
+        };
+        let on = |key: &str| state.get(key).and_then(Value::as_bool).unwrap_or(false);
+        self.show.sort = if on("byWidth") { Sort::Width } else { Sort::Alphabet };
+        self.show.beside = on("beside");
+        self.lines = on("lines");
+        let followed = state.get("followed").and_then(Value::as_array);
+        self.followed = followed.map(|l| l.iter().filter_map(Value::as_str).take(MAX_FOLLOWED).map(str::to_string).collect());
+    }
+
+    fn points_itself(&self) -> bool {
         true
     }
 }
