@@ -111,7 +111,7 @@ craft::ui::words! {
         more: template "glyphcraftReleaseFiles.more" = "+{n}";
         left_out: template "glyphcraftReleaseFiles.leftOut" = "Not exported: {styles}";
         /// Why a file is not written, in place of its size and at its style: with the glyphs of each master.
-        cant: template "glyphcraftReleaseFiles.cant" = "Can't be calculated: {what}";
+        cant: template "glyphcraftReleaseFiles.cant" = "Unavailable: {what}";
         unmatched: template "glyphcraftReleaseFiles.unmatched" = "{glyphs} don't match in {masters}";
         /// For one glyph.
         unmatched_one: template "glyphcraftReleaseFiles.unmatchedOne" = "{glyphs} doesn't match in {masters}";

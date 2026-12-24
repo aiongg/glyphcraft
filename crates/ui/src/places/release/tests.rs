@@ -344,7 +344,7 @@ fn a_file_that_is_not_written_stays_with_the_reason() {
     wait(&mut t, "Harbor-Medium.ttf");
     assert!(there(&mut t, "Harbor-Medium.woff2") && there(&mut t, "HarborVF.ttf"));
     // Of two masters nobody can say which one is at fault.
-    let why = "Can't be calculated: o doesn't match";
+    let why = "Unavailable: o doesn't match";
     assert_eq!(t.frames.texts().iter().filter(|run| run.text.starts_with(why)).count(), 3, "one for each file");
     let button = element(&mut t, "Export Files");
     let all = t.ok("ui.elements", json!({"prefix": "Export Files"}));
