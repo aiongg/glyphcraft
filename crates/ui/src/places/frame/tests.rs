@@ -1,0 +1,172 @@
+//! The window around the places.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+
+use crate::places::testing::{element, go, key, masters, said, started, steps, window};
+use crate::places::{Place, PlaceCx};
+use crate::testing::TestApp;
+
+#[test]
+fn every_place_has_its_own_id_and_key() {
+    for (i, a) in crate::places::PLACES.iter().enumerate() {
+        for b in crate::places::PLACES.iter().skip(i + 1) {
+            assert_ne!(a.id, b.id);
+            assert!(a.key.is_none() || a.key != b.key, "{} and {}", a.id, b.id);
+        }
+        assert!(crate::places::def(a.id).is_some());
+    }
+}
+
+#[test]
+fn an_open_change_shows_in_both_places_and_is_one_step() {
+    let mut t = window();
+    go(&mut t, json!({"place": "space", "second": true}));
+    let before = steps(&t);
+    assert_eq!(t.app.places.as_ref().unwrap().second.as_ref().unwrap().focus.glyph.as_ref(), "n");
+    key(&mut t, "ArrowLeft", json!({}));
+    let shown = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        let doc = std::rc::Rc::clone(places.doc.as_ref().unwrap());
+        crate::places::shared::store::View { doc, weight: 0, store: std::rc::Rc::clone(&places.store) }.get("n").left()
+    };
+    assert_eq!(shown(&t), 51.0, "the open change is what every place draws");
+    key(&mut t, "Tab", json!({}));
+    assert_eq!((shown(&t), steps(&t)), (51.0, before + 1));
+}
+
+#[test]
+fn a_font_with_one_drawing_has_no_place_for_weights() {
+    let ids = |t: &TestApp| t.app.places.as_ref().unwrap().shown().map(|d| d.id).collect::<Vec<_>>();
+    assert!(ids(&window()).contains(&"weights"));
+    let mut t = TestApp::new();
+    t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
+    t.frames(2);
+    assert!(!ids(&t).contains(&"weights"));
+}
+
+#[test]
+fn an_arrangement_is_kept_under_a_name_and_comes_back() {
+    let mut t = window();
+    go(&mut t, json!({"place": "draw", "second": true}));
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"saveAs": "Two"}}));
+    let two = t.ok("ui.inspect", json!({}))["places"]["window"].clone();
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": {}}}));
+    t.frames(2);
+    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["second"], Value::Null);
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"name": "Two"}}));
+    t.frames(2);
+    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["window"], two);
+}
+
+#[test]
+fn a_menu_command_acts_on_the_letter_and_the_weight_one_holds() {
+    let mut t = started();
+    go(&mut t, json!({"place": "space", "glyph": "o", "weight": 2}));
+    t.ok("ui.menu.invoke", json!({"command": "glyph.updateMetrics"}));
+    let view = &t.app.view;
+    let bold = masters(&t.app.session)[1].clone();
+    assert_eq!((view.glyph.as_deref(), view.layers.master.as_ref()), (Some("o"), Some(&bold)));
+    go(&mut t, json!({"place": "space", "glyph": "h", "weight": 0}));
+    t.ok("ui.menu.invoke", json!({"command": "glyph.updateMetrics"}));
+    assert_eq!(t.app.view.glyph.as_deref(), Some("h"));
+}
+
+#[test]
+fn a_refused_command_says_why_until_it_is_pressed() {
+    let mut t = started();
+    t.app.sent.push(crate::app::Msg::run("glyph.removeGlyph", json!({"glyphs": ["nowhere"]})));
+    t.frames(3);
+    let words = said(&mut t);
+    assert!(words.as_str().is_some_and(|w| w.contains("nowhere")), "{words}");
+    t.frames(400);
+    let id = element(&mut t, words.as_str().unwrap());
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(2);
+    assert_eq!(said(&mut t), Value::Null);
+}
+
+#[test]
+fn the_held_weight_stays_held_when_the_row_changes() {
+    let mut t = started();
+    go(&mut t, json!({"place": "space", "glyph": "n", "weight": 2}));
+    t.app
+        .session
+        .edit("a lighter style", |font| {
+            Arc::make_mut(&mut font.instances).push(glyphcraft_model::Instance { name: "Book".into(), location: vec![300.0], ..Default::default() });
+            Ok(())
+        })
+        .unwrap();
+    t.frames(2);
+    let held = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        places.doc.as_ref().unwrap().weights[places.first.focus.weight].name.clone()
+    };
+    assert_eq!((held(&t).as_str(), t.app.places.as_ref().unwrap().first.focus.weight), ("Bold", 3));
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    t.frames(2);
+    assert_eq!((held(&t).as_str(), t.app.places.as_ref().unwrap().first.focus.weight), ("Bold", 2));
+}
+
+#[test]
+fn draw_goes_to_a_drawing_from_a_weight_between_two() {
+    let mut t = started();
+    go(&mut t, json!({"place": "draw", "glyph": "o", "weight": 1}));
+    let places = t.app.places.as_ref().unwrap();
+    let held = places.doc.as_ref().unwrap().weights[places.first.focus.weight].drawn.clone();
+    assert!(held.is_some());
+    assert_eq!((t.app.view.glyph.as_deref(), &t.app.view.layers.master), (Some("o"), &held));
+}
+
+#[test]
+fn a_place_asks_the_engine_and_gets_its_answer() {
+    /// Keeps what it is told.
+    struct Asking(Rc<RefCell<Vec<(&'static str, bool)>>>);
+    impl Place for Asking {
+        fn middle(&mut self, _: &mut egui::Ui, _: &egui::Response, _: &mut PlaceCx<'_>) {}
+        fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut PlaceCx<'_>) {
+            self.0.borrow_mut().push((tag, out.is_ok()));
+        }
+    }
+    let mut t = started();
+    let heard = Rc::default();
+    let mut places = t.app.places.take().unwrap();
+    places.first.made.insert("space", Box::new(Asking(Rc::clone(&heard))));
+    places.with(&mut t.app, false, |_, cx| {
+        assert_eq!(cx.query("spacing.getMetrics", &json!({"glyph": "n"})).unwrap()["left"], 50.0);
+        assert!(cx.query("edit.undo", &json!({})).is_err(), "a query changes nothing");
+        cx.ask("made", "glyph.newGlyph", json!({"name": "fresh"}));
+        cx.ask("refused", "glyph.removeGlyph", json!({"glyphs": ["nowhere"]}));
+    });
+    t.app.places = Some(places);
+    t.frames(3);
+    assert_eq!(*heard.borrow(), [("made", true), ("refused", false)]);
+}
+
+/// On a Mac the close, minimise and zoom buttons stand over the start of the bar.
+#[test]
+fn the_font_menu_leaves_room_for_the_window_buttons_of_a_mac() {
+    use craft::host::target::{Os, ShellInfo};
+    use craft::ui::runtime::InstallSpec;
+    use craft::ui::testing::Frames;
+    use craft::ui::testing::windows::NoWindows;
+    use craft::window::policy::{Decision, Desktop, DesktopKind, Frame, MacInset};
+
+    let desktop = Desktop { kind: DesktopKind::Other, ssd: None, gtk_theme: None, icon_theme: None };
+    let decision = Decision { frame: Frame::Inset(MacInset::default()), overridden: None, desktop };
+    let ctx = egui::Context::default();
+    assert!(craft::ui::install(&ctx, InstallSpec::new(ShellInfo::default().os(Os::Mac), Arc::new(NoWindows)).frame(decision)).is_ok());
+    let mut app = crate::app::GlyphCraftApp::open(&ctx);
+    app.session = crate::places::testing::font();
+    crate::places::commands::switch(&mut app, true);
+    let mut t = TestApp::over(Frames::over(ctx), app);
+    t.frames(3);
+    let id = element(&mut t, "Font menu");
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let menu = all["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(id)).unwrap();
+    assert!(menu["rect"][0].as_f64().unwrap() >= f64::from(MacInset::default().leading), "{menu}");
+}

@@ -32,6 +32,16 @@ impl Weight {
         self.blend.iter().filter(|(_, part)| part.abs() > 1e-4).map(|(id, _)| id.as_str())
     }
 
+    /// Where this weight stands in another state of the row: by its drawing, else its place on the axes, else its name.
+    pub fn again(&self, row: &[Weight]) -> Option<usize> {
+        let drawn = || self.drawn.as_ref().and_then(|id| row.iter().position(|w| w.drawn.as_ref() == Some(id)));
+        let there = |w: &Weight| {
+            let pairs = || w.location.iter().zip(&self.location);
+            !w.location.is_empty() && w.location.len() == self.location.len() && pairs().all(|(a, b)| (a - b).abs() < APART)
+        };
+        drawn().or_else(|| row.iter().position(there)).or_else(|| row.iter().position(|w| w.name == self.name))
+    }
+
     /// The master drawn here, or the one with the largest part in this weight.
     pub fn nearest(&self) -> Option<&str> {
         let most = self.blend.iter().max_by(|a, b| a.1.total_cmp(&b.1));

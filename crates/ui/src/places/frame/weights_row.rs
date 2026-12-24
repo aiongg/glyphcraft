@@ -94,7 +94,6 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
         picked
     });
     if let Some(Some(weight)) = picked {
-        places.settle(app);
-        places.with(app, second, |_, cx| cx.focus.weight = weight);
+        places.with(app, second, |_, cx| cx.hold_weight(weight));
     }
 }
