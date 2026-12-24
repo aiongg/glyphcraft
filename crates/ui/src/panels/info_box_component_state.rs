@@ -125,6 +125,13 @@ impl Switch<'_> {
     }
 }
 
+/// What the one component of `b` is drawn from: a layer of its glyph, or a place on the axes.
+pub fn source(ui: &mut Ui, b: &ComponentBox, sent: &mut Vec<Msg>) {
+    if let Some(source) = &b.state.source {
+        source_part(ui, &Env::of(ui).words::<ComponentStateWords>(), b, source, sent);
+    }
+}
+
 fn source_part(ui: &mut Ui, words: &ComponentStateWords, b: &ComponentBox, s: &ComponentSource, sent: &mut Vec<Msg>) {
     let set = |sent: &mut Vec<Msg>, key: &str, value: Value| {
         let mut m = Map::new();

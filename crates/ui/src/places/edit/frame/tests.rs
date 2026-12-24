@@ -46,9 +46,9 @@ const DONE_BY: &[(PanelId, &str)] = &[
     (PanelId::KerningPairsPreview, "Pairs: every pair with its value"),
     (PanelId::KerningGroupsEditor, "Pairs: the page of the groups"),
     (PanelId::GlyphMetrics, "Properties with the tool Space"),
-    (PanelId::Stroke, "Properties: its section"),
+    (PanelId::Stroke, "Properties: Line or outline"),
     (PanelId::Attributes, "Properties: Fill and Stroke, and its section"),
-    (PanelId::SmartComponent, "Properties: its section"),
+    (PanelId::SmartComponent, "Properties: the section of a part"),
     (PanelId::AnchorContext, "Properties: its section"),
     (PanelId::Selections, "Properties: its section"),
     (PanelId::ShapeOrder, "Layers: the shapes of the letter"),
@@ -85,14 +85,11 @@ fn properties_has_the_sections_of_what_is_selected() {
         t.frames(4);
     };
     let light = t.app.session.font().unwrap().masters[0].id.clone();
-    assert!(!section(&mut t, "Join and ends") && !section(&mut t, "Anchor Context") && !section(&mut t, "Attributes"));
+    assert!(!section(&mut t, "Thickness") && !section(&mut t, "Anchor Context") && !section(&mut t, "Attributes"));
     run(&mut t, "path.setStroke", json!({"glyph": "n", "layer": light, "shapes": [0], "width": 40}));
     chord(&mut t, "a");
     t.frames(3);
-    assert!(section(&mut t, "Join and ends"));
-    assert!(!section(&mut t, "Stroke Height"), "it begins folded");
-    press(&mut t, "Join and ends");
-    assert!(section(&mut t, "Stroke Height"));
+    assert!(section(&mut t, "Thickness") && section(&mut t, "Join"));
 
     assert!(!t.app.view.panel_shows(PanelId::Selections));
     press(&mut t, "Selections");
@@ -102,7 +99,7 @@ fn properties_has_the_sections_of_what_is_selected() {
     run(&mut t, "anchor.add", json!({"glyph": "n", "layer": light, "name": "*top", "x": 100, "y": 500}));
     t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Anchor("*top".into())]);
     t.frames(4);
-    assert!(section(&mut t, "Anchor Context") && !section(&mut t, "Stroke Height"));
+    assert!(section(&mut t, "Anchor Context") && !section(&mut t, "Thickness"));
 
     run(&mut t, "layers.addBackupLayer", json!({"glyphs": ["n"], "master": light}));
     let copy = t.app.session.font().unwrap().glyph("n").unwrap().layers.iter().find(|l| !l.is_master_layer()).unwrap().id.clone();

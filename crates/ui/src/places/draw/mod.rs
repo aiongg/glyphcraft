@@ -20,7 +20,7 @@ mod bar;
 mod behind;
 mod look;
 mod numbers;
-mod pane;
+pub mod pane;
 mod rules;
 mod sight;
 pub(crate) mod stems;
@@ -41,6 +41,7 @@ use serde_json::{Value, json};
 use self::behind::Behind;
 use self::numbers::{Edited, Typing};
 use self::word::{Around, Word};
+use super::edit::held::Held;
 use super::edit::layers::{self, Layers};
 use super::kit::{self, Hint};
 use super::shared::letters::Letters;
@@ -210,6 +211,8 @@ pub struct Draw {
     behind: Behind,
     /// The canvas of Edit: the Layers panel has the versions, the letters behind and the picture.
     in_edit: bool,
+    /// What the sections of what is held keep, in Edit.
+    held: Held,
     /// A number on the paper is a field; `true` until it has the keyboard.
     entry: Option<(Typing, bool)>,
     /// The pointer is on something that stands on the paper.
@@ -240,6 +243,7 @@ impl Default for Draw {
             stems: true,
             behind: Behind::default(),
             in_edit: false,
+            held: Held::default(),
             entry: None,
             over: false,
             guide: None,
@@ -599,6 +603,7 @@ impl Place for Draw {
 
     fn settle(&mut self) {
         self.guide = None;
+        self.held.settle();
     }
 
     fn clean(&self) -> bool {
