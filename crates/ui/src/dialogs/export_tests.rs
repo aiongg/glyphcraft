@@ -165,7 +165,7 @@ fn window_contents_opens_on_the_edited_glyph_and_asks_where_to_save() {
     let dir = temp("window");
     std::fs::create_dir_all(&dir).unwrap();
     let svg = dir.join("A.svg");
-    let (mut app, chooser) = drawn_with(vec![Picked::Paths(vec![svg.clone()])]);
+    let (mut app, chooser) = drawn_with(vec![Picked::Saved { path: svg.clone(), file_type: None }]);
 
     // The menu item fires with no parameters: the dialog opens on what the canvas shows.
     assert!(crate::dialogs::after::fired(&mut app, "file.exportWindowContents", &Value::Null, &serde_json::Map::new()));

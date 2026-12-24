@@ -613,7 +613,7 @@ fn the_changed_on_disk_question_and_the_device_notice_each_get_their_answer() {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (path, elsewhere) = (dir.join("Font.glyphspackage"), dir.join("Other.glyphspackage"));
-        let files = ScriptedFiles::answering([Picked::Paths(vec![elsewhere.clone()])]);
+        let files = ScriptedFiles::answering([Picked::Saved { path: elsewhere.clone(), file_type: None }]);
         let host = Host::builder(APP).files(Arc::new(files)).build();
         let mut t = TestApp::over(Frames::new(), GlyphCraftApp::with_edit_tab(session(), Arc::new(host)));
         t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": path}}));

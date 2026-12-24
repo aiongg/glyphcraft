@@ -85,7 +85,7 @@ fn a_lossy_save_asks_before_it_writes() {
 fn saving_from_the_close_question_asks_too() {
     let dir = temp("loss-close");
     let ufo = dir.join("Font.ufo");
-    let picked = || Picked::Paths(vec![ufo.clone()]);
+    let picked = || Picked::Saved { path: ufo.clone(), file_type: None };
     let mut app = with_corner(vec![picked(), picked()]);
     for proceed in [false, true] {
         assert!(close::fired(&mut app, &CommandRef::with_params("file.close", json!({}))));

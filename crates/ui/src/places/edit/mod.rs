@@ -51,7 +51,8 @@ use craft::behavior::overlay::Side;
 use craft::ui::runtime::env::Env;
 use egui::layers::ShapeIdx;
 use egui::{
-    Align2, CursorIcon, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, vec2,
+    Align2, CursorIcon, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui, Vec2,
+    WidgetInfo, vec2,
 };
 use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
 use glyphcraft_engine::{DocState, font_record};
