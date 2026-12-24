@@ -349,6 +349,11 @@ impl Space {
             return;
         };
         let Some(held) = held(canvas) else { return };
+        // Where the width is not the sum of the letter and its sides, it cannot be typed.
+        if !matches!(self.kind(&held, cx), Kind::Free | Kind::Empty) {
+            cx.say(words.cannot.as_str());
+            return;
+        }
         let side = self.side;
         let right = held.drawn.right() + value - held.drawn.width;
         self.enter(Side::Right, &number(right).replace('\u{2212}', "-"), canvas, cx, words);

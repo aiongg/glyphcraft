@@ -153,6 +153,18 @@ pub(super) fn page(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut 
             tool.enter(side, &text, canvas, cx, &words);
         }
     }
+    let mut entered = None;
+    inset(ui, gap::L, |ui| {
+        ui.add_space(gap::S);
+        text_in(ui, words.width.as_str(), look.text);
+        let rect = ui.allocate_space(vec2(ui.available_width(), 28.0)).1;
+        let name = fill(words.value.as_str(), "side", words.width.as_str());
+        let text = number(one.drawn.width.round());
+        entered = kit::typed(ui, rect, cx.slot.with("edit space width"), &name, &text, "", false).entered;
+    });
+    if let Some(text) = entered {
+        tool.enter_width(&text, canvas, cx, &words);
+    }
     same(tool, ui, canvas, &one, cx, &words);
     followers(tool, ui, canvas, &one, &kind, cx, &words);
     compare(tool, ui, canvas, &one, cx, &words);
