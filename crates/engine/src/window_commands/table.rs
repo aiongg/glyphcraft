@@ -1549,6 +1549,33 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{} go to the color of the shapes selected in Edit: on the black drawing to the glyph's full-color layer, which is added in every weight when the glyph has no color layer, else to its uppermost one, with the same shapes selected and their colors open; refused while Edit does not show",
     ),
     window(
+        "places.showSimilarGlyph",
+        "Show Similar Glyph",
+        &[],
+        Some("B"),
+        "{} show or hide a similar glyph behind the edited one in Edit: the row of it in the background of Layers, which is added the first time; refused while Edit does not show",
+    )
+    .when("editView")
+    .fixed(),
+    window(
+        "places.showStyles",
+        "Show Styles in Background",
+        &[],
+        Some("W"),
+        "{} show or hide the styles added to the background of Layers in Edit; with none added, open the list of styles to add; refused while Edit does not show",
+    )
+    .when("editView")
+    .fixed(),
+    window(
+        "places.showLastSaved",
+        "Show Last Saved",
+        &[],
+        Some("U"),
+        "{} show or hide the outline of the edited glyph as it was last saved in Edit: the row of it in the background of Layers, which is added the first time; refused while Edit does not show",
+    )
+    .when("editView")
+    .fixed(),
+    window(
         "editView.getFeatures",
         "Get Preview Features",
         &[],

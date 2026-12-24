@@ -235,6 +235,11 @@ pub trait Place {
         false
     }
 
+    /// One of the things behind the held letter is to be shown or hidden, in the next pass. Only Edit has them.
+    fn peek(&mut self, peek: edit::layers::Peek) {
+        let _ = peek;
+    }
+
     /// Undo or Redo was asked for. `true` when the place had a step of its own to take back, which comes before the font's.
     fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
         let _ = (redo, cx);

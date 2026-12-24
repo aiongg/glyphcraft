@@ -579,7 +579,7 @@ impl Places {
         slot.filter(|_| self.two()).map(|s| s.place)
     }
 
-    fn linked(&self) -> bool {
+    pub(in crate::places) fn linked(&self) -> bool {
         self.window.second.as_ref().is_none_or(|s| s.linked)
     }
 

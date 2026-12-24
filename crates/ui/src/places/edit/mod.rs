@@ -2079,6 +2079,10 @@ impl Place for Edit {
         true
     }
 
+    fn peek(&mut self, peek: layers::Peek) {
+        self.canvas.layers.want(peek);
+    }
+
     fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
         let own = self.canvas.undo(redo, cx);
         if !own {

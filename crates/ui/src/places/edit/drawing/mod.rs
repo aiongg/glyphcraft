@@ -55,9 +55,6 @@ craft::ui::words! {
     /// The words of the drawing tools.
     pub struct DrawWords {
         transform: "glyphcraftDraw.transform" = "Transform";
-        same_as_saved: "glyphcraftDraw.sameAsSaved" = "Same as saved";
-        no_related: "glyphcraftDraw.noRelated" = "No related glyph";
-        no_styles: "glyphcraftDraw.noStyles" = "No other style";
         left: "glyphcraftDraw.left" = "Left side";
         right: "glyphcraftDraw.right" = "Right side";
         width: "glyphcraftDraw.width" = "Width";
@@ -405,7 +402,7 @@ impl Draw {
             _ if self.guide.is_some() => {}
             Key::Home => cx.run("editView.previousGlyph", json!({})),
             Key::End => cx.run("editView.nextGlyph", json!({})),
-            key => return !press.repeat && self.bar_key(ui, key, layers, cx),
+            key => return !press.repeat && self.bar_key(ui, key, layers),
         }
         true
     }
