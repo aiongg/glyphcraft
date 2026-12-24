@@ -150,8 +150,7 @@ pub struct FeaturesPlace {
     read: Option<Read>,
     ready: Option<Ready>,
     shown: Option<Shown>,
-    /// The document whose first feature was chosen, and the one whose code was compiled for its errors.
-    began: Option<u64>,
+    /// The document whose code was compiled for its errors.
     compiled: Option<u64>,
     /// The document and how many features it had: one more is the one just added.
     count: Option<(u64, usize)>,
@@ -171,7 +170,6 @@ impl Default for FeaturesPlace {
             read: None,
             ready: None,
             shown: None,
-            began: None,
             compiled: None,
             count: None,
             rules: Rules::default(),
@@ -208,16 +206,19 @@ impl FeaturesPlace {
         model
     }
 
-    /// Chooses the first feature of a font one has not looked at, and the one just added; compiles once, so that errors
-    /// show. Later changes are compiled by themselves (`shell/feature_work.rs`).
+    /// Chooses the first feature while nothing is chosen, and the one just added; compiles once, so that errors show.
+    /// Later changes are compiled by themselves (`shell/feature_work.rs`).
     fn attend(&mut self, model: &FeaturesModel, cx: &mut PlaceCx<'_>) {
         let doc = cx.view.doc.id;
         let list = features(model);
         let added = self.count.is_some_and(|(of, count)| of == doc && list.len() == count + 1);
         self.count = Some((doc, list.len()));
-        let first = self.began != Some(doc) && model.selected.is_empty();
+        // With nothing chosen the model shows the first entry there is, and shared code stands before the features.
+        let app = cx.old_window();
+        let chosen = &app.view.font_info.features.selected;
+        let none = app.session.font().is_ok_and(|f| !chosen.iter().any(|key| key.resolve(&f.features).is_some()));
+        let first = none && self.files.chosen.is_none();
         let choose = if added { list.len().checked_sub(1) } else { first.then_some(0) };
-        self.began = Some(doc);
         if let Some(index) = choose
             && let Some(row) = list.get(index)
         {
