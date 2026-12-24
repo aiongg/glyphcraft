@@ -11,7 +11,7 @@ use glyphcraft_model::{Font, Shape};
 use super::EngineServices;
 use super::ink::Ink;
 use super::{Facts, Run, context, find_layer};
-use crate::audit_grade::AuditGrade;
+use crate::audit_grade::{AuditGrade, Writing};
 
 /// What may move by this part of the em, or by two steps of the grid, still shows the same.
 const SAME_SHAPE: f64 = 0.002;
@@ -61,7 +61,7 @@ fn counted(findings: &[Finding]) -> Counts {
     let mut counts = Counts::default();
     let [stops, faults, details] = &mut counts;
     for f in findings {
-        match AuditGrade::of(f.check, f.severity == Severity::Fail, false) {
+        match AuditGrade::of(f.check, f.severity == Severity::Fail, Writing::default()) {
             AuditGrade::Stop => *stops += 1,
             AuditGrade::Fault => *faults += 1,
             AuditGrade::Detail => *details += 1,
