@@ -144,7 +144,7 @@ fn every_menu_can_be_reached_in_a_narrow_window() {
     for (width, right_to_left) in [(640.0, false), (1180.0, false), (640.0, true), (1180.0, true)] {
         let mut t = started();
         t.right_to_left = right_to_left;
-        t.frames.screen(vec2(width, 760.0));
+        t.frames.window(vec2(width, 760.0));
         t.frames(4);
         let case = format!("{width} wide, {}", if right_to_left { "right to left" } else { "left to right" });
         let all = menus(&t);
@@ -189,7 +189,7 @@ fn no_control_runs_twice_in_a_pass() {
             on_a_mac(&mut t);
         }
         t.frames.ctx.options_mut(|options| options.warn_on_id_clash = true);
-        t.frames.screen(vec2(width, 760.0));
+        t.frames.window(vec2(width, 760.0));
         for place in crate::places::PLACES {
             go(&mut t, json!({"place": place.id}));
             for _ in 0..4 {

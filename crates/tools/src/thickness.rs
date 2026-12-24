@@ -279,6 +279,10 @@ impl Tool for ThicknessTool {
         !matches!(self.state, State::Idle)
     }
 
+    fn open(&self) -> bool {
+        !self.picked.is_empty()
+    }
+
     fn overlays(&self) -> Vec<Overlay> {
         let mut out = Vec::new();
         for p in &self.shown {

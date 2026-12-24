@@ -135,7 +135,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("kerning.buildGroups", "kerning classes, make classes, class kerning, metrics groups"),
     ("dialog.matchKerning", "copy kerning to masters, compatible kerning"),
     ("dialog.auditKerningExceptions", "kerning cleanup, exceptions"),
-    ("dialog.removeKerningPairs", "delete small pairs, kerning cleanup, clean up kerning"),
+    ("dialog.removeKerningPairs", "remove kerning, delete small pairs, kerning cleanup, clean up kerning"),
     ("font.renameGlyphsByNamelist", "nice names, production names, rename glyphs, friendly names, aglfn"),
     ("font.detectComposites", "find components, decompose recipe, auto components"),
     ("font.setStatusDefinitions", "colour labels, color labels, mark colors, glyph flags"),
