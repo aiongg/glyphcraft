@@ -5,6 +5,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_engine::{EngineError, Session};
@@ -199,7 +200,6 @@ fn kerning_build_groups_finds_round_and_straight_sides() {
     assert_eq!(out["glyphs"], json!([]));
     assert_eq!(out["groups"], json!({"left": [], "right": []}));
 
-    refused(&mut s, "kerning.buildGroups", json!({"glyphs": ["o"]}));
     refused(&mut s, "kerning.buildGroups", json!({"glyphs": ["o"], "maxDifference": 10, "depthShare": -1}));
     refused(&mut s, "kerning.buildGroups", json!({"glyphs": ["o"], "maxDifference": 10, "side": "top"}));
     refused(&mut s, "kerning.buildGroups", json!({"glyphs": [], "maxDifference": 10}));
@@ -222,7 +222,9 @@ fn similar_sides_come_nearest_first_with_their_groups() {
     assert_eq!(rows, [("e", &json!("round")), ("c", &Value::Null)], "{out}");
     refused(&mut s, "kerning.similarGlyphs", json!({"glyph": "nothing", "side": "left", "maxDifference": 15}));
     refused(&mut s, "kerning.similarGlyphs", json!({"glyph": "o", "side": "top", "maxDifference": 15}));
-    refused(&mut s, "kerning.similarGlyphs", json!({"glyph": "o", "side": "left"}));
+    // The flatter bowl is within 1.5% of the em too, a stem is not.
+    let usual = run(&mut s, "kerning.similarGlyphs", json!({"glyph": "o", "side": "left", "glyphs": names}));
+    assert_eq!(usual["glyphs"], out["glyphs"]);
 }
 
 /// A foot at the bottom of a stem differs only there, whatever the rest of the glyph is.
@@ -246,10 +248,10 @@ fn similar_sides_tell_where_they_differ() {
 }
 
 /// A serif reaches the extreme of a stem and of a diagonal alike. The depth has to go beyond the
-/// serif for the two to be told apart, as the window asks for it: 0.4 of the x-height, and at most
+/// serif for the two to be told apart, as it does by default: 0.4 of the x-height, with at most
 /// 1.5% of the em between two glyphs of a group.
 #[test]
-fn build_groups_looks_past_the_serifs_with_a_greater_depth() {
+fn build_groups_looks_past_the_serifs() {
     let mut s = Session::with_document();
     let serifs = [rect(50.0, 0.0, 450.0, 40.0), rect(50.0, 660.0, 450.0, 700.0)];
     for (glyph, x) in [("H", 150.0), ("K", 150.0), ("X", 250.0)] {
@@ -259,6 +261,37 @@ fn build_groups_looks_past_the_serifs_with_a_greater_depth() {
         let p = json!({"glyphs": ["H", "K", "X"], "side": "left", "maxDifference": 15, "depthShare": depth});
         let out = run(&mut s, "kerning.buildGroups", p);
         assert_eq!(out["groups"]["left"], json!([{"name": "H", "glyphs": together}]), "depth {depth}");
+    }
+    let out = run(&mut s, "kerning.buildGroups", json!({"glyphs": ["H", "K", "X"], "side": "left"}));
+    assert_eq!(out["groups"]["left"], json!([{"name": "H", "glyphs": ["H", "K"]}]));
+}
+
+/// The same with the letters of a serif and a sans, on both sides: H and I have the same stems, U and V, or H and X, only
+/// the same serifs. The fonts are AFDKO's test data in `corpus/` (or `GLYPHCRAFT_CORPUS`).
+#[test]
+fn build_groups_tells_letters_apart_in_real_fonts() {
+    let root = std::env::var_os("GLYPHCRAFT_CORPUS").map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus"), PathBuf::from);
+    let tests = root.join("afdko/tests");
+    if !tests.is_dir() {
+        eprintln!("corpus/afdko absent: skipped (cargo xtask corpus --fetch)");
+        return;
+    }
+    let groups = |s: &mut Session, more: Value| -> [Vec<Value>; 2] {
+        let mut p = json!({"glyphs": ["H", "I", "U", "V", "X"], "replaceExisting": true});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let out = run(s, "kerning.buildGroups", p);
+        assert_eq!(out["skipped"], json!([]));
+        ["left", "right"].map(|side| out["groups"][side].as_array().unwrap().iter().map(|group| group["glyphs"].clone()).collect())
+    };
+    for font in ["otf2ttf_data/input/serif.otf", "otfautohint_data/input/dummy/decimals.otf"] {
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({"path": tests.join(font)}));
+        let stems = vec![json!(["H", "I"])];
+        assert_eq!(groups(&mut s, json!({})), [stems.clone(), stems], "{font}");
+        if font.ends_with("serif.otf") {
+            let alike = vec![json!(["H", "I", "X"]), json!(["U", "V"])];
+            assert_eq!(groups(&mut s, json!({"depthShare": 0.2})), [alike.clone(), alike], "a shallow depth sees the serifs alone");
+        }
     }
 }
 
