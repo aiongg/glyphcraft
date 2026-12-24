@@ -3,14 +3,16 @@
 
 use std::sync::Arc;
 
-use egui::{CursorIcon, Modifiers, PointerButton, Pos2, pos2};
+use egui::{CursorIcon, Modifiers, PointerButton, Pos2, Rangef, Rect, pos2};
 use glyphcraft_model::{Anchor, Axis, Component, Instance, Shape};
 use glyphcraft_spacing::Field;
 use serde_json::{Value, json};
 
 use super::agree;
 use super::compare::Compare;
+use super::paint::{beside, shares};
 use super::sides::{self as rules, Kind};
+use crate::places::edit::lay::Gap;
 use crate::places::edit::texts::RECORD;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
@@ -508,4 +510,46 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     press(&mut t, "Letters between");
     press(&mut t, "None");
     assert!((apart(&mut t) - near).abs() < 1.0);
+}
+
+/// A click on a small number takes its letter and types into that number; so does a double click.
+#[test]
+fn a_small_number_is_typed_into_at_a_click() {
+    let mut s = font();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "oho", "size": 300}]}})).unwrap();
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    t.app.session = s;
+    t.frames(2);
+    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "h"}));
+    press(&mut t, "Numbers under letters");
+    key(&mut t, "ArrowUp", json!({}));
+    let large = rect(&mut t, "Left of o");
+    // The small number begins where the large one does, near the foot of the line.
+    let small = pos2(large.left() + 6.0, large.bottom() - 6.0);
+    for (count, value) in [(1, 70.0), (2, 55.0)] {
+        key(&mut t, "ArrowDown", json!({}));
+        assert!(found(&mut t, "Left of h").is_some());
+        assert_eq!(hover(&mut t, small), CursorIcon::Text);
+        t.ok("ui.click", json!({"x": small.x, "y": small.y, "count": count}));
+        t.frames(4);
+        t.ok("ui.text", json!({"text": value.to_string()}));
+        t.ok("ui.key", json!({"key": "Return"}));
+        t.frames(4);
+        assert_eq!(sides(&t, "o", 0).0, value, "{count} clicks");
+        assert_eq!(sides(&t, "h", 0).0, 50.0);
+    }
+}
+
+/// Small numbers of kerned letters and those beside the large ones have rooms that do not overlap.
+#[test]
+fn small_numbers_keep_out_of_each_others_way() {
+    let gap = |left, from, to| Gap { left, right: left + 1, from, to, kern: to - from };
+    let ends = [(0.0, 500.0), (420.0, 900.0), (930.0, 1400.0)];
+    let rooms = shares(ends.into_iter(), &[gap(0, 500.0, 420.0), gap(1, 900.0, 930.0)]);
+    assert_eq!(rooms, [(0.0, 460.0), (460.0, 900.0), (930.0, 1400.0)]);
+    let large = |from, to, top| Rect::from_min_max(pos2(from, top), pos2(to, top + 24.0));
+    let rows = Rangef::new(80.0, 100.0);
+    let left = |taken: &[Rect]| beside(Rangef::new(100.0, 200.0), rows, taken);
+    assert_eq!(left(&[large(90.0, 120.0, 78.0), large(190.0, 230.0, 78.0)]), Rangef::new(120.0, 190.0));
+    assert_eq!(left(&[large(90.0, 120.0, 20.0), large(210.0, 240.0, 78.0)]), Rangef::new(100.0, 200.0), "over it and past it");
 }

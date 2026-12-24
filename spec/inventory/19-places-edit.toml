@@ -348,7 +348,7 @@ guesses = ["Between two letters that ask for the same letter it stands once, not
 id = "places.edit.spaceNumbers"
 area = "ui-chrome"
 milestone = "M5"
-summary = "A switch in the options row of Space writes small numbers under every letter on the canvas: the room at its left and at its right with its width between them, in the weight of the line. In a narrow letter the width stands over the two rooms, and the left room over the right one. A letter in which nothing is drawn has its width alone."
+summary = "A switch in the options row of Space writes small numbers under every letter on the canvas: the room at its left and at its right with its width between them, in the weight of the line. In a narrow letter the width stands over the two rooms, and the left room over the right one. A letter in which nothing is drawn has its width alone. Letters that kerning pushes into each other share the room for them, and they give way to the large numbers of the held letter. A click on a small number takes its letter and types into that number."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
