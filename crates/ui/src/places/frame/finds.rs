@@ -23,7 +23,7 @@ use crate::places::edit::frame::panels::{Body, PANELS, Stands};
 use crate::places::edit::tool::TOOLS;
 use crate::places::weights::WeightsWords;
 use crate::places::weights::lists::MastersWords;
-use crate::places::{edit, info, release, start, weights};
+use crate::places::{edit, info, start, weights};
 use crate::shell::commands::MODULES;
 use crate::shell::dock::PanelWords;
 

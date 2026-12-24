@@ -191,6 +191,9 @@ impl Marks {
         if response.double_clicked() {
             cx.open_in_edit(Seen::letter(&one.base));
         }
+        if one.missing || one.partly {
+            ui.painter().rect_stroke(rect.shrink(2.0), look.radius_chip, Stroke::new(1.0, look.edge), StrokeKind::Inside);
+        }
         let scale = self.size * EM / known.em() as f32;
         let wide = rect.width() / columns.len().max(1) as f32;
         let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));

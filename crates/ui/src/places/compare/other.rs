@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::behavior::kurbo::{BezPath, Shape as _};
+use craft::behavior::kurbo::BezPath;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::other_font::{OtherFont, at_units_per_em};
 use glyphcraft_engine::pathops::{BoolOp, binary};

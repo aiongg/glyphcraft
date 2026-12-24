@@ -21,6 +21,7 @@ mod list;
 mod page;
 pub mod ready;
 
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -36,10 +37,12 @@ use self::ready::{MissingMark, Unbuilt};
 use super::edit::drawing::{change_every, several};
 use super::kit::Icon;
 use super::kit::panel::{self, IconButton, Number, Segment, Slider, Turn};
-use super::properties::{Of, Properties, Thing};
+use super::kit::{self, Icon};
+use super::properties::{Of, Thing, p27_mark};
 use super::shared::line::Cluster;
 use super::shared::weights::Weight;
 use super::tokens::part;
+use super::tokens::{Look, part};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, Seen};
 
 craft::ui::words! {
@@ -61,6 +64,7 @@ craft::ui::words! {
         no_anchor: "glyphcraftMarks.noAnchor" = "No anchor";
         add_count: "glyphcraftMarks.addCount" = "Add {count} Glyphs";
         cancel: "glyphcraftMarks.cancel" = "Cancel";
+        properties: "glyphcraftMarks.properties" = "Properties";
         all: "glyphcraftMarks.all" = "All";
         show_anchors: "glyphcraftMarks.showAnchors" = "Show anchors";
         all_masters: "glyphcraftMarks.allMasters" = "Show All Masters";
@@ -69,7 +73,7 @@ craft::ui::words! {
         reset: "glyphcraftMarks.reset" = "Reset";
         uppercase: "glyphcraftMarks.uppercase" = "Uppercase";
         lowercase: "glyphcraftMarks.lowercase" = "Lowercase";
-        letters: "glyphcraftMarks.letters" = "Letters";
+        letters: "glyphcraftMarks.letters" = "Other letters";
         marks: "glyphcraftMarks.marks" = "Marks";
         /// A cell of the grid: `{mark}` on `{letter}`.
         on: "glyphcraftMarks.on" = "{mark} on {letter}";
@@ -107,6 +111,8 @@ const MOVE_ANCHOR: &str = "Move Anchor";
 /// The sizes of the glyphs in the grid, in points per em.
 const SIZES: std::ops::RangeInclusive<f32> = 24.0..=240.0;
 const SIZE: f32 = 72.0;
+/// The line between two groups of the bar.
+const LINE: f32 = 18.0;
 const COMMON: [f64; 5] = [36.0, 48.0, 72.0, 96.0, 144.0];
 /// The keys read here: Set Default Anchors goes to all glyphs and not to the held one, and Edit All Masters.
 const CLAIMS: &[Chord] = &[Chord::new(Mods::CMD, CKey::U), Chord::new(Mods { shift: true, ..Mods::CMD }, CKey::E)];
@@ -165,7 +171,8 @@ type Bases = Rc<Vec<(Head, Vec<Arc<str>>)>>;
 
 /// The state of one instance of Marks.
 pub struct Marks {
-    properties: Properties,
+    /// The form at the right (card P27).
+    form: p27_mark::Form,
     by: By,
     /// The mark and the base glyph chosen at the left; empty until one is.
     mark: Arc<str>,
@@ -187,6 +194,8 @@ pub struct Marks {
     seen: Option<Rc<Known>>,
     cells: Option<(Asked, Groups)>,
     bases: Option<Bases>,
+    /// How many cells of each mark lack the anchor, at a place on the axes.
+    counts: Option<(Vec<f64>, HashMap<Arc<str>, usize>)>,
     drawn: Vec<page::Drawn>,
     drag: Option<page::Drag>,
     adding: Option<Adding>,
@@ -201,7 +210,7 @@ pub struct Marks {
 impl Default for Marks {
     fn default() -> Self {
         Marks {
-            properties: Properties::default(),
+            form: p27_mark::Form::default(),
             by: By::default(),
             mark: Arc::from(""),
             base: Arc::from(""),
@@ -218,6 +227,7 @@ impl Default for Marks {
             seen: None,
             cells: None,
             bases: None,
+            counts: None,
             drawn: Vec::new(),
             drag: None,
             adding: None,
@@ -238,6 +248,7 @@ impl Marks {
             self.lacking = Lacking::default();
             self.cells = None;
             self.bases = None;
+            self.counts = None;
         }
         Some(known)
     }
@@ -368,12 +379,14 @@ impl Place for Marks {
 
     fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<MarksWords>();
-        let rect = ui.allocate_space(vec2(200.0, part::field())).1;
-        let choices = [Segment::words(false, words.all.as_str()), Segment::words(true, words.missing_anchors.as_str())];
-        if let Some(only) = panel::segments(ui, rect, Some(self.only_missing), &choices) {
+        let choices = [(false, words.all.as_str(), ""), (true, words.missing_anchors.as_str(), "")];
+        if let Some(only) = kit::segments(ui, self.only_missing, &choices) {
             self.only_missing = only;
         }
-        ui.separator();
+        // Between two groups of a bar.
+        let between = ui.allocate_space(vec2(9.0, part::field())).1;
+        let line = egui::Rect::from_center_size(between.center(), vec2(1.0, LINE));
+        ui.painter().vline(between.center().x, line.y_range(), egui::Stroke::new(1.0, Look::of(ui).edge));
         if IconButton::new(Icon::Anchor, words.show_anchors.as_str()).on(self.anchors).next(ui, 28.0).clicked() {
             self.anchors = !self.anchors;
         }
@@ -421,8 +434,27 @@ impl Place for Marks {
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        let thing = self.held_cell(cx).map_or(Thing::Master, |(_, mark)| Thing::Mark(mark));
-        self.properties.show_in_pane(ui, &mut Of::new(&thing), cx);
+        let words = Env::of(ui).words::<MarksWords>();
+        panel::tabs(ui, cx.slot.with("marks.properties"), &[words.properties.as_str()], 0, ("", &[]));
+        let cell = self.held_cell(cx);
+        let mark = (self.by == By::Mark && !self.mark.is_empty()).then(|| Arc::clone(&self.mark));
+        panel::flow(ui, "p27", |ui| match (cell, mark) {
+            (Some((_, mark)), _) => {
+                let thing = Thing::Mark(mark);
+                self.form.show(ui, &mut Of::new(&thing), cx);
+            }
+            (None, Some(mark)) => self.form.alone(ui, cx, &mark),
+            (None, None) => {}
+        });
+        // A mark of that list was pressed: its cell on the same base glyph.
+        if let Some(mark) = self.form.picked.take() {
+            let base = Arc::clone(&cx.focus.glyph);
+            if self.by == By::Mark {
+                self.mark = self.keeper.last().map_or_else(|| Arc::clone(&mark), |known| cells::plain(known, &mark));
+            }
+            self.select(&base, &mark, cx);
+            self.reveal = true;
+        }
     }
 
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {

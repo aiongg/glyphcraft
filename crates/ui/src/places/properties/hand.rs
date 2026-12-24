@@ -42,7 +42,7 @@ impl Hand {
     }
 
     pub fn glyph(&self) -> Option<&Glyph> {
-        self.font().glyph(&self.glyph)
+        self.font().glyph(&self.glyph).map(|glyph| &**glyph)
     }
 
     pub fn layer(&self) -> Option<&Layer> {

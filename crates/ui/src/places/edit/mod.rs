@@ -60,7 +60,6 @@ use std::sync::Arc;
 use craft::behavior::kurbo::{Affine, Point, Rect as Area};
 use craft::behavior::overlay::Side;
 use craft::keymap::{Chord, Mods};
-use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::layers::ShapeIdx;
 use egui::{Align2, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2, vec2};

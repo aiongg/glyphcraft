@@ -30,6 +30,8 @@ pub struct Form {
     keeper: Keeper,
     /// The anchor as it was when a number of it was taken.
     grab: Option<Grab>,
+    /// A mark of "Marks on" that was pressed, in the form that goes on the glyph.
+    pub picked: Option<Arc<str>>,
 }
 
 impl Form {
@@ -63,16 +65,19 @@ impl Form {
         self.anchor(ui, cx, &words, &known, &weight, "p27.base", &base, &at);
         self.anchor(ui, cx, &words, &known, &weight, "p27.mark", mark, &by);
 
-        let names: Vec<Arc<str>> = cells::listed(&known)
+        // Every mark that sits on the glyph, shown as the glyph the two make where the font has it.
+        let (names, marks): (Vec<Arc<str>>, Vec<Arc<str>>) = cells::listed(&known)
             .iter()
-            .filter(|m| cells::sits_at(&known, m).contains(&at))
-            .filter_map(|m| composed(&known, cx, &base, &cells::form(&known, m, &base)))
-            .collect();
+            .map(|m| cells::form(&known, m, &base))
+            .filter(|m| known.compose(&weight, &[Arc::clone(&base), Arc::clone(m)]).is_some())
+            .map(|m| (composed(&known, cx, &base, &m).unwrap_or_else(|| Arc::clone(&m)), m))
+            .unzip();
         if !names.is_empty() {
             let title = words.marks_section.as_str().replace("{glyph}", &base);
+            let picked = &mut self.picked;
             Section::new("p27.marks", &title).show(ui, cx, |ui, cx| {
                 if let Some(StripPick::Glyph(name)) = Strip::new("p27.strip", &names).on(Some(&shown)).wrap().show(ui, &cx.view, cx.ink) {
-                    cx.open_in_edit(Seen::letter(&name));
+                    *picked = names.iter().position(|n| *n == name).and_then(|i| marks.get(i)).cloned();
                 }
             });
         }
@@ -83,6 +88,23 @@ impl Form {
                 cx.open_in_edit(Seen::letter(&base));
             }
         });
+    }
+
+    /// The mark by itself, while no cell is selected: its picture, its name and its anchors.
+    pub fn alone(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, mark: &Arc<str>) {
+        let words = Env::of(ui).words::<MarksWords>();
+        let Some(known) = self.keeper.get(cx, cx.app.session.interaction().is_some()) else { return };
+        let Some(weight) = cx.view.weight().cloned() else { return };
+        let (view, ink) = (&cx.view, cx.ink);
+        let paint = |ui: &Ui, room: Rect| {
+            let look = Look::of(ui);
+            cell::fitted(ui.painter(), look, view, ink, mark, (room, room.height() / view.em() as f32), look.ink);
+        };
+        panel::what(ui, Kind::Paint(&paint), mark, "", Vec::new());
+        for at in cells::sits_at(&known, mark) {
+            let by: Arc<str> = format!("_{at}").into();
+            ui.push_id(&by, |ui| self.anchor(ui, cx, &words, &known, &weight, "p27.mark", mark, &by));
+        }
     }
 
     /// The section of the anchor `spot` of `glyph`: its place, or a plus while the glyph has none.
