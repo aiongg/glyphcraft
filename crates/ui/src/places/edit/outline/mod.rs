@@ -156,7 +156,7 @@ impl Tool for Outline {
         let Some(top) = cx.old_window().models.canvas.glyph.as_ref().map(|g| g.ascender) else { return };
         let lent = canvas.eye.lend(line, letter, top);
         cx.old_window().view.canvas = lent;
-        self.draw.drawing(ui, paper_id, cx, true);
+        self.draw.drawing(ui, paper_id, cx, Some(&mut canvas.layers));
         let after = cx.old_window().view.canvas;
         if after.zoom != lent.zoom || after.center != lent.center {
             canvas.eye.take_back(&after, line, letter, top);

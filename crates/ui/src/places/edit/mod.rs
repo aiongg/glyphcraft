@@ -19,6 +19,7 @@ pub mod hand;
 pub mod hit;
 pub mod kern;
 pub mod lay;
+pub mod layers;
 pub mod outline;
 mod pane;
 pub mod space;
@@ -129,6 +130,8 @@ pub struct Canvas {
     before: Option<Eye>,
     /// What has the keyboard while the paper does.
     pub paper: Option<Id>,
+    /// What the Layers panel and the drawing share.
+    pub layers: layers::Layers,
 }
 
 impl Canvas {
@@ -505,6 +508,8 @@ impl Edit {
             canvas.stack.read(&json!({ "texts": [text.saved()] }), &doc);
         }
         (canvas.eye.zoom, canvas.eye.at) = (1.0, (-4.0 * AIR, -AIR).into());
+        // What stands behind stays when another font is looked at.
+        canvas.layers = std::mem::take(&mut self.canvas.layers);
         self.canvas = canvas;
         // The tool takes hold of its letter, and today's canvas its drawing tool.
         self.canvas.lay(cx);
@@ -819,11 +824,14 @@ impl Place for Edit {
     fn save(&self) -> Value {
         let texts = if self.font.is_some() { self.canvas.stack.saved() } else { self.kept.clone() };
         let tools: Map<String, Value> = TOOLS.iter().zip(&self.tools).map(|(def, tool)| (def.id.to_string(), tool.save())).collect();
-        json!({ "texts": texts, "tool": self.button, "tools": tools })
+        json!({ "texts": texts, "tool": self.button, "tools": tools, "layers": self.canvas.layers.save() })
     }
 
     fn restore(&mut self, state: &Value) {
         self.kept = state.get("texts").cloned().unwrap_or_default();
+        if let Some(layers) = state.get("layers") {
+            self.canvas.layers.restore(layers);
+        }
         for (def, tool) in TOOLS.iter().zip(&mut self.tools) {
             if let Some(state) = state.get("tools").and_then(|t| t.get(def.id)) {
                 tool.restore(state);
