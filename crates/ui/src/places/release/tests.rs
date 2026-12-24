@@ -32,6 +32,13 @@ fn there(t: &mut TestApp, name: &str) -> bool {
     all["elements"].as_array().unwrap().iter().any(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)))
 }
 
+/// How many texts for a screen reader have `words` in them.
+fn told(t: &mut TestApp, words: &str) -> usize {
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let has = |e: &&serde_json::Value| e["role"] == "label" && e["value"].as_str().is_some_and(|text| text.contains(words));
+    all["elements"].as_array().unwrap().iter().filter(has).count()
+}
+
 /// Runs frames until an element called `name` is there; the work is done on other threads.
 fn wait(t: &mut TestApp, name: &str) {
     for _ in 0..600 {
@@ -140,10 +147,7 @@ fn a_pressed_button_writes_inside_the_automation_roots() {
     wait(&mut t, "Files: Nothing was written");
     assert_eq!(files(&dir), [""; 0]);
     // The page says it, and why, once.
-    assert!(there(&mut t, "Nothing was written"));
-    let all = t.ok("ui.elements", json!({"limit": 1000}));
-    let why = |e: &&serde_json::Value| e["label"].as_str().is_some_and(|label| label.contains("outside the write root"));
-    assert_eq!(all["elements"].as_array().unwrap().iter().filter(why).count(), 1, "{all}");
+    assert_eq!((told(&mut t, "Nothing was written"), told(&mut t, "outside the write root")), (1, 1));
     for button in ["Write 3 files", "Write anyway"] {
         let at = rect(&mut t, button).center();
         drag(&mut t, egui::PointerButton::Primary, at, at);

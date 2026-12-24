@@ -39,7 +39,7 @@ const CAPITAL: f32 = 0.7275;
 /// larger: pictures as large as the paper would fill the texture that holds the letters of the whole window.
 const LARGEST: f32 = 200.0;
 /// What a mark stands on in place of its letter.
-pub const RING: char = '\u{25CC}';
+const RING: char = '\u{25CC}';
 /// The most room a name takes beside other letters, and the lines it takes in a cell.
 const NAME: f32 = 64.0;
 const LINES: usize = 2;
@@ -93,6 +93,16 @@ pub fn sign_of(doc: &Doc, data: Option<&GlyphData>, c: char) -> Option<String> {
     }
     let mark = data.is_some_and(|data| matches!(data.general_category(code), Mn | Mc | Me));
     Some(if mark { format!("{RING}{c}") } else { c.to_string() })
+}
+
+/// What stands in a text for the letter `name`, which is not drawn and has no [`sign`]: the number of its character, or its
+/// name when it has none. `None` for one that shows nothing.
+pub fn told(doc: &Doc, name: &str) -> Option<String> {
+    match doc.font.glyph(name)?.unicodes.first().copied() {
+        Some(code) if order::blank(code) => None,
+        Some(code) => char::from_u32(code).map(number_of),
+        None => Some(name.to_string()),
+    }
 }
 
 fn number_of(c: char) -> String {
@@ -155,22 +165,48 @@ pub fn put_sign(painter: &Painter, sign: &str, foot: Pos2, size: f32, most: f32,
     }
 }
 
-/// Writes a mark without its letter, `size` points per em or as much smaller as it takes to fit, with the middle of its
-/// ink in the middle of `room`. Nothing shows for one the window's font does not have.
-pub fn put_mark(painter: &Painter, mark: &str, room: Rect, size: f32, colour: Color32) {
+/// The marks that have a character of their own for standing alone. The window's fonts have those, and no combining marks.
+const ALONE: [(char, char); 13] = [
+    ('\u{300}', '\u{60}'),
+    ('\u{301}', '\u{B4}'),
+    ('\u{302}', '\u{2C6}'),
+    ('\u{303}', '\u{2DC}'),
+    ('\u{304}', '\u{AF}'),
+    ('\u{306}', '\u{2D8}'),
+    ('\u{307}', '\u{2D9}'),
+    ('\u{308}', '\u{A8}'),
+    ('\u{30A}', '\u{2DA}'),
+    ('\u{30B}', '\u{2DD}'),
+    ('\u{30C}', '\u{2C7}'),
+    ('\u{327}', '\u{B8}'),
+    ('\u{328}', '\u{2DB}'),
+];
+
+/// How the window's font writes `c` in a box where its place says what it is: the character, that of the mark standing
+/// alone, or its number.
+pub fn boxed(painter: &Painter, c: char) -> String {
+    let writes = |c: &char| painter.ctx().fonts_mut(|f| f.has_glyph(&font(size::TEXT), *c));
+    let alone = ALONE.iter().find(|(mark, _)| *mark == c).map(|(_, alone)| *alone);
+    Some(c).filter(writes).or(alone.filter(writes)).map_or_else(|| number_of(c), |c| c.to_string())
+}
+
+/// Writes `sign`, `size` points per em or as much smaller as it takes to fit, with the middle of its ink in the middle of
+/// `room`.
+pub fn put_middle(painter: &Painter, sign: &str, room: Rect, size: f32, colour: Color32) {
     if !(room.is_finite() && room.is_positive() && size.is_finite() && size >= 1.0) {
         return;
     }
-    let (galley, by) = laid(painter, mark, size, colour);
-    let ink = galley.mesh_bounds;
-    if !(ink.is_finite() && ink.is_positive()) {
-        return;
-    }
+    let inked = |size: f32| {
+        let (galley, by) = laid(painter, sign, size, colour);
+        let ink = galley.mesh_bounds;
+        (ink.is_finite() && ink.is_positive()).then_some((galley, by, ink))
+    };
+    let Some((_, by, ink)) = inked(size) else { return };
     let fits = (room.width() / (ink.width() * by)).min(room.height() / (ink.height() * by)).min(1.0);
-    let by = by * fits;
-    let at = room.center() - ink.center().to_vec2() * by;
+    // Laid out anew at that size: a large picture drawn small is ragged.
+    let Some((galley, by, ink)) = inked(size * fits) else { return };
     let mut shape = TextShape::new(Pos2::ZERO, galley, colour);
-    shape.transform(TSTransform::new(at.to_vec2(), by));
+    shape.transform(TSTransform::new(room.center().to_vec2() - ink.center().to_vec2() * by, by));
     painter.add(shape);
 }
 

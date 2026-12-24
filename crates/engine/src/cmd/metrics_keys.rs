@@ -196,8 +196,8 @@ fn linked_to<'f>(font: &'f Font, master: &str) -> Option<&'f Master> {
 }
 
 fn linked_message(font: &Font, master: &str, source: &Master) -> String {
-    let name = font.masters.iter().find(|m| m.id == master).map_or(master, |m| m.name.as_str());
-    format!("master `{name}` takes its metrics from master `{}`: edit that master instead", source.name)
+    let name = font.masters.iter().find(|m| m.id == master).map_or(master, |m| font.master_label(m));
+    format!("master `{name}` takes its metrics from master `{}`: edit that master instead", font.master_label(source))
 }
 
 fn scope_name(scope: Scope) -> &'static str {

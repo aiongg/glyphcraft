@@ -554,9 +554,11 @@ fn an_empty_letter_offers_what_it_can_be_built_from() {
 /// where it will stand, and the message about it opens the accent.
 #[test]
 fn an_accent_that_is_not_drawn_is_a_small_sign_and_the_message_opens_it() {
-    for (letter, button, mark, sign) in
-        [("oacute", "Add acute accent and build", "acutecomb", "\u{301}"), ("odotbelow", "Add dot below and build", "dotbelowcomb", "\u{323}")]
-    {
+    // The letter, its button, the accent, its character, and what stands in the box: the accent alone, or its number.
+    for (letter, button, mark, sign, told) in [
+        ("oacute", "Add acute accent and build", "acutecomb", '\u{301}', "\u{B4}"),
+        ("odotbelow", "Add dot below and build", "dotbelowcomb", '\u{323}', "U+0323"),
+    ] {
         let mut t = edit();
         t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": letter}}));
         go(&mut t, json!({"place": "edit", "glyph": letter}));
@@ -569,9 +571,10 @@ fn an_accent_that_is_not_drawn_is_a_small_sign_and_the_message_opens_it() {
         };
         assert_eq!(widths(letter), widths("o"), "{letter}");
         let parts = &t.app.models.canvas.glyph.as_ref().unwrap().components;
-        let signs: Vec<_> = parts.iter().filter_map(|part| part.sign.as_ref()).map(|s| (s.text.as_str(), s.mark)).collect();
+        let signs: Vec<_> = parts.iter().filter_map(|part| part.sign.as_ref()).map(|s| (s.character, s.mark)).collect();
         assert_eq!(signs, [(sign, true)], "{letter}");
         assert!(!t.frames.texts().iter().any(|run| run.text.ends_with(": empty")), "{letter}");
+        assert!(t.frames.texts().iter().any(|run| run.text == told), "{letter}: no {told}");
 
         let all = t.ok("ui.elements", json!({"limit": 2000}));
         let open = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Open").unwrap()["id"].clone();

@@ -324,9 +324,11 @@ pub(crate) fn master(p: &Params, font: &Font) -> Result<String> {
 pub(crate) fn editable_master(p: &Params, font: &Font) -> Result<String> {
     let id = master(p, font)?;
     match metrics_source(font, &id) {
-        Some(source) if source.id != id => {
-            Err(p.bad(format!("master `{id}` takes its metrics and kerning from master `{}` ({}); edit that master instead", source.id, source.name)))
-        }
+        Some(source) if source.id != id => Err(p.bad(format!(
+            "master `{id}` takes its metrics and kerning from master `{}` ({}); edit that master instead",
+            source.id,
+            font.master_label(source)
+        ))),
         _ => Ok(id),
     }
 }

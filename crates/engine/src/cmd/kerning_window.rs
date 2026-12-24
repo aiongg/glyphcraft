@@ -102,9 +102,11 @@ fn direction_param(p: &Params) -> Result<Option<Direction>> {
 /// The master whose table `master` shows, and an error to refuse edits with when it is another.
 fn linked_error(p: &Params, font: &Font, master: &str) -> Result<()> {
     match metrics_source(font, master) {
-        Some(src) if src.id != master => {
-            Err(p.bad(format!("master `{master}` takes its kerning from master `{}` (`{}`); edit that master instead", src.id, src.name)))
-        }
+        Some(src) if src.id != master => Err(p.bad(format!(
+            "master `{master}` takes its kerning from master `{}` (`{}`); edit that master instead",
+            src.id,
+            font.master_label(src)
+        ))),
         _ => Ok(()),
     }
 }

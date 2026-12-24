@@ -416,7 +416,7 @@ fn oracle(args: &[String]) -> Outcome {
             .clone();
             let mut warnings = warnings;
             if font.masters.first().is_some_and(|first| first.id != master.id) {
-                warnings.push(format!("compiled master `{}`, the variable font origin, instead of the first", master.name));
+                warnings.push(format!("compiled master `{}`, the variable font origin, instead of the first", font.master_label(&master)));
             }
             let hint = glyphcraft_oracle::Hint { family: font.family_name.clone(), style: font.master_name(&master).to_string() };
             // The export's PreFilter and Filter parameters, which fontmake runs through ufo2ft.
@@ -434,7 +434,9 @@ fn oracle(args: &[String]) -> Outcome {
                         warnings.extend(compiled.warnings);
                         return Ok(Ok(glyphcraft_oracle::Ours { bytes: compiled.bytes, warnings, hint }));
                     }
-                    Err(e) => warnings.push(format!("compiled master `{}` alone, as the variable font cannot be built: {e}", master.name)),
+                    Err(e) => {
+                        warnings.push(format!("compiled master `{}` alone, as the variable font cannot be built: {e}", font.master_label(&master)))
+                    }
                 }
             }
             let target = glyphcraft_engine::model::Target::Master(master.id.clone());

@@ -89,7 +89,7 @@ pub struct ComponentMark {
 /// The character of a part that is not drawn yet.
 #[derive(PlainData, Clone, Debug, PartialEq)]
 pub struct PartSign {
-    pub text: String,
+    pub character: char,
     /// It stands on another letter.
     pub mark: bool,
     /// The em, in font units.
@@ -101,7 +101,7 @@ fn part_sign(font: &Font, data: Option<&GlyphData>, base: &str) -> Option<PartSi
     let codes = &font.glyph(base)?.unicodes;
     let code = codes.first().copied().filter(|code| !is_blank(*code))?;
     let category = data.and_then(|data| data.lookup(base, codes).category).map(|c| c.value);
-    Some(PartSign { text: char::from_u32(code)?.to_string(), mark: category == Some(Category::Mark), em: f64::from(font.units_per_em) })
+    Some(PartSign { character: char::from_u32(code)?, mark: category == Some(Category::Mark), em: f64::from(font.units_per_em) })
 }
 
 pub fn project(model: &mut Tracked<CanvasModel>, files: &mut crate::canvas::color::ColorFiles, cx: &mut ProjectCx<'_>) {

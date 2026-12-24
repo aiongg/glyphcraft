@@ -62,7 +62,7 @@ pub fn takers(font: &Font, glyph: &Glyph, edited: &str) -> Takers {
         if shapes.is_empty() {
             out.layers.push(master.id.clone());
         } else {
-            out.left_out.push((master.id.clone(), master.name.clone(), "it is empty".into()));
+            out.left_out.push((master.id.clone(), font.master_label(master).to_string(), "it is empty".into()));
         }
     }
     out

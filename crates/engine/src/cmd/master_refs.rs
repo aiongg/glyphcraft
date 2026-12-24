@@ -160,7 +160,7 @@ pub(super) fn rename(font: &mut Font, i: usize, name: &str) -> Vec<String> {
         .masters
         .iter()
         .enumerate()
-        .filter_map(|(k, m)| names.params(&m.params.0, &format!("master `{}`", m.name), &mut warnings).map(|p| (k, p)))
+        .filter_map(|(k, m)| names.params(&m.params.0, &format!("master `{}`", font.master_label(m)), &mut warnings).map(|p| (k, p)))
         .collect();
     let list = Arc::make_mut(&mut font.masters);
     for (k, params) in masters {
@@ -202,10 +202,10 @@ pub(super) fn naming_removed(font: &Font, gone: &[&Master]) -> Vec<String> {
             // A name a remaining master has too still says something.
             let names = listed(&prm.value);
             let lost = |m: &&&Master| names.contains(&m.name.as_str()) && !font.masters.iter().any(|o| stays(o) && o.name == m.name);
-            return gone.iter().filter(lost).map(|m| m.name.clone()).collect();
+            return gone.iter().filter(lost).map(|m| font.master_label(m).to_string()).collect();
         }
         let Some(text) = prm.value.as_str() else { return Vec::new() };
-        gone.iter().find(|m| m.id == text || (!m.name.is_empty() && m.name == text)).map(|m| m.name.clone()).into_iter().collect()
+        gone.iter().find(|m| m.id == text || (!m.name.is_empty() && m.name == text)).map(|m| font.master_label(m).to_string()).into_iter().collect()
     };
     let mut out = Vec::new();
     let mut report = |owner: &str, params: &[Param]| {
@@ -215,7 +215,7 @@ pub(super) fn naming_removed(font: &Font, gone: &[&Master]) -> Vec<String> {
     };
     report("the font", &font.info.params.0);
     for m in font.masters.iter().filter(|m| stays(m)) {
-        report(&format!("master `{}`", m.name), &m.params.0);
+        report(&format!("master `{}`", font.master_label(m)), &m.params.0);
     }
     for inst in font.instances.iter() {
         report(&format!("export `{}`", inst.name), &inst.params.0);

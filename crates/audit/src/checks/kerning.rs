@@ -284,11 +284,13 @@ pub(crate) fn groups_differ_between_masters(ctx: &SourceCtx<'_>, _: &Params<'_>,
                     let only_default = a.difference(b).count();
                     format!(
                         "The kerning group `{name}` of master `{}` differs from the default master's: {only_here} glyphs only here, {only_default} only in the default master.",
-                        master.name
+                        font.master_label(master)
                     )
                 }
-                (Some(_), None) => format!("Master `{}` has no kerning group `{name}`, which the default master has.", master.name),
-                (None, Some(_)) => format!("Master `{}` has the kerning group `{name}`, which the default master does not have.", master.name),
+                (Some(_), None) => format!("Master `{}` has no kerning group `{name}`, which the default master has.", font.master_label(master)),
+                (None, Some(_)) => {
+                    format!("Master `{}` has the kerning group `{name}`, which the default master does not have.", font.master_label(master))
+                }
                 (None, None) => continue,
             };
             sink.push(Hit::new("groups-differ", message).place(place));

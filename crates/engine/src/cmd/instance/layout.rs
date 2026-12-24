@@ -245,7 +245,10 @@ fn source_files(p: &Params<'_>, input: &Path, font: &Font) -> Result<Vec<PathBuf
             .iter()
             .map(|m| {
                 if m.extra.get(Family::Designspace, "layer").is_some() {
-                    return Err(p.bad(format!("source `{}` is a layer of another source's UFO, which has no compiled master of its own", m.name)));
+                    return Err(p.bad(format!(
+                        "source `{}` is a layer of another source's UFO, which has no compiled master of its own",
+                        font.master_label(m)
+                    )));
                 }
                 Ok(PathBuf::from(m.extra.get(Family::Designspace, "filename").and_then(|v| v.as_str()).unwrap_or_default()))
             })
