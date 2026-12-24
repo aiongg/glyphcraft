@@ -1,9 +1,10 @@
 //! The weights of a font as the row at the bottom shows them.
 //!
 //! A weight is a place on the font's weight axis (or on its first axis when it has no weight). On the other axes the
-//! whole row stands at one place, [`Beside`]: where the font starts from, until the scales beside the row lead elsewhere.
-//! The row has the font's instances there and the masters that are drawn there. Where there are fewer than two, it also has
-//! the weights of the place the font starts from, calculated.
+//! whole row stands at one place, [`Beside`]: where the font starts from, until the strip leads elsewhere. The row has the
+//! font's instances there and the masters that are drawn there. Where there are fewer than two, it also has the weights of
+//! the place the font starts from, calculated. While one looks at a place between them, that is a weight too, called by its
+//! number ([`Row::passing`]).
 
 use std::collections::BTreeMap;
 
@@ -16,10 +17,10 @@ use crate::places::kit::text::number;
 /// Most weights the row shows.
 const MAX_WEIGHTS: usize = 40;
 /// How far two places on an axis lie apart at least.
-const APART: f64 = 1e-6;
+pub const APART: f64 = 1e-6;
 
 /// Where the row stands on the axes it does not run along: design values by the tag of the axis. An axis that is not
-/// named is where the font starts from.
+/// named is where the font starts from. The axis the row runs along is named while a weight between the others is held.
 pub type Beside = BTreeMap<String, f64>;
 
 /// The place of a row along the axis `along` that goes through `location`.
@@ -31,7 +32,9 @@ pub fn beside(font: &Font, along: Option<usize>, location: &[f64]) -> Beside {
     at.filter(|(_, v, home)| v.is_finite() && (v - home).abs() >= APART).map(|(axis, v, _)| (axis.tag.clone(), v)).collect()
 }
 
-/// An axis beside the one of the row, which the drawings of the font go along.
+/// An axis with the places on it one can go to: one beside that of the row, which the drawings of the font go along
+/// ([`Row::scales`]), or that of the row itself ([`run`]).
+#[derive(Clone)]
 pub struct Scale {
     /// Its place among the font's axes.
     pub axis: usize,
@@ -40,7 +43,7 @@ pub struct Scale {
     /// Where the row stands on it, and where the font starts from, in design units like all values here.
     pub at: f64,
     pub home: f64,
-    /// Where something is drawn, lowest first: two places at least.
+    /// Where something is drawn, lowest first, two places at least; on the axis of the row its weights.
     pub stops: Vec<f64>,
     map: axes::Mapping,
 }
@@ -55,6 +58,13 @@ impl Scale {
         self.map.to_user(v)
     }
 
+    /// The place of the number `shown` that a user sees, inside the ends; where the row stands when there is none.
+    pub fn placed(&self, shown: f64) -> f64 {
+        let (low, high) = self.ends();
+        let v = self.map.to_design(shown);
+        if v.is_finite() { v.clamp(low, high) } else { self.at }
+    }
+
     /// `v` inside the ends, at a whole number of those a user sees.
     pub fn round(&self, v: f64) -> f64 {
         let (low, high) = self.ends();
@@ -67,7 +77,7 @@ impl Scale {
         (self.at - self.home).abs() >= APART
     }
 
-    /// The place `by` stops on from where the row stands.
+    /// The next stop up or down from where the row stands.
     pub fn stop(&self, up: bool) -> Option<f64> {
         if up { self.stops.iter().find(|v| **v > self.at + APART).copied() } else { self.stops.iter().rfind(|v| **v < self.at - APART).copied() }
     }
@@ -84,6 +94,8 @@ pub struct Row {
     pub start: usize,
     /// The axis the row runs along.
     pub along: Option<usize>,
+    /// The place in `weights` of one that is there only while it is held: no style and no drawing is there.
+    pub passing: Option<usize>,
     /// The other axes, as far as there are drawings along them.
     pub scales: Vec<Scale>,
 }
@@ -144,6 +156,42 @@ pub fn nearest_along(row: &[Weight], v: f64, along: usize) -> Option<usize> {
     row.iter().enumerate().min_by(|a, b| far(a.1).total_cmp(&far(b.1))).map(|(i, _)| i)
 }
 
+/// The axis `along` that `row` runs along, with its weights as stops but for the one in passing. It stands at the weight
+/// `held`. A font without axes counts its weights: their places in the row are the numbers. `None` for an empty row.
+pub fn run(font: &Font, row: &[Weight], (along, passing): (Option<usize>, Option<usize>), held: usize, start: usize) -> Option<Scale> {
+    let Some(axis) = along else {
+        let last = row.len().checked_sub(1)?;
+        let stops = (0..row.len()).map(|i| i as f64).collect();
+        let (at, home) = (held.min(last) as f64, start.min(last) as f64);
+        return Some(Scale { axis: 0, tag: String::new(), name: String::new(), at, home, stops, map: axes::mapping(font, usize::MAX) });
+    };
+    let named = font.axes.get(axis)?;
+    let of = |w: &Weight| axes::design_value(&w.location, axis);
+    let stops: Vec<f64> = row.iter().enumerate().filter(|(i, _)| Some(*i) != passing).map(|(_, w)| of(w)).collect();
+    let (low, high) = (stops.first().copied()?, stops.last().copied()?);
+    let origin = axes::origin(font).or(font.masters.first())?;
+    let home = axes::design_value(&origin.location, axis).max(low).min(high);
+    let at = row.get(held).map_or(home, of);
+    Some(Scale { axis, tag: named.tag.clone(), name: named.name.clone(), at, home, stops, map: axes::mapping(font, axis) })
+}
+
+/// Whether `v` on the axis `along` lies between the weights of `row` and is none of them.
+pub fn between(row: &[Weight], v: f64, along: usize) -> bool {
+    let at = || row.iter().filter_map(|w| w.location.get(along).copied());
+    at().any(|a| a < v) && at().any(|a| a > v) && at().all(|a| (a - v).abs() >= APART)
+}
+
+/// `held` moved to `v` on `axis`: the master that is drawn there, or a weight to calculate.
+pub fn moved(font: &Font, held: &Weight, axis: usize, v: f64) -> Weight {
+    let mut location = held.location.clone();
+    if let Some(slot) = location.get_mut(axis) {
+        *slot = v;
+    }
+    let here = |m: &&glyphcraft_model::Master| location.iter().enumerate().all(|(i, at)| (axes::design_value(&m.location, i) - at).abs() < APART);
+    let drawn = font.masters.iter().find(here).map(|m| m.id.clone());
+    Weight { name: held.name.clone(), location, drawn, along: held.along, blend: held.blend.clone() }
+}
+
 /// The further axes of `font`, with the row at `beside`.
 fn scales(font: &Font, along: usize, home: &[f64], beside: &Beside) -> Vec<Scale> {
     let mut out = Vec::new();
@@ -175,7 +223,7 @@ pub fn of(font: &Font, designspace: Option<&Designspace>, beside: &Beside) -> Ro
         let list: Vec<Weight> = font.masters.iter().take(MAX_WEIGHTS).map(one).collect();
         let start = font.masters.iter().position(|m| m.id == origin.id).unwrap_or(0).min(list.len().saturating_sub(1));
         let names = list.iter().map(|w| w.name.clone()).collect();
-        return Row { weights: spread(list), names, start, along: None, scales: Vec::new() };
+        return Row { weights: spread(list), names, start, along: None, passing: None, scales: Vec::new() };
     };
     let origin_at: Vec<f64> = (0..font.axes.len()).map(|i| axes::design_value(&origin.location, i)).collect();
     let scales = scales(font, axis, &origin_at, beside);
@@ -238,6 +286,15 @@ pub fn of(font: &Font, designspace: Option<&Designspace>, beside: &Beside) -> Ro
             }
         }
     }
+    let stands = font.axes.get(axis).and_then(|a| beside.get(&a.tag)).copied().filter(|v| between(&list, *v, axis));
+    if let Some(v) = stands {
+        let mut location = home.clone();
+        if let Some(slot) = location.get_mut(axis) {
+            *slot = v;
+        }
+        let name = number(axes::mapping(font, axis).to_user(v));
+        list.push(Weight { name, location, drawn: None, along: 0.0, blend: Vec::new() });
+    }
     let at = |w: &Weight| w.location.get(axis).copied().unwrap_or_default();
     list.sort_by(|a, b| at(a).total_cmp(&at(b)));
     let (low, high) = (list.first().map_or(0.0, at), list.last().map_or(0.0, at));
@@ -251,14 +308,17 @@ pub fn of(font: &Font, designspace: Option<&Designspace>, beside: &Beside) -> Ro
     }
     // A weight that cannot be made from the masters is not offered.
     list.retain(|w| !w.blend.is_empty());
+    let passing = stands.and_then(|v| list.iter().position(|w| (at(w) - v).abs() < APART));
     let start = list.iter().position(|w| w.drawn.as_deref() == Some(origin.id.as_str()));
-    let start = start.or_else(|| nearest_along(&list, origin_at.get(axis).copied()?, axis)).unwrap_or(0);
+    let far = |w: &Weight| origin_at.get(axis).map_or(0.0, |v| (at(w) - v).abs());
+    let nearest = || list.iter().enumerate().filter(|(i, _)| Some(*i) != passing).min_by(|a, b| far(a.1).total_cmp(&far(b.1)));
+    let start = start.or_else(|| nearest().map(|(i, _)| i)).unwrap_or(0);
     let called = |w: &Weight| {
         let usual = usual.iter().find(|(v, name)| (at(w) - v).abs() < APART && says(&w.name, name));
         usual.map_or_else(|| w.name.clone(), |(_, name)| (*name).to_string())
     };
     let names = list.iter().map(called).collect();
-    Row { weights: list, names, start, along: Some(axis), scales }
+    Row { weights: list, names, start, along: Some(axis), passing, scales }
 }
 
 /// Whether `name` has the words of `short` in it, one after the other: `Narrow Bold` says `Bold`, `Condensed` does not say

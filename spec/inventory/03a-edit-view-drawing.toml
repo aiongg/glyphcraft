@@ -467,7 +467,8 @@ gestures = [
   "Cmd while dragging: change only the length of the coming handle while both handles keep their shared angle",
   "Space while dragging: move the node being placed instead of its handles",
   "click on the first node of the open path being drawn: close the path",
-  "click on a node of an existing path: open the path at that node",
+  "click on a node of an existing path: delete the node (the reference opens the path there; GlyphCraft has the Knife and Properties for that)",
+  "click on a segment: insert a node there",
   "Shift+click on a segment: insert a node at the extremum or inflection nearest to the click",
   "Backspace: remove the last node of the path being drawn",
 ]
@@ -1988,8 +1989,8 @@ ref = "Edit View › Deleting Nodes (PDF edition, § 3.2.10); Edit View › Cutt
 status = "handbook"
 notes = "The gestures are in the PDF edition of the handbook (August 2026), § 3.2.10; the web page on deleting nodes leaves the tool out. GlyphCraft (`crates/tools/src/erase.rs`): on release a click runs `edit.delete` on the point, or with Alt `path.deleteAndBreak` on the segment, each one undo step. Locked glyphs, paths and points, and paths outside the path focus, are left alone."
 guesses = [
-  "A click on a handle makes its segment a line, as Delete does with the handle selected; Alt+click on a handle deletes its segment.",
-  "A click on a segment without Alt, on a node with Alt, on an anchor, component or guide, or on empty canvas does nothing, and so does a drag.",
+  "The eraser is a circle or a square in font units; a click or a drag deletes the on-curve nodes it touches, in one undo step. Handles, anchors, components and guides stay.",
+  "Alt+click on a handle deletes its segment; Alt+click on a node, and a drag with Alt, do nothing.",
   "Erase comes before Knife on the shared button, so E chooses it until Knife has been used: the PDF names E for Erase, and E or Shift+E for Knife.",
 ]
 observe = [

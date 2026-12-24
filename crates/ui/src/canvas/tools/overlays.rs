@@ -10,19 +10,38 @@
 //! | component node near a dragged point | small faint dot, `component_marker` |
 //! | point under the pointer | ring, `hover_point`; `locked_point` when it cannot be moved |
 //! | knife line, measurement ruler, drawing preview | line, `knife_line`, `measure_ruler`, `draw_preview` |
+//! | way from the last node to the pointer | dashed line, `draw_preview` |
+//! | node a click or a cut makes | dot, `adds` |
+//! | sign of what a click does | [`SIGN`] points at the lower right of the pointer, `adds` or `removes` |
+//! | eraser | its outline, `eraser`; over something it takes out `removes`, filled |
+//! | lock of a handle ([`locked_handle`]) | a small button beside the handle, `selection` |
 //! | handle a drawing tool pulls out | handle line and dot, as the outline's handles |
 
-use egui::{Pos2, Shape, Stroke};
+use egui::{Pos2, Rect, Shape, Stroke, StrokeKind, vec2};
 use glyphcraft_engine::model::Shape as ModelShape;
 use glyphcraft_geom::{Point, segments as path_segments};
 use glyphcraft_tools::extra_nodes::extra_node_at;
-use glyphcraft_tools::{Overlay, OverlayKind};
+use glyphcraft_tools::node_facts::{LOCK_OFFSET, LOCK_SIZE, locked_handle};
+use glyphcraft_tools::{Overlay, OverlayKind, Sign};
 
 use crate::canvas::layers::PaintCx;
 use crate::canvas::paint::nodes::selected;
 
 /// Points sampled along each piece of a selected segment.
 const SEGMENT_SAMPLES: usize = 24;
+/// The side of a sign, and how far its corner stands from the pointer.
+const SIGN: f32 = 15.0;
+const SIGN_OFF: f32 = 6.0;
+/// The strokes of a sign, and of what is behind it.
+const SIGN_STROKE: f32 = 1.8;
+const SIGN_BACK: f32 = 4.4;
+/// The dashes to the pointer and the gaps between them.
+const DASH: f32 = 5.0;
+const DASH_GAP: f32 = 4.0;
+/// The radius of the dot where a node comes.
+const NEW_NODE: f32 = 3.5;
+/// How much of its color the eraser is filled with over something it takes out.
+const ERASES: f32 = 0.15;
 /// Most selected extra nodes that get a ring.
 const MAX_EXTRA_RINGS: usize = 256;
 
@@ -73,6 +92,43 @@ pub fn segment_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
 /// Rings around the selected nodes and handles, over them.
 pub fn selection(cx: &PaintCx<'_>) {
     cx.painter.extend(selection_shapes(cx));
+    lock(cx);
+}
+
+/// The lock beside the selected handle whose angle is locked. A press on it is the Select tool's.
+fn lock(cx: &PaintCx<'_>) {
+    let Some(glyph) = cx.glyph().filter(|_| cx.tools.locks && cx.display.nodes) else { return };
+    let Some(locked) = locked_handle(&glyph.layer, &cx.tools.selection) else { return };
+    let at = cx.camera.to_screen(locked.at);
+    if !usable(at) {
+        return;
+    }
+    let t = cx.tokens.tools;
+    let corner = at + vec2(LOCK_OFFSET.0 as f32, LOCK_OFFSET.1 as f32);
+    let rect = Rect::from_min_size(corner, vec2(LOCK_SIZE.0 as f32, LOCK_SIZE.1 as f32));
+    cx.painter.rect(rect, 4.0, t.sign_back, Stroke::new(1.0, t.selection), StrokeKind::Inside);
+    crate::icons::paint(cx.painter, rect.center(), "lock", 12.0, t.selection);
+}
+
+/// The sign beside a pointer at `at`.
+fn sign_shapes(at: Pos2, sign: Sign, t: &super::tokens::ToolTokens) -> Vec<Shape> {
+    let center = at + vec2(SIGN_OFF + SIGN / 2.0, SIGN_OFF + SIGN / 2.0);
+    let reach = SIGN / 2.0 - 3.0;
+    let color = if sign == Sign::Minus { t.removes } else { t.adds };
+    let line = |from: egui::Vec2, to: egui::Vec2, stroke: Stroke| Shape::line_segment([center + from, center + to], stroke);
+    let mut out = Vec::new();
+    for stroke in [Stroke::new(SIGN_BACK, t.sign_back), Stroke::new(SIGN_STROKE, color)] {
+        match sign {
+            Sign::Plus => {
+                out.push(line(vec2(-reach, 0.0), vec2(reach, 0.0), stroke));
+                out.push(line(vec2(0.0, -reach), vec2(0.0, reach), stroke));
+            }
+            Sign::Minus => out.push(line(vec2(-reach, 0.0), vec2(reach, 0.0), stroke)),
+            Sign::Circle => out.push(Shape::circle_stroke(center, reach, stroke)),
+            Sign::Slash => out.push(line(vec2(-reach, reach), vec2(reach, -reach), stroke)),
+        }
+    }
+    out
 }
 
 pub fn selection_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
@@ -118,6 +174,10 @@ pub fn overlay_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     let t = cx.tokens.tools;
     let to_screen = |p: Point| cx.camera.to_screen(p);
     let mut out = Vec::new();
+    // The way to the pointer comes in short pieces, and is dashed as one line.
+    let mut next: Vec<Pos2> = Vec::new();
+    // A place that shows no pointer has no sign beside it.
+    let pointed = cx.painter.ctx().input(|i| i.pointer.latest_pos()).is_none_or(|at| cx.rect.contains(at));
     for overlay in &cx.tools.overlays {
         match overlay {
             Overlay::Polygon { kind, points } => {
@@ -127,6 +187,11 @@ pub fn overlay_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
                 }
                 let edge = Stroke::new(t.snap_line_width, t.marquee_stroke);
                 match kind {
+                    OverlayKind::Eraser | OverlayKind::Erases if !pointed => {}
+                    OverlayKind::Eraser => out.push(Shape::closed_line(screen, Stroke::new(t.snap_line_width, t.eraser))),
+                    OverlayKind::Erases => {
+                        out.push(Shape::convex_polygon(screen, t.removes.gamma_multiply(ERASES), Stroke::new(t.snap_line_width, t.removes)));
+                    }
                     // A marquee and a zoom rectangle are convex; a lasso need not be.
                     OverlayKind::Marquee | OverlayKind::ZoomRect => out.push(Shape::convex_polygon(screen, t.marquee_fill, edge)),
                     _ => out.push(Shape::closed_line(screen, edge)),
@@ -135,6 +200,13 @@ pub fn overlay_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
             Overlay::Line { kind, from, to } => {
                 let (a, b) = (to_screen(*from), to_screen(*to));
                 if !(usable(a) && usable(b)) {
+                    continue;
+                }
+                if *kind == OverlayKind::DrawNext {
+                    if next.is_empty() {
+                        next.push(a);
+                    }
+                    next.push(b);
                     continue;
                 }
                 let stroke = match kind {
@@ -156,6 +228,10 @@ pub fn overlay_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
                     out.push(Shape::circle_filled(at, cx.tokens.handle_radius, cx.tokens.node_handle));
                     continue;
                 }
+                if *kind == OverlayKind::NewNode {
+                    out.push(Shape::circle_filled(at, NEW_NODE, t.adds));
+                    continue;
+                }
                 if *kind == OverlayKind::ComponentNode {
                     out.push(Shape::circle_filled(at, t.component_marker_radius, t.component_marker));
                     continue;
@@ -163,13 +239,23 @@ pub fn overlay_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
                 let color = match kind {
                     OverlayKind::SnapTarget | OverlayKind::SnapLine => t.snap_line,
                     OverlayKind::HoverLocked => t.locked_point,
+                    OverlayKind::Erases => t.removes,
                     _ => t.hover_point,
                 };
                 out.push(Shape::circle_stroke(at, t.marker_radius, Stroke::new(t.selection_width, color)));
             }
+            Overlay::Sign { at, sign } => {
+                let at = to_screen(*at);
+                if usable(at) && pointed {
+                    out.extend(sign_shapes(at, *sign, &t));
+                }
+            }
             // Text needs the fonts: `canvas::badges` paints these.
             Overlay::Badge { .. } => {}
         }
+    }
+    if next.len() > 1 {
+        out.extend(Shape::dashed_line(&next, Stroke::new(t.snap_line_width, t.draw_preview), DASH, DASH_GAP));
     }
     out
 }

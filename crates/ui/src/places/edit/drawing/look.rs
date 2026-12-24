@@ -35,6 +35,7 @@ pub fn tokens(from: &Tokens, look: &Look) -> Tokens {
     t.component_selected_width = 2.2;
     t.component_fill_opacity = 0.0;
     t.anchor = look.hold;
+    t.anchor_size = 12.0;
     t.handle_radius *= 1.2;
     t.hollow = Some(Hollow {
         inside: look.paper,
@@ -52,6 +53,10 @@ pub fn tokens(from: &Tokens, look: &Look) -> Tokens {
     t.tools.hover_point = look.hold;
     t.tools.measure_ruler = look.hold;
     t.tools.draw_preview = look.hold;
+    t.tools.adds = look.hold;
+    t.tools.removes = look.bad;
+    t.tools.eraser = look.pale;
+    t.tools.sign_back = look.paper;
     t.tools.component_marker = look.hold.gamma_multiply(0.45);
     t.tools.locked_point = look.bad;
     t.tools.knife_line = look.bad;

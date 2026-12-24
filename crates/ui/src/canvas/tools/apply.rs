@@ -56,6 +56,7 @@ fn settings(session: &Session, font: &Font, app: &GlyphCraftApp) -> ToolSettings
         curve_tension,
         tt_direction: app.view.hinting.instructor.direction,
         rulers: rulers(app),
+        options: app.tools.options,
         ..ToolSettings::default()
     }
     .with_font(font)

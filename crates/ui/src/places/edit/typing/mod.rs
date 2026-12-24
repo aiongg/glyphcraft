@@ -1,4 +1,4 @@
-//! Text: typing in any text, the caret and the selection, and starting another text with a click beside them all.
+//! Text: typing in any line, the caret and the selection. With no line in use, what one types begins a new one.
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -64,12 +64,16 @@ struct Typing {
 type Seen = (TextId, usize, u64);
 
 fn caret_now(canvas: &Canvas) -> Option<Seen> {
-    canvas.text().map(|text| (text.id, text.items.cursor(), canvas.stack.revision))
+    in_use(canvas).map(|text| (text.id, text.items.cursor(), canvas.stack.revision))
 }
 
 /// The text with the caret.
+fn in_use(canvas: &Canvas) -> Option<&Text> {
+    canvas.stack.get(canvas.in_use()?)
+}
+
 fn here(canvas: &Canvas) -> Option<TextId> {
-    canvas.text().map(|text| text.id)
+    canvas.in_use()
 }
 
 /// Puts the caret into a text, with the selection from `anchor`, and holds the letter beside it.
@@ -176,8 +180,8 @@ fn down(canvas: &Canvas, id: TextId, caret: usize, down: bool) -> usize {
     }
 }
 
-/// Starts a text under the others, or goes to the last one when nothing is written in it.
-fn start(canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+/// Starts a line under the others, or goes to the last one when nothing is written in it. `false` when the canvas is full.
+pub(super) fn start(canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
     let empty = canvas.stack.mine().last().filter(|text| text.items.is_empty()).map(|text| text.id);
     let id = match empty {
         Some(id) => Some(id),
@@ -186,15 +190,18 @@ fn start(canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
     if let Some(id) = id {
         put(canvas, cx, id, 0, 0);
     }
+    id.is_some()
 }
 
-/// Sees to it that one writes in a text of one's own: the words a font is shown with give way to what is typed, and beside
-/// an offered text a new one begins.
+/// Sees to it that there is a line to write in: the words a font is shown with give way to what is typed, and with no line
+/// in use a new one begins.
 fn own(canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-    let shown = canvas.stack.mine().first().filter(|_| !canvas.stack.made()).map(|text| (text.id, text.items.len()));
+    let used = here(canvas);
+    let shown = canvas.stack.mine().first().filter(|text| !canvas.stack.made() && used.is_none_or(|id| id == text.id));
+    let shown = shown.map(|text| (text.id, text.items.len()));
     if let Some((id, len)) = shown {
         put(canvas, cx, id, 0, len);
-    } else if here(canvas).is_none() || here(canvas) == canvas.strip_id() {
+    } else if used.is_none() {
         start(canvas, cx);
     }
 }
@@ -241,7 +248,7 @@ impl Tool for Typing {
     }
 
     fn select_all(&mut self, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
-        let Some((id, len)) = canvas.text().map(|text| (text.id, text.items.len())) else { return false };
+        let Some((id, len)) = in_use(canvas).map(|text| (text.id, text.items.len())) else { return false };
         put(canvas, cx, id, 0, len);
         true
     }
@@ -254,11 +261,8 @@ impl Tool for Typing {
             Phase::Press => {
                 self.anchor = None;
                 let Some(hit) = &pointer.hit else {
-                    if canvas.stack.made() {
-                        start(canvas, cx);
-                    } else {
-                        own(canvas, cx);
-                    }
+                    canvas.stack.rest();
+                    canvas.deselect(cx);
                     return;
                 };
                 let Some(id) = line_of(canvas, hit) else { return };
@@ -311,7 +315,7 @@ impl Tool for Typing {
     }
 
     fn copy(&mut self, cut: bool, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> Option<String> {
-        let text = canvas.text()?;
+        let text = in_use(canvas)?;
         let range = text.items.selection();
         if range.is_empty() {
             return None;
@@ -382,6 +386,12 @@ impl Tool for Typing {
             return true;
         }
         match press.key {
+            Key::Backspace if len == 0 && canvas.stack.texts().count() > 1 => {
+                canvas.remove_text(id, cx);
+                if let Some((next, end)) = in_use(canvas).map(|text| (text.id, text.items.len())) {
+                    put(canvas, cx, next, end, end);
+                }
+            }
             Key::Backspace => write(canvas, cx, Vec::new(), Some(false)),
             Key::Delete => write(canvas, cx, Vec::new(), Some(true)),
             Key::Enter => write(canvas, cx, vec![Item::LineBreak], None),
@@ -391,7 +401,7 @@ impl Tool for Typing {
     }
 
     fn under(&self, painter: &Painter, look: &Look, canvas: &Canvas) {
-        let Some(text) = canvas.text() else { return };
+        let Some(text) = in_use(canvas) else { return };
         let range = text.items.selection();
         if range.is_empty() {
             return;
@@ -408,7 +418,7 @@ impl Tool for Typing {
     }
 
     fn over(&mut self, ui: &mut Ui, canvas: &mut Canvas, _: &mut PlaceCx<'_>) {
-        let Some(text) = canvas.text() else { return };
+        let Some(text) = in_use(canvas) else { return };
         let caret = text.items.cursor();
         let Some(line) = caret_line(canvas, text.id, caret).and_then(|i| canvas.laid.lines.get(i)) else { return };
         let x = canvas.eye.stage(line, 0.0).point(line.caret_x(caret), 0.0).x;

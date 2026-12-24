@@ -71,6 +71,7 @@ pub const MODULES: &[Module] = &[
     super::compare_in_list::MODULE,
     super::overlays::MODULE,
     super::text_preview::MODULE,
+    crate::canvas::tools::options::MODULE,
     crate::canvas::hinting::commands::MODULE,
     crate::canvas::hoi::MODULE,
     crate::canvas::anchor_editor::MODULE,

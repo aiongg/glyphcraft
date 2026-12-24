@@ -266,9 +266,9 @@ pub mod size {
     pub const RADIUS_CHIP: f32 = 5.0;
     pub const RADIUS_TRACK: f32 = 7.0;
     pub const RADIUS_MENU: f32 = 8.0;
-    /// The row of weights: the letter's size and the row's heights.
+    /// The strip of the axes: the letter's size and the strip's height.
     pub const WEIGHT_LETTER: f32 = 56.0;
-    pub const WEIGHTS: f32 = 116.0;
+    pub const WEIGHTS: f32 = 124.0;
     /// Words.
     pub const TEXT: f32 = 13.0;
     pub const SMALL: f32 = 12.0;

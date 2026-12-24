@@ -41,21 +41,22 @@ pub const DEF: ToolDef = ToolDef {
     buttons: &[
         Button::new("select", Icon::Select, Key::V, |ui| word(ui, |w| &w.select)),
         Button::new("lasso", Icon::Lasso, Key::L, |ui| word(ui, |w| &w.lasso)).late(),
-        Button::new("scale", Icon::Scale, Key::S, |ui| word(ui, |w| &w.scale)).shifted(),
-        Button::new("rotate", Icon::Rotate, Key::R, |ui| word(ui, |w| &w.rotate)).shifted(),
+        Button::new("convert", Icon::Convert, Key::C, |ui| word(ui, |w| &w.convert)).shifted(),
         Button::new("pen", Icon::Pen, Key::P, |ui| word(ui, |w| &w.pen)),
         Button::new("rapid", Icon::Rapid, Key::P, |ui| word(ui, |w| &w.rapid)).shifted(),
-        Button::new("spiro", Icon::Spiro, Key::C, |ui| word(ui, |w| &w.spiro)).shifted(),
+        Button::keyless("spiro", Icon::Spiro, |ui| word(ui, |w| &w.spiro)),
         Button::new("pencil", Icon::Pencil, Key::N, |ui| word(ui, |w| &w.pencil)),
-        Button::new("thickness", Icon::Stems, Key::T, |ui| word(ui, |w| &w.thickness)).shifted(),
-        Button::new("pixel", Icon::Pixel, Key::X, |ui| word(ui, |w| &w.pixel)).late(),
+        Button::new("thickness", Icon::StrokeWidth, Key::N, |ui| word(ui, |w| &w.thickness)).shifted(),
+        Button::keyless("pixel", Icon::Pixel, |ui| word(ui, |w| &w.pixel)),
         Button::new("shapes", Icon::Rectangle, Key::O, |ui| word(ui, |w| &w.rectangle)),
         Button::new("oval", Icon::Oval, Key::O, |ui| word(ui, |w| &w.oval)).shifted(),
         Button::new("knife", Icon::Knife, Key::E, |ui| word(ui, |w| &w.knife)).late(),
         Button::new("eraser", Icon::Eraser, Key::E, |ui| word(ui, |w| &w.eraser)).shifted(),
+        Button::new("rotate", Icon::Rotate, Key::R, |ui| word(ui, |w| &w.rotate)).shifted(),
+        Button::new("scale", Icon::Scale, Key::S, |ui| word(ui, |w| &w.scale)).shifted(),
         Button::new("measure", Icon::Ruler, Key::R, |ui| word(ui, |w| &w.measure)),
-        Button::new("note", Icon::Note, Key::N, |ui| word(ui, |w| &w.note)).shifted(),
-        Button::new("hint", Icon::Hint, Key::H, |ui| word(ui, |w| &w.hint)).shifted(),
+        Button::new("note", Icon::Note, Key::A, |ui| word(ui, |w| &w.note)).late(),
+        Button::new("hint", Icon::Hint, Key::I, |ui| word(ui, |w| &w.hint)).late(),
         Button::new("interpolate", Icon::Curves, Key::I, |ui| word(ui, |w| &w.interpolate)).shifted(),
     ],
     make: || {
@@ -83,6 +84,7 @@ const BEHIND: &[(&str, &str)] = &[
     ("lasso", "lasso"),
     ("scale", "scale"),
     ("rotate", "rotate"),
+    ("convert", "convert"),
     ("pen", "draw"),
     ("rapid", "rapid"),
     ("spiro", "spiro"),
@@ -339,12 +341,6 @@ impl Tool for Outline {
         }
     }
 
-    /// A letter one picks is large enough to draw on.
-    fn pick(&mut self, name: &Arc<str>, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        self.bring(name, canvas, cx);
-        canvas.approach();
-    }
-
     fn draws(&self) -> bool {
         self.ready
     }
@@ -394,8 +390,10 @@ impl Tool for Outline {
             (i.pointer.interact_pos().filter(|_| clicked), i.pointer.button_double_clicked(PointerButton::Primary))
         });
         let at = at.filter(|at| paper.contains(*at) && ui.ctx().layer_id_at(*at).is_none_or(|l| l.order == Order::Background));
-        if let Some(at) = at.filter(|at| !self.draw.takes_click(app, *at))
-            && let Some(hit) = Hit::of(&laid, &canvas.eye, at)
+        let Some(at) = at.filter(|at| !self.draw.takes_click(app, *at)) else { return };
+        if canvas.is_beside(at) {
+            canvas.deselect(cx);
+        } else if let Some(hit) = Hit::of(&laid, &canvas.eye, at)
             && let Some(spot) = spot_at(&hit, canvas, twice).filter(|spot| *spot != held)
         {
             canvas.hold(spot, cx);

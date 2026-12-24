@@ -23,6 +23,8 @@
 //! | [`guide_drag`] | the Select tool's guide drags and double-clicks |
 //! | [`bbox`] | the selection's bounding box, its knobs, and the freehand transform drags |
 //! | [`draw`], [`pencil`], [`primitives`], [`rapid`], [`spiro`], [`pixel`] | the drawing tools |
+//! | [`convert`], [`node_facts`] | the Convert Node tool, and what a node is to the segments beside it |
+//! | [`options`] | what the options bar sets for a tool |
 //! | [`cycling`] | tool letters, and the tools that share a toolbar button |
 //! | [`keymap`] | the Edit View keys these tools answer |
 //! | [`toolbox`] | the active tool, temporary tools (Space, Cmd+Space, the modifier-held tools) and key routing |
@@ -40,6 +42,7 @@ pub mod attachment;
 pub mod bbox;
 pub mod bitmap;
 pub mod bitmap_driver;
+pub mod convert;
 pub mod cycling;
 pub mod drag_aids;
 pub mod draw;
@@ -61,6 +64,8 @@ pub mod lasso;
 pub mod magnet;
 pub mod magnetic;
 pub mod measure;
+pub mod node_facts;
+pub mod options;
 pub mod output;
 pub mod pencil;
 pub mod pixel;
@@ -87,7 +92,8 @@ pub mod zoom;
 pub use event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 pub use glyphcraft_components::describe::{SmartAxis, SmartHandle, SmartSize};
 pub use hit::{Hit, HitResult, hit_test, hit_test_with_corners};
-pub use output::{Action, Invocation, Output, Overlay, OverlayKind, ViewChange};
+pub use options::ToolOptions;
+pub use output::{Action, Invocation, Output, Overlay, OverlayKind, Sign, ViewChange};
 pub use scene::{Scene, placeholder_box, side_view};
 pub use selection::{GuideRef, GuideScope, Item, SelectMode, Selection};
 pub use snap::{COMPONENT_MARKER_REACH, HoldAxis, MAX_COMPONENT_MARKERS, Moving, Snap, SnapKind, component_markers, snap, snap_along};

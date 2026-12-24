@@ -97,13 +97,19 @@ the pages; a mark stands at a page with something open.
   You cannot lose it: any other command, another letter, weight or place, an undo, a save and closing the window make it
   an undo step first and then call your `settle`. Forget the drag there, or a button still held begins it again.
   `cx.changing()` says whether it is still open.
-- **One row of weights.** Change the weight with `cx.hold_weight`. The row shows the weight axis at one place on the other
-  axes. A scale per further axis at its left (`frame/scales.rs`) moves that place for the whole window: `doc.weights`,
-  `doc.start` and every text go along, and the held weight stays as heavy. Don't make such a control in a place. A style
-  or a drawing beside the row is held with `cx.hold_at(location)` or `cx.hold_drawing(master)`, which move the row there
-  after the pass. `doc.scales` says where the row stands, `doc.names` what it calls each weight. Between the drawings of
-  a further axis everything is calculated and cannot be drawn on. "Every weight" means those of the row.
-  What `weight_note` says is never cut: in a narrow row the names get shorter, then the notes stand under them, then
+- **One row of weights.** Change the weight with `cx.hold_weight`. The strip at the bottom (`frame/weights_row.rs`, its
+  axes in `frame/scales.rs`) shows every axis the font has drawings along in the same way: a head with name, number and
+  reset, the held letter at every stop, a track. As many axes as fit stand open, the rest with head and track only; a press
+  on a head opens its axis and closes the one unused longest. The stops of the row's own axis are the weights in
+  `doc.weights`; those of a further axis are the places where something is drawn. A further axis moves the row for the
+  whole window: `doc.weights`, `doc.start` and every text go along, and the held weight stays as heavy. Don't make such a
+  control in a place. A place on the axes that is no weight of the row is held with `cx.hold_at(location)`, a drawing with
+  `cx.hold_drawing(master)`; both move the row there after the pass. `doc.scales` says where the row stands, `doc.names`
+  what it calls each weight. Between the drawings of a further axis everything is calculated and cannot be drawn on.
+  "Every weight" means those of the row. While one looks at a place between two weights, the row has one more, named by its
+  number, at `doc.passing`; it goes once nobody holds it. Keep no place of a weight in the row over a pass: keep its
+  location.
+  What `weight_note` says is never cut: in a narrow axis the names get shorter, then the notes stand under them, then
   fewer weights show, with the held one among them. Keep a note to a number or two.
 - **Moving a side** goes through `edit::space::links::shift`, which also updates the sides and widths that follow it.
 - **Compute nothing over all letters in a pass.** Keep it by `Arc::ptr_eq` on the font, and draw only what is visible.
@@ -304,7 +310,7 @@ the ranking by speakers are the owner's decision; keep them.
 
 - **One way leads to drawing** (`PlaceCx::open_in_edit`). A place hands it what the person looked at (`Seen`): the letters in
   the form they show in, the word, the features it is set with, the drawing, and the tool Edit opens with; the held weight
-  goes along by itself. Edit puts the word, or several letters side by side, into the strip unless a text there has the word.
+  goes along by itself. Edit puts the word, or several letters side by side, into a line of its own unless a text there has the word.
   An Edit that already shows beside takes the letters itself.
 - **Escape in Edit leads back** to a place that `returns`, once nothing is selected, and only when something pressed there led
   to Edit. Who came by the bar stays: Escape lets go of the selection, then of the letter.

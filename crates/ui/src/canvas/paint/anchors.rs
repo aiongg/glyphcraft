@@ -6,7 +6,7 @@
 //! | inside an alignment zone | square, `anchor` |
 //! | elsewhere | circle, `anchor` |
 //! | name starting with `_` | the same shape hollow |
-//! | any, under `Tokens::hollow` | diamond with an edge, `anchor`; filled when selected |
+//! | any, under `Tokens::hollow` | diamond with an edge, `anchor`, and its name; filled when selected |
 //! | selected | a ring in the tools' `selection` and the anchor's name (`anchors.selection`) |
 
 use egui::{Align2, Color32, FontId, Rect, Shape, Stroke, StrokeKind, Vec2};
@@ -23,6 +23,8 @@ const MAX_DRAWN_ANCHORS: usize = 10_000;
 /// Most anchor names drawn, and most characters of each.
 const MAX_DRAWN_NAMES: usize = 500;
 const MAX_NAME_CHARS: usize = 120;
+/// How much of its color the name of an anchor has that is not picked.
+const QUIET_NAME: f32 = 0.7;
 
 /// Where an anchor sits relative to the metric lines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,7 +82,8 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
         if t.hollow.is_none() {
             out.push(solid);
         }
-        if !picked {
+        // In a place every anchor has its name; the others are quieter than the one that is picked.
+        if !picked && t.hollow.is_none() {
             continue;
         }
         if t.hollow.is_none() {
@@ -89,9 +92,10 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
         if names < MAX_DRAWN_NAMES {
             names += 1;
             let name: String = anchor.name.chars().take(MAX_NAME_CHARS).collect();
-            let galley = cx.painter.layout_no_wrap(name, FontId::proportional(t.label_size), t.anchor);
+            let color = if picked { t.anchor } else { t.anchor.gamma_multiply(QUIET_NAME) };
+            let galley = cx.painter.layout_no_wrap(name, FontId::proportional(t.label_size), color);
             let corner = at + Vec2::new(tool.selection_ring_radius + t.label_gap, -tool.selection_ring_radius);
-            out.push(Shape::galley(Align2::LEFT_BOTTOM.anchor_size(corner, galley.size()).min, galley, t.anchor));
+            out.push(Shape::galley(Align2::LEFT_BOTTOM.anchor_size(corner, galley.size()).min, galley, color));
         }
     }
     out

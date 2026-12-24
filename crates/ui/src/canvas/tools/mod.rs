@@ -11,6 +11,7 @@
 
 pub mod apply;
 pub mod bridge;
+pub mod options;
 pub mod overlays;
 pub mod targets;
 pub mod tokens;
@@ -23,7 +24,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Font, Layer, LayerSide, Master};
 use glyphcraft_tools::toolbox::Keyboard;
-use glyphcraft_tools::{KeyEvent, Modifiers, Overlay, PointerEvent, Scene, Selection, Toolbox};
+use glyphcraft_tools::{KeyEvent, Modifiers, Overlay, PointerEvent, Scene, Selection, ToolOptions, Toolbox};
 
 use crate::app::ViewState;
 use crate::shell::masters;
@@ -58,6 +59,8 @@ pub struct ToolView {
     pub cloud: crate::canvas::mark_cloud::Cloud,
     /// The active tool is one under which Fill Preview fills the edited glyph: Text, Hand or Zoom.
     pub fills: bool,
+    /// Select is on and at rest: a handle with a locked angle has its lock beside it.
+    pub locks: bool,
     /// The pointer's shape over the canvas: what the active tool does there.
     pub cursor: CursorIcon,
 }
@@ -87,6 +90,8 @@ pub fn across_guide(angle: f64) -> CursorIcon {
 /// The tools' side of the app: the toolbox, the selection and the running interaction.
 pub struct Tools {
     pub toolbox: Toolbox,
+    /// What the options bar sets for the tools.
+    pub options: ToolOptions,
     pub selection: Selection,
     pub focus: Option<Vec<usize>>,
     /// The glyph, layer and side the selection belongs to.
@@ -126,6 +131,7 @@ impl Default for Tools {
         toolbox.set_keyboard(keyboard());
         Tools {
             toolbox,
+            options: ToolOptions::default(),
             selection: Selection::new(),
             focus: None,
             target: None,
@@ -249,6 +255,7 @@ impl Tools {
             marks: self.view.marks.clone(),
             cloud: self.view.cloud.clone(),
             fills: matches!(self.toolbox.active_id(), "text" | "hand" | "zoom"),
+            locks: self.toolbox.active_id() == "select" && !self.toolbox.busy(),
             cursor: self.cursor(),
         };
         if view != self.view {
@@ -263,7 +270,9 @@ impl Tools {
             "hand" => CursorIcon::Grab,
             "zoom" if self.mods.alt => CursorIcon::ZoomOut,
             "zoom" => CursorIcon::ZoomIn,
-            "draw" | "pencil" | "pixel" | "rectangle" | "ellipse" | "measurement" | "knife" | "erase" | "lasso" => CursorIcon::Crosshair,
+            "draw" | "pencil" | "pixel" | "rectangle" | "ellipse" | "measurement" | "knife" | "lasso" => CursorIcon::Crosshair,
+            // The eraser itself stands there in its size (`overlays`).
+            "erase" => CursorIcon::None,
             _ => match self.over {
                 Over::Guide { angle, locked: false } => across_guide(angle),
                 Over::Thing { locked: false } => CursorIcon::Move,
