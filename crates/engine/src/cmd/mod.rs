@@ -126,6 +126,7 @@ pub mod instance_names;
 mod instance_preview;
 mod instances;
 mod interpolation;
+mod joined_forms;
 mod kern_carry;
 mod kerning;
 mod kerning_batch_plan;
