@@ -114,7 +114,7 @@ impl Why {
 }
 
 /// The names of the masters `ids` as one line.
-fn named(font: &Font, ids: &[String]) -> String {
+pub(super) fn named(font: &Font, ids: &[String]) -> String {
     let name = |id: &String| font.masters.iter().find(|master| master.id == *id).map(|master| master.name.as_str());
     ids.iter().filter_map(name).collect::<Vec<_>>().join(", ")
 }
@@ -193,19 +193,22 @@ impl Plan {
         out
     }
 
-    /// Whether the fault that `check` finds, in `letter` or in the font, is a cause that stops files.
+    /// Whether the fault that `check` finds, in `letter` or in the font, has a row: it stops files, or breaks styles.
     pub(super) fn stopped_by(&self, check: &str, letter: Option<&str>) -> bool {
         let of = |lead: fn(&Lead) -> bool| self.blockers.iter().any(|blocker| blocker.lead.as_ref().is_some_and(lead));
         match check {
             "check.layout.undefinedGlyphInFeatures" => of(|lead| matches!(lead, Lead::Code(_))),
             "check.glyphset.duplicateCodepoint" => of(|lead| matches!(lead, Lead::Letter(_))),
-            _ => check.starts_with("check.variations.") && letter.is_some_and(|letter| self.at_fault.contains_key(letter)),
+            _ => {
+                check.starts_with("check.variations.")
+                    && letter.is_some_and(|letter| self.at_fault.contains_key(letter) || self.breaks.iter().any(|found| *found.glyph == *letter))
+            }
         }
     }
 }
 
 impl Files {
-    /// Whether the fault that `check` finds, in `letter` or in the font, is among the causes the section lists.
+    /// Whether the fault that `check` finds, in `letter` or in the font, has a row over the other findings.
     pub fn stopped_by(&self, check: &str, letter: Option<&str>) -> bool {
         self.plan.last().is_some_and(|plan| plan.stopped_by(check, letter))
     }
@@ -234,7 +237,7 @@ impl Files {
             }
             if no_folder {
                 ui.push_id("folder", |ui| {
-                    head(ui, words.no_folder.as_str());
+                    head(ui, Icon::Fault, words.no_folder.as_str());
                     choose = buttons(ui, &[(Button::new(words.choose.as_str()), "")]).is_some();
                 });
             }
@@ -254,7 +257,7 @@ impl Cause {
                 let masters = named(&cx.view.doc.font, at_fault);
                 let says =
                     if masters.is_empty() { words.masters_bare.as_str().to_string() } else { words.masters.fill(&[("masters", masters.as_str())]) };
-                head(ui, &says);
+                head(ui, Icon::Fault, &says);
                 if let Some(name) = glyphs(ui, cx, letters, words) {
                     cx.open_in_edit(Seen::letter(&name));
                 }
@@ -266,12 +269,16 @@ impl Cause {
                 }
                 match buttons(ui, &row) {
                     Some(0) if !fix.is_empty() => blending::fix(ui, cx, fix),
-                    Some(_) => show_masters(cx, letters, at_fault),
+                    Some(_) => {
+                        if let Some(first) = letters.first() {
+                            show_masters(cx, first, letters, at_fault);
+                        }
+                    }
                     None => {}
                 }
             }
             Cause::Other { message, lead } => {
-                head(ui, message);
+                head(ui, Icon::Fault, message);
                 if let Some(lead) = lead
                     && buttons(ui, &[(Button::new(words.show_cause.as_str()), "")]).is_some()
                 {
@@ -282,26 +289,26 @@ impl Cause {
     }
 }
 
-/// Leads to Compatibility in Masters: `letters` listed there, the first one held, and the master at fault marked. None is
+/// Leads to Compatibility in Masters: `letters` listed there, `held` among them held, and the master at fault marked. None is
 /// marked where several may be at fault.
-fn show_masters(cx: &mut PlaceCx<'_>, letters: &[Arc<str>], at_fault: &[String]) {
-    let Some(first) = letters.first() else { return };
+pub(super) fn show_masters(cx: &mut PlaceCx<'_>, held: &Arc<str>, letters: &[Arc<str>], at_fault: &[String]) {
     let names: Vec<&str> = letters.iter().map(|name| &**name).collect();
-    let mut at = json!({ "view": "masters", "glyph": &**first, "problems": names });
+    let mut at = json!({ "view": "masters", "glyph": &**held, "problems": names });
     if let ([master], Some(at)) = (at_fault, at.as_object_mut()) {
         at.insert("master".into(), json!(master));
     }
     cx.go(weights::DEF.id, at);
 }
 
-/// The sign of an error and `words`, over as many lines as they need. A screen reader reads them.
-fn head(ui: &mut Ui, words: &str) {
+/// The sign of an error or a warning and `words`, over as many lines as they need. A screen reader reads them.
+pub(super) fn head(ui: &mut Ui, sign: Icon, words: &str) {
     let look = Look::of(ui);
+    let (colour, ink) = if sign == Icon::Fault { (look.bad, look.bad) } else { (look.warn, look.text) };
     let lead = size::icon() + part::S;
-    let galley = ui.painter().layout(words.to_string(), font(part::TEXT), look.bad, (ui.available_width() - lead).max(0.0));
+    let galley = ui.painter().layout(words.to_string(), font(part::TEXT), ink, (ui.available_width() - lead).max(0.0));
     let rect = ui.allocate_space(vec2(ui.available_width(), galley.size().y.max(size::icon()))).1;
-    kit::icon::paint(ui.painter(), Rect::from_min_size(rect.min, Vec2::splat(size::icon())), Icon::Fault, size::icon(), look.bad);
-    ui.painter().galley(rect.min + vec2(lead, 0.0), galley, look.bad);
+    kit::icon::paint(ui.painter(), Rect::from_min_size(rect.min, Vec2::splat(size::icon())), sign, size::icon(), colour);
+    ui.painter().galley(rect.min + vec2(lead, 0.0), galley, ink);
     let response = ui.interact(rect, ui.scope_id().with(("stops", words)), Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
 }
@@ -322,7 +329,7 @@ fn glyphs(ui: &mut Ui, cx: &PlaceCx<'_>, letters: &[Arc<str>], words: &FilesWord
 
 /// Buttons beside each other from the left, each as wide as its words, with its tooltip. Gives the place of the one that was
 /// pressed.
-fn buttons(ui: &mut Ui, all: &[(Button<'_>, &str)]) -> Option<usize> {
+pub(super) fn buttons(ui: &mut Ui, all: &[(Button<'_>, &str)]) -> Option<usize> {
     let row = panel::one(ui);
     let (mut left, mut pressed) = (row.left(), None);
     for (nth, (button, tip)) in all.iter().enumerate() {

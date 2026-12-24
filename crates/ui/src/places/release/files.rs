@@ -2,14 +2,15 @@
 //!
 //! | Module | Holds |
 //! |---|---|
+//! | [`breaks`] | the glyphs that break in calculated styles, which stop nothing |
 //! | [`page`] | the middle: the files, how far an export is and what came of it |
 //! | [`pane`] | the panel Export at the right: what stops it, formats, styles, options, the buttons |
 //! | [`stops`] | what the engine refuses, by its causes |
 //!
 //! The list of files and what stops them come from the engine's plan and check, worked out again when the font, the
 //! formats, the checks of the styles or the folder change. Those checks count for the export only: the copy of the font
-//! that is written has them as its switches, and the font keeps its own. Writing runs `font.compile` once per kind of file; each run writes all its files or
-//! none.
+//! that is written has them as its switches, and the font keeps its own. Writing runs `font.compile` once per kind of
+//! file; each run writes all its files or none.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -31,6 +32,7 @@ use crate::places::shared::doc::Doc;
 use crate::places::tokens::{Look, size};
 use crate::places::weights::family;
 
+mod breaks;
 mod page;
 mod pane;
 mod stops;
@@ -55,6 +57,14 @@ craft::ui::words! {
         no_folder: "glyphcraftReleaseFiles.noFolder" = "No folder";
         /// Leads to the cause.
         show_cause: "glyphcraftReleaseFiles.showCause" = "Show";
+        /// The head over glyphs that break in calculated styles, and its rows.
+        warnings: "glyphcraftReleaseFiles.warnings" = "Warnings";
+        breaks: template "glyphcraftReleaseFiles.breaks" = "{glyph} breaks in {styles}: {master}";
+        /// Where the engine names no master.
+        breaks_bare: template "glyphcraftReleaseFiles.breaksBare" = "{glyph} breaks in {styles}";
+        fix_start: "glyphcraftReleaseFiles.fixStart" = "Fix Start Node";
+        fix_direction: "glyphcraftReleaseFiles.fixDirection" = "Fix Direction";
+        fix_order: "glyphcraftReleaseFiles.fixOrder" = "Fix Order";
         /// What the checks find beside that.
         others: template "glyphcraftReleaseFiles.others" = "{n} other findings, none stops the export";
         other_one: "glyphcraftReleaseFiles.otherOne" = "1 other finding, it doesn't stop the export";
@@ -309,6 +319,8 @@ struct Plan {
     halted: Vec<usize>,
     /// The masters that keep the letters among the blockers from matching, by id.
     at_fault: BTreeMap<Arc<str>, Vec<String>>,
+    /// The other letters that break in styles which are made.
+    breaks: Vec<breaks::Break>,
     /// The letters among them that match once their shapes and first points stand in one order.
     matchable: BTreeSet<Arc<str>>,
     /// How many of the files are in the folder already.
@@ -406,6 +418,8 @@ fn plan(session: &mut Session, desk: &Desk, mut asked: Vec<Step>, styles: &[usiz
         let glyph = |name: &Arc<str>| session.font().ok().and_then(|font| font.glyph(name)).map(|glyph| stops::at_fault(glyph, &reply));
         out.at_fault = letters.iter().map(|name| (Arc::clone(name), glyph(name).unwrap_or_default())).collect();
     }
+    out.breaks = breaks::find(session, desk, styles, asked.iter().any(Step::whole));
+    out.breaks.retain(|found| !out.at_fault.contains_key(&found.glyph));
     if let Ok(font) = session.font() {
         let halted = |(index, style): &(usize, &Instance)| styles.contains(index) && out.blockers.iter().any(|b| b.halts(&label(*index, style)));
         out.halted = statics(font).filter(halted).map(|(index, _)| index).collect();
@@ -587,12 +601,14 @@ struct Order {
     folder: String,
     options: Options,
     without: Vec<Arc<str>>,
+    /// The letters that break and have a row that says so.
+    breaking: Vec<Arc<str>>,
 }
 
 /// Carries out `order`: `session` is a copy, so the font keeps the glyphs that are left out. A run that fails or is stopped
 /// writes nothing; the ones before it stay.
 fn write(session: &mut Session, desk: &Desk, order: &Order) -> Outcome {
-    let Order { steps, styles, halted, folder, options, without } = order;
+    let Order { steps, styles, halted, folder, options, without, breaking } = order;
     let mut out = Outcome::default();
     if steps.iter().any(|step| !step.whole())
         && let Ok(font) = session.font()
@@ -622,6 +638,7 @@ fn write(session: &mut Session, desk: &Desk, order: &Order) -> Outcome {
             break;
         }
     }
+    out.warnings.retain(|warning| !breaks::told(warning, breaking));
     out
 }
 
@@ -905,8 +922,8 @@ impl Files {
             return;
         }
         let without = if decided == Some(true) { plan.spare() } else { Vec::new() };
-        let (steps, halted) = (plan.steps.clone(), plan.halted.clone());
-        let order = Order { steps, styles: question.styles, halted, folder: String::new(), options: self.options, without };
+        let (steps, halted, breaking) = (plan.steps.clone(), plan.halted.clone(), plan.breaking());
+        let order = Order { steps, styles: question.styles, halted, folder: String::new(), options: self.options, without, breaking };
         match self.folder.clone() {
             Some(folder) => self.start(cx, order, &folder),
             None => self.pick(ui, cx, true),
@@ -1137,7 +1154,8 @@ mod tests {
         .unwrap();
         let steps = steps(Formats { computers: true, print: false, whole: false, web: false, web_whole: false }, false);
         let folder = dir.to_str().unwrap().to_string();
-        let order = Order { steps, styles: vec![0, 1], halted: vec![1], folder, options: Options::default(), without: Vec::new() };
+        let order =
+            Order { steps, styles: vec![0, 1], halted: vec![1], folder, options: Options::default(), without: Vec::new(), breaking: Vec::new() };
         let out = write(&mut s, &Desk::alone(), &order);
         assert_eq!((out.files.len(), out.left_out, out.errors), (1, vec!["Bold".to_string()], Vec::new()));
         let _ = std::fs::remove_dir_all(&dir);

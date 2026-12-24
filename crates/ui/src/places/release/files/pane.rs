@@ -63,7 +63,7 @@ impl Files {
             ui,
             "export",
             |ui| {
-                let stops = self.stops_section(ui, cx, &words);
+                let stops = self.stops_section(ui, cx, &words) | self.breaks_section(ui, cx, &words);
                 others_row(ui, cx, others, stops, &words);
                 self.formats_section(ui, cx, &words);
                 self.styles_section(ui, cx, &words);
