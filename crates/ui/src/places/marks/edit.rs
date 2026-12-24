@@ -4,10 +4,12 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_model::Font;
+use glyphcraft_engine::components::align;
+use glyphcraft_model::{Font, Layer, Shape};
 use serde_json::{Value, json};
 
 use super::known::{Known, Rules};
+use super::stand::{Piece, Side};
 use crate::places::shared::weights::Weight;
 
 /// Which drawings a change goes to.
@@ -45,17 +47,74 @@ pub fn hold(font: &Font, weight: &Weight, reach: Reach, glyph: &Arc<str>, spot: 
     Held { glyph: Arc::clone(glyph), spot: Arc::clone(spot), at }
 }
 
-/// The place `held` stands `dx` and `dy` from where it was.
-pub fn shift(held: &Held, dx: f64, dy: f64, label: &str) -> CommandRef {
-    let steps = held
-        .at
-        .iter()
-        .map(|(layer, x, y)| {
-            let params = json!({ "glyph": &*held.glyph, "layer": layer, "anchor": &*held.spot, "x": x + dx, "y": y + dy });
-            step("anchor.setPosition", params)
-        })
-        .collect();
-    batch(label, steps)
+/// What a move of a mark goes to, as it was before.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Mover {
+    /// An anchor. That of the mark goes the other way than the mark: `sign` is -1 for it.
+    Point { held: Held, sign: f64 },
+    /// One part of a ready-made letter: the drawings, and whether the font keeps it at the anchors there.
+    Part { glyph: Arc<str>, index: usize, layers: Vec<(String, bool)> },
+}
+
+impl Mover {
+    /// What moves `piece` by `side`; `None` when nothing does. `font` is the font as it is now.
+    pub fn of(known: &Known, font: &Font, weight: &Weight, reach: Reach, piece: &Piece, side: Side) -> Option<Mover> {
+        if side == Side::Only {
+            let inside = piece.inside.as_ref().filter(|i| i.index > 0)?;
+            let glyph = font.glyph(&inside.glyph)?;
+            let sources: Vec<&str> = weight.sources().collect();
+            let layers: Vec<(String, bool)> = font
+                .masters
+                .iter()
+                .filter(|m| reach == Reach::Every || sources.contains(&m.id.as_str()))
+                .filter_map(|m| glyph.layer(&m.id))
+                .filter(|l| matches!(l.shapes.get(inside.index), Some(Shape::Component(c)) if *c.glyph == *piece.name && !c.info.locked))
+                .map(|l| (l.id.clone(), align::aligned_components(font, l).iter().any(|(i, _)| *i == inside.index)))
+                .collect();
+            return (!layers.is_empty()).then(|| Mover::Part { glyph: Arc::clone(&inside.glyph), index: inside.index, layers });
+        }
+        if !piece.follows() {
+            return None;
+        }
+        let point = piece.point(side, &|glyph| known.spots(weight, glyph))?;
+        let held = hold(font, weight, reach, &point.glyph, &point.spot);
+        (!held.at.is_empty()).then(|| Mover::Point { held, sign: if side == Side::Mark { -1.0 } else { 1.0 } })
+    }
+
+    /// The mark stands `dx` and `dy` from where it was.
+    pub fn command(&self, dx: f64, dy: f64, label: &str) -> CommandRef {
+        let mut steps = Vec::new();
+        match self {
+            Mover::Point { held, sign } => {
+                for (layer, x, y) in &held.at {
+                    let (x, y) = (x + sign * dx, y + sign * dy);
+                    let params = json!({ "glyph": &*held.glyph, "layer": layer, "anchor": &*held.spot, "x": x, "y": y });
+                    steps.push(step("anchor.setPosition", params));
+                }
+            }
+            Mover::Part { glyph, index, layers } => {
+                for (layer, aligned) in layers {
+                    if *aligned {
+                        let params = json!({ "glyph": &**glyph, "layer": layer, "components": [index] });
+                        steps.push(step("component.disableAutomaticAlignment", params));
+                    }
+                    let params = json!({ "glyph": &**glyph, "layer": layer, "components": [index], "dx": dx, "dy": dy });
+                    steps.push(step("component.move", params));
+                }
+            }
+        }
+        batch(label, steps)
+    }
+}
+
+/// The part `index` of `glyph` goes back to the anchors in every drawing.
+pub fn follow(font: &Font, glyph: &str, index: usize, label: &str) -> Option<CommandRef> {
+    let drawn = font.glyph(glyph)?;
+    let layers = font.masters.iter().filter_map(|m| drawn.layer(&m.id));
+    let has = layers.filter(|l| matches!(l.shapes.get(index), Some(Shape::Component(c)) if !c.info.locked));
+    let one = |l: &Layer| step("component.enableAutomaticAlignment", json!({ "glyph": glyph, "layer": l.id, "components": [index] }));
+    let steps: Vec<Value> = has.map(one).collect();
+    (!steps.is_empty()).then(|| batch(label, steps))
 }
 
 /// Gives each of `glyphs` the place `spot` in every drawing that lacks it, where their kin have it. `None` when none
@@ -72,18 +131,6 @@ pub fn give(known: &Known, glyphs: &[Arc<str>], spot: &str, label: &str) -> Opti
             }
             let (x, y) = known.proposal(&mut rules, &master.id, name, spot);
             steps.push(step("anchor.add", json!({ "glyph": &**name, "layer": layer.id, "name": spot, "x": x, "y": y })));
-        }
-    }
-    (!steps.is_empty()).then(|| batch(label, steps))
-}
-
-/// Gives `glyph` a place of its own where one of its parts brings it, at the same spot in every drawing.
-pub fn own(known: &Known, weights: &[Weight], glyph: &str, spot: &str, label: &str) -> Option<CommandRef> {
-    let mut steps = Vec::new();
-    for weight in weights {
-        let Some(master) = &weight.drawn else { continue };
-        if let Some(at) = known.spots(weight, glyph).iter().find(|s| *s.name == *spot && s.from.is_some()) {
-            steps.push(step("anchor.add", json!({ "glyph": glyph, "layer": master, "name": spot, "x": at.x, "y": at.y })));
         }
     }
     (!steps.is_empty()).then(|| batch(label, steps))

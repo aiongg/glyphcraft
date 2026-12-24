@@ -11,8 +11,8 @@ use egui::{Align, Align2, Key, Rect, Stroke, Ui, pos2, vec2};
 use serde_json::json;
 
 use super::known::{Known, partner};
-use super::pane::note;
-use super::{Marks, MarksWords, Mode};
+use super::stand::Side;
+use super::{Marks, MarksWords, for_marks, note};
 use crate::places::kit::{self, Chip, press_on, say};
 use crate::places::shared::heading;
 use crate::places::shared::order::Kind;
@@ -82,14 +82,23 @@ pub(super) struct Rows {
     pub(super) rows: Vec<Row>,
 }
 
-/// What a mark is called: its Unicode name without what every mark's name says, else its glyph name.
-pub fn title(known: &Known, mark: &str) -> String {
+/// What a mark is called inside a sentence: its Unicode name in small letters, without what every mark's name says, else
+/// its glyph name.
+pub fn spoken(known: &Known, mark: &str) -> String {
     let code = known.order.entry(mark).and_then(|e| e.code);
     let Some(name) = code.and_then(|c| known.data.unicode_name(c)) else { return mark.to_string() };
     let name = name.to_lowercase();
-    let name = name.strip_prefix("combining ").unwrap_or(&name);
+    name.strip_prefix("combining ").map_or_else(|| name.clone(), str::to_string)
+}
+
+/// The same with a capital, by itself; a glyph name stays as it is.
+pub fn title(known: &Known, mark: &str) -> String {
+    let name = spoken(known, mark);
+    if name == mark {
+        return name;
+    }
     let mut chars = name.chars();
-    chars.next().map_or_else(|| mark.to_string(), |first| first.to_uppercase().chain(chars).collect())
+    chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
 }
 
 impl Rows {
@@ -222,6 +231,19 @@ impl Table {
     }
 }
 
+/// The font has no marks: the way to where one adds some.
+pub(super) fn no_marks(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords) {
+    let look = Look::of(ui);
+    let at = ui.max_rect().center() - vec2(0.0, 24.0);
+    say(ui, at, Align2::CENTER_CENTER, words.no_font_marks.as_str(), bold(size::TITLE), look.quiet);
+    let button = Rect::from_center_size(at + vec2(0.0, 40.0), vec2(150.0, 32.0));
+    kit::part(ui, button, "no marks", egui::Layout::top_down(Align::Center), |ui| {
+        if kit::button(ui, words.add_letters.as_str(), true, true).clicked() {
+            cx.go(crate::places::glyphs::DEF.id, json!(null));
+        }
+    });
+}
+
 impl Marks {
     pub(super) fn marks_table(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords) {
         let look = Look::of(ui);
@@ -229,15 +251,7 @@ impl Marks {
         let rows = self.table.rows(&known);
         let whole = ui.max_rect();
         if rows.rows.is_empty() {
-            let at = pos2(whole.center().x, whole.center().y - 40.0);
-            say(ui, at, Align2::CENTER_CENTER, words.no_font_marks.as_str(), bold(size::TITLE), look.text);
-            say(ui, at + vec2(0.0, 26.0), Align2::CENTER_CENTER, words.no_font_marks_text.as_str(), font(size::TEXT), look.quiet);
-            let button = Rect::from_center_size(at + vec2(0.0, 66.0), vec2(150.0, 32.0));
-            kit::part(ui, button, "no marks", egui::Layout::top_down(Align::Center), |ui| {
-                if kit::button(ui, words.add_letters.as_str(), true, true).clicked() {
-                    cx.go(crate::places::glyphs::DEF.id, json!(null));
-                }
-            });
+            no_marks(ui, cx, words);
             return;
         }
         self.table.sync(&rows, cx);
@@ -402,6 +416,7 @@ impl Marks {
         }
         let held = Arc::clone(&cx.focus.glyph);
         heading::show(ui, cx);
+        let mut sits = false;
         inset(ui, gap::L, |ui| {
             ui.add_space(gap::S);
             note(ui, &row.title);
@@ -410,27 +425,40 @@ impl Marks {
             }
             ui.add_space(gap::S);
             if kit::button(ui, words.where_sits.as_str(), true, true).clicked() {
-                self.show(Mode::Spots, cx);
+                sits = true;
             }
         });
+        if sits {
+            self.on_a_letter(&known, &held, cx);
+            return;
+        }
         let users = known.following(&held);
         let mut picked = None;
-        let count = (!users.is_empty()).then_some(users.len());
-        cx.section(ui, "marks used", words.used.as_str(), count, false, |ui, cx| {
-            if users.is_empty() {
-                note(ui, words.unused.as_str());
-                return;
-            }
-            let list: Vec<Chip> = users.iter().take(USERS).map(|n| Chip { name: Arc::clone(n), ..Chip::default() }).collect();
-            picked = kit::chips(ui, "marks used", &cx.view, cx.ink, &list, 32.0, |_| ());
-        });
+        if !users.is_empty() {
+            cx.section(ui, "marks used", words.used.as_str(), Some(users.len()), false, |ui, cx| {
+                let list: Vec<Chip> = users.iter().take(USERS).map(|n| Chip { name: Arc::clone(n), ..Chip::default() }).collect();
+                picked = kit::chips(ui, "marks used", &cx.view, cx.ink, &list, 32.0, |_| ());
+            });
+        }
         if let Some(name) = picked {
-            self.show(Mode::Spots, cx);
+            self.finish(cx);
             cx.hold(&name);
+            self.sheet.follow();
+            self.to_one(Some(Side::Mark), Some(held), cx);
             return;
         }
         if form == Form::Normal {
             self.stacks(ui, cx, &known, &rows, &held, words);
+        }
+    }
+
+    /// Opens the mark on a letter it sits on, to move it on every letter.
+    fn on_a_letter(&mut self, known: &Known, mark: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        let mut own: Vec<Arc<str>> = known.places(mark).into_iter().filter(|n| n.starts_with('_') && for_marks(n)).collect();
+        own.sort();
+        let letter = own.iter().find_map(|n| known.carrier(mark, n.strip_prefix('_')?));
+        if let Some(letter) = letter {
+            self.open_these(&[letter, Arc::clone(mark)], Side::Mark, cx);
         }
     }
 

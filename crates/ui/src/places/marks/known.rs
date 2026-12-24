@@ -119,6 +119,34 @@ pub fn partner<'s>(mark: &'s [Spot], at: &str) -> Option<&'s Spot> {
     named(at).or_else(|| at.rsplit_once('_').filter(|(plain, _)| !plain.is_empty()).and_then(|(plain, _)| named(plain)))
 }
 
+/// The places of a glyph at one weight, in one state of the font.
+pub type Spots<'a> = &'a dyn Fn(&str) -> Vec<Spot>;
+
+/// `names`, a letter and its marks in the order they are written, each mark where it sits: on the mark before it if that
+/// has the place, else on the letter. `None` when one of them has nowhere to sit.
+pub fn compose_by(names: &[Arc<str>], spots: Spots<'_>) -> Option<Vec<Put>> {
+    let (first, marks) = names.split_first()?;
+    // The places that are free, each with the glyph of `out` that has it.
+    let mut free: Vec<(usize, Spot)> = spots(first).into_iter().map(|s| (0, s)).collect();
+    let mut out = vec![Put::new(first, 0.0, 0.0)];
+    for mark in marks {
+        let own = spots(mark);
+        let (holder, at, by) = free.iter().find_map(|(i, spot)| partner(&own, &spot.name).map(|by| (*i, spot.clone(), by.clone())))?;
+        let (dx, dy) = (at.x - by.x, at.y - by.y);
+        let me = out.len();
+        // What sits next at this place sits on this mark.
+        for next in own.iter().filter(|s| !s.name.starts_with('_')) {
+            let moved = Spot { x: next.x + dx, y: next.y + dy, ..next.clone() };
+            match free.iter_mut().find(|(_, s)| s.name == next.name) {
+                Some(spot) => *spot = (me, moved),
+                None => free.push((me, moved)),
+            }
+        }
+        out.push(Put { on: Some(On { glyph: holder, at: at.name, by: by.name }), ..Put::new(mark, dx, dy) });
+    }
+    Some(out)
+}
+
 /// [`partner`] by the names alone: whether a mark with the places `own` sits at `at`.
 pub fn partner_named(own: &HashSet<Arc<str>>, at: &str) -> bool {
     let has = |name: &str| own.iter().any(|n| n.strip_prefix('_') == Some(name));
@@ -229,29 +257,19 @@ impl Known {
             .collect()
     }
 
-    /// `names`, a letter and its marks in the order they are written, each mark where it sits: on the mark before it if
-    /// that has the place, else on the letter. `None` when one of them has nowhere to sit.
+    /// [`compose_by`] with the places as they are known.
     pub fn compose(&self, weight: &Weight, names: &[Arc<str>]) -> Option<Vec<Put>> {
-        let (first, marks) = names.split_first()?;
-        // The places that are free, each with the glyph of `out` that has it.
-        let mut free: Vec<(usize, Spot)> = self.spots(weight, first).into_iter().map(|s| (0, s)).collect();
-        let mut out = vec![Put::new(first, 0.0, 0.0)];
-        for mark in marks {
-            let own = self.spots(weight, mark);
-            let (holder, at, by) = free.iter().find_map(|(i, spot)| partner(&own, &spot.name).map(|by| (*i, spot.clone(), by.clone())))?;
-            let (dx, dy) = (at.x - by.x, at.y - by.y);
-            let me = out.len();
-            // What sits next at this place sits on this mark.
-            for next in own.iter().filter(|s| !s.name.starts_with('_')) {
-                let moved = Spot { x: next.x + dx, y: next.y + dy, ..next.clone() };
-                match free.iter_mut().find(|(_, s)| s.name == next.name) {
-                    Some(spot) => *spot = (me, moved),
-                    None => free.push((me, moved)),
-                }
-            }
-            out.push(Put { on: Some(On { glyph: holder, at: at.name, by: by.name }), ..Put::new(mark, dx, dy) });
-        }
-        Some(out)
+        compose_by(names, &|glyph| self.spots(weight, glyph))
+    }
+
+    /// The glyphs a glyph is put together from; `None` when it has an outline of its own.
+    pub fn parts(&self, glyph: &str) -> Option<Vec<Arc<str>>> {
+        let layer = self.font.glyph(glyph)?.layers.first()?;
+        let part = |shape: &Shape| match shape {
+            Shape::Component(c) => Some(Arc::from(c.glyph.as_str())),
+            _ => None,
+        };
+        layer.shapes.iter().map(part).collect::<Option<Vec<_>>>().filter(|p| p.len() > 1)
     }
 
     /// Every glyph that has `name` as a part, also inside another part.
@@ -324,11 +342,6 @@ impl Known {
         code.is_none_or(|c| matches!(self.data.general_category(c), GeneralCategory::Mn | GeneralCategory::Mc | GeneralCategory::Me))
     }
 
-    /// Where the place `at` of `glyph` is at a weight.
-    pub fn spot(&self, weight: &Weight, glyph: &str, at: &str) -> Option<Spot> {
-        self.spots(weight, glyph).into_iter().find(|s| *s.name == *at)
-    }
-
     /// Why the mark `mark` does not sit on `letter`: the glyph that lacks a place, and which. `None` when both have one.
     pub fn lack(&self, letter: &Arc<str>, mark: &Arc<str>) -> Option<(Arc<str>, Arc<str>)> {
         let mut own: Vec<Arc<str>> = self.places(mark).into_iter().filter(|n| n.len() > 1 && n.starts_with('_')).collect();
@@ -374,23 +387,6 @@ impl Known {
             own += usize::from(places.iter().any(|p| sat.contains(p) && !usual.iter().any(|u| *u == **p)));
         }
         own * 2 > with
-    }
-
-    /// The names of the places a letter could be given: those marks of the font sit at, and the usual ones of the letter.
-    pub fn places_for(&self, glyph: &str) -> Vec<Arc<str>> {
-        let has: HashSet<&str> = self.masters.values().filter_map(|m| m.get(glyph)).flatten().map(|a| a.name.as_str()).collect();
-        let mut out: Vec<Arc<str>> = default_anchor_names(&self.font, &self.data, glyph).iter().map(|n| Arc::from(n.as_str())).collect();
-        let mark = self.order.entry(glyph).is_some_and(|e| e.kind == Kind::Mark);
-        for name in self.masters.values().flat_map(|m| self.marks.iter().filter_map(move |n| m.get(&**n))).flatten() {
-            let name = if mark { Some(name.name.as_str()) } else { name.name.strip_prefix('_') };
-            if let Some(name) = name.filter(|n| !n.is_empty()) {
-                out.push(name.into());
-            }
-        }
-        let mut seen = HashSet::new();
-        out.retain(|n| !has.contains(&**n) && seen.insert(Arc::clone(n)));
-        out.truncate(MAX_SPOTS);
-        out
     }
 
     /// The letters that lack the place `at` in one of their drawings though their kin have it: letters the usual places
