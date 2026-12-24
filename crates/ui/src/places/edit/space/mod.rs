@@ -26,11 +26,14 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::behavior::kurbo::Rect as Area;
+use craft::keymap::{Chord, Key as CKey, Mods};
 use craft::ui::runtime::env::Env;
 use egui::{CursorIcon, Key, Pos2, Rect, Ui};
+use glyphcraft_engine::shortcuts::Custom;
 use glyphcraft_model::Font;
 use glyphcraft_spacing::Field;
 use glyphcraft_textlayout::Item;
+use glyphcraft_tools::{Key as ToolKey, Modifiers as ToolMods};
 use serde_json::{Value, json};
 
 use self::agree::Off;
@@ -43,6 +46,7 @@ use super::lay::{Letter, Line};
 use super::texts::Offer;
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, item};
+use crate::canvas::text::input;
 use crate::places::kit::{self, Hint, Icon, number};
 use crate::places::shared::doc::{Doc, MAX_TEXT};
 use crate::places::shared::line::Side;
@@ -128,6 +132,7 @@ craft::ui::words! {
         cannot: "glyphcraftEditSpace.cannot" = "This side is locked";
         key_move: "glyphcraftEditSpace.keyMove" = "move this side";
         key_other: "glyphcraftEditSpace.keyOther" = "other side";
+        key_left: "glyphcraftEditSpace.keyLeft" = "left side";
         /// While a number is typed.
         key_number: "glyphcraftEditSpace.keyNumber" = "next number";
         key_next: "glyphcraftEditSpace.keyNext" = "next letter";
@@ -137,6 +142,26 @@ craft::ui::words! {
 
 /// How far one press moves a side, in thousandths of the em: plain, with Shift, with Alt.
 const STEPS: [f64; 3] = [1.0, 5.0, 0.5];
+/// The keys of the engine's spacing commands that have a use elsewhere: the canvas keeps them. Off the Mac Ctrl is Cmd, and
+/// Home and End stand for the right side and for the drawing.
+const SIDE_KEYS: &[Chord] = &[
+    Chord::new(Mods::CMD, CKey::Left),
+    Chord::new(Mods::CMD, CKey::Right),
+    Chord::new(CMD_SHIFT, CKey::Left),
+    Chord::new(CMD_SHIFT, CKey::Right),
+    Chord::new(Mods::CMD, CKey::Home),
+    Chord::new(Mods::CMD, CKey::End),
+    Chord::new(CMD_SHIFT, CKey::Home),
+    Chord::new(CMD_SHIFT, CKey::End),
+    Chord::new(Mods::ALT, CKey::Home),
+    Chord::new(Mods::ALT, CKey::End),
+    Chord::new(ALT_SHIFT, CKey::Home),
+    Chord::new(ALT_SHIFT, CKey::End),
+];
+const CMD_SHIFT: Mods = Mods { shift: true, ..Mods::CMD };
+const ALT_SHIFT: Mods = Mods { shift: true, ..Mods::ALT };
+/// Arrows with the Control key, as the line with the keys writes them.
+const CONTROL_ARROWS: &str = if cfg!(target_os = "macos") { "\u{2303} \u{2190} \u{2192}" } else { "Ctrl \u{2190} \u{2192}" };
 /// How long after the last press a run of presses is one undo step.
 const RUN: f64 = 0.7;
 /// Most words offered in the strip.
@@ -156,6 +181,43 @@ fn units(part: f64, em: f64) -> f64 {
 
 fn side_of(letter: &Drawn, side: Side) -> f64 {
     if side == Side::Left { letter.left() } else { letter.right() }
+}
+
+/// What the engine's spacing command `id` moves, and by how many units one press of its key does; `None` for any other
+/// command.
+fn moved_by(id: &str) -> Option<(What, f64)> {
+    let (plain, units) = id.strip_suffix("By10").map_or((id, 1.0), |plain| (plain, 10.0));
+    let (what, way) = match plain {
+        "spacing.increaseLeftSidebearing" => (What::Side(Side::Left), 1.0),
+        "spacing.decreaseLeftSidebearing" => (What::Side(Side::Left), -1.0),
+        "spacing.increaseRightSidebearing" => (What::Side(Side::Right), 1.0),
+        "spacing.decreaseRightSidebearing" => (What::Side(Side::Right), -1.0),
+        "spacing.shiftOutlineLeft" => (What::Drawing, -1.0),
+        "spacing.shiftOutlineRight" => (What::Drawing, 1.0),
+        _ => return None,
+    };
+    Some((what, way * units))
+}
+
+/// Whether the key of the engine command `id` works in this tool.
+pub fn has_key(custom: &Custom, id: &str) -> bool {
+    moved_by(id).is_some() && input::on_line_key(custom, id)
+}
+
+/// What a press moves that is the key of one of the engine's spacing commands.
+fn spaced(press: Press, cx: &mut PlaceCx<'_>) -> Option<(What, f64)> {
+    let key = match press.key {
+        Key::ArrowLeft => ToolKey::Left,
+        Key::ArrowRight => ToolKey::Right,
+        Key::Home => ToolKey::Home,
+        Key::End => ToolKey::End,
+        _ => return None,
+    };
+    let mods = ToolMods { shift: press.mods.shift, alt: press.mods.alt, cmd: press.mods.command, ctrl: press.mods.ctrl };
+    if !(mods.cmd || mods.ctrl || mods.alt) {
+        return None;
+    }
+    input::text_mode_command(cx.old_window().catalog.custom(), key, mods).and_then(moved_by)
 }
 
 /// The glyph for a character or a name that was typed.
@@ -450,10 +512,15 @@ impl Space {
         });
     }
 
-    /// One more press of a key gives `side` of the held letter `by` units more room; presses that follow each other are one
-    /// step.
+    /// One more press of a key gives `side` of the held letter `by` units more room.
     fn press_by(&mut self, side: Side, by: f64, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
-        let (held, what) = (held(canvas), What::Side(side));
+        self.press(What::Side(side), by, canvas, cx, words);
+    }
+
+    /// One more press of a key moves a side or the drawing as [`Space::move_by`] does; presses that follow each other are
+    /// one step.
+    fn press(&mut self, what: What, by: f64, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        let held = held(canvas);
         let run = match (&self.change, &held) {
             (Some(c), Some(h)) if c.pressed.is_some() && c.what == what && c.name == h.name && c.weight == h.view.weight => c.delta,
             _ => 0.0,
@@ -927,10 +994,17 @@ impl Tool for Space {
     }
 
     fn key(&mut self, ui: &Ui, press: Press, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+        let words = Env::of(ui).words::<SpaceToolWords>();
+        if let Some((what, by)) = spaced(press, cx) {
+            if let What::Side(side) = what {
+                self.side = side;
+            }
+            self.press(what, by, canvas, cx, &words);
+            return true;
+        }
         if press.mods.command || press.mods.ctrl {
             return false;
         }
-        let words = Env::of(ui).words::<SpaceToolWords>();
         match press.key {
             Key::ArrowLeft | Key::ArrowRight => {
                 let way = if press.key == Key::ArrowRight { 1.0 } else { -1.0 };
@@ -965,6 +1039,10 @@ impl Tool for Space {
             _ => return false,
         }
         true
+    }
+
+    fn claims(&self) -> &'static [Chord] {
+        SIDE_KEYS
     }
 
     fn under(&self, painter: &egui::Painter, look: &crate::places::tokens::Look, canvas: &Canvas) {
@@ -1009,6 +1087,7 @@ impl Tool for Space {
             Hint::new("=", words.key_follow.as_str()),
             Hint::new("Shift", step(1)),
             Hint::new("Alt", step(2)),
+            Hint::new(CONTROL_ARROWS, words.key_left.as_str()),
             Hint::new(words.alt_drag.as_str(), words.every_weight.as_str()),
         ]
     }

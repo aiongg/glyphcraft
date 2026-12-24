@@ -215,7 +215,8 @@ In this order:
 6. The window: 1 to 9 for the weights, `\`, the keys of places.
 
 A tool that types gets every key without Cmd or Ctrl, and what they write in `typed`. Escape leaves it. Combinations that
-have a command elsewhere, such as Cmd with an arrow, come to it when it names them in `Tool::claims`. Kern types a pair
+have a command elsewhere, such as Cmd with an arrow, come to it when it names them in `Tool::claims`. Space names the
+keys of the engine's spacing commands so; with a drawing tool Ctrl and an arrow move the selection by the font's step. Kern types a pair
 with Enter or `/`, since T is Text; Q, E, 0, G, A and X stay Kern's.
 
 ## Drawing
