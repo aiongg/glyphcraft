@@ -202,8 +202,12 @@ impl Kern {
         }
     }
 
-    /// Holds the pair of a row on the canvas.
+    /// Holds the pair of a row on the canvas. The one that was held counts as looked at, also when the canvas had not come
+    /// to it yet.
     pub(super) fn show_pair(&mut self, pair: &Pair, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        if let Some(held) = self.list.held.as_ref().filter(|held| *held != pair) {
+            self.seen.mark(&cx.view, held);
+        }
         self.list.held = Some(pair.clone());
         self.list.going = Some((pair.clone(), cx.now()));
         self.go_to(pair, canvas, cx);

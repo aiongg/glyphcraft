@@ -84,8 +84,8 @@ struct Weight {
     stamp: u64,
     palette: usize,
     letters: Letters,
-    /// Color layers of the held letter, each by itself, by their ids.
-    alone: HashMap<String, Kept>,
+    /// Color layers, each by itself, by their letter and their id: the layers of two letters may have the same id.
+    alone: HashMap<(String, String), Kept>,
 }
 
 /// What the held letter was drawn from.
@@ -216,7 +216,8 @@ impl Art {
         let turn = self.turn;
         let files = &mut self.files;
         let weight = self.weights.get_mut(master)?;
-        if let Some(kept) = weight.alone.get_mut(&layer.id)
+        let key = (glyph.name.clone(), layer.id.clone());
+        if let Some(kept) = weight.alone.get_mut(&key)
             && kept.stands(&font, turn)
         {
             return kept.art.clone();
@@ -227,7 +228,7 @@ impl Art {
         let mut sources = Sources { assets, files, text: swatch::text(setting.ink), palette: weight.palette };
         let found = content(&font, &only, &mode, Some(layer), &mut sources).filter(|c| !c.is_empty());
         let art = found.map(|c| Arc::new(ColorArt::new(c)));
-        weight.alone.insert(layer.id.clone(), Kept::new(&font, glyph, turn, art.clone()));
+        weight.alone.insert(key, Kept::new(&font, glyph, turn, art.clone()));
         art
     }
 

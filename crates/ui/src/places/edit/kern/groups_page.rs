@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::super::Canvas;
 use super::pane::wrapped;
-use super::{Kern, KernToolWords, fill, signed};
+use super::{Kern, KernToolWords, call, fill, signed};
 use crate::places::kern::group_page::GroupPage;
 use crate::places::kern::groups::{Groups, from_shapes};
 use crate::places::kern::reading::measured;
@@ -103,7 +103,7 @@ impl Kern {
         let Some(kerned) = self.page.kerned.clone() else { return };
         let mut offer = None;
         let mut rename = None;
-        let mut dissolve: Option<Vec<Arc<str>>> = None;
+        let mut leave: Option<Vec<Arc<str>>> = None;
         let mut shapes = false;
         inset(ui, gap::M, |ui| {
             ui.add_space(gap::M);
@@ -150,13 +150,22 @@ impl Kern {
                     kit::part(ui, close, "dissolve", Layout::left_to_right(Align::Center), |ui| {
                         let name = fill(words.dissolve.as_str(), "group", &card.name);
                         if kit::icon_button(ui, Icon::Close, &name, "", None, true).clicked() {
-                            dissolve = Some(card.letters.clone());
+                            leave = Some(card.letters.clone());
                         }
                     });
                     ui.add_space(gap::XS);
-                    let chips: Vec<Chip> = card.letters.iter().take(LETTERS).map(|n| Chip { name: Arc::clone(n), ..Chip::default() }).collect();
+                    let out = |n: &Arc<str>| {
+                        if card.letters.len() > 1 { fill(words.take_out.as_str(), "letters", &call(&cx.view, n)) } else { String::new() }
+                    };
+                    let chip = |n: &Arc<str>| Chip { name: Arc::clone(n), out: out(n), ..Chip::default() };
+                    let chips: Vec<Chip> = card.letters.iter().take(LETTERS).map(chip).collect();
                     let more = card.letters.len().saturating_sub(LETTERS);
-                    let pressed = kit::chips(ui, "letters", &cx.view, cx.ink, &chips, 24.0, |_| {});
+                    let mut pressed = None;
+                    match kit::chips_out(ui, "letters", &cx.view, cx.ink, &chips, 24.0, |_| {}) {
+                        Some((name, true)) => leave = Some(vec![name]),
+                        Some((name, false)) => pressed = Some(name),
+                        None => {}
+                    }
                     if more > 0 {
                         wrapped(ui, &format!("… {more}"), font(size::CAPTION), look.quiet);
                     }
@@ -201,7 +210,7 @@ impl Kern {
             let side = if left { "left" } else { "right" };
             cx.run("kerning.renameGroup", json!({ "side": side, "from": from, "to": to.trim(), "scope": "font" }));
         }
-        if let Some(letters) = dissolve {
+        if let Some(letters) = leave {
             let mut groups = Groups::read(&cx.view.doc.font, &values::own_masters(&cx.view));
             groups.leave(facing_side, &letters);
             if let Some(command) = groups.command(words.groups.as_str()) {

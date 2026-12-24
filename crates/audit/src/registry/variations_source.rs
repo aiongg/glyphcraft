@@ -56,7 +56,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.variations.openPathInMaster",
         label: "Open path in a master",
-        description: "A path is open in a master, so the glyph's masters cannot be compared or interpolated.",
+        description: "A path without a thickness is open in a master, so the glyph's masters cannot be compared or interpolated.",
         scope: CheckScope::Glyph,
         fix: Some(FixSpec {
             id: "closePaths",

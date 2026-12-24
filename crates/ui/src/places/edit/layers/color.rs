@@ -47,7 +47,7 @@ impl Layers {
             }
             choices.extend(kinds.iter().enumerate().map(|(i, (_, name))| Entry::new(drawings.len() + i, name.as_str().to_string())));
         }
-        let picked = Menu::new(words.new_layer.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked;
+        let picked = kit::picked(Menu::new(words.new_layer.as_str().to_string()).opened_by(&button, Trigger::Click).pick(ui, &choices).picked, ui);
         let Some(picked) = picked else { return };
         if let Some((add, _)) = drawings.get(picked) {
             self.add_drawing(ui, cx, add);
@@ -89,6 +89,7 @@ impl Layers {
                     eye: Some(!self.color.hides(&layer.id)),
                     colored: colored.map(|art| Colored { art, width: layer.width, em }),
                     dot: paint.map(|_| color.unwrap_or(look.paper)),
+                    dot_name: words.change_color.as_str().to_string(),
                     ..Row::default()
                 });
             }

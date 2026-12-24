@@ -262,9 +262,9 @@ fn near_misses_are_not_reported() {
     let nested = o(vec![rect(0.0, 0.0, 100.0, 100.0), Shape::Path(hole)]);
     assert!(run(&nested, "check.outlines.pathDirection").findings.is_empty());
     assert!(run(&nested, "check.outlines.overlap").findings.is_empty());
-    // The same hole running the same way as its outer contour overlaps it.
+    // A hole that runs the same way as its outer contour has the wrong direction; it is no overlap.
     let same = o(vec![rect(0.0, 0.0, 100.0, 100.0), rect(20.0, 20.0, 80.0, 80.0)]);
-    assert_eq!(run(&same, "check.outlines.overlap").findings[0].code, "nested-same-direction");
+    assert!(run(&same, "check.outlines.overlap").findings.is_empty());
     assert_eq!(run(&same, "check.outlines.pathDirection").findings[0].code, "counter-same-direction");
     // A short line after a curve is not a short segment.
     let flat_end = o(vec![closed(vec![line(0.0, 0.0), line(100.0, 0.0), off(100.0, 50.0), off(50.0, 100.0), curve(0.0, 100.0), line(0.0, 98.0)])]);

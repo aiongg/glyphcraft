@@ -8,7 +8,15 @@ use std::cell::Cell;
 
 use craft::theme::sizes::{self, Preset};
 use craft::theme::{Size, TextSize, TextSizeSteps};
-use egui::{Color32, FontFamily, FontId, Stroke, Ui};
+use egui::{Color32, ColorImage, FontFamily, FontId, Stroke, Ui};
+
+/// The tint that leaves a picture its own colors.
+pub const AS_IT_IS: Color32 = Color32::WHITE;
+
+/// A picture that was drawn, for a texture: its pixels as red, green, blue and alpha, the colors multiplied by alpha.
+pub fn drawn_picture(size: [usize; 2], pixels: &[u8]) -> ColorImage {
+    ColorImage::from_rgba_premultiplied(size, pixels)
+}
 
 /// The colours and corners of a theme in one appearance.
 #[derive(Clone, Copy, Debug, PartialEq)]

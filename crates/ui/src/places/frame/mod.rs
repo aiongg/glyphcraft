@@ -899,13 +899,13 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let second = places.on_second && places.second.is_some();
     // Whether a field had the keyboard when these keys came.
     let typing = WindowHost::of(&ctx).typing();
-    if typing && kit::typing_ended(&ctx) {
+    if kit::menu_left(&ctx) || (typing && kit::typing_ended(&ctx)) {
         let _ = focus::request(&ctx, FocusTarget::Id(places.active().id.with("canvas")));
     }
     let canvas = places.active().id.with("canvas");
     // A button that has the keyboard, as the opener of a menu that was closed: Enter and Space press it.
     let on_canvas = focus::document_focused(&ctx) || crate::canvas::text::text_mode(&app.view);
-    let focused = ctx.memory(|m| m.focused()).filter(|_| !typing && !on_canvas);
+    let focused = ctx.memory(|m| m.focused()).filter(|id| !typing && !on_canvas && !kit::keeps_keys(&ctx, *id));
     let button = focused.and_then(|id| ctx.read_response(id)).filter(|response| response.sense.senses_click());
     let mut events = keys::unclaimed_events(&ctx).into_iter().chain(floating).peekable();
     while let Some(event) = events.next() {

@@ -54,6 +54,27 @@ pub fn typing_ended(ctx: &Context) -> bool {
     ctx.data(|d| d.get_temp::<u64>(ended())) == Some(pass)
 }
 
+/// Where the pass is kept in which a menu left the keyboard on the button it hangs from.
+fn left_by_menu() -> Id {
+    Id::unique("places.menu.left")
+}
+
+/// What was picked in a menu that a button opens. After a pick with the pointer the window gives the keyboard to the
+/// paper, so that the arrows and the keys of the tools go on there; one who goes by keys stays at the button.
+pub fn picked<T>(picked: Option<T>, ui: &Ui) -> Option<T> {
+    if picked.is_some() && ui.input(|i| i.pointer.any_released()) {
+        let pass = ui.ctx().cumulative_pass_nr();
+        ui.ctx().data_mut(|d| d.insert_temp(left_by_menu(), pass));
+    }
+    picked
+}
+
+/// Whether [`picked`] had something from the pointer in this pass.
+pub fn menu_left(ctx: &Context) -> bool {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<u64>(left_by_menu())) == Some(pass)
+}
+
 /// The room of a field in `rect`: never lower than the field, which is as high as a control in every size of the interface.
 fn room(rect: Rect) -> Rect {
     Rect::from_center_size(rect.center(), vec2(rect.width(), rect.height().max(size::control())))

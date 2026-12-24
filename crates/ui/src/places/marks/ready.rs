@@ -95,7 +95,7 @@ pub fn unbuilt(known: &Known, doc: &Doc, weight: &Weight) -> Vec<Unbuilt> {
         }
         let Ok(Some(parts)) = components_for(&known.font, &known.data, &name) else { continue };
         let parts: Vec<Arc<str>> = parts.iter().map(|p| Arc::from(p.as_str())).collect();
-        if parts.len() > 1 && known.compose(weight, &parts).is_some() {
+        if parts.len() > 1 && known.assemble(weight, &parts).is_some() {
             out.push(Unbuilt { code: *code, name: name.as_str().into(), letter, parts });
         }
     }

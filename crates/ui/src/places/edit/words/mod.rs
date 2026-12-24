@@ -248,15 +248,15 @@ impl Panel {
     }
 
     /// Puts `text` into the strip. The held letter is held in it where it has one. Without it a text that was `typed` has
-    /// its first letter held, and any other leaves the held letter where it is.
-    fn offer(&mut self, text: &str, name: String, typed: bool, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &TextPanelWords) {
+    /// its first letter held, and any other leaves the held letter where it is. `false` when the font has none of it.
+    fn offer(&mut self, text: &str, name: String, typed: bool, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &TextPanelWords) -> bool {
         let doc = Rc::clone(&cx.view.doc);
         let held = held(canvas, &doc);
         let mut items = filled(doc.items(text, MAX_TEXT), held.as_ref().map(|held| &held.item));
         items.retain(|item| !matches!(item, Item::Glyph { name, .. } if doc.font.glyph(name).is_none()));
         if items.is_empty() {
             cx.say(words.lacking.as_str());
-            return;
+            return false;
         }
         let mut new = canvas.like(items, cx);
         wrap(&mut new);
@@ -278,6 +278,7 @@ impl Panel {
                 canvas.hold(spot, cx);
             }
         }
+        true
     }
 
     // ── The field ──
@@ -311,7 +312,10 @@ impl Panel {
             self.find.push(' ');
         }
         let text = self.find.clone();
-        self.offer(&text, words.typed.as_str().to_string(), true, canvas, cx, words);
+        // After Enter the field is free for the next text; a pressed letter leaves it, so that one goes on typing.
+        if self.offer(&text, words.typed.as_str().to_string(), true, canvas, cx, words) && enter {
+            self.find.clear();
+        }
     }
 
     /// The letters whose names begin as the one being typed, in the order of the lists; looked for once per change.
@@ -492,7 +496,8 @@ impl Panel {
                 kit::part(ui, rect, ("own text", at), Layout::left_to_right(Align::Center), |ui| {
                     let response = kit::icon_button(ui, Icon::Dots, words.act.as_str(), "", None, true);
                     let choices = [Choice::new(Act::Move(to), mine::label(ui, to)), Choice::new(Act::Remove, words.remove.as_str().to_string())];
-                    let picked = Menu::new(words.act.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked;
+                    let picked =
+                        kit::picked(Menu::new(words.act.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked, ui);
                     act = picked.map(|picked| (at, picked)).or(act);
                 });
             }

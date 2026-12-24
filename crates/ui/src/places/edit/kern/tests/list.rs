@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use serde_json::{Value, json};
 
 use super::{kern, run, started};
-use crate::places::testing::{chord, element, enter, font, found, key, masters, press, said, steps};
+use crate::places::testing::{chord, element, enter, every_row_works, font, found, key, masters, press, said, steps};
 use crate::testing::TestApp;
 
 thread_local! {
@@ -120,7 +120,7 @@ fn pairs_of_a_letter_the_font_lacks_stand_in_a_list_of_their_own() {
 
 /// Picks an entry of the menu with the dots.
 fn more(t: &mut TestApp, entry: &str) {
-    press(t, "More");
+    press(t, "Pair actions");
     press(t, entry);
 }
 
@@ -156,4 +156,53 @@ fn kerning_is_taken_from_another_weight_for_all_or_the_chosen_pairs() {
     press(&mut t, "Only chosen");
     press(&mut t, "Take into Bold");
     assert_eq!(values(&t, 1), [Some(-10.0), Some(-20.0), Some(-30.0)]);
+}
+
+#[test]
+fn every_row_of_the_menu_of_pairs_does_something() {
+    let chosen = || {
+        let mut t = kerned();
+        row(&mut t, "no ", json!({}));
+        row(&mut t, "ho ", json!({"cmd": true}));
+        t
+    };
+    every_row_works(chosen, |t| press(t, "Pair actions"));
+    let idle = || {
+        let mut t = started(font(), "n", "o");
+        run(&mut t, "kerning.pastePairs", json!({"pairs": [{"left": "gone", "right": "o", "value": -20}]}));
+        list(&mut t, "Without use");
+        row(&mut t, "gone o", json!({}));
+        t
+    };
+    every_row_works(idle, |t| press(t, "Pair actions"));
+}
+
+/// The dialogs are opened for the chosen pairs, as the font keeps them.
+#[test]
+fn a_dialog_of_the_menu_is_opened_for_the_chosen_pairs() {
+    let mut t = kerned();
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["H"], "group": "H"}));
+    run(&mut t, "kerning.setPair", json!({"left": "@H", "right": "o", "value": -40}));
+    row(&mut t, "no ", json!({}));
+    row(&mut t, "Ho ", json!({"cmd": true}));
+    more(&mut t, "Remove kerning…");
+    assert!(found(&mut t, "Only Chosen Pairs").is_some());
+    enter(&mut t, "Smaller Than", "100");
+    press(&mut t, "Preview");
+    press(&mut t, "Apply");
+    assert_eq!(kern(&t, "h", "o", 0), Some(-20.0), "not chosen");
+    assert_eq!(kern(&t, "n", "o", 0), None);
+}
+
+/// A pair one goes past with the arrows counts as looked at, though the canvas had no time to come to it.
+#[test]
+fn pairs_passed_with_the_arrows_are_looked_at() {
+    let mut t = kerned();
+    row(&mut t, "no ", json!({}));
+    for name in ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowUp"] {
+        t.ok("ui.key", json!({"key": name}));
+        t.frame();
+    }
+    t.frames(4);
+    assert!(found(&mut t, "Looked at: 3 / 3").is_some());
 }

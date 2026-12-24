@@ -130,6 +130,9 @@ impl Make {
         let before = (self.draft.clone(), self.tag.clone());
 
         head(ui, &state, words);
+        // At the top, so that they show however many letters and forms follow.
+        let (keep, cancel) = self.ends(ui, want.is_some() && !matches!(state, State::Refused(_)), words, &rules);
+        ui.add_space(gap::S);
         self.kind(ui, words);
         let mut typing = false;
         for part in self.draft.parts() {
@@ -142,8 +145,6 @@ impl Make {
         self.offers(ui, &doc, cx, words);
         self.feature(ui, &doc, words);
         self.language(ui, named, words, &rules);
-        ui.add_space(gap::S);
-        let (keep, cancel) = self.ends(ui, want.is_some() && !matches!(state, State::Refused(_)), words, &rules);
         match &state {
             State::Refused(why) => {
                 ui.add_space(gap::S);

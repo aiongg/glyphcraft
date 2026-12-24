@@ -154,7 +154,10 @@ pub fn pick<T: craft::behavior::Value>(ui: &mut Ui, name: &str, now: &T, choices
     ui.painter().galley(at, galley, look.text);
     let arrow = Rect::from_center_size(pos2(rect.right() - gap::M - 2.0, rect.center().y), Vec2::splat(size::icon()));
     icon::paint(ui.painter(), arrow, Icon::Down, size::icon(), look.quiet);
-    craft::ui::menu::Menu::new(name.to_string()).opened_by(&response, craft::ui::contract::Trigger::Click).pick(ui, choices).picked
+    super::field::picked(
+        craft::ui::menu::Menu::new(name.to_string()).opened_by(&response, craft::ui::contract::Trigger::Click).pick(ui, choices).picked,
+        ui,
+    )
 }
 
 /// The size of the letters on the paper: a small and a large letter with a slider between them.

@@ -31,6 +31,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::behavior::kurbo::Rect as Area;
+use craft::keymap::Chord;
 use craft::ui::runtime::env::Env;
 use egui::{CursorIcon, Key, Painter, Ui};
 use glyphcraft_engine::DocState;
@@ -143,7 +144,8 @@ craft::ui::words! {
         sort_uneven: "glyphcraftEditKern.sortUneven" = "Uneven across weights";
         looked: "glyphcraftEditKern.looked" = "Looked at";
         no_pairs: "glyphcraftEditKern.noPairs" = "No pairs";
-        more: "glyphcraftEditKern.more" = "More";
+        /// The button of the menu for the list and its chosen pairs.
+        more: "glyphcraftEditKern.more" = "Pair actions";
         /// The switch for the letters that move along, pale behind the held pair.
         behind: "glyphcraftEditKern.behind" = "Groups behind";
         first_values: "glyphcraftEditKern.firstValues" = "First values";
@@ -783,6 +785,10 @@ impl Tool for Kern {
             _ => return false,
         }
         true
+    }
+
+    fn claims(&self) -> &'static [Chord] {
+        chosen::EVERYWHERE
     }
 
     fn panel_key(&mut self, ui: &Ui, press: Press, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {

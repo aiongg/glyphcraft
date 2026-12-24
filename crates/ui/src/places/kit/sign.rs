@@ -50,12 +50,13 @@ pub fn badge_size(ui: &Ui, text: &str) -> Vec2 {
 }
 
 /// A sign under a letter that one presses to change what it says. `own` is for a letter on its own. `name` says what a
-/// press does, `key` is the key that does the same.
+/// press does, `key` is the key that does the same. The text may be that name itself.
 #[allow(clippy::too_many_arguments)]
 pub fn badge(ui: &mut Ui, centre: Pos2, id: Id, own: bool, text: &str, name: &str, key: &str, enabled: bool) -> Response {
     let look = Look::of(ui);
     let rect = Rect::from_center_size(centre, badge_size(ui, text));
-    let response = press(ui, rect, id, &format!("{name}, {text}"), enabled);
+    let label = if text == name { name.to_string() } else { format!("{name}, {text}") };
+    let response = press(ui, rect, id, &label, enabled);
     ui.painter().rect_filled(rect, look.radius, if own { look.hover } else { look.soft });
     if enabled && response.hovered() {
         ui.painter().rect_stroke(rect, look.radius, look.control_edge(true), StrokeKind::Inside);

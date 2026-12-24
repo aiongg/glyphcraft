@@ -307,19 +307,37 @@ fn a_change_goes_to_the_weight_of_the_line() {
     assert_eq!((sides(&t, "o", 0), sides(&t, "o", 1).0), (light, bold.0 + 1.0));
 }
 
-/// The n has nearly the same left side as the o; the sign links them and lets them go.
+/// The n has nearly the same left side as the o, and the h follows the n; the sign says what a press does to them.
 #[test]
 fn the_sign_links_the_letters_with_the_same_side_and_lets_them_go() {
     let mut t = opened("o");
-    press(&mut t, "Space together");
+    press(&mut t, "Tie ");
     assert_eq!(sides(&t, "n", 0).0, 40.0, "a small difference goes");
     key(&mut t, "ArrowLeft", json!({}));
     run_over(&mut t);
     assert_eq!((sides(&t, "o", 0).0, sides(&t, "n", 0).0, sides(&t, "h", 0).0), (41.0, 41.0, 41.0));
-    press(&mut t, "Space alone");
+    press(&mut t, "Untie all 3");
+    assert_eq!(said(&mut t), "Untied: 3");
     key(&mut t, "ArrowLeft", json!({}));
     run_over(&mut t);
-    assert_eq!((sides(&t, "o", 0).0, sides(&t, "n", 0).0), (42.0, 41.0));
+    assert_eq!((sides(&t, "o", 0).0, sides(&t, "n", 0).0, sides(&t, "h", 0).0), (42.0, 41.0, 41.0));
+}
+
+/// At a letter that follows, the sign lets that one go and the others stay together.
+#[test]
+fn the_sign_at_a_letter_that_follows_lets_it_alone_go() {
+    let mut t = opened("o");
+    for master in masters(&t.app.session) {
+        t.ok("engine.execute", json!({"command": "spacing.setLeftSidebearing", "params": {"glyphs": ["n", "h"], "layer": master, "value": "=o"}}));
+    }
+    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "h"}));
+    assert!(found(&mut t, "Untie all 3").is_some(), "a button of its own");
+    press(&mut t, "Untie h");
+    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "o"}));
+    let (n, h) = (sides(&t, "n", 0).0, sides(&t, "h", 0).0);
+    key(&mut t, "ArrowLeft", json!({}));
+    run_over(&mut t);
+    assert_eq!((sides(&t, "n", 0).0, sides(&t, "h", 0).0), (n + 1.0, h));
 }
 
 /// A side that follows another shows the link, which lets it go.
@@ -488,6 +506,7 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     let apart = |t: &mut TestApp| {
         let h = rect(t, "Left of h").left();
         key(t, "ArrowUp", json!({}));
+        assert_eq!(held(t), "o", "{}", text(t));
         let o = rect(t, "Left of o").left();
         key(t, "ArrowDown", json!({}));
         h - o

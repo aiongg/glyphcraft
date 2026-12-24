@@ -3,6 +3,7 @@
 
 use glyphcraft_cff::BoundsPen;
 use glyphcraft_geom::{BezPath, ParamCurve as _, PathSeg, Point, Rect, Shape as _, Vec2};
+use glyphcraft_model::node_width::path_stroke;
 use glyphcraft_model::{Layer, MAX_COORDINATE, NodeKind, Path, Shape};
 
 /// Pieces a curve is cut into where a check needs points along it (length, deviation,
@@ -266,6 +267,12 @@ impl<'a> Contour<'a> {
         self.path.closed
     }
 
+    /// Whether the path draws what it encloses. One that has a thickness and no filling draws a line along itself: it
+    /// has no inside, and it may be open.
+    pub(crate) fn fills(&self) -> bool {
+        self.closed() && (self.path.info.attrs.fill || path_stroke(self.path).is_none())
+    }
+
     pub(crate) fn on_curve_count(&self) -> usize {
         self.path.nodes.iter().filter(|n| n.on_curve()).count()
     }
@@ -462,10 +469,10 @@ pub(crate) struct Region {
     samples: Vec<Point>,
 }
 
-/// The closed, usable paths that enclose some area.
+/// The usable paths that fill some area.
 pub(crate) fn regions(contours: &[Contour<'_>]) -> Vec<Region> {
     let mut out = Vec::new();
-    for c in contours.iter().filter(|c| c.closed() && c.finite) {
+    for c in contours.iter().filter(|c| c.fills() && c.finite) {
         let Some(bez) = c.bez() else { continue };
         if bez.elements().is_empty() {
             continue;

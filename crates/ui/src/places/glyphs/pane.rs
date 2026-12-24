@@ -584,7 +584,7 @@ impl Glyphs {
             ui.add_space(gap::L);
             let response = kit::button(ui, words.like.as_str(), true, true);
             let choices: Vec<Choice<Like>> = Like::ALL.into_iter().map(|l| Choice::new(l, l.words(words).to_string())).collect();
-            how = Menu::new(words.like.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked;
+            how = kit::picked(Menu::new(words.like.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked, ui);
         });
         if let Some(how) = how {
             self.show_like(name, how, ui, cx, words);
@@ -690,7 +690,7 @@ impl Glyphs {
             if !chips.is_empty() {
                 go = kit::chips(ui, "made of", &cx.view, cx.ink, &chips, 34.0, |_| ());
             }
-            let (does, tag) = if wish.made { (words.make.as_str(), "made") } else { (words.draw.as_str(), "draw") };
+            let (does, tag) = if wish.made { (words.make.as_str(), "made") } else { (words.draw.as_str(), "open") };
             if wide(ui, does) {
                 self.add_names(&[Arc::clone(&wish.name)], tag, cx);
             }

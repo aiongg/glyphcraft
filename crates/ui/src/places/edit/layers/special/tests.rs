@@ -1,11 +1,11 @@
 //! Alternates, in-between drawings and the menu of a drawing, driven the way a person does. The row of weights is Light
 //! at 100, Medium at 500, which is calculated, and Bold at 900.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use glyphcraft_model::Layer;
 use serde_json::json;
 
-use crate::places::testing::{chord, element, enter, found, go, press, started, steps};
+use crate::places::testing::{chord, element, enter, every_row_works, found, go, press, started, steps};
 use crate::testing::TestApp;
 
 const BOLD: u64 = 2;
@@ -27,13 +27,18 @@ fn ranges(t: &TestApp) -> Vec<(Option<f64>, Option<f64>)> {
     layers.iter().filter_map(|l| l.info.attrs.axis_rules.first()).map(|r| (r.min, r.max)).collect()
 }
 
-/// Opens the menu of the row whose name starts with `row`, and picks what starts with each of `picks` in turn.
+/// Opens the menu of the row whose name starts with `row`, and picks each of `picks` in turn, by its whole name: buttons
+/// of the pane behind the menu begin alike.
 fn pick(t: &mut TestApp, row: &str, picks: &[&str]) {
     let id = element(t, row);
     t.ok("ui.click", json!({"element": id, "button": "right"}));
     t.frames(4);
     for name in picks {
-        press(t, name);
+        let all = t.ok("ui.elements", json!({"limit": 1000}));
+        let found = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == *name);
+        let id = found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].clone();
+        t.ok("ui.click", json!({"element": id}));
+        t.frames(4);
     }
 }
 
@@ -92,4 +97,15 @@ fn a_right_click_turns_renames_and_deletes_a_version_in_every_weight() {
     assert_eq!(named(&t, "Short bar"), 2);
     pick(&mut t, "Short bar", &["Delete"]);
     assert_eq!(layers(&t).len(), before);
+}
+
+#[test]
+fn every_row_of_the_menus_of_layers_does_something() {
+    every_row_works(|| at(BOLD), |t| press(t, "New layer"));
+    let version = || {
+        let mut t = at(BOLD);
+        press(&mut t, "Keep version");
+        t
+    };
+    every_row_works(version, |t| pick(t, "Version 1", &[]));
 }

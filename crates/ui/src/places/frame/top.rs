@@ -144,8 +144,10 @@ fn nav(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, words: &FrameW
         .iter()
         .map(|d| craft::ui::contract::Entry::new(d.id, (d.title)(ui)).checked(shown.iter().any(|s| s.id == d.id)))
         .collect();
-    let picked =
-        craft::ui::menu::Menu::new(words.places.as_str().to_string()).opened_by(&more, craft::ui::contract::Trigger::Click).pick(ui, &choices).picked;
+    let picked = kit::picked(
+        craft::ui::menu::Menu::new(words.places.as_str().to_string()).opened_by(&more, craft::ui::contract::Trigger::Click).pick(ui, &choices).picked,
+        ui,
+    );
     if let Some(id) = picked {
         let on = !shown.iter().any(|s| s.id == id);
         // What the font asks for needs no note.

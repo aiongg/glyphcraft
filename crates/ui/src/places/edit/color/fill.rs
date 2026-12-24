@@ -3,7 +3,7 @@
 //!
 //! A change goes to the same shapes of the layer in every weight. The first shape says what the controls show.
 
-use craft::color_ui::ui::gradient::{GradientEditor, GradientStops, StopRows, StopRules};
+use craft::color_ui::ui::gradient::{GradientEditor, GradientStops, StopRef, StopRows, StopRules};
 use craft::ui::contract::{Bind, Entry};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
@@ -187,25 +187,20 @@ impl Shapes<'_> {
         (!shapes.is_empty()).then(|| self.step(command, &shapes, extra))
     }
 
-    /// Fills the shapes as `to` says.
-    fn turn(&self, to: Fill) -> Vec<Value> {
+    /// Fills the shapes as `to` says. A new gradient goes from the color a shape had to one beside it.
+    fn turn(&self, to: Fill, look: &Look) -> Vec<Value> {
         let (with, without) = self.parted();
         let mut steps = Vec::new();
         if let Some(kind) = to.gradient() {
             if !with.is_empty() {
                 steps.push(self.step("attributes.setGradientType", &with, json!({ "type": kind })));
             }
-            let empty = |i: &usize| attrs_of(self.layer, *i).is_some_and(|a| Fill::of(a) == Fill::None);
-            let (empty, filled): (Vec<usize>, Vec<usize>) = without.into_iter().partition(empty);
-            if !filled.is_empty() {
-                steps.push(self.step("attributes.addGradient", &filled, json!({ "type": kind })));
-            }
-            if !empty.is_empty() {
-                // A gradient made of no color would show nothing.
-                let from = swatch::PLAIN;
-                let to = Rgba { a: 0, ..from };
-                let stops = json!([{ "offset": 0.0, "color": from.hex() }, { "offset": 1.0, "color": to.hex() }]);
-                steps.push(self.step("attributes.addGradient", &empty, json!({ "type": kind, "stops": stops })));
+            for shape in without {
+                let had = attrs_of(self.layer, shape).filter(|a| Fill::of(a) == Fill::Solid).and_then(|a| a.fill_color.as_ref());
+                let shows = had.map_or(swatch::PLAIN, |color| resolved(&self.here.scheme, look, color));
+                let from = had.map_or_else(|| json!(swatch::PLAIN.hex()), written);
+                let stops = json!([{ "offset": 0.0, "color": from }, { "offset": 1.0, "color": swatch::beside(shows).hex() }]);
+                steps.push(self.step("attributes.addGradient", &[shape], json!({ "type": kind, "stops": stops })));
             }
             return steps;
         }
@@ -291,7 +286,7 @@ impl Colors {
                 let place = FILLS.iter().position(|f| *f == now).unwrap_or_default();
                 let choices: Vec<Entry<usize>> = FILLS.iter().enumerate().map(|(i, f)| Entry::new(i, f.name(&words))).collect();
                 if let Some(to) = kit::pick(ui, words.fill_kind.as_str(), &place, &choices, CHOICE).and_then(|to| FILLS.get(to)) {
-                    batch(cx, label, kin.iter().flat_map(|k| k.turn(*to)).collect());
+                    batch(cx, label, kin.iter().flat_map(|k| k.turn(*to, look)).collect());
                 }
             });
             if let Some(gradient) = &first.gradient {
@@ -303,8 +298,6 @@ impl Colors {
                     .rules(StopRules::new(StopRows::Combined).stops(2, STOPS))
                     .midpoints(false)
                     .fields(false)
-                    .color_popover(true)
-                    .picker(|p| p.alpha(true))
                     .show(ui);
                 // While a stop is dragged the font has the stops of the last pass, and the bar still counts from those at the
                 // press.
@@ -321,6 +314,27 @@ impl Colors {
                     follow(cx, words.stops.as_str(), turn, set);
                 }
                 self.stops = (drags && cx.changing()).then_some(old);
+                if bar.color_requested.is_some() {
+                    self.open = Some(("stop", String::new()));
+                }
+                if self.is_open("stop", "") {
+                    // It goes along when another stop is chosen on the bar.
+                    let at = if let Some(StopRef::Color(at)) = bar.selected { at } else { usize::MAX };
+                    if let Some(stop) = gradient.stops.get(at) {
+                        let paint = Paint::of_color(Some(&stop.color), Rgba::BLACK);
+                        let set = |paint: Paint| -> Vec<Value> {
+                            let one = |(i, s): (usize, &ColorStop)| {
+                                let color = if i == at { paint.color() } else { written(&s.color) };
+                                json!({ "offset": s.offset.clamp(0.0, 1.0), "color": color })
+                            };
+                            let stops: Vec<Value> = gradient.stops.iter().take(STOPS).enumerate().map(one).collect();
+                            kin.iter().filter_map(|k| k.step_if(true, "attributes.setGradientStops", json!({ "stops": stops }))).collect()
+                        };
+                        self.choose(ui, &bar.edit.response, &here, paint, true, &set, cx);
+                    } else {
+                        self.open = None;
+                    }
+                }
             }
         });
         cx.section(ui, "edit.stroke", words.stroke.as_str(), None, false, |ui, cx| {

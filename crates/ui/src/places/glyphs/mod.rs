@@ -182,7 +182,7 @@ craft::ui::words! {
         sort_by: "glyphcraftGlyphs.sortBy" = "Sort by";
         // The menu of a right click.
         menu: "glyphcraftGlyphs.menu" = "Letter menu";
-        open: "glyphcraftGlyphs.open" = "Open in Draw";
+        open: "glyphcraftGlyphs.open" = "Open in Edit";
         space: "glyphcraftGlyphs.space" = "Space it";
         kern: "glyphcraftGlyphs.kern" = "Kern it";
         mark: "glyphcraftGlyphs.mark" = "Mark";
@@ -414,7 +414,7 @@ impl Glyphs {
         Plan::of(lacks)
     }
 
-    /// Adds letters in one step. `tag` says what happens once they are there: `"made"` chooses them, `"draw"` opens the
+    /// Adds letters in one step. `tag` says what happens once they are there: `"made"` chooses them, `"open"` opens the
     /// first.
     fn add_wishes(plan: &Plan, tag: &'static str, cx: &mut PlaceCx<'_>) {
         if !plan.wishes.is_empty() {
@@ -428,28 +428,41 @@ impl Glyphs {
         Self::add_wishes(&Plan::of(wishes), tag, cx);
     }
 
-    /// Opens the chosen letters in Draw; one the font lacks is made first.
+    /// Opens the chosen letters to be drawn; one the font lacks is made first.
     fn open_chosen(&mut self, cx: &mut PlaceCx<'_>) {
         let names = self.real(cx);
-        let Some(first) = names.first().cloned() else {
+        if names.is_empty() {
             let wishes = self.absent(cx);
             let made: Vec<Arc<str>> = wishes.iter().filter(|w| w.made).map(|w| Arc::clone(&w.name)).collect();
             if let (true, Some(wish)) = (made.is_empty(), wishes.first()) {
-                self.add_names(&[Arc::clone(&wish.name)], "draw", cx);
+                self.add_names(&[Arc::clone(&wish.name)], "open", cx);
             } else {
                 self.add_names(&made, "made", cx);
             }
             return;
-        };
-        if names.len() > 1 {
-            let list: Vec<String> = names.iter().map(|n| n.to_string()).collect();
-            if let Err(error) = crate::shell::tabs::edit_glyphs(cx.old_window(), &list) {
-                cx.say(error);
-                return;
+        }
+        self.open_letters(&names, cx);
+    }
+
+    /// Opens letters of the font in Edit, several side by side; a Draw that shows beside takes them instead.
+    fn open_letters(&mut self, names: &[Arc<str>], cx: &mut PlaceCx<'_>) {
+        let Some(first) = names.first() else { return };
+        let several = names.len() > 1;
+        if cx.other != Some(super::draw::DEF.id) {
+            let mut at = json!({ "glyph": &**first, "tool": "select" });
+            if several {
+                at["glyphs"] = json!(strings(names));
             }
+            self.showed = false;
+            cx.go(super::edit::DEF.id, at);
+            return;
+        }
+        if several && let Err(error) = crate::shell::tabs::edit_glyphs(cx.old_window(), &strings(names)) {
+            cx.say(error);
+            return;
         }
         self.showed = false;
-        cx.go(super::draw::DEF.id, json!({ "glyph": &*first }));
+        cx.go(super::draw::DEF.id, json!({ "glyph": &**first }));
     }
 
     fn set_mark(&mut self, mark: Option<usize>, cx: &mut PlaceCx<'_>) {
@@ -501,7 +514,7 @@ impl Glyphs {
     }
 
     /// Font View stands behind Glyphs, so the menus act on what is chosen here, at the held weight. `false` when a
-    /// command opened a letter: that is Draw's. Beside Draw the old window shows Draw's letter, and Font View comes
+    /// command opened a letter: that goes to Edit. Beside Draw the old window shows Draw's letter, and Font View comes
     /// only while commands run (`frame::take_old_window`).
     fn stand_in(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         if !cx.active || cx.other == Some(super::draw::DEF.id) {
@@ -515,7 +528,7 @@ impl Glyphs {
             let opened = app.view.glyph.clone().filter(|_| self.showed);
             self.showed = false;
             if let Some(glyph) = opened {
-                cx.go(super::draw::DEF.id, json!({ "glyph": glyph }));
+                self.open_letters(&[glyph.into()], cx);
                 return false;
             }
         }
@@ -950,7 +963,7 @@ impl Place for Glyphs {
                 choices.extend(acts.iter().map(|(act, text)| Choice::new(*act, text.clone())));
             }
             let more = kit::icon_button(ui, kit::Icon::Dots, words.more.as_str(), "", None, true);
-            act = Menu::new(words.more.as_str().to_string()).opened_by(&more, Trigger::Click).pick(ui, &choices).picked;
+            act = kit::picked(Menu::new(words.more.as_str().to_string()).opened_by(&more, Trigger::Click).pick(ui, &choices).picked, ui);
         }
         if acts_fit {
             if let Some(now) = shelf {
@@ -1178,11 +1191,10 @@ impl Place for Glyphs {
                     self.grid.reveal = Some(Arc::clone(&self.lead));
                 }
             }
-            "draw" => {
+            "open" => {
                 let added = reply.get("added").and_then(Value::as_array).and_then(|l| l.first()).and_then(Value::as_str);
                 if let Some(name) = added {
-                    self.showed = false;
-                    cx.go(super::draw::DEF.id, json!({ "glyph": name }));
+                    self.open_letters(&[name.into()], cx);
                 }
             }
             _ => {}

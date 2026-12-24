@@ -1,6 +1,6 @@
 //! The letters in the order lists show them: by kind, the plain ones first, the accented ones beside their base.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::glyphdata::GlyphData;
@@ -105,6 +105,8 @@ pub struct Order {
     pub sections: Vec<(Kind, std::ops::Range<usize>)>,
     /// The letters made of each base, in list order.
     pub family: HashMap<Arc<str>, Vec<Arc<str>>>,
+    /// The letters each one is a part of, alone or beside outlines, by their places in `entries`.
+    part_of: HashMap<Arc<str>, Vec<usize>>,
     /// Some letter is read from right to left.
     pub to_left: bool,
     /// What Unicode calls each of `entries`, in small letters with a space before every word (` hebrew letter alef`), a
@@ -112,8 +114,25 @@ pub struct Order {
     called: Vec<String>,
 }
 
+/// What [`Order::find`] finds, by the places in [`Order::entries`]. No letter is in two of the lists.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Found {
+    /// Those the text means, best first.
+    pub letters: Vec<usize>,
+    /// The one of `letters` that the other two lists are about.
+    pub of: Option<usize>,
+    /// What has `of` or a form of it as a part, or as a part of a part, in list order.
+    pub built: Vec<usize>,
+    /// Among letters without case, those on the same part as `of`, in list order: teh and the dotless beh for beh.
+    pub beside: Vec<usize>,
+}
+
 /// The words in the names of so many characters that they find nothing.
 const COMMON: [&str; 4] = ["letter", "small", "capital", "with"];
+
+/// Up to this rank a search means the letter itself: by its character, name, code point or usual name. After it come
+/// names that only hold the text.
+const SURE: u8 = 2;
 
 /// The name of the character `code` as [`Order::called`] keeps it. The characters that are one form of an Arabic letter
 /// go by that letter.
@@ -157,6 +176,15 @@ fn parts(glyph: &Glyph) -> impl Iterator<Item = &str> {
     let shapes = glyph.layers.first().map(|layer| layer.shapes.as_slice()).unwrap_or_default();
     let whole = shapes.iter().all(|s| matches!(s, Shape::Component(_)));
     shapes.iter().filter(move |_| whole).filter_map(|s| match s {
+        Shape::Component(c) => Some(c.glyph.as_str()),
+        _ => None,
+    })
+}
+
+/// Every part of `glyph`, those beside outlines among them.
+fn components(glyph: &Glyph) -> impl Iterator<Item = &str> {
+    let shapes = glyph.layers.first().map(|layer| layer.shapes.as_slice()).unwrap_or_default();
+    shapes.iter().filter_map(|s| match s {
         Shape::Component(c) => Some(c.glyph.as_str()),
         _ => None,
     })
@@ -227,6 +255,7 @@ impl Order {
             && old.info.script == glyph.info.script
             && old.info.direction == glyph.info.direction
             && parts(old).eq(parts(glyph))
+            && components(old).eq(components(glyph))
     }
 
     /// The letters of `font`. `data` gives the names of characters.
@@ -267,6 +296,17 @@ impl Order {
                 order.family.entry(Arc::clone(&e.base)).or_default().push(Arc::clone(&e.name));
             }
         }
+        for (i, e) in entries.iter().enumerate() {
+            let mut seen = HashSet::new();
+            for part in font.glyph(&e.name).into_iter().flat_map(|g| components(g)).filter(|part| seen.insert(*part)) {
+                match order.part_of.get_mut(part) {
+                    Some(users) => users.push(i),
+                    None => {
+                        order.part_of.insert(part.into(), vec![i]);
+                    }
+                }
+            }
+        }
         order.to_left = entries.iter().any(|e| e.flow == Flow::ToLeft);
         order.entries = entries;
         let names = |e: &Entry| e.code.or_else(|| order.root(e).code).and_then(|code| called(data, code)).unwrap_or_default();
@@ -283,18 +323,27 @@ impl Order {
         e.name.split_once('.').and_then(|(plain, _)| self.entry(plain)).unwrap_or(e)
     }
 
-    /// How close the letter at `at` is to the one at `it`: a form of it, made of it, or, among letters without case, one
-    /// that stands on the same part, as beh and teh do.
-    fn kin(&self, at: usize, it: usize) -> Option<u8> {
-        let (e, it, name, its) = (self.entries.get(at)?, self.entries.get(it)?, self.called.get(at)?, self.called.get(it)?);
-        let root = self.root(e);
-        if root.name == it.name || (!its.is_empty() && name == its) {
-            Some(2)
-        } else if e.base == it.name || root.base == it.name {
-            Some(3)
-        } else {
-            (it.kind == Kind::Letter && root.base == it.base).then_some(4)
+    /// Whether the letter at `at` is a form of the one at `it`, by its name or by what Unicode calls it.
+    fn is_form(&self, at: usize, it: usize) -> bool {
+        let (Some(e), Some(of)) = (self.entries.get(at), self.entries.get(it)) else { return false };
+        let named = |at: usize| self.called.get(at).filter(|name| !name.is_empty());
+        self.root(e).name == of.name || named(at).is_some_and(|name| named(it) == Some(name))
+    }
+
+    /// Everything that has one of `seeds` as a part, or as a part of a part, in list order and without the seeds.
+    fn built_with(&self, seeds: &[usize]) -> Vec<usize> {
+        let mut seen: HashSet<usize> = seeds.iter().copied().collect();
+        let mut open = seeds.to_vec();
+        let mut built = Vec::new();
+        while let Some(at) = open.pop() {
+            let users = self.entries.get(at).and_then(|e| self.part_of.get(&e.name));
+            for user in users.into_iter().flatten().copied().filter(|user| seen.insert(*user)) {
+                built.push(user);
+                open.push(user);
+            }
         }
+        built.sort_unstable();
+        built
     }
 
     pub fn flow(&self, name: &str) -> Flow {
@@ -316,10 +365,37 @@ impl Order {
         }
     }
 
-    /// The letters `text` finds, best first: the letter itself, its code point, its name, the end of what Unicode calls
-    /// it (`alef`, `ka`), then names that hold the text. One character finds its letter with the forms of it and what
-    /// is made of it.
+    /// The letters `text` means, best first: the letter itself, its code point, its name, the end of what Unicode calls
+    /// it (`alef`, `ka`), then names that hold the text. One character means its letter and the forms of it.
     pub fn search(&self, text: &str, limit: usize) -> Vec<usize> {
+        self.ranked(text).into_iter().take(limit).map(|(_, at)| at).collect()
+    }
+
+    /// [`Order::search`], and what belongs to the best letter without being meant: what is built with it and, for one
+    /// character, what stands on the same part. At most `limit` letters in all.
+    pub fn find(&self, text: &str, limit: usize) -> Found {
+        let ranked = self.ranked(text);
+        let of = ranked.first().filter(|(rank, _)| *rank <= SURE).map(|(_, at)| *at);
+        let letters: Vec<usize> = ranked.into_iter().take(limit).map(|(_, at)| at).collect();
+        let Some(of) = of else { return Found { letters, ..Found::default() } };
+        let forms: Vec<usize> = (0..self.entries.len()).filter(|at| *at == of || self.is_form(*at, of)).collect();
+        let mut seen: HashSet<usize> = letters.iter().copied().collect();
+        let mut room = limit.saturating_sub(letters.len());
+        let mut fresh = |list: Vec<usize>| -> Vec<usize> {
+            let list: Vec<usize> = list.into_iter().filter(|at| seen.insert(*at)).take(room).collect();
+            room = room.saturating_sub(list.len());
+            list
+        };
+        let built = fresh(self.built_with(&forms));
+        let one = text.trim().chars().nth(1).is_none();
+        let base = self.entries.get(of).filter(|e| one && e.kind == Kind::Letter).map(|e| &e.base);
+        let on_it = |e: &Entry| base.is_some_and(|base| self.root(e).base == *base);
+        let beside = fresh(self.entries.iter().enumerate().filter(|(_, e)| on_it(e)).map(|(at, _)| at).collect());
+        Found { letters, of: Some(of), built, beside }
+    }
+
+    /// The letters `text` means with how well each fits, best first.
+    fn ranked(&self, text: &str) -> Vec<(u8, usize)> {
         let text = text.trim();
         if text.is_empty() {
             return Vec::new();
@@ -340,12 +416,12 @@ impl Order {
                 return Some(1);
             }
             if one.is_some() {
-                return self.kin(at, it?);
+                return self.is_form(at, it?).then_some(SURE);
             }
             let name = e.name.to_lowercase();
             let called = self.called.get(at).filter(|_| telling).map_or("", String::as_str);
             if called.ends_with(&word) {
-                Some(2)
+                Some(SURE)
             } else if name.starts_with(&lower) {
                 Some(3)
             } else if called.contains(&word) {
@@ -358,7 +434,7 @@ impl Order {
         };
         let mut found: Vec<(u8, usize)> = self.entries.iter().enumerate().filter_map(|(i, e)| rank(i, e).map(|r| (r, i))).collect();
         found.sort_unstable();
-        found.into_iter().take(limit).map(|(_, i)| i).collect()
+        found
     }
 }
 
@@ -381,6 +457,13 @@ mod tests {
         font.glyph_mut(name).unwrap().layers[0].shapes = parts.iter().map(|part| Shape::Component(Component::new(*part, 0.0, 0.0))).collect();
     }
 
+    /// The names of the letters at `list`, sorted.
+    fn names(doc: &Doc, list: &[usize]) -> Vec<String> {
+        let mut names: Vec<String> = list.iter().map(|at| doc.order.entries[*at].name.to_string()).collect();
+        names.sort();
+        names
+    }
+
     #[test]
     fn a_letter_brings_its_forms_and_the_usual_names_find_letters() {
         // alef, shin, ka, dotless beh, beh, teh and the character of beh at the start of a word
@@ -394,12 +477,11 @@ mod tests {
         .unwrap();
         let doc = Doc::read(&mut s, None).unwrap();
         let found = |text: &str| -> Vec<String> { doc.order.search(text, 100).iter().map(|at| doc.order.entries[*at].name.to_string()).collect() };
-        let beh = found("\u{628}");
-        assert_eq!(beh[0], "uni0628");
-        for name in ["uni0628.init", "uniFE91", "uni062A", "uni066E"] {
-            assert!(beh.iter().any(|n| n == name), "{name} in {beh:?}");
-        }
-        assert_eq!(beh.len(), 5, "{beh:?}");
+        let beh = doc.order.find("\u{628}", 100);
+        assert_eq!(&*doc.order.entries[beh.letters[0]].name, "uni0628");
+        assert_eq!(names(&doc, &beh.letters), ["uni0628", "uni0628.init", "uniFE91"]);
+        assert_eq!(names(&doc, &beh.beside), ["uni062A", "uni066E"]);
+        assert!(beh.built.is_empty());
         let named = found("beh");
         assert!(["uni0628", "uni0628.init", "uniFE91"].iter().all(|name| named.iter().any(|n| n == name)), "{named:?}");
         assert!(!named.iter().any(|n| n == "uni062A"), "{named:?}");
@@ -407,6 +489,29 @@ mod tests {
             assert_eq!(found(text), [name], "{text}");
         }
         assert!(found("letter").is_empty());
+    }
+
+    /// Whichever part comes first, and also through a part of a part and beside an outline.
+    #[test]
+    fn what_is_built_with_a_letter_stands_in_a_list_of_its_own() {
+        // b, d, k, l, o and d with a dot below
+        let mut s = font_of(&[0x62, 0x64, 0x6B, 0x6C, 0x6F, 0x1E0D], &[]);
+        s.edit("parts", |font| {
+            made_of(font, "uni0062", &["uni006C", "uni006F"]);
+            made_of(font, "uni0064", &["uni006F", "uni006C"]);
+            made_of(font, "uni1E0D", &["uni0064"]);
+            font.glyph_mut("uni006B").unwrap().layers[0].shapes.push(Shape::Component(Component::new("uni006C", 0.0, 0.0)));
+            Ok(())
+        })
+        .unwrap();
+        let doc = Doc::read(&mut s, None).unwrap();
+        for text in ["l", "uni006C"] {
+            let found = doc.order.find(text, 100);
+            assert_eq!((names(&doc, &found.letters), found.of), (vec!["uni006C".to_string()], found.letters.first().copied()), "{text}");
+            assert_eq!(names(&doc, &found.built), ["uni0062", "uni0064", "uni006B", "uni1E0D"], "{text}");
+        }
+        assert_eq!(names(&doc, &doc.order.search("l", 100)), ["uni006C"]);
+        assert_eq!(doc.order.find("l", 2).built.len(), 1);
     }
 
     #[test]

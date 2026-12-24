@@ -7,6 +7,7 @@
 //! | [`popover`] | the colors one chooses from and the picker, at the swatch that was pressed |
 //! | [`fill`] | fill and stroke of the shapes on a full-color layer |
 //! | [`files`] | layers that show an SVG file or a picture |
+//! | [`place`] | where that file stands in the letter, and its size |
 //! | [`lead`] | the ways to color from the right click, Properties and Search |
 //!
 //! A color layer stands in every weight, or the font does not build. So adding, removing, moving and recoloring one goes to
@@ -19,6 +20,7 @@ mod files;
 mod fill;
 mod lead;
 pub mod paint;
+mod place;
 mod popover;
 
 use std::collections::{HashMap, HashSet};
@@ -55,9 +57,14 @@ craft::ui::words! {
         colors: "glyphcraftEditColor.colors" = "Color layers";
         add: "glyphcraftEditColor.add" = "Add color layer";
         add_full: "glyphcraftEditColor.addFull" = "Add full color";
-        add_svg: "glyphcraftEditColor.addSvg" = "Add SVG file";
-        add_picture: "glyphcraftEditColor.addPicture" = "Add picture";
+        add_svg: "glyphcraftEditColor.addSvg" = "Add SVG…";
+        add_picture: "glyphcraftEditColor.addPicture" = "Add picture…";
         new_layer: "glyphcraftEditColor.newLayer" = "New layer";
+        /// The place of a file's picture, from the origin of the letter, and its size.
+        file_x: "glyphcraftEditColor.fileX" = "X";
+        file_y: "glyphcraftEditColor.fileY" = "Y";
+        file_width: "glyphcraftEditColor.fileWidth" = "W";
+        file_height: "glyphcraftEditColor.fileHeight" = "H";
         choose_file: "glyphcraftEditColor.chooseFile" = "Choose file";
         no_file: "glyphcraftEditColor.noFile" = "No file";
         /// The kinds of files, in the file window.
@@ -76,7 +83,7 @@ craft::ui::words! {
         text_color: "glyphcraftEditColor.textColor" = "Text color";
         full_color: "glyphcraftEditColor.fullColor" = "Full color";
         picture: "glyphcraftEditColor.picture" = "Picture {size}";
-        svg: "glyphcraftEditColor.svg" = "SVG picture";
+        svg: "glyphcraftEditColor.svg" = "SVG";
         layer_color: "glyphcraftEditColor.layerColor" = "Layer color";
         palette_color: "glyphcraftEditColor.paletteColor" = "Palette color {number}";
         new_color: "glyphcraftEditColor.newColor" = "New color";
@@ -444,6 +451,8 @@ pub struct Colors {
     comes: bool,
     /// The file window that is open.
     asked: Option<Asked>,
+    /// Where the file of the held letter's color layer stands.
+    placed: Option<place::Placed>,
     /// The stops of the gradient before the drag that changes them.
     stops: Option<fill::Stops>,
     /// The popover that is open: where its swatch stands, and what it colors.

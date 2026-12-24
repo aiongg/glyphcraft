@@ -255,6 +255,9 @@ pub fn show_panel(places: &mut Places, app: &mut GlyphCraftApp, panel: PanelId, 
             return Ok(());
         }
         places.go(app, false, super::DEF.id, &Value::Null);
+    }
+    // Edit may have come to show since the last pass: the panel opens in its arrangement, not in that of the place before.
+    if !places.dock.on {
         begin(places, app);
     }
     let hidden = std::mem::take(&mut places.window.bare);

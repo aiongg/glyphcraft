@@ -4,6 +4,7 @@
 //! A press holds a pair on the canvas; Cmd and Shift choose more of them. The list then has the keyboard: the arrows, a
 //! typed value, Delete, Copy and Paste act on the chosen pairs ([`super::many`]).
 
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -15,6 +16,7 @@ use craft::ui::runtime::env::Env;
 use craft_ext::ui::list::{EditCommand, claim_edits, take_edits};
 use egui::{Align, Align2, Layout, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::Font;
+use glyphcraft_spacing::kerning::Direction;
 use serde_json::{Value, json};
 
 use super::super::texts::Offer;
@@ -39,6 +41,9 @@ const ROW: f32 = 38.0;
 const LETTERS: f32 = 28.0;
 /// Most pairs that get a first value at once.
 const FIRST: usize = 2_000;
+/// Most pairs a dialog is opened for; with more chosen it is opened for all pairs. A dialog takes 20,000, and a font can
+/// keep a pair in four ways.
+const PICKED: usize = 5_000;
 /// How long a pair may take to stand on the canvas after its row was pressed, in seconds.
 const COMING: f64 = 0.5;
 /// The width of the field for the value of several pairs.
@@ -176,8 +181,8 @@ impl Kern {
         }
     }
 
-    /// The list as one widget with the keyboard, and the Edit commands it was given.
-    fn keyboard(&mut self, ui: &Ui, cx: &PlaceCx<'_>, words: &KernToolWords) -> (Response, Vec<EditCommand>) {
+    /// The list as one widget with the keyboard, the Edit commands it was given, and Delete with Alt.
+    fn keyboard(&mut self, ui: &Ui, cx: &PlaceCx<'_>, words: &KernToolWords) -> (Response, Vec<EditCommand>, Option<Act>) {
         // A press on another weight took the keyboard; the chosen pairs are for that weight too.
         if self.list.weight != cx.view.weight {
             self.list.weight = cx.view.weight;
@@ -191,7 +196,8 @@ impl Kern {
         if response.clicked() {
             self.list.keys.take();
         }
-        (response, given)
+        let everywhere = Keys::everywhere(ui, response.id).then_some(Act::DeleteAll);
+        (response, given, everywhere)
     }
 
     fn pairs_list(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
@@ -202,7 +208,7 @@ impl Kern {
         ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Look::of(ui).rule());
         ui.add_space(1.0);
         self.part(ui, cx, words);
-        let (response, given) = self.keyboard(ui, cx, words);
+        let (response, given, everywhere) = self.keyboard(ui, cx, words);
         if list.is_empty() {
             Self::none(ui, words);
         } else if let Some((pair, second)) = self.rows(ui, cx, &list) {
@@ -237,7 +243,7 @@ impl Kern {
                 _ => {}
             }
         }
-        if let Some(act) = act.or(self.row_menu(ui, &response, words)) {
+        if let Some(act) = act.or(everywhere).or(self.row_menu(ui, &response, words)) {
             self.act(act, cx, &list, words);
         }
     }
@@ -250,7 +256,7 @@ impl Kern {
         ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Look::of(ui).rule());
         ui.add_space(1.0);
         self.part(ui, cx, words);
-        let (response, given) = self.keyboard(ui, cx, words);
+        let (response, given, everywhere) = self.keyboard(ui, cx, words);
         if list.is_empty() {
             Self::none(ui, words);
         } else if let Some((pair, second)) = self.idle_rows(ui, &list) {
@@ -275,7 +281,7 @@ impl Kern {
                 _ => {}
             }
         }
-        match act.or(self.row_menu(ui, &response, words)) {
+        match act.or(everywhere).or(self.row_menu(ui, &response, words)) {
             Some(Act::Delete | Act::DeleteAll) => {
                 let rows = self.list.idle.rows(&list);
                 self.delete_idle(&rows, cx, words);
@@ -300,12 +306,11 @@ impl Kern {
             return;
         }
         self.list.going = None;
-        if held != self.list.held {
-            if let Some(pair) = &held {
-                self.list.chosen.only(pair);
-                self.list.chosen.reveal = true;
-            }
-            self.list.held = held;
+        // While the canvas holds none, as before its first lines are laid out, the chosen rows stay.
+        if let Some(pair) = held.filter(|pair| self.list.held.as_ref() != Some(pair)) {
+            self.list.chosen.only(&pair);
+            self.list.chosen.reveal = true;
+            self.list.held = Some(pair);
         }
     }
 
@@ -402,7 +407,7 @@ impl Kern {
         let choices = self.choices(words);
         kit::part(ui, button, "kern more", Layout::left_to_right(Align::Center), |ui| {
             let response = kit::icon_button(ui, Icon::Dots, words.more.as_str(), "", None, true);
-            Menu::new(words.more.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked
+            kit::picked(Menu::new(words.more.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked, ui)
         })
     }
 
@@ -458,10 +463,38 @@ impl Kern {
             Act::Take => self.list.part = Some(Part::Take(Take::new(rows.len() > 1))),
             Act::Clean => self.list.part = Some(Part::Clean(Clean::default())),
             Act::FirstValues => self.first_values(cx, list),
-            Act::Auto => cx.fire(CommandRef::new("kerning.autoKern")),
-            Act::Distance => cx.fire(CommandRef::new("kerning.kernToDistance")),
-            Act::Remove => cx.fire(CommandRef::new("kerning.removePairsByRule")),
+            Act::Auto => self.ask_for("dialog.autoKern", !rows.is_empty(), &rows, cx),
+            Act::Distance => self.ask_for("dialog.kernToDistance", !rows.is_empty(), &rows, cx),
+            // One pair alone needs no rule to go by.
+            Act::Remove => self.ask_for("dialog.removeKerningPairs", rows.len() > 1, &rows, cx),
         }
+    }
+
+    /// Opens a dialog of the font's kerning at the held weight, with `pick` for the chosen `rows`, else for all pairs. It
+    /// takes pairs of one direction: that of the row pressed last.
+    fn ask_for(&mut self, dialog: &str, pick: bool, rows: &[Pair], cx: &mut PlaceCx<'_>) {
+        self.finish(cx);
+        let view = &cx.view;
+        let way = |pair: &Pair| reading::reads(view, pair).map(|reads| reads.direction);
+        let direction = self.list.chosen.lead().and_then(way).or_else(|| rows.iter().find_map(way)).unwrap_or(Direction::Ltr);
+        let master = view.weight().and_then(|w| w.nearest()).map(str::to_string);
+        let mut params = json!({ "direction": direction.name(), "master": master });
+        if pick && rows.len() <= PICKED {
+            // To take pairs away the dialog looks at every weight, and each may keep the pair in another way.
+            let masters = if dialog == "dialog.removeKerningPairs" { values::own_masters(view) } else { master.into_iter().collect() };
+            let mut pairs: BTreeSet<(String, String)> = BTreeSet::new();
+            for pair in rows.iter().filter(|pair| way(pair) == Some(direction)) {
+                let stored = values::stored_for(view, std::slice::from_ref(pair), &masters);
+                if stored.is_empty() {
+                    let (left, right) = values::widest(view, pair);
+                    pairs.insert(if direction == Direction::Rtl { (right, left) } else { (left, right) });
+                }
+                let side = |pair: &Value, key: &str| pair.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+                pairs.extend(stored.iter().map(|(.., pair)| (side(pair, "left"), side(pair, "right"))));
+            }
+            params["pairs"] = json!(pairs);
+        }
+        cx.fire(CommandRef::with_params(dialog, params));
     }
 
     /// First values for the pairs of the list that have none, in every drawing of the row. The engine measures from the
