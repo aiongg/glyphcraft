@@ -50,7 +50,7 @@ use super::properties::{Of, Properties, Thing};
 use super::shared::language_list::Finder;
 use super::shared::letters::LetterWords;
 use super::shared::mine::{self, Shelf};
-use super::tokens::{Look, bold, font, gap, part, size};
+use super::tokens::{Look, bold, font, gap, part};
 use super::{Place, PlaceCx, PlaceDef, Press, Seen, put};
 use crate::app::GlyphCraftApp;
 
@@ -85,14 +85,16 @@ craft::ui::words! {
         glyph_size: "glyphcraftGlyphs.glyphSize" = "Glyph size";
         reset_size: "glyphcraftGlyphs.resetSize" = "Reset Size";
         add: "glyphcraftGlyphs.add" = "Add Glyphs…";
+        add_one: "glyphcraftGlyphs.addOne" = "Add Glyph";
+        add_missing: "glyphcraftGlyphs.addMissing" = "Add Missing Glyphs";
         add_all: "glyphcraftGlyphs.addAll" = "Add {built} + {empty}";
         make_all: "glyphcraftGlyphs.makeAll" = "Make {count} from components";
         follow: "glyphcraftGlyphs.followLanguage" = "Add Language";
         unfollow: "glyphcraftGlyphs.unfollowLanguage" = "Remove Language";
         missing_group: "glyphcraftGlyphs.missingGroup" = "Missing";
         present: "glyphcraftGlyphs.present" = "Present";
-        all_in_font: "glyphcraftGlyphs.allInFont" = "All glyphs";
         smart_filter: "glyphcraftGlyphs.smartFilter" = "Smart set";
+        remove_filter: "glyphcraftGlyphs.removeFilter" = "Remove Filter";
         change_set: "glyphcraftGlyphs.changeSet" = "Change Set…";
         remove_set: "glyphcraftGlyphs.removeSet" = "Delete Set";
         // The page that adds letters.
@@ -966,33 +968,23 @@ impl Glyphs {
         if self.show.rules.is_some() {
             shown.push((None, words.smart_filter.as_str().to_string()));
         }
-        let mut gone = None;
-        for (n, (set, name)) in shown.iter().enumerate() {
-            let chip = Button::new(name).icon(Icon::Close);
-            let wide = chip.width(ui);
-            if ui.cursor().left() + wide > end {
-                break;
-            }
-            let rect = ui.allocate_space(egui::vec2(wide, part::chip())).1;
-            if ui.push_id(("chip", n), |ui| chip.show(ui, rect).clicked()).inner {
-                gone = Some(set.clone());
-            }
+        let line = ui.available_rect_before_wrap();
+        let room = egui::vec2((end - line.left()).max(0.0), part::chip());
+        if shown.is_empty() || room.x < CHIP {
+            return;
         }
-        match gone {
-            Some(Some(set)) => {
-                if self.show.set == set {
-                    self.show.set = if self.show.also.is_empty() { Set::All } else { self.show.also.remove(0) };
-                } else {
-                    self.show.also.retain(|one| *one != set);
-                }
-                ui.ctx().request_repaint();
+        let rect = egui::Rect::from_min_size(pos2(line.left(), line.center().y - room.y / 2.0), room);
+        let (sets, names): (Vec<Option<Set>>, Vec<String>) = shown.into_iter().unzip();
+        let done = kit::part(ui, rect, "chips", Layout::top_down(Align::Min), |ui| panel::tags(ui, &names, "", words.remove_filter.as_str()));
+        let Some(panel::Tag::Remove(nth)) = done else { return };
+        match sets.get(nth) {
+            Some(Some(set)) if self.show.set == *set => {
+                self.show.set = if self.show.also.is_empty() { Set::All } else { self.show.also.remove(0) };
             }
-            Some(None) => {
-                self.close_rules();
-                ui.ctx().request_repaint();
-            }
-            None => {}
+            Some(Some(set)) => self.show.also.retain(|one| one != set),
+            _ => self.close_rules(),
         }
+        ui.ctx().request_repaint();
     }
 }
 
@@ -1036,11 +1028,15 @@ fn add_label(words: &GlyphsWords, built: usize, empty: usize) -> String {
 
 /// The room of the slider for the size with its field and reset.
 const SLIDER: f32 = 220.0;
+/// Below this width of its room the slider is left out, beside another place in a small window: the keys and the wheel stay.
+const SLIDER_LEAST: f32 = 120.0;
+/// The least room for the chips.
+const CHIP: f32 = 48.0;
 /// The common sizes behind the field.
 const COMMON: [f64; 6] = [24.0, 36.0, 48.0, 72.0, 96.0, 144.0];
 
 impl Place for Glyphs {
-    fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    fn options(&mut self, ui: &mut Ui, _: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<GlyphsWords>();
         ui.spacing_mut().item_spacing.x = part::S;
         let ways = [
@@ -1065,6 +1061,9 @@ impl Place for Glyphs {
                 self.adding = Some(add::Adding::default());
             }
             ui.add_space(part::S);
+            if ui.available_width() < SLIDER_LEAST {
+                return;
+            }
             let rect = ui.allocate_space(egui::vec2(SLIDER.min(ui.available_width()), part::field())).1;
             let number = Number::new(words.glyph_size.as_str(), Some(f64::from(self.size)))
                 .range(f64::from(*SIZES.start())..=f64::from(*SIZES.end()))
@@ -1079,7 +1078,6 @@ impl Place for Glyphs {
                 None => {}
             }
         });
-        let _ = cx;
     }
 
     fn left(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use egui::{Align2, Key, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, Key, Pos2, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::Font;
 
 use super::GlyphsWords;
@@ -13,7 +13,7 @@ use super::data::{Item, Section, Showing, width_of};
 use super::table::{self, Col, Extra, To};
 use crate::places::PlaceCx;
 use crate::places::kit::text::lay_in;
-use crate::places::kit::{self, Icon, icon, number, press_on, say};
+use crate::places::kit::{self, Icon, icon, number, press, say};
 use crate::places::shared::cell;
 use crate::places::shared::letters::mark_of;
 use crate::places::shared::order::Order;
@@ -206,9 +206,12 @@ pub struct Grid {
     step: f32,
     /// How far down the grid is scrolled.
     offset: f32,
-    /// A letter that keeps its height through a change of size: its name, where the pointer is below the top of what one
-    /// sees, and how far down the row that is (0 to 1).
-    anchor: Option<(Arc<str>, f32, f32)>,
+    /// A letter that keeps its height through a change of size: its place, a height below the top of what one sees, and how
+    /// far down its row that is (0 to 1).
+    anchor: Option<(usize, f32, f32)>,
+    /// The same letter while the pointer rests and the zoom goes on: where the pointer is, the letter's place, and how far
+    /// down its row.
+    under: Option<(Pos2, usize, f32)>,
 }
 
 fn scale_of(view: &View, size: f32) -> f32 {
@@ -333,37 +336,54 @@ impl Grid {
         self.at.get(name).copied()
     }
 
-    /// Keeps the row of `name` where it is on the screen through the next change of size.
+    fn row_of(&self, at: usize) -> Option<&Row> {
+        self.cells.get(at).and_then(|c| self.rows.get(c.row))
+    }
+
+    /// Keeps the row of `name` where it is on the screen through the next change of size, or the first one in view when
+    /// that one is not.
     pub fn keep(&mut self, name: &str) {
-        let Some(row) = self.place_of(name).and_then(|i| self.cells.get(i)).and_then(|c| self.rows.get(c.row)) else { return };
-        let at = row.y - self.offset;
-        if at + row.height > 0.0 && at < self.seen {
-            self.anchor = Some((name.into(), at, 0.0));
+        let above = |at: usize| self.row_of(at).map(|row| (at, row.y - self.offset, row.height));
+        let held = self.place_of(name).and_then(above).filter(|(_, top, height)| top + height > 0.0 && *top < self.seen);
+        let first = || {
+            let from = self.rows.partition_point(|r| r.y < self.offset);
+            let mut rows = self.rows.iter().skip(from);
+            let at = rows.find_map(|r| if let What::Letters(range) = &r.what { Some(range.start) } else { None })?;
+            above(at).filter(|(_, top, _)| *top < self.seen)
+        };
+        if let Some((at, top, _)) = held.or_else(first) {
+            self.anchor = Some((at, top, 0.0));
         }
+    }
+
+    /// The letter at `at`, measured from the top left of what one sees, and how far down its row that is.
+    fn letter_at(&self, at: Pos2) -> Option<(usize, f32)> {
+        let y = at.y + self.offset;
+        let row = self.rows.get(self.rows.partition_point(|r| r.y + r.height < y)).filter(|r| r.y <= y)?;
+        let What::Letters(range) = &row.what else { return None };
+        let past = |i: &usize| self.cells.get(*i).is_some_and(|c| c.x + c.width >= at.x);
+        let cell = range.clone().find(past).or_else(|| range.clone().last())?;
+        Some((cell, (y - row.y) / row.height.max(1.0)))
     }
 
     /// Keeps what is under the pointer at `at`, measured from the top left of what one sees, else `lead`.
     fn keep_under(&mut self, at: Pos2, lead: &str) {
-        let y = at.y + self.offset;
-        let row = self.rows.get(self.rows.partition_point(|r| r.y + r.height < y)).filter(|r| r.y <= y);
-        let cell = row.and_then(|r| match &r.what {
-            What::Letters(range) => {
-                let cells = self.cells.get(range.clone())?;
-                let cell = cells.iter().find(|c| c.x + c.width >= at.x).or_else(|| cells.last())?;
-                Some((Arc::clone(cell.item.name()), (y - r.y) / r.height.max(1.0)))
+        // Another letter may be under the pointer after a step: the one the zoom began over stays the one that is kept.
+        let stays = |i: usize, down: f32| self.row_of(i).is_some_and(|r| (r.y + down * r.height - self.offset - at.y).abs() < 2.0);
+        let began = self.under.filter(|(then, i, down)| *then == at && stays(*i, *down)).map(|(_, i, down)| (i, down));
+        match began.or_else(|| self.letter_at(at)) {
+            Some((i, down)) => {
+                self.anchor = Some((i, at.y, down));
+                self.under = Some((at, i, down));
             }
-            What::Head { .. } => None,
-        });
-        match cell {
-            Some((name, down)) => self.anchor = Some((name, at.y, down)),
             None => self.keep(lead),
         }
     }
 
     /// Where to scroll so that the kept letter stands where it stood.
     fn kept_offset(&mut self) -> Option<f32> {
-        let (name, at, down) = self.anchor.take()?;
-        let row = self.place_of(&name).and_then(|i| self.cells.get(i)).and_then(|c| self.rows.get(c.row))?;
+        let (i, at, down) = self.anchor.take()?;
+        let row = self.row_of(i)?;
         Some((row.y + down * row.height - at).max(0.0))
     }
 
@@ -444,10 +464,12 @@ impl Grid {
         // The head of the table covers the top of what one sees.
         let top = if table { table::head_height() } else { 0.0 };
         let mut area = if table { egui::ScrollArea::both().id_salt("table") } else { egui::ScrollArea::vertical().id_salt("grid") };
-        if let Some(offset) = self.kept_offset() {
-            area = area.vertical_scroll_offset(offset);
-        }
         let whole = ui.available_rect_before_wrap();
+        if let Some(offset) = self.kept_offset() {
+            // What follows reads it before the area says where it stands.
+            self.offset = offset.min((self.height - whole.height()).max(0.0));
+            area = area.vertical_scroll_offset(self.offset);
+        }
         if ui.rect_contains_pointer(whole) {
             let (by, pointer) = ui.input(|i| (i.zoom_delta(), i.pointer.latest_pos()));
             if by != 1.0
@@ -572,13 +594,12 @@ fn head(ui: &Ui, at: Pos2, title: &str, has: usize, of: usize, words: &GlyphsWor
     }
     let side = size::icon_button();
     let rect = Rect::from_min_size(pos2(count.right() + gap::S, at.y - side / 2.0), vec2(side, side));
-    let name = format!("{}, {}", words.add.as_str(), title);
-    let response = press_on(ui, rect, ui.scope_id().with(("add section", title)), &name, true, false);
+    let response = press(ui, rect, ui.scope_id().with(("add section", title)), words.add_missing.as_str(), true);
     if response.hovered() {
         ui.painter().rect_filled(rect, look.radius_chip, look.hover);
     }
     icon::paint(ui.painter(), rect, Icon::Plus, size::icon(), look.text);
-    response.on_hover_text(words.add.as_str()).clicked()
+    response.on_hover_text(words.add_missing.as_str()).clicked()
 }
 
 /// What stands under `name`, a line for each.
@@ -669,10 +690,10 @@ fn letter(
             }
             if !lines {
                 let at = corner(0.0);
-                let name = format!("{}, {}", words.add.as_str(), wish.name);
-                let press = press_on(ui, at, ui.scope_id().with(("add letter", i)), &name, true, false);
-                icon::paint(ui.painter(), at, Icon::Plus, side, if press.hovered() { look.text } else { look.quiet });
-                plus = Some(press.on_hover_text(words.add.as_str()));
+                let name = format!("{}: {}", words.add_one.as_str(), wish.name);
+                let response = press(ui, at, ui.scope_id().with(("add letter", i)), &name, true);
+                icon::paint(ui.painter(), at, Icon::Plus, side, if response.hovered() { look.text } else { look.quiet });
+                plus = Some(response.on_hover_text(words.add_one.as_str()));
             }
             if cap > 0.0 || sign.is_empty() { vec![wish.name.to_string()] } else { Vec::new() }
         }

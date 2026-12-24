@@ -2242,7 +2242,7 @@ impl Place for Edit {
 
     fn save(&self) -> Value {
         let tools: Map<String, Value> = TOOLS.iter().zip(&self.tools).map(|(def, tool)| (def.id.to_string(), tool.save())).collect();
-        json!({ "tool": self.button, "faces": self.faces, "tools": tools, "styles": self.styles.save(), "textPanel": self.text_panel.save(), "preview": self.preview.save() })
+        json!({ "tool": self.button, "faces": self.faces, "tools": tools, "styles": self.styles.save(), "textPanel": self.text_panel.save(), "preview": self.preview.save(), "letters": self.letters.save() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -2254,6 +2254,9 @@ impl Place for Edit {
         }
         if let Some(preview) = state.get("preview") {
             self.preview.restore(preview);
+        }
+        if let Some(letters) = state.get("letters") {
+            self.letters.restore(letters);
         }
         for (def, tool) in TOOLS.iter().zip(&mut self.tools) {
             if let Some(state) = state.get("tools").and_then(|t| t.get(def.id)) {

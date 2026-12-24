@@ -197,14 +197,14 @@ impl Set {
     }
 }
 
-/// How the letters of a section are sorted. By a column is what the table does.
+/// How the letters are sorted: by kind and alphabet, or in one list. By a column is what the table does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sort {
     #[default]
     Alphabet,
     Unicode,
     Name,
-    /// The order of the glyphs in the file, in one list.
+    /// The order of the glyphs in the file.
     Font,
 }
 
@@ -1061,10 +1061,10 @@ impl Known {
                 Err(why) => self.unread = Some(why),
             }
         }
+        // What a search finds stands with the best first.
         if show.find.trim().is_empty() {
-            out = missing_apart(out, show, words, kinds);
+            out = sorted(missing_apart(out, show, words, kinds), &doc.font, show.sort, words);
         }
-        sorted(&mut out, &doc.font, show.sort, words);
         out
     }
 
@@ -1267,34 +1267,36 @@ fn missing_apart(sections: Vec<Section>, show: &Showing, words: &GlyphsWords, ki
     out
 }
 
-/// Sorts the letters inside their sections; the order of the file is one list.
-fn sorted(sections: &mut Vec<Section>, font: &Font, sort: Sort, words: &GlyphsWords) {
-    match sort {
-        Sort::Alphabet => {}
-        Sort::Name => {
-            for section in sections {
-                section.items.sort_by(|a, b| a.name().cmp(b.name()));
-            }
-        }
-        Sort::Unicode => {
-            let code = |i: &Item| match i {
-                Item::Has(name) => font.glyph(name).and_then(|g| g.unicodes.first().copied()),
-                Item::Lacks(wish) => wish.code,
-            };
-            for section in sections {
-                section.items.sort_by_key(|i| {
-                    let code = code(i);
-                    (code.is_none(), code)
-                });
-            }
-        }
-        Sort::Font => {
-            let at: HashMap<&str, usize> = font.glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
-            let mut all: Vec<Item> = std::mem::take(sections).into_iter().flat_map(|s| s.items).collect();
-            all.sort_by_key(|i| at.get(&**i.name()).copied().unwrap_or(usize::MAX));
-            sections.push(Section::new(words.all_in_font.as_str(), all));
+/// The letters in another order than by kind: one list of those the font has. The missing ones keep their group and its place.
+fn sorted(sections: Vec<Section>, font: &Font, sort: Sort, words: &GlyphsWords) -> Vec<Section> {
+    if sort == Sort::Alphabet {
+        return sections;
+    }
+    let lacking = |s: &Section| s.has == 0 && !s.items.is_empty();
+    let first = sections.first().is_some_and(lacking);
+    let (mut lacks, mut has): (Vec<Section>, Vec<Section>) = sections.into_iter().partition(lacking);
+    if has.len() > 1 {
+        has = vec![Section::new(words.title.as_str(), once_each(has.into_iter().flat_map(|s| s.items).collect()))];
+    }
+    let code = |i: &Item| match i {
+        Item::Has(name) => font.glyph(name).and_then(|g| g.unicodes.first().copied()),
+        Item::Lacks(wish) => wish.code,
+    };
+    let mut at: HashMap<&str, usize> = HashMap::new();
+    if sort == Sort::Font {
+        at.extend(font.glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)));
+    }
+    for section in lacks.iter_mut().chain(&mut has) {
+        match sort {
+            Sort::Alphabet => {}
+            Sort::Unicode => section.items.sort_by_cached_key(|i| code(i).unwrap_or(u32::MAX)),
+            Sort::Name => section.items.sort_by(|a, b| a.name().cmp(b.name())),
+            Sort::Font => section.items.sort_by_cached_key(|i| at.get(&**i.name()).copied().unwrap_or(usize::MAX)),
         }
     }
+    let (mut out, rest) = if first { (lacks, has) } else { (has, lacks) };
+    out.extend(rest);
+    out
 }
 
 /// Each letter once, where it stands first: a glyph with two characters of a language would stand there twice.

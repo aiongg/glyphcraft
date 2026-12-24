@@ -129,8 +129,8 @@ impl Glyphs {
             |ui| {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 self.rule_rows(ui, cx, &words, &kinds);
-                panel::list(ui, |ui| {
-                    self.letters_of(ui, cx, &kinds);
+                Section::bare(ui, "glyphs.kinds", |ui| {
+                    panel::list(ui, |ui| self.letters_of(ui, cx, &kinds));
                 });
                 self.languages(ui, cx, &words);
                 self.ready(ui, cx, &words);
