@@ -1097,3 +1097,8 @@ dialog.confirm
 dialog.cancel
 font.statLabels.list
 font.statLabels.set
+font.record.set
+font.record.note
+font.record.remove
+font.record.get
+font.record.list
