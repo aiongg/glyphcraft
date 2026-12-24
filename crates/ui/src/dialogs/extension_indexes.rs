@@ -79,7 +79,7 @@ pub fn show(ui: &mut Ui, model: &IndexesModel, new_index: &mut String, sent: &mu
     if let Some(on) = Checkbox::new(Bind::given(model.log_to_stderr)).label(words.log.clone()).show(ui).events.committed() {
         sent.push(Msg::run("settings.set", json!({ "id": LOG_SETTING, "value": on })));
     }
-    Text::new(words.heading.clone()).role(TypeRole::Heading).show(ui);
+    Text::new(words.heading.clone()).role(TypeRole::BodyStrong).show(ui);
     if model.rows.is_empty() {
         Text::new(words.empty.clone()).shade(Shade::Muted).show(ui);
     }

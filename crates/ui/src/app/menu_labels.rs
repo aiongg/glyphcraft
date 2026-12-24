@@ -30,6 +30,9 @@ const OWN_DIALOGS: &[&str] = &[
     "window.crossAxisMappings",
 ];
 
+/// What Settings is called on Windows and Linux.
+const PREFERENCES: &str = "Preferences…";
+
 /// Rows whose dialog says something and asks nothing, by the custom of every platform.
 const SHOWS_ONLY: &[&str] = &["app.about"];
 
@@ -46,6 +49,9 @@ pub fn asks(id: &str, dialogs: &[&str]) -> bool {
 
 /// `text`, the label of the command `id`, as its menu row shows it.
 pub fn label<'a>(id: &str, text: &'a str, dialogs: &[&str]) -> Cow<'a, str> {
+    if id == "app.settings" && !cfg!(target_os = "macos") {
+        return Cow::Borrowed(PREFERENCES);
+    }
     let plain = text.trim_end_matches('…');
     if !asks(id, dialogs) {
         Cow::Borrowed(plain)

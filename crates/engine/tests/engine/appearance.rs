@@ -18,7 +18,7 @@ fn the_schema_places_every_preference_on_the_screen() {
     let schema = run(&mut s, "settings.schema", json!({}));
     let sections = schema["sections"].as_array().unwrap();
     let ids: Vec<&str> = sections.iter().filter_map(|x| x["id"].as_str()).collect();
-    assert_eq!(ids, ["updates", "appearance", "userSettings", "sampleStrings", "sharing", "addons", "shortcuts", "other"]);
+    assert_eq!(ids, ["updates", "userSettings", "appearance", "editing", "export", "sampleStrings", "sharing", "addons", "shortcuts"]);
     assert_eq!(sections[0]["built"], false);
     assert!(sections[0]["reason"].as_str().is_some_and(|r| !r.is_empty()));
     let settings = schema["settings"].as_array().unwrap();
@@ -33,7 +33,7 @@ fn the_schema_places_every_preference_on_the_screen() {
     assert!(entry("user.disableLocalization")["inert"].is_string());
     assert!(entry("user.crashReportEmail")["inert"].is_string());
     assert!(entry("user.useVersions").get("inert").is_none() && entry("user.useVersions").get("restart").is_none());
-    assert_eq!(entry("start.showAtLaunch")["section"], "other");
+    assert_eq!(entry("start.showAtLaunch")["section"], "userSettings");
     assert!(entry("appearance.color.cornerNodes.light")["order"].as_u64() < entry("appearance.color.canvas.light")["order"].as_u64());
 }
 

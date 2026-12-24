@@ -1,14 +1,16 @@
 //! The Settings window's commands and state (`app.settings`), and the sample-string commands of its Sample Strings
 //! section (`settings.*SampleString*`). The window itself is `dialogs/settings.rs`.
 //!
-//! The seven sections come in the reference's order. A section that is not built yet is listed greyed with the
-//! reason, and `app.settings` refuses to open it. Every control writes its setting with `settings.set` (or its own
-//! command), so the sections do not depend on where the settings are stored.
+//! The sections and the preferences in them are the engine's (`glyphcraft_engine::settings::SECTIONS`, `SCREEN`). One that
+//! is not built is left out of the window, and `app.settings` refuses to open it with the reason. Every control writes
+//! its setting at once, with `settings.set` or its own command; what the settings were when the window opened is kept,
+//! and `app.settings {cancel: true}` puts them back.
 //!
 //! The sample strings live in the user settings (`glyphcraft_engine::sample_strings`), and the engine's
 //! `settings.*SampleString*` commands edit them; the window sends them and shows the group each answers with.
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::settings::{Reserved, SECTIONS, SETTINGS, SectionDef, UserSettings};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
@@ -22,7 +24,7 @@ pub const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "Settings…",
     menu: &["Edit"],
     shortcut: Some("Cmd+Comma"),
-    params: "{section?: \"updates\" | \"appearance\" | \"userSettings\" | \"sampleStrings\" | \"sharing\" | \"addons\" | \"shortcuts\", open?: bool, group?: number} open the Settings window (open: false closes it), on a section or else on the section last shown; a section that is not available yet is refused. group marks a group of the Sample Strings section. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, shortcutsOpen}",
+    params: "{section?: \"userSettings\" | \"appearance\" | \"editing\" | \"export\" | \"sampleStrings\" | \"sharing\" | \"addons\" | \"shortcuts\", open?: bool, cancel?: bool, group?: number} open the Settings window (open: false closes it and keeps the changes; cancel: true closes it and puts the settings back as they were when it opened), on a section or else on the section last shown; a section that is not available is refused. group marks a group of the Sample Strings section. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, shortcutsOpen}",
 }];
 
 /// The sample-string commands are the engine's; the window sends them as shell commands.
@@ -38,38 +40,26 @@ pub fn after_sample_strings(app: &mut GlyphCraftApp, reply: &Value) {
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
-/// One section of the Settings window.
-#[derive(Clone, Copy, Debug)]
-pub struct Section {
-    /// What `app.settings {section}` takes.
-    pub id: &'static str,
-    pub label: &'static str,
-    /// Whether its body is built.
-    pub available: bool,
-    /// Why the section is greyed while it is not available.
-    pub unavailable: &'static str,
-}
-
 /// The section the window shows when none was chosen.
 pub const USER_SETTINGS: &str = "userSettings";
 
-/// The sections, in the reference's order.
-pub const SECTIONS: &[Section] = &[
-    Section { id: "updates", label: "Updates", available: false, unavailable: "GlyphCraft does not look for new versions by itself." },
-    Section { id: "appearance", label: "Appearance", available: true, unavailable: "" },
-    Section { id: USER_SETTINGS, label: "User Settings", available: true, unavailable: "" },
-    Section { id: "sampleStrings", label: "Sample Strings", available: true, unavailable: "" },
-    Section { id: "sharing", label: "Sharing", available: true, unavailable: "" },
-    Section { id: "addons", label: "Extensions", available: true, unavailable: "" },
-    Section { id: "shortcuts", label: "Shortcuts", available: true, unavailable: "" },
-];
+/// What Cancel puts back beside the preferences: the data the sections edit through commands of their own. Not the
+/// devices trusted to see External Preview: a trust that was taken back stays so.
+const PUT_BACK: &[Reserved] = &[Reserved::SampleStrings, Reserved::Shortcuts];
+
+/// The sections the window lists.
+pub fn listed() -> impl Iterator<Item = &'static SectionDef> {
+    SECTIONS.iter().filter(|s| s.unbuilt.is_none())
+}
 
 /// The window's state.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SettingsState {
     pub open: bool,
     /// The section last shown; the window opens on it again.
     pub section: String,
+    /// The settings as the window opened on them, while it is open.
+    pub opened: Option<UserSettings>,
     /// The group the Sample Strings section shows.
     pub group: usize,
     /// The External Preview devices already asked about with the notice.
@@ -78,9 +68,9 @@ pub struct SettingsState {
     pub shortcuts: crate::dialogs::settings_shortcuts::ShortcutsState,
 }
 
-/// The section the window shows: the one last chosen while it is available, else User Settings.
+/// The section the window shows: the one last chosen while it is listed, else General.
 pub fn current(st: &SettingsState) -> &'static str {
-    SECTIONS.iter().find(|s| s.id == st.section && s.available).map_or(USER_SETTINGS, |s| s.id)
+    listed().find(|s| s.id == st.section).map_or(USER_SETTINGS, |s| s.id)
 }
 
 /// `ui.inspect`'s `settings`.
@@ -88,12 +78,9 @@ pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     let st = &app.view.settings;
     let sections: Vec<Value> = SECTIONS
         .iter()
-        .map(|s| {
-            if s.available {
-                json!({"id": s.id, "label": s.label, "available": true})
-            } else {
-                json!({"id": s.id, "label": s.label, "available": false, "reason": s.unavailable})
-            }
+        .map(|s| match s.unbuilt {
+            None => json!({"id": s.id, "label": s.label, "available": true}),
+            Some(reason) => json!({"id": s.id, "label": s.label, "available": false, "reason": reason}),
         })
         .collect();
     out.insert(
@@ -126,7 +113,8 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
-    let open = params::flag(p, "open")?.unwrap_or(true);
+    let cancel = params::flag(p, "cancel")?.unwrap_or(false);
+    let open = !cancel && params::flag(p, "open")?.unwrap_or(true);
     let section = match params::string(p, "section")? {
         None => None,
         Some(name) => {
@@ -134,8 +122,8 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
                 let ids: Vec<&str> = SECTIONS.iter().map(|s| s.id).collect();
                 return Err(format!("there is no section `{}`; the sections are {}", params::quoted(name), ids.join(", ")));
             };
-            if !s.available {
-                return Err(format!("the {} section is not available: {}", s.label, s.unavailable));
+            if let Some(reason) = s.unbuilt {
+                return Err(format!("the {} section is not available: {reason}", s.label));
             }
             Some(s.id)
         }
@@ -151,7 +139,39 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     if let Some(g) = group {
         st.group = g;
     }
-    st.open = open;
+    let was_open = std::mem::replace(&mut st.open, open);
+    if open {
+        if !was_open {
+            st.opened = Some(app.session.settings().clone());
+        }
+        return Ok(());
+    }
+    let Some(opened) = st.opened.take() else { return Ok(()) };
+    if cancel {
+        return put_back(app.session.settings_mut(), &opened);
+    }
+    let design = crate::places::commands::SETTING;
+    let new_window = app.session.settings().get_bool(design);
+    if new_window != opened.get_bool(design) {
+        crate::places::commands::switch(app, new_window.unwrap_or(false));
+    }
+    Ok(())
+}
+
+/// Gives the preferences and the data in [`PUT_BACK`] the values they have in `opened`.
+fn put_back(settings: &mut UserSettings, opened: &UserSettings) -> Result<(), String> {
+    for def in SETTINGS {
+        let before = opened.stored().get(def.id);
+        if settings.stored().get(def.id) != before {
+            settings.set(def.id, before.cloned().unwrap_or(Value::Null)).map_err(|e| e.to_string())?;
+        }
+    }
+    for kept in PUT_BACK {
+        match opened.stored().get(kept.id()) {
+            Some(before) => settings.set_reserved(*kept, before).map_err(|e| e.to_string())?,
+            None => settings.clear_reserved(*kept),
+        }
+    }
     Ok(())
 }
 

@@ -58,13 +58,17 @@ fn each_item(nodes: &mut [Node], change: &mut impl FnMut(&mut Item)) {
 }
 
 /// The app's menus as the Mac shows them. The rows of the drawn menus ask the keymap for their shortcut as they are
-/// drawn; here each item gets the same one.
+/// drawn; here each item gets the same one. Settings
+/// has the name it has in every Mac app.
 pub fn laid_out(menu: &MenuBar, ctx: &Context) -> Layout {
     let mut bar = tagged(menu);
     for menu in &mut bar.menus {
         each_item(&mut menu.children, &mut |item| {
             if let Some(keys) = chord(ctx, &item.command) {
                 item.shortcut = Some(keys);
+            }
+            if item.command.id == SETTINGS {
+                item.label = "Settings…".into();
             }
         });
     }
