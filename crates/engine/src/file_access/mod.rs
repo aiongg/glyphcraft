@@ -145,12 +145,16 @@ impl Drop for Restore {
 /// Runs `f` with `roots` in force on this thread; `None` runs it as things stand.
 pub fn confine<T>(roots: Option<&Arc<AutomationRoots>>, f: impl FnOnce() -> T) -> T {
     match roots {
-        Some(r) => {
-            let _restore = Restore(SCOPE.with(|s| s.replace(Some(Arc::clone(r)))));
-            f()
-        }
+        Some(_) => exactly(roots, f),
         None => f(),
     }
+}
+
+/// Runs `f` with `roots` in force on this thread and no others: `None` confines nothing, also inside [`confine`]. For
+/// work that was asked for earlier, with the roots that were in force then ([`current`]).
+pub fn exactly<T>(roots: Option<&Arc<AutomationRoots>>, f: impl FnOnce() -> T) -> T {
+    let _restore = Restore(SCOPE.with(|s| s.replace(roots.cloned())));
+    f()
 }
 
 /// The roots in force on this thread, if any.
