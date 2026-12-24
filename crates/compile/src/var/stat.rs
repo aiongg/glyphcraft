@@ -25,6 +25,9 @@
 //! Where this differs from fontc:
 //! - The table is built per variable font setting, and a setting whose Export STAT Table is off
 //!   gets no table (fontc writes the axes without values when every setting turns it off).
+//! - A font without an active variable font setting gets the values of its instances too, as the
+//!   handbook describes them; fontc and glyphsLib then write the axes alone, which leaves the named
+//!   instances of `fvar` without names in `STAT`.
 //! - Italic Style Linking forces or removes the link on the `ital` axis (fontc ignores it).
 
 use glyphcraft_interp::Designspace;
@@ -424,14 +427,15 @@ fn italic_style_linking(stat_axes: &mut [StatAxis], linking: Option<bool>) {
 }
 
 /// fontc's `derive_stat_axes`: the source axes with values from the instances, plus a STAT-only
-/// `ital` axis when the font has none. `None` when no active variable font setting asks for the
-/// table.
+/// `ital` axis when the font has none. `None` when every active variable font setting turns the
+/// table off, and for a font with neither such a setting nor an active static instance.
 fn derive_stat_axes(instances: &[StatInstance], axes: &[SourceAxis]) -> Option<Vec<StatAxis>> {
     let settings: Vec<&StatInstance> = instances.iter().filter(|i| i.variable && i.active).collect();
-    if settings.is_empty() || settings.iter().all(|i| i.export_stat_table == Some(false)) {
+    let instances: Vec<&StatInstance> = instances.iter().filter(|i| !i.variable && i.active).collect();
+    let nothing = if settings.is_empty() { instances.is_empty() } else { settings.iter().all(|i| i.export_stat_table == Some(false)) };
+    if nothing {
         return None;
     }
-    let instances: Vec<&StatInstance> = instances.iter().filter(|i| !i.variable && i.active).collect();
     let default_instance = instances.iter().copied().find(|i| at_default(i, axes, None));
     let italic = default_instance.is_some_and(is_italic);
     let has = |tag: Tag| axes.iter().any(|a| a.tag == tag);
@@ -733,11 +737,15 @@ mod tests {
     fn export_stat_table_and_settings_decide_whether_there_is_a_table() {
         let axes = vec![wght()];
         let regular = single("Regular", &[400.0]);
-        assert!(derive_stat_axes(std::slice::from_ref(&regular), &axes).is_none(), "no setting");
+        assert!(derive_stat_axes(std::slice::from_ref(&regular), &axes).is_some(), "no setting");
+        assert!(derive_stat_axes(&[StatInstance { active: false, ..regular.clone() }], &axes).is_none(), "no setting, no active instance");
+        assert!(derive_stat_axes(&[setting(None)], &axes).is_some(), "a setting, no instance");
         let off = [regular.clone(), setting(Some(false)), setting(Some(false))];
         assert!(derive_stat_axes(&off, &axes).is_none(), "every setting off");
         let inactive = StatInstance { active: false, ..setting(None) };
         assert!(derive_stat_axes(&[regular.clone(), inactive, setting(Some(false))], &axes).is_none(), "inactive setting");
+        let inactive = StatInstance { active: false, ..setting(Some(false)) };
+        assert!(derive_stat_axes(&[regular.clone(), inactive], &axes).is_some(), "an inactive setting turns nothing off");
         assert!(derive_stat_axes(&[regular, setting(Some(false)), setting(None)], &axes).is_some(), "one setting on");
     }
 
@@ -895,12 +903,24 @@ mod tests {
         assert_eq!(derived(&font, Some(3)), None);
     }
 
-    // Without a variable font setting the table has the variable axes and no values.
+    // Without a variable font setting the values are the same; Black lies outside the masters.
     #[test]
-    fn without_a_setting_the_table_has_axes_only() {
-        let mut font = source(false);
-        Arc::make_mut(&mut font.instances).truncate(3);
-        let input = derived(&font, None).unwrap();
+    fn without_a_setting_the_values_come_from_the_instances_all_the_same() {
+        let with = source(false);
+        let mut without = with.clone();
+        Arc::make_mut(&mut without.instances).truncate(3);
+        let input = derived(&without, None).unwrap();
+        assert_labels(&input.axes, "wght", &[("Regular", 400.0, true, Some(700.0)), ("Bold", 700.0, false, None)]);
+        assert_eq!(Some(input), derived(&with, Some(3)));
+
+        // Only instances that export give values; without one the table has the axes alone.
+        for (index, instance) in Arc::make_mut(&mut without.instances).iter_mut().enumerate() {
+            instance.exports = index == 1;
+        }
+        let input = derived(&without, None).unwrap();
+        assert_labels(&input.axes, "wght", &[("Bold", 700.0, false, None)]);
+        without.instances = Arc::default();
+        let input = derived(&without, None).unwrap();
         assert_eq!(input.axes.iter().map(|a| (a.tag, a.values.len())).collect::<Vec<_>>(), [(WGHT, 0)]);
         assert_eq!(input.elided_fallback_name, None);
     }

@@ -247,6 +247,9 @@ impl StackDialog for InstructionsDialog {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
+        if windows::waits(ui) {
+            return None;
+        }
         let words = Env::of(ui).words::<InstructionsWords>();
         let title = match ProgramTarget::from_json(&self.request.target) {
             Ok(ProgramTarget::Glyph(name)) => words.glyph_title.fill(&[("glyph", name.as_str())]).to_string(),
@@ -259,7 +262,7 @@ impl StackDialog for InstructionsDialog {
         let dialog = Dialog::new(title).opened(Bind::bound(open)).modeless().resizable(true);
         let shown = windows::tool(ui, "ttInstructions", dialog).show(ui, |ui, cx| {
             press = view(ui, program, draft, error.as_deref());
-            windows::close_on_escape(ui, cx);
+            windows::own_keys(ui, cx);
         });
         if let Some(press) = press {
             self.press(press);

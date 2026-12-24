@@ -16,7 +16,6 @@ use craft::ui::dialog::Dialog;
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::Initial;
-use craft::ui::runtime::windows::WindowHost;
 use egui::{Align2, Key, Modifiers, Order, Rect, Ui, Vec2, pos2, vec2};
 
 use super::Places;
@@ -138,8 +137,7 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     if pressed.is_some_and(|p| ui.ctx().layer_id_at(p).is_none_or(|l| l.order == Order::Background)) {
         floating.front = None;
     }
-    // Windows of the system would lie over the search.
-    let wait = places.search.open && WindowHost::of(ui.ctx()).opens_windows();
+    let wait = windows::waits(ui);
     for (nth, panel) in floating.open.clone().into_iter().enumerate() {
         if wait || app.view.lent.now.contains(&panel) {
             continue;
@@ -238,7 +236,7 @@ fn window(ui: &mut Ui, app: &mut GlyphCraftApp, panel: PanelId, nth: usize) -> (
     let shown = dialog.show(ui, |ui, cx| {
         apart |= windows::is_apart(ui);
         dock::show_panel(ui, app, panel);
-        windows::close_on_escape(ui, cx);
+        windows::own_keys(ui, cx);
     });
     (shown.output.response.rect, shown.output.closed.is_some(), apart)
 }

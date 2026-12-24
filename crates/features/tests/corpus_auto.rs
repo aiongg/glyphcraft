@@ -143,11 +143,27 @@ fn compare(font: &Font, data: &GlyphData) -> (Vec<Compared>, Vec<(EntryKind, Str
 
 /// Stored automatic entries Update reproduces exactly, by source and entry name.
 const EQUAL: &[(&str, &[&str])] = &[
-    ("markow/sources/Markow.glyphs", &["Languagesystems", "ccmp", "locl", "pnum", "tnum", "case", "ss01", "ss02"]),
+    ("markow/sources/Markow.glyphs", &["Languagesystems", "locl", "pnum", "tnum", "case", "ss01", "ss02"]),
     ("oswald/sources/Oswald.glyphs", &["Languagesystems", "Uppercase", "aalt", "sups", "frac", "ordn", "case", "dlig", "liga"]),
     ("oswald/sources/Italic_WIP/Oswald-Italic.glyphs", &["Languagesystems", "aalt", "sups", "frac", "ordn", "liga"]),
     ("glyphspack/tests/fixtures/Andika Mini 4.glyphs", &["Languagesystems", "Uppercase"]),
 ];
+
+/// The stored ccmp of Markow, whole, with a lookup of ours after it for the letter it leaves out.
+#[test]
+fn update_adds_the_other_soft_dotted_letters_to_the_stored_ccmp() {
+    let path = "markow/sources/Markow.glyphs";
+    let Some(font) = read(&corpus().join(path)) else {
+        eprintln!("skipped: {path} is not in the corpus (cargo xtask corpus --fetch)");
+        return;
+    };
+    let (compared, _) = compare(&font, &GlyphData::new().unwrap());
+    let ccmp = compared.iter().find(|c| c.name == "ccmp").unwrap();
+    let Outcome::Different(ours, stored) = &ccmp.outcome else { panic!("{:?}", ccmp.outcome) };
+    assert!(stored.is_empty(), "{stored:?}");
+    let rules: Vec<&String> = ours.iter().filter(|s| s.starts_with("sub ")).collect();
+    assert_eq!(rules, ["sub iogonek' @MarksAbove by idotless ogonekcomb"]);
+}
 
 #[test]
 fn update_reproduces_the_stored_automatic_code_of_known_sources() {

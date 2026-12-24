@@ -200,6 +200,12 @@ add formats (`open.compiledFormats`).
   A pair has one value per direction in the document. A font in which a second script gives a pair
   another value, or one language of a script kerns by lookups of its own, keeps its `kern` feature
   as code and opens without kerning, with a warning.
+  A lookup that only right-to-left scripts (and `DFLT`) use may move the glyph by as much as its
+  advance changes, as every export of right-to-left kerning does; any other placement keeps the
+  `kern` feature as code. A lookup used by scripts of both directions, such as the kerning of
+  punctuation, is shared out by the glyphs of each pair: right-to-left where one of them is
+  written that way, else left-to-right. A glyph kerned in both directions is in no kerning group;
+  its pairs come back glyph by glyph, since export reads its groups for right-to-left text.
 - Variable fonts (TrueType and CFF2) open into axes, masters and intermediate layers. Limits:
   1,024 masters and intermediate locations; 2,000,000 added layers (glyphs times the masters
   other than the default, plus intermediate layers); 20,000,000 nodes and components; and

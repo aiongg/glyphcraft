@@ -137,6 +137,25 @@ fn the_names_are_those_of_the_exported_fonts() {
     assert_eq!(values, usize::from(compiled.stat().unwrap().axis_value_count()));
 }
 
+/// The variable font names its instances' styles, with a variable font setting and without one.
+#[test]
+fn the_check_that_stat_covers_the_instances_passes_on_our_variable_fonts() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-stat-covers-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut without = family();
+    Arc::make_mut(&mut without.instances).truncate(3);
+    for (name, font, setting) in [("with.ttf", family(), Some(3)), ("without.ttf", without, None)] {
+        let built = compile_variable(&font, setting, &options(), &VariableOptions::default()).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, &built.compiled.bytes).unwrap();
+        let mut s = Session::new();
+        let report = run(&mut s, "audit.run", json!({"target": path, "checks": ["check.variations.statCoversInstances"]}));
+        assert_eq!(report["results"], json!([]), "{name}");
+        assert_eq!(FontRef::new(&built.compiled.bytes).unwrap().fvar().unwrap().instance_count(), 3, "{name}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn a_cancelled_query_gives_nothing() {
     let token = work::Token::new();

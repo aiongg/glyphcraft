@@ -211,6 +211,164 @@ fn kerning_the_document_cannot_hold_stays_feature_code() {
     assert_eq!(summary(&again), summary(&bytes));
 }
 
+/// The value of every pair of glyphs that is kerned in some script, by script and glyph names.
+fn kerned_pairs(bytes: &[u8]) -> BTreeMap<(String, String, String), i32> {
+    let names = names(bytes);
+    let pairs = glyphcraft_features::evaluate::PairEvaluator::new(bytes).unwrap();
+    let mut out = BTreeMap::new();
+    for script in pairs.scripts() {
+        for (a, first) in names.iter().enumerate() {
+            for (b, second) in names.iter().enumerate() {
+                let value = pairs.value(script, a as u16, b as u16);
+                if value != 0 {
+                    out.insert((script.to_string(), first.clone(), second.clone()), value);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Right-to-left pairs move the glyph as well as its advance. Whatever scripts a font kerns, and
+/// whatever they share, its kerning comes back with its groups, and exports as it was.
+#[test]
+fn kerning_comes_back_whatever_the_direction_of_its_scripts() {
+    type Pairs = &'static [(&'static str, &'static str, f64)];
+    struct Case {
+        font: &'static str,
+        ltr: &'static [Pairs],
+        rtl: &'static [Pairs],
+        /// A glyph that is in a group afterwards.
+        grouped: Option<&'static str>,
+    }
+    const LATIN: Pairs = &[("@MMK_L_T", "@MMK_R_o", -50.0), ("T", "e", 0.0), ("A", "V", -80.0)];
+    const LATIN_STOPS: Pairs = &[("@MMK_L_T", "@MMK_R_stop", -70.0), ("@MMK_L_stop", "@MMK_R_quote", -30.0)];
+    const ARABIC: Pairs = &[("reh", "waw", -15.0)];
+    const ARABIC_GROUPS: Pairs = &[("@MMK_R_reh", "@MMK_L_waw", -20.0), ("reh.fina", "waw", 0.0)];
+    const ARABIC_STOPS: Pairs = &[("@MMK_R_reh", "@MMK_L_stop", -40.0)];
+    const HEBREW: Pairs = &[("vav", "yod", -25.0)];
+    let case = |font, ltr, rtl, grouped| Case { font, ltr, rtl, grouped };
+    let table = [
+        case("Latin", &[LATIN, LATIN_STOPS], &[], Some("T")),
+        case("Latin and one Arabic pair", &[LATIN, LATIN_STOPS], &[ARABIC], Some("T")),
+        case("Arabic", &[], &[ARABIC], None),
+        case("Arabic groups", &[], &[ARABIC_GROUPS, ARABIC_STOPS], Some("uni0631")),
+        case("Arabic and stops for every script", &[LATIN_STOPS], &[ARABIC_GROUPS], Some("uni0631")),
+        case("stops kerned both ways", &[LATIN, LATIN_STOPS], &[ARABIC_GROUPS, ARABIC_STOPS], Some("T")),
+        case("Hebrew", &[], &[HEBREW], None),
+        case("Arabic and Hebrew", &[], &[ARABIC_GROUPS, HEBREW], Some("uni0631")),
+        case("all of them", &[LATIN, LATIN_STOPS], &[ARABIC_GROUPS, ARABIC_STOPS, HEBREW], Some("T")),
+    ];
+    for Case { font, ltr, rtl, grouped } in table {
+        let mut f = glyphs();
+        for (name, cp) in [
+            ("period", 0x2E),
+            ("comma", 0x2C),
+            ("quoteright", 0x2019),
+            ("quotedblright", 0x201D),
+            ("reh", 0x631),
+            ("zain", 0x632),
+            ("waw", 0x648),
+            ("vav", 0x5D5),
+            ("yod", 0x5D9),
+        ] {
+            f.add_glyph(name, vec![cp], 400.0).unwrap();
+        }
+        f.add_glyph("reh.fina", vec![], 400.0).unwrap();
+        // The right side of a glyph is the first of a left-to-right pair, its left side of a
+        // right-to-left one. The stops have other members on each side.
+        for (group, left, right) in [
+            ("T", "", "T Y"),
+            ("o", "o e", ""),
+            ("stop", "period comma quoteright", "period comma"),
+            ("quote", "quoteright quotedblright", ""),
+            ("reh", "reh zain reh.fina", ""),
+            ("waw", "", "waw reh"),
+        ] {
+            for name in left.split_whitespace() {
+                f.glyph_mut(name).unwrap().kern_groups.left.get_or_insert_with(|| group.into());
+            }
+            for name in right.split_whitespace() {
+                f.glyph_mut(name).unwrap().kern_groups.right.get_or_insert_with(|| group.into());
+            }
+        }
+        let kerning = Arc::make_mut(&mut f.kerning);
+        for (first, second, value) in ltr.iter().copied().flatten() {
+            kerning.ltr.set("m01", first, second, *value);
+        }
+        for (first, second, value) in rtl.iter().copied().flatten() {
+            kerning.rtl.set("m01", first, second, *value);
+        }
+        Arc::make_mut(&mut f.features).features.push(entry("fina", "sub reh by reh.fina;"));
+        let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+        let before = kerned_pairs(&bytes);
+        assert!(!before.is_empty(), "{font}");
+
+        let (d, again) = round_trip(&bytes);
+        assert_eq!(
+            (d.font.kerning.ltr.0.is_empty(), d.font.kerning.rtl.0.is_empty()),
+            (ltr.is_empty(), rtl.is_empty()),
+            "{font}: {:?}",
+            d.font.kerning
+        );
+        assert!(!d.warnings.iter().any(|w| w.contains("stays feature code") || w.contains("kern differently")), "{font}: {:?}", d.warnings);
+        assert!(!d.font.features.features.iter().any(|s| s.name == "kern" && s.code.contains("pos ")), "{font}: {:#?}", d.font.features);
+        if let Some(name) = grouped {
+            let groups = &d.font.glyph(name).unwrap().kern_groups;
+            assert!(groups.left.is_some() || groups.right.is_some(), "{font}: {name} is in no group");
+        }
+        assert_eq!(kerned_pairs(&again), before, "{font}");
+    }
+}
+
+/// The same for a variable font: the placement varies with the advance.
+#[test]
+fn right_to_left_kerning_of_a_variable_font_comes_back_at_every_master() {
+    use glyphcraft_spacing::kerning::{Direction, KernIndex};
+
+    let mut f = variable_source();
+    Arc::make_mut(&mut f.features).features.clear();
+    for (name, cp) in [("reh", 0x631), ("waw", 0x648)] {
+        f.add_glyph(name, vec![cp], 400.0).unwrap();
+    }
+    let kerning = Arc::make_mut(&mut f.kerning);
+    for (master, latin, arabic) in [("thin", -10.0, 0.0), ("black", -50.0, -35.0)] {
+        kerning.ltr.set(master, "a", "b", latin);
+        kerning.rtl.set(master, "reh", "waw", arabic);
+    }
+    let bytes = compile_variable(&f, None, &Options::default(), &Default::default()).unwrap().compiled.bytes;
+    let d = crate::decompile(&bytes, None).unwrap();
+    assert!(!d.warnings.iter().any(|w| w.contains("stays feature code")), "{:?}", d.warnings);
+    let index = KernIndex::new(&d.font);
+    let value = |direction, first: &str, second: &str| -> Vec<f64> {
+        d.font.masters.iter().map(|m| index.lookup(direction, &m.id, first, second).unwrap().map_or(0.0, |p| p.value)).collect()
+    };
+    assert_eq!(value(Direction::Ltr, "a", "b"), [-10.0, -50.0]);
+    assert_eq!(value(Direction::Rtl, "uni0631", "uni0648"), [0.0, -35.0]);
+}
+
+/// A value that moves the glyph otherwise than its advance, or in a left-to-right script, is no
+/// kerning the document can hold.
+#[test]
+fn a_placement_that_is_no_right_to_left_kerning_stays_feature_code() {
+    for code in [
+        "script arab; pos reh waw <-20 0 -15 0>;",
+        "script arab; pos reh waw <-15 0 0 0>;",
+        "script latn; pos A V <-15 0 -15 0>;",
+        "script latn; pos A V <-15 0 -15 0>; script arab; pos reh waw <-15 0 -15 0>;",
+    ] {
+        let mut f = glyphs();
+        for (name, cp) in [("reh", 0x631), ("waw", 0x648)] {
+            f.add_glyph(name, vec![cp], 400.0).unwrap();
+        }
+        Arc::make_mut(&mut f.features).features.push(entry("kern", code));
+        let (d, again) = round_trip(&compile_ttf(&f, &Options::default()).unwrap().bytes);
+        assert!(d.font.kerning.is_empty(), "{code}: {:?}", d.font.kerning);
+        assert!(d.font.features.features.iter().any(|s| s.name == "kern" && s.code.contains("pos ")), "{code}: {:#?}", d.font.features);
+        assert!(!kerned_pairs(&again).is_empty() || code.contains("-15 0 0 0"), "{code}");
+    }
+}
+
 #[test]
 fn a_feature_after_a_shared_lookup_keeps_the_lookup_order() {
     // liga's lookup comes first, then one ss01 and salt share, then calt's: liga's lookup has
@@ -588,7 +746,7 @@ fn records_that_name_one_another_take_a_bounded_number_of_rounds() {
         let bytes = write::tests::gsub(&lookups);
         let mut alternates = crate::feature_variations::tests::plan_of(&records);
         let mut leaving = Leaving { alternates: &mut alternates, layers: HashSet::new(), work: Work { units, ..Work::default() } };
-        let made = rebuild(&FontRef::new(&bytes).unwrap(), &names, &[], false, false, &HashSet::new(), &mut leaving).unwrap();
+        let made = rebuild(&FontRef::new(&bytes).unwrap(), &names, &[], &mut GivenBack::default(), false, &HashSet::new(), &mut leaving).unwrap();
         assert_eq!(alternates.len(), convert, "{chain} records, {units} units");
         // Every lookup is written but that of a record that converts.
         let rules = code(&made.features.prefixes, PREFIX).matches("sub g").count();
