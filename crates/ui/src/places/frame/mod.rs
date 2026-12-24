@@ -1,13 +1,14 @@
-//! The window around the places: the top bar, the options row, two panes, the row of weights and the line with the
+//! The window around the places: the menu bar, the top bar, the options row, two panes, the row of weights and the line with the
 //! keys (`docs/ui-places.md`).
 //!
 //! | Module | Holds |
 //! |---|---|
 //! | [`arrange`] | the arrangement as plain data, saved under names |
 //! | [`work`] | the work kept on this computer, once for the window and outside every arrangement |
-//! | [`font_menu`] | the menu under the font's name: every menu of the app, or the open fonts |
+//! | [`menu_bar`] | every menu of the app in a row at the top, where the system has no menu bar |
+//! | [`font_menu`] | the menu under the font's name: the open fonts |
 //! | [`close_page`] | Close closes a page that lies over a place before the font |
-//! | [`top`] | the top bar: the font and its menu, the places, save, undo, redo, panes, search |
+//! | [`top`] | the top bar: the font and the other open ones, the places, save, undo, redo, panes, search |
 //! | [`pane_switches`] | the panes on and off, from the bar, the keys and the View menu |
 //! | [`slot`] | one place with its options row, panes and row of weights |
 //! | [`notes`] | what the places noted about the fonts, on its way into them |
@@ -25,6 +26,7 @@ pub mod blend;
 pub mod close_page;
 pub mod finds;
 pub mod font_menu;
+pub mod menu_bar;
 pub mod notes;
 pub mod other_words;
 pub mod own_print;
@@ -49,7 +51,7 @@ use craft::ui::runtime::env::{Env, WindowKey};
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::runtime::keys;
 use craft::ui::runtime::windows::WindowHost;
-use craft::ui::shell::{AppShell, ShellDialogsCx as _};
+use craft::ui::shell::{AppShell, ShellDialogsCx as _, Slot, SlotSize, slots};
 use craft_ext::ui::runtime::keys::gate::writes;
 use egui::{Event, Id, Key, Modifiers, Rect, Ui, pos2, vec2};
 use glyphcraft_model::axes;
@@ -74,7 +76,7 @@ use crate::app::{GlyphCraftApp, Msg, Preview, timing};
 craft::ui::words! {
     /// The words of the window.
     pub struct FrameWords {
-        font_menu: "glyphcraftFrame.fontMenu" = "Font menu";
+        open_fonts: "glyphcraftFrame.openFonts" = "Open fonts";
         places: "glyphcraftFrame.places" = "Places in this bar";
         save: "glyphcraftFrame.save" = "Save";
         undo: "glyphcraftFrame.undo" = "Undo";
@@ -250,8 +252,10 @@ pub struct Places {
     pub dock: Dock,
     /// The menu under the font's name shows.
     pub font_menu: bool,
-    /// It was opened by the pointer or F10: once it closes, the keyboard goes from the name to the place.
+    /// It was opened by the pointer: once it closes, the keyboard goes from the name to the place.
     leaves_name: bool,
+    /// The passes since a menu of the menu bar closed ([`menu_bar`]).
+    menu_closed: Option<u8>,
     /// What the line over the bottom says.
     said: Option<said::Said>,
     /// Where the row of weights stands that ends lowest in this pass.
@@ -311,6 +315,7 @@ impl Places {
             dock: Dock::default(),
             font_menu: false,
             leaves_name: false,
+            menu_closed: None,
             said: None,
             weights_row: None,
             status_seen: String::new(),
@@ -926,8 +931,11 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     if searching {
         crate::dialogs::windows::note_search(ui.ctx());
     }
+    let bars = Slot::new(slots::TITLE).reveal();
     AppShell::new(WindowKey::main())
-        .title_bar(
+        .title(
+            // Two rows with the menus over the places, else the one row the system's buttons stand in.
+            if menu_bar::drawn(app) { bars.size(SlotSize::Content) } else { bars },
             |_: &GlyphCraftApp| None,
             |ui, _, app: &mut GlyphCraftApp| timing::time("top", || lent(app, |places, app| top::show(ui, places, app))),
         )
@@ -1152,11 +1160,6 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         return;
     }
     match press.key {
-        Key::F10 if app.native_menu.is_none() => {
-            places.menus_open(app);
-            places.font_menu = true;
-            places.leaves_name = true;
-        }
         Key::Backslash => places.show_panes(None),
         Key::Escape => {
             let to = places.back().unwrap_or(&super::glyphs::DEF);
@@ -1398,5 +1401,7 @@ fn run(places: &mut Places, app: &mut GlyphCraftApp, command: CommandRef) {
 
 #[cfg(test)]
 mod keys_tests;
+#[cfg(test)]
+mod menu_bar_tests;
 #[cfg(test)]
 mod tests;

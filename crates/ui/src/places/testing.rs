@@ -193,10 +193,24 @@ pub fn said(t: &mut TestApp) -> Value {
     t.ok("ui.inspect", json!({}))["places"]["said"].clone()
 }
 
-/// The first element whose name starts with `name`.
+/// Whether an element is a title of the menu bar. Edit is also a place, and other titles begin like other controls, so
+/// [`element`] and [`found`] pass them over; [`title`] finds them.
+fn is_title(t: &TestApp, e: &Value) -> bool {
+    e["role"].as_str().is_some_and(|role| role.starts_with("menuItem"))
+        && t.app.catalog.menu.menus.iter().any(|menu| e["label"] == menu.title.as_str())
+}
+
+/// The title `name` of the menu bar, when it shows.
+pub fn title(t: &mut TestApp, name: &str) -> Option<String> {
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let found = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == name && is_title(t, e));
+    found.map(|e| e["id"].as_str().unwrap().to_string())
+}
+
+/// The first element whose name starts with `name`, but for the titles of the menu bar.
 pub fn element(t: &mut TestApp, name: &str) -> String {
     let all = t.ok("ui.elements", json!({"limit": 1000}));
-    let found = all["elements"].as_array().unwrap().iter().find(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)));
+    let found = all["elements"].as_array().unwrap().iter().find(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)) && !is_title(t, e));
     found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].as_str().unwrap().to_string()
 }
 
@@ -230,7 +244,7 @@ pub fn found(t: &mut TestApp, name: &str) -> Option<Rect> {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let all = all["elements"].as_array().unwrap();
     let starts = |e: &Value, key: &str| e[key].as_str().is_some_and(|n| n.starts_with(name));
-    let named = all.iter().find(|e| starts(e, "label"));
+    let named = all.iter().find(|e| starts(e, "label") && !is_title(t, e));
     let rect = named.or_else(|| all.iter().find(|e| e["role"] == "label" && starts(e, "value")))?["rect"].clone();
     let at = |i: usize| rect[i].as_f64().map(|v| v as f32);
     Some(Rect::from_min_max(pos2(at(0)?, at(1)?), pos2(at(2)?, at(3)?)))

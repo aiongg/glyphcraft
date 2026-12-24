@@ -201,7 +201,12 @@ pub mod gap {
 pub mod size {
     use super::SIZES;
 
-    /// The top bar.
+    /// The row of the menus, as high as craft's title bar.
+    pub fn menus() -> f32 {
+        SIZES.get().menus
+    }
+
+    /// The row of the places.
     pub fn top() -> f32 {
         SIZES.get().top
     }
@@ -279,6 +284,8 @@ pub mod size {
 /// has grown by as much as the size craft gives the same part.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sizes {
+    /// Craft's `size.bar.title`, the height the other apps of the family show their menu bar in.
+    pub menus: f32,
     pub top: f32,
     pub options: f32,
     pub keys: f32,
@@ -295,8 +302,19 @@ pub struct Sizes {
 
 impl Sizes {
     /// The sizes in Compact.
-    const COMPACT: Sizes =
-        Sizes { top: 44.0, options: 44.0, keys: 28.0, guest: 36.0, control: 28.0, icon_button: 32.0, icon: 16.0, row: 0.0, line: 0.0, words: 0.0 };
+    const COMPACT: Sizes = Sizes {
+        menus: 32.0,
+        top: 44.0,
+        options: 44.0,
+        keys: 28.0,
+        guest: 36.0,
+        control: 28.0,
+        icon_button: 32.0,
+        icon: 16.0,
+        row: 0.0,
+        line: 0.0,
+        words: 0.0,
+    };
 
     /// The sizes in the interface size `interface`.
     pub fn of(interface: Size) -> Sizes {
@@ -305,6 +323,7 @@ impl Sizes {
         let own = Sizes::COMPACT;
         let control = grown(|p| p.size.control.md);
         Sizes {
+            menus: now.size.bar.title,
             top: own.top + grown(|p| p.size.bar.title),
             options: own.options + grown(|p| p.size.bar.options),
             keys: own.keys + grown(|p| p.size.bar.status),

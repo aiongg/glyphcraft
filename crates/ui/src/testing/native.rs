@@ -252,7 +252,7 @@ impl NativeApp {
         let ctx = self.ctx.clone();
         self.app.logic(&ctx);
         let mut input = self.app.frame_input();
-        input.root.sizes = crate::places::theme::sizes(false);
+        input.root.sizes = crate::places::theme::sizes(false, true);
         input.root.tooltips = true;
         set_input(&ctx, input);
         let (time, focused, events) = SYSTEM.with(|system| {

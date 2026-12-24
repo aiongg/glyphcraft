@@ -22,6 +22,7 @@ pub mod first_name;
 pub mod font_view;
 pub(crate) mod item_targets;
 pub mod menu_alternates;
+pub mod menu_drawn;
 pub mod menu_labels;
 pub mod menu_lists;
 pub mod menu_needs;
@@ -962,7 +963,7 @@ impl GlyphCraftApp {
 
     /// Gives craft's controls the sizes of the window with places, or their own.
     pub(crate) fn dress(&mut self, places: bool) {
-        self.root.sizes = crate::places::theme::sizes(places);
+        self.root.sizes = crate::places::theme::sizes(places, self.native_menu.is_none());
         if let Some(suite) = &mut self.suite {
             suite.remake_looks();
         }

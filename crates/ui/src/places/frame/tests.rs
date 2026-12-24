@@ -162,47 +162,24 @@ fn saving_is_said_before_the_window_stands_still() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The menu under the font's name gives its button the keyboard back. The next letter goes to the place, and with it the
-/// keyboard, so that Enter opens the letter and not the menu once more.
+/// The menu under the font's name gives its button the keyboard back. Escape, or the next letter, brings it to the place,
+/// so that Enter opens the letter one holds and not the menu once more.
 #[test]
 fn after_the_font_menu_enter_opens_the_letter_and_no_menu() {
-    let mut t = window();
-    go(&mut t, json!({"place": "glyphs"}));
-    press(&mut t, "Font menu");
-    assert!(t.app.places.as_ref().unwrap().font_menu);
-    for name in [Key::Escape, Key::O, Key::Enter] {
-        t.frame_with(vec![key_press(name, Modifiers::NONE)]);
-        t.frame_with(vec![egui::Event::Key { key: name, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE }]);
-        t.frames(3);
-    }
-    assert!(!t.app.places.as_ref().unwrap().font_menu);
-    let first = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
-    assert_eq!((first["place"].clone(), first["glyph"].clone()), (json!("edit"), json!("o")));
-}
-
-/// Escape in that menu gives the keyboard to the place, whether the pointer or F10 opened it: Enter opens the letter one
-/// holds.
-#[test]
-fn after_escape_in_the_font_menu_enter_opens_the_letter() {
-    for by_key in [false, true] {
+    for keys in [&[Key::Escape, Key::O, Key::Enter][..], &[Key::Escape, Key::Enter]] {
         let mut t = window();
-        go(&mut t, json!({"place": "glyphs"}));
-        t.frame_with(vec![key_press(Key::O, Modifiers::NONE)]);
-        t.frames(3);
-        if by_key {
-            t.frame_with(vec![key_press(Key::F10, Modifiers::NONE)]);
-            t.frames(3);
-        } else {
-            press(&mut t, "Font menu");
-        }
-        assert!(t.app.places.as_ref().unwrap().font_menu, "by key: {by_key}");
-        for name in [Key::Escape, Key::Enter] {
-            t.frame_with(vec![key_press(name, Modifiers::NONE)]);
+        open_another(&mut t);
+        go(&mut t, json!({"place": "glyphs", "glyph": "o"}));
+        press(&mut t, "Open fonts");
+        assert!(t.app.places.as_ref().unwrap().font_menu);
+        for name in keys {
+            t.frame_with(vec![key_press(*name, Modifiers::NONE)]);
+            t.frame_with(vec![egui::Event::Key { key: *name, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE }]);
             t.frames(3);
         }
-        assert!(!t.app.places.as_ref().unwrap().font_menu, "by key: {by_key}");
+        assert!(!t.app.places.as_ref().unwrap().font_menu);
         let first = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
-        assert_eq!((first["place"].clone(), first["glyph"].clone()), (json!("edit"), json!("o")), "by key: {by_key}");
+        assert_eq!((first["place"].clone(), first["glyph"].clone()), (json!("edit"), json!("o")), "{keys:?}");
     }
 }
 
@@ -343,7 +320,7 @@ fn a_place_asks_the_engine_and_gets_its_answer() {
 }
 
 /// Whether a row called `name` shows.
-fn row_shows(t: &mut TestApp, name: &str) -> bool {
+pub(super) fn row_shows(t: &mut TestApp, name: &str) -> bool {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     all["elements"].as_array().unwrap().iter().any(|e| e["label"].as_str().is_some_and(|label| label.starts_with(name)))
 }
@@ -365,71 +342,50 @@ impl craft::menu::Backend for Quiet {
 }
 
 /// Gives the window a menu bar at the top of the screen, as on the Mac.
-fn on_a_mac(t: &mut TestApp) {
+pub(super) fn on_a_mac(t: &mut TestApp) {
     t.app.native_menu = Some(craft::menu::NativeMenu::new(Box::new(Quiet)));
     t.frames(2);
 }
 
 /// Opens a second font, called Untitled 2, and shows the first again.
-fn open_another(t: &mut TestApp) {
+pub(super) fn open_another(t: &mut TestApp) {
     t.app.session.add_document(glyphcraft_model::Font::new("Another"), None).unwrap();
     t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": 0}}));
     t.frames(3);
 }
 
-/// A click on the font's name opens its menu, which stays until a second click or Escape. Where the menus are at the top
-/// of the screen it lists the open fonts, elsewhere every menu, and there F10 opens it as well.
+/// With one font open its name is plain words. With two it is a button, on every system: a click opens the list of the
+/// open fonts, which stays until a second click or Escape, and a row goes to its font. The menus of the app are not in it.
 #[test]
-fn the_font_name_opens_its_menu_and_it_stays() {
+fn the_font_name_goes_between_the_open_fonts() {
     for native in [false, true] {
         let mut t = started();
         if native {
             on_a_mac(&mut t);
-            open_another(&mut t);
         }
-        let row = if native { "Untitled 2" } else { "Filter" };
+        assert!(!row_shows(&mut t, "Open fonts"), "native: {native}, one font: the name is no button");
+        open_another(&mut t);
         let click = |t: &mut TestApp| {
-            let name = element(t, "Font menu");
+            let name = element(t, "Open fonts");
             t.ok("ui.click", json!({"element": name}));
             t.frames(8);
         };
-        assert!(!row_shows(&mut t, row), "native: {native}, before the click");
+        assert!(!row_shows(&mut t, "Untitled 2"), "native: {native}, before the click");
         click(&mut t);
-        assert!(row_shows(&mut t, row), "native: {native}, open and still there");
-        assert!(t.app.places.as_ref().unwrap().font_menu);
+        assert!(row_shows(&mut t, "Untitled 2"), "native: {native}, open and still there");
+        assert!(!row_shows(&mut t, "Save As"), "native: {native}, no menu of the app");
         click(&mut t);
-        assert!(!row_shows(&mut t, row), "native: {native}, a second click closes it");
+        assert!(!row_shows(&mut t, "Untitled 2"), "native: {native}, a second click closes it");
         click(&mut t);
-        assert!(row_shows(&mut t, row), "native: {native}, and a third opens it again");
         key(&mut t, "Escape", json!({}));
         t.frames(6);
-        assert!(!row_shows(&mut t, row), "native: {native}, Escape closes it");
-        key(&mut t, "F10", json!({}));
-        t.frames(6);
-        assert_eq!(row_shows(&mut t, row), !native, "native: {native}, F10");
-        if !native {
-            click(&mut t);
-            assert!(!row_shows(&mut t, row), "a click closes what F10 opened");
-        }
+        assert!(!row_shows(&mut t, "Untitled 2"), "native: {native}, Escape closes it");
+        click(&mut t);
+        let other = element(&mut t, "Untitled 2");
+        t.ok("ui.click", json!({"element": other}));
+        t.frames(8);
+        assert_eq!(t.app.session.active().unwrap().title, "Untitled 2", "native: {native}");
     }
-}
-
-/// With the menus at the top of the screen the name of the only open font is no button; with two fonts it goes from one
-/// to the other, and holds no File menu.
-#[test]
-fn on_a_mac_the_font_name_goes_between_the_open_fonts() {
-    let mut t = started();
-    on_a_mac(&mut t);
-    assert!(!row_shows(&mut t, "Font menu"), "one font: the name is no button");
-    open_another(&mut t);
-    let name = element(&mut t, "Font menu");
-    t.ok("ui.click", json!({"element": name}));
-    t.frames(8);
-    assert!(!row_shows(&mut t, "Save As"), "the File menu is at the top of the screen");
-    let other = element(&mut t, "Untitled 2");
-    t.ok("ui.click", json!({"element": other}));
-    t.frames(6);
-    assert_eq!(t.app.session.active().unwrap().title, "Untitled 2");
 }
 
 /// View › Left Pane and Right Pane: the check mark says what shows, and each does what it says in every state.
@@ -660,7 +616,7 @@ fn the_view_menu_has_the_rows_of_the_window_that_shows() {
 
 /// On a Mac the close, minimise and zoom buttons stand over the start of the bar.
 #[test]
-fn the_font_menu_leaves_room_for_the_window_buttons_of_a_mac() {
+fn the_font_name_leaves_room_for_the_window_buttons_of_a_mac() {
     use craft::host::target::{Os, ShellInfo};
     use craft::ui::runtime::InstallSpec;
     use craft::ui::testing::Frames;
@@ -673,10 +629,11 @@ fn the_font_menu_leaves_room_for_the_window_buttons_of_a_mac() {
     assert!(craft::ui::install(&ctx, InstallSpec::new(ShellInfo::default().os(Os::Mac), Arc::new(NoWindows)).frame(decision)).is_ok());
     let mut app = crate::app::GlyphCraftApp::open(&ctx);
     app.session = crate::places::testing::font();
+    app.native_menu = Some(craft::menu::NativeMenu::new(Box::new(Quiet)));
     crate::places::commands::switch(&mut app, true);
     let mut t = TestApp::over(Frames::over(ctx), app);
-    t.frames(3);
-    let id = element(&mut t, "Font menu");
+    open_another(&mut t);
+    let id = element(&mut t, "Open fonts");
     let all = t.ok("ui.elements", json!({"limit": 1000}));
     let menu = all["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(id)).unwrap();
     assert!(menu["rect"][0].as_f64().unwrap() >= f64::from(MacInset::default().leading), "{menu}");
