@@ -106,7 +106,7 @@ fn count(scheme: &Scheme) -> usize {
 
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let words = Env::of(ui).words::<PalettesWords>();
-    let scheme = edit.layers.color.palettes_here(cx, Look::of(ui));
+    let scheme = edit.canvas.layers.color.palettes_here(cx, Look::of(ui));
     let state = &mut edit.panels.palettes;
     state.scheme.clone_from(&scheme);
     let Some(scheme) = scheme else { return };
@@ -138,10 +138,10 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let shown = scheme.shown;
     for act in acts {
         match act {
-            Act::Show(palette) => edit.layers.color.show_palette(palette),
+            Act::Show(palette) => edit.canvas.layers.color.show_palette(palette),
             Act::Ground(ground) => {
                 // A window in dark colors begins with the first dark palette: another mark is not to change which one shows.
-                edit.layers.color.show_palette(shown);
+                edit.canvas.layers.color.show_palette(shown);
                 cx.run("colorPalette.setPalette", scheme.params(json!({ "palette": shown, "background": ground.id() })));
             }
             Act::Rename(name) => {
@@ -162,7 +162,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
             cx.run("colorPalette.addColor", scheme.params(json!({ "color": swatch::first(lines).hex() })));
         }
         Some("copy") => {
-            edit.layers.color.show_palette(count(&scheme));
+            edit.canvas.layers.color.show_palette(count(&scheme));
             cx.run("colorPalette.addPalette", scheme.params(json!({ "copyFrom": shown })));
         }
         Some("delete") => {
@@ -299,11 +299,11 @@ fn picked(edit: &mut Edit, row: &'static str, cx: &mut PlaceCx<'_>) {
     match row {
         RENAME => state.renaming = Some((shown, false)),
         DARK => {
-            edit.layers.color.show_palette(count(scheme));
+            edit.canvas.layers.color.show_palette(count(scheme));
             cx.run("color.generateDarkPalette", scheme.params(json!({ "palette": shown })));
         }
         DELETE => {
-            edit.layers.color.show_palette(shown.saturating_sub(1));
+            edit.canvas.layers.color.show_palette(shown.saturating_sub(1));
             cx.run("colorPalette.removePalette", scheme.params(json!({ "palette": shown })));
         }
         _ => {}
