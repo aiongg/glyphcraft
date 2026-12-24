@@ -86,9 +86,6 @@ pub enum MismatchKind {
     AnchorCount { a: usize, b: usize },
     /// An anchor name one layer has and the other lacks.
     AnchorName { name: String },
-    /// Paths at shape index `shape` that match node by node and run opposite ways round. The checks
-    /// here do not look for it; [`crate::astray`] does, for an export.
-    Direction { shape: usize },
     /// The stored shapes match, but not once the corners and attachments are fitted. `kind`
     /// (`corner`, `cap`, `segment` or `brush`) and `glyph` name the one held responsible, which
     /// sits on node `node` of the path at shape index `shape`; `difference` is what differs
@@ -106,7 +103,6 @@ impl fmt::Display for MismatchKind {
             MismatchKind::ComponentGlyph { shape, a, b } => write!(f, "shape {} is a component of `{a}` against one of `{b}`", shape + 1),
             MismatchKind::AnchorCount { a, b } => write!(f, "{a} anchors against {b}"),
             MismatchKind::AnchorName { name } => write!(f, "only one has the anchor `{name}`"),
-            MismatchKind::Direction { shape } => write!(f, "shape {} runs the other way round", shape + 1),
             MismatchKind::Attachment { kind, glyph, shape, node, difference } => {
                 write!(f, "with the {kind} `{glyph}` on node {} of shape {} fitted, {difference}", node + 1, shape + 1)
             }
