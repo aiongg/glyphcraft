@@ -69,6 +69,7 @@ use glyphcraft_model::{
 };
 
 use crate::InterpError;
+use crate::astray::{self, AstrayPath};
 use crate::compat::{self, MasterPairs};
 use crate::designspace::{Designspace, Location, NormLocation, Placement, same};
 use crate::hoi;
@@ -396,6 +397,90 @@ pub struct StandIn {
     pub error: InterpError,
 }
 
+/// The paths that go astray on the way to the instance at `instance`, in glyph order: those of the
+/// glyphs it blends from drawings that fit each other badly ([`crate::astray`]). Every glyph is
+/// looked at, whatever its export flag. A glyph that cannot be interpolated has none.
+pub fn astray_paths(font: &Font, instance: usize, options: &InterpOptions) -> Result<Vec<AstrayPath>, InterpError> {
+    let inst = font.instances.get(instance).ok_or(InterpError::UnknownInstance(instance))?;
+    let (designspace, declared) =
+        if options.keep_origin { (Designspace::for_discrete(font, &inst.location)?, None) } else { Designspace::for_static(font, &inst.location)? };
+    let space = Space::new(font, instance, inst, designspace, options)?;
+    let anchor = space.designspace.origin().map(|m| m.id.clone()).ok_or_else(|| InterpError::BadMasterSetup("the font has no masters".into()))?;
+    let declared_space = match &declared {
+        Some(_) => Some(Space::new(font, instance, inst, Designspace::for_discrete(font, &inst.location)?, options)?),
+        None => None,
+    };
+    let manual = manual_weights(inst);
+    let scope = MasterPairs { masters: font.masters.iter().map(|m| m.id.clone()).collect(), indicators: true };
+    let look = |cache: &mut ModelCache, _: usize, g: &Arc<Glyph>| -> Result<Vec<AstrayPath>, InterpError> {
+        if g.layers.len() < 2 {
+            return Ok(Vec::new());
+        }
+        let space = declared_space.as_ref().filter(|_| g.layer(&anchor).is_none()).unwrap_or(&space);
+        let Ok(sources) = GlyphSources::of(font, &space.designspace, &g.name) else { return Ok(Vec::new()) };
+        let Ok((layers, _, weights)) = glyph_inputs(&space.designspace, g, &sources, &space.at(&g.name), manual.as_ref(), options, cache) else {
+            return Ok(Vec::new());
+        };
+        let weight = |w: &[f64], i: usize| w.get(i).map_or(0.0, |w| w.abs());
+        let of = |i: usize| weight(&weights.x, i).max(weight(&weights.y, i));
+        let mut used: Vec<(f64, &Layer)> = layers.iter().enumerate().map(|(i, l)| (of(i), *l)).filter(|(w, _)| *w > WEIGHT_EPSILON).collect();
+        used.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let used: Vec<&Layer> = used.into_iter().map(|(_, layer)| layer).collect();
+        let here = astray::among(font, &g.name, &used);
+        if here.is_empty() {
+            return Ok(here);
+        }
+        // Told as for the whole glyph, so that every instance names the same drawing.
+        let all = astray::of_glyph(font, &sources, &scope);
+        let mut out: Vec<AstrayPath> = Vec::new();
+        for h in here {
+            let same = |x: &&AstrayPath| (x.shape, x.how) == (h.shape, h.how) && (x.layer_b == h.layer_a || x.layer_b == h.layer_b);
+            let told = all.iter().find(same).cloned().unwrap_or(h);
+            if !out.contains(&told) {
+                out.push(told);
+            }
+        }
+        Ok(out)
+    };
+    let all: &[Arc<Glyph>] = &font.glyphs;
+    let found = parallel::map(all, ModelCache::new, look).map_err(|failure| parallel_error(all, failure))?;
+    let mut found: Vec<AstrayPath> = found.into_iter().flatten().collect();
+    if !found.is_empty()
+        && glyphcraft_model::is_ufo_family(font.source.format)
+        && let Some(rules) = crate::doc_rules::document_rules(font)
+    {
+        // The swaps of `build_instance`, on the glyphs the instance has.
+        let origin = declared.as_deref().unwrap_or(&anchor);
+        let mut glyphs: Vec<Arc<Glyph>> =
+            all.iter().filter(|g| g.layer(origin).is_some() || !g.layers.iter().any(Layer::is_master_layer)).cloned().collect();
+        let names: HashSet<String> = glyphs.iter().map(|g| g.name.clone()).collect();
+        let swaps = crate::doc_rules::swaps_at(&rules, &inst.location, |n| names.contains(n));
+        let renamed = crate::doc_rules::apply_swaps(&mut glyphs, &swaps).renamed;
+        for path in &mut found {
+            if let Some(holder) = renamed.get(&path.glyph) {
+                path.drawn_as.clone_from(holder);
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// The weights of the masters an instance states itself.
+fn manual_weights(inst: &glyphcraft_model::Instance) -> Option<HashMap<&str, f64>> {
+    (inst.manual_interpolation && !inst.interpolation.is_empty())
+        .then(|| inst.interpolation.iter().filter(|(_, w)| w.is_finite()).map(|(id, w)| (id.as_str(), *w)).collect())
+}
+
+fn parallel_error(glyphs: &[Arc<Glyph>], failure: parallel::Failure<InterpError>) -> InterpError {
+    match failure {
+        parallel::Failure::Cancelled => InterpError::Cancelled,
+        parallel::Failure::Failed(e) => e,
+        parallel::Failure::Panicked { index, message } => {
+            InterpError::Internal(format!("glyph `{}`: {message}", glyphs.get(index).map_or("", |g| g.name.as_str())))
+        }
+    }
+}
+
 /// `font` reduced to one master at the location of the instance at `instance` (an index into
 /// `Font::instances`), everything master-bound interpolated.
 pub fn instance_font(font: &Font, instance: usize, options: &InterpOptions) -> Result<Font, InterpError> {
@@ -453,8 +538,7 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
             anchor.label
         ));
     }
-    let manual: Option<HashMap<&str, f64>> = (inst.manual_interpolation && !inst.interpolation.is_empty())
-        .then(|| inst.interpolation.iter().filter(|(_, w)| w.is_finite()).map(|(id, w)| (id.as_str(), *w)).collect());
+    let manual = manual_weights(inst);
     let mut cache = ModelCache::new();
 
     // Master-bound values.
@@ -568,13 +652,7 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
     };
     // Each glyph on its own, then what they made and noted in glyph order.
     let all: &[Arc<Glyph>] = &font.glyphs;
-    let built = parallel::map(all, ModelCache::new, build).map_err(|failure| match failure {
-        parallel::Failure::Cancelled => InterpError::Cancelled,
-        parallel::Failure::Failed(e) => e,
-        parallel::Failure::Panicked { index, message } => {
-            InterpError::Internal(format!("glyph `{}`: {message}", all.get(index).map_or("", |g| g.name.as_str())))
-        }
-    })?;
+    let built = parallel::map(all, ModelCache::new, build).map_err(|failure| parallel_error(all, failure))?;
     let mut glyphs = Vec::with_capacity(built.len());
     let mut stand_ins = Vec::new();
     // Glyphs whose strokes the report names, one list per kind of [`stroke::Issues`].

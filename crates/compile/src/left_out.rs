@@ -26,6 +26,7 @@ use std::collections::{HashMap, HashSet};
 
 use glyphcraft_features::tokens::{token_glyph, token_ranges};
 use glyphcraft_fontinfo::tokens::{has_tokens, keys};
+use glyphcraft_interp::astray::AstrayPath;
 use glyphcraft_interp::instance::StandIn;
 use glyphcraft_interp::{InterpError, Mismatch};
 use glyphcraft_model::plist::Value;
@@ -76,6 +77,29 @@ pub fn incompatible_at(font: &Font, target: &Target, options: &Options) -> Resul
             _ => None,
         })
         .collect())
+}
+
+/// The paths that go astray between the drawings the static instance `target` of `font` blends
+/// ([`glyphcraft_interp::astray`]), of the glyphs its export with `options` draws, in glyph order.
+/// `prepared` is what [`crate::prepare_source`] makes of `font`, or `font` itself: its paths are
+/// looked at, with what is drawn into them. None for an instance that takes its glyphs from a
+/// master as they are.
+pub fn astray_at(font: &Font, prepared: &Font, target: &Target, options: &Options) -> Result<Vec<AstrayPath>, CompileError> {
+    let Some(index) = crate::needs_instance_font(font, target) else { return Ok(Vec::new()) };
+    let interpolation = glyphcraft_interp::instance::options_for(font, index)?;
+    let mut found = glyphcraft_interp::instance::astray_paths(prepared, index, &interpolation)?;
+    if !found.is_empty() {
+        // Feature code reads widths, which no path changes.
+        let options = Options { skip_features: true, ..options.clone() };
+        let (source, _) = interpolated_source(font, index, &mut Vec::new())?;
+        let drawn = match std::ptr::eq(font, prepared) {
+            true => None,
+            false => Some(interpolated_source(prepared, index, &mut Vec::new())?.0),
+        };
+        let needed = needed_glyphs(&source, drawn.as_ref(), index, &options, &[])?;
+        found.retain(|x| needed.contains(&x.drawn_as));
+    }
+    Ok(found)
 }
 
 /// The instance fonts with stand-ins for the glyphs that cannot be interpolated, and the stand-ins
