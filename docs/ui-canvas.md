@@ -138,8 +138,10 @@ of paths with colors and the kept selections.
   name of a mark place. *Numbers* are those of the held weight. A sketch, a version and a color layer stand for
   themselves. Corner or smooth goes to every weight while points move there too.
 - A corner is a change that stays open: another size or kind starts from the outline as it was, Sharp and Escape take it
-  back, and whatever is done elsewhere keeps it. The outline stores the points alone, so a corner made earlier can be made
-  sharp but not given another size.
+  back, and whatever is done elsewhere keeps it. The outline stores the points alone: a corner made earlier can be made
+  sharp, and has a size while cutting it again gives the same points. Such a round or open corner gets another size in
+  every weight that has it in the same size. A round corner beside a curve, and an ink trap, have none.
+- The size of a round corner ends with half of the shorter segment beside it, and so does the slider.
 - Things that differ show `–`.
 
 **What a panel promises**

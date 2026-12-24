@@ -111,7 +111,7 @@ fn model_kind(k: po::NodeKind) -> NodeKind {
 }
 
 /// The path as a contour, each node tagged with its index.
-fn to_contour(path: &Path) -> po::Contour {
+pub(super) fn to_contour(path: &Path) -> po::Contour {
     let nodes = path.nodes.iter().map(|n| po::Node { point: n.point(), kind: po_kind(n.kind), smooth: n.smooth, tag: None }).collect();
     po::Contour::new(path.closed, nodes).tagged()
 }
