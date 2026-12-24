@@ -17,6 +17,7 @@ use super::Places;
 use super::other_words;
 use super::search::{Goal, SearchWords};
 use crate::app::{GlyphCraftApp, menu_alternates, menu_labels, plain_text};
+use crate::canvas::text::input::TEXT_MODE;
 use crate::places::edit::color::ColorWords;
 use crate::places::edit::frame::panels::{PANELS, Stands};
 use crate::places::edit::tool::TOOLS;
@@ -193,7 +194,7 @@ pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
         let goal = Goal::Place(release::DEF.id, json!({ "page": page }));
         out.push(Thing::new(name, title.clone(), goal).near(&title).unless(no_font.clone()));
     }
-    commands(app, &mut out);
+    commands(ui, app, &mut out);
     panels(ui, app, &words, no_font.as_ref(), &mut out);
     for button in TOOLS.iter().flat_map(|tool| tool.buttons) {
         let goal = Goal::Place(edit::DEF.id, json!({ "tool": button.id }));
@@ -219,7 +220,7 @@ pub fn field_of(entry: &info::Entry, under: String) -> Thing {
 }
 
 /// The rows of the menus, then the commands without a row that need nothing told: those with a key or a dialog.
-fn commands(app: &GlyphCraftApp, out: &mut Vec<Thing>) {
+fn commands(ui: &Ui, app: &GlyphCraftApp, out: &mut Vec<Thing>) {
     let mut seen: Vec<&str> = SKIPPED.to_vec();
     seen.extend(crate::places::edit::frame::REPLACED_ROWS);
     for id in PANELS.iter().filter_map(opener) {
@@ -237,7 +238,7 @@ fn commands(app: &GlyphCraftApp, out: &mut Vec<Thing>) {
         }
         seen.push(id);
         let why = (!item.enabled).then(|| reason(app, id, &item.label, item.tooltip.as_deref()));
-        out.push(command(app, item.label.clone(), under.clone(), item.command.clone()).unless(why));
+        out.push(command(ui, app, item.label.clone(), under.clone(), item.command.clone()).unless(why));
     }
     let allowed = app.catalog.allowed();
     let mut add = |id: &'static str, label: &'static str, menu: &[&str], keyed: bool| {
@@ -247,7 +248,7 @@ fn commands(app: &GlyphCraftApp, out: &mut Vec<Thing>) {
         }
         let label = menu_labels::label(id, label, &[]);
         let why = (!allowed.contains(id)).then(|| reason(app, id, &label, None));
-        out.push(command(app, label.to_string(), menu.join(" › "), CommandRef::new(id)).unless(why));
+        out.push(command(ui, app, label.to_string(), menu.join(" › "), CommandRef::new(id)).unless(why));
     };
     for spec in glyphcraft_engine::cmd::command_specs() {
         add(spec.id, spec.label, spec.menu, spec.shortcut.is_some());
@@ -274,14 +275,22 @@ fn items<'a>(nodes: &'a [Node], under: &str, out: &mut Vec<(&'a Item, String)>) 
     }
 }
 
-fn command(app: &GlyphCraftApp, name: String, under: String, command: CommandRef) -> Thing {
+fn command(ui: &Ui, app: &GlyphCraftApp, name: String, mut under: String, command: CommandRef) -> Thing {
     let id = command.id.as_str().to_string();
     let engine = glyphcraft_engine::find_command(&id).map(|spec| (spec.label, spec.shortcut));
     let own = || crate::shell::commands::find(&id).map(|(_, own)| (own.label, own.shortcut));
     let known = engine.or_else(own);
     let plain = no_parameters(&command);
     // A row that gives its command a word has no key: the key is the plain command's.
-    let key = known.filter(|_| plain).and_then(|(_, built_in)| app.catalog.shortcut(&id, built_in));
+    let mut key = known.filter(|_| plain).and_then(|(_, built_in)| app.catalog.shortcut(&id, built_in));
+    // The keys of the older text mode do nothing in this window, but for those Space has: they stand with its name.
+    if glyphcraft_engine::find_command(&id).is_some_and(|spec| spec.when == Some(TEXT_MODE)) {
+        if edit::space::has_key(app.catalog.custom(), &id) {
+            under = Env::of(ui).words::<edit::EditWords>().space.as_str().to_string();
+        } else {
+            key = None;
+        }
+    }
     let mut thing = Thing::new(name, under.clone(), Goal::Command(command)).near(&under).with_key(key);
     if plain {
         thing = thing.called_all(other_words::of(&id));

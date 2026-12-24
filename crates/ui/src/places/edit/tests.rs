@@ -1048,3 +1048,19 @@ fn typing_begins_a_text_of_ones_own() {
     t.frames(3);
     assert_eq!(written(&t), ["nn", "o"]);
 }
+
+/// With Select, Ctrl and an arrow move what is chosen by the step the font sets, and the line with the keys says how far.
+#[test]
+fn the_line_with_the_keys_says_how_far_the_arrows_move() {
+    let mut t = edit();
+    t.ok("engine.execute", json!({"command": "font.settings.set", "params": {"keyboardIncrementShift": 25, "keyboardIncrementCmd": 250}}));
+    t.frames(3);
+    let before = sides(&t, "n", 0).0;
+    chord(&mut t, "a");
+    key(&mut t, "ArrowRight", json!({"cmd": true}));
+    key(&mut t, "ArrowLeft", json!({"shift": true}));
+    assert_eq!(sides(&t, "n", 0).0, before + 225.0);
+    for step in ["25", "250"] {
+        assert!(t.frames.texts().iter().any(|run| run.text == step), "{step}");
+    }
+}

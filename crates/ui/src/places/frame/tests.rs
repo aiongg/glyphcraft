@@ -411,6 +411,20 @@ fn answers(t: &mut TestApp, text: &str) -> Vec<String> {
     all["elements"].as_array().unwrap().iter().filter_map(|e| e["label"].as_str().map(str::to_string)).collect()
 }
 
+/// The spacing commands stand with the tool their keys work in; a kerning command, whose key works in none, shows no key.
+#[test]
+fn search_shows_only_keys_that_work() {
+    let mut t = started();
+    let shown = |t: &TestApp, text: &str| t.frames.texts().iter().any(|run| run.text == text);
+    let key_of = |shortcut: &str| glyphcraft_engine::shortcuts::display(shortcut, glyphcraft_engine::shortcuts::Platform::here());
+    for (name, shortcut, works) in [("Increase Left Sidebearing", "Ctrl+Left", true), ("Increase Kerning on Left Side", "Ctrl+Alt+Left", false)] {
+        assert!(answers(&mut t, name).iter().any(|n| n == name), "{name}");
+        assert_eq!(shown(&t, &key_of(shortcut)), works, "{name}");
+        key(&mut t, "Escape", json!({}));
+        t.frames(3);
+    }
+}
+
 /// What can't run now says why, as things are when Search opens, and Return does nothing with it. One Escape closes it,
 /// whatever was typed.
 #[test]

@@ -40,7 +40,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Align2, Id, Key, Layout, Modifiers, Painter, Rect, Response, Ui};
-use glyphcraft_tools::Selection;
+use glyphcraft_tools::{Selection, ToolSettings};
 use serde_json::{Value, json};
 
 use self::behind::Behind;
@@ -574,15 +574,17 @@ impl Place for Draw {
         self.thickness(view, &cx.focus.glyph)
     }
 
-    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
+    fn keys(&self, ui: &Ui, cx: &PlaceCx<'_>) -> Vec<Hint> {
         let words = Env::of(ui).words::<DrawWords>();
         if self.types {
             return vec![Hint::new(words.key_type.as_str(), words.key_type_does.as_str()), Hint::new("Esc", words.key_draw.as_str())];
         }
+        let [_, shift, command] = ToolSettings::default().with_font(&cx.view.doc.font).increments;
         let hand = Hint::new(Env::of(ui).words::<pan::PanWords>().drag.as_str(), words.hand.as_str());
         vec![
             Hint::new("\u{2190} \u{2192} \u{2191} \u{2193}", words.key_nudge.as_str()),
-            Hint::new("Shift", "\u{d7}10"),
+            Hint::new("Shift", kit::number(shift)),
+            Hint::new(kit::controls::shortcut(ui.ctx(), "Ctrl"), kit::number(command)),
             Hint::new("Tab", words.key_next.as_str()),
             Hint::new("M B W U", words.key_behind.as_str()),
             Hint::new(words.key_more_keys.as_str(), words.key_more.as_str()),
