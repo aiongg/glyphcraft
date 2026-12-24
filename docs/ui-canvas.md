@@ -44,11 +44,9 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   features or language. That is the caret while one types, else the held letter; where neither shows, the middle of what
   shows of the text. Change a look with `Canvas::look`, which sees to it.
 - **A letter opened from another place** is wholly in sight. The zoom stays, unless the letter is larger than the paper.
-- **Ctrl 0** shows the held letter, then its whole line, then all texts where there are more lines. The line with the keys
-  names the next one.
-- **The line with the keys** has the held keys of the tool that is on, as its code reads them (`outline/keys.rs` for the
-  drawing tools). Escape stands there with what it does next: it ends a path that was begun or takes a measured line away
-  (`Toolbox::open`), and only then puts the tool down.
+- **Ctrl 0** shows the held letter, then its whole line, then all texts where there are more lines.
+- **Escape** ends a path that was begun or takes a measured line away (`Toolbox::open`), and only then puts the tool down.
+- **The row at the bottom** of the window has the zoom in percent and Fit Glyph (`zoom.rs`), and nothing else.
 - **A letter without a picture** never leaves a silent gap. One that is not drawn yet has the sign of the window's font,
   pale, on the baseline and as high as the font's own heights say; one whose drawings do not blend has a warning sign.
 
@@ -132,7 +130,7 @@ A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), its button in `
 - **Paint** with `under` (between the height lines and the letters), `behind` (letters behind those of the texts, over what
   `under` painted) and `over` (numbers, handles, fields; ids from `cx.slot`). Only lines of `laid.seen(&eye)`. With Space
   held none of them is called.
-- **Panels.** `options`; `right`, the content of Properties while the tool is on; `left` of Kern, the panel Kerning; `keys`,
+- **Panels.** `options`; `right`, the content of Properties while the tool is on; `left` of Kern, the panel Kerning;
   and what the row of weights says.
 - **Letters between those of the texts**, which are no part of them, come from `canvas.surround` (Space: the letters one
   compares with). Such a letter has no items (`Letter::is_around`) and no `Spot`. To find a letter of the text by its name
@@ -144,7 +142,7 @@ A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), its button in `
 ## Panels
 
 Around the canvas of the first slot stands craft's dock (`edit/frame/`): the rail with the tools at the left, panels
-that dock left or right, float as windows of the system, join as tabs and collapse to icons. The options row stands
+that dock left or right, float as windows of the system, join as tabs and collapse to icons. The options bar stands
 above the canvas and the row of axes under it. An Edit beside another place has its two panes instead.
 
 Each panel has a file in `edit/panels/` with its entry (`DEF`), what it keeps from pass to pass (`State`) and what it shows.
@@ -188,7 +186,7 @@ of paths with colors and the kept selections.
   scrolls itself), with any tool, and with nothing held.
 - It takes ids from `cx.slot` and draws nothing outside its room. It can show before the canvas in a pass, and without it.
 - It stays open when the tool changes. Only its content follows the tool, as Properties does (`Tool::right`).
-- What a tool cannot do without stands in the options row too, since any panel can be closed.
+- What a tool cannot do without stands in the options bar too, since any panel can be closed.
 
 **Text** (`edit/words/`) offers texts: from its field (`/name` for a letter without a character), words of the word lists,
 the sample strings of the settings, and the person's own, kept in the font as `edit.mine` or on this computer. A press
@@ -240,7 +238,7 @@ the check). A run works on a copy of the font in a thread of its own (`Checked` 
 `AuditMemory` to the next one, which examines only the glyphs that changed. The run that the engine keeps for commands and
 agents stays as it is, so Fix and Ignore name checks and letters, never result ids. While the list is closed only the held
 letter is checked, for the sign beside it (`Checks::sign`). Checks of the compiled files take long: they run from the
-menu of the list, and in Release, which shows the same list.
+menu of the list, and in Export, which shows the number of errors.
 
 Where the system has no windows for them (a browser, full screen), floating panels stand inside the main window. craft's
 dock has no bottom edge, so the row of weights is a part of the frame, which one can only hide.
@@ -252,9 +250,9 @@ In this order:
 1. Cmd or Ctrl with Z: the texts, if it is their turn.
 2. A panel of a tool that has the keyboard (`Tool::panel_key`), whatever tool is on: the rows of Kerning. A key it has no
    use for goes on, and but for the weights gives the keyboard back.
-3. The tools of the rail, V P N O R T S K H, in every tool that does not type. No tool takes these for something else.
-4. The tool (`Tool::key`). The other keys of the rail (`Button::late`: L, X, E and those with Shift) come after it, but
-   before it while one draws. A plain key pressed again takes the other tool of a button that stands for two.
+3. The tools of the rail, V P N O R T S K H Z, in every tool that does not type. No tool takes these for something else.
+4. The tool (`Tool::key`). The other keys of the rail (`Button::late`: L, E, A, I and those with Shift) come after it, but
+   before it while one draws.
 5. Escape goes to Select, then lets go of the chosen points, then of the letter. It leaves Edit only
    for the place that led here, once nothing is selected. All of it is in `Edit::let_go`: the canvas hears Escape before
    `Place::key`, and both ask there.
@@ -269,19 +267,28 @@ with Enter or `/`, since T is Text; Q, E, 0, G, A and X stay Kern's.
 ## Drawing
 
 **Buttons and tools.** Every drawing tool is a button of `outline::DEF`, and stands for a tool of today's canvas
-(`Outline::behind`). Hint has PostScript and TrueType in its options row (`outline/options.rs`): under PostScript the
-canvas selects, with the hints visible for as long as the tool is on. Properties then begins with the values of the
+(`Outline::behind`). Convert Node (`tools/src/convert.rs`) turns corners into smooth nodes and back, and pulls both
+handles out of a node. Hint has PostScript and TrueType in its options bar: under PostScript a tool of its own sets and
+moves the hints (`tools/src/hint.rs`), and the letter shows pale and without its nodes. Properties then begins with the values of the
 held hint or instruction, as it does with the curve of a point under Curve interpolation; the letter's sections follow.
 
-**What shows** is switched at the eye in the options row (`shows.rs`), by the commands of the View menu. The
-list stays open for several switches; a press elsewhere, Escape or another tool closes it. `IDLE_ROWS` are
+**The options bar** (`edit/bar.rs`) has the options of the tool at the left, which scroll sideways in a narrow window, and
+at the right the same five buttons for every tool: Edit All Masters, Show Stems, Snap to Grid, Snap to Outlines, the eye.
+They are settings of the window. Snap to Grid is off: every command rounds to the grid of the font (`common::grid`), which
+is set in Font Info.
+A tool writes its part in `Tool::options` with the parts of `bar.rs`; those of the drawing tools are in `outline/bars.rs`.
+What a drawing tool reads from the bar is a field of `ToolOptions` (`tools/src/options.rs`), set by the command
+`tool.options` without an undo step.
+
+**What shows** is switched at the eye in the options bar (`shows.rs`), by the commands of the View menu. The
+list stays open for several switches; a press elsewhere or Escape closes it. `IDLE_ROWS` are
 the rows of that menu that do nothing here and are left out.
 
 **Another letter** opens with a click on its black, or a double click in its room. A single click in the room of
 a letter lets go of the points; beside all lines it deselects.
 
 **A chosen anchor** shows the outline of one mark, the one that stands there in the text or else a common one, and
-nothing while one drags. "All marks there" at the eye (`view.showMarkCloud`) shows all of them at once.
+nothing while one drags. "Mark cloud" at the eye (`view.showMarkCloud`) shows all of them at once.
 
 **A letter asked for** opens as itself: where the font's features take it apart or give it another form, the text offered
 for it shows its letters unshaped (`Text::plain`) until somebody writes in it.
