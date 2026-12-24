@@ -168,8 +168,9 @@ pub enum Hit {
     /// A press on the head of a column, and a right click on the head.
     Sort(Col),
     Columns(Pos2),
-    /// The plus of a missing letter, or of a group of them.
-    Add(std::ops::Range<usize>),
+    /// The plus of a missing letter, and of a group of them.
+    Add(usize),
+    AddAll(std::ops::Range<usize>),
     /// The wheel with Cmd or Ctrl, or two fingers: the size times this.
     Zoom(f32),
 }
@@ -196,6 +197,8 @@ pub struct Grid {
     laid: Option<Laid>,
     /// Bring this letter into view in the next pass.
     pub reveal: Option<Arc<str>>,
+    /// Go to the first row in the next pass.
+    pub top: bool,
     /// Bring the column of the table one stands on into view.
     pub reveal_column: bool,
     /// Where a drag over the letters began, in the grid's own points, and whether it adds.
@@ -236,14 +239,14 @@ impl Grid {
         style: &Style,
         show: &Showing,
         epoch: u64,
-        make: impl FnOnce(&mut PlaceCx<'_>, Option<&str>) -> Vec<Section>,
+        make: impl FnOnce(&mut PlaceCx<'_>) -> Vec<Section>,
     ) {
         let doc = Rc::clone(&cx.view.doc);
         let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string);
         let lines = style.way == Way::Lines;
         let table = style.way == Way::Table;
         let widths = lines;
-        let follows = widths || show.rules.is_some() || (show.find.trim().is_empty() && show.follows_facts());
+        let follows = widths || (show.find.trim().is_empty() && show.follows_facts());
         let under = if lines || table || style.size < CAPTION_FROM { 0 } else { style.caption.lines() };
         let cap = if under == 0 { 0.0 } else { under as f32 * CAPTION_LINE + 2.0 };
         let laid = Laid {
@@ -261,7 +264,7 @@ impl Grid {
         if !self.due(laid) {
             return;
         }
-        let sections = make(cx, master.as_deref());
+        let sections = make(cx);
         self.rows.clear();
         self.cells.clear();
         self.at.clear();
@@ -465,7 +468,9 @@ impl Grid {
         let top = if table { table::head_height() } else { 0.0 };
         let mut area = if table { egui::ScrollArea::both().id_salt("table") } else { egui::ScrollArea::vertical().id_salt("grid") };
         let whole = ui.available_rect_before_wrap();
-        if let Some(offset) = self.kept_offset() {
+        let kept = self.kept_offset();
+        let kept = if std::mem::take(&mut self.top) { Some(0.0) } else { kept };
+        if let Some(offset) = kept {
             // What follows reads it before the area says where it stands.
             self.offset = offset.min((self.height - whole.height()).max(0.0));
             area = area.vertical_scroll_offset(self.offset);
@@ -520,7 +525,7 @@ impl Grid {
                         let x = if table { seen.left() + gap::M } else { SIDE + gap::XS };
                         let plus = head(ui, origin + vec2(x, row.y + 22.0), title, *has, *of, words);
                         if plus {
-                            hits.push(Hit::Add(cells.clone()));
+                            hits.push(Hit::AddAll(cells.clone()));
                         }
                     }
                     What::Letters(range) if table => {
@@ -712,7 +717,7 @@ fn letter(
         ui.painter().rect_filled(bar, 1.5, *mark);
     }
     if plus.is_some_and(|plus| plus.clicked()) {
-        hits.push(Hit::Add(i..i + 1));
+        hits.push(Hit::Add(i));
     } else if response.double_clicked() {
         hits.push(Hit::Open(i));
     } else if response.clicked() {

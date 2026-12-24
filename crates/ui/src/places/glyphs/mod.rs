@@ -484,6 +484,18 @@ impl Glyphs {
         Self::add_wishes(&Plan::of(self.known.with_forms(cx, wishes)), tag, cx);
     }
 
+    /// Adds the missing letters in these cells of the grid.
+    fn add_group(&mut self, cells: std::ops::Range<usize>, cx: &mut PlaceCx<'_>) {
+        let lacks = cells.filter_map(|i| self.grid.item(i)).filter_map(|item| match item {
+            data::Item::Lacks(wish) => Some(Rc::clone(wish)),
+            data::Item::Has(_) => None,
+        });
+        let lacks: Vec<Rc<Wish>> = lacks.collect();
+        // A ready-made set names the joined forms it has.
+        let plan = Plan::of(if matches!(self.show.set, Set::Ready(_)) { lacks } else { self.known.with_forms(cx, lacks) });
+        Self::add_wishes(&plan, "made", cx);
+    }
+
     /// Opens the chosen letters to be drawn. Letters the font lacks are added instead ([`Glyphs::says_adds`]); a single one
     /// that comes in empty opens then.
     fn open_chosen(&mut self, cx: &mut PlaceCx<'_>) {
@@ -734,12 +746,17 @@ impl Glyphs {
         if self.seen.as_ref() == Some(&now) && !sent {
             return;
         }
+        let other = sent || self.seen.as_ref().is_some_and(|seen| seen.set != now.set || seen.also != now.also);
         let first = self.seen.replace(now).is_none() && !sent;
         if sent {
             // The letter held here before may be another one.
             self.grid.reveal = None;
         }
-        if first || self.grid.place_of(&self.lead).is_some() {
+        if other && matches!(self.grid.item(0), Some(data::Item::Lacks(_))) && self.grid.place_of(&self.lead).is_some() {
+            // What the font lacks is what one came for.
+            self.grid.reveal = None;
+            self.grid.top = true;
+        } else if first || self.grid.place_of(&self.lead).is_some() {
             self.grid.reveal.get_or_insert_with(|| Arc::clone(&self.lead));
         } else if let Some(name) = self.grid.item(0).map(|i| Arc::clone(i.name())) {
             self.choose_one(&name, cx);
@@ -767,10 +784,12 @@ impl Glyphs {
                 Hit::Choices(col, at) => self.open_choices(col, at),
                 Hit::Sort(col) => self.sort_by(col),
                 Hit::Zoom(by) => self.size = (self.size * by).clamp(*SIZES.start(), *SIZES.end()),
-                Hit::Add(cells) => {
-                    let names: Vec<Arc<str>> = cells.filter_map(|i| self.grid.item(i)).map(|t| Arc::clone(t.name())).collect();
-                    self.add_names(&names, "made", cx);
+                Hit::Add(i) => {
+                    if let Some(name) = self.grid.item(i).map(|t| Arc::clone(t.name())) {
+                        self.add_names(&[name], "made", cx);
+                    }
                 }
+                Hit::AddAll(cells) => self.add_group(cells, cx),
                 Hit::Columns(at) => self.choose_columns(at),
                 Hit::Open(i) => {
                     if let Some(name) = self.grid.item(i).map(|t| Arc::clone(t.name())) {
