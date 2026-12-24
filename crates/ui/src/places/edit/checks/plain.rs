@@ -112,6 +112,7 @@ mod tests {
 
     use std::collections::{HashMap, HashSet};
 
+    use craft::ui::runtime::env::WordSet as _;
     use glyphcraft_engine::Session;
     use serde_json::{Value, json};
 
