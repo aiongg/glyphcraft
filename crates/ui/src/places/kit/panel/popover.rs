@@ -13,6 +13,11 @@ fn open_key(opener: &Response) -> Id {
     opener.id.with("panel.popover")
 }
 
+/// Opens the popover of `opener` without a press on it, before [`popover`] is called.
+pub fn open(ui: &Ui, opener: &Response) {
+    ui.data_mut(|d| d.insert_temp(open_key(opener), true));
+}
+
 /// Closes the popover of `opener`, after something in it was picked.
 pub fn shut(ui: &Ui, opener: &Response) {
     ui.data_mut(|d| d.remove::<bool>(open_key(opener)));
