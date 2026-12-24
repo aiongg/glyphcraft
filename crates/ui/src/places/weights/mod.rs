@@ -15,6 +15,7 @@
 //! | [`edit`] | the commands that change a letter in one weight or in every weight |
 //! | [`axis`] | places on the axis of the row of weights |
 //! | [`stem`] | how thick a letter is |
+//! | [`steps`] | styles placed by the thickness of the held letter |
 //! | [`names`] | the usual names of weights |
 
 pub mod add;
@@ -28,6 +29,7 @@ pub mod letter;
 pub mod names;
 pub mod pane;
 pub mod stem;
+pub mod steps;
 pub mod styles;
 pub mod word;
 
@@ -43,6 +45,7 @@ use self::columns::Column;
 use self::family::Family;
 use self::faults::Faults;
 use self::stem::Stems;
+use self::steps::Proposal;
 use self::styles::{ADDED, Chosen};
 use super::kit::{self, Hint, number, press, say};
 use super::shared::letters::Letters;
@@ -94,7 +97,7 @@ craft::ui::words! {
         /// On the button in the options row, with the number of letters.
         repair_one: "glyphcraftWeights.repairOne" = "1 letter to repair";
         repair_many: "glyphcraftWeights.repairMany" = "{count} letters to repair";
-        repair_tip: "glyphcraftWeights.repairTip" = "Go to the next letter that does not blend";
+        repair_tip: "glyphcraftWeights.repairTip" = "Go to the next letter to repair";
         to_repair: "glyphcraftWeights.toRepair" = "Letters to repair";
         repair_all: "glyphcraftWeights.repairAll" = "Repair {count} at once";
         repair_all_tip: "glyphcraftWeights.repairAllTip" = "Those where only the order or the first point is wrong. No outline changes.";
@@ -109,6 +112,13 @@ craft::ui::words! {
         fault_start: "glyphcraftWeights.faultStart" = "An outline of {weight} begins at another point than in {other}.";
         fault_anchor: "glyphcraftWeights.faultAnchor" = "Not every drawing has the anchor {anchor}.";
         fault_anchors: "glyphcraftWeights.faultAnchors" = "{weight} has other anchors than {other}.";
+        /// The title over a point that is smooth in the drawings and not between them.
+        fault_between: "glyphcraftWeights.faultBetween" = "Breaks between the drawings";
+        fault_kink: "glyphcraftWeights.faultKink" = "A point is smooth in {weight} and in {other}, and turns by {angle}° between them.";
+        smooth: "glyphcraftWeights.smooth" = "Smooth it in every drawing";
+        smooth_by: "glyphcraftWeights.smoothBy" = "The drawings change by {units} units at most";
+        smooth_not: "glyphcraftWeights.smoothNot" = "No small change makes it smooth. It needs your eye, in Draw.";
+        show_kink: "glyphcraftWeights.showKink" = "Show where it is worst";
         repair_start: "glyphcraftWeights.repairStart" = "Begin at the same point";
         repair_order: "glyphcraftWeights.repairOrder" = "Take the same order";
         repair_again: "glyphcraftWeights.repairAgain" = "Begin again from the other weights";
@@ -132,6 +142,19 @@ craft::ui::words! {
         number_range: "glyphcraftWeights.numberRange" = "The weight number is from 1 to 1000";
         place_taken: "glyphcraftWeights.placeTaken" = "Another style is at this place";
         place_beyond: "glyphcraftWeights.placeBeyond" = "A calculated style lies between the drawings, from {low} to {high}";
+        stem_of: "glyphcraftWeights.stemOf" = "Stem of {letter}";
+        /// In the row of a style whose place is proposed: its stem now and there.
+        stem_goes: "glyphcraftWeights.stemGoes" = "Stem {now} → {then}";
+        stem_nowhere: "glyphcraftWeights.stemNowhere" = "The stem is nowhere {stem} units between the drawings";
+        even_steps: "glyphcraftWeights.evenSteps" = "Even steps for {letter}";
+        by_units: "glyphcraftWeights.byUnits" = "Same units";
+        by_units_tip: "glyphcraftWeights.byUnitsTip" = "From style to style the stem grows by as many units";
+        by_ratio: "glyphcraftWeights.byRatio" = "Same ratio";
+        by_ratio_tip: "glyphcraftWeights.byRatioTip" = "From style to style the stem grows by the same part of itself";
+        steps_even: "glyphcraftWeights.stepsEven" = "The steps are even already";
+        steps_none: "glyphcraftWeights.stepsNone" = "This letter has no even steps between the drawings";
+        take_places: "glyphcraftWeights.takePlaces" = "Take these places";
+        leave_places: "glyphcraftWeights.leavePlaces" = "Leave them as they are";
         calculated_choice: "glyphcraftWeights.calculatedChoice" = "Calculated";
         calculated_tip: "glyphcraftWeights.calculatedTip" = "From the drawings beside it";
         drawn_choice: "glyphcraftWeights.drawnChoice" = "Drawn";
@@ -238,10 +261,14 @@ pub struct Weights {
     links: Option<(Arc<Font>, Rc<Links>)>,
     family: Option<(Arc<Font>, Rc<Family>)>,
     chosen: Option<Chosen>,
+    /// Places for styles that wait to be taken.
+    proposal: Option<Proposal>,
     /// The list of styles scrolls to the chosen one.
     follow: bool,
     faults: Faults,
     stems: Stems,
+    /// The plain letters shown beside the held one.
+    beside: Option<(Arc<Font>, Arc<str>, Vec<char>)>,
 }
 
 impl Default for Weights {
@@ -261,9 +288,11 @@ impl Default for Weights {
             links: None,
             family: None,
             chosen: None,
+            proposal: None,
             follow: false,
             faults: Faults::default(),
             stems: Stems::default(),
+            beside: None,
         }
     }
 }
@@ -298,6 +327,19 @@ impl Weights {
             self.finish(cx);
             self.mode = Mode::Letter;
             cx.hold(&name);
+            self.show_fault(cx, &name);
+        }
+    }
+
+    /// Goes to the place where a point breaks between the drawings, when that is what is wrong with `name`.
+    fn show_fault(&mut self, cx: &PlaceCx<'_>, name: &str) {
+        let Some(fault) = self.faults.of(name) else { return };
+        if let faults::What::Kink(kink) = &fault.what
+            && let Some(at) = kink.place(&cx.view.doc)
+        {
+            self.mode = Mode::Letter;
+            self.show = Show::Between;
+            self.place = Some(at);
         }
     }
 
@@ -456,6 +498,7 @@ impl Place for Weights {
                 cx.cancel();
                 self.settle();
             }
+            Key::Escape if self.shows_styles() && self.proposal.is_some() => self.proposal = None,
             _ => return false,
         }
         true

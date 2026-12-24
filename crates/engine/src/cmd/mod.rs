@@ -198,6 +198,8 @@ mod tokens;
 pub mod transform;
 mod transform_metrics;
 mod vertical_metrics;
+mod weight_kinks;
+mod weight_stems;
 mod widths;
 mod word_lists;
 pub(crate) use widths::color_layers_follow_master;
@@ -671,6 +673,8 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     hoi_describe::specs,
     glyph_sources::specs,
     glyph_sources_query::specs,
+    weight_stems::specs,
+    weight_kinks::specs,
     instance_masters::specs,
     variation_tools::specs,
     compare::specs,

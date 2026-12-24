@@ -1,0 +1,77 @@
+# Source: GlyphCraft's own window design (docs/ui-places.md); the reference has no counterpart.
+# Date:   2026-12-24
+
+[[command]]
+id = "interpolation.stems"
+label = "Stem Thickness along an Axis"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, axis?: tag (default `wght`, else the first axis), location?: {tag: number} (where the other axes stand; default the origin master's place), at?: [number] (at most 64), widths?: [units] (at most 64)} how thick the glyph's strokes are along an axis, in internal coordinates: at each place of `at`, and the place between the outermost masters of that line where it has each of `widths`. Upright strokes count, or lying ones for a glyph without upright strokes at the lightest master → {glyph, axis, strokes: \"upright\" | \"lying\", from, to, stems: [{at, width: units | null}], places: [{width, at: number | null (never that thick), reached?: units}]}. Refused for a glyph without strokes, and where the line has fewer than two masters"
+area = "interpolation"
+milestone = "M5"
+summary = "Query: how thick a glyph's strokes are at places of an axis, in units, and the place between the outermost masters where they have a wanted thickness. Upright strokes count, or lying ones for a glyph that is nothing but bars. Works for a glyph of any script."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/weight_stems.rs`. The thickness is the middle one of the widest filled stretches at eleven heights from a quarter to three quarters of the glyph, stretches over 28% of the em left out."
+
+[[command]]
+id = "interpolation.evenStems"
+label = "Propose Even Weight Steps"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, by: \"units\" | \"ratio\", axis?: tag (default `wght`, else the first axis), location?: {tag: number} (where the other axes stand; default the origin master's place)} places for the static instances between each two neighbouring masters of the line at which the glyph's strokes grow by equal units, or by an equal ratio, from one master over the instances to the next. Instances at a master, and beyond the outermost ones, stay. Nothing is changed: `font.instance.setPlaces` takes `moves` → {glyph, axis, strokes, by, steps: [{instances: [index], names: [string], from, to: number | null (no such place), was: units | null, wanted: units, reached?: units}], moves: [{from, to}]}"
+area = "interpolation"
+milestone = "M5"
+summary = "Query: proposes places for the calculated styles between each two neighbouring masters at which a glyph's strokes grow by equal units, or by an equal ratio, from one master to the next. It changes nothing; font.instance.setPlaces takes the places."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/weight_stems.rs`."
+
+[[command]]
+id = "font.instance.setPlaces"
+label = "Move Styles along Axis"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{axis: tag, moves: [{from: number, to: number}] (at most 256, internal coordinates)} moves every static instance that lies at `from` on the axis to `to`, whatever its place on the other axes, in one undo step. A point of the axis's Axis Mappings at `from` moves along, the font's and those of the variable font settings, so the instance keeps its external number. Masters stay: a place where one lies is refused, and so is a move that takes an instance past another place of the axis → {axis, instances: [index], mapping: bool}"
+area = "interpolation"
+milestone = "M5"
+summary = "Moves the static instances that lie at given places of an axis, whatever their place on the other axes, in one undo step. The points of the Axis Mappings there move along, so that the styles keep their external numbers. Masters stay, and so does the order along the axis."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/weight_stems.rs`."
+
+[[command]]
+id = "interpolation.kinks"
+label = "Kinks between Masters"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs?: [name] (default all), repair?: bool (default false: say of each kink whether `interpolation.repairKinks` can put it right, which takes longer), limit?: units (how far a repair may move an outline; default 0.2% of the em, at most 5%)} the nodes that are smooth in every master and intermediate layer of a glyph and turn into a corner between two neighbouring ones, each at the place where it is worst: `x` and `y` there, how far it turns in degrees, how far it stands out in units, the place in internal coordinates and the two layers. Glyphs without a kink are left out, and so are those whose layers do not match, or whose nodes move along curves → {limit, glyphs: [{glyph, kinks: [{shape, node, x, y, angle, deviation, location: {tag: number}, layers: [id, id], repair?: {moved: units} | null}]}]}"
+area = "interpolation"
+milestone = "M5"
+summary = "Query: the nodes that are smooth in every master and intermediate layer of a glyph and turn into a corner between two neighbouring ones, each at the place where it is worst, and whether it can be put right with a small change."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/weight_kinks.rs`. A node is smooth when it turns by at most 4 degrees; it kinks when it turns by 3 degrees more in between and stands out by 0.1% of the em."
+
+[[command]]
+id = "interpolation.repairKinks"
+label = "Smooth between Masters"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, point?: [shape, node] (default every kink of the glyph), limit?: units (default 0.2% of the em, at most 5%)} changes a kinking node, or the length of its handles, in every master and intermediate layer so that it stays smooth at every place between them. No outline moves by more than `limit` for one node; a kink that needs more, or has a locked node, is left as it is. One undo step. Refused when `point` names a node that does not kink or cannot be put right → {glyph, repaired: [{shape, node, moved: units}], left: [{shape, node}]}"
+area = "interpolation"
+milestone = "M5"
+summary = "Puts kinks right in every master and intermediate layer as one undo step: the node divides the line between its neighbours in one ratio everywhere, by moving along it or by other handle lengths, whichever changes the outlines less. No outline moves by more than a limit for one node; what needs more is left as it is."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/weight_kinks.rs`. The limit is 0.2% of the em when none is given."

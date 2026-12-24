@@ -208,8 +208,14 @@ pub fn rename(font: &Font, style: &Style, name: &str, label: &str) -> CommandRef
     batch(label, steps)
 }
 
-/// Moves a style, and its drawing, to `v` on the axis `tag`.
-pub fn move_to(style: &Style, tag: &str, v: f64, label: &str) -> CommandRef {
+/// Moves a style, and its drawing, to `v` on the axis `tag`. A calculated style with a point of its own in the axis's
+/// numbers takes the point along, so that it keeps its number.
+pub fn move_to(font: &Font, family: &Family, style: &Style, tag: &str, v: f64, label: &str) -> CommandRef {
+    let from = family.value(style);
+    let numbered = axes::mapping_parameter(font, tag).is_some_and(|points| points.iter().any(|(_, at)| (at - from).abs() < APART));
+    if numbered && style.weight.drawn.is_none() && style.instance.is_some() {
+        return batch(label, vec![step("font.instance.setPlaces", json!({ "axis": tag, "moves": [{ "from": from, "to": v }] }))]);
+    }
     let mut steps = Vec::new();
     if let Some(i) = style.instance {
         steps.push(step("font.instance.set", json!({ "instances": instance_ref(i), "axes": { tag: v } })));
