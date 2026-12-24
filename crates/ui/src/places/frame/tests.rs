@@ -271,17 +271,12 @@ fn a_drag_along_the_axis_of_many_weights_stays_under_the_pointer() {
         .unwrap();
     go(&mut t, json!({"place": "marks", "glyph": "n", "weight": 0}));
     let held = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.weight;
-    let axis = |t: &mut TestApp| {
-        let all = t.ok("ui.elements", json!({"limit": 2000}));
-        let one = all["elements"].as_array().unwrap().iter().find(|e| e["role"] == "slider" && e["label"] == "Weight").unwrap()["rect"].clone();
-        [0, 1, 2, 3].map(|i| one[i].as_f64().unwrap() as f32)
-    };
-    let [left, top, right, bottom] = axis(&mut t);
-    let y = (top + bottom) / 2.0;
+    let track = of_axis(&mut t, "slider", "Weight").1;
+    let (left, right, y) = (track.left(), track.right(), track.center().y);
     drag(&mut t, PointerButton::Primary, pos2(left + 8.0, y), pos2(right - 8.0, y));
     let count = t.app.places.as_ref().unwrap().doc.as_ref().unwrap().weights.len();
     let reached = held(&t);
-    assert!(reached > 2 && reached < count / 2 + 2, "{reached} of {count}");
+    assert!(reached > 2 && reached < count - 1, "{reached} of {count}");
     // The held one stands in the middle now, so the same drag goes on from there.
     drag(&mut t, PointerButton::Primary, pos2((left + right) / 2.0, y), pos2(right - 8.0, y));
     assert!(held(&t) > reached);
@@ -808,8 +803,7 @@ fn search_leads_to_the_letters_of_a_set_and_of_a_language() {
     }
 }
 
-/// Light and Bold are drawn at two widths. The scale at the left of the row leads to the narrow ones and to places
-/// between them; the letter stays in its weight, in the row and in the texts, and is drawn where there is a drawing.
+/// Light and Bold are drawn at two widths. The track of the second axis leads to the narrow ones and to places between them; the letter stays in its weight, in the row and in the texts, and is drawn where there is a drawing.
 #[test]
 fn the_scale_of_a_second_axis_leads_to_its_drawings_and_between_them() {
     let mut t = started();
@@ -823,19 +817,128 @@ fn the_scale_of_a_second_axis_leads_to_its_drawings_and_between_them() {
         (weight.drawn.clone(), weight.location.clone(), doc.names[places.first.focus.weight].clone(), doc.weights.len())
     };
     assert_eq!((held(&t).0.as_deref(), held(&t).2.as_str()), (Some("m02"), "Bold"));
-    let track = rect(&mut t, "Breadth");
-    let (left, middle, right) = (track.left() + 7.0, track.center().x, track.right() - 7.0);
-    drag(&mut t, PointerButton::Primary, pos2(right, track.center().y), pos2(left, track.center().y));
+    let ends = |t: &mut TestApp| {
+        let track = of_axis(t, "slider", "Breadth").1;
+        (track.left() + 8.0, track.center().x, track.right() - 8.0, track.center().y)
+    };
+    let (left, _, right, y) = ends(&mut t);
+    drag(&mut t, PointerButton::Primary, pos2(right, y), pos2(left, y));
     t.frames(3);
     assert_eq!(held(&t), (Some("m04".into()), vec![900.0, 75.0], "Bold".into(), 2));
     assert_eq!(t.app.view.layers.master.as_deref(), Some("m04"), "one draws there");
-    drag(&mut t, PointerButton::Primary, pos2(left, track.center().y), pos2(middle, track.center().y));
+    let (left, middle, _, y) = ends(&mut t);
+    drag(&mut t, PointerButton::Primary, pos2(left, y), pos2(middle, y));
     t.frames(3);
     let (drawn, at, name, count) = held(&t);
     assert_eq!((drawn, name.as_str(), count), (None, "Bold", 3), "calculated, with every weight of the usual width");
     assert!(at[0] == 900.0 && at[1] > 80.0 && at[1] < 95.0, "{at:?}");
     go(&mut t, json!({"place": "edit", "axes": {"wdth": 100}}));
     assert_eq!(held(&t).0.as_deref(), Some("m02"), "and back");
+}
+
+/// The control of the axis `name` that has `role`: its id and where it is.
+fn of_axis(t: &mut TestApp, role: &str, name: &str) -> (String, egui::Rect) {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let named = all["elements"].as_array().unwrap().iter().filter(|e| e["role"] == role && e["label"] == name);
+    // The strip lies under everything else.
+    let one = named.max_by_key(|e| e["rect"][1].as_f64().map(|top| top as i64)).unwrap_or_else(|| panic!("no {role} `{name}` in {all}"));
+    let at = |i: usize| one["rect"][i].as_f64().unwrap() as f32;
+    (one["id"].as_str().unwrap().to_string(), egui::Rect::from_min_max(pos2(at(0), at(1)), pos2(at(2), at(3))))
+}
+
+/// The place on the axes one looks at, and how many weights the row has.
+fn stands(t: &TestApp) -> (Vec<f64>, usize) {
+    let places = t.app.places.as_ref().unwrap();
+    let doc = places.doc.as_ref().unwrap();
+    (doc.weights[places.first.focus.weight].location.clone(), doc.weights.len())
+}
+
+/// Types `text` into the number of the axis `name`.
+fn type_axis(t: &mut TestApp, name: &str, text: &str) {
+    let field = of_axis(t, "textInput", name).0;
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": text}));
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(4);
+}
+
+/// A number leads to any place on an axis, one between the weights among them, which is a weight as long as it is held.
+/// Reset leads back on its own axis. None of it is a step of the font.
+#[test]
+fn a_number_typed_leads_an_axis_there_and_reset_leads_back() {
+    let mut t = started();
+    t.app.session = crate::places::testing::two_axes();
+    t.frames(3);
+    go(&mut t, json!({"place": "edit", "glyph": "n", "weight": 0}));
+    let before = steps(&t);
+    type_axis(&mut t, "Weight", "450");
+    assert_eq!(stands(&t), (vec![450.0, 100.0], 4));
+    type_axis(&mut t, "Breadth", "90");
+    assert_eq!(stands(&t), (vec![450.0, 90.0], 4), "the weight stays as heavy");
+    type_axis(&mut t, "Breadth", "4000");
+    assert_eq!(stands(&t).0, [450.0, 100.0], "not beyond the drawings");
+    type_axis(&mut t, "Weight", "heavy");
+    assert_eq!(stands(&t).0, [450.0, 100.0], "no number");
+    type_axis(&mut t, "Breadth", "90");
+    let field = of_axis(&mut t, "textInput", "Weight").1;
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let beside = |e: &&Value| {
+        let (left, top) = (e["rect"][0].as_f64().unwrap_or(-1.0) as f32, e["rect"][1].as_f64().unwrap_or(-1.0) as f32);
+        e["label"] == "Reset" && left >= field.right() - 1.0 && left < field.right() + 20.0 && (top - field.top()).abs() < 10.0
+    };
+    let reset = all["elements"].as_array().unwrap().iter().find(beside).unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": reset}));
+    t.frames(4);
+    assert_eq!(stands(&t), (vec![100.0, 90.0], 3), "the weight in passing went");
+    assert_eq!(steps(&t), before);
+}
+
+/// Of five axes some stand closed. A press on the head of one opens it, and one that stood open closes.
+#[test]
+fn a_press_on_a_closed_head_opens_the_axis() {
+    let mut t = started();
+    let mut s = crate::places::testing::two_axes();
+    let more = ["Size", "Lean", "Grade"];
+    s.edit("three axes more", |font| {
+        for (n, name) in more.iter().enumerate() {
+            let axis = glyphcraft_model::Axis { name: (*name).into(), tag: name.to_uppercase(), ..Default::default() };
+            Arc::make_mut(&mut font.axes).push(axis);
+            let masters = Arc::make_mut(&mut font.masters);
+            masters.iter_mut().for_each(|master| master.location.push(0.0));
+            let mut far = masters[0].clone();
+            far.id = format!("far{n}");
+            far.name = format!("Far {name}");
+            far.location[n + 2] = 50.0;
+            masters.push(far);
+            let instances = Arc::make_mut(&mut font.instances);
+            instances.iter_mut().for_each(|instance| instance.location.push(0.0));
+            let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
+            for name in names {
+                let mut g = font.glyph_mut(&name)?;
+                let mut layer = g.layers[0].clone();
+                layer.id = format!("far{n}");
+                layer.master = layer.id.clone();
+                g.layers.push(layer);
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    t.app.session = s;
+    t.frames(3);
+    go(&mut t, json!({"place": "edit", "glyph": "n", "weight": 0}));
+    // Only an open axis has its stops to press.
+    let open = |t: &mut TestApp| more.map(|name| crate::places::testing::found(t, &format!("{name} 50")).is_some());
+    let before = open(&mut t);
+    let closed = before.iter().rposition(|open| !open).expect("not all fit");
+    let head = of_axis(&mut t, "button", more[closed]).0;
+    t.ok("ui.click", json!({"element": head}));
+    t.frames(4);
+    let after = open(&mut t);
+    assert!(after[closed], "{before:?} {after:?}");
+    press(&mut t, &format!("{} 50", more[closed]));
+    assert_eq!(stands(&t).0[closed + 2], 50.0);
 }
 
 /// A drawing whose name says nothing of its weight is not called by the weight of the usual width.

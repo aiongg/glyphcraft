@@ -84,7 +84,7 @@ fn opened(session: Session, at: serde_json::Value) -> TestApp {
     t
 }
 
-/// What stands in the person's texts now.
+/// What stands in the texts now, the offered one last.
 fn written(t: &TestApp) -> Vec<String> {
     let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
     let texts = state["texts"]["texts"].clone();
@@ -732,7 +732,7 @@ fn zooming_by_key_goes_to_the_held_letter() {
 }
 
 /// A letter opened from another place is wholly in sight at every size of the text and every zoom, and the view zooms out
-/// only for one that is larger than the paper. Zoomed in, the name of the strip stands as far over the letter everywhere.
+/// only for one that is larger than the paper. Zoomed in, the label of its line stands as far over the letter everywhere.
 #[test]
 fn a_letter_opened_from_another_place_is_wholly_in_sight() {
     let mut gaps = Vec::new();
@@ -765,7 +765,7 @@ fn a_letter_opened_from_another_place_is_wholly_in_sight() {
                 if before < f64::from(paper.height()) * 0.8 {
                     assert!((now - before).abs() < 0.01, "{what}: {before} {now}");
                     if before > f64::from(size) * 1.01 {
-                        gaps.push(top - rect(&mut t, "Close").center().y);
+                        gaps.push(top - rect(&mut t, "Delete Line").center().y);
                     }
                 }
             }
@@ -774,16 +774,10 @@ fn a_letter_opened_from_another_place_is_wholly_in_sight() {
     assert!(gaps.len() >= 3 && gaps.iter().all(|gap| (gap - gaps[0]).abs() < 1.5), "{gaps:?}");
 }
 
-/// Drags the slider of the size to a part of its way.
-fn slide(t: &mut TestApp, part: f32) {
-    let all = t.ok("ui.elements", json!({"limit": 2000}));
-    let rects = all["elements"].as_array().unwrap().iter().filter(|e| e["role"] == "slider" && e["label"] == "Size").map(|e| e["rect"].clone());
-    let rects = rects.map(|r| [0, 1, 2, 3].map(|i| r[i].as_f64().unwrap() as f32));
-    // The one in the row of options, over the panels.
-    let [left, top, right, bottom] = rects.min_by(|a, b| a[1].total_cmp(&b[1])).unwrap();
-    let y = (top + bottom) / 2.0;
-    let to = pos2(left + 7.0 + (right - left - 14.0) * part, y);
-    drag(t, egui::PointerButton::Primary, pos2((left + right) / 2.0, y), to);
+/// Drags the size at the label of the line in use.
+fn slide(t: &mut TestApp, by: f32) {
+    let at = rect(t, "Size").center();
+    drag(t, egui::PointerButton::Primary, at, pos2(at.x + by, at.y));
 }
 
 /// What one has in hand stays where it is on the screen when the text gets another size or weight: the held letter, the
@@ -813,8 +807,8 @@ fn a_change_of_the_look_leaves_what_one_has_in_hand_in_place() {
                 _ => {}
             }
             match change {
-                "larger" => slide(&mut t, 0.6),
-                "smaller" => slide(&mut t, 0.4),
+                "larger" => slide(&mut t, 60.0),
+                "smaller" => slide(&mut t, -40.0),
                 _ => key(&mut t, "3", json!({})),
             }
             t.frames(6);
@@ -832,15 +826,170 @@ fn a_change_of_the_look_leaves_what_one_has_in_hand_in_place() {
     }
 }
 
-/// A letter picked in the list comes into view, large enough to draw on, however far away its text goes on.
+/// A press in Glyphs follows one rule: the held letter is replaced and the view stays, the caret takes the letter, and with
+/// nothing selected it begins a new line.
 #[test]
-fn a_letter_picked_in_the_list_is_in_view() {
-    let mut t = edit_of(with_text(&format!("{}o", "hn".repeat(60)), 60.0));
-    press(&mut t, "o");
+fn a_letter_pressed_in_glyphs_goes_where_the_selection_is() {
+    let mut t = edit_of(with_text("non", 200.0));
+    let foot = on_screen(&t, 0.0, 0.0);
+    press(&mut t, "h");
     t.frames(3);
-    let (size, left, right) = stands(&t);
+    assert_eq!((written(&t), held(&t)), (vec!["hon".to_string()], "h".to_string()));
+    assert!(foot.distance(on_screen(&t, 0.0, 0.0)) < 1.0, "the view stays");
+    chord(&mut t, "z");
+    assert_eq!(written(&t), ["non"], "one step");
+
+    key(&mut t, "t", json!({}));
+    key(&mut t, "End", json!({}));
+    press(&mut t, "h");
+    press(&mut t, "o");
+    assert_eq!(written(&t), ["nonho"]);
+
+    let paper = t.app.view.canvas.rect;
+    click(&mut t, pos2(paper.right() - 40.0, paper.bottom() - 40.0));
+    press(&mut t, "h");
+    assert_eq!(written(&t), ["nonho", "h"]);
+}
+
+/// A click on the empty paper deselects: no line has the label in use any more, and a letter opens again with a click.
+#[test]
+fn a_click_on_the_empty_paper_deselects() {
+    let mut t = edit_of(with_text("n", 200.0));
+    let paper = t.app.view.canvas.rect;
+    assert!(found(&mut t, "Delete Line").is_some());
+    click(&mut t, pos2(paper.right() - 40.0, paper.bottom() - 40.0));
+    assert!(found(&mut t, "Delete Line").is_none());
+    press(&mut t, "o");
+    assert_eq!(written(&t), ["n", "o"]);
     assert_eq!(held(&t), "o");
-    assert!(size >= 300.0 && left > 0.0 && right < 1.0, "{size}, {left} to {right}");
+}
+
+/// Lines are added, copied, moved and deleted where they stand. An empty one goes when one leaves it, and with Backspace.
+#[test]
+fn lines_are_added_copied_moved_and_deleted_at_their_labels() {
+    let mut t = edit_of(with_text("no", 60.0));
+    press(&mut t, "Add Line");
+    assert_eq!(written(&t), ["no", ""]);
+    key(&mut t, "Escape", json!({}));
+    t.frames(3);
+    assert_eq!(written(&t), ["no"], "an empty line goes when one leaves it");
+    press(&mut t, "Add Line");
+    key(&mut t, "Backspace", json!({}));
+    t.frames(3);
+    assert_eq!(written(&t), ["no"], "Backspace deletes it");
+    press(&mut t, "Add Line");
+    t.ok("ui.text", json!({"text": "h"}));
+    t.frames(3);
+    press(&mut t, "Duplicate Line");
+    assert_eq!(written(&t), ["no", "h", "h"]);
+    press(&mut t, "Delete Line");
+    assert_eq!(written(&t), ["no", "h"]);
+    // The grips stand one under the other; the first goes under the second line.
+    let from = rect(&mut t, "Move Line").center();
+    drag(&mut t, egui::PointerButton::Primary, from, pos2(from.x, from.y + 260.0));
+    assert_eq!(written(&t), ["h", "no"]);
+    chord(&mut t, "z");
+    assert_eq!(written(&t), ["no", "h"]);
+}
+
+/// Enter makes a line with a label of its own, the arrows go from line to line, and Backspace joins the two again.
+#[test]
+fn enter_breaks_a_line_in_two_and_backspace_joins_them() {
+    let mut t = edit_of(with_text("hno", 60.0));
+    key(&mut t, "t", json!({}));
+    key(&mut t, "Home", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
+    key(&mut t, "Enter", json!({}));
+    assert_eq!(written(&t), ["h", "no"]);
+    key(&mut t, "ArrowUp", json!({}));
+    key(&mut t, "End", json!({}));
+    t.ok("ui.text", json!({"text": "o"}));
+    t.frames(3);
+    assert_eq!(written(&t), ["ho", "no"]);
+    key(&mut t, "ArrowRight", json!({}));
+    key(&mut t, "Backspace", json!({}));
+    assert_eq!(written(&t), ["hono"]);
+    chord(&mut t, "z");
+    assert_eq!(written(&t), ["ho", "no"], "one step");
+}
+
+/// A click beside the letters selects the line: Ctrl D copies it, Backspace deletes it, and once only.
+#[test]
+fn a_line_is_selected_as_a_whole_beside_its_letters() {
+    let mut t = edit_of(with_text("no", 60.0));
+    let (foot, paper) = (on_screen(&t, 0.0, 100.0), t.app.view.canvas.rect);
+    key(&mut t, "Backspace", json!({}));
+    assert_eq!(written(&t), ["no"], "a held letter is no line");
+    click(&mut t, pos2(paper.right() - 40.0, foot.y));
+    chord(&mut t, "d");
+    assert_eq!(written(&t), ["no", "no"]);
+    click(&mut t, pos2(paper.right() - 40.0, foot.y));
+    key(&mut t, "Backspace", json!({}));
+    assert_eq!(written(&t), ["no"]);
+    key(&mut t, "Backspace", json!({}));
+    assert_eq!(written(&t), ["no"], "the next line is in use and not selected");
+}
+
+/// What is broken in two looks the same on both sides, the lower one keeps what its first line had of its own, and a size is
+/// a step that leaves the words alone.
+#[test]
+fn a_text_is_broken_joined_and_measured_in_steps() {
+    let mut stack = Stack::default();
+    let id = stack.add(0, Text::new(items("one\ntwo"), At::default(), 80.0), None).unwrap();
+    let bold = Own { at: Some(At { name: "Bold".into(), location: Vec::new() }), features: None };
+    stack.look(id, |text| {
+        text.own.insert(1, bold.clone());
+        text.lead = 1.5;
+    });
+    stack.caret(id, 5, 5);
+    let under = stack.split(0, id).unwrap();
+    assert_eq!(words(&stack), ["one\nt", "wo"]);
+    let lower = stack.get(under).unwrap();
+    assert_eq!((lower.size, lower.lead, lower.own.get(&0)), (80.0, 1.5, Some(&bold)));
+    for size in [90.0, 100.0] {
+        stack.measure(under, 0, size, 1.5);
+    }
+    assert_eq!(stack.join(0, under), Some((id, 5)));
+    assert_eq!(words(&stack), ["one\ntwo"]);
+    assert!(stack.undo(0) && words(&stack).len() == 2);
+    assert!(stack.undo(0) && stack.get(under).unwrap().size == 80.0, "a drag is one step");
+    assert!(stack.redo(0) && stack.get(under).unwrap().size == 100.0);
+    stack.caret(id, 0, 0);
+    let empty = stack.split(0, id).unwrap();
+    assert_eq!(words(&stack), ["", "one\nt", "wo"], "at the beginning an empty one comes over it");
+    assert_eq!(stack.beside(id, -1).map(|text| text.id), Some(empty));
+}
+
+/// The size is typed at the label.
+#[test]
+fn the_size_of_a_line_is_typed_at_its_label() {
+    let mut t = edit_of(with_text("no", 60.0));
+    let before = stands(&t).0;
+    press(&mut t, "Size");
+    t.ok("ui.text", json!({"text": "120"}));
+    key(&mut t, "Enter", json!({}));
+    t.frames(4);
+    assert!((stands(&t).0 / before - 2.0).abs() < 0.05, "{before} {}", stands(&t).0);
+    chord(&mut t, "z");
+    t.frames(4);
+    assert!((stands(&t).0 / before - 1.0).abs() < 0.05, "Undo takes it back");
+}
+
+/// An empty text goes without a step of its own, and the step that made it with it.
+#[test]
+fn an_empty_text_leaves_no_step_behind() {
+    let mut stack = Stack::default();
+    stack.add(0, Text::new(items("a"), At::default(), 100.0), None).unwrap();
+    let empty = stack.add(0, Text::new(Vec::new(), At::default(), 100.0), None).unwrap();
+    stack.sweep(Some(empty));
+    assert_eq!(words(&stack), ["a", ""], "the one with the caret stays");
+    stack.sweep(None);
+    assert_eq!(words(&stack), ["a"]);
+    assert!(stack.undo(0) && words(&stack).is_empty(), "the next step back is the one before");
+    let only = stack.add(0, Text::new(items("o"), At::default(), 100.0), None).unwrap();
+    stack.remove(0, only);
+    stack.sweep(None);
+    assert_eq!(words(&stack), [""], "there is always a line to write in");
 }
 
 /// The canvas shows the sign of a letter that has no drawing yet, and draws nothing into it.
@@ -1096,6 +1245,35 @@ fn a_weight_of_the_row_goes_to_the_text_one_works_in() {
     assert!(saved(&mut t, "weight").contains("Bold"));
 }
 
+/// The line in use goes along to every number between two weights, also from one such number to the next.
+#[test]
+fn the_line_in_use_follows_an_axis_between_two_weights() {
+    let mut t = edit();
+    key(&mut t, "t", json!({}));
+    t.ok("ui.text", json!({"text": "o"}));
+    key(&mut t, "Escape", json!({}));
+    let ends = {
+        let doc = std::rc::Rc::clone(t.app.places.as_ref().unwrap().doc.as_ref().unwrap());
+        let along = doc.along.unwrap();
+        [doc.weights[0].location[along], doc.weights[1].location[along]]
+    };
+    for part in [0.3, 0.6] {
+        let at = (ends[0] + (ends[1] - ends[0]) * part).round();
+        let mut places = t.app.places.take().unwrap();
+        let location = places.with(&mut t.app, false, |_, cx| {
+            let mut location = cx.view.weight().unwrap().location.clone();
+            location[cx.view.doc.along.unwrap()] = at;
+            location
+        });
+        places.stand(&mut t.app, false, &location.unwrap());
+        t.app.places = Some(places);
+        t.frames(5);
+        let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
+        let held = &state["texts"]["texts"][0]["weight"]["at"];
+        assert!(held.as_array().unwrap().iter().any(|v| v.as_f64() == Some(at)), "{at}: {held}");
+    }
+}
+
 /// The first text of a font may lack the letter Edit is opened at.
 #[test]
 fn edit_opens_at_the_letter_asked_for() {
@@ -1105,7 +1283,7 @@ fn edit_opens_at_the_letter_asked_for() {
 }
 
 #[test]
-fn a_letter_no_text_has_is_offered_and_is_not_one_of_the_texts() {
+fn a_letter_no_text_has_is_offered_in_a_line_of_its_own() {
     let mut t = edit();
     key(&mut t, "t", json!({}));
     chord(&mut t, "a");
@@ -1113,15 +1291,13 @@ fn a_letter_no_text_has_is_offered_and_is_not_one_of_the_texts() {
     key(&mut t, "Escape", json!({}));
     go(&mut t, json!({"place": "edit", "glyph": "H"}));
     t.frames(4);
-    assert!(!saved(&mut t, "offer").contains('H'), "the strip is no text of the person's");
-    press(&mut t, "Keep");
-    assert!(saved(&mut t, "keep").contains('H'));
-}
-
-/// Whether the strip shows. Layers has a button whose name begins with the same word.
-fn offered(t: &mut TestApp) -> bool {
-    let all = t.ok("ui.elements", json!({"limit": 2000}));
-    all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "Keep")
+    let texts = written(&t);
+    assert!(texts.len() == 2 && texts[0] == "nn" && texts[1].contains('H'), "{texts:?}");
+    go(&mut t, json!({"place": "edit", "glyph": "p"}));
+    t.frames(4);
+    let texts = written(&t);
+    assert!(texts.len() == 2 && texts[1].contains('p'), "the next one takes its place: {texts:?}");
+    assert!(saved(&mut t, "offer").contains('p'), "what shows is what the file holds");
 }
 
 /// The word another place shows comes along, also where a text here has the letter; a text that has the word is used.
@@ -1137,12 +1313,12 @@ fn a_letter_opened_from_a_word_stands_in_that_word() {
     t.frames(6);
     let focus = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.clone();
     assert_eq!((&*focus(&t).glyph, focus(&t).weight), ("n", 2));
-    press(&mut t, "Keep");
     assert!(saved(&mut t, "word").contains("hon"));
+    let before = written(&t);
     go(&mut t, at);
     t.frames(6);
     assert_eq!(&*focus(&t).glyph, "n");
-    assert!(!offered(&mut t), "nothing is offered twice");
+    assert_eq!(written(&t), before, "nothing is offered twice");
 }
 
 fn tool(t: &TestApp) -> &'static str {
@@ -1655,8 +1831,7 @@ fn all_masters_stand_over_the_word_which_stays() {
     let (before, had) = (steps(&t), named(&t));
     t.ok("engine.execute", json!({"command": "edit.showAllMasters", "params": {}}));
     t.frames(8);
-    assert_eq!((written(&t), held(&t), steps(&t)), (vec!["noh".to_string()], "o".to_string(), before));
-    assert!(offered(&mut t), "it is offered over the texts");
+    assert_eq!((written(&t), held(&t), steps(&t)), (vec!["noh".to_string(), "o\no".to_string()], "o".to_string(), before));
     let focus = t.app.places.as_ref().unwrap().first.focus.clone();
     assert_eq!(named(&t), had.map(|count| count + 1), "each line has its name");
     assert_eq!((&*focus.glyph, focus.weight), ("o", 0));
@@ -1670,7 +1845,7 @@ fn all_masters_stand_over_the_word_which_stays() {
     // The name of a weight stands a quarter of the em over its baseline.
     let next = bold.center().y + up(&t, 250.0) - up(&t, ascender);
     assert!(numbers.bottom() <= next, "{numbers:?} {next}");
-    press(&mut t, "Close");
+    press(&mut t, "Delete Line");
     assert_eq!((written(&t), held(&t)), (vec!["noh".to_string()], "o".to_string()));
     let bad = json!({"command": "edit.showAllMasters", "params": {"glyph": "nothing"}});
     assert!(t.error("engine.execute", bad).contains("nothing"), "a letter the font lacks");
@@ -1720,32 +1895,6 @@ fn undo_shows_what_it_changes() {
     assert_eq!((held(&t), master(&t)), ("H".to_string(), Some("m02".to_string())));
 }
 
-/// The head of a text says which drawing it is in on every axis the font has drawings along.
-#[test]
-fn a_text_says_its_drawing_on_every_axis() {
-    let said = |tag: &str, name: Option<&str>| {
-        let mut s = crate::places::testing::two_axes();
-        s.edit("names", |font| {
-            if let Some(axis) = std::sync::Arc::make_mut(&mut font.axes).get_mut(1) {
-                axis.tag = tag.into();
-            }
-            if let Some(first) = std::sync::Arc::make_mut(&mut font.masters).first_mut() {
-                first.name = name.unwrap_or("Light").into();
-            }
-            Ok(())
-        })
-        .unwrap();
-        let doc = crate::places::shared::doc::Doc::read(&mut s, None).unwrap();
-        super::drawing_of(&doc, &At::of(&doc.weights[0])).unwrap()
-    };
-    assert_eq!(said("wdth", None), "Light, Breadth 100");
-    assert_eq!(said("opsz", None), "Light, 100 pt");
-    assert_eq!(said("opsz", Some("Light 100pt")), "Light 100pt");
-    let mut one = crate::places::testing::font_of(&[0x6E], &[]);
-    let doc = crate::places::shared::doc::Doc::read(&mut one, None).unwrap();
-    assert_eq!(super::drawing_of(&doc, &At::of(&doc.weights[0])), None);
-}
-
 /// Where a point of the held letter stands on the screen.
 fn on_screen(t: &TestApp, x: f64, y: f64) -> egui::Pos2 {
     let top = t.app.models.canvas.glyph.as_ref().unwrap().ascender;
@@ -1777,18 +1926,17 @@ fn escape_lets_go_and_stays() {
     assert!(draws(&mut t));
 }
 
-/// With Select, Escape closes the strip and leaves the texts and their letter.
+/// With Select, Escape lets go of the letter and takes no line away.
 #[test]
-fn escape_closes_the_strip() {
+fn escape_takes_no_line_away() {
     let mut t = edit_of(with_text("no", 200.0));
     go(&mut t, json!({"place": "edit", "glyph": "H"}));
     t.frames(4);
-    assert!(offered(&mut t));
+    let before = written(&t);
+    assert_eq!(before.len(), 2);
     key(&mut t, "Escape", json!({}));
     t.frames(4);
-    assert!(!offered(&mut t));
-    assert_eq!((written(&t), held(&t)), (vec!["no".to_string()], "n".to_string()));
-    assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
+    assert_eq!(written(&t), before);
 }
 
 /// The numbers under the held letter go out of sight with it, above and below.
@@ -1866,8 +2014,8 @@ fn arrows_pressed_in_one_pass_all_count() {
     assert_eq!(sides(&t, "n", 0).0, before + 3.0);
 }
 
-/// Nothing is typed into words nobody wrote: those the font is shown with go, and beside an offered text or a click on the
-/// empty paper a new one begins.
+/// Nothing is typed into the words a font is shown with: they go. An offered line is written in like any other, and after a
+/// click on the empty paper a new one begins.
 #[test]
 fn typing_begins_a_text_of_ones_own() {
     let mut t = edit();
@@ -1881,7 +2029,8 @@ fn typing_begins_a_text_of_ones_own() {
     key(&mut t, "t", json!({}));
     t.ok("ui.text", json!({"text": "oo"}));
     t.frames(3);
-    assert_eq!(written(&t), ["nn", "oo"]);
+    let texts = written(&t);
+    assert!(texts.len() == 2 && texts[0] == "nn" && texts[1].contains("Hoo"), "{texts:?}");
 
     let mut t = edit_of(with_text("nn", 100.0));
     let paper = t.app.view.canvas.rect;

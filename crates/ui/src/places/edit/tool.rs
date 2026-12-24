@@ -246,9 +246,10 @@ pub trait Tool {
         }
     }
 
-    /// The person pressed the letter `name` in the list of letters. A tool that types writes it.
+    /// The person pressed the letter `name` in the list of letters. One rule for all tools, the same as typing: the caret
+    /// takes it, else it takes the place of the held letter, and with nothing selected it begins a new line.
     fn pick(&mut self, name: &Arc<str>, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        self.bring(name, canvas, cx);
+        let _ = canvas.pick(name, cx);
     }
 
     /// What the row of weights writes beside a weight, and draws there: as for a place.

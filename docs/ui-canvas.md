@@ -13,14 +13,25 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   pressed or asked for.
 - **A weight pressed in the row** goes to the text of the held letter. If its line has a weight of its own, the line of the
   pressed weight is held instead; without such a line, the held line goes there.
-- **The scales beside the row** take every text along to another width or slant (`At::find`): a text keeps how heavy it is.
-- **The strip** is the one text a pane offers, above the person's. They begin at height 0 of the canvas and the strip ends
-  there, so an offer moves none of them; the view moves to show it and goes back on Close. The next offer replaces it.
-  Keep makes it the person's first text; typing begins one of their own beside it.
-- **Height lines** are all the font has for every letter, on every line of a text that shows them. Names stand at the left
-  from 70 points on, on the first line and the held one.
-- **A text has a head** over its first line: size and drawing (`Regular, 16 pt`: the weight, and the place on every other axis), in the accent for the text one works in. The strip's has its
-  name, Keep and Close. On a view that is zoomed in, the head stands as near to the first line as without a zoom. A name of a height that would meet a head or another name is left out.
+- **The further axes of the strip** take every text along to another width or slant (`At::find`): a text keeps how heavy it is.
+- **One line is in use** (`Canvas::in_use`): that of the held letter, or with the caret. A band, an edge at the left and its
+  label in the accent show it. (On the screen a text is called a line; Enter breaks it in two and Backspace at its beginning joins it to the one
+  over it, `Stack::split` and `Stack::join`; a pasted text keeps its rows in one line.) A click beside its letters or on its
+  label selects it as a whole (`Canvas::whole_line`): Backspace deletes it, Ctrl D copies it, Enter puts the caret at its end.
+  A click beside all lines deselects (`Canvas::deselect`): then none is in use.
+- **A press in Glyphs follows one rule** with every tool, the same as typing (`Canvas::pick`): the caret takes the letter; else
+  it takes the place of the held one and the view stays; with nothing selected it begins a new line.
+- **An offered text** (`Canvas::offer`) is what a tool, a panel or another place puts on the canvas: a line like the others,
+  under them, so it moves none. The next offer replaces it, until somebody writes in it or changes it at its label.
+- **An empty line** goes when one leaves it, without an undo step, and with Backspace (`Stack::sweep`).
+- **Height lines** are all the font has for every letter, on the line in use when it shows them. Names stand at the left
+  from 70 points on, on its first row and the held one.
+- **A line has a label** over it (`label.rs`). Size, weight, the place on every other axis and line spacing are fields: a drag
+  or a click changes them there. At its left the grip moves the line, at its right it is copied and deleted; the lower edge
+  of the line in use is dragged for its line spacing, and Add Line stands under the last one. The place on the other axes is
+  that of the row at the bottom, so it is the same for all lines; of more than three axes the label has those that stand away
+  from where the font starts from. On a view that is zoomed in, the label stands as near to the
+  first row as without a zoom. A name of a height that would meet a label or another name is left out.
 - **The first look** (`Canvas::settle_in`). A font without texts shows a word of its own script, as large as the paper takes
   it, and a save leaves no trace of it until somebody writes (`Stack::made`). Texts somebody made keep their size. Either
   stands in the middle of the paper, or begins at its edge when it is larger. Another size of the window or width of the paper fits both
@@ -75,17 +86,16 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 Words a font is shown with are nobody's (`Text::given`) until one writes in them, and a save leaves them out beside a text
 somebody wrote.
 
-Typing, a size or a weight chosen to look at something must not mark a font as changed, nor stand between two undo steps
-of a drawing. So the texts are a note of the font (`edit.texts`): the window puts them there before a save and before Edit,
+Typing, a size or a weight chosen to look at something must not mark a font as changed. So the texts are a note of the font (`edit.texts`): the window puts them there before a save and before Edit,
 its side of the window or the window goes (`frame/notes.rs`), and they travel with the font from its next save. That holds
-for every open font one typed in, not only for the one that shows. `Place::work` keeps them on this computer too, for
-fonts that have none.
+for every open font one typed in, not only for the one that shows. No text goes from one font to another.
 
 Edit on both sides of the window can show one font. What the font holds then follows one rule (`texts::joined`), by what
 each side knows the font to hold (`Stack::known`): a text that is new or changed on either side is there, one that was
 taken out on one side and left alone on the other is not, and one changed on both sides is there twice.
 
-Words, new, moved, removed and kept texts have undo steps of the canvas; looks have none. `Stack` counts the font's undo
+Words, new, moved, removed, broken, joined and kept texts have undo steps of the canvas, and so have size and line spacing
+(`Stack::measure`, a whole drag one step); other looks have none. `Stack` counts the font's undo
 steps at each of its own, so Undo takes back whatever happened last, in the texts or in the font.
 
 ## Coordinates
@@ -234,7 +244,7 @@ In this order:
 3. The tools of the rail, V P N O R T S K H, in every tool that does not type. No tool takes these for something else.
 4. The tool (`Tool::key`). The other keys of the rail (`Button::late`: L, X, E and those with Shift) come after it, but
    before it while one draws. A plain key pressed again takes the other tool of a button that stands for two.
-5. Escape goes to Select, then lets go of the chosen points, closes the strip, and lets go of the letter. It leaves Edit only
+5. Escape goes to Select, then lets go of the chosen points, then of the letter. It leaves Edit only
    for the place that led here, once nothing is selected. All of it is in `Edit::let_go`: the canvas hears Escape before
    `Place::key`, and both ask there.
    `/` goes to the search of the letters.
@@ -256,8 +266,8 @@ held hint or instruction, as it does with the curve of a point under Curve inter
 list stays open for several switches; a press elsewhere, Escape or another tool closes it. `IDLE_ROWS` are
 the rows of that menu that do nothing here and are left out.
 
-**Another letter** opens with a click on its black, or a double click in its room. A single click beside the held letter
-only lets go of its points.
+**Another letter** opens with a click on its black, or a double click in its room. A single click in the room of
+a letter lets go of the points; beside all lines it deselects.
 
 **A chosen anchor** shows the outline of one mark, the one that stands there in the text or else a common one, and
 nothing while one drags. "All marks there" at the eye (`view.showMarkCloud`) shows all of them at once.
