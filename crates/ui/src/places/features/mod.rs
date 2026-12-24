@@ -1,21 +1,298 @@
-//! Features: not built yet (`docs/ui-places.md`, "Build a place").
+//! Features: what the font does with letters by itself. The list at the left switches each feature and shows it in a few
+//! letters; a line of text stands without the chosen feature and with it; its code is below.
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`list`] | the left pane: the features, shared code, lists of letters, and what the font is ready for |
+//! | [`line`] | the line of text without the chosen feature and with it |
+//! | [`code`] | the chosen entry: its name, its code in today's editor, what is wrong with it |
+//!
+//! The entries, their errors and the editor are those of Font Info (`app/models/font_features.rs`,
+//! `panels/font_info/code_editor.rs`): which entry is chosen is one state for both.
 
+pub mod code;
+pub mod line;
+pub mod list;
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::Ui;
+use egui::{Key, Response, Ui, pos2, vec2};
+use serde_json::{Value, json};
 
-use super::PlaceDef;
-use super::later::Later;
+use self::line::Shown;
+use super::kit::{self, Hint};
+use super::proof::effects::Effects;
+use super::proof::set::Shapers;
+use super::shared::order::Order;
+use super::shared::words::Words;
+use super::tokens::{Look, size};
+use super::{Parts, Place, PlaceCx, PlaceDef, Press};
+use crate::app::models::font_features::{self, EntryRow, FeaturesModel};
+use crate::app::models::{ProjectCx, Stamp};
+use crate::shell::font_info_tabs::{COMPILE, EntryKey, EntryKind, FeaturesView, select_entries};
 
 craft::ui::words! {
     /// The words of Features.
     pub struct FeaturesWords {
         /// The place's name in the bar.
         title: "glyphcraftFeatures.title" = "Features";
+        text: "glyphcraftFeaturesPlace.text" = "Type a text to try a feature on";
+        size: "glyphcraftFeaturesPlace.size" = "Size of the letters";
+        add: "glyphcraftFeaturesPlace.add" = "Add a feature…";
+        in_font: "glyphcraftFeaturesPlace.inFont" = "In this font";
+        ready: "glyphcraftFeaturesPlace.ready" = "Ready for this font";
+        ready_tip: "glyphcraftFeaturesPlace.readyTip" = "The font has the shapes: press one to add it";
+        shared: "glyphcraftFeaturesPlace.shared" = "Shared code";
+        lists: "glyphcraftFeaturesPlace.lists" = "Lists of letters";
+        /// The name of a feature's switch; `{feature}` is its name.
+        switch: "glyphcraftFeaturesPlace.switch" = "On or off: {feature}";
+        none: "glyphcraftFeaturesPlace.none" = "This font has no features yet";
+        choose: "glyphcraftFeaturesPlace.choose" = "Choose a feature on the left, or add one";
+        /// Over the line of text while no feature is chosen.
+        plain: "glyphcraftFeaturesPlace.plain" = "As applications show it";
+        without: "glyphcraftFeaturesPlace.without" = "Without {feature}";
+        with: "glyphcraftFeaturesPlace.with" = "With {feature}";
+        /// `{count}` is more than one.
+        changes: "glyphcraftFeaturesPlace.changes" = "With {feature}: {count} letters change";
+        change: "glyphcraftFeaturesPlace.change" = "With {feature}: one letter changes";
+        nothing: "glyphcraftFeaturesPlace.nothing" = "With {feature}: nothing changes in this text";
+        off: "glyphcraftFeaturesPlace.off" = "{feature} is switched off in this font";
+        reading: "glyphcraftFeaturesPlace.reading" = "Reading the features…";
+        broken: "glyphcraftFeaturesPlace.broken" = "The code has an error: the letters follow the rules as they last worked";
+        /// Beside the name of code the app writes.
+        automatic: "glyphcraftFeaturesPlace.automatic" = "Written for you, and kept up to date";
+        by_hand: "glyphcraftFeaturesPlace.byHand" = "Write it yourself";
+        update: "glyphcraftFeaturesPlace.update" = "Bring up to date";
+        remove: "glyphcraftFeaturesPlace.remove" = "Remove";
+        /// An error in the code; `{line}` is its line.
+        problem: "glyphcraftFeaturesPlace.problem" = "Line {line}: {message}";
+        key_next: "glyphcraftFeaturesPlace.keyNext" = "next feature";
+        key_type: "glyphcraftFeaturesPlace.keyType" = "type a text";
+        key_add: "glyphcraftFeaturesPlace.keyAdd" = "add a feature";
     }
 }
 
-pub const DEF: PlaceDef = PlaceDef { id: "features", title, key: None, group: None, shows: |_| true, make: || Box::new(Later { title }) };
+pub const DEF: PlaceDef = PlaceDef { id: "features", title, key: None, group: None, shows: |_| true, make: || Box::new(FeaturesPlace::default()) };
 
 fn title(ui: &Ui) -> String {
     Env::of(ui).words::<FeaturesWords>().title.as_str().to_string()
 }
+
+/// The sizes of the line, in points per em.
+const SIZES: std::ops::RangeInclusive<f32> = 24.0..=140.0;
+/// How many passes a wish for the keyboard lasts when its field does not show.
+const WISH: u8 = 6;
+
+/// `text` with `{name}` filled in.
+fn fill(text: &str, name: &str, value: &str) -> String {
+    text.replace(&format!("{{{name}}}"), value)
+}
+
+/// The entries as Font Info reads them, and what they were read at.
+struct Read {
+    stamp: Stamp,
+    view: FeaturesView,
+    model: Rc<FeaturesModel>,
+}
+
+/// What the font can have with one press: the tag and the name.
+struct Ready {
+    order: Rc<Order>,
+    features: Arc<glyphcraft_model::Features>,
+    list: Vec<(String, String)>,
+}
+
+/// The state of one instance of Features.
+pub struct FeaturesPlace {
+    /// The text one typed; without one the line shows words the chosen feature changes.
+    text: String,
+    size: f32,
+    /// The field of the text wants the keyboard: for so many passes.
+    wish: u8,
+    words: Words,
+    shapers: Shapers,
+    effects: Effects,
+    read: Option<Read>,
+    ready: Option<Ready>,
+    shown: Option<Shown>,
+    /// The document whose first feature was chosen, and the one whose code was compiled for its errors.
+    began: Option<u64>,
+    compiled: Option<u64>,
+    /// The document and how many features it had: one more is the one just added.
+    count: Option<(u64, usize)>,
+}
+
+impl Default for FeaturesPlace {
+    fn default() -> Self {
+        FeaturesPlace {
+            text: String::new(),
+            size: 64.0,
+            wish: 0,
+            words: Words::default(),
+            shapers: Shapers::default(),
+            effects: Effects::default(),
+            read: None,
+            ready: None,
+            shown: None,
+            began: None,
+            compiled: None,
+            count: None,
+        }
+    }
+}
+
+/// The features of `model`, without shared code and lists.
+fn features(model: &FeaturesModel) -> &[EntryRow] {
+    model.groups.iter().find(|g| g.kind == EntryKind::Feature).map(|g| g.entries.as_slice()).unwrap_or_default()
+}
+
+/// The key of the feature at `index`.
+fn key_of(row: &EntryRow, index: usize) -> EntryKey {
+    EntryKey { kind: EntryKind::Feature, name: row.name.clone(), index }
+}
+
+impl FeaturesPlace {
+    /// The entries, read again when the font, a compile or the editor's state changed.
+    fn model(&mut self, cx: &mut PlaceCx<'_>) -> Rc<FeaturesModel> {
+        let app = cx.old_window();
+        let stamp = Stamp::of(&app.session, 0);
+        if let Some(read) = &self.read
+            && read.stamp == stamp
+            && read.view == app.view.font_info.features
+        {
+            return Rc::clone(&read.model);
+        }
+        let view = app.view.font_info.features.clone();
+        let before = self.read.as_ref().and_then(|r| r.model.entry.as_ref()).and_then(|e| e.preview.clone());
+        let model = Rc::new(font_features::project(&mut ProjectCx { session: &mut app.session, view: &app.view }, before.as_ref()));
+        self.read = Some(Read { stamp, view, model: Rc::clone(&model) });
+        model
+    }
+
+    /// Chooses the first feature of a font one has not looked at, and the one just added; compiles once, so that errors
+    /// show. Later changes are compiled by themselves (`shell/feature_work.rs`).
+    fn attend(&mut self, model: &FeaturesModel, cx: &mut PlaceCx<'_>) {
+        let doc = cx.view.doc.id;
+        let list = features(model);
+        let added = self.count.is_some_and(|(of, count)| of == doc && list.len() == count + 1);
+        self.count = Some((doc, list.len()));
+        let first = self.began != Some(doc) && model.selected.is_empty();
+        let choose = if added { list.len().checked_sub(1) } else { first.then_some(0) };
+        self.began = Some(doc);
+        if let Some(index) = choose
+            && let Some(row) = list.get(index)
+        {
+            cx.edit(select_entries(&[key_of(row, index)]));
+        }
+        if model.stale && !model.compiling && self.compiled != Some(doc) {
+            self.compiled = Some(doc);
+            cx.edit(CommandRef::new(COMPILE));
+        }
+    }
+
+    /// The feature after or before the chosen one.
+    fn next(&mut self, by: isize, cx: &mut PlaceCx<'_>) {
+        let model = self.model(cx);
+        let list = features(&model);
+        let now = model.selected.last().filter(|k| k.kind == EntryKind::Feature).map(|k| k.index);
+        let to = now.map_or(Some(0), |i| i.checked_add_signed(by));
+        if let Some(index) = to
+            && let Some(row) = list.get(index)
+        {
+            cx.edit(select_entries(&[key_of(row, index)]));
+        }
+    }
+}
+
+/// Opens the list of all features there are.
+fn add(cx: &mut PlaceCx<'_>) {
+    use crate::shell::font_info::{InfoDialog, open_params};
+    cx.fire(CommandRef::with_params("font.info.openDialog", open_params(&InfoDialog::FeaturePicker)));
+}
+
+impl Place for FeaturesPlace {
+    fn parts(&self, _: &PlaceCx<'_>) -> Parts {
+        Parts { right: false, ..Parts::ALL }
+    }
+
+    fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<FeaturesWords>();
+        let width = (ui.available_width() - 200.0).clamp(80.0, 420.0);
+        let rect = egui::Rect::from_min_size(pos2(ui.cursor().left(), ui.max_rect().center().y - 14.0), vec2(width, 28.0));
+        let typed = kit::find(ui, rect, cx.slot.with("features text"), words.text.as_str(), &mut self.text, self.wish > 0);
+        if typed.has_focus {
+            self.wish = 0;
+        }
+        ui.allocate_space(vec2(width, 28.0));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let track = if ui.available_width() < 170.0 { 72.0 } else { 120.0 };
+            kit::size_slider(ui, words.size.as_str(), &mut self.size, SIZES, track);
+        });
+    }
+
+    fn left(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        self.list(ui, cx);
+    }
+
+    fn middle(&mut self, ui: &mut Ui, _: &Response, cx: &mut PlaceCx<'_>) {
+        self.wish = self.wish.saturating_sub(1);
+        let model = self.model(cx);
+        self.attend(&model, cx);
+        let paper = ui.max_rect();
+        // Large letters leave the code half of the room.
+        let top = egui::Rect::from_min_max(paper.min, pos2(paper.right(), paper.center().y));
+        let end = kit::part(ui, top, "line", egui::Layout::top_down(egui::Align::Min), |ui| self.line(ui, &model, cx));
+        let below = end.min(top.bottom());
+        ui.painter().hline(paper.x_range(), below.round() + 0.5, Look::of(ui).rule());
+        self.entry(ui, &model, egui::Rect::from_min_max(pos2(paper.left(), below + 1.0), paper.max), cx);
+    }
+
+    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
+        let words = Env::of(ui).words::<FeaturesWords>();
+        vec![Hint::new("↑ ↓", words.key_next.as_str()), Hint::new("T", words.key_type.as_str()), Hint::new("A", words.key_add.as_str())]
+    }
+
+    fn key(&mut self, _: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        if press.mods.any() {
+            return false;
+        }
+        match press.key {
+            Key::ArrowUp => self.next(-1, cx),
+            Key::ArrowDown => self.next(1, cx),
+            Key::T => self.wish = WISH,
+            Key::A if !press.repeat => add(cx),
+            _ => return false,
+        }
+        true
+    }
+
+    fn save(&self) -> Value {
+        json!({ "text": self.text, "size": self.size })
+    }
+
+    fn restore(&mut self, state: &Value) {
+        self.inherit(state);
+        if let Some(size) = state.get("size").and_then(Value::as_f64).filter(|s| s.is_finite()) {
+            self.size = (size as f32).clamp(*SIZES.start(), *SIZES.end());
+        }
+    }
+
+    fn inherit(&mut self, state: &Value) {
+        if let Some(text) = state.get("text").and_then(Value::as_str) {
+            self.text = text.chars().take(super::shared::doc::MAX_TEXT).collect();
+        }
+    }
+
+    fn returns(&self) -> bool {
+        true
+    }
+}
+
+/// The margin of the paper.
+const SIDE: f32 = size::ICON + 4.0;
+
+#[cfg(test)]
+mod tests;
