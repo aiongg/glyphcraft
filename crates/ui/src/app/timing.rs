@@ -25,13 +25,14 @@ struct Times {
     parts: Vec<(Option<usize>, &'static str)>,
     /// The parts that run now, the innermost last.
     open: Vec<usize>,
-    /// What each part took in this frame, in milliseconds.
-    now: Vec<f64>,
+    /// What each part took in this frame, in milliseconds, and how often it ran: a frame that lays out the window twice
+    /// runs its parts twice.
+    now: Vec<(f64, u32)>,
     frames: VecDeque<Frame>,
 }
 
 struct Frame {
-    parts: Vec<f64>,
+    parts: Vec<(f64, u32)>,
     /// What the window's thread worked on the frame, painting too; `None` where nobody says.
     whole: Option<f64>,
 }
@@ -97,10 +98,11 @@ impl Times {
         let Some(part) = self.open.get(depth).copied() else { return };
         self.open.truncate(depth);
         if self.now.len() <= part {
-            self.now.resize(part + 1, 0.0);
+            self.now.resize(part + 1, (0.0, 0));
         }
-        if let Some(sum) = self.now.get_mut(part) {
+        if let Some((sum, runs)) = self.now.get_mut(part) {
             *sum += took;
+            *runs += 1;
         }
     }
 
@@ -130,18 +132,21 @@ impl Times {
 
     fn report(&self, with: Option<&str>) -> Value {
         let paths: Vec<String> = (0..self.parts.len()).map(|i| self.path(i)).collect();
-        let of = |frame: &Frame, part: usize| frame.parts.get(part).copied().unwrap_or(0.0);
-        let ran = |frame: &&Frame| with.is_none_or(|with| paths.iter().position(|p| p == with).is_some_and(|i| of(frame, i) > 0.0));
+        let of = |frame: &Frame, part: usize| frame.parts.get(part).copied().unwrap_or_default();
+        let ran = |frame: &&Frame| with.is_none_or(|with| paths.iter().position(|p| p == with).is_some_and(|i| of(frame, i).1 > 0));
         let frames: Vec<&Frame> = self.frames.iter().filter(ran).collect();
         let outermost = |frame: &Frame| -> f64 {
             let tops = self.parts.iter().enumerate().filter(|(_, (outer, _))| outer.is_none());
-            tops.map(|(i, _)| of(frame, i)).sum()
+            tops.map(|(i, _)| of(frame, i).0).sum()
         };
         let whole: Vec<f64> = frames.iter().filter_map(|f| f.whole).collect();
         let rest: Vec<f64> = frames.iter().filter_map(|f| Some((f.whole? - outermost(f)).max(0.0))).collect();
         let parts = paths.iter().enumerate().map(|(i, path)| {
-            let mut row = spread(frames.iter().map(|f| of(f, i)).collect());
+            let mut row = spread(frames.iter().map(|f| of(f, i).0).collect());
             if let Some(row) = row.as_object_mut() {
+                let mut runs: Vec<u32> = frames.iter().map(|f| of(f, i).1).collect();
+                runs.sort_unstable();
+                row.insert("runs".into(), json!(runs.get(runs.len() / 2)));
                 row.insert("part".into(), json!(path));
             }
             row
@@ -182,6 +187,7 @@ mod tests {
         assert_eq!((&drag["frames"], &drag["whole"]["medianMs"], &drag["rest"]["maxMs"]), (&json!(2), &json!(10.0), &json!(6.0)));
         let part = |name: &str| drag["parts"].as_array().unwrap().iter().find(|p| p["part"] == name).unwrap()["maxMs"].clone();
         assert_eq!((part("window"), part("window/command"), part("window/canvas")), (json!(6.0), json!(5.0), json!(0.0)));
+        assert_eq!(drag["parts"][0]["runs"], 1);
         measure(false);
         time("window", || ());
         frame(None);
