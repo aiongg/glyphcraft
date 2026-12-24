@@ -92,8 +92,8 @@ fn floats(def: &PanelDef) -> egui::Vec2 {
 }
 
 /// What is written with a kept arrangement. One of another version gives way to [`panels::default_workspace`]: before 2
-/// there was no column of icons, before 3 an icon opened several panels.
-const VERSION: u64 = 3;
+/// there was no column of icons, before 3 an icon opened several panels, before 4 the icons stood at the edge of the window.
+const VERSION: u64 = 4;
 
 /// The state of Edit's dock that is no arrangement of panels, and the arrangement while it is not in use.
 pub struct Dock {

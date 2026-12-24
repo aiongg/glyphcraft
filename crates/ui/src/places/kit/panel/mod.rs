@@ -97,7 +97,7 @@ fn faded(colour: Color32, off: bool) -> Color32 {
 
 /// Draws `add` with ids of its own under `salt`, for controls that are given their room. Unlike `push_id` it takes no place in
 /// the flow of `ui`, so what shows only under the pointer moves nothing.
-fn salted<R>(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui) -> R) -> R {
+pub fn salted<R>(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui) -> R) -> R {
     let room = ui.max_rect();
     add(&mut ui.new_child(UiBuilder::new().max_rect(room).id_salt(salt)))
 }

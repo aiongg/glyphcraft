@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::{Of, Thing};
 use crate::places::PlaceCx;
-use crate::places::kit::panel::{Choice, Kind, List, Number, Section, Text, Turn, follow, row, switch, what};
+use crate::places::kit::panel::{Choice, Kind, List, Number, Section, Text, Turn, follow, row, salted, switch, what};
 use crate::places::shared::scripts;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::Look;
@@ -118,7 +118,7 @@ fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, index: usize, location:
         let name = if axis.name.is_empty() { &axis.tag } else { &axis.name };
         let rect = row(ui, name);
         let field = Number::new(name, Some(now)).common(&common).range(low..=high).off(high - low <= 0.0).bad(taken);
-        let Some(turn) = ui.push_id(i, |ui| field.show(ui, rect)).inner else { continue };
+        let Some(turn) = salted(ui, i, |ui| field.show(ui, rect)) else { continue };
         let tag = axis.tag.as_str();
         follow(cx, words.move_style.as_str(), turn, |v| {
             CommandRef::with_params("font.instance.set", json!({ "instances": [{ "index": index }], "axes": { tag: v } }))

@@ -72,6 +72,18 @@ fn a_button_that_opens_a_list_shows_its_value_where_a_list_does() {
 }
 
 #[test]
+fn an_id_of_its_own_moves_nothing_under_a_control() {
+    let (fixture, _) = shown(|ui| {
+        let mut rows = [one(ui); 2];
+        salted(ui, "first", |ui| Button::new("First").show(ui, rows[0]));
+        rows[1] = one(ui);
+        assert!((rows[1].top() - rows[0].bottom() - ui.spacing().item_spacing.y).abs() < 0.5, "{rows:?}");
+        None::<()>
+    });
+    assert!(fixture.by_label("First").is_some());
+}
+
+#[test]
 fn things_that_differ_show_a_dash() {
     let (fixture, _) = shown(|ui| {
         let rect = one(ui);

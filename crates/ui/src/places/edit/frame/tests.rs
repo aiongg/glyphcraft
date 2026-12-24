@@ -451,6 +451,21 @@ fn divider_above_layers(t: &mut TestApp) -> egui::Rect {
     across.min_by(|a, b| away(a).total_cmp(&away(b))).unwrap_or_else(|| panic!("no divider across the column in {all}"))
 }
 
+/// The icons stand between the canvas and Properties, and the panel of one opens over the canvas: Properties and Layers stay
+/// in sight.
+#[test]
+fn a_panel_beside_its_icon_leaves_properties_in_sight() {
+    let mut t = edit();
+    t.frames.screen(vec2(1440.0, 900.0));
+    t.frames(4);
+    let properties = rect(&mut t, "Properties");
+    toggle(&mut t, "edit.checks");
+    t.frames(4);
+    let end = t.app.places.as_ref().unwrap().dock.ends[&PanelId::Own("edit.checks")];
+    assert!(end.x < properties.left(), "{end:?}, {properties:?}");
+    assert_eq!(rect(&mut t, "Properties"), properties);
+}
+
 /// Properties takes 58 parts of the height and Layers 42, in a window of any height.
 #[test]
 fn properties_begins_higher_than_layers() {
