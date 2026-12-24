@@ -110,6 +110,7 @@ pub(crate) fn color_layers_follow_master(next: &mut Font, before: &Font) {
         .enumerate()
         .filter(|(i, g)| {
             let was = match old.get(*i) {
+                Some(b) if Arc::ptr_eq(b, g) => return false,
                 Some(b) if b.name == g.name => Some(b),
                 _ => before.glyph(&g.name),
             };
