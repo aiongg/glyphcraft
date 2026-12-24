@@ -229,7 +229,10 @@ fn whole(known: &Known, doc: &Doc, ask: &Ask) -> Grid {
 
     let upper = here().any(|e| e.kind.plain() == Kind::Upper);
     let cases = upper && here().any(|e| e.kind.plain() != Kind::Upper);
-    let shown: Vec<_> = here().filter(|e| !cases || (e.kind.plain() == Kind::Upper) == ask.upper).collect();
+    let mut shown: Vec<_> = here().filter(|e| !cases || (e.kind.plain() == Kind::Upper) == ask.upper).collect();
+    // Letters without case go by their codes, which follow the alphabet: a font may have them in any order.
+    let section = |kind: Kind| known.order.sections.iter().position(|(k, _)| *k == kind);
+    shown.sort_by_key(|e| (section(e.kind), e.code.filter(|_| e.kind == Kind::Letter)));
 
     // Letters with two marks and more that have a code of their own give a row with the marks before the last.
     let mut stacked: HashMap<Sign, BTreeSet<Vec<Sign>>> = HashMap::new();

@@ -168,7 +168,7 @@ impl Doc {
     }
 
     /// Whether the window's font has `c`. Its Latin letters need no look.
-    fn writes(&self, c: char) -> bool {
+    pub fn writes(&self, c: char) -> bool {
         u32::from(c) < 0x250 || self.window.get().is_none_or(|ctx| ctx.fonts_mut(|f| f.has_glyph(&font(size::TEXT), c)))
     }
 }

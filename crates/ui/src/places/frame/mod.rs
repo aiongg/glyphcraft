@@ -863,8 +863,11 @@ fn key_line(ui: &mut Ui, line: Rect, places: &mut Places, app: &mut GlyphCraftAp
     let inside = Rect::from_min_max(line.min + vec2(gap::L, 1.0), line.max - vec2(gap::L, 0.0));
     kit::part(ui, inside, "keys", egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 18.0;
+        // The place's own keys come first, so a narrow window leaves out the ones that are the same everywhere.
         for hint in &hints {
-            kit::key_hint(ui, hint);
+            if !kit::key_hint(ui, hint) {
+                break;
+            }
         }
     });
 }
