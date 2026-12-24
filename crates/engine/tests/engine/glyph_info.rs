@@ -136,6 +136,28 @@ fn a_glyph_with_the_usual_name_takes_another_name_of_its_letter() {
         // The usual name comes back by typing it.
         assert_eq!(run(&mut s, "glyph.rename", json!({"glyph": typed, "newName": usual}))["glyph"], usual);
     }
+    // It stays the same letter, so it keeps every code it has, however it is renamed; without any it gets the data's.
+    for (from, to, has, then) in [
+        ("Zhe-cy", "afii10024", &["0416", "E000"][..], &["0416", "E000"][..]),
+        ("Zhe-cy", "afii10024.alt", &["0416"][..], &["0416"][..]),
+        ("A", "uni0041", &["0041", "0391"][..], &["0041", "0391"][..]),
+        ("A", "uni0041", &[][..], &["0041"][..]),
+        ("A", "Zhe-cy", &["0041", "0391"][..], &["0416"][..]),
+    ] {
+        for replaces in [false, true] {
+            let mut s = Session::with_document();
+            run(&mut s, "glyph.addGlyphs", json!({"text": from, "onExisting": "keep"}));
+            run(&mut s, "glyph.setUnicodes", json!({"glyphs": [from], "unicodes": has}));
+            // Rename Glyph makes `Zhe-cy.alt` of the second name; Find and Replace takes names as they are.
+            let now = if replaces {
+                run(&mut s, "edit.findAndReplace", json!({"glyphs": [from], "find": from, "replace": to}))["renamed"][0]["to"].clone()
+            } else {
+                run(&mut s, "glyph.rename", json!({"glyph": from, "newName": to}))["glyph"].clone()
+            };
+            let codes: Vec<String> = s.font().unwrap().glyph(now.as_str().unwrap()).unwrap().unicodes.iter().map(|c| format!("{c:04X}")).collect();
+            assert_eq!(codes, then, "{from} to {to}, by Find and Replace: {replaces}");
+        }
+    }
     let mut s = Session::with_document();
     let e = refused(&mut s, "glyph.rename", json!({"glyph": "B", "newName": "uni0043"}));
     assert!(e.contains("already a glyph `C`, the usual name of `uni0043`"), "{e}");
