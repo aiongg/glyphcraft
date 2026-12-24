@@ -230,6 +230,48 @@ fn a_pair_goes_back_to_its_kerning() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A pair of a letter this font lacks does not keep the others from coming.
+#[test]
+fn all_pairs_come_but_those_of_a_letter_the_font_lacks() {
+    let dir = folder("lacking");
+    let mut t = started();
+    let master = masters(&t.app.session)[0].clone();
+    let told = [("n", "o", -20.0), ("o", "n", -30.0), ("n", "H", -90.0)];
+    let kern = |t: &mut TestApp, there: bool| {
+        t.app
+            .session
+            .edit("kern", |font| {
+                for (first, second, value) in told {
+                    Arc::make_mut(&mut font.kerning).ltr.set(&master, first, second, if there { value } else { 5.0 });
+                }
+                Ok(())
+            })
+            .unwrap();
+    };
+    kern(&mut t, true);
+    let file = dir.join("Other.glyphcraft");
+    for path in [&file, &dir.join("Mine.glyphcraft")] {
+        t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": path}}));
+    }
+    kern(&mut t, false);
+    t.app
+        .session
+        .edit("one less", |font| {
+            font.glyphs.remove("H");
+            Arc::make_mut(&mut font.kerning).ltr.remove(&master, "n", "H");
+            Ok(())
+        })
+        .unwrap();
+    let before = steps(&t);
+    compare(&mut t, json!({"path": file, "page": "kerning"}));
+    wait(&mut t, "Take all 2");
+    press(&mut t, "Take all 2");
+    let value = |t: &TestApp, first: &str, second: &str| t.app.session.font().unwrap().kerning.ltr.get(&master, first, second);
+    until(&mut t, |t| value(t, "n", "o") == Some(-20.0));
+    assert_eq!((value(&t, "o", "n"), value(&t, "n", "H"), steps(&t)), (Some(-30.0), None, before + 1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn an_unchanged_font_is_compared_with_the_version_before_it() {
     let dir = folder("versions");

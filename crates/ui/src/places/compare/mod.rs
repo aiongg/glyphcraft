@@ -135,6 +135,7 @@ craft::ui::words! {
         // Pairs.
         same_pairs: "glyphcraftCompare.samePairs" = "Every pair is the same";
         listed: template "glyphcraftCompare.listed" = "The {n} largest differences are listed.";
+        lacking: template "glyphcraftCompare.lacking" = "Pairs of letters this font lacks: {n}";
         group_of: template "glyphcraftCompare.groupOf" = "{letter} and {n} more";
         empty_group: template "glyphcraftCompare.emptyGroup" = "Group {name}, empty now";
         regroup: template "glyphcraftCompare.regroup" = "These letters get their group back: {letters}";

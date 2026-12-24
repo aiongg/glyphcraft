@@ -21,7 +21,7 @@ status = "inferred"
 id = "places.compare.take"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Compare takes a letter, a group of letters or a pair from the other font, at one drawing or all, as one undo step, with document.takeFrom. The letters it is made of come along where they differ, and before one presses the button it names those and the ones that change with it. The letters built from a taken one follow it, and parts placed by hand stay in place. Locked letters stay. A pair whose group is empty now gives the group back to the letters that had it."
+summary = "Compare takes a letter, a group of letters or a pair from the other font, at one drawing or all, as one undo step, with document.takeFrom. The letters it is made of come along where they differ, and before one presses the button it names those and the ones that change with it. The letters built from a taken one follow it, and parts placed by hand stay in place. Locked letters stay. A pair whose group is empty now gives the group back to the letters that had it. Taking all pairs leaves out those of letters the font lacks and says how many they are."
 ref = "docs/ui-places.md"
 status = "inferred"
 

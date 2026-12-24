@@ -230,10 +230,19 @@ impl Compare {
             let text = words.listed.fill(&[("n", pairs.len().to_string().as_str())]);
             x = say(ui, pos2(x, y), Align2::LEFT_CENTER, &text, font(size::SMALL), look.quiet).right() + gap::L;
         }
-        if pairs.len() > 1 {
+        // A pair of a letter the font lacks comes only with that letter, so these are not among all.
+        let lacking = pairs.iter().filter(|p| p.lacks).count();
+        let takeable = pairs.len() - lacking;
+        if takeable > 1 {
             let template = if answer.of.with.kin() { &words.back_many } else { &words.take_many };
-            let text = template.fill(&[("n", pairs.len().to_string().as_str())]);
-            all = link(ui, pos2(x, y), &text, words.kerning.as_str(), ready).clicked();
+            let text = template.fill(&[("n", takeable.to_string().as_str())]);
+            let link = link(ui, pos2(x, y), &text, words.kerning.as_str(), ready);
+            all = link.clicked();
+            x = link.rect.right() + gap::L;
+        }
+        if lacking > 0 {
+            let text = words.lacking.fill(&[("n", lacking.to_string().as_str())]);
+            kit::lay_line(ui, pos2(x, y), &text, font(size::SMALL), look.quiet, (middle(2) - column / 2.0 - x).max(0.0));
         }
         for (i, name) in [(2, then_name), (3, now_name)] {
             say(ui, pos2(middle(i), y), Align2::CENTER_CENTER, name, font(size::SMALL), look.quiet);
@@ -278,7 +287,7 @@ impl Compare {
                 }
             });
         });
-        let asked = all.then(|| Wish::Pairs { pairs: pairs.iter().map(key_of).collect(), only: None });
+        let asked = all.then(|| Wish::Pairs { pairs: pairs.iter().filter(|p| !p.lacks).map(key_of).collect(), only: None });
         self.wishes.extend(asked);
         if let Some(i) = hold {
             self.hold_pair(i);
