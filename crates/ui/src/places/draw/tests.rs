@@ -42,6 +42,19 @@ fn press(t: &mut TestApp, name: &str) {
     t.frames(4);
 }
 
+/// Types into the field `name` of the right pane: the list on the left has letters called X and Y.
+fn enter_in_pane(t: &mut TestApp, name: &str, text: &str) {
+    let all = t.ok("ui.elements", json!({"limit": 5000}));
+    let left = |e: &Value| e["rect"][0].as_f64().unwrap_or(f64::MIN);
+    let named = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name);
+    let field = named.max_by(|a, b| left(a).total_cmp(&left(b))).unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": text}));
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(3);
+}
+
 fn text(t: &mut TestApp) -> Value {
     t.ok("ui.inspect", json!({}))["editText"].clone()
 }
@@ -165,7 +178,6 @@ fn the_numbers_under_the_letter_set_its_sides_and_its_width() {
 fn a_stem_takes_the_thickness_one_types_at_it() {
     let mut t = started();
     // A letter of one stem, 90 wide.
-    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "l"}}));
     for master in masters(&t.app.session) {
         let stem = json!({"glyph": "l", "layer": master, "x": 60, "y": 0, "width": 90, "height": 700});
         t.ok("engine.execute", json!({"command": "path.addRectangle", "params": stem}));
@@ -185,7 +197,7 @@ fn a_version_is_kept_and_taken_back_in_every_weight() {
     press(&mut t, "Keep");
     let layers = |t: &TestApp| t.app.session.font().unwrap().glyph("n").unwrap().layers.len();
     assert_eq!(layers(&t), 4, "one more for each of the two weights");
-    enter(&mut t, "X", "90");
+    enter_in_pane(&mut t, "X", "90");
     assert_ne!(points(&t, "n"), drawn);
     press(&mut t, "Version 1");
     press(&mut t, "Go back to it");
@@ -196,7 +208,7 @@ fn a_version_is_kept_and_taken_back_in_every_weight() {
 #[test]
 fn a_letter_is_mirrored_and_moved_as_a_whole() {
     let mut t = high("h");
-    enter(&mut t, "Y", "25");
+    enter_in_pane(&mut t, "Y", "25");
     assert!(points(&t, "h").iter().all(|(_, y)| *y == 25.0 || *y == 525.0));
     let before = steps(&t);
     press(&mut t, "Mirror left to right");
@@ -228,7 +240,7 @@ fn an_anchor_and_a_part_are_chosen_in_the_pane() {
     t.frames(6);
     press(&mut t, "top");
     assert!(t.app.tools.selection.anchors.contains("top"));
-    enter(&mut t, "X", "215");
+    enter_in_pane(&mut t, "X", "215");
     let font = t.app.session.font().unwrap();
     assert_eq!(font.glyph("o").unwrap().layer(&layer).unwrap().anchors[0].x, 215.0);
 }
@@ -276,7 +288,8 @@ fn guides(t: &TestApp) -> Vec<(f64, f64, f64)> {
 /// A place on the ruler at the top and on the one at the left.
 fn rulers(t: &TestApp) -> [egui::Pos2; 2] {
     let paper = t.app.view.canvas.rect;
-    [egui::pos2(paper.center().x, paper.top() + 5.0), egui::pos2(paper.left() + 5.0, paper.center().y)]
+    let middle = crate::places::shared::rulers::band() / 2.0;
+    [egui::pos2(paper.center().x, paper.top() + middle), egui::pos2(paper.left() + middle, paper.center().y)]
 }
 
 /// The words painted in one frame: the text, where it stands, what it is clipped to.

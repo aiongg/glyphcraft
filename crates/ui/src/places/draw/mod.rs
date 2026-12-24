@@ -399,6 +399,9 @@ impl Place for Draw {
         };
         let id = kit::part(ui, room, "canvas", Layout::top_down(egui::Align::Min), |ui| canvas::show(ui, &mut props, sent));
         self.canvas = Some(id);
+        if cx.old_window().active_tool.take_escape() {
+            self.put_back(cx);
+        }
         if focused == Some(paper.id) {
             // The window gives the keyboard to the paper; in Draw the canvas on it reads the keys.
             let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
