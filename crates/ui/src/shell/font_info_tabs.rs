@@ -125,6 +125,11 @@ impl EntryKey {
         Value::Object(p)
     }
 
+    /// Its name for a person; its group where it has none.
+    pub fn said(&self) -> &str {
+        if self.name.trim().is_empty() { self.kind.name() } else { &self.name }
+    }
+
     /// The entry, when the font has it at this place under this name.
     pub fn snippet<'a>(&self, f: &'a Features) -> Option<&'a Snippet> {
         self.kind.group(f).get(self.index).filter(|e| e.name == self.name)
@@ -169,11 +174,11 @@ pub struct FeaturesView {
     pub filter: String,
     /// The height of the notes field in points, once its divider was dragged.
     pub notes_height: Option<f32>,
-    /// The code as typed in the code editor, while it differs from the entry's stored code; checked after a pause
-    /// (`crate::shell::feature_work`). It goes into the font before the person saves or closes (`crate::app::typed`).
-    pub draft: Option<FeatureDraft>,
-    /// Drafts of entries the editor left, which could not go into the font. A save or a close asks about them.
-    pub left: Vec<FeatureDraft>,
+    /// The code typed in entries that is not in the font yet, at most one for each entry; the one typed last stands last
+    /// and is checked after a pause (`crate::shell::feature_work`). `crate::app::typed` has the rule for them.
+    pub drafts: Vec<FeatureDraft>,
+    /// The id of the last draft.
+    pub last_draft: u64,
     /// How many drafts were thrown away: the code field starts over when it changes.
     pub thrown: u64,
     /// The compile the Compile button asked for is under way.
@@ -188,6 +193,18 @@ pub struct FeaturesView {
     pub expansion: Option<Expansion>,
     /// The code editor's find bar, while it is open; the projection lists its matches with `font.features.find`.
     pub find: Option<FindState>,
+}
+
+impl FeaturesView {
+    /// The draft with this id.
+    pub fn held(&self, id: u64) -> Option<&FeatureDraft> {
+        self.drafts.iter().find(|draft| draft.id == id)
+    }
+
+    /// What is typed in the entry `key` of `document`.
+    pub fn typed_in(&self, document: u64, key: &EntryKey) -> Option<&FeatureDraft> {
+        self.drafts.iter().find(|draft| !draft.gone && draft.document == document && draft.key == *key)
+    }
 }
 
 /// What the feature code editor's find bar holds.
@@ -284,8 +301,22 @@ pub struct FeatureDraft {
     pub document: u64,
     pub key: EntryKey,
     pub code: String,
-    /// The stored code it began from.
+    /// The stored code it began from. In what the field reports: the text the field goes on from.
     pub was: String,
+    /// The rest is the app's (`crate::app::typed`), and empty in what the field reports. `id` tells the draft from every other.
+    pub id: u64,
+    /// The text the field goes on from: `was`, or the draft as it was when the field was left or the font refused it.
+    pub base: String,
+    /// Why the font did not take it.
+    pub refused: Option<String>,
+    /// The font has no such entry any more.
+    pub gone: bool,
+    /// The field was left: the font gets it as soon as it takes changes.
+    pub due: bool,
+    /// As it began, another entry of the group had the same name and code.
+    pub twin: bool,
+    /// As it began, another entry of the group had the same code.
+    pub code_twin: bool,
 }
 
 impl FeatureDraft {

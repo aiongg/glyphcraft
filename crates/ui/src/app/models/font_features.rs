@@ -51,7 +51,21 @@ pub struct FeaturesModel {
     /// What the last compile found outside the entries: in generated features, the glyph order or the preview font, or
     /// in code an instance's parameter writes.
     pub unplaced: Vec<DiagnosticModel>,
+    /// What was typed in entries of this font that did not take it (`crate::app::typed`).
+    pub unkept: Vec<UnkeptModel>,
     pub snippets: SnippetsModel,
+}
+
+/// What was typed in an entry that did not take it.
+#[derive(PlainData, Clone, Debug, Default, PartialEq)]
+pub struct UnkeptModel {
+    /// Tells it from the others (`FeatureDraft::id`).
+    pub id: u64,
+    pub key: EntryKey,
+    pub code: String,
+    pub why: String,
+    /// The font has no such entry any more.
+    pub gone: bool,
 }
 
 /// One sidebar group.
@@ -98,8 +112,13 @@ pub struct EntryPane {
     /// The last compile describes the font as it is (`font.features.listErrors`'s `current`): `diagnostics` hold for
     /// the stored code.
     pub compiled: bool,
-    /// The code as typed that the app holds for this entry (`FeaturesView::draft`).
+    /// The text the code field goes on from in place of `code`, while the app holds what is typed in this entry
+    /// (`crate::app::typed`).
+    pub base: Option<String>,
+    /// The code as typed that the app holds, while it differs from `base`.
     pub draft: Option<String>,
+    /// The id of what the app holds, and why the font did not take it.
+    pub refused: Option<(u64, String)>,
     /// The check of a draft of this entry (`font.features.check`): the code it checked and its diagnostics.
     pub check: Option<(String, Vec<DiagnosticModel>)>,
     /// The answer to the code editor's completion question about this entry.
@@ -118,6 +137,21 @@ impl EntryPane {
     /// Whether `draft` was typed in this entry of this document.
     pub fn has(&self, draft: &FeatureDraft) -> bool {
         self.document == draft.document && self.key == draft.key
+    }
+
+    /// The text the code field is bound to: what the typed text began from, else the stored code.
+    pub fn bound(&self) -> &str {
+        self.base.as_deref().unwrap_or(&self.code)
+    }
+
+    /// The text the code field shows: the typed one, else the one it is bound to.
+    pub fn shown(&self) -> &str {
+        self.draft.as_deref().unwrap_or_else(|| self.bound())
+    }
+
+    /// The code field takes no typing. While a text is held it does, also when the entry became automatic.
+    pub fn read_only(&self) -> bool {
+        self.automatic && self.base.is_none()
     }
 }
 
@@ -292,15 +326,22 @@ pub fn project(cx: &mut ProjectCx<'_>, before: Option<&PreviewModel>) -> Feature
     let completion = entry.as_ref().and_then(|e| completion(cx, e));
     let preview = entry.as_ref().and_then(|e| preview(cx, e, master.as_deref(), before));
     let expanded = expanded(cx);
+    let held = entry.as_ref().and_then(|e| cx.view.font_info.features.typed_in(e.document, &e.key));
+    let (base, draft) = held.map(|d| (d.base.clone(), Some(d.code.clone()).filter(|code| *code != d.base))).unzip();
+    let refused = held.and_then(|d| Some((d.id, d.refused.clone()?)));
+    let entry = entry.map(|e| EntryPane { base, draft: draft.flatten(), refused, ..e });
     let find = entry.as_ref().and_then(|e| find(cx, e));
     let caret = entry.as_ref().and_then(|e| cx.view.font_info.features.caret.as_ref().filter(|(k, _)| *k == e.key).map(|(_, c)| *c));
     let jump =
         entry.as_ref().and_then(|e| cx.view.font_info.features.jump.as_ref().filter(|(k, _, _)| *k == e.key).map(|(_, start, end)| (*start, *end)));
     let view = &cx.view.font_info.features;
+    let mine = view.drafts.iter().filter(|draft| draft.document == document);
+    let unkept = mine
+        .filter_map(|d| Some(UnkeptModel { id: d.id, key: d.key.clone(), code: d.code.clone(), why: d.refused.clone()?, gone: d.gone }))
+        .collect();
     let entry = entry.map(|e| {
-        let draft = view.draft.as_ref().filter(|d| e.has(d)).map(|d| d.code.clone());
         let check = view.checked.as_ref().filter(|c| e.has(&c.draft)).map(|c| (c.draft.code.clone(), c.diagnostics.clone()));
-        EntryPane { spec_url, completion, caret, jump, compiled, draft, check, preview, find, ..e }
+        EntryPane { spec_url, completion, caret, jump, compiled, check, preview, find, ..e }
     });
     FeaturesModel {
         groups,
@@ -312,6 +353,7 @@ pub fn project(cx: &mut ProjectCx<'_>, before: Option<&PreviewModel>) -> Feature
         compiling: view.compiling,
         stale,
         unplaced,
+        unkept,
         snippets,
     }
 }
@@ -447,7 +489,7 @@ fn completion(cx: &mut ProjectCx<'_>, e: &EntryPane) -> Option<CompletionModel> 
 fn find(cx: &mut ProjectCx<'_>, e: &EntryPane) -> Option<FindModel> {
     let view = &cx.view.font_info.features;
     let state = view.find.clone()?;
-    let shown = view.draft.as_ref().filter(|d| e.has(d)).map_or_else(|| e.code.clone(), |d| d.code.clone());
+    let shown = e.shown();
     let mut model = FindModel { state: state.clone(), ..FindModel::default() };
     if state.query.is_empty() {
         return Some(model);

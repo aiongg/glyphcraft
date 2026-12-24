@@ -38,11 +38,10 @@ pub(super) const PROBLEMS: usize = 4;
 
 /// What is wrong with the code as it stands in the editor.
 fn problems<'a>(model: &'a FeaturesModel, entry: &'a EntryPane) -> Vec<&'a DiagnosticModel> {
-    let own: &[DiagnosticModel] = match (&entry.draft, &entry.check) {
-        (Some(draft), Some((checked, found))) if draft == checked => found,
-        (Some(_), _) => &[],
+    let own: &[DiagnosticModel] = match (&entry.base, &entry.check) {
+        (Some(_), Some((checked, found))) if checked == entry.shown() => found,
         (None, _) if entry.compiled => &entry.diagnostics,
-        (None, _) => &[],
+        _ => &[],
     };
     own.iter().chain(&model.unplaced).take(PROBLEMS).collect()
 }
@@ -176,7 +175,7 @@ impl FeaturesPlace {
         }
         self.rules.caret = caret;
         // While the code is typed the rules are those of the code before.
-        if let Some(caret) = caret.filter(|_| entry.draft.is_none() && self.rules.draft.is_none() && entry.key.kind != EntryKind::Class) {
+        if let Some(caret) = caret.filter(|_| entry.base.is_none() && self.rules.draft.is_none() && entry.key.kind != EntryKind::Class) {
             let byte = entry.code.char_indices().nth(caret).map_or(entry.code.len(), |(at, _)| at);
             self.rules.choose_at(&entry.key, byte, cx);
             ui.ctx().request_repaint();

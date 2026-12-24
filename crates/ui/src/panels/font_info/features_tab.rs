@@ -232,9 +232,15 @@ pub fn view(ui: &mut Ui, model: &FeaturesModel, sent: &mut Vec<Msg>) {
                 }
             });
         Stack::new().id_salt("glyphcraftFeatures.entry").scroll(Scroll::vertical()).fill().show_at(ui, pane, |ui, _| {
+            let top = ui.cursor().min.y;
+            let shown = model.entry.as_ref().filter(|_| model.expanded.is_none()).map(|entry| &entry.key);
+            if let Some(key) = code_editor::unkept(ui, &model.unkept, shown, &mut entry_sent) {
+                entry_sent.push(Msg::Shell(select_entries(&[key])));
+            }
+            let height = (pane.height() - (ui.cursor().min.y - top)).max(0.0);
             match (&model.expanded, &model.entry) {
-                (Some(expanded), _) => expanded_code::view(ui, expanded, pane.height(), &mut entry_sent),
-                (None, Some(entry)) => entry_pane(ui, model, entry, pane.height(), &words, &mut entry_sent),
+                (Some(expanded), _) => expanded_code::view(ui, expanded, height, &mut entry_sent),
+                (None, Some(entry)) => entry_pane(ui, model, entry, height, &words, &mut entry_sent),
                 (None, None) => {
                     unplaced(ui, model, &words);
                     Text::new(words.empty.clone()).shade(Shade::Muted).show(ui);
