@@ -1,0 +1,347 @@
+//! Fill and stroke of the shapes that are selected on a full-color layer. The handles of a gradient stand on the canvas
+//! (`canvas::color::knobs`).
+//!
+//! A change goes to the same shapes of the layer in every weight. The first shape says what the controls show.
+
+use craft::color_ui::ui::gradient::{GradientEditor, GradientStops, StopRows, StopRules};
+use craft::ui::contract::{Bind, Entry};
+use craft::ui::runtime::env::Env;
+use egui::{Ui, vec2};
+use glyphcraft_engine::color::Rgba;
+use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind};
+use glyphcraft_engine::color::palette::FOREGROUND_INDEX;
+use glyphcraft_model::{Color, ColorStop, Dimension, GradientKind, Layer, Shape, ShapeAttrs};
+use serde_json::{Value, json};
+
+use super::{ColorWords, Colors, Here, Paint, Scheme, popover};
+use crate::canvas::color::knobs::selected_paths;
+use crate::canvas::color::swatch;
+use crate::panels::attributes::{gradient_stops, rgba8};
+use crate::places::PlaceCx;
+use crate::places::edit::layers::{batch, step};
+use crate::places::kit;
+use crate::places::tokens::{Look, gap, size};
+
+/// Most stops of a gradient (the limit of the commands).
+const STOPS: usize = 256;
+/// The widest stroke a command takes.
+const WIDEST: f64 = 10_000.0;
+/// The widths of the choices and of the field.
+const CHOICE: f32 = 110.0;
+const FIELD: f32 = 56.0;
+
+/// How a shape is filled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fill {
+    None,
+    Solid,
+    Linear,
+    Round,
+    Conic,
+}
+
+const FILLS: [Fill; 5] = [Fill::None, Fill::Solid, Fill::Linear, Fill::Round, Fill::Conic];
+
+impl Fill {
+    fn of(attrs: &ShapeAttrs) -> Fill {
+        match (&attrs.gradient, &attrs.fill_color) {
+            (Some(gradient), _) => match gradient.kind {
+                GradientKind::Linear { .. } => Fill::Linear,
+                GradientKind::Radial { .. } => Fill::Round,
+                GradientKind::Conic { .. } => Fill::Conic,
+            },
+            (None, Some(color)) => {
+                if clear(color) {
+                    Fill::None
+                } else {
+                    Fill::Solid
+                }
+            }
+            // A stroke fills only when it says so.
+            (None, None) => {
+                if width_of(attrs) > 0.0 && !attrs.fill {
+                    Fill::None
+                } else {
+                    Fill::Solid
+                }
+            }
+        }
+    }
+
+    /// The type of its gradient.
+    fn gradient(self) -> Option<&'static str> {
+        match self {
+            Fill::None | Fill::Solid => None,
+            Fill::Linear => Some("linear"),
+            Fill::Round => Some("radial"),
+            Fill::Conic => Some("conic"),
+        }
+    }
+
+    fn name(self, words: &ColorWords) -> String {
+        let name = match self {
+            Fill::None => &words.none,
+            Fill::Solid => &words.solid,
+            Fill::Linear => &words.linear,
+            Fill::Round => &words.round,
+            Fill::Conic => &words.conic,
+        };
+        name.as_str().to_string()
+    }
+}
+
+/// Whether a color paints nothing.
+fn clear(color: &Color) -> bool {
+    match color {
+        Color::Rgba([_, _, _, a]) => *a <= 0.0,
+        Color::Palette { alpha, .. } => *alpha <= 0.0,
+    }
+}
+
+/// The number a stroke's size or place is; one worked out from other numbers counts as none here.
+fn number(value: &Option<Dimension>) -> f64 {
+    match value {
+        Some(Dimension::Number(n)) if n.is_finite() => *n,
+        _ => 0.0,
+    }
+}
+
+fn width_of(attrs: &ShapeAttrs) -> f64 {
+    number(&attrs.stroke_width).max(0.0)
+}
+
+fn attrs_of(layer: &Layer, shape: usize) -> Option<&ShapeAttrs> {
+    match layer.shapes.get(shape) {
+        Some(Shape::Path(path)) => Some(&path.info.attrs),
+        _ => None,
+    }
+}
+
+/// `color` as the commands take it.
+fn written(color: &Color) -> Value {
+    match color {
+        Color::Rgba(_) => json!(swatch::of_shape(color, |_| None).unwrap_or_default().hex()),
+        Color::Palette { index, alpha } => json!({ "palette": index, "alpha": alpha.clamp(0.0, 1.0) }),
+    }
+}
+
+impl Paint {
+    /// What a shape is painted in; `or` where it does not say.
+    fn of_color(color: Option<&Color>, or: Rgba) -> Paint {
+        match color {
+            None => Paint::Own(or),
+            Some(Color::Palette { index, .. }) if *index == FOREGROUND_INDEX => Paint::Text,
+            Some(Color::Palette { index, .. }) => Paint::Row(*index),
+            Some(color) => Paint::Own(swatch::of_shape(color, |_| None).unwrap_or(or)),
+        }
+    }
+
+    /// As the commands of shapes take it.
+    fn color(self) -> Value {
+        match self {
+            Paint::Text => json!({ "palette": FOREGROUND_INDEX }),
+            Paint::Row(row) => json!({ "palette": row }),
+            Paint::Own(c) => json!(c.hex()),
+        }
+    }
+}
+
+/// The selected shapes in one weight.
+struct Shapes<'a> {
+    here: &'a Here,
+    layer: &'a Layer,
+    shapes: &'a [usize],
+}
+
+impl Shapes<'_> {
+    fn step(&self, command: &str, shapes: &[usize], extra: Value) -> Value {
+        let mut params = json!({ "glyph": &*self.here.name, "layer": self.layer.id, "shapes": shapes });
+        if let (Some(params), Value::Object(extra)) = (params.as_object_mut(), extra) {
+            params.extend(extra);
+        }
+        step(command, params)
+    }
+
+    /// The shapes with a gradient, and those without one.
+    fn parted(&self) -> (Vec<usize>, Vec<usize>) {
+        self.shapes.iter().copied().partition(|i| attrs_of(self.layer, *i).is_some_and(|a| a.gradient.is_some()))
+    }
+
+    /// `command` for those of the shapes that have a gradient, or for the others.
+    fn step_if(&self, gradient: bool, command: &str, extra: Value) -> Option<Value> {
+        let (with, without) = self.parted();
+        let shapes = if gradient { with } else { without };
+        (!shapes.is_empty()).then(|| self.step(command, &shapes, extra))
+    }
+
+    /// Fills the shapes as `to` says.
+    fn turn(&self, to: Fill) -> Vec<Value> {
+        let (with, without) = self.parted();
+        let mut steps = Vec::new();
+        if let Some(kind) = to.gradient() {
+            if !with.is_empty() {
+                steps.push(self.step("attributes.setGradientType", &with, json!({ "type": kind })));
+            }
+            let empty = |i: &usize| attrs_of(self.layer, *i).is_some_and(|a| Fill::of(a) == Fill::None);
+            let (empty, filled): (Vec<usize>, Vec<usize>) = without.into_iter().partition(empty);
+            if !filled.is_empty() {
+                steps.push(self.step("attributes.addGradient", &filled, json!({ "type": kind })));
+            }
+            if !empty.is_empty() {
+                // A gradient made of no color would show nothing.
+                let from = swatch::PLAIN;
+                let to = Rgba { a: 0, ..from };
+                let stops = json!([{ "offset": 0.0, "color": from.hex() }, { "offset": 1.0, "color": to.hex() }]);
+                steps.push(self.step("attributes.addGradient", &empty, json!({ "type": kind, "stops": stops })));
+            }
+            return steps;
+        }
+        if !with.is_empty() {
+            steps.push(self.step("attributes.removeGradient", &with, json!({})));
+        }
+        if to == Fill::None {
+            steps.push(self.step("attributes.removeFill", self.shapes, json!({})));
+            return steps;
+        }
+        for shape in self.shapes {
+            let Some(attrs) = attrs_of(self.layer, *shape) else { continue };
+            let color = match &attrs.gradient {
+                // The first color of the gradient that shows.
+                Some(gradient) => gradient.stops.iter().find(|s| !clear(&s.color)).map(|s| written(&s.color)),
+                None if Fill::of(attrs) == Fill::Solid => continue,
+                None => None,
+            };
+            let color = color.unwrap_or_else(|| json!(swatch::PLAIN.hex()));
+            steps.push(self.step("attributes.setFillColor", &[*shape], json!({ "color": color })));
+        }
+        steps
+    }
+}
+
+/// The stops as the bar was left. A stop whose color was not touched keeps its row of the palettes.
+fn stops_of(old: &[ColorStop], shown: &[(f64, [u8; 4])], new: &GradientStops) -> Value {
+    let stop = |s: &craft::color_ui::ui::gradient::ColorStop| {
+        let before = s.tag.checked_sub(1).and_then(|i| usize::try_from(i).ok());
+        let same = before.and_then(|i| shown.get(i)).is_some_and(|(_, color)| *color == rgba8(s.color));
+        let color = match before.and_then(|i| old.get(i)).filter(|_| same) {
+            Some(stop) => written(&stop.color),
+            None => json!(swatch::of_srgba(s.color).hex()),
+        };
+        json!({ "offset": f64::from(s.location).clamp(0.0, 1.0), "color": color })
+    };
+    Value::Array(new.color.iter().take(STOPS).map(stop).collect())
+}
+
+/// `color` as it shows, in the text's color or the palette's.
+fn resolved(scheme: &Scheme, look: &Look, color: &Color) -> Rgba {
+    let text = || {
+        let [r, g, b, a] = look.ink.to_srgba_unmultiplied();
+        Rgba::new(r, g, b, a)
+    };
+    swatch::of_shape(color, |row| if row == FOREGROUND_INDEX { Some(text()) } else { scheme.row(row) }).unwrap_or(Rgba::BLACK)
+}
+
+impl Colors {
+    /// The sections Fill and Stroke, while shapes of a full-color layer are selected.
+    pub fn fill(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let look = Look::of(ui);
+        let Some(here) = self.here(cx, look) else { return };
+        if cx.old_window().view.edit_background {
+            return;
+        }
+        let Some(layer) = here.shown(cx).filter(|l| matches!(kinds::kind(l), Some(ColorLayerKind::FullColor))) else { return };
+        let mut selected = selected_paths(&cx.old_window().tools.selection);
+        selected.retain(|i| attrs_of(layer, *i).is_some());
+        let Some(first) = selected.first().and_then(|i| attrs_of(layer, *i)) else { return };
+        // The same shapes in the weights that have them.
+        let kin: Vec<Shapes<'_>> = here
+            .kin(&layer.id)
+            .into_iter()
+            .filter(|l| selected.iter().all(|i| attrs_of(l, *i).is_some()))
+            .map(|layer| Shapes { here: &here, layer, shapes: &selected })
+            .collect();
+        let every = |command: &str, extra: &Value| -> Vec<Value> { kin.iter().map(|k| k.step(command, k.shapes, extra.clone())).collect() };
+        let words = Env::of(ui).words::<ColorWords>();
+        cx.section(ui, "edit.fill", words.fill.as_str(), None, false, |ui, cx| {
+            let label = words.fill.as_str();
+            let now = Fill::of(first);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = vec2(gap::S, 0.0);
+                if now == Fill::Solid {
+                    let paint = Paint::of_color(first.fill_color.as_ref(), swatch::PLAIN);
+                    let set = |paint: Paint| -> Vec<Value> {
+                        let one = |k: &Shapes<'_>| k.step_if(false, "attributes.setFillColor", json!({ "color": paint.color() }));
+                        kin.iter().filter_map(one).collect()
+                    };
+                    self.shape_color(ui, "fill", words.fill_color.as_str(), &here, paint, &set, cx);
+                }
+                let place = FILLS.iter().position(|f| *f == now).unwrap_or_default();
+                let choices: Vec<Entry<usize>> = FILLS.iter().enumerate().map(|(i, f)| Entry::new(i, f.name(&words))).collect();
+                if let Some(to) = kit::pick(ui, words.fill_kind.as_str(), &place, &choices, CHOICE).and_then(|to| FILLS.get(to)) {
+                    batch(cx, label, kin.iter().flat_map(|k| k.turn(*to)).collect());
+                }
+            });
+            if let Some(gradient) = &first.gradient {
+                ui.add_space(gap::S);
+                let bytes = |c: Rgba| [c.r, c.g, c.b, c.a];
+                let shown: Vec<(f64, [u8; 4])> =
+                    gradient.stops.iter().take(STOPS).map(|s| (s.offset, bytes(resolved(&here.scheme, look, &s.color)))).collect();
+                let bar = GradientEditor::new(words.stops.clone(), Bind::given(gradient_stops(&shown)))
+                    .rules(StopRules::new(StopRows::Combined).stops(2, STOPS))
+                    .midpoints(false)
+                    .fields(false)
+                    .color_popover(true)
+                    .picker(|p| p.alpha(true))
+                    .show(ui);
+                if let Some(new) = bar.edit.events.committed() {
+                    let stops = stops_of(&gradient.stops, &shown, new);
+                    let set = |k: &Shapes<'_>| k.step_if(true, "attributes.setGradientStops", json!({ "stops": stops }));
+                    batch(cx, words.stops.as_str(), kin.iter().filter_map(set).collect());
+                }
+            }
+        });
+        cx.section(ui, "edit.stroke", words.stroke.as_str(), None, false, |ui, cx| {
+            let label = words.stroke.as_str();
+            let width = width_of(first);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = vec2(gap::S, 0.0);
+                let paint = Paint::of_color(first.stroke_color.as_ref(), Rgba::BLACK);
+                if width > 0.0 {
+                    let set = |paint: Paint| every("attributes.setStrokeColor", &json!({ "color": paint.color() }));
+                    self.shape_color(ui, "stroke", words.stroke_color.as_str(), &here, paint, &set, cx);
+                }
+                let room = ui.allocate_space(vec2(FIELD, size::control())).1;
+                let typed = kit::typed(ui, room, cx.slot.with("strokeWidth"), words.stroke_width.as_str(), &kit::number(width), "", false);
+                if let Some(entered) = typed.entered {
+                    match entered.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()) {
+                        Some(v) => batch(cx, label, every("attributes.setStrokeWidth", &json!({ "width": v.clamp(0.0, WIDEST) }))),
+                        None => cx.say(words.no_number.as_str()),
+                    }
+                }
+                if width > 0.0 {
+                    let places = [("center", &words.center), ("inside", &words.inside), ("outside", &words.outside)];
+                    let at = number(&first.stroke_pos);
+                    let now = if at < -0.5 { 1 } else { usize::from(at > 0.5) * 2 };
+                    let choices: Vec<Entry<usize>> = places.iter().enumerate().map(|(i, (_, w))| Entry::new(i, w.as_str().to_string())).collect();
+                    let picked = kit::pick(ui, words.stroke_place.as_str(), &now, &choices, CHOICE);
+                    if let Some((place, _)) = picked.and_then(|to| places.get(to)) {
+                        batch(cx, label, every("attributes.setStrokeAlignment", &json!({ "alignment": place })));
+                    }
+                }
+            });
+        });
+    }
+
+    /// The swatch of a shape's color, with its colors to choose from.
+    #[allow(clippy::too_many_arguments)]
+    fn shape_color(&mut self, ui: &mut Ui, what: &str, name: &str, here: &Here, now: Paint, set: &dyn Fn(Paint) -> Vec<Value>, cx: &mut PlaceCx<'_>) {
+        let look = Look::of(ui);
+        let swatch = popover::swatch(ui, name, here.scheme.shade(now, look.ink));
+        if swatch.clicked() {
+            self.toggle("shape", what);
+        }
+        if self.is_open("shape", what) {
+            self.choose(ui, &swatch, here, now, true, set, cx);
+        }
+    }
+}

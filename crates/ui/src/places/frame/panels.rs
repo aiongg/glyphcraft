@@ -1,6 +1,7 @@
 //! Today's panels in the window with places. That window has no dock: a panel shows in one of two ways.
 //!
-//! - A place lends it room inside itself: [`PlaceCx::old_panel`](crate::places::PlaceCx::old_panel).
+//! - A place lends it room inside itself: [`PlaceCx::old_panel`](crate::places::PlaceCx::old_panel), or shows its controls
+//!   among its own ([`PlaceCx::fills`](crate::places::PlaceCx::fills)).
 //! - A command opens it, from the font menu, Search or a shortcut. It then stands over the window as a window of its own,
 //!   until its cross, Escape, Close or the command closes it. Where the system has windows it is one of those and can leave
 //!   the app's own (`dialogs::windows`).
@@ -89,12 +90,17 @@ pub fn leave(places: &Places, view: &mut ViewState) {
     view.lent = Lent::default();
 }
 
-/// Shows `panel` over the whole of `ui`, for a place that lends it room. It fills from the next pass on.
-pub fn lend(ui: &mut Ui, app: &mut GlyphCraftApp, panel: PanelId) {
+/// A place shows the controls of `panel` in this pass. Its view model fills from the next one on.
+pub fn fill(app: &mut GlyphCraftApp, panel: PanelId) {
     let now = &mut app.view.lent.now;
     if !now.contains(&panel) {
         now.push(panel);
     }
+}
+
+/// Shows `panel` over the whole of `ui`, for a place that lends it room. It fills from the next pass on.
+pub fn lend(ui: &mut Ui, app: &mut GlyphCraftApp, panel: PanelId) {
+    fill(app, panel);
     // A pane that scrolls as a whole has no end to fill.
     let room = ui.available_size();
     let height = if room.y.is_finite() && room.y < 4.0 * ui.ctx().content_rect().height() { room.y } else { first_size(panel).y };

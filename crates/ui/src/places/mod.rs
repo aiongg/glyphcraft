@@ -446,11 +446,31 @@ impl PlaceCx<'_> {
     /// section while it is open.
     pub fn section(&mut self, ui: &mut Ui, id: &'static str, head: &str, count: Option<usize>, held: bool, add: impl FnOnce(&mut Ui, &mut Self)) {
         let folded = (self.folded)(id);
+        self.fold(ui, id, (head, count, held), folded, !folded, add);
+    }
+
+    /// A section that is folded until the person opens it, for what one seldom needs.
+    pub fn folded_section(&mut self, ui: &mut Ui, id: &'static str, head: &str, add: impl FnOnce(&mut Ui, &mut Self)) {
+        // The window keeps the sections that are not as they began: here the open ones.
+        let open = (self.folded)(id);
+        self.fold(ui, id, (head, None, false), !open, !open, add);
+    }
+
+    /// `pressed`: what the window keeps of the section once its title was pressed.
+    fn fold(
+        &mut self,
+        ui: &mut Ui,
+        id: &'static str,
+        (head, count, held): (&str, Option<usize>, bool),
+        folded: bool,
+        pressed: bool,
+        add: impl FnOnce(&mut Ui, &mut Self),
+    ) {
         ui.push_id(id, |ui| {
             inset(ui, tokens::gap::L, |ui| {
                 ui.add_space(tokens::gap::M + 2.0);
                 if kit::title(ui, head, count, folded, held) {
-                    self.asks.push(Ask::Fold { section: id, folded: !folded });
+                    self.asks.push(Ask::Fold { section: id, folded: pressed });
                 }
                 if !folded {
                     ui.add_space(tokens::gap::S);
@@ -464,6 +484,12 @@ impl PlaceCx<'_> {
     /// controls. Its commands, view model and fields work as in the window it comes from.
     pub fn old_panel(&mut self, ui: &mut Ui, panel: crate::shell::dock::PanelId) {
         frame::panels::lend(ui, self.app, panel);
+    }
+
+    /// This place shows the controls of `panel` among its own in this pass, so its view model is to be filled. Needed only
+    /// for a model that asks [`crate::app::ViewState::panel_shows`].
+    pub fn fills(&mut self, panel: crate::shell::dock::PanelId) {
+        frame::panels::fill(self.app, panel);
     }
 
     /// The whole app, for places that show parts of the old window (Draw, Glyphs). A new place does without it: what

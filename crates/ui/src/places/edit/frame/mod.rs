@@ -62,6 +62,17 @@ const HEIGHT: f32 = 280.0;
 const LEAST_HEIGHT: f32 = 96.0;
 /// How large a panel is that is pulled out of the dock.
 const FLOATS: egui::Vec2 = vec2(280.0, 420.0);
+/// What [`dock::show_window`] leaves free of the room a panel opens in.
+const MARGIN: egui::Vec2 = vec2(40.0, 40.0);
+
+/// How large a panel is over the canvas at first.
+fn floats(def: &PanelDef) -> egui::Vec2 {
+    match def.stands {
+        Stands::Over(wide, high) => vec2(wide, high),
+        Stands::More(_) => vec2(820.0, 520.0),
+        Stands::Narrow | Stands::Rail | Stands::Left | Stands::Right | Stands::Under => FLOATS,
+    }
+}
 
 /// The state of Edit's dock that is no arrangement of panels, and the arrangement while it is not in use.
 pub struct Dock {
@@ -220,7 +231,11 @@ fn open(workspace: &mut Workspace<PanelId>, panel: PanelId, area: Rect) {
         Stands::Left => beside(&[panels::LETTERS, panels::PAIRS]),
         Stands::Right => beside(&[panels::LAYERS, panels::PROPERTIES]),
         Stands::Rail | Stands::Under => None,
-        Stands::Over(..) | Stands::More(_) => {
+        Stands::Over(..) | Stands::More(_) | Stands::Narrow => {
+            // It takes the room it is given, less a margin.
+            let room = area.is_positive() && area.is_finite();
+            let size = panels::def(panel.id()).map_or(FLOATS, floats) + MARGIN;
+            let area = if room { Rect::from_center_size(area.center(), size.min(area.size())) } else { area };
             dock::show_window(workspace, panel, true, area);
             return;
         }
@@ -292,6 +307,7 @@ pub fn menu_rows(places: &Places) -> Vec<Row> {
     let row = |def: &PanelDef| {
         let (path, command): (&[&str], _) = match def.stands {
             Stands::More(command) => (&["Window", "More"], command),
+            Stands::Narrow => (&["Window", "More"], None),
             _ => (&["Window"], None),
         };
         let toggle = || CommandRef::with_params("window.togglePanel", json!({ "panel": def.id }));
@@ -394,13 +410,10 @@ impl PanelSpecs<PanelId> for Specs {
         }
         let Some(def) = panels::def(panel.id()) else { return spec.limits(SizeLimits::at_least(LEAST)) };
         let spec = spec.icon(IconSpec::svg(crate::icons::boxed_id(def.icon)));
-        let floats = match def.stands {
-            Stands::Rail => return spec.grid(rail::grid()).compact_window(),
-            Stands::Over(wide, high) => vec2(wide, high),
-            Stands::More(_) => vec2(820.0, 520.0),
-            Stands::Left | Stands::Right | Stands::Under => FLOATS,
-        };
-        let spec = spec.limits(SizeLimits::at_least(LEAST)).float_size(floats);
+        if def.stands == Stands::Rail {
+            return spec.grid(rail::grid()).compact_window();
+        }
+        let spec = spec.limits(SizeLimits::at_least(LEAST)).float_size(floats(def));
         let spec = spec.heights(DockHeights::new(HEIGHT).compact(LEAST_HEIGHT).fill(HEIGHT));
         // Old panels take the room around their controls from the dock, Edit's own keep it themselves.
         if matches!(def.body, Body::Old(_)) { spec } else { spec.body_pad(Pad::None) }

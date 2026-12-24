@@ -42,6 +42,7 @@ use serde_json::{Value, json};
 use super::widgets::{self, NumberEdit};
 use crate::app::Msg;
 use crate::app::models::color::{AttributesModel, GradientShape, Missing, Rgba8, ShadowLine, hex, parse_hex};
+use crate::app::models::palette::Targets;
 
 /// Longest colour text a colour field takes.
 const MAX_COLOR_TEXT: usize = 16;
@@ -105,6 +106,21 @@ craft::ui::words! {
 pub struct Props<'a> {
     pub model: &'a Tracked<AttributesModel>,
     pub sent: &'a mut Vec<Msg>,
+}
+
+/// The part a pane shows that has fill, stroke and stops of its own: the shape of a gradient, shadows and the pattern.
+pub fn rest(ui: &mut Ui, props: Props<'_>) {
+    let words = Env::of(ui).words::<AttributesWords>();
+    let Props { model, sent } = props;
+    let m: &AttributesModel = model;
+    let Some(targets) = &m.targets else { return };
+    if let Some(shape) = m.gradient_shape.filter(|_| m.any_gradient)
+        && let Some(params) = geometry(ui, &words, shape)
+    {
+        sent.push(Msg::run("attributes.setGradientGeometry", targets.with(params)));
+    }
+    effects(ui, &words, m, targets, sent);
+    add(ui, &words, targets, addable(&words).get(1..).unwrap_or_default(), sent);
 }
 
 pub fn show(ui: &mut Ui, mut props: Props<'_>) {
@@ -244,13 +260,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
     };
     let run = |sent: &mut Vec<Msg>, id: &str, extra: Value| sent.push(Msg::run(id, targets.with(extra)));
 
-    let addable =
-        [("gradient", &words.gradient), ("shadow", &words.shadow), ("innerShadow", &words.inner_shadow), ("patternImage", &words.pattern_image)];
-    let entries: Vec<Entry<String>> = addable.iter().map(|(n, l)| Entry::new((*n).to_string(), (*l).clone())).collect();
-    let opener = Button::new(words.add.clone()).show(ui);
-    if let Some(attribute) = Menu::new(words.add.clone()).opened_by(&opener, Trigger::Click).pick(ui, &entries).picked {
-        run(sent, "attributes.addAttribute", json!({ "attribute": attribute }));
-    }
+    add(ui, &words, targets, addable(&words).as_slice(), sent);
 
     // Stroke: width, alignment, colour, remove.
     match widgets::clearable_number(ui, words.stroke_width.clone(), m.stroke_width) {
@@ -326,7 +336,26 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         }
     }
 
-    // Stored and drawn by image export only; listed so the person knows they are there.
+    effects(ui, &words, m, targets, sent);
+}
+
+/// What the menu of [`add`] offers, the gradient first.
+fn addable(words: &AttributesWords) -> [(&'static str, &Label); 4] {
+    [("gradient", &words.gradient), ("shadow", &words.shadow), ("innerShadow", &words.inner_shadow), ("patternImage", &words.pattern_image)]
+}
+
+/// The button whose menu gives the paths an attribute.
+fn add(ui: &mut Ui, words: &AttributesWords, targets: &Targets, addable: &[(&str, &Label)], sent: &mut Vec<Msg>) {
+    let entries: Vec<Entry<String>> = addable.iter().map(|(n, l)| Entry::new((*n).to_string(), (*l).clone())).collect();
+    let opener = Button::new(words.add.clone()).show(ui);
+    if let Some(attribute) = Menu::new(words.add.clone()).opened_by(&opener, Trigger::Click).pick(ui, &entries).picked {
+        sent.push(Msg::run("attributes.addAttribute", targets.with(json!({ "attribute": attribute }))));
+    }
+}
+
+/// The shadows and the pattern of the paths, each with the button that takes it away. They are stored, and drawn by
+/// image export only; listed so the person knows they are there.
+fn effects(ui: &mut Ui, words: &AttributesWords, m: &AttributesModel, targets: &Targets, sent: &mut Vec<Msg>) {
     let effects = [
         ("shadow", m.shadow.as_ref().map(|s| shadow_text(&words.shadow_line, s)), &words.remove_shadow),
         ("innerShadow", m.inner_shadow.as_ref().map(|s| shadow_text(&words.inner_shadow_line, s)), &words.remove_inner_shadow),
@@ -337,7 +366,7 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         let _ = Row::new().wrap(true).id_salt(("glyphcraftAttributes.effect", attribute)).show(ui, |ui, _| {
             Text::new(Label::from(line.clone())).shade(Shade::Muted).show(ui);
             if Button::new(remove.clone()).show(ui).clicked() {
-                run(sent, "attributes.removeAttribute", json!({ "attribute": attribute }));
+                sent.push(Msg::run("attributes.removeAttribute", targets.with(json!({ "attribute": attribute }))));
             }
         });
     }

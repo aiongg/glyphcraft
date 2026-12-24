@@ -33,6 +33,7 @@
 
 pub mod knobs;
 pub mod paint;
+pub mod swatch;
 pub mod tokens;
 
 use std::collections::HashMap;

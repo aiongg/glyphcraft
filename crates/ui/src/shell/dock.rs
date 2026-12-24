@@ -317,6 +317,24 @@ craft::ui::words! {
         edit_bitmaps_for: "glyphcraftPanel.editBitmapsFor" = "Letters pixel by pixel";
         edit_tables: "glyphcraftPanel.editTables" = "Tables of a Finished Font";
         edit_tables_for: "glyphcraftPanel.editTablesFor" = "The tables of a finished font";
+        edit_instances: "glyphcraftPanel.editInstances" = "Preview of Instances";
+        edit_instances_for: "glyphcraftPanel.editInstancesFor" = "Text in every instance";
+        edit_hinting: "glyphcraftPanel.editHinting" = "Hinting Preview";
+        edit_hinting_for: "glyphcraftPanel.editHintingFor" = "Letters as hinted pixels";
+        edit_kerning: "glyphcraftPanel.editKerning" = "Kerning Table";
+        edit_kerning_for: "glyphcraftPanel.editKerningFor" = "Every pair, filters, clean-up";
+        edit_info: "glyphcraftPanel.editInfo" = "Info";
+        edit_info_for: "glyphcraftPanel.editInfoFor" = "Every number, also for vertical text";
+        edit_names: "glyphcraftPanel.editNames" = "Selection Info";
+        edit_names_for: "glyphcraftPanel.editNamesFor" = "Names, category, case, note";
+        edit_layer_kinds: "glyphcraftPanel.editLayerKinds" = "Layer Kinds";
+        edit_layer_kinds_for: "glyphcraftPanel.editLayerKindsFor" = "Intermediate, alternate and color layers";
+        edit_sources: "glyphcraftPanel.editSources" = "Glyph Sources";
+        edit_sources_for: "glyphcraftPanel.editSourcesFor" = "Where on the axes a letter is drawn";
+        edit_measurements: "glyphcraftPanel.editMeasurements" = "Measurements";
+        edit_measurements_for: "glyphcraftPanel.editMeasurementsFor" = "Heights and stems of a weight";
+        edit_dimensions: "glyphcraftPanel.editDimensions" = "Dimensions";
+        edit_dimensions_for: "glyphcraftPanel.editDimensionsFor" = "Notes of stems and widths";
     }
 }
 

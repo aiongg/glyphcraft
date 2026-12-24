@@ -9,7 +9,7 @@ use craft::ui::contract::{Bind, CollectionEvent, ColumnSpec, Props as _, Reorder
 use craft::ui::list::{List, ListRow, RowInk, ThumbSize, ToggleCell, TrailingFace, TrailingPart};
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::env::Label;
-use egui::{Color32, Ui, pos2};
+use egui::{Color32, Response, Ui, pos2};
 
 use crate::icons;
 use crate::places::shared::ink::Ink;
@@ -100,6 +100,19 @@ fn srgba(c: Color32) -> Srgba {
 
 /// A list of `rows`, called `name`; `id` tells it from the other lists of the panel.
 pub fn list(ui: &mut Ui, ink: &Ink, id: &str, name: &str, rows: &[Row], current: Option<&str>, drags: bool) -> Vec<Act> {
+    with_dots(ui, ink, id, name, rows, current, drags).0
+}
+
+/// [`list`], and the dots that show, for what opens at one.
+pub fn with_dots(
+    ui: &mut Ui,
+    ink: &Ink,
+    id: &str,
+    name: &str,
+    rows: &[Row],
+    current: Option<&str>,
+    drags: bool,
+) -> (Vec<Act>, Vec<(String, Response)>) {
     let source = Rows(rows);
     let mut columns = Vec::new();
     if rows.iter().any(|r| r.eye.is_some()) {
@@ -187,12 +200,15 @@ pub fn list(ui: &mut Ui, ink: &Ink, id: &str, name: &str, rows: &[Row], current:
             _ => {}
         }
     }
+    let mut shown = Vec::new();
     for (key, opener) in dots {
-        if out.opener(opener).is_some_and(egui::Response::clicked) {
-            acts.push(Act::Dot(key));
+        let Some(dot) = out.opener(opener) else { continue };
+        if dot.clicked() {
+            acts.push(Act::Dot(key.clone()));
         }
+        shown.push((key, dot.clone()));
     }
-    acts
+    (acts, shown)
 }
 
 /// `keys` after `moved`.

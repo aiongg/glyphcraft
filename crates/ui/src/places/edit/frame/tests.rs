@@ -4,7 +4,7 @@ use craft::behavior::dock::{DockPlacement, DockSide, PanelState, Target};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::places::testing::{chord, found, go, key, started};
+use crate::places::testing::{chord, found, go, key, press, started};
 use crate::testing::TestApp;
 use crate::testing::native::NativeApp;
 
@@ -23,7 +23,7 @@ fn edit() -> TestApp {
     t
 }
 
-/// Every id names one panel, begins with `edit.`, and an old panel goes to one panel only.
+/// Every id names one panel, begins with `edit.`, and an old panel is replaced by one and shown by one at most.
 #[test]
 fn the_list_of_panels_is_sound() {
     for def in PANELS {
@@ -33,10 +33,106 @@ fn the_list_of_panels_is_sound() {
         assert!(crate::icons::boxed_id(def.icon) != crate::icons::boxed_id("close"), "{}", def.id);
     }
     for old in PanelId::ALL {
-        let goes = PANELS.iter().filter(|def| def.old().contains(old) || def.replaces.contains(old)).count();
-        assert!(goes <= 1, "{old:?} goes to {goes} panels");
+        let replaced = PANELS.iter().filter(|def| def.replaces.contains(old)).count();
+        let shown = PANELS.iter().filter(|def| def.old().contains(old)).count();
+        assert!(replaced <= 1 && shown <= 1, "{old:?}: replaced by {replaced} panels, shown by {shown}");
     }
     assert!(panels::default_workspace().validate().is_ok());
+}
+
+/// An old panel that is replaced and stands nowhere as itself: what does all it did.
+const DONE_BY: &[(PanelId, &str)] = &[
+    (PanelId::Sidebar, "the place Glyphs: its sets; `edit.names`: the fields of a letter"),
+    (PanelId::KerningPairsPreview, "Pairs: every pair with its value"),
+    (PanelId::KerningGroupsEditor, "Pairs: the page of the groups"),
+    (PanelId::GlyphMetrics, "Properties with the tool Space"),
+    (PanelId::Stroke, "Properties: its section"),
+    (PanelId::Attributes, "Properties: Fill and Stroke, and its section"),
+    (PanelId::SmartComponent, "Properties: its section"),
+    (PanelId::AnchorContext, "Properties: its section"),
+    (PanelId::Selections, "Properties: its section"),
+    (PanelId::ShapeOrder, "Layers: the shapes of the letter"),
+    (PanelId::ReferenceFont, "Layers: what stands behind"),
+];
+
+/// Whoever replaces a panel says where its work went, or shows it as it was under More.
+#[test]
+fn no_old_panel_is_replaced_without_its_work() {
+    for old in PANELS.iter().flat_map(|def| def.replaces) {
+        let whole = PANELS.iter().any(|def| def.old().contains(old));
+        let done = DONE_BY.iter().any(|(panel, _)| panel == old);
+        assert!(whole != done, "{old:?}: shown as it was: {whole}, done elsewhere: {done}");
+    }
+}
+
+/// Whether Properties has a section with this head.
+fn section(t: &mut TestApp, head: &str) -> bool {
+    let at = t.app.view.workspace.layout().panel_state(&panels::PROPERTIES);
+    assert_eq!(at, PanelState::Front);
+    found(t, head).is_some()
+}
+
+/// What the old panels set of a line, an anchor and a path with colors is there while such a thing is selected, and the
+/// kept selections always.
+#[test]
+fn properties_has_the_sections_of_what_is_selected() {
+    let mut t = edit();
+    // High enough for the whole pane.
+    t.frames.screen(vec2(1440.0, 2400.0));
+    t.frames(4);
+    let run = |t: &mut TestApp, id: &str, params: Value| {
+        t.ok("engine.execute", json!({"command": id, "params": params}));
+        t.frames(4);
+    };
+    let light = t.app.session.font().unwrap().masters[0].id.clone();
+    assert!(!section(&mut t, "Join and ends") && !section(&mut t, "Anchor Context") && !section(&mut t, "Attributes"));
+    run(&mut t, "path.setStroke", json!({"glyph": "n", "layer": light, "shapes": [0], "width": 40}));
+    chord(&mut t, "a");
+    t.frames(3);
+    assert!(section(&mut t, "Join and ends"));
+    assert!(!section(&mut t, "Stroke Height"), "it begins folded");
+    press(&mut t, "Join and ends");
+    assert!(section(&mut t, "Stroke Height"));
+
+    assert!(!t.app.view.panel_shows(PanelId::Selections));
+    press(&mut t, "Selections");
+    assert!(t.app.view.panel_shows(PanelId::Selections), "its list is filled while the section is open");
+    assert!(!t.app.models.selections.selection.is_empty());
+
+    run(&mut t, "anchor.add", json!({"glyph": "n", "layer": light, "name": "*top", "x": 100, "y": 500}));
+    t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Anchor("*top".into())]);
+    t.frames(4);
+    assert!(section(&mut t, "Anchor Context") && !section(&mut t, "Stroke Height"));
+
+    run(&mut t, "layers.addBackupLayer", json!({"glyphs": ["n"], "master": light}));
+    let copy = t.app.session.font().unwrap().glyph("n").unwrap().layers.iter().find(|l| !l.is_master_layer()).unwrap().id.clone();
+    run(&mut t, "layer.convertToColor", json!({"glyph": "n", "layer": copy}));
+    run(&mut t, "layers.select", json!({"glyphs": ["n"], "layer": copy}));
+    chord(&mut t, "a");
+    t.frames(3);
+    assert!(section(&mut t, "Attributes"));
+}
+
+/// What no new panel does yet opens as it was, filled, and from the command it always had.
+#[test]
+fn panels_without_a_successor_open_under_more() {
+    let mut t = edit();
+    for (old, new) in [
+        ("preview", "edit.instances"),
+        ("hintingWaterfall", "edit.hinting"),
+        ("glyphSources", "edit.sources"),
+        ("measurements", "edit.measurements"),
+        ("dimensions", "edit.dimensions"),
+        ("selectionInfo", "edit.names"),
+    ] {
+        toggle(&mut t, old);
+        assert_eq!(state(&t, PanelId::Own(new)), PanelState::Front, "{old}");
+        assert!(t.app.view.panel_shows(PanelId::from_id(old).unwrap()), "{old}: its view model follows the font");
+        toggle(&mut t, new);
+        assert_eq!(state(&t, PanelId::Own(new)), PanelState::Hidden, "{new}");
+    }
+    toggle(&mut t, "edit.kerning");
+    assert!(t.app.view.panel_shows(PanelId::KerningWindow), "the whole table, beside Pairs");
 }
 
 #[test]

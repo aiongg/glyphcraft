@@ -358,7 +358,9 @@ impl Draw {
         // In Edit the Layers panel says what else stands behind, and what of the letter shows.
         let mut shows = (true, true);
         let mut chosen = Vec::new();
+        let mut colors = None;
         if let Some(layers) = edit {
+            colors = layers.color.held(look, self.clean, cx);
             shows = (layers.picture_shows(), layers.sketch_shows());
             if !(self.clean || self.types) {
                 chosen = layers.behind(cx, look);
@@ -367,16 +369,26 @@ impl Draw {
         let under = |painter: &Painter, camera: &Camera| {
             behind::paint(&things, ink, painter, camera);
             layers::paint(&chosen, ink, painter, camera);
+            if let Some(colors) = &colors {
+                colors.paint(painter, camera);
+            }
         };
         let GlyphCraftApp { view, models, sent, active_tool, tools, overlays, .. } = cx.old_window();
         let mut tokens = look::tokens(&models.canvas_tokens, look);
         if lent {
             tokens.canvas = egui::Color32::TRANSPARENT;
             tokens.master_canvas = None;
+            // The tint of a letter that is open would lie over its color.
+            if let Some(hollow) = tokens.hollow.as_mut().filter(|_| colors.as_ref().is_some_and(|c| c.on)) {
+                hollow.glyph = egui::Color32::TRANSPARENT;
+            }
         }
         let hinting = canvas::hinting::HintPaint { model: &models.hint_canvas, view: &view.hinting, tokens: &models.hint_tokens };
         let mut display = canvas::text::display(view);
         display.metrics &= !lent;
+        // Edit paints the colors itself, in the palette that is chosen there.
+        display.color &= !lent;
+        display.fill_preview &= colors.is_none();
         display.metrics_names = display.metrics;
         display.image &= self.behind.picture && shows.0;
         display.background &= shows.1;

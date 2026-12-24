@@ -38,7 +38,8 @@ enum Act {
 pub fn this_text(ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
     let words = Env::of(ui).words::<EditWords>();
     let Some(text) = canvas.text() else { return };
-    let (id, lead, heights, at) = (text.id, text.lead, text.heights, text.at.clone());
+    let (id, lead, heights, black, at) = (text.id, text.lead, text.heights, text.black, text.at.clone());
+    let colored = canvas.colored(id, cx);
     let offered = canvas.stack.strip().is_some_and(|offer| offer.text.id == id);
     let weights = Rc::clone(&cx.view.doc.weights);
     cx.section(ui, "thisText", words.this_text.as_str(), None, false, |ui, cx| {
@@ -67,6 +68,9 @@ pub fn this_text(ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         }
         if kit::switch(ui, words.height_lines.as_str(), heights) {
             canvas.stack.look(id, |text| text.heights = !heights);
+        }
+        if colored && kit::switch(ui, words.in_color.as_str(), !black) {
+            canvas.stack.look(id, |text| text.black = !black);
         }
         let mut act = None;
         if !offered {

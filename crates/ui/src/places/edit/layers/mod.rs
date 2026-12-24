@@ -5,7 +5,7 @@
 //! |---|---|
 //! | [`own`] | the drawing, the sketch, saved versions, alternate and in-between drawings, shapes |
 //! | [`behind`] | letters and pictures behind the drawing |
-//! | [`color`] | color layers |
+//! | [`color`] | the list of color layers; the colors themselves are in `edit/color` |
 //! | [`rows`] | the rows of the lists |
 //!
 //! Nothing here depends on the tool that is on. [`show`] is the panel's content; [`Layers::behind`] and [`paint`] put
@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 
 pub use self::behind::{Thing, paint};
 use super::Canvas;
+use super::color::Colors;
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon};
 use crate::places::tokens::{Look, font, gap, size};
@@ -93,11 +94,6 @@ craft::ui::words! {
         move_picture: "glyphcraftCanvasLayers.movePicture" = "Move or resize";
         trace: "glyphcraftCanvasLayers.trace" = "Trace to outlines";
         remove_picture: "glyphcraftCanvasLayers.removePicture" = "Remove picture";
-        colors: "glyphcraftCanvasLayers.colors" = "Color layers";
-        color_layer: "glyphcraftCanvasLayers.colorLayer" = "Color {number}";
-        text_color: "glyphcraftCanvasLayers.textColor" = "Text color";
-        add_color: "glyphcraftCanvasLayers.addColor" = "Add color layer";
-        take_color: "glyphcraftCanvasLayers.takeColor" = "Remove color layer";
     }
 }
 
@@ -110,7 +106,8 @@ pub struct Layers {
     /// The letter of the last pass.
     held: Arc<str>,
     own: own::Own,
-    color: color::Color,
+    /// What is kept about colors.
+    pub color: Colors,
 }
 
 impl Default for Layers {
@@ -121,7 +118,7 @@ impl Default for Layers {
             picture: true,
             held: Arc::default(),
             own: own::Own::default(),
-            color: color::Color::default(),
+            color: Colors::default(),
         }
     }
 }
@@ -136,7 +133,6 @@ impl Layers {
         self.held = Arc::clone(&cx.focus.glyph);
         self.behind.leave();
         self.own = own::Own::default();
-        self.color = color::Color::default();
         if !first && cx.old_window().view.edit_background {
             cx.fire(CommandRef::with_params("path.editBackground", json!({ "on": false })));
         }
@@ -179,7 +175,7 @@ impl Layers {
             // Over the shapes, which can be many.
             self.behind_section(ui, cx, &words);
             self.shapes(ui, cx, &words);
-            self.colors(ui, cx, &words);
+            self.colors(ui, cx);
             ui.add_space(gap::XL);
         });
     }
@@ -201,7 +197,7 @@ fn note(ui: &mut Ui, words: &str) {
 }
 
 /// A button on the full width: an icon and up to three words.
-fn wide(ui: &mut Ui, icon: Icon, words: &str) -> bool {
+pub(super) fn wide(ui: &mut Ui, icon: Icon, words: &str) -> bool {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
     let response = kit::press(ui, rect, ui.scope_id().with(("layers do", words)), words, true);
@@ -215,12 +211,12 @@ fn wide(ui: &mut Ui, icon: Icon, words: &str) -> bool {
     response.clicked()
 }
 
-fn step(command: &str, params: Value) -> Value {
+pub(super) fn step(command: &str, params: Value) -> Value {
     json!({ "command": command, "params": params })
 }
 
 /// Several commands as one undo step.
-fn batch(cx: &mut PlaceCx<'_>, label: &str, mut steps: Vec<Value>) {
+pub(super) fn batch(cx: &mut PlaceCx<'_>, label: &str, mut steps: Vec<Value>) {
     match steps.len() {
         0 => {}
         1 => {
