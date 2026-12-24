@@ -18,16 +18,17 @@ fn spaced(ui: &mut Ui) {
 /// The body of a panel, over the room `ui` has: it scrolls, and what stands in it goes over its whole width. Sections and
 /// [`what`] keep the margins themselves; put anything else into [`Section::bare`].
 pub fn body<R>(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let id = ui.scope_id().with(("panel.body", id));
+    super::super::bare_scroll(ui);
+    let scroll = ScrollArea::vertical().id_salt(("panel.body", &id)).auto_shrink([false, false]);
+    scroll.show(ui, |ui| flow(ui, id, add)).inner
+}
+
+/// [`body`] in a room that scrolls by itself, as the right pane of a place does.
+pub fn flow<R>(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let id = ui.scope_id().with(("panel.flow", id));
     form::of(ui, id, part::WORDS, |ui| {
-        super::super::bare_scroll(ui);
-        let scroll = ScrollArea::vertical().id_salt(id).auto_shrink([false, false]);
-        scroll
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing = Vec2::ZERO;
-                add(ui)
-            })
-            .inner
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        add(ui)
     })
 }
 
@@ -88,7 +89,7 @@ impl<'a> HeadIcon<'a> {
         HeadIcon { button: self.button.flies(), rows, ..self }
     }
 
-    fn show(self, ui: &mut Ui, rect: Rect) -> Option<&'static str> {
+    pub(super) fn show(self, ui: &mut Ui, rect: Rect) -> Option<&'static str> {
         let response = self.button.show(ui, rect);
         if self.rows.is_empty() {
             return response.clicked().then_some(self.id);
@@ -112,7 +113,7 @@ fn at_end(ui: &mut Ui, line: Rect, icons: Vec<HeadIcon<'_>>) -> (f32, Option<&'s
 /// one. Gives the id of the icon or of the row of its menu that was pressed.
 pub fn foot(ui: &mut Ui, left: Vec<HeadIcon<'_>>, right: Vec<HeadIcon<'_>>) -> Option<&'static str> {
     let line = ui.available_rect_before_wrap();
-    let side = part::icon();
+    let side = part::slot();
     let square = |x: f32| Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side));
     let mut pressed = None;
     let mut x = line.left() + part::S;

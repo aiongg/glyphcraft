@@ -265,7 +265,7 @@ pub mod size {
     pub const RADIUS: f32 = 6.0;
     pub const RADIUS_CHIP: f32 = 5.0;
     pub const RADIUS_TRACK: f32 = 7.0;
-    pub const RADIUS_MENU: f32 = 9.0;
+    pub const RADIUS_MENU: f32 = 8.0;
     /// The strip of the axes: the letter's size and the strip's height.
     pub const WEIGHT_LETTER: f32 = 56.0;
     pub const WEIGHTS: f32 = 124.0;
@@ -294,6 +294,8 @@ pub mod part {
         SIZES.get().control - super::Sizes::COMPACT.control
     }
 
+    /// The column of icons whose panels open over the canvas.
+    pub const ICONS: f32 = 36.0;
     /// The width of a panel as it opens, and the least one.
     pub const WIDTH: f32 = 256.0;
     pub const LEAST: f32 = 232.0;
@@ -338,7 +340,8 @@ pub mod part {
     pub fn dialog_foot() -> f32 {
         50.0 + grown()
     }
-    /// A chip, a check, and a button that is only an icon: in a bar, in the slot beside two fields, and in a row.
+    /// A chip, a check, and a button that is only an icon: in a bar or the dock; in a head, at the end of fields and in the bottom row; and in a
+    /// row of a list.
     pub fn chip() -> f32 {
         22.0 + grown()
     }
@@ -370,7 +373,7 @@ pub mod part {
     pub const DIALOG_WORDS: f32 = 180.0;
     pub const AFTER_WORDS: f32 = 10.0;
     /// The room in a field before its text, that of its chevron, of its arrows, and the side of a sign and of a chevron.
-    pub const INSET: f32 = 7.0;
+    pub const INSET: f32 = 8.0;
     pub const CHEVRON_ROOM: f32 = 18.0;
     pub const ARROWS: f32 = 14.0;
     pub const SIGN: f32 = 14.0;
@@ -412,6 +415,9 @@ pub mod part {
     pub const OVER_LIST: f32 = 11.0;
     /// What is off shows this much of its colour.
     pub const OFF: f32 = 0.38;
+    /// The same of a layer that is hidden, and of a row that is dragged away.
+    pub const HIDDEN: f32 = 0.45;
+    pub const DRAGGED: f32 = 0.4;
 }
 
 /// The sizes that follow the interface size of the settings. In Compact they are this window's own; in Comfortable each

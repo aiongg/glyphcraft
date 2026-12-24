@@ -1,0 +1,163 @@
+//! The panel Properties in Edit: what is selected here. The forms are those of every place ([`crate::places::properties`]).
+
+use std::collections::BTreeSet;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use egui::Ui;
+use glyphcraft_model::{Layer, LayerSide, NodeKind, Path, Shape};
+use glyphcraft_tools::{Selection, attachment};
+
+use super::super::Edit;
+use super::super::frame::bodies;
+use super::super::frame::panels::{Body, PanelDef, Stands};
+use crate::places::PlaceCx;
+use crate::places::properties::{Of, Properties, Thing};
+use crate::shell::dock::PanelId;
+use crate::shell::{every_weight, masters};
+
+pub const DEF: PanelDef =
+    PanelDef::new("edit.properties", |w| &w.edit_properties, |w| &w.edit_properties_for, "settings", Stands::Right, Body::Own(show)).replaces(&[
+        PanelId::GlyphMetrics,
+        PanelId::InfoBox,
+        PanelId::Stroke,
+        PanelId::Attributes,
+        PanelId::SmartComponent,
+        PanelId::AnchorContext,
+        PanelId::Selections,
+    ]);
+
+/// What the panel keeps from pass to pass.
+#[derive(Default)]
+pub struct State {
+    forms: Properties,
+}
+
+fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    let thing = selected(edit, cx);
+    let Edit { panels, canvas, .. } = edit;
+    if !panels.properties.forms.show(ui, &mut Of { thing: &thing, canvas: Some(canvas) }, cx) {
+        bodies::properties(edit, ui, cx);
+    }
+}
+
+/// What is selected: what the tool that is on works on, else a row of Layers, else what is selected in the drawing, else the
+/// glyph.
+fn selected(edit: &Edit, cx: &mut PlaceCx<'_>) -> Thing {
+    if let Some(thing) = edit.tool_on().and_then(|tool| tool.thing(&edit.canvas)) {
+        return thing;
+    }
+    let Some((_, letter)) = edit.canvas.held() else { return Thing::Master };
+    if let Some(lacks) = letter.missing {
+        return Thing::Missing(lacks.to_string().into());
+    }
+    if let Some(row) = &edit.canvas.layers.selected {
+        return row.clone();
+    }
+    let name = Arc::clone(&letter.name);
+    let doc = Rc::clone(&cx.view.doc);
+    let Some(glyph) = doc.font.glyph(&name) else { return Thing::Missing(name) };
+    let app = cx.old_window();
+    let every = every_weight::on(app);
+    let side = if app.view.edit_background { LayerSide::Background } else { LayerSide::Foreground };
+    let smart = !app.models.palette.smart.components.is_empty();
+    let layer = masters::shown_layer(&doc.font, &app.view.layers, glyph);
+    layer.and_then(|layer| in_drawing(layer, side, &app.tools.selection, every, smart)).unwrap_or_else(|| Thing::of_glyph(glyph))
+}
+
+/// What `selection` is in `layer`; `None` when nothing is selected there. `every`: changes go to all masters. `smart`: the
+/// selected component has properties.
+fn in_drawing(layer: &Layer, side: LayerSide, selection: &Selection, every: bool, smart: bool) -> Option<Thing> {
+    let parts = layer.parts(side);
+    if let (1, Some((shape, node))) = (selection.len(), selection.points.first()) {
+        let node = parts.path(*shape)?.nodes.get(*node)?;
+        return Some(match (node.kind, every, node.smooth) {
+            (NodeKind::OffCurve, ..) => Thing::Handle,
+            (_, true, _) => Thing::EveryMaster,
+            (.., true) => Thing::Smooth,
+            _ => Thing::Corner,
+        });
+    }
+    let touched: BTreeSet<usize> = selection.points.iter().map(|(shape, _)| *shape).chain(selection.shapes.iter().copied()).collect();
+    if !touched.is_empty() {
+        let shapes: Vec<(usize, &Shape)> = touched.iter().filter_map(|i| Some((*i, parts.shapes.get(*i)?))).collect();
+        let whole = |shape: usize, path: &Path| {
+            let mut nodes = path.nodes.iter().enumerate().filter(|(_, node)| node.kind != NodeKind::OffCurve);
+            selection.shapes.contains(&shape) || nodes.all(|(nth, _)| selection.points.contains(&(shape, nth)))
+        };
+        return Some(match shapes.as_slice() {
+            [] => return None,
+            [(_, Shape::Image(_))] => Thing::Picture,
+            [(_, Shape::Component(_))] if smart => Thing::Smart,
+            [(shape, Shape::Path(path))] if whole(*shape, path) => {
+                if path.closed {
+                    Thing::Path
+                } else {
+                    Thing::OpenPath
+                }
+            }
+            all if all.iter().all(|(_, shape)| matches!(shape, Shape::Component(_))) => Thing::Component,
+            all if all.iter().all(|(nth, shape)| matches!(shape, Shape::Path(path) if whole(*nth, path))) => Thing::Paths,
+            _ => Thing::Nodes,
+        });
+    }
+    if !selection.intersections.is_empty() {
+        return Some(Thing::Nodes);
+    }
+    if !selection.anchors.is_empty() {
+        return Some(Thing::Anchor);
+    }
+    if !selection.guides.is_empty() {
+        return Some(Thing::Guide);
+    }
+    // The font's own corners and caps lie in the list of the hints, and stand on a corner node.
+    let hint = layer.info.hints.get(*selection.hints.first()?)?;
+    Some(if attachment::kind(hint).is_some() { Thing::Corner } else { Thing::Hint })
+}
+
+#[cfg(test)]
+mod tests {
+    use glyphcraft_model::{Component, Node};
+    use glyphcraft_tools::Item;
+
+    use super::*;
+
+    fn node(x: f64, kind: NodeKind, smooth: bool) -> Node {
+        Node { smooth, ..Node::new(x, 0.0, kind) }
+    }
+
+    /// A closed path of two nodes, an open one whose first node is smooth and has a handle after it, and a component.
+    fn layer() -> Layer {
+        let closed = vec![node(0.0, NodeKind::Line, false), node(1.0, NodeKind::Line, false)];
+        let open = vec![node(0.0, NodeKind::Line, true), node(1.0, NodeKind::OffCurve, false), node(2.0, NodeKind::Line, false)];
+        let mut layer = Layer::new("m", 600.0);
+        layer.shapes =
+            vec![Shape::Path(Path::new(true, closed)), Shape::Path(Path::new(false, open)), Shape::Component(Component::new("a", 0.0, 0.0))];
+        layer
+    }
+
+    #[test]
+    fn each_kind_of_selection_has_its_form() {
+        use Item::{Anchor, Point, Shape};
+        let layer = layer();
+        for (items, thing) in [
+            (vec![], None),
+            (vec![Point(0, 0)], Some(Thing::Corner)),
+            (vec![Point(1, 0)], Some(Thing::Smooth)),
+            (vec![Point(1, 1)], Some(Thing::Handle)),
+            (vec![Point(1, 0), Point(1, 1)], Some(Thing::Nodes)),
+            (vec![Point(0, 0), Point(0, 1)], Some(Thing::Path)),
+            (vec![Point(1, 0), Point(1, 2)], Some(Thing::OpenPath)),
+            (vec![Shape(0), Shape(1)], Some(Thing::Paths)),
+            (vec![Shape(2)], Some(Thing::Component)),
+            (vec![Shape(0), Shape(2)], Some(Thing::Nodes)),
+            (vec![Anchor("top".into())], Some(Thing::Anchor)),
+            (vec![Point(9, 9)], None),
+        ] {
+            let selection = Selection::from_items(items.clone());
+            assert_eq!(in_drawing(&layer, LayerSide::Foreground, &selection, false, false), thing, "{items:?}");
+        }
+        let one = Selection::from_items([Point(0, 0)]);
+        assert_eq!(in_drawing(&layer, LayerSide::Foreground, &one, true, false), Some(Thing::EveryMaster));
+    }
+}

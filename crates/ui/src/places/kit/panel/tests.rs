@@ -1,0 +1,115 @@
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use craft::ui::testing::Fixture;
+use egui::{Key, Modifiers, Rect, pos2, vec2};
+
+use super::*;
+
+/// A window that shows `show`, and what it gave in each pass.
+fn shown<T: 'static>(mut show: impl FnMut(&mut Ui) -> Option<T> + 'static) -> (Fixture, Rc<RefCell<Vec<T>>>) {
+    let given = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&given);
+    let mut fixture = Fixture::new(move |ui| {
+        ui.set_width(232.0);
+        let out = show(ui);
+        seen.borrow_mut().extend(out);
+    });
+    fixture.settle();
+    (fixture, given)
+}
+
+fn has_text(fixture: &Fixture, text: &str) -> bool {
+    fixture.texts().iter().any(|painted| painted.text == text)
+}
+
+#[test]
+fn a_dragged_number_is_one_step_that_begins_and_ends_and_a_typed_one_is_entered_at_once() {
+    let (mut fixture, given) = shown(|ui| {
+        let rect = one(ui);
+        Number::new("Width", Some(100.0)).letter("W").show(ui, rect)
+    });
+    let field = fixture.by_label("Width").unwrap();
+    fixture.drag(&field, vec2(20.0, 0.0)).settle();
+    let turns: Vec<Turn<f64>> = given.borrow_mut().drain(..).collect();
+    assert_eq!(turns.first(), Some(&Turn::Begin));
+    assert_eq!(turns.last(), Some(&Turn::Done(120.0)));
+    assert_eq!(turns.iter().filter(|turn| matches!(turn, Turn::Begin | Turn::Done(_))).count(), 2);
+
+    fixture.click(&field).settle();
+    fixture.type_text("250").key(Key::Enter, Modifiers::NONE).settle();
+    assert_eq!(*given.borrow(), [Turn::Put(250.0)]);
+}
+
+#[test]
+fn things_that_differ_show_a_dash() {
+    let (fixture, _) = shown(|ui| {
+        let rect = one(ui);
+        Number::new("Width", None).show(ui, rect)
+    });
+    assert!(has_text(&fixture, MIXED));
+    let (fixture, _) = shown(|ui| {
+        let rect = one(ui);
+        List::new("Kind", None, &[Choice::new(1, "Base"), Choice::new(2, "Mark")]).show(ui, rect)
+    });
+    assert!(has_text(&fixture, MIXED));
+}
+
+#[test]
+fn a_list_gives_another_value_and_a_segment_that_is_on_gives_nothing() {
+    let (mut fixture, given) = shown(|ui| {
+        let rect = one(ui);
+        List::new("Kind", Some(&1), &[Choice::new(1, "Base"), Choice::new(2, "Mark")]).show(ui, rect)
+    });
+    let list = fixture.by_label("Kind").unwrap();
+    fixture.click(&list).settle();
+    let mark = fixture.by_label("Mark").unwrap();
+    fixture.click(&mark).settle();
+    assert_eq!(*given.borrow(), [2]);
+
+    let (mut fixture, given) = shown(|ui| {
+        let rect = one(ui);
+        segments(ui, rect, Some(1), &[Segment::words(1, "This glyph"), Segment::words(2, "All glyphs")])
+    });
+    for words in ["This glyph", "All glyphs"] {
+        let segment = fixture.by_label(words).unwrap();
+        fixture.click(&segment).settle();
+    }
+    assert_eq!(*given.borrow(), [2]);
+}
+
+#[test]
+fn a_pick_in_a_list_with_search_closes_it() {
+    let (mut fixture, given) = shown(|ui| {
+        let rect = one(ui);
+        let opener = Button::new("Group").show(ui, rect);
+        let rows = |ui: &mut Ui, find: &str| {
+            let mut picked = None;
+            for name in ["round", "stem"].into_iter().filter(|name| name.contains(find)) {
+                if Row::new(name, name).plain().show(ui).1.is_some() {
+                    picked = Some(name);
+                }
+            }
+            picked
+        };
+        find_list(ui, &opener, "Groups", "Find Group", rows, Some("New Group"))
+    });
+    assert!(fixture.by_label("stem").is_none());
+    let opener = fixture.by_label("Group").unwrap();
+    fixture.click(&opener).settle();
+    fixture.type_text("st").settle();
+    assert!(fixture.by_label("round").is_none());
+    let stem = fixture.by_label("stem").unwrap();
+    fixture.click(&stem).settle();
+    assert_eq!(*given.borrow(), [FindPick::Row("stem")]);
+    assert!(fixture.by_label("stem").is_none());
+}
+
+#[test]
+fn a_layer_goes_into_a_group_only_at_its_middle() {
+    let row = Rect::from_min_size(pos2(0.0, 100.0), vec2(200.0, 30.0));
+    assert_eq!([102.0, 115.0, 128.0].map(|y| Edge::at(row, y, true)), [Edge::Above, Edge::Into, Edge::Below]);
+    assert_eq!([102.0, 114.0, 116.0].map(|y| Edge::at(row, y, false)), [Edge::Above, Edge::Above, Edge::Below]);
+}

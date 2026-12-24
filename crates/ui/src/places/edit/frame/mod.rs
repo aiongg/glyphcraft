@@ -4,7 +4,7 @@
 //! |---|---|
 //! | [`panels`] | the list of the panels, where each stands at first, and where the old ones go |
 //! | [`rail`] | the panel with the tools |
-//! | [`bodies`] | what the other panels show that are Edit's own |
+//! | [`bodies`] | what the panels show whose file ([`super::panels`]) has no body of its own yet |
 //!
 //! There is one dock in the window: around the Edit of the first slot. An Edit beside another place has its two panes.
 //!
@@ -22,7 +22,9 @@ use craft::behavior::CancelReason;
 use craft::behavior::dock::{Action, PanelState, Permissions, Workspace};
 use craft::menu::{ItemKind, Row};
 use craft::ui::contract::{Bind, BodyCx, Pad, PlainData, Revision, SizeLimits, Tracked};
-use craft::ui::docking::{DockConfig, DockHeights, DockPanels, GroupAt, GroupDrag, HidePanels, PanelDrag, PanelKey, PanelSpec, PanelSpecs};
+use craft::ui::docking::{
+    DockConfig, DockHeights, DockPanels, GroupAt, GroupDrag, HeaderPlace, HidePanels, PanelDrag, PanelKey, PanelSpec, PanelSpecs,
+};
 use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::commands::CommandRef;
@@ -30,7 +32,7 @@ use craft::ui::runtime::drag;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::runtime::windows::WindowHost;
 use craft_ext::ui::runtime::pointer::end_lost_press;
-use egui::{Align, Event, Layout, Rect, Ui, pos2, vec2};
+use egui::{Align, Event, Layout, Rect, Ui, vec2};
 use serde_json::{Value, json};
 
 use self::panels::{Body, PANELS, PanelDef, Stands};
@@ -39,7 +41,9 @@ use crate::app::timing::time;
 use crate::app::{GlyphCraftApp, ViewState, names};
 use crate::dialogs::windows::modal_open;
 use crate::places::frame::{Places, search, slot};
-use crate::places::tokens::{Look, size};
+use crate::places::kit::Icon;
+use crate::places::kit::panel::{IconButton, MenuRow, menu};
+use crate::places::tokens::{Look, part, size};
 use crate::places::{Parts, PlaceCx, kit};
 use crate::shell::dock::{self, PanelId, PanelWords};
 use crate::shell::kept_layout;
@@ -54,6 +58,8 @@ craft::ui::words! {
         go_to: "glyphcraftEditPanel.goTo" = "Open {place}";
         save_workspace: "glyphcraftEditPanel.saveWorkspace" = "Save Workspace…";
         reset_workspace: "glyphcraftEditPanel.resetWorkspace" = "Reset Workspace";
+        panel_menu: "glyphcraftEditPanel.panelMenu" = "Panel Menu";
+        close_panel: "glyphcraftEditPanel.closePanel" = "Close Panel";
     }
 }
 
@@ -65,17 +71,24 @@ const HEIGHT: f32 = 280.0;
 const LEAST_HEIGHT: f32 = 96.0;
 /// How large a panel is that is pulled out of the dock.
 const FLOATS: egui::Vec2 = vec2(280.0, 420.0);
+/// The most the three dots take of the row of the tabs.
+const HEAD_SHARE: f32 = 0.2;
+/// The row at the end of every menu of a panel.
+const CLOSE: &str = "edit.panel.close";
 /// What [`dock::show_window`] leaves free of the room a panel opens in.
 const MARGIN: egui::Vec2 = vec2(40.0, 40.0);
 
 /// How large a panel is over the canvas at first.
 fn floats(def: &PanelDef) -> egui::Vec2 {
     match def.stands {
-        Stands::Over(wide, high) => vec2(wide, high),
-        Stands::More(_) => vec2(820.0, 520.0),
-        Stands::Narrow | Stands::Rail | Stands::Left | Stands::Right | Stands::Under => FLOATS,
+        Stands::Window(_) | Stands::More(_) => vec2(820.0, 520.0),
+        Stands::Narrow | Stands::Rail | Stands::Left | Stands::Right | Stands::Dock | Stands::Under => FLOATS,
     }
 }
+
+/// What is written with a kept arrangement. One without it is from before the column of icons, and gives way to
+/// [`panels::default_workspace`].
+const VERSION: u64 = 2;
 
 /// The state of Edit's dock that is no arrangement of panels, and the arrangement while it is not in use.
 pub struct Dock {
@@ -144,13 +157,14 @@ impl Dock {
             return None;
         }
         let left: Vec<&str> = self.left.iter().map(|panel| panel.id()).collect();
-        Some(json!({ "workspace": serde_json::to_value(workspace).ok()?, "weights": self.weights, "left": left }))
+        Some(json!({ "version": VERSION, "workspace": serde_json::to_value(workspace).ok()?, "weights": self.weights, "left": left }))
     }
 
-    /// Takes what [`Dock::stored`] gave, by whatever version: a panel this one lacks is left out, one the kept arrangement
-    /// does not know takes its first place, and what cannot be read gives the arrangement one begins with.
+    /// Takes what [`Dock::stored`] gave: a panel this version lacks is left out, one the kept arrangement does not know
+    /// takes its first place, and what cannot be read gives the arrangement one begins with.
     pub fn take(&mut self, stored: Option<&Value>) {
         let default = panels::default_workspace();
+        let stored = stored.filter(|value| value.get("version").and_then(Value::as_u64) == Some(VERSION));
         let kept = stored.and_then(|value| value.get("workspace"));
         let next = kept.and_then(|kept| kept_layout::fit(kept, &default).inspect_err(|error| log::warn!("the kept panels of Edit: {error}")).ok());
         self.next = Some(next.unwrap_or(default));
@@ -168,9 +182,17 @@ impl Dock {
         self.workspace().layout().panels().len() > 1
     }
 
-    /// Whether `panel` is open, for the menu's check marks.
-    fn is_open(&self, panel: PanelId) -> bool {
-        self.on && if panel == panels::WEIGHTS { self.weights } else { self.workspace().layout().contains(&panel) }
+    /// Whether `panel` is open, for the menu's check marks. One of a column of icons is while it shows beside them.
+    pub(in crate::places) fn is_open(&self, panel: PanelId) -> bool {
+        let layout = self.workspace().layout();
+        self.on
+            && if panel == panels::WEIGHTS {
+                self.weights
+            } else if layout.opens_in_flyout(&panel) {
+                self.flyout == Some(panel)
+            } else {
+                layout.contains(&panel)
+            }
     }
 
     /// The tool that is on changed: its panel comes in front of the one it shares tabs with, and goes back with it.
@@ -233,18 +255,13 @@ fn open(workspace: &mut Workspace<PanelId>, panel: PanelId, area: Rect) {
         _ if known => None,
         Stands::Left => beside(&[panels::LETTERS, panels::PAIRS]),
         Stands::Right => beside(&[panels::LAYERS, panels::PROPERTIES]),
+        Stands::Dock => panels::docked().chain([panels::LAYERS, panels::PROPERTIES]).find(|p| layout.contains(p)),
         Stands::Rail | Stands::Under => None,
-        Stands::Over(..) | Stands::More(_) | Stands::Narrow => {
+        Stands::Window(_) | Stands::More(_) | Stands::Narrow => {
             // It takes the room it is given, less a margin.
             let room = area.is_positive() && area.is_finite();
             let size = panels::def(panel.id()).map_or(FLOATS, floats) + MARGIN;
-            let size = size.min(area.size());
-            // The text one works on is in the middle: a panel that goes with it stands under it.
-            let middle = match stands {
-                Stands::Over(..) => pos2(area.center().x, area.bottom() - size.y / 2.0),
-                _ => area.center(),
-            };
-            let area = if room { Rect::from_center_size(middle, size) } else { area };
+            let area = if room { Rect::from_center_size(area.center(), size.min(area.size())) } else { area };
             dock::show_window(workspace, panel, true, area);
             return;
         }
@@ -318,6 +335,7 @@ pub fn menu_rows(places: &Places) -> Vec<Row> {
     let words = PanelWords::english();
     let row = |def: &PanelDef| {
         let (path, command): (&[&str], _) = match def.stands {
+            Stands::Window(command) => (&["Window"], command),
             Stands::More(command) => (&["Window", "More"], command),
             Stands::Narrow => (&["Window", "More"], None),
             _ => (&["Window"], None),
@@ -402,6 +420,7 @@ fn redirect(dock: &mut Dock, workspace: &mut Workspace<PanelId>) -> bool {
         // It has no place of its own to come back to.
         workspace.forget_hidden(|hidden| hidden == panel);
         open(workspace, def.panel(), place.map_or(Rect::NOTHING, |rect| rect.expand(20.0)));
+        dock.flyout = Some(def.panel()).filter(|panel| workspace.layout().opens_in_flyout(panel)).or(dock.flyout);
         dock.raise = Some(def.panel());
     }
     !old.is_empty()
@@ -478,6 +497,16 @@ impl DockPanels<PanelId> for Panels<'_> {
         ui.allocate_rect(room, egui::Sense::hover());
     }
 
+    /// The three dots with the menu of the panel in front.
+    fn group_header(&mut self, group: &[PanelId], active: usize, ui: &mut Ui, _: &mut BodyCx<'_>) {
+        let Some(panel) = group.get(active).copied() else { return };
+        self.places.with(self.app, false, |made, cx| made.panel_head(panel.id(), ui, cx));
+    }
+
+    fn header_place(&self, _: &[PanelId], _: usize) -> HeaderPlace {
+        HeaderPlace::end_capped(HEAD_SHARE)
+    }
+
     fn group_view(&mut self, group: &[PanelId], _: usize, ui: &mut Ui, at: GroupAt, _: &mut BodyCx<'_>) -> Option<f32> {
         // As in `body`: both views fill the room they are given.
         if let GroupAt::Show(rect) = at
@@ -510,7 +539,7 @@ impl DockPanels<PanelId> for Panels<'_> {
 /// How the dock behaves: as DesignCraft's. A floating panel has a window of the system where there are any; in the
 /// browser, in full screen on some systems and on Wayland it stays inside the main window.
 fn config() -> DockConfig {
-    DockConfig::default().group_order_items(true).panel_menu_always(true).native_windows(cfg!(not(target_arch = "wasm32")))
+    DockConfig::default().group_order_items(true).panel_menu_always(false).native_windows(cfg!(not(target_arch = "wasm32")))
 }
 
 /// Whether `action` only moves or sizes something, so that no panel opens, closes or comes to the front.
@@ -611,6 +640,29 @@ impl Edit {
             Body::Own(show) => show(self, ui, cx),
             Body::Opens(place) => bodies::opens(ui, place, cx),
             Body::Old(_) => {}
+        }
+    }
+
+    /// The three dots at the tab of the panel `id`: its own rows, then Close Panel.
+    pub(super) fn show_panel_head(&mut self, id: &'static str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<EditPanelWords>();
+        let def = panels::def(id);
+        let mut rows = def.map(|def| (def.menu)(self, ui)).unwrap_or_default();
+        if !rows.is_empty() {
+            rows.push(MenuRow::Line);
+        }
+        rows.push(MenuRow::new(CLOSE, words.close_panel.as_str()));
+        let name = words.panel_menu.as_str();
+        let picked = ui
+            .push_id(("edit.panel.head", id), |ui| {
+                let dots = IconButton::new(Icon::Dots, name).next(ui, part::slot());
+                menu(ui, &dots, name, &rows)
+            })
+            .inner;
+        match (picked, def) {
+            (Some(CLOSE), _) => cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": id }))),
+            (Some(row), Some(def)) => (def.picked)(self, row, cx),
+            _ => {}
         }
     }
 }

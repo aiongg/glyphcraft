@@ -125,6 +125,13 @@ pub(super) struct Opened {
     pub(super) held: Option<usize>,
 }
 
+impl Opened {
+    /// The glyph of the held mark.
+    pub(super) fn mark(&self) -> Option<Arc<str>> {
+        self.still.pieces.get(self.held?).map(|piece| Arc::clone(&piece.name))
+    }
+}
+
 /// A move: the glyph it is about, its name, and the step in the Edit menu.
 #[derive(Default)]
 struct Told {

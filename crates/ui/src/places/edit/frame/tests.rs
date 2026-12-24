@@ -12,6 +12,11 @@ fn state(t: &TestApp, panel: PanelId) -> PanelState {
     t.app.view.workspace.layout().panel_state(&panel)
 }
 
+/// Whether `panel` shows, in its place or beside the column of icons.
+fn is_open(t: &TestApp, panel: &'static str) -> bool {
+    t.app.places.as_ref().unwrap().dock.is_open(PanelId::Own(panel))
+}
+
 fn toggle(t: &mut TestApp, panel: &str) {
     t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": panel}}));
     t.frames(3);
@@ -136,9 +141,9 @@ fn a_panel_opened_in_another_place_opens_edit_with_it() {
     let mut t = started();
     toggle(&mut t, "edit.history");
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
-    assert_eq!(state(&t, PanelId::Own("edit.history")), PanelState::Front);
+    assert!(is_open(&t, "edit.history"));
     toggle(&mut t, "edit.history");
-    assert_eq!(state(&t, PanelId::Own("edit.history")), PanelState::Hidden);
+    assert!(!is_open(&t, "edit.history"));
     go(&mut t, json!({"place": "weights"}));
     assert_eq!(state(&t, panels::LETTERS), PanelState::Hidden, "the panels are Edit's");
 }
@@ -153,14 +158,15 @@ fn a_panel_opens_with_the_step_that_leads_to_edit() {
     assert_eq!(state(&t, PanelId::Own("edit.styles")), PanelState::Hidden, "the panels are Edit's");
 }
 
-/// However many panels one opens at the right, they stand with Layers.
+/// A panel of the column of icons and one over the canvas both leave Properties in front.
 #[test]
 fn opened_panels_never_cover_properties() {
     let mut t = edit();
     for panel in ["edit.features", "edit.checks", "edit.styles"] {
         toggle(&mut t, panel);
-        assert_eq!(in_front_of(&t.app.view.workspace, panels::LAYERS), Some(PanelId::Own(panel)));
+        assert!(is_open(&t, panel), "{panel}");
         assert_eq!(state(&t, panels::PROPERTIES), PanelState::Front, "{panel}");
+        assert_eq!(state(&t, panels::LAYERS), PanelState::Front, "{panel}");
     }
 }
 
@@ -193,11 +199,24 @@ fn an_old_panel_opens_as_the_one_that_took_its_place() {
     assert_eq!(state(&t, PanelId::KerningWindow), PanelState::Hidden);
     assert_eq!(state(&t, panels::PAIRS), PanelState::Front);
     toggle(&mut t, "textPreview");
-    assert_eq!(state(&t, PanelId::Own("edit.preview")), PanelState::Front);
+    assert!(is_open(&t, "edit.preview"));
     toggle(&mut t, "edit.textPreview");
     assert!(t.app.view.panel_shows(PanelId::TextPreview), "as it was, under More: its view model follows the font");
     toggle(&mut t, "measurements");
     assert_eq!(state(&t, PanelId::Own("edit.styles")), PanelState::Front);
+}
+
+/// An arrangement kept before the column of icons gives way to the one Edit begins with.
+#[test]
+fn an_arrangement_without_a_version_leads_to_the_default() {
+    let mut dock = Dock::default();
+    dock.weights = false;
+    let mut kept = dock.stored().unwrap();
+    kept.as_object_mut().unwrap().remove("version");
+    let mut taken = Dock::default();
+    taken.take(Some(&kept));
+    assert_eq!(*taken.workspace(), panels::default_workspace());
+    assert!(taken.weights);
 }
 
 /// An arrangement of another version: a panel this one does not know is left out, the others stay.
@@ -251,7 +270,7 @@ fn save_as(t: &mut TestApp, name: &str) -> Value {
 #[test]
 fn a_workspace_is_saved_taken_and_deleted_and_leaves_the_texts() {
     let mut t = edit();
-    toggle(&mut t, "edit.history");
+    toggle(&mut t, "edit.tables");
     toggle(&mut t, "edit.weights");
     let reply = save_as(&mut t, "Drawing");
     assert!(t.app.dialogs.open.is_none(), "{reply}");
@@ -260,7 +279,7 @@ fn a_workspace_is_saved_taken_and_deleted_and_leaves_the_texts() {
 
     t.ok("ui.menu.invoke", json!({"command": "view.resetWindow"}));
     t.frames(3);
-    assert_eq!(state(&t, PanelId::Own("edit.history")), PanelState::Hidden);
+    assert_eq!(state(&t, PanelId::Own("edit.tables")), PanelState::Hidden);
     key(&mut t, "t", json!({}));
     t.ok("ui.text", json!({"text": "hoho"}));
     key(&mut t, "Escape", json!({}));
@@ -273,7 +292,7 @@ fn a_workspace_is_saved_taken_and_deleted_and_leaves_the_texts() {
     arrange(&mut t, json!({"name": "Drawing"}));
     assert_eq!(work(&t), kept);
     assert!(!t.app.places.as_ref().unwrap().setups.named[0].window.to_string().contains("\"texts\""));
-    assert_eq!(state(&t, PanelId::Own("edit.history")), PanelState::Front);
+    assert_eq!(state(&t, PanelId::Own("edit.tables")), PanelState::Front);
     assert!(!t.app.places.as_ref().unwrap().dock.weights);
     assert_eq!(texts(&mut t), written);
     chord(&mut t, "z");
@@ -317,22 +336,12 @@ fn a_small_window_has_room_for_the_canvas() {
     }
 }
 
-/// The preview goes with the text one works on, which is in the middle of the canvas: it opens under it.
-#[test]
-fn the_preview_opens_under_the_middle_of_the_canvas() {
-    let (preview, area) = (PanelId::Own("edit.preview"), Rect::from_min_size(pos2(290.0, 130.0), vec2(890.0, 620.0)));
-    let mut workspace = panels::default_workspace();
-    open(&mut workspace, preview, area);
-    let rect = workspace.layout().floating.iter().find(|window| window.contains(&preview)).unwrap().rect;
-    assert!(area.contains_rect(rect) && rect.top() > area.center().y, "{rect:?} in {area:?}");
-}
-
 /// A floating panel is a window of the system; Close pressed in it closes the panel and not the font.
 #[test]
 fn close_in_a_floating_panel_closes_the_panel() {
     let mut t = NativeApp::places();
     t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit"}}));
-    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.preview"}}));
+    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.tables"}}));
     t.frames(4);
     let windows = t.windows();
     assert_eq!(windows.len(), 1);
@@ -340,7 +349,7 @@ fn close_in_a_floating_panel_closes_the_panel() {
     let command = egui::Modifiers { alt: false, ctrl: !mac, shift: false, mac_cmd: mac, command: true };
     t.press(windows[0], egui::Key::W, command);
     assert!(t.windows().is_empty());
-    assert_eq!(t.app.view.workspace.layout().panel_state(&PanelId::Own("edit.preview")), PanelState::Hidden);
+    assert_eq!(t.app.view.workspace.layout().panel_state(&PanelId::Own("edit.tables")), PanelState::Hidden);
     assert_eq!(t.app.session.documents().len(), 1);
 }
 
@@ -349,7 +358,7 @@ fn close_in_a_floating_panel_closes_the_panel() {
 fn the_search_opens_in_front_of_a_floating_panel() {
     let mut t = NativeApp::places();
     t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit"}}));
-    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.preview"}}));
+    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.tables"}}));
     t.frames(4);
     let windows = t.windows();
     assert_eq!(windows.len(), 1);

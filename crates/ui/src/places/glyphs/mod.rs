@@ -47,6 +47,7 @@ use self::data::{Known, Plan, Set, Showing, Sort, Wish};
 use self::grid::{Caption, Grid, Hit, How, SIZES, Style, Way};
 use self::table::{Col, Extra, Table};
 use super::kit::{self, Hint};
+use super::properties::{Of, Properties, Thing};
 use super::shared::language_list::Finder;
 use super::shared::letters::LetterWords;
 use super::shared::mine::{self, Shelf};
@@ -253,6 +254,7 @@ const ADDS_TEXT: f32 = 18.0;
 
 /// The state of one instance of Glyphs.
 pub struct Glyphs {
+    properties: Properties,
     pub show: Showing,
     pub size: f32,
     pub caption: Caption,
@@ -314,6 +316,7 @@ pub struct Glyphs {
 impl Default for Glyphs {
     fn default() -> Self {
         Glyphs {
+            properties: Properties::default(),
             show: Showing::default(),
             size: 80.0,
             caption: Caption::Name,
@@ -433,6 +436,21 @@ impl Glyphs {
         let font = Arc::clone(&cx.view.doc.font);
         let names: Vec<Arc<str>> = self.picked.iter().filter(|n| font.glyph(n).is_none()).take(data::MAX_WISHES).cloned().collect();
         names.iter().filter_map(|n| self.wish(n, cx)).collect()
+    }
+
+    /// What is chosen, for Properties.
+    fn thing(&mut self, cx: &mut PlaceCx<'_>) -> Thing {
+        let (mut names, absent) = (self.real(cx), self.absent(cx));
+        match (names.as_slice(), absent.as_slice()) {
+            ([], []) => Thing::Master,
+            ([name], []) => cx.view.doc.font.glyph(name).map_or(Thing::Master, Thing::of_glyph),
+            ([], [wish]) if wish.parts.is_empty() => Thing::Missing(Arc::clone(&wish.name)),
+            ([], [wish]) => Thing::MissingComposite(Arc::clone(&wish.name)),
+            _ => {
+                names.extend(absent.iter().map(|wish| Arc::clone(&wish.name)));
+                Thing::Glyphs(names)
+            }
+        }
     }
 
     /// What is known of a letter the font lacks: from the grid, else from the glyph data.
@@ -1188,7 +1206,10 @@ impl Place for Glyphs {
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        self.about(ui, cx);
+        let thing = self.thing(cx);
+        if !self.properties.show_in_pane(ui, &mut Of::new(&thing), cx) {
+            self.about(ui, cx);
+        }
     }
 
     fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {

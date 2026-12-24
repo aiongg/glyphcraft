@@ -6,6 +6,7 @@
 //! | [`theme`] | those values as a theme of the family |
 //! | [`looks`] | the colours any theme gives the places |
 //! | [`kit`] | the controls places are made of |
+//! | [`properties`] | the values of what is selected, with a form for each kind of thing, for every place |
 //! | [`shared`] | the font as places read it, lines of letters, their drawing, the list of letters |
 //! | [`frame`] | the window around the places: top bar, panes, row of weights, keys, search, setups |
 //! | [`info`] | Font Info |
@@ -29,6 +30,7 @@ pub mod looks;
 pub mod marks;
 pub mod moved;
 pub mod proof;
+pub mod properties;
 pub mod release;
 pub mod shared;
 pub mod start;
@@ -136,6 +138,11 @@ pub trait Place {
 
     /// Shows the panel `id` of the window's dock, for the place that has one ([`edit::frame`]).
     fn panel(&mut self, id: &str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let _ = (id, ui, cx);
+    }
+
+    /// Shows the three dots with the menu of the panel `id` in the row of its tab, for the place that has the dock.
+    fn panel_head(&mut self, id: &'static str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let _ = (id, ui, cx);
     }
 

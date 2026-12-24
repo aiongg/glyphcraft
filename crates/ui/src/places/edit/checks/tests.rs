@@ -4,7 +4,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use craft::behavior::dock::PanelState;
 use egui::{Rect, pos2};
 use glyphcraft_model::{Path, Shape};
 use serde_json::json;
@@ -221,8 +220,7 @@ fn the_sign_at_the_held_letter_counts_its_faults_and_opens_the_list() {
     let mut t = faulty(&["n"], "n");
     assert!(wait(&mut t, |t| found(t, "Faults: ").is_some()));
     press(&mut t, "Faults: ");
-    let state = t.app.view.workspace.layout().panel_state(&PanelId::Own("edit.checks"));
-    assert_eq!(state, PanelState::Front);
+    assert!(t.app.places.as_ref().unwrap().dock.is_open(PanelId::Own("edit.checks")));
     assert!(wait(&mut t, |t| found(t, FAULT).is_some()));
     // The list is about the held letter: h, which has no such fault, has none in it.
     go(&mut t, json!({"place": "edit", "glyph": "h"}));

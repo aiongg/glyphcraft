@@ -12,6 +12,7 @@ pub mod chip;
 pub mod controls;
 pub mod field;
 pub mod icon;
+pub mod panel;
 pub mod sign;
 pub mod text;
 

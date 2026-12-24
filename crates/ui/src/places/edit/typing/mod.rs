@@ -16,6 +16,7 @@ use super::texts::{MAX_LINE, Spot, Text, TextId, spell};
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords};
 use crate::places::kit::{Hint, Icon};
+use crate::places::properties::Thing;
 use crate::places::shared::doc::Doc;
 use crate::places::tokens::Look;
 use crate::places::{PlaceCx, Press};
@@ -212,6 +213,10 @@ impl Tool for Typing {
         }
         // Choosing the tool moves nothing.
         self.seen = caret_now(canvas);
+    }
+
+    fn thing(&self, canvas: &Canvas) -> Option<Thing> {
+        here(canvas).map(Thing::Line)
     }
 
     /// The view goes with the caret where keys and typing take it.
