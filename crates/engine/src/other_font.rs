@@ -16,9 +16,11 @@ use std::sync::{Arc, Weak};
 use glyphcraft_compile::drawing::shown_outline;
 use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_hinting::Renumbered;
+use glyphcraft_interp::places::Places;
 use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, Layer, LayerSide, Master, Shape, SourceFormat, axes};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, members};
 
+use crate::cmd::merged_layers::leave_out_crowded;
 use crate::io::Stamp;
 use crate::stated_placement::Copies;
 use crate::{EngineError, Result, Session, image_carry};
@@ -450,12 +452,13 @@ impl Matched<'_> {
 
     /// Takes the letters of `plan` over into `font`, the font [`Matched::now`] on its way to change: at the drawing `only`
     /// of it, or at all of them. `kin` says that both are the same font at different times, so that everything else a
-    /// letter holds comes back with it. Returns the layers whose hints came with them.
-    pub(crate) fn take(&self, font: &mut Font, plan: &Plan, only: Option<&str>, kin: bool) -> Renumbered {
+    /// letter holds comes back with it. Returns the layers whose hints came with them, and the letters with a layer that
+    /// comes back where another source of the letter stands by now: that layer is left out of interpolation.
+    pub(crate) fn take(&self, font: &mut Font, plan: &Plan, only: Option<&str>, kin: bool) -> (Renumbered, Vec<String>) {
         let keyed = image_carry::keyed(self.then);
         let from = keyed.as_ref().unwrap_or(self.then);
         let copies = Copies::new(self.then, self.now);
-        let mut taking = Taking { matched: self, from, kin, copies, done: Renumbered::default() };
+        let mut taking = Taking { matched: self, from, kin, copies, places: Places::of(font), done: Renumbered::default(), left_out: Vec::new() };
         let mut codes: HashSet<u32> = font.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();
         // Parts first: a letter that is added needs what it is made of.
         for name in plan.along.iter().chain(&plan.letters) {
@@ -479,7 +482,7 @@ impl Matched<'_> {
         if keyed.is_some() {
             image_carry::settle(font, &self.then.files);
         }
-        taking.done
+        (taking.done, taking.left_out)
     }
 }
 
@@ -510,7 +513,10 @@ struct Taking<'m, 'f> {
     from: &'m Font,
     kin: bool,
     copies: Copies,
+    /// Where the masters of the document stand.
+    places: Places,
     done: Renumbered,
+    left_out: Vec<String>,
 }
 
 impl Taking<'_, '_> {
@@ -567,13 +573,19 @@ impl Taking<'_, '_> {
         }
     }
 
-    /// Adds the layers of `old` that are no drawing of a master itself.
+    /// Adds the layers of `old` that are no drawing of a master itself. One that comes back where another source of
+    /// `glyph` stands, as a master added since, takes no part in interpolation.
     fn put_others(&mut self, glyph: &mut Glyph, old: &Glyph) {
         for layer in old.layers.iter().filter(|l| !l.is_master_layer()) {
             let Some(master) = self.master_here(&layer.master).map(str::to_string) else { continue };
             let layer = self.layer(old, layer, &layer.id, &master);
             self.note(&glyph.name, &layer.id);
             glyph.layers.push(layer);
+        }
+        // The layers under the other masters were there before.
+        let back = |l: &Layer| self.matched.masters.iter().any(|(here, _)| *here == l.master);
+        if leave_out_crowded(&self.places, &mut glyph.layers, back) {
+            self.left_out.push(glyph.name.clone());
         }
     }
 

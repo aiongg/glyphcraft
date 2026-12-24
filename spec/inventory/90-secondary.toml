@@ -3990,6 +3990,7 @@ guesses = [
   "With layers, a layer added since the save is removed and a deleted one is put back. The secondary reference reverts whole glyphs only, so nothing there settles it.",
   "With points, only their places and whether each is smooth go back, in one layer of one glyph, where the shape has the same points in both; the secondary reference has nothing like it.",
   "A reverted glyph keeps its layers of masters added since the save and leaves out the saved ones of masters deleted since; the secondary reference has no masters, so nothing there settles it.",
+  "An intermediate layer that comes back where a master added since stands is left out of interpolation, with a warning; the secondary reference has no masters, so nothing there settles it.",
 ]
 
 [[command]]

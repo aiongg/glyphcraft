@@ -10,6 +10,7 @@ use glyphcraft_spacing::kerning::Side;
 use serde_json::{Value, json};
 
 use super::common::{locked_entry, report_locked};
+use super::merged_layers::left_out;
 use super::shared::{direction, editable_master};
 use super::*;
 use crate::other_font::{KernPair, Matched, at_units_per_em};
@@ -29,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Take from Another Version",
             [],
             None,
-            "{path?: path, version?: string, glyphs?: [name], parts?: bool (default true), pairs?: [{left: glyph name or \"@group\", right: glyph name or \"@group\", direction?: \"ltr\"|\"rtl\"|\"vertical\" (default \"ltr\")}], master?: master id (default: every master both fonts have)} take glyphs and kerning pairs over from another font into the active document, as one undo step. The other font is the file at path (a source or a compiled font), the version of this document file.listVersions named, or, with neither, the document as it was last saved or opened; it is only read, and brought to the document's units per em. glyphs: names as the other font has them; a glyph goes to the one of the same name here, else to the one with its character, and one the document lacks is added after the glyph it followed. parts: the glyphs they are made of come along where they differ at a master or are missing. Components that do not stand where automatic alignment would put them stay in place; the glyphs built from a taken one follow it. pairs: sides as the document names them, in logical order as in kerning.setPair; a pair gets the value it has there, or is removed where it has none, and a group no glyph has here goes back to the glyphs that had it. master: only at this master of the document; a glyph that is added gets every master. From a version or the saved document, taking a glyph at every master brings back its metrics keys and other layers too, with the glyphs those are made of. A locked glyph stays as it is and is listed. The reply names the glyphs taken, the parts that came along, those of both the document lacked, and how many pairs changed. Refused, and nothing changes: no glyphs and no pairs, a glyph the other font lacks, a pair neither font has, a pair with a value for a glyph the document lacks and that is not taken too, a master without a counterpart → {glyphs: [name], parts: [name], added: [name], pairs: number, skipped?: [{glyph, reason}]}",
+            "{path?: path, version?: string, glyphs?: [name], parts?: bool (default true), pairs?: [{left: glyph name or \"@group\", right: glyph name or \"@group\", direction?: \"ltr\"|\"rtl\"|\"vertical\" (default \"ltr\")}], master?: master id (default: every master both fonts have)} take glyphs and kerning pairs over from another font into the active document, as one undo step. The other font is the file at path (a source or a compiled font), the version of this document file.listVersions named, or, with neither, the document as it was last saved or opened; it is only read, and brought to the document's units per em. glyphs: names as the other font has them; a glyph goes to the one of the same name here, else to the one with its character, and one the document lacks is added after the glyph it followed. parts: the glyphs they are made of come along where they differ at a master or are missing. Components that do not stand where automatic alignment would put them stay in place; the glyphs built from a taken one follow it. pairs: sides as the document names them, in logical order as in kerning.setPair; a pair gets the value it has there, or is removed where it has none, and a group no glyph has here goes back to the glyphs that had it. master: only at this master of the document; a glyph that is added gets every master. From a version or the saved document, taking a glyph at every master brings back its metrics keys and other layers too, with the glyphs those are made of; an intermediate layer that comes back where another source of the glyph stands by now, as a master added since, is left out of interpolation, as glyph.setSourceActive does it, with a warning. A locked glyph stays as it is and is listed. The reply names the glyphs taken, the parts that came along, those of both the document lacked, and how many pairs changed. Refused, and nothing changes: no glyphs and no pairs, a glyph the other font lacks, a pair neither font has, a pair with a value for a glyph the document lacks and that is not taken too, a master without a counterpart → {glyphs: [name], parts: [name], added: [name], pairs: number, skipped?: [{glyph, reason}], warnings?: [string]}",
             has_doc,
             take_from
         )
@@ -126,14 +127,17 @@ fn take_from(s: &mut Session, p: &Value) -> Result<Value> {
         (true, _) => KERNING,
         (false, false) => BOTH,
     };
-    let hints = s.edit(label, |font| {
-        let hints = matched.take(font, &plan, only.as_deref(), kin);
+    let (hints, crowded) = s.edit(label, |font| {
+        let taken = matched.take(font, &plan, only.as_deref(), kin);
         writes.write(font);
-        Ok(hints)
+        Ok(taken)
     })?;
     s.hints_renumbered(hints);
     let here = |names: &[String]| -> Vec<String> { names.iter().map(|n| matched.name_here(n).to_string()).collect() };
     let mut reply = json!({"glyphs": here(&plan.letters), "parts": here(&plan.along), "added": added, "pairs": writes.changed});
+    if let (Some(warning), Some(o)) = (left_out(&crowded), reply.as_object_mut()) {
+        o.insert("warnings".into(), json!([warning]));
+    }
     report_locked(&mut reply, plan.locked.iter().chain(&plan.locked_parts).map(|n| locked_entry(n)).collect());
     Ok(reply)
 }

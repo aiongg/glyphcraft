@@ -1311,6 +1311,7 @@ notes = "Documented, not yet observed. M7 plan § 4: M7.5. A component that stan
 guesses = [
   "Each copy goes right after its original with a new id and the same name; the original's master layers, their backgrounds, the special layers tied to it and its kerning are copied and tied to the copy; duplicating in the reference app settles position and special layers.",
   "A glyph interpolates from one source at a place, so an intermediate layer is copied only where the copy of it stands at a place of its own: one that states a coordinate on every axis stays with the original alone, and one that takes a coordinate from its master comes along when `axes`, a parameter of ours, places the copy elsewhere on that axis. An intermediate layer that is where the copy is placed is left out of interpolation. Duplicating a master with intermediate layers in the reference app would settle it.",
+  "A copy whose given place is the place of another master is refused, since a font interpolates from one master at a place. `axes` is a parameter of ours, so nothing in the reference app settles it.",
   "A new master outside the range a designspace states for an axis widens that range, as font.master.setAxisLocation does. No source describes this.",
 ]
 observe = [

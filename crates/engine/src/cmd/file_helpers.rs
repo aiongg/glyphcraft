@@ -7,12 +7,14 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use glyphcraft_interp::places::Places;
 use glyphcraft_model::guide_follow::BothGuides;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, ModelError, Shape};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::common::locked_entry;
+use super::merged_layers::{leave_out_crowded, left_out};
 use super::paste_scale::{self, PasteScale};
 use super::power_guides::node_list;
 use super::*;
@@ -40,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Revert Glyph",
             ["File"],
             None,
-            "{glyphs?: [names] (default: every glyph that differs from the saved file), layers?: [layer ids], points?: [[shape, node]] (with one glyph and one layer)} puts the glyphs back as they are in the saved file (for a document never saved: as it was created), as one undo step; every other unsaved change stays. Without `layers` the whole glyph is restored, and a glyph deleted since the save comes back at its saved position. With `layers` only those layers of each glyph are restored: a layer added since the save is removed, one deleted is put back, and glyphs that have none of the layers are left alone. Layers of masters added since the save stay, and those of masters deleted since are left out. With `points` only the places of these points go back, and whether each is smooth; refused where the shape has other points in the saved file. A named glyph the saved file lacks is refused. Glyphs added since the save are never touched. A locked glyph whose layers or metrics keys would change is skipped → {reverted: [names], unchanged: [names], skipped: [{glyph, reason}]}",
+            "{glyphs?: [names] (default: every glyph that differs from the saved file), layers?: [layer ids], points?: [[shape, node]] (with one glyph and one layer)} puts the glyphs back as they are in the saved file (for a document never saved: as it was created), as one undo step; every other unsaved change stays. Without `layers` the whole glyph is restored, and a glyph deleted since the save comes back at its saved position. With `layers` only those layers of each glyph are restored: a layer added since the save is removed, one deleted is put back, and glyphs that have none of the layers are left alone. Layers of masters added since the save stay, and those of masters deleted since are left out. An intermediate layer that comes back where another source of the glyph stands by now, as a master added since, is left out of interpolation, as glyph.setSourceActive does it, with a warning. With `points` only the places of these points go back, and whether each is smooth; refused where the shape has other points in the saved file. A named glyph the saved file lacks is refused. Glyphs added since the save are never touched. A locked glyph whose layers or metrics keys would change is skipped → {reverted: [names], unchanged: [names], skipped: [{glyph, reason}], warnings?: [string]}",
             has_doc,
             revert_glyph
         )
@@ -246,6 +248,9 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     }
 
     let mut copies = Copies::new(&saved, font);
+    let places = Places::of(font);
+    // The glyphs with a layer that comes back to a place taken since.
+    let mut crowded: Vec<String> = Vec::new();
     let mut plan = Vec::new();
     let mut reverted = Vec::new();
     let mut unchanged = Vec::new();
@@ -257,6 +262,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         match &layer_ids {
             None => {
                 let mut glyph = restored(font, &saved, old, current.map(|g| &**g));
+                let left = leave_out_crowded(&places, &mut glyph.layers, |l| saved.master(&l.master).is_ok());
                 let same = |glyph: &Glyph| current.is_some_and(|g| **g == *glyph);
                 let mut unchanged_now = same(&glyph);
                 if !unchanged_now {
@@ -275,6 +281,9 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
                 let restore_at = if current.is_some() { None } else { Some(saved.glyphs.position(name).unwrap_or(usize::MAX)) };
                 plan.push(Revert::Whole { glyph, restore_at });
                 reverted.push(name.clone());
+                if left {
+                    crowded.push(name.clone());
+                }
             }
             Some(ids) => {
                 let Some(current) = current else {
@@ -318,6 +327,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
                         (None, None) => {}
                     }
                 }
+                let left = points.is_none() && leave_out_crowded(&places, &mut layers, |l| ids.contains(&l.id.as_str()));
                 if layers == current.layers {
                     unchanged.push(name.clone());
                 } else if current.info.locked {
@@ -325,6 +335,9 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
                 } else {
                     plan.push(Revert::Layers { name: name.clone(), layers });
                     reverted.push(name.clone());
+                    if left {
+                        crowded.push(name.clone());
+                    }
                 }
             }
         }
@@ -351,7 +364,11 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
             Ok(())
         })?;
     }
-    Ok(json!({"reverted": reverted, "unchanged": unchanged, "skipped": skipped}))
+    let mut out = json!({"reverted": reverted, "unchanged": unchanged, "skipped": skipped});
+    if let (Some(warning), Some(o)) = (left_out(&crowded), out.as_object_mut()) {
+        o.insert("warnings".into(), json!([warning]));
+    }
+    Ok(out)
 }
 
 // ── Copy Layer to Layer ─────────────────────────────────────────────────────────────────────────

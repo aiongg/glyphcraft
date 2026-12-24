@@ -3,26 +3,30 @@
 //! The changes come from comparing the same two fonts, so their indices point into A and B as
 //! they are. Parts are applied in an order that keeps the font consistent: axes (moving the
 //! master and instance locations with them), masters, instances, Font Info, glyphs, kerning,
-//! features; the layers and kerning of removed masters go last. The caller checks the result
-//! before writing anything.
+//! features; the layers and kerning of removed masters go last, and then the glyphs that would have
+//! two sources at one place are settled ([`settle_places`]). The caller checks that the result is a
+//! consistent font before writing anything.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
+use glyphcraft_interp::places::Places;
 use glyphcraft_model::{Font, Glyph, GlyphTable, KernWrite, Renamed, Shape};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::compare::{Change, Diff, Dir, List, Place, glyph_at, map_glyph, mapped_context, to_json};
+use crate::cmd::merged_layers::{leave_out_crowded, left_out};
 use crate::{EngineError, Result};
 
 fn stale(c: &Change) -> EngineError {
     EngineError::Interaction(format!("change {} does not apply to BASE as it is now: compare the sources again", c.id))
 }
 
-/// A copy of `a` with the `chosen` changes of `diff` (a comparison of `a` with `b`) applied.
-pub(super) fn apply(a: &Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<Font> {
+/// A copy of `a` with the `chosen` changes of `diff` (a comparison of `a` with `b`) applied, and what
+/// to tell the user about it.
+pub(super) fn apply(a: &Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<(Font, Vec<String>)> {
     let mut font = a.clone();
     let of = |list: List| -> Vec<&Change> {
         chosen
@@ -116,7 +120,40 @@ pub(super) fn apply(a: &Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Resu
     if !removed_masters.is_empty() {
         drop_masters(&mut font, &removed_masters);
     }
-    Ok(font)
+    let warnings = settle_places(a, &mut font);
+    Ok((font, warnings))
+}
+
+/// Leaves the intermediate layers that the merge put where another source of their glyph stands out of
+/// interpolation, whether the layer came or a master did. A glyph that was so in `a` already stays as
+/// it is. → the warnings, one for masters that came to one place included.
+fn settle_places(a: &Font, font: &mut Font) -> Vec<String> {
+    let (before, places) = (Places::of(a), Places::of(font));
+    let mut settled: Vec<String> = Vec::new();
+    for gi in 0..font.glyphs.len() {
+        let was_so = |g: &Arc<Glyph>| a.glyph(&g.name).is_some_and(|old| Arc::ptr_eq(old, g)) && !before.crowded(&g.layers, |_| true).is_empty();
+        if !font.glyphs.as_arcs().get(gi).is_some_and(|g| !places.crowded(&g.layers, |_| true).is_empty() && !was_so(g)) {
+            continue;
+        }
+        if let Some(mut g) = font.glyphs.get_mut_at(gi)
+            && leave_out_crowded(&places, &mut g.layers, |_| true)
+        {
+            settled.push(g.name.clone());
+        }
+    }
+    let mut warnings: Vec<String> = left_out(&settled).into_iter().collect();
+    if !font.axes.is_empty() {
+        for (i, m) in font.masters.iter().enumerate() {
+            let new = |other: &&glyphcraft_model::Master| places.together(&m.id, &other.id) && !before.together(&m.id, &other.id);
+            if let Some(other) = font.masters.iter().take(i).find(new) {
+                let (one, two) = (font.master_label(other), font.master_label(m));
+                warnings.push(format!(
+                    "masters `{one}` and `{two}` are at one place now: glyphs do not interpolate until one of them is moved or removed"
+                ));
+            }
+        }
+    }
+    warnings
 }
 
 /// `item` with its field `field` taken from `from` (left out when `from` has none, which is the

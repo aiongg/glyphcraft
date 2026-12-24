@@ -74,6 +74,11 @@ impl Places {
         out
     }
 
+    /// Whether the masters `a` and `b` stand at one place.
+    pub fn together(&self, a: &str, b: &str) -> bool {
+        self.masters.get(a).zip(self.masters.get(b)).is_some_and(|(a, b)| same_place(a, b))
+    }
+
     /// The indices in `layers`, all of one glyph, of the intermediate layers of other masters that stand where the layers
     /// of `master` do. None while another master is at the place of `master`: such a font has to be put in order first.
     pub fn under_master(&self, layers: &[Layer], master: &str) -> Vec<usize> {

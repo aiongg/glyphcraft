@@ -69,14 +69,17 @@ impl PasteScale {
         Ok(Some(Self { scaler, from, to }))
     }
 
-    /// States the scaling in the reply `out`: `scaled: {from, to}`, and `warnings` when a shape
-    /// kept its size.
+    /// States the scaling in the reply `out`: `scaled: {from, to}`, and one more of the `warnings`
+    /// for each shape that kept its size.
     pub(super) fn report(&self, out: &mut Value) {
         let Some(o) = out.as_object_mut() else { return };
         o.insert("scaled".into(), json!({"from": self.from, "to": self.to}));
         let warnings = self.scaler.warnings();
-        if !warnings.is_empty() {
-            o.insert("warnings".into(), json!(warnings));
+        if warnings.is_empty() {
+            return;
+        }
+        if let Some(list) = o.entry("warnings").or_insert_with(|| json!([])).as_array_mut() {
+            list.extend(warnings.iter().map(|w| json!(w)));
         }
     }
 }
