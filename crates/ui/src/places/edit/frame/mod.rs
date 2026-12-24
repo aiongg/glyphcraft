@@ -149,6 +149,12 @@ impl Default for Dock {
 }
 
 impl Dock {
+    /// The panel that is open beside its icon.
+    #[cfg(test)]
+    pub fn beside_its_icon(&self) -> Option<PanelId> {
+        self.flyout
+    }
+
     /// Edit's arrangement, as of the last pass.
     fn workspace(&self) -> &Workspace<PanelId> {
         match (&self.next, &self.shown) {
