@@ -297,8 +297,9 @@ What a drawing tool reads from the bar is a field of `ToolOptions` (`tools/src/o
 `tool.options` without an undo step.
 Rapid Pen and Spiro Pen have the kinds of node first: a held key gives its own kind, and the bar shows it meanwhile.
 
-**Held keys** are named nowhere on the canvas. A key a tool reads gets a row in `edit/held_keys.rs`, which the Keyboard
+**Held keys** are named nowhere on the canvas. A key a tool reads gets a row in `places/held_keys.rs`, which the Keyboard
 Shortcuts dialog lists under the name of the tool.
+The plain keys of a screen (`Place::key`) stand in the same file, in a group with the name of the screen.
 
 **What shows** is switched at the eye in the options bar (`shows.rs`), by the commands of the View menu. The
 list stays open for several switches; a press elsewhere or Escape closes it. `IDLE_ROWS` are
