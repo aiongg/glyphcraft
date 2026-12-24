@@ -11,16 +11,18 @@ use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Layout, Rect, Response, ScrollArea, Ui, UiBuilder, Vec2, pos2, vec2};
 use serde_json::json;
 
-use super::found::{About, Kind, Letter, Repair};
-use super::{Act, At, Checks, ChecksWords, known, now, tint};
+use super::found::{About, Grade, Kind, Letter, Profiles, Repair};
+use super::{Act, Answer, At, Checks, ChecksWords, now, tint};
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Chip, Icon, lay, press_on, say};
 use crate::places::release::parts::beside;
+use crate::places::release::work::Checked;
 use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
+use crate::shell::dock::PanelId;
 use crate::shell::font_audit::run::Severity;
 
 /// The size of the letters of a fault, in points per em.
@@ -39,7 +41,14 @@ pub struct ListKey {
     /// Only this letter.
     pub here: Option<Arc<str>>,
     pub ignored: bool,
+    /// Faults always show. Of the details those this bad; [`Severity::Fail`]: none.
     pub least: Severity,
+}
+
+impl ListKey {
+    fn wants(&self, kind: &Kind, worst: Severity) -> bool {
+        kind.fault() || (self.least != Severity::Fail && worst >= self.least)
+    }
 }
 
 /// A kind of fault with the letters that show, and the numbers of those.
@@ -52,22 +61,24 @@ pub struct Row {
     pub safe: usize,
 }
 
-/// The kinds that show, by the place that repairs them.
+/// The kinds that show: the faults by the place that repairs them, what stops the files first, then the details.
 #[derive(Default)]
 pub struct List {
     pub groups: Vec<(Repair, Vec<Row>)>,
+    pub details: Vec<Row>,
+    /// How many faults Fix all repairs.
     pub safe: usize,
 }
 
 impl Row {
     fn of(kind: &Arc<Kind>, key: &ListKey) -> Option<Row> {
         if kind.about == About::Font {
-            let shows = (kind.count > 0 && kind.worst >= key.least) || (key.ignored && kind.ignored > 0);
+            let shows = (kind.count > 0 && key.wants(kind, kind.worst)) || (key.ignored && kind.ignored > 0);
             let row = Row { kind: Arc::clone(kind), letters: Vec::new(), count: kind.count, fixable: kind.fixable, safe: kind.safe };
             return (shows && key.here.is_none()).then_some(row);
         }
         // A letter with open faults stands once, although others of its faults are ignored.
-        let open = |letter: &Letter| !letter.ignored && letter.worst >= key.least;
+        let open = |letter: &Letter| !letter.ignored && key.wants(kind, letter.worst);
         let named: HashSet<&Arc<str>> = if key.ignored { kind.letters.iter().filter(|l| open(l)).map(|l| &l.name).collect() } else { HashSet::new() };
         let mut row = Row { kind: Arc::clone(kind), letters: Vec::new(), count: 0, fixable: 0, safe: 0 };
         for (i, letter) in kind.letters.iter().enumerate() {
@@ -96,7 +107,11 @@ impl List {
     pub fn of<'a>(kinds: impl Iterator<Item = &'a Arc<Kind>>, key: &ListKey) -> List {
         let mut rows: Vec<Row> = kinds.filter_map(|kind| Row::of(kind, key)).collect();
         // Those of the files come after those of the font; the worst stand first among both.
-        rows.sort_by(|a, b| a.ignored().cmp(&b.ignored()).then(b.kind.worst.cmp(&a.kind.worst)).then(b.count.cmp(&a.count)));
+        rows.sort_by(|a, b| {
+            let worse = a.ignored().cmp(&b.ignored()).then(b.kind.grade.cmp(&a.kind.grade)).then(b.kind.worst.cmp(&a.kind.worst));
+            worse.then(b.count.cmp(&a.count))
+        });
+        let (rows, details): (Vec<Row>, Vec<Row>) = rows.into_iter().partition(|row| row.kind.fault());
         let safe = rows.iter().map(|row| row.safe).sum();
         let mut groups: Vec<(Repair, Vec<Row>)> = Repair::ALL.into_iter().map(|repair| (repair, Vec::new())).collect();
         for row in rows {
@@ -105,9 +120,12 @@ impl List {
             }
         }
         groups.retain(|(_, rows)| !rows.is_empty());
-        List { groups, safe }
+        // A stable sort: places with equally bad faults keep their order.
+        groups.sort_by_key(|(_, rows)| std::cmp::Reverse(rows.iter().filter(|row| !row.ignored()).map(|row| row.kind.grade).max()));
+        List { groups, details, safe }
     }
 
+    /// The faults, without the details.
     pub fn rows(&self) -> impl Iterator<Item = &Row> {
         self.groups.iter().flat_map(|(_, rows)| rows)
     }
@@ -161,8 +179,37 @@ fn profile_name(words: &ChecksWords, id: &str, label: Option<&String>) -> String
     label.map_or(own, String::as_str).to_string()
 }
 
+/// Why there is no answer.
+fn failure(of: &Checked<At, Answer>) -> Option<&str> {
+    of.failure().or_else(|| of.last().and_then(|answer| answer.as_ref().err()).map(String::as_str))
+}
+
 impl Checks {
-    /// The list. `files`: with the faults of the files that would be written, as before a release.
+    /// Whether the audit report shows where the list was ([`Checks::report`]).
+    pub fn reports(&self) -> bool {
+        self.report
+    }
+
+    /// Shows the list again in place of the audit report.
+    pub fn close_report(&mut self) {
+        self.report = false;
+    }
+
+    /// The audit report in the room of the list, with a way back.
+    pub fn report(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<ChecksWords>();
+        self.keep(ui.ctx(), cx, true);
+        ui.add_space(gap::S);
+        inset(ui, gap::S, |ui| {
+            if kit::button(ui, words.back.as_str(), false, true).clicked() {
+                self.report = false;
+            }
+        });
+        ui.add_space(gap::S);
+        cx.old_panel(ui, PanelId::FontAudit);
+    }
+
+    /// The list. `files`: in Release, with the faults of the files that would be written.
     pub fn show(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, files: bool) {
         let words = Env::of(ui).words::<ChecksWords>();
         self.shown = Some(ui.ctx().cumulative_pass_nr());
@@ -177,13 +224,21 @@ impl Checks {
             self.laid = Some(laid);
         }
         let mut acts: Vec<Act> = Vec::new();
-        self.head(ui, cx, &words, &list, &mut acts);
+        self.head(ui, cx, &words, &list, files, &mut acts);
         ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             for (repair, rows) in &list.groups {
                 let count = rows.iter().map(|row| row.count).sum();
                 cx.section(ui, repair.id(), place_name(&words, *repair), Some(count), false, |ui, cx| {
                     for row in rows {
+                        self.row(ui, cx, &words, row, &mut acts);
+                    }
+                });
+            }
+            if !list.details.is_empty() {
+                let count = list.details.iter().map(|row| row.count).sum();
+                cx.folded_count(ui, "checks.details", words.details.as_str(), Some(count), |ui, cx| {
+                    for row in &list.details {
                         self.row(ui, cx, &words, row, &mut acts);
                     }
                 });
@@ -197,10 +252,9 @@ impl Checks {
 
     /// What the font is for, the menu, whether the list is about the font or the held letter, and the button that repairs
     /// what can be repaired without a look.
-    fn head(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ChecksWords, list: &List, acts: &mut Vec<Act>) {
+    fn head(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ChecksWords, list: &List, files: bool, acts: &mut Vec<Act>) {
         let look = Look::of(ui);
-        let id = cx.view.doc.id;
-        let (profiles, profile) = known(&self.whole, id).map(|(_, found)| (found.profiles.clone(), found.profile.clone())).unwrap_or_default();
+        let Profiles { all: profiles, chosen: profile } = self.profiles(cx);
         inset(ui, gap::S, |ui| {
             ui.add_space(gap::S);
             beside(ui, "checks.for", |ui| {
@@ -210,7 +264,7 @@ impl Checks {
                 if let Some(picked) = kit::pick(ui, words.profile.as_str(), &profile, &entries, wide).filter(|picked| *picked != profile) {
                     cx.run("audit.profile.setDefault", json!({ "profile": picked }));
                 }
-                self.menu(ui, cx, words);
+                self.menu(ui, cx, words, files, acts);
             });
             beside(ui, "checks.where", |ui| {
                 let held = cx.view.doc.show(&cx.focus.glyph);
@@ -231,18 +285,27 @@ impl Checks {
                     acts.push(Act::FixSafe);
                 }
             }
-            if let Some(why) = self.whole.failure().or_else(|| self.whole.last().and_then(|answer| answer.as_ref().err()).map(String::as_str)) {
+            let unmade = !self.unmade(cx).is_empty();
+            if unmade || (files && list.rows().any(|row| row.kind.grade == Grade::Stop && row.count > 0)) {
+                let name = if unmade { words.unmade.as_str() } else { words.stops.as_str() };
+                let row = kit::row(ui, Some(Icon::Warning), name, "", false);
+                let why: Vec<String> = self.unmade(cx).iter().map(|why| why.chars().take(MESSAGE).collect()).collect();
+                if row.on_hover_text(why.join("\n")).clicked() {
+                    acts.push(Act::Files);
+                }
+            }
+            if let Some(why) = failure(&self.whole).or_else(|| failure(&self.files)) {
                 let line = ui.allocate_space(vec2(ui.available_width(), size::line(20.0))).1;
                 let galley = lay_in(ui.painter(), why, font(size::SMALL), look.bad, line.width());
                 ui.painter().galley(line.left_top(), galley, look.bad);
-            } else if list.groups.is_empty() && self.whole.fresh(&now(cx)) {
+            } else if list.groups.is_empty() && self.whole.fresh(&now(cx)) && self.asked.is_none_or(|asked| self.files.fresh(&asked)) && !unmade {
                 ui.add_space(gap::S);
                 kit::sign(ui, Icon::Check, words.none.as_str(), words.none.as_str(), look.good);
             }
         });
     }
 
-    fn menu(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ChecksWords) {
+    fn menu(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ChecksWords, files: bool, acts: &mut Vec<Act>) {
         let response = kit::icon_button(ui, Icon::Dots, words.more.as_str(), "", None, true);
         let entry = |act: More, text: &str| Entry::new(act, text.to_string());
         let least = |least: Severity, text: &str| entry(More::Least(least), text).checked(self.least == least);
@@ -262,6 +325,8 @@ impl Checks {
             Some(More::Least(least)) => self.least = least,
             Some(More::Files) => self.asked = Some(now(cx)),
             Some(More::Profile) => cx.fire(CommandRef::new("audit.editProfile")),
+            // Its window belongs to Edit; in Release it takes the room of the list.
+            Some(More::Report) if files => acts.push(Act::Report),
             Some(More::Report) => cx.run("window.togglePanel", json!({ "panel": "edit.audit" })),
             None => {}
         }
@@ -269,7 +334,7 @@ impl Checks {
 
     /// A kind of fault. One out of sight takes the room it had.
     fn row(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ChecksWords, row: &Row, acts: &mut Vec<Act>) {
-        let key = (row.kind.check.clone(), row.kind.about);
+        let key = row.kind.key();
         let (top, clip) = (ui.cursor().top(), ui.clip_rect());
         if let Some(high) = self.heights.get(&key)
             && (top + high < clip.top() || top > clip.bottom())
@@ -292,7 +357,7 @@ impl Checks {
         let kind = &row.kind;
         let ready = !self.waits(kind, None);
         let rect = ui.allocate_space(vec2(ui.available_width(), size::row(28.0))).1;
-        let open = self.open.contains(&(kind.check.clone(), kind.about));
+        let open = self.open.contains(&kind.key());
         let name = if row.count == 0 { kind.label.clone() } else { format!("{}: {}", kind.label, row.count) };
         let response = press_on(ui, rect, ui.scope_id().with("kind"), &name, true, open);
         if response.hovered() {
@@ -349,7 +414,7 @@ impl Checks {
         if response.on_hover_text(tip.trim()).clicked() {
             acts.push(match kind.about {
                 About::Font => Act::Go(Arc::clone(kind), None),
-                _ => Act::Open(kind.check.clone(), kind.about),
+                _ => Act::Open(kind.key()),
             });
         }
     }
@@ -358,7 +423,7 @@ impl Checks {
     fn letters(&self, ui: &mut Ui, cx: &PlaceCx<'_>, words: &ChecksWords, row: &Row, acts: &mut Vec<Act>) {
         let look = Look::of(ui);
         let kind = &row.kind;
-        let many = self.open.contains(&(kind.check.clone(), kind.about));
+        let many = self.open.contains(&kind.key());
         let room = ui.max_rect();
         let area = Rect::from_min_max(pos2(room.left(), ui.cursor().top()), pos2(room.right(), f32::INFINITY));
         let layout = Layout::left_to_right(Align::Min).with_main_wrap(true);
@@ -414,7 +479,7 @@ impl Checks {
                 // Once open it has room for no more: Glyphs shows them all.
                 acts.push(match many && kind.about == About::Letters {
                     true => Act::Letters(Arc::clone(kind)),
-                    false => Act::Open(kind.check.clone(), kind.about),
+                    false => Act::Open(kind.key()),
                 });
             }
         }

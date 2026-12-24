@@ -6,27 +6,43 @@ use std::time::Duration;
 
 use craft::behavior::dock::PanelState;
 use egui::{Rect, pos2};
-use glyphcraft_model::Shape;
+use glyphcraft_model::{Path, Shape};
 use serde_json::json;
 
 use crate::places::testing::{element, found, go, press, rect, started, steps};
 use crate::shell::dock::PanelId;
 use crate::testing::TestApp;
 
-const FAULT: &str = "Coincident points";
+/// A path that is open is left out of the files.
+const FAULT: &str = "Open paths";
+/// A point on another one changes nothing in them.
+const DETAIL: &str = "Coincident points";
 
-/// Edit at `held`, with a point that lies on another one in each of `letters` at Light.
+/// Edit at `held`, with an open path in each of `letters`, in every weight.
 fn faulty(letters: &[&str], held: &str) -> TestApp {
+    changed(letters, held, |path| path.closed = false)
+}
+
+/// Edit at `held`, with a point that lies on another one in each of `letters`, in every weight.
+fn untidy(letters: &[&str], held: &str) -> TestApp {
+    changed(letters, held, |path| {
+        if let Some(first) = path.nodes.first().cloned() {
+            path.nodes.insert(0, first);
+        }
+    })
+}
+
+fn changed(letters: &[&str], held: &str, change: impl Fn(&mut Path)) -> TestApp {
     let mut t = started();
     for name in letters {
         t.app
             .session
-            .edit("a point too many", |font| {
+            .edit("another drawing", |font| {
                 let mut glyph = font.glyph_mut(name)?;
-                if let Some(Shape::Path(path)) = glyph.layers.first_mut().and_then(|layer| layer.shapes.first_mut())
-                    && let Some(first) = path.nodes.first().cloned()
-                {
-                    path.nodes.insert(0, first);
+                for layer in &mut glyph.layers {
+                    if let Some(Shape::Path(path)) = layer.shapes.first_mut() {
+                        change(path);
+                    }
                 }
                 Ok(())
             })
@@ -53,11 +69,9 @@ fn wait(t: &mut TestApp, mut done: impl FnMut(&mut TestApp) -> bool) -> bool {
     false
 }
 
-fn nodes(t: &TestApp, name: &str) -> usize {
-    match &t.app.session.font().unwrap().glyph(name).unwrap().layers[0].shapes[0] {
-        Shape::Path(path) => path.nodes.len(),
-        _ => 0,
-    }
+fn closed(t: &TestApp, name: &str) -> bool {
+    let layers = &t.app.session.font().unwrap().glyph(name).unwrap().layers;
+    layers.iter().filter(|layer| layer.is_master_layer()).all(|layer| matches!(&layer.shapes[0], Shape::Path(path) if path.closed))
 }
 
 /// Where the picture of `name` stands under the first line that starts with `kind`.
@@ -83,15 +97,16 @@ fn picture(t: &mut TestApp, kind: &str, name: &str) -> (String, Rect) {
 fn a_fault_shows_with_its_letters_leads_there_and_is_repaired_in_one_step() {
     let mut t = faulty(&["n", "o"], "h");
     open(&mut t);
-    assert!(wait(&mut t, |t| found(t, &format!("{FAULT}: 2")).is_some()));
+    // One in each letter and weight.
+    assert!(wait(&mut t, |t| found(t, &format!("{FAULT}: 4")).is_some()));
     let (id, _) = picture(&mut t, FAULT, "o");
     t.ok("ui.click", json!({"element": id}));
     t.frames(4);
     let focus = |t: &TestApp| Arc::clone(&t.app.places.as_ref().unwrap().first.focus.glyph);
     assert_eq!(&*focus(&t), "o", "a press on the picture holds its letter");
     let before = steps(&t);
-    press(&mut t, &format!("Fix 2, {FAULT}"));
-    assert_eq!((nodes(&t, "n"), nodes(&t, "o")), (4, 4));
+    press(&mut t, &format!("Fix 4, {FAULT}"));
+    assert!(closed(&t, "n") && closed(&t, "o"));
     assert_eq!(steps(&t), before + 1);
     assert!(wait(&mut t, |t| found(t, FAULT).is_none()), "what is repaired leaves the list");
 }
@@ -100,13 +115,13 @@ fn a_fault_shows_with_its_letters_leads_there_and_is_repaired_in_one_step() {
 fn an_ignored_fault_leaves_the_list_and_comes_back_with_the_ignored() {
     let mut t = faulty(&["n"], "h");
     open(&mut t);
-    assert!(wait(&mut t, |t| found(t, &format!("{FAULT}: 1")).is_some()));
-    t.ok("engine.execute", json!({"command": "audit.ignoreIssue", "params": {"check": "check.outlines.coincidentPoints", "glyph": "n"}}));
+    assert!(wait(&mut t, |t| found(t, &format!("{FAULT}: 2")).is_some()));
+    t.ok("engine.execute", json!({"command": "audit.ignoreIssue", "params": {"check": "check.outlines.openPath", "glyph": "n"}}));
     assert!(wait(&mut t, |t| found(t, FAULT).is_none()));
     press(&mut t, "List of checks");
     press(&mut t, "Show ignored");
     assert!(wait(&mut t, |t| found(t, FAULT).is_some()));
-    assert!(found(&mut t, &format!("{FAULT}: 1")).is_none(), "it does not count");
+    assert!(found(&mut t, &format!("{FAULT}: ")).is_none(), "it does not count");
 }
 
 #[test]
@@ -121,4 +136,16 @@ fn the_sign_at_the_held_letter_counts_its_faults_and_opens_the_list() {
     go(&mut t, json!({"place": "edit", "glyph": "h"}));
     assert!(found(&mut t, FAULT).is_none());
     let _ = element(&mut t, "Letter");
+}
+
+#[test]
+fn what_makes_no_file_wrong_has_no_sign_and_waits_in_a_folded_group() {
+    let mut t = untidy(&["n"], "n");
+    open(&mut t);
+    assert!(wait(&mut t, |t| found(t, "Details").is_some()));
+    assert!(found(&mut t, DETAIL).is_none(), "the group is folded");
+    assert!(found(&mut t, "Faults: ").is_none(), "no sign at the letter");
+    assert!(found(&mut t, "Fix all").is_none(), "and nothing for Fix all, although the point could be taken out");
+    press(&mut t, "Details");
+    assert!(wait(&mut t, |t| found(t, &format!("{DETAIL}: 2")).is_some()));
 }
