@@ -18,6 +18,7 @@ use super::power_guides::node_list;
 use super::*;
 use crate::EngineError;
 use crate::params::{Params, TargetKind, Targets};
+use crate::stated_placement::Copies;
 
 /// Most layer ids one `file.revertGlyph` call takes.
 const MAX_LAYER_IDS: usize = 4096;
@@ -193,6 +194,15 @@ fn restored(font: &Font, saved: &Font, old: &Glyph, current: Option<&Glyph>) -> 
     glyph
 }
 
+/// The layers `glyph` has as `old`, a glyph of the saved font, keep their components where they are there.
+fn placed_as_saved(copies: &mut Copies, old: &Glyph, glyph: &mut Glyph) {
+    for layer in &mut glyph.layers {
+        if let Some(of) = old.layers.iter().find(|l| l.id == layer.id && l.shapes == layer.shapes) {
+            copies.place(&old.name, [of], layer);
+        }
+    }
+}
+
 fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.revertGlyph", p)?;
     let saved = Arc::clone(&s.doc()?.saved);
@@ -235,6 +245,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad("`points` go with one glyph in `glyphs` and one layer in `layers`"));
     }
 
+    let mut copies = Copies::new(&saved, font);
     let mut plan = Vec::new();
     let mut reverted = Vec::new();
     let mut unchanged = Vec::new();
@@ -245,8 +256,14 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         let current = font.glyph(name);
         match &layer_ids {
             None => {
-                let glyph = restored(font, &saved, old, current.map(|g| &**g));
-                if current.is_some_and(|g| **g == glyph) {
+                let mut glyph = restored(font, &saved, old, current.map(|g| &**g));
+                let same = |glyph: &Glyph| current.is_some_and(|g| **g == *glyph);
+                let mut unchanged_now = same(&glyph);
+                if !unchanged_now {
+                    placed_as_saved(&mut copies, old, &mut glyph);
+                    unchanged_now = same(&glyph);
+                }
+                if unchanged_now {
                     unchanged.push(name.clone());
                     continue;
                 }
@@ -276,14 +293,20 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
                             if let Some(slot) = layers.get_mut(i) {
                                 match &points {
                                     Some(points) => slot.shapes = with_points(slot, b, points).map_err(|why| p.bad(format!("`points`: {why}")))?,
-                                    None => *slot = b.clone(),
+                                    None if *slot == *b => {}
+                                    None => {
+                                        *slot = b.clone();
+                                        copies.place(name, [b], slot);
+                                    }
                                 }
                             }
                         }
                         (Some(b), None) => {
                             any_layer = true;
                             let at = old.layers.iter().position(|l| l.id == *id).unwrap_or(layers.len()).min(layers.len());
-                            layers.insert(at, b.clone());
+                            let mut layer = b.clone();
+                            copies.place(name, [b], &mut layer);
+                            layers.insert(at, layer);
                         }
                         (None, Some(_)) if saved.master(id).is_err() && font.master(id).is_ok() => {
                             return Err(p.bad(format!("`layers`: `{id}` is the layer of a master added since the save, which every glyph has")));
@@ -352,6 +375,7 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
     let font = s.font()?;
     let names = glyph_names(&p, font)?;
 
+    let mut copies = Copies::new(font, font);
     // Each glyph with the id of the layer that takes the shapes.
     let mut plan: Vec<(String, String, Vec<Shape>)> = Vec::new();
     let mut skipped = Vec::new();
@@ -378,9 +402,11 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
                 }
             },
             None => {
+                let mut of = src.clone();
+                copies.place(name, [src], &mut of);
                 let mut shapes: Vec<Shape> =
                     if append { dst.shapes.clone() } else { dst.shapes.iter().filter(|s| !is_outline(s)).cloned().collect() };
-                shapes.extend(src.shapes.iter().filter(|s| is_outline(s)).cloned());
+                shapes.extend(of.shapes.into_iter().filter(is_outline));
                 shapes
             }
         };

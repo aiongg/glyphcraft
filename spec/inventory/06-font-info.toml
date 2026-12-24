@@ -1306,7 +1306,7 @@ milestone = "M7"
 summary = "Copies each given master including its name, all glyph layers and its metrics. The copies keep the original names, so callers should rename them afterwards."
 ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
-notes = "Documented, not yet observed. M7 plan § 4: M7.5."
+notes = "Documented, not yet observed. M7 plan § 4: M7.5. A component that stands elsewhere than alignment would put it keeps its place in the copy, with the alignment open.alignsCompositeMetrics gives one read from a file; the others go on following their bases."
 guesses = [
   "Each copy goes right after its original with a new id and the same name; the original's master layers, their backgrounds, the special layers tied to it and its kerning are copied and tied to the copy; duplicating in the reference app settles position and special layers.",
   "A new master outside the range a designspace states for an axis widens that range, as font.master.setAxisLocation does. No source describes this.",
