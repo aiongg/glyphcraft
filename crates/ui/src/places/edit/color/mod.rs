@@ -57,11 +57,6 @@ craft::ui::words! {
     pub struct ColorWords {
         colors: "glyphcraftEditColor.colors" = "Color layers";
         add: "glyphcraftEditColor.add" = "Add color layer";
-        /// The place of a file's picture, from the origin of the letter, and its size.
-        file_x: "glyphcraftEditColor.fileX" = "X";
-        file_y: "glyphcraftEditColor.fileY" = "Y";
-        file_width: "glyphcraftEditColor.fileWidth" = "W";
-        file_height: "glyphcraftEditColor.fileHeight" = "H";
         choose_file: "glyphcraftEditColor.chooseFile" = "Choose file";
         no_file: "glyphcraftEditColor.noFile" = "No file";
         /// The kinds of files, in the file window.

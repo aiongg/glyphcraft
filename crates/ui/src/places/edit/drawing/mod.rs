@@ -262,8 +262,11 @@ impl Draw {
         let shows = (layers.picture_shows(), layers.sketch_shows());
         let chosen = if self.clean || self.types { Vec::new() } else { layers.behind(cx, look) };
         let behind = layers::draws_behind(cx);
+        // The canvas shows something in the background to draw on: the glyph itself stays in sight under it, whatever tool is on.
+        let glyph = layers.glyph_under(cx, look);
         let under = |painter: &Painter, camera: &Camera| {
             painter.extend(below.take());
+            layers::paint(glyph.as_slice(), ink, painter, camera);
             layers::paint(&chosen, ink, painter, camera);
             if let Some(colors) = &colors {
                 colors.paint(painter, camera);

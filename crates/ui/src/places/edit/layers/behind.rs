@@ -108,9 +108,9 @@ impl Thing {
         Thing { drawn, by: 0.0, ratio: 1.0, fill: None, line: Some(line) }
     }
 
-    /// `drawn` as a shape where the held glyph stands.
-    pub(super) fn filled(drawn: Rc<Drawn>, fill: Color32) -> Thing {
-        Thing { drawn, by: 0.0, ratio: 1.0, fill: Some(fill), line: None }
+    /// `drawn` as a shape in `color` where the held glyph stands.
+    pub(super) fn filled(drawn: Rc<Drawn>, color: Color32) -> Thing {
+        Thing { drawn, by: 0.0, ratio: 1.0, fill: Some(color), line: None }
     }
 }
 

@@ -6,7 +6,8 @@ use glyphcraft_engine::settings::UserSettings;
 
 use crate::canvas::hinting::tokens::HintTokens;
 use crate::canvas::tokens::{Hollow, Tokens};
-use crate::places::edit::layers::DrawsOn;
+use crate::places::edit::layers;
+use crate::places::edit::layers::{self, DrawsOn};
 use crate::places::tokens::{Look, size};
 
 /// `from`, the canvas's tokens, with the colours and weights of the window. `rulers`: they show.
@@ -137,7 +138,7 @@ pub fn hint_tokens(from: &HintTokens, look: &Look) -> HintTokens {
 pub fn in_background(t: &mut Tokens, look: &Look, on: DrawsOn) {
     t.outline = match on {
         DrawsOn::Outline => look.marks[1],
-        DrawsOn::Layer => look.good,
+        DrawsOn::Layer => layers::own_color(look),
     };
     (t.component_aligned, t.component_manual, t.component_shiftable) = (t.outline, t.outline, t.outline);
     if let Some(hollow) = &mut t.hollow {

@@ -22,6 +22,7 @@ use crate::places::edit::color::ColorWords;
 use crate::places::edit::frame::panels::{Body, PANELS, Stands};
 use crate::places::edit::layers::Peek;
 use crate::places::edit::tool::TOOLS;
+use crate::places::properties::p01_master::MasterWords;
 use crate::places::weights::WeightsWords;
 use crate::places::weights::lists::MastersWords;
 use crate::places::{edit, info, start, weights};
@@ -216,9 +217,10 @@ pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
     );
     let title = (weights::DEF.title)(ui);
     let lists = Env::of(ui).words::<MastersWords>();
+    let form = Env::of(ui).words::<MasterWords>();
     // The heights stand in Properties while a master is selected.
     for (id, name, view) in
-        [("weights.heights", &lists.heights, "masters"), ("weights.styles", &lists.styles, "styles"), ("weights.axes", &lists.axes, "axes")]
+        [("weights.heights", &form.heights, "masters"), ("weights.styles", &lists.styles, "styles"), ("weights.axes", &lists.axes, "axes")]
     {
         let goal = Goal::Place(weights::DEF.id, json!({ "view": view }));
         out.push(Thing::new(name.as_str(), title.clone(), goal).known_as(id).unless(no_font.clone()));
@@ -260,7 +262,7 @@ pub fn beside_info(ui: &Ui) -> [Thing; 3] {
     let list = |name: &str, view: &str, id: &str| Thing::new(name, title.clone(), Goal::Place(weights::DEF.id, json!({ "view": view }))).known_as(id);
     let place = Env::of(ui).words::<SearchWords>();
     let weights = Thing::new((weights::DEF.title)(ui), place.place.as_str(), Goal::Place(weights::DEF.id, serde_json::Value::Null));
-    let heights = list(words.heights.as_str(), "masters", "weights.heights");
+    let heights = list(Env::of(ui).words::<MasterWords>().heights.as_str(), "masters", "weights.heights");
     [heights, list(words.axes.as_str(), "axes", "weights.axes"), weights.known_as("place.weights")]
 }
 
