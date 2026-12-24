@@ -3084,7 +3084,7 @@ summary = "Query returning the mark cloud for selected anchors: the marks that a
 ref = "Edit View › Anchors › Mark cloud"
 status = "inferred"
 own = true
-notes = "H11.disp.1: `crates/engine/src/cmd/anchor_context.rs`, ported from `crates/ui/src/canvas/mark_cloud.rs` (`parts`, `clouds_on`). Which marks attach: `crates/components/src/marks.rs` (the glyph database's mark list, else every exporting mark with the partner anchor). Anchors are the effective ones, so a composite shows the anchors it gets from its components. At most 16 anchors and 500 text glyphs; anchors starting with `_` show no cloud."
+notes = "H11.disp.1: `crates/engine/src/cmd/anchor_context.rs`, ported from `crates/ui/src/canvas/mark_cloud.rs` (`parts`, `clouds_on`). Which marks attach: `crates/components/src/marks.rs` (the glyph database's mark list, else every exporting mark with the partner anchor). Anchors are the effective ones, so a composite shows the anchors it gets from its components where the built font has them (`glyphcraft_compile::PassedAnchors`: in a UFO as its filter list says). At most 16 anchors and 500 text glyphs; anchors starting with `_` show no cloud."
 guesses = [
   "Marks without an outline on the master are left out of the cloud, and one cloud holds at most 50,000 outline elements and one reply 100,000 marks (then `truncated` is true), limits of ours.",
 ]
