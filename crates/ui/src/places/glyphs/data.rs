@@ -939,6 +939,19 @@ impl Known {
         out
     }
 
+    /// What comes out when `wishes` are added: each with its joined forms, and with the marks it is built from when the font
+    /// lacks only these.
+    pub fn plan_of(&mut self, cx: &PlaceCx<'_>, wishes: Vec<Rc<Wish>>) -> Plan {
+        let mut names: HashSet<Arc<str>> = HashSet::new();
+        let mut all: Vec<Rc<Wish>> = Vec::with_capacity(wishes.len());
+        for wish in wishes {
+            let marks: Option<Vec<Rc<Wish>>> =
+                wish.away.iter().map(|part| self.wish_named(cx, part).filter(|part| part.kind == Kind::Mark)).collect();
+            all.extend(marks.unwrap_or_default().into_iter().chain([wish]).filter(|wish| names.insert(Arc::clone(&wish.name))));
+        }
+        Plan::of(self.with_forms(cx, all))
+    }
+
     /// The letter for a code point the font lacks.
     pub fn wish(&mut self, cx: &PlaceCx<'_>, code: u32) -> Option<Rc<Wish>> {
         if let Some(kept) = self.codes.get(&code) {

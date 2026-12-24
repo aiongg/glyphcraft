@@ -169,6 +169,47 @@ fn a_gap_is_dragged_at_once_and_one_undo_takes_the_drag_back() {
     assert_eq!(kern(&t, "n", "o", 0), None);
 }
 
+/// n and o kerned by -30 and o and n by 20, over `texts`, at the first pair n o.
+fn kerned(texts: Value) -> TestApp {
+    let mut s = font();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": texts}})).unwrap();
+    let mut t = started(s, "n", "o");
+    run(&mut t, "kerning.setPair", json!({"left": "n", "right": "o", "value": -30}));
+    run(&mut t, "kerning.setPair", json!({"left": "o", "right": "n", "value": 20}));
+    t
+}
+
+/// Every gap with a value has it under it, and one takes a gap and drags it at that value.
+#[test]
+fn every_kerned_gap_shows_its_value_and_is_dragged_there() {
+    let mut t = kerned(json!([{"text": "nonoh", "size": 200}]));
+    let held = rect(&mut t, "\u{2212}30 at the gap");
+    let mut row: Vec<_> =
+        t.frames.texts().iter().filter(|run| held.y_range().contains(run.rect.center().y) && run.rect.right() > held.left()).collect();
+    row.sort_by(|a, b| a.rect.left().total_cmp(&b.rect.left()));
+    let values: Vec<&str> = row.iter().take(3).map(|run| run.text.as_str()).collect();
+    assert_eq!(values, ["\u{2212}30", "+20", "\u{2212}30"]);
+    let (at, before) = (row[1].rect.center(), steps(&t));
+    drag(&mut t, PointerButton::Primary, at, pos2(at.x + 30.0, at.y));
+    assert!(kern(&t, "o", "n", 0).is_some_and(|value| value > 20.0), "{:?}", kern(&t, "o", "n", 0));
+    assert_eq!((kern(&t, "n", "o", 0), steps(&t)), (Some(-30.0), before + 1));
+}
+
+/// Only the line in use has the marks of the tool.
+#[test]
+fn a_line_that_is_not_in_use_has_no_values() {
+    let mut t = kerned(json!([{"text": "no", "size": 100}, {"text": "no", "size": 100}]));
+    let mut tops = Vec::new();
+    for _ in 0..2 {
+        let held = rect(&mut t, "\u{2212}30 at the gap");
+        let over = |x: f32| (x - held.center().x).abs() < 3.0;
+        assert_eq!(t.frames.texts().iter().filter(|run| run.text == "\u{2212}30" && over(run.rect.center().x)).count(), 1);
+        tops.push(held.top());
+        key(&mut t, "Tab", json!({}));
+    }
+    assert!(tops[0] < tops[1], "Tab went on to the second line: {tops:?}");
+}
+
 #[test]
 fn a_group_shares_the_value_until_one_letter_kerns_alone_and_comes_back() {
     let mut t = started(font(), "n", "o");

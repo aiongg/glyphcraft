@@ -37,9 +37,18 @@ status = "inferred"
 id = "places.glyphs.several"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Several chosen letters have the fields of one: sides, width, kerning groups, kind, script, mark, tags, note, whether they go into the files, direction, sort name and name in the files. A field shows what they share and a dash where they differ. What is entered goes to all of them in one undo step; the title counts them, those the font lacks apart. A number typed for a side sets the held weight and takes the side off what it followed, with its room kept in the other weights; `= n` and `= n * 1.2` let the sides or the widths follow a letter, which is said; a sum of several letters is kept as a number, which is said too; letters made of components that are aligned by themselves are left out of it. A tag says how many of the letters have it: a press gives it to all, or takes it from all when each has it."
+summary = "Several chosen letters have the form of one, in Properties: sides and width, kerning groups, category, script, label, tags and export. A field shows what they share and a dash where they differ; the tags are those that all of them have. What is entered goes to all of them in one undo step; the title counts them, those the font lacks apart, and Add Glyphs adds these. A number typed for a side sets the held weight and takes the side off what it followed, with its room kept in the other weights; `= n` and `= n * 1.2` let the sides or the widths follow a letter, which is said; a sum of several letters is kept as a number, which is said too; letters made of components that are aligned by themselves are left out of it. Rename Glyphs opens the replacing of parts of names, New Set asks for the name of a set of them."
 ref = "docs/ui-places.md"
 status = "inferred"
+
+[[behavior]]
+id = "places.glyphs.missing"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A letter the font lacks has a form of its own in Properties, the same in Glyphs and in Edit: its sign, its name and its number, the button Add Glyph, what it is made of, with the parts the font lacks in pale, the languages that need it, those most people use first, and similar glyphs where it is made of nothing. A press on a language shows its letters in Glyphs, a press on a glyph goes there. Add Glyph does what Enter does over the letters: the letter is built from its parts, or comes in empty, with its joined forms and with the marks it is built from when only these are missing, in one undo step. One that comes in empty opens in Edit."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["Similar to a letter without a drawing are the letter that Unicode names it by, such as B for B with hook, and those that have a side of the same shape as that one."]
 
 [[behavior]]
 id = "places.glyphs.table"

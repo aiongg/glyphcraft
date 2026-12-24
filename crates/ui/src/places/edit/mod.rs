@@ -39,7 +39,7 @@ pub mod held;
 pub mod hit;
 pub mod kern;
 mod label;
-mod lacks;
+pub mod lacks;
 pub mod lay;
 pub mod layers;
 pub mod outline;
@@ -1948,7 +1948,6 @@ impl Place for Edit {
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        self.lacks.right(ui, &self.canvas, cx);
         self.tool(|tool, canvas| tool.right(ui, canvas, cx));
         pane::this_text(ui, &mut self.canvas, cx);
     }

@@ -333,7 +333,7 @@ guesses = ["The sign brings only the held weight in line, not every weight at on
 id = "places.edit.spaceAtHeight"
 area = "ui-chrome"
 milestone = "M5"
-summary = "A switch in the options bar of Spacing puts a line across every text that measures the room left and right of each letter where the line crosses it, at first at half the x-height. The pointer drags it up and down, a field takes its height; neither is an undo step. A number typed at the held letter on the line moves its side by the difference. The other fields go on meaning the whole side."
+summary = "A switch in the options bar of Spacing puts a line across the text in use that measures the room left and right of each letter where the line crosses it, at first at half the x-height. The pointer drags it up and down, a field takes its height; neither is an undo step. A number typed at the held letter on the line moves its side by the difference. The other fields go on meaning the whole side."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
@@ -374,7 +374,7 @@ guesses = ["Between two letters that ask for the same letter it stands once, not
 id = "places.edit.spaceNumbers"
 area = "ui-chrome"
 milestone = "M5"
-summary = "A switch in the options bar of Spacing writes small numbers under every letter on the canvas: the room at its left and at its right with its width between them, in the weight of the line. In a narrow letter the width stands over the two rooms, and the left room over the right one. A letter in which nothing is drawn has its width alone. Letters that kerning pushes into each other share the room for them, and they give way to the large numbers of the held letter. A click on a small number takes its letter and types into that number."
+summary = "With Spacing every letter of the line in use has the room at its left and at its right under it, each beside its side, in the weight of the line. In a narrow letter the left room stands over the right one. A letter in which nothing is drawn has its width there. Letters that kerning pushes into each other share the room for them. The chosen side of the held letter is a field in color and its number is bold. A click on a number takes its letter and types into that number. A switch in the options bar leaves only the numbers of the held letter. Lines that are not in use have no marks of the tool."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
@@ -408,7 +408,7 @@ status = "inferred"
 id = "places.edit.spaceHas"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Beside a side that follows another letter stands the room it has, at the held letter on the canvas and in Properties. Its field holds the letter it follows alone."
+summary = "In Properties the room of a side that follows another letter stands beside the letter it follows. On the canvas the held letter shows the room; its tooltip and the field one types into name the letter it follows."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 

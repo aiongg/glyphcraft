@@ -10,7 +10,7 @@
 //! | [`grid`] | the middle: letters in sections, laid out once, drawn where one looks |
 //! | [`joins`] | how the font names letters that join, and which letters its rules put together from parts |
 //! | [`left`] | the left pane: letters by kind, states, sets, languages |
-//! | [`pane`] | the right pane: the chosen letter, or the chosen letters |
+//! | [`pane`] | what a letter is, as one says it, and the codes typed for it |
 //! | [`menu`] | the menu of a right click, and letters like one |
 //! | [`rules`] | the rows of rules that narrow the letters, and sets that fill themselves by them |
 //! | [`table`] | the letters as a table: a row for each, its cells written where they stand |
@@ -38,7 +38,6 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Align, Key, Layout, PointerButton, Pos2, Response, Ui, pos2};
-use glyphcraft_engine::cmd::font_view::FONT_FILTERS;
 use serde_json::{Value, json};
 
 use self::data::{Known, Plan, Set, Showing, Sort, Wish};
@@ -164,9 +163,6 @@ craft::ui::words! {
         by_code: "glyphcraftGlyphs.byCode" = "As its name says";
         script: "glyphcraftGlyphs.script" = "Script";
         in_files: "glyphcraftGlyphs.inFiles" = "Export";
-        note: "glyphcraftGlyphs.note" = "Add a note";
-        add_tag: "glyphcraftGlyphs.addTag" = "Add a tag";
-        more_facts: "glyphcraftGlyphs.moreFacts" = "More";
         direction: "glyphcraftGlyphs.direction" = "Direction";
         sort_name: "glyphcraftGlyphs.sortName" = "Sort name";
         file_name: "glyphcraftGlyphs.fileName" = "Name in files";
@@ -183,17 +179,12 @@ craft::ui::words! {
         open_line: "glyphcraftGlyphs.openLine" = "Open them in one line";
         change_them: "glyphcraftGlyphs.changeThem" = "Change them…";
         make_set: "glyphcraftGlyphs.makeSet" = "Make a set of them…";
-        replace_names: "glyphcraftGlyphs.replaceNames" = "Change their names…";
         add_it: "glyphcraftGlyphs.addIt" = "Add it to the font";
-        absent: "glyphcraftGlyphs.absent" = "Not in the font yet";
         /// Under the letters, while the chosen ones are not in the font.
         enter_adds: "glyphcraftGlyphs.enterAdds" = "{letter} is not in the font. Enter adds it.";
         enter_adds_all: "glyphcraftGlyphs.enterAddsAll" = "{count} glyphs are not in the font. Enter adds them.";
         was_added: "glyphcraftGlyphs.wasAdded" = "{letter} was added to the font";
         were_added: "glyphcraftGlyphs.wereAdded" = "{count} glyphs were added to the font";
-        make: "glyphcraftGlyphs.make" = "Make it from these";
-        draw: "glyphcraftGlyphs.draw" = "Draw it";
-        add_empty: "glyphcraftGlyphs.addEmpty" = "Add {count} empty ones to draw";
         // The table.
         note_head: "glyphcraftGlyphs.noteHead" = "Note";
         columns: "glyphcraftGlyphs.columns" = "Columns";
@@ -278,8 +269,7 @@ pub struct Glyphs {
     seen: Option<Showing>,
     /// Search or another place just sent the list that shows: it stays, whichever letter the window holds.
     sent: bool,
-    /// Where a new set is kept, and the path of the set that is moving to the other shelf.
-    sets_in: Shelf,
+    /// The path of the set that is moving to the other shelf.
     moving: Option<Vec<String>>,
     /// How many more passes read the own sets again, and whether a dialog was open.
     own_due: u8,
@@ -294,7 +284,6 @@ pub struct Glyphs {
     run: Option<(f64, String)>,
     /// The menu of a right click is open here.
     menu: Option<Pos2>,
-    pane: pane::Pane,
     /// The page that adds letters, while it shows.
     adding: Option<add::Adding>,
     /// What the grid says of the chosen letters while Enter would add them to the font.
@@ -331,7 +320,6 @@ impl Default for Glyphs {
             doc: None,
             seen: None,
             sent: false,
-            sets_in: Shelf::default(),
             moving: None,
             own_due: OWN_DUE,
             dialog: false,
@@ -341,7 +329,6 @@ impl Default for Glyphs {
             enter_find: false,
             run: None,
             menu: None,
-            pane: pane::Pane::default(),
             adding: None,
             enter_adds: None,
             found: Finder::default(),
@@ -463,20 +450,26 @@ impl Glyphs {
         }
     }
 
-    /// [`Glyphs::add_wishes`] by the names of the letters, each with its joined forms.
-    fn add_names(&mut self, names: &[Arc<str>], tag: &'static str, cx: &mut PlaceCx<'_>) {
-        let wishes: Vec<Rc<Wish>> = names.iter().filter_map(|n| self.wish(n, cx)).collect();
-        Self::add_wishes(&Plan::of(self.known.with_forms(cx, wishes)), tag, cx);
+    /// Adds letters the font lacks in one step ([`Known::plan_of`]). A single one that comes in empty opens then.
+    pub(in crate::places) fn add_absent(known: &mut Known, wishes: Vec<Rc<Wish>>, cx: &mut PlaceCx<'_>) {
+        let one = if let [one] = wishes.as_slice() { Some(Arc::clone(&one.name)) } else { None };
+        let plan = known.plan_of(cx, wishes);
+        let tag = if one.is_some_and(|name| !plan.built.contains(&name)) { "open" } else { "made" };
+        Self::add_wishes(&plan, tag, cx);
     }
 
-    /// Opens the chosen letters to be drawn. Letters the font lacks are added instead ([`Glyphs::says_adds`]); a single one
-    /// that comes in empty opens then.
+    /// [`Glyphs::add_wishes`] by the names of the letters ([`Known::plan_of`]).
+    fn add_names(&mut self, names: &[Arc<str>], tag: &'static str, cx: &mut PlaceCx<'_>) {
+        let wishes: Vec<Rc<Wish>> = names.iter().filter_map(|n| self.wish(n, cx)).collect();
+        Self::add_wishes(&self.known.plan_of(cx, wishes), tag, cx);
+    }
+
+    /// Opens the chosen letters to be drawn. Letters the font lacks are added instead ([`Glyphs::says_adds`]).
     fn open_chosen(&mut self, cx: &mut PlaceCx<'_>) {
         let names = self.real(cx);
         if names.is_empty() {
             let wishes = self.absent(cx);
-            let tag = if matches!(wishes.as_slice(), [one] if !one.made) { "open" } else { "made" };
-            Self::add_wishes(&Plan::of(self.known.with_forms(cx, wishes)), tag, cx);
+            Self::add_absent(&mut self.known, wishes, cx);
             return;
         }
         self.open_letters(&names, cx);
@@ -574,16 +567,13 @@ impl Glyphs {
     /// Makes a set of the chosen letters, those the font lacks among them. `button`: the words that were pressed.
     fn make_set(&mut self, button: &str, cx: &mut PlaceCx<'_>) {
         let names = if self.picked.is_empty() { self.real(cx) } else { self.picked.clone() };
-        self.make_set_of(&names, None, button, cx);
+        Self::make_set_of(&names, None, button, cx);
     }
 
     /// Asks for the name of a new set with the letters `names`; `name` stands there already, and the words of the
-    /// `button` over it.
-    fn make_set_of(&self, names: &[Arc<str>], name: Option<&str>, button: &str, cx: &mut PlaceCx<'_>) {
+    /// `button` over it. The set is kept on this computer.
+    pub(in crate::places) fn make_set_of(names: &[Arc<str>], name: Option<&str>, button: &str, cx: &mut PlaceCx<'_>) {
         let mut params = json!({ "glyphs": strings(names).join(" ") });
-        if self.sets_in == Shelf::Font {
-            put(&mut params, "folder", json!(FONT_FILTERS));
-        }
         if let Some(name) = name {
             put(&mut params, "name", json!(name));
         }
@@ -1165,9 +1155,7 @@ impl Place for Glyphs {
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let thing = self.thing(cx);
-        if !self.properties.show_in_pane(ui, &mut Of::new(&thing), cx) {
-            self.about(ui, cx);
-        }
+        self.properties.show_in_pane(ui, &mut Of::new(&thing), cx);
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
@@ -1361,7 +1349,6 @@ impl Place for Glyphs {
             "labelColors": self.colors,
             "way": way,
             "table": self.table.save(),
-            "setsInFont": self.sets_in == Shelf::Font,
         })
     }
 
@@ -1389,7 +1376,6 @@ impl Place for Glyphs {
         if let Some(table) = state.get("table") {
             self.table.restore(table);
         }
-        self.sets_in = if on("setsInFont") { Shelf::Font } else { Shelf::Computer };
     }
 
     fn points_itself(&self) -> bool {

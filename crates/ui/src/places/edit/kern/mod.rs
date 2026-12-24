@@ -2,7 +2,7 @@
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | [`paint`] | the bands of the gaps, the marks, the value at the held gap |
+//! | [`paint`] | the fields of the gaps, their values and marks |
 //! | [`panel`] | the panel Kerning: its tabs, its menu and its bottom row |
 //! | [`form`] | the pair in the panel Properties |
 //! | [`pane`] | the options bar |
@@ -47,13 +47,14 @@ pub mod tidy;
 pub mod values;
 pub mod words;
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::behavior::kurbo::Rect as Area;
 use craft::keymap::Chord;
 use craft::ui::runtime::env::Env;
-use egui::{CursorIcon, Key, Painter, Ui};
+use egui::{CursorIcon, Key, Painter, Rect, Ui};
 use glyphcraft_engine::DocState;
 use glyphcraft_spacing::metrics_source;
 use serde_json::{Value, json};
@@ -394,6 +395,10 @@ pub struct Kern {
     drag: Option<(f64, bool)>,
     /// The gap a press would take, by its line: set by the pointer in each pass it rests on the canvas.
     ghost: Option<(usize, usize)>,
+    /// Only the held gap has its value under it.
+    bare: bool,
+    /// Where the values of the other gaps stand, by their lines, as they were painted last.
+    low: RefCell<Vec<((usize, usize), Rect)>>,
     /// The value is being typed at the gap; `true` until its field has the keyboard.
     typing: Option<bool>,
     /// The tab of the panel that is in front, and the row of its menu that was picked and not yet carried out.
@@ -426,6 +431,12 @@ impl Kern {
         let taken = kept.and_then(|(a, b)| line.gaps.iter().position(|g| line.spot(g.left) == Some(a) && line.spot(g.right) == Some(b)));
         let gap = taken.or_else(|| line.gap_of(letter))?;
         Some(Target { line: at, gap, pair: pair_of(line, gap)?, view: line.view.clone() })
+    }
+
+    /// The line and the gap that a press at `pointer` takes: that of the value there, which stands under its line.
+    fn under_pointer(&self, pointer: &Pointer, canvas: &Canvas) -> Option<(usize, usize)> {
+        let value = self.low.borrow().iter().find(|(_, rect)| rect.contains(pointer.at)).map(|(at, _)| *at);
+        value.or_else(|| gap_under(pointer, canvas))
     }
 
     /// Makes what is under way an undo step.
@@ -820,7 +831,7 @@ impl Tool for Kern {
         let words = Env::of(ui).words::<KernToolWords>();
         match pointer.phase {
             Phase::Press => {
-                let Some((at, gap)) = gap_under(pointer, canvas) else { return };
+                let Some((at, gap)) = self.under_pointer(pointer, canvas) else { return };
                 let laid = Rc::clone(&canvas.laid);
                 let Some(line) = laid.lines.get(at) else { return };
                 self.finish(cx);
@@ -845,13 +856,13 @@ impl Tool for Kern {
             }
             Phase::Hover => {
                 let free = |at: &(usize, usize)| canvas.laid.lines.get(at.0).is_some_and(|line| free(line, at.1));
-                self.ghost = gap_under(pointer, canvas).filter(free);
+                self.ghost = self.under_pointer(pointer, canvas).filter(free);
             }
         }
     }
 
     fn cursor(&self, pointer: &Pointer, canvas: &Canvas) -> CursorIcon {
-        let over = gap_under(pointer, canvas).is_some_and(|(at, gap)| canvas.laid.lines.get(at).is_some_and(|line| free(line, gap)));
+        let over = self.under_pointer(pointer, canvas).is_some_and(|(at, gap)| canvas.laid.lines.get(at).is_some_and(|line| free(line, gap)));
         if self.drag.is_some() || over { CursorIcon::ResizeHorizontal } else { CursorIcon::Default }
     }
 
@@ -982,7 +993,7 @@ impl Tool for Kern {
     }
 
     fn save(&self) -> Value {
-        json!({ "list": self.list.save(), "behind": self.behind, "words": self.words.lists.choice() })
+        json!({ "list": self.list.save(), "behind": self.behind, "bare": self.bare, "words": self.words.lists.choice() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -990,6 +1001,7 @@ impl Tool for Kern {
             self.list.restore(list);
         }
         self.behind = state.get("behind").and_then(Value::as_bool).unwrap_or(false);
+        self.bare = state.get("bare").and_then(Value::as_bool).unwrap_or(false);
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.lists.choose(list);
         }

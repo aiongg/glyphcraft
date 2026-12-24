@@ -138,6 +138,14 @@ fn batch(label: &str, steps: &[Value]) -> CommandRef {
     glyphs::fields::batch(label, steps)
 }
 
+/// Brings the kerning groups in front.
+pub(super) fn show_groups(of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
+    match of.kern.as_deref_mut() {
+        Some(kern) => kern.show_groups(cx),
+        None => cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": PAIRS.id(), "show": true }))),
+    }
+}
+
 /// The code points of a glyph as a field holds them.
 fn hex(codes: &[u32]) -> String {
     codes.iter().map(|code| format!("{code:04X}")).collect::<Vec<String>>().join(" ")
@@ -181,10 +189,7 @@ impl OneGlyph {
         let mut way = None;
         match self.groups.section(ui, cx, &names) {
             Some(Went::Glyph(member)) => way = Some(Way::To(member)),
-            Some(Went::Groups) => match of.kern.as_deref_mut() {
-                Some(kern) => kern.show_groups(cx),
-                None => cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": PAIRS.id(), "show": true }))),
-            },
+            Some(Went::Groups) => show_groups(of, cx),
             None => {}
         }
         if let Some(layer) = layer {

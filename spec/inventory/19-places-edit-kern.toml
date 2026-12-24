@@ -5,7 +5,7 @@
 id = "places.edit.kern"
 area = "spacing-kerning"
 milestone = "M5"
-summary = "With Kern, every kerned gap of every text shows its band and any gap can be dragged, moved with the arrows or given a typed value, in the weight of its line. The pointer shows the gap a press would take, from the middle of one letter to the middle of the next, with its value. The options bar has the pair and its value, both to type, and the way to the pair before and after it. Q and E kern the left or the right letter alone, beginning with the value it has, or give it back to its group, each as one step. A value that feature code adds stands beside that of the pair; the panel Kerning lists pairs and offers one in a word."
+summary = "With Kern, every kerned gap of the line in use is a field with its value under it, in one color where the letters come closer and in another where they go apart; the held gap has more color and a bold value. Of values that would stand over each other only the first shows. A press on a gap or on its value holds it, also in a line that is not in use, and any gap can be dragged, moved with the arrows or given a typed value, in the weight of its line. In the line in use the pointer shows the gap a press would take, from the middle of one letter to the middle of the next, with its value. The options bar has the pair and its value, both to type, the way to the pair before and after it, and a switch that leaves only the value of the held gap. Q and E kern the left or the right letter alone, beginning with the value it has, or give it back to its group, each as one step. A value that feature code adds stands under that of the pair; the panel Kerning lists pairs and offers one in a word."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 

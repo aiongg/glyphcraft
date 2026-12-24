@@ -198,7 +198,7 @@ impl Glyphs {
                 _ => None,
             };
             let names: Vec<Arc<str>> = adding.names.iter().filter(|n| !is_out(&adding.without, n)).cloned().collect();
-            self.make_set_of(&names, name, make, cx);
+            Self::make_set_of(&names, name, make, cx);
             close = true;
         } else if add && !wanted.wishes.is_empty() {
             match &adding.picked {
