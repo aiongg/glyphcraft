@@ -346,6 +346,27 @@ fn the_three_dots_end_the_row_of_the_tabs_and_collapse_the_column() {
     assert!(!layout.opens_in_flyout(&panels::LETTERS));
 }
 
+/// A panel that opens beside the column of icons is measured in the pass that shows it: its three dots stand once, at its end.
+#[test]
+fn the_three_dots_of_a_panel_beside_its_icon_stand_once() {
+    let mut t = edit();
+    let layout = t.app.view.workspace.layout();
+    let opens: Vec<&'static str> = PANELS.iter().filter(|def| layout.opens_in_flyout(&def.panel())).map(|def| def.id).collect();
+    assert!(opens.contains(&"edit.preview"), "{opens:?}");
+    for panel in opens {
+        t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": panel}}));
+        for _ in 0..4 {
+            t.frame();
+            assert_eq!(crate::places::testing::clashes(&t), [""; 0], "{panel}");
+        }
+        assert!(is_open(&t, panel), "{panel}");
+        let end = f64::from(t.app.places.as_ref().unwrap().dock.ends[&PanelId::Own(panel)]);
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let mut dots = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Panel Menu");
+        assert!(dots.any(|e| (e["rect"][2].as_f64().unwrap() - end).abs() < 1.0), "{panel}: {end}");
+    }
+}
+
 /// The dock at the smallest usual window: every panel of the start shows, and the canvas keeps its least width.
 #[test]
 fn a_small_window_has_room_for_the_canvas() {

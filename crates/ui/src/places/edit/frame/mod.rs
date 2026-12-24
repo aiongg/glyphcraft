@@ -476,7 +476,6 @@ impl DockPanels<PanelId> for Panels<'_> {
         if !room.is_positive() {
             return;
         }
-        self.places.dock.ends.insert(*panel, room.right());
         let Some(def) = panels::def(panel.id()) else {
             dock::show_panel(ui, self.app, *panel);
             return;
@@ -487,6 +486,7 @@ impl DockPanels<PanelId> for Panels<'_> {
             ui.allocate_rect(room, egui::Sense::hover());
             return;
         }
+        self.places.dock.ends.insert(*panel, room.right());
         if let Body::Old(old) = def.body {
             // They stand under each other, each in its part of the height.
             let high = room.height() / old.len().max(1) as f32;
@@ -506,6 +506,10 @@ impl DockPanels<PanelId> for Panels<'_> {
 
     /// The three dots with the menu of the panel in front.
     fn group_header(&mut self, group: &[PanelId], active: usize, ui: &mut Ui, _: &mut BodyCx<'_>) {
+        // They take no room of the row, and as in `body` they must not stand at two places in one pass.
+        if ui.is_sizing_pass() {
+            return;
+        }
         let Some(panel) = group.get(active).copied() else { return };
         let (line, side) = (ui.max_rect(), part::tabs());
         let end = self.places.dock.ends.get(&panel).copied().unwrap_or(line.right() + side);
