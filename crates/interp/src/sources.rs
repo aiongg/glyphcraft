@@ -521,7 +521,7 @@ pub(crate) mod tests {
         let half = glyph("b", vec![layer("thin", "thin", vec![rect(100.0)])]);
         let nan = glyph("c", vec![layer("thin", "thin", vec![]), at(layer("thin", "brace", vec![]), &[Some(f64::NAN)])]);
         let font = two_masters(vec![twice, half, nan]);
-        assert!(matches!(sources(&font, "a"), Err(InterpError::BadMasterSetup(m)) if m.contains("brace")));
+        assert!(matches!(sources(&font, "a"), Err(InterpError::BadMasterSetup(m)) if m.starts_with("Thin and Thin {100} of `a`")));
         assert_eq!(sources(&font, "b").unwrap().missing_masters, ["black"]);
         assert!(matches!(sources(&font, "c"), Err(InterpError::BadNumber { .. })));
         assert!(matches!(sources(&font, "zz"), Err(InterpError::UnknownGlyph(_))));

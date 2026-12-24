@@ -263,6 +263,49 @@ fn the_audit_reports_glyphs_the_feature_code_names_and_the_font_lacks() {
     assert!(message.contains("Line 2") && message.contains("'nope'"), "{message}");
 }
 
+/// Whatever the code names, the check has something to say exactly when no font can be made.
+#[test]
+fn the_check_of_glyphs_in_feature_code_says_what_the_compiler_does() {
+    let peh = ("glyph.newGlyph", json!({"name": "peh-ar", "unicodes": ["067E"]}));
+    let hide = |name: &str| ("glyph.setExport", json!({"glyphs": [name], "export": false}));
+    let liga = |code: &str| ("font.features.addFeature", json!({"tag": "liga", "code": code}));
+    let class = |code: &str| ("font.features.addClass", json!({"name": "K", "code": code}));
+    let sets = || {
+        let add = |name: &str| ("glyph.newGlyph", json!({"name": name}));
+        vec![add("a.ss01"), add("b.ss01"), ("font.features.update", json!({}))]
+    };
+    let gone = || ("glyph.removeGlyph", json!({"glyphs": ["a.ss01"]}));
+    let by_hand = |name: &str| ("font.features.setAutomatic", json!({"kind": "feature", "name": name, "automatic": false}));
+    let cases = [
+        ("its production name", vec![peh.clone(), liga("sub A by uni067E;")], true),
+        ("the production name of one that does not export", vec![peh, hide("peh-ar"), liga("sub A by uni067E;")], false),
+        ("a production name no glyph has", vec![liga("sub A by uni067E;")], false),
+        ("a missing glyph", vec![liga("sub [A nope] by B;")], false),
+        ("one that does not export", vec![hide("B"), liga("sub B by D;")], false),
+        ("a range without one of its glyphs", vec![hide("B"), liga("sub [A-C] by D;")], true),
+        ("a range the font has nothing of", vec![liga("sub [A x01 - x03] by D;")], true),
+        ("a class with such a range", vec![class("A a.sc-c.sc"), liga("sub @K by B;")], true),
+        ("a class with a missing glyph", vec![class("A nope"), liga("sub @K by B;")], false),
+        (
+            "code that is turned off",
+            vec![liga("sub A by nope;"), ("font.features.setDisabled", json!({"entries": [{"kind": "feature", "name": "liga"}], "disabled": true}))],
+            true,
+        ),
+        ("automatic code", sets(), true),
+        ("automatic code after its glyph is gone", [sets(), vec![gone()]].concat(), true),
+        ("the same code kept by hand", [sets(), vec![by_hand("ss01"), gone()]].concat(), false),
+    ];
+    for (case, steps, fine) in cases {
+        let mut s = Session::with_document();
+        for (id, params) in steps {
+            run(&mut s, id, params);
+        }
+        let doc = run(&mut s, "audit.run", json!({"checks": ["check.layout.undefinedGlyphInFeatures"]}));
+        assert_eq!(doc["results"].as_array().unwrap().is_empty(), fine, "{case}: {doc}");
+        assert_eq!(s.execute("font.compile", &json!({"formats": ["ttf"]})).is_ok(), fine, "{case}: the compiler");
+    }
+}
+
 #[test]
 fn audit_export_counts_ignored_and_stale_results_as_the_document_does() {
     let dir = scratch("counts");

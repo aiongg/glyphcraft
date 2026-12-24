@@ -13,6 +13,7 @@
 //! | [`compose`] | M6.3 | the parts of a glyph name, a new composite glyph |
 //! | [`recipe`] | M6.3 | recipe parsing and part roles |
 //! | [`default_anchors`] | M6.3 | the anchors Set Anchors adds |
+//! | [`first_places`] | UI.41 | default anchors for the parts of a letter that is built, and for a part once it is drawn |
 //! | [`describe`] | H.comp.1 | what the Info box and the Smart Component controls show for components and attachments |
 //! | [`construction`] | M13.17 | construction rules: a rules file read, and the glyphs it builds |
 //! | [`auto_layer`], [`expressions`] | M13.16 | automatic layers, anchor expressions, the engine hook [`expressions::follow_changes`] |
@@ -34,6 +35,7 @@ pub mod default_anchors;
 pub mod describe;
 pub mod error;
 pub mod expressions;
+pub mod first_places;
 pub mod index;
 pub mod marks;
 pub mod metrics;
@@ -57,6 +59,8 @@ mod brace_tests;
 mod compose_tests;
 #[cfg(test)]
 mod construction_tests;
+#[cfg(test)]
+mod first_places_tests;
 #[cfg(test)]
 mod index_tests;
 #[cfg(test)]

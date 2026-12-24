@@ -26,7 +26,9 @@
 //!    a letter with a horn (U+01A0 Ohorn) stays whole when the font has it.
 //! 4. Our exceptions: a name with `commaaccent` takes commaaccentcomb where Unicode has the
 //!    cedilla, gcommaaccent takes commaturnedabovecomb, and dcaron, lcaron, Lcaron and tcaron
-//!    prefer caroncomb.alt.
+//!    prefer caroncomb.alt. The yeh with hamza (U+0626) takes the yeh without dots, as it is written:
+//!    behDotless where another letter follows, alefMaksura elsewhere. Of all letters Unicode builds
+//!    on a dotted one it is the only one that loses the dots, i and j aside.
 //! 5. i and j followed by a mark above (combining class 230) become idotless and jdotless.
 //! 6. Each part is resolved against the font (`part_in`): by its character, then by its usual
 //!    names, so a font that calls U+0307 `uni0307` gives that glyph for dotaccentcomb and
@@ -48,6 +50,9 @@ use crate::{ComponentsError, MAX_COMPONENT_DEPTH, MAX_RECIPE_PARTS, align};
 const CCC_ATTACHED_ABOVE_RIGHT: u8 = 216;
 /// The combining class of marks above, which take the dot off i and j.
 const CCC_ABOVE: u8 = 230;
+
+/// The yeh with hamza above, which has no dots though Unicode builds it on the yeh that has them.
+const YEH_HAMZA: u32 = 0x0626;
 
 /// Letters of several scripts that have the same shape in nearly every design, the one the others are made from first.
 /// Pairs that are often drawn apart (K and К, v and ν, u and υ) are not here.
@@ -387,7 +392,7 @@ fn raw_slots(font: &Font, data: &GlyphData, name: &str, base: &str, suffix: Opti
         && let Some(cps) = expand(font, data, cp, (name, suffix), 0)
     {
         let mut parts = slots(cps.iter().map(|c| data.nice_name(*c)).collect(), false);
-        exceptions(base, &mut parts);
+        exceptions(cp, (base, suffix), &mut parts);
         return Ok(Some((Kind::Decomposition, parts)));
     }
     if base.contains('_')
@@ -431,7 +436,14 @@ fn expand(font: &Font, data: &GlyphData, cp: u32, composite: (&str, Option<&str>
 }
 
 /// Our exceptions to the Unicode decomposition (rule 4 of the module doc).
-fn exceptions(base: &str, slots: &mut [Slot]) {
+fn exceptions(cp: u32, (base, suffix): (&str, Option<&str>), slots: &mut [Slot]) {
+    if cp == YEH_HAMZA
+        && let Some(yeh) = slots.first_mut()
+    {
+        let followed = suffix.is_some_and(|s| s.split('.').any(|form| matches!(form, "init" | "medi")));
+        let undotted = if followed { ["behDotless-ar", "alefMaksura-ar"] } else { ["alefMaksura-ar", "yehFarsi-ar"] };
+        yeh.names = undotted.map(String::from).to_vec();
+    }
     for slot in slots.iter_mut().skip(1) {
         let Some(first) = slot.names.first().cloned() else { continue };
         if first == "cedillacomb" && base.contains("commaaccent") {
