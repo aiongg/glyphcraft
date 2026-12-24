@@ -35,6 +35,17 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Whether a number can be typed for the side. Beside where it moves: on a letter made of parts, which has the
+    /// difference beyond the room of its parts.
+    pub fn takes(&self, side: Side) -> bool {
+        self.moves(side) || matches!(self, Kind::Aligned(_))
+    }
+
+    /// Whether the width can be typed: it is the sum of the letter and its sides.
+    pub fn has_width(&self) -> bool {
+        matches!(self, Kind::Free | Kind::Empty | Kind::Aligned(_))
+    }
+
     /// Whether the side can be moved.
     pub fn moves(&self, side: Side) -> bool {
         match self {
@@ -194,6 +205,10 @@ pub fn shift(base: &Base, kind: &Kind, weight: &Weight, name: &str, side: Side, 
                 width(master).map(|value| json!({ "command": "spacing.setWidth", "params": { "glyphs": [name], "layer": master, "value": value } }))
             };
             batch(label, weight.sources().filter_map(step).collect())
+        }
+        Kind::Aligned(_) => {
+            let parts = links::shift_parts(&base.font, &base.links, weight, name, side, delta, label);
+            parts.unwrap_or_else(|| links::shift(&base.font, &base.links, weight, name, side, delta, label))
         }
         _ => links::shift(&base.font, &base.links, weight, &to, side_of_to, delta, label),
     }

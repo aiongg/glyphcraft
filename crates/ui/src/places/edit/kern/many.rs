@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::super::Canvas;
 use super::super::tool::Tool;
-use super::{Kern, KernToolWords, fill, locked, value};
+use super::{Kern, KernToolWords, fill, locked, tell_between, value};
 use crate::places::kern::pairs::Which;
 use crate::places::kern::reading;
 use crate::places::kern::values::{self, Held, Pair};
@@ -101,6 +101,7 @@ impl Kern {
                 return;
             }
             cx.begin(&label);
+            tell_between(&cx.view.clone(), cx, words);
             self.many = Some(Many { rows: Rc::clone(rows), weight: cx.view.weight, held, delta: 0.0, at: 0.0 });
         }
         let now = cx.now();
@@ -118,7 +119,10 @@ impl Kern {
     /// Gives `rows` the value that was typed, or changes each of theirs by it.
     pub(super) fn enter_many(&mut self, text: &str, rows: &[Pair], cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         self.finish(cx);
-        let Some(typed) = read(text) else { return };
+        let Some(typed) = read(text) else {
+            cx.say(words.unknown_number.as_str());
+            return;
+        };
         if !Self::open_here(cx, words) {
             return;
         }
@@ -131,6 +135,7 @@ impl Kern {
         // What has the value already stays as it is: a pair without kerning gets none of 0.
         let other = held.iter().filter(|h| (to(h) - h.value()).abs() > 1e-6);
         if let Some(command) = values::set_all(other, &label(rows.len(), words), to) {
+            tell_between(&cx.view.clone(), cx, words);
             cx.edit(command);
         }
     }
@@ -140,6 +145,7 @@ impl Kern {
         if Self::open_here(cx, words)
             && let Some(command) = values::clear_all(&values::hold_all(&cx.view, rows), &label(rows.len(), words))
         {
+            tell_between(&cx.view.clone(), cx, words);
             cx.edit(command);
         }
     }
@@ -157,6 +163,9 @@ impl Kern {
         };
         let steps = values::by_table("kerning.deletePairs", values::stored_for(&cx.view, rows, &masters));
         if !steps.is_empty() {
+            if !everywhere {
+                tell_between(&cx.view.clone(), cx, words);
+            }
             cx.edit(values::batch(words.delete.as_str(), steps));
         }
     }

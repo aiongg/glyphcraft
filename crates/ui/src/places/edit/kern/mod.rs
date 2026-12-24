@@ -168,6 +168,10 @@ craft::ui::words! {
         remove: "glyphcraftEditKern.remove" = "Remove kerning…";
         valued: "glyphcraftEditKern.valued" = "First values: {count}";
         valued_none: "glyphcraftEditKern.valuedNone" = "No new values";
+        /// `{weights}` are the names of the drawings beside a weight that is none of them: a change goes to all of these.
+        calculated: "glyphcraftEditKern.calculated" = "Weights that change";
+        changed_in: "glyphcraftEditKern.changedIn" = "Changed in {weights}";
+        unknown_number: "glyphcraftEditKern.unknownNumber" = "Not a number";
         key_move: "glyphcraftEditKern.keyMove" = "closer, wider";
         key_move_left: "glyphcraftEditKern.keyMoveLeft" = "wider, closer";
         key_gap: "glyphcraftEditKern.keyGap" = "next gap";
@@ -184,6 +188,8 @@ craft::ui::words! {
 const STEPS: [f64; 3] = [5.0, 20.0, 1.0];
 /// How long after the last press a run of presses is one undo step, in seconds.
 const RUN: f64 = 0.7;
+/// Most drawings that are named beside a value.
+const NAMED: usize = 2;
 /// How near a gap the pointer takes it, in points.
 const REACH: f64 = 12.0;
 /// How far the shaped gap may differ from the kerning before feature code is said to move it, in units.
@@ -215,6 +221,28 @@ fn show(view: &View, pair: &Pair) -> String {
 fn has_value(view: &View, pair: &Pair) -> bool {
     let masters: Vec<String> = view.weight().map(|w| w.sources().map(str::to_string).collect()).unwrap_or_default();
     !values::stored_for(view, std::slice::from_ref(pair), &masters).is_empty()
+}
+
+/// Which drawings a change at the weight of `view` goes to, where it is none of them: their names while they are few, else
+/// their number, and what the sign with it is called.
+fn drawings_beside(view: &View, words: &KernToolWords) -> Option<(String, String)> {
+    let names = view.weight()?.between(&view.doc.font);
+    let all = names.join(", ");
+    let title = words.calculated.as_str();
+    match names.len() {
+        0 => None,
+        1..=NAMED => Some((all, title.to_string())),
+        many => Some((many.to_string(), format!("{title}: {all}"))),
+    }
+}
+
+/// At a weight between the drawings, says which of them a change goes to: the pair gets the value there in all of them, and
+/// changes at several such weights add up.
+fn tell_between(view: &View, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+    let names = view.weight().map(|w| w.between(&view.doc.font).join(", ")).unwrap_or_default();
+    if !names.is_empty() {
+        cx.say(fill(words.changed_in.as_str(), "weights", &names));
+    }
 }
 
 /// The kerning of the pair at the weight of `view`. Between two drawings it has fractions nobody set.
@@ -471,6 +499,7 @@ impl Kern {
                 return;
             }
             cx.begin(&label);
+            tell_between(&target.view, cx, words);
             let (pair, weight) = (target.pair.clone(), target.view.weight);
             self.change = Some(Change { pair, weight, only: self.only, held, delta: 0.0, how });
         }
@@ -503,6 +532,7 @@ impl Kern {
         let Some(t) = self.target(canvas) else { return };
         let held = values::hold(&t.view, &t.pair, self.only);
         if !held.is_empty() {
+            tell_between(&t.view, cx, words);
             cx.edit(values::change(&held, delta, &Self::label(&t.view, &t.pair, words)));
         }
     }
@@ -520,7 +550,10 @@ impl Kern {
     /// Gives the held pair the value that was typed.
     fn enter(&mut self, text: &str, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         let Some(t) = self.target(canvas) else { return };
-        let Some(to) = number_of(text) else { return };
+        let Some(to) = number_of(text) else {
+            cx.say(words.unknown_number.as_str());
+            return;
+        };
         let delta = to - value(&t.view, &t.pair);
         if delta.abs() > 1e-6 {
             self.nudge(delta, canvas, cx, words);
@@ -533,6 +566,7 @@ impl Kern {
         let Some(t) = self.target(canvas) else { return };
         let label = Self::label(&t.view, &t.pair, words);
         if let Some(command) = values::clear(&values::hold(&t.view, &t.pair, self.only), &label) {
+            tell_between(&t.view, cx, words);
             cx.edit(command);
         }
     }
