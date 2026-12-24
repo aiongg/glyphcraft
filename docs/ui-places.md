@@ -278,8 +278,8 @@ the ranking by speakers are the owner's decision; keep them.
 - **"Missing"** under Status counts what the followed languages lack. In the grid the missing letters are a group of their own:
   before "Present" when one language or set shows, else after the last group. A plus adds one letter or the whole group.
 - **Spaces and joiners** are letters of the lists (`Kind::Blank` in `shared/order.rs`), with a bracket drawn by
-  `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All glyphs in Batch Edit, the
-  effects of Proof. The lists of letters without a kerning group leave them out too.
+  `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All glyphs in Batch Edit, which
+  lists them as skipped, and the effects of Proof. The lists of letters without a kerning group leave them out too.
 - **A new letter that joins** brings the forms Unicode's joining type asks for (`engine::joined_letters`): initial, medial and
   final, only a final one for a letter such as reh, none for hamza. It holds for typed letters, languages and lists of one's
   own, in every joining script; a ready-made set names its forms itself. Names are of the kind most letters of that script
