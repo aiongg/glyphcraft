@@ -771,8 +771,7 @@ fn and_more(ui: &mut Ui, count: usize, shown: usize, words: &FilesWords) {
 fn progress(ui: &mut Ui, running: &Running<Outcome>, words: &FilesWords) {
     let now = running.desk.progress();
     ui.add_space(gap::L);
-    let said =
-        if now.what.is_empty() { words.writing.as_str().to_string() } else { words.writing_what.fill(&[("what", now.what.as_str())]) };
+    let said = if now.what.is_empty() { words.writing.as_str().to_string() } else { words.writing_what.fill(&[("what", now.what.as_str())]) };
     parts::lines(ui, &said, bold(size::TEXT), Look::of(ui).text);
     ui.add_space(gap::S);
     parts::bar(ui, words.writing.as_str(), now.part());
