@@ -190,3 +190,17 @@ summary = "A font with drawings along further axes (width, slant, size) has a sh
 ref = "docs/ui-places.md"
 status = "inferred"
 guesses = ["All texts and both places beside each other stand at the same place on the further axes."]
+
+[[behavior]]
+id = "places.edit.stylesAxes"
+area = "interpolation"
+milestone = "M5"
+summary = "The page Axes of the Styles panel has a map of the drawings and calculated styles on one axis or on two, which one chooses in a font with more. A press on a dot holds that place. A drag moves the style, or the drawing with the styles made of it, as one undo step, to whole user numbers and to the places of the other dots; Shift keeps to one axis and Escape puts it back. With the keyboard on the map the arrows go from dot to dot and Alt with an arrow moves the held one. Under it a row per axis has an eye for hidden, the name, the tag and the ends in user numbers; rows are dragged into another order, and the right click takes an axis out. Below are adding an axis and the dialog of its numbers."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = [
+    "A calculated style stays between the outermost drawings of each axis; a drawing can go a little beyond them.",
+    "Nothing goes to a place where another style or drawing lies.",
+    "A style whose place has a number of its own in the axis mappings takes the number along, with every calculated style at that place, unless a drawing lies there or the drag leads past another place.",
+    "A tag typed here has exactly four characters.",
+]
