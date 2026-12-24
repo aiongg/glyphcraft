@@ -124,12 +124,12 @@ struct Done {
 }
 
 impl Glyphs {
-    /// Renames `names`: one where its name stands, several in the dialog.
-    pub(super) fn rename(&mut self, names: Vec<Arc<str>>) {
+    /// Renames `names`: one where its name stands in Properties, several in the dialog.
+    pub(super) fn rename(&mut self, names: Vec<Arc<str>>, cx: &PlaceCx<'_>) {
         if names.len() > 1 {
             self.open = Some(dialog::Open::Rename(Box::new(Renaming { names, ..Renaming::default() })));
-        } else {
-            self.pane.rename(&names);
+        } else if let Some(glyph) = names.first().and_then(|name| cx.view.doc.font.glyph(name)) {
+            self.properties.rename(glyph);
         }
     }
 

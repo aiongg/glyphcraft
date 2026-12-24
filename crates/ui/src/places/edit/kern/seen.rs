@@ -26,6 +26,9 @@ pub const NOTE: &str = "kern.seen";
 /// Most pairs marked in one font.
 const MAX_PAIRS: usize = 20_000;
 
+/// What stands for the values of a pair whose mark was taken away.
+const GONE: u32 = 0;
+
 /// How a pair stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -129,11 +132,12 @@ fn key(pair: &Pair) -> String {
     format!("{}\t{}", pair.0, pair.1)
 }
 
-/// The pair's values at the drawn weights, as one number.
+/// The pair's values at the drawn weights, as one number, never [`GONE`].
 fn values(view: &View, pair: &Pair) -> u32 {
-    row(view, pair).iter().fold(0x811c_9dc5, |hash: u32, (_, v)| {
+    let hash = row(view, pair).iter().fold(0x811c_9dc5, |hash: u32, (_, v)| {
         (v.round() as i32).to_le_bytes().iter().fold(hash, |h, b| (h ^ u32::from(*b)).wrapping_mul(0x0100_0193))
-    })
+    });
+    hash.max(1)
 }
 
 impl Seen {
@@ -150,7 +154,7 @@ impl Seen {
         let key = key(pair);
         let mine = self.marks(&view.doc.title).and_then(|m| m.pairs.get(&key)).map(|(was, _)| *was);
         let theirs = self.carried.as_ref().and_then(|(_, marks)| marks.get(&key)).copied();
-        if mine.is_none() && theirs.is_none() {
+        if mine.or(theirs).is_none_or(|was| was == GONE) {
             return State::New;
         }
         let now = Some(values(view, pair));
@@ -197,6 +201,10 @@ impl Seen {
     }
 
     pub fn mark(&mut self, view: &View, pair: &Pair) {
+        self.set(view, pair, values(view, pair));
+    }
+
+    fn set(&mut self, view: &View, pair: &Pair, values: u32) {
         let title = &view.doc.title;
         if title.contains(['\n', '\t']) {
             return;
@@ -206,10 +214,15 @@ impl Seen {
         let at = self.fonts.iter().position(|m| m.font == *title);
         let mut marks = at.map_or_else(|| Marks { font: title.clone(), ..Marks::default() }, |at| self.fonts.remove(at));
         if marks.pairs.len() < MAX_PAIRS || marks.pairs.contains_key(&key(pair)) {
-            marks.pairs.insert(key(pair), (values(view, pair), self.clock));
+            marks.pairs.insert(key(pair), (values, self.clock));
         }
         self.fonts.push(marks);
         *self.text.borrow_mut() = None;
+    }
+
+    /// Takes the mark of `pair` away: what the font carries about it does not count any more.
+    pub fn unmark(&mut self, view: &View, pair: &Pair) {
+        self.set(view, pair, GONE);
     }
 
     /// Every mark as text.

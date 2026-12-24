@@ -1,5 +1,6 @@
-//! The panel Kerning Preview: every pair that gets the kerning of the held one, drawn, the closest first, those that touch
-//! in red. It works with any tool. An accented letter that collides where the plain one does not is found here.
+//! The tab Collisions of the panel Kerning (card K3): the pairs that get the kerning of the held one, drawn, the closest
+//! first, those that touch in red: only these, those that stand near as well, or all. It works with any tool. An accented
+//! letter that collides where the plain one does not is found here.
 //!
 //! Two groups can have a great many pairs. Each pass measures some more of them ([`Found::go_on`]), and only the pairs
 //! that show are drawn.
@@ -7,47 +8,52 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::contract::overlay::Anchor;
-use craft::ui::contract::{Bind, Entry as Choice, Props as _, ShowContainer as _};
-use craft::ui::menu::{Menu, entry_rows};
-use craft::ui::runtime::env::Env;
-use egui::{Align2, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_model::Font;
 use serde_json::json;
 
 use super::super::Canvas;
 use super::near::Near;
-use super::pane::wrapped;
+use super::panel::{draw_pair, over_foot, room};
 use super::reading::{joined, reads, to_left};
 use super::values::{self, Alone, Pair};
-use super::{Kern, KernToolWords, call, fill, show, signed, tell_between};
+use super::{Kern, KernToolWords, show, signed};
+use crate::places::kit::panel::{self, HeadIcon, Section, Segment};
 use crate::places::kit::{self, Icon, press_on, say};
-use crate::places::shared::cell;
-use crate::places::shared::line::{Line, Side, Stage};
+use crate::places::shared::line::Side;
 use crate::places::shared::store::{Drawn, View};
-use crate::places::tokens::{Look, bold, font, gap, size};
-use crate::places::{PlaceCx, edit, inset};
+use crate::places::tokens::{Look, font, part};
+use crate::places::{PlaceCx, edit};
 
 /// Most pairs measured in one pass, and most letters asked for in one that the font has to make first.
 const SLICE: usize = 3_000;
 const MADE: usize = 200;
-/// Most pairs in the panel: the closest ones. Those that touch are counted among all.
+/// Most pairs in the tab: the closest ones.
 const KEPT: usize = 50_000;
-/// The least size of a pair's cell, where its letters stand in it, and their size.
-const CELL: egui::Vec2 = vec2(92.0, 78.0);
-const BASE: f32 = 46.0;
-const LETTERS: f32 = 46.0;
-/// The height of the row over the pairs.
-const HEAD: f32 = 28.0;
+/// The height of a pair's cell and the size of its letters. Three stand beside each other in a panel, more in a wide one.
+const CELL: f32 = 58.0;
+const COLUMNS: usize = 3;
+const LETTERS: f32 = 30.0;
+const WIDEST: f32 = 110.0;
+/// How far apart, in parts of the em, two letters stand near each other.
+const NEAR: f64 = 0.03;
 
-/// What the panel keeps.
+/// Which pairs the tab shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Shows {
+    #[default]
+    Touching,
+    Near,
+    All,
+}
+
+/// What the tab keeps.
 #[derive(Default)]
 pub struct Sheet {
     found: Option<Found>,
     /// The same pairs in the font as it is now, while they are measured: until then the ones from before stay.
     next: Option<Found>,
-    /// Where the menu of a right click stands, and its pair.
-    menu: Option<(Pos2, Pair)>,
+    shows: Shows,
 }
 
 /// The pairs of two groups at one weight.
@@ -64,13 +70,13 @@ struct Found {
     done: usize,
     /// How many passes waited for letters.
     waited: usize,
-    touching: usize,
-    /// The measured pairs, the closest first: their distance, and the places of their letters in the two lists.
-    nearest: Vec<(f64, usize, usize)>,
+    /// The measured pairs, the closest first: their distance, the places of their letters in the two lists, and whether
+    /// they touch and should not.
+    nearest: Vec<(f64, usize, usize, bool)>,
 }
 
 /// The letters that kern as the one of `pair` at `side`, in the order of the font's list.
-fn letters_of(view: &View, pair: &Pair, side: Side, alone: Alone) -> Vec<Arc<str>> {
+pub(super) fn letters_of(view: &View, pair: &Pair, side: Side, alone: Alone) -> Vec<Arc<str>> {
     if alone.has(side) {
         return vec![Arc::clone(values::letter(pair, side))];
     }
@@ -90,7 +96,6 @@ impl Found {
             rights: letters_of(view, pair, Side::Right, alone),
             done: 0,
             waited: 0,
-            touching: 0,
             nearest: Vec::new(),
         }
     }
@@ -142,15 +147,25 @@ impl Found {
                 }
             };
             let gap = near.gap(&first, second, view.kern(left, right), em, deep);
-            if touch(view, gap, left, right) {
-                self.touching += 1;
-            }
             // Letters that pass each other at different heights come last.
-            self.nearest.push((gap.unwrap_or(f64::INFINITY), l, r));
+            self.nearest.push((gap.unwrap_or(f64::INFINITY), l, r, touch(view, gap, left, right)));
         }
         self.done = end;
         self.nearest.sort_by(|a, b| a.0.total_cmp(&b.0));
         self.nearest.truncate(KEPT);
+    }
+
+    /// The places in [`Found::nearest`] of the pairs that `shows` asks for.
+    fn shown(&self, shows: Shows, em: f64) -> Vec<usize> {
+        let near = |far: f64| self.nearest.partition_point(|(gap, ..)| *gap <= far);
+        match shows {
+            Shows::Touching => {
+                let close = self.nearest.iter().take(near(0.0)).enumerate();
+                close.filter(|(_, (.., touches))| *touches).map(|(nth, _)| nth).collect()
+            }
+            Shows::Near => (0..near(em * NEAR)).collect(),
+            Shows::All => (0..self.nearest.len()).collect(),
+        }
     }
 }
 
@@ -197,91 +212,70 @@ impl Sheet {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Act {
-    /// The letter at this side kerns alone, or with its group again.
-    Only(Side),
-    Copy,
-    Delete,
-    DeleteAll,
-    Auto,
-    Distance,
-}
-
 impl Kern {
-    pub(super) fn sheet_panel(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        let words = Env::of(ui).words::<KernToolWords>();
-        let Some(t) = self.target(canvas) else {
-            inset(ui, gap::M, |ui| {
-                ui.add_space(gap::M);
-                wrapped(ui, words.no_pair.as_str(), font(size::SMALL), Look::of(ui).quiet);
+    pub(super) fn collisions(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        let target = self.target(canvas);
+        let (over, foot) = over_foot(ui);
+        room(ui, over, "kern.over", |ui| {
+            ui.add_space(part::M);
+            let Some(t) = &target else {
+                Section::bare(ui, "kern.none", |ui| panel::empty(ui, words.no_pair.as_str()));
+                return;
+            };
+            let (alone, changes) = (values::alone(&t.view, &t.pair), self.changing());
+            self.sheet.follow(&self.near, &t.view, &t.pair, alone, changes);
+            let whole = self.sheet.whole();
+            if !whole && !changes {
+                ui.ctx().request_repaint();
+            }
+            let shown = self.sheet.found.as_ref().map(|found| found.shown(self.sheet.shows, t.view.em())).unwrap_or_default();
+            Section::bare(ui, "kern.shows", |ui| {
+                let all = [
+                    Segment::words(Shows::Touching, words.touch.as_str()),
+                    Segment::words(Shows::Near, words.near.as_str()),
+                    Segment::words(Shows::All, words.every.as_str()),
+                ];
+                let line = panel::one(ui);
+                if let Some(shows) = panel::segments(ui, line, Some(self.sheet.shows), &all) {
+                    self.sheet.shows = shows;
+                }
+                // Whose pairs these are, and how many so far.
+                let count = format!("{}{}", shown.len(), if whole { "" } else { "\u{2026}" });
+                panel::over_list(ui, &show(&t.view, &t.pair), &count);
             });
-            return;
-        };
-        let (alone, changes) = (values::alone(&t.view, &t.pair), self.changing());
-        self.sheet.follow(&self.near, &t.view, &t.pair, alone, changes);
-        if !self.sheet.whole() && !changes {
-            ui.ctx().request_repaint();
-        }
-        self.sheet_head(ui, cx, &t.view, &t.pair, &words);
-        ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Look::of(ui).rule());
-        ui.add_space(1.0);
-        let ground = ui.interact(ui.available_rect_before_wrap(), cx.slot.with("kern preview"), Sense::hover());
-        if let Some((pair, second)) = self.sheet_cells(ui, cx, &t.view, &t.pair, &words) {
-            if second {
-                self.sheet.menu = ui.input(|i| i.pointer.interact_pos()).map(|at| (at, pair));
-            } else {
+            if shown.is_empty() && whole {
+                Section::bare(ui, "kern.free", |ui| panel::empty(ui, words.no_collisions.as_str()));
+            } else if let Some(pair) = self.cells(ui, cx, &t.view, &t.pair, &shown, words) {
                 Self::sheet_go(&t.view, &pair, cx);
             }
-        }
-        if let Some((act, pair)) = self.sheet_menu(ui, &ground, &t.view, &words) {
-            self.sheet_act(act, &pair, &t.view, cx, &words);
-        }
-    }
-
-    /// The held pair, how many share its kerning, and how many of them touch.
-    fn sheet_head(&self, ui: &mut Ui, cx: &PlaceCx<'_>, view: &View, pair: &Pair, words: &KernToolWords) {
-        let look = Look::of(ui);
-        let Some(found) = &self.sheet.found else { return };
-        let row = ui.allocate_space(vec2(ui.available_width(), HEAD)).1;
-        let y = row.center().y;
-        let name = say(ui, pos2(row.left() + gap::M, y), Align2::LEFT_CENTER, &show(view, pair), bold(size::TEXT), look.text);
-        let count = found.count().to_string();
-        let all = kit::mark(ui, pos2(name.right() + gap::L, y), Icon::Kerning, &count, look.quiet);
-        let response = ui.interact(all, cx.slot.with("kern shared"), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{}: {count}", words.same.as_str())));
-        response.on_hover_text(words.same.as_str());
-        let done = self.sheet.whole();
-        if found.touching > 0 || !done {
-            let touching = format!("{}{}", found.touching, if done { "" } else { "\u{2026}" });
-            let colour = if found.touching > 0 { look.bad } else { look.quiet };
-            let bad = kit::mark(ui, pos2(all.right() + gap::L, y), Icon::Warning, &touching, colour);
-            let response = ui.interact(bad, cx.slot.with("kern touching"), Sense::hover());
-            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{}: {touching}", words.touch.as_str())));
-            response.on_hover_text(words.touch.as_str());
+        });
+        let update = HeadIcon::new("update", Icon::Refresh, words.update.as_str()).off(target.is_none());
+        if room(ui, foot, "kern.foot", |ui| panel::foot(ui, Vec::new(), vec![update])).is_some() {
+            (self.sheet.found, self.sheet.next) = (None, None);
         }
     }
 
-    /// The pairs that show, as many beside each other as there is room for; returns the one that was pressed, and whether
-    /// with the second button.
-    fn sheet_cells(&self, ui: &mut Ui, cx: &PlaceCx<'_>, view: &View, held: &Pair, words: &KernToolWords) -> Option<(Pair, bool)> {
+    /// The pairs `shown` that one sees, as many beside each other as there is room for; returns the one that was pressed.
+    fn cells(&self, ui: &mut Ui, cx: &PlaceCx<'_>, view: &View, held: &Pair, shown: &[usize], words: &KernToolWords) -> Option<Pair> {
         let look = Look::of(ui);
         let found = self.sheet.found.as_ref()?;
         let (em, deep) = (view.em(), to_left(view, held));
         let shared = view.kern(&held.0, &held.1);
         let mut picked = None;
-        egui::ScrollArea::vertical().id_salt("kern preview").auto_shrink([false, false]).show_viewport(ui, |ui, shown| {
-            let origin = ui.max_rect().min + vec2(gap::XS, gap::XS);
-            let width = (ui.max_rect().width() - 2.0 * gap::XS).max(1.0);
-            let columns = ((width / CELL.x).floor() as usize).max(1);
-            let cell_size = vec2(width / columns as f32, CELL.y);
-            ui.set_height(found.nearest.len().div_ceil(columns) as f32 * CELL.y + 2.0 * gap::XS);
-            let first = (shown.top() / CELL.y).floor().max(0.0) as usize * columns;
-            let count = ((shown.height() / CELL.y).ceil().max(0.0) as usize + 1) * columns;
-            for (i, (_, l, r)) in found.nearest.iter().enumerate().skip(first).take(count) {
+        kit::bare_scroll(ui);
+        egui::ScrollArea::vertical().id_salt("kern collisions").auto_shrink([false, false]).show_viewport(ui, |ui, seen| {
+            let origin = ui.max_rect().min + vec2(part::M, 0.0);
+            let width = (ui.max_rect().width() - 2.0 * part::M).max(1.0);
+            let columns = ((width / WIDEST) as usize).max(COLUMNS);
+            let cell = vec2(width / columns as f32, CELL);
+            ui.set_height(shown.len().div_ceil(columns) as f32 * CELL + part::M);
+            let first = (seen.top() / CELL).floor().max(0.0) as usize * columns;
+            let count = ((seen.height() / CELL).ceil().max(0.0) as usize + 1) * columns;
+            for (i, nth) in shown.iter().enumerate().skip(first).take(count) {
+                let Some((_, l, r, _)) = found.nearest.get(*nth) else { continue };
                 let (Some(left), Some(right)) = (found.lefts.get(*l), found.rights.get(*r)) else { continue };
-                let at = vec2((i % columns) as f32 * cell_size.x, (i / columns) as f32 * cell_size.y);
-                let rect = Rect::from_min_size(origin + at, cell_size).shrink(2.0);
+                let at = vec2((i % columns) as f32 * cell.x, (i / columns) as f32 * cell.y);
+                let rect = Rect::from_min_size(origin + at, cell).shrink(0.5);
                 let pair = (Arc::clone(left), Arc::clone(right));
                 let on = pair == *held;
                 let value = view.kern(left, right);
@@ -293,24 +287,16 @@ impl Kern {
                 // Named by its letters: while the pairs are measured they still change their places.
                 let response = press_on(ui, rect, ui.scope_id().with(("pair", left, right)), &name, true, on);
                 if on || response.hovered() {
-                    ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
+                    ui.painter().rect_filled(rect, look.radius_chip, if on { look.soft } else { look.hover });
                 }
-                let line = Line::of(view, &[left, right]);
-                let room = (rect.width() - 2.0 * gap::XS).max(1.0);
-                let scale = (LETTERS / em as f32).min(room / (line.width as f32).max(1.0));
-                let start = rect.center().x - line.width as f32 * scale / 2.0;
-                let clip = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-                let stage = Stage { origin: pos2(start, rect.top() + BASE), scale };
-                cell::line(&clip, look, view, cx.ink, &line, stage, if bad { look.bad } else { look.ink });
+                draw_pair(ui, view, cx.ink, &pair, (rect.shrink2(vec2(part::XS, 0.0)), LETTERS, true), if bad { look.bad } else { look.ink });
                 // A pair with a value of its own says it.
                 if (value - shared).abs() > 0.01 {
-                    let foot = pos2(rect.center().x, rect.bottom() - gap::S);
-                    say(ui, foot, Align2::CENTER_CENTER, &signed(value.round()), font(size::CAPTION), look.quiet);
+                    let foot = pos2(rect.center().x, rect.bottom() - part::S);
+                    say(ui, foot, egui::Align2::CENTER_CENTER, &signed(value.round()), font(part::OVER_LIST), look.quiet);
                 }
                 if response.clicked() {
-                    picked = Some((pair, false));
-                } else if response.secondary_clicked() {
-                    picked = Some((pair, true));
+                    picked = Some(pair);
                 }
             }
         });
@@ -321,71 +307,6 @@ impl Kern {
     fn sheet_go(view: &View, pair: &Pair, cx: &mut PlaceCx<'_>) {
         let (first, second) = reads(view, pair).map_or((&*pair.0, &*pair.1), |reads| (reads.first, reads.second));
         cx.go(edit::DEF.id, json!({ "tool": "kern", "pair": [first, second] }));
-    }
-
-    fn sheet_menu(&mut self, ui: &mut Ui, ground: &Response, view: &View, words: &KernToolWords) -> Option<(Act, Pair)> {
-        let (at, pair) = self.sheet.menu.clone()?;
-        let entry = |act: Act, text: &str| Choice::new(act, text.to_string());
-        let mut choices = Vec::new();
-        let alone = values::alone(view, &pair);
-        for side in [Side::Left, Side::Right] {
-            if view.doc.kerning.as_ref().and_then(|index| values::group(index, &pair, side)).is_some() {
-                let text = if alone.has(side) { &words.back } else { &words.only };
-                choices.push(entry(Act::Only(side), &fill(text.as_str(), "letter", &call(view, values::letter(&pair, side)))));
-            }
-        }
-        if !choices.is_empty() {
-            choices.push(Choice::separator());
-        }
-        choices.extend([
-            entry(Act::Copy, words.copy.as_str()),
-            entry(Act::Delete, words.delete.as_str()),
-            entry(Act::DeleteAll, words.delete_all.as_str()),
-            Choice::separator(),
-            entry(Act::Auto, words.auto.as_str()),
-            entry(Act::Distance, words.distance.as_str()),
-        ]);
-        let mut open = true;
-        let shown = Menu::context(words.pairs.as_str().to_string(), ground)
-            .id_salt("kern.preview.menu")
-            .anchor(Anchor::Point(at))
-            .open(Bind::bound(&mut open))
-            .show(ui, |ui, _| entry_rows(ui, &choices).and_then(|i| choices.get(i)).and_then(Choice::value).copied());
-        let picked = shown.inner.flatten();
-        if picked.is_some() || !open || shown.output.closed.is_some() {
-            self.sheet.menu = None;
-        }
-        picked.map(|act| (act, pair))
-    }
-
-    fn sheet_act(&mut self, act: Act, pair: &Pair, view: &View, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
-        let rows = std::slice::from_ref(pair);
-        match act {
-            Act::Only(side) if values::alone(view, pair).has(side) => {
-                self.finish(cx);
-                let label = fill(words.back.as_str(), "letter", &call(view, values::letter(pair, side)));
-                if let Some(command) = values::back(view, pair, side, &label) {
-                    cx.edit(command);
-                }
-            }
-            Act::Only(side) => {
-                self.finish(cx);
-                let label = fill(words.only.as_str(), "letter", &call(view, values::letter(pair, side)));
-                if let Some(command) = values::open(view, pair, side, &label) {
-                    tell_between(view, cx, words);
-                    cx.edit(command);
-                }
-                Self::sheet_go(view, pair, cx);
-            }
-            Act::Copy => self.copy_rows(rows, cx, words),
-            Act::Delete => self.delete_rows(rows, false, cx, words),
-            Act::DeleteAll => self.delete_rows(rows, true, cx, words),
-            Act::Auto | Act::Distance => {
-                // The dialogs take the direction of the pair that is chosen in the list.
-                self.list.chosen.only(pair);
-                self.ask_for(if act == Act::Auto { "dialog.autoKern" } else { "dialog.kernToDistance" }, true, rows, cx);
-            }
-        }
     }
 }
 
@@ -409,7 +330,9 @@ mod tests {
         }
         assert_eq!((passes, found.nearest.len()), (3, 6_500));
         let close = found.nearest.iter().filter(|(gap, ..)| *gap <= 0.0).count();
-        assert_eq!(close, found.touching);
+        assert_eq!(found.shown(Shows::Touching, view.em()).len(), close);
+        let (near, all) = (found.shown(Shows::Near, view.em()).len(), found.shown(Shows::All, view.em()).len());
+        assert!(close <= near && near <= all && all == 6_500);
         // Nothing to compare ends at once.
         found = Found::new(&view, &pair, Alone::default());
         found.rights.clear();

@@ -35,7 +35,7 @@ pub mod hand;
 pub mod hit;
 pub mod kern;
 mod label;
-mod lacks;
+pub mod lacks;
 pub mod lay;
 pub mod layers;
 pub mod outline;
@@ -311,6 +311,8 @@ pub struct Canvas {
     painted: Option<(LayerId, Range<usize>)>,
     /// What the Layers panel and the drawing share.
     pub layers: layers::Layers,
+    /// The line that measures the room of letters, for the tool Spacing and for Properties.
+    pub height: space::Height,
     /// Whether a text has letters with colors, as it was laid out.
     colors: Option<(Rc<Laid>, TextId, bool)>,
     /// The signs of the characters the font lacks, of the texts as they were laid out ([`cell::sign_of`]).
@@ -415,7 +417,7 @@ impl Canvas {
     }
 
     /// The person changes something about a line: an offered one is theirs from then on. Returns whether it was offered.
-    fn adopt(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> bool {
+    pub fn adopt(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> bool {
         let offered = self.strip_id() == Some(id);
         if offered {
             self.keep(cx);
@@ -425,7 +427,7 @@ impl Canvas {
     }
 
     /// Gives a line another size or line spacing: an undo step, the whole of a drag one.
-    fn measure(&mut self, id: TextId, size: f32, lead: f32, cx: &mut PlaceCx<'_>) {
+    pub fn measure(&mut self, id: TextId, size: f32, lead: f32, cx: &mut PlaceCx<'_>) {
         let offered = self.adopt(id, cx);
         self.stay();
         if offered {
@@ -1080,7 +1082,7 @@ impl Canvas {
     }
 
     /// A copy of a line under it, in use. `None` when the canvas is full.
-    fn double_text(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> Option<TextId> {
+    pub fn double_text(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> Option<TextId> {
         self.adopt(id, cx);
         let depth = depth(cx);
         let new = self.stack.twice(depth, id)?;
@@ -1790,6 +1792,25 @@ impl Edit {
     }
 }
 
+/// The keys under which a file that was chosen for a panel comes to [`Edit::take_file`].
+pub const IMPORT_TEXTS: &str = "importTexts";
+pub const SAVE_PICTURE: &str = "savePicture";
+
+impl Edit {
+    /// Hands a file one chose to the panel that asked for it. Whether there was one: nothing else changes then.
+    fn take_file(&mut self, at: &Value, cx: &mut PlaceCx<'_>) -> bool {
+        let file = |key: &str| at.get(key).and_then(Value::as_str).map(std::path::PathBuf::from);
+        if let Some(path) = file(IMPORT_TEXTS) {
+            self.text_panel.import(&path, cx);
+        } else if let Some(path) = file(SAVE_PICTURE) {
+            self.preview.write(&path, cx);
+        } else {
+            return false;
+        }
+        true
+    }
+}
+
 impl Place for Edit {
     fn has_foot(&self) -> bool {
         true
@@ -1921,7 +1942,6 @@ impl Place for Edit {
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        self.lacks.right(ui, &self.canvas, cx);
         self.tool(|tool, canvas| tool.right(ui, canvas, cx));
         pane::this_text(ui, &mut self.canvas, cx);
     }
@@ -2028,6 +2048,9 @@ impl Place for Edit {
     }
 
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
+        if self.take_file(at, cx) {
+            return;
+        }
         // What one held in the place one comes from, before the font's text begins here with a letter of its own.
         // The letter the window begins with by itself is nobody's choice.
         let before = Arc::clone(&cx.focus.glyph);
@@ -2142,7 +2165,7 @@ impl Place for Edit {
 
     fn save(&self) -> Value {
         let tools: Map<String, Value> = TOOLS.iter().zip(&self.tools).map(|(def, tool)| (def.id.to_string(), tool.save())).collect();
-        json!({ "tool": self.button, "faces": self.faces, "tools": tools, "textPanel": self.text_panel.save(), "preview": self.preview.save(), "letters": self.letters.save() })
+        json!({ "tool": self.button, "faces": self.faces, "tools": tools, "height": self.canvas.height.save(), "textPanel": self.text_panel.save(), "preview": self.preview.save(), "letters": self.letters.save() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -2152,6 +2175,7 @@ impl Place for Edit {
         if let Some(preview) = state.get("preview") {
             self.preview.restore(preview);
         }
+        self.canvas.height.restore(state.get("height"));
         if let Some(letters) = state.get("letters") {
             self.letters.restore(letters);
         }
@@ -2196,7 +2220,6 @@ impl Place for Edit {
             "edit.texts" => {}
             "edit.own" => self.text_panel.take_own(value),
             "edit.behind" => self.canvas.layers.restore(&json!({ "behind": value })),
-            "edit.preview" => self.preview.take_words(value),
             "edit.previewWeight" => self.preview.take_weight(value),
             panels::batch::WORK => self.panels.batch.batch.take_kept(value),
             panels::compare::WORK => self.panels.compare.take_work(value),

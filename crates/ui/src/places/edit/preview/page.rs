@@ -9,7 +9,8 @@ use glyphcraft_model::Font;
 use glyphcraft_textlayout::Item;
 
 use super::super::lay::{self, Laid, Line};
-use super::super::texts::{At, Offer, Stack, Text, TextId};
+use super::super::texts::{Offer, Stack, Text, TextId};
+use super::{Source, Style};
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::weights::Weight;
@@ -29,10 +30,10 @@ pub struct Of {
     /// The texts of the canvas, and the one worked in.
     pub texts: u64,
     pub text: Option<TextId>,
-    /// The preview has words of its own, as they were changed so many times.
-    pub own: Option<u64>,
-    /// The weight chosen here.
-    pub at: Option<At>,
+    pub source: Source,
+    /// The texts of the person, while those show.
+    pub mine: Vec<String>,
+    pub style: Style,
 }
 
 /// Where a line ends that is too long for the panel.

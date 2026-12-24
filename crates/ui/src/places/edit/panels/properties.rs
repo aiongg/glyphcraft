@@ -58,7 +58,7 @@ fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
         return;
     }
     if let Some(thing) = &panels.properties.shown {
-        Properties::picked(id, &Of { thing, canvas: Some(canvas) }, cx);
+        Properties::picked(id, &Of { thing, canvas: Some(canvas), kern: bodies::kern(tools) }, cx);
     }
 }
 
@@ -72,21 +72,21 @@ impl State {
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let open = edit.panels.properties.forms.tend(ui, &edit.canvas, cx);
     let thing = open.unwrap_or_else(|| selected(edit, cx));
-    let Edit { panels, canvas, .. } = edit;
+    let Edit { panels, canvas, tools, .. } = edit;
     panels.properties.stored.read(canvas, cx);
-    if !panels.properties.forms.show(ui, &mut Of { thing: &thing, canvas: Some(canvas) }, cx) {
+    if !panels.properties.forms.show(ui, &mut Of { thing: &thing, canvas: Some(canvas), kern: bodies::kern(tools) }, cx) {
         bodies::properties(edit, ui, cx);
     }
     edit.panels.properties.shown = Some(thing);
 }
 
-/// What is selected: what the tool that is on works on, else a row of Layers, else what is selected in the drawing, else the
-/// glyph.
+/// What is selected: what the tool that is on works on, else a line as a whole, else a row of Layers, else what is selected
+/// in the drawing, else the glyph.
 fn selected(edit: &Edit, cx: &mut PlaceCx<'_>) -> Thing {
     if let Some(thing) = edit.tool_on().and_then(|tool| tool.thing(&edit.canvas)) {
         return thing;
     }
-    let Some((_, letter)) = edit.canvas.held() else { return Thing::Master };
+    let Some((_, letter)) = edit.canvas.held() else { return edit.canvas.whole_line().map_or(Thing::Master, Thing::Line) };
     if let Some(lacks) = letter.missing {
         return Thing::Missing(lacks.to_string().into());
     }

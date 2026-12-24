@@ -522,12 +522,17 @@ fn names_group_at(font: &Font, side: GroupSide, name: &str) -> bool {
     })
 }
 
+/// Whether a glyph is in the group `name` of `side` or a pair of any master and direction names it.
+pub fn group_exists(font: &Font, side: GroupSide, name: &str) -> bool {
+    font.glyphs.iter().any(|g| side.of(&g.kern_groups) == Some(name)) || names_group_at(font, side, name)
+}
+
 fn rename_in_font(font: &mut Font, side: GroupSide, from: &str, to: &str) -> Result<RenameReport, MaintainError> {
     let glyphs: Vec<String> = font.glyphs.iter().filter(|g| side.of(&g.kern_groups) == Some(from)).map(|g| g.name.clone()).collect();
     if glyphs.is_empty() && !names_group_at(font, side, from) {
         return Err(MaintainError::NoGroup { side: side.name(), name: from.to_string() });
     }
-    if font.glyphs.iter().any(|g| side.of(&g.kern_groups) == Some(to)) || names_group_at(font, side, to) {
+    if group_exists(font, side, to) {
         return Err(MaintainError::GroupExists { side: side.name(), name: to.to_string() });
     }
     for name in &glyphs {

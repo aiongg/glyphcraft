@@ -162,9 +162,9 @@ impl Glyphs {
                 let names: Vec<Arc<str>> = self.grid.items().map(|item| Arc::clone(item.name())).collect();
                 let kinds = Env::of(ui).words::<LetterWords>();
                 let name = self.set_name(&self.show.set, words, &kinds);
-                self.make_set_of(&names, Some(&name), words.new_set.as_str(), cx);
+                Self::make_set_of(&names, Some(&name), words.new_set.as_str(), cx);
             }
-            "set" => self.make_set_of(&[], None, words.new_set.as_str(), cx),
+            "set" => Self::make_set_of(&[], None, words.new_set.as_str(), cx),
             "smart" => self.open_smart(cx),
             "languages" => self.open_add(Source::Languages),
             "delete" => {

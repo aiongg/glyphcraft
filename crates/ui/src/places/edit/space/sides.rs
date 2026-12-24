@@ -10,12 +10,17 @@ use glyphcraft_spacing::{Field, derives_metrics, glyph_metric, metrics_source};
 use serde_json::{Value, json};
 
 use super::links::{self, Edge, Entered, Links};
+use super::side_of;
 use crate::places::shared::line::Side;
 use crate::places::shared::scripts::script_of;
+use crate::places::shared::store::View;
 use crate::places::shared::weights::Weight;
 
 /// As many drawn letters of one width make a font monospaced, when it does not say so itself.
 const SAME_WIDTHS: usize = 26;
+
+/// A difference between two sides that goes when one follows the other, in parts of the em.
+const SMALL: f64 = 0.012;
 
 /// How a letter is spaced.
 #[derive(Clone, Debug, PartialEq)]
@@ -128,6 +133,22 @@ pub fn joined(font: &Font, weight: &Weight, name: &str, to_left: bool, side: Sid
 pub struct Base {
     pub font: Arc<Font>,
     pub links: std::rc::Rc<Links>,
+}
+
+/// Those of `names` whose `side` can follow `root` from now on, each with the difference it keeps: a small one goes. And
+/// whether some would have, but for following themselves.
+pub fn joining(view: &View, links: &Links, mono: bool, root: &Edge, names: &[Arc<str>], side: Side) -> (Vec<(Edge, f64)>, bool) {
+    let own = side_of(&view.get(&root.0), root.1);
+    let kin = links.kin(&root.0, root.1);
+    let free = |name: &str| view.weight().is_some_and(|w| kind(&view.doc.font, w, name, true, mono) == Kind::Free);
+    let mut edges: Vec<Edge> = names.iter().filter(|n| free(n)).map(|n| (Arc::clone(n), side)).filter(|e| !kin.contains(e)).collect();
+    let some = !edges.is_empty();
+    edges.retain(|(name, side)| !links.loops(name, Some(*side), root));
+    let kept = |edge: Edge| {
+        let off = (side_of(&view.get(&edge.0), side) - own).round();
+        (edge, if off.abs() > view.em() * SMALL { off } else { 0.0 })
+    };
+    (edges.into_iter().map(kept).collect(), some)
 }
 
 /// The side a move of `(name, side)` goes to: letters that follow each other change together, so it is the one they

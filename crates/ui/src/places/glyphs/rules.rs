@@ -548,7 +548,7 @@ impl Glyphs {
             own: None,
             name: new_set_name(&cx.old_window().session),
             tree: RuleTree { kind: GroupKind::All, rules: vec![first] },
-            shelf: self.sets_in,
+            shelf: Shelf::default(),
             found: None,
             refused: None,
             waits: false,
@@ -636,7 +636,6 @@ impl Glyphs {
                 if smart.shelf == Shelf::Font {
                     put(&mut params, "folder", json!(FONT_FILTERS));
                 }
-                self.sets_in = smart.shelf;
                 cx.ask("dialog", "fontView.addSmartFilter", params);
             }
             Some((path, shelf)) if *shelf == smart.shelf => {

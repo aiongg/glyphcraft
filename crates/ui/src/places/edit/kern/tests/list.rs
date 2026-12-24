@@ -1,4 +1,4 @@
-//! The panel Pairs, driven the way a person does.
+//! The tab Pairs of the panel Kerning, driven the way a person does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::cell::RefCell;
@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use serde_json::{Value, json};
 
 use super::{kern, run, started};
-use crate::places::testing::{chord, element, enter, every_row_works, font, found, key, masters, press, said, steps};
+use crate::places::testing::{chord, element, enter, every_row_works, font, found, key, masters, press, rect, said, steps};
 use crate::testing::TestApp;
 
 thread_local! {
@@ -25,6 +25,32 @@ fn row(t: &mut TestApp, row: &str, held: Value) {
     params["element"] = json!(element(t, row));
     t.ok("ui.click", params);
     t.frames(4);
+}
+
+/// Opens the menu behind the three dots at the tab Kerning.
+fn dots(t: &mut TestApp) {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let at = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap();
+    // The panels at the left stand before 400 points; the one at the top is that of the pairs.
+    let buttons = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Panel Menu" && e["rect"].is_array() && at(e, 0) < 400.0);
+    let id = buttons.min_by(|a, b| at(a, 1).total_cmp(&at(b, 1))).unwrap_or_else(|| panic!("no menu in {all}"))["id"].clone();
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
+/// Types the value in the field of the row whose name starts with `name`.
+fn value_of(t: &mut TestApp, name: &str, text: &str) {
+    let middle = rect(t, name).center().y;
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let fields = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Kerning" && e["rect"].is_array());
+    let far = |e: &Value| ((e["rect"][1].as_f64().unwrap() + e["rect"][3].as_f64().unwrap()) as f32 / 2.0 - middle).abs();
+    // The form in Properties has a field of the same name.
+    let id = fields.filter(|e| e["rect"][0].as_f64().unwrap() < 400.0).min_by(|a, b| far(a).total_cmp(&far(b))).unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": text}));
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(3);
 }
 
 /// n, h and H beside o, each kerned by another value at Light.
@@ -52,7 +78,7 @@ fn the_arrows_and_a_typed_value_go_to_every_chosen_pair() {
     row(&mut t, "Ho ", json!({"cmd": true}));
     assert_eq!(values(&t, 0), [Some(-20.0), Some(-30.0), Some(-30.0)], "each as far from where it was");
     assert_eq!(steps(&t), before + 1);
-    enter(&mut t, "Value of pairs", "-45");
+    value_of(&mut t, "Ho ", "-45");
     assert_eq!(values(&t, 0), [Some(-45.0); 3]);
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(3);
@@ -110,7 +136,7 @@ fn pairs_copied_at_one_weight_are_pasted_at_another() {
 fn pairs_of_a_letter_the_font_lacks_stand_in_a_list_of_their_own() {
     let mut t = started(font(), "n", "o");
     run(&mut t, "kerning.pastePairs", json!({"pairs": [{"left": "gone", "right": "o", "value": -20}, {"left": "n", "right": "o", "value": -5}]}));
-    list(&mut t, "Without use");
+    list(&mut t, "Unused");
     row(&mut t, "gone o", json!({}));
     key(&mut t, "Delete", json!({}));
     let left = t.app.session.execute("kerning.listPairs", &json!({})).unwrap();
@@ -118,9 +144,9 @@ fn pairs_of_a_letter_the_font_lacks_stand_in_a_list_of_their_own() {
     assert!(found(&mut t, "gone o").is_none());
 }
 
-/// Picks an entry of the menu with the dots.
+/// Picks a row of the menu behind the three dots at the tab of the panel.
 fn more(t: &mut TestApp, entry: &str) {
-    press(t, "Pair actions");
+    dots(t);
     press(t, entry);
 }
 
@@ -134,9 +160,9 @@ fn a_clean_up_deletes_what_the_groups_give_anyway_and_changes_no_value() {
     let pairs: Vec<Value> = pairs.iter().map(|(left, right, value)| json!({"left": left, "right": right, "value": value})).collect();
     run(&mut t, "kerning.pastePairs", json!({"pairs": pairs}));
     let before = (values(&t, 0), steps(&t));
-    more(&mut t, "Clean up…");
-    assert!(found(&mut t, "Without use: 1").is_some() && found(&mut t, "Same as group: 3").is_some());
-    press(&mut t, "Clean up 4");
+    more(&mut t, "Clean Up Kerning…");
+    assert!(found(&mut t, "Unused: 1").is_some() && found(&mut t, "Same as group: 3").is_some());
+    press(&mut t, "Clean Up 4");
     assert_eq!((values(&t, 0), steps(&t)), (before.0, before.1 + 1));
     let left = t.app.session.execute("kerning.listPairs", &json!({"sort": "value"})).unwrap();
     let left: Vec<&str> = left["pairs"].as_array().unwrap().iter().map(|p| p["left"].as_str().unwrap()).collect();
@@ -149,32 +175,24 @@ fn kerning_is_taken_from_another_weight_for_all_or_the_chosen_pairs() {
     key(&mut t, "3", json!({}));
     row(&mut t, "no ", json!({}));
     row(&mut t, "ho ", json!({"cmd": true}));
-    more(&mut t, "Take kerning…");
-    press(&mut t, "Take into Bold");
+    more(&mut t, "Copy from Master…");
+    press(&mut t, "Copy into Bold");
     assert_eq!(values(&t, 1), [Some(-10.0), Some(-20.0), None]);
-    more(&mut t, "Take kerning…");
-    press(&mut t, "Only chosen");
-    press(&mut t, "Take into Bold");
+    more(&mut t, "Copy from Master…");
+    press(&mut t, "Only selected");
+    press(&mut t, "Copy into Bold");
     assert_eq!(values(&t, 1), [Some(-10.0), Some(-20.0), Some(-30.0)]);
 }
 
 #[test]
-fn every_row_of_the_menu_of_pairs_does_something() {
+fn every_row_of_the_menu_does_something() {
     let chosen = || {
         let mut t = kerned();
         row(&mut t, "no ", json!({}));
         row(&mut t, "ho ", json!({"cmd": true}));
         t
     };
-    every_row_works(chosen, |t| press(t, "Pair actions"));
-    let idle = || {
-        let mut t = started(font(), "n", "o");
-        run(&mut t, "kerning.pastePairs", json!({"pairs": [{"left": "gone", "right": "o", "value": -20}]}));
-        list(&mut t, "Without use");
-        row(&mut t, "gone o", json!({}));
-        t
-    };
-    every_row_works(idle, |t| press(t, "Pair actions"));
+    every_row_works(chosen, dots);
 }
 
 /// The dialogs are opened for the chosen pairs, as the font keeps them.
@@ -185,7 +203,7 @@ fn a_dialog_of_the_menu_is_opened_for_the_chosen_pairs() {
     run(&mut t, "kerning.setPair", json!({"left": "@H", "right": "o", "value": -40}));
     row(&mut t, "no ", json!({}));
     row(&mut t, "Ho ", json!({"cmd": true}));
-    more(&mut t, "Remove Pairs…");
+    more(&mut t, "Remove Small Values…");
     assert!(found(&mut t, "Only Chosen Pairs").is_some());
     enter(&mut t, "Smaller Than", "100");
     press(&mut t, "Preview");
@@ -204,5 +222,48 @@ fn pairs_passed_with_the_arrows_are_looked_at() {
         t.frame();
     }
     t.frames(4);
-    assert!(found(&mut t, "Looked at: 3 / 3").is_some());
+    assert!(found(&mut t, "Checked pairs: 3 / 3").is_some());
+}
+
+/// The check at a row is a mark one sets and takes away, and the bottom row counts them.
+#[test]
+fn a_pair_is_checked_and_unchecked_at_its_row() {
+    let mut t = kerned();
+    // The pair one leaves for another counts as checked.
+    row(&mut t, "Ho ", json!({}));
+    for (pressed, count) in [("Mark as Checked", 2), ("Mark as Unchecked", 1)] {
+        press(&mut t, pressed);
+        assert!(found(&mut t, &format!("Checked pairs: {count} / 3")).is_some(), "{pressed}");
+    }
+}
+
+/// Add Pair puts the pair that is typed into the font with 0 and lists it alone.
+#[test]
+fn a_pair_that_is_added_is_in_the_font_and_in_the_list() {
+    let mut t = started(font(), "n", "o");
+    let before = steps(&t);
+    press(&mut t, "Add Pair");
+    t.ok("ui.text", json!({"text": "Hn"}));
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(8);
+    assert_eq!((kern(&t, "H", "n", 0), steps(&t)), (Some(0.0), before + 1));
+    assert!(found(&mut t, "Hn 0").is_some());
+}
+
+/// The order by the right glyph has the pairs that end alike under each other.
+#[test]
+fn pairs_stand_in_the_order_of_a_glyph() {
+    let mut t = kerned();
+    run(&mut t, "kerning.setPair", json!({"left": "o", "right": "H", "value": -5}));
+    let mut order = |by: &str| {
+        press(&mut t, "Sort Pairs");
+        press(&mut t, by);
+        let mut at: Vec<(f32, &str)> = ["no ", "ho ", "Ho ", "oH "].into_iter().map(|name| (rect(&mut t, name).top(), name)).collect();
+        at.sort_by(|a, b| a.0.total_cmp(&b.0));
+        at.into_iter().map(|(_, name)| name).collect::<Vec<_>>()
+    };
+    assert_eq!(order("By Value"), ["Ho ", "ho ", "no ", "oH "]);
+    let right = order("By Right Glyph");
+    let alone = right.iter().position(|name| *name == "oH ").unwrap();
+    assert!(alone == 0 || alone == 3, "{right:?}");
 }

@@ -73,8 +73,7 @@ const PARTS: &[(&str, &str)] = &[
 const PANELS: &[(&str, &str)] = &[
     ("edit.tools", "toolbar, toolbox"),
     ("edit.letters", "glyph list, sidebar, glyph browser"),
-    ("edit.pairs", "kerning panel, pairs panel, kerning list, classes panel, kerning groups"),
-    ("edit.kerningPreview", "kerning check, touching pairs, collisions, class kerning preview, group kerning"),
+    ("edit.pairs", "pairs panel, kerning list, classes panel, class kerning, group kerning, kerning check, kerning preview, touching pairs"),
     ("edit.properties", "inspector, info, attributes, selection info, coordinates, node position, measurements, grey box, side bearings"),
     ("edit.layers", "background, mask, masters, backup layers, reference layer, elements panel"),
     ("edit.weights", "masters, instances, interpolation strip"),

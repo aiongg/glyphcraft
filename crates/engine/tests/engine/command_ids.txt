@@ -53,6 +53,7 @@ glyph.duplicateGlyph
 glyphInfo.addToFont
 edit.pasteSpecial
 glyph.makeAlternate
+glyph.swapUnicodes
 path.addPath
 spacing.setLeftSidebearing
 spacing.setRightSidebearing
@@ -110,6 +111,9 @@ kerning.listGroups
 kerning.cleanUp
 kerning.compress
 kerning.renameGroup
+kerning.deleteGroup
+kerning.joinGroups
+kerning.newGroup
 kerning.listPairs
 kerning.copyPairs
 kerning.pastePairs
@@ -905,6 +909,7 @@ edit.copyMetrics
 kerning.autoKern
 kerning.kernToDistance
 kerning.buildGroups
+kerning.similarGlyphs
 kerning.removePairsByRule
 kerning.verticalFromHorizontal
 kerning.auditExceptions

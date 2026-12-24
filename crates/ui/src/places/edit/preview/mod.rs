@@ -6,63 +6,80 @@
 //! | [`fit`] | letters fitted to pixels by their hinting |
 //! | [`picture`] | the page as pixels: turned, inverted, blurred |
 //!
-//! It shows the text of the held letter with its features and weights, or words of its own, in a weight and a size chosen
+//! It shows the line one works in, all lines of the canvas or the texts of the person, in the styles and at the size chosen
 //! here. The picture is kept as a texture until what it shows changes.
 
 mod fit;
 mod page;
 mod picture;
 
+use std::path::Path;
 use std::rc::Rc;
 
-use craft::ui::contract::Entry;
+use craft::host::PickRequest;
 use craft::ui::primitives::TextureCache;
 use craft::ui::runtime::env::Env;
-use egui::{Align, Color32, ColorImage, Layout, Rect, Role, Sense, TextureOptions, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use egui::{Color32, ColorImage, Rect, Role, Sense, TextureOptions, Ui, WidgetInfo, pos2, vec2};
+use glyphcraft_imagery::{Rgba8, to_png};
+use glyphcraft_textlayout::Item;
 use serde_json::{Value, json};
 
 use self::fit::Fit;
 use self::page::{Of, Page, UNIT};
 use self::picture::Sheet;
-use super::texts::{At, Spot, Text};
-use super::{Canvas, Edit, EditWords};
+use super::texts::{At, MAX_LETTERS, Own, Spot, Text};
+use super::{Canvas, Edit};
+use crate::places::PlaceCx;
+use crate::places::kit::panel::{Choice, IconButton, List, MenuRow, Number};
 use crate::places::kit::{self, Icon};
 use crate::places::shared::doc::MAX_TEXT;
-use crate::places::tokens::{AS_IT_IS, Look, gap, size};
-use crate::places::{PlaceCx, inset};
+use crate::places::shared::turned;
+use crate::places::tokens::{AS_IT_IS, Look, gap, part, size};
+use crate::shell::dock;
 
 craft::ui::words! {
     /// The words of the panel Preview.
     pub struct PreviewWords {
-        turned: "glyphcraftEditPreview.turned" = "Upside down";
-        inverted: "glyphcraftEditPreview.inverted" = "Inverted";
-        blurred: "glyphcraftEditPreview.blurred" = "Blurred";
-        pixels: "glyphcraftEditPreview.pixels" = "As pixels";
-        zoom: "glyphcraftEditPreview.zoom" = "Pixel zoom";
+        /// What the preview shows.
+        source: "glyphcraftEditPreview.source" = "Preview text";
+        line: "glyphcraftEditPreview.line" = "Selected line";
+        all_lines: "glyphcraftEditPreview.allLines" = "All lines";
+        mine: "glyphcraftEditPreview.mine" = "My texts";
         style: "glyphcraftEditPreview.style" = "Preview style";
         /// The style that is the one of the text on the canvas.
-        same_style: "glyphcraftEditPreview.sameStyle" = "As on canvas";
-        size: "glyphcraftEditPreview.size" = "Preview size";
-        slider: "glyphcraftEditPreview.slider" = "Smaller or larger";
-        /// What the preview shows: the text of the canvas, or one typed here.
-        canvas: "glyphcraftEditPreview.canvas" = "Canvas";
-        own: "glyphcraftEditPreview.own" = "Own";
-        own_tip: "glyphcraftEditPreview.ownTip" = "Own text";
-        words: "glyphcraftEditPreview.words" = "Words to preview";
+        same_style: "glyphcraftEditPreview.sameStyle" = "Current Style";
+        all_styles: "glyphcraftEditPreview.allStyles" = "All Styles";
+        size: "glyphcraftEditPreview.size" = "Size";
+        inverted: "glyphcraftEditPreview.inverted" = "Invert";
+        turned: "glyphcraftEditPreview.turned" = "Turn Upside Down";
+        blurred: "glyphcraftEditPreview.blurred" = "Blur";
+        pixels: "glyphcraftEditPreview.pixels" = "Show Pixels";
         /// The picture itself.
         picture: "glyphcraftEditPreview.picture" = "Text preview";
+        save: "glyphcraftEditPreview.save" = "Save Picture…";
+        window: "glyphcraftEditPreview.window" = "Open in New Window";
+        /// The name of the file of a picture.
+        file: "glyphcraftEditPreview.file" = "Preview";
+        not_saved: "glyphcraftEditPreview.notSaved" = "Picture not saved: {why}";
+        no_window: "glyphcraftEditPreview.noWindow" = "No file window here";
     }
 }
 
-/// The sizes in points or pixels per em.
-const SIZES: std::ops::RangeInclusive<f32> = 8.0..=400.0;
-/// How many points a pixel can be wide.
-const ZOOMS: [u8; 4] = [1, 2, 4, 8];
-/// The widths of the controls.
-const TRACK: f32 = 56.0;
-const NUMBER: f32 = 48.0;
-const STYLE: f32 = 132.0;
-const ZOOM: f32 = 60.0;
+/// The sizes in points or pixels per em, and those to choose from.
+const SIZES: std::ops::RangeInclusive<f32> = 6.0..=400.0;
+const COMMON: [f64; 6] = [9.0, 12.0, 16.0, 24.0, 48.0, 96.0];
+/// How many points a pixel is wide.
+const ZOOM: f32 = 2.0;
+/// The widths of the controls, the height of their row, and the panel they need two rows in.
+const SOURCE: f32 = 150.0;
+const STYLE: f32 = 130.0;
+const SIZE: f32 = 92.0;
+const BAR: f32 = 40.0;
+const NARROW: f32 = SOURCE + STYLE + SIZE + 170.0;
+/// Whether there is a disk to save a picture on.
+const DISK: bool = cfg!(not(target_arch = "wasm32"));
+/// The most pixels of a picture that is saved.
+const MOST_PIXELS: f32 = 64_000_000.0;
 /// How far a text is blurred, in parts of its size, and in points at least.
 const BLUR: f32 = 0.08;
 const BLUR_LEAST: f32 = 1.5;
@@ -71,88 +88,135 @@ const BLUR_PIXELS: f32 = 4.0;
 /// Most pixels of a picture on a side.
 const MAX_SIDE: f32 = 8192.0;
 
+/// What the panel shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Source {
+    #[default]
+    Line,
+    All,
+    Mine,
+}
+
+const SOURCES: [(Source, &str); 3] = [(Source::Line, "line"), (Source::All, "all"), (Source::Mine, "mine")];
+
+/// The styles it shows them in.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Style {
+    /// Those of the text.
+    #[default]
+    Current,
+    Every,
+    At(At),
+}
+
 /// What the panel remembers.
 pub struct Preview {
-    /// It shows [`Preview::words`] in the place of the text at hand.
-    own: bool,
-    words: String,
-    /// Counts the changes of the words.
-    wrote: u64,
-    /// The weight; `None`: those of the text.
-    at: Option<At>,
+    source: Source,
+    style: Style,
     size: f32,
     turned: bool,
     inverted: bool,
     blurred: bool,
     pixels: bool,
-    zoom: u8,
     page: Page,
     fit: Fit,
     /// The letter the page was moved to last.
     held: Option<Spot>,
+    /// Save Picture was chosen: the next pass makes it.
+    wanted: bool,
+    /// The picture to write once its file is chosen, and what to say when that fails.
+    made: Option<(Vec<u8>, String)>,
 }
 
 impl Default for Preview {
     fn default() -> Self {
         Preview {
-            own: false,
-            words: String::new(),
-            wrote: 0,
-            at: None,
-            size: 24.0,
+            source: Source::default(),
+            style: Style::default(),
+            size: 48.0,
             turned: false,
             inverted: false,
             blurred: false,
             pixels: false,
-            zoom: 2,
             page: Page::default(),
             fit: Fit::default(),
             held: None,
+            wanted: false,
+            made: None,
         }
+    }
+}
+
+/// The rows behind the three dots.
+pub fn rows(_: &Edit, ui: &Ui) -> Vec<MenuRow> {
+    let words = Env::of(ui).words::<PreviewWords>();
+    vec![MenuRow::new("save", words.save.as_str()).off(!DISK), MenuRow::new("window", words.window.as_str())]
+}
+
+pub fn picked(edit: &mut Edit, row: &'static str, cx: &mut PlaceCx<'_>) {
+    match row {
+        "save" => edit.preview.wanted = true,
+        "window" => {
+            let panel = super::panels::preview::DEF.panel();
+            let workspace = &mut cx.old_window().view.workspace;
+            // It begins a window only where it has no place yet.
+            let _ = workspace.set_visible(panel, false, None, false, |p| p.permissions());
+            workspace.forget_hidden(|hidden| *hidden == panel);
+            dock::show_window(workspace, panel, true, Rect::NOTHING);
+        }
+        _ => {}
     }
 }
 
 /// The panel.
 pub fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let Edit { preview, canvas, .. } = edit;
+    let Edit { preview, canvas, text_panel, .. } = edit;
     preview.controls(ui, cx);
-    preview.paper(ui, canvas, cx);
+    let mine = if preview.source == Source::Mine { text_panel.mine(&cx.view.doc.font) } else { Vec::new() };
+    preview.paper(ui, canvas, mine, cx);
 }
 
 impl Preview {
     pub fn save(&self) -> Value {
+        let source = SOURCES.iter().find(|(source, _)| *source == self.source).map_or("", |(_, name)| *name);
         json!({
-            "own": self.own, "size": self.size,
-            "turned": self.turned, "inverted": self.inverted, "blurred": self.blurred, "pixels": self.pixels, "zoom": self.zoom,
+            "source": source, "every": self.style == Style::Every, "size": self.size,
+            "turned": self.turned, "inverted": self.inverted, "blurred": self.blurred, "pixels": self.pixels,
         })
     }
 
     /// Takes what [`Preview::save`] gave. The value is untrusted.
     pub fn restore(&mut self, state: &Value) {
         let on = |key: &str| state.get(key).and_then(Value::as_bool).unwrap_or(false);
-        (self.own, self.turned, self.inverted) = (on("own"), on("turned"), on("inverted"));
-        (self.blurred, self.pixels) = (on("blurred"), on("pixels"));
+        let source = state.get("source").and_then(Value::as_str);
+        self.source = SOURCES.iter().find(|(_, name)| Some(*name) == source).map(|(source, _)| *source).unwrap_or_default();
+        if on("every") {
+            self.style = Style::Every;
+        }
+        (self.turned, self.inverted, self.blurred, self.pixels) = (on("turned"), on("inverted"), on("blurred"), on("pixels"));
         if let Some(size) = state.get("size").and_then(Value::as_f64) {
             self.resize(size as f32);
         }
-        let zoom = state.get("zoom").and_then(Value::as_u64);
-        self.zoom = ZOOMS.into_iter().find(|z| Some(u64::from(*z)) == zoom).unwrap_or(2);
     }
 
-    /// The words of its own, and the weight, which is one of a font.
-    pub fn work(&self) -> [(&'static str, Value); 2] {
-        [("edit.preview", json!(self.words)), ("edit.previewWeight", json!(self.at.as_ref().map(At::write)))]
-    }
-
-    pub fn take_words(&mut self, words: &Value) {
-        if let Some(words) = words.as_str() {
-            self.words = words.chars().take(MAX_TEXT).collect();
-            self.wrote += 1;
-        }
+    /// The style, which is one of a font.
+    pub fn work(&self) -> [(&'static str, Value); 1] {
+        let at = if let Style::At(at) = &self.style { Some(at.write()) } else { None };
+        [("edit.previewWeight", json!(at))]
     }
 
     pub fn take_weight(&mut self, weight: &Value) {
-        self.at = At::read(weight);
+        if let Some(at) = At::read(weight) {
+            self.style = Style::At(at);
+        }
+    }
+
+    /// Writes the picture that was made to the file that was chosen for it.
+    pub fn write(&mut self, path: &Path, cx: &mut PlaceCx<'_>) {
+        let Some((picture, failed)) = self.made.take() else { return };
+        if let Err(why) = std::fs::write(path, picture) {
+            cx.say(failed.replace("{why}", &why.to_string()));
+        }
     }
 
     /// Sizes are whole, as pixels are.
@@ -162,113 +226,106 @@ impl Preview {
         }
     }
 
+    /// The bar over the text: what shows, its styles and size, and at the right end how it looks. A narrow panel has two rows.
     fn controls(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<PreviewWords>();
-        inset(ui, gap::S, |ui| {
-            ui.add_space(gap::XS);
-            // As many beside each other as fit.
-            let area = Rect::from_min_max(ui.cursor().min, pos2(ui.max_rect().right(), f32::INFINITY));
-            let flow = Layout::left_to_right(Align::Min).with_main_wrap(true);
-            let mut row = ui.new_child(UiBuilder::new().max_rect(area).layout(flow).id_salt("preview controls"));
-            row.spacing_mut().item_spacing = vec2(gap::XS, gap::XS);
-            self.switches(&mut row, &words);
-            self.style(&mut row, &words, cx);
-            self.sizes(&mut row, &words, cx);
-            let source = [(false, words.canvas.as_str(), ""), (true, words.own.as_str(), words.own_tip.as_str())];
-            if let Some(own) = kit::segments(&mut row, self.own, &source) {
-                self.own = own;
-            }
-            let used = row.min_rect().height();
-            ui.allocate_space(vec2(ui.available_width(), used));
-            if self.own {
-                ui.add_space(gap::XS);
-                let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
-                let typed = kit::typed(ui, rect, cx.slot.with("preview words"), words.words.as_str(), &self.words, words.words.as_str(), false);
-                if let Some(entered) = typed.entered {
-                    self.words = entered.chars().take(MAX_TEXT).collect();
-                    self.wrote += 1;
-                }
-            }
-            ui.add_space(gap::XS);
-        });
-    }
+        let wide = ui.available_width();
+        let narrow = wide < NARROW;
+        let bar = ui.allocate_space(vec2(wide, if narrow { BAR + part::field() + part::S } else { BAR })).1;
+        ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Look::of(ui).rule());
+        let line = |nth: f32| bar.top() + BAR / 2.0 + nth * (part::field() + part::S);
+        let (left, right) = (bar.left() + part::SIDE, bar.right() - part::M);
+        let field = |x: f32, y: f32, wide: f32| Rect::from_min_size(pos2(x, y - part::field() / 2.0), vec2(wide, part::field()));
+        let half = ((right - left - part::S) / 2.0).max(1.0);
+        let (source, style) = if narrow { (half, half) } else { (SOURCE, STYLE) };
+        let second = left + source + part::S;
+        let (size_at, low) = if narrow { (left, line(1.0)) } else { (second + style + part::S, line(0.0)) };
 
-    fn switches(&mut self, ui: &mut Ui, words: &PreviewWords) {
+        let choices = [
+            Choice::new(Source::Line, words.line.as_str()),
+            Choice::new(Source::All, words.all_lines.as_str()),
+            Choice::new(Source::Mine, words.mine.as_str()),
+        ];
+        if let Some(source) = List::new(words.source.as_str(), Some(&self.source), &choices).show(ui, field(left, line(0.0), source)) {
+            self.source = source;
+        }
+        self.styles(ui, field(second, line(0.0), style), cx, &words);
+        let now = f64::from(self.size);
+        let range = f64::from(*SIZES.start())..=f64::from(*SIZES.end());
+        let number = Number::new(words.size.as_str(), Some(now)).icon(Icon::Size).unit("pt").common(&COMMON).range(range).decimals(0);
+        let turn = number.show(ui, field(size_at, low, SIZE));
+        if let Some(size) = turn.and_then(|turn| turned::value(ui, cx.slot.with("preview size"), now, turn)) {
+            self.resize(size as f32);
+        }
         let switches = [
-            (Icon::Turn, words.turned.as_str(), &mut self.turned),
             (Icon::Dark, words.inverted.as_str(), &mut self.inverted),
+            (Icon::UpsideDown, words.turned.as_str(), &mut self.turned),
             (Icon::Blur, words.blurred.as_str(), &mut self.blurred),
             (Icon::Pixels, words.pixels.as_str(), &mut self.pixels),
         ];
+        let side = size::icon_button();
+        let mut x = right - side * switches.len() as f32;
         for (icon, name, on) in switches {
-            if kit::icon_button(ui, icon, name, "", Some(*on), true).clicked() {
+            let rect = Rect::from_min_size(pos2(x, low - side / 2.0), vec2(side, side));
+            if IconButton::new(icon, name).on(*on).show(ui, rect).clicked() {
                 *on = !*on;
             }
+            x += side;
         }
     }
 
-    /// The weight, where the font has several.
-    fn style(&mut self, ui: &mut Ui, words: &PreviewWords, cx: &PlaceCx<'_>) {
+    fn styles(&mut self, ui: &mut Ui, rect: Rect, cx: &PlaceCx<'_>, words: &PreviewWords) {
         let weights = &cx.view.doc.weights;
-        if weights.len() < 2 {
-            return;
-        }
-        // 0 is the style of the text, the weights follow.
-        let own = weights.iter().enumerate().map(|(i, weight)| Entry::new(i + 1, weight.name.clone()));
-        let choices: Vec<Entry<usize>> = std::iter::once(Entry::new(0, words.same_style.as_str().to_string())).chain(own).collect();
-        let now = self.at.as_ref().and_then(|at| at.find(weights)).map_or(0, |at| at + 1);
-        if let Some(picked) = kit::pick(ui, words.style.as_str(), &now, &choices, STYLE) {
-            self.at = picked.checked_sub(1).and_then(|at| weights.get(at)).map(At::of);
-        }
-    }
-
-    fn sizes(&mut self, ui: &mut Ui, words: &PreviewWords, cx: &mut PlaceCx<'_>) {
-        let mut at = self.size.log2();
-        if kit::size_slider(ui, words.slider.as_str(), &mut at, SIZES.start().log2()..=SIZES.end().log2(), TRACK) {
-            self.resize(at.exp2());
-        }
-        let rect = ui.allocate_space(vec2(NUMBER, size::control())).1;
-        let typed = kit::typed_number(ui, rect, cx.slot.with("preview size"), words.size.as_str(), &self.size.to_string(), "", false);
-        if let Some(entered) = typed.entered {
-            match entered.trim().parse::<f32>().ok().filter(|v| v.is_finite()) {
-                Some(size) => self.resize(size),
-                None => cx.say(Env::of(ui).words::<EditWords>().no_number.as_str()),
-            }
-        }
-        if self.pixels {
-            let choices = ZOOMS.map(|zoom| Entry::new(zoom, format!("{zoom}\u{d7}")));
-            if let Some(zoom) = kit::pick(ui, words.zoom.as_str(), &self.zoom, &choices, ZOOM) {
-                self.zoom = zoom;
-            }
+        // The style of the text, all of them, then each.
+        let mut choices = vec![Choice::new(0, words.same_style.as_str()), Choice::new(1, words.all_styles.as_str())];
+        choices.extend(weights.iter().enumerate().map(|(nth, weight)| Choice::new(nth + 2, weight.name.as_str())));
+        let now = match &self.style {
+            Style::Current => 0,
+            Style::Every => 1,
+            Style::At(at) => at.find(weights).map_or(0, |nth| nth + 2),
+        };
+        let picked = List::new(words.style.as_str(), Some(&now), &choices).off(weights.len() < 2).show(ui, rect);
+        if let Some(nth) = picked {
+            self.style = match nth.checked_sub(2) {
+                Some(nth) => weights.get(nth).map(At::of).map_or(Style::Current, Style::At),
+                None if nth == 1 => Style::Every,
+                None => Style::Current,
+            };
         }
     }
 
     /// The text to show, at the size pages are laid out at.
-    fn text(&self, canvas: &Canvas, cx: &PlaceCx<'_>) -> Option<Text> {
+    fn text(&self, canvas: &Canvas, mine: &[String], cx: &PlaceCx<'_>) -> Option<Text> {
         let doc = &cx.view.doc;
-        let now = canvas.text();
-        let mut text = if self.own {
-            let at = now.map(|now| now.at.clone()).unwrap_or_default();
-            let mut text = Text::new(doc.items(&self.words, MAX_TEXT), at, UNIT);
-            if let Some(now) = now {
-                (text.features, text.language, text.black) = (now.features.clone(), now.language.clone(), now.black);
+        let mut text = match self.source {
+            Source::Line => canvas.text()?.clone(),
+            Source::All => of_lines(canvas.stack.texts().next()?, canvas.stack.texts().flat_map(lines_of)),
+            Source::Mine => {
+                let like = canvas.text().cloned().unwrap_or_else(|| Text::new(Vec::new(), At::default(), UNIT));
+                let lines = mine.iter().map(|text| (doc.items(&text.replace('\n', " "), MAX_TEXT), Own::default()));
+                of_lines(&Text { language: None, rtl: None, ..like }, lines)
             }
-            text
-        } else {
-            now?.clone()
         };
         text.size = UNIT;
-        if let Some(at) = self.at.as_ref().filter(|at| at.find(&doc.weights).is_some()) {
-            text.at = at.clone();
-            for own in text.own.values_mut() {
-                own.at = None;
+        match &self.style {
+            Style::At(at) if at.find(&doc.weights).is_some() => {
+                text.at = at.clone();
+                text.own.values_mut().for_each(|own| own.at = None);
             }
+            Style::Every if doc.weights.len() > 1 => {
+                let lines: Vec<(Vec<Item>, Own)> = lines_of(&text).collect();
+                let all = doc.weights.iter().flat_map(|weight| {
+                    lines.iter().map(move |(items, own)| (items.clone(), Own { at: Some(At::of(weight)), features: own.features.clone() }))
+                });
+                text = of_lines(&text, all);
+            }
+            _ => {}
         }
         Some(text)
     }
 
     /// The text in the room that is left, which scrolls where it is longer.
-    fn paper(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    fn paper(&mut self, ui: &mut Ui, canvas: &mut Canvas, mine: Vec<String>, cx: &mut PlaceCx<'_>) {
         let look = Look::of(ui);
         let (ink, paper) = if self.inverted { (look.paper, look.ink) } else { (look.ink, look.paper) };
         let room = ui.available_rect_before_wrap();
@@ -280,7 +337,7 @@ impl Preview {
         let screen = ui.pixels_per_point();
         let blur = if self.blurred { (self.size * BLUR).max(BLUR_LEAST) } else { 0.0 };
         let (grid, points) = if self.pixels {
-            let side = (f32::from(self.zoom) * screen).round().max(1.0) / screen;
+            let side = (ZOOM * screen).round().max(1.0) / screen;
             (1.0 / side, self.size * side)
         } else if self.blurred {
             (screen.min(BLUR_PIXELS / blur), self.size)
@@ -292,10 +349,10 @@ impl Preview {
         }
 
         let id = canvas.text().map(|text| text.id);
-        let of = Of { texts: canvas.stack.revision, text: id, own: self.own.then_some(self.wrote), at: self.at.clone() };
+        let of = Of { texts: canvas.stack.revision, text: id, source: self.source, mine, style: self.style.clone() };
         let doc = Rc::clone(&cx.view.doc);
         if !self.page.is_of(&of, &doc) {
-            let text = self.text(canvas, cx);
+            let text = self.text(canvas, &of.mine, cx);
             self.page.take(of, text, &doc);
         }
         let units = f64::from(points) / cx.view.em();
@@ -311,7 +368,8 @@ impl Preview {
         let down = |y: f64| gap::S + ((y - top) * zoom) as f32;
         let high = lines.last().map_or(0.0, |line| down(line.bottom) + gap::S);
         // The page follows the held letter.
-        let held = canvas.held_spot().filter(|spot| !self.own && Some(spot.text) == id);
+        let follows = self.source == Source::Line && self.style != Style::Every;
+        let held = canvas.held_spot().filter(|spot| follows && Some(spot.text) == id);
         let mut target = None;
         if held != self.held {
             self.held = held;
@@ -330,6 +388,50 @@ impl Preview {
             let at = Rect::from_min_size(origin + seen.min.to_vec2(), seen.size()).intersect(room);
             self.picture(ui, at, Shown { from: seen.top(), grid, points, blur, ink, paper }, canvas, cx);
         });
+        if std::mem::take(&mut self.wanted) {
+            let side = |points: f32| (points * grid).floor().clamp(1.0, MAX_SIDE);
+            let wide = side(room.width());
+            let high = side(high).min((MOST_PIXELS / wide).floor());
+            let picture = self.draw([wide, high], Shown { from: 0.0, grid, points, blur, ink, paper }, look, canvas, cx);
+            self.save_picture(picture.and_then(png), ui, cx);
+        }
+    }
+
+    /// Asks where the picture is to go.
+    fn save_picture(&mut self, picture: Option<Vec<u8>>, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<PreviewWords>();
+        let Some(picture) = picture else { return };
+        self.made = Some((picture, words.not_saved.as_str().to_string()));
+        let name = format!("{}.png", words.file.as_str());
+        let title = words.save.as_str().trim_end_matches('…');
+        let request = PickRequest::save("export").title(title).filter("PNG", &["png"]).file_name(name).suggested_extension("png");
+        cx.pick_for(request, words.no_window.as_str(), super::SAVE_PICTURE, json!({}));
+    }
+
+    /// The picture of so many pixels that `shown` says.
+    fn draw(&self, [wide, high]: [f32; 2], shown: Shown, look: &Look, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> Option<ColorImage> {
+        let Shown { from, grid, points, blur, ink, paper } = shown;
+        canvas.layers.color.begin(look, cx);
+        let assets = cx.old_window().session.assets();
+        let sheet = Sheet {
+            laid: &self.page.laid,
+            fit: self.pixels.then_some(&self.fit),
+            size: [wide as u32, high as u32],
+            em: f64::from(points * grid),
+            from: f64::from((from * grid).round()),
+            edge: f64::from((gap::S * grid).round()),
+            ink,
+            paper,
+            turned: self.turned,
+            blur: f64::from(blur * grid),
+        };
+        let black = self.page.black();
+        sheet.draw(|line, letter| {
+            let weight = line.view.weight().filter(|_| !black)?;
+            let master = weight.drawn.as_deref()?;
+            canvas.layers.color.art().letter(&letter.name, master, assets.as_ref());
+            canvas.layers.color.letters(weight)?.art(&letter.name).cloned()
+        })
     }
 
     /// Puts the picture of what shows into `room`.
@@ -357,30 +459,7 @@ impl Preview {
             (self.turned, self.pixels, look.dark),
             [ink, paper, look.ink].map(|color| color.to_array()),
         );
-        let image = || {
-            canvas.layers.color.begin(look, cx);
-            let assets = cx.old_window().session.assets();
-            let sheet = Sheet {
-                laid: &self.page.laid,
-                fit: self.pixels.then_some(&self.fit),
-                size: [wide as u32, high as u32],
-                em: f64::from(em),
-                from: f64::from(from),
-                edge: f64::from(edge),
-                ink,
-                paper,
-                turned: self.turned,
-                blur: f64::from(blur * grid),
-            };
-            let black = self.page.black();
-            let drawn = sheet.draw(|line, letter| {
-                let weight = line.view.weight().filter(|_| !black)?;
-                let master = weight.drawn.as_deref()?;
-                canvas.layers.color.art().letter(&letter.name, master, assets.as_ref());
-                canvas.layers.color.letters(weight)?.art(&letter.name).cloned()
-            });
-            drawn.unwrap_or_else(|| ColorImage::filled([1, 1], paper))
-        };
+        let image = || self.draw([wide, high], shown, look, canvas, cx).unwrap_or_else(|| ColorImage::filled([1, 1], paper));
         let smooth = if self.pixels { TextureOptions::NEAREST } else { TextureOptions::LINEAR };
         let texture = TextureCache::texture_with(ui.ctx(), key, smooth, image);
         let rect = Rect::from_min_size(corner, vec2(wide / grid, high / grid));
@@ -401,6 +480,40 @@ struct Shown {
     blur: f32,
     ink: Color32,
     paper: Color32,
+}
+
+/// The lines of a text, each with the weight and the features it is set in.
+fn lines_of(text: &Text) -> impl Iterator<Item = (Vec<Item>, Own)> + '_ {
+    text.rows().into_iter().enumerate().map(move |(row, items)| {
+        let own = Own { at: Some(text.at_of(row).clone()), features: Some(text.features_of(row).to_vec()) };
+        (text.items.items().get(items).unwrap_or_default().to_vec(), own)
+    })
+}
+
+/// `lines` as one text that looks like `like`, as many as the canvas could hold.
+fn of_lines(like: &Text, lines: impl Iterator<Item = (Vec<Item>, Own)>) -> Text {
+    let (mut items, mut owns): (Vec<Item>, Vec<Own>) = (Vec::new(), Vec::new());
+    for (line, own) in lines {
+        if items.len() + line.len() >= MAX_LETTERS {
+            break;
+        }
+        if !owns.is_empty() {
+            items.push(Item::LineBreak);
+        }
+        items.extend(line);
+        owns.push(own);
+    }
+    let mut text = Text::new(items, like.at.clone(), like.size);
+    (text.lead, text.black, text.features) = (like.lead, like.black, like.features.clone());
+    (text.language, text.rtl) = (like.language.clone(), like.rtl);
+    text.own = owns.into_iter().enumerate().collect();
+    text
+}
+
+fn png(picture: ColorImage) -> Option<Vec<u8>> {
+    let [width, height] = picture.size.map(|side| u32::try_from(side).unwrap_or(0));
+    let pixels = picture.pixels.iter().flat_map(|color| color.to_array()).collect();
+    to_png(&Rgba8 { width, height, pixels }).ok()
 }
 
 #[cfg(test)]

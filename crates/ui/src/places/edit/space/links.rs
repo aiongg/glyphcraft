@@ -423,6 +423,15 @@ pub fn base(font: &Font, weight: &Weight, name: &str) -> Option<String> {
     layer.shapes.iter().find_map(|shape| if let Shape::Component(part) = shape { Some(part.glyph.clone()) } else { None })
 }
 
+/// The letters made of parts that have the room of `name`, their first part.
+pub fn built_on(font: &Font, name: &str) -> Vec<Arc<str>> {
+    fn first(layer: &Layer) -> Option<&str> {
+        layer.shapes.iter().find_map(|shape| if let Shape::Component(part) = shape { Some(part.glyph.as_str()) } else { None })
+    }
+    let on = |glyph: &Glyph| glyph.layers.first().is_some_and(|layer| first(layer) == Some(name) && derives_metrics(font, layer));
+    font.glyphs.iter().filter(|glyph| on(glyph)).map(|glyph| glyph.name.as_str().into()).collect()
+}
+
 /// Gives a side of a letter made of parts `delta` units more than it has, beyond the room of its parts, in the drawings of
 /// `weight`: it goes on with its parts and keeps the difference. `None` for a letter that has its own room.
 pub fn shift_parts(font: &Font, links: &Links, weight: &Weight, name: &str, side: Side, delta: f64, label: &str) -> Option<CommandRef> {

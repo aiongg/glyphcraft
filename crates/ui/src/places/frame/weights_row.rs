@@ -371,10 +371,16 @@ fn style_here(doc: &Doc, held: &Weight, words: &WeightsWords) -> Option<CommandR
     Some(CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps })))
 }
 
+/// The command that makes the held place a style, for a button elsewhere; `None` where it is one.
+pub fn new_style(ui: &Ui, cx: &PlaceCx<'_>) -> Option<CommandRef> {
+    let words = Env::of(ui).words::<WeightsWords>();
+    cx.view.weight().and_then(|held| style_here(&cx.view.doc, held, &words))
+}
+
 /// The buttons at the right end.
 fn add_style(ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>) {
-    let (frame, words) = (Env::of(ui).words::<FrameWords>(), Env::of(ui).words::<WeightsWords>());
-    let command = cx.view.weight().and_then(|held| style_here(&cx.view.doc, held, &words));
+    let frame = Env::of(ui).words::<FrameWords>();
+    let command = new_style(ui, cx);
     let inside = Rect::from_min_max(pos2(rect.left(), (rect.top() + TOP).min(rect.bottom())), rect.max);
     let pressed = part(ui, inside, (cx.slot, "axes tools"), egui::Layout::top_down(Align::Center), |ui| {
         icon_button(ui, Icon::Plus, frame.add_style.as_str(), "", None, command.is_some()).clicked()

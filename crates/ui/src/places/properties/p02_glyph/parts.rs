@@ -1,0 +1,193 @@
+//! The sections Components and Anchors of one glyph. On the canvas a press on a row selects the thing there, which has a form
+//! of its own; elsewhere the row is selected for the trash can.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use craft::ui::runtime::commands::CommandRef;
+use egui::{Rect, Ui};
+use glyphcraft_engine::components::default_anchors::{default_anchor_names, usual_place};
+use glyphcraft_model::{Component, Glyph, Layer, Shape};
+use glyphcraft_tools::{Item, Selection};
+use serde_json::{Value, json};
+
+use super::super::p28_groups::picture;
+use super::{Way, batch, step};
+use crate::places::PlaceCx;
+use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, list};
+use crate::places::kit::{Icon, number};
+use crate::places::tokens::{part, size};
+
+/// The anchors the menu names.
+const ANCHORS: [&str; 6] = ["top", "bottom", "center", "ogonek", "topright", "_top"];
+/// The name of one that is to get another.
+const OTHER: &str = "anchor";
+
+/// What the sections keep from pass to pass.
+#[derive(Default)]
+pub(crate) struct Parts {
+    /// The component that is selected here, by its place among the shapes.
+    component: Option<usize>,
+    anchor: Option<String>,
+    /// An anchor that was added and is to be selected once it is there.
+    fresh: Option<String>,
+}
+
+/// Selects `item` on the canvas, in the drawing in front.
+fn select(cx: &mut PlaceCx<'_>, item: Item) {
+    let app = cx.old_window();
+    if !app.view.edit_background {
+        app.tools.selection = Selection::from_items([item]);
+    }
+}
+
+/// Whether a row was pressed, once or twice.
+fn is_press(turn: Option<RowTurn>) -> bool {
+    matches!(turn, Some(RowTurn::Press(_) | RowTurn::Open))
+}
+
+/// The drawings of `glyph` that change with `layer`: every master, and `layer` itself.
+fn drawings<'f>(glyph: &'f Glyph, layer: &'f Layer) -> impl Iterator<Item = &'f Layer> {
+    glyph.layers.iter().filter(move |one| one.is_master_layer() || one.id == layer.id)
+}
+
+impl Parts {
+    pub fn components(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, glyph: &Glyph, layer: &Layer, on_canvas: bool) -> Option<Way> {
+        let all: Vec<(usize, &Component)> = layer
+            .shapes
+            .iter()
+            .enumerate()
+            .filter_map(|(nth, shape)| match shape {
+                Shape::Component(component) => Some((nth, component)),
+                _ => None,
+            })
+            .collect();
+        let selected = self.component.filter(|nth| all.iter().any(|(at, _)| at == nth));
+        let (mut way, mut picked) = (None, None);
+        let mut section = Section::new("glyph.components", "Components")
+            .empty(all.is_empty())
+            .icon(HeadIcon::new("add", Icon::Plus, "Add Component"))
+            .icon(HeadIcon::new("delete", Icon::Trash, "Delete Component").off(selected.is_none()));
+        if !all.is_empty() {
+            section = section.count(all.len());
+        }
+        let pressed = section.show(ui, cx, |ui, cx| {
+            let doc = Rc::clone(&cx.view.doc);
+            let (view, ink) = (cx.view.clone(), cx.ink);
+            list(ui, |ui| {
+                for (nth, component) in &all {
+                    let name: Arc<str> = Arc::from(component.glyph.as_str());
+                    let there = doc.font.glyph(&name).is_some();
+                    let users = format!("Show Glyphs Using {}", doc.show(&name));
+                    let paint = |ui: &Ui, rect: Rect| picture(ui, &view, ink, &name, (rect, part::STRIP_GLYPH));
+                    let icons =
+                        vec![HeadIcon::new("users", Icon::Grid, &users), HeadIcon::new("open", Icon::OpenGlyph, "Edit Base Glyph").off(!there)];
+                    let row = Row::new(("component", *nth), &name).paint(size::icon(), &paint).icons(icons).on(selected == Some(*nth));
+                    match row.show(ui).1 {
+                        Some(RowTurn::Icon("users")) => way = Some(Way::users(&doc, &name)),
+                        Some(RowTurn::Icon("open")) => way = Some(Way::Open(name)),
+                        turn if is_press(turn) => picked = Some(*nth),
+                        _ => {}
+                    }
+                }
+            });
+        });
+        if let Some(nth) = picked {
+            if on_canvas {
+                select(cx, Item::Shape(nth));
+            } else {
+                self.component = if selected == Some(nth) { None } else { Some(nth) };
+            }
+        }
+        match (pressed, selected) {
+            // Without a glyph to add it asks for one.
+            (Some("add"), _) => cx.fire(CommandRef::new("glyph.addComponent")),
+            (Some("delete"), Some(nth)) => {
+                self.component = None;
+                cx.run("edit.deleteInAllMasters", json!({ "glyph": glyph.name, "layer": layer.id, "shapes": [nth] }));
+            }
+            _ => {}
+        }
+        way
+    }
+
+    pub fn anchors(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, glyph: &Glyph, layer: &Layer, on_canvas: bool) {
+        let has = |name: &str| layer.anchors.iter().any(|anchor| anchor.name == name);
+        if let Some(name) = self.fresh.take_if(|name| has(name)) {
+            if on_canvas {
+                select(cx, Item::Anchor(name));
+            } else {
+                self.anchor = Some(name);
+            }
+        }
+        self.anchor.take_if(|name| !has(name));
+        let doc = Rc::clone(&cx.view.doc);
+        let usual = cx.old_window().session.glyph_data().map(|data| default_anchor_names(&doc.font, &data, &glyph.name)).unwrap_or_default();
+        let mut rows = vec![MenuRow::new("usual", "Set Default Anchors").off(usual.iter().all(|name| has(name))), MenuRow::Line];
+        rows.extend(ANCHORS.map(|name| MenuRow::new(name, name).off(has(name))));
+        // Only the canvas has the form in which it gets its name.
+        rows.extend([MenuRow::Line, MenuRow::new("other", "Other…").off(!on_canvas)]);
+        let mut section = Section::new("glyph.anchors", "Anchors")
+            .empty(layer.anchors.is_empty())
+            .icon(HeadIcon::new("add", Icon::Plus, "Add Anchor").rows(rows))
+            .icon(HeadIcon::new("delete", Icon::Trash, "Delete Anchor").off(self.anchor.is_none()));
+        if !layer.anchors.is_empty() {
+            section = section.count(layer.anchors.len());
+        }
+        let mut picked = None;
+        let pressed = section.show(ui, cx, |ui, _| {
+            list(ui, |ui| {
+                for anchor in &layer.anchors {
+                    let at = format!("{}, {}", number(anchor.x), number(anchor.y));
+                    let on = self.anchor.as_ref() == Some(&anchor.name);
+                    let row = Row::new(("anchor", &anchor.name), &anchor.name).icon(Icon::Anchor).quiet(&at).on(on);
+                    if is_press(row.show(ui).1) {
+                        picked = Some(anchor.name.clone());
+                    }
+                }
+            });
+        });
+        if let Some(name) = picked {
+            if on_canvas {
+                select(cx, Item::Anchor(name));
+            } else {
+                self.anchor = if self.anchor.as_ref() == Some(&name) { None } else { Some(name) };
+            }
+        }
+        match pressed {
+            Some("usual") => cx.run("glyph.setAnchorsForAllMasters", json!({ "glyph": glyph.name })),
+            Some("other") => {
+                let name = std::iter::once(OTHER.to_string()).chain((2..).map(|n| format!("{OTHER}{n}"))).find(|name| !has(name));
+                self.add(cx, glyph, layer, &name.unwrap_or_default());
+            }
+            Some("delete") => {
+                if let Some(name) = self.anchor.take() {
+                    let there = drawings(glyph, layer).filter(|one| one.anchors.iter().any(|anchor| anchor.name == name));
+                    let on = |one: &Layer| json!({ "glyph": glyph.name, "layer": one.id, "anchors": [&name] });
+                    let steps: Vec<Value> = there.map(|one| step("anchor.remove", on(one))).collect();
+                    cx.edit(batch("Delete Anchor", &steps));
+                }
+            }
+            Some(name) if ANCHORS.contains(&name) => self.add(cx, glyph, layer, name),
+            _ => {}
+        }
+    }
+
+    /// Adds the anchor `name` at its usual place in every drawing that lacks it.
+    fn add(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, layer: &Layer, name: &str) {
+        let doc = Rc::clone(&cx.view.doc);
+        let data = cx.old_window().session.glyph_data().ok();
+        let steps: Vec<Value> = drawings(glyph, layer)
+            .filter(|one| !one.anchors.iter().any(|anchor| anchor.name == name))
+            .map(|one| {
+                let usual = data.as_ref().and_then(|data| usual_place(&doc.font, data, &glyph.name, &one.id, name));
+                let (x, y) = usual.unwrap_or(((one.width / 2.0).round(), 0.0));
+                step("anchor.add", json!({ "glyph": glyph.name, "layer": one.id, "name": name, "x": x, "y": y }))
+            })
+            .collect();
+        if !steps.is_empty() {
+            self.fresh = Some(name.to_string());
+            cx.edit(batch("Add Anchor", &steps));
+        }
+    }
+}

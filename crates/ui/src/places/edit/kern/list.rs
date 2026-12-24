@@ -1,5 +1,5 @@
-//! The panel Pairs: a field to type letters, which pairs, their order, how many one has looked at, and the pairs. It
-//! works with any tool.
+//! The tab Pairs of the panel Kerning (card K1): a search, which pairs and their order, the pairs with a field for the
+//! value of each and whether one has checked them, and the bottom row. It works with any tool.
 //!
 //! A press holds a pair on the canvas; Cmd and Shift choose more of them. The list then has the keyboard: the arrows, a
 //! typed value, Delete, Copy and Paste act on the chosen pairs ([`super::many`]).
@@ -8,13 +8,9 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::contract::overlay::Anchor;
-use craft::ui::contract::{Bind, Entry as Choice, Props as _, ShowContainer as _, Trigger};
-use craft::ui::menu::{Menu, entry_rows};
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
 use craft_ext::ui::list::{EditCommand, claim_edits, take_edits};
-use egui::{Align, Align2, Layout, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align, Key, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::Direction;
 use serde_json::{Value, json};
@@ -23,44 +19,41 @@ use super::super::texts::Offer;
 use super::super::{Canvas, item};
 use super::chosen::{Chosen, Keys};
 use super::idle::{Found, IdlePair};
-use super::many::Common;
 use super::pairs::{Sort, Which, place, scripts};
-use super::reading::{self, Reading, Script, to_left};
+use super::panel::{draw_pair, over_foot, room};
+use super::reading::{self, Reading, Script};
 use super::seen::State;
-use super::tidy::{Clean, Part, Take};
-use super::values::{self, Pair};
-use super::{Kern, KernToolWords, has_value, show, signed, value};
-use crate::places::kit::{self, Icon, press_on, say};
-use crate::places::shared::cell;
-use crate::places::shared::line::{Line, Stage};
-use crate::places::tokens::{Look, bold, font, gap, size};
-use crate::places::{PlaceCx, inset, put};
+use super::tidy::Part;
+use super::values::{self, LARGEST, Pair};
+use super::{Kern, KernToolWords, has_value, locked, show, signed, value};
+use crate::places::kit::panel::{self, Button, Choice, IconButton, List as Picker, MenuRow, Number, Section, Turn};
+use crate::places::kit::{self, Icon, press_on};
+use crate::places::shared::store::View;
+use crate::places::tokens::{Look, part};
+use crate::places::{PlaceCx, put};
 
-/// The height of a row, and the size of its letters.
-const ROW: f32 = 38.0;
-const LETTERS: f32 = 28.0;
-/// Most pairs that get a first value at once.
-const FIRST: usize = 2_000;
+/// The height of a row, the size of its letters and the width of its field.
+const ROW: f32 = 36.0;
+const LETTERS: f32 = 24.0;
+const FIELD: f32 = 62.0;
 /// Most pairs a dialog is opened for; with more chosen it is opened for all pairs. A dialog takes 20,000, and a font can
 /// keep a pair in four ways.
 const PICKED: usize = 5_000;
 /// How long a pair may take to stand on the canvas after its row was pressed, in seconds.
 const COMING: f64 = 0.5;
-/// The width of the field for the value of several pairs.
-const FIELD: f32 = 64.0;
 
 /// What a list in an order of the panel's own was made from.
 type MadeFrom = (Rc<Vec<Pair>>, Arc<Font>, usize);
 
-/// A count of looked-at rows and what it was made for: the list, a number of its state, the font and the count.
+/// A count of checked rows and what it was made for: the list, a number of its state, the font and the count.
 type Counted = (Rc<Vec<Pair>>, u64, Arc<Font>, usize);
 
-/// What the panel holds beside [`super::pairs::Pairs`].
+/// What the tab holds beside [`super::pairs::Pairs`].
 #[derive(Default)]
 pub struct List {
     by_value: bool,
     ordered: Option<(MadeFrom, Rc<Vec<Pair>>)>,
-    /// How many of a list are looked at, and what that was counted for.
+    /// How many of a list are checked, and what that was counted for.
     counted: Option<Counted>,
     /// The pair held on the canvas when the list last showed. When it changes, its row is chosen and comes into view.
     pub(super) held: Option<Pair>,
@@ -70,11 +63,10 @@ pub struct List {
     pub(super) keys: Keys,
     /// The pairs as the panel showed them last.
     pub(super) shown: Option<Rc<Vec<Pair>>>,
-    pub(super) common: Option<Common>,
-    /// The value of the chosen pairs is being typed; `true` until its field has the keyboard.
-    pub(super) typing: Option<bool>,
-    /// Where the menu of a right click stands.
-    menu: Option<Pos2>,
+    /// The field of the row chosen last is to open for typing.
+    pub(super) typing: bool,
+    /// What is typed under Add Pair, and whether its field had the keyboard.
+    adding: (String, bool),
     pub(super) part: Option<Part>,
     weight: usize,
     pub(super) idle: Chosen<IdlePair>,
@@ -91,30 +83,33 @@ impl List {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Order {
-    Of(Sort),
-    Value,
-}
-
+/// What can be done to the chosen rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Act {
-    FirstValues,
-    Auto,
-    Distance,
-    Remove,
-    Take,
-    Clean,
     Copy,
     Paste,
     Delete,
     DeleteAll,
 }
 
+/// What the hand did in the list.
+enum Hand {
+    Press(Pair),
+    /// Pressed twice: its field opens.
+    Open(Pair),
+    /// The second button went down on it, and what was picked in the menu that opened.
+    Second(Pair),
+    Menu(&'static str),
+    Turn(Pair, Turn<f64>),
+    /// Something else than a number was typed for its value.
+    Typed(Pair, String),
+    Check(Pair, bool),
+}
+
 impl Kern {
     /// The pairs of the panel, in its order.
     fn listed(&mut self, cx: &PlaceCx<'_>) -> Rc<Vec<Pair>> {
-        let list = self.pairs.list(&cx.view, &self.near, &self.seen, self.changing());
+        let list = self.pairs.list(&cx.view, &self.near, self.changing());
         if !self.list.by_value {
             return list;
         }
@@ -133,59 +128,89 @@ impl Kern {
         ordered
     }
 
-    pub(super) fn pairs_panel(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        let words = Env::of(ui).words::<KernToolWords>();
-        self.seen.follow(&cx.view.doc.font);
-        self.field(ui, canvas, cx, &words);
-        inset(ui, gap::S, |ui| {
-            let found = scripts(&cx.view.doc);
-            if let Which::Of(script) = self.pairs.which
-                && !found.contains(&script)
-            {
-                self.pairs.which = Which::Common;
-            }
-            let of = |script: Script| {
-                let text = if script == Script::Hebrew { &words.common_hebrew } else { &words.common_arabic };
-                Choice::new(Which::Of(script), text.as_str().to_string())
-            };
-            let mut choices = vec![Choice::new(Which::Common, words.common.as_str().to_string())];
-            choices.extend(found.into_iter().map(of));
-            choices.push(Choice::new(Which::All, words.all.as_str().to_string()));
-            choices.push(Choice::new(Which::Exceptions, words.exceptions.as_str().to_string()));
-            choices.push(Choice::new(Which::Idle, words.idle.as_str().to_string()));
-            if let Some(which) = kit::pick(ui, words.which.as_str(), &self.pairs.which, &choices, ui.available_width()) {
-                self.pairs.which = which;
-                self.pairs.find.clear();
-            }
-            if self.idle_shows() {
-                return;
-            }
-            let now = if self.list.by_value { Order::Value } else { Order::Of(self.pairs.sort) };
-            let choices = [
-                (Order::Of(Sort::List), &words.sort_list),
-                (Order::Value, &words.sort_value),
-                (Order::Of(Sort::Unseen), &words.sort_unseen),
-                (Order::Of(Sort::Tight), &words.sort_tight),
-                (Order::Of(Sort::Uneven), &words.sort_uneven),
-            ]
-            .map(|(order, text)| Choice::new(order, text.as_str().to_string()));
-            if let Some(order) = kit::pick(ui, words.sort.as_str(), &now, &choices, ui.available_width()) {
-                self.list.by_value = order == Order::Value;
-                if let Order::Of(sort) = order {
-                    self.pairs.sort = sort;
-                }
-            }
-        });
+    /// The chosen pairs of the list that shows.
+    pub(super) fn chosen_pairs(&mut self) -> Rc<Vec<Pair>> {
+        match self.list.shown.clone().filter(|_| !self.idle_shows()) {
+            Some(list) => self.list.chosen.rows(&list),
+            None => Rc::default(),
+        }
+    }
+
+    pub(super) fn pairs_tab(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        let doc = Rc::clone(&cx.view.doc);
+        self.pairs.follow_file(cx.old_window().view.kerning_review.pairs.rows.as_deref(), &doc);
         self.end_run(ui, cx);
-        if self.idle_shows() {
-            self.idle_panel(ui, cx, &words);
-        } else {
-            self.pairs_list(ui, canvas, cx, &words);
+        let (over, foot) = over_foot(ui);
+        let act = room(ui, over, "kern.over", |ui| {
+            ui.add_space(part::M);
+            Section::bare(ui, "kern.which", |ui| {
+                self.field(ui, canvas, cx, words);
+                self.which(ui, cx, words);
+            });
+            if self.list.part.is_some() {
+                Section::bare(ui, "kern.part", |ui| self.part(ui, cx, words));
+            }
+            if self.idle_shows() { self.idle_list(ui, cx, words) } else { self.pairs_list(ui, canvas, cx, words) }
+        });
+        let below = room(ui, foot, "kern.foot", |ui| self.bottom(ui, canvas, cx, words));
+        if let Some(act) = act.or(below) {
+            self.act(act, cx, words);
+        }
+    }
+
+    /// Which pairs the list has, and the button for their order.
+    fn which(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        let found = scripts(&cx.view.doc);
+        if let Which::Of(script) = self.pairs.which
+            && !found.contains(&script)
+        {
+            self.pairs.which = Which::Common;
+        }
+        let of = |script: Script| {
+            let text = if script == Script::Hebrew { &words.common_hebrew } else { &words.common_arabic };
+            Choice::new(Which::Of(script), text.as_str())
+        };
+        let mut choices = vec![Choice::new(Which::Common, words.common.as_str())];
+        choices.extend(found.into_iter().map(of));
+        choices.extend([
+            Choice::new(Which::All, words.all.as_str()),
+            Choice::new(Which::Exceptions, words.exceptions.as_str()),
+            Choice::new(Which::Touching, words.touch.as_str()),
+            Choice::new(Which::Idle, words.idle.as_str()),
+            Choice::new(Which::File, words.pair_list.as_str()),
+        ]);
+        let line = panel::one(ui);
+        let button = Rect::from_center_size(pos2(line.right() + part::OUT - part::slot() / 2.0, line.center().y), vec2(part::slot(), part::slot()));
+        let field = Rect::from_min_max(line.min, pos2(button.left() - part::S, line.bottom()));
+        if let Some(which) = Picker::new(words.which.as_str(), Some(&self.pairs.which), &choices).show(ui, field) {
+            self.pairs.which = which;
+            self.pairs.find.clear();
+            if which == Which::File && !self.pairs.has_file() {
+                self.open_pair_list(cx);
+            }
+        }
+        let now = |sort: Sort| !self.list.by_value && self.pairs.sort == sort;
+        let rows = [
+            MenuRow::new("frequency", words.by_frequency.as_str()).on(now(Sort::Frequency)),
+            MenuRow::new("left", words.by_left.as_str()).on(now(Sort::Left)),
+            MenuRow::new("right", words.by_right.as_str()).on(now(Sort::Right)),
+            MenuRow::new("value", words.by_value.as_str()).on(self.list.by_value),
+            MenuRow::new("distance", words.by_distance.as_str()).on(now(Sort::Distance)),
+        ];
+        let opener = IconButton::new(Icon::Sort, words.sort.as_str()).flies().off(self.idle_shows()).show(ui, button);
+        if let Some(sort) = panel::menu(ui, &opener, words.sort.as_str(), &rows) {
+            self.list.by_value = sort == "value";
+            self.pairs.sort = match sort {
+                "left" => Sort::Left,
+                "right" => Sort::Right,
+                "distance" => Sort::Distance,
+                _ => Sort::Frequency,
+            };
         }
     }
 
     /// The list as one widget with the keyboard, the Edit commands it was given, and Delete with Alt.
-    fn keyboard(&mut self, ui: &Ui, cx: &PlaceCx<'_>, words: &KernToolWords) -> (Response, Vec<EditCommand>, Option<Act>) {
+    fn keyboard(&mut self, ui: &Ui, cx: &PlaceCx<'_>, words: &KernToolWords) -> (Vec<EditCommand>, Option<Act>) {
         // A press on another weight took the keyboard; the chosen pairs are for that weight too.
         if self.list.weight != cx.view.weight {
             self.list.weight = cx.view.weight;
@@ -200,105 +225,143 @@ impl Kern {
             self.list.keys.take();
         }
         let everywhere = Keys::everywhere(ui, response.id).then_some(Act::DeleteAll);
-        (response, given, everywhere)
+        (given, everywhere)
     }
 
-    fn pairs_list(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+    fn pairs_list(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) -> Option<Act> {
         let list = self.listed(cx);
         self.list.shown = Some(Rc::clone(&list));
         self.follow_held(canvas, cx);
-        let act = self.list_head(ui, cx, &list, words);
-        ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Look::of(ui).rule());
-        ui.add_space(1.0);
-        self.part(ui, cx, words);
-        let (response, given, everywhere) = self.keyboard(ui, cx, words);
+        let (given, mut act) = self.keyboard(ui, cx, words);
         if list.is_empty() {
-            Self::none(ui, words);
-        } else if let Some((pair, second)) = self.rows(ui, cx, &list) {
-            self.list.keys.take();
-            self.finish(cx);
-            let alone = if second {
-                self.list.menu = ui.input(|i| i.pointer.interact_pos());
-                let new = !self.list.chosen.has(&pair);
-                if new {
-                    self.list.chosen.only(&pair);
-                }
-                new
-            } else {
-                let mods = ui.input(|i| i.modifiers);
-                self.list.chosen.press(&list, &pair, mods)
-            };
-            if alone {
-                self.show_pair(&pair, canvas, cx);
+            self.none(ui, cx, words);
+        } else {
+            for hand in self.rows(ui, cx, &list, words) {
+                act = self.hand(hand, ui, &list, canvas, cx, words).or(act);
             }
         }
         for edit in given {
-            let rows = self.list.chosen.rows(&list);
             match edit {
-                EditCommand::Copy => self.copy_rows(&rows, cx, words),
+                EditCommand::Copy => self.act(Act::Copy, cx, words),
                 EditCommand::Cut => {
-                    self.copy_rows(&rows, cx, words);
-                    self.delete_rows(&rows, false, cx, words);
+                    self.act(Act::Copy, cx, words);
+                    self.act(Act::Delete, cx, words);
                 }
-                EditCommand::Paste => self.paste_rows(cx, words),
-                EditCommand::Delete => self.delete_rows(&rows, false, cx, words),
+                EditCommand::Paste => self.act(Act::Paste, cx, words),
+                EditCommand::Delete => self.act(Act::Delete, cx, words),
                 EditCommand::SelectAll => self.list.chosen.all(&list),
                 _ => {}
             }
         }
-        if let Some(act) = act.or(everywhere).or(self.row_menu(ui, &response, words)) {
-            self.act(act, cx, &list, words);
+        act
+    }
+
+    /// Carries out what the hand did on a row.
+    fn hand(&mut self, hand: Hand, ui: &Ui, list: &Rc<Vec<Pair>>, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) -> Option<Act> {
+        match hand {
+            Hand::Press(pair) => {
+                self.list.keys.take();
+                self.finish(cx);
+                if self.list.chosen.press(list, &pair, ui.input(|i| i.modifiers)) {
+                    self.show_pair(&pair, canvas, cx);
+                }
+            }
+            Hand::Open(pair) => {
+                self.finish(cx);
+                self.list.chosen.only(&pair);
+                self.list.typing = true;
+                ui.ctx().request_repaint();
+            }
+            Hand::Second(pair) => {
+                self.list.keys.take();
+                self.finish(cx);
+                if !self.list.chosen.has(&pair) {
+                    self.list.chosen.only(&pair);
+                    self.show_pair(&pair, canvas, cx);
+                }
+            }
+            Hand::Menu(row) => {
+                self.list.keys.take();
+                return match row {
+                    "copy" => Some(Act::Copy),
+                    "paste" => Some(Act::Paste),
+                    "delete" => Some(Act::Delete),
+                    _ => Some(Act::DeleteAll),
+                };
+            }
+            Hand::Turn(pair, turn) => {
+                let rows = self.with_chosen(&pair, list);
+                let view = cx.view.clone();
+                self.turn_value(turn, &view, (&pair, rows.as_slice()), cx, words);
+                self.typed_in_row(ui);
+            }
+            Hand::Typed(pair, text) => {
+                let rows = self.with_chosen(&pair, list);
+                self.enter_many(&text, &rows, cx, words);
+                self.typed_in_row(ui);
+            }
+            Hand::Check(pair, on) => {
+                if on {
+                    self.seen.mark(&cx.view, &pair);
+                } else {
+                    self.seen.unmark(&cx.view, &pair);
+                }
+            }
+        }
+        None
+    }
+
+    /// The pairs that a change in the row of `pair` goes to: the chosen ones when it is among them.
+    fn with_chosen(&mut self, pair: &Pair, list: &Rc<Vec<Pair>>) -> Rc<Vec<Pair>> {
+        let rows = self.list.chosen.rows(list);
+        if rows.contains(pair) { rows } else { Rc::new(vec![pair.clone()]) }
+    }
+
+    /// Enter in the field of a row goes back to the rows.
+    fn typed_in_row(&mut self, ui: &Ui) {
+        if kit::typing_ended(ui.ctx()) {
+            self.list.keys.take();
         }
     }
 
-    fn idle_panel(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+    fn idle_list(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &KernToolWords) -> Option<Act> {
         let list = self.idle_pairs(&cx.view);
-        let row = ui.allocate_space(vec2(ui.available_width(), 26.0)).1;
-        Self::idle_count(ui, row, list.len());
-        let act = self.more(ui, row, words);
-        ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Look::of(ui).rule());
-        ui.add_space(1.0);
-        self.part(ui, cx, words);
-        let (response, given, everywhere) = self.keyboard(ui, cx, words);
+        let (given, mut act) = self.keyboard(ui, cx, words);
         if list.is_empty() {
-            Self::none(ui, words);
-        } else if let Some((pair, second)) = self.idle_rows(ui, &list) {
+            self.none(ui, cx, words);
+        } else if let Some((pair, mods, deletes)) = self.idle_rows(ui, &list, words) {
             self.list.keys.take();
-            if second {
-                self.list.menu = ui.input(|i| i.pointer.interact_pos());
-                if !self.list.idle.has(&pair) {
-                    self.list.idle.only(&pair);
-                }
-            } else {
-                let mods = ui.input(|i| i.modifiers);
+            if !deletes {
                 self.list.idle.press(&list, &pair, mods);
+            } else if !self.list.idle.has(&pair) {
+                self.list.idle.only(&pair);
             }
+            act = deletes.then_some(Act::DeleteAll).or(act);
         }
         for edit in given {
             match edit {
                 EditCommand::SelectAll => self.list.idle.all(&list),
-                EditCommand::Delete => {
-                    let rows = self.list.idle.rows(&list);
-                    self.delete_idle(&rows, cx, words);
-                }
+                EditCommand::Delete => act = Some(Act::DeleteAll),
                 _ => {}
             }
         }
-        match act.or(everywhere).or(self.row_menu(ui, &response, words)) {
-            Some(Act::Delete | Act::DeleteAll) => {
-                let rows = self.list.idle.rows(&list);
-                self.delete_idle(&rows, cx, words);
-            }
-            Some(act) => self.act(act, cx, &Rc::default(), words),
-            None => {}
-        }
+        act
     }
 
-    fn none(ui: &mut Ui, words: &KernToolWords) {
-        inset(ui, gap::M, |ui| {
-            ui.add_space(gap::M);
-            super::pane::wrapped(ui, words.no_pairs.as_str(), font(size::SMALL), Look::of(ui).quiet);
+    /// What the list says without pairs.
+    fn none(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        let asks = self.pairs.which == Which::File && self.pairs.find.trim().is_empty() && !self.pairs.has_file();
+        let opens = Section::bare(ui, "kern.none", |ui| {
+            if asks {
+                let line = panel::one(ui);
+                return Button::new(words.open_list.as_str()).show(ui, line).clicked();
+            }
+            panel::empty(ui, words.no_pairs.as_str());
+            false
         });
+        if opens {
+            self.open_pair_list(cx);
+        }
     }
 
     /// The pair held on the canvas is the chosen one once it changes there.
@@ -319,158 +382,126 @@ impl Kern {
 
     /// Two letters and more stand in the strip as they are typed.
     fn field(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
-        let width = ui.available_width();
-        let rect = Rect::from_min_size(ui.cursor().min + vec2(gap::S, gap::S), vec2(width - 2.0 * gap::S, 30.0));
+        let rect = panel::one(ui);
         let before = self.pairs.find.clone();
-        let typed = kit::find(ui, rect, cx.slot.with("kern find"), words.find.as_str(), &mut self.pairs.find, self.ask_find);
-        ui.allocate_space(vec2(width, gap::S + 30.0 + gap::XS));
+        let typed = kit::find(ui, rect, cx.slot.with("kern find"), words.find_pair.as_str(), &mut self.pairs.find, self.ask_find);
         if typed.has_focus {
             self.ask_find = false;
         }
         if before != self.pairs.find {
-            let doc = Rc::clone(&cx.view.doc);
-            let letters = doc.letters(&self.pairs.find);
-            if letters.len() >= 2 {
-                let pair = Reading::of(&cx.view, &self.pairs.find).pair(0);
-                let name = pair.map_or_else(|| self.pairs.find.clone(), |p| show(&cx.view, &p));
-                let text = canvas.like(letters.iter().map(|n| item(&doc, n)).collect(), cx);
-                self.pick = None;
-                self.fresh();
-                // The gap held is the one between the first two letters read.
-                canvas.offer(Offer { by: "kern", name, text, hold: Some(1) }, cx);
+            self.show_typed(canvas, cx);
+        }
+    }
+
+    /// Offers what stands in the search as a text; the gap held is the one between the first two letters read.
+    fn show_typed(&mut self, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let doc = Rc::clone(&cx.view.doc);
+        let letters = doc.letters(&self.pairs.find);
+        if letters.len() < 2 {
+            return;
+        }
+        let pair = Reading::of(&cx.view, &self.pairs.find).pair(0);
+        let name = pair.map_or_else(|| self.pairs.find.clone(), |p| show(&cx.view, &p));
+        let text = canvas.like(letters.iter().map(|n| item(&doc, n)).collect(), cx);
+        self.pick = None;
+        self.fresh();
+        canvas.offer(Offer { by: "kern", name, text, hold: Some(1) }, cx);
+    }
+
+    /// Gives `pair` a place in the font, with 0 where it has no value yet, and lists it alone.
+    fn add_pair(&mut self, text: &str, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        let Some(pair) = Reading::of(&cx.view, text).pair(0) else { return };
+        self.finish(cx);
+        let view = cx.view.clone();
+        if !has_value(&view, &pair) && Self::open_here(&view, cx, words) {
+            let held = values::hold(&view, &pair);
+            if !held.is_empty() {
+                cx.edit(values::change(&held, 0.0, words.add_pair.as_str()));
             }
         }
+        self.pairs.find = text.trim().to_string();
+        self.list.chosen.only(&pair);
+        self.show_typed(canvas, cx);
     }
 
-    /// How many of the list are looked at, or the value of the chosen pairs, with the menu of what can be done to the list.
-    fn list_head(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, list: &Rc<Vec<Pair>>, words: &KernToolWords) -> Option<Act> {
-        let row = ui.allocate_space(vec2(ui.available_width(), 26.0)).1;
-        let chosen = self.list.chosen.rows(list);
-        if chosen.len() > 1 || (self.list.typing.is_some() && !chosen.is_empty()) {
-            self.value_of_rows(ui, row, cx, &chosen, words);
-        } else {
-            self.list.typing = None;
-            self.looked_at(ui, row, cx, list, words);
+    /// The bottom row: what adds and copies, how many of the list are checked, and what deletes.
+    fn bottom(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) -> Option<Act> {
+        let (line, side) = (ui.available_rect_before_wrap(), part::slot());
+        let square = |x: f32| Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side));
+        let left = line.left() + part::S;
+        let add = IconButton::new(Icon::Plus, words.add_pair.as_str()).show(ui, square(left));
+        self.adding(ui, &add, canvas, cx, words);
+        let idle = self.idle_shows();
+        let any = if idle { self.list.idle.lead().is_some() } else { !self.chosen_pairs().is_empty() };
+        let copies = IconButton::new(Icon::Copy, words.copy_pairs.as_str()).off(idle || !any).show(ui, square(left + side)).clicked();
+        let trash = square(line.right() - part::S - side);
+        let deletes = IconButton::new(Icon::Trash, words.delete.as_str()).key("Del").off(!any).show(ui, trash).clicked();
+        if !idle && let Some(list) = self.list.shown.clone() {
+            let text = format!("{} / {}", self.count_checked(cx, &list), list.len());
+            let at = pos2(trash.left() - part::S - kit::mark_width(ui, &text), line.center().y);
+            let count = kit::mark(ui, at, Icon::Checks, &text, Look::of(ui).quiet);
+            let response = ui.interact(count, cx.slot.with("kern checked"), Sense::hover());
+            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{}: {text}", words.checked.as_str())));
+            response.on_hover_text(words.checked.as_str());
         }
-        self.more(ui, row, words)
+        let delete = if idle { Act::DeleteAll } else { Act::Delete };
+        copies.then_some(Act::Copy).or(deletes.then_some(delete))
     }
 
-    /// How many pairs are chosen, and a field for their value.
-    fn value_of_rows(&mut self, ui: &mut Ui, row: Rect, cx: &mut PlaceCx<'_>, rows: &Rc<Vec<Pair>>, words: &KernToolWords) {
-        let look = Look::of(ui);
-        let text = rows.len().to_string();
-        let count = kit::mark(ui, pos2(row.left() + gap::M, row.center().y), Icon::Check, &text, look.text);
-        let response = ui.interact(count, cx.slot.with("kern chosen"), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{}: {text}", words.chosen.as_str())));
-        response.on_hover_text(words.chosen.as_str());
-        let now = self.common_value(&cx.view, rows).map(signed).unwrap_or_default();
-        let right = row.right() - gap::XS - size::icon_button() - gap::S;
-        let field = Rect::from_min_max(pos2((right - FIELD).max(count.right() + gap::S), row.top()), pos2(right, row.bottom()));
-        let take = self.list.typing == Some(true);
-        let typed = kit::typed_number(ui, field, cx.slot.with("kern value of rows"), words.value_many.as_str(), &now, "–", take);
-        let left = self.list.typing == Some(false) && !typed.has_focus;
-        self.list.typing = if take { Some(!typed.has_focus) } else { typed.has_focus.then_some(false) };
-        if let Some(text) = &typed.entered {
-            self.enter_many(text, rows, cx, words);
-        }
-        // Enter and Escape go back to the rows; a press elsewhere has taken the keyboard there.
-        let ended = typed.has_focus && kit::typing_ended(ui.ctx());
-        if ended || (left && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
-            self.list.typing = None;
-            self.list.keys.take();
+    /// The popover of Add Pair: two letters or their names, and Enter.
+    fn adding(&mut self, ui: &mut Ui, opener: &Response, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        let (mut text, mut held) = std::mem::take(&mut self.list.adding);
+        let view = cx.view.clone();
+        let id = cx.slot.with("kern add pair");
+        let entered = panel::popover(ui, opener, words.add_pair.as_str(), part::POPOVER, |ui| {
+            let enter = ui.input(|i| i.key_pressed(Key::Enter));
+            let rect = panel::one(ui);
+            held |= kit::find(ui, rect, id, words.find_pair.as_str(), &mut text, !held).has_focus;
+            let ready = Reading::of(&view, &text).pair(0).is_some();
+            let rect = panel::one(ui);
+            let pressed = Button::new(words.add_pair.as_str()).main().off(!ready).show(ui, rect).clicked();
+            ready && (pressed || enter)
+        });
+        match entered {
+            Some(true) => {
+                panel::shut(ui, opener);
+                self.add_pair(&text, canvas, cx, words);
+            }
+            Some(false) => self.list.adding = (text, held),
+            None => {}
         }
     }
 
-    fn looked_at(&mut self, ui: &mut Ui, row: Rect, cx: &PlaceCx<'_>, list: &Rc<Vec<Pair>>, words: &KernToolWords) {
-        let look = Look::of(ui);
+    fn count_checked(&mut self, cx: &PlaceCx<'_>, list: &Rc<Vec<Pair>>) -> usize {
         let version = self.seen.version();
         let font_now = Arc::clone(&cx.view.doc.font);
-        let kept = self
-            .list
-            .counted
-            .as_ref()
-            .filter(|(from, v, was, _)| Rc::ptr_eq(from, list) && *v == version && (Arc::ptr_eq(was, &font_now) || self.changing()));
-        let seen = match kept {
-            Some((.., count)) => *count,
-            None => {
-                let count = list.iter().filter(|p| self.seen.state(&cx.view, p) == State::Seen).count();
-                self.list.counted = Some((Rc::clone(list), version, font_now, count));
-                count
+        if let Some((from, was, font, count)) = &self.list.counted
+            && Rc::ptr_eq(from, list)
+            && *was == version
+            && (Arc::ptr_eq(font, &font_now) || self.changing())
+        {
+            return *count;
+        }
+        let count = list.iter().filter(|p| self.seen.state(&cx.view, p) == State::Seen).count();
+        self.list.counted = Some((Rc::clone(list), version, font_now, count));
+        count
+    }
+
+    fn act(&mut self, act: Act, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        if self.idle_shows() {
+            if matches!(act, Act::Delete | Act::DeleteAll) {
+                let list = self.idle_pairs(&cx.view);
+                let rows = self.list.idle.rows(&list);
+                self.delete_idle(&rows, cx, words);
             }
-        };
-        let text = format!("{seen} / {}", list.len());
-        let count = kit::mark(ui, pos2(row.left() + gap::M, row.center().y), Icon::Seen, &text, look.quiet);
-        let response = ui.interact(count, cx.slot.with("kern looked at"), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{}: {text}", words.looked.as_str())));
-        response.on_hover_text(words.looked.as_str());
-    }
-
-    /// The button with the menu, at the right end of `row`.
-    fn more(&mut self, ui: &mut Ui, row: Rect, words: &KernToolWords) -> Option<Act> {
-        let button = Rect::from_min_max(pos2(row.right() - gap::XS - size::icon_button(), row.top()), pos2(row.right() - gap::XS, row.bottom()));
-        let choices = self.choices(words);
-        kit::part(ui, button, "kern more", Layout::left_to_right(Align::Center), |ui| {
-            let response = kit::icon_button(ui, Icon::Dots, words.more.as_str(), "", None, true);
-            kit::picked(Menu::new(words.more.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked, ui)
-        })
-    }
-
-    /// The menu of a right click on a row; `list` is the widget of the whole list.
-    fn row_menu(&mut self, ui: &mut Ui, list: &Response, words: &KernToolWords) -> Option<Act> {
-        let at = self.list.menu?;
-        let choices = self.choices(words);
-        let mut open = true;
-        let shown = Menu::context(words.pairs.as_str().to_string(), list)
-            .id_salt("kern.pairs.menu")
-            .anchor(Anchor::Point(at))
-            .open(Bind::bound(&mut open))
-            .show(ui, |ui, _| entry_rows(ui, &choices).and_then(|i| choices.get(i)).and_then(Choice::value).copied());
-        let picked = shown.inner.flatten();
-        if picked.is_some() || !open || shown.output.closed.is_some() {
-            self.list.menu = None;
-            self.list.keys.take();
+            return;
         }
-        picked
-    }
-
-    /// What the menu offers: first what goes to the chosen rows.
-    fn choices(&self, words: &KernToolWords) -> Vec<Choice<Act>> {
-        let idle = self.idle_shows();
-        let any = if idle { self.list.idle.lead().is_some() } else { self.list.chosen.lead().is_some() };
-        let entry = |act: Act, text: &str, on: bool| Choice::new(act, text.to_string()).enabled(on);
-        if idle {
-            return vec![entry(Act::DeleteAll, words.delete_all.as_str(), any), Choice::separator(), entry(Act::Clean, words.clean.as_str(), true)];
-        }
-        vec![
-            entry(Act::Copy, words.copy.as_str(), any),
-            entry(Act::Paste, words.paste.as_str(), true),
-            entry(Act::Delete, words.delete.as_str(), any),
-            entry(Act::DeleteAll, words.delete_all.as_str(), any),
-            Choice::separator(),
-            entry(Act::Take, words.take.as_str(), true),
-            entry(Act::Clean, words.clean.as_str(), true),
-            Choice::separator(),
-            entry(Act::FirstValues, words.first_values.as_str(), true),
-            entry(Act::Auto, words.auto.as_str(), true),
-            entry(Act::Distance, words.distance.as_str(), true),
-            entry(Act::Remove, words.remove.as_str(), true),
-        ]
-    }
-
-    fn act(&mut self, act: Act, cx: &mut PlaceCx<'_>, list: &Rc<Vec<Pair>>, words: &KernToolWords) {
-        let rows = self.list.chosen.rows(list);
+        let rows = self.chosen_pairs();
         match act {
             Act::Copy => self.copy_rows(&rows, cx, words),
             Act::Paste => self.paste_rows(cx, words),
             Act::Delete => self.delete_rows(&rows, false, cx, words),
             Act::DeleteAll => self.delete_rows(&rows, true, cx, words),
-            Act::Take => self.list.part = Some(Part::Take(Take::new(rows.len() > 1))),
-            Act::Clean => self.list.part = Some(Part::Clean(Clean::default())),
-            Act::FirstValues => self.first_values(cx, list),
-            Act::Auto => self.ask_for("dialog.autoKern", !rows.is_empty(), &rows, cx),
-            Act::Distance => self.ask_for("dialog.kernToDistance", !rows.is_empty(), &rows, cx),
-            // One pair alone needs no rule to go by.
-            Act::Remove => self.ask_for("dialog.removeKerningPairs", rows.len() > 1, &rows, cx),
         }
     }
 
@@ -501,41 +532,20 @@ impl Kern {
         cx.fire(CommandRef::with_params(dialog, params));
     }
 
-    /// First values for the pairs of the list that have none, in every drawing of the row. The engine measures from the
-    /// baseline up and by Latin letters, so pairs read from right to left get none.
-    fn first_values(&mut self, cx: &mut PlaceCx<'_>, list: &[Pair]) {
-        self.finish(cx);
-        let own = values::own_masters(&cx.view);
-        let masters: Vec<String> = cx.view.doc.weights.iter().filter_map(|w| w.drawn.clone()).filter(|m| own.contains(m)).collect();
-        let mut pairs: Vec<(String, String)> = Vec::new();
-        for pair in list.iter().filter(|p| !to_left(&cx.view, p) && values::missing(&cx.view, p, &masters)) {
-            let widest = values::widest(&cx.view, pair);
-            if !pairs.contains(&widest) && pairs.len() < FIRST {
-                pairs.push(widest);
-            }
-        }
-        if pairs.is_empty() {
-            self.valued = Some(0);
-        } else {
-            cx.ask("first values", "kerning.autoKern", json!({ "pairs": pairs, "masters": masters, "keepExisting": true }));
-        }
-    }
-
-    /// The pairs with their values; returns the one that was pressed, and whether with the second button.
-    fn rows(&mut self, ui: &mut Ui, cx: &PlaceCx<'_>, list: &[Pair]) -> Option<(Pair, bool)> {
-        let look = Look::of(ui);
-        let held = self.list.held.clone();
+    /// The pairs with their values, and what the hand did on them.
+    fn rows(&mut self, ui: &mut Ui, cx: &PlaceCx<'_>, list: &[Pair], words: &KernToolWords) -> Vec<Hand> {
         // Scrolled to only when it changed, so that one can scroll away from it.
-        let reveal = std::mem::take(&mut self.list.chosen.reveal);
+        let reveal = std::mem::take(&mut self.list.chosen.reveal) || self.list.typing;
         let target = self.list.chosen.lead().filter(|_| reveal).and_then(|lead| place(list, lead));
-        let scale = LETTERS / cx.view.em() as f32;
-        let mut picked = None;
+        let types = std::mem::take(&mut self.list.typing).then_some(target).flatten();
+        let off = locked(&cx.view).is_some();
+        let mut hands = Vec::new();
+        kit::bare_scroll(ui);
         egui::ScrollArea::vertical().id_salt("kern pairs").auto_shrink([false, false]).show_viewport(ui, |ui, shown| {
-            let origin = ui.max_rect().min;
-            let width = ui.max_rect().width();
-            ui.set_height(list.len() as f32 * ROW + 2.0 * gap::S);
+            let (origin, width) = (ui.max_rect().min, ui.max_rect().width());
+            ui.set_height(list.len() as f32 * ROW);
             if let Some(i) = target {
-                let y = gap::S + i as f32 * ROW;
+                let y = i as f32 * ROW;
                 if y < shown.top() || y + ROW > shown.bottom() {
                     let rect = Rect::from_min_size(origin + vec2(0.0, y), vec2(1.0, ROW));
                     // One step past the edge scrolls by a row, a pair from far away comes to the middle.
@@ -543,47 +553,79 @@ impl Kern {
                     ui.scroll_to_rect_animation(rect, (!near).then_some(Align::Center), egui::style::ScrollAnimation::none());
                 }
             }
-            let first = ((shown.top() - gap::S) / ROW).floor().max(0.0) as usize;
+            let first = (shown.top() / ROW).floor().max(0.0) as usize;
             let count = (shown.height() / ROW).ceil().max(0.0) as usize + 1;
             for (i, pair) in list.iter().enumerate().skip(first).take(count) {
-                let rect = Rect::from_min_size(origin + vec2(gap::XS, gap::S + i as f32 * ROW), vec2(width - 2.0 * gap::XS, ROW));
-                let on = held.as_ref() == Some(pair);
-                let chosen = self.list.chosen.has(pair);
-                let kerned = reading::reads(&cx.view, pair).is_some();
-                let text = if kerned { signed(value(&cx.view, pair)) } else { String::new() };
-                let name = format!("{} {text}", show(&cx.view, pair));
-                let response = press_on(ui, rect, ui.scope_id().with(("pair", i)), &name, true, chosen);
-                if chosen || response.hovered() {
-                    ui.painter().rect_filled(rect, look.radius, if chosen { look.soft } else { look.hover });
-                }
-                let (face, colour) = if on { (bold(size::TEXT), look.hold) } else { (font(size::TEXT), look.quiet) };
-                // A pair the font has no kerning for is not one that is kerned by 0.
-                let shown = if kerned && !has_value(&cx.view, pair) { "–" } else { text.as_str() };
-                let end = say(ui, pos2(rect.right() - gap::S, rect.center().y), Align2::RIGHT_CENTER, shown, face, colour);
-                let dot = match self.seen.state(&cx.view, pair) {
-                    State::New => None,
-                    State::Seen => Some(look.dot),
-                    State::Changed => Some(look.unsaved),
-                };
-                if let Some(dot) = dot {
-                    ui.painter().circle_filled(pos2(end.left() - gap::S, rect.center().y), 2.5, dot);
-                }
-                let line = Line::of(&cx.view, &[&pair.0, &pair.1]);
-                let room = Rect::from_min_max(rect.min, pos2(end.left() - gap::L, rect.bottom()));
-                let clip = ui.painter().with_clip_rect(room.intersect(ui.clip_rect()));
-                let stage = Stage { origin: pos2(rect.left() + gap::S, rect.top() + 26.0), scale };
-                cell::line(&clip, look, &cx.view, cx.ink, &line, stage, look.ink);
-                // The second press of two types the value, over the list.
-                if response.double_clicked() && kerned {
-                    self.list.typing = Some(true);
-                }
-                if response.clicked() {
-                    picked = Some((pair.clone(), false));
-                } else if response.secondary_clicked() {
-                    picked = Some((pair.clone(), true));
-                }
+                let rect = Rect::from_min_size(origin + vec2(0.0, i as f32 * ROW), vec2(width, ROW));
+                ui.push_id(("kern pair", &pair.0, &pair.1), |ui| self.row_of(ui, cx, (rect, pair), (off, types == Some(i)), words, &mut hands));
+            }
+            // Its row was too far away to open the field: in the next pass it shows.
+            if types.is_some_and(|i| i < first || i >= first + count) {
+                self.list.typing = true;
+                ui.ctx().request_repaint();
             }
         });
-        picked
+        hands
+    }
+
+    /// One pair: its letters, its value and its check.
+    fn row_of(
+        &self,
+        ui: &mut Ui,
+        cx: &PlaceCx<'_>,
+        (rect, pair): (Rect, &Pair),
+        (off, types): (bool, bool),
+        words: &KernToolWords,
+        hands: &mut Vec<Hand>,
+    ) {
+        let look = Look::of(ui);
+        let view: &View = &cx.view;
+        let kerned = reading::reads(view, pair).is_some();
+        // A pair the font has no kerning for is not one that is kerned by 0.
+        let now = (kerned && has_value(view, pair)).then(|| value(view, pair));
+        let name = format!("{} {}", show(view, pair), if kerned { signed(value(view, pair)) } else { String::new() });
+        let chosen = self.list.chosen.has(pair);
+        let response = press_on(ui, rect, ui.scope_id().with("row"), &name, true, chosen);
+        let over = ui.rect_contains_pointer(rect);
+        if chosen || over {
+            ui.painter().rect_filled(rect, 0.0, if chosen { look.soft } else { look.hover });
+        }
+        let side = part::row_icon();
+        let check = Rect::from_min_size(pos2(rect.right() - part::S - side, rect.center().y - side / 2.0), vec2(side, side));
+        let field = Rect::from_center_size(pos2(check.left() - part::XS - FIELD / 2.0, rect.center().y), vec2(FIELD, part::field()));
+        let letters = Rect::from_min_max(pos2(rect.left() + part::SIDE, rect.top()), pos2(field.left() - part::M, rect.bottom()));
+        draw_pair(ui, view, cx.ink, pair, (letters, LETTERS, false), look.ink);
+
+        if types {
+            // The field opens for typing once it has the keyboard: its name is that of [`Number`].
+            let id = ui.scope_id().with(("panel.number", words.kerning.as_str()));
+            ui.memory_mut(|m| m.request_focus(id));
+        }
+        let number = Number::new(words.kerning.as_str(), now).range(-LARGEST..=LARGEST).off(off || !kerned);
+        let (turn, text) = number.show_text(ui, field);
+        let checked = self.seen.state(view, pair) == State::Seen;
+        if checked || over || chosen {
+            let name = if checked { &words.uncheck } else { &words.check };
+            if IconButton::new(Icon::Checks, name.as_str()).quiet().show(ui, check).clicked() {
+                hands.push(Hand::Check(pair.clone(), !checked));
+            }
+        }
+        if response.double_clicked() && kerned {
+            hands.push(Hand::Open(pair.clone()));
+        } else if response.clicked() {
+            hands.push(Hand::Press(pair.clone()));
+        } else if response.secondary_clicked() {
+            hands.push(Hand::Second(pair.clone()));
+        }
+        hands.extend(turn.map(|turn| Hand::Turn(pair.clone(), turn)));
+        hands.extend(text.map(|text| Hand::Typed(pair.clone(), text)));
+        let rows = [
+            MenuRow::new("copy", words.copy_pairs.as_str()).key("Ctrl C"),
+            MenuRow::new("paste", words.paste_pairs.as_str()).key("Ctrl V"),
+            MenuRow::Line,
+            MenuRow::new("delete", words.delete.as_str()).key("Del"),
+            MenuRow::new("everywhere", words.delete_all.as_str()).key("Alt Del"),
+        ];
+        hands.extend(panel::context_menu(ui, &response, words.pairs.as_str(), &rows).map(Hand::Menu));
     }
 }

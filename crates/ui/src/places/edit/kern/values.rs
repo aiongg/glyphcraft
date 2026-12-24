@@ -24,7 +24,7 @@ use crate::places::shared::store::View;
 pub type Pair = (Arc<str>, Arc<str>);
 
 /// The largest value a pair can have.
-const LARGEST: f64 = 10_000.0;
+pub const LARGEST: f64 = 10_000.0;
 
 /// The sides on which a pair is kerned for its one letter, without the group.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

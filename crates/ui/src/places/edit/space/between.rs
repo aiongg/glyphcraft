@@ -64,11 +64,6 @@ impl Between {
         (self.which, self.made) = (which, None);
     }
 
-    /// One of the letters one compares with changed.
-    pub fn renew(&mut self) {
-        self.made = None;
-    }
-
     /// The letters for the canvas: the same ones until something changes.
     pub fn around(&mut self, compare: &Compare) -> Option<Around> {
         if self.which == Which::None {
