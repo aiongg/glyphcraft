@@ -229,7 +229,7 @@ fn language_list(ui: &mut Ui, rect: Rect, adding: &mut Adding, every: &[Cover], 
     let mut pressed = None;
     kit::part(ui, rect, "languages", egui::Layout::top_down(egui::Align::Min), |ui| {
         kit::bare_scroll(ui);
-        ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, ROW, named.len(), |ui, range| {
+        ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, size::row(ROW), named.len(), |ui, range| {
             for row in named.get(range).unwrap_or_default() {
                 let at = match row {
                     Row::Language(at) => at,
