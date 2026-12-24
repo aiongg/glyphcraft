@@ -637,8 +637,8 @@ impl Places {
     }
 
     /// Says something for a moment.
-    pub fn say(&mut self, now: f64, words: String) {
-        self.said = Some(said::Said::passing(words, now));
+    pub fn say(&mut self, app: &GlyphCraftApp, now: f64, words: String) {
+        self.tell(app, said::Said::passing(words, now));
     }
 
     /// Commits the change a place has open, before something else touches the font.
@@ -678,7 +678,11 @@ impl Places {
             None => words,
         };
         let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
-        self.said = (!words.is_empty()).then(|| said::Said::status(&app.status, words, failed, now));
+        if words.is_empty() {
+            self.said = None;
+        } else {
+            self.tell(app, said::Said::status(&app.status, words, failed, now));
+        }
     }
 
     /// Hands the replies that came to the places that asked for them.
@@ -687,7 +691,7 @@ impl Places {
             if let Some(gone) = question.gone {
                 if out.is_ok() {
                     let words = gone.told(&Env::of(ui).words::<GoneWords>());
-                    self.said = Some(said::Said::undoable(words, said::step_of(app), ui.input(|i| i.time)));
+                    self.tell(app, said::Said::undoable(words, said::step_of(app), ui.input(|i| i.time)));
                 }
                 continue;
             }
@@ -817,15 +821,15 @@ impl Places {
                 Ask::Stand(location) => self.stand(app, second, &location),
                 Ask::Say(words) => {
                     let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
-                    self.say(now, words);
+                    self.say(app, now, words);
                 }
                 Ask::SayUndo(words) => {
                     let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
-                    self.said = Some(said::Said::undoable(words, said::step_of(app), now));
+                    self.tell(app, said::Said::undoable(words, said::step_of(app), now));
                 }
                 Ask::SayOpen(words, letters) => {
                     let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
-                    self.said = Some(said::Said::opening(words, letters, now));
+                    self.tell(app, said::Said::opening(words, letters, now));
                 }
                 Ask::Fire(command) => fire(self, app, command),
                 Ask::Fold { section, folded } => self.window.fold(place, section, folded),
@@ -965,10 +969,10 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
         places.deliver(app, ui);
     }
     if let Some(words) = repaired {
-        places.say(ui.input(|i| i.time), words);
+        places.say(app, ui.input(|i| i.time), words);
     }
     if let Some(words) = places.too_large(ui) {
-        places.say(ui.input(|i| i.time), words);
+        places.say(app, ui.input(|i| i.time), words);
     }
     places.ink.begin();
     let searching = places.search.open;
@@ -982,7 +986,7 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     };
     if used::begin(ui.ctx(), now) {
         let words = Env::of(ui).words::<FrameWords>();
-        places.say(ui.input(|i| i.time), words.nothing_to_delete.as_str().to_string());
+        places.say(app, ui.input(|i| i.time), words.nothing_to_delete.as_str().to_string());
     }
     edit_frame::begin(&mut places, app);
     app.places = Some(places);
@@ -1444,12 +1448,12 @@ pub fn view(app: &mut GlyphCraftApp, what: Move) -> bool {
 /// The key `places` of `ui.inspect`, while the window with places shows.
 pub fn inspect(app: &GlyphCraftApp, state: &mut serde_json::Map<String, Value>) {
     if let Some(places) = &app.places {
-        state.insert("places".into(), describe(places));
+        state.insert("places".into(), describe(places, app));
     }
 }
 
 /// What `ui.inspect` reports of the window: what stands where, and how long its passes took.
-fn describe(places: &Places) -> Value {
+fn describe(places: &Places, app: &GlyphCraftApp) -> Value {
     let slot = |slot: &Slot| json!({ "place": slot.place, "glyph": &*slot.focus.glyph, "weight": slot.focus.weight });
     let mut times: Vec<f32> = places.times.iter().copied().collect();
     times.sort_by(f32::total_cmp);
@@ -1460,7 +1464,7 @@ fn describe(places: &Places) -> Value {
         "second": places.second.as_ref().map(slot),
         "window": places.arrangement_and_work().write(),
         "setups": places.setups.named.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
-        "said": places.said.as_ref().map(|said| &said.words),
+        "said": places.said_words(app),
         "passes": { "count": times.len(), "medianMs": part(0.5), "p95Ms": part(0.95), "maxMs": times.last(), "newestMs": places.times.iter().rev().take(NEWEST).collect::<Vec<_>>() },
     })
 }

@@ -12,7 +12,7 @@
 //! | [`lacks`] | the characters of a text that the font lacks, and the buttons that add them |
 //! | [`missing`] | the row over the axes: what is missing of a glyph whose masters don't match, and its repair |
 //! | [`undone`] | undo and redo bring what they change into view |
-//! | [`checks`] | what is wrong in the font: the panel, and the sign at the held letter |
+//! | [`checks`] | what is wrong in the font: the panel |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
 //! | [`bar`] | the options bar: its parts, and what every tool has at the right end |
 //! | [`shows`] | the eye: what shows on the canvas |

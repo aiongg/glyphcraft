@@ -68,6 +68,16 @@ fn a_form_is_a_window_that_escape_and_close_leave() {
     }
 }
 
+/// craft measures the rows of this dialog too low before they show. Its window gets what it lacks, and its last row is whole.
+#[test]
+fn a_window_that_opened_too_low_gets_the_height_it_lacks() {
+    let mut t = NativeApp::on_a_screen();
+    let window = opened(&mut t, "dialog.open", json!({"dialog": "dialog.statusDefinitions"}));
+    t.frames(30);
+    let (last, ok) = (bounds(&t, window, "Add Status"), bounds(&t, window, "OK"));
+    assert!(last.bottom() + 4.0 <= ok.top(), "{last} over {ok}");
+}
+
 /// Close pressed in the main window while a form waits in its own does not close the font behind it.
 #[test]
 fn close_leaves_the_font_open_while_a_form_waits() {

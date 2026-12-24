@@ -323,7 +323,13 @@ pub(crate) fn case_of(font: &Font, data: &GlyphData, name: &str) -> Option<Case>
     }
 }
 
-pub(crate) fn is_mark(font: &Font, data: &GlyphData, name: &str) -> bool {
+/// Whether the glyph takes the `.case` form of a mark: a capital, also a form of one, and no small capital.
+pub fn is_capital(font: &Font, data: &GlyphData, name: &str) -> bool {
+    case_of(font, data, name) == Some(Case::Upper)
+}
+
+/// Whether the glyph is a mark, by the category stored in the font, else by the glyph database.
+pub fn is_mark(font: &Font, data: &GlyphData, name: &str) -> bool {
     category_of(font, data, name) == Some(Category::Mark)
 }
 
@@ -490,7 +496,7 @@ fn resolve(
         dotted_fallback = Some(first);
     }
     let narrow = kind == Kind::Decomposition && slots.first().and_then(|s| s.names.first()).is_some_and(|n| n == "idotless" || n == "jdotless");
-    let upper = case_of(font, data, base) == Some(Case::Upper);
+    let upper = is_capital(font, data, base);
     let mark_candidates = |names: &[String]| -> Vec<String> {
         let mut out = Vec::new();
         for n in names {

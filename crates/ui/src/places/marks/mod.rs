@@ -87,6 +87,11 @@ craft::ui::words! {
         no_font_places: "glyphcraftMarks.noFontPlaces" = "No anchors";
         built: "glyphcraftMarks.built" = "{count} built";
         built_none: "glyphcraftMarks.builtNone" = "Nothing built";
+        /// After Add Form for Capitals: `{mark}` is the new form, and so many capitals are built with it now.
+        taken: "glyphcraftMarks.taken" = "{count} glyphs use {mark}";
+        taken_one: "glyphcraftMarks.takenOne" = "1 glyph uses {mark}";
+        /// Behind either: so many capitals are locked and keep the plain mark.
+        left_locked: "glyphcraftMarks.leftLocked" = ", {count} locked";
         /// The sections of Properties.
         anchor_section: "glyphcraftMarks.anchorSection" = "Anchor on {glyph}";
         marks_section: "glyphcraftMarks.marksSection" = "Marks on {glyph}";
@@ -203,6 +208,10 @@ pub struct Marks {
     open_next: Option<Arc<str>>,
     /// So many glyphs were built: to be said in the next pass.
     built: Option<usize>,
+    /// How many capitals took the new form of a mark, and how many are locked: to be said in the next pass.
+    taken: Option<(usize, usize)>,
+    /// How far the glyphs of each cell reach.
+    reach: Option<page::Measured>,
 }
 
 impl Default for Marks {
@@ -233,6 +242,8 @@ impl Default for Marks {
             dots: None,
             open_next: None,
             built: None,
+            taken: None,
+            reach: None,
         }
     }
 }
@@ -427,6 +438,14 @@ impl Place for Marks {
         }
         if let Some(name) = self.open_next.take() {
             cx.open_in_edit(Seen::letter(&name));
+            if let Some((count, locked)) = self.taken.take().filter(|taken| *taken != (0, 0)) {
+                let said = if count == 1 { words.taken_one.as_str() } else { words.taken.as_str() };
+                let mut said = fill(&fill(said, "count", &count.to_string()), "mark", &name);
+                if locked > 0 {
+                    said.push_str(&fill(words.left_locked.as_str(), "count", &locked.to_string()));
+                }
+                cx.say_undo(said);
+            }
         }
         self.page(ui, canvas, cx, &words);
     }
@@ -567,6 +586,8 @@ impl Place for Marks {
             && let Ok(reply) = out
         {
             self.open_next = reply.pointer("/glyphs/0").and_then(Value::as_str).map(Arc::from);
+            let count = |key: &str| reply.get(key).and_then(Value::as_array).map_or(0, Vec::len);
+            self.taken = Some((count("capitals"), count("skipped")));
         }
         if tag == "built"
             && let Ok(reply) = out

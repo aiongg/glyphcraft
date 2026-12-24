@@ -167,7 +167,7 @@ impl Marks {
         let has = mark.ends_with(".case") || cx.view.doc.font.glyph(&case).is_some();
         let rows = [MenuRow::new("case", words.add_case.as_str()).off(has)];
         if panel::context_menu(ui, &response, mark, &rows) == Some("case") {
-            cx.ask("case", "glyph.duplicateGlyph", json!({ "glyphs": [&**mark], "suffix": "case" }));
+            cx.ask("case", "glyph.addFormForCapitals", json!({ "glyphs": [&**mark] }));
         }
     }
 
@@ -194,7 +194,7 @@ impl Marks {
                 let wide = line.width() / ACROSS as f32;
                 for (nth, name) in row.iter().enumerate() {
                     let room = Rect::from_min_size(pos2(line.left() + nth as f32 * wide, line.top()), vec2(wide, HIGH));
-                    let response = kit::press(ui, room, cx.slot.with(("marks.base", name)), name, true);
+                    let response = kit::press(ui, room, cx.slot.with(("marks.base", name)), name, true).on_hover_text(&**name);
                     if *name == chosen {
                         ui.painter().rect_filled(room, look.radius_chip, look.soft);
                     } else if response.hovered() {

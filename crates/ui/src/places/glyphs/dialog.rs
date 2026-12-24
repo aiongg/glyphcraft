@@ -16,7 +16,7 @@ use super::rules::Smart;
 use super::{Glyphs, GlyphsWords};
 use crate::dialogs::windows;
 use crate::places::PlaceCx;
-use crate::places::kit::panel::Text;
+use crate::places::kit::panel::{Text, in_dialog_room};
 use crate::places::kit::{self, Typed};
 use crate::places::tokens::{Look, font, part};
 
@@ -41,14 +41,16 @@ pub(in crate::places) fn show<R>(ui: &mut Ui, id: &'static str, title: &str, wid
         ui.set_width(if own { ui.available_width().max(least) } else { least });
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         let around = -margin as i8;
+        // The room there is for the body, with the bottom margin, which the kit's body takes back.
+        let high = (!ui.is_sizing_pass()).then(|| cx.rect.intersect(ui.clip_rect()).height() + margin);
         // craft's body scrolls, and clips at the margin that the kit's body takes back.
         let mut clip = ui.clip_rect();
         clip.min.x -= margin;
         clip.max += Vec2::splat(margin);
         ui.set_clip_rect(clip);
         let whole = Frame::new().outer_margin(Margin { left: around, right: around, top: 0, bottom: around });
-        let out = whole.show(ui, &mut body).inner;
-        windows::fits(ui, cx);
+        let (out, lacks) = in_dialog_room(ui, high, |ui| whole.show(ui, &mut body).inner);
+        windows::fits_with(ui, cx, lacks);
         out
     });
     (shown.inner, shown.output.closed.is_some())
