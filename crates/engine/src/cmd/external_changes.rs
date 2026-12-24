@@ -2,18 +2,20 @@
 //! `io.watchSourceOnDisk`).
 //!
 //! The file is read again as `file.open` reads it and compared three ways by model equality: the
-//! document, the font as the document last read or wrote it (its `saved` font, the base) and the
-//! file. An item is listed when the file changed it since the base and the document does not
-//! already have it as the file does, glyph by glyph and layer by layer, plus the font-level parts
-//! in [`PARTS`]. What only the document changed is never listed, so taking every change keeps the
-//! document's own edits. Accepted items are taken from the file as one undo step; the rest stay as
-//! the document has them.
+//! document, the file as it was last read or written here (the base) and the file as it is. After a
+//! save the base is what reading the written files gives ([`FileBase`]), not the document's own
+//! font: the two spell some things differently, and a format leaves things out. An item is listed
+//! when the file changed it since the base and the document does not already have it as the file
+//! does, glyph by glyph and layer by layer, plus the font-level parts in [`PARTS`]. What only the
+//! document changed is never listed, so taking every change keeps the document's own edits.
+//! Accepted items are taken from the file as one undo step; the rest stay as the document has them.
 //!
 //! The document's stamp (what its files looked like when last read or written here) decides
 //! whether `file.save` asks before overwriting. A review that leaves nothing listed out (nothing
-//! listed, or every item accepted) refreshes the stamp and makes the file the new base, so the
-//! next save writes without asking. After a refusal the stamp stays as it was, so `file.save` refuses until
-//! `force: true`: saving would overwrite what the other program wrote.
+//! listed, or every item accepted) refreshes the stamp, makes the file the new base and takes its
+//! changes into the document's `saved` font, so the next save writes without asking. After a
+//! refusal the stamp stays as it was, so `file.save` refuses until `force: true`: saving would
+//! overwrite what the other program wrote.
 //!
 //! Watching ([`changed_on_disk`]) compares stamps only (file count, sizes, newest modification
 //! time) and reads no file. The shell calls it when its window regains focus; `file.changedOnDisk` answers with it.
@@ -26,8 +28,9 @@ use glyphcraft_model::{Font, Glyph, GlyphTable, Layer};
 use serde_json::{Value, json};
 
 use super::{CommandSpec, cmd};
+use crate::io::{LeftFiles, SaveFormat};
 use crate::params::Params;
-use crate::{EngineError, Result, Session};
+use crate::{DocState, EngineError, Result, Session};
 
 /// Most items one `accept` list may name.
 pub const MAX_ACCEPT_ITEMS: usize = 500_000;
@@ -50,6 +53,65 @@ pub fn specs() -> Vec<CommandSpec> {
         has_file,
         review
     )]
+}
+
+/// The document's file as it was last read or written here, where that is another font than the document's `saved` one.
+pub(super) enum FileBase {
+    /// A save here wrote it. It is worked out when a review needs it ([`written_base`]), so a save costs nothing more.
+    Written {
+        /// The font the files were made from.
+        font: Arc<Font>,
+        format: SaveFormat,
+        /// The files beside them that were there already.
+        left: LeftFiles,
+    },
+    /// A review read it.
+    Read(Arc<Font>),
+}
+
+/// Notes that a save of `doc` wrote `font` to its file in `format`; called before the document's `saved` font is
+/// replaced. With `changed`, another program had changed that file, and the save was forced: of the files `left` beside
+/// the written ones, only those the document knew are taken for its own, so a review still lists the others.
+pub(super) fn note_written(doc: &mut DocState, font: Arc<Font>, format: SaveFormat, mut left: LeftFiles, changed: bool) {
+    if changed {
+        let in_font = |font: &Font, ufo: &str, path: &str, bytes: &[u8]| {
+            let held = if ufo.is_empty() { font.files.0.get(path) } else { font.files.0.get(&format!("{ufo}/{path}")) };
+            held.is_some_and(|held| **held == *bytes)
+        };
+        let before = doc.ext::<FileBase>();
+        left.retain(|ufo, path, bytes| {
+            in_font(&doc.saved, ufo, path, bytes)
+                || match before {
+                    Some(FileBase::Written { left, .. }) => left.holds(ufo, path, bytes),
+                    Some(FileBase::Read(read)) => in_font(read, ufo, path, bytes),
+                    None => false,
+                }
+        });
+    }
+    doc.set_ext(FileBase::Written { font, format, left });
+}
+
+/// What the file of `doc` at `path` gave when it was last read here, or would have given right after the last save;
+/// `None` when that is the document's `saved` font.
+#[cfg(not(target_arch = "wasm32"))]
+fn file_base(s: &Session, doc: &DocState, path: &std::path::Path) -> Option<Arc<Font>> {
+    match doc.ext::<FileBase>()? {
+        FileBase::Read(font) => Some(Arc::clone(font)),
+        // Files that do not read back leave the document's own font to compare with.
+        FileBase::Written { font, format, left } => written_base(s, path, font, *format, left).ok().flatten().map(Arc::new),
+    }
+}
+
+/// The files a save of `font` to `path` wrote, made again and read as [`read_disk`] reads them, with the files `left`
+/// beside them. `None` where a format module reads `path`, which takes a file on disk.
+#[cfg(not(target_arch = "wasm32"))]
+fn written_base(s: &Session, path: &std::path::Path, font: &Font, format: SaveFormat, left: &LeftFiles) -> Result<Option<Font>> {
+    if super::format_module::claimed(s, path)?.is_some() {
+        return Ok(None);
+    }
+    let (font, native) = crate::io::prepare_save(font, path, format)?.read_back(left)?;
+    let font = crate::linked::resolve(&font, Some(path), &mut Vec::new())?.unwrap_or(font);
+    Ok(Some(if native { font } else { super::shared::keep_placement(s, font).0 }))
 }
 
 fn has_file(s: &Session) -> std::result::Result<(), String> {
@@ -132,10 +194,13 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     let (disk, mut warnings) = read_disk(s, &path, doc.collection_face(), doc.ext::<crate::OpenedThrough>())?;
     let doc = s.documents().get(i).ok_or(EngineError::NoDocument)?;
     let (title, was_modified) = (doc.title.clone(), doc.modified());
-    let (base, cur) = (doc.saved.clone(), doc.font.clone());
+    let (saved, cur) = (doc.saved.clone(), doc.font.clone());
+    use crate::font_record::same_font_but_notes;
     let alike = crate::stated_placement::comparable;
-    let (cur_read, disk_read) = (alike(&cur), alike(&disk));
-    let diff = compare(&alike(&base), &cur_read, &disk_read);
+    let (saved_read, cur_read, disk_read) = (alike(&saved), alike(&cur), alike(&disk));
+    let base_read = file_base(s, doc, &path).map(|base| alike(&base));
+    let base_read = base_read.as_ref().unwrap_or(&saved_read);
+    let diff = compare(base_read, &saved_read, &cur_read, &disk_read);
     let text = match p.opt_str("glyph")? {
         Some(name) => Some(glyph_text(&p, &cur_read, &disk_read, name)?),
         None => None,
@@ -156,9 +221,19 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     let merged = diff.is_empty() || (accept.is_some() && rejected == 0);
     if merged && let Some(doc) = s.docs_mut().get_mut(i) {
         doc.stamp = stamp;
-        let same = crate::font_record::same_font_but_notes(&alike(&doc.font), &disk_read);
-        doc.saved = if same { doc.font.clone() } else { Arc::new(disk.clone()) };
+        let same = same_font_but_notes(&alike(&doc.font), &disk_read);
+        // The saved font takes what the file changed and keeps the rest, so the document's unsaved edits stay the only
+        // difference between the two.
+        let since = compare(base_read, &saved_read, &saved_read, &disk_read);
+        let followed = if since.is_empty() { saved } else { Arc::new(merge(&saved, &disk, &since, &Picks::all(&since))) };
+        doc.saved = if same || same_font_but_notes(&followed, &doc.font) { doc.font.clone() } else { followed };
         doc.recovered &= !same;
+        let saved_is_file = if Arc::ptr_eq(&doc.saved, &doc.font) { same } else { same_font_but_notes(&alike(&doc.saved), &disk_read) };
+        if saved_is_file {
+            doc.remove_ext::<FileBase>();
+        } else if !disk_read.same_as(base_read) {
+            doc.set_ext(FileBase::Read(Arc::new(disk.clone())));
+        }
     }
     let asks = !merged || s.documents().get(i).is_some_and(|d| d.recovered);
     let mut out = json!({
@@ -322,10 +397,10 @@ impl Diff {
     }
 }
 
-/// The items the file changed since the document was last read or written (`base`) and that the
-/// document does not already have as the file does. An item the document alone changed is not
-/// listed.
-fn compare(base: &Font, cur: &Font, disk: &Font) -> Diff {
+/// The items the file changed since it was last read or written here (`base`) and that the document
+/// (`cur`) does not already have as the file does. An item the document alone changed since `saved`,
+/// its font at that time, is not listed; one that both changed is a conflict.
+fn compare(base: &Font, saved: &Font, cur: &Font, disk: &Font) -> Diff {
     let mut diff = Diff::default();
     let mut seen = HashSet::new();
     let names = cur.glyphs.iter().chain(disk.glyphs.iter()).map(|g| g.name.as_str());
@@ -343,7 +418,7 @@ fn compare(base: &Font, cur: &Font, disk: &Font) -> Diff {
             attributes,
             layers,
             locked: c.is_some_and(|g| g.info.locked),
-            conflict: c != b,
+            conflict: c != saved.glyphs.get(name).map(|g| &**g),
         };
         match (c, d) {
             (None, Some(_)) => diff.glyphs.push(entry(Change::Added, false, Vec::new())),
@@ -359,7 +434,7 @@ fn compare(base: &Font, cur: &Font, disk: &Font) -> Diff {
         }
     }
     diff.parts = PARTS.iter().copied().filter(|part| part_differs(disk, base, part) && part_differs(cur, disk, part)).collect();
-    diff.part_conflicts = diff.parts.iter().copied().filter(|part| part_differs(cur, base, part)).collect();
+    diff.part_conflicts = diff.parts.iter().copied().filter(|part| part_differs(cur, saved, part)).collect();
     diff
 }
 

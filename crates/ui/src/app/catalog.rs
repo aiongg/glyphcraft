@@ -114,6 +114,8 @@ pub struct Catalog {
     /// The rows greyed out beyond `enabled`, with why, and what they were worked out for.
     greyed: Vec<(&'static str, String)>,
     greyed_key: Option<u64>,
+    /// The window with places shows, not the one with panels.
+    places: bool,
     /// The commands that open a dialog when fired without parameters (`dialogs::for_command`), asked once.
     dialogs: Vec<&'static str>,
 }
@@ -152,6 +154,7 @@ impl Catalog {
             checks: Vec::new(),
             greyed: Vec::new(),
             greyed_key: None,
+            places: false,
             dialogs,
         }
     }
@@ -302,6 +305,14 @@ impl Catalog {
         self.rebuild_menu();
     }
 
+    /// Says which window shows, for the rows only one of them has; the menu bar is rebuilt only when it changed.
+    pub fn set_places(&mut self, on: bool) {
+        if self.places != on {
+            self.places = on;
+            self.rebuild_menu();
+        }
+    }
+
     /// Whether the command `id` opens a dialog when fired without parameters.
     pub fn has_dialog(&self, id: &str) -> bool {
         self.dialogs.contains(&id)
@@ -330,6 +341,7 @@ impl Catalog {
             checks: &self.checks,
             greyed: &self.greyed,
             dialogs: &self.dialogs,
+            places: self.places,
             own_select_all: self.custom.iter().any(|(id, _)| id == SELECT_ALL),
         };
         let rebuilt = menu(|at| enabled.get(at).copied().unwrap_or(true), &states, &self.lists, &self.recent, &self.panels, &extra);
@@ -437,6 +449,8 @@ struct MenuStates<'a> {
     greyed: &'a [(&'static str, String)],
     /// The commands with a dialog, whose rows end in an ellipsis (`menu_labels`).
     dialogs: &'a [&'static str],
+    /// The window with places shows, not the one with panels.
+    places: bool,
     /// The user gave Select All a shortcut of their own, which is the app's command's.
     own_select_all: bool,
 }
@@ -448,6 +462,12 @@ impl MenuStates<'_> {
             row.kind = ItemKind::Check(*on);
         }
         row
+    }
+
+    /// Whether the window that shows has a row for `id`.
+    fn has_row(&self, id: &str) -> bool {
+        use crate::places::commands::{PANELS_ROW, ROWS};
+        if self.places { id != PANELS_ROW } else { !ROWS.contains(&id) }
     }
 
     /// Why the selection greys out the row of `id`, if it does.
@@ -478,7 +498,7 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
             None => listed.push((spec.id, spec.menu, row)),
         }
     }
-    for command in shell_commands::MODULES.iter().flat_map(|module| module.commands).filter(|c| has_shell_row(c)) {
+    for command in shell_commands::MODULES.iter().flat_map(|module| module.commands).filter(|c| has_shell_row(c) && states.has_row(c.id)) {
         let label = super::menu_labels::label(command.id, command.label, states.dialogs);
         let mut row = states.checked(Row::new(command.menu, CommandRef::new(command.id), label), command.id);
         if command.id == SELECT_ALL && !states.own_select_all {

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use craft::behavior::kurbo::Shape as _;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
+use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Align, Align2, Layout, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Selection};
@@ -93,6 +94,14 @@ fn drawings(font: &Font, glyph: &Glyph, shapes: &[usize], like: fn(&Shape) -> bo
     font.masters.iter().filter_map(|m| glyph.layer(&m.id)).filter(fits).map(|l| l.id.clone()).collect()
 }
 
+/// Enter in a field gives the keyboard back to the paper: Space, the arrows and the keys of the tools work there at once.
+/// Tab and a press elsewhere went on to where they lead.
+fn back_to_paper(ui: &Ui, cx: &PlaceCx<'_>, typed: &kit::Typed) {
+    if typed.entered.is_some() && typed.has_focus {
+        let _ = focus::request(ui.ctx(), FocusTarget::Id(cx.slot.with("canvas")));
+    }
+}
+
 /// A field with its name before it. Returns the number that was entered.
 fn field(ui: &mut Ui, cx: &mut PlaceCx<'_>, rect: Rect, name: &str, now: Option<f64>, words: &DrawWords) -> Option<f64> {
     let look = Look::of(ui);
@@ -100,6 +109,7 @@ fn field(ui: &mut Ui, cx: &mut PlaceCx<'_>, rect: Rect, name: &str, now: Option<
     let room = Rect::from_min_max(pos2(rect.left() + 18.0, rect.top()), rect.max);
     let text = now.map(number).unwrap_or_default();
     let typed = kit::typed(ui, room, cx.slot.with(("field", name)), name, &text, "", false);
+    back_to_paper(ui, cx, &typed);
     let entered = value(&typed.entered?);
     if entered.is_none() {
         cx.say(words.no_number.as_str());
@@ -361,6 +371,7 @@ impl Draw {
                 let room = Rect::from_min_max(pos2(row.right() - 104.0, row.top()), row.max);
                 let now = stroke.width.map(number).unwrap_or_default();
                 let typed = kit::typed(ui, room, cx.slot.with("line width"), words.thickness.as_str(), &now, "", false);
+                back_to_paper(ui, cx, &typed);
                 if let Some(text) = typed.entered {
                     match value(&text).filter(|w| *w > 0.0) {
                         // The width is this weight's own.

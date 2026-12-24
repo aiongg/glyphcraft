@@ -14,6 +14,10 @@ use crate::places::{Parts, def};
 pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, second: bool) {
     let look = Look::of(ui);
     let Some((parts, clean)) = places.with(app, second, |made, cx| (made.parts(cx), made.clean())) else { return };
+    let slot = if second { places.second.as_mut() } else { Some(&mut places.first) };
+    if let Some(slot) = slot {
+        slot.parts = parts;
+    }
     // A press anywhere in the slot gives it the keys.
     if places.second.is_some() && ui.ctx().input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| rect.contains(p))) {
         places.on_second = second;

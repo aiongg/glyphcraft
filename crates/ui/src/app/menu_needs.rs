@@ -16,6 +16,9 @@ pub const NEEDS: &[&str] = &[
     "component.copyTransformation",
     "edit.storeSelection",
     "script.saveActionSet",
+    "view.leftPane",
+    "view.rightPane",
+    "view.resetWindow",
 ];
 
 /// What is missing for the command `id`, as an instruction; `None` when it can run or has no rule. The engine's own
@@ -24,6 +27,14 @@ pub fn missing(app: &GlyphCraftApp, id: &str) -> Option<String> {
     let need = |lacking: bool, why: &str| lacking.then(|| why.to_string());
     if id == "script.saveActionSet" {
         return need(app.view.actions.set.is_empty(), "build an action set in Script › Actions first");
+    }
+    if crate::places::commands::ROWS.contains(&id) {
+        let Some(places) = &app.places else { return need(true, "only the new window design has this") };
+        return match id {
+            "view.leftPane" => need(!places.has_pane(true), "nothing stands at the left here"),
+            "view.rightPane" => need(!places.has_pane(false), "nothing stands at the right here"),
+            _ => None,
+        };
     }
     let Ok(font) = app.session.font() else { return need(id == "window.bitmapEditor", "open a font first") };
     let edits = app.targets_chosen() && !app.font_view_shows();

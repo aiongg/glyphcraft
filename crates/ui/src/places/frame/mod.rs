@@ -4,12 +4,12 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`arrange`] | the arrangement as plain data, saved under names |
-//! | [`font_menu`] | the menu under the font's name: every menu of the app |
-//! | [`top`] | the top bar: the font and its menu, the places, save, undo, redo, panes, setups, search |
+//! | [`font_menu`] | the menu under the font's name: every menu of the app, or the open fonts |
+//! | [`top`] | the top bar: the font and its menu, the places, save, undo, redo, panes, search |
+//! | [`pane_switches`] | the panes on and off, from the bar, the keys and the View menu |
 //! | [`slot`] | one place with its options row, panes and row of weights |
 //! | [`weights_row`] | the row of weights and the axis under it |
 //! | [`search`] | going to a place, a letter or a command by typing |
-//! | [`setup`] | the panel of setups |
 //! | [`panels`] | today's panels, over the window or inside a place |
 //!
 //! The frame owns the state of the window and of every slot. It lends each place what it needs for a pass and carries
@@ -17,9 +17,9 @@
 
 pub mod arrange;
 pub mod font_menu;
+pub mod pane_switches;
 pub mod panels;
 pub mod search;
-pub mod setup;
 pub mod slot;
 pub mod top;
 pub mod weights_row;
@@ -46,7 +46,7 @@ use super::shared::pan::Move;
 use super::shared::scripts::first_letter;
 use super::shared::store::{Store, View};
 use super::tokens::{Look, font, gap, size};
-use super::{Ask, Focus, Place, PlaceCx, PlaceDef, Press, Question, def};
+use super::{Ask, Focus, Parts, Place, PlaceCx, PlaceDef, Press, Question, def};
 use crate::app::{GlyphCraftApp, Msg, Preview};
 
 craft::ui::words! {
@@ -58,7 +58,6 @@ craft::ui::words! {
         undo: "glyphcraftFrame.undo" = "Undo";
         redo: "glyphcraftFrame.redo" = "Redo";
         panes: "glyphcraftFrame.panes" = "Panes on or off";
-        setup: "glyphcraftFrame.setup" = "Setup";
         search: "glyphcraftFrame.search" = "Search";
         weights: "glyphcraftFrame.weights" = "Weights";
         axis: "glyphcraftFrame.axis" = "Weight";
@@ -95,12 +94,20 @@ pub struct Slot {
     pub(in crate::places) made: BTreeMap<&'static str, Box<dyn Place>>,
     /// The letter and weight of a slot that is not linked to the first one.
     pub focus: Focus,
+    /// What its place had beside the middle in the last pass.
+    parts: Parts,
 }
 
 impl Slot {
     fn new(n: u64, setup: &SlotSetup) -> Slot {
         let place = def(&setup.place).map_or(super::space::DEF.id, |d| d.id);
-        let mut slot = Slot { id: Id::unique(("places.slot", n)), place, made: BTreeMap::new(), focus: Focus { glyph: "".into(), weight: 0 } };
+        let mut slot = Slot {
+            id: Id::unique(("places.slot", n)),
+            place,
+            made: BTreeMap::new(),
+            focus: Focus { glyph: "".into(), weight: 0 },
+            parts: Parts::ALL,
+        };
         for d in super::PLACES {
             if let Some(state) = setup.states.get(d.id) {
                 let mut made = (d.make)();
@@ -160,8 +167,6 @@ pub struct Places {
     pub setups: Setups,
     /// The languages the person chose for each font.
     pub languages: Chosen,
-    /// The name of the setup last taken.
-    pub setup: Option<String>,
     pub first: Slot,
     pub second: Option<Slot>,
     /// Which slot the keys go to: the second when `true`.
@@ -178,7 +183,6 @@ pub struct Places {
     pub store: Rc<Store>,
     pub ink: Ink,
     pub search: search::Search,
-    pub panel: setup::Panel,
     /// Today's panels that stand over the window.
     pub panels: panels::Floating,
     /// The menu under the font's name shows.
@@ -219,7 +223,6 @@ impl Places {
             window,
             setups,
             languages,
-            setup: None,
             on_second: false,
             doc: None,
             nothing: Rc::new(Doc::none()),
@@ -228,7 +231,6 @@ impl Places {
             store: Rc::default(),
             ink: Ink::default(),
             search: Default::default(),
-            panel: Default::default(),
             panels: Default::default(),
             font_menu: false,
             said: None,
@@ -695,7 +697,6 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     window_keys(ui, places, app);
     key_line(ui, line, places, app);
     search::show(ui, places, app);
-    setup::show(ui, places, app);
     said(ui, whole, places, app);
 }
 
@@ -793,7 +794,7 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
             places.menus_open(app);
             places.font_menu = true;
         }
-        Key::Backslash => places.window.bare = !places.window.bare,
+        Key::Backslash => places.show_panes(None),
         Key::Escape => {
             let to = places.back().unwrap_or(&super::glyphs::DEF);
             places.go(app, second, to.id, &Value::Null);
