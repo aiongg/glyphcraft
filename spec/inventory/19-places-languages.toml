@@ -16,7 +16,7 @@ milestone = "M5"
 summary = "Section of the Settings window with the languages every place knows and the letters each needs, where the user corrects a language or adds one that is missing."
 ref = "docs/ui-places.md"
 status = "inferred"
-notes = "`dialogs/languages.rs`. The built-in languages are those of `crates/glyphdata/data/sets.bin`; the settings keep what the user changed, for every font on the computer."
+notes = "`dialogs/languages.rs`. The built-in languages are those of `crates/glyphdata/data/sets.bin`, some of them entries of our own (`xtask/languages.toml`); the settings keep what the user changed, for every font on the computer."
 
 [[setting]]
 id = "languages.list"

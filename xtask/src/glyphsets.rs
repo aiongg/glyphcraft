@@ -23,6 +23,9 @@
 //! The entries of the Google Fonts language data the pins list are read the same way, from the
 //! textproto fields `base`, `auxiliary`, `marks`, `numerals`, `punctuation` and `autonym`.
 //!
+//! Languages neither source has letters for are entries of our own in `xtask/languages.toml` ([`OwnEntry`]). A source
+//! with the same id wins over them.
+//!
 //! Glyph sets: each `data/results/glyphs/<file>.glyphs` listed in the pins, read for every glyph's
 //! name and code point.
 
@@ -58,6 +61,99 @@ pub struct Pins {
 }
 
 const TOML: &str = "xtask/glyphsets.toml";
+const OWN_TOML: &str = "xtask/languages.toml";
+
+/// A language of `xtask/languages.toml`. The letters are written as [`listed`] reads them.
+#[derive(Clone, Debug, Default)]
+struct OwnEntry {
+    id: String,
+    name: String,
+    own_name: String,
+    script: String,
+    letters: String,
+    digraphs: String,
+    marks: String,
+    extra: String,
+    figures: String,
+    punctuation: String,
+}
+
+/// The entries of our own, from the text of `xtask/languages.toml`. A misspelt field is an error, not a missing letter.
+fn own_entries(text: &str) -> Result<Vec<OwnEntry>, String> {
+    let t: Table = text.parse().map_err(|e| format!("{OWN_TOML}: {e}"))?;
+    let mut out: Vec<OwnEntry> = Vec::new();
+    for (i, fields) in t.get("language").and_then(|v| v.as_array()).map(Vec::as_slice).unwrap_or(&[]).iter().enumerate() {
+        let fields = fields.as_table().ok_or_else(|| format!("{OWN_TOML}: `language` is a list of tables"))?;
+        let mut entry = OwnEntry::default();
+        let mut sources = 0;
+        for (key, value) in fields {
+            if key == "source" {
+                sources = value.as_array().map_or(0, |a| a.iter().filter(|s| s.as_str().is_some_and(|s| !s.trim().is_empty())).count());
+                continue;
+            }
+            let place = match key.as_str() {
+                "id" => &mut entry.id,
+                "name" => &mut entry.name,
+                "own_name" => &mut entry.own_name,
+                "script" => &mut entry.script,
+                "letters" => &mut entry.letters,
+                "digraphs" => &mut entry.digraphs,
+                "marks" => &mut entry.marks,
+                "extra" => &mut entry.extra,
+                "figures" => &mut entry.figures,
+                "punctuation" => &mut entry.punctuation,
+                _ => return Err(format!("{OWN_TOML}: [[language]] {} has an unknown field `{key}`", i + 1)),
+            };
+            *place = value.as_str().ok_or_else(|| format!("{OWN_TOML}: `{key}` of [[language]] {} is not a text", i + 1))?.to_string();
+        }
+        let blank = |text: &String| text.trim().is_empty();
+        if [&entry.id, &entry.name, &entry.own_name, &entry.script, &entry.letters].into_iter().any(blank) || sources == 0 {
+            return Err(format!("{OWN_TOML}: [[language]] {} needs an id, a name, an own_name, a script, letters and a source", i + 1));
+        }
+        if out.iter().any(|e| e.id == entry.id) {
+            return Err(format!("{OWN_TOML}: {} stands twice", entry.id));
+        }
+        out.push(entry);
+    }
+    Ok(out)
+}
+
+/// Adds the entries of our own to the languages of the sources, which win.
+fn add_own(data: &GlyphData, entries: &[OwnEntry], out: &mut Vec<Language>, notes: &mut Vec<String>) -> Result<(), String> {
+    let sources = out.len();
+    for entry in entries {
+        let id = &entry.id;
+        if out.iter().any(|l| &l.id == id) {
+            notes.push(format!("{id}: a source has it, the entry in {OWN_TOML} is not used and can go"));
+            continue;
+        }
+        let mut main = listed(&entry.letters);
+        let digraphs = listed(&entry.digraphs);
+        main.characters.extend(digraphs.characters);
+        main.strings.extend(digraphs.strings);
+        let written = Written {
+            main,
+            extra: listed(&entry.extra),
+            marks: listed(&entry.marks).characters,
+            figures: listed(&entry.figures).characters,
+            punctuation: listed(&entry.punctuation).characters,
+        };
+        let names = (id.clone(), entry.name.clone(), entry.own_name.clone());
+        // No letters of another script are meant here, so none is left out.
+        let kept = BTreeMap::from([(id.clone(), "*".to_string())]);
+        let language = language(data, &kept, names, written, notes).ok_or_else(|| format!("{OWN_TOML}: {id}: no script for its letters"))?;
+        if language.script != entry.script {
+            return Err(format!("{OWN_TOML}: {id} is of the script {}, its letters are {}", entry.script, language.script));
+        }
+        let same = |l: &&Language| l.script == language.script && l.id.split('-').next() == id.split('-').next();
+        let near: Vec<&str> = out.iter().take(sources).filter(same).map(|l| l.id.as_str()).collect();
+        if !near.is_empty() {
+            notes.push(format!("{id}: a source has the language in this script as {}: is the entry in {OWN_TOML} still needed?", near.join(", ")));
+        }
+        out.push(language);
+    }
+    Ok(())
+}
 
 fn git_pin(t: &Table, key: &str) -> Result<GitPin, String> {
     let s = t.get(key).and_then(|v| v.as_table()).ok_or_else(|| format!("{TOML}: no [{key}]"))?;
@@ -831,6 +927,8 @@ fn languages(root: &Path, pins: &Pins, data: &GlyphData, notes: &mut Vec<String>
         let own = if own.contains('(') { String::new() } else { own };
         out.extend(language(data, &pins.other_scripts, (id, names.english(&locale), own), written, notes));
     }
+    let own = std::fs::read_to_string(root.join(OWN_TOML)).map_err(|e| format!("{OWN_TOML}: {e}"))?;
+    add_own(data, &own_entries(&own)?, &mut out, notes)?;
     let counted = speakers(&read(&cldr.join("common/supplemental/supplementalData.xml"))?);
     if counted.is_empty() {
         return Err("supplementalData.xml counts no speakers".into());
@@ -968,7 +1066,7 @@ fn generate(root: &Path, pins: &Pins) -> Result<(), String> {
     let languages = languages(root, pins, &data, &mut notes)?;
     let glyph_sets = glyph_sets(root, pins, &data, &mut notes)?;
     let meta = format!(
-        "cldr={} {} {}\nlanguages={} {}\nglyphsets={} {}\n",
+        "cldr={} {} {}\nlanguages={} {}\nglyphsets={} {}\nown={OWN_TOML}\n",
         pins.cldr.repo, pins.cldr_release, pins.cldr.commit, pins.languages.repo, pins.languages.commit, pins.glyphsets.repo, pins.glyphsets.commit
     );
     let sets = Sets { meta, languages, glyph_sets };
@@ -1033,6 +1131,37 @@ mod tests {
     fn the_pins_are_well_formed() {
         let p = pins(&crate::root()).unwrap();
         assert!(p.sets.iter().any(|s| s.default));
+        assert!(!own_entries(&std::fs::read_to_string(crate::root().join(OWN_TOML)).unwrap()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn entries_of_our_own_are_added_unless_a_source_has_them() {
+        let entry = |id: &str, more: &str| {
+            format!(
+                "[[language]]\nid = \"{id}\"\nname = \"Own\"\nown_name = \"o\"\nscript = \"latin\"\nletters = \"a a\u{30D} o\u{358} c h\"\nsource = [\"A book\"]\n{more}"
+            )
+        };
+        let data = GlyphData::new().unwrap();
+        let text = entry("xx-Latn-own", "digraphs = \"ch\"\nextra = \"m\u{300}\"\n") + &entry("yy", "");
+        let source = |id: &str| Language { id: id.into(), name: "Source".into(), script: "latin".into(), ..Language::default() };
+        let mut out = vec![source("xx-Latn"), source("yy")];
+        let mut notes = Vec::new();
+        add_own(&data, &own_entries(&text).unwrap(), &mut out, &mut notes).unwrap();
+        assert_eq!(
+            out.iter().map(|l| (l.id.as_str(), l.name.as_str())).collect::<Vec<_>>(),
+            [("xx-Latn", "Source"), ("yy", "Source"), ("xx-Latn-own", "Own")]
+        );
+        assert_eq!(notes.len(), 2, "one is replaced, one is near: {notes:?}");
+        let own = &out[2];
+        assert_eq!(own.sequences, ["A\u{30D}", "CH", "O\u{358}", "a\u{30D}", "ch", "o\u{358}"]);
+        assert_eq!((own.marks.as_slice(), own.free_marks.len()), ([0x30D, 0x358].as_slice(), 0));
+        assert_eq!((own.extra.as_slice(), own.extra_sequences.len()), (['M' as u32, 'm' as u32, 0x300].as_slice(), 2));
+
+        assert!(own_entries(&(entry("a", "") + &entry("a", ""))).is_err(), "an id twice");
+        assert!(own_entries(&entry("a", "leters = \"b\"\n")).is_err(), "a misspelt field");
+        assert!(own_entries(&entry("a", "").replace("A book", " ")).is_err(), "no source");
+        let greek = own_entries(&entry("a", "").replace("\"latin\"", "\"greek\"")).unwrap();
+        assert!(add_own(&data, &greek, &mut Vec::new(), &mut Vec::new()).is_err(), "not the script of its letters");
     }
 
     #[test]
