@@ -839,17 +839,10 @@ impl Place for Change {
             How::Beside => "beside",
             How::After => "after",
         };
-        let mut used: serde_json::Map<String, Value> = self.used.iter().map(|(id, r)| ((*id).to_string(), json!(r))).collect();
-        used.insert(self.ready.id().to_string(), json!(self.recipe));
-        json!({ "ready": self.ready.id(), "used": used, "how": how, "size": self.size })
+        json!({ "ready": self.ready.id(), "how": how, "size": self.size })
     }
 
     fn restore(&mut self, state: &Value) {
-        for (id, kept) in state.get("used").and_then(Value::as_object).into_iter().flatten() {
-            if let (Some(ready), Ok(recipe)) = (Ready::of(id), serde_json::from_value::<Recipe>(kept.clone())) {
-                self.used.insert(ready.id(), recipe.sound());
-            }
-        }
         if let Some(ready) = state.get("ready").and_then(Value::as_str).and_then(Ready::of) {
             self.ready = ready;
             self.recipe = self.used.get(ready.id()).cloned().unwrap_or_else(|| ready.recipe(500.0));
@@ -864,8 +857,21 @@ impl Place for Change {
         }
     }
 
-    fn inherit(&mut self, state: &Value) {
-        self.restore(state);
+    fn work(&self) -> Vec<(&'static str, Value)> {
+        let mut used: serde_json::Map<String, Value> = self.used.iter().map(|(id, r)| ((*id).to_string(), json!(r))).collect();
+        used.insert(self.ready.id().to_string(), json!(self.recipe));
+        vec![("change.used", Value::Object(used))]
+    }
+
+    fn take_work(&mut self, part: &str, value: &Value) {
+        for (id, kept) in value.as_object().filter(|_| part == "change.used").into_iter().flatten() {
+            if let (Some(ready), Ok(recipe)) = (Ready::of(id), serde_json::from_value::<Recipe>(kept.clone())) {
+                self.used.insert(ready.id(), recipe.sound());
+            }
+        }
+        if let Some(recipe) = self.used.get(self.ready.id()) {
+            self.recipe = recipe.clone();
+        }
     }
 }
 

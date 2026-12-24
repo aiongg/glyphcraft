@@ -260,12 +260,18 @@ pub trait Tool {
         let _ = (at, canvas, cx);
     }
 
-    /// As for a place: what is kept on this computer, and what the tool noted about the font.
+    /// As for a place: how the tool looks, its work that this computer keeps, and what it noted about the font.
     fn save(&self) -> Value {
         Value::Null
     }
     fn restore(&mut self, state: &Value) {
         let _ = state;
+    }
+    fn work(&self) -> Vec<(&'static str, Value)> {
+        Vec::new()
+    }
+    fn take_work(&mut self, part: &str, value: &Value) {
+        let _ = (part, value);
     }
     fn notes(&mut self, doc: &DocState) -> Vec<(&'static str, Value)> {
         let _ = doc;

@@ -270,8 +270,9 @@ pub trait Place {
         let _ = (tag, out, cx);
     }
 
-    /// What a saved setup keeps of this instance, and taking it back. The value may come from an older version: what
-    /// cannot be read is left alone.
+    /// How this instance looks, which an arrangement of the window keeps, a named workspace too: the page and the tool that
+    /// show, sizes, folds, the order of a list. Nothing of the work belongs here ([`Place::work`]). [`Place::restore`] takes
+    /// it back. The value may come from an older version: what cannot be read is left alone.
     fn save(&self) -> Value {
         Value::Null
     }
@@ -293,10 +294,18 @@ pub trait Place {
         self.uses_old_models()
     }
 
-    /// Another arrangement was taken, and `state` is what this place kept until now ([`Place::save`]): take over what
-    /// belongs to the work and not to the arrangement.
-    fn inherit(&mut self, state: &Value) {
-        let _ = state;
+    /// The work of this instance that this computer keeps: texts, marks, recipes, paths of files, and what else is of a font
+    /// or was typed. The window keeps it once, outside every arrangement. Each part goes by its name in
+    /// [`frame::work::PARTS`], which has its limit and says what holds when both sides of the window have it. It is asked for
+    /// in every frame.
+    fn work(&self) -> Vec<(&'static str, Value)> {
+        Vec::new()
+    }
+
+    /// Takes a part of the work back, as [`Place::work`] gave it: after [`Place::restore`], when the window opens or takes
+    /// another arrangement. The value may come from an older version: what cannot be read is left alone.
+    fn take_work(&mut self, part: &str, value: &Value) {
+        let _ = (part, value);
     }
 
     /// This instance goes over into another arrangement as it is, instead of being made anew from what was saved: it holds

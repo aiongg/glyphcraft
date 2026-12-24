@@ -426,11 +426,10 @@ impl Place for FeaturesPlace {
     }
 
     fn save(&self) -> Value {
-        json!({ "text": self.text, "size": self.size, "code": self.rules.code, "folded": self.pane.folded })
+        json!({ "size": self.size, "code": self.rules.code, "folded": self.pane.folded })
     }
 
     fn restore(&mut self, state: &Value) {
-        self.inherit(state);
         if let Some(size) = state.get("size").and_then(Value::as_f64).filter(|s| s.is_finite()) {
             self.size = (size as f32).clamp(*SIZES.start(), *SIZES.end());
         }
@@ -442,8 +441,12 @@ impl Place for FeaturesPlace {
         }
     }
 
-    fn inherit(&mut self, state: &Value) {
-        if let Some(text) = state.get("text").and_then(Value::as_str) {
+    fn work(&self) -> Vec<(&'static str, Value)> {
+        vec![("features.text", json!(self.text))]
+    }
+
+    fn take_work(&mut self, part: &str, value: &Value) {
+        if let Some(text) = value.as_str().filter(|_| part == "features.text") {
             self.text = text.chars().take(super::shared::doc::MAX_TEXT).collect();
         }
     }

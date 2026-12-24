@@ -1,18 +1,37 @@
 //! The arrangement of the window as plain data: which places stand where, their panes, folded sections and what the
 //! bar shows. It is saved under a name and restored ([`Setups`]), and holds nothing of the font: a setup made with one
-//! font opens with any other, and a place the font does not show is replaced by the first it does.
+//! font opens with any other, and a place the font does not show is replaced by the first it does. The work, such as
+//! texts, is kept once beside all arrangements (`work`).
+//!
+//! All of it goes into one file with the panels of the other window. Every part of it has a limit that is checked when
+//! it is written, and together they fit into the file ([`MAX_LAYOUT`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
+use super::work::{self, MAX_WORK, Work};
 use crate::places::tokens::size;
 
-/// Most setups kept, the longest name of one, and the largest saved state of one place, in bytes.
+/// Most setups kept and the longest name of one.
 const MAX_SETUPS: usize = 64;
 pub const MAX_NAME: usize = 60;
-const MAX_STATE: usize = 64 * 1024;
+/// The most bytes as JSON of the state of one place, a setup, and all setups together. A window with every place made on
+/// both sides takes about 6 KB.
+const MAX_STATE: usize = 8 * 1024;
+const MAX_SETUP: usize = 12 * 1024;
+const MAX_NAMED: usize = 304 * 1024;
+/// The same of the arrangement the window had last, the languages, and the places of the fonts.
+pub const MAX_LAST: usize = 48 * 1024;
+const MAX_LANGUAGES: usize = 48 * 1024;
+const MAX_PLACES: usize = 48 * 1024;
+/// The same of the panels of the window with panels (`shell::kept_layout`), which stand beside all this in the file.
+pub const MAX_PANELS: usize = 48 * 1024;
+/// The most bytes the layout of the window takes when every part is at its limit: 505 KB of work, 304 of setups, 192 of the
+/// other four, and one for the names of the parts and what stands around them. The app's settings file takes 1 MB.
+pub const MAX_LAYOUT: usize = MAX_WORK + MAX_NAMED + MAX_LAST + MAX_LANGUAGES + MAX_PLACES + MAX_PANELS + 1024;
 
 /// A pane beside a place.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -45,7 +64,7 @@ pub struct SlotSetup {
     pub right: Pane,
     /// Whether it shows the letter and weight of the first place; else it keeps its own.
     pub linked: bool,
-    /// What the place itself keeps, by place id: `Place::save`.
+    /// How the place itself looks, by place id: `Place::save`.
     pub states: BTreeMap<String, Value>,
 }
 
@@ -105,10 +124,23 @@ impl Default for Arrangement {
     }
 }
 
+/// Reads a struct of which every field has a default: a field that cannot be read costs only itself.
+fn read_fields<T: DeserializeOwned + Default>(value: &Value) -> T {
+    let alone = |key: &String, value: &Value| Value::Object(Map::from_iter([(key.clone(), value.clone())]));
+    let fields = value.as_object().into_iter().flatten().filter(|(key, value)| serde_json::from_value::<T>(alone(key, value)).is_ok());
+    let fields = fields.map(|(key, value)| (key.clone(), value.clone())).collect();
+    serde_json::from_value(Value::Object(fields)).unwrap_or_default()
+}
+
 impl Arrangement {
     /// Reads an arrangement; what it lacks or has wrong takes its default.
     pub fn read(value: &Value) -> Arrangement {
-        serde_json::from_value::<Arrangement>(value.clone()).unwrap_or_default().checked()
+        let slot = |key: &str| value.get(key).filter(|slot| slot.is_object()).map(read_fields::<SlotSetup>);
+        let mut rest = value.clone();
+        if let Some(rest) = rest.as_object_mut() {
+            rest.retain(|key, _| key != "first" && key != "second");
+        }
+        Arrangement { first: slot("first").unwrap_or_default(), second: slot("second"), ..read_fields(&rest) }.checked()
     }
 
     pub fn write(&self) -> Value {
@@ -119,10 +151,31 @@ impl Arrangement {
         for slot in std::iter::once(&mut self.first).chain(self.second.as_mut()) {
             slot.left = slot.left.checked(size::LEFT);
             slot.right = slot.right.checked(size::RIGHT);
-            slot.states.retain(|_, v| v.to_string().len() <= MAX_STATE);
         }
         self.share = if self.share.is_finite() { self.share.clamp(0.2, 0.8) } else { 0.42 };
         self
+    }
+
+    /// The arrangement as it is kept, in `limit` bytes. What places keep of how they look takes far less: one that takes
+    /// more than it may is left out, then all of them, then the folded sections and the panels.
+    pub fn kept(mut self, limit: usize) -> Value {
+        for slot in std::iter::once(&mut self.first).chain(self.second.as_mut()) {
+            slot.states.retain(|_, state| work::size(state) <= MAX_STATE);
+        }
+        let whole = self.write();
+        if work::size(&whole) <= limit {
+            return whole;
+        }
+        for slot in std::iter::once(&mut self.first).chain(self.second.as_mut()) {
+            slot.states.clear();
+        }
+        let bare = self.write();
+        if work::size(&bare) <= limit {
+            return bare;
+        }
+        let of = |slot: &SlotSetup| SlotSetup { place: crate::places::def(&slot.place).map_or("", |d| d.id).into(), ..slot.clone() };
+        let (first, second) = (of(&self.first), self.second.as_ref().map(of));
+        Arrangement { first, second, folded: BTreeSet::new(), dock: None, shown: BTreeMap::new(), ..self }.write()
     }
 
     /// Whether the section `section` of `place` is folded.
@@ -147,12 +200,21 @@ pub struct Setup {
     pub window: Value,
 }
 
+impl Setup {
+    /// The bytes it takes among the others.
+    fn size(&self) -> usize {
+        // The names of its two fields and what stands around them.
+        work::written(&self.name) + work::size(&self.window) + 20
+    }
+}
+
 /// The saved setups and the arrangement the window had last.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Setups {
     pub last: Option<Value>,
     pub named: Vec<Setup>,
+    /// The window's work, whatever arrangement is taken.
+    pub work: Work,
     /// The languages chosen for each font (`Chosen::save`): they belong to the font, so a setup does not change them.
     pub languages: Value,
     /// The place each font file showed last ([`Visits::save`]).
@@ -196,32 +258,71 @@ impl Visits {
 }
 
 impl Setups {
+    /// Reads what [`Setups::write`] gave. An entry that cannot be read costs only itself.
+    ///
+    /// Files of windows that kept the work inside the arrangements open too: that of the window as it was left goes over
+    /// into [`Setups::work`], where the next write has it. A named setup gives only its marks, and loses the rest.
     pub fn read(value: &Value) -> Setups {
-        let mut setups: Setups = serde_json::from_value(value.clone()).unwrap_or_default();
-        setups.named.truncate(MAX_SETUPS);
+        let of = |key: &str| value.get(key).cloned().unwrap_or_default();
+        let mut work = Work::read(&of("work"));
+        let last = value.get("last").filter(|last| last.is_object()).map(|last| {
+            let mut last = Arrangement::read(last);
+            work.take_over(work::lift(&mut last));
+            last.kept(MAX_LAST)
+        });
+        let mut setups = Setups { last, languages: of("languages"), places: of("places"), ..Setups::default() };
+        for one in value.get("named").and_then(Value::as_array).into_iter().flatten() {
+            let (Some(name), Some(window)) = (one.get("name").and_then(Value::as_str), one.get("window").filter(|w| w.is_object())) else {
+                log::warn!("a kept workspace cannot be read, and is left out");
+                continue;
+            };
+            let mut window = Arrangement::read(window);
+            work.take_marks(work::lift(&mut window));
+            if !setups.save(name, &window) {
+                log::warn!("there is no room for the kept workspace `{name}`");
+            }
+        }
+        setups.work = work;
         setups
     }
 
+    /// As it is kept: at most [`MAX_LAYOUT`] without the panels of the other window. The oldest languages and places of
+    /// fonts go when there are too many.
     pub fn write(&self) -> Value {
-        serde_json::to_value(self).unwrap_or(Value::Null)
+        let mut languages = self.languages.clone();
+        if let Some(fonts) = languages.get_mut("fonts") {
+            *fonts = work::newest(fonts.take(), MAX_LANGUAGES - 4096);
+        }
+        if work::size(&languages) > MAX_LANGUAGES {
+            languages = Value::Null;
+        }
+        json!({
+            "last": self.last,
+            "named": self.named,
+            "work": self.work.write(),
+            "languages": languages,
+            "places": work::newest(self.places.clone(), MAX_PLACES),
+        })
     }
 
-    /// Keeps `window` under `name`, in place of a setup with that name. `false` when the name is empty or there are too
-    /// many setups.
+    /// Keeps `window` under `name`, in place of a setup with that name. `false` when the name is empty or there is no room
+    /// for one more. `window` has no work in it, as [`Places::arrangement`](super::Places::arrangement) gives it.
     pub fn save(&mut self, name: &str, window: &Arrangement) -> bool {
         let name: String = name.trim().chars().take(MAX_NAME).collect();
         if name.is_empty() {
             return false;
         }
-        let window = window.write();
-        if let Some(setup) = self.named.iter_mut().find(|s| s.name == name) {
-            setup.window = window;
-            return true;
-        }
-        if self.named.len() >= MAX_SETUPS {
+        let setup = Setup { name, window: window.clone().kept(MAX_SETUP) };
+        let others = self.named.iter().filter(|s| s.name != setup.name);
+        let (count, bytes) = others.fold((0, 2), |(count, bytes), s| (count + 1, bytes + s.size()));
+        if count >= MAX_SETUPS || bytes + setup.size() > MAX_NAMED {
             return false;
         }
-        self.named.push(Setup { name, window });
+        if let Some(kept) = self.named.iter_mut().find(|s| s.name == setup.name) {
+            *kept = setup;
+            return true;
+        }
+        self.named.push(setup);
         true
     }
 

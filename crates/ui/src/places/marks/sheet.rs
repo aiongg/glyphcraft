@@ -441,7 +441,7 @@ impl Sheet {
     }
 
     pub fn save(&self) -> Value {
-        json!({ "language": self.ask.language, "script": self.ask.script.as_ref().filter(|_| self.ask.chosen), "upper": self.ask.upper, "size": self.size, "looked": self.looked.write() })
+        json!({ "language": self.ask.language, "script": self.ask.script.as_ref().filter(|_| self.ask.chosen), "upper": self.ask.upper, "size": self.size })
     }
 
     pub fn restore(&mut self, state: &Value) {
@@ -452,9 +452,6 @@ impl Sheet {
         self.ask.upper = state.get("upper").and_then(Value::as_bool) == Some(true);
         if let Some(size) = state.get("size").and_then(Value::as_f64).filter(|s| s.is_finite()) {
             self.size = (size as f32).clamp(*SIZES.start(), *SIZES.end());
-        }
-        if let Some(looked) = state.get("looked") {
-            self.looked.read(looked);
         }
     }
 }

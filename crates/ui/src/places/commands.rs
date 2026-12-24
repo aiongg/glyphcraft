@@ -34,7 +34,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Arrange Places",
         menu: &[],
         shortcut: None,
-        params: "{window?: an arrangement as ui.inspect gives it (what it lacks takes its default), name?: a kept workspace to take, saveAs?: a name to keep the arrangement under, which happens after `window` or `name` is taken, remove?: a kept workspace to delete} arranges the places and panels of the window; without parameters it asks for a name to keep the arrangement under",
+        params: "{window?: an arrangement as ui.inspect gives it (what it lacks takes its default; texts and other work in it are taken only where the window has none), name?: a kept workspace to take, saveAs?: a name to keep the arrangement under, which happens after `window` or `name` is taken, remove?: a kept workspace to delete} arranges the places and panels of the window; without parameters it asks for a name to keep the arrangement under",
     },
     UiCommand {
         id: "view.leftPane",
@@ -164,7 +164,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             if let Some(name) = string(p, "saveAs")? {
                 let window = places.arrangement();
                 if !places.setups.save(name, &window) {
-                    return Err("a workspace needs a name, and there is room for 64".into());
+                    return Err("a workspace needs a name, and there is room for 64 of them; delete one first".into());
                 }
             }
             Ok(())

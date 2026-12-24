@@ -608,6 +608,16 @@ impl Place for Marks {
             self.size = (size as f32).clamp(*SIZES.start(), *SIZES.end());
         }
     }
+
+    fn work(&self) -> Vec<(&'static str, Value)> {
+        vec![("marks.looked", self.sheet.looked.write())]
+    }
+
+    fn take_work(&mut self, part: &str, value: &Value) {
+        if part == "marks.looked" {
+            self.sheet.looked.read(value);
+        }
+    }
 }
 
 #[cfg(test)]

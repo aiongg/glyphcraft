@@ -1006,7 +1006,8 @@ impl Files {
                 *on = kept;
             }
         }
-        let folders = state.get("folders").and_then(Value::as_object).into_iter().flatten();
+        let Some(folders) = state.get("folders") else { return };
+        let folders = folders.as_object().into_iter().flatten();
         self.folders = folders
             .filter_map(|(file, folder)| Some((file.clone(), folder.as_str()?.to_string())))
             .filter(|(file, folder)| file.len() <= PATH && folder.len() <= PATH)

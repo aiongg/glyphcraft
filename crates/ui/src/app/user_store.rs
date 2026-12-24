@@ -6,7 +6,7 @@
 //! ([`save`], once per frame, and [`flush`] as the window closes). The UI crate reads and writes no files itself;
 //! without a store nothing is kept. View state kept between runs lives in the settings too (the reporter switches,
 //! `view.shownReporters`); [`load`] puts it back in the view. The dock's layout is kept beside the settings
-//! (`shell::kept_layout`).
+//! (`shell::kept_layout`), and with it what the window with places keeps (`places::frame::arrange`).
 
 use std::time::Duration;
 
@@ -15,7 +15,9 @@ use glyphcraft_engine::Session;
 use serde_json::Value;
 
 use super::GlyphCraftApp;
-use crate::shell::dock::PanelId;
+use crate::places::frame::arrange::MAX_PANELS;
+use crate::places::frame::work;
+use crate::shell::dock::{self, PanelId};
 use crate::shell::kept_layout::{self, ClosedPalette};
 
 /// Where the desktop app keeps the user's settings.
@@ -103,6 +105,12 @@ pub fn flush(app: &mut GlyphCraftApp) {
 /// Hands the store the settings and the layout when they changed; `None` without a store.
 fn take_changes(app: &mut GlyphCraftApp) -> Option<()> {
     let places = app.places.as_ref().map(|p| p.stored_value()).or_else(|| app.kept_places.clone());
+    // The window says it in its next pass.
+    if app.places.as_ref().is_some_and(|p| p.work_too_large())
+        && let Some(ctx) = &app.window
+    {
+        ctx.request_repaint();
+    }
     let store = app.user_store.as_mut()?;
     let view = &app.view;
     let dock = app.places.as_ref().map_or(&view.workspace, |places| &places.panels.dock);
@@ -112,7 +120,8 @@ fn take_changes(app: &mut GlyphCraftApp) -> Option<()> {
         workspace.clone_from(dock);
         palette.clone_from(&view.palette.hidden);
         app.kept_places = places;
-        if let Some(mut layout) = kept_layout::to_value(workspace, palette) {
+        let panels = kept_layout::to_value(workspace, palette).filter(|panels| work::size(panels) <= MAX_PANELS);
+        if let Some(mut layout) = panels.or_else(|| kept_layout::to_value(&dock::default_workspace(), &[])) {
             if let (Some(layout), Some(places)) = (layout.as_object_mut(), &app.kept_places) {
                 layout.insert("places".into(), places.clone());
             }
@@ -128,6 +137,10 @@ fn report(app: &mut GlyphCraftApp, problem: Option<String>) {
     if let Some(problem) = problem {
         log::error!("{problem}");
         app.status = problem;
+        // It comes after the pass, and the window may have nothing else to show.
+        if let Some(ctx) = &app.window {
+            ctx.request_repaint();
+        }
     }
 }
 

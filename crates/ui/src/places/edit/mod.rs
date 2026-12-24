@@ -1972,17 +1972,11 @@ impl Place for Edit {
     }
 
     fn save(&self) -> Value {
-        let made = self.font.is_some() && self.canvas.stack.made();
-        let texts = if made { self.canvas.stack.kept() } else { self.kept.clone() };
         let tools: Map<String, Value> = TOOLS.iter().zip(&self.tools).map(|(def, tool)| (def.id.to_string(), tool.save())).collect();
-        json!({ "texts": texts, "tool": self.button, "faces": self.faces, "tools": tools, "layers": self.canvas.layers.save(), "styles": self.styles.save(), "textPanel": self.text_panel.save(), "preview": self.preview.save() })
+        json!({ "tool": self.button, "faces": self.faces, "tools": tools, "styles": self.styles.save(), "textPanel": self.text_panel.save(), "preview": self.preview.save() })
     }
 
     fn restore(&mut self, state: &Value) {
-        self.kept = state.get("texts").cloned().unwrap_or_default();
-        if let Some(layers) = state.get("layers") {
-            self.canvas.layers.restore(layers);
-        }
         if let Some(styles) = state.get("styles") {
             self.styles.restore(styles);
         }
@@ -2013,8 +2007,27 @@ impl Place for Edit {
         self.font.is_some()
     }
 
-    fn inherit(&mut self, state: &Value) {
-        self.kept = state.get("texts").cloned().unwrap_or_default();
+    /// The texts are given only once they are somebody's: the window keeps the ones it has until then.
+    fn work(&self) -> Vec<(&'static str, Value)> {
+        let mut work: Vec<(&'static str, Value)> = self.tools.iter().flat_map(|tool| tool.work()).collect();
+        if self.font.is_some() && self.canvas.stack.made() {
+            work.push(("edit.texts", self.canvas.stack.kept()));
+        }
+        work.push(("edit.own", self.text_panel.own()));
+        work.extend(self.canvas.layers.save().get_mut("behind").map(|behind| ("edit.behind", behind.take())));
+        work.extend(self.preview.work());
+        work
+    }
+
+    fn take_work(&mut self, part: &str, value: &Value) {
+        match part {
+            "edit.texts" => self.kept = value.clone(),
+            "edit.own" => self.text_panel.take_own(value),
+            "edit.behind" => self.canvas.layers.restore(&json!({ "behind": value })),
+            "edit.preview" => self.preview.take_words(value),
+            "edit.previewWeight" => self.preview.take_weight(value),
+            _ => self.tools.iter_mut().for_each(|tool| tool.take_work(part, value)),
+        }
     }
 
     fn notes(&mut self, doc: &DocState) -> Vec<(&'static str, Value)> {

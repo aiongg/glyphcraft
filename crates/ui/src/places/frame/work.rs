@@ -1,0 +1,696 @@
+//! The work the window keeps on this computer: texts, marks of what was looked at, recipes, files. It is kept once for
+//! the window, outside every arrangement (`arrange`), so that taking, saving or deleting a workspace leaves it alone.
+//!
+//! It has named [`PARTS`], each with a limit of its own: one that is too large costs only itself. A place gives its
+//! parts with [`Place::work`] and takes them back with [`Place::take_work`]. Two sides of the window can show the same
+//! place, and the rule of each part says what is kept of the two.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use egui::Id;
+use serde_json::{Map, Value, json};
+
+use super::arrange::Arrangement;
+use crate::places::edit::texts::MAX_TEXTS;
+use crate::places::edit::words::MOST as MAX_OWN;
+use crate::places::kern::seen;
+use crate::places::marks::looked;
+use crate::places::{Place, def};
+
+/// What is kept when both sides have a part, and when it is too large.
+#[derive(Clone, Copy)]
+enum Rule {
+    /// The side that changed it last says what is kept. One that is too large leaves what was kept before.
+    Last,
+    /// The marks of both sides and those kept before are joined. The newer one of a pair counts, and the oldest go when
+    /// there are too many.
+    Marks(fn(&Value, &Value, usize) -> Value),
+    /// A list of texts: when a side changes, all it has is kept, and what it took out goes. The texts that do not fit are
+    /// left out.
+    Own,
+    /// The texts on the canvases of both sides, those of the first one before, the same words once. The texts that do not
+    /// fit are left out.
+    Texts,
+}
+
+/// A part of the work.
+pub struct Part {
+    /// Its name in the settings file and for [`Place::take_work`].
+    pub name: &'static str,
+    /// The places that have it, each with where it stands in the state of the place that `ui.inspect` gives. Files of
+    /// windows that kept the work inside the arrangement have it there too.
+    at: &'static [(&'static str, &'static str)],
+    /// The most bytes it takes as JSON.
+    limit: usize,
+    rule: Rule,
+}
+
+const KB: usize = 1024;
+
+const fn part(name: &'static str, at: &'static [(&'static str, &'static str)], limit: usize, rule: Rule) -> Part {
+    Part { name, at, limit, rule }
+}
+
+/// Every part of the work.
+pub const PARTS: &[Part] = &[
+    part("edit.texts", &[("edit", "/texts")], 64 * KB, Rule::Texts),
+    part("edit.own", &[("edit", "/textPanel/own")], 64 * KB, Rule::Own),
+    part("edit.beside", &[("edit", "/tools/space/compare")], 24 * KB, Rule::Last),
+    part("edit.behind", &[("edit", "/layers/behind")], 16 * KB, Rule::Last),
+    part("edit.preview", &[("edit", "/preview/words")], 12 * KB, Rule::Last),
+    part("edit.previewWeight", &[("edit", "/preview/weight")], 2 * KB, Rule::Last),
+    part("kern.seen", &[("edit", "/tools/kern/seen"), ("kern", "/seen")], 48 * KB, Rule::Marks(seen::join)),
+    part("kern.own", &[("kern", "/own")], 12 * KB, Rule::Last),
+    part("draw.word", &[("draw", "/word")], 12 * KB, Rule::Last),
+    part("space.own", &[("space", "/own")], 12 * KB, Rule::Last),
+    part("marks.looked", &[("marks", "/sheet/looked")], 40 * KB, Rule::Marks(looked::join)),
+    part("features.text", &[("features", "/text")], 12 * KB, Rule::Last),
+    part("weights.text", &[("weights", "/text")], 12 * KB, Rule::Last),
+    part("weights.place", &[("weights", "/place")], KB, Rule::Last),
+    part("change.used", &[("change", "/used")], 24 * KB, Rule::Last),
+    part("compare.files", &[("compare", "/files")], 28 * KB, Rule::Last),
+    part("proof.texts", &[("proof", "/texts")], 64 * KB, Rule::Last),
+    part("release.formats", &[("release", "/files/formats")], KB, Rule::Last),
+    part("release.folders", &[("release", "/files/folders")], 56 * KB, Rule::Last),
+];
+
+const fn sum(parts: &[Part]) -> usize {
+    match parts {
+        [] => 0,
+        // The name, its quotes, the colon and the comma take less than 64.
+        [first, rest @ ..] => first.limit + 64 + sum(rest),
+    }
+}
+
+/// The most bytes all parts take together.
+pub const MAX_WORK: usize = sum(PARTS);
+
+/// How many bytes `value` takes in the settings file.
+pub fn size(value: &Value) -> usize {
+    value.to_string().len()
+}
+
+/// How many bytes `text` takes there, with its quotes.
+pub fn written(text: &str) -> usize {
+    let of = |c: char| match c {
+        '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+        c if c < ' ' => 6,
+        c => c.len_utf8(),
+    };
+    2 + text.chars().map(of).sum::<usize>()
+}
+
+/// Of `list` the last ones that fit in `limit` bytes. One that is too large by itself costs only itself.
+pub fn newest(list: Value, limit: usize) -> Value {
+    let Value::Array(all) = list else { return Value::Array(Vec::new()) };
+    let mut fits = fits_in(limit);
+    let mut kept: Vec<Value> = all.into_iter().rev().filter(|one| fits(one)).collect();
+    kept.reverse();
+    Value::Array(kept)
+}
+
+/// Whether one more value has room in a list of `limit` bytes.
+fn fits_in(limit: usize) -> impl FnMut(&Value) -> bool {
+    let mut bytes = 2_usize;
+    move |one| {
+        let with = bytes.saturating_add(size(one) + 1);
+        let fits = with <= limit;
+        if fits {
+            bytes = with;
+        }
+        fits
+    }
+}
+
+/// Nothing is there to keep. An empty text is something: somebody may have typed it.
+fn empty(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Array(all) => all.is_empty(),
+        Value::Object(all) => all.is_empty(),
+        _ => false,
+    }
+}
+
+fn list(value: Option<&Value>) -> &[Value] {
+    value.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
+}
+
+/// The texts of two canvases. The same words in another size or weight are the same text.
+fn texts(one: &Value, other: &Value) -> Value {
+    let words = |text: &Value| (text.get("text").cloned(), text.get("features").cloned());
+    let mut all = list(one.get("texts")).to_vec();
+    let known: Vec<_> = all.iter().map(words).collect();
+    all.extend(list(other.get("texts")).iter().filter(|text| !known.contains(&words(text))).cloned());
+    json!({ "texts": all })
+}
+
+/// The list `kept` with the texts of `now`, and without those that were in `was` and are gone.
+fn own(kept: Option<&Value>, was: Option<&Value>, now: Option<&Value>) -> Value {
+    let (was, now) = (list(was), list(now));
+    let mut all: Vec<Value> = list(kept).iter().filter(|text| now.contains(text) || !was.contains(text)).cloned().collect();
+    for text in now {
+        if !all.contains(text) {
+            all.push(text.clone());
+        }
+    }
+    Value::Array(all)
+}
+
+/// The work as it is kept.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Work {
+    parts: BTreeMap<&'static str, Value>,
+    /// The parts of which not everything fitted the last time.
+    over: BTreeSet<&'static str>,
+    /// The places of those the person was not told of yet.
+    untold: Vec<&'static str>,
+}
+
+impl Work {
+    /// Reads what [`Work::write`] gave. A part that cannot be read costs only itself: the place that takes it checks it.
+    pub fn read(value: &Value) -> Work {
+        let mut work = Work::default();
+        for part in PARTS {
+            if let Some(value) = value.get(part.name) {
+                work.add(part, value);
+            }
+        }
+        work
+    }
+
+    pub fn write(&self) -> Value {
+        Value::Object(self.parts.iter().map(|(name, value)| ((*name).to_string(), value.clone())).collect::<Map<_, _>>())
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Value> {
+        self.parts.get(name)
+    }
+
+    /// The parts that `place` has.
+    pub fn of<'a>(&'a self, place: &'a str) -> impl Iterator<Item = (&'static str, &'a Value)> + 'a {
+        let has = move |part: &&Part| part.at.iter().any(|(id, _)| *id == place);
+        PARTS.iter().filter(has).filter_map(|part| Some((part.name, self.parts.get(part.name)?)))
+    }
+
+    /// Takes over the work an arrangement had inside, as far as there is none yet; what can be joined is.
+    pub fn take_over(&mut self, found: Vec<Found>) {
+        for Found { part, value } in found {
+            self.add(part, &value);
+        }
+    }
+
+    /// As [`Work::take_over`], but only the marks. A workspace of an older version can have texts in it that the person
+    /// took out since.
+    pub fn take_marks(&mut self, found: Vec<Found>) {
+        self.take_over(found.into_iter().filter(|found| matches!(found.part.rule, Rule::Marks(_))).collect());
+    }
+
+    fn add(&mut self, part: &'static Part, value: &Value) {
+        if empty(value) {
+            return;
+        }
+        let kept = self.parts.get(part.name);
+        let next = match (part.rule, kept) {
+            (Rule::Marks(join), kept) => join(kept.unwrap_or(&Value::Null), value, part.limit),
+            (Rule::Own, kept) => own(kept, None, Some(value)),
+            (Rule::Texts, Some(kept)) => texts(kept, value),
+            (Rule::Last, Some(kept)) if kept.as_str() != Some("") => return,
+            _ => value.clone(),
+        };
+        self.put(part, next);
+    }
+
+    /// Keeps `value`, as far as the part's limit allows.
+    fn put(&mut self, part: &'static Part, value: Value) {
+        let some = |all: &[Value], most: usize, room: usize| {
+            let mut fits = fits_in(room);
+            let kept: Vec<Value> = all.iter().filter(|one| fits(one)).take(most).cloned().collect();
+            let whole = kept.len() == all.len();
+            (kept, whole)
+        };
+        let (value, whole) = match part.rule {
+            Rule::Own => {
+                let (kept, whole) = some(list(Some(&value)), MAX_OWN, part.limit);
+                (Some(Value::Array(kept)), whole)
+            }
+            Rule::Texts => {
+                // The object around the list takes 12 bytes.
+                let (kept, whole) = some(list(value.get("texts")), MAX_TEXTS, part.limit.saturating_sub(12));
+                (Some(json!({ "texts": kept })), whole)
+            }
+            Rule::Last | Rule::Marks(_) => {
+                let fits = size(&value) <= part.limit;
+                (fits.then_some(value), fits)
+            }
+        };
+        match value {
+            Some(value) if empty(&value) => {
+                self.parts.remove(part.name);
+            }
+            Some(value) => {
+                self.parts.insert(part.name, value);
+            }
+            None => {}
+        }
+        if whole {
+            self.over.remove(part.name);
+        } else if self.over.insert(part.name)
+            && let Some((place, _)) = part.at.first()
+            && !self.untold.contains(place)
+        {
+            self.untold.push(*place);
+        }
+    }
+
+    /// The places of which something was too large to keep, each once until everything of the part fits again.
+    pub fn untold(&mut self) -> Vec<&'static str> {
+        std::mem::take(&mut self.untold)
+    }
+
+    pub fn tells(&self) -> bool {
+        !self.untold.is_empty()
+    }
+}
+
+/// What one instance of a place has of a part.
+pub struct Given {
+    slot: Id,
+    place: &'static str,
+    part: &'static Part,
+    value: Option<Value>,
+}
+
+/// The work `made`, the place `id` in `slot`, has now: every part it can have.
+pub fn given(slot: Id, id: &'static str, made: &dyn Place) -> Vec<Given> {
+    let mut work: BTreeMap<&'static str, Value> = made.work().into_iter().filter(|(_, value)| !empty(value)).collect();
+    let has = |part: &&Part| part.at.iter().any(|(place, _)| *place == id);
+    PARTS.iter().filter(has).map(|part| Given { slot, place: id, part, value: work.remove(part.name) }).collect()
+}
+
+/// The work, and what the places of the window gave of it last.
+#[derive(Default)]
+pub struct Kept {
+    pub work: Work,
+    given: Vec<Given>,
+}
+
+impl Kept {
+    pub fn new(work: Work) -> Kept {
+        Kept { work, given: Vec::new() }
+    }
+
+    /// The places have what is kept, from here on: they were just handed it, or it was noted before they moved.
+    pub fn begin(&mut self, now: Vec<Given>) {
+        self.given = now;
+    }
+
+    /// Follows what changed in the places since the last call. `now` is what all of them have, the first side before the
+    /// second. A place that went away takes nothing with it.
+    pub fn follow(&mut self, now: Vec<Given>) {
+        for one in &now {
+            let same = |g: &&Given| g.slot == one.slot && g.place == one.place && g.part.name == one.part.name;
+            // A place that is new here has changed what differs from how every new one begins.
+            let begins;
+            let was = match self.given.iter().find(same) {
+                Some(before) => before.value.as_ref(),
+                None => {
+                    begins = fresh(one.place, one.part.name);
+                    begins.as_ref()
+                }
+            };
+            if was == one.value.as_ref() {
+                continue;
+            }
+            let kept = self.work.parts.get(one.part.name);
+            let next = match (one.part.rule, &one.value) {
+                (Rule::Own, now) => own(kept, was, now.as_ref()),
+                (Rule::Last, Some(value)) => value.clone(),
+                (Rule::Last, None) => Value::Null,
+                (Rule::Marks(join), Some(value)) => join(value, kept.unwrap_or(&Value::Null), one.part.limit),
+                (Rule::Texts, Some(_)) => {
+                    let sides = now.iter().filter(|g| g.part.name == one.part.name).filter_map(|g| g.value.as_ref());
+                    sides.fold(Value::Null, |all, side| texts(&all, side))
+                }
+                (Rule::Marks(_) | Rule::Texts, None) => continue,
+            };
+            self.work.put(one.part, next);
+        }
+        self.given = now;
+    }
+}
+
+/// What a new instance of `place` has of the part `name`.
+fn fresh(place: &str, name: &str) -> Option<Value> {
+    let made = (def(place)?.make)();
+    made.work().into_iter().find(|(part, _)| *part == name).map(|(_, value)| value).filter(|value| !empty(value))
+}
+
+/// Work that stood inside an arrangement.
+pub struct Found {
+    part: &'static Part,
+    value: Value,
+}
+
+/// Takes the work out of the states of `window`: files of windows that kept it there have it, and a command that hands
+/// over what `ui.inspect` gave.
+pub fn lift(window: &mut Arrangement) -> Vec<Found> {
+    let mut found = Vec::new();
+    for slot in std::iter::once(&mut window.first).chain(window.second.as_mut()) {
+        for part in PARTS {
+            for (place, at) in part.at {
+                let value = slot.states.get_mut(*place).and_then(|state| take(state, at));
+                found.extend(value.map(|value| Found { part, value }));
+            }
+        }
+    }
+    found
+}
+
+/// Takes out of `state` what stands at the JSON pointer `at`.
+fn take(state: &mut Value, at: &str) -> Option<Value> {
+    let (parent, key) = at.rsplit_once('/')?;
+    state.pointer_mut(parent)?.as_object_mut()?.remove(key)
+}
+
+/// The state of the place `id` with its work in it, as `ui.inspect` gives it.
+pub fn whole(id: &str, made: &dyn Place) -> Value {
+    let mut state = made.save();
+    for (name, value) in made.work() {
+        let at = PARTS.iter().find(|part| part.name == name).and_then(|part| part.at.iter().find(|(place, _)| *place == id));
+        if let Some((_, at)) = at {
+            put(&mut state, at, value);
+        }
+    }
+    state
+}
+
+/// Puts `value` into `state` at the JSON pointer `at`.
+fn put(state: &mut Value, at: &str, value: Value) {
+    let mut here = state;
+    for key in at.split('/').skip(1) {
+        if !here.is_object() {
+            *here = json!({});
+        }
+        let Some(fields) = here.as_object_mut() else { return };
+        here = fields.entry(key).or_insert(Value::Null);
+    }
+    *here = value;
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+mod tests {
+    use super::*;
+    use crate::places::frame::Places;
+    use crate::places::frame::arrange::{MAX_LAST, MAX_LAYOUT, MAX_PANELS, Setups};
+
+    /// A small value of `part`, and one over its limit.
+    fn values(part: &Part) -> (Value, Value) {
+        let long = "x".repeat(part.limit);
+        let lines = |n: usize| (0..n).map(|i| format!("{i:x}\ta{i}\tb\n")).collect::<String>();
+        let looks = |n: usize| (0..n).map(|i| json!(["One", format!("a{i}"), i])).collect::<Value>();
+        match (part.name, part.rule) {
+            ("kern.seen", _) => (json!(format!("FOne\n{}", lines(2))), json!(format!("FOne\n{}", lines(part.limit / 8)))),
+            (_, Rule::Marks(_)) => (looks(2), looks(part.limit / 16)),
+            (_, Rule::Own) => (json!(["noh"]), json!(["noh", long])),
+            (_, Rule::Texts) => (json!({ "texts": [{ "text": "noh" }] }), json!({ "texts": [{ "text": "noh" }, { "text": long }] })),
+            (_, Rule::Last) => (json!("noh"), json!(long)),
+        }
+    }
+
+    /// What a window writes, with a small value in every part.
+    fn stored() -> Value {
+        let window = json!({ "first": { "place": "kern", "states": { "kern": { "mode": "own" } } }, "share": 0.3 });
+        let work: Map<String, Value> = PARTS.iter().map(|part| (part.name.to_string(), values(part).0)).collect();
+        Setups::read(&json!({
+            "last": window,
+            "named": [{ "name": "One", "window": window }, { "name": "Two", "window": window }],
+            "work": work,
+            "languages": { "fonts": [{ "font": "/a", "languages": ["thai/th"] }], "used": [] },
+            "places": [{ "file": "/a", "place": "kern" }],
+        }))
+        .write()
+    }
+
+    #[test]
+    fn a_part_over_its_limit_costs_only_itself_and_is_told_once() {
+        let whole = stored();
+        for part in PARTS {
+            let (small, large) = values(part);
+            assert!(size(&large) > part.limit, "{}", part.name);
+            assert_eq!(whole["work"][part.name], small, "{}", part.name);
+            let mut now = whole.clone();
+            now["work"][part.name] = large.clone();
+            let mut setups = Setups::read(&now);
+            let mut read = setups.write();
+            let kept = read["work"].as_object_mut().unwrap().remove(part.name).unwrap_or_default();
+            assert!(size(&kept) <= part.limit, "{}", part.name);
+            match part.rule {
+                Rule::Last => assert_eq!(kept, Value::Null, "{}", part.name),
+                Rule::Own | Rule::Texts => assert_eq!(kept, small, "{}: what fits stays", part.name),
+                Rule::Marks(_) => assert!(size(&kept) > part.limit / 2, "{}: only the oldest go", part.name),
+            }
+            let mut others = whole.clone();
+            others["work"].as_object_mut().unwrap().remove(part.name);
+            assert_eq!(read, others, "{}", part.name);
+
+            // Marks go by themselves; of anything else the person is told, once until all of it fits.
+            let told = usize::from(!matches!(part.rule, Rule::Marks(_)));
+            assert_eq!(setups.work.untold().len(), told, "{}", part.name);
+            if told == 1 {
+                setups.work.put(part, large.clone());
+                assert!(!setups.work.tells(), "{}", part.name);
+                setups.work.put(part, small.clone());
+                // What fitted last stays.
+                setups.work.put(part, large);
+                assert_eq!(setups.work.get(part.name), Some(&small), "{}", part.name);
+                assert_eq!(setups.work.untold().len(), 1, "{}", part.name);
+            }
+        }
+    }
+
+    #[test]
+    fn an_entry_that_cannot_be_read_costs_only_itself() {
+        let whole = stored();
+        let cases = [
+            "/last",
+            "/last/first",
+            "/last/first/states",
+            "/last/first/left",
+            "/last/second",
+            "/last/share",
+            "/last/folded",
+            "/named/0",
+            "/named/0/name",
+            "/named/0/window",
+            "/languages",
+            "/places",
+            "/places/0",
+            "/work",
+        ];
+        for case in cases {
+            let mut now = whole.clone();
+            *now.pointer_mut(case).unwrap() = json!([7]);
+            let read = Setups::read(&now).write();
+            for (key, value) in whole.as_object().unwrap() {
+                if !case.trim_start_matches('/').starts_with(key.as_str()) {
+                    assert_eq!(read[key], *value, "{key} without {case}");
+                }
+            }
+            if case.starts_with("/named") {
+                assert_eq!(read["named"], json!([whole["named"][1]]), "{case}");
+            }
+            if case == "/last/share" || case == "/last/folded" {
+                assert_eq!(read["last"]["first"], whole["last"]["first"], "{case}");
+            }
+            if case == "/last/first/left" {
+                assert_eq!(read["last"]["first"]["states"], whole["last"]["first"]["states"]);
+            }
+            // The window opens all the same.
+            let setups = Setups::read(&now);
+            let window = setups.last.as_ref().map(Arrangement::read).unwrap_or_default();
+            assert!(Places::of(window, setups).stored_value().is_object(), "{case}");
+        }
+        for part in PARTS {
+            let mut now = whole.clone();
+            now["work"][part.name] = json!(7);
+            let setups = Setups::read(&now);
+            for other in PARTS.iter().filter(|other| other.name != part.name) {
+                assert_eq!(setups.work.get(other.name), whole["work"].get(other.name), "{} without {}", other.name, part.name);
+            }
+            let _ = Places::of(Arrangement::default(), setups);
+        }
+    }
+
+    /// A window that kept the work inside its arrangements, in the form it wrote then.
+    #[test]
+    fn a_file_with_the_work_inside_the_arrangements_opens_with_everything() {
+        let edit = |texts: Value, own: Value, seen: &str| {
+            json!({
+                "faces": ["select", "text"], "tool": "text", "texts": texts, "styles": { "page": "axes" },
+                "layers": { "behind": [{ "from": "weights", "letter": null, "on": true, "tint": 0, "edge": "left" }] },
+                "preview": { "own": true, "words": "nono", "weight": null, "size": 32.0, "turned": false, "inverted": false, "blurred": false, "pixels": false, "zoom": 2 },
+                "textPanel": { "own": own, "inFont": true, "words": "auto", "more": false },
+                "tools": {
+                    "hand": null, "typing": null,
+                    "kern": { "seen": seen, "list": { "byValue": true }, "behind": false },
+                    "outline": { "alone": true, "word": null, "words": "auto", "stems": true, "hints": "postscript", "note": "annotationText" },
+                    "space": { "compare": { "Latin.lower": ["n", "o"] }, "words": "auto", "numbers": true, "between": "none", "level": { "on": false, "at": null } },
+                },
+            })
+        };
+        let zebra = json!({ "texts": [{ "text": "zebra", "size": 156.0, "features": [] }] });
+        let both = json!({ "texts": [{ "text": "zebra", "size": 90.0, "features": [] }, { "text": "quagga", "size": 90.0, "features": [] }] });
+        let pane = json!({ "open": true, "width": 300.0 });
+        let kern = json!({ "mode": "own", "own": "Tomato", "seen": "FOne\n1\ta\ty\n", "share": true, "size": 200.0, "words": "auto" });
+        let old = json!({
+            "last": {
+                "bare": false, "beside": "below", "folded": ["kern/left"], "share": 0.4, "shown": { "draw": true },
+                "first": { "place": "space", "linked": true, "left": pane, "right": pane, "states": {
+                    "edit": edit(zebra, json!(["hoho"]), "FOne\n2\ta\tw\n"), "kern": kern,
+                    "space": { "text": "own", "own": "noh", "size": 150.0, "words": "auto" },
+                }},
+                "second": { "place": "edit", "linked": false, "left": pane, "right": pane, "states": { "edit": edit(both, json!(["nono"]), "") } },
+            },
+            "named": [{ "name": "Kerning", "window": { "share": 0.3, "first": { "place": "kern", "left": pane, "states": {
+                "kern": { "mode": "groups", "own": "Old", "seen": "FTwo\n3\to\to\n" }, "edit": edit(json!({ "texts": [{ "text": "old" }] }), json!(["old"]), "FOne\n9\ta\tw\n"),
+            }}}}],
+            "languages": { "fonts": [], "used": ["latin/de"] },
+            "places": [{ "file": "/a", "place": "kern" }],
+        });
+        let read = Setups::read(&old);
+        let written = read.write();
+        let work = &written["work"];
+        let words: Vec<&str> = work["edit.texts"]["texts"].as_array().unwrap().iter().map(|text| text["text"].as_str().unwrap()).collect();
+        assert_eq!(words, ["zebra", "quagga"]);
+        assert_eq!(work["edit.own"], json!(["hoho", "nono"]));
+        assert_eq!(work["edit.beside"], json!({ "Latin.lower": ["n", "o"] }));
+        assert_eq!(work["kern.seen"], json!("FOne\n2\ta\tw\n1\ta\ty\nFTwo\n3\to\to\n"), "those of the workspace are joined, and older");
+        assert_eq!((&work["kern.own"], &work["space.own"], &work["edit.preview"]), (&json!("Tomato"), &json!("noh"), &json!("nono")));
+        let arranged = format!("{}{}", written["last"], written["named"]);
+        for gone in ["zebra", "hoho", "noh", "nono", "Tomato", "Old", "old"] {
+            assert!(!arranged.contains(&format!("\"{gone}")), "{gone} in {arranged}");
+        }
+        assert_eq!(Setups::read(&written).write(), written, "it moves once");
+
+        let window = read.last.as_ref().map(Arrangement::read).unwrap();
+        let mut places = Places::of(window, read);
+        assert_eq!((places.first.place, places.second.as_ref().unwrap().place, places.window.first.left.width), ("space", "edit", 300.0));
+        let state = whole("edit", places.first.made["edit"].as_ref());
+        assert_eq!(
+            (&state["tool"], &state["styles"]["page"], &state["textPanel"]["own"]),
+            (&json!("text"), &json!("axes"), &json!(["hoho", "nono"]))
+        );
+        assert_eq!((&state["textPanel"]["inFont"], &state["tools"]["space"]["numbers"]), (&json!(true), &json!(true)));
+        assert_eq!((&places.stored_value()["work"], &places.stored_value()["places"]), (work, &old["places"]));
+
+        // The workspace opens with its place and what it shows, and leaves the work.
+        let kerning = places.setups.find("Kerning").unwrap();
+        places.arrange(kerning);
+        assert_eq!((places.first.place, places.window.share, places.second.is_none()), ("kern", 0.3, true));
+        let state = whole("kern", places.first.made["kern"].as_ref());
+        assert_eq!((&state["mode"], &state["own"]), (&json!("groups"), &json!("Tomato")));
+        assert_eq!(places.stored_value()["work"], *work);
+    }
+
+    #[test]
+    fn everything_at_its_limit_fits_into_the_file() {
+        let mut setups = Setups::default();
+        for part in PARTS {
+            let fill = |around: usize| "x".repeat(part.limit - around);
+            let value = match part.rule {
+                Rule::Last => json!(fill(2)),
+                Rule::Marks(_) => values(part).1,
+                Rule::Own => json!([fill(5)]),
+                Rule::Texts => json!({ "texts": [{ "text": fill(12 + 2 + 11 + 1) }] }),
+            };
+            setups.work.add(part, &value);
+            let takes = size(setups.work.get(part.name).unwrap());
+            assert!(takes <= part.limit, "{}: {takes}", part.name);
+            assert!(takes + 64 > part.limit || matches!(part.rule, Rule::Marks(_)), "{}: {takes}", part.name);
+        }
+        let many = |n: usize| (0..n).map(|i| json!({ "file": format!("/{i}/{}", "x".repeat(900)), "place": "kern" })).collect::<Value>();
+        setups.places = many(1000);
+        let fonts: Value = (0..1000).map(|i| json!({ "font": format!("/{i}/{}", "x".repeat(900)), "languages": ["thai/th"] })).collect();
+        setups.languages = json!({ "fonts": fonts, "used": [] });
+        let mut window = Arrangement::default();
+        for d in crate::places::PLACES {
+            window.first.states.insert(d.id.into(), json!("x".repeat(850)));
+        }
+        setups.last = Some(window.clone().kept(MAX_LAST));
+        let saved = (0..100).filter(|i| setups.save(&format!("{i}"), &window)).count();
+        assert!((20..64).contains(&saved), "{saved}");
+        assert!(size(&setups.write()) + MAX_PANELS + 64 <= MAX_LAYOUT);
+        let read = Setups::read(&setups.write());
+        assert_eq!((read.named.len(), read.write()), (saved, setups.write()));
+
+        // One that is far too large is kept with its places alone.
+        window.folded = (0..1000).map(|i| format!("kern/{i}{}", "x".repeat(50))).collect();
+        assert!(size(&window.clone().kept(MAX_LAST)) <= MAX_LAST);
+        assert_eq!(Arrangement::read(&window.kept(MAX_LAST)).first.place, "edit");
+    }
+
+    #[test]
+    fn taking_and_saving_a_workspace_leaves_the_work() {
+        let texts = json!({ "texts": [{ "text": "zebra", "features": [] }] });
+        let work = json!({ "edit.texts": texts, "edit.own": ["hoho"], "kern.seen": "FOne\n1\ta\tb\n", "proof.texts": { "own": "noh" } });
+        for second in [Value::Null, json!({ "place": "edit" }), json!({ "place": "kern" })] {
+            let window = Arrangement::read(&json!({ "first": { "place": "edit" }, "second": second }));
+            let mut places = Places::of(window, Setups::read(&json!({ "work": work })));
+            assert_eq!(places.stored_value()["work"], work, "{second}");
+            let arrangement = places.arrangement();
+            assert!(places.setups.save("Mine", &arrangement));
+            assert_eq!(places.stored_value()["work"], work, "saved with {second}");
+            assert!(!places.setups.named[0].window.to_string().contains("hoho"));
+
+            // Each side adds something, and one takes a text out.
+            places.first.made.get_mut("edit").unwrap().take_work("edit.own", &json!(["nono"]));
+            let side = places.second.as_mut().unwrap_or(&mut places.first);
+            side.made.get_mut("kern").unwrap().take_work("kern.seen", &json!("FOne\n2\ta\tc\n"));
+            let now = places.stored_value()["work"].clone();
+            assert_eq!(now["edit.own"], json!(["nono"]), "{second}");
+            assert!(["a\tb", "a\tc"].iter().all(|pair| now["kern.seen"].as_str().unwrap().contains(pair)), "{now}");
+            for window in [places.setups.find("Mine").unwrap(), Arrangement::default(), places.setups.find("Mine").unwrap()] {
+                places.arrange(window);
+                assert_eq!(places.stored_value()["work"], now, "taken with {second}");
+            }
+        }
+    }
+
+    /// What two sides have of one place, and what is kept of it.
+    #[test]
+    fn two_sides_are_joined_or_the_last_change_counts() {
+        let slots = [Id::new("first"), Id::new("second")];
+        let given = |name: &str, sides: [Value; 2]| -> Vec<Given> {
+            let part = PARTS.iter().find(|part| part.name == name).unwrap();
+            let one = |(slot, value): (Id, Value)| Given { slot, place: "edit", part, value: Some(value).filter(|v| !empty(v)) };
+            slots.into_iter().zip(sides).map(one).collect()
+        };
+        let text = |words: &str, size: f32| json!({ "text": words, "size": size, "features": [] });
+        let texts = |all: &[Value]| json!({ "texts": all });
+        // The part, what both sides have to begin with, what they have next, and what is kept then.
+        let cases = [
+            ("edit.own", [json!(["a", "b"]), json!(["a", "b"])], [json!(["b"]), json!(["a", "b", "c"])], json!(["b", "a", "c"])),
+            ("edit.own", [json!(["a", "b"]), json!(["a", "b"])], [json!(["a", "b"]), json!(["a"])], json!(["a"])),
+            (
+                "edit.texts",
+                [texts(&[text("a", 1.0)]), json!(null)],
+                [texts(&[text("a", 2.0)]), texts(&[text("a", 1.0), text("b", 1.0)])],
+                texts(&[text("a", 2.0), text("b", 1.0)]),
+            ),
+            ("edit.preview", [json!("a"), json!("a")], [json!("a"), json!("b")], json!("b")),
+            ("edit.preview", [json!("a"), json!("b")], [json!("c"), json!("b")], json!("c")),
+            ("kern.seen", [json!(""), json!("")], [json!("FOne\n1\ta\tb\n"), json!("FOne\n2\ta\tc\n")], json!("FOne\n2\ta\tc\n1\ta\tb\n")),
+        ];
+        for (name, begin, next, expected) in cases {
+            let mut kept = Kept::default();
+            kept.follow(given(name, begin));
+            kept.follow(given(name, next.clone()));
+            assert_eq!(kept.work.get(name), Some(&expected), "{name}: {next:?}");
+            // A side that goes away takes nothing with it.
+            kept.follow(given(name, next).into_iter().take(1).collect());
+            assert_eq!(kept.work.get(name), Some(&expected), "{name}");
+        }
+    }
+}

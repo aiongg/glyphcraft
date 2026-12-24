@@ -122,7 +122,7 @@ pub fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
 impl Preview {
     pub fn save(&self) -> Value {
         json!({
-            "own": self.own, "words": self.words, "weight": self.at.as_ref().map(At::write), "size": self.size,
+            "own": self.own, "size": self.size,
             "turned": self.turned, "inverted": self.inverted, "blurred": self.blurred, "pixels": self.pixels, "zoom": self.zoom,
         })
     }
@@ -132,14 +132,27 @@ impl Preview {
         let on = |key: &str| state.get(key).and_then(Value::as_bool).unwrap_or(false);
         (self.own, self.turned, self.inverted) = (on("own"), on("turned"), on("inverted"));
         (self.blurred, self.pixels) = (on("blurred"), on("pixels"));
-        self.words = state.get("words").and_then(Value::as_str).unwrap_or_default().chars().take(MAX_TEXT).collect();
-        self.wrote += 1;
-        self.at = state.get("weight").and_then(At::read);
         if let Some(size) = state.get("size").and_then(Value::as_f64) {
             self.resize(size as f32);
         }
         let zoom = state.get("zoom").and_then(Value::as_u64);
         self.zoom = ZOOMS.into_iter().find(|z| Some(u64::from(*z)) == zoom).unwrap_or(2);
+    }
+
+    /// The words of its own, and the weight, which is one of a font.
+    pub fn work(&self) -> [(&'static str, Value); 2] {
+        [("edit.preview", json!(self.words)), ("edit.previewWeight", json!(self.at.as_ref().map(At::write)))]
+    }
+
+    pub fn take_words(&mut self, words: &Value) {
+        if let Some(words) = words.as_str() {
+            self.words = words.chars().take(MAX_TEXT).collect();
+            self.wrote += 1;
+        }
+    }
+
+    pub fn take_weight(&mut self, weight: &Value) {
+        self.at = At::read(weight);
     }
 
     /// Sizes are whole, as pixels are.

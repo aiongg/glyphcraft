@@ -1060,8 +1060,7 @@ impl Place for Compare {
     }
 
     fn save(&self) -> Value {
-        let files: Vec<&str> = self.files.iter().filter_map(|p| p.to_str()).filter(|p| p.len() <= PATH).collect();
-        json!({ "page": self.page.id(), "way": self.way.id(), "size": self.size, "files": files, "words": self.text.choice() })
+        json!({ "page": self.page.id(), "way": self.way.id(), "size": self.size, "words": self.text.choice() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -1075,17 +1074,21 @@ impl Place for Compare {
         if let Some(size) = state.get("size").and_then(Value::as_f64).filter(|s| s.is_finite()) {
             self.size = (size as f32).clamp(*SIZES.start(), *SIZES.end());
         }
-        if let Some(files) = state.get("files").and_then(Value::as_array) {
-            let paths = files.iter().filter_map(Value::as_str).filter(|p| p.len() <= PATH).map(PathBuf::from);
-            self.files = paths.filter(|p| p.is_absolute()).take(FILES).collect();
-        }
         if let Some(id) = text("words") {
             self.text.choose(id);
         }
     }
 
-    fn inherit(&mut self, state: &Value) {
-        self.restore(state);
+    fn work(&self) -> Vec<(&'static str, Value)> {
+        let files: Vec<&str> = self.files.iter().filter_map(|p| p.to_str()).filter(|p| p.len() <= PATH).collect();
+        vec![("compare.files", json!(files))]
+    }
+
+    fn take_work(&mut self, part: &str, value: &Value) {
+        if let Some(files) = value.as_array().filter(|_| part == "compare.files") {
+            let paths = files.iter().filter_map(Value::as_str).filter(|p| p.len() <= PATH).map(PathBuf::from);
+            self.files = paths.filter(|p| p.is_absolute()).take(FILES).collect();
+        }
     }
 }
 

@@ -52,14 +52,19 @@ impl glyphcraft_ui::app::user_store::UserStore for UserFiles {
     fn tick(&mut self) -> (Option<String>, Option<Duration>) {
         let (settings, settings_due) = self.folder.tick();
         let (layout, layout_due) = self.layout.tick();
-        (settings.or(layout), [settings_due, layout_due].into_iter().flatten().min())
+        (both(settings, layout), [settings_due, layout_due].into_iter().flatten().min())
     }
 
     fn flush(&mut self) -> Option<String> {
         let settings = self.folder.flush();
         let layout = self.layout.flush();
-        settings.or(layout)
+        both(settings, layout)
     }
+}
+
+/// Both messages in one: each is given only once.
+fn both(one: Option<String>, other: Option<String>) -> Option<String> {
+    one.into_iter().chain(other).reduce(|one, other| format!("{one}; {other}"))
 }
 
 impl Drop for UserFiles {

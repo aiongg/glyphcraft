@@ -663,21 +663,28 @@ impl Place for Draw {
     }
 
     fn save(&self) -> Value {
-        json!({ "alone": self.word.around == Around::Nothing, "word": self.word.typed, "words": self.word.lists.choice(), "stems": self.stems })
+        json!({ "alone": self.word.around == Around::Nothing, "words": self.word.lists.choice(), "stems": self.stems })
     }
 
     fn restore(&mut self, state: &Value) {
         if state.get("alone").and_then(Value::as_bool) == Some(true) {
             self.word.around = Around::Nothing;
         }
-        if let Some(word) = state.get("word").and_then(Value::as_str) {
-            self.word.typed = Some(word.chars().take(super::shared::doc::MAX_TEXT).collect());
-        }
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.word.lists.choose(list);
         }
         if let Some(on) = state.get("stems").and_then(Value::as_bool) {
             self.stems = on;
+        }
+    }
+
+    fn work(&self) -> Vec<(&'static str, Value)> {
+        vec![("draw.word", json!(self.word.typed))]
+    }
+
+    fn take_work(&mut self, part: &str, value: &Value) {
+        if let Some(word) = value.as_str().filter(|_| part == "draw.word") {
+            self.word.typed = Some(word.chars().take(super::shared::doc::MAX_TEXT).collect());
         }
     }
 

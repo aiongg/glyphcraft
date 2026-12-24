@@ -427,10 +427,8 @@ impl Place for Proof {
     }
 
     fn save(&self) -> Value {
-        let own: serde_json::Map<String, Value> = self.own.iter().map(|(p, t)| (p.id().to_string(), json!(t))).collect();
         json!({
             "page": self.page.id(),
-            "texts": own,
             "size": self.zoom,
             "turned": self.turned,
             "every": self.every,
@@ -446,7 +444,6 @@ impl Place for Proof {
         if let Some(page) = state.get("page").and_then(Value::as_str).and_then(Page::of) {
             self.page = page;
         }
-        self.inherit(state);
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.choose(list);
         }
@@ -465,8 +462,13 @@ impl Place for Proof {
         }
     }
 
-    fn inherit(&mut self, state: &Value) {
-        if let Some(own) = state.get("texts").and_then(Value::as_object) {
+    fn work(&self) -> Vec<(&'static str, Value)> {
+        let own: serde_json::Map<String, Value> = self.own.iter().map(|(p, t)| (p.id().to_string(), json!(t))).collect();
+        vec![("proof.texts", Value::Object(own))]
+    }
+
+    fn take_work(&mut self, part: &str, value: &Value) {
+        if let Some(own) = value.as_object().filter(|_| part == "proof.texts") {
             let read = own.iter().filter_map(|(id, text)| Some((Page::of(id)?, text.as_str()?.chars().take(texts::MAX_TEXT).collect::<String>())));
             self.own = read.collect();
         }

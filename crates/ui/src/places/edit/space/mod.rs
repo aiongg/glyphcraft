@@ -1172,17 +1172,26 @@ impl Tool for Space {
     }
 
     fn save(&self) -> Value {
-        json!({ "compare": self.compare.save(), "words": self.words.choice(), "numbers": self.numbers, "between": self.between.save(), "level": self.level.save() })
+        json!({ "words": self.words.choice(), "numbers": self.numbers, "between": self.between.save(), "level": self.level.save() })
     }
 
     fn restore(&mut self, state: &Value) {
-        self.compare.restore(state.get("compare"));
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.choose(list);
         }
         self.numbers = state.get("numbers").and_then(Value::as_bool).unwrap_or(false);
         self.between.restore(state.get("between"));
         self.level.restore(state.get("level"));
+    }
+
+    fn work(&self) -> Vec<(&'static str, Value)> {
+        vec![("edit.beside", self.compare.save())]
+    }
+
+    fn take_work(&mut self, part: &str, value: &Value) {
+        if part == "edit.beside" {
+            self.compare.restore(Some(value));
+        }
     }
 }
 

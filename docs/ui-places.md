@@ -62,7 +62,8 @@ the pages; a mark stands at a page with something open.
 | `settle` | forgetting your drag: the window made the change you had open an undo step |
 | `hidden` | stopping what works for you on other threads: the slot shows another place now |
 | `answer` | the reply to a command you gave to `cx.ask` |
-| `save`, `restore` | what is kept of this place between runs, on this computer |
+| `save`, `restore` | how this place looks: the page, the tool, sizes, folds. The arrangement of the window and every named workspace keep it |
+| `work`, `take_work` | the work this computer keeps, in named parts: typed texts, marks, recipes, paths. The window keeps it once |
 | `notes` | what the place noted about the font by itself, such as the pairs looked at; a save writes it into the font |
 
 `space/` is the worked example of a new place, `draw/` and `glyphs/` of today's canvas and panels in the frame.
@@ -118,7 +119,18 @@ the pages; a mark stands at a page with something open.
   for anything else. Offer the choice "Kept in this font / Kept on this computer" where it is made.
 - **Noted by a place** (looked at): `notes`. No undo step, and it does not mark the font as changed. Give nothing when
   the person did nothing: opening and saving a font must leave no trace of the window in it.
-- **On this computer** (the arrangement, sizes, lists for all fonts): `save` and `restore`.
+- **How the place looks** (page, tool, sizes, folds, switches): `save` and `restore`, on this computer. It is part of the
+  arrangement, so a named workspace has it too: nothing in it may be of a font or typed by the person. The state of one
+  place has at most 8 KB.
+- **Work kept on this computer** (own texts, what was looked at, recipes, files compared, folders): `work` and
+  `take_work`, outside every arrangement. Taking, saving or deleting a workspace leaves it alone.
+  - A new part needs a row in `PARTS` (`frame/work.rs`): its name `<place>.<thing>`, where `ui.inspect` shows it in the
+    state of the place, its limit in bytes and its rule. The limits of all parts are added up when the app is compiled:
+    with the arrangements they must fit into the 1 MB of the settings file.
+  - A part that is too large costs only itself. Marks drop the oldest, lists of texts leave out what does not fit, and
+    of anything else the last value that fitted stays. The window says so once, except for marks.
+  - When both sides of the window have the part, the rule says what is kept: marks and texts are joined, of anything else
+    the side that changed last counts.
 - A name in the record is `<place>.<thing>`. What a font holds there is untrusted: read it with `font_record::get`, which
   checks sizes and depth, and check the rest yourself.
 
@@ -284,3 +296,9 @@ the ranking by speakers are the owner's decision; keep them.
 - **Draw edits drawings.** At a weight between two it goes to the drawing that weight takes most from, and says so.
 - **A second place beside the first** and arrangements kept under a name exist as data (`frame/arrange.rs`,
   `places.go {second}`, `places.arrange`). Window › Workspace saves, takes and deletes the kept ones, and Search finds them.
+  There is room for 64, with 304 KB together.
+- **What the settings file has of the window** (`ui.json`, under `places`): `last`, the arrangement as it was left;
+  `named`, the workspaces; `work`; `languages`; `places`, where each font was last. An entry that cannot be read costs
+  only itself. Files with the work inside the arrangements open too: that of `last` goes over into `work`, and of a named
+  workspace only the marks. A build that knows no `work` opens the file without texts and marks, and its next write
+  leaves them out.
