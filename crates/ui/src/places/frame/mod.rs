@@ -66,6 +66,8 @@ craft::ui::words! {
         paper: "glyphcraftFrame.paper" = "Paper";
         key_panes: "glyphcraftFrame.keyPanes" = "hide the panes";
         key_all: "glyphcraftFrame.keyAll" = "all letters";
+        /// `{place}` is the place one came from.
+        key_back: "glyphcraftFrame.keyBack" = "back to {place}";
     }
 }
 
@@ -150,6 +152,9 @@ pub struct Places {
     nothing: Rc<Doc>,
     /// The place Start stands in for while no font is open.
     before: Option<&'static str>,
+    /// Where Escape leads from the places of the letters: the place one came from ([`Place::returns`]), and whether that
+    /// was in the second slot.
+    back: Option<(bool, &'static str)>,
     pub store: Rc<Store>,
     pub ink: Ink,
     pub search: search::Search,
@@ -194,6 +199,7 @@ impl Places {
             doc: None,
             nothing: Rc::new(Doc::none()),
             before: None,
+            back: None,
             store: Rc::default(),
             ink: Ink::default(),
             search: Default::default(),
@@ -288,7 +294,10 @@ impl Places {
         let facts = self.doc.as_ref().map(|d| d.facts.clone()).unwrap_or_default();
         let start = super::start::DEF.id;
         let some = self.doc.is_some();
-        super::PLACES.iter().filter(move |d| some || d.id == start).filter(move |d| self.window.shown.get(d.id).copied().unwrap_or_else(|| (d.shows)(&facts)))
+        super::PLACES
+            .iter()
+            .filter(move |d| some || d.id == start)
+            .filter(move |d| self.window.shown.get(d.id).copied().unwrap_or_else(|| (d.shows)(&facts)))
     }
 
     /// Whether the app's old view models must follow the font now.
@@ -319,6 +328,12 @@ impl Places {
         self.settle(app);
         let slot = if second { self.second.as_mut() } else { Some(&mut self.first) };
         let Some(slot) = slot else { return };
+        let from = slot.place;
+        if def(place).is_none_or(|d| d.group != super::space::DEF.group) {
+            self.back = None;
+        } else if slot.made.get(from).is_some_and(|p| p.returns()) {
+            self.back = Some((second, from));
+        }
         slot.show(place);
         self.old_models_due |= slot.uses_old_models();
         self.with(app, second, |made, cx| {
@@ -327,6 +342,12 @@ impl Places {
             }
             made.open(at, cx);
         });
+    }
+
+    /// The place Escape leads to from the one that has the keys, when it is not the letters.
+    fn back(&self) -> Option<&'static PlaceDef> {
+        let second = self.on_second && self.second.is_some();
+        self.back.filter(|(slot, place)| *slot == second && self.active().place != *place).and_then(|(_, place)| def(place))
     }
 
     /// Says something for a moment.
@@ -664,7 +685,10 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         if panels::key(places, app, press) {
             continue;
         }
-        let taken = places.with(app, second, |made, cx| made.key(ui, press, cx)).unwrap_or(false);
+        // Draw keeps every plain key for its tools; with nothing selected or under way Escape has none of their work left.
+        let idle = app.session.interaction().is_none() && app.tools.selection.is_empty() && !crate::canvas::text::text_mode(&app.view);
+        let leaves = press.key == Key::Escape && press.mods == Modifiers::NONE && idle && places.active().place == super::draw::DEF.id;
+        let taken = !(leaves && places.back().is_some()) && places.with(app, second, |made, cx| made.key(ui, press, cx)).unwrap_or(false);
         if !taken {
             window_key(places, app, second, press);
         }
@@ -687,7 +711,10 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
     }
     match press.key {
         Key::Backslash => places.window.bare = !places.window.bare,
-        Key::Escape => places.go(app, second, super::glyphs::DEF.id, &Value::Null),
+        Key::Escape => {
+            let to = places.back().unwrap_or(&super::glyphs::DEF);
+            places.go(app, second, to.id, &Value::Null);
+        }
         key if number_key(key).is_some() => {
             // A number past the last weight does nothing.
             let _ = places.weight(app, second, number_key(key).unwrap_or_default());
@@ -727,7 +754,8 @@ fn key_line(ui: &mut Ui, line: Rect, places: &mut Places, app: &mut GlyphCraftAp
         hints.push(Hint::new("\\", words.key_panes.as_str()));
     }
     if places.active().place != super::glyphs::DEF.id && places.doc.is_some() {
-        hints.push(Hint::new("Esc", words.key_all.as_str()));
+        let back = places.back().map(|d| words.key_back.as_str().replace("{place}", &(d.title)(ui)));
+        hints.push(Hint::new("Esc", back.unwrap_or_else(|| words.key_all.as_str().to_string())));
     }
     let inside = Rect::from_min_max(line.min + vec2(gap::L, 1.0), line.max - vec2(gap::L, 0.0));
     kit::part(ui, inside, "keys", egui::Layout::left_to_right(egui::Align::Center), |ui| {

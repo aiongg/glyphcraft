@@ -162,6 +162,11 @@ pub trait Place {
         let _ = state;
     }
 
+    /// Escape in Draw, Space and Kern comes back here when one went there from here.
+    fn returns(&self) -> bool {
+        false
+    }
+
     /// The place shows parts of the old window, which read the app's view models.
     fn uses_old_models(&self) -> bool {
         false
