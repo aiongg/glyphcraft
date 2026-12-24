@@ -4,6 +4,9 @@ A *place* is one kind of work on the font (Draw, Space, Kern …). It fills the 
 same everywhere. The code is in `crates/ui/src/places/`. Start it with `glyphcraft --new-window`, the setting
 `appearance.newWindow`, or the shell command `window.newWindow {on}`; the window with panels is the default.
 
+A font opens in the place its file showed last (`arrange::Visits`), the first time in Edit, and in Glyphs while none of its
+letters is drawn. Going from one open font to another leaves the place.
+
 The first cut has Start, Glyphs, Draw, Space, Kern, Weights, Features, Proof and Release. Change is reached from Search and
 Glyphs, and stands in the bar when one adds it there. Compare is reached from Search, Release and the menu row Compare
 and Merge Version…. The commands of the menus stay

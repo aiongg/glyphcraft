@@ -52,7 +52,7 @@ pub struct SlotSetup {
 impl Default for SlotSetup {
     fn default() -> Self {
         SlotSetup {
-            place: "space".into(),
+            place: crate::places::edit::DEF.id.into(),
             left: Pane::default(),
             right: Pane { open: true, width: size::RIGHT },
             linked: true,
@@ -155,6 +155,44 @@ pub struct Setups {
     pub named: Vec<Setup>,
     /// The languages chosen for each font (`Chosen::save`): they belong to the font, so a setup does not change them.
     pub languages: Value,
+    /// The place each font file showed last ([`Visits::save`]).
+    pub places: Value,
+}
+
+/// Most font files whose last place is kept.
+const MAX_VISITS: usize = 100;
+
+/// Which place each font file showed last, the one noted last at the end.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Visits(Vec<(String, &'static str)>);
+
+impl Visits {
+    /// Reads what [`Visits::save`] gave; a place that is gone is left out.
+    pub fn read(value: &Value) -> Visits {
+        let one = |v: &Value| {
+            let id = v.get("place")?.as_str()?;
+            Some((v.get("file")?.as_str()?.to_string(), crate::places::def(id)?.id))
+        };
+        Visits(value.as_array().into_iter().flatten().take(MAX_VISITS).filter_map(one).collect())
+    }
+
+    pub fn save(&self) -> Value {
+        self.0.iter().map(|(file, place)| serde_json::json!({ "file": file, "place": place })).collect()
+    }
+
+    pub fn of(&self, file: &str) -> Option<&'static str> {
+        self.0.iter().find(|(f, _)| f == file).map(|(_, place)| *place)
+    }
+
+    pub fn note(&mut self, file: &str, place: &'static str) {
+        if self.0.last().is_some_and(|(f, p)| f == file && *p == place) {
+            return;
+        }
+        self.0.retain(|(f, _)| f != file);
+        self.0.push((file.to_string(), place));
+        let over = self.0.len().saturating_sub(MAX_VISITS);
+        self.0.drain(..over);
+    }
 }
 
 impl Setups {
@@ -222,6 +260,20 @@ mod tests {
         let odd = Arrangement::read(&json!({"share": 99.0, "first": {"place": "kern", "left": {"open": true, "width": -5.0}}}));
         assert_eq!((odd.share, odd.first.left.width, odd.first.place.as_str()), (0.8, *size::PANE.start(), "kern"));
         assert!(Setups::read(&json!([1])).named.is_empty());
+    }
+
+    #[test]
+    fn the_last_place_of_a_file_is_kept_and_the_oldest_files_go() {
+        let mut visits = Visits::default();
+        for n in 0..MAX_VISITS + 1 {
+            visits.note(&format!("/{n}"), "kern");
+        }
+        visits.note("/1", "space");
+        assert_eq!((visits.of("/0"), visits.of("/1"), visits.of("/2")), (None, Some("space"), Some("kern")));
+        assert_eq!(Visits::read(&visits.save()), visits);
+        let odd = json!([{"file": "/a", "place": "gone"}, 7, {"file": "/b", "place": "kern"}]);
+        assert_eq!(Visits::read(&odd).of("/a"), None);
+        assert_eq!(Visits::read(&odd).of("/b"), Some("kern"));
     }
 
     #[test]

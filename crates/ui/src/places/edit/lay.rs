@@ -25,7 +25,7 @@ use crate::places::shared::store::{Drawn, View};
 use crate::shell::line_work::LinesNow;
 
 /// The room over the lines of a text for its name, and under them, on the canvas.
-const HEAD: f64 = 34.0;
+pub const HEAD: f64 = 34.0;
 const FOOT: f64 = 14.0;
 /// Where lines read from right to left end: those read from left to right begin at 0. A fixed place, so that no text
 /// moves while one types in another.
@@ -262,6 +262,13 @@ pub fn lay(stack: &Stack, cx: &mut PlaceCx<'_>) -> (Laid, bool) {
         let base = y + (room - em) / 2.0 + high * scale;
         let mut line = stand(row, view, shaped);
         (line.scale, line.base, line.top, line.bottom, line.heights) = (scale, base, y, y + room, lines);
+        // An empty line goes the way of the one it was made under.
+        if line.letters.is_empty()
+            && row.text.rtl.is_none()
+            && let Some(before) = out.lines.last().filter(|before| before.text == row.text.id)
+        {
+            line.to_left = before.to_left;
+        }
         line.left = if line.to_left { COLUMN - line.width * scale } else { 0.0 };
         y += room;
         out.lines.push(line);
