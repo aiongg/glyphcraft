@@ -157,6 +157,18 @@ pub fn stat_input(font: &Font, designspace: &Designspace) -> Result<Option<StatI
     Ok(Some(input))
 }
 
+/// Whether `font` is a designspace without a label, neither of an axis nor of a location: `STAT` then lists the axes
+/// alone, as the designspace states it, and names none of the instances. `false` as well when a parameter leaves some
+/// file without a `STAT` table.
+pub fn states_no_labels(font: &Font) -> bool {
+    let off = |params: &Params| params.get(EXPORT_STAT_TABLE).and_then(param_flag) == Some(false);
+    font.source.format == SourceFormat::Designspace
+        && font.info.location_labels.is_empty()
+        && font.axes.iter().all(|a| a.labels.is_empty())
+        && !off(&font.info.params)
+        && !font.instances.iter().any(|i| off(&i.params))
+}
+
 /// The design axes and their own values.
 fn axis_values(font: &Font, designspace: &Designspace, setting: Option<&Instance>, axes: &[SourceAxis]) -> Result<StatInput, CompileError> {
     if font.axes.iter().any(|a| !a.labels.is_empty()) {

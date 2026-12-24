@@ -17,7 +17,7 @@ use super::WeightsWords;
 use super::axis::Axis;
 use crate::places::PlaceCx;
 use crate::places::edit::checks::blending;
-use crate::places::edit::checks::found::Grade;
+use crate::places::edit::checks::found::{Grade, Writing};
 use crate::places::shared::doc::Doc;
 use crate::shell::font_audit::run::{MAX_CHECKS, Severity};
 
@@ -84,8 +84,8 @@ impl Rule {
     pub fn blends(&self, what: &What) -> bool {
         let Some(check) = what.check() else { return false };
         let severity = self.0.get(check).copied().unwrap_or(Severity::Fail);
-        // Overlaps are no matter of these checks.
-        Grade::of(check, severity == Severity::Fail, false) == Grade::Detail
+        // How the files are written is no matter of these checks.
+        Grade::of(check, severity == Severity::Fail, Writing::default()) == Grade::Detail
     }
 }
 
