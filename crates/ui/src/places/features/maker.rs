@@ -76,7 +76,7 @@ fn formed(doc: &Doc, setting: &Setting, tag: &str, text: &str) -> Option<Vec<Arc
     let items: Vec<Reach> = text.chars().map(Reach::Glyph).collect();
     let late: Vec<FeatureSetting> =
         shaper.features().iter().filter(|t| !early(&t.to_be_bytes())).map(|t| FeatureSetting::global(*t, false)).collect();
-    let as_drawn = |_: u16| None;
+    let as_drawn = |_: u16| -> Option<i32> { None };
     let em = f64::from(doc.font.units_per_em.max(1));
     let look = strings::Look { shaper: shaper.as_ref(), language: None, features: &late, advance: &as_drawn, units_per_em: em };
     let mut glyphs = strings::shape_string(&items, None, &look).glyphs;

@@ -86,13 +86,14 @@ fn in_language(view: &View, setting: &Setting, (script, language): &Language, te
 
 impl FeaturesPlace {
     /// The features of the font that examples are looked for.
-    pub(super) fn tags(model: &FeaturesModel) -> Vec<String> {
+    pub(super) fn tags(&self, model: &FeaturesModel) -> Vec<String> {
         let mut tags: Vec<String> = Vec::new();
         for row in features(model) {
             if !row.disabled && !tags.contains(&row.name) {
                 tags.push(row.name.clone());
             }
         }
+        tags.extend(self.files.list.iter().map(|f| f.tag.clone()));
         tags
     }
 
@@ -139,8 +140,8 @@ impl FeaturesPlace {
         if let Some(wake) = setting.wake {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wake.clamp(0.01, 5.0)));
         }
-        let entry = model.entry.as_ref().filter(|e| e.key.kind == EntryKind::Feature);
-        let tag = entry.map(|e| e.key.name.clone());
+        let entry = model.entry.as_ref().filter(|e| e.key.kind == EntryKind::Feature && self.files.chosen.is_none());
+        let tag = self.files.chosen.clone().or_else(|| entry.map(|e| e.key.name.clone()));
         let disabled = entry.is_some_and(|e| features(model).get(e.key.index).is_some_and(|row| row.disabled));
         let width = (paper.width() - 2.0 * SIDE).max(40.0);
         let text = self.line_text(cx, tag.as_deref());
@@ -305,7 +306,7 @@ pub(super) fn try_features(place: &mut FeaturesPlace, model: &FeaturesModel, cx:
     let weight = cx.focus.weight;
     let setting = place.shapers.of(cx, weight);
     let text = place.usual(cx);
-    let tags = FeaturesPlace::tags(model);
+    let tags = place.tags(model);
     let view = cx.view.clone();
     place.effects.step(&view, &setting, &text, &tags)
 }

@@ -368,6 +368,10 @@ impl Rules {
             }
         }
         if let Some(high) = measured.filter(|h| h.is_finite() && (h - self.under).abs() > 0.5) {
+            // What one can do with the rule comes into view with it.
+            if high > self.under {
+                self.reveal = held;
+            }
             self.under = high;
             ui.ctx().request_repaint();
         }

@@ -5,15 +5,18 @@ use craft::ui::runtime::env::Env;
 use egui::{Align2, Layout, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
+use super::files::{Filed, unnamed};
 use super::line::title_of;
+use super::rules::paragraph;
 use super::words::RuleWords;
 use super::{FeaturesPlace, FeaturesWords, SIDE, fill};
 use crate::app::models::font_features::{DiagnosticModel, EntryPane, FeaturesModel};
 use crate::panels::font_info::code_editor::{self, Room};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, lay_line, say};
+use crate::places::proof::effects;
 use crate::places::tokens::{Look, bold, font, gap, size};
-use crate::shell::font_info_tabs::EntryKind;
+use crate::shell::font_info_tabs::{EntryKind, select_entries};
 
 /// The width of the switch that shows the code.
 const CODE: f32 = 56.0;
@@ -44,6 +47,10 @@ impl FeaturesPlace {
         let words = Env::of(ui).words::<FeaturesWords>();
         let rule_words = Env::of(ui).words::<RuleWords>();
         let look = Look::of(ui);
+        if let Some(filed) = self.files.chosen.as_ref().and_then(|tag| self.files.of(tag)).cloned() {
+            self.filed(ui, &filed, room, cx, &words);
+            return;
+        }
         let Some(entry) = &model.entry else {
             say(ui, room.center(), Align2::CENTER_CENTER, words.choose.as_str(), font(size::TITLE), look.quiet);
             return;
@@ -96,6 +103,28 @@ impl FeaturesPlace {
         }
     }
 
+    /// A feature that is no entry of the font: where it is written, and the way there.
+    fn filed(&mut self, ui: &mut Ui, filed: &Filed, room: Rect, cx: &mut PlaceCx<'_>, words: &FeaturesWords) {
+        let look = Look::of(ui);
+        let y = room.top() + HEAD / 2.0;
+        let title = effects::name(&filed.tag);
+        let end = say(ui, pos2(room.left() + SIDE, y), Align2::LEFT_CENTER, title, bold(size::TITLE), look.text).right();
+        let mark = if filed.file { &words.in_file } else { &words.in_shared };
+        let says = if title == filed.tag { mark.as_str().to_string() } else { format!("{}   {}", filed.tag, mark.as_str()) };
+        lay_line(ui, pos2(end + gap::S, y), &says, font(size::SMALL), look.quiet, room.right() - SIDE - end - gap::S);
+        let below = Rect::from_min_max(pos2(room.left() + SIDE, room.top() + HEAD), pos2(room.right() - SIDE, room.bottom()));
+        let go = kit::part(ui, below, "feature of a file", Layout::top_down(egui::Align::Min), |ui| {
+            paragraph(ui, if filed.file { words.file_says.as_str() } else { words.shared_says.as_str() }, look.quiet);
+            ui.add_space(gap::M);
+            kit::button(ui, words.go_shared.as_str(), false, true).clicked()
+        });
+        if go {
+            self.files.chosen = None;
+            self.rules.code = true;
+            cx.edit(select_entries(std::slice::from_ref(&filed.entry)));
+        }
+    }
+
     /// Today's code editor. It marks the chosen rule; a caret that moves chooses the rule it comes to.
     fn code(&mut self, ui: &mut Ui, entry: &EntryPane, rect: Rect, cx: &mut PlaceCx<'_>) {
         let chosen = self.rules.chosen.as_ref().filter(|c| c.rule.entry == entry.key);
@@ -132,7 +161,11 @@ impl FeaturesPlace {
     ) {
         let look = Look::of(ui);
         let key = &entry.key;
-        let title = if key.kind == EntryKind::Feature { title_of(model, &key.name) } else { key.name.clone() };
+        let title = match key.kind {
+            EntryKind::Feature => title_of(model, &key.name),
+            EntryKind::Prefix if key.name.trim().is_empty() => unnamed(&entry.code, words),
+            _ => key.name.clone(),
+        };
         let (mut remove, mut by_hand, mut update, mut make) = (false, false, false, false);
         let mut end = rect.right();
         kit::part(ui, rect, "entry", Layout::right_to_left(egui::Align::Center), |ui| {
@@ -210,5 +243,5 @@ fn apps_name(ui: &mut Ui, entry: &EntryPane, row: Rect, cx: &mut PlaceCx<'_>, wo
 
 /// What apps show for a set without a name of its own.
 fn title_tag(tag: &str) -> String {
-    crate::places::proof::effects::name(tag).to_string()
+    effects::name(tag).to_string()
 }
