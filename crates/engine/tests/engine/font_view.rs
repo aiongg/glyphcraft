@@ -254,3 +254,41 @@ fn query_glyphs_rules_metrics_keys_invalid_and_has_background_image() {
     assert!(q(&mut s, "metricsKeysOutOfSync").is_empty(), "a key to a missing glyph is invalid, not out of sync");
     assert_eq!(q(&mut s, "hasBackgroundImage"), vec!["C"]);
 }
+
+#[test]
+fn filters_under_font_filters_are_kept_in_the_font_as_edits() {
+    use glyphcraft_engine::cmd::font_view::font_filters;
+    let mut s = Session::with_document();
+    let settings = s.settings().revision();
+    let steps = |s: &Session| s.active().unwrap().history.undo.len();
+    let sets = |s: &Session| serde_json::to_value(font_filters(s.font().unwrap())).unwrap();
+    let list = |name: &str, glyphs: Value| json!({"kind": "list", "name": name, "glyphs": glyphs});
+
+    let made = run(&mut s, "fontView.addListFilter", json!({"name": "Rounds", "glyphs": ["o O"], "folder": "fontFilters"}));
+    assert_eq!(made["filter"], json!(["fontFilters", "Rounds"]));
+    run(&mut s, "fontView.editFilter", json!({"filter": "fontFilters/Rounds", "glyphs": ["O"]}));
+    let renamed = run(&mut s, "fontView.renameFilter", json!({"filter": "fontFilters/Rounds", "name": "Bowls"}));
+    assert_eq!(renamed["filter"], json!(["fontFilters", "Bowls"]));
+    assert_eq!((sets(&s), steps(&s)), (json!([list("Bowls", json!(["O"]))]), 3));
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(sets(&s), json!([list("Rounds", json!(["o", "O"]))]));
+
+    run(&mut s, "fontView.addFilterFolder", json!({"name": "Work", "parent": "fontFilters"}));
+    let moved = run(&mut s, "fontView.moveFilter", json!({"filter": "fontFilters/Rounds", "parent": "fontFilters/Work", "index": 0}));
+    assert_eq!(moved["filter"], json!(["fontFilters", "Work", "Rounds"]));
+    let across = json!({"filter": "fontFilters/Work/Rounds", "parent": "filters/Work", "index": 0});
+    refused(&mut s, "fontView.moveFilter", across, "does not move between");
+    refused(&mut s, "fontView.removeFilter", json!({"filter": "fontFilters/Rounds"}), "no filter");
+    run(&mut s, "fontView.removeFilter", json!({"filter": "fontFilters/Work"}));
+    assert_eq!(run(&mut s, "font.record.list", json!({}))["values"], json!([]), "the last filter takes the record with it");
+    assert_eq!(s.settings().revision(), settings);
+
+    // What a file holds there is untrusted: it counts as none, and the next filter replaces it.
+    for hostile in [json!(7), json!({"kind": "list"}), json!([list(" padded ", json!([]))]), json!([list("A", json!([])), list("A", json!([]))])] {
+        run(&mut s, "font.record.set", json!({"name": "glyphs.sets", "value": hostile}));
+        assert_eq!(sets(&s), json!([]), "{hostile}");
+        run(&mut s, "fontView.addListFilter", json!({"name": "B", "folder": "fontFilters"}));
+        assert_eq!(sets(&s), json!([list("B", json!([]))]));
+    }
+}
