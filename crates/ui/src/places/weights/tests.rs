@@ -505,6 +505,21 @@ fn a_copy_of_a_master_has_a_place_of_its_own() {
 }
 
 #[test]
+fn a_master_gets_another_name_in_its_row() {
+    let mut t = list("masters", 2);
+    let before = steps(&t);
+    pick(&mut t, "Panel Menu", "Rename Master");
+    t.frames(4);
+    // The field has the keyboard.
+    chord(&mut t, "a");
+    t.ok("ui.text", json!({"text": "Heavy"}));
+    key(&mut t, "Return", json!({}));
+    t.frames(3);
+    assert_eq!((drawings(&t)[1].0.as_str(), steps(&t)), ("Heavy", before + 1));
+    assert!(!shows(&mut t, "Rename Master"), "the row is back");
+}
+
+#[test]
 fn a_style_gets_a_name_a_class_and_a_place() {
     let mut t = list("styles", 1);
     let before = steps(&t);

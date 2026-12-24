@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use egui::{Align2, Rect, Ui, pos2, vec2};
+use egui::Ui;
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
@@ -12,9 +12,9 @@ use super::edit::{batch, step};
 use super::family::{Family, Style};
 use super::{Weights, WeightsWords, fill};
 use crate::places::PlaceCx;
-use crate::places::kit::{self, number, say};
+use crate::places::kit::number;
+use crate::places::kit::panel::{Button, Section, Text, buttons, pair, row};
 use crate::places::shared::weights::Weight;
-use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// A place for the styles that lie at `from`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -101,9 +101,9 @@ impl Weights {
             Err(refusal) => return cx.say(refusal),
         };
         let place = out.pointer("/places/0");
-        let number = |key: &str| place.and_then(|p| p.get(key)).and_then(Value::as_f64);
-        let Some((to, stem)) = number("at").zip(number("reached")) else {
-            return cx.say(fill(words.stem_nowhere.as_str(), "stem", &kit::number(width)));
+        let value = |key: &str| place.and_then(|p| p.get(key)).and_then(Value::as_f64);
+        let Some((to, stem)) = value("at").zip(value("reached")) else {
+            return cx.say(fill(words.stem_nowhere.as_str(), "stem", &number(width)));
         };
         let from = family.value(style);
         if (to - from).abs() < APART {
@@ -133,70 +133,65 @@ impl Weights {
         }
     }
 
-    /// The part of the pane about the stem of the held letter: the style's own, and even steps for all.
+    /// The section of a style about the stem of the held letter: the style's own, and even steps for all.
     pub(super) fn stem_controls(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, family: &Family, style: &Style, words: &WeightsWords) {
         if family.along.is_none() {
             return;
         }
         self.check_proposal(cx);
-        let look = Look::of(ui);
-        let letter = cx.view.doc.show(&cx.focus.glyph);
-        let label = fill(words.stem_of.as_str(), "letter", &letter);
-        let proposed = self.proposed(family, style);
-        let stem = proposed.map(|m| m.stem).or_else(|| self.stem_at(cx, &style.weight));
-        let text = stem.map_or_else(|| "–".to_string(), |v| number(v.round()));
-        ui.add_space(gap::XS);
-        let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
-        let room = rect.width() - super::styles::FIELD - gap::S;
-        kit::text::lay_line(ui, rect.left_center(), &label, font(size::TEXT), look.text, room);
-        let at = Rect::from_min_max(pos2(rect.right() - super::styles::FIELD, rect.top()), rect.max);
-        if style.weight.drawn.is_none() && style.instance.is_some() && stem.is_some() {
-            let id = cx.slot.with(("stem of style", style.instance));
-            if let Some(entered) = kit::typed(ui, at, id, &label, &text, "", false).entered {
-                match super::styles::typed_number(&entered).filter(|v| *v > 0.0) {
-                    Some(width) => self.seek(cx, family, style, width, words),
-                    None => cx.say(words.no_number.as_str()),
-                }
-                // The list beside the pane shows the place in the next pass.
-                ui.ctx().request_repaint();
-            }
-        } else {
-            say(ui, at.left_center() + vec2(gap::S, 0.0), Align2::LEFT_CENTER, &text, font(size::TEXT), look.quiet);
-        }
         let between = |s: &Style| s.weight.drawn.is_none() && s.instance.is_some() && family.in_line(s, style);
-        if !family.styles.iter().any(between) {
-            return;
+        if family.styles.iter().any(between) {
+            let title = fill(words.even_steps.as_str(), "letter", &cx.view.doc.show(&cx.focus.glyph));
+            Section::new("masters.steps", &title).show(ui, cx, |ui, cx| {
+                self.stem_row(ui, cx, family, style, words);
+                self.even_steps(ui, cx, family, style, words);
+            });
+        } else {
+            Section::bare(ui, "masters.stem", |ui| self.stem_row(ui, cx, family, style, words));
         }
-        ui.add_space(gap::M);
-        let rect = ui.allocate_space(vec2(ui.available_width(), 22.0)).1;
-        let title = fill(words.even_steps.as_str(), "letter", &letter);
-        kit::text::lay_line(ui, rect.left_center(), &title, bold(size::TEXT), look.text, rect.width());
+    }
+
+    /// The stem of the style. Typing another one proposes the place that has it.
+    fn stem_row(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, family: &Family, style: &Style, words: &WeightsWords) {
+        let label = fill(words.stem_of.as_str(), "letter", &cx.view.doc.show(&cx.focus.glyph));
+        let stem = self.proposed(family, style).map(|m| m.stem).or_else(|| self.stem_at(cx, &style.weight));
+        let text = stem.map_or_else(|| "–".to_string(), |v| number(v.round()));
+        let moves = style.weight.drawn.is_none() && style.instance.is_some() && stem.is_some();
+        let rect = row(ui, &label);
+        let Some(entered) = Text::new(&label, Some(&text)).off(!moves).show(ui, rect) else { return };
+        match super::styles::typed_number(&entered).filter(|v| *v > 0.0) {
+            Some(width) => self.seek(cx, family, style, width, words),
+            None => cx.say(words.no_number.as_str()),
+        }
+        // The list beside the pane shows the place in the next pass.
+        ui.ctx().request_repaint();
+    }
+
+    /// The buttons that propose even steps, and those that take the proposed places or leave them.
+    fn even_steps(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, family: &Family, style: &Style, words: &WeightsWords) {
+        let ([units, ratio], _) = pair(ui);
         let mut by = None;
-        ui.horizontal(|ui| {
-            for (kind, text, tip) in [("units", &words.by_units, &words.by_units_tip), ("ratio", &words.by_ratio, &words.by_ratio_tip)] {
-                if kit::button(ui, text.as_str(), false, true).on_hover_text(tip.as_str()).clicked() {
-                    by = Some(kind);
-                }
-                ui.add_space(gap::S);
+        for (kind, rect, text, tip) in
+            [("units", units, &words.by_units, &words.by_units_tip), ("ratio", ratio, &words.by_ratio, &words.by_ratio_tip)]
+        {
+            if Button::new(text.as_str()).show(ui, rect).on_hover_text(tip.as_str()).clicked() {
+                by = Some(kind);
             }
-        });
+        }
         if let Some(by) = by {
             self.even(cx, style, by, words);
             ui.ctx().request_repaint();
         }
         let Some(proposal) = &self.proposal else { return };
         let moves: Vec<Value> = proposal.moves.iter().map(|m| json!({ "from": m.from, "to": m.to })).collect();
-        ui.add_space(gap::S);
-        let take = kit::button(ui, words.take_places.as_str(), true, true).clicked();
-        ui.add_space(gap::XS);
-        let leave = kit::button(ui, words.leave_places.as_str(), true, true).clicked();
-        if let Some(tag) = family.along.and_then(|i| cx.view.doc.font.axes.get(i)).map(|a| a.tag.clone()).filter(|_| take) {
+        let pressed = buttons(ui, &[Button::new(words.take_places.as_str()).main(), Button::new(words.leave_places.as_str())]);
+        let Some(pressed) = pressed else { return };
+        let tag = family.along.and_then(|i| cx.view.doc.font.axes.get(i)).map(|a| a.tag.clone());
+        if let Some(tag) = tag.filter(|_| pressed == 0) {
             self.finish(cx);
             cx.edit(batch(words.take_places.as_str(), vec![step("font.instance.setPlaces", json!({ "axis": tag, "moves": moves }))]));
         }
-        if take || leave {
-            self.proposal = None;
-            ui.ctx().request_repaint();
-        }
+        self.proposal = None;
+        ui.ctx().request_repaint();
     }
 }

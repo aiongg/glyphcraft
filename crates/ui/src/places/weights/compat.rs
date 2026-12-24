@@ -234,7 +234,13 @@ impl Weights {
     /// The right pane: `above`, which scrolls, and under it the compatibility of the masters where the font has several.
     pub(super) fn right_pane(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, above: impl FnOnce(&mut Weights, &mut Ui, &mut PlaceCx<'_>)) {
         let font = &cx.view.doc.font;
+        // Properties is a panel here; the other views have no head over what they show.
+        let headed = self.mode == Mode::Masters;
         if font.masters.len() < 2 || font.axes.is_empty() {
+            if headed {
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                self.properties_head(ui, cx);
+            }
             above(self, ui, cx);
             return;
         }
@@ -249,6 +255,9 @@ impl Weights {
         let line = pane.bottom() - (all + around).min(most).min(pane.height());
         let (top, under) = (Rect::from_min_max(pane.min, pos2(pane.right(), line)), Rect::from_min_max(pos2(pane.left(), line), pane.max));
         kit::part(ui, top, "masters.above", Layout::top_down(Align::Min), |ui| {
+            if headed {
+                self.properties_head(ui, cx);
+            }
             ScrollArea::vertical().id_salt("masters.above").auto_shrink([false, false]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
                 above(self, ui, cx);

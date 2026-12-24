@@ -25,7 +25,7 @@ use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 
 /// The room of the picture of a feature, the size of its glyphs, and the room its grip has in the row, which other
 /// pictures keep free.
-const PICTURE: f32 = 34.0;
+const PICTURE: f32 = 28.0;
 const GLYPHS: f32 = 18.0;
 const GRIP: f32 = 16.0;
 /// How near the edge of the list dragged rows move it, and by how much in a pass.
@@ -158,7 +158,7 @@ impl FeaturesPlace {
         Section::bare(ui, "features.rows", |ui| {
             panel::list(ui, |ui| {
                 self.group(ui, &features, model, cx, (words, pane_words), acts);
-                found |= self.filed_rows(ui, cx, words, acts);
+                found |= self.filed_rows(ui, cx, acts);
             });
             match self.files.known {
                 Known::Waits => panel::empty(ui, pane_words.reading.as_str()),
@@ -357,17 +357,18 @@ impl FeaturesPlace {
         }
     }
 
-    /// The features that are no entries, each marked with where it stands; whether there are any.
-    fn filed_rows(&self, ui: &mut Ui, cx: &PlaceCx<'_>, words: &FeaturesWords, acts: &mut Vec<Act>) -> bool {
+    /// The features that are no entries; whether there are any. The head over the paper says where one stands.
+    fn filed_rows(&self, ui: &mut Ui, cx: &PlaceCx<'_>, acts: &mut Vec<Act>) -> bool {
         let look = Look::of(ui);
         let mut some = false;
         for filed in self.files.list.iter().filter(|f| self.pane.finds(&[f.tag.as_str(), effects::name(&f.tag)])) {
             some = true;
-            let mark = if filed.file { words.in_file.as_str() } else { words.in_shared.as_str() };
+            let name = effects::name(&filed.tag);
+            let tag = if name == filed.tag { "" } else { filed.tag.as_str() };
             let sample = self.effects.of(&filed.tag);
             let paint = |ui: &Ui, rect: Rect| example(ui, right_of(rect), sample, cx, look.ink);
             let on = self.files.chosen.as_ref() == Some(&filed.tag);
-            let row = Row::new(("filed", &filed.tag), effects::name(&filed.tag)).quiet(mark).paint(GRIP + PICTURE, &paint).on(on);
+            let row = Row::new(("filed", &filed.tag), name).quiet(tag).paint(GRIP + PICTURE, &paint).on(on);
             if row.show(ui).1.is_some() {
                 acts.push(Act::Filed(filed.tag.clone()));
             }

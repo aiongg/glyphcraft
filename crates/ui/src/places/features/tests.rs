@@ -362,8 +362,10 @@ fn features_of_included_files_are_listed_as_such_and_not_offered_again() {
     let named = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Small Capitals").count();
     assert_eq!(named, 1, "it is not offered as well");
     assert_eq!(count(&mut t, "Included files"), 1, "the shared code without a name has one to read");
+    // The first feature is chosen when the screen opens, and Properties has the glyphs it makes.
+    assert!(comes(&mut t, "Show Shared Code"));
+    assert!(comes(&mut t, "n.sc"));
     set(&mut t, TEXT, "noh");
-    click(&mut t, "Small Capitals");
     assert!(comes(&mut t, "On: n.sc o h"));
     press(&mut t, "Show Shared Code");
     element(&mut t, "Feature Code");

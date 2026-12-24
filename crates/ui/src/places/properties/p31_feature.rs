@@ -77,13 +77,6 @@ pub struct Form {
     named: Languages,
 }
 
-/// What a press in the form does, after it is drawn.
-enum Act {
-    Tag(Tag),
-    Open(Arc<str>),
-    Grid,
-}
-
 impl Form {
     pub fn show(&mut self, ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
         let Thing::Feature(index) = of.thing else { return };
@@ -160,20 +153,12 @@ impl Form {
             let rule_words = Env::of(ui).words::<RuleWords>();
             let names: Vec<String> = read.languages.iter().map(|(l, _)| language::name(&rule_words, l, &self.named.list)).collect();
             Section::new("feature.languages", words.languages.as_str()).show(ui, cx, |ui, _| {
-                act = tags(ui, &names, words.language.as_str(), words.remove_language.as_str()).map(Act::Tag);
+                act = tags(ui, &names, words.language.as_str(), words.remove_language.as_str());
             });
         }
-        let bare = read.glyphs.is_empty();
-        let grid = HeadIcon::new("grid", Icon::Grid, words.grid.as_str()).off(bare);
-        let pressed = Section::new("feature.glyphs", words.glyphs.as_str()).icon(grid).empty(bare).show(ui, cx, |ui, cx| {
-            match Strip::new("feature.glyphs", &read.glyphs).show(ui, &cx.view, cx.ink) {
-                Some(StripPick::Glyph(name)) => act = Some(Act::Open(name)),
-                Some(StripPick::More) => act = Some(Act::Grid),
-                None => {}
-            }
-        });
-        match act.or(pressed.map(|_| Act::Grid)) {
-            Some(Act::Tag(Tag::Remove(nth))) => {
+        glyph_strip(ui, cx, &title, &read.glyphs, &words);
+        match act {
+            Some(Tag::Remove(nth)) => {
                 let rules = read.languages.get(nth).map(|(_, rules)| rules.as_slice()).unwrap_or_default();
                 if rules.is_empty() {
                     cx.say(words.shared.as_str());
@@ -183,20 +168,46 @@ impl Form {
                 }
             }
             // A feature is for a language once it has a rule for it, so the place Features begins one.
-            Some(Act::Tag(Tag::Add(text))) => {
+            Some(Tag::Add(text)) => {
                 let rule_words = Env::of(ui).words::<RuleWords>();
                 match language::find(&rule_words, &text, &self.named.list, &cx.view.doc.font) {
                     Some((script, language)) => cx.go(DEF.id, json!({ "script": script, "language": language })),
                     None => cx.say(words.no_language.as_str().replace("{name}", &text)),
                 }
             }
-            Some(Act::Open(name)) => cx.open_in_edit(Seen { letters: vec![name], ..Seen::default() }),
-            Some(Act::Grid) => {
-                let names: Vec<&str> = read.glyphs.iter().map(|name| &**name).collect();
-                cx.go(glyphs::DEF.id, json!({ "show": { "title": title, "names": names } }));
-            }
             None => {}
         }
+    }
+}
+
+/// The form of the feature `tag` that is no entry of the font, such as one of an included file. It is changed where it is
+/// written, so nothing here can be switched. `made` are the glyphs that come out of it.
+pub fn filed(ui: &mut Ui, tag: &str, made: &[Arc<str>], cx: &mut PlaceCx<'_>) {
+    let words = Env::of(ui).words::<FeatureFormWords>();
+    let title = effects::name(tag);
+    let (view, ink, look) = (cx.view.clone(), cx.ink, Look::of(ui));
+    let paint = |ui: &Ui, rect: Rect| picture::small(ui, rect, (&view, ink), made, part::STRIP_GLYPH, look.ink);
+    let sign = if made.is_empty() { Kind::Icon(Icon::Joined) } else { Kind::Paint(&paint) };
+    what(ui, sign, title, if title == tag { "" } else { tag }, Vec::new());
+    Section::bare(ui, "feature.state", |ui| switch(ui, words.export.as_str(), Some(true), true));
+    glyph_strip(ui, cx, title, made, &words);
+}
+
+/// The glyphs of a feature: a press opens one in Edit, the icon shows them all in the grid under `title`.
+fn glyph_strip(ui: &mut Ui, cx: &mut PlaceCx<'_>, title: &str, names: &[Arc<str>], words: &FeatureFormWords) {
+    let bare = names.is_empty();
+    let grid = HeadIcon::new("grid", Icon::Grid, words.grid.as_str()).off(bare);
+    let mut picked = None;
+    let pressed = Section::new("feature.glyphs", words.glyphs.as_str()).icon(grid).empty(bare).show(ui, cx, |ui, cx| {
+        picked = Strip::new("feature.glyphs", names).show(ui, &cx.view, cx.ink);
+    });
+    match (picked, pressed) {
+        (Some(StripPick::Glyph(name)), _) => cx.open_in_edit(Seen { letters: vec![name], ..Seen::default() }),
+        (Some(StripPick::More), _) | (None, Some(_)) => {
+            let names: Vec<&str> = names.iter().map(|name| &**name).collect();
+            cx.go(glyphs::DEF.id, json!({ "show": { "title": title, "names": names } }));
+        }
+        (None, None) => {}
     }
 }
 
