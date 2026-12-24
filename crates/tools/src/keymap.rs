@@ -194,10 +194,13 @@ pub fn edit_view_key(cx: &Context<'_>, ev: &KeyEvent, every: bool) -> Option<Act
                     _ => None,
                 };
             }
-            let mut params = crate::Selection::new().targets(scene);
+            let mut params = scene.target();
+            if !m.alt {
+                let (id, params) = crate::node_facts::change_type(scene, &points, params);
+                return Some(Action::Run { invocation: Invocation::new(id, params) });
+            }
             params.insert("points".into(), json!(points.iter().map(|&(s, n)| [s, n]).collect::<Vec<_>>()));
-            let id = if m.alt { "path.toggleNodeTypeKeepingOutline" } else { "path.toggleNodeType" };
-            Some(run(id, params))
+            Some(run("path.toggleNodeTypeKeepingOutline", params))
         }
         Key::Delete | Key::Backspace if !m.ctrl => {
             if sel.is_empty() {

@@ -100,10 +100,32 @@ pub enum OverlayKind {
     Ruler,
     /// The segment the next click of a drawing tool would add, or a freehand stroke.
     DrawPreview,
+    /// The way from the end of the path being drawn to the pointer.
+    DrawNext,
+    /// Where a click or a cut puts a node.
+    NewNode,
+    /// The Eraser with nothing under it.
+    Eraser,
+    /// The Eraser over something it takes out, and the nodes it has taken so far.
+    Erases,
     /// A handle a drawing tool is pulling out, with its line to the node.
     DrawHandle,
     /// A node of a component near a dragged point, shown as a snap target.
     ComponentNode,
+}
+
+/// What a click does, as a sign at the lower right of the pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Sign {
+    /// Adds a node.
+    Plus,
+    /// Deletes the node.
+    Minus,
+    /// Closes the path.
+    Circle,
+    /// Goes on from an open end, or joins it.
+    Slash,
 }
 
 /// Something a tool asks the canvas to draw, in font units.
@@ -122,6 +144,11 @@ pub enum Overlay {
     Marker {
         kind: OverlayKind,
         at: Point,
+    },
+    /// `at` is the pointer.
+    Sign {
+        at: Point,
+        sign: Sign,
     },
     /// A label beside the pointer during a drag: a size, a position, an angle or percentages.
     /// `at` is the pointer; the canvas places the label just off it.
