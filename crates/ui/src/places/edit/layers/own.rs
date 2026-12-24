@@ -12,9 +12,11 @@ use serde_json::{Value, json};
 
 use super::rows::{self, Act, Picture, Row};
 use super::{Layers, PaneWords, batch, note, step, wide};
+use crate::places::PlaceCx;
+use crate::places::kit::{self, Icon};
 use crate::places::shared::store::Drawn;
-use crate::places::tokens::gap;
-use crate::places::{PlaceCx, kit};
+use crate::places::shared::weights::Weight;
+use crate::places::tokens::{Look, gap};
 use crate::shell::masters;
 
 /// Most versions listed at first and when all are asked for, and most shapes listed of a drawing.
@@ -112,10 +114,12 @@ impl Layers {
         else {
             return;
         };
+        let names = |w: &Weight| -> Vec<String> { w.sources().filter_map(|id| font.master(id).ok().map(|m| m.name.clone())).collect() };
+        let between = cx.view.weight().map(names).unwrap_or_default().join(", ");
         cx.section(ui, "layers.letter", words.this_letter.as_str(), None, false, |ui, cx| {
             let Some(master) = drawn else {
-                note(ui, &words.calculated.as_str().replace("{weight}", &weight));
-                if !font.axes.is_empty() && !location.is_empty() && wide(ui, words.add_between.as_str()) {
+                kit::sign(ui, Icon::Bolder, &between, words.calculated.as_str(), Look::of(ui).quiet);
+                if !font.axes.is_empty() && !location.is_empty() && wide(ui, Icon::Plus, words.add_between.as_str()) {
                     let at: serde_json::Map<String, Value> = font.axes.iter().zip(&location).map(|(a, v)| (a.tag.clone(), json!(v))).collect();
                     let mut params = json!({ "glyph": &*held, "location": at });
                     if let (Some(master), Some(params)) = (&nearest, params.as_object_mut()) {
@@ -126,7 +130,8 @@ impl Layers {
                 return;
             };
             let Some(own) = glyph.layer(&master) else {
-                note(ui, &words.no_drawing.as_str().replace("{weight}", &weight));
+                let text = words.no_drawing.as_str().replace("{weight}", &weight);
+                kit::sign(ui, Icon::Warning, &text, &text, Look::of(ui).quiet);
                 return;
             };
             self.drawings(ui, cx, &font, &glyph, own, &weight, words);
@@ -194,12 +199,9 @@ impl Layers {
             }
         }
         let background = own.info.background.as_ref().is_some_and(|b| !b.shapes.is_empty() || !b.anchors.is_empty());
-        if background || own.shapes.len() > 1 || glyph.layers.len() > 1 {
-            ui.add_space(gap::XS);
-            note(ui, words.one_letter.as_str());
-        }
+        ui.add_space(gap::XS);
         if glyph.layers.iter().any(|l| l.id == shown && is_special(l)) && !sketching {
-            if wide(ui, words.remove_drawing.as_str()) {
+            if wide(ui, Icon::Close, words.remove_drawing.as_str()) {
                 cx.run("layers.delete", json!({ "glyphs": [&*held], "layers": [&shown] }));
             }
             return;
@@ -218,21 +220,21 @@ impl Layers {
             params
         };
         let move_words = if sketching { words.move_back.as_str() } else { words.move_to_sketch.as_str() };
-        if !shapes.is_empty() && wide(ui, move_words) {
+        if !shapes.is_empty() && wide(ui, Icon::Behind, move_words) {
             let steps = vec![step("path.addSelectionToBackground", selected(&on)), step("edit.delete", selected(&on))];
             select(cx, Selection::new());
             batch(cx, move_words, steps);
         }
         let has_this_side = if sketching { background } else { !own.shapes.is_empty() };
         let copy_words = if sketching { words.copy_back.as_str() } else { words.copy_to_sketch.as_str() };
-        if has_this_side && wide(ui, copy_words) {
+        if has_this_side && wide(ui, Icon::Copy, copy_words) {
             cx.run("path.selectionToBackground", on.clone());
         }
         if background {
-            if wide(ui, words.exchange.as_str()) {
+            if wide(ui, Icon::Swap, words.exchange.as_str()) {
                 cx.run("path.swapWithBackground", json!({ "glyph": &*held, "layer": master }));
             }
-            if wide(ui, words.empty_sketch.as_str()) {
+            if wide(ui, Icon::Close, words.empty_sketch.as_str()) {
                 cx.run("path.clearBackground", json!({ "glyph": &*held, "layer": master }));
             }
         }
@@ -292,7 +294,7 @@ impl Layers {
                     _ => {}
                 }
             }
-            if wide(ui, words.keep.as_str()) {
+            if wide(ui, Icon::Plus, words.keep.as_str()) {
                 let name = next();
                 let on = font.masters.iter().filter(|m| glyph.layer(&m.id).is_some());
                 let steps = on.map(|m| step("layers.addBackupLayer", json!({ "glyphs": [&*held], "master": m.id, "name": name }))).collect();
@@ -301,23 +303,23 @@ impl Layers {
             if kept.len() > FEW {
                 let toggle =
                     if self.own.all_versions { words.fewer.as_str().into() } else { words.all.as_str().replace("{count}", &kept.len().to_string()) };
-                if wide(ui, &toggle) {
+                if wide(ui, if self.own.all_versions { Icon::Down } else { Icon::Fold }, &toggle) {
                     self.own.all_versions = !self.own.all_versions;
                 }
                 if self.own.all_versions && kept.len() > MOST {
-                    note(ui, &words.more_left.as_str().replace("{count}", &(kept.len() - MOST).to_string()));
+                    note(ui, &format!("… {}", kept.len() - MOST));
                 }
             }
             if !kept.iter().any(|l| l.id == shown) {
                 return;
             }
-            if wide(ui, words.bring_back.as_str()) {
+            if wide(ui, Icon::Check, words.bring_back.as_str()) {
                 let was = next();
                 let steps =
                     same(&shown).iter().map(|id| step("layers.useAsMaster", json!({ "glyphs": [&*held], "layer": id, "name": was }))).collect();
                 batch(cx, words.bring_back.as_str(), steps);
             }
-            if wide(ui, words.remove_version.as_str()) {
+            if wide(ui, Icon::Close, words.remove_version.as_str()) {
                 cx.run("layers.delete", json!({ "glyphs": [&*held], "layers": same(&shown) }));
             }
         });
@@ -361,7 +363,6 @@ impl Layers {
             return;
         }
         cx.section(ui, "layers.shapes", words.shapes.as_str(), Some(layer.shapes.len()), false, |ui, cx| {
-            note(ui, words.order_note.as_str());
             self.shape_list(ui, cx, &font, &glyph, layer, &shown, words);
             if font.masters.len() < 2 {
                 return;
@@ -392,17 +393,21 @@ impl Layers {
             .take(SHAPES)
             .enumerate()
             .map(|(i, shape)| {
-                let name = match shape {
+                let (name, note) = match shape {
                     Shape::Path(path) => {
-                        words.path.as_str().replace("{number}", &(i + 1).to_string()).replace("{count}", &path.nodes.len().to_string())
+                        let name = words.path.as_str().replace("{number}", &(i + 1).to_string());
+                        (name, words.points.as_str().replace("{count}", &path.nodes.len().to_string()))
                     }
-                    Shape::Component(c) => words.part.as_str().replace("{name}", &cx.view.doc.show(&c.glyph)),
-                    Shape::Image(_) => words.image.as_str().to_string(),
-                    Shape::Raw(_) => words.foreign.as_str().replace("{number}", &(i + 1).to_string()),
+                    Shape::Component(c) => (words.part.as_str().replace("{name}", &cx.view.doc.show(&c.glyph)), String::new()),
+                    Shape::Image(_) => (words.image.as_str().to_string(), String::new()),
+                    Shape::Raw(_) => {
+                        (words.path.as_str().replace("{number}", &(i + 1).to_string()), words.foreign.as_str().to_string())
+                    }
                 };
                 Row {
                     key: i.to_string(),
                     name,
+                    note,
                     picture: pictures.drawn.get(i).map(|d| Picture { drawn: Rc::clone(d), em, color: None }),
                     ..Row::default()
                 }

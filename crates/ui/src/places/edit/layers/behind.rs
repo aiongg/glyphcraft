@@ -14,12 +14,13 @@ use serde_json::{Value, json};
 use super::rows::{self, Act, Picture, Row};
 use super::{Layers, PaneWords, note, wide};
 use crate::canvas::camera::Camera;
+use crate::places::PlaceCx;
 use crate::places::draw::stems;
+use crate::places::kit::{self, Icon};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::order::Flow;
 use crate::places::shared::store::Drawn;
 use crate::places::tokens::{Look, gap, size};
-use crate::places::{PlaceCx, kit};
 use crate::shell::reference_font::Reference;
 
 /// Most things listed behind, outlines kept, font files read, and other fonts and weights offered.
@@ -442,13 +443,12 @@ impl Layers {
                     Source::Open(id) => fonts.iter().find(|f| f.0 == *id).map_or_else(|| words.closed.as_str().to_string(), |f| f.1.clone()),
                     Source::File(path) => path.rsplit(['/', '\\']).next().unwrap_or_default().to_string(),
                 };
-                let mut name = match &entry.letter {
-                    Some(letter) => words.stays.as_str().replace("{letter}", &cx.view.doc.show(letter)),
-                    None => words.follows.as_str().replace("{what}", &what),
+                // A letter of its own stays when one goes to the next letter; without one it is that of the drawing.
+                let name = match &entry.letter {
+                    Some(letter) if entry.from == Source::Here => cx.view.doc.show(letter),
+                    Some(letter) => format!("{} · {what}", cx.view.doc.show(letter)),
+                    None => what,
                 };
-                if entry.letter.is_some() && entry.from != Source::Here {
-                    name = format!("{name} ({what})");
-                }
                 let mut row = Row { key: i.to_string(), name, eye: Some(entry.on), dot: Some(color(entry.tint, look)), ..Row::default() };
                 if entry.from != Source::Weights {
                     match self.behind.resolve(cx, entry) {
@@ -524,11 +524,11 @@ impl Layers {
         }
         if entry.from == Source::Here
             && let Some(letter) = entry.letter.as_ref().filter(|l| cx.view.doc.font.glyph(l).is_some())
-            && wide(ui, words.draw_it.as_str())
+            && wide(ui, Icon::Pen, words.draw_it.as_str())
         {
             cx.hold(letter);
         }
-        if wide(ui, words.take_out.as_str()) && at < self.behind.entries.len() {
+        if wide(ui, Icon::Close, words.take_out.as_str()) && at < self.behind.entries.len() {
             self.behind.entries.remove(at);
             self.behind.chosen = None;
         }
@@ -538,7 +538,6 @@ impl Layers {
     fn offers(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &PaneWords) {
         let held = Arc::clone(&cx.focus.glyph);
         ui.add_space(gap::S);
-        note(ui, words.letters.as_str());
         if let Some(text) = field(ui, cx, words.type_letters.as_str()) {
             for token in text.split_whitespace().take(ENTRIES) {
                 // A glyph's name, else each character of what was typed.
@@ -572,13 +571,13 @@ impl Layers {
                 }
             }
         }
-        if cx.view.doc.weights.len() > 1 && wide(ui, words.other_weights.as_str()) {
+        if cx.view.doc.weights.len() > 1 && wide(ui, Icon::Weights, words.other_weights.as_str()) {
             self.behind.add(Source::Weights, None, Edge::Left);
         }
         let changed = cx.old_window().session.active().is_some_and(|d| {
             !matches!((d.saved.glyph(&held), d.font.glyph(&held)), (Some(a), Some(b)) if Arc::ptr_eq(a, b)) && d.saved.glyph(&held).is_some()
         });
-        if changed && wide(ui, words.saved.as_str()) {
+        if changed && wide(ui, Icon::Opened, words.saved.as_str()) {
             self.behind.add(Source::Saved, None, Edge::Left);
         }
         let others: Vec<(u64, String)> = {
@@ -588,7 +587,7 @@ impl Layers {
         };
         let edge = first_edge(cx, &held);
         for (id, title) in others {
-            if wide(ui, &words.from_font.as_str().replace("{font}", &title)) {
+            if wide(ui, Icon::Type, &words.from_font.as_str().replace("{font}", &title)) {
                 self.behind.add(Source::Open(id), None, edge);
             }
         }
@@ -612,7 +611,7 @@ impl Layers {
         let Some(layer) = crate::shell::masters::shown_layer(&font, &cx.old_window().view.layers, glyph) else { return };
         ui.add_space(gap::S);
         let Some(image) = &layer.info.image else {
-            if wide(ui, words.choose_picture.as_str()) {
+            if wide(ui, Icon::Picture, words.choose_picture.as_str()) {
                 cx.fire(CommandRef::with_params("glyph.addImage", json!({ "glyphs": [&*held], "layer": layer.id })));
             }
             return;
@@ -641,16 +640,17 @@ impl Layers {
             }
         }
         if self.behind.picture.as_ref().is_some_and(|p| p.2) {
-            note(ui, words.picture_gone.as_str());
-        } else if wide(ui, words.trace.as_str()) {
+            let text = words.picture_gone.as_str();
+            kit::sign(ui, Icon::Warning, text, text, Look::of(ui).warn);
+        } else if wide(ui, Icon::Pen, words.trace.as_str()) {
             cx.run("glyph.autotraceImage", json!({ "glyphs": [&*held], "layer": layer.id }));
         }
-        if !image.locked && wide(ui, words.move_picture.as_str()) {
+        if !image.locked && wide(ui, Icon::Select, words.move_picture.as_str()) {
             let app = cx.old_window();
             app.tools.selection = glyphcraft_tools::Selection::new();
             app.tools.image = true;
         }
-        if !image.locked && wide(ui, words.remove_picture.as_str()) {
+        if !image.locked && wide(ui, Icon::Close, words.remove_picture.as_str()) {
             cx.run("edit.delete", json!({ "glyph": &*held, "layer": layer.id, "image": true }));
         }
     }
