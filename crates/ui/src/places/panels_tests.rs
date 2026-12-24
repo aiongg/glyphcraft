@@ -42,7 +42,7 @@ fn opens(panel: PanelId) -> Vec<(&'static str, Value)> {
     }
 }
 
-fn open(t: &mut TestApp, panel: PanelId) {
+pub(crate) fn open(t: &mut TestApp, panel: PanelId) {
     for (command, params) in opens(panel) {
         t.ok("engine.execute", json!({"command": command, "params": params}));
     }

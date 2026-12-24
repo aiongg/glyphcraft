@@ -14,13 +14,13 @@ use crate::places::testing::{font, go, steps, window};
 use crate::testing::TestApp;
 
 /// Frames in which an opened dialog shows.
-const SETTLE: usize = 4;
+pub(super) const SETTLE: usize = 4;
 /// Windows that work through the rows side by side, for each state.
-const WINDOWS: usize = 4;
+pub(super) const WINDOWS: usize = 4;
 
 /// What the person has open and holds.
 #[derive(Clone, Copy, Debug)]
-enum Held {
+pub(super) enum Held {
     /// The window with panels, at one letter.
     Panels,
     /// Edit, at one letter.
@@ -29,7 +29,7 @@ enum Held {
     Pair,
 }
 
-fn holding(held: Held) -> TestApp {
+pub(super) fn holding(held: Held) -> TestApp {
     let mut t = match held {
         Held::Panels => TestApp::with(font()),
         Held::Letter | Held::Pair => window(),
@@ -54,7 +54,7 @@ fn rows(t: &mut TestApp) -> Vec<Value> {
     items.filter(|item| item["enabled"] == true && item["command"] != "script.openScriptsFolder").collect()
 }
 
-fn lacks(error: &str) -> bool {
+pub(super) fn lacks(error: &str) -> bool {
     error.contains("` is required")
 }
 

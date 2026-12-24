@@ -589,6 +589,6 @@ pub fn inset<R>(ui: &mut Ui, side: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 #[cfg(test)]
-mod panels_tests;
+pub(crate) mod panels_tests;
 #[cfg(test)]
 pub mod testing;
