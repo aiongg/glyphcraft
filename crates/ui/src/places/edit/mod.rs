@@ -1967,6 +1967,10 @@ impl Place for Edit {
         self.show_panel_head(id, ui, cx);
     }
 
+    fn panel_tabs(&mut self, id: &'static str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        self.show_panel_tabs(id, ui, cx);
+    }
+
     fn held_tool(&self) -> &'static str {
         self.button
     }

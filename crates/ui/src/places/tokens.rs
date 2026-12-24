@@ -384,7 +384,7 @@ pub mod part {
     pub const ARROWS: f32 = 14.0;
     pub const SIGN: f32 = 14.0;
     /// The room of a letter that names a number in its field: X, W.
-    pub const LETTER: f32 = 11.0;
+    pub const LETTER: f32 = 12.0;
     pub const CHEVRON: f32 = 10.0;
     pub const ARROW: f32 = 8.0;
     /// The field beside a slider; the slider's track, thumb and the dots on it.

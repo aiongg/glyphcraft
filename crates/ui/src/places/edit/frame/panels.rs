@@ -42,6 +42,9 @@ pub struct PanelDef {
     /// The rows behind the three dots at its tab, over Close Panel, and what a press on one does.
     pub menu: fn(&Edit, &Ui) -> Vec<MenuRow>,
     pub picked: fn(&mut Edit, &'static str, &mut PlaceCx<'_>),
+    /// The tabs a panel has inside. They take the place of its own tab while no other panel shares its row
+    /// ([`own_tabs`](super::own_tabs)); beside others it shows them in its body.
+    pub tabs: Option<fn(&mut Edit, &mut Ui)>,
 }
 
 /// Where a panel stands at first.
@@ -159,7 +162,7 @@ impl PanelDef {
         stands: Stands,
         body: Body,
     ) -> PanelDef {
-        PanelDef { id, name, purpose, icon, stands, with: None, replaces: &[], reads: &[], body, menu: no_rows, picked: nothing }
+        PanelDef { id, name, purpose, icon, stands, with: None, replaces: &[], reads: &[], body, menu: no_rows, picked: nothing, tabs: None }
     }
 
     /// The button of the tool that brings it in front ([`PanelDef::with`]).
@@ -177,6 +180,10 @@ impl PanelDef {
 
     pub const fn menu(self, menu: fn(&Edit, &Ui) -> Vec<MenuRow>, picked: fn(&mut Edit, &'static str, &mut PlaceCx<'_>)) -> PanelDef {
         PanelDef { menu, picked, ..self }
+    }
+
+    pub const fn tabs(self, tabs: fn(&mut Edit, &mut Ui)) -> PanelDef {
+        PanelDef { tabs: Some(tabs), ..self }
     }
 
     pub const fn panel(&self) -> PanelId {

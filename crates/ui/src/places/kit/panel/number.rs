@@ -316,8 +316,12 @@ impl<'a> Number<'a> {
         let quiet = faded(self.quiet.unwrap_or(look.quiet), self.off);
         self.sign(ui, rect);
         let inner = self.inside(rect);
-        let signed = self.icon.is_some() || !self.letter.is_empty();
-        let left = inner.left() + if signed { part::S } else { part::INSET };
+        let left = inner.left()
+            + match (self.icon, self.letter) {
+                (Some(_), _) => part::S,
+                (None, "") => part::INSET,
+                (None, _) => part::XS,
+            };
         let mut right = inner.right() - if self.common.is_empty() { part::INSET } else { 0.0 };
         if !self.from.is_empty() {
             right = say(ui, pos2(right, rect.center().y), Align2::RIGHT_CENTER, self.from, font(part::TEXT), faded(look.hold, self.off)).left()
