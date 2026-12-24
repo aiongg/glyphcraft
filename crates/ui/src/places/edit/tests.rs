@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use craft::behavior::kurbo::Point;
-use egui::{Rect, pos2, vec2};
+use egui::{Event, Key, Modifiers, Rect, pos2, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_textlayout::Item;
 
@@ -156,6 +156,41 @@ fn typed_letters_stand_in_the_text_and_undo_takes_them_back() {
     assert!(saved(&mut t, "typed").contains("hoho"));
     chord(&mut t, "z");
     assert!(!saved(&mut t, "undone").contains("hoho"));
+}
+
+/// The keys `names` pressed and let go within one pass, as a slow computer hands them over, with what each writes.
+fn at_once(t: &mut TestApp, names: &str) {
+    let mut events = Vec::new();
+    for c in names.chars() {
+        let key = if c == '!' { Key::Escape } else { Key::from_name(&c.to_uppercase().to_string()).unwrap() };
+        let press = |pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+        events.push(press(true));
+        if c != '!' {
+            events.push(Event::Text(c.to_string()));
+        }
+        events.push(press(false));
+    }
+    t.frame_with(events);
+    t.frames(3);
+}
+
+/// Escape (`!`) ends the typing at the place where it was pressed, however fast the keys come one after the other.
+#[test]
+fn escape_ends_the_typing_for_every_key_after_it() {
+    for (keys, text, tool) in [
+        (&["t", "ho", "!", "s"][..], "ho", "space"),
+        (&["t", "ho", "!s"], "ho", "space"),
+        (&["t", "ho!s"], "ho", "space"),
+        (&["tho!s"], "ho", "space"),
+        (&["t", "ho!tn"], "hon", "text"),
+    ] {
+        let mut t = edit();
+        for pressed in keys {
+            at_once(&mut t, pressed);
+        }
+        let on = t.app.places.as_ref().unwrap().first.made["edit"].held_tool();
+        assert_eq!((written(&t), on), (vec![text.to_string()], tool), "{keys:?}");
+    }
 }
 
 #[test]

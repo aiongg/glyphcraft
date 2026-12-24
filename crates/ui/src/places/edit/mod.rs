@@ -870,8 +870,9 @@ pub struct Edit {
     left: Vec<Left>,
     /// Where the button went down and what was there, until it comes up or the change behind it is an undo step.
     pressed: Option<(Pos2, Option<Hit>)>,
-    /// The Text tool was chosen by its key, which may have written that letter too.
-    by_key: bool,
+    /// A key of this pass changed the tool. What the keys after it write comes with them ([`Press::text`]), as
+    /// [`Edit::write`] is over by then. On a slow computer several keys come in one pass.
+    late: bool,
     checks: checks::Checks,
     /// The letter another place sent, until the texts are shaped.
     lead: Option<Lead>,
@@ -897,7 +898,7 @@ impl Default for Edit {
             kept: Value::Null,
             left: Vec::new(),
             pressed: None,
-            by_key: false,
+            late: false,
             checks: checks::Checks::default(),
             lead: None,
         }
@@ -1089,13 +1090,12 @@ impl Edit {
         });
     }
 
-    /// Hands what was written and pasted to a tool that types.
+    /// Hands what was written and pasted to a tool that types, up to the Escape that leaves it.
     fn write(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
-        // The key that chose the Text tool writes nothing.
-        let chose = std::mem::take(&mut self.by_key) && ui.input(|i| i.events.iter().any(|e| matches!(e, Event::Key { key: Key::T, .. })));
         for event in ui.input(|i| i.events.clone()) {
             match event {
-                Event::Text(text) if !chose => {
+                Event::Key { key: Key::Escape, pressed: true, .. } => return,
+                Event::Text(text) => {
                     self.tool(|tool, canvas| tool.typed(&text, canvas, cx));
                 }
                 Event::Paste(text) => {
@@ -1235,6 +1235,7 @@ impl Place for Edit {
     }
 
     fn middle(&mut self, ui: &mut Ui, paper: &Response, cx: &mut PlaceCx<'_>) {
+        self.late = false;
         self.begin(cx);
         self.canvas.eye.paper = ui.max_rect();
         self.canvas.paper = Some(paper.id);
@@ -1351,6 +1352,13 @@ impl Place for Edit {
             return true;
         }
         let types = self.tool_on().is_some_and(|tool| tool.types());
+        if types
+            && self.late
+            && let Some(text) = press.text
+        {
+            self.tool(|tool, canvas| tool.typed(text.encode_utf8(&mut [0; 4]), canvas, cx));
+            return true;
+        }
         let button = tool::keyed(press).filter(|_| !types);
         let late = button.is_some_and(|b| b.late) && self.on != 0;
         if (button.is_none() || late) && self.tool(|tool, canvas| tool.key(ui, press, canvas, cx)) == Some(true) {
@@ -1358,7 +1366,7 @@ impl Place for Edit {
         }
         if let Some(button) = button {
             if !press.repeat {
-                self.by_key = button.id == "text";
+                self.late = true;
                 // Pressed again it takes the other one of two.
                 let other = rail::slot_of(button.id).filter(|_| self.button == button.id).and_then(|slot| slot.other(button.id));
                 self.choose(other.unwrap_or(button.id), cx);
@@ -1367,6 +1375,7 @@ impl Place for Edit {
         }
         match press.key {
             Key::Escape if self.on != 0 => {
+                self.late = true;
                 if let Some(button) = TOOLS.first().and_then(|tool| tool.buttons.first()) {
                     self.choose(button.id, cx);
                 }
