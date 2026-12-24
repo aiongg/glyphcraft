@@ -2,7 +2,7 @@
 //! tables written to bytes.
 
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -345,7 +345,10 @@ impl Job<'_> {
             Mode::Build => {}
         }
         let opts = Opts::new().compile_gpos(self.gpos).max_error_messages(max).compile_debg(self.debug_lookups || self.dialect.extends());
-        let provider = self.generated.map(|generated| Provider { generated, under: &self.dialect.generated });
+        let provider = self.generated.map(|generated| {
+            let claim_kerning = !self.unlisted(tree).is_empty();
+            Provider { generated, under: &self.dialect.generated, claim_kerning }
+        });
         // One variation store for the code's variable values and the generated deltas.
         match fea_rs::compile::compile::<Info, Provider>(tree, glyph_map, info, provider.as_ref(), opts) {
             Ok((compilation, warnings)) => {
@@ -359,6 +362,12 @@ impl Job<'_> {
                 Err(messages)
             }
         }
+    }
+
+    /// The kerned scripts that the code's language systems leave out.
+    fn unlisted(&self, tree: &ParseTree) -> BTreeSet<crate::Tag> {
+        let Some(generated) = self.generated else { return BTreeSet::new() };
+        crate::kerned_scripts::unlisted(generated, &language_systems(tree, &self.dialect))
     }
 
     fn output(
@@ -382,6 +391,7 @@ impl Job<'_> {
         if let (Some(gpos), true) = (c.gpos.as_mut(), self.generated.is_some_and(crate::provider::has_claim)) {
             crate::provider::drop_claim(gpos);
         }
+        let kerned = c.gpos.as_mut().map(crate::kerned_scripts::take_claim).unwrap_or_default();
         let varied = self.generated.filter(|g| !g.feature_variations.is_empty());
         let joined = !self.dialect.generated.is_empty();
         // While the features of the generated records can still be told from the code's.
@@ -405,6 +415,12 @@ impl Job<'_> {
         if let Some(at) = &self.fixed {
             settle_gsub(&mut c.gsub, at);
             settle_gpos(&mut c.gpos, at);
+        }
+        if let Some(gpos) = c.gpos.as_mut()
+            && let Err(why) = crate::kerned_scripts::complete(gpos, &kerned, &self.unlisted(tree))
+        {
+            let message = format!("text of the kerned scripts without a languagesystem statement may lose its marks: {why}");
+            warnings.push(Diagnostic::request(Severity::Warning, message));
         }
         let mut lookup_debug =
             if self.debug_lookups { Some(crate::debug::build(tree, &c, &self.files, &self.sources, positions).map_err(|d| vec![d])?) } else { None };
@@ -519,6 +535,19 @@ impl Job<'_> {
     }
 }
 
+/// The language systems the code lists, each once in code order.
+fn language_systems(tree: &ParseTree, dialect: &Dialect) -> Vec<(crate::Tag, crate::Tag)> {
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    for system in tree.typed_root().statements().filter_map(typed::LanguageSystem::cast) {
+        let system = (system.script().to_raw(), system.language().to_raw());
+        if !dialect.is_stand_in(system.1) && seen.insert(system) {
+            out.push(system);
+        }
+    }
+    out
+}
+
 /// The first pass fontc makes over the code before the feature writers run: `GSUB` alone, and
 /// what the writers read from the code (its language systems, its top-level features and their
 /// `# Automatic Code` markers, the classes of a `table GDEF` block). For a static font the code's
@@ -557,15 +586,9 @@ fn first_pass(
         .gdef_classes
         .as_ref()
         .map(|classes| classes.iter().filter_map(|(g, c)| Some((*g, glyph_class(*c)?))).collect::<std::collections::BTreeMap<_, _>>());
-    let mut language_systems = Vec::new();
     let mut features: Vec<(crate::Tag, bool)> = Vec::new();
     for statement in tree.typed_root().statements() {
-        if let Some(system) = typed::LanguageSystem::cast(statement) {
-            let system = (system.script().to_raw(), system.language().to_raw());
-            if !language_systems.contains(&system) && !job.dialect.is_stand_in(system.1) {
-                language_systems.push(system);
-            }
-        } else if let Some(feature) = typed::Feature::cast(statement) {
+        if let Some(feature) = typed::Feature::cast(statement) {
             let (tag, marker) = (feature.tag().to_raw(), feature.has_insert_marker());
             if job.dialect.own.contains_key(&tag) {
                 continue;
@@ -576,7 +599,7 @@ fn first_pass(
             }
         }
     }
-    Ok(FirstPass { language_systems, features, gsub, gdef_classes, warnings: messages })
+    Ok(FirstPass { language_systems: language_systems(tree, &job.dialect), features, gsub, gdef_classes, warnings: messages })
 }
 
 fn not_written(table: &str, why: String) -> Vec<Diagnostic> {

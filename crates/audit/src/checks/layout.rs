@@ -444,8 +444,8 @@ fn default_features(scripts: &ScriptList<'_>, tag: &[u8; 4]) -> Option<Vec<u16>>
 ///   else in the record attaches the same to those letters. Other features a record goes without
 ///   (kerning, `cpsp`) are taken as the designer's choice.
 ///
-/// The generated marks go to the language systems the feature code lists and the generated kerning to
-/// the scripts of its glyphs, so a kerned script the code does not list has a record without marks.
+/// A record that generated kerning alone brings has what the default script has, so the second case is
+/// that of code with `GPOS` rules for a script it does not list, and of fonts of other compilers.
 pub(crate) fn script_without_language_system(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let Ok(gpos) = ctx.font.gpos() else { return };
     let (Ok(scripts), Ok(features), Ok(lookups)) = (gpos.script_list(), gpos.feature_list(), gpos.lookup_list()) else { return };
