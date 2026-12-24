@@ -45,12 +45,12 @@ use self::data::{Known, Plan, Set, Showing, Sort, Wish};
 use self::grid::{Caption, Grid, Hit, How, SIZES, Style, USUAL, Way};
 use self::table::{Col, Extra, Table};
 use super::kit::panel::{self, Button, IconButton, List, Number, Segment, Slider, Turn};
-use super::kit::{self, Hint, Icon};
+use super::kit::{self, Icon};
 use super::properties::{Of, Properties, Thing};
 use super::shared::language_list::Finder;
 use super::shared::letters::LetterWords;
 use super::shared::mine::{self, Shelf};
-use super::tokens::{Look, bold, font, gap, part, size};
+use super::tokens::{Look, bold, font, gap, part};
 use super::{Place, PlaceCx, PlaceDef, Press, Seen, put};
 use crate::app::GlyphCraftApp;
 
@@ -224,15 +224,6 @@ craft::ui::words! {
         as_list: "glyphcraftGlyphs.asList" = "Python list";
         as_codes: "glyphcraftGlyphs.asCodes" = "Codes";
         // The keys.
-        key_jump: "glyphcraftGlyphs.keyJump" = "jump to a glyph";
-        key_find: "glyphcraftGlyphs.keyFind" = "find";
-        key_move: "glyphcraftGlyphs.keyMove" = "move";
-        key_open: "glyphcraftGlyphs.keyOpen" = "open";
-        key_make: "glyphcraftGlyphs.keyMake" = "add to the font";
-        key_write: "glyphcraftGlyphs.keyWrite" = "write in the cell";
-        key_several: "glyphcraftGlyphs.keySeveral" = "choose several";
-        key_add: "glyphcraftGlyphs.keyAdd" = "add glyphs";
-        key_rename: "glyphcraftGlyphs.keyRename" = "rename";
     }
 }
 
@@ -1168,26 +1159,6 @@ impl Place for Glyphs {
         if !self.properties.show_in_pane(ui, &mut Of::new(&thing), cx) {
             self.about(ui, cx);
         }
-    }
-
-    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<GlyphsWords>();
-        let enter = if self.enter_adds.is_some() {
-            &words.key_make
-        } else if self.way == Way::Table && self.table.at != Col::Letter && !self.in_find {
-            &words.key_write
-        } else {
-            &words.key_open
-        };
-        vec![
-            Hint::new("A–z", words.key_jump.as_str()),
-            Hint::new("/", words.key_find.as_str()),
-            Hint::new("← ↑ → ↓", words.key_move.as_str()),
-            Hint::new("Enter", enter.as_str()),
-            Hint::new("Shift", words.key_several.as_str()),
-            Hint::new("+", words.key_add.as_str()),
-            Hint::new("F2", words.key_rename.as_str()),
-        ]
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {

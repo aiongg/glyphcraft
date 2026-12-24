@@ -32,8 +32,8 @@ use self::cells::{By, Cell, Head, Lacking};
 use self::edit::Grab;
 use self::known::{Keeper, Known, compose_by, live};
 use self::ready::{MissingMark, Unbuilt};
+use super::kit::Icon;
 use super::kit::panel::{self, IconButton, Number, Segment, Slider, Turn};
-use super::kit::{Hint, Icon};
 use super::properties::{Of, Properties, Thing};
 use super::shared::line::Cluster;
 use super::shared::store::View;
@@ -79,8 +79,6 @@ craft::ui::words! {
         no_font_places: "glyphcraftMarks.noFontPlaces" = "No anchors";
         built: "glyphcraftMarks.built" = "{count} built";
         built_none: "glyphcraftMarks.builtNone" = "Nothing built";
-        key_move: "glyphcraftMarks.keyMove" = "move the anchor";
-        key_open: "glyphcraftMarks.keyOpen" = "edit the glyph";
         /// The sections of Properties.
         anchor_section: "glyphcraftMarks.anchorSection" = "Anchor on {glyph}";
         marks_section: "glyphcraftMarks.marksSection" = "Marks on {glyph}";
@@ -416,14 +414,6 @@ impl Place for Marks {
         let puts = compose_by(&[Arc::clone(&base), mark], &|glyph| live(font, &known.data, weight, glyph))?;
         let width = view.get(&base).width;
         Some(Cluster { glyphs: puts.into_iter().map(|p| (p.name, p.dx, p.dy)).collect(), width })
-    }
-
-    fn keys(&self, ui: &Ui, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<MarksWords>();
-        if self.held_cell(cx).is_none() {
-            return Vec::new();
-        }
-        vec![Hint::new("← → ↑ ↓", words.key_move.as_str()), Hint::new("Enter", words.key_open.as_str())]
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {

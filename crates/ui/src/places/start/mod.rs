@@ -17,7 +17,7 @@ use glyphcraft_model::{Font, Glyph, axes};
 use serde_json::{Value, json};
 
 use self::pick::Picking;
-use super::kit::{self, Hint, Icon, say};
+use super::kit::{self, Icon, say};
 use super::shared::scripts::{is_drawn, plain_script_of};
 use super::shared::store::Drawn;
 use super::tokens::{Look, bold, font, gap, size};
@@ -51,11 +51,6 @@ craft::ui::words! {
         new_count: "glyphcraftPlaceStart.newCount" = "New font  {count}";
         nothing: "glyphcraftPlaceStart.nothing" = "Nothing found";
         close: "glyphcraftPlaceStart.close" = "Close";
-        key_close: "glyphcraftPlaceStart.keyClose" = "close";
-        key_choose: "glyphcraftPlaceStart.keyChoose" = "choose";
-        key_open: "glyphcraftPlaceStart.keyOpen" = "open";
-        key_new: "glyphcraftPlaceStart.keyNew" = "new font";
-        key_file: "glyphcraftPlaceStart.keyFile" = "open a file";
     }
 }
 
@@ -414,25 +409,6 @@ impl Place for Start {
             ui.add_space(gap::XL);
             note(ui, words.drop.as_str());
         });
-    }
-
-    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<StartWords>();
-        let mut keys = Vec::new();
-        if let Some(picking) = &self.picking {
-            if !picking.picks().is_empty() {
-                keys.push(Hint::new("Enter", words.key_new.as_str()));
-            }
-            keys.push(Hint::new("Esc", words.key_close.as_str()));
-            return keys;
-        }
-        if self.some {
-            keys.push(Hint::new("↑ ↓", words.key_choose.as_str()));
-            keys.push(Hint::new("Enter", words.key_open.as_str()));
-        }
-        keys.push(Hint::new("N", words.key_new.as_str()));
-        keys.push(Hint::new("O", words.key_file.as_str()));
-        keys
     }
 
     fn close_page(&mut self) -> bool {

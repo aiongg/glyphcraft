@@ -30,7 +30,7 @@ use std::sync::Arc;
 use craft::ui::contract::Entry;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Color32, Painter, Response, Stroke, StrokeKind, Ui, vec2};
+use egui::{Color32, Painter, Response, Ui};
 use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind};
 use glyphcraft_engine::color::palette::{self, COLOR_PALETTES_PARAM, FOREGROUND_INDEX, PaletteInfo};
 use glyphcraft_engine::color::{Palettes, Rgba};
@@ -46,10 +46,10 @@ use super::layers::{batch, step};
 use crate::canvas::camera::Camera;
 use crate::canvas::color::{ColorArt, paint as canvas_paint, swatch};
 use crate::places::PlaceCx;
+use crate::places::kit;
 use crate::places::kit::panel::follow;
-use crate::places::kit::{self, Icon};
 use crate::places::shared::weights::Weight;
-use crate::places::tokens::{Look, gap, size};
+use crate::places::tokens::Look;
 use crate::shell::masters;
 
 craft::ui::words! {
@@ -91,10 +91,6 @@ craft::ui::words! {
         /// Beside the number of layers that change with a color.
         own_color: "glyphcraftEditColor.ownColor" = "Own color";
         change_color: "glyphcraftEditColor.changeColor" = "Change color";
-        palette: "glyphcraftEditColor.palette" = "Palette {number}";
-        copy_palette: "glyphcraftEditColor.copyPalette" = "Copy palette";
-        dark_palette: "glyphcraftEditColor.darkPalette" = "Add dark palette";
-        remove_palette: "glyphcraftEditColor.removePalette" = "Remove palette";
         fill: "glyphcraftEditColor.fill" = "Fill";
         fill_color: "glyphcraftEditColor.fillColor" = "Fill color";
         none: "glyphcraftEditColor.none" = "None";
@@ -121,9 +117,6 @@ craft::ui::words! {
 
 /// How many passes an added color layer has to come.
 const WAIT: u8 = 30;
-/// Most palettes shown, and the colors shown of each.
-const PALETTES: usize = 24;
-const STRIP: usize = 6;
 /// How much of the colors shows under the black drawing one works on.
 const UNDER: f32 = 0.35;
 /// The width of choosing what one draws on.
@@ -720,56 +713,6 @@ impl Colors {
             let layer = to.checked_sub(1).and_then(|i| layers.get(i)).map_or(here.master.clone(), |(l, _)| l.id.clone());
             cx.run("layers.select", json!({ "glyphs": [&*here.name], "layer": layer }));
         }
-    }
-
-    /// The palettes, of which one shows.
-    pub fn palettes(&mut self, ui: &mut Ui, here: &Here, words: &ColorWords, cx: &mut PlaceCx<'_>) {
-        let look = Look::of(ui);
-        let scheme = &here.scheme;
-        let count = scheme.palettes.palettes().len();
-        if count == 0 {
-            return;
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(gap::XS, gap::XS);
-            for (i, colors) in scheme.palettes.palettes().iter().enumerate().take(PALETTES) {
-                let rect = ui.allocate_space(vec2(42.0, size::control())).1;
-                let name = words.palette.as_str().replace("{number}", &(i + 1).to_string());
-                let on = i == scheme.shown;
-                let response = kit::press_on(ui, rect, ui.scope_id().with(("palette", i)), &name, true, on);
-                let strip = rect.shrink2(vec2(5.0, 7.0));
-                let cells = colors.len().clamp(1, STRIP);
-                let wide = strip.width() / cells as f32;
-                for (at, color) in colors.iter().enumerate().take(STRIP) {
-                    let left = strip.left() + wide * at as f32;
-                    let cell = egui::Rect::from_min_max(egui::pos2(left, strip.top()), egui::pos2(left + wide, strip.bottom()));
-                    ui.painter().rect_filled(cell, 0.0, swatch::shade(*color));
-                }
-                ui.painter().rect_stroke(strip, 0.0, Stroke::new(1.0, look.edge), StrokeKind::Outside);
-                if on {
-                    ui.painter().rect_stroke(rect, look.radius_chip, Stroke::new(2.0, look.hold), StrokeKind::Inside);
-                } else if response.hovered() {
-                    ui.painter().rect_stroke(rect, look.radius_chip, look.control_edge(false), StrokeKind::Inside);
-                }
-                if response.on_hover_text(name).clicked() {
-                    self.wish = Some(i);
-                }
-            }
-            let shown = scheme.shown;
-            if kit::icon_button(ui, Icon::Copy, words.copy_palette.as_str(), "", None, true).clicked() {
-                self.wish = Some(count);
-                cx.run("colorPalette.addPalette", scheme.params(json!({ "copyFrom": shown })));
-            }
-            if kit::icon_button(ui, Icon::Dark, words.dark_palette.as_str(), "", None, true).clicked() {
-                self.wish = Some(count);
-                cx.run("color.generateDarkPalette", scheme.params(json!({ "palette": shown })));
-            }
-            if count > 1 && kit::icon_button(ui, Icon::Close, words.remove_palette.as_str(), "", None, true).clicked() {
-                self.wish = Some(shown.saturating_sub(1));
-                cx.run("colorPalette.removePalette", scheme.params(json!({ "palette": shown })));
-            }
-        });
-        ui.add_space(gap::S);
     }
 
     /// Gets ready to paint the letters of the texts in this pass.

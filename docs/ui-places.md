@@ -7,9 +7,10 @@ same everywhere. The code is in `crates/ui/src/places/`. Start it with `glyphcra
 A font opens in the place its file showed last (`arrange::Visits`), the first time in Edit, and in Glyphs while none of its
 letters is drawn. Going from one open font to another leaves the place.
 
-The bar begins with Start, Glyphs, Edit, Marks, Features, Weights, Proof and Release. Change is reached from Search and
-Glyphs, and stands in the bar when one adds it there. Compare is reached from Search, Release and the menu row Compare
-and Merge Version…. The commands of the menus are
+The bar has Start, Glyphs, Edit, Marks, Features, Masters (`weights/`), Proof and Export (`release/`), the same for every
+font. A place keeps its id when its name changes, so that commands and kept arrangements stay valid, and Search finds it by
+the old name too (`frame/other_words.rs`). Batch Edit (`change/`) and Compare (`compare/`) are panels of Edit whose work is a
+place without a stop in the bar (`PlaceDef::shows`). The commands of the menus are
 in the menu bar and in Search (Ctrl K).
 
 The menu bar (`frame/menu_bar.rs`) is a row of its own at the very top, over the row of the places, on Windows, Linux and in
@@ -39,7 +40,7 @@ the pages; a mark stands at a page with something open.
 
 | Page | Holds |
 |---|---|
-| Names, Credits, Lines | the pages of Release, drawn by the same code (`release::Pages`) |
+| Names, Credits, Lines | the names, the credits and license, the line spacing (`release::Pages`) |
 | Files | every style with the check that makes it a file (`release::files::exports_check`), and the names in its file |
 | Font | units, grid, steps of the arrows, naming, placing of components, file format |
 | Notes | the note of the font |
@@ -62,8 +63,10 @@ the pages; a mark stands at a page with something open.
 | Method | Gives |
 |---|---|
 | `options`, `left`, `middle`, `right` | what stands in the options row, the panes and the middle; `parts` turns them off |
+| `right_panel` | the least width of a right pane that is one panel with a bottom row and scrolls by itself, as in Export |
 | `weight_cluster` | glyphs that stand on each other, drawn at each weight in the row instead of the letters |
-| `keys`, `key` | the line at the bottom, and what a plain key does here |
+| `has_foot`, `foot` | the row at the bottom of the window; without them it is not there |
+| `key` | what a plain key does here. Name the key in the tooltip of the control that does the same, or in its row of a menu |
 | `open` | going to a thing of this place, from `cx.go("edit", json!({"tool": "space", "glyph": "n", "side": "left"}))` |
 | `settle` | forgetting your drag: the window made the change you had open an undo step |
 | `hidden` | stopping what works for you on other threads: the slot shows another place now |
@@ -217,7 +220,7 @@ the ranking by speakers are the owner's decision; keep them.
   already choose another letter.
 - **Rules** (`glyphs/rules.rs`) are the engine's `RuleTree`. They narrow whatever set shows (`Showing::rules`). Empty and
   Changed since have no property of the engine and are kept as rules in its rule language. Empty means still to be drawn:
-  it leaves out what is meant to be blank (`isBlank` there, `glyphdata::is_blank` for a character), as Checks and Release do.
+  it leaves out what is meant to be blank (`isBlank` there, `glyphdata::is_blank` for a character), as Checks and Export do.
 - **Sets together** (`Showing::also`): sets of one group of the left pane add up, groups narrow each other (`Set::group`).
 - **What looks at every letter** (sets that fill themselves, letters out of step) waits while a button of the pointer is down.
 - **Typing over the grid** finds a letter or a sign: `Press::text` is what a key typed, and `Place::typed` gets a character that
@@ -261,9 +264,8 @@ the ranking by speakers are the owner's decision; keep them.
   the font is not made for, only the letters of that script count, not the figures and signs it shares with others.
 - **"Missing for languages"** counts what the followed languages lack, and shows once there is such a language.
 - **Spaces and joiners** are letters of the lists (`Kind::Blank` in `shared/order.rs`), with a bracket drawn by
-  `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All letters in Change, the
+  `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All letters in Batch Edit, the
   effects of Proof. The lists of letters without a kerning group leave them out too.
-- **The number of letters** in Release is that of Glyphs; letters that stay out of the files are named beside it.
 - **A new letter that joins** brings the forms Unicode's joining type asks for (`engine::joined_letters`): initial, medial and
   final, only a final one for a letter such as reh, none for hamza. It holds for typed letters, languages and lists of one's
   own, in every joining script; a ready-made set names its forms itself. Names are of the kind most letters of that script

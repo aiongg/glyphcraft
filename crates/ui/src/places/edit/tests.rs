@@ -11,11 +11,10 @@ use serde_json::{Value, json};
 
 use super::eye::Eye;
 use super::texts::{At, Own, RECORD, Stack, Text, follow, followed, joined};
-use crate::places::kit::controls::shortcut;
 use crate::places::testing::{
     chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, show, sides, steps, swipe, window,
 };
-use crate::places::tokens::size;
+use crate::places::tokens::{DARK, LIGHT};
 use crate::testing::{SCREEN, TestApp};
 
 fn items(text: &str) -> Vec<Item> {
@@ -706,8 +705,7 @@ fn a_mark_place_shows_one_mark_until_all_are_asked_for() {
     assert_eq!(widths(&cloud("n\u{301}")), [60.0], "the one of the text");
 }
 
-/// The view goes to the held letter by key: near it, all of it, with the same key again to its whole line, and back. The
-/// line with the keys says what comes next.
+/// The view goes to the held letter by key: near it, all of it, with the same key again to its whole line, and back.
 #[test]
 fn zooming_by_key_goes_to_the_held_letter() {
     let mut t = edit_of(with_text("hnhnhnhnhnhnhno", 60.0));
@@ -723,21 +721,17 @@ fn zooming_by_key_goes_to_the_held_letter() {
     }
     let (size, left, right) = zoom(&mut t, "view.zoomToActiveLayer");
     assert!(size > 200.0 && left > 0.0 && right < 1.0 && (left + right - 1.0).abs() < 0.1, "{size}, {left} to {right}");
-    let says = |t: &TestApp, what: &str| t.frames.texts().iter().any(|run| run.text == what);
-    assert!(says(&t, "whole line"));
     // The o ends the line, which takes the width of the paper.
     let (line, _, right) = zoom(&mut t, "view.zoomToActiveLayer");
     assert!(line < size && right > 0.88 && right < 0.97, "{line}, to {right}");
-    assert!(says(&t, "whole glyph"));
     assert!((zoom(&mut t, "view.zoomToActiveLayer").0 - size).abs() < 0.01, "one line has no third view");
     assert_eq!(held(&t), "o");
 
     // Several lines have a view of all of them, after that of the line.
     let mut t = edit_of(with_text("hnhnhn\nno\noh", 60.0));
     let mut sizes = Vec::new();
-    for next in ["whole line", "all texts", "whole glyph"] {
+    for _ in 0..3 {
         sizes.push(zoom(&mut t, "view.zoomToActiveLayer").0);
-        assert!(says(&t, next), "{next}");
     }
     assert!(sizes[0] > sizes[1] && sizes[1] > sizes[2], "{sizes:?}");
 }
@@ -1527,6 +1521,32 @@ fn seldom_used_tools_are_on_the_rail_and_in_the_search() {
     assert_eq!(tool(&t), "spiro");
 }
 
+/// An anchor that is not selected must not look as if it were: only a selected one has the color of what one holds.
+#[test]
+fn only_a_selected_anchor_has_the_color_of_the_selection() {
+    let mut s = with_text("n", 200.0);
+    let glyph = s.font().unwrap().glyph("n").unwrap().clone();
+    for (name, x) in [("bottom", 100.0), ("top", 300.0)] {
+        for layer in glyph.layers.iter().filter(|l| !l.anchors.iter().any(|a| a.name == name)) {
+            s.execute("anchor.add", &json!({"glyph": "n", "layer": layer.id, "name": name, "x": x, "y": 450})).unwrap();
+        }
+    }
+    let mut t = edit_of(s);
+    assert!(draws(&mut t));
+    t.app.tools.selection.anchors.insert("top".into());
+    t.frames(2);
+    t.frames.record_paint();
+    t.frame();
+    let mut paint = t.frames.take_paint().unwrap();
+    paint.textures_delta.clear();
+    let has = |name: &str, color: egui::Color32| {
+        paint.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(run) if run.galley.text() == name && run.fallback_color == color))
+    };
+    let look = if t.frames.ctx.global_style().visuals.dark_mode { &DARK } else { &LIGHT };
+    assert!(has("top", look.hold), "the selected one");
+    assert!(has("bottom", look.quiet) && !has("bottom", look.hold), "the other one");
+}
+
 /// The canvas that draws the held letter covers the paper: the others are painted on it, once.
 #[test]
 fn the_other_letters_show_while_one_is_drawn() {
@@ -1636,17 +1656,15 @@ fn the_eye_turns_things_on_the_canvas_on_and_off() {
     assert!(open(&mut t));
 }
 
-/// The buttons at the right end are those of every tool. The grid is a setting of the font and comes back as wide as it was.
+/// The buttons at the right end are those of every tool. Snap to Grid is off, as the grid is a setting of the font.
 #[test]
 fn the_bar_ends_with_the_same_buttons_for_every_tool() {
     let mut t = edit();
     t.ok("engine.execute", json!({"command": "font.settings.set", "params": {"gridSpacing": 5}}));
     t.frames(2);
-    let grid = |t: &TestApp| t.app.session.font().unwrap().info.settings.grid_length;
-    press(&mut t, "Snap to Grid");
-    assert_eq!(grid(&t), Some(0.0));
-    press(&mut t, "Snap to Grid");
-    assert_eq!(grid(&t), Some(5.0));
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let grid = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Snap to Grid").expect("the button");
+    assert_eq!(grid["enabled"], false, "it would change the font");
     let at = rect(&mut t, "Snap to Outlines");
     press(&mut t, "Snap to Outlines");
     assert!(!t.app.tools.options.snap);
@@ -1899,6 +1917,7 @@ fn what_one_adds_goes_to_every_weight_while_the_switch_is_on() {
 #[test]
 fn all_masters_stand_over_the_word_which_stays() {
     let mut t = edit_of(with_text("noh", 200.0));
+    show(&mut t, "view.showInfo");
     go(&mut t, json!({"place": "edit", "glyph": "o"}));
     t.frames(4);
     let named = |t: &TestApp| ["Regular", "Bold"].map(|name| t.frames.texts().iter().filter(|run| run.text == name).count());
@@ -2117,9 +2136,9 @@ fn typing_begins_a_text_of_ones_own() {
     assert_eq!(written(&t), ["nn", "o"]);
 }
 
-/// With Select, Ctrl and an arrow move what is chosen by the step the font sets, and the line with the keys says how far.
+/// With Select, Ctrl and an arrow move what is chosen by the step the font sets.
 #[test]
-fn the_line_with_the_keys_says_how_far_the_arrows_move() {
+fn the_arrows_move_by_the_steps_the_font_sets() {
     let mut t = edit();
     t.ok("engine.execute", json!({"command": "font.settings.set", "params": {"keyboardIncrementShift": 25, "keyboardIncrementCmd": 250}}));
     t.frames(3);
@@ -2128,9 +2147,6 @@ fn the_line_with_the_keys_says_how_far_the_arrows_move() {
     key(&mut t, "ArrowRight", json!({"cmd": true}));
     key(&mut t, "ArrowLeft", json!({"shift": true}));
     assert_eq!(sides(&t, "n", 0).0, before + 225.0);
-    for step in ["25", "250"] {
-        assert!(t.frames.texts().iter().any(|run| run.text == step), "{step}");
-    }
 }
 
 /// A character the font lacks has a button under it and one in Properties, and a line that lacks several one for all.
@@ -2207,78 +2223,13 @@ fn a_letter_that_is_not_drawn_is_told_of_in_the_text() {
     }
 }
 
-/// The keys in the line at the bottom, each with what it does, but for Ctrl 0, which is there with every tool.
-fn key_line(t: &TestApp) -> Vec<(String, String)> {
-    let screen = t.frames.ctx.content_rect();
-    let line = Rect::from_min_max(pos2(screen.left(), screen.bottom() - size::keys()), screen.max);
-    // By the clip: a list over the line has rows behind it that nobody sees, and the frame tells of them too.
-    let mut runs: Vec<(f32, String)> =
-        t.frames.texts().iter().filter(|run| line.contains_rect(run.clip)).map(|run| (run.rect.left(), run.text.clone())).collect();
-    runs.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let pairs = runs.chunks_exact(2).map(|pair| (pair[0].1.clone(), pair[1].1.clone()));
-    let zoom = shortcut(&t.frames.ctx, "Ctrl 0");
-    pairs.filter(|(keys, _)| *keys != zoom).collect()
-}
-
-/// Every drawing tool has its own held keys in the line at the bottom, and Escape puts each tool down. Those of Select stand
-/// there for Select and for PostScript hints, which the arrows move.
+/// While something stands on the canvas that Escape ends, Escape does that before it puts the tool down.
 #[test]
-fn the_line_with_the_keys_has_those_of_the_tool() {
-    let own: &[(&str, &[(&str, &str)])] = &[
-        ("lasso", &[("Shift", "add or remove"), ("Alt", "nodes only")]),
-        ("scale", &[("Shift", "in proportion")]),
-        ("rotate", &[("Shift", "steps of 90°")]),
-        ("pen", &[("Shift", "in line, 45°"), ("Alt", "one handle"), ("Ctrl", "handle length"), ("Drag + Space", "move the node")]),
-        ("rapid", &[("Alt", "corner"), ("Ctrl Alt", "line to curve")]),
-        ("spiro", &[("Shift", "looser curve"), ("Alt", "corner"), ("Ctrl", "curve, then line"), ("Ctrl Shift", "line, then curve")]),
-        ("pencil", &[]),
-        ("thickness", &[("Alt", "both sides"), ("Shift", "whole path"), ("Shift Alt", "to one side")]),
-        ("pixel", &[]),
-        ("shapes", &[("Shift", "square"), ("Alt", "from the center"), ("Ctrl", "no snapping")]),
-        ("oval", &[("Shift", "circle"), ("Alt", "from the center"), ("Ctrl", "no snapping")]),
-        ("knife", &[("Alt", "every weight")]),
-        ("eraser", &[("Alt", "remove a segment")]),
-        ("measure", &[("Shift", "horizontal, vertical"), ("Ctrl", "Select")]),
-        ("note", &[("Shift", "add or remove")]),
-        ("hint", &[("Shift", "add or remove")]),
-        ("interpolate", &[("Shift", "add or remove")]),
-    ];
-    let mut t = edit_of(with_text("n", 200.0));
-    // Wide enough for all of them.
-    t.frames.window(vec2(2600.0, 900.0));
-    for button in super::outline::DEF.buttons {
-        go(&mut t, json!({"place": "edit", "tool": button.id}));
-        t.frames(4);
-        let nudges = |t: &TestApp| key_line(t).iter().any(|(_, does)| does == "nudge");
-        if button.id == "hint" {
-            assert!(nudges(&t), "PostScript hints: {:?}", key_line(&t));
-            press(&mut t, "TrueType");
-        }
-        assert_eq!(nudges(&t), button.id == "select", "{}: {:?}", button.id, key_line(&t));
-        let line = key_line(&t);
-        let Some((_, own)) = own.iter().find(|(id, _)| *id == button.id) else {
-            assert_eq!(button.id, "select", "a tool without keys here");
-            continue;
-        };
-        // The Control key of a Mac is no Cmd.
-        let written = |keys: &str, does: &str| if does == "no snapping" { keys.to_string() } else { shortcut(&t.frames.ctx, keys) };
-        let own: Vec<(String, String)> = own.iter().map(|(keys, does)| (written(keys, does), does.to_string())).collect();
-        assert_eq!(line[..own.len()], own, "{}: {line:?}", button.id);
-        assert_eq!(line[own.len()].0, "M B W U", "{}: {line:?}", button.id);
-        assert!(line.contains(&("Esc".into(), "Select".into())), "{}: {line:?}", button.id);
-    }
-}
-
-/// While something stands on the canvas that Escape ends, the line says so, and Escape does it before it puts the tool down.
-#[test]
-fn escape_does_what_the_line_with_the_keys_says() {
-    for (tool, ends) in [("pen", "end the path"), ("rapid", "end the path"), ("spiro", "end the path"), ("measure", "remove the line")] {
+fn escape_ends_what_is_open_before_it_puts_the_tool_down() {
+    for tool in ["pen", "rapid", "spiro", "measure"] {
         let mut t = edit_of(with_text("n", 200.0));
-        t.frames.window(vec2(2600.0, 900.0));
         go(&mut t, json!({"place": "edit", "tool": tool}));
         t.frames(4);
-        let escape = |t: &TestApp| key_line(t).into_iter().find(|(keys, _)| keys == "Esc").map(|(_, does)| does);
-        assert_eq!(escape(&t).as_deref(), Some("Select"), "{tool}");
         let (from, to) = (on_screen(&t, 650.0, 100.0), on_screen(&t, 900.0, 400.0));
         if tool == "measure" {
             drag(&mut t, egui::PointerButton::Primary, from, to);
@@ -2286,14 +2237,14 @@ fn escape_does_what_the_line_with_the_keys_says() {
             click(&mut t, from);
             click(&mut t, to);
         }
-        let on = t.app.view.tool;
-        assert_eq!(escape(&t).as_deref(), Some(ends), "{tool}: {:?}", key_line(&t));
+        let on = |t: &TestApp| t.app.places.as_ref().unwrap().first.made["edit"].held_tool();
+        assert_eq!((on(&t), t.app.tools.toolbox.open()), (tool, true), "{tool}");
         key(&mut t, "Escape", json!({}));
         t.frames(2);
-        assert_eq!((t.app.view.tool, escape(&t).as_deref()), (on, Some("Select")), "{tool}");
+        assert_eq!((on(&t), t.app.tools.toolbox.open()), (tool, false), "{tool}");
         key(&mut t, "Escape", json!({}));
         t.frames(2);
-        assert!(key_line(&t).iter().any(|(_, does)| does == "nudge"), "{tool}: {:?}", key_line(&t));
+        assert_eq!(on(&t), "select", "{tool}");
     }
 }
 
@@ -2302,8 +2253,6 @@ fn escape_does_what_the_line_with_the_keys_says() {
 #[test]
 fn escape_puts_down_every_tool() {
     let mut t = edit_of(with_text("n", 200.0));
-    t.frames.window(vec2(2600.0, 900.0));
-    let escape = |t: &TestApp| key_line(t).into_iter().find(|(keys, _)| keys == "Esc").map(|(_, does)| does);
     let mut wrong = Vec::new();
     for button in super::tool::TOOLS.iter().flat_map(|tool| tool.buttons).filter(|button| button.id != "select") {
         for weight in [0, 1] {
@@ -2313,15 +2262,13 @@ fn escape_puts_down_every_tool() {
             chord(&mut t, "a");
             go(&mut t, json!({"place": "edit", "tool": button.id, "weight": weight}));
             t.frames(4);
-            let (says, line) = (escape(&t), key_line(&t));
             key(&mut t, "Escape", json!({}));
             t.frames(4);
             let on = t.app.places.as_ref().unwrap().first.made["edit"].held_tool();
-            let drawing = super::outline::DEF.buttons.iter().any(|b| b.id == button.id);
             // The letter is still held.
-            let holds = !drawing || escape(&t).as_deref() == Some("let go");
-            if says.as_deref() != Some("Select") || on != "select" || !holds {
-                wrong.push(format!("{case}: said {says:?}, then {on} is on and it says {:?}; the line was {line:?}", escape(&t)));
+            let holds = held(&t);
+            if on != "select" || holds != "n" {
+                wrong.push(format!("{case}: {on} is on and {holds:?} is held"));
             }
         }
     }

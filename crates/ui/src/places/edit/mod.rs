@@ -7,7 +7,7 @@
 //! | [`eye`] | the view: the one way between the canvas and the screen |
 //! | [`hit`] | what a point is on |
 //! | [`label`] | the label over each line: its fields, moving, copying and deleting it, and Add Line under the last one |
-//! | [`zoom`] | the zoom in percent and Fit Glyph, at the lower left |
+//! | [`zoom`] | the zoom in percent and Fit Glyph, in the row at the bottom of the window |
 //! | [`tool`] | what a tool is, and the list of them |
 //! | [`lacks`] | the characters of a text that the font lacks, and the buttons that add them |
 //! | [`undone`] | undo and redo bring what they change into view |
@@ -80,7 +80,7 @@ use self::hit::Hit;
 use self::lay::{Around, Block, Laid, Letter, Line};
 use self::texts::{At, Known, LEADS, Offer, Own, RECORD, SIZES, Spot, Stack, Text, TextId};
 use self::tool::{Phase, Pointer, TOOLS, Tool};
-use super::kit::{self, Hint};
+use super::kit;
 use super::proof::lacking;
 use super::shared::cell;
 use super::shared::doc::{Doc, MAX_TEXT};
@@ -90,7 +90,7 @@ use super::shared::line::Stage;
 use super::shared::pan::{self, Move};
 use super::shared::rulers;
 use super::shared::scripts;
-use super::shared::store::{Lacks, View};
+use super::shared::store::Lacks;
 use super::shared::weights::{Beside, Weight};
 use super::shared::words::Words;
 use super::tokens::{Look, font, gap, size};
@@ -130,9 +130,6 @@ craft::ui::words! {
         kern: "glyphcraftEdit.kern" = "Kerning";
         hand: "glyphcraftEdit.hand" = "Hand";
         zoom: "glyphcraftEdit.zoom" = "Zoom";
-        new_line: "glyphcraftEdit.newLine" = "new line";
-        /// What Ctrl+Enter does in the field of a note.
-        done: "glyphcraftEdit.done" = "done";
         /// Gives the held letter a drawing at a weight that lies between two drawings.
         draw_here: "glyphcraftEdit.drawHere" = "Draw {weight} here";
         this_text: "glyphcraftEdit.thisText" = "This text";
@@ -150,12 +147,6 @@ craft::ui::words! {
         fit_glyph: "glyphcraftEdit.fitGlyph" = "Fit Glyph";
         no_number: "glyphcraftEdit.noNumber" = "Not a number";
         full: "glyphcraftEdit.full" = "No room for another line";
-        /// What Escape does with the held letter.
-        let_go: "glyphcraftEdit.letGo" = "let go";
-        /// What Ctrl 0 shows next: the held letter, the line it is in, or all texts of the canvas.
-        whole_letter: "glyphcraftEdit.wholeLetter" = "whole glyph";
-        whole_line: "glyphcraftEdit.wholeLine" = "whole line";
-        all_texts: "glyphcraftEdit.allTexts" = "all texts";
     }
 }
 
@@ -172,9 +163,6 @@ const FIRST: f32 = 120.0;
 /// Where the first text begins in a view nobody moved: from the left edge, and its label from the upper one.
 const GUTTER: f64 = 44.0;
 const ABOVE: f64 = 26.0;
-/// The key that shows the whole line stands behind this many others in the line with the keys, where a narrow window has it
-/// too.
-const FRAME_KEY: usize = 3;
 /// The room a thing that is brought into view gets around it, on the canvas.
 const AIR: f64 = 24.0;
 /// The part of the paper that a letter takes which is fitted to it.
@@ -280,14 +268,6 @@ struct Still {
     at: Pos2,
     /// The view as it was put last. Once somebody moves it, nothing is held in place any more.
     eye: Eye,
-}
-
-/// What Ctrl 0 shows, one after the other ([`Canvas::next_frame`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Frame {
-    Letter,
-    Line,
-    All,
 }
 
 /// Whether two views show the same.
@@ -626,25 +606,25 @@ impl Canvas {
 
     /// The views Ctrl 0 goes through: the held letter, its line, and where there are more lines all of them. One that shows
     /// the same as the one before it is left out.
-    fn frames(&self) -> Vec<(Frame, Eye)> {
+    fn frames(&self) -> Vec<Eye> {
         let lines = &self.laid.lines;
         let held = self.held();
         let line = held.map(|(line, _)| line).or_else(|| lines.first().filter(|_| lines.len() == 1));
         let all = lines.iter().map(Line::area).reduce(|a, b| a.union(b)).filter(|_| lines.len() > 1);
         let views = [
-            (Frame::Letter, held.and_then(|(line, letter)| self.filled(letter_area(line, letter), f64::INFINITY))),
-            (Frame::Line, line.and_then(|line| self.filled(line.area(), f64::INFINITY))),
-            (Frame::All, all.and_then(|area| self.filled(area, 1.0))),
+            held.and_then(|(line, letter)| self.filled(letter_area(line, letter), f64::INFINITY)),
+            line.and_then(|line| self.filled(line.area(), f64::INFINITY)),
+            all.and_then(|area| self.filled(area, 1.0)),
         ];
-        let mut frames: Vec<(Frame, Eye)> = views.into_iter().filter_map(|(what, eye)| Some((what, eye?))).collect();
-        frames.dedup_by(|next, before| alike(&next.1, &before.1));
+        let mut frames: Vec<Eye> = views.into_iter().flatten().collect();
+        frames.dedup_by(|next, before| alike(next, before));
         frames
     }
 
     /// What Ctrl 0 shows now: the one after the view that is on, else the first.
-    fn next_frame(&self) -> Option<(Frame, Eye)> {
+    fn next_frame(&self) -> Option<Eye> {
         let frames = self.frames();
-        let now = frames.iter().position(|(_, eye)| alike(eye, &self.eye));
+        let now = frames.iter().position(|eye| alike(eye, &self.eye));
         frames.get(now.map_or(0, |at| (at + 1) % frames.len().max(1))).copied()
     }
 
@@ -1821,6 +1801,14 @@ impl Edit {
 }
 
 impl Place for Edit {
+    fn has_foot(&self) -> bool {
+        true
+    }
+
+    fn foot(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        self.zoom_field(ui, cx);
+    }
+
     fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         ui.spacing_mut().item_spacing.x = 2.0;
         let mut chosen = None;
@@ -1927,7 +1915,6 @@ impl Place for Edit {
         }
         self.weights_of_lines(ui);
         self.labels(ui, cx);
-        self.zoom_field(ui, cx);
         self.checks.arrive(ui.ctx(), draws, cx);
         if draws && let Some((line, letter)) = self.canvas.held() {
             let area = letter_area(line, letter);
@@ -1959,35 +1946,6 @@ impl Place for Edit {
 
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         self.tool_on().and_then(|tool| tool.weight_letters(&self.canvas)).unwrap_or_else(|| vec![Arc::clone(&cx.focus.glyph)])
-    }
-
-    fn keys(&self, ui: &Ui, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<EditWords>();
-        // A note is typed.
-        if cx.app.overlays.note.is_some() {
-            return vec![Hint::new("Enter", words.new_line.as_str()), Hint::new("Ctrl Enter", words.done.as_str())];
-        }
-        let mut keys = self.tool_on().map(|tool| tool.keys(ui, &self.canvas, cx)).unwrap_or_default();
-        if let Some((next, _)) = self.canvas.next_frame() {
-            let shows = match next {
-                Frame::Letter => &words.whole_letter,
-                Frame::Line => &words.whole_line,
-                Frame::All => &words.all_texts,
-            };
-            keys.insert(keys.len().min(FRAME_KEY), Hint::new(kit::controls::shortcut(ui.ctx(), "Ctrl 0"), shows.as_str()));
-        }
-        let escape = if self.leads_back(cx) {
-            // The window says so.
-            None
-        } else if self.button != "select" {
-            Some(&words.select)
-        } else {
-            (self.canvas.held.is_some() || self.canvas.whole_line().is_some()).then_some(&words.let_go)
-        };
-        if let Some(does) = escape.filter(|_| keys.iter().all(|hint| hint.keys != "Esc")) {
-            keys.push(Hint::new("Esc", does.as_str()));
-        }
-        keys
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
@@ -2121,7 +2079,7 @@ impl Place for Edit {
                 let at = self.canvas.zoom_at();
                 self.canvas.eye.grow(what.factor().map_or(1.0, f64::from), at);
             }
-            Move::Back => self.canvas.eye = self.canvas.next_frame().map_or_else(|| self.canvas.home(true), |(_, eye)| eye),
+            Move::Back => self.canvas.eye = self.canvas.next_frame().unwrap_or_else(|| self.canvas.home(true)),
             Move::Actual => {
                 let one = self.canvas.held().map(|(line, _)| line.scale).or_else(|| Some(f64::from(self.canvas.text()?.size) / cx.view.em()));
                 if let Some(one) = one.filter(|one| *one > 0.0) {
@@ -2152,6 +2110,7 @@ impl Place for Edit {
     fn settle(&mut self) {
         self.pressed = None;
         self.styles.settle();
+        self.panels.properties.settle();
         for tool in &mut self.tools {
             tool.settle();
         }

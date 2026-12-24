@@ -15,8 +15,8 @@ use super::lay::Line;
 use super::texts::{LEADS, MAX_LINE, SIZES, Spot, Text, TextId, spell};
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, bar};
+use crate::places::kit::Icon;
 use crate::places::kit::panel::{IconButton, Number, Segment};
-use crate::places::kit::{Hint, Icon};
 use crate::places::properties::Thing;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::turned;
@@ -524,10 +524,5 @@ impl Tool for Typing {
         let x = canvas.eye.stage(line, 0.0).point(line.caret_x(caret), 0.0).x;
         let y = |y: f64| canvas.eye.to_screen((0.0, y).into()).y;
         ui.painter().vline(x, y(line.top)..=y(line.bottom), Stroke::new(2.0, Look::of(ui).hold));
-    }
-
-    fn keys(&self, ui: &Ui, _: &Canvas, _: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<EditWords>();
-        vec![Hint::new("Enter", words.new_line.as_str()), Hint::new("Esc", words.select.as_str())]
     }
 }

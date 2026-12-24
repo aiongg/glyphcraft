@@ -32,12 +32,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Id, Key, Layout, Modifiers, Painter, Rect, Ui};
 use glyphcraft_textlayout::Text;
+use glyphcraft_tools::Selection;
 use glyphcraft_tools::options::Measures;
-use glyphcraft_tools::{Selection, ToolSettings};
 use serde_json::{Value, json};
 
 use self::behind::Behind;
@@ -49,8 +48,7 @@ use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas;
 use crate::canvas::camera::Camera;
 use crate::canvas::text;
-use crate::places::kit::{self, Hint};
-use crate::places::shared::pan;
+use crate::places::kit;
 use crate::places::tokens::Look;
 use crate::places::weights::stem::Stems;
 use crate::places::{PlaceCx, Press};
@@ -60,18 +58,6 @@ craft::ui::words! {
     /// The words of the drawing tools.
     pub struct DrawWords {
         transform: "glyphcraftDraw.transform" = "Transform";
-        hand: "glyphcraftDraw.hand" = "Move the view";
-        key_nudge: "glyphcraftDraw.keyNudge" = "nudge";
-        key_next: "glyphcraftDraw.keyNext" = "next node";
-        key_more_keys: "glyphcraftDraw.keyMoreKeys" = "Right-click";
-        key_more: "glyphcraftDraw.keyMore" = "more";
-        key_clean: "glyphcraftDraw.keyClean" = "only glyphs";
-        key_space: "glyphcraftDraw.keySpace" = "space";
-        key_kern: "glyphcraftDraw.keyKern" = "kern";
-        key_type: "glyphcraftDraw.keyType" = "Type";
-        key_type_does: "glyphcraftDraw.keyTypeDoes" = "glyphs around it";
-        key_draw: "glyphcraftDraw.keyDraw" = "draw this glyph";
-        key_behind: "glyphcraftDraw.keyBehind" = "show behind it";
         same_as_saved: "glyphcraftDraw.sameAsSaved" = "Same as saved";
         no_related: "glyphcraftDraw.noRelated" = "No related glyph";
         left: "glyphcraftDraw.left" = "Left side";
@@ -416,32 +402,6 @@ impl Draw {
     /// stands on the paper.
     pub fn takes_click(&self, app: &GlyphCraftApp, at: egui::Pos2) -> bool {
         self.over || app.models.canvas.glyph.as_ref().is_some_and(|glyph| sight::touches(glyph, app, at))
-    }
-
-    /// The keys for the line at the bottom: `held` are those of the tool that is on, `None` for Select.
-    pub fn keys(&self, ui: &Ui, held: Option<Vec<Hint>>, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<DrawWords>();
-        if self.types {
-            return vec![Hint::new(words.key_type.as_str(), words.key_type_does.as_str()), Hint::new("Esc", words.key_draw.as_str())];
-        }
-        let mut keys = held.unwrap_or_else(|| {
-            let [_, shift, command] = ToolSettings::default().with_font(&cx.view.doc.font).increments;
-            vec![
-                Hint::new("\u{2190} \u{2192} \u{2191} \u{2193}", words.key_nudge.as_str()),
-                Hint::new("Shift", kit::number(shift)),
-                Hint::new(kit::controls::shortcut(ui.ctx(), "Ctrl"), kit::number(command)),
-                Hint::new("Tab", words.key_next.as_str()),
-            ]
-        });
-        keys.extend([
-            Hint::new("M B W U", words.key_behind.as_str()),
-            Hint::new(words.key_more_keys.as_str(), words.key_more.as_str()),
-            Hint::new("Space", words.key_clean.as_str()),
-            Hint::new(Env::of(ui).words::<pan::PanWords>().drag.as_str(), words.hand.as_str()),
-            Hint::new("S", words.key_space.as_str()),
-            Hint::new("K", words.key_kern.as_str()),
-        ]);
-        keys
     }
 
     /// The canvas takes its keys first: arrows, Tab, Space, Enter, Escape and the deletes. The letters come here.

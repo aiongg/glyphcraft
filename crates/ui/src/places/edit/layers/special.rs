@@ -1,5 +1,4 @@
-//! Alternate and in-between drawings: adding one, the numbers of the one shown, and the menu of a right click on a
-//! drawing or a saved version.
+//! Range and intermediate layers: adding one, and the numbers of the one shown.
 //!
 //! An alternate is one drawing for every weight, all with the same range, so it is made, changed and removed in all of
 //! them together, as a saved version is by its name. Numbers are those a user of the font sees; the font keeps design
@@ -7,15 +6,13 @@
 
 use std::sync::Arc;
 
-use craft::ui::contract::{Entry, ShowContainer as _, request_rename};
-use craft::ui::menu::{Menu, entry_rows};
-use egui::{Align2, Response, Ui, pos2, vec2};
+use egui::{Align2, Ui, pos2, vec2};
 use glyphcraft_engine::interp::Designspace;
 use glyphcraft_model::{AxisRule, Font, Glyph, Layer, axes};
 use serde_json::{Map, Value, json};
 
-use super::own::{DRAWING, SKETCH, edit_sketch, is_special, is_version, name_of};
-use super::{Layers, PaneWords, batch, note, step, take};
+use super::{Layers, PaneWords, batch, note, step};
+use super::{edit_sketch, is_version, name_of};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, text::number};
 use crate::places::shared::weights::Weight;
@@ -28,8 +25,6 @@ pub const TAG: &str = "layers.added";
 const APART: f64 = 1e-6;
 /// Passes a new drawing is waited for: the font and the row of weights follow a pass or two later.
 const PASSES: u8 = 6;
-/// Most other weights in the menu.
-const WEIGHTS: usize = 40;
 
 /// Drawings that were just made, to be shown, and the passes left to find them.
 pub struct New {
@@ -179,11 +174,6 @@ pub fn next_name(glyph: &Glyph, words: &PaneWords) -> String {
     words.version.as_str().replace("{number}", &last.saturating_add(1).to_string())
 }
 
-/// Removes a version, an alternate or an in-between drawing, with those that go together with it.
-pub fn delete(cx: &mut PlaceCx<'_>, glyph: &Glyph, id: &str) {
-    cx.run("layers.delete", json!({ "glyphs": [glyph.name], "layers": together(glyph, id) }));
-}
-
 /// `rules` as the commands take them.
 fn ranges(font: &Font, rules: &[AxisRule]) -> Value {
     let bounded = font.axes.iter().zip(rules).filter(|(_, r)| r.min.is_some() || r.max.is_some());
@@ -236,28 +226,6 @@ fn typed_place(text: &str, reach: &Reach) -> Option<Option<f64>> {
     }
     let seen = text.parse::<f64>().ok().filter(|v| v.is_finite())?;
     reach.design(seen).map(Some)
-}
-
-/// What a row of the menu does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Do {
-    Rename,
-    ToSketch,
-    ToVersion,
-    ToDrawing,
-    /// To the drawing of another weight, by the place of its master.
-    ToWeight(usize),
-    /// Takes the chosen points of a version.
-    UsePoints,
-    Use,
-    Alternate,
-    Between,
-    Version,
-    Delete,
-}
-
-fn rows(ui: &mut Ui, list: &[Entry<Do>]) -> Option<Do> {
-    entry_rows(ui, list).and_then(|i| list.get(i)).and_then(Entry::value).copied()
 }
 
 impl Layers {
@@ -454,132 +422,9 @@ fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, glyph: &Glyph, layer: &
     cx.run("layers.setIntermediate", json!({ "glyph": glyph.name, "layers": [layer.id], "coordinates": coordinates }));
 }
 
-/// The menu of a right click on the row `key` of a list of drawings. `master`: the drawing of the held weight.
-pub(super) fn row_menu(
-    ui: &mut Ui,
-    cx: &mut PlaceCx<'_>,
-    (list, key): (&Response, &str),
-    font: &Arc<Font>,
-    glyph: &Arc<Glyph>,
-    master: &str,
-    words: &PaneWords,
-) {
-    let sketch = key == SKETCH;
-    let id = if sketch || key == DRAWING { master } else { key };
-    let Some(layer) = glyph.layers.iter().find(|l| l.id == id) else { return };
-    let (version, special) = (!sketch && is_version(layer), !sketch && is_special(layer));
-    let reaches = reaches(font);
-    let weight = cx.view.weight().cloned();
-    let rules = weight.as_ref().and_then(|w| range_here(font, &reaches, w, cx.view.doc.along));
-    let place = weight.as_ref().and_then(|w| place_between(cx, &reaches, w));
-    let filled =
-        if sketch { layer.info.background.as_ref().is_some_and(|b| !b.shapes.is_empty() || !b.anchors.is_empty()) } else { !layer.shapes.is_empty() };
-    let points = glyph.layer(master).filter(|_| version).and_then(|own| take::points(cx, glyph, own, None, &layer.id));
-    let free = !glyph.info.locked;
-    let runs = |what: Do| {
-        free && match what {
-            Do::Rename | Do::Use => version,
-            Do::UsePoints => points.is_some(),
-            Do::ToSketch | Do::ToWeight(_) => !sketch && filled,
-            Do::ToVersion => !sketch,
-            Do::ToDrawing => sketch && filled,
-            Do::Alternate => version && rules.is_some(),
-            Do::Between => version && place.is_some(),
-            Do::Version => special,
-            Do::Delete => version || special || (sketch && filled),
-        }
-    };
-    let entry = |what: Do, words: &str| Entry::new(what, words.to_string()).enabled(runs(what));
-    let mut copies = Vec::new();
-    if sketch {
-        copies.push(entry(Do::ToDrawing, words.to_drawing.as_str()));
-    }
-    copies.push(entry(Do::ToSketch, words.sketch.as_str()));
-    copies.push(entry(Do::ToVersion, words.to_version.as_str()));
-    let others = font.masters.iter().enumerate().filter(|(_, m)| m.id != layer.master && glyph.layer(&m.id).is_some());
-    let others: Vec<Entry<Do>> = others.take(WEIGHTS).map(|(i, m)| entry(Do::ToWeight(i), font.master_name(m))).collect();
-    if !others.is_empty() {
-        copies.push(Entry::separator());
-        copies.extend(others);
-    }
-    let kinds = [
-        entry(Do::Alternate, words.to_alternate.as_str()),
-        entry(Do::Between, words.to_between.as_str()),
-        entry(Do::Version, words.to_version.as_str()),
-    ];
-    let turns = [Do::Alternate, Do::Between, Do::Version].into_iter().any(runs);
-    let shown = Menu::context(words.row_menu.as_str().to_string(), list).show(ui, |ui, _| {
-        let mut picked = rows(ui, &[entry(Do::Rename, words.rename.as_str())]);
-        let _ = Menu::submenu_row_enabled(ui, words.copy_to.as_str().to_string(), free, |ui, _| {
-            picked = picked.or(rows(ui, &copies));
-        });
-        if let Some(points) = &points {
-            picked = picked.or(rows(ui, &[entry(Do::UsePoints, &points.words(words))]));
-        }
-        picked = picked.or(rows(ui, &[entry(Do::Use, words.use_letter.as_str())]));
-        let _ = Menu::submenu_row_enabled(ui, words.turn_into.as_str().to_string(), turns, |ui, _| {
-            picked = picked.or(rows(ui, &kinds));
-        });
-        picked.or(rows(ui, &[Entry::separator(), entry(Do::Delete, words.delete.as_str())]))
-    });
-    let Some(what) = shown.inner.flatten() else { return };
-    let on = json!({ "glyph": glyph.name, "layer": master });
-    match what {
-        Do::Rename => request_rename(ui.ctx(), list.id, &key.to_string()),
-        Do::ToSketch if layer.id == master => {
-            cx.run("path.selectionToBackground", json!({ "glyph": glyph.name, "layer": master, "side": "foreground" }));
-        }
-        // Shapes are copied between drawings, not sketches: the sketch comes to the front for it.
-        Do::ToSketch => {
-            let copy = json!({ "glyphs": [glyph.name], "from": layer.id, "to": master });
-            let steps = vec![step("path.swapWithBackground", on.clone()), step("edit.copyLayerToLayer", copy), step("path.swapWithBackground", on)];
-            batch(cx, words.copy_to_sketch.as_str(), steps);
-        }
-        Do::ToVersion => {
-            let name = next_name(glyph, words);
-            let from: Vec<String> = if layer.is_master_layer() {
-                glyph.layers.iter().filter(|l| l.is_master_layer() && font.master(&l.master).is_ok()).map(|l| l.id.clone()).collect()
-            } else {
-                together(glyph, &layer.id)
-            };
-            let of = |id: &String| glyph.layers.iter().find(|l| l.id == *id);
-            let one = |l: &Layer| step("layers.addBackupLayer", json!({ "glyphs": [glyph.name], "master": l.master, "from": l.id, "name": name }));
-            batch(cx, words.keep.as_str(), from.iter().filter_map(of).map(one).collect());
-        }
-        Do::ToDrawing => cx.run("path.selectionToBackground", json!({ "glyph": glyph.name, "layer": master, "side": "background" })),
-        Do::ToWeight(at) => {
-            if let Some(to) = font.masters.get(at) {
-                cx.run("edit.copyLayerToLayer", json!({ "glyphs": [glyph.name], "from": layer.id, "to": to.id }));
-            }
-        }
-        Do::UsePoints => {
-            if let Some(points) = &points {
-                take::some(cx, glyph, master, &layer.id, points);
-            }
-        }
-        Do::Use => take::all(cx, glyph, &layer.id, words),
-        Do::Alternate => {
-            if let Some(rules) = rules {
-                let layers = together(glyph, &layer.id);
-                let params = json!({ "glyph": glyph.name, "layers": layers, "allMasters": true, "ranges": ranges(font, &rules) });
-                cx.ask(TAG, "layers.setAlternate", params);
-            }
-        }
-        Do::Between => {
-            if let Some(place) = place {
-                let params = json!({ "glyph": glyph.name, "layers": [layer.id], "coordinates": location(&reaches, &place) });
-                cx.ask(TAG, "layers.setIntermediate", params);
-            }
-        }
-        Do::Version => back_to_version(cx, glyph, layer, words),
-        Do::Delete if sketch => cx.run("path.clearBackground", on),
-        Do::Delete => delete(cx, glyph, &layer.id),
-    }
-}
-
 /// Makes versions of the drawings that go together with `layer`. Those without a name get the next one, the same in every
 /// weight.
-fn back_to_version(cx: &mut PlaceCx<'_>, glyph: &Glyph, layer: &Layer, words: &PaneWords) {
+pub(super) fn back_to_version(cx: &mut PlaceCx<'_>, glyph: &Glyph, layer: &Layer, words: &PaneWords) {
     let ids = together(glyph, &layer.id);
     let all: Vec<&Layer> = glyph.layers.iter().filter(|l| ids.contains(&l.id)).collect();
     let on = json!({ "glyph": glyph.name, "layers": ids });
@@ -595,6 +440,3 @@ fn back_to_version(cx: &mut PlaceCx<'_>, glyph: &Glyph, layer: &Layer, words: &P
     steps.extend(unnamed.map(|l| step("layers.rename", json!({ "glyph": glyph.name, "layer": l.id, "name": name }))));
     batch(cx, words.to_version.as_str(), steps);
 }
-
-#[cfg(test)]
-mod tests;

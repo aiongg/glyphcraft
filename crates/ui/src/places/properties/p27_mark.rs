@@ -54,8 +54,7 @@ impl Form {
                 None => return,
             },
         };
-        let composed = composed(&known, cx, &base, mark);
-        let shown = composed.unwrap_or_else(|| Arc::clone(&base));
+        let shown = composed(&known, cx, &base, mark).unwrap_or_else(|| Arc::clone(&base));
         let (view, ink) = (&cx.view, cx.ink);
         let paint = |ui: &Ui, room: Rect| {
             let look = Look::of(ui);

@@ -3,7 +3,6 @@
 //! the text.
 
 mod bars;
-mod keys;
 mod more;
 mod options;
 
@@ -12,7 +11,7 @@ use std::sync::Arc;
 
 use craft::behavior::CanvasView;
 use craft::ui::runtime::env::{Env, Label};
-use egui::{Align, Key, Layout, Order, PointerButton, Rect, Ui, pos2, vec2};
+use egui::{Align, Key, Layout, Order, Painter, PointerButton, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use self::bars::Pick;
@@ -25,7 +24,7 @@ use super::{Canvas, EditWords, letter_area};
 use crate::app::catalog::SELECT_TOOL;
 use crate::canvas::hinting::INSTRUCTOR;
 use crate::places::edit::drawing::{Draw, select_tool, selects};
-use crate::places::kit::{self, Hint, Icon};
+use crate::places::kit::{self, Icon};
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, Press, inset};
@@ -33,6 +32,8 @@ use crate::places::{PlaceCx, Press, inset};
 /// Letters can be drawn from this many points per em on the screen on: their points can still be told apart. Smaller
 /// ones stay filled, and a press comes near to them.
 const AIM: f64 = 40.0;
+/// How much of its color the field of the selected glyph has.
+const FIELD_TINT: f32 = 0.35;
 /// How many passes today's canvas may take to show another letter.
 const WAIT: u8 = 8;
 
@@ -343,6 +344,15 @@ impl Tool for Outline {
         self.ready
     }
 
+    /// The field of the selected glyph: its width, as high as its line.
+    fn under(&self, painter: &Painter, look: &Look, canvas: &Canvas) {
+        let Some((line, letter)) = canvas.held() else { return };
+        let area = letter_area(line, letter);
+        let corner = |x, y| canvas.eye.to_screen((x, y).into());
+        let field = Rect::from_two_pos(corner(area.x0, area.y0), corner(area.x1, area.y1));
+        painter.rect_filled(field, 0.0, look.soft.gamma_multiply(FIELD_TINT));
+    }
+
     fn over(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if !self.ready {
             self.offer_drawing(ui, canvas, cx);
@@ -441,16 +451,6 @@ impl Tool for Outline {
             }
             more::show(ui, cx);
         }
-    }
-
-    fn keys(&self, ui: &Ui, _: &Canvas, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        if !self.ready {
-            return Vec::new();
-        }
-        // The keys that move nodes move PostScript hints.
-        let selects = self.button == Some("hint") && self.hints == Hints::PostScript;
-        let button = self.button.filter(|_| !selects).unwrap_or("select");
-        self.draw.keys(ui, keys::of(ui, button, cx.app.tools.toolbox.open()), cx)
     }
 
     fn key(&mut self, ui: &Ui, press: Press, _: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
