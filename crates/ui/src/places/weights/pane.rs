@@ -1,0 +1,285 @@
+//! The right pane of Weights: where a change goes, what is wrong with the letter and what puts it right, its thickness
+//! beside other letters, and the letters to repair.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use craft::ui::runtime::env::Env;
+use egui::{Align2, Rect, Ui, pos2, vec2};
+use serde_json::{Value, json};
+
+use super::columns::{self, Source};
+use super::faults::{Fault, What};
+use super::{Weights, WeightsWords, edit, fill};
+use crate::places::kit::{self, Chip, number, press, say};
+use crate::places::shared::doc::Doc;
+use crate::places::shared::letters::{LetterWords, MARK_LABELS, mark_of};
+use crate::places::shared::order::Kind;
+use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::{PlaceCx, inset};
+
+/// Most letters to repair that the pane shows.
+const CHIPS: usize = 40;
+/// Most drawings the table has columns for.
+const DRAWINGS: usize = 5;
+const ROW: f32 = 36.0;
+
+/// What a drawing is called: its weight's name in the row, else its master's.
+fn called(doc: &Doc, id: &str) -> String {
+    let weight = doc.weights.iter().find(|w| w.drawn.as_deref() == Some(id)).map(|w| w.name.clone());
+    weight.or_else(|| doc.font.master(id).ok().map(|m| doc.font.master_name(m).to_string())).unwrap_or_default()
+}
+
+/// The fault in words.
+fn tell(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
+    let name = called(doc, &fault.layer);
+    // A drawing between the weights has no name of its own.
+    let name = if name.is_empty() { words.single.as_str().to_string() } else { name };
+    let other = called(doc, &fault.against);
+    let say = |text: &str| fill(&fill(text, "weight", &name), "other", &other);
+    match &fault.what {
+        What::Points => say(words.fault_points.as_str()),
+        What::Shapes(own, others) => fill(&fill(&say(words.fault_shapes.as_str()), "count", &own.to_string()), "others", &others.to_string()),
+        What::Parts => say(words.fault_parts.as_str()),
+        What::Mixed | What::Order(_) => say(words.fault_order.as_str()),
+        What::Start(..) => say(words.fault_start.as_str()),
+        What::Anchors(Some(anchor)) => fill(words.fault_anchor.as_str(), "anchor", anchor),
+        What::Anchors(None) => say(words.fault_anchors.as_str()),
+        What::Said(text) => text.clone(),
+    }
+}
+
+/// `text` over several lines from the cursor on.
+fn paragraph(ui: &mut Ui, text: &str, colour: egui::Color32) {
+    let galley = ui.painter().layout(text.to_string(), font(size::TEXT), colour, ui.available_width());
+    let rect = ui.allocate_space(vec2(ui.available_width(), galley.size().y)).1;
+    ui.painter().galley(rect.min, galley, colour);
+}
+
+impl Weights {
+    pub(super) fn pane(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<WeightsWords>();
+        if cx.view.doc.font.glyph(&cx.focus.glyph).is_none() {
+            return;
+        }
+        ui.add_space(gap::M + 2.0);
+        self.name(ui, cx);
+        if let Some(fault) = self.faults.of(&cx.focus.glyph) {
+            inset(ui, gap::L, |ui| self.fault(ui, cx, &fault, &words));
+        }
+        let drawn = cx.view.doc.weights.iter().filter(|w| w.drawn.is_some()).count();
+        if drawn > 1 {
+            inset(ui, gap::L, |ui| {
+                ui.add_space(gap::L);
+                heading(ui, words.goes_to.as_str());
+                let choices = [(false, words.this_weight.as_str(), ""), (true, words.every_weight.as_str(), words.every_tip.as_str())];
+                if let Some(all) = kit::segments(ui, self.all, &choices) {
+                    self.finish(cx);
+                    self.all = all;
+                }
+            });
+            self.this_letter(ui, cx, &words);
+        }
+        self.thickness(ui, cx, &words);
+        self.to_repair(ui, cx, &words);
+    }
+
+    /// The letter, its code and its mark.
+    fn name(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let look = Look::of(ui);
+        let marks = Env::of(ui).words::<LetterWords>();
+        let held = Arc::clone(&cx.focus.glyph);
+        let entry = cx.view.doc.order.entry(&held).cloned();
+        let now = cx.view.doc.font.glyph(&held).and_then(|g| mark_of(g.info.color.as_ref()));
+        let mut set = None;
+        inset(ui, gap::L, |ui| {
+            let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+            let dots = Rect::from_min_max(pos2(rect.right() - 80.0, rect.top()), rect.max);
+            let code = entry.and_then(|e| e.code).map(|c| format!("U+{c:04X}")).unwrap_or_default();
+            let code_wide = kit::lay(ui.painter(), &code, font(size::SMALL), look.quiet).size().x;
+            let room = dots.left() - rect.left() - code_wide - 2.0 * gap::S;
+            let galley = kit::text::lay_in(ui.painter(), &cx.view.doc.show(&held), bold(size::TITLE), look.text, room);
+            let end = rect.left() + galley.size().x + gap::S;
+            ui.painter().galley(Align2::LEFT_CENTER.anchor_size(rect.left_center(), galley.size()).min, galley, look.text);
+            say(ui, pos2(end, rect.center().y), Align2::LEFT_CENTER, &code, font(size::SMALL), look.quiet);
+            kit::part(ui, dots, "marks", egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                if kit::dot(ui, marks.no_mark.as_str(), None, now.is_none()) {
+                    set = Some(Value::Null);
+                }
+                for (i, (colour, label)) in look.marks.iter().zip(MARK_LABELS).enumerate() {
+                    if kit::dot(ui, marks.mark(i), Some(*colour), now == Some(i)) {
+                        set = Some(json!(label));
+                    }
+                }
+            });
+        });
+        if let Some(color) = set {
+            self.finish(cx);
+            cx.run("glyph.setColorLabel", json!({ "glyphs": [&*held], "color": color }));
+        }
+    }
+
+    /// What is wrong with the held letter, and what puts it right.
+    fn fault(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, fault: &Fault, words: &WeightsWords) {
+        let look = Look::of(ui);
+        let doc = Rc::clone(&cx.view.doc);
+        let held = Arc::clone(&cx.focus.glyph);
+        ui.add_space(gap::L);
+        heading(ui, words.fault.as_str());
+        paragraph(ui, &tell(words, &doc, fault), look.warn);
+        ui.add_space(gap::S);
+        if let Some(command) = fault.repair(&held) {
+            let label = match fault.what {
+                What::Start(..) => words.repair_start.as_str(),
+                What::Order(_) | What::Mixed => words.repair_order.as_str(),
+                _ => words.repair_again.as_str(),
+            };
+            if kit::button(ui, label, true, true).clicked() {
+                self.finish(cx);
+                cx.edit(command);
+            }
+            ui.add_space(gap::XS);
+        }
+        if kit::button(ui, words.open_draw.as_str(), true, true).clicked() {
+            self.finish(cx);
+            if let Some(row) = doc.weights.iter().position(|w| w.drawn.as_deref() == Some(fault.layer.as_str())) {
+                cx.hold_weight(row);
+            }
+            cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*held, "layer": fault.layer }));
+        }
+    }
+
+    /// What one can do with the letter over all weights.
+    fn this_letter(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
+        let held = Arc::clone(&cx.focus.glyph);
+        let here = columns::of(cx, false, None, None).into_iter().find(|c| c.row == Some(cx.focus.weight));
+        cx.section(ui, "letter", words.this_letter.as_str(), None, false, |ui, cx| {
+            match here.as_ref().map(|c| (&c.source, &c.weight)) {
+                Some((Source::Between, weight)) if !cx.view.doc.font.axes.is_empty() => {
+                    let text = fill(words.draw_only.as_str(), "weight", &weight.name);
+                    if kit::row(ui, None, &text, "", false).clicked() {
+                        self.finish(cx);
+                        self.draw_here(cx, weight);
+                    }
+                }
+                Some((Source::Only(layer), weight)) => {
+                    let text = fill(words.calculate.as_str(), "weight", &weight.name);
+                    if kit::row(ui, None, &text, "", false).clicked() {
+                        self.finish(cx);
+                        cx.run("layers.delete", json!({ "glyphs": [&*held], "layers": [layer] }));
+                    }
+                }
+                _ => {}
+            }
+            let name = cx.view.weight().map(|w| w.name.clone()).unwrap_or_default();
+            let text = fill(words.same_width.as_str(), "weight", &name);
+            if kit::row(ui, None, &text, "", false).clicked() {
+                self.finish(cx);
+                let label = fill(words.change_of.as_str(), "letter", &cx.view.doc.show(&held));
+                match edit::same_width(&cx.view, &held, &label) {
+                    Some(command) => cx.edit(command),
+                    None => cx.say(words.same_already.as_str()),
+                }
+            }
+        });
+    }
+
+    /// The held letter among four that say how dark the font is, at every drawing.
+    fn thickness(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
+        let held = Arc::clone(&cx.focus.glyph);
+        let doc = Rc::clone(&cx.view.doc);
+        let beside = match doc.order.entry(&held).map(|e| e.kind.plain()) {
+            Some(Kind::Upper) => ['H', 'O', 'E', 'D'],
+            Some(Kind::Figure) => ['0', '1', '2', '8'],
+            _ => ['n', 'o', 'd', 'e'],
+        };
+        let mut letters = vec![Arc::clone(&held)];
+        for name in beside.iter().filter_map(|c| doc.letter(*c)) {
+            if !letters.contains(name) {
+                letters.push(Arc::clone(name));
+            }
+        }
+        // With many drawings the ones around the held weight.
+        let drawn: Vec<usize> = doc.weights.iter().enumerate().filter(|(_, w)| w.drawn.is_some()).map(|(i, _)| i).collect();
+        let near = drawn.iter().position(|i| *i >= cx.focus.weight).unwrap_or(drawn.len());
+        let first = near.saturating_sub(DRAWINGS / 2).min(drawn.len().saturating_sub(DRAWINGS));
+        let shown: Vec<usize> = drawn.into_iter().skip(first).take(DRAWINGS).collect();
+        if shown.is_empty() {
+            return;
+        }
+        let mut picked = None;
+        cx.section(ui, "thickness", words.thickness.as_str(), None, false, |ui, cx| {
+            let look = Look::of(ui);
+            let head = ui.allocate_space(vec2(ui.available_width(), 20.0)).1;
+            let cell = (head.width() - 40.0) / shown.len() as f32;
+            let right = |rect: Rect, i: usize| rect.left() + 40.0 + (i + 1) as f32 * cell;
+            for (i, weight) in shown.iter().filter_map(|i| doc.weights.get(*i)).enumerate() {
+                let galley = kit::text::lay_in(ui.painter(), &weight.name, font(size::SMALL), look.quiet, cell - 6.0);
+                ui.painter().galley(Align2::RIGHT_CENTER.anchor_size(pos2(right(head, i), head.center().y), galley.size()).min, galley, look.quiet);
+            }
+            for name in &letters {
+                let rect = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
+                ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
+                let response = press(ui, rect, ui.scope_id().with(("thickness", name)), name, true);
+                if response.hovered() {
+                    ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), size::RADIUS_CHIP, look.hover);
+                }
+                let letter = cx.view.get(name);
+                let scale = 26.0 / cx.view.em() as f32;
+                let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
+                cx.ink.letter(&clip, &letter, pos2(rect.left() + 2.0, rect.bottom() - 11.0), scale, look.ink);
+                let own = *name == held;
+                for (i, weight) in shown.iter().enumerate() {
+                    let stem = self.stems.of(&cx.view.at(*weight).get(name), cx.view.em());
+                    let text = stem.map_or_else(|| "–".to_string(), |v| number(v.round()));
+                    let face = if own { bold(size::TEXT) } else { font(size::TEXT) };
+                    say(ui, pos2(right(rect, i), rect.center().y), Align2::RIGHT_CENTER, &text, face, if own { look.hold } else { look.text });
+                }
+                if response.clicked() {
+                    picked = Some(Arc::clone(name));
+                }
+            }
+        });
+        if let Some(name) = picked {
+            self.finish(cx);
+            cx.hold(&name);
+        }
+    }
+
+    /// The letters whose drawings do not blend.
+    fn to_repair(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
+        let bad = self.faults.list();
+        if bad.is_empty() {
+            return;
+        }
+        let mut picked = None;
+        let mut all = None;
+        cx.section(ui, "repair", words.to_repair.as_str(), Some(bad.len()), false, |ui, cx| {
+            let list: Vec<Chip> =
+                bad.iter().take(CHIPS).map(|n| Chip { name: Arc::clone(n), held: *n == cx.focus.glyph, ..Chip::default() }).collect();
+            picked = kit::chips(ui, "repair", &cx.view, cx.ink, &list, 32.0, |_| ());
+            if let Some((command, count)) = self.faults.repair_all(words.repair_all_step.as_str()) {
+                ui.add_space(gap::S);
+                let text = fill(words.repair_all.as_str(), "count", &count.to_string());
+                if kit::button(ui, &text, true, true).on_hover_text(words.repair_all_tip.as_str()).clicked() {
+                    all = Some(command);
+                }
+            }
+        });
+        if let Some(name) = picked {
+            self.finish(cx);
+            cx.hold(&name);
+        }
+        if let Some(command) = all {
+            self.finish(cx);
+            cx.edit(command);
+        }
+    }
+}
+
+/// The title of a part of the pane that does not fold.
+fn heading(ui: &mut Ui, words: &str) {
+    let look = Look::of(ui);
+    let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+    say(ui, pos2(rect.left(), rect.top() + 9.0), Align2::LEFT_CENTER, words, bold(size::TEXT), look.text);
+}
