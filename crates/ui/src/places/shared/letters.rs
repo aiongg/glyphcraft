@@ -6,7 +6,6 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::contract::Entry as Choice;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Layout, Pos2, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::ColorLabel;
@@ -17,9 +16,9 @@ use super::doc::Doc;
 use super::ink::Ink;
 use super::order::{Kind, Order};
 use super::store::View;
-use crate::places::kit::panel::{Number, Slider, Turn};
+use crate::places::kit::panel::{Choice, List, Number, Slider, Turn};
 use crate::places::kit::{self, say};
-use crate::places::tokens::{Look, bold, font, gap, part, size};
+use crate::places::tokens::{Look, font, gap, part, size};
 
 craft::ui::words! {
     /// The words of the list of letters.
@@ -123,6 +122,8 @@ const FOUND: usize = 500;
 /// The sizes of the letters in the panel Glyphs, in points to the em, the one it has at first and the common ones.
 const SIZES: std::ops::RangeInclusive<f32> = 14.0..=96.0;
 const USUAL: f32 = 28.0;
+/// The least width of a glyph with numbers under it: those of its neighbors stay apart.
+const NUMBERS: f32 = 56.0;
 const COMMON: [f64; 5] = [20.0, 28.0, 36.0, 48.0, 72.0];
 
 struct Place {
@@ -133,7 +134,7 @@ struct Place {
 }
 
 enum Row {
-    Head { y: f32, title: String, count: usize },
+    Head { y: f32, title: String },
     Letters { y: f32, cells: Vec<Place> },
 }
 
@@ -208,11 +209,9 @@ impl Letters {
         let first = if enter && typed.has_focus { view.doc.order.search(&self.find, 1).first().copied() } else { None };
         let first = first.and_then(|at| view.doc.order.entries.get(at)).map(|entry| Arc::clone(&entry.name));
         ui.allocate_space(vec2(width, gap::M + 30.0 + gap::S));
-        crate::places::inset(ui, gap::S, |ui| self.sets(ui, view, &words));
-        ui.add_space(6.0);
-        let rule = ui.cursor().top();
-        ui.painter().hline(ui.max_rect().x_range(), rule, Look::of(ui).rule());
-        ui.add_space(1.0);
+        let line = ui.allocate_space(vec2(width, part::field())).1.shrink2(vec2(part::SIDE, 0.0));
+        self.sets(ui, line, view, &words);
+        ui.add_space(gap::S);
         self.lay_out(view, width, &words, caption.is_some());
         if self.held.as_ref() != Some(held) {
             self.held = Some(Arc::clone(held));
@@ -349,12 +348,12 @@ impl Letters {
         (tall + if captions { CAPTION } else { 0.0 } + 2.0, tall)
     }
 
-    fn sets(&mut self, ui: &mut Ui, view: &View, words: &LetterWords) {
+    fn sets(&mut self, ui: &mut Ui, field: Rect, view: &View, words: &LetterWords) {
         let order = &view.doc.order;
-        let mut choices = vec![Choice::new(Set::All, words.all.as_str().to_string())];
-        choices.extend(order.sections.iter().map(|(kind, range)| Choice::new(Set::Kind(*kind), format!("{}  {}", words.kind(*kind), range.len()))));
-        choices.extend((0..MARK_LABELS.len()).map(|m| Choice::new(Set::Mark(m), words.mark(m).to_string())));
-        if let Some(set) = kit::pick(ui, words.sets.as_str(), &self.set, &choices, ui.available_width()) {
+        let mut choices = vec![Choice::new(Set::All, words.all.as_str())];
+        choices.extend(order.sections.iter().map(|(kind, range)| Choice::new(Set::Kind(*kind), words.kind(*kind)).note(range.len().to_string())));
+        choices.extend((0..MARK_LABELS.len()).map(|m| Choice::new(Set::Mark(m), words.mark(m))));
+        if let Some(set) = List::new(words.sets.as_str(), Some(&self.set), &choices).show(ui, field) {
             self.set = set;
             self.reveal = self.held.clone();
         }
@@ -396,10 +395,13 @@ impl Letters {
         }
         self.laid = Some(laid);
         self.rows.clear();
-        let room = (width - 2.0 * SIDE).max(self.letter());
+        let side = if captions { gap::XS } else { SIDE };
+        let room = (width - 2.0 * side).max(self.letter());
+        // In the narrowest panel four of them stand side by side, a point narrower.
+        let least = if captions { room / ((room + gap::XS) / NUMBERS).floor().max(1.0) } else { 0.0 };
         // Whole points where the size changes, so that letters do not tremble.
         let column = match self.points {
-            Some(points) => (points * 1.5).round().min(room.floor()),
+            Some(points) => (points * 1.5).round().max(least).min(room),
             None => room / (room / (LETTER * 0.94)).floor().max(1.0),
         };
         let scale = self.scale(view);
@@ -414,7 +416,7 @@ impl Letters {
         let (step, _) = self.step(captions);
         let mut y = 2.0;
         for (title, list) in self.shown(view, words) {
-            self.rows.push(Row::Head { y, title, count: list.len() });
+            self.rows.push(Row::Head { y, title });
             y += HEAD;
             let mut cells: Vec<Place> = Vec::new();
             let mut x = 0.0;
@@ -426,7 +428,7 @@ impl Letters {
                     y += step;
                     x = 0.0;
                 }
-                cells.push(Place { entry, x: SIDE + x, width: wide });
+                cells.push(Place { entry, x: side + x, width: wide });
                 x += wide;
             }
             if !cells.is_empty() {
@@ -489,10 +491,9 @@ impl Letters {
                     break;
                 }
                 match row {
-                    Row::Head { y, title, count } => {
+                    Row::Head { y, title } => {
                         let at = origin + vec2(SIDE, y + HEAD / 2.0);
-                        let head = say(ui, at, Align2::LEFT_CENTER, title, bold(size::SMALL), look.text);
-                        say(ui, pos2(head.right() + gap::S, at.y), Align2::LEFT_CENTER, &count.to_string(), font(size::SMALL), look.quiet);
+                        say(ui, at, Align2::LEFT_CENTER, title, font(size::SMALL), look.quiet);
                     }
                     Row::Letters { y, cells } => {
                         for place in cells {

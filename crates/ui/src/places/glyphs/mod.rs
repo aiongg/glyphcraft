@@ -47,7 +47,7 @@ use self::add::Source;
 use self::data::{Known, Plan, Set, Showing, Sort, Wish};
 use self::grid::{Caption, Grid, Hit, How, SIZES, Style, USUAL, Way};
 use self::table::{Col, Extra, Table};
-use super::kit::panel::{self, Button, IconButton, List, Number, Segment, Slider, Turn};
+use super::kit::panel::{self, Button, IconButton, List, MenuRow, Number, Segment, Slider, Turn};
 use super::kit::{self, Icon};
 use super::properties::{Of, Properties, Thing};
 use super::shared::language_list::Finder;
@@ -96,6 +96,7 @@ craft::ui::words! {
         // The left pane.
         glyph_sets: "glyphcraftGlyphs.glyphSets" = "Glyph Sets";
         panel_menu: "glyphcraftGlyphs.panelMenu" = "Panel Menu";
+        properties: "glyphcraftGlyphs.properties" = "Properties";
         glyph_sets_of: "glyphcraftGlyphs.glyphSetsOf" = "Glyph sets";
         all_sets: "glyphcraftGlyphs.allSets" = "Add Glyph Set…";
         new_set: "glyphcraftGlyphs.newSet" = "New Set…";
@@ -122,7 +123,7 @@ craft::ui::words! {
         name: "glyphcraftGlyphs.name" = "Name";
         code: "glyphcraftGlyphs.code" = "Code";
         bad_code: "glyphcraftGlyphs.badCode" = "A code is written 00C4 or U+00C4, or as the character itself";
-        code_taken: "glyphcraftGlyphs.codeTaken" = "{letter} had this code and has none now";
+        code_taken: "glyphcraftGlyphs.codeTaken" = "Used by {letter}";
         no_name: "glyphcraftGlyphs.noName" = "A glyph needs a name";
         /// The font took the usual name of a letter for another one that was typed.
         usual_name: "glyphcraftGlyphs.usualName" = "Named {name}, the usual name of {typed}";
@@ -157,19 +158,19 @@ craft::ui::words! {
         sort_name: "glyphcraftGlyphs.sortName" = "Sort name";
         file_name: "glyphcraftGlyphs.fileName" = "Name in files";
         built_from: "glyphcraftGlyphs.builtFrom" = "Components";
-        like: "glyphcraftGlyphs.like" = "Show glyphs like it";
+        like: "glyphcraftGlyphs.like" = "Similar Glyphs";
         like_family: "glyphcraftGlyphs.likeFamily" = "With and without accents";
         like_part: "glyphcraftGlyphs.likePart" = "With the same component";
         like_shape: "glyphcraftGlyphs.likeShape" = "With a side of the same shape";
-        like_alternates: "glyphcraftGlyphs.likeAlternates" = "Its alternates";
+        like_alternates: "glyphcraftGlyphs.likeAlternates" = "Alternates";
         like_width: "glyphcraftGlyphs.likeWidth" = "With the same width";
         like_title: "glyphcraftGlyphs.likeTitle" = "Like {letter}";
         like_none: "glyphcraftGlyphs.likeNone" = "No other glyph is like {letter} in this";
         letters: "glyphcraftGlyphs.letters" = "{count} glyphs";
-        open_line: "glyphcraftGlyphs.openLine" = "Open them in one line";
+        open_line: "glyphcraftGlyphs.openLine" = "Open in One Line";
         change_them: "glyphcraftGlyphs.changeThem" = "Batch Edit…";
-        make_set: "glyphcraftGlyphs.makeSet" = "Make a set of them…";
-        add_it: "glyphcraftGlyphs.addIt" = "Add it to the font";
+        make_set: "glyphcraftGlyphs.makeSet" = "New Set from Selection…";
+        add_it: "glyphcraftGlyphs.addIt" = "Add to Font";
         /// Under the letters, while the chosen ones are not in the font.
         enter_adds: "glyphcraftGlyphs.enterAdds" = "{letter} is not in the font. Enter adds it.";
         enter_adds_all: "glyphcraftGlyphs.enterAddsAll" = "{count} glyphs are not in the font. Enter adds them.";
@@ -182,18 +183,18 @@ craft::ui::words! {
         // The menu of a right click.
         menu: "glyphcraftGlyphs.menu" = "Glyph menu";
         open: "glyphcraftGlyphs.open" = "Open in Edit";
-        space: "glyphcraftGlyphs.space" = "Space it";
-        kern: "glyphcraftGlyphs.kern" = "Kern it";
+        space: "glyphcraftGlyphs.space" = "Open in Spacing";
+        kern: "glyphcraftGlyphs.kern" = "Open in Kerning";
         mark: "glyphcraftGlyphs.mark" = "Mark";
         rename: "glyphcraftGlyphs.rename" = "Rename…";
         duplicate: "glyphcraftGlyphs.duplicate" = "Duplicate";
         /// Another form of the letter, in a stylistic set.
-        alternate: "glyphcraftGlyphs.alternate" = "Make an alternate";
-        take_out: "glyphcraftGlyphs.takeOut" = "Take out of the font…";
+        alternate: "glyphcraftGlyphs.alternate" = "Make Alternate";
+        take_out: "glyphcraftGlyphs.takeOut" = "Remove from Font…";
         copy: "glyphcraftGlyphs.copy" = "Copy";
         paste: "glyphcraftGlyphs.paste" = "Paste";
-        paste_special: "glyphcraftGlyphs.pasteSpecial" = "Paste special…";
-        copy_names: "glyphcraftGlyphs.copyNames" = "Copy names";
+        paste_special: "glyphcraftGlyphs.pasteSpecial" = "Paste Special…";
+        copy_names: "glyphcraftGlyphs.copyNames" = "Copy Names";
         with_spaces: "glyphcraftGlyphs.withSpaces" = "Space separated";
         in_lines: "glyphcraftGlyphs.inLines" = "One per line";
         with_commas: "glyphcraftGlyphs.withCommas" = "Comma separated";
@@ -1053,7 +1054,9 @@ impl Place for Glyphs {
                 .range(f64::from(*SIZES.start())..=f64::from(*SIZES.end()))
                 .unit("pt")
                 .decimals(0)
-                .common(&COMMON);
+                .common(&COMMON)
+                // The rows of the table have one size.
+                .off(self.way == Way::Table);
             let turn = Slider::new(number).usual(f64::from(USUAL), words.reset_size.as_str()).log().show_in(ui, rect);
             match turn {
                 Some(Turn::Begin) => self.size_before = self.size,
@@ -1133,6 +1136,7 @@ impl Place for Glyphs {
             kit::lay_line(ui, at, line, bold(ADDS_TEXT), Look::of(ui).text, whole.width() - 2.0 * grid::SIDE);
         }
         self.act(hits, cx, &words);
+        self.table.tend(&cx.view.doc.font);
         // With the pointer: Enter and Space on the paper that has the keyboard count as a click too.
         if canvas.clicked_by(PointerButton::Primary) {
             let lead = Arc::clone(&self.lead);
@@ -1143,8 +1147,38 @@ impl Place for Glyphs {
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<GlyphsWords>();
+        let names = self.real(cx);
+        let row = |id: &'static str, words: &str| MenuRow::new(id, words).off(names.is_empty());
+        let menu = [
+            row("rename", words.rename.as_str()),
+            row("batch", words.change_them.as_str()),
+            MenuRow::Line,
+            row("duplicate", words.duplicate.as_str()),
+            row("alternate", words.alternate.as_str()),
+        ];
+        let id = cx.slot.with("glyphs.properties");
+        let (_, picked) = panel::tabs(ui, id, &[words.properties.as_str()], 0, (words.panel_menu.as_str(), &menu));
+        match picked {
+            Some("rename") => self.rename(names, cx),
+            Some("batch") => self.change(cx),
+            Some("duplicate") => cx.run("glyph.duplicateGlyph", json!({ "glyphs": strings(&names) })),
+            Some("alternate") => cx.run("glyph.makeAlternate", json!({ "glyphs": strings(&names) })),
+            _ => {}
+        }
         let thing = self.thing(cx);
-        self.properties.show_in_pane(ui, &mut Of::new(&thing), cx);
+        let mut of = Of::new(&thing);
+        self.properties.show_in_pane(ui, &mut of, cx);
+        if let Some(name) = of.to {
+            self.choose_one(&name, cx);
+            self.grid.reveal = Some(name);
+            ui.ctx().request_repaint();
+        }
+        if self.properties.wants_rename() {
+            let names = self.real(cx);
+            self.rename(names, cx);
+            ui.ctx().request_repaint();
+        }
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {

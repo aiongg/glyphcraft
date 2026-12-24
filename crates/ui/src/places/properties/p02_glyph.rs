@@ -147,7 +147,7 @@ pub(super) fn show_groups(of: &mut Of<'_>, glyph: &str, cx: &mut PlaceCx<'_>) {
 }
 
 /// The code points of a glyph as a field holds them.
-fn hex(codes: &[u32]) -> String {
+pub(crate) fn hex(codes: &[u32]) -> String {
     codes.iter().map(|code| format!("{code:04X}")).collect::<Vec<String>>().join(" ")
 }
 

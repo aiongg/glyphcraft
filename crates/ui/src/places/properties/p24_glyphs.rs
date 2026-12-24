@@ -4,7 +4,6 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::runtime::commands::CommandRef;
 use egui::Ui;
 
 use super::p02_glyph::facts::Facts;
@@ -33,6 +32,8 @@ pub struct Form {
     spacing: Spacing,
     groups: Groups,
     facts: Facts,
+    /// The button that renames them was pressed.
+    pub(super) renames: bool,
 }
 
 impl Form {
@@ -59,7 +60,10 @@ impl Form {
             self.facts.section(ui, cx, &has, &to, of.canvas.is_some());
             self.begun.end(ui);
             match went {
-                Some(Went::Glyph(member)) => Way::To(member).go(of.canvas.as_deref_mut(), cx),
+                Some(Went::Glyph(member)) => {
+                    of.to = Some(Arc::clone(&member));
+                    Way::To(member).go(of.canvas.as_deref_mut(), cx);
+                }
                 Some(Went::Groups) => {
                     if let Some(first) = has.first() {
                         show_groups(of, first, cx);
@@ -70,7 +74,7 @@ impl Form {
         }
         let pressed = Section::bare(ui, "glyphs.do", |ui| buttons(ui, &[Button::new("Rename Glyphs…").off(has.is_empty()), Button::new(NEW_SET)]));
         match pressed {
-            Some(0) => cx.fire(CommandRef::new("edit.findAndReplace")),
+            Some(0) => self.renames = true,
             Some(_) => Glyphs::make_set_of(names, None, NEW_SET, cx),
             None => {}
         }
@@ -83,7 +87,7 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use crate::places::testing::{go, key, press, reveal, sides, started, steps};
+    use crate::places::testing::{go, key, reveal, sides, started, steps};
     use crate::testing::TestApp;
 
     /// The first control called exactly `name`, where it shows.
@@ -133,14 +137,25 @@ mod tests {
     }
 
     #[test]
+    fn rename_opens_the_dialog_that_shows_the_new_names() {
+        let mut t = glyphs();
+        key(&mut t, "n", json!({}));
+        key(&mut t, "ArrowRight", json!({ "shift": true }));
+        click(&mut t, "Rename Glyphs…");
+        shown(&mut t, "Replace with");
+    }
+
+    #[test]
     fn those_the_font_lacks_are_counted_apart_and_added_by_a_button() {
         let mut t = glyphs();
-        let set = json!({ "name": "Both", "glyphs": ["n", "eng"] });
+        let set = json!({ "name": "Both", "glyphs": ["n", "eng"], "folder": "fontFilters" });
         t.ok("engine.execute", json!({ "command": "fontView.addListFilter", "params": set }));
         t.frames(3);
-        press(&mut t, "Both");
+        click(&mut t, "Both");
         click(&mut t, "n");
-        key(&mut t, "ArrowRight", json!({ "shift": true }));
+        let lacks = shown(&mut t, "eng, not in the font")["id"].clone();
+        t.ok("ui.click", json!({ "element": lacks, "mods": ["cmd"] }));
+        t.frames(4);
         let title = |t: &TestApp, words: &str| t.frames.texts().iter().any(|run| run.text == words);
         assert!(title(&t, "1 + 1 glyphs"));
         let before = steps(&t);

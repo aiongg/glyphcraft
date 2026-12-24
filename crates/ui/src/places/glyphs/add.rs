@@ -15,8 +15,8 @@ use glyphcraft_model::glyphdata::{GlyphData, MAX_NAME_BYTES, validate};
 use super::data::{Cover, Item, MAX_WISHES, Plan, Set, SetCover, Wish};
 use super::{Glyphs, GlyphsWords, dialog, fill};
 use crate::places::PlaceCx;
-use crate::places::kit::panel::{self, Button, DialogPress, Row, RowTurn, Segment};
-use crate::places::kit::{self, press_on, say};
+use crate::places::kit::panel::{self, Button, DialogPress, Row, RowTurn, Segment, Text};
+use crate::places::kit::{self, Icon, press_on, say};
 use crate::places::shared::language_list::{Finder, Row as Listed};
 use crate::places::shared::languages::MAX_FOLLOWED;
 use crate::places::shared::ready_sets::{self, ReadySet, ReadyWords, SetRow};
@@ -241,7 +241,10 @@ impl Glyphs {
                     Source::Languages => (words.find_language.as_str(), &mut *find),
                     Source::Sets => (words.find_set.as_str(), &mut *find),
                 };
-                let typed = dialog::live(ui, rect, name, typed, !*begun);
+                let typed = match from {
+                    Source::Type => dialog::live(ui, rect, name, typed, !*begun),
+                    _ => Text::new(name, None).placeholder(name).icon(Icon::Find).take(!*begun).live(ui, rect, typed),
+                };
                 *begun |= typed.has_focus;
                 done.enter = enter && typed.has_focus && from == Source::Type;
                 if from != Source::Type {

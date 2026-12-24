@@ -163,6 +163,9 @@ impl Lacking {
             });
         }
         if let Some(way) = way {
+            if let Way::To(name) = &way {
+                of.to = Some(Arc::clone(name));
+            }
             way.go(of.canvas.as_deref_mut(), cx);
         } else if let Some(key) = language {
             cx.go(glyphs::DEF.id, json!({ "language": key }));

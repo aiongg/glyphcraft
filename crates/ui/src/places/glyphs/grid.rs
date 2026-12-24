@@ -27,7 +27,7 @@ pub const USUAL: f32 = 48.0;
 pub const SIDE: f32 = 28.0;
 const HEAD: f32 = 40.0;
 const AFTER: f32 = 18.0;
-/// Below this size there is no room for words under a letter.
+/// Below this size, in whole points, there is no room for words under a letter.
 const CAPTION_FROM: f32 = 48.0;
 /// The height of one line under a letter.
 const CAPTION_LINE: f32 = 15.0;
@@ -247,7 +247,7 @@ impl Grid {
         let table = style.way == Way::Table;
         let widths = lines;
         let follows = widths || (show.find.trim().is_empty() && show.follows_facts());
-        let under = if lines || table || style.size < CAPTION_FROM { 0 } else { style.caption.lines() };
+        let under = if lines || table || style.size.round() < CAPTION_FROM { 0 } else { style.caption.lines() };
         let cap = if under == 0 { 0.0 } else { under as f32 * CAPTION_LINE + 2.0 };
         let laid = Laid {
             order: Rc::clone(&doc.order),

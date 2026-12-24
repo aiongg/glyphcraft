@@ -162,8 +162,11 @@ impl Glyphs {
                     }
                     Some(new) => {
                         let high = new.len().min(ROWS) as f32 * part::row();
-                        panel::long_list(ui, "rename", high, new.len(), |ui, nth| {
-                            if let Some(one) = new.get(nth) {
+                        // What gets another name shows alone; without any, everything that is chosen.
+                        let changed: Vec<&New> = new.iter().filter(|one| *one.from != *one.to).collect();
+                        let rows = if changed.is_empty() { new.iter().collect() } else { changed };
+                        panel::long_list(ui, "rename", high, rows.len(), |ui, nth| {
+                            if let Some(one) = rows.get(nth) {
                                 row(ui, nth, one, &words);
                             }
                         });

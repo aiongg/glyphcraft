@@ -6,6 +6,7 @@
 
 use craft::ui::contract::{Bind, Props as _, ShowContainer as _};
 use craft::ui::dialog::Dialog;
+use craft::ui::runtime::env::Env;
 use egui::{Frame, Margin, Rect, Stroke, Ui, Vec2, pos2};
 use serde_json::Value;
 
@@ -29,13 +30,19 @@ pub(super) enum Open {
 /// Shows the dialog called `title`, kept under `id` and `wide` points wide inside. Gives what `body` gave, and whether its
 /// cross or Escape closed it.
 pub(super) fn show<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, mut body: impl FnMut(&mut Ui) -> R) -> (Option<R>, bool) {
-    let dialog = Dialog::new(title.to_string()).id_salt(id).opened(Bind::given(true)).fills_os_window().title_rule(false);
+    let dialog = Dialog::new(title.to_string()).id_salt(id).opened(Bind::given(true)).roomy(true).title_rule(false);
+    // The margin of the frame is for the title: the kit's body has its own, and the line above the buttons goes from edge
+    // to edge.
+    let margin = Env::of(ui).tokens.space.pad.roomy;
+    let least = wide - 2.0 * margin;
     let shown = windows::dialog(ui, id, dialog).show(ui, |ui, cx| {
         // A window of its own can be made wider.
         let own = windows::is_apart(ui) && !ui.is_sizing_pass() && ui.available_width().is_finite();
-        ui.set_width(if own { ui.available_width().max(wide) } else { wide });
+        ui.set_width(if own { ui.available_width().max(least) } else { least });
         ui.spacing_mut().item_spacing = Vec2::ZERO;
-        let out = body(ui);
+        let around = -margin as i8;
+        let whole = Frame::new().outer_margin(Margin { left: around, right: around, top: 0, bottom: around });
+        let out = whole.show(ui, &mut body).inner;
         windows::fits(ui, cx);
         out
     });

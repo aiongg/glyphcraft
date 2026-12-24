@@ -23,7 +23,7 @@ use crate::places::shared::letters::LetterWords;
 use crate::places::shared::mine::{self, Shelf};
 use crate::places::shared::order::{Kind, Order};
 use crate::places::shared::ready_sets::{ReadyWords, share};
-use crate::places::tokens::{Look, gap};
+use crate::places::tokens::{Look, gap, part};
 
 /// The room of the letters before the name of a row, and their size.
 const BEFORE: f32 = 26.0;
@@ -63,7 +63,8 @@ fn bar(ui: &Ui, row: &Response, drawn: usize, all: usize) {
         return;
     }
     let look = Look::of(ui);
-    let track = Rect::from_min_max(pos2(row.rect.left() + gap::L, row.rect.bottom() - BAR), pos2(row.rect.right() - gap::L, row.rect.bottom()));
+    let track =
+        Rect::from_min_max(pos2(row.rect.left() + part::SIDE, row.rect.bottom() - BAR), pos2(row.rect.right() - part::SIDE, row.rect.bottom()));
     ui.painter().rect_filled(track, 1.0, look.track);
     let part = (drawn as f32 / all as f32).clamp(0.0, 1.0);
     let done = Rect::from_min_max(track.min, pos2(track.left() + track.width() * part, track.bottom()));
@@ -465,7 +466,7 @@ impl Glyphs {
                     let (response, _) = Row::new(("language", &cover.key), &cover.name).quiet(&quiet).on(self.shows(&set)).show(ui);
                     bar(ui, &response, drawn, all);
                     let is = followed.contains(&cover.key);
-                    let menu = [MenuRow::new("follow", if is { words.remove_language.as_str() } else { words.add_language.as_str() })];
+                    let menu = [MenuRow::new("follow", if is { words.remove_language.as_str() } else { words.follow.as_str() })];
                     if panel::context_menu(ui, &response, &cover.name, &menu).is_some() {
                         follow = Some((cover.key.clone(), !is));
                     }

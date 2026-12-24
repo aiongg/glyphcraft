@@ -165,12 +165,15 @@ pub struct Of<'a> {
     pub canvas: Option<&'a mut Canvas>,
     /// The Kerning tool, in Edit.
     pub kern: Option<&'a mut Kern>,
+    /// The glyph that was pressed in the form of several glyphs or of a missing one. The window may hold it already, so
+    /// the place chooses it itself.
+    pub to: Option<Arc<str>>,
 }
 
 impl<'a> Of<'a> {
     /// `thing` in a place without the canvas of Edit.
     pub fn new(thing: &'a Thing) -> Of<'a> {
-        Of { thing, canvas: None, kern: None }
+        Of { thing, canvas: None, kern: None, to: None }
     }
 }
 
@@ -255,6 +258,11 @@ forms! {
 }
 
 impl Properties {
+    /// The button that renames several glyphs was pressed: the place opens its dialog.
+    pub fn wants_rename(&mut self) -> bool {
+        std::mem::take(&mut self.p24_glyphs.renames)
+    }
+
     /// The field of the name of `glyph` takes the keyboard when its form shows next.
     pub fn rename(&mut self, glyph: &Glyph) {
         match Thing::of_glyph(glyph) {
