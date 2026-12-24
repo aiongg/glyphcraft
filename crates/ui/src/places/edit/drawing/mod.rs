@@ -13,7 +13,6 @@
 //! | [`stays`] | why a part does not move, at the pointer |
 //! | [`pane`] | what Properties shows of a glyph |
 
-mod behind;
 pub(crate) mod build;
 mod look;
 mod numbers;
@@ -126,7 +125,6 @@ pub struct Draw {
     canvas: Option<Id>,
     /// The thickness of the strokes shows.
     stems: bool,
-    behind: Behind,
     /// A number on the paper is a field; `true` until it has the keyboard.
     entry: Option<(Typing, bool)>,
     /// Tab (`true`) or Shift+Tab ended the typing of this number in this pass.
@@ -159,7 +157,6 @@ impl Default for Draw {
             types: false,
             canvas: None,
             stems: false,
-            behind: Behind::default(),
             entry: None,
             tabbed: None,
             over: false,

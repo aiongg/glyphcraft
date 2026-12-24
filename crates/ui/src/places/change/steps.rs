@@ -264,14 +264,7 @@ impl Step {
             (kind, _) => {
                 let outlines = matches!(
                     kind,
-                    Kind::Thickness
-                        | Kind::Corners
-                        | Kind::Outline
-                        | Kind::Roughen
-                        | Kind::Hatch
-                        | Kind::Extrude
-                        | Kind::Extremes
-                        | Kind::Overlap
+                    Kind::Thickness | Kind::Corners | Kind::Outline | Kind::Roughen | Kind::Hatch | Kind::Extrude | Kind::Extremes | Kind::Overlap
                 );
                 if outlines { without_paths(layer) } else { None }
             }
