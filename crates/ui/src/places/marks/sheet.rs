@@ -213,6 +213,11 @@ impl Sheet {
             self.laid.clear();
             self.laid_for = Some((Rc::clone(known), weight));
         }
+        // What was laid out of lines that stand in for shaped ones goes with them.
+        if self.shapes.waits() {
+            self.laid.clear();
+            self.sums.clear();
+        }
         self.shapes.ask(lines, known, cx);
     }
 
@@ -625,7 +630,10 @@ impl Marks {
     fn next(&mut self, known: &Rc<Known>, grid: &Grid, back: bool, cx: &mut PlaceCx<'_>) -> (usize, usize) {
         let title = cx.view.doc.title.clone();
         let line = self.sheet.line();
-        if !back && let Some(shape) = self.sheet.shapes.get(&line).filter(|s| s.state == State::Sits) {
+        if !back
+            && !self.sheet.shapes.waits()
+            && let Some(shape) = self.sheet.shapes.get(&line).filter(|s| s.state == State::Sits)
+        {
             let sum = self.sheet.sum(&line, &shape, known, cx);
             self.sheet.looked.mark(&title, &line, sum);
         }
