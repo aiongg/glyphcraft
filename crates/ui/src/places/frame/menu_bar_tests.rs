@@ -102,7 +102,7 @@ fn escape_in_a_menu_gives_the_keyboard_to_the_place() {
 fn alt_leaves_the_keyboard_in_the_place() {
     for letter in [None, Some(Key::F)] {
         let mut t = started();
-        go(&mut t, json!({"place": "draw", "glyph": "n"}));
+        go(&mut t, json!({"place": "edit", "glyph": "n"}));
         tap(&mut t, Key::V, Modifiers::NONE);
         assert_eq!(t.app.view.tool, "select");
         let at = t.frames.ctx.content_rect().center();
@@ -126,10 +126,10 @@ fn the_places_stand_under_the_menus_and_alone_on_a_mac() {
     let mut t = started();
     let file = |t: &mut TestApp| title(t, "File");
     assert!(file(&mut t).is_some());
-    let under = rect(&mut t, "Kern").center().y;
+    let under = rect(&mut t, "Marks").center().y;
     on_a_mac(&mut t);
     assert!(file(&mut t).is_none());
-    let alone = rect(&mut t, "Kern").center().y;
+    let alone = rect(&mut t, "Marks").center().y;
     assert!(under - alone > 20.0, "{under} and {alone}");
 }
 

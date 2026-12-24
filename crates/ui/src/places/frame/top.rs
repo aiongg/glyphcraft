@@ -129,7 +129,8 @@ fn nav(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, words: &FrameW
     let mut go = None;
     for d in &shown {
         ui.add_space(2.0);
-        if kit::nav_button(ui, &(d.title)(ui), d.id, d.id == now, side).clicked() {
+        let title = (d.title)(ui);
+        if kit::nav_button(ui, &title, d.id, d.id == now, side).clicked() {
             go = Some(d.id);
         }
     }

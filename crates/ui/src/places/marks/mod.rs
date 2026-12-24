@@ -540,7 +540,7 @@ impl Place for Marks {
                 let Some(known) = self.known(cx) else { return };
                 let stays = match self.mode {
                     Mode::Table => known.marks.contains(&held),
-                    // Back from Draw with a glyph of the combination.
+                    // Back from Edit with a glyph of the combination.
                     Mode::One => self.sheet.has(&known, &held),
                     Mode::Sheet | Mode::Gaps => false,
                 };

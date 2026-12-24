@@ -213,14 +213,14 @@ fn paths_kept_for_later_stay_inside_the_automation_roots() {
         let error = t.error("engine.execute", json!({"command": command, "params": params}));
         assert!(error.contains(&format!("outside the {root}")), "{command}: {error}");
     }
-    assert_eq!(t.app.places.as_ref().unwrap().first.place, "space", "a refused request shows nothing");
+    assert_eq!(t.app.places.as_ref().unwrap().first.place, "weights", "a refused request shows nothing");
     t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "release", "page": "files", "folder": base.join("root")}}));
     // An arrangement hands over folders and files that the person uses later: those outside are left out.
     let states = json!({
         "release": {"files": {"folders": {"/fonts/A.glyphcraft": outside, "/fonts/B.glyphcraft": base.join("root")}}},
         "compare": {"files": [outside.join("a.ttf"), base.join("root/a.ttf")]},
     });
-    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": {"first": {"place": "space", "states": states}}}}));
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": {"first": {"place": "weights", "states": states}}}}));
     t.frames(2);
     let work = t.app.places.as_ref().unwrap().stored_value()["work"].clone();
     assert_eq!(work["release.folders"], json!({"/fonts/B.glyphcraft": base.join("root")}));

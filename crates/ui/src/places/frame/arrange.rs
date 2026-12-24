@@ -383,10 +383,10 @@ mod tests {
     #[test]
     fn an_arrangement_comes_back_as_it_was_saved() {
         let mut window = Arrangement { share: 0.3, beside: Beside::Below, ..Default::default() };
-        window.second = Some(SlotSetup { place: "draw".into(), ..Default::default() });
+        window.second = Some(SlotSetup { place: "edit".into(), ..Default::default() });
         window.first.left = Pane { open: false, width: 300.0 };
-        window.first.states.insert("space".into(), json!({"size": 400.0}));
-        window.fold("space", "left", true);
+        window.first.states.insert("marks".into(), json!({"size": 400.0}));
+        window.fold("marks", "left", true);
         let mut setups = Setups::default();
         assert!(setups.save(" Two places ", &window));
         let read = Setups::read(&setups.write());
@@ -396,8 +396,8 @@ mod tests {
     #[test]
     fn a_broken_arrangement_takes_defaults() {
         assert_eq!(Arrangement::read(&json!("nonsense")), Arrangement::default());
-        let odd = Arrangement::read(&json!({"share": 99.0, "first": {"place": "kern", "left": {"open": true, "width": -5.0}}}));
-        assert_eq!((odd.share, odd.first.left.width, odd.first.place.as_str()), (0.8, *size::PANE.start(), "kern"));
+        let odd = Arrangement::read(&json!({"share": 99.0, "first": {"place": "marks", "left": {"open": true, "width": -5.0}}}));
+        assert_eq!((odd.share, odd.first.left.width, odd.first.place.as_str()), (0.8, *size::PANE.start(), "marks"));
         assert!(Setups::read(&json!([1])).named.is_empty());
     }
 
@@ -405,14 +405,14 @@ mod tests {
     fn the_last_place_of_a_file_is_kept_and_the_oldest_files_go() {
         let mut visits = Visits::default();
         for n in 0..MAX_VISITS + 1 {
-            visits.note(&format!("/{n}"), "kern");
+            visits.note(&format!("/{n}"), "marks");
         }
-        visits.note("/1", "space");
-        assert_eq!((visits.of("/0"), visits.of("/1"), visits.of("/2")), (None, Some("space"), Some("kern")));
+        visits.note("/1", "edit");
+        assert_eq!((visits.of("/0"), visits.of("/1"), visits.of("/2")), (None, Some("edit"), Some("marks")));
         assert_eq!(Visits::read(&visits.save()), visits);
-        let odd = json!([{"file": "/a", "place": "gone"}, 7, {"file": "/b", "place": "kern"}]);
+        let odd = json!([{"file": "/a", "place": "gone"}, 7, {"file": "/b", "place": "marks"}]);
         assert_eq!(Visits::read(&odd).of("/a"), None);
-        assert_eq!(Visits::read(&odd).of("/b"), Some("kern"));
+        assert_eq!(Visits::read(&odd).of("/b"), Some("marks"));
     }
 
     #[test]

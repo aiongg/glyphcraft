@@ -301,7 +301,7 @@ impl Weights {
         }
     }
 
-    /// The pointer on the columns: it takes a side near it, holds the weight under it, and opens Draw on two presses.
+    /// The pointer on the columns: it takes a side near it, holds the weight under it, and opens Edit on two presses.
     fn take(&mut self, ui: &Ui, canvas: &Response, cx: &mut PlaceCx<'_>, cells: &[Cell]) {
         let words = Env::of(ui).words::<WeightsWords>();
         let under = |p: egui::Pos2| cells.iter().find(|c| c.rect.contains(p));

@@ -66,10 +66,10 @@ fn what_is_typed_into_a_field_at_once_is_the_fields() {
     let none: fn(&mut TestApp) = |_| {};
     let rows: [Row; 7] = [
         ("search in a list", json!({"place": "glyphs"}), none, "Find a letter", Some("ev")),
-        ("letters to show", json!({"place": "kern", "pair": ["n", "o"]}), none, "Type a pair or more", None),
-        ("number", json!({"place": "space", "glyph": "n"}), none, "Left side 50", Some("ev")),
+        ("letters to show", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), none, "Type a pair", None),
+        ("number", json!({"place": "edit", "tool": "space", "glyph": "n"}), none, "Left side value", Some("ev")),
         ("cell of a table", json!({"place": "weights", "glyph": "n"}), none, "Width Bold", Some("ev")),
-        ("value of a pair", json!({"place": "kern", "pair": ["n", "o"]}), none, "Kerning 0", Some("ev")),
+        ("value of a pair", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), none, "Kerning value", Some("ev")),
         ("name", json!({"place": "release", "page": "names"}), none, "Family name", Some("ev")),
         ("color code", json!({"place": "edit", "glyph": "n"}), color, "Hex color", None),
     ];
@@ -101,11 +101,11 @@ fn what_is_typed_into_a_field_at_once_is_the_fields() {
 fn escape_lets_go_of_a_field_with_nothing_to_put_back() {
     let rows: [(&str, Value, &str, usize); 7] = [
         ("search of Glyphs", json!({"place": "glyphs"}), "Find a letter", 1),
-        ("search in a list", json!({"place": "kern", "pair": ["n", "o"]}), "Type a pair or more", 2),
-        ("number", json!({"place": "space", "glyph": "n"}), "Left side 50", 2),
-        ("number with steps", json!({"place": "draw", "glyph": "n"}), "Left side", 2),
+        ("search in a list", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), "Type a pair", 2),
+        ("number", json!({"place": "edit", "tool": "space", "glyph": "n"}), "Left side value", 2),
+        ("number with steps", json!({"place": "edit", "glyph": "n"}), "Left side", 2),
         ("cell of a table", json!({"place": "weights", "glyph": "n"}), "Width Bold", 2),
-        ("value of a pair", json!({"place": "kern", "pair": ["n", "o"]}), "Kerning 0", 2),
+        ("value of a pair", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), "Kerning value", 2),
         ("name", json!({"place": "release", "page": "names"}), "Family name", 2),
     ];
     let mut wrong = Vec::new();
@@ -158,7 +158,7 @@ fn a_word_typed_a_letter_a_frame_stays_whole_in_actions() {
 #[test]
 fn the_key_of_print_opens_the_dialog_in_every_place() {
     let chord = || vec![key_press(Key::P, Modifiers::COMMAND)];
-    for (place, field) in [("edit", None), ("glyphs", None), ("space", Some("Left side 50")), ("proof", None)] {
+    for (place, field) in [("edit", None), ("glyphs", None), ("edit", Some("Left side value")), ("proof", None)] {
         let mut t = started();
         go(&mut t, json!({"place": place, "glyph": "n"}));
         if let Some(field) = field {

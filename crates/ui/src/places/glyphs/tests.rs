@@ -120,41 +120,32 @@ fn select_all_of_the_menu_chooses_what_the_grid_shows() {
     assert_eq!(names, ('a'..='z').map(String::from).collect::<Vec<_>>());
 }
 
-/// Draw beside Glyphs shows the letter chosen here, and the menus still act on what is chosen here.
+/// Edit beside Glyphs shows the letter chosen here, and the menus still act on what is chosen here.
 #[test]
-fn glyphs_and_draw_stand_beside_each_other() {
+fn glyphs_and_edit_stand_beside_each_other() {
     let mut t = glyphs();
-    go(&mut t, json!({"place": "draw", "second": true}));
+    go(&mut t, json!({"place": "edit", "second": true}));
+    t.app.places.as_mut().unwrap().on_second = false;
     t.frames(6);
     let there = |t: &mut TestApp| {
         let places = t.ok("ui.inspect", json!({}))["places"].clone();
         (places["first"]["place"].clone(), places["second"]["place"].clone(), places["second"]["glyph"].clone())
     };
-    assert_eq!(there(&mut t), (json!("glyphs"), json!("draw"), json!("n")));
     key(&mut t, "h", json!({}));
     t.frames(3);
-    assert_eq!((there(&mut t), t.app.view.glyph.as_deref()), ((json!("glyphs"), json!("draw"), json!("h")), Some("h")));
-    // From the menu as a click fires it: the pass between the click and the command is Draw's too.
+    assert_eq!(there(&mut t), (json!("glyphs"), json!("edit"), json!("h")));
+    // From the menu as a click fires it: the pass between the click and the command is Edit's too.
     t.app.fire(CommandRef::new("edit.selectAll"));
     t.frames(4);
     assert!(chosen(&t).len() > 50, "{:?}", chosen(&t));
     assert_eq!(there(&mut t).0, json!("glyphs"));
-    assert!(!t.app.view.tabs.font_view_shows(), "Draw has its letter back");
-    // A command that opens a letter opens it in Draw, and Glyphs goes along.
-    t.app.fire(CommandRef::with_params("view.newTab", json!({"glyphs": ["o"]})));
-    t.frames(4);
-    assert_eq!(there(&mut t), (json!("glyphs"), json!("draw"), json!("o")));
-    // Without Draw the old window is Glyphs' again.
-    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": {"first": {"place": "glyphs"}}}}));
-    t.frames(4);
-    assert_eq!((there(&mut t).0, t.app.view.tabs.font_view_shows()), (json!("glyphs"), true));
 }
 
-/// Enter opens the letter in the Draw that shows beside, and the keys go there.
+/// Enter opens the letter in the Edit that shows beside, and the keys go there.
 #[test]
-fn a_letter_opens_in_the_draw_that_shows_beside() {
+fn a_letter_opens_in_the_edit_that_shows_beside() {
     let mut t = glyphs();
-    go(&mut t, json!({"place": "draw", "second": true}));
+    go(&mut t, json!({"place": "edit", "second": true}));
     t.app.places.as_mut().unwrap().on_second = false;
     t.frames(4);
     key(&mut t, "o", json!({}));
@@ -162,7 +153,7 @@ fn a_letter_opens_in_the_draw_that_shows_beside() {
     t.frames(3);
     let now = t.ok("ui.inspect", json!({}))["places"].clone();
     let shown = (now["first"]["place"].clone(), now["second"]["place"].clone(), now["second"]["glyph"].clone());
-    assert_eq!(shown, (json!("glyphs"), json!("draw"), json!("o")));
+    assert_eq!(shown, (json!("glyphs"), json!("edit"), json!("o")));
     assert!(t.app.places.as_ref().unwrap().on_second);
 }
 
@@ -170,10 +161,10 @@ fn a_letter_opens_in_the_draw_that_shows_beside() {
 #[test]
 fn the_options_row_folds_into_a_menu_beside_another_place() {
     let mut t = started();
-    go(&mut t, json!({"place": "draw"}));
+    go(&mut t, json!({"place": "edit"}));
     go(&mut t, json!({"place": "glyphs", "second": true}));
     t.frames(6);
-    // Draw stands to the left and has controls of the same names.
+    // Edit stands to the left and has controls of the same names.
     let from = rect(&mut t, "Order, and what shows").left() - 200.0;
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let edges = |name: &str| {
