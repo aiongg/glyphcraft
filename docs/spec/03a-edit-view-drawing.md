@@ -420,7 +420,8 @@ Construction details where the handbook is silent (our design, `inferred`):
 
 - `path.toggleNodeType` (`Return`, or double-click a node): smooth ↔ corner for the selected
   nodes. A straight segment stays straight. Corner → smooth lines up the two handles, or turns the
-  handle beside a straight segment onto that line, which can change the outline.
+  handle beside a straight segment onto that line, which can change the outline. That handle
+  stays where it is when it is the only one of a curve between two smooth nodes.
 - `path.toggleNodeTypeKeepingOutline` (`Alt+Return`, `Alt`+double-click): same, but nothing moves.
 - `path.convertSegmentToCurve` (`Alt`+click a line segment): adds a handle at each end node. With
   `Shift` too, one handle is horizontal and the other vertical (`orthogonal: true`,
