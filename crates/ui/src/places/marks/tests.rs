@@ -777,7 +777,7 @@ fn a_table_counts_the_combinations_without_a_mark_place() {
         id: "x".into(),
         name: "X".into(),
         script: "latin".into(),
-        characters: "nohx".chars().map(u32::from).collect(),
+        characters: "noh\u{14b}".chars().map(u32::from).collect(),
         free_marks: vec![0x301],
         ..Language::default()
     };
@@ -786,5 +786,5 @@ fn a_table_counts_the_combinations_without_a_mark_place() {
     let mut places = t.app.places.take().unwrap();
     let count = places.with(&mut t.app, false, |_, cx| sheet.lacking(&grid, &known, cx)).flatten();
     t.app.places = Some(places);
-    assert_eq!(count, Some(2), "o and h; n has the place and x is not in the font");
+    assert_eq!(count, Some(2), "o and h; n has the place and ŋ is not in the font");
 }
