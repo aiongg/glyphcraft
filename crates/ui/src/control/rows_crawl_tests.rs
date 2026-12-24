@@ -101,7 +101,8 @@ fn leads_nowhere(t: &mut TestApp, what: &Control) -> Option<String> {
     }
     let said = said(t);
     let words = format!("{} {said}", t.app.status);
-    let opened = openings(t) != dialogs || t.app.picks.waiting();
+    // A place may ask for a file itself, without `picks`.
+    let opened = openings(t) != dialogs || t.app.picks.waiting() || t.app.host.files().pending_pick().is_some();
     if lacks(&words) {
         Some(format!("lacks a parameter: {words}"))
     } else if opened {
