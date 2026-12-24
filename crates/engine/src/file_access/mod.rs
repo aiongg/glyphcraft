@@ -29,6 +29,12 @@ pub use glyphcraft_format::access::{
     Access, AutomationRoots, Scope, check_read, check_write, confine, current, open, read, read_dir, read_to_string, scope, unguarded,
 };
 
+/// Writes a file the person chose, whole or not at all, where the roots allow it.
+pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    check_write(path)?;
+    glyphcraft_format::write_atomic(path, bytes).map_err(|e| e.to_string())
+}
+
 /// The check for the files feature code includes: each must pass [`check_read`] against the
 /// roots in force now. `None` without roots.
 pub fn include_check() -> Option<glyphcraft_fea::IncludeCheck> {

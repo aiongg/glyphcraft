@@ -43,7 +43,7 @@ craft::ui::words! {
         /// The list of the styles of a font without axes.
         style: "glyphcraftLine.style" = "Style";
         axes: "glyphcraftLine.axes" = "Axes";
-        add_style: "glyphcraftLine.addStyle" = "Add Style…";
+        add_style: "glyphcraftLine.addStyle" = "Add Style";
         reset: "glyphcraftLine.reset" = "Reset {axis}";
         features: "glyphcraftLine.features" = "Features";
         show_features: "glyphcraftLine.showFeatures" = "Show Features";
