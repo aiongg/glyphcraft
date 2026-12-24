@@ -35,6 +35,11 @@
 //! sweeps an axis. It holds the kerning of its own glyphs only, so a step costs the glyphs shown,
 //! not the font.
 //!
+//! Location drawings ([`InterpCache::location_drawings`]) are a location view without kerning, for a
+//! caller that draws letters one by one and keeps them itself. Everything but the glyphs is kept
+//! until something else than glyphs or kerning changes, so each step of a drag costs the letters
+//! that follow it.
+//!
 //! Who uses it: the preview of instances and `preview.render` (M9.20), the compatibility
 //! indicators and the Master Compatibility view (M9.22). Commands may build a designspace
 //! directly; the cache only saves work.
@@ -46,10 +51,11 @@ use glyphcraft_color::export::has_color_layers;
 use glyphcraft_compile::CompileError;
 use glyphcraft_compile::color::variable::interpolate_color_layers;
 use glyphcraft_interp::compat::{check_glyph, scope};
-use glyphcraft_interp::instance::{instance_font_with_notes, options_for};
+use glyphcraft_interp::doc_rules::DocRules;
+use glyphcraft_interp::instance::{instance_font_with_notes, instance_glyphs, instance_rules, options_for};
 use glyphcraft_interp::{Compat, Designspace, GlyphSources, InterpError, InterpOptions, MAX_AXES, MAX_COORDINATE, MasterPairs, ModelCache};
 use glyphcraft_model::attach::used_glyph;
-use glyphcraft_model::{Font, Glyph, GlyphTable, Instance, Kerning, Layer, MAX_COMPONENT_DEPTH, Master, Shape};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Instance, KernFirst, KernTable, Kerning, Layer, MAX_COMPONENT_DEPTH, Master, MasterKerning, Shape};
 
 use crate::EngineError;
 
@@ -63,6 +69,9 @@ const MAX_VIEWS: usize = 64;
 const MAX_REASON_PAIRS: usize = 4;
 /// Location views kept at once (the last steps of an axis sweep); past it the oldest are dropped.
 const MAX_LOCATION_VIEWS: usize = 8;
+/// Locations whose [`LocationBase`] is kept: more than a font has weights in a row; past it the
+/// oldest are dropped.
+const MAX_LOCATION_BASES: usize = 64;
 /// The start of the id of an instance view's one master; the instance's index follows.
 pub const VIEW_MASTER_PREFIX: &str = "preview-instance-";
 
@@ -76,6 +85,19 @@ pub fn view_master_id(instance: usize) -> String {
 struct InstanceBase {
     master: Master,
     kerning: Arc<Kerning>,
+}
+
+/// What the drawings at one location have in common, whatever the glyphs hold.
+struct LocationBase {
+    /// The font without glyphs and kerning, with an instance at the location.
+    probe: Font,
+    /// The index of that instance.
+    instance: usize,
+    options: InterpOptions,
+    /// The document's rules, which swap glyphs.
+    rules: Option<DocRules>,
+    /// The instance: its one master, no glyphs and no kerning.
+    view: Font,
 }
 
 /// A location's bits and the glyphs a location view was asked for.
@@ -120,6 +142,8 @@ pub struct InterpCache {
     views: HashMap<(usize, Vec<String>), Arc<Font>>,
     /// Location views, oldest first, by the location's bits and the glyphs they were asked for.
     location_views: VecDeque<(LocationKey, Arc<Font>)>,
+    /// By the location's bits, oldest first.
+    location_bases: VecDeque<(Vec<u64>, Arc<LocationBase>)>,
     /// The instance and location views with colour layers ([`Place`]), oldest first.
     color_views: VecDeque<(ColorViewKey, Arc<Font>)>,
     models: ModelCache,
@@ -149,6 +173,9 @@ impl InterpCache {
                 self.views.clear();
                 self.location_views.clear();
                 self.color_views.clear();
+                if !same_ground(&old, font) {
+                    self.location_bases.clear();
+                }
             } else {
                 self.clear();
             }
@@ -407,15 +434,7 @@ impl InterpCache {
     /// cannot be interpolated is left out. The last few views are kept.
     pub fn location_view(&mut self, font: &Arc<Font>, revision: u64, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, InterpError> {
         self.sync(font, revision);
-        if location.len() > MAX_AXES {
-            return Err(InterpError::LimitExceeded { what: "coordinates in one location", limit: MAX_AXES });
-        }
-        if let Some(v) = location.iter().find(|v| !v.is_finite() || v.abs() > MAX_COORDINATE) {
-            return Err(InterpError::BadNumber { what: format!("the coordinate {v}") });
-        }
-        if glyphs.len() > MAX_VIEW_GLYPHS {
-            return Err(InterpError::LimitExceeded { what: "glyphs in one preview", limit: MAX_VIEW_GLYPHS });
-        }
+        within_limits(location, glyphs)?;
         let key: LocationKey = (location.iter().map(|v| v.to_bits()).collect(), glyphs.to_vec());
         if let Some((_, view)) = self.location_views.iter().find(|(k, _)| *k == key) {
             return Ok(Arc::clone(view));
@@ -455,6 +474,55 @@ impl InterpCache {
         }
         self.location_views.push_back((key, Arc::clone(&view)));
         Ok(view)
+    }
+
+    /// [`InterpCache::location_view`] without the kerning, for a caller that draws the glyphs one by
+    /// one and keeps what it made: the view itself is not kept.
+    pub fn location_drawings(&mut self, font: &Arc<Font>, revision: u64, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, InterpError> {
+        self.sync(font, revision);
+        within_limits(location, glyphs)?;
+        let base = self.location_base(font, location)?;
+        let make = |names: &[String]| {
+            let glyphs = GlyphTable::from_glyphs(names.iter().filter_map(|n| font.glyphs.get(n).cloned()).collect());
+            instance_glyphs(&Font { glyphs, ..base.probe.clone() }, base.instance, &base.options, base.rules.as_ref())
+        };
+        let names = with_components(font, glyphs);
+        let glyphs = match make(&names) {
+            Ok(glyphs) => glyphs,
+            Err(InterpError::Cancelled) => return Err(InterpError::Cancelled),
+            // One glyph that cannot be interpolated does not take the others with it.
+            Err(_) => {
+                let mut drawn = Vec::new();
+                for name in &names {
+                    match make(std::slice::from_ref(name)) {
+                        Ok(one) => drawn.extend(one.iter().cloned()),
+                        Err(InterpError::Cancelled) => return Err(InterpError::Cancelled),
+                        Err(_) => {}
+                    }
+                }
+                GlyphTable::from_glyphs(drawn)
+            }
+        };
+        Ok(Arc::new(Font { glyphs, ..base.view.clone() }))
+    }
+
+    fn location_base(&mut self, font: &Font, location: &[f64]) -> Result<Arc<LocationBase>, InterpError> {
+        let key: Vec<u64> = location.iter().map(|v| v.to_bits()).collect();
+        if let Some((_, base)) = self.location_bases.iter().find(|(k, _)| *k == key) {
+            return Ok(Arc::clone(base));
+        }
+        let (mut probe, instance) = probe_at(font, location);
+        probe.glyphs = GlyphTable::default();
+        probe.kerning = Arc::default();
+        let options = options_for(&probe, instance)?;
+        let rules = instance_rules(&probe);
+        let (view, _) = instance_font_with_notes(&probe, instance, &options)?;
+        let base = Arc::new(LocationBase { probe, instance, options, rules, view });
+        while self.location_bases.len() >= MAX_LOCATION_BASES {
+            self.location_bases.pop_front();
+        }
+        self.location_bases.push_back((key, Arc::clone(&base)));
+        Ok(base)
     }
 
     /// [`InterpCache::instance_view`] with each glyph's colour layers as the static instance has them
@@ -641,6 +709,7 @@ impl InterpCache {
         self.instance_bases.clear();
         self.views.clear();
         self.location_views.clear();
+        self.location_bases.clear();
         self.color_views.clear();
         self.models.clear();
     }
@@ -729,16 +798,34 @@ fn kerning_between(font: &Font, names: &[String]) -> Kerning {
             None => true,
         }
     };
-    let mut out = Kerning::clone(&font.kerning);
-    for table in [&mut out.ltr, &mut out.rtl, &mut out.vertical] {
-        for master in &mut table.0 {
-            master.firsts.retain(|f| kept(&f.first));
-            for first in &mut master.firsts {
-                first.seconds.retain(|(second, _)| kept(second));
-            }
-        }
+    // Only the pairs that stay are copied: a font can have a hundred thousand.
+    let between = |table: &KernTable| {
+        let firsts = |master: &MasterKerning| -> Vec<KernFirst> {
+            let pairs = master.firsts.iter().filter(|f| kept(&f.first)).map(|f| {
+                let seconds = f.seconds.iter().filter(|(second, _)| kept(second)).cloned().collect();
+                KernFirst { first: f.first.clone(), seconds }
+            });
+            pairs.filter(|f: &KernFirst| !f.seconds.is_empty()).collect()
+        };
+        let masters = table.0.iter().map(|m| MasterKerning { master: m.master.clone(), firsts: firsts(m) });
+        KernTable(masters.filter(|m| !m.firsts.is_empty()).collect())
+    };
+    let all = &font.kerning;
+    Kerning { ltr: between(&all.ltr), rtl: between(&all.rtl), vertical: between(&all.vertical), context: all.context.clone() }
+}
+
+/// Refuses a location or a number of glyphs past the limits of a view.
+fn within_limits(location: &[f64], glyphs: &[String]) -> Result<(), InterpError> {
+    if location.len() > MAX_AXES {
+        return Err(InterpError::LimitExceeded { what: "coordinates in one location", limit: MAX_AXES });
     }
-    out
+    if let Some(v) = location.iter().find(|v| !v.is_finite() || v.abs() > MAX_COORDINATE) {
+        return Err(InterpError::BadNumber { what: format!("the coordinate {v}") });
+    }
+    if glyphs.len() > MAX_VIEW_GLYPHS {
+        return Err(InterpError::LimitExceeded { what: "glyphs in one preview", limit: MAX_VIEW_GLYPHS });
+    }
+    Ok(())
 }
 
 fn same<T: PartialEq>(a: &Arc<T>, b: &Arc<T>) -> bool {
@@ -756,6 +843,12 @@ fn same_font_level(a: &Font, b: &Font) -> bool {
         && same(&a.metrics, &b.metrics)
         && same(&a.stems, &b.stems)
         && same(&a.numbers, &b.numbers)
+}
+
+/// Whether two fonts of the same font level ([`same_font_level`]) are also alike in the rest of what
+/// a [`LocationBase`] is made of.
+fn same_ground(a: &Font, b: &Font) -> bool {
+    a.source == b.source && same(&a.features, &b.features) && same(&a.groups, &b.groups) && same(&a.extra, &b.extra)
 }
 
 /// The glyphs that differ between two fonts.
@@ -865,6 +958,9 @@ pub trait SessionInterpExt {
     /// The active document's view of a location holding `glyphs` ([`InterpCache::location_view`]).
     fn location_view(&mut self, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, ViewError>;
 
+    /// [`SessionInterpExt::location_view`] without the kerning ([`InterpCache::location_drawings`]).
+    fn location_drawings(&mut self, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, ViewError>;
+
     /// [`SessionInterpExt::instance_view`] with colour layers ([`InterpCache::instance_color_view`]).
     fn instance_color_view(&mut self, instance: usize, glyphs: &[String]) -> Result<Arc<Font>, ViewError>;
 
@@ -973,6 +1069,11 @@ impl SessionInterpExt for crate::Session {
         Ok(cache.location_view(&font, revision, location, glyphs)?)
     }
 
+    fn location_drawings(&mut self, location: &[f64], glyphs: &[String]) -> Result<Arc<Font>, ViewError> {
+        let (cache, font, revision) = interp_cache(self).ok_or(ViewError::NoDocument)?;
+        Ok(cache.location_drawings(&font, revision, location, glyphs)?)
+    }
+
     fn instance_color_view(&mut self, instance: usize, glyphs: &[String]) -> Result<Arc<Font>, ViewError> {
         let (cache, font, revision) = interp_cache(self).ok_or(ViewError::NoDocument)?;
         Ok(cache.instance_color_view(&font, revision, instance, glyphs)?)
@@ -986,7 +1087,8 @@ impl SessionInterpExt for crate::Session {
 
 #[cfg(test)]
 mod tests {
-    use glyphcraft_model::{Axis, Instance, KernFirst, KernTable, MasterKerning, Path};
+    use glyphcraft_model::plist::Value;
+    use glyphcraft_model::{Axis, Component, Family, Path, SourceFormat};
 
     use super::*;
 
@@ -1039,6 +1141,73 @@ mod tests {
         let again = cache.location_view(&f, 1, &[300.0], &["a".to_string()]).unwrap();
         assert!(Arc::ptr_eq(&view, &again), "a repeated frame costs nothing");
         assert!(cache.location_view(&f, 1, &[f64::NAN], &["a".to_string()]).is_err());
+    }
+
+    /// `font()` as a designspace whose rule swaps `a` and `b` from 600 on, with `c` made of `a` and `d` whose drawings differ.
+    fn font_with_a_rule() -> Font {
+        let mut f = Font::clone(&font());
+        let mut c = Glyph::new("c");
+        let mut d = Glyph::new("d");
+        for (master, nodes) in [("thin", 1), ("black", 2)] {
+            let mut l = Layer::new(master, 500.0);
+            l.shapes = vec![Shape::Component(Component::new("a", 0.0, 0.0))];
+            c.layers.push(l);
+            let mut l = Layer::new(master, 500.0);
+            l.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 100.0, 700.0)); nodes];
+            d.layers.push(l);
+        }
+        let glyphs = f.glyphs.iter().cloned().chain([Arc::new(c), Arc::new(d)]).collect();
+        f.glyphs = GlyphTable::from_glyphs(glyphs);
+        f.source.format = SourceFormat::Designspace;
+        let rules = r#"<designspace format="5.0"><rules><rule name="heavy"><conditionset><condition name="Weight" minimum="600" maximum="900"/></conditionset><sub name="a" with="b"/></rule></rules></designspace>"#;
+        Arc::make_mut(&mut f.extra).insert(Family::Designspace, "document", Value::String(rules.into()));
+        f
+    }
+
+    #[test]
+    fn location_drawings_are_those_of_the_location_view() {
+        let ruled = Arc::new(font_with_a_rule());
+        let drawn = |view: &Font| -> Vec<(String, Vec<Layer>)> { view.glyphs.iter().map(|g| (g.name.clone(), g.layers.clone())).collect() };
+        for (f, at, names) in [
+            (font(), 300.0, vec!["a"]),
+            (Arc::clone(&ruled), 300.0, vec!["a", "b", "c"]),
+            (Arc::clone(&ruled), 700.0, vec!["a", "b", "c"]),
+            (ruled, 700.0, vec!["c", "d"]),
+        ] {
+            let names: Vec<String> = names.into_iter().map(String::from).collect();
+            let mut cache = InterpCache::new();
+            let view = cache.location_view(&f, 1, &[at], &names).unwrap();
+            let drawings = cache.location_drawings(&f, 1, &[at], &names).unwrap();
+            assert_eq!(drawn(&drawings), drawn(&view), "{names:?} at {at}");
+            assert!(!drawings.glyphs.is_empty() && drawings.glyph("d").is_none());
+            assert_eq!(drawings.masters.first().map(|m| &m.id), view.masters.first().map(|m| &m.id));
+        }
+        assert!(InterpCache::new().location_drawings(&font(), 1, &[f64::NAN], &["a".to_string()]).is_err());
+    }
+
+    #[test]
+    fn what_the_drawings_at_a_location_share_outlasts_an_edit_to_a_glyph() {
+        let mut f = font_with_a_rule();
+        let mut cache = InterpCache::new();
+        let names = ["a".to_string(), "b".to_string()];
+        let mut widths = |f: &Font, revision: u64| {
+            let view = cache.location_drawings(&Arc::new(f.clone()), revision, &[700.0], &names).unwrap();
+            let id = &view.masters.first().unwrap().id;
+            let widths: Vec<f64> = view.glyphs.iter().map(|g| g.layer(id).unwrap().width).collect();
+            (widths, Arc::clone(&cache.location_bases.front().unwrap().1))
+        };
+        let (before, base) = widths(&f, 1);
+        assert_eq!(before, [600.0, 350.0], "the rule swaps the two");
+        f.glyphs.get_mut("a").unwrap().layers.iter_mut().for_each(|l| l.width += 10.0);
+        f.kerning = Arc::new(Kerning { ltr: KernTable(vec![MasterKerning { master: "thin".into(), firsts: Vec::new() }]), ..Kerning::default() });
+        let (after, kept) = widths(&f, 2);
+        assert_eq!(after, [600.0, 360.0]);
+        assert!(Arc::ptr_eq(&base, &kept));
+        Arc::make_mut(&mut f.extra).insert(Family::Designspace, "document", Value::String("<designspace/>".into()));
+        let (unruled, _) = widths(&f, 3);
+        assert_eq!(unruled, [360.0, 600.0], "without the rule nothing is swapped");
+        Arc::make_mut(&mut f.masters).iter_mut().filter(|m| m.id == "black").for_each(|m| m.location = vec![700.0]);
+        assert_eq!(widths(&f, 4).0, [410.0, 700.0], "the black drawing now stands there");
     }
 
     #[test]
