@@ -158,6 +158,9 @@ const NEAR: f64 = 320.0;
 /// The parts of the paper's width and height that the words a font is shown with take, and of its height with the strip.
 const FILL: (f64, f64) = (0.76, 0.5);
 const FILL_WITH_STRIP: f64 = 0.36;
+/// Letters that are opened together stand this many in a line, and the head of the strip names this many of them.
+const IN_A_ROW: usize = 12;
+const NAMED: usize = 6;
 /// How far under the upper edge of a text the middle of its head stands, on the screen. A text has one from this height
 /// of the room for it on, and a height line leaves its name out within this distance.
 const HEAD_DOWN: f32 = 11.0;
@@ -469,6 +472,32 @@ impl Canvas {
         let text = self.like(names.into_iter().map(|n| item(&doc, n)).collect(), cx);
         self.offer(Offer { by: "letter", name: doc.show(name), text, hold }, cx);
         self.want(name, cx);
+    }
+
+    /// Offers the letters another place asks for by their names in `glyphs`, side by side and as they are. `false` when it
+    /// asks for fewer than two the font has.
+    fn offer_letters(&mut self, at: &Value, cx: &mut PlaceCx<'_>) -> bool {
+        let doc = Rc::clone(&cx.view.doc);
+        let asked = at.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+        let names: Vec<Arc<str>> = asked.filter(|name| doc.font.glyph(name).is_some()).take(MAX_TEXT).map(Arc::from).collect();
+        if names.len() < 2 {
+            return false;
+        }
+        let mut items = Vec::with_capacity(names.len() + names.len() / IN_A_ROW);
+        for (i, name) in names.iter().enumerate() {
+            if i > 0 && i.is_multiple_of(IN_A_ROW) {
+                items.push(Item::LineBreak);
+            }
+            items.push(item(&doc, name));
+        }
+        let mut text = self.like(items, cx);
+        text.plain = true;
+        let mut title: Vec<String> = names.iter().take(NAMED).map(|name| doc.show(name)).collect();
+        if names.len() > NAMED {
+            title.push("…".into());
+        }
+        self.offer(Offer { by: "letter", name: title.join(" "), text, hold: Some(0) }, cx);
+        true
     }
 
     /// The text just offered is for the letter `name`: it opens as itself, whatever the font's features make of it.
@@ -1414,7 +1443,10 @@ impl Place for Edit {
         }
         // A font that shows here for the first time began with a letter of its text: the one asked for is brought.
         let asked = at.get("glyph").and_then(Value::as_str).map(Arc::<str>::from).or(chosen);
-        if let Some(name) = asked.filter(|name| (*name != cx.focus.glyph || self.canvas.held.is_none()) && cx.view.doc.font.glyph(name).is_some()) {
+        let several = self.canvas.offer_letters(at, cx);
+        if !several
+            && let Some(name) = asked.filter(|name| (*name != cx.focus.glyph || self.canvas.held.is_none()) && cx.view.doc.font.glyph(name).is_some())
+        {
             self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
         }
         self.lead = Lead::read(at, &cx.focus.glyph);
