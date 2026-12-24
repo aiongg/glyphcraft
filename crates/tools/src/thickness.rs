@@ -6,8 +6,8 @@
 //!
 //! | Gesture | Command | Change |
 //! |---|---|---|
-//! | drag | `path.setNodeWidths` | the dragged side at the node |
-//! | Alt+drag | `path.setNodeWidths` | both sides at the node |
+//! | drag | `path.setNodeWidths` | both sides at the node |
+//! | Alt+drag | `path.setNodeWidths` | the dragged side at the node |
 //! | Shift+drag | `path.setStroke` (and `path.setNodeWidths`) | the path's width; nodes with their own widths change on both sides alike |
 //! | Shift+Alt+drag | `path.setStroke` (and `path.setNodeWidths`) | the path's stroke position; nodes with their own widths move sideways, keeping their width |
 //! | Backspace or Delete | `path.setNodeWidths {clear}` | the picked nodes take the path's width again |
@@ -26,8 +26,9 @@ use glyphcraft_model::{Node, Path};
 use serde_json::{Map, Value, json};
 
 use crate::MAX_SELECTION_LIST;
-use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
+use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
+use crate::options::{Edges, ToolOptions};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
 use crate::scene::Scene;
 use crate::tool::{Context, Tool};
@@ -143,10 +144,17 @@ enum Mode {
 }
 
 impl Mode {
-    fn of(shift: bool, alt: bool) -> Self {
-        match (shift, alt) {
-            (false, false) => Mode::OneSide,
-            (false, true) => Mode::BothSides,
+    fn of(mods: Modifiers, options: &ToolOptions) -> Self {
+        // One edge that was chosen moves alone.
+        let one = mods.alt || options.edges != Edges::Both;
+        match (mods.shift || options.whole_stroke, mods.alt) {
+            (false, _) => {
+                if one {
+                    Mode::OneSide
+                } else {
+                    Mode::BothSides
+                }
+            }
             (true, false) => Mode::WholePath,
             (true, true) => Mode::Shift,
         }
@@ -209,6 +217,11 @@ impl ThicknessTool {
 
     fn refresh(&mut self, cx: &Context<'_>) {
         self.shown = control_points(cx.scene);
+        match cx.settings.options.edges {
+            Edges::Both => {}
+            Edges::Left => self.shown.retain(|p| p.cp.side == Side::Left),
+            Edges::Right => self.shown.retain(|p| p.cp.side == Side::Right),
+        }
         let shown = &self.shown;
         self.picked.retain(|cp| shown.iter().any(|p| p.cp == *cp));
     }
@@ -341,7 +354,7 @@ impl ThicknessTool {
                 let base = capture(cx.scene, &group);
                 let mut drag = Drag { grab, group, base, began: false };
                 let mut out = Output::handled();
-                if let Some(invocation) = drag_invocation(cx.scene, &drag, ev) {
+                if let Some(invocation) = drag_invocation(cx, &drag, ev) {
                     out.push(Action::Begin { label: "Thickness".into() });
                     out.push(Action::Preview { invocation });
                     drag.began = true;
@@ -351,7 +364,7 @@ impl ThicknessTool {
             }
             State::Dragging(drag) => {
                 let mut out = Output::handled();
-                if let Some(invocation) = drag_invocation(cx.scene, drag, ev) {
+                if let Some(invocation) = drag_invocation(cx, drag, ev) {
                     if !drag.began {
                         out.push(Action::Begin { label: "Thickness".into() });
                         drag.began = true;
@@ -382,7 +395,7 @@ impl ThicknessTool {
             State::Dragging(drag) => {
                 let mut out = Output::handled();
                 if drag.began {
-                    if let Some(invocation) = drag_invocation(cx.scene, &drag, ev) {
+                    if let Some(invocation) = drag_invocation(cx, &drag, ev) {
                         out.push(Action::Preview { invocation });
                     }
                     out.push(Action::Commit);
@@ -440,14 +453,15 @@ fn tidy(w: f64) -> f64 {
 }
 
 /// The command a drag to `ev.pos` runs, from the widths the drag started with.
-fn drag_invocation(scene: &Scene<'_>, drag: &Drag, ev: &PointerEvent) -> Option<Invocation> {
+fn drag_invocation(cx: &Context<'_>, drag: &Drag, ev: &PointerEvent) -> Option<Invocation> {
+    let scene = cx.scene;
     let g = drag.grab;
     let reach = (ev.pos - g.node_at).dot(g.normal);
     if !reach.is_finite() {
         return None;
     }
     let delta = reach.max(0.0) - g.width;
-    let mode = Mode::of(ev.mods.shift, ev.mods.alt);
+    let mode = Mode::of(ev.mods, &cx.settings.options);
     // Node → new [left, right].
     let mut nodes: BTreeMap<(usize, usize), [f64; 2]> = BTreeMap::new();
     let mut strokes: Vec<(usize, Map<String, Value>)> = Vec::new();
@@ -542,7 +556,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{Modifiers, Selection, ToolSettings, View};
+    use crate::{Selection, ToolSettings, View};
 
     /// A layer with one open stroked path from (0, 0) to (100, 0), 20 units wide, centred. Left
     /// of the path direction is up, so node 0's control points sit at (0, 10) and (0, −10).
@@ -637,10 +651,10 @@ mod tests {
     }
 
     #[test]
-    fn alt_drag_changes_one_node_on_both_sides() {
+    fn a_plain_drag_changes_one_node_on_both_sides() {
         let layer = layer(None);
         let mut tool = ThicknessTool::default();
-        let inv = committed(&drag(&mut tool, &layer, (100.0, -10.0), (100.0, -16.0), Modifiers::ALT));
+        let inv = committed(&drag(&mut tool, &layer, (100.0, -10.0), (100.0, -16.0), Modifiers::NONE));
         assert_eq!(
             inv,
             Invocation::new("path.setNodeWidths", json!({"glyph": "A", "layer": "m01", "points": [[0, 1]], "left": [16.0], "right": [16.0]}))
@@ -648,10 +662,10 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_drag_changes_the_dragged_side_only() {
+    fn alt_drag_changes_the_dragged_side_only() {
         let layer = layer(None);
         let mut tool = ThicknessTool::default();
-        let inv = committed(&drag(&mut tool, &layer, (100.0, 10.0), (100.0, 40.0), Modifiers::NONE));
+        let inv = committed(&drag(&mut tool, &layer, (100.0, 10.0), (100.0, 40.0), Modifiers::ALT));
         assert_eq!(inv.params["points"], json!([[0, 1]]));
         assert_eq!((inv.params["left"].clone(), inv.params["right"].clone()), (json!([40.0]), json!([10.0])));
     }
@@ -705,7 +719,7 @@ mod tests {
         assert_eq!(tool.picked().len(), 2);
         assert!(tool.picked().iter().all(|cp| cp.side == Side::Left));
 
-        let inv = committed(&drag(&mut tool, &layer, (100.0, 10.0), (100.0, 14.0), Modifiers::NONE));
+        let inv = committed(&drag(&mut tool, &layer, (100.0, 10.0), (100.0, 14.0), Modifiers::ALT));
         assert_eq!(inv.params["points"], json!([[0, 0], [0, 1]]));
         assert_eq!((inv.params["left"].clone(), inv.params["right"].clone()), (json!([14.0, 14.0]), json!([10.0, 10.0])));
     }
@@ -725,5 +739,20 @@ mod tests {
                 assert!(out.actions.iter().all(|a| !matches!(a, Action::Run { .. })));
             }
         }
+    }
+
+    #[test]
+    fn the_edge_that_was_chosen_is_the_only_one_to_drag() {
+        let layer = layer(None);
+        let scene = Scene::new("A", "m01", &layer);
+        let selection = Selection::new();
+        let options = ToolOptions { edges: Edges::Left, whole_stroke: true, ..ToolOptions::default() };
+        let settings = ToolSettings { options, ..ToolSettings::default() };
+        let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings };
+        let mut tool = ThicknessTool::default();
+        tool.pointer(&cx, &PointerEvent::new(PointerKind::Move, 0.0, 10.0, Modifiers::NONE));
+        assert!(tool.shown.len() == 2 && tool.shown.iter().all(|p| p.cp.side == Side::Left));
+        assert_eq!(Mode::of(Modifiers::NONE, &options), Mode::WholePath);
+        assert_eq!(Mode::of(Modifiers::ALT, &ToolOptions { whole_stroke: false, ..options }), Mode::OneSide);
     }
 }

@@ -39,6 +39,31 @@ pub enum Hint {
     Ghost,
 }
 
+/// The edges of a stroke that Stroke Thickness changes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Edges {
+    /// Both alike.
+    #[default]
+    Both,
+    /// The one at the left of the path's direction.
+    Left,
+    Right,
+}
+
+/// What Measure does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Measures {
+    /// Along the line one drags.
+    #[default]
+    Line,
+    /// The strokes of the glyph.
+    Stems,
+    /// Over the whole width at a height, the sidebearings with it.
+    Sides,
+}
+
 /// The choices of the tools that have some.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -51,21 +76,78 @@ pub struct ToolOptions {
     pub eraser: f64,
     pub eraser_square: bool,
     pub hint: Hint,
+    /// The curves that are drawn: quadratic, cubic, or as the glyph's own while nothing was chosen.
+    pub quadratic: Option<bool>,
+    /// The pens draw a stroke of the thickness `stroke`.
+    pub as_stroke: bool,
+    pub stroke: f64,
+    /// The thickness of what the Pencil draws; 0 for a line without one.
+    pub pencil_stroke: f64,
+    /// How far the Pencil's path may leave the hand, from 0 to 100.
+    pub smoothing: f64,
+    /// Stroke Thickness changes the whole stroke instead of the node one drags at.
+    pub whole_stroke: bool,
+    pub edges: Edges,
+    pub measure: Measures,
+    /// The height that [`Measures::Sides`] measures at.
+    pub measure_height: f64,
+    /// The rectangle or ellipse that a click makes.
+    pub shape_width: f64,
+    pub shape_height: f64,
+    /// Points that are drawn or dragged snap to other points and to lines.
+    pub snap: bool,
 }
 
 impl ToolOptions {
     /// The sizes the Eraser can have.
     pub const ERASER: std::ops::RangeInclusive<f64> = 1.0..=1000.0;
 
+    /// The thickness a stroke can have.
+    pub const STROKE: std::ops::RangeInclusive<f64> = 1.0..=10_000.0;
+    /// The sizes of a shape a click makes.
+    pub const SHAPE: std::ops::RangeInclusive<f64> = 1.0..=10_000.0;
+    /// The heights one can measure at.
+    pub const HEIGHT: std::ops::RangeInclusive<f64> = -10_000.0..=10_000.0;
+
     /// These options with every number in its range.
     pub fn checked(mut self) -> Self {
-        self.eraser = if self.eraser.is_finite() { self.eraser.clamp(*Self::ERASER.start(), *Self::ERASER.end()) } else { 40.0 };
+        let usual = Self::default();
+        for (value, range, usual) in [
+            (&mut self.eraser, Self::ERASER, usual.eraser),
+            (&mut self.stroke, Self::STROKE, usual.stroke),
+            (&mut self.pencil_stroke, 0.0..=*Self::STROKE.end(), usual.pencil_stroke),
+            (&mut self.smoothing, 0.0..=100.0, usual.smoothing),
+            (&mut self.measure_height, Self::HEIGHT, usual.measure_height),
+            (&mut self.shape_width, Self::SHAPE, usual.shape_width),
+            (&mut self.shape_height, Self::SHAPE, usual.shape_height),
+        ] {
+            *value = if value.is_finite() { value.clamp(*range.start(), *range.end()) } else { usual };
+        }
         self
     }
 }
 
 impl Default for ToolOptions {
     fn default() -> Self {
-        Self { convert: Convert::Smooth, keep_shape: false, cut: Cut::Shape, eraser: 40.0, eraser_square: false, hint: Hint::Horizontal }
+        Self {
+            convert: Convert::Smooth,
+            keep_shape: false,
+            cut: Cut::Shape,
+            eraser: 40.0,
+            eraser_square: false,
+            hint: Hint::Horizontal,
+            quadratic: None,
+            as_stroke: false,
+            stroke: 80.0,
+            pencil_stroke: 0.0,
+            smoothing: 25.0,
+            whole_stroke: false,
+            edges: Edges::Both,
+            measure: Measures::Line,
+            measure_height: 250.0,
+            shape_width: 100.0,
+            shape_height: 100.0,
+            snap: true,
+        }
     }
 }
