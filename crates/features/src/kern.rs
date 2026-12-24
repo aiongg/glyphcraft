@@ -63,6 +63,104 @@ pub(crate) struct PendingLookup {
 pub(crate) struct Kerns {
     pub(crate) lookups: Vec<PendingLookup>,
     pub(crate) features: BTreeMap<FeatureKey, Vec<usize>>,
+    pub(crate) scripts: Option<KernScripts>,
+}
+
+/// How a font's kerning was split into lookups: what [`crate::kern_lookups_among`] needs to put the
+/// pairs of a few glyphs where the whole font's writer puts them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct KernScripts {
+    glyph_scripts: HashMap<GlyphId16, HashSet<ScriptCode>>,
+    bidi_glyphs: BTreeMap<Bidi, IntSet<GlyphId16>>,
+    lookups: Vec<ScriptLookup>,
+}
+
+/// One lookup of [`KernScripts`].
+#[derive(Clone, Debug, PartialEq)]
+struct ScriptLookup {
+    /// The scripts it kerns; `None` for the vertical kerning.
+    scripts: Option<BTreeSet<ScriptCode>>,
+    ignore_marks: bool,
+    /// Its place among the lookups written; `None` when no feature uses it.
+    index: Option<usize>,
+}
+
+impl KernScripts {
+    /// Moves every lookup's place by `n`, for lookups put before the kerning.
+    pub(crate) fn shift(&mut self, n: usize) {
+        for index in self.lookups.iter_mut().filter_map(|l| l.index.as_mut()) {
+            *index = index.saturating_add(n);
+        }
+    }
+
+    /// The rules of `pairs` and `vertical`, whose glyphs are places in `ids`, each list of rules with the
+    /// place of its lookup. `None` when the font's lookups have no room for a rule: its scripts had no
+    /// kerning, or it joins scripts that were apart.
+    #[allow(clippy::too_many_arguments, reason = "what one master's kern writer reads")]
+    pub(crate) fn among(
+        &self,
+        ids: &[GlyphId16],
+        pairs: &[KernPair],
+        vertical: &[KernPair],
+        marks: HashMap<GlyphId16, MarkSpacing>,
+        tags: KernTags,
+        limits: &KernLimits,
+        budget: &mut Budget,
+    ) -> Result<Option<Vec<(usize, glyphcraft_fea::GeneratedRules)>>, FeatureError> {
+        let place = |i: usize| u16::try_from(i).ok().map(GlyphId16::new);
+        let context = KernSplitContext {
+            mark_glyphs: marks,
+            glyph_scripts: ids.iter().enumerate().filter_map(|(i, gid)| Some((place(i)?, self.glyph_scripts.get(gid)?.clone()))).collect(),
+            bidi_glyphs: self
+                .bidi_glyphs
+                .iter()
+                .map(|(direction, set)| {
+                    (*direction, ids.iter().enumerate().filter(|(_, g)| set.contains(**g)).filter_map(|(i, _)| place(i)).collect())
+                })
+                .collect(),
+            dflt_scripts: HashSet::from([COMMON_SCRIPT, INHERITED_SCRIPT]),
+            common_scripts: HashSet::from([COMMON_SCRIPT]),
+            limits: *limits,
+            axes: Vec::new(),
+            ignore_marks: tags.ignore_marks,
+        };
+        let mut out = Vec::new();
+        for (scripts, lookups) in context.make_lookups(pairs, budget, &mut Skipped::default())? {
+            for lookup in lookups {
+                let home =
+                    self.lookups.iter().find(|l| l.ignore_marks == lookup.ignore_marks && l.scripts.as_ref().is_some_and(|s| scripts.is_subset(s)));
+                match home {
+                    Some(ScriptLookup { index: Some(index), .. }) => out.push((*index, rules_at(lookup, ids))),
+                    Some(_) => {}
+                    None => return Ok(None),
+                }
+            }
+        }
+        if !vertical.is_empty() {
+            let lookup = context.vertical_lookup(vertical, budget)?;
+            match self.lookups.iter().find(|l| l.scripts.is_none()) {
+                // Marks the lookup skips cannot be kerned by it.
+                Some(home) if lookup.ignore_marks || !home.ignore_marks => out.extend(home.index.map(|index| (index, rules_at(lookup, ids)))),
+                _ => return Ok(None),
+            }
+        }
+        Ok(Some(out))
+    }
+}
+
+/// `lookup`'s rules with its glyphs, places in `ids`, as glyph ids.
+fn rules_at(lookup: PendingLookup, ids: &[GlyphId16]) -> glyphcraft_fea::GeneratedRules {
+    let id = |g: GlyphId16| ids.get(usize::from(g.to_u16())).copied();
+    let all = |list: Vec<GlyphId16>| list.into_iter().filter_map(id).collect::<Vec<_>>();
+    let glyph = |p: glyphcraft_fea::GlyphPair| Some(glyphcraft_fea::GlyphPair { left: id(p.left)?, right: id(p.right)?, value: p.value });
+    glyphcraft_fea::GeneratedRules::Pair {
+        glyph_pairs: lookup.glyph_pairs.into_iter().filter_map(glyph).collect(),
+        class_pairs: lookup
+            .class_pairs
+            .into_iter()
+            .map(|p| glyphcraft_fea::ClassPair { left: all(p.left), right: all(p.right), value: p.value })
+            .collect(),
+    }
 }
 
 /// What the kern writer reads from the feature code (fontc's first pass).
@@ -132,6 +230,10 @@ pub(crate) fn finalize_kerning(
     split_ctx.axes = axes.to_vec();
     split_ctx.ignore_marks = tags.ignore_marks;
     let lookups = split_ctx.make_lookups(pairs, budget, skipped)?;
+    let mut homes: Vec<ScriptLookup> = lookups
+        .iter()
+        .flat_map(|(scripts, list)| list.iter().map(|l| ScriptLookup { scripts: Some(scripts.clone()), ignore_marks: l.ignore_marks, index: None }))
+        .collect();
     let (lookups_by_script, lookups) = split_lookups_by_script(lookups);
     let mut features: BTreeMap<FeatureKey, Vec<usize>> = assign_lookups_to_scripts(lookups_by_script.clone(), KERN, &code.languages)
         .into_iter()
@@ -139,12 +241,21 @@ pub(crate) fn finalize_kerning(
         .filter(|(key, _)| if key.feature == KERN { tags.kern } else { tags.dist })
         .collect();
     dedupe_lookups(&mut features);
+    let used: BTreeSet<usize> = features.values().flatten().copied().collect();
+    for (index, at) in used.iter().enumerate() {
+        if let Some(home) = homes.get_mut(*at) {
+            home.index = Some(index);
+        }
+    }
     let (lookups, features) = prune_unreferenced_lookups(lookups, features);
-    let mut kerns = Kerns { lookups, features };
+    let mut kerns = Kerns { lookups, features, scripts: None };
     if !vertical.is_empty() {
         let lookup = split_ctx.vertical_lookup(vertical, budget)?;
+        homes.push(ScriptLookup { scripts: None, ignore_marks: lookup.ignore_marks, index: Some(kerns.lookups.len()) });
         add_vertical(&mut kerns, lookup, vertical, code, char_map);
     }
+    let KernSplitContext { glyph_scripts, bidi_glyphs, .. } = split_ctx;
+    kerns.scripts = Some(KernScripts { glyph_scripts, bidi_glyphs, lookups: homes });
     Ok(kerns)
 }
 

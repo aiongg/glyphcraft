@@ -90,6 +90,7 @@ mod writers;
 use std::collections::HashMap;
 
 pub use assemble::{Assembly, assemble};
+pub use kern::KernScripts;
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::KernIndex;
 pub use source_map::{EntryDiagnostic, EntryKind, EntryRange, EntryRef, OffsetMap, SourceMap};
@@ -260,7 +261,17 @@ pub fn kern_feature(req: &KernRequest) -> Result<KernFeature, FeatureError> {
 /// that skips marks gets a mark filtering set of the spacing marks when the font has any, as
 /// fontc writes it beside a `GDEF` table.
 pub fn kern_lookups(req: &KernRequest) -> Result<(glyphcraft_fea::GeneratedLookups, Vec<String>), FeatureError> {
-    let (kerns, warnings) = kern_rules(req)?;
+    kern_lookups_by_script(req).map(|(lookups, warnings, _)| (lookups, warnings))
+}
+
+/// [`kern_lookups`]' result with how the kerning was split.
+pub type KernLookups = (glyphcraft_fea::GeneratedLookups, Vec<String>, Option<KernScripts>);
+
+/// [`kern_lookups`] with how the kerning was split into lookups; `None` without kerning, and with Keep
+/// Kerning in one Lookup, which joins them again.
+pub fn kern_lookups_by_script(req: &KernRequest) -> Result<KernLookups, FeatureError> {
+    let (mut kerns, warnings) = kern_rules(req)?;
+    let scripts = kerns.scripts.take().filter(|_| !req.tags.one_lookup);
     let mut spacing_marks: Vec<GlyphId16> = req
         .glyphs
         .iter()
@@ -290,7 +301,27 @@ pub fn kern_lookups(req: &KernRequest) -> Result<(glyphcraft_fea::GeneratedLooku
     if req.tags.one_lookup {
         merge_kern_lookups(&mut out);
     }
-    Ok((out, warnings))
+    Ok((out, warnings, scripts))
+}
+
+/// The kerning rules among a few glyphs of a font whose kerning was split into lookups as `scripts` says:
+/// `req.glyphs` are those glyphs, `ids` their glyph ids, in rising order. Each list of rules comes with the
+/// index of its lookup in [`kern_lookups`]' result for the whole font. `None` when the font's lookups have
+/// no room for a rule, so the font has to be written again.
+pub fn kern_lookups_among(
+    req: &KernRequest,
+    ids: &[GlyphId16],
+    scripts: &KernScripts,
+) -> Result<Option<Vec<(usize, glyphcraft_fea::GeneratedRules)>>, FeatureError> {
+    let mut budget = Budget::new(req.limits.work);
+    let mut quiet = Vec::new();
+    let horizontal = req.tags.kern || req.tags.dist;
+    let mut pairs = if horizontal { resolve::kern_pairs(req, false, &mut budget, &mut quiet)? } else { Vec::new() };
+    let mut vertical = if req.tags.vkrn { resolve::kern_pairs(req, true, &mut budget, &mut quiet)? } else { Vec::new() };
+    pairs.sort();
+    vertical.sort();
+    let marks = req.glyphs.iter().zip(0u16..).filter_map(|(g, i)| Some((GlyphId16::new(i), g.mark?))).collect();
+    scripts.among(ids, &pairs, &vertical, marks, req.tags, &req.limits, &mut budget)
 }
 
 /// Keep Kerning in one Lookup: the pair lookups with the same flags and filtering set become one
