@@ -172,11 +172,13 @@ pub fn kept(t: &TestApp, name: &str) -> Value {
     glyphcraft_engine::font_record::get(t.app.session.font().unwrap(), name).map_or(Value::Null, |(_, value)| value)
 }
 
-/// Where the first element whose name starts with `name` stands; `None` when there is none.
+/// Where the first element whose name starts with `name` stands, else the first line of text that does, which has its
+/// words as its value; `None` when there is none.
 pub fn found(t: &mut TestApp, name: &str) -> Option<Rect> {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let all = all["elements"].as_array().unwrap();
-    let rect = all.iter().find(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)))?["rect"].clone();
+    let by = |key: &str| all.iter().find(|e| e[key].as_str().is_some_and(|n| n.starts_with(name)));
+    let rect = by("label").or_else(|| by("value"))?["rect"].clone();
     let at = |i: usize| rect[i].as_f64().map(|v| v as f32);
     Some(Rect::from_min_max(pos2(at(0)?, at(1)?), pos2(at(2)?, at(3)?)))
 }

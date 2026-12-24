@@ -53,7 +53,8 @@ impl Marks {
         let spots = Self::spots(cx, &known, &weight);
         self.sync(&spots);
         let paper = ui.max_rect();
-        let row = if paper.height() > 3.0 * ROW && !self.clean { ROW } else { 0.0 };
+        // The clean letter stands where it stood, so that a drag with Space begins at the point under the pointer.
+        let row = if paper.height() > 3.0 * ROW { ROW } else { 0.0 };
         let room = Rect::from_min_max(paper.min, pos2(paper.right(), paper.bottom() - row));
 
         let master = weight.nearest().and_then(|id| cx.view.doc.font.master(id).ok());
@@ -85,7 +86,8 @@ impl Marks {
             self.grab(ui, canvas, cx, &spots, &stage, words);
         }
         let now = self.spot.as_ref().and_then(|n| spots.iter().find(|s| s.name == *n)).cloned();
-        let clip = ui.painter().with_clip_rect(room.intersect(ui.clip_rect()));
+        let sight = if self.clean { paper } else { room };
+        let clip = ui.painter().with_clip_rect(sight.intersect(ui.clip_rect()));
         if !self.clean {
             for y in [0.0, x_height] {
                 clip.hline(room.x_range(), stage.point(0.0, y).y.round() + 0.5, Stroke::new(1.0, look.hair));
