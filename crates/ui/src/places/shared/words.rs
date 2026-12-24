@@ -19,6 +19,7 @@ use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::doc::{Doc, MAX_TEXT};
+use super::language_list::key_of;
 use super::order::Order;
 use super::scripts::{is_drawn, main_of, plain_beside, plain_script_of, script_of};
 use crate::places::{PlaceCx, kit};
@@ -318,10 +319,19 @@ impl Words {
         let mut entries = vec![entry(AUTOMATIC, words.automatic.as_str()), Entry::separator()];
         let now = self.chosen().map_or_else(|| AUTOMATIC.to_string(), |list| list.id.clone());
         let lists = self.read.as_ref().map(|read| read.lists.as_slice()).unwrap_or_default();
-        // A language the font has no word of is no choice.
-        let mut languages: Vec<&WordList> = lists.iter().filter(|list| list.built_in && (!list.words.is_empty() || list.id == now)).collect();
-        languages.sort_by(|a, b| a.name.cmp(&b.name));
-        entries.extend(languages.into_iter().map(|list| entry(&list.id, &list.name)));
+        // A language the font has no word of is no choice. The others stand as in every list of languages: the usual ones,
+        // then the rest by name. They are few, so nothing is hidden.
+        let order = cx.language_list();
+        let languages = lists.iter().filter(|list| list.built_in && (!list.words.is_empty() || list.id == now));
+        let mut languages: Vec<(Option<usize>, &WordList)> = languages.map(|list| (order.usual(&list.id), list)).collect();
+        languages.sort_by(|(a, x), (b, y)| (a.is_none(), a, &x.name).cmp(&(b.is_none(), b, &y.name)));
+        let usual = languages.iter().take_while(|(rank, _)| rank.is_some()).count();
+        for (i, (_, list)) in languages.into_iter().enumerate() {
+            if i == usual && i > 0 {
+                entries.push(Entry::separator());
+            }
+            entries.push(entry(&list.id, &list.name));
+        }
         if lists.iter().any(|list| !list.built_in) {
             entries.push(Entry::separator());
             entries.extend(lists.iter().filter(|list| !list.built_in).map(|list| entry(&list.id, &list.name)));
@@ -336,6 +346,9 @@ impl Words {
             }
             cx.fire(CommandRef::with_params("app.settings", at));
             return false;
+        }
+        if let Some(language) = order.all.iter().find(|l| l.id == picked) {
+            cx.languages.used(&key_of(language));
         }
         self.choose(&picked);
         picked != now
