@@ -61,3 +61,12 @@ fn versions_kept_in_one_minute_are_told_apart() {
     let told = ["Version 22 Dec 14:05", "Version 22 Dec 14:05 (2)", "Version 22 Dec 14:05 (3)", "Version 22 Dec 14:06", "Version 1", "Version 2"];
     assert_eq!(names, told);
 }
+
+#[test]
+fn the_sign_of_a_component_row_lists_the_glyphs_that_use_the_base() {
+    let mut t = at_n();
+    t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "n", "component": "o"}}));
+    t.frames(4);
+    press(&mut t, "Show Glyphs Using o");
+    assert!(found(&mut t, "Glyphs using o").is_some());
+}

@@ -11,7 +11,9 @@ use serde_json::{Value, json};
 
 use super::eye::Eye;
 use super::texts::{At, Own, RECORD, Stack, Text, follow, followed, joined};
-use crate::places::testing::{chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, show, sides, steps, swipe, window};
+use crate::places::testing::{
+    chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, show, sides, steps, swipe, window,
+};
 use crate::places::tokens::{DARK, LIGHT};
 use crate::testing::{SCREEN, TestApp};
 
