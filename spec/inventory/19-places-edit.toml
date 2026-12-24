@@ -190,3 +190,11 @@ summary = "A font with drawings along further axes (width, slant, size) has a sh
 ref = "docs/ui-places.md"
 status = "inferred"
 guesses = ["All texts and both places beside each other stand at the same place on the further axes."]
+
+[[behavior]]
+id = "places.edit.stylesList"
+area = "interpolation"
+milestone = "M5"
+summary = "The page Styles of the panel Styles has a row per style, those of one width and slant under a head and the ones where the font starts from first: a check for whether it becomes a file, a filled dot for a drawing or a hollow one for a calculated style, the name and the weight number. A press holds the style, and the row of weights goes to its width. Below stand the held style's name, whether it is drawn or calculated, its weight number, width class, place on every axis and what its Bold button gives. A right click on a row renames the style, draws or calculates it, or takes it out. Add a style offers a heavier or lighter weight, one in between, a style at the held place and a drawing of another open font. Each change is one undo step."
+ref = "docs/ui-canvas.md"
+status = "inferred"

@@ -29,7 +29,7 @@ use parts::Stand;
 use work::Checked;
 
 mod credits;
-mod files;
+pub mod files;
 mod letters;
 mod lines;
 mod names;
