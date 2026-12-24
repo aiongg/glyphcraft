@@ -94,7 +94,8 @@ fn put(font: &mut Font, side: GroupSide, glyphs: &[String], group: Option<&str>)
 /// argument tells whether the master shows these pairs: one that is linked to another does not.
 ///
 /// Then the glyphs of the group `changed` get the pairs that keep their kerning in the instances between the masters
-/// too ([`group_edits::between_masters`]). Gives how many, in each master that shows them.
+/// too ([`group_edits::between_masters`]). A pair of the group whose masters did not agree on it before gets the value
+/// between them as well. Gives how many, in each master that shows them.
 fn each_table(
     p: &Params,
     font: &mut Font,
