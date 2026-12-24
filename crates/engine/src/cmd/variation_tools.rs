@@ -93,7 +93,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Variation…",
             ["Font"],
             None,
-            "{axis: tag | {tag: string, name?: string}, location: number, from?: id|name|index, name?: string, commands?: [{command: id, params?: object}] (at most 1000)} copy a master (the first one by default) with its layers and kerning, and place the copy at `location` on the axis. An axis the font lacks is added first, with every other master, instance and virtual master at 0 on it. A copy of a master with an Axis Location gets the external coordinate of `location` in it, read off the axis's map and beyond its ends along the nearest segment; on a new axis every Axis Location gets the design coordinate. The copy is called `name`, else the original's name, the axis name and the location. Then each command runs, in order, with every text \"$master\" in its params replaced by the copy's id. At the end the metrics keys are applied in the copy, as glyph.updateMetrics with `keepComposites` does. One undo step; when a command fails, nothing changes → {master: {id, name, index}, axis: {tag, name, added}, results: [value], warnings: [string]}",
+            "{axis: tag | {tag: string, name?: string}, location: number, from?: id|name|index, name?: string, start?: number, style?: bool, commands?: [{command: id, params?: object}] (at most 1000)} copy a master (the first one by default) with its layers and kerning, and place the copy at `location` on the axis. An axis the font lacks is added first, with every other master, instance and virtual master at `start` (default 0) on it; an axis the font has takes no `start`. A copy of a master with an Axis Location gets the external coordinate of `location` in it, read off the axis's map and beyond its ends along the nearest segment; on a new axis every Axis Location gets the design coordinate. The copy is called `name`, else the original's name, the axis name and the location. Then each command runs, in order, with every text \"$master\" in its params replaced by the copy's id. At the end the metrics keys are applied in the copy, as glyph.updateMetrics with `keepComposites` does. With `style` (default false) the copy also gets a static instance of its name, so that it becomes a file; a font without static instances gets one for every master, since a font that has any writes only those. One undo step; when a command fails, nothing changes → {master: {id, name, index}, axis: {tag, name, added}, results: [value], warnings: [string]}",
             has_doc,
             add_variation
         ),
@@ -609,6 +609,56 @@ fn state_location(p: &Params, m: &mut Master, axis: &str, location: f64) -> Resu
     Ok(())
 }
 
+/// Where the drawings a font has usually stand on a new axis with this tag, and where one goes from there first. The
+/// text size of a font nobody gave one is 12.
+pub fn usual_places(tag: &str) -> (f64, f64) {
+    match tag {
+        "wght" => (400.0, 700.0),
+        "wdth" => (100.0, 75.0),
+        "opsz" => (12.0, 72.0),
+        "slnt" => (0.0, -10.0),
+        "ital" => (0.0, 1.0),
+        _ => (0.0, 100.0),
+    }
+}
+
+/// The width class, 1 to 9, nearest to a width in percent of the normal one.
+pub fn width_class(percent: f64) -> u8 {
+    let far = |class: u8| axes::width_class_value(f64::from(class)).map_or(f64::INFINITY, |v| (v - percent).abs());
+    (1..=9).min_by(|a, b| far(*a).total_cmp(&far(*b))).unwrap_or(5)
+}
+
+/// Gives the master `copy` a static instance, or every master one in a font without any. On the axis `tag` the classes
+/// are those of its place; otherwise they are those of the instance at `original`, which `copy` was made from.
+fn add_styles(s: &mut Session, copy: &str, original: &str, tag: &str) -> Result<()> {
+    let font = s.font()?;
+    let count = font.axes.len();
+    let place = |location: &[f64]| (0..count).map(|i| axes::design_value(location, i)).collect::<Vec<f64>>();
+    let fixed = || font.instances.iter().filter(|i| i.kind.is_none());
+    let alone = fixed().next().is_none();
+    let like = font.masters.iter().find(|m| m.id == original).and_then(|m| fixed().find(|i| place(&i.location) == place(&m.location)));
+    let mut steps = Vec::new();
+    for m in font.masters.iter().filter(|m| alone || m.id == copy) {
+        // The class a master's place on the axis `of` stands for; the one of the instance beside it, on another axis.
+        let class = |of: &str, usual: f64| {
+            let known = like.map(|i| axes::instance_class_value(i, of)).filter(|_| tag != of);
+            let there = || font.axes.iter().position(|a| a.tag == of).map(|i| axes::mapping(font, i).to_user(axes::design_value(&m.location, i)));
+            known.or_else(there).filter(|v| v.is_finite()).unwrap_or(usual)
+        };
+        let name = if m.name.trim().is_empty() { &m.id } else { &m.name };
+        steps.push(json!({
+            "styleName": name,
+            "axes": location_json(font, &place(&m.location)),
+            "weightClass": class("wght", 400.0).round().clamp(1.0, 1000.0),
+            "widthClass": width_class(class("wdth", 100.0)),
+        }));
+    }
+    for step in steps {
+        s.execute("font.instance.add", &step)?;
+    }
+    Ok(())
+}
+
 fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.addVariation", v)?;
     let font = s.font()?;
@@ -632,6 +682,11 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
     if !in_range(location) {
         return Err(p.bad(format!("`location` must be from -{MAX_COORDINATE} to {MAX_COORDINATE}")));
     }
+    let given_start = p.opt_f64("start")?.unwrap_or(0.0);
+    if !in_range(given_start) {
+        return Err(p.bad(format!("`start` must be from -{MAX_COORDINATE} to {MAX_COORDINATE}")));
+    }
+    let style = p.bool_or("style", false)?;
     let name = p.opt_str("name")?.map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
     let steps = p.opt_array("commands")?.map(Vec::as_slice).unwrap_or_default();
     if steps.len() > MAX_VARIATION_STEPS {
@@ -658,7 +713,10 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
     {
         return Err(p.bad(format!("the font's axis `{tag}` is called `{}`, not `{n}`", axis.name)));
     }
-    let start = existing.and_then(|i| original.location.get(i).copied()).unwrap_or(0.0);
+    let start = match existing {
+        Some(i) => original.location.get(i).copied().unwrap_or(0.0),
+        None => given_start,
+    };
     if start == location {
         return Err(p.bad(format!("master `{}` is already at {location} on `{tag}`: give another location", original.name)));
     }
@@ -674,6 +732,9 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
                 axis.insert("name".into(), json!(n));
             }
             s.execute("font.axes.add", &Value::Object(axis))?;
+            if start != 0.0 {
+                s.execute("font.setMasterLocations", &json!({"axis": tag, "offset": start}))?;
+            }
         }
         let copy = s.execute("font.master.duplicate", &json!({"masters": [{"id": from_id}]}))?;
         let id = copy.pointer("/masters/0/id").and_then(Value::as_str).map(str::to_string);
@@ -721,6 +782,9 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
         }
         // The commands may have moved a side without those that follow it.
         let unsettled = super::metrics_keys::settle_new(s, &id)?;
+        if style {
+            add_styles(s, &id, &from_id, &tag)?;
+        }
         Ok(json!({
             "warnings": unsettled.into_iter().collect::<Vec<_>>(),
             "master": {"id": id, "name": new_name, "index": index},

@@ -45,11 +45,12 @@ A macro file is UTF-8 JSON of at most 4 MiB, with the extension `.fcmacro`.
 | Key | Required | What it holds |
 |---|---|---|
 | `format` | yes | `"glyphcraft.macro"` |
-| `version` | yes | `1`, or `2` for a macro that uses [step results](#step-results). A newer version is refused with a message, so an older GlyphCraft never runs a macro it might misread |
+| `version` | yes | `1`; `2` for a macro that uses [step results](#step-results); `3` for one that names [what is chosen](#what-is-chosen). A newer version is refused with a message, so an older GlyphCraft never runs a macro it might misread |
 | `title` | no | the Script menu label; the file name when empty |
 | `description` | no | the menu tooltip and the text agents read; may hold line breaks |
 | `args` | no | the arguments the macro takes (below) |
 | `requires` | no | ids of the modules the steps use. Running without one of them installed fails before any step runs, with a message naming it |
+| `scope` | no | the letters and drawings an [action set](#action-sets) runs on |
 | `steps` | yes | `[{"command": id, "params": object}]`, run in order. `params` may be left out |
 
 Each step is a command with the parameters it takes anywhere else. `commands.list` (or
@@ -98,8 +99,38 @@ Two arguments are built in and need no declaration:
 
 | Argument | Filled with |
 |---|---|
-| `glyphs` | the glyph names selected in Font View, or the glyph being edited, when the macro runs from the menu; the `glyphs` parameter of `script.run` otherwise |
-| `layers` | the `layers` parameter of `script.run`: layer ids, or `"active"`, `"visible"` or `"masters"` |
+| `glyphs` | the chosen glyphs (selected in Font View or in the text, else the glyph being edited) when the macro runs from the menu; the `glyphs` parameter of `script.run` otherwise |
+| `layers` | the layers those glyphs are chosen in when the macro runs from the menu; the `layers` parameter of `script.run` otherwise: layer ids, or `"active"`, `"visible"` or `"masters"` |
+
+## What is chosen
+
+In format version 3 a parameter `{"$chosen": word}` is what is chosen as the macro runs. It stands for a whole
+parameter of a step, or of a step of its `command.batch`:
+
+```json
+{
+  "format": "glyphcraft.macro",
+  "version": 3,
+  "title": "Mirror",
+  "steps": [
+    { "command": "transform.mirrorHorizontal", "params": { "glyph": { "$chosen": "glyph" }, "layer": { "$chosen": "layer" } } }
+  ]
+}
+```
+
+| Word | Stands for |
+|---|---|
+| `glyph` | a chosen glyph; the step runs once for each |
+| `glyphs` | the chosen glyphs; the step runs once for each layer they are chosen in |
+| `layer`, `layers` | the layer they are chosen in |
+| `master` | its master |
+| `points`, `segments`, `shapes`, `anchors`, `guides`, `annotations`, `hints`, `corners`, `caps`, `segmentComponents`, `brushes`, `extraNodes`, `image`, `side` | what is chosen in the glyph being edited, as the command takes it from the menu |
+| `chosen` | all of it, for the `chosen` parameter of a step that runs another macro |
+
+- With no glyph chosen the run stops before any step and says so. The same goes for a step on points or other parts
+  when none are chosen.
+- `script.run` takes what is chosen as `chosen`, in the keys of `commands.resolveTargets`. Without it `glyphs` and
+  `layers` stand for the chosen glyphs and their layers: `{"macro": "Mirror", "glyphs": ["L", "H"]}`.
 
 ## Step results
 
@@ -143,8 +174,8 @@ references. In macro text `n` counts the steps of the lines run.
 | the path of a `.fcmacro` file | `{"macro": "/work/macros/mark.fcmacro"}` |
 | the macro itself, where `format` and `version` may be left out | `{"macro": {"steps": [{"command": "glyph.setTags", "params": {"glyphs": ["a"], "tags": ["done"]}}]}}` |
 
-Its other parameters are `args` (an object of argument values), `glyphs`, `layers` and
-`dryRun`. With `dryRun: true` it returns the steps with every argument filled in and runs
+Its other parameters are `args` (an object of argument values), `glyphs`, `layers`, `chosen`
+([what is chosen](#what-is-chosen)) and `dryRun`. With `dryRun: true` it returns the steps with every argument filled in and runs
 nothing.
 
 What a run does:
@@ -156,14 +187,33 @@ What a run does:
    effect, and the error names the failing step, counted from 1.
 3. The changes are one undo step, labelled with the macro's title.
 
+The reply holds `changed` (whether the font did). For a macro whose steps name glyphs themselves it also holds `named`,
+the ones of them it changed; the app shows them, since they may be others than the chosen ones.
+
 A macro may run another macro with a `script.run` step, up to 8 levels deep. A macro that would
 run itself, directly or through others, is refused.
 
-`script.rerunLast` runs the last macro (or script module) again with the same arguments; `glyphs` and `layers` given
-to it replace the ones of the last run. `script.repeatLastAction` does the same.
+`script.rerunLast` runs the last macro (or script module) again with the same arguments; `chosen`, or `glyphs` and
+`layers`, given to it replace the ones of the last run. From the menu it runs on what is chosen now. `script.repeatLastAction` does the same.
+
+## Action sets
 
 Action sets are macros: `script.runActionSet` runs one as `script.run` does, and
 `script.saveActionSet` writes a list of steps as a macro file.
+
+A set saved from the Actions window keeps the glyphs and layers chosen there as its `scope`:
+
+```json
+"scope": { "glyphs": "category", "category": "Letter", "layers": "masters" }
+```
+
+| Key | Values |
+|---|---|
+| `glyphs` | `shown` (the glyph being edited, else the first chosen one), `selection` (the chosen glyphs; the default), `category`, `font` |
+| `category` | the category of `glyphs: "category"` |
+| `layers` | `active` (the layer in hand; the default), `visible` (that and every visible layer of those glyphs), `masters` |
+
+A run takes its `glyphs` and `layers` parameters first, then the scope, then what is chosen.
 
 ## Recording
 
@@ -175,10 +225,17 @@ and view commands, undo and redo are left out.
 `My Steps.fcmacro` in the Macros folder; without `name` it returns the macro without writing it.
 `{"action": "cancel"}` drops the recording.
 
-A recording keeps the parameters each command ran with, so a recorded macro repeats the same
-edits on the same glyphs. What names an open document or project by the number this session gave it
-is left out, as in the command log: the step then works on the active one. To make it work on other glyphs, replace the glyph lists in its steps
-with `{"$arg": "glyphs"}`.
+A target that was the current choice as its command ran (the chosen glyphs, the layer and weight in hand, the chosen
+points and other parts) is recorded as [what is chosen](#what-is-chosen), so the macro works on what is chosen as it
+runs. These stay names:
+
+- a target that was not the choice, such as a glyph typed in a dialog;
+- one of several chosen glyphs, when the command changed that one alone;
+- a glyph the recorded steps make;
+- the targets of commands from MCP, the control channel and the command line, which know no choice.
+
+What names an open document or project by the number this session gave it is left out, as in the command log: the step
+then works on the active one.
 
 A recording holds at most 100,000 steps and 64 MiB of step parameters. Past either limit it
 stops taking steps, and `stop` reports `full: true` with a message; the steps it has are kept.

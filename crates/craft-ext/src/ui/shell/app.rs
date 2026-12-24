@@ -19,6 +19,7 @@ use craft::ui::shell::embed;
 use craft::window::restore::MAIN;
 use egui::{Context, Id};
 
+use crate::ui::runtime::hints::WindowHints;
 use crate::ui::runtime::keys::gate::KeyGate;
 
 /// The graphics adapter the window draws with, as the renderer reports it.
@@ -109,6 +110,7 @@ fn create<A: ShellApp + 'static>(
         let fonts = UiFonts::new(&I18nScripts);
         // Plugins see the input in the order they were added, and the runtime takes the keys out of it.
         cc.egui_ctx.add_plugin(KeyGate::default());
+        cc.egui_ctx.add_plugin(WindowHints::default());
         embed::install(&cc.egui_ctx, install, &fonts).map_err(|error| format!("the runtime could not be installed: {error}"))?;
         let adapter = cc.wgpu_render_state.as_ref().map(|state| {
             let info = state.adapter.get_info();

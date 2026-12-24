@@ -16,10 +16,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glyphcraft_geom::{BezPath, Line, ParamCurve, ParamCurveNearest, PathSeg, Point, Shape as _, Vec2};
+use glyphcraft_geom::{BezPath, Line, ParamCurve, ParamCurveNearest, PathEl, PathSeg, Point, Shape as _, Vec2};
 use glyphcraft_model::{Font, LayerParts, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, MetricValue, Node, Shape, metric, shown_metrics};
 use glyphcraft_pathops::stem_filters::{MAX_FILTER_STEM, MIN_STEM_WIDTH};
-use glyphcraft_pathops::stems::{Stem, StemDirection, StemOptions, detect_stems};
+use glyphcraft_pathops::stems::{Stem, StemDirection, StemOptions, detect_stems, joined};
 use serde_json::{Map, Value, json};
 
 use super::common::{grid, in_range};
@@ -726,6 +726,20 @@ fn set_stem_width(s: &mut Session, v: &Value) -> Result<Value> {
         for (list, by) in sides.iter().zip([-n * a, n * b]) {
             for &key in list {
                 *moves.entry(key).or_insert(Vec2::ZERO) += by;
+            }
+        }
+        if let Some(joined) = joined(&outline) {
+            // In a letter made of overlapping shapes, what ends inside the stem stays inside.
+            let outside: Vec<Point> = joined.elements().iter().filter_map(PathEl::end_point).collect();
+            for (si, path) in (0..r.parts.shapes.len()).filter_map(|i| Some((i, r.parts.path(i)?))) {
+                for (ni, at) in path.nodes.iter().enumerate().filter(|(_, node)| node.on_curve()).map(|(ni, node)| (ni, node.point())) {
+                    if moves.contains_key(&(si, ni)) || outside.iter().any(|q| q.distance(at) <= ON_EDGE) {
+                        continue;
+                    }
+                    if let Some(t) = stem.across(at) {
+                        moves.insert((si, ni), n * (b * t - a * (1.0 - t)));
+                    }
+                }
             }
         }
         (moves, was, width, ends, n)

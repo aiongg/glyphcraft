@@ -12,7 +12,7 @@
 //! that are not aligned (of a horizontally aligned one, only the height moves). An offset moves by
 //! what the map does to it relative to the origin, so a component at the origin stays there.
 //! Aligned components are left to realignment. A layer of components alone is measured by the
-//! outline they draw. Adjust Stems moves paths only.
+//! outline they draw, and paths are measured together with the components that touch them. Adjust Stems moves paths only.
 //! A run over many glyphs is one undo step, and moved points land on the font's grid.
 //!
 //! The metrics a filter reads (zones, x-height, ascender, italic angle) are those of the layer's
@@ -22,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_components::align::{self, AlignMode};
-use glyphcraft_geom::Point;
+use glyphcraft_geom::{Point, Rect, Shape as _};
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{Font, Layer, Metrics, Node, NodeKind, Path, Shape, Transform};
 use glyphcraft_pathops::stem_filters::{
@@ -42,6 +42,9 @@ const LAYER_TARGETS: &[TargetKind] = &[TargetKind::Glyphs, TargetKind::Layer];
 /// Most stem-detection work (segment visits of ink tests) one filter command does across all its
 /// glyphs and layers. Past it the command fails and changes nothing.
 pub const MAX_STEM_FILTER_WORK: usize = 1_000_000_000;
+
+/// Most components of a layer that are looked at beside its paths.
+const MAX_PARTS: usize = 1_000;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -99,6 +102,8 @@ struct Cx<'a> {
     grid: f64,
     /// The layer has components and no paths: the contours are what the components draw.
     composite: bool,
+    /// The paths with the components that touch them, when some do.
+    whole: Option<Vec<Contour>>,
 }
 
 /// What a stem filter made of a layer's paths.
@@ -247,6 +252,7 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
                 width: layer.width,
                 grid: step,
                 composite,
+                whole: if composite { None } else { with_parts(&before, layer, &contours) },
             };
             let drawn = composite.then(|| contours_from_bez(&resolved(&before, &layer.shapes, &layer.master)));
             let change = op(&cx, drawn.as_deref().unwrap_or(&contours), &mut work)?;
@@ -283,6 +289,38 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
         o.insert("stems".into(), json!(stems));
     }
     Ok(v)
+}
+
+/// `contours`, the paths of `layer`, with what the components draw that touch them or one another: together they are one
+/// shape, whose stems count. A mark that stands apart is not part of it. `None` when no component touches.
+fn with_parts(font: &Font, layer: &Layer, contours: &[Contour]) -> Option<Vec<Contour>> {
+    let bounds = |list: &[Contour]| {
+        let boxes = list.iter().filter_map(|c| c.to_bez().ok()).filter(|b| b.elements().len() > 1).map(|b| b.bounding_box());
+        boxes.reduce(|a, b| a.union(b))
+    };
+    let mut boxes: Vec<Rect> = contours.iter().filter_map(|c| bounds(std::slice::from_ref(c))).collect();
+    let parts = layer.shapes.iter().filter(|shape| matches!(shape, Shape::Component(_))).take(MAX_PARTS);
+    let mut apart: Vec<(Vec<Contour>, Rect)> = parts
+        .filter_map(|part| {
+            let drawn = contours_from_bez(&resolved(font, std::slice::from_ref(part), &layer.master));
+            let around = bounds(&drawn)?;
+            Some((drawn, around))
+        })
+        .collect();
+    let mut whole = contours.to_vec();
+    let mut next = 0;
+    // Each box that belongs to the shape brings in what touches it.
+    while let Some(around) = boxes.get(next).copied() {
+        next += 1;
+        let touches = |b: &Rect| b.x0 <= around.x1 && around.x0 <= b.x1 && b.y0 <= around.y1 && around.y0 <= b.y1;
+        let (near, far): (Vec<_>, Vec<_>) = apart.into_iter().partition(|(_, b)| touches(b));
+        apart = far;
+        for (drawn, b) in near {
+            whole.extend(drawn);
+            boxes.push(b);
+        }
+    }
+    (whole.len() > contours.len()).then_some(whole)
 }
 
 /// The paths of `layer` as contours, the shape index of each, and the (shape, node)
@@ -457,7 +495,7 @@ fn adjust(s: &mut Session, v: &Value) -> Result<Value> {
     run_layers(s, &p, "Adjust Stems", |cx, contours, work| {
         let m = &cx.metrics;
         let options = AdjustStems { fixed_heights: vec![0.0, m.x_height, m.cap_height, m.ascender, m.descender], grid: cx.grid, ..base.clone() };
-        let out = sf::adjust_stems_within(contours, &options, work).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
+        let out = sf::adjust_stems_within(contours, cx.whole.as_deref(), &options, work).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
         Ok((out.stems > 0).then(|| Change { stems: out.stems, ..Change::moved(out.contours) }))
     })
 }
@@ -521,10 +559,12 @@ fn change_weight(s: &mut Session, v: &Value) -> Result<Value> {
         width: 0.0,
         grid: 0.0,
         composite: false,
+        whole: None,
     };
     validate(&p, sf::change_weight(&[], &options(&first)))?;
     run_layers(s, &p, "Change Weight", |cx, contours, work| {
-        let out = sf::change_weight_within(contours, &options(cx), work).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
+        let out =
+            sf::change_weight_within(contours, cx.whole.as_deref(), &options(cx), work).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
         Ok(Some(Change { contours: out.contours, width_change: out.width_change, rebuilt: out.rebuilt, stems: 0, map: out.map }))
     })
 }
@@ -557,10 +597,11 @@ fn condense_extend(s: &mut Session, v: &Value) -> Result<Value> {
         width: cx.width,
         grid: cx.grid,
     };
-    let first = Cx { glyph: "", metrics: Metrics::default(), unicode: None, width: 0.0, grid: 0.0, composite: false };
+    let first = Cx { glyph: "", metrics: Metrics::default(), unicode: None, width: 0.0, grid: 0.0, composite: false, whole: None };
     validate(&p, sf::condense_extend(&[], &options(&first)))?;
     run_layers(s, &p, "Condense / Extend", |cx, contours, work| {
-        let out = sf::condense_extend_within(contours, &options(cx), work).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
+        let out =
+            sf::condense_extend_within(contours, cx.whole.as_deref(), &options(cx), work).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
         Ok(Some(Change { contours: out.contours, width_change: out.width_change, rebuilt: out.rebuilt, stems: 0, map: out.map }))
     })
 }
@@ -576,7 +617,7 @@ fn change_x_height(s: &mut Session, v: &Value) -> Result<Value> {
         |cx: &Cx| ChangeXHeight { from: from.unwrap_or(cx.metrics.x_height), to, serif_height, ascender: cx.metrics.ascender, grid: cx.grid };
     let font = s.font()?;
     let metrics = font.masters.first().map(|m| master_metrics(font, m)).unwrap_or_default();
-    let first = Cx { glyph: "", metrics, unicode: None, width: 0.0, grid: 0.0, composite: false };
+    let first = Cx { glyph: "", metrics, unicode: None, width: 0.0, grid: 0.0, composite: false, whole: None };
     validate(&p, sf::change_x_height(&[], &options(&first)))?;
     run_layers(s, &p, "Change x-Height", |cx, contours, _| {
         let o = options(cx);

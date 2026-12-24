@@ -20,6 +20,7 @@ use serde_json::{Map, Value, json};
 
 use super::*;
 use crate::imagery::ImageFormat;
+use crate::io::SaveFormat;
 use crate::params::Params;
 use crate::{DocState, extensions, macros};
 
@@ -192,14 +193,13 @@ impl Picker {
     }
 }
 
-/// The Save As picker for the active document, offered as its title with its format's extension;
-/// `None` without a document.
+/// The Save As picker for the active document, offered as its title with its format's extension, with a file type for
+/// each format, its own first; `None` without a document.
 fn save_as(s: &Session, title: &str) -> Option<Picker> {
     let doc = s.active()?;
-    let extension = save_extension(doc.file_format()).unwrap_or(NATIVE_EXTENSION);
-    let picker =
-        Picker::new("save", "document", title).filter("Font source", &SAVE_EXTENSIONS).named(format!("{}.{extension}", doc.file_name()), extension);
-    Some(picker)
+    let own = SaveFormat::of_source(doc.file_format()).unwrap_or(SaveFormat::Native);
+    let picker = SaveFormat::offered(own).into_iter().fold(Picker::new("save", "document", title), |picker, f| picker.filter(f.label(), &[f.name()]));
+    Some(picker.named(format!("{}.{}", doc.file_name(), own.name()), own.name()))
 }
 
 fn picker_request(s: &mut Session, raw: &Value) -> Result<Value> {
