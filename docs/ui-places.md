@@ -188,7 +188,7 @@ Add to them rather than making a second one.
 | `cx.language_list()` (`shared/language_list.rs`) | the one list of languages: the order, "More languages", the search; see below |
 | `shared/ready_sets.rs` | the ready-made sets of letters: `Ready::sets` with their letters, `rows` for a list with the usual ones first and the others behind "More sets", `ReadySet::about` for the line that says what a set covers, `share` for "84 / 312". See below |
 | `suggested` in `glyphs/data.rs` | the up to eight languages Glyphs shows until the person chooses. See below |
-| `shared/words.rs` | real words that hold a letter or a pair and that the font can set (`Words::holding`), words to read (`Words::text`), and the choice of the word list (`Words::picker`, for the options row). Automatic takes the languages the person chose for the font, else all it covers, in turn. Keep one `Words` in your struct and save its `choice` |
+| `shared/words.rs` | real words that hold a letter or a pair and that the font can set (`Words::holding`), words to read (`Words::text`), and the choice of the word list (`Words::picker`). Automatic takes the languages the person chose for the font, else all it covers, in turn. Keep one `Words` in your struct and save its `choice` |
 | `cx.ink.letter(…)` | fills a letter at any size and keeps the fill |
 | `cx.section(…)` | a section of the right pane that folds |
 
