@@ -143,6 +143,10 @@ pub(super) fn build(
         return Ok(());
     }
     sources(font, flavours)?;
+    // The masters are written to be blended.
+    let mut folds = crate::astray::Folds::default();
+    super::compile_select::refuse_astray(font, None, &mut folds)?;
+    folds.before(&mut report.warnings);
     for &flavour in flavours {
         for built in interpolatable::compile_masters(font, flavour, &req.options)? {
             let (label, stem, kind) = names(font, title, &built.source, req)?;

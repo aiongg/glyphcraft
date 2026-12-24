@@ -86,6 +86,9 @@ pub enum MismatchKind {
     AnchorCount { a: usize, b: usize },
     /// An anchor name one layer has and the other lacks.
     AnchorName { name: String },
+    /// Paths at shape index `shape` that match node by node and run opposite ways round. The checks
+    /// here do not look for it; [`crate::astray`] does, for an export.
+    Direction { shape: usize },
     /// The stored shapes match, but not once the corners and attachments are fitted. `kind`
     /// (`corner`, `cap`, `segment` or `brush`) and `glyph` name the one held responsible, which
     /// sits on node `node` of the path at shape index `shape`; `difference` is what differs
@@ -103,6 +106,7 @@ impl fmt::Display for MismatchKind {
             MismatchKind::ComponentGlyph { shape, a, b } => write!(f, "shape {} is a component of `{a}` against one of `{b}`", shape + 1),
             MismatchKind::AnchorCount { a, b } => write!(f, "{a} anchors against {b}"),
             MismatchKind::AnchorName { name } => write!(f, "only one has the anchor `{name}`"),
+            MismatchKind::Direction { shape } => write!(f, "shape {} runs the other way round", shape + 1),
             MismatchKind::Attachment { kind, glyph, shape, node, difference } => {
                 write!(f, "with the {kind} `{glyph}` on node {} of shape {} fitted, {difference}", node + 1, shape + 1)
             }
@@ -205,7 +209,7 @@ fn check_fitted(font: &Font, sources: &GlyphSources, scope: &MasterPairs, fitted
 /// The layers in scope of the main sources and of each alternate set, each group with whether the
 /// glyph has all of them. Sources at different values of a discrete axis never interpolate, so
 /// each sub-space is a group of its own.
-fn layer_groups<'a>(font: &Font, glyph: &'a Glyph, sources: &GlyphSources, scope: &MasterPairs) -> Vec<(Vec<&'a Layer>, bool)> {
+pub(crate) fn layer_groups<'a>(font: &Font, glyph: &'a Glyph, sources: &GlyphSources, scope: &MasterPairs) -> Vec<(Vec<&'a Layer>, bool)> {
     let in_scope = |s: &Source| scope.masters.contains(&s.master);
     let groups = std::iter::once(sources.main.as_slice()).chain(sources.alternates.iter().map(|a| a.sources.as_slice()));
     let place = |s: &Source| font.masters.iter().find(|m| m.id == s.master).map_or(&[][..], |m| m.location.as_slice());
@@ -350,7 +354,7 @@ pub fn crossings(font: &Font, sources: &GlyphSources, scope: &MasterPairs) -> Re
 }
 
 /// The paths, components and unread shapes of a layer, in order.
-fn outline_shapes(layer: &Layer) -> Vec<&Shape> {
+pub(crate) fn outline_shapes(layer: &Layer) -> Vec<&Shape> {
     layer.shapes.iter().filter(|s| !matches!(s, Shape::Image(_))).collect()
 }
 
