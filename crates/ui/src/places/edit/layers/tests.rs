@@ -786,3 +786,30 @@ fn the_row_of_the_colors_adds_what_a_master_lacks() {
     sign(&mut t, "Color", "Add Missing Color Layers");
     assert_eq!(colors(&t), 2);
 }
+
+/// The panel's menu is about the layer the canvas shows, and only the drawing of a master replaces that of another one.
+#[test]
+fn the_menu_of_the_panel_leaves_drawings_that_do_not_show_alone() {
+    let mut t = at(LIGHT);
+    let drawings = |t: &TestApp| -> Vec<Vec<Shape>> {
+        let ids = crate::places::testing::masters(&t.app.session);
+        ids.iter().map(|id| layers(t).into_iter().find(|l| l.id == *id).unwrap().shapes).collect()
+    };
+    press(&mut t, "New Layer");
+    t.frames(6);
+    let before = drawings(&t);
+    pick(&mut t, "Copy to Other Masters");
+    assert_eq!(drawings(&t), before, "a layer to draw on goes to no other master");
+    pick(&mut t, "Swap with Background");
+    assert_eq!(drawings(&t), before, "the drawing is not on the canvas");
+}
+
+/// A path that is dragged to Background is copied in the master one sees, so it is taken away only there.
+#[test]
+fn a_path_moved_to_the_background_stays_in_the_other_masters() {
+    let t = at(LIGHT);
+    let glyph = t.app.session.font().unwrap().glyph("n").unwrap().clone();
+    let steps = super::act::across(&glyph, &glyph.layers[0].id, false, &[0]);
+    assert_eq!(steps[1]["command"], "edit.delete");
+    assert_eq!(steps[1]["params"]["matchLayers"], false, "Edit All Masters leaves this step as it is");
+}
