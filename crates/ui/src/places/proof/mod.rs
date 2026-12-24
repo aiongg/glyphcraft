@@ -198,6 +198,8 @@ pub struct Proof {
     more: bool,
     /// The field of the text wants the keyboard: for so many passes.
     wish: u8,
+    /// Print was asked for by its key or from the menu.
+    prints: bool,
     /// The letter one pressed last.
     mark: Option<Mark>,
     shapers: Shapers,
@@ -222,6 +224,7 @@ impl Default for Proof {
             features: BTreeMap::new(),
             more: false,
             wish: 0,
+            prints: false,
             mark: None,
             shapers: Shapers::default(),
             effects: Effects::default(),
@@ -351,7 +354,7 @@ impl Place for Proof {
                 kit::size_slider(ui, words.size.as_str(), &mut self.zoom, ZOOM, if room < 720.0 { 72.0 } else { 120.0 });
             }
         });
-        if print {
+        if std::mem::take(&mut self.prints) || print {
             self.print(ui, cx);
         }
     }
@@ -379,13 +382,7 @@ impl Place for Proof {
         keys
     }
 
-    fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
-        if press.mods.command && press.key == Key::P && !press.mods.shift && !press.mods.alt {
-            if !press.repeat {
-                self.print(ui, cx);
-            }
-            return true;
-        }
+    fn key(&mut self, _: &Ui, press: Press, _: &mut PlaceCx<'_>) -> bool {
         if press.mods.any() {
             return false;
         }
@@ -395,6 +392,11 @@ impl Place for Proof {
             Key::ArrowDown => self.next_page(1),
             _ => return false,
         }
+        true
+    }
+
+    fn print_page(&mut self) -> bool {
+        self.prints = true;
         true
     }
 

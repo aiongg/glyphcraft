@@ -24,6 +24,7 @@ pub mod close_page;
 pub mod finds;
 pub mod font_menu;
 pub mod other_words;
+pub mod own_print;
 pub mod pane_switches;
 pub mod panels;
 pub mod said;
@@ -641,6 +642,10 @@ impl Places {
         for ask in asks {
             match ask {
                 Ask::Go { place: to, at } => {
+                    if place == super::info::ID {
+                        // What Font Info leads to shows in the window under it.
+                        self.info = super::info::window::Window::default();
+                    }
                     // A place that shows beside this one is not shown twice: the letter opens there.
                     let beside = to != place && self.other(second) == Some(to);
                     if beside {
