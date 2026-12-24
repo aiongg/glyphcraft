@@ -200,6 +200,7 @@ fn a_letter_pressed_in_its_group_is_taken_out() {
     run(&mut t, "kerning.setPair", json!({"left": "@n", "right": "o", "value": -30}));
     press(&mut t, "n: change group");
     press(&mut t, "Take out h");
+    assert!(found(&mut t, "Keep h").is_some());
     assert_eq!(kern(&t, "h", "o", 0), Some(-30.0), "nothing before the button");
     press(&mut t, "Take out h");
     assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-30.0), None));
@@ -250,6 +251,38 @@ fn two_groups_that_join_keep_what_only_one_of_them_had() {
         assert_eq!(kern_in(&s, Direction::Ltr, letter, "o", 0), Some(-30.0), "{letter}: the group joined counts");
         assert_eq!(kern_in(&s, Direction::Ltr, letter, "H", 0), Some(-20.0), "{letter}");
     }
+}
+
+/// Kerning is of the letters one asked for, also when the font's features put others in their place.
+#[test]
+fn a_pair_asked_for_is_held_also_when_the_font_makes_other_letters_of_it() {
+    let mut s = font();
+    s.execute("glyph.newGlyph", &json!({"name": "n.alt"})).unwrap();
+    s.execute("font.features.addFeature", &json!({"tag": "ccmp", "automatic": false, "code": "sub n by n.alt;"})).unwrap();
+    let mut t = started(s, "n", "o");
+    t.frames(8);
+    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "Tab", json!({}));
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "n.alt", "o", 0)), (Some(-5.0), None));
+}
+
+/// Alt with Down goes through the group and comes back to its first letter, Alt with Up goes the other way.
+#[test]
+fn alt_and_the_arrows_go_through_the_letters_of_a_group() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h", "H"], "group": "n"}));
+    let held = |t: &mut TestApp| ["n", "h", "H"].into_iter().find(|name| found(t, &format!("Kern {name} alone, 3")).is_some()).unwrap();
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        key(&mut t, "ArrowDown", json!({"alt": true}));
+        t.frames(4);
+        seen.push(held(&mut t));
+    }
+    assert_eq!(seen[2], "n", "{seen:?}");
+    assert!(seen.contains(&"h") && seen.contains(&"H"), "{seen:?}");
+    key(&mut t, "ArrowUp", json!({"alt": true}));
+    t.frames(4);
+    assert_eq!(held(&mut t), seen[1]);
 }
 
 /// Behind the held pair stand the letters that take its value: not the pair's own ones, nor one with a value of its own.

@@ -34,6 +34,7 @@ use self::agree::Off;
 use self::compare::Compare;
 use self::level::Level;
 use self::sides::{Base, Kind};
+use super::lay::{Letter, Line};
 use super::texts::Offer;
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, item};
@@ -113,6 +114,8 @@ craft::ui::words! {
         cannot: "glyphcraftEditSpace.cannot" = "This side is locked";
         key_move: "glyphcraftEditSpace.keyMove" = "move this side";
         key_other: "glyphcraftEditSpace.keyOther" = "other side";
+        /// While a number is typed.
+        key_number: "glyphcraftEditSpace.keyNumber" = "next number";
         key_next: "glyphcraftEditSpace.keyNext" = "next letter";
         key_follow: "glyphcraftEditSpace.keyFollow" = "follow a letter";
     }
@@ -145,6 +148,15 @@ fn side_of(letter: &Drawn, side: Side) -> f64 {
 fn letter_of(doc: &Doc, typed: &str) -> Option<Arc<str>> {
     let one = typed.chars().next().filter(|_| typed.chars().count() == 1).and_then(|c| doc.letter(c)).cloned();
     one.or_else(|| doc.font.glyph(typed).map(|g| g.name.as_str().into()))
+}
+
+/// The letters of a line that the font has, in the order one reads.
+fn reading(line: &Line) -> Vec<usize> {
+    let mut letters: Vec<usize> = line.letters.iter().enumerate().filter(|(_, letter)| letter.missing.is_none()).map(|(i, _)| i).collect();
+    if line.to_left {
+        letters.reverse();
+    }
+    letters
 }
 
 /// The held letter as the tool reads it, at the weight of its line.
@@ -594,32 +606,73 @@ impl Space {
         canvas.offer(Offer { by: "space", name, text, hold }, cx);
     }
 
-    /// Holds the letter `by` places on as one reads, going over the ends of lines.
-    fn next(&mut self, by: isize, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        self.finish(cx);
+    /// The numbers of a letter that one can type and that are of the kind of `like`, in the order one reads. A side that joins
+    /// its neighbour has none, nor has a letter in which nothing is drawn, but for its width.
+    fn numbers_of(&self, line: &Line, letter: &Letter, like: Typing, mono: bool) -> Vec<Typing> {
+        let Some(weight) = line.view.weight().filter(|_| letter.missing.is_none()) else { return Vec::new() };
+        let font = &line.view.doc.font;
+        let kind = sides::kind(font, weight, &letter.name, letter.stands(), mono);
+        let drawn = matches!(kind, Kind::Free | Kind::Mono);
+        let mut both = [Side::Left, Side::Right];
+        if letter.to_left {
+            both.reverse();
+        }
+        let free = both.into_iter().filter(|side| drawn && !sides::joined(font, weight, &letter.name, letter.to_left, *side));
+        match like {
+            Typing::Width if matches!(kind, Kind::Free | Kind::Empty) => vec![Typing::Width],
+            Typing::Side(_) => free.map(Typing::Side).collect(),
+            Typing::Level(_) if self.level.rooms(&line.view, letter).is_some() => free.map(Typing::Level).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Goes from the number `from` of the held letter to the next one, or the one before, through all letters of its text.
+    /// After the last one the typing ends.
+    fn next_number(&mut self, from: Typing, forward: bool, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.typing = None;
+        let mono = self.mono(cx);
         let laid = Rc::clone(&canvas.laid);
-        let all: Vec<(usize, usize)> = laid
-            .lines
-            .iter()
-            .enumerate()
-            .flat_map(|(l, line)| {
-                let mut letters: Vec<usize> =
-                    line.letters.iter().enumerate().filter(|(_, letter)| letter.missing.is_none()).map(|(i, _)| i).collect();
-                if line.to_left {
-                    letters.reverse();
-                }
-                letters.into_iter().map(move |i| (l, i))
-            })
-            .collect();
-        let now = canvas.held_spot().and_then(|spot| laid.find(spot));
-        let at = now.and_then(|now| all.iter().position(|one| *one == now));
-        let to = at.map_or(0, |at| at.saturating_add_signed(by).min(all.len().saturating_sub(1)));
-        let Some(&(l, i)) = all.get(to) else { return };
+        let Some(now) = canvas.held_spot().and_then(|spot| laid.find(spot)) else { return };
+        let Some(text) = laid.lines.get(now.0).map(|line| line.text) else { return };
+        let mut all: Vec<((usize, usize), Typing)> = Vec::new();
+        for (l, line) in laid.lines.iter().enumerate().filter(|(_, line)| line.text == text) {
+            for (i, letter) in reading(line).into_iter().filter_map(|i| Some((i, line.letters.get(i)?))) {
+                all.extend(self.numbers_of(line, letter, from, mono).into_iter().map(|what| ((l, i), what)));
+            }
+        }
+        let Some(at) = all.iter().position(|one| *one == (now, from)) else { return };
+        let to = if forward { Some(at + 1) } else { at.checked_sub(1) };
+        let Some((there, what)) = to.and_then(|to| all.get(to)).copied() else { return };
+        if there != now {
+            self.hold_letter(there, canvas, cx);
+        }
+        if let Typing::Side(side) | Typing::Level(side) = what {
+            self.side = side;
+        }
+        self.typing = Some((what, true));
+    }
+
+    /// Holds a letter by its line and its place there, and brings it into view.
+    fn hold_letter(&mut self, (l, i): (usize, usize), canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let laid = Rc::clone(&canvas.laid);
         let Some(line) = laid.lines.get(l) else { return };
         let (Some(spot), Some(letter)) = (line.spot(i), line.letters.get(i)) else { return };
         canvas.hold(spot, cx);
         let x = |units: f64| line.left + units * line.scale;
         canvas.reveal(Area::new(x(letter.x), line.top, x(letter.x + letter.drawn.width), line.bottom));
+    }
+
+    /// Holds the letter `by` places on as one reads, going over the ends of lines.
+    fn next(&mut self, by: isize, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.finish(cx);
+        let laid = Rc::clone(&canvas.laid);
+        let all: Vec<(usize, usize)> = laid.lines.iter().enumerate().flat_map(|(l, line)| reading(line).into_iter().map(move |i| (l, i))).collect();
+        let now = canvas.held_spot().and_then(|spot| laid.find(spot));
+        let at = now.and_then(|now| all.iter().position(|one| *one == now));
+        let to = at.map_or(0, |at| at.saturating_add_signed(by).min(all.len().saturating_sub(1)));
+        if let Some(there) = all.get(to) {
+            self.hold_letter(*there, canvas, cx);
+        }
     }
 }
 
@@ -747,6 +800,8 @@ impl Tool for Space {
             }
             Key::ArrowUp => self.next(-1, canvas, cx),
             Key::ArrowDown => self.next(1, canvas, cx),
+            // A field that is typed into goes on by itself.
+            Key::Tab if self.typing.is_some() => {}
             Key::Tab => {
                 self.finish(cx);
                 self.side = self.side.other();
@@ -791,6 +846,9 @@ impl Tool for Space {
 
     fn keys(&self, ui: &Ui, _: &Canvas, cx: &PlaceCx<'_>) -> Vec<Hint> {
         let words = Env::of(ui).words::<SpaceToolWords>();
+        if self.typing.is_some() {
+            return vec![Hint::new("Tab", words.key_number.as_str())];
+        }
         let step = |by: usize| number(STEPS.get(by).map_or(1.0, |part| units(*part, cx.view.em())));
         vec![
             Hint::new("← →", words.key_move.as_str()),
@@ -810,8 +868,7 @@ impl Tool for Space {
     }
 
     fn weight_off(&self, view: &View, canvas: &Canvas) -> bool {
-        let of =
-            |(_, letter): (_, &super::lay::Letter)| [Side::Left, Side::Right].into_iter().any(|side| self.off(&letter.name, view, side).is_some());
+        let of = |(_, letter): (_, &Letter)| [Side::Left, Side::Right].into_iter().any(|side| self.off(&letter.name, view, side).is_some());
         canvas.held().is_some_and(of)
     }
 

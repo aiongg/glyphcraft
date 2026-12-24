@@ -367,12 +367,13 @@ impl Kern {
             .map(|(name, broken)| {
                 let broken = if name == own { alone } else { *broken };
                 let shown = call(&t.view, name);
+                let gone = editing.is_some_and(|e| e.leaves(name));
                 let tip = match editing {
+                    Some(_) if gone => fill(words.keep.as_str(), "letters", &shown),
                     Some(_) if all.len() > 1 => fill(words.take_out.as_str(), "letters", &shown),
                     _ if broken => format!("{shown} {}", signed(value(&t.view, &with(&t.pair, side, name)))),
                     _ => name.to_string(),
                 };
-                let gone = editing.is_some_and(|e| e.leaves(name));
                 Chip { name: std::sync::Arc::clone(name), held: name == own, broken, gone, tip, ..Chip::default() }
             })
             .collect();

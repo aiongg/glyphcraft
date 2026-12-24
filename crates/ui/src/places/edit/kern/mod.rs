@@ -38,7 +38,7 @@ use glyphcraft_spacing::metrics_source;
 use serde_json::{Value, json};
 
 use super::lay::{Gap, Line};
-use super::texts::{Offer, Spot};
+use super::texts::{Offer, Spot, TextId};
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, item};
 use crate::places::kern::near::Near;
@@ -91,6 +91,8 @@ craft::ui::words! {
         loose: "glyphcraftEditKern.loose" = "No group";
         add: "glyphcraftEditKern.add" = "Add {letters}";
         take_out: "glyphcraftEditKern.takeOut" = "Take out {letters}";
+        /// What a press on a letter does that is picked to go out.
+        keep: "glyphcraftEditKern.keep" = "Keep {letters}";
         join_whole: "glyphcraftEditKern.joinWhole" = "Whole group";
         cancel: "glyphcraftEditKern.cancel" = "Cancel";
         /// The undo step.
@@ -168,6 +170,7 @@ craft::ui::words! {
         key_move_left: "glyphcraftEditKern.keyMoveLeft" = "wider, closer";
         key_gap: "glyphcraftEditKern.keyGap" = "next gap";
         key_only: "glyphcraftEditKern.keyOnly" = "only this letter";
+        key_member: "glyphcraftEditKern.keyMember" = "next in group";
         key_none: "glyphcraftEditKern.keyNone" = "no kerning";
         key_value: "glyphcraftEditKern.keyValue" = "type the value";
         key_type: "glyphcraftEditKern.keyType" = "type a pair";
@@ -268,6 +271,15 @@ struct Target {
     view: View,
 }
 
+/// A pair offered in the strip, until its text is shaped ([`Kern::insist`]).
+struct Asked {
+    text: TextId,
+    pair: Pair,
+    /// The letters around it by their own names, in the order one reads, and the first of the pair among them.
+    names: Vec<Arc<str>>,
+    at: usize,
+}
+
 /// A change under way: shown on the canvas, not yet an undo step.
 struct Change {
     pair: Pair,
@@ -293,6 +305,7 @@ enum How {
 pub struct Kern {
     /// The letters beside the gap that was taken, the left one first.
     pick: Option<(Spot, Spot)>,
+    asked: Option<Asked>,
     /// The sides that kern alone from the next change on.
     only: Alone,
     change: Option<Change>,
@@ -390,6 +403,7 @@ impl Kern {
             }
         }
         self.pick = Some((a, b));
+        self.asked = None;
         canvas.hold(if to_left(&line.view, &pair) { a } else { b }, cx);
     }
 
@@ -531,6 +545,9 @@ impl Kern {
         if turned {
             names.reverse();
             at = names.len().saturating_sub(at + 2);
+        }
+        let own = names.clone();
+        if turned {
             for name in &mut names {
                 let plain = reading::plain(name);
                 if plain != &**name && doc.font.glyph(plain).is_some() {
@@ -542,6 +559,46 @@ impl Kern {
         let text = canvas.like(items, cx);
         self.pick = None;
         canvas.offer(Offer { by: "kern", name: show(&cx.view, pair), text, hold: Some(at + 1) }, cx);
+        self.asked = canvas.strip_id().map(|text| Asked { text, pair: pair.clone(), names: own, at });
+        self.insist(canvas, cx);
+    }
+
+    /// Once the text offered for a pair is shaped: where the font's features made something else of a letter, its parts or
+    /// another form, the text shows its letters as they are. The pair asked for is the one that is held. Letters that join
+    /// may stand in the form their neighbours give them.
+    fn insist(&mut self, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        if !canvas.whole {
+            return;
+        }
+        let Some(asked) = self.asked.take().filter(|asked| canvas.strip_id() == Some(asked.text)) else { return };
+        let turned = to_left(&cx.view, &asked.pair);
+        let same = |a: &str, b: &str| a == b || (turned && reading::plain(a) == reading::plain(b));
+        let held = self.target(canvas).filter(|t| canvas.laid.lines.get(t.line).is_some_and(|line| line.text == asked.text));
+        if held.is_some_and(|t| same(&t.pair.0, &asked.pair.0) && same(&t.pair.1, &asked.pair.1)) {
+            return;
+        }
+        let doc = Rc::clone(&cx.view.doc);
+        let mut text = canvas.like(asked.names.iter().map(|n| item(&doc, n)).collect(), cx);
+        text.plain = true;
+        self.pick = None;
+        canvas.offer(Offer { by: "kern", name: show(&cx.view, &asked.pair), text, hold: Some(asked.at + 1) }, cx);
+    }
+
+    /// Goes to the pair with the next letter of the group in place of the one at `side`, or of the other one where that one
+    /// has no group. After the last letter comes the first.
+    fn member(&mut self, side: Side, forward: bool, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let Some(t) = self.target(canvas) else { return };
+        let reach = self.reach(&t);
+        let Some(side) = [side, side.other()].into_iter().find(|side| reach.at(*side).shared()) else { return };
+        let own = values::letter(&t.pair, side);
+        let place = |name: &Arc<str>| t.view.doc.order.at.get(name).copied().unwrap_or(usize::MAX);
+        let mut names: Vec<&Arc<str>> = reach.at(side).all.iter().map(|(name, _)| name).collect();
+        names.sort_by_key(|name| (place(name), Arc::clone(name)));
+        let Some(at) = names.iter().position(|name| *name == own) else { return };
+        let to = if forward { at + 1 } else { at + names.len() - 1 };
+        if let Some(name) = names.iter().cycle().nth(to) {
+            self.go_to(&reach::with(&t.pair, side, name), canvas, cx);
+        }
     }
 
     /// The first gap on the canvas with this pair, taken and shown; without one the pair is offered.
@@ -586,11 +643,13 @@ impl Tool for Kern {
 
     fn leave(&mut self, _: &mut Canvas, _: &mut PlaceCx<'_>) {
         self.fresh();
+        self.asked = None;
         self.page.open = false;
     }
 
     fn pass(&mut self, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         self.ghost = None;
+        self.insist(canvas, cx);
         self.seen.follow(&cx.view.doc.font);
         if self.shapes.is_some() || self.valued.is_some() {
             self.answered(cx, &Env::of(ui).words::<KernToolWords>());
@@ -661,6 +720,10 @@ impl Tool for Kern {
                 };
                 let at = cx.now();
                 self.move_by(run + way * Self::step(press), How::Presses { at }, canvas, cx, &words);
+            }
+            // With Shift that of the right letter.
+            Key::ArrowUp | Key::ArrowDown if press.mods.alt => {
+                self.member(if press.mods.shift { Side::Right } else { Side::Left }, press.key == Key::ArrowDown, canvas, cx);
             }
             Key::ArrowUp => self.next(-1, canvas, cx),
             Key::ArrowDown => self.next(1, canvas, cx),
@@ -734,6 +797,7 @@ impl Tool for Kern {
             Hint::new("Shift", number(shift)),
             Hint::new("Alt", number(alt)),
             Hint::new("Q E", words.key_only.as_str()),
+            Hint::new("Alt ↑ ↓", words.key_member.as_str()),
             Hint::new("0", words.key_none.as_str()),
             Hint::new("=", words.key_value.as_str()),
             Hint::new("Enter", words.key_type.as_str()),

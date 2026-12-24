@@ -153,7 +153,7 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
     let sides_at = if ink_foot > bottom - FREE { bottom + 2.0 } else { bottom - FREE };
     let width_at = if ink_top < top + FREE { top - FREE } else { top + 2.0 };
     let mut foot = bottom.max(sides_at + HIGH) + 2.0;
-    let mut agreed = None;
+    let (mut agreed, mut tabbed) = (None, None);
     let off = [Side::Left, Side::Right].map(|side| (side, tool.off(&one.name, &one.view, side)));
     for (side, to) in off.into_iter().filter_map(|(side, to)| Some((side, to?))) {
         let room = pane::set_to_size(ui, to);
@@ -210,11 +210,14 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             && typing == what
         {
             let field = Rect::from_min_size(rect.min, vec2(rect.width().max(84.0), 26.0));
-            let typed = kit::typed(ui, field, cx.slot.with("edit space typing"), &name, &text, "", fresh);
+            let typed = kit::typed(ui, field, cx.slot.with(("edit space typing", &name)), &name, &text, "", fresh);
             if fresh {
                 tool.typing = Some((what, !typed.has_focus));
             } else if !typed.has_focus {
                 tool.typing = None;
+            }
+            if let Some(forward) = typed.left_by_tab {
+                tabbed = Some((what, forward));
             }
             if let Some(text) = typed.entered {
                 tool.typing = None;
@@ -251,5 +254,8 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
     }
     if let Some(side) = agreed {
         tool.agree(side, canvas, cx, &words);
+    }
+    if let Some((from, forward)) = tabbed {
+        tool.next_number(from, forward, canvas, cx);
     }
 }
