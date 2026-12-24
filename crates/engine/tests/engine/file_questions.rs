@@ -254,7 +254,7 @@ fn a_document_keeps_what_it_opened_with_until_a_save_makes_it_obsolete() {
 
     let mut s = Session::new();
     assert!(s.execute("document.openReport", &json!({})).is_err(), "no document is open");
-    let opened = run(&mut s, "file.open", json!({"path": ufo}));
+    let opened = run(&mut s, "file.open", json!({"path": ufo, "keepGlyphNames": false}));
     let id = s.doc().unwrap().id;
     run(&mut s, "file.new", json!({}));
     assert_eq!(run(&mut s, "document.openReport", json!({}))["warnings"], json!([]));

@@ -488,20 +488,29 @@ fn apply_source(el: &mut Element, source: Option<&str>, x: Option<&Extra>) {
     if xml::same_attributes(&parsed, el) {
         el.set_start_source(src);
     } else {
-        whole_as_read(el, &parsed);
+        spell_as_read(el, &parsed);
     }
 }
 
-/// Spells the whole numbers of `el` without a decimal point where the file's tag `read` did, in a
-/// file that spells most others with one (glyphsLib writes `width="1105"` beside `x="10.0"`).
-fn whole_as_read(el: &mut Element, read: &Element) {
-    let whole = |v: &str| v.trim().parse::<i64>().is_ok();
-    let spelled: Vec<(String, String)> = el
-        .attrs()
-        .iter()
-        .filter(|a| read.attr(&a.name).is_some_and(whole))
-        .filter_map(|a| a.value.strip_suffix(".0").filter(|v| whole(v)).map(|v| (a.name.clone(), v.to_string())))
-        .collect();
+/// The attributes of GLIF elements that hold numbers.
+const NUMBERS: [&str; 11] = ["x", "y", "width", "height", "xOffset", "yOffset", "xScale", "yScale", "xyScale", "yxScale", "angle"];
+
+/// Spells the numbers of `el` as the file's tag `read` did, whatever the rest of the file does
+/// (some sources have `width="1105"` beside `x="10.0"`): one that did not change stays as
+/// written, and a whole one written without a decimal point is followed by one without.
+fn spell_as_read(el: &mut Element, read: &Element) {
+    let mut spelled: Vec<(String, String)> = Vec::new();
+    for a in el.attrs().iter().filter(|a| NUMBERS.contains(&a.name.as_str())) {
+        let Some(old) = read.attr(&a.name) else { continue };
+        let same = matches!((old.trim().parse::<f64>(), a.value.parse::<f64>()), (Ok(x), Ok(y)) if x == y);
+        if same {
+            spelled.push((a.name.clone(), old.to_string()));
+        } else if old.trim().parse::<i64>().is_ok()
+            && let Some(whole) = a.value.strip_suffix(".0")
+        {
+            spelled.push((a.name.clone(), whole.to_string()));
+        }
+    }
     for (name, value) in spelled {
         el.set_attr(name, value);
     }
@@ -580,7 +589,7 @@ pub fn fmt_number(v: f64, float_numbers: bool) -> String {
 /// hold numbers.
 fn count_spellings(el: &Element, with_dot: &mut usize, without: &mut usize) {
     for a in el.attrs() {
-        if matches!(a.name.as_str(), "x" | "y" | "width" | "height" | "xOffset" | "yOffset" | "xScale" | "yScale" | "xyScale" | "yxScale" | "angle") {
+        if NUMBERS.contains(&a.name.as_str()) {
             let v = a.value.trim();
             if v.parse::<f64>().is_ok_and(|f| f.fract() == 0.0) {
                 if v.contains('.') { *with_dot += 1 } else { *without += 1 }
@@ -1611,6 +1620,14 @@ mod tests {
         assert_eq!(out, text.replace("width=\"600\"", "width=\"610\""));
         g.layer.width = 610.5;
         assert!(write(Head::of(&g), &g.layer, 2, &g.style).unwrap().contains("width=\"610.5\""));
+
+        // The other way round, a number of the same tag that did not change.
+        let text = A.replace("x=\"447\" y=\"434\" type=\"line\"", "x=\"447\" y=\"434.0\" type=\"line\"");
+        let mut g = read(&text, "a.glif", "m", "m").unwrap();
+        let Shape::Path(p) = &mut g.layer.shapes[0] else { panic!() };
+        p.nodes[0].x = 448.0;
+        let out = write(Head::of(&g), &g.layer, 2, &g.style).unwrap();
+        assert!(out.contains("<point x=\"448\" y=\"434.0\" type=\"line\"/>"), "{out}");
     }
 
     #[test]

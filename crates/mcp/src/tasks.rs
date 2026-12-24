@@ -22,7 +22,7 @@ pub fn list() -> Value {
             "inputSchema": {"type": "object", "required": ["path"], "properties": {
                 "path": {"type": "string", "description": "The file or folder to open."},
                 "face": {"type": "integer", "minimum": 0, "description": "The member of a font collection."},
-                "keepGlyphNames": {"type": "boolean", "description": "Keep the file's glyph names instead of renaming them to nice names."}
+                "keepGlyphNames": {"type": "boolean", "description": "Whether glyphs keep the file's names or get nice names. By default a UFO or designspace keeps them and a compiled font gets nice names."}
             }}
         },
         {

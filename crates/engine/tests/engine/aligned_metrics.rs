@@ -237,7 +237,7 @@ fn file_open_leaves_the_composites_of_an_imported_font_where_the_file_puts_them(
     let mut kept = Session::new();
     run(&mut kept, "settings.set", json!({"id": "user.disableAutomaticAlignmentForImportedFiles", "value": true}));
     let r = run(&mut kept, "file.open", json!({ "path": ufo }));
-    assert_eq!(r["unaligned"], json!(0), "{r}");
+    assert_eq!(r["unaligned"], json!(1), "{r}");
     assert_eq!(aacute(&kept), (1.0, 0.0, 0.0), "the components stay where the file puts them");
     assert_eq!(kept.font().unwrap().info.settings.disables_automatic_alignment, Some(true));
 

@@ -16,8 +16,8 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 }
 
 /// Two masters with `minus` (width 500), `equal` of two of them one over the other, which
-/// alignment would set side by side, `uni0410`, whose nice name is A-cy, and `uni04D2`, which is
-/// where alignment puts it.
+/// alignment would set side by side, `uni0410`, whose nice name is A-cy, `uni04D2`, which is where
+/// alignment puts it, and `uni2238`, whose dot stands 40 higher than its anchor gives.
 fn font() -> Font {
     let mut f = Font::new("Kept");
     let mut m = f.masters[0].clone();
@@ -29,11 +29,12 @@ fn font() -> Font {
     }
     let part = |glyph: &str, y: f64| Shape::Component(Component::new(glyph, 0.0, y));
     let bar = || Shape::Path(Outline::rect(50.0, 200.0, 450.0, 260.0));
-    let glyphs: [(&str, u32, f64, Vec<Shape>); 4] = [
+    let glyphs: [(&str, u32, f64, Vec<Shape>); 5] = [
         ("minus", 0x2212, 500.0, vec![bar()]),
         ("equal", 0x3D, 500.0, vec![part("minus", -90.0), part("minus", 90.0)]),
         ("uni0410", 0x410, 600.0, vec![Shape::Path(Outline::rect(50.0, 0.0, 550.0, 700.0))]),
         ("uni04D2", 0x4D2, 600.0, vec![part("uni0410", 0.0)]),
+        ("uni2238", 0x2238, 500.0, vec![part("minus", 0.0), Shape::Component(Component::new("dotaccentcomb", 250.0, 40.0))]),
     ];
     for (name, code, width, shapes) in glyphs {
         let mut g = Glyph::new(name);
@@ -121,6 +122,11 @@ fn placed(s: &Session, glyph: &str) -> (f64, Vec<(f64, f64, Alignment)>) {
     (l.width, l.shapes.iter().map(part).collect())
 }
 
+/// `uni2238` as opened and as it follows a `minus` of `width`.
+fn raised(width: f64) -> (f64, Vec<(f64, f64, Alignment)>) {
+    (width, vec![(0.0, 0.0, Alignment::Horizontal), (250.0, 40.0, Alignment::Horizontal)])
+}
+
 const STACKED: [(f64, f64, Alignment); 2] = [(0.0, -90.0, Alignment::Disabled), (0.0, 90.0, Alignment::Disabled)];
 
 #[test]
@@ -130,17 +136,21 @@ fn a_save_writes_only_the_glyphs_that_were_edited() {
         let as_read = files(&path);
         let mut s = Session::new();
         let r = run(&mut s, "file.open", json!({ "path": path }));
-        assert_eq!((&r["renamed"], &r["unaligned"]), (&json!(0), &json!(1)), "{file}: {r}");
+        assert_eq!((&r["renamed"], &r["unaligned"]), (&json!(0), &json!(2)), "{file}: {r}");
         assert_eq!(placed(&s, "equal"), (500.0, STACKED.to_vec()), "{file}");
+        assert_eq!(placed(&s, "uni2238"), raised(500.0), "{file}");
         assert!(!s.doc().unwrap().modified());
         run(&mut s, "file.save", json!({}));
         assert_eq!(changed(&as_read, &files(&path)), [""; 0], "{file}: nothing was edited");
 
-        // The composite that is not aligned stays when its base changes.
+        // The composite that is not aligned stays when its base changes; the one with a raised dot
+        // follows its width, and its file says nothing of alignment.
         run(&mut s, "spacing.setWidth", json!({ "glyphs": ["minus"], "value": 520 }));
         run(&mut s, "file.save", json!({}));
         let first = files(&path);
-        assert_eq!(changed(&as_read, &first), ["minus.glif"], "{file}");
+        assert_eq!(changed(&as_read, &first), ["minus.glif", "uni2238.glif"], "{file}");
+        assert_eq!(placed(&s, "uni2238"), raised(520.0), "{file}");
+        assert!(!first.values().any(|v| String::from_utf8_lossy(v).contains("ComponentInfo")), "{file}");
         assert_eq!(placed(&s, "equal"), (500.0, STACKED.to_vec()), "{file}");
 
         // The aligned one follows.
@@ -153,17 +163,24 @@ fn a_save_writes_only_the_glyphs_that_were_edited() {
         let r = run(&mut s, "file.reviewExternalChanges", json!({}));
         assert_eq!(r["glyphs"].as_array().unwrap().iter().filter(|g| g["glyph"] == "equal").count(), 0, "{file}: {r}");
 
-        // Edited itself, the composite is written with its alignment.
+        // Edited itself, it still disagrees, which the file shows without saying so.
         run(&mut s, "spacing.setWidth", json!({ "glyphs": ["equal"], "value": 540 }));
         run(&mut s, "file.save", json!({}));
         let third = files(&path);
         assert_eq!(changed(&second, &third), ["equal.glif"], "{file}");
-        let text = third.iter().find(|(k, _)| k.ends_with("equal.glif")).map(|(_, v)| String::from_utf8_lossy(v).into_owned()).unwrap();
-        assert!(text.contains("ComponentInfo"), "{file}: {text}");
+        assert!(!third.values().any(|v| String::from_utf8_lossy(v).contains("ComponentInfo")), "{file}");
+        // The file as we wrote it holds no change of another program's.
+        let r = run(&mut s, "file.reviewExternalChanges", json!({}));
+        assert!(!r["glyphs"].as_array().unwrap().iter().any(|g| g["glyph"] == "equal"), "{file}: {r}");
+        let mut again = Session::new();
+        run(&mut again, "file.open", json!({ "path": path }));
+        assert_eq!(placed(&again, "equal"), (540.0, STACKED.to_vec()), "{file}");
+        assert_eq!(placed(&again, "uni2238"), raised(520.0), "{file}");
+
         run(&mut s, "edit.undo", json!({}));
         run(&mut s, "file.save", json!({}));
-        let undone = files(&path);
-        assert!(!undone.iter().any(|(k, v)| k.ends_with("equal.glif") && String::from_utf8_lossy(v).contains("ComponentInfo")), "{file}");
+        assert_eq!(placed(&s, "equal"), (500.0, STACKED.to_vec()), "{file}");
+        assert_eq!(changed(&second, &files(&path)), [""; 0], "{file}: undone");
     }
 }
 
@@ -189,6 +206,48 @@ fn the_setting_that_disables_alignment_is_not_written_into_the_source() {
     let mut again = Session::new();
     run(&mut again, "file.open", json!({ "path": path }));
     assert_eq!(again.font().unwrap().info.settings.disables_automatic_alignment, Some(true));
+}
+
+/// Switched off again, the option leaves the composites that disagreed as drawn; a file that
+/// states the option keeps its own.
+#[test]
+fn switching_the_option_off_moves_no_composite_that_disagreed() {
+    let path = saved("open-keeps-option-off", "Kept.ufo");
+    let open = || {
+        let mut s = Session::new();
+        run(&mut s, "settings.set", json!({"id": "user.disableAutomaticAlignmentForImportedFiles", "value": true}));
+        run(&mut s, "file.open", json!({ "path": path }));
+        s
+    };
+    let mut s = open();
+    run(&mut s, "font.settings.set", json!({ "disableAutomaticAlignment": false }));
+    assert_eq!(placed(&s, "equal"), (500.0, STACKED.to_vec()));
+    run(&mut s, "spacing.setWidth", json!({ "glyphs": ["uni0410"], "value": 620 }));
+    assert_eq!(placed(&s, "uni04D2").0, 620.0, "the others are aligned");
+    run(&mut s, "file.save", json!({}));
+    let as_saved = files(&path);
+    let mut again = open();
+    assert_ne!(again.font().unwrap().info.settings.disables_automatic_alignment, Some(true));
+    run(&mut again, "file.save", json!({}));
+    assert_eq!(changed(&as_saved, &files(&path)), [""; 0]);
+}
+
+/// Alignment the user turns off by command is written, though the composite is where alignment
+/// puts it by now; an export of an unedited source states nothing opening worked out.
+#[test]
+fn alignment_the_user_chooses_is_written_and_what_opening_worked_out_is_not_exported() {
+    let path = saved("open-keeps-chosen", "Kept.ufo");
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    let out = path.parent().unwrap().join("export");
+    run(&mut s, "file.exportUfo", json!({ "destination": out }));
+    let stated = |dir: &Path| files(dir).iter().any(|(k, v)| k.ends_with("equal.glif") && String::from_utf8_lossy(v).contains("ComponentInfo"));
+    assert!(!stated(&out.join("any")), "the export");
+
+    run(&mut s, "component.disableAutomaticAlignment", json!({ "glyph": "equal" }));
+    run(&mut s, "file.save", json!({}));
+    assert!(stated(&path), "the choice");
+    assert_eq!(placed(&s, "equal"), (500.0, STACKED.to_vec()));
 }
 
 /// Save As in the formats that state alignment writes what opening worked out.
@@ -236,9 +295,14 @@ fn a_compiled_font_keeps_its_composites_as_drawn() {
         run(&mut source, "file.exportStatic", json!({ "destination": ttf }));
         let mut s = Session::new();
         let r = run(&mut s, "file.open", json!({ "path": ttf }));
-        assert_eq!(r["unaligned"], json!(1), "anchors {anchors}: {r}");
+        assert_eq!(r["unaligned"], json!(2), "anchors {anchors}: {r}");
+        // The raised dot, under the glyph's nice name, attaches to `minus` only by the anchors.
+        let (width, alignment) = if anchors { (520.0, Alignment::Horizontal) } else { (500.0, Alignment::Disabled) };
+        let dot = [(0.0, 0.0, alignment), (250.0, 40.0, alignment)];
+        assert_eq!(placed(&s, "dotminus"), (500.0, dot.to_vec()), "anchors {anchors}");
         assert_eq!(placed(&s, "equal"), (500.0, STACKED.to_vec()), "anchors {anchors}");
         run(&mut s, "spacing.setWidth", json!({ "glyphs": ["minus"], "value": 520 }));
         assert_eq!(placed(&s, "equal"), (500.0, STACKED.to_vec()), "anchors {anchors}");
+        assert_eq!(placed(&s, "dotminus"), (width, dot.to_vec()), "anchors {anchors}");
     }
 }
