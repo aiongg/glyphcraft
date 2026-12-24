@@ -753,6 +753,9 @@ impl GlyphCraftApp {
                 if let Some(name) = first_name {
                     self.status = first_name::says(&name);
                 }
+                if let Some(left_out) = self.session.extensions_mut().take_left_out() {
+                    self.status = left_out;
+                }
                 self.prune_font_view_selection();
                 Ok(reply)
             }

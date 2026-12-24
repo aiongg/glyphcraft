@@ -230,7 +230,10 @@ fn stop(app: &mut GlyphCraftApp) -> Result<(), String> {
     if text.len() > MAX_EDITOR_BYTES {
         return Err(format!("the recorded steps do not fit in the editor's {} MiB: the recording goes on", MAX_EDITOR_BYTES >> 20));
     }
-    app.session.execute("script.recordMacro", &json!({"action": "stop"})).map_err(|e| e.to_string())?;
+    let reply = app.session.execute("script.recordMacro", &json!({"action": "stop"})).map_err(|e| e.to_string())?;
+    if let Some(message) = reply.get("message").and_then(Value::as_str) {
+        app.status = message.to_string();
+    }
     app.view.commands.console.editor = text;
     Ok(())
 }

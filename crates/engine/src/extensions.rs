@@ -221,6 +221,8 @@ pub struct ExtensionState {
     pub last_run: Option<LastRun>,
     /// The macro being recorded (`script.recordMacro`).
     pub recording: Option<Recording>,
+    /// What to tell the person about a command that was not recorded, until the host takes it.
+    left_out: Option<String>,
     /// What the person has chosen now, as `chosen` of `script.run` takes it. The host keeps it up to date while a macro
     /// is recorded, so that a target that is the choice is recorded as such; `None` records names.
     pub choice: Option<Value>,
@@ -278,6 +280,18 @@ pub struct ExtensionState {
     pub reporter_cache: ReporterCache,
 }
 
+/// A top-level command that ran, for [`ExtensionState::after_command`].
+pub(crate) struct Ran<'a> {
+    pub(crate) command: &'a str,
+    pub(crate) params: &'a Value,
+    /// Its parameters with `$chosen` for what was chosen as it ran (`cmd::macro_chosen::mark`).
+    pub(crate) marked: Option<Value>,
+    /// It changes the font.
+    pub(crate) journal: bool,
+    /// It named a document or project that was not the active one as it ran, or a step of it did ([`names_another`]).
+    pub(crate) elsewhere: bool,
+}
+
 impl ExtensionState {
     pub fn new() -> Self {
         Self::default()
@@ -296,9 +310,10 @@ impl ExtensionState {
     /// The hook `Session::execute` calls after every top-level command it runs (not previews):
     /// logs it, and hands a successful font-changing command (`journal`) other than undo and redo
     /// to the recording. Both get it without what means something in this session alone
-    /// ([`without_session_params`]). `marked`: its parameters with `$chosen` for what was chosen as it ran
-    /// (`cmd::macro_chosen::mark`).
-    pub fn after_command(&mut self, command: &str, params: &Value, journal: bool, result: &crate::Result<Value>, marked: Option<Value>) {
+    /// ([`without_session_params`]). A step without its document or project works on the active one, so a command that
+    /// named another is not recorded; what to tell the person about it is returned.
+    pub(crate) fn after_command(&mut self, run: Ran<'_>, result: &crate::Result<Value>) -> Option<String> {
+        let Ran { command, params, marked, journal, elsewhere } = run;
         let logged = for_log(command, params);
         let logged = without_index_passwords(command, logged.as_ref());
         let shown = result.as_ref().map(|r| without_index_passwords(command, r));
@@ -308,6 +323,12 @@ impl ExtensionState {
             && !matches!(command, "edit.undo" | "edit.redo")
             && let Some(recording) = &mut self.recording
         {
+            if elsewhere && crate::macros::Recording::takes(command) {
+                recording.left_out = recording.left_out.saturating_add(1);
+                let said = format!("`{command}` was not recorded: it was for a document or project that was not the active one");
+                self.left_out = Some(said.clone());
+                return Some(said);
+            }
             // A re-run is recorded as the macro or module it ran, so the recording does not depend on
             // what ran last.
             if matches!(command, "script.rerunLast" | "script.repeatLastAction") {
@@ -319,15 +340,21 @@ impl ExtensionState {
                         if let (Some(now), Value::Object(run)) = (now, &mut run) {
                             run.insert("chosen".into(), now.clone());
                         }
-                        recording.record("script.run", &run)
+                        recording.record("script.run", without_session_params("script.run", &run).as_ref());
                     }
-                    Some(LastRun::Module(params)) => recording.record("script.run", params),
+                    Some(LastRun::Module(params)) => recording.record("script.run", without_session_params("script.run", params).as_ref()),
                     None => {}
                 }
             } else {
                 recording.record(command, without_session_params(command, marked.as_ref().unwrap_or(params)).as_ref());
             }
         }
+        None
+    }
+
+    /// Takes what to tell the person about the last command that was not recorded.
+    pub fn take_left_out(&mut self) -> Option<String> {
+        self.left_out.take()
     }
 }
 
@@ -700,19 +727,46 @@ const LONG_PARAMS: &[(&str, &str)] = &[("pluginManager.install", "dataBase64")];
 /// Parameters that hold the location of an index, which may have a user name and password: logged without them.
 const INDEX_PARAMS: &[(&str, &str)] = &[("pluginManager.install", "index")];
 
-/// Whether the parameter `key` with this `value` names open documents or projects by the ids this session gave them. The
-/// rule is one for every command: a title, a path and `true` mean the same in another session and stay.
-fn names_session_ids(key: &str, value: &Value) -> bool {
+/// Parameters that list open documents or projects by the ids this session gave them. In other lists of documents
+/// (`compareFamily.report`) a number is a position, which means the same in another session.
+const ID_LISTS: &[(&str, &str)] = &[("app.closePlan", "documents"), ("app.closePlan", "projects"), ("file.close", "discard")];
+
+/// Whether the parameter `key` of `command` with this `value` names open documents or projects by the ids this session
+/// gave them: a number in `document` or `project`, which every command reads as an id, or in one of the [`ID_LISTS`]. A
+/// title, a path, a position and `true` mean the same in another session and stay.
+fn names_session_ids(command: &str, key: &str, value: &Value) -> bool {
     match key {
         "document" | "project" => value.is_number(),
-        "documents" | "projects" | "discard" => value.as_array().is_some_and(|ids| ids.iter().any(Value::is_number)),
-        _ => false,
+        _ => ID_LISTS.contains(&(command, key)) && value.as_array().is_some_and(|ids| ids.iter().any(Value::is_number)),
     }
 }
 
-/// The steps of `command.batch` with the parameters each has without its session's, when that changes one.
-fn steps_without_session_params(params: &Value, log: bool, depth: u32) -> Option<Value> {
-    let steps = params.get("steps")?.as_array()?;
+/// Whether `params` name a document or project to work on by its id, and not the active `document` or `project`. The
+/// steps of a batch or macro are commands of their own, asked about as each one runs.
+pub(crate) fn names_another(command: &str, params: &Value, document: Option<u64>, project: Option<u64>) -> bool {
+    let other = |key: &str, active: Option<u64>| {
+        params.get(key).is_some_and(|value| names_session_ids(command, key, value) && (active.is_none() || value.as_u64() != active))
+    };
+    other("document", document) || other("project", project)
+}
+
+/// Where the parameters of `command` hold the steps it runs, as the keys that lead there.
+fn steps_at(command: &str) -> &'static [&'static str] {
+    match command {
+        "command.batch" => &["steps"],
+        "script.run" => &["macro", "steps"],
+        _ => &[],
+    }
+}
+
+/// The steps in `params` of `command` ([`steps_at`]) with the parameters each has without its session's, when that
+/// changes one.
+fn steps_without_session_params(command: &str, params: &Value, log: bool, depth: u32) -> Option<Value> {
+    let path = steps_at(command);
+    if path.is_empty() {
+        return None;
+    }
+    let steps = path.iter().try_fold(params, |at, key| at.get(*key))?.as_array()?;
     let mut changed = false;
     let kept = steps.iter().map(|step| {
         let (Some(command), Some(given)) = (step.get("command").and_then(Value::as_str), step.get("params")) else { return step.clone() };
@@ -728,7 +782,7 @@ fn steps_without_session_params(params: &Value, log: bool, depth: u32) -> Option
     changed.then_some(Value::Array(kept))
 }
 
-/// `params` without the ids of this session ([`names_session_ids`]), also in the steps of a batch, without the
+/// `params` without the ids of this session ([`names_session_ids`]), also in the steps of a batch or macro, without the
 /// [`SESSION_PARAMS`] of `command` and without the passwords of its [`INDEX_PARAMS`].
 pub(crate) fn without_session_params<'a>(command: &str, params: &'a Value) -> std::borrow::Cow<'a, Value> {
     without_params(command, params, false, 0)
@@ -739,14 +793,13 @@ pub(crate) fn for_log<'a>(command: &str, params: &'a Value) -> std::borrow::Cow<
     without_params(command, params, true, 0)
 }
 
-/// `depth`: how many batches the command is a step of. They are looked through as deep as commands may run each other.
+/// `depth`: how many batches and macros the command is a step of. They are looked through as deep as commands may run each other.
 fn without_params<'a>(command: &str, params: &'a Value, log: bool, depth: u32) -> std::borrow::Cow<'a, Value> {
-    let named = params.as_object().into_iter().flatten().filter(|(k, v)| names_session_ids(k, v)).map(|(k, _)| k.as_str());
+    let named = params.as_object().into_iter().flatten().filter(|(k, v)| names_session_ids(command, k, v)).map(|(k, _)| k.as_str());
     let long = LONG_PARAMS.iter().filter(|_| log);
     let mut keys: Vec<&str> = SESSION_PARAMS.iter().chain(long).filter(|(c, k)| *c == command && params.get(k).is_some()).map(|(_, k)| *k).collect();
     keys.extend(named);
-    let nested = command == "command.batch" && depth < crate::MAX_DEPTH;
-    let steps = if nested { steps_without_session_params(params, log, depth.saturating_add(1)) } else { None };
+    let steps = if depth < crate::MAX_DEPTH { steps_without_session_params(command, params, log, depth.saturating_add(1)) } else { None };
     let location = |key: &str| params.get(key).and_then(Value::as_str);
     let shown: Vec<(&str, String)> = INDEX_PARAMS
         .iter()
@@ -757,10 +810,12 @@ fn without_params<'a>(command: &str, params: &'a Value, log: bool, depth: u32) -
         return std::borrow::Cow::Borrowed(params);
     }
     let mut kept = params.clone();
+    if let Some(steps) = steps
+        && let Some(at) = steps_at(command).iter().try_fold(&mut kept, |at, key| at.get_mut(*key))
+    {
+        *at = steps;
+    }
     if let Some(map) = kept.as_object_mut() {
-        if let Some(steps) = steps {
-            map.insert("steps".into(), steps);
-        }
         for k in keys {
             map.remove(k);
         }

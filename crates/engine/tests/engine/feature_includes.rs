@@ -361,6 +361,61 @@ fn a_recorded_macro_and_the_log_name_no_document_of_this_session() {
     std::fs::remove_dir_all(second.parent().unwrap()).unwrap();
 }
 
+/// A step without its document works on the active one, so what was for another document or project is no step.
+#[test]
+fn a_command_for_another_document_or_project_is_left_out_of_a_recorded_macro_and_told() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": "# first"}));
+    let first = s.active().unwrap().id;
+    run(&mut s, "file.new", json!({}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": "# second"}));
+    let second = s.active().unwrap().id;
+    let projects: Vec<u64> = (0..2).map(|_| run(&mut s, "file.newProject", json!({}))["project"]["id"].as_u64().unwrap()).collect();
+    let code = |document: u64, code: &str| json!({"document": document, "kind": "feature", "name": "ss01", "code": code});
+    let step = |command: &str, params: Value| json!({"command": command, "params": params});
+    let set = |document: u64, text: &str| step("font.features.setCode", code(document, text));
+    // Each command, and how many steps of the recording it is.
+    let rows = [
+        ("font.features.setCode", code(second, "# a"), 1),
+        ("font.features.setCode", code(first, "# b"), 0),
+        ("command.batch", json!({"steps": [set(second, "# c")]}), 1),
+        ("command.batch", json!({"steps": [set(second, "# d"), set(first, "# d")]}), 0),
+        // The active document changes in the batch: what counts is the one as each step runs.
+        ("command.batch", json!({"steps": [step("document.activate", json!({"index": 0})), set(second, "# e")]}), 0),
+        ("command.batch", json!({"steps": [set(first, "# f"), step("document.activate", json!({"index": 1})), set(second, "# f")]}), 1),
+        ("script.run", json!({"macro": {"steps": [set(second, "# g")]}}), 1),
+        ("script.run", json!({"macro": {"steps": [set(first, "# h")]}}), 0),
+        ("project.close", json!({"project": projects[0]}), 0),
+        ("project.close", json!({"project": projects[1]}), 1),
+    ];
+    for (command, params, steps) in rows {
+        run(&mut s, "script.recordMacro", json!({"action": "start"}));
+        run(&mut s, command, params.clone());
+        assert_eq!(s.extensions_mut().take_left_out().is_none(), steps == 1, "the person is told: {params}");
+        let out = run(&mut s, "script.recordMacro", json!({"action": "stop"}));
+        assert_eq!((&out["steps"], &out["leftOut"]), (&json!(steps), &json!(1 - steps)), "{params}");
+        assert_eq!(out["message"].is_string(), steps == 0, "{out}");
+        let recorded = out["macro"].to_string();
+        assert!(!recorded.contains("\"document\"") && !recorded.contains("\"project\""), "{recorded}");
+    }
+    let codes: Vec<String> = s.documents().iter().map(|d| d.font.features.features[0].code.clone()).collect();
+    assert_eq!(codes, ["# h", "# g"], "they ran all the same");
+}
+
+/// `documents` of `compareFamily.report` takes positions, which are part of what the line says.
+#[test]
+fn the_log_keeps_the_positions_of_documents_and_leaves_out_their_ids() {
+    let mut s = Session::with_document();
+    run(&mut s, "file.new", json!({}));
+    let id = s.active().unwrap().id;
+    run(&mut s, "compareFamily.report", json!({"documents": [0, 1], "attribute": "glyphs"}));
+    run(&mut s, "app.closePlan", json!({"purpose": "close", "documents": [id]}));
+    let lines: Vec<String> = s.extensions().log.since(0).map(|entry| entry.to_line()).collect();
+    let line = |command: &str| lines.iter().find(|line| line.contains(command)).unwrap_or_else(|| panic!("{lines:?}")).split(" → ").next().unwrap();
+    assert!(line("compareFamily.report").contains("\"documents\":[0,1]"), "{lines:?}");
+    assert!(!line("app.closePlan").contains("documents"), "{lines:?}");
+}
+
 #[test]
 fn the_code_of_an_entry_goes_to_the_document_it_names() {
     let mut s = Session::with_document();

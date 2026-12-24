@@ -888,6 +888,8 @@ pub struct Recording {
     pub full: bool,
     /// The recorded steps' parameters, in JSON bytes.
     pub bytes: usize,
+    /// Commands that were not recorded because they named a document or project that was not the active one.
+    pub left_out: usize,
 }
 
 impl Recording {
@@ -895,10 +897,15 @@ impl Recording {
         Self::default()
     }
 
+    /// Whether `command` can be a recorded step.
+    pub fn takes(command: &str) -> bool {
+        !NOT_RECORDED.contains(&command)
+    }
+
     /// Records one successful font-changing command. The commands of [`NOT_RECORDED`] are left
     /// out.
     pub fn record(&mut self, command: &str, params: &Value) {
-        if self.full || NOT_RECORDED.contains(&command) {
+        if self.full || !Self::takes(command) {
             return;
         }
         let size = json_size(params).saturating_add(command.len());
