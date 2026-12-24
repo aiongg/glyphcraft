@@ -373,15 +373,13 @@ fn run_fonts_of(s: &Session, p: &Value) -> Result<Vec<RunFont>> {
         .collect()
 }
 
+/// Compiles the document a proof shows, with layout tables or without.
+type Build<'a> = dyn FnMut(&Params<'_>, bool) -> Result<(Built, Source)> + 'a;
+
 /// `font.proof` with the parameters `p`; `build` compiles the document it shows, with layout tables or without, and
 /// gives what it was compiled from;
 /// `run_fonts` are the fonts its runs name; `env` compiles the sources among `fonts`.
-fn proof_with(
-    p: &Value,
-    run_fonts: &[RunFont],
-    env: Option<&Env>,
-    build: &mut dyn FnMut(&Params<'_>, bool) -> Result<(Built, Source)>,
-) -> Result<Value> {
+fn proof_with(p: &Value, run_fonts: &[RunFont], env: Option<&Env>, build: &mut Build<'_>) -> Result<Value> {
     let p = Params::new("font.proof", p)?;
     if p.bool_or("listSettings", false)? {
         let settings: Vec<Value> =

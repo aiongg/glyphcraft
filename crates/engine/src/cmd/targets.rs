@@ -152,7 +152,7 @@ pub(super) fn chosen<'v>(p: &Params<'v>, font: &Font) -> Result<Chosen<'v>> {
     };
     let edited = p.opt_str("editedGlyph")?.filter(|name| font.glyph(name).is_some());
     let layer = p.opt_str("layer")?;
-    let entries = glyph_entries(&p)?;
+    let entries = glyph_entries(p)?;
     let groups = group(font, &entries, &master, front);
     Ok(Chosen { front, groups, master, edited, layer, side, selection: p.get("selection"), image })
 }

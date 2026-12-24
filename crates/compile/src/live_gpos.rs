@@ -154,7 +154,7 @@ impl Gpos {
                     for table in &m.tables {
                         places.push(tail_at.checked_add(tail.len())?);
                         tail.extend_from_slice(table);
-                        while tail.len() % 4 != 0 {
+                        while !tail.len().is_multiple_of(4) {
                             tail.push(0);
                         }
                     }

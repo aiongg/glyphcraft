@@ -335,7 +335,7 @@ pub fn font_filters(font: &Font) -> Vec<Filter> {
 
 /// The filter at `path` as the sidebar and the replies of the filter commands write it: in the settings or in the font.
 pub fn filter_named(s: &Session, path: &[String]) -> Option<Filter> {
-    let (shelf, path) = Shelf::split(path.to_vec());
+    let (shelf, path) = Shelf::split(Vec::from(path));
     let items = shelf.read(s).ok()?;
     gq::filter_at(&items, &path).ok().cloned()
 }
