@@ -246,17 +246,53 @@ fn a_typed_name_is_taken_or_the_window_says_why_not() {
 fn enter_says_that_it_adds_a_letter_before_and_after() {
     let mut t = glyphs();
     assert!(!reads(&t, "add to the font"));
-    t.frame_with(typed_sign('2'));
+    t.frame_with(typed_sign('&'));
     t.frames(3);
-    assert!(reads(&t, "2 is not in the font. Enter adds it.") && reads(&t, "add to the font"));
+    assert!(reads(&t, "& is not in the font. Enter adds it.") && reads(&t, "add to the font"));
     let before = steps(&t);
     key(&mut t, "Enter", json!({}));
     t.frames(3);
-    assert_eq!((has(&t, "two"), first(&mut t)["place"].clone(), said(&mut t)), (true, json!("edit"), json!("two was added to the font")));
+    assert_eq!((has(&t, "ampersand"), first(&mut t)["place"].clone(), said(&mut t)), (true, json!("edit"), json!("ampersand was added to the font")));
     // The one of the top bar stands further to the right.
     let undo = called(&mut t, "Undo").remove(0);
     click(&mut t, &undo);
-    assert_eq!((has(&t, "two"), steps(&t), said(&mut t)), (false, before, Value::Null));
+    assert_eq!((has(&t, "ampersand"), steps(&t), said(&mut t)), (false, before, Value::Null));
+}
+
+/// With the keyboard in the search the line says what the first Enter does there, whatever was chosen before.
+#[test]
+fn enter_in_the_search_does_what_the_line_says() {
+    let line = "& is not in the font. Enter adds it.";
+    // What is typed, one part after another; whether the line shows then; what one Enter leads to, and whether it adds.
+    for (parts, says, place, glyph, adds) in [
+        (&["&"][..], true, "edit", "ampersand", true),
+        (&["h"][..], false, "edit", "h", false),
+        (&["&", "&"][..], false, "glyphs", "n", false),
+        (&["&", "\u{8}"][..], false, "glyphs", "A", false),
+    ] {
+        let mut t = glyphs();
+        let before = steps(&t);
+        let field = element(&mut t, "Find a letter");
+        click(&mut t, &field);
+        for part in parts {
+            match *part {
+                "\u{8}" => key(&mut t, "Backspace", json!({})),
+                text => drop(t.ok("ui.text", json!({"text": text}))),
+            }
+            t.frames(3);
+        }
+        assert_eq!(reads(&t, line), says, "{parts:?}");
+        key(&mut t, "Enter", json!({}));
+        t.frames(3);
+        let now = first(&mut t);
+        assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!(place), json!(glyph)), "{parts:?}");
+        assert_eq!((has(&t, "ampersand"), steps(&t) > before), (adds, adds), "{parts:?}");
+    }
+    // A quick hand: the sign and Enter in one pass.
+    let mut t = glyphs();
+    enter(&mut t, "Find a letter", "&");
+    t.frames(3);
+    assert!(has(&t, "ampersand"));
 }
 
 #[test]

@@ -38,6 +38,7 @@ use craft::ui::contract::{Entry as Choice, Trigger};
 use craft::ui::menu::Menu;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
+use craft::ui::runtime::windows::WindowHost;
 use egui::{Align, Key, Layout, PointerButton, Pos2, Response, Ui, pos2};
 use glyphcraft_engine::cmd::font_view::FONT_FILTERS;
 use serde_json::{Value, json};
@@ -287,6 +288,9 @@ pub struct Glyphs {
     focus_find: bool,
     /// The left pane with the search field showed in the last pass.
     left_showed: bool,
+    /// The search field has the keyboard, and Enter was pressed in it in this pass.
+    in_find: bool,
+    enter_find: bool,
     /// What was typed over the letters and when its last sign came, while another sign may go on with it.
     run: Option<(f64, String)>,
     /// The menu of a right click is open here.
@@ -333,6 +337,8 @@ impl Default for Glyphs {
             dialog: false,
             focus_find: false,
             left_showed: false,
+            in_find: false,
+            enter_find: false,
             run: None,
             menu: None,
             pane: pane::Pane::default(),
@@ -475,19 +481,26 @@ impl Glyphs {
         self.open_letters(&names, cx);
     }
 
-    /// What Enter adds, when every chosen letter is one the font lacks.
-    fn says_adds(&mut self, cx: &mut PlaceCx<'_>, words: &GlyphsWords) -> Option<String> {
+    /// What Enter adds where the keyboard is: over the letters the chosen ones, when the font lacks them all, and in the
+    /// search field the sign it has ([`Glyphs::open_found`]). In any other field (`typing`) Enter adds nothing.
+    fn says_adds(&mut self, typing: bool, cx: &mut PlaceCx<'_>, words: &GlyphsWords) -> Option<String> {
+        let line = |wish: &Wish| {
+            let sign = wish.sign();
+            fill(words.enter_adds.as_str(), "letter", if sign.is_empty() { &*wish.name } else { &sign })
+        };
+        if self.in_find {
+            return self.sought_lacks().map(|wish| line(&wish));
+        }
+        if typing {
+            return None;
+        }
         let font = Arc::clone(&cx.view.doc.font);
         if self.picked.iter().any(|n| font.glyph(n).is_some()) {
             return None;
         }
         match self.picked.as_slice() {
             [] => None,
-            [name] => {
-                let wish = self.wish(&Arc::clone(name), cx)?;
-                let sign = wish.sign();
-                Some(fill(words.enter_adds.as_str(), "letter", if sign.is_empty() { &*wish.name } else { &sign }))
-            }
+            [name] => self.wish(&Arc::clone(name), cx).map(|wish| line(&wish)),
             more => Some(fill(words.enter_adds_all.as_str(), "count", &more.len().min(data::MAX_WISHES).to_string())),
         }
     }
@@ -711,6 +724,12 @@ impl Glyphs {
         } else if let Some(name) = self.grid.item(0).map(|i| Arc::clone(i.name())) {
             self.choose_one(&name, cx);
             self.grid.reveal = Some(name);
+        } else if cx.view.doc.font.glyph(&self.lead).is_none() {
+            // Nothing shows: a letter the font lacks is chosen only while one sees it.
+            let held = Arc::clone(&self.held);
+            let there = cx.view.doc.font.glyph(&held).is_some();
+            self.anchor = Arc::clone(&held);
+            self.choose(there.then(|| Arc::clone(&held)).into_iter().collect(), &held, cx);
         }
     }
 
@@ -1079,7 +1098,10 @@ impl Place for Glyphs {
 
     fn middle(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
         // A field that does not show would take the keyboard whenever its pane comes back.
-        self.focus_find &= std::mem::take(&mut self.left_showed);
+        let left_showed = std::mem::take(&mut self.left_showed);
+        self.focus_find &= left_showed;
+        self.in_find &= left_showed;
+        let enter_find = std::mem::take(&mut self.enter_find) && left_showed;
         if ui.input(|i| i.pointer.any_pressed()) {
             self.run = None;
         }
@@ -1118,6 +1140,9 @@ impl Place for Glyphs {
         self.lay(width, cx, &words, &kinds);
         self.follow(width, cx, &words, &kinds);
         self.enter_set(cx);
+        if enter_find {
+            self.open_found(cx);
+        }
         if self.adding.is_some() {
             self.add_page(ui, cx, &words);
             return;
@@ -1125,7 +1150,7 @@ impl Place for Glyphs {
         let style = self.style();
         let stale = Rc::clone(&self.known.stale);
         // The line about what Enter adds stands under the last letters, or under what one sees of a long list.
-        self.enter_adds = self.says_adds(cx, &words);
+        self.enter_adds = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
         let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale };
         let whole = ui.available_rect_before_wrap();
         let foot = if self.enter_adds.is_some() { ADDS } else { 0.0 };
@@ -1156,7 +1181,7 @@ impl Place for Glyphs {
         let words = Env::of(ui).words::<GlyphsWords>();
         let enter = if self.enter_adds.is_some() {
             &words.key_make
-        } else if self.way == Way::Table && self.table.at != Col::Letter {
+        } else if self.way == Way::Table && self.table.at != Col::Letter && !self.in_find {
             &words.key_write
         } else {
             &words.key_open
