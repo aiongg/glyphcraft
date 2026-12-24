@@ -11,14 +11,14 @@ use serde_json::{Value, json};
 
 use super::rows_tests::{Held, SETTLE, WINDOWS, holding, lacks};
 use crate::app::APP;
-use crate::dialogs::closing_tests::openings;
+use crate::dialogs::closing_tests::{app, openings};
 use crate::places::testing::{go, said, steps, window};
 use crate::places::{PLACES, panels_tests};
 use crate::shell::dock::PanelId;
 use crate::testing::TestApp;
 use craft::ui::testing::input::key_press;
 
-/// Where one looks: a place, or a panel beside the letter n in Edit.
+/// Where one looks: a place, or a panel beside a letter in Edit.
 #[derive(Clone, Copy, Debug)]
 enum At {
     Place(&'static str),
@@ -27,17 +27,28 @@ enum At {
 
 impl At {
     fn window(self) -> TestApp {
-        let mut t = window();
-        match self {
-            At::Place(id) => go(&mut t, json!({"place": id, "glyph": "n"})),
-            At::Panel(panel) => {
-                go(&mut t, json!({"place": "edit", "glyph": "n"}));
-                panels_tests::open(&mut t, panel);
+        let mut t = match self {
+            At::Place(id) => {
+                let mut t = window();
+                go(&mut t, json!({"place": id, "glyph": "n"}));
+                t
             }
-        }
+            At::Panel(panel) => {
+                let mut t = edit();
+                panels_tests::open(&mut t, panel);
+                t
+            }
+        };
         t.app.host = Arc::new(Host::builder(APP).files(Arc::new(ScriptedFiles::held())).build());
         t
     }
+}
+
+/// Edit over a font that has something for every panel.
+fn edit() -> TestApp {
+    let mut t = app(None, true);
+    go(&mut t, json!({"place": "edit", "glyph": "A"}));
+    t
 }
 
 /// A control by its role and name.
@@ -109,7 +120,7 @@ fn faults(at: At) -> (Vec<String>, usize) {
     // Edit's own controls show beside every panel; they are gone through once, for Edit.
     let edit: Vec<Control> = match at {
         At::Place(_) => Vec::new(),
-        At::Panel(_) => controls(&mut At::Place("edit").window()).iter().map(control).collect(),
+        At::Panel(_) => controls(&mut edit()).iter().map(control).collect(),
     };
     let mut t = at.window();
     let mut found: Vec<(Option<Control>, Control)> =

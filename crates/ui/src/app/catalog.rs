@@ -201,6 +201,12 @@ impl Catalog {
         self.greyed.iter().find(|(greyed, _)| *greyed == id).map(|(_, why)| why.as_str())
     }
 
+    /// What the row of the alternate `id` reads while Alt is held, in the window that shows.
+    pub fn alternate_label(&self, id: &str) -> Option<String> {
+        let label = super::menu_alternates::alternate_label(id)?;
+        Some(if self.in_places() { names::label(id, label).into_owned() } else { label.to_string() })
+    }
+
     /// The user's own shortcuts.
     pub fn custom(&self) -> &Custom {
         &self.custom
