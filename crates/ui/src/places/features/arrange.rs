@@ -48,9 +48,6 @@ craft::ui::words! {
         copy: "glyphcraftFeaturesPane.copy" = "Copy";
         paste: "glyphcraftFeaturesPane.paste" = "Paste";
         delete: "glyphcraftFeaturesPane.delete" = "Delete";
-        key_find: "glyphcraftFeaturesPane.keyFind" = "find";
-        key_rename: "glyphcraftFeaturesPane.keyRename" = "rename";
-        key_order: "glyphcraftFeaturesPane.keyOrder" = "order";
     }
 }
 

@@ -53,7 +53,6 @@ use serde_json::{Value, json};
 use crate::app::{GlyphCraftApp, Msg, Preview};
 use crate::shell::line_work::LinesNow;
 use edit::checks::repairs::{Pressed, Repairs};
-use kit::Hint;
 use shared::ink::Ink;
 use shared::languages::Chosen;
 use shared::line::Cluster;
@@ -72,8 +71,8 @@ pub struct PlaceDef {
     pub title: fn(&Ui) -> String,
     /// The plain key that goes there.
     pub key: Option<Key>,
-    /// Whether the bar shows it, unless the person says otherwise. No place depends on what the font has: one without
-    /// letters is where the first is drawn, and what is empty says so itself.
+    /// Whether it stands in the bar and in Search. One that does not is the work of a panel of Edit (`Body::Opens`). No
+    /// place depends on what the font has: one without letters is where the first is drawn, and what is empty says so itself.
     pub shows: bool,
     pub make: fn() -> Box<dyn Place>,
 }
@@ -174,12 +173,6 @@ pub trait Place {
         false
     }
 
-    /// The keys that work here, for the line at the bottom.
-    fn keys(&self, ui: &Ui, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        let _ = (ui, cx);
-        Vec::new()
-    }
-
     /// A key was pressed. `true` when it was for this place; the window's own keys come after.
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         let _ = (ui, press, cx);
@@ -197,6 +190,16 @@ pub trait Place {
     fn let_go(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         let _ = cx;
         false
+    }
+
+    /// Whether it has something for the row at the bottom of the window ([`Place::foot`]); without, the row is not there.
+    fn has_foot(&self) -> bool {
+        false
+    }
+
+    /// Fills the row at the bottom of the window, from left to right, in the first place that has one.
+    fn foot(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let _ = (ui, cx);
     }
 
     /// Close was asked for: a page that lies over the place closes, and the font stays open. `true` when there was one.
@@ -536,6 +539,15 @@ impl PlaceCx<'_> {
             self.app.sent.push(Msg::Change(Preview::Commit));
             self.ended = true;
         }
+    }
+
+    /// The masters a weight at `location`, a place on every axis in design units, is made of, with their parts. Empty where
+    /// the masters give none.
+    pub fn blend(&mut self, location: &[f64]) -> Vec<(String, f64)> {
+        use glyphcraft_engine::interp::{InterpOptions, Location, instance::master_weights};
+        use glyphcraft_engine::interp_cache::SessionInterpExt as _;
+        let Ok(space) = self.app.session.designspace() else { return Vec::new() };
+        master_weights(&space, &Location(location.to_vec()), &InterpOptions::default()).unwrap_or_default()
     }
 
     /// Seconds since the window opened.

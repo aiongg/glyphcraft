@@ -16,7 +16,7 @@ use super::super::field::{picked, typed_number};
 use super::super::icon::{self, Icon};
 use super::super::text::{lay_in, say};
 use super::super::{part as room, press};
-use super::{IconButton, MIXED, Turn, faded, field_frame};
+use super::{IconButton, MIXED, Turn, faded, field_frame, salted};
 use crate::places::tokens::{Look, font, part};
 
 /// Passes a field may take to get the keyboard before it is a face again.
@@ -460,9 +460,8 @@ impl<'a> Slider<'a> {
         if let Some(usual) = self.usual {
             let at = Rect::from_center_size(pos2(rect.right() + part::OUT - part::slot() / 2.0, rect.center().y), vec2(part::slot(), part::slot()));
             let same = self.number.value == Some(usual);
-            let pressed =
-                ui.push_id(("reset", self.number.name), |ui| IconButton::new(Icon::Reset, self.reset).off(same || self.number.off).show(ui, at));
-            if pressed.inner.clicked() {
+            let reset = IconButton::new(Icon::Reset, self.reset).off(same || self.number.off);
+            if salted(ui, ("reset", self.number.name), |ui| reset.show(ui, at)).clicked() {
                 turn = Some(Turn::Put(usual));
             }
         }

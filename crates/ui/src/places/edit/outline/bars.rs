@@ -242,7 +242,8 @@ fn pencil(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
 
 fn thickness(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     let now = bar::options(cx);
-    let reach = [(false, words.at_node.as_str()), (true, words.whole.as_str())];
+    // Shift takes the whole path for one drag.
+    let reach = [(false, words.at_node.as_str(), ""), (true, words.whole.as_str(), "Shift")];
     if let Some(to) = bar::words(ui, Some(now.whole_stroke), &reach) {
         set(cx, "wholeStroke", json!(to));
     }
@@ -395,7 +396,7 @@ fn notes(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
 }
 
 fn hint(ui: &mut Ui, format: Hints, cx: &mut PlaceCx<'_>, words: &ToolBarWords) -> Option<Pick> {
-    let formats = [(Hints::PostScript, words.postscript.as_str()), (Hints::TrueType, words.truetype.as_str())];
+    let formats = [(Hints::PostScript, words.postscript.as_str(), ""), (Hints::TrueType, words.truetype.as_str(), "")];
     let other = bar::words(ui, Some(format), &formats).map(Pick::Hints);
     line(ui);
     if format == Hints::PostScript {

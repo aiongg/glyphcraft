@@ -264,7 +264,7 @@ fn enter_in_the_search_does_what_the_line_says() {
     ] {
         let mut t = glyphs();
         let before = steps(&t);
-        let field = element(&mut t, "Find a glyph");
+        let field = element(&mut t, "Find glyph");
         click(&mut t, &field);
         for part in parts {
             match *part {
@@ -282,7 +282,7 @@ fn enter_in_the_search_does_what_the_line_says() {
     }
     // A quick hand: the sign and Enter in one pass.
     let mut t = glyphs();
-    enter(&mut t, "Find a glyph", "&");
+    enter(&mut t, "Find glyph", "&");
     t.frames(3);
     assert!(has(&t, "ampersand"));
 }
@@ -799,7 +799,7 @@ fn a_set_of_ones_own_comes_from_chosen_letters_or_from_a_pasted_list() {
 fn the_field_at_the_left_finds_sets_and_languages_by_any_of_their_names() {
     for (typed, row) in [("Čeština", "Czech"), ("ไทย", "Thai"), ("Cyrillic C", "Cyrillic Core")] {
         let mut t = glyphs();
-        enter(&mut t, "Find a glyph", typed);
+        enter(&mut t, "Find glyph", typed);
         press(&mut t, row);
         assert!(adds(&mut t).is_some(), "{typed}: the letters of {row} show, and the font lacks some");
     }
@@ -1001,7 +1001,7 @@ fn the_dialog_of_a_new_set_has_the_words_of_its_button() {
 
 /// What the search field says.
 fn sought(t: &mut TestApp) -> String {
-    let field = element(t, "Find a glyph");
+    let field = element(t, "Find glyph");
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let field = all["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(field)).unwrap().clone();
     field["value"].as_str().unwrap_or_default().to_string()
@@ -1012,7 +1012,7 @@ fn sought(t: &mut TestApp) -> String {
 fn a_quick_hand_types_into_the_search_and_not_over_the_grid() {
     let typed = |key, text: &str| [key_press(key, Modifiers::NONE), Event::Text(text.into())];
     let mut t = glyphs();
-    let at = rect(&mut t, "Find a glyph").center();
+    let at = rect(&mut t, "Find glyph").center();
     let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
     let mut events = vec![Event::PointerMoved(at), button(true), button(false)];
     events.extend(typed(Key::H, "h"));
@@ -1053,7 +1053,7 @@ fn a_typed_sign_is_found_and_enter_in_the_search_opens_the_first() {
         assert_eq!(first(&mut t)["glyph"], json!(name), "{text}");
         t.frames.advance(1.5);
     }
-    enter(&mut t, "Find a glyph", "h");
+    enter(&mut t, "Find glyph", "h");
     let now = first(&mut t);
     assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("edit"), json!("h")));
 }
@@ -1171,7 +1171,7 @@ fn what_is_built_with_a_letter_is_found_under_a_title_of_its_own() {
     }
     t.frames(4);
     assert!(!reads(&t, "Built with n"));
-    let field = element(&mut t, "Find a glyph");
+    let field = element(&mut t, "Find glyph");
     t.ok("ui.click", json!({"element": field}));
     t.ok("ui.text", json!({"text": "n"}));
     t.frames(4);
@@ -1209,7 +1209,7 @@ fn the_space_is_listed_and_found_and_its_width_is_set() {
     for text in ["0020", "space"] {
         let row = called(&mut t, "All glyphs").remove(0);
         click(&mut t, &row);
-        let field = element(&mut t, "Find a glyph");
+        let field = element(&mut t, "Find glyph");
         click(&mut t, &field);
         t.ok("ui.text", json!({"text": text}));
         t.frames(4);

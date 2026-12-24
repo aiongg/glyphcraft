@@ -44,11 +44,9 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   features or language. That is the caret while one types, else the held letter; where neither shows, the middle of what
   shows of the text. Change a look with `Canvas::look`, which sees to it.
 - **A letter opened from another place** is wholly in sight. The zoom stays, unless the letter is larger than the paper.
-- **Ctrl 0** shows the held letter, then its whole line, then all texts where there are more lines. The line with the keys
-  names the next one.
-- **The line with the keys** has the held keys of the tool that is on, as its code reads them (`outline/keys.rs` for the
-  drawing tools). Escape stands there with what it does next: it ends a path that was begun or takes a measured line away
-  (`Toolbox::open`), and only then puts the tool down.
+- **Ctrl 0** shows the held letter, then its whole line, then all texts where there are more lines.
+- **Escape** ends a path that was begun or takes a measured line away (`Toolbox::open`), and only then puts the tool down.
+- **The row at the bottom** of the window has the zoom in percent and Fit Glyph (`zoom.rs`), and nothing else.
 - **A letter without a picture** never leaves a silent gap. One that is not drawn yet has the sign of the window's font,
   pale, on the baseline and as high as the font's own heights say; one whose drawings do not blend has a warning sign.
 
@@ -132,7 +130,7 @@ A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), its button in `
 - **Paint** with `under` (between the height lines and the letters), `behind` (letters behind those of the texts, over what
   `under` painted) and `over` (numbers, handles, fields; ids from `cx.slot`). Only lines of `laid.seen(&eye)`. With Space
   held none of them is called.
-- **Panels.** `options`; `right`, the content of Properties while the tool is on; `left` of Kern, the panel Kerning; `keys`,
+- **Panels.** `options`; `right`, the content of Properties while the tool is on; `left` of Kern, the panel Kerning;
   and what the row of weights says.
 - **Letters between those of the texts**, which are no part of them, come from `canvas.surround` (Space: the letters one
   compares with). Such a letter has no items (`Letter::is_around`) and no `Spot`. To find a letter of the text by its name
@@ -162,7 +160,7 @@ The head of `edit/panels/mod.rs` says how to fill one.
 | `with` | the tool that brings it in front of the panels it shares tabs with |
 | `body` | a function of Edit's own, panels of the window with panels, or a button that opens a place |
 | `replaces` | the panels of that window whose place it takes: a command that opens one of them opens this one |
-| `menu` | the rows behind the three dots at its tab, over Close Panel, and what a press on one does |
+| `menu` | the rows behind the three dots at the end of the row of the tabs, over Collapse to Icons and Close Panel, and what a press on one does |
 
 Nothing a panel of that window could do is lost. One whose replacement lacks a part of it is also the content of an entry
 of its own in Window › More; the entry goes once the new panel does all of it.
@@ -240,7 +238,7 @@ the check). A run works on a copy of the font in a thread of its own (`Checked` 
 `AuditMemory` to the next one, which examines only the glyphs that changed. The run that the engine keeps for commands and
 agents stays as it is, so Fix and Ignore name checks and letters, never result ids. While the list is closed only the held
 letter is checked, for the sign beside it (`Checks::sign`). Checks of the compiled files take long: they run from the
-menu of the list, and in Release, which shows the same list.
+menu of the list, and in Export, which shows the same list.
 
 Where the system has no windows for them (a browser, full screen), floating panels stand inside the main window. craft's
 dock has no bottom edge, so the row of weights is a part of the frame, which one can only hide.

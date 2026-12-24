@@ -80,12 +80,12 @@ pub fn icons<T: Copy + PartialEq>(ui: &mut Ui, now: Option<T>, all: &[Segment<'_
     segments(ui, rect, now, all).filter(|to| now != Some(*to))
 }
 
-/// Segments with words, each as wide as the longest of them needs.
-pub fn words<T: Copy + PartialEq>(ui: &mut Ui, now: Option<T>, all: &[(T, &str)]) -> Option<T> {
+/// Segments with words and the key of each, all as wide as the longest of them needs.
+pub fn words<T: Copy + PartialEq>(ui: &mut Ui, now: Option<T>, all: &[(T, &str, &str)]) -> Option<T> {
     let wide = |words: &str| kit::lay(ui.painter(), words, bold(part::TEXT), Look::of(ui).text).size().x;
-    let widest = all.iter().map(|(_, words)| wide(words)).fold(0.0, f32::max).ceil() + 2.0 * INSET;
+    let widest = all.iter().map(|(_, words, _)| wide(words)).fold(0.0, f32::max).ceil() + 2.0 * INSET;
     let rect = room(ui, all.len() as f32 * (widest + 1.0) + 4.0);
-    let all: Vec<Segment<'_, T>> = all.iter().map(|(value, words)| Segment::words(*value, words)).collect();
+    let all: Vec<Segment<'_, T>> = all.iter().map(|(value, words, key)| Segment::words(*value, words).key(key)).collect();
     segments(ui, rect, now, &all).filter(|to| now != Some(*to))
 }
 
@@ -127,7 +127,7 @@ pub enum Pull {
 /// `turn` on a field that holds `now`, counted from where the drag began. The font changes with the drag, so its start is
 /// kept under `id`.
 pub fn pull(ui: &Ui, id: impl Hash + std::fmt::Debug, now: f64, turn: Turn<f64>) -> Option<Pull> {
-    let id = Id::new(id);
+    let id = Id::unique(id);
     let from = |ui: &Ui| ui.data(|d| d.get_temp::<f64>(id)).unwrap_or(now);
     match turn {
         Turn::Begin => {

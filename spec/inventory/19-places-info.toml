@@ -8,7 +8,7 @@ location = "window"
 controls = [
   "search field over every field and parameter",
   "list of the pages Names, Credits, Lines, Files, Font, Notes and More, with a mark at a page that has something open",
-  "Names, Credits, Lines: the pages of Release",
+  "Names, Credits, Lines: the pages of Export",
   "Files: a check per style, what menus show of it, the names in its file",
   "Font: units, scaling, grid, steps of the arrows, naming, placing of components, file format, font type",
   "Notes: the note of the font",

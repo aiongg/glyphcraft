@@ -56,7 +56,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Reset Window",
         menu: &["View"],
         shortcut: None,
-        params: "{} put the panes, the folded sections, the places in the bar and the panels back to how they start, and stay in the place that shows; refused while the window with panels shows",
+        params: "{} put the panes, the folded sections and the panels back to how they start, and stay in the place that shows; refused while the window with panels shows",
     },
     UiCommand {
         id: COLOR_SHAPE,
