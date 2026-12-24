@@ -141,6 +141,16 @@ pub trait Place {
         let _ = (ui, cx);
     }
 
+    /// Shows the panel `id` of the window's dock, for the place that has one ([`edit::frame`]).
+    fn panel(&mut self, id: &str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let _ = (id, ui, cx);
+    }
+
+    /// The tool that is on, by its button, where a place has tools the dock follows.
+    fn held_tool(&self) -> &'static str {
+        ""
+    }
+
     /// What the row of weights writes beside a weight's name. `view` is the font at that weight.
     fn weight_note(&self, view: &View, cx: &PlaceCx<'_>) -> String {
         let _ = (view, cx);

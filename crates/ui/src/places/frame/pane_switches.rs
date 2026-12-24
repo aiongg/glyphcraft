@@ -7,6 +7,7 @@
 use super::Places;
 use super::arrange::{Arrangement, Pane, SlotSetup};
 use crate::app::GlyphCraftApp;
+use crate::places::edit::frame::Dock;
 use crate::shell::dock;
 
 impl SlotSetup {
@@ -23,7 +24,12 @@ impl Places {
 
     /// Whether the place that has the keys has a pane at the left (`left`) or the right.
     pub fn has_pane(&self, left: bool) -> bool {
-        let slot = self.second.as_ref().filter(|_| self.panes_of_second()).unwrap_or(&self.first);
+        let second = self.second.as_ref().filter(|_| self.panes_of_second());
+        if second.is_none() && self.docks() {
+            // Edit has panels in their place, each with a row of its own.
+            return false;
+        }
+        let slot = second.unwrap_or(&self.first);
         if left { slot.parts.left } else { slot.parts.right }
     }
 
@@ -58,7 +64,7 @@ impl Places {
     /// Whether there is something the button that hides all panes would hide.
     pub fn panes_show(&self) -> bool {
         let (first, parts) = (&self.window.first, self.first.parts);
-        let open = (parts.left && first.left.open) || (parts.right && first.right.open);
+        let open = if self.docks() { self.dock.any() } else { (parts.left && first.left.open) || (parts.right && first.right.open) };
         !self.window.bare && (open || self.second.is_some())
     }
 
@@ -66,7 +72,11 @@ impl Places {
     pub fn show_panes(&mut self, on: Option<bool>) {
         let on = on.unwrap_or(!self.panes_show());
         self.window.bare = !on;
-        if on && !self.panes_show() {
+        if on && self.docks() {
+            if !self.dock.any() {
+                self.dock.take(None);
+            }
+        } else if on && !self.panes_show() {
             self.window.first.left.open = true;
             self.window.first.right.open = true;
         }
@@ -79,6 +89,7 @@ impl Places {
         self.arrange(Arrangement { first, ..Arrangement::default() });
         self.panels.dock = dock::default_workspace();
         app.view.workspace = dock::bare_workspace();
+        self.dock = Dock::default();
         app.view.palette.hidden.clear();
     }
 

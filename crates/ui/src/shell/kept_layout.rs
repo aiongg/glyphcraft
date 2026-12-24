@@ -24,21 +24,8 @@ pub fn to_value(workspace: &Workspace<PanelId>, palette: &[(PanelId, bool)]) -> 
 
 /// The layout `value` keeps, fitted to the panels this version has.
 pub fn restore(value: &Value) -> Result<(Workspace<PanelId>, ClosedPalette), String> {
-    let unreadable = |e: serde_json::Error| format!("the kept window layout cannot be read: {e}");
-    // Read with any panel ids, so one panel of another version does not lose the layout.
     let kept = value.get("workspace").ok_or("the kept window layout has no workspace")?;
-    let mut any = Workspace::<String>::deserialize(kept).map_err(unreadable)?;
-    let default = serde_json::to_value(dock::default_workspace()).and_then(Workspace::<String>::deserialize).map_err(unreadable)?;
-    let permissions = |id: &String| PanelId::from_id(id).map_or(Permissions::ALL, PanelId::permissions);
-    any.reconcile(|id| PanelId::from_id(id).is_some(), permissions, &default);
-    // The unknown panels are hidden now, and some places name them.
-    let mut known = serde_json::to_value(&any).map_err(unreadable)?;
-    for list in ["hidden", "floated"] {
-        if let Some(entries) = known.get_mut(list).and_then(Value::as_array_mut) {
-            entries.retain(|entry| <(PanelId, Location<PanelId>)>::deserialize(entry).is_ok());
-        }
-    }
-    let mut workspace = Workspace::<PanelId>::deserialize(&known).map_err(unreadable)?;
+    let mut workspace = fit(kept, &dock::default_workspace())?;
     let floating: Vec<PanelId> = workspace.layout().floating.iter().flat_map(|window| window.column.panels()).copied().collect();
     for panel in floating {
         workspace.set_visible(panel, false, None, false, |p| p.permissions()).map_err(|e| format!("the kept window layout cannot be used: {e:?}"))?;
@@ -56,6 +43,29 @@ pub fn restore(value: &Value) -> Result<(Workspace<PanelId>, ClosedPalette), Str
         }
     }
     Ok((workspace, palette))
+}
+
+/// The arrangement `kept`, fitted to the panels this version has: one it does not know is left out, and one of `default`
+/// that `kept` does not know takes its place there.
+pub fn fit(kept: &Value, default: &Workspace<PanelId>) -> Result<Workspace<PanelId>, String> {
+    let unreadable = |e: serde_json::Error| format!("the kept window layout cannot be read: {e}");
+    // Read with any panel ids, so one panel of another version does not lose the layout.
+    let mut any = Workspace::<String>::deserialize(kept).map_err(unreadable)?;
+    let default = serde_json::to_value(default).and_then(Workspace::<String>::deserialize).map_err(unreadable)?;
+    let permissions = |id: &String| PanelId::from_id(id).map_or(Permissions::ALL, PanelId::permissions);
+    any.reconcile(|id| PanelId::from_id(id).is_some(), permissions, &default);
+    // The unknown panels are hidden now, and some places name them.
+    let mut known = serde_json::to_value(&any).map_err(unreadable)?;
+    for list in ["hidden", "floated"] {
+        if let Some(entries) = known.get_mut(list).and_then(Value::as_array_mut) {
+            entries.retain(|entry| <(PanelId, Location<PanelId>)>::deserialize(entry).is_ok());
+        }
+    }
+    let workspace = Workspace::<PanelId>::deserialize(&known).map_err(unreadable)?;
+    if workspace.validate().is_err() || !workspace.layout().contains(&PanelId::Document) {
+        return Err("the kept window layout cannot be used".into());
+    }
+    Ok(workspace)
 }
 
 #[cfg(test)]

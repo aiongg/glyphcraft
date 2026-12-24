@@ -6,6 +6,7 @@ use serde_json::Value;
 use super::frame::{self, Places, arrange};
 use crate::app::GlyphCraftApp;
 use crate::shell::commands::{Module, UiCommand};
+use crate::shell::dock::PanelId;
 use crate::shell::params::{flag, string};
 
 /// The setting that opens the new window instead of the old one.
@@ -146,6 +147,14 @@ pub fn reset(app: &mut GlyphCraftApp) -> Result<(), String> {
     with(app, |places, app| {
         places.reset(app);
         Ok(())
+    })
+}
+
+/// Shows or hides a panel of Edit, for `window.togglePanel`.
+pub fn panel(app: &mut GlyphCraftApp, panel: PanelId, show: Option<bool>) -> Result<(), String> {
+    with(app, |places, app| {
+        places.read(app);
+        super::edit::frame::show_panel(places, app, panel, show)
     })
 }
 

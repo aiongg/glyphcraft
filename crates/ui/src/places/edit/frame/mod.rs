@@ -1,0 +1,540 @@
+//! The frame of Edit: craft's dock around the canvas (`docs/ui-canvas.md` › Panels).
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`panels`] | the list of the panels, where each stands at first, and where the old ones go |
+//! | [`rail`] | the panel with the tools |
+//! | [`bodies`] | what the other panels show that are Edit's own |
+//!
+//! There is one dock in the window: around the Edit of the first slot. An Edit beside another place has its two panes.
+//!
+//! The arrangement lives where every command that opens a panel looks for it, in `ViewState::workspace`: while Edit shows
+//! in the first slot it holds Edit's, and [`Dock::waits`] the one of the other places. [`begin`] exchanges them.
+
+pub mod bodies;
+pub mod panels;
+pub mod rail;
+
+use std::sync::Arc;
+
+use craft::behavior::dock::{Action, PanelState, Permissions, Workspace};
+use craft::menu::{ItemKind, Row};
+use craft::ui::contract::{Bind, BodyCx, Pad, PlainData, Revision, SizeLimits, Tracked};
+use craft::ui::docking::{DockConfig, DockHeights, DockPanels, GroupAt, GroupDrag, HidePanels, PanelDrag, PanelSpec, PanelSpecs};
+use craft::ui::patterns::dock::DockArea;
+use craft::ui::primitives::IconSpec;
+use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::drag;
+use craft::ui::runtime::env::{Env, WordSet as _};
+use egui::{Align, Event, Layout, Rect, Ui, vec2};
+use serde_json::{Value, json};
+
+use self::panels::{Body, PANELS, PanelDef, Stands};
+use super::Edit;
+use crate::app::{GlyphCraftApp, ViewState};
+use crate::places::frame::{Places, slot};
+use crate::places::tokens::{Look, size};
+use crate::places::{Parts, PlaceCx, kit};
+use crate::shell::dock::{self, PanelId, PanelWords};
+use crate::shell::kept_layout;
+
+craft::ui::words! {
+    /// The words of Edit's panels.
+    pub struct EditPanelWords {
+        /// A step of the history that was taken back.
+        undone: "glyphcraftEditPanel.undone" = "undone";
+        opened: "glyphcraftEditPanel.opened" = "Opened";
+        /// `{place}` is the place it goes to.
+        go_to: "glyphcraftEditPanel.goTo" = "Open {place}";
+    }
+}
+
+/// The least width and height of a panel, and of the canvas.
+const LEAST: egui::Vec2 = vec2(*size::PANE.start(), 80.0);
+const LEAST_CANVAS: egui::Vec2 = vec2(size::MIDDLE_MIN, 160.0);
+/// The height of a panel under another one, and the least it gives way to.
+const HEIGHT: f32 = 280.0;
+const LEAST_HEIGHT: f32 = 96.0;
+/// How large a panel is that is pulled out of the dock.
+const FLOATS: egui::Vec2 = vec2(280.0, 420.0);
+
+/// The state of Edit's dock that is no arrangement of panels, and the arrangement while it is not in use.
+pub struct Dock {
+    /// Edit's arrangement while another place shows, the other places' while Edit shows.
+    waits: Workspace<PanelId>,
+    /// Edit's arrangement is the one in use.
+    on: bool,
+    /// An arrangement that was taken, for the next pass.
+    next: Option<Workspace<PanelId>>,
+    /// The arrangement as the dock shows it. A clone is a new revision, which has the dock read every panel again, so it
+    /// is made only when the one in use changed.
+    shown: Option<(Revision, Arc<Workspace<PanelId>>)>,
+    specs: Option<Tracked<Specs>>,
+    /// The row of weights shows under the canvas.
+    pub weights: bool,
+    /// The panel that is open beside its collapsed column.
+    flyout: Option<PanelId>,
+    /// A floating panel to bring to the front in the next pass.
+    raise: Option<PanelId>,
+    /// The tool that was on in the last pass, by its button.
+    tool: &'static str,
+    /// The panel a tool brought to the front, and the one it stands before.
+    brought: Option<(PanelId, PanelId)>,
+    /// Panels the person put behind another while their tool was on: no tool brings them to the front again.
+    left: Vec<PanelId>,
+    /// Keys nothing took in the windows of floating panels.
+    pub keys: Vec<Event>,
+    /// A panel, a window or an edge is being dragged: nothing about the font changes until the button comes up.
+    pub moving: bool,
+}
+
+impl Default for Dock {
+    fn default() -> Self {
+        Dock {
+            waits: panels::default_workspace(),
+            on: false,
+            next: None,
+            shown: None,
+            specs: None,
+            weights: true,
+            flyout: None,
+            raise: None,
+            tool: "",
+            brought: None,
+            left: Vec::new(),
+            keys: Vec::new(),
+            moving: false,
+        }
+    }
+}
+
+impl Dock {
+    /// Edit's arrangement, as of the last pass.
+    fn workspace(&self) -> &Workspace<PanelId> {
+        match (&self.next, &self.shown) {
+            (Some(next), _) => next,
+            (None, Some((_, shown))) if self.on => shown,
+            _ => &self.waits,
+        }
+    }
+
+    /// What is kept of the dock; `None` when it is as it came.
+    pub fn stored(&self) -> Option<Value> {
+        let workspace = self.workspace();
+        if self.weights && self.left.is_empty() && *workspace == panels::default_workspace() {
+            return None;
+        }
+        let left: Vec<&str> = self.left.iter().map(|panel| panel.id()).collect();
+        Some(json!({ "workspace": serde_json::to_value(workspace).ok()?, "weights": self.weights, "left": left }))
+    }
+
+    /// Takes what [`Dock::stored`] gave, by whatever version: a panel this one lacks is left out, one the kept arrangement
+    /// does not know takes its first place, and what cannot be read gives the arrangement one begins with.
+    pub fn take(&mut self, stored: Option<&Value>) {
+        let default = panels::default_workspace();
+        let kept = stored.and_then(|value| value.get("workspace"));
+        let next = kept.and_then(|kept| kept_layout::fit(kept, &default).inspect_err(|error| log::warn!("the kept panels of Edit: {error}")).ok());
+        self.next = Some(next.unwrap_or(default));
+        self.weights = stored.and_then(|value| value.get("weights")).and_then(Value::as_bool).unwrap_or(true);
+        let left = stored.and_then(|value| value.get("left")).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        self.left = left.iter().filter_map(Value::as_str).filter_map(|id| panels::def(id).map(PanelDef::panel)).collect();
+        self.left.truncate(PANELS.len());
+        (self.flyout, self.raise, self.brought) = (None, None, None);
+    }
+
+    /// Whether any panel shows beside the canvas.
+    pub fn any(&self) -> bool {
+        self.workspace().layout().panels().len() > 1
+    }
+
+    /// Whether `panel` is open, for the menu's check marks.
+    fn is_open(&self, panel: PanelId) -> bool {
+        self.on && if panel == panels::WEIGHTS { self.weights } else { self.workspace().layout().contains(&panel) }
+    }
+
+    /// The tool that is on changed: its panel comes in front of the one it shares tabs with, and goes back with it.
+    fn follow(&mut self, workspace: &mut Workspace<PanelId>, tool: &'static str) {
+        if self.tool == tool {
+            return;
+        }
+        self.tool = tool;
+        if let Some((panel, before)) = self.brought.take()
+            && in_front_of(workspace, before) == Some(panel)
+        {
+            activate(workspace, before);
+        }
+        for def in PANELS.iter().filter(|def| def.with == Some(tool)) {
+            let panel = def.panel();
+            if self.left.contains(&panel) {
+                continue;
+            }
+            if let Some(front) = in_front_of(workspace, panel).filter(|front| *front != panel) {
+                activate(workspace, panel);
+                self.brought = Some((panel, front));
+            }
+        }
+    }
+
+    /// The person pressed the tab of `picked`. Whoever puts the panel of the tool behind another wants it there.
+    fn picked(&mut self, picked: PanelId) {
+        if let Some((panel, _)) = self.brought.take_if(|(_, before)| *before == picked) {
+            self.left.push(panel);
+        }
+        let own = PANELS.iter().any(|def| def.panel() == picked && def.with == Some(self.tool));
+        if own {
+            self.left.retain(|panel| *panel != picked);
+        }
+    }
+}
+
+/// The panel in front of the tabs `panel` is among, when they are open.
+fn in_front_of(workspace: &Workspace<PanelId>, panel: PanelId) -> Option<PanelId> {
+    let layout = workspace.layout();
+    if layout.opens_in_flyout(&panel) {
+        return None;
+    }
+    let group = layout.group(&layout.place(&panel)?)?;
+    group.active_panel().copied().filter(|_| !group.minimized)
+}
+
+fn activate(workspace: &mut Workspace<PanelId>, panel: PanelId) {
+    // A refused move leaves the arrangement as it was.
+    let _ = workspace.apply(Action::activate(panel), false, |p| p.permissions());
+}
+
+/// Opens `panel` in Edit's arrangement: where it was, else where it stands at first.
+fn open(workspace: &mut Workspace<PanelId>, panel: PanelId, area: Rect) {
+    let layout = workspace.layout();
+    let known = layout.contains(&panel) || workspace.hidden().iter().any(|(p, _)| *p == panel);
+    let stands = panels::def(panel.id()).map_or(Stands::More(None), |def| def.stands);
+    let beside = |panels: &[PanelId]| panels.iter().copied().find(|p| layout.contains(p));
+    let anchor = match stands {
+        _ if known => None,
+        Stands::Left => beside(&[panels::LETTERS, panels::PAIRS]),
+        Stands::Right => beside(&[panels::LAYERS, panels::PROPERTIES]),
+        Stands::Rail | Stands::Under => None,
+        Stands::Over(..) | Stands::More(_) => {
+            dock::show_window(workspace, panel, true, area);
+            return;
+        }
+    };
+    let _ = workspace.set_visible(panel, true, anchor, false, |p| p.permissions());
+}
+
+/// Shows or hides `panel`, which is one of Edit's; without `show`, the other of what it is. From another place Edit opens
+/// with it.
+pub fn show_panel(places: &mut Places, app: &mut GlyphCraftApp, panel: PanelId, show: Option<bool>) -> Result<(), String> {
+    if places.doc.is_none() {
+        return Err("open a font first".into());
+    }
+    let there = places.docks();
+    if !there {
+        if show == Some(false) {
+            return Ok(());
+        }
+        places.go(app, false, super::DEF.id, &Value::Null);
+        begin(places, app);
+    }
+    let hidden = std::mem::take(&mut places.window.bare);
+    let dock = &mut places.dock;
+    if panel == panels::WEIGHTS {
+        dock.weights = show.unwrap_or(!there || hidden || !dock.weights);
+        return Ok(());
+    }
+    let area = app.view.canvas.rect;
+    let workspace = &mut app.view.workspace;
+    let folded = workspace.layout().opens_in_flyout(&panel);
+    let shows = if folded { dock.flyout == Some(panel) } else { workspace.layout().panel_state(&panel) == PanelState::Front };
+    if show.unwrap_or(!there || hidden || !shows) {
+        open(workspace, panel, area);
+        dock.flyout = workspace.layout().opens_in_flyout(&panel).then_some(panel).or(dock.flyout);
+        dock.raise = Some(panel);
+    } else if folded && show.is_none() {
+        dock.flyout = None;
+    } else {
+        dock::set_shown(workspace, panel, false);
+    }
+    app.view_changed();
+    Ok(())
+}
+
+/// The rows of the Window menu: a check row for each panel, the special ones in a menu of their own.
+pub fn menu_rows(places: &Places) -> Vec<Row> {
+    let words = PanelWords::english();
+    let row = |def: &PanelDef| {
+        let (path, command): (&[&str], _) = match def.stands {
+            Stands::More(command) => (&["Window", "More"], command),
+            _ => (&["Window"], None),
+        };
+        let toggle = || CommandRef::with_params("window.togglePanel", json!({ "panel": def.id }));
+        let command = command.map_or_else(toggle, |id| CommandRef::new(id));
+        let mut row = Row::new(path, command, (def.name)(&words).as_str()).kind(ItemKind::Check(places.dock.is_open(def.panel())));
+        row.tooltip = Some((def.purpose)(&words).as_str().to_string());
+        row
+    };
+    PANELS.iter().map(row).collect()
+}
+
+/// The commands with a row in the Window menu whose panel goes to one of [`menu_rows`].
+pub const REPLACED_ROWS: &[&str] = &[
+    "window.previewPanel",
+    "window.textPreview",
+    "window.kerning",
+    "window.kerningPairsPreview",
+    "dialog.kerningGroupsEditor",
+    "window.spaceCenter",
+    "audit.showPanel",
+    "window.shapeOrder",
+    "window.bitmapEditor",
+    "tableViewer.show",
+    "window.macroPanel",
+];
+
+/// Whether the rail shows beside the Edit that `cx` is lent to; else the options row has the buttons of the tools.
+pub fn rail_shows(cx: &mut PlaceCx<'_>) -> bool {
+    let slot = cx.slot;
+    cx.old_window().view.lent.rail == Some(slot)
+}
+
+/// Before the places of a pass: the arrangement in use is the one of the place that shows, and it holds panels of Edit in
+/// the place of the old ones a command opened.
+pub fn begin(places: &mut Places, app: &mut GlyphCraftApp) {
+    let docks = places.docks();
+    let tool = if docks { places.with(app, false, |made, _| made.held_tool()).unwrap_or_default() } else { "" };
+    let (bare, slot) = (places.window.bare, places.first.id);
+    let dock = &mut places.dock;
+    let view: &mut ViewState = &mut app.view;
+    let mut changed = dock.on != docks;
+    if changed {
+        std::mem::swap(&mut dock.waits, &mut view.workspace);
+        dock.on = docks;
+        dock.shown = None;
+        view.lent.apart = !docks;
+    }
+    if let Some(next) = dock.next.take() {
+        let edit = if docks { &mut view.workspace } else { &mut dock.waits };
+        edit.replace(next);
+        dock.shown = None;
+        changed = true;
+    }
+    view.lent.rail = None;
+    if docks {
+        changed |= redirect(dock, &mut view.workspace);
+        dock.follow(&mut view.workspace, tool);
+        let revision = view.workspace.revision();
+        if dock.shown.as_ref().is_none_or(|(of, _)| *of != revision) {
+            dock.shown = Some((revision, Arc::new(view.workspace.clone())));
+        }
+        let rail = view.workspace.layout().contains(&panels::TOOLS) && !bare;
+        view.lent.rail = rail.then_some(slot);
+    } else {
+        dock.moving = false;
+    }
+    if changed {
+        places.old_models_due = true;
+        app.view_changed();
+    }
+}
+
+/// Puts Edit's panels in the place of the old ones that were opened. Returns whether there were any.
+fn redirect(dock: &mut Dock, workspace: &mut Workspace<PanelId>) -> bool {
+    let old: Vec<(PanelId, &'static PanelDef)> =
+        workspace.layout().panels().into_iter().filter_map(|panel| Some((*panel, panels::goes_to(*panel)?))).collect();
+    for (panel, def) in &old {
+        let place = workspace.layout().floating.iter().find(|window| window.contains(panel)).map(|window| window.rect);
+        let _ = workspace.set_visible(*panel, false, None, false, |p| p.permissions());
+        // It has no place of its own to come back to.
+        workspace.forget_hidden(|hidden| hidden == panel);
+        open(workspace, def.panel(), place.map_or(Rect::NOTHING, |rect| rect.expand(20.0)));
+        dock.raise = Some(def.panel());
+    }
+    !old.is_empty()
+}
+
+/// What the dock reads of each panel.
+#[derive(PlainData)]
+struct Specs {
+    #[plain_data(assume = "the window's panel words are made once per language and only read")]
+    words: Arc<PanelWords>,
+}
+
+impl PanelSpecs<PanelId> for Specs {
+    fn spec(&self, panel: &PanelId) -> PanelSpec {
+        let spec = PanelSpec::new(panel.title(&self.words));
+        if *panel == PanelId::Document {
+            return spec.canvas().limits(SizeLimits::at_least(LEAST_CANVAS));
+        }
+        let Some(def) = panels::def(panel.id()) else { return spec.limits(SizeLimits::at_least(LEAST)) };
+        let spec = spec.icon(IconSpec::svg(crate::icons::boxed_id(def.icon)));
+        let floats = match def.stands {
+            Stands::Rail => return spec.grid(rail::grid()).compact_window(),
+            Stands::Over(wide, high) => vec2(wide, high),
+            Stands::More(_) => vec2(820.0, 520.0),
+            Stands::Left | Stands::Right | Stands::Under => FLOATS,
+        };
+        let spec = spec.limits(SizeLimits::at_least(LEAST)).float_size(floats);
+        let spec = spec.heights(DockHeights::new(HEIGHT).compact(LEAST_HEIGHT).fill(HEIGHT));
+        // Old panels take the room around their controls from the dock, Edit's own keep it themselves.
+        if matches!(def.body, Body::Old(_)) { spec } else { spec.body_pad(Pad::None) }
+    }
+
+    fn permissions(&self, panel: &PanelId) -> Permissions {
+        panel.permissions()
+    }
+}
+
+/// What the dock asks of the window for each panel.
+struct Panels<'a> {
+    places: &'a mut Places,
+    app: &'a mut GlyphCraftApp,
+    parts: Parts,
+    clean: bool,
+}
+
+impl DockPanels<PanelId> for Panels<'_> {
+    fn body(&mut self, panel: &PanelId, ui: &mut Ui, _: &mut BodyCx<'_>) {
+        let room = ui.available_rect_before_wrap();
+        if !room.is_positive() {
+            return;
+        }
+        let Some(def) = panels::def(panel.id()) else {
+            dock::show_panel(ui, self.app, *panel);
+            return;
+        };
+        if let Body::Old(old) = def.body {
+            // They stand under each other, each in its part of the height.
+            let high = room.height() / old.len().max(1) as f32;
+            for (nth, old) in old.iter().enumerate() {
+                let rect = Rect::from_min_size(room.min + vec2(0.0, high * nth as f32), vec2(room.width(), high));
+                kit::part(ui, rect, ("edit.old", old.id()), Layout::top_down(Align::Min), |ui| dock::show_panel(ui, self.app, *old));
+            }
+            ui.allocate_rect(room, egui::Sense::hover());
+            return;
+        }
+        ui.painter().rect_filled(room, 0.0, Look::of(ui).pane);
+        self.places.with(self.app, false, |made, cx| {
+            kit::part(ui, room, (cx.slot, def.id), Layout::top_down(Align::Min), |ui| made.panel(def.id, ui, cx));
+        });
+        ui.allocate_rect(room, egui::Sense::hover());
+    }
+
+    fn group_view(&mut self, group: &[PanelId], _: usize, ui: &mut Ui, at: GroupAt, _: &mut BodyCx<'_>) -> Option<f32> {
+        if group.contains(&panels::TOOLS) {
+            return Some(match at {
+                GroupAt::Measure(width) => rail::height(ui, width),
+                GroupAt::Show(rect) => {
+                    self.places.with(self.app, false, |made, cx| {
+                        kit::part(ui, rect, (cx.slot, "rail"), Layout::top_down(Align::Min), |ui| made.panel(panels::TOOLS.id(), ui, cx));
+                    });
+                    rect.height()
+                }
+            });
+        }
+        if !group.contains(&PanelId::Document) {
+            return None;
+        }
+        // The canvas is protected, so it never stands in a flyout, which is what measures.
+        let GroupAt::Show(rect) = at else { return Some(0.0) };
+        let weights = self.places.dock.weights;
+        slot::centre(ui, rect, self.places, self.app, false, self.parts, self.clean, weights);
+        Some(rect.height())
+    }
+}
+
+/// How the dock behaves: as DesignCraft's. A floating panel has a window of the system where there are any; in the
+/// browser, in full screen on some systems and on Wayland it stays inside the main window.
+fn config() -> DockConfig {
+    DockConfig::default().group_order_items(true).panel_menu_always(true).native_windows(cfg!(not(target_arch = "wasm32")))
+}
+
+/// Whether `action` only moves or sizes something, so that no panel opens, closes or comes to the front.
+fn only_moves(action: &Action<PanelId>) -> bool {
+    matches!(
+        action,
+        Action::MoveFloating { .. }
+            | Action::ResizeSplit { .. }
+            | Action::ResizeStack { .. }
+            | Action::ResizeColumn { .. }
+            | Action::SetColumnSteps { .. }
+    )
+}
+
+/// Shows the canvas with its panels in `rect`, and carries out what the person did to them.
+pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, parts: Parts, clean: bool) {
+    let words = Env::of(ui).words::<PanelWords>();
+    let Some(given) = places.dock.shown.as_ref().map(|(_, shown)| Arc::clone(shown)) else { return };
+    let held = places.dock.specs.take().filter(|specs| Arc::ptr_eq(&specs.words, &words));
+    let specs = held.unwrap_or_else(|| Tracked::new(Specs { words: Arc::clone(&words) }));
+    let hide = if places.window.bare || clean { HidePanels::All } else { HidePanels::None };
+    let mut flyout = places.dock.flyout.filter(|panel| given.layout().opens_in_flyout(panel));
+    let raise = places.dock.raise.take().filter(|panel| given.layout().floating.iter().any(|window| window.contains(panel)));
+    let mut panels = Panels { places: &mut *places, app: &mut *app, parts, clean };
+    let out = kit::part(ui, rect, "edit.dock", Layout::top_down(Align::Min), |ui| {
+        let mut area = DockArea::new(words.dock.clone(), Bind::given(given), &specs, &mut panels, config());
+        area = area.hide(hide).flyout(Bind::bound(&mut flyout));
+        if let Some(panel) = raise {
+            area = area.raise(panel);
+        }
+        area.show(ui)
+    });
+    let dock = &mut places.dock;
+    dock.specs = Some(specs);
+    dock.flyout = flyout;
+    if let Some(picked) = out.picked {
+        dock.picked(picked);
+    }
+    dock.keys.extend(out.window_events.into_iter().flat_map(|window| window.events));
+    let ctx = ui.ctx();
+    let actions: Vec<Action<PanelId>> = out.actions.into_iter().chain(out.requested).collect();
+    let dragged = drag::dragging::<PanelDrag>(ctx).is_some() || drag::dragging::<GroupDrag<PanelId>>(ctx).is_some();
+    let sized = !actions.is_empty() && actions.iter().all(only_moves);
+    dock.moving = ctx.input(|i| i.pointer.primary_down()) && (dock.moving || dragged || sized);
+    if let Some(error) = out.error {
+        log::warn!("the panels of Edit cannot be shown: {error:?}");
+        dock.take(None);
+        ctx.request_repaint();
+        return;
+    }
+    if actions.is_empty() {
+        return;
+    }
+    if let Err(error) = app.view.workspace.apply_all(actions, false, |p| p.permissions()) {
+        app.status = error.to_string();
+    }
+    let revision = app.view.workspace.revision();
+    dock.shown = Some((revision, Arc::new(app.view.workspace.clone())));
+    if !sized {
+        app.view_changed();
+    }
+    ctx.request_repaint();
+}
+
+/// Whether a panel that stands in Edit's dock reads the view models of the window with panels.
+pub fn wants_old_models(dock: &Dock) -> bool {
+    let layout = dock.workspace().layout();
+    let old = |panel: &PanelId| match panel {
+        PanelId::Document => false,
+        PanelId::Own(id) => panels::def(id).is_some_and(|def| !def.old().is_empty()),
+        _ => true,
+    };
+    let shows = |panel: &PanelId| layout.panel_state(panel) == PanelState::Front || dock.flyout == Some(*panel);
+    dock.on && layout.panels().into_iter().any(|panel| old(panel) && shows(panel))
+}
+
+impl Edit {
+    /// Shows the panel `id` in `ui`.
+    pub(super) fn show_panel(&mut self, id: &str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        // A panel can come before the canvas in a pass; it reads the texts of the font that is open now.
+        self.begin(cx);
+        self.canvas.lay(cx);
+        let Some(def) = panels::def(id) else { return };
+        match def.body {
+            Body::Own(show) => show(self, ui, cx),
+            Body::Opens(place) => bodies::opens(ui, def, place, cx),
+            Body::Old(_) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -82,7 +82,11 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         "window.togglePanel" => {
             let id = command.params.get("panel").and_then(|p| p.as_str()).ok_or("`panel` is required")?;
             let panel = PanelId::from_id(id).ok_or_else(|| format!("no panel `{id}`"))?;
-            match super::params::flag(&command.params, "show")? {
+            let show = super::params::flag(&command.params, "show")?;
+            if let PanelId::Own(_) = panel {
+                return crate::places::commands::panel(app, panel, show);
+            }
+            match show {
                 None => dock::toggle(&mut app.view.workspace, panel),
                 Some(show) => dock::set_shown(&mut app.view.workspace, panel, show),
             }
@@ -196,6 +200,16 @@ fn show_palette(app: &mut GlyphCraftApp) {
 
 /// Rebuilds the Window menu's panel rows when a panel opened or closed.
 pub fn refresh_menu(app: &mut GlyphCraftApp) {
+    if let Some(places) = &app.places {
+        let rows = crate::places::edit::frame::menu_rows(places);
+        let mut h = DefaultHasher::new();
+        "places".hash(&mut h);
+        for row in &rows {
+            matches!(row.kind, ItemKind::Check(true)).hash(&mut h);
+        }
+        app.catalog.set_panel_rows(h.finish(), || rows);
+        return;
+    }
     let layout = app.view.workspace.layout();
     let open: Vec<bool> = PanelId::ALL.iter().map(|panel| layout.panel_state(panel) != PanelState::Hidden).collect();
     let mut h = DefaultHasher::new();

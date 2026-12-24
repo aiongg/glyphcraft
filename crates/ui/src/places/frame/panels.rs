@@ -21,6 +21,7 @@ use super::Places;
 use crate::app::{GlyphCraftApp, ViewState};
 use crate::dialogs::windows;
 use crate::places::Press;
+use crate::places::edit::frame::panels::{shows_old, standing};
 use crate::places::tokens::size;
 use crate::shell::dock::{self, PanelId, PanelWords};
 
@@ -31,19 +32,25 @@ pub struct Lent {
     shown: Vec<PanelId>,
     /// As the running pass has them so far.
     now: Vec<PanelId>,
-    /// Panels stand in windows of their own, none behind another in a group.
-    apart: bool,
+    /// Panels stand in windows of their own, none behind another in a group: not so in Edit, which has a dock.
+    pub(in crate::places) apart: bool,
+    /// The slot beside whose Edit the rail with the tools shows.
+    pub(in crate::places) rail: Option<egui::Id>,
 }
 
 impl ViewState {
     /// Whether `panel` shows: open in the dock or over the window with places, or lent room by a place.
     pub fn panel_shows(&self, panel: PanelId) -> bool {
-        self.lent.shown.contains(&panel) || opened(self, panel)
+        self.lent.shown.contains(&panel) || opened(self, panel) || shows_old(&self.workspace, panel)
     }
 
     /// Whether `panel` shows and no other panel of its group covers it.
     pub fn panel_in_front(&self, panel: PanelId) -> bool {
-        if self.lent.apart { self.panel_shows(panel) } else { self.workspace.layout().panel_state(&panel) == PanelState::Front }
+        if self.lent.apart {
+            self.panel_shows(panel)
+        } else {
+            self.workspace.layout().panel_state(&standing(&self.workspace, panel)) == PanelState::Front
+        }
     }
 }
 
@@ -105,6 +112,12 @@ pub fn begin(app: &mut GlyphCraftApp) {
 
 /// After the places of a pass: the opened panels, each in its window. One a place lends room shows there only.
 pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
+    if places.docks() {
+        // They stand in the dock of Edit.
+        places.panels.front = None;
+        settle_lent(ui, places, app);
+        return;
+    }
     let floating = &mut places.panels;
     floating.open.retain(|p| opened(&app.view, *p));
     for panel in PanelId::ALL.iter().copied().filter(|p| *p != PanelId::Document) {
@@ -131,12 +144,17 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             places.panels.front = Some(panel);
         }
     }
+    settle_lent(ui, places, app);
+}
+
+/// Takes over which panels the places of this pass lent room.
+fn settle_lent(ui: &Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let lent = &mut app.view.lent;
     let moved = lent.now != lent.shown;
     if moved {
         lent.shown.clone_from(&lent.now);
     }
-    places.panels.any = !lent.shown.is_empty() || !places.panels.open.is_empty();
+    places.panels.any = !lent.shown.is_empty() || (!places.docks() && !places.panels.open.is_empty());
     if moved {
         app.view_changed();
         ui.ctx().request_repaint();

@@ -7,12 +7,14 @@
 //! | [`eye`] | the view: the one way between the canvas and the screen |
 //! | [`hit`] | what a point is on |
 //! | [`tool`] | what a tool is, and the list of them |
+//! | [`frame`] | the dock around the canvas: the rail and the panels |
 //! | [`outline`], [`typing`], [`space`], [`kern`], [`hand`] | the tools |
 //!
 //! [`Canvas`] is what every tool works on, [`Edit`] the place: it lays the canvas out, paints it, and hands events to the
 //! tool that is on.
 
 pub mod eye;
+pub mod frame;
 pub mod hand;
 pub mod hit;
 pub mod kern;
@@ -634,7 +636,8 @@ impl Place for Edit {
     fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         ui.spacing_mut().item_spacing.x = 2.0;
         let mut chosen = None;
-        for button in TOOLS.iter().flat_map(|tool| tool.buttons) {
+        let rail = frame::rail_shows(cx);
+        for button in TOOLS.iter().flat_map(|tool| tool.buttons).filter(|_| !rail) {
             if kit::icon_button(ui, button.icon, &(button.name)(ui), button.key.name(), Some(button.id == self.button), true).clicked() {
                 chosen = Some(button.id);
             }
@@ -642,7 +645,9 @@ impl Place for Edit {
         if let Some(button) = chosen {
             self.choose(button, cx);
         }
-        ui.add_space(gap::L);
+        if !rail {
+            ui.add_space(gap::L);
+        }
         pane::size_of(ui, &mut self.canvas);
         ui.add_space(gap::L);
         self.tool(|tool, canvas| tool.options(ui, canvas, cx));
@@ -705,6 +710,14 @@ impl Place for Edit {
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         self.tool(|tool, canvas| tool.right(ui, canvas, cx));
         pane::this_text(ui, &mut self.canvas, cx);
+    }
+
+    fn panel(&mut self, id: &str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        self.show_panel(id, ui, cx);
+    }
+
+    fn held_tool(&self) -> &'static str {
+        self.button
     }
 
     fn weight_note(&self, view: &View, _: &PlaceCx<'_>) -> String {
