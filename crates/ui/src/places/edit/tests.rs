@@ -929,6 +929,47 @@ fn a_number_under_the_letter_is_typed_whatever_tool_is_on() {
     }
 }
 
+/// Tab writes the number under the letter that is typed and goes to the next one, with Shift to the one before, around the
+/// three; Escape alone drops what was typed.
+#[test]
+fn tab_writes_a_number_under_the_letter_and_goes_to_the_next() {
+    let mut t = edit_of(with_text("n", 400.0));
+    let before = steps(&t);
+    let number = rect(&mut t, "Left side").center();
+    click(&mut t, number);
+    for (text, end, shift, then) in [
+        ("70", "Tab", false, (70.0, 500.0)),
+        ("600", "Tab", false, (70.0, 600.0)),
+        ("44", "Tab", false, (70.0, 514.0)),
+        ("60", "Tab", true, (60.0, 504.0)),
+        ("54", "Tab", true, (60.0, 514.0)),
+        ("99", "Escape", false, (60.0, 514.0)),
+    ] {
+        t.ok("ui.text", json!({"text": text}));
+        key(&mut t, end, json!({"shift": shift}));
+        t.frames(4);
+        assert_eq!(sides(&t, "n", 0), then, "{text} {end}");
+    }
+    assert_eq!(steps(&t), before + 5);
+}
+
+/// The numbers under a letter made of parts are taken as those of any other.
+#[test]
+fn a_number_under_a_letter_made_of_parts_is_taken() {
+    let mut s = font();
+    s.execute("glyph.newGlyph", &json!({"name": "nmod"})).unwrap();
+    s.execute("glyph.addComponentAllMasters", &json!({"glyph": "nmod", "component": "n"})).unwrap();
+    let mut t = opened(s, json!({"place": "edit", "glyph": "nmod"}));
+    for (field, text, then) in [("Left side", "55", (55.0, 485.0)), ("Right side", "40", (55.0, 495.0)), ("Width", "500", (55.0, 500.0))] {
+        let number = rect(&mut t, field).center();
+        click(&mut t, number);
+        t.ok("ui.text", json!({"text": text}));
+        key(&mut t, "Return", json!({}));
+        t.frames(4);
+        assert_eq!(sides(&t, "nmod", 0), then, "{field}");
+    }
+}
+
 /// A click with the pen on an outline adds a point there, in every weight, and begins no path.
 #[test]
 fn a_pen_click_on_the_outline_adds_a_point_in_every_weight() {
