@@ -200,6 +200,37 @@ fn parts_stay_where_the_other_font_has_them() {
     assert_eq!(place(&s, "odieresis", 1), (300.0, 30.0));
 }
 
+/// A layer beside the drawings comes back from an earlier state of the document alone, and at every master alone; what
+/// it is built from comes with it.
+#[test]
+fn a_layer_that_comes_back_brings_what_it_is_built_from() {
+    let mut f = font();
+    let part = Shape::Component(Component::new("n.part", 0.0, 0.0));
+    f.glyphs.push(Glyph::clone(&glyph("n.part", None, |id, more| Layer {
+        shapes: vec![Shape::Path(Path::rect(0.0, 0.0, 50.0, 300.0))],
+        ..Layer::new(id, 100.0 + more)
+    })));
+    let beside = Layer { master: "light".into(), shapes: vec![part], ..Layer::new("beside", 500.0) };
+    f.glyph_mut("n").unwrap().layers.push(beside);
+    let path = temp_dir("take-from-layers").join("Mine.glyphcraft");
+    let mut s = open(f);
+    run(&mut s, "file.saveAs", json!({ "path": path }));
+    s.edit("both gone", |font| {
+        font.glyphs.remove("n.part");
+        font.glyph_mut("n")?.layers.retain(Layer::is_master_layer);
+        Ok(())
+    })
+    .unwrap();
+    let back = |s: &Session| s.font().unwrap().glyph("n").unwrap().layers.iter().any(|l| l.id == "beside");
+    for take in [json!({"glyphs": ["n"], "path": path}), json!({"glyphs": ["n"], "master": "light"})] {
+        let reply = run(&mut s, "document.takeFrom", take.clone());
+        assert_eq!((&reply["parts"], back(&s)), (&json!([]), false), "{take}: {reply}");
+    }
+    let reply = run(&mut s, "document.takeFrom", json!({"glyphs": ["n"]}));
+    assert_eq!((&reply["parts"], &reply["added"], back(&s)), (&json!(["n.part"]), &json!(["n.part"]), true), "{reply}");
+    assert!(s.font().unwrap().glyph("n.part").is_some());
+}
+
 #[test]
 fn hints_of_a_taken_letter_stay_on_their_own_nodes() {
     let node = |n: usize| Edge::Node(NodeRef::new(0, n));

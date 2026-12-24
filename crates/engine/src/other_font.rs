@@ -175,7 +175,11 @@ pub fn masters(now: &Font, then: &Font) -> Vec<(String, String)> {
 
 /// The names of the parts of `glyph`, in any drawing.
 pub fn parts(glyph: &Glyph) -> impl Iterator<Item = &str> {
-    glyph.layers.iter().filter(|l| l.is_master_layer()).flat_map(|l| &l.shapes).filter_map(|s| match s {
+    glyph.layers.iter().filter(|l| l.is_master_layer()).flat_map(parts_of_layer)
+}
+
+fn parts_of_layer(layer: &Layer) -> impl Iterator<Item = &str> {
+    layer.shapes.iter().filter_map(|s| match s {
         Shape::Component(c) => Some(c.glyph.as_str()),
         _ => None,
     })
@@ -374,17 +378,22 @@ pub struct Plan {
 
 impl Matched<'_> {
     /// What comes along when the letters the other font calls `chosen` are taken, `with_parts` or without those they are
-    /// made of. A name the other font lacks is passed over.
-    pub fn plan<'n>(&self, chosen: impl IntoIterator<Item = &'n str>, with_parts: bool) -> Plan {
+    /// made of, at the drawing `only` of the font or at all of them. `kin` says that both are the same font at different
+    /// times: then the layers beside the drawings come too. A name the other font lacks is passed over.
+    pub fn plan<'n>(&self, chosen: impl IntoIterator<Item = &'n str>, with_parts: bool, only: Option<&str>, kin: bool) -> Plan {
         let mut out = Plan::default();
         let mut black = BLACK;
-        // By the names there: the letters met, and those whose parts are looked at. By the names here: what changes.
+        // Whether a letter that is taken gets the layers beside its drawings too, as `take` does it.
+        let layered = |added: bool| kin && (added || only.is_none());
+        // By the names there: the letters met, and those whose parts are looked at, with whether their other layers come.
+        // By the names here: what changes.
         let mut met: HashSet<&str> = HashSet::new();
-        let mut names: Vec<&str> = Vec::new();
+        let mut names: Vec<(&str, bool)> = Vec::new();
         let mut changed: HashSet<&str> = HashSet::new();
         for name in chosen {
             let Some(old) = self.then.glyph(name).filter(|g| met.insert(g.name.as_str())) else { continue };
-            if let Some(here) = self.here(&old.name) {
+            let here = self.here(&old.name);
+            if let Some(here) = here {
                 if here.info.locked {
                     out.locked.push(here.name.clone());
                     continue;
@@ -394,21 +403,23 @@ impl Matched<'_> {
                 }
             }
             out.letters.push(old.name.clone());
-            names.push(&old.name);
+            names.push((old.name.as_str(), layered(here.is_none())));
         }
         // Every part of them, also of those that are the same themselves.
         let mut at = 0;
-        while let Some(name) = names.get(at).copied().filter(|_| with_parts) {
+        while let Some((name, others)) = names.get(at).copied().filter(|_| with_parts) {
             at += 1;
             let Some(glyph) = self.then.glyph(name).filter(|_| names.len() < MAX_PARTS) else { continue };
-            for part in parts(glyph) {
+            for part in self.parts_taken(glyph, others) {
                 let Some(old) = self.then.glyph(part).filter(|g| met.insert(g.name.as_str())) else { continue };
-                names.push(&old.name);
                 let Some(here) = self.here(&old.name) else {
+                    names.push((old.name.as_str(), layered(true)));
                     out.along.push(old.name.clone());
                     continue;
                 };
-                if !self.what(here, old, &mut black).0.matters() {
+                let differs = self.what(here, old, &mut black).0.matters();
+                names.push((old.name.as_str(), differs && !here.info.locked && layered(false)));
+                if !differs {
                     continue;
                 }
                 if here.info.locked {
@@ -423,6 +434,13 @@ impl Matched<'_> {
             out.follow = followers(self.now, &changed);
         }
         out
+    }
+
+    /// The parts of `glyph` of the other font: those of its drawings, and with `others` those of the layers beside them
+    /// that come with it.
+    fn parts_taken<'g>(&'g self, glyph: &'g Glyph, others: bool) -> impl Iterator<Item = &'g str> {
+        let comes = move |l: &&Layer| l.is_master_layer() || (others && self.masters.iter().any(|(_, there)| *there == l.master));
+        glyph.layers.iter().filter(comes).flat_map(parts_of_layer)
     }
 
     /// The letters of `plan` the font lacks.
