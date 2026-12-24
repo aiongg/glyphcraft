@@ -207,6 +207,23 @@ pub trait Place {
         false
     }
 
+    /// Copy, Cut or Delete was asked for. `None` when the place has no caret in a text, and the command is about drawings
+    /// or glyphs; else what was selected, which `takes` says to take out.
+    fn copy_text(&mut self, takes: bool, cx: &mut PlaceCx<'_>) -> Option<Option<String>> {
+        let _ = (takes, cx);
+        None
+    }
+
+    /// Whether Paste goes to the caret of a text ([`Place::paste_text`]).
+    fn takes_text(&self) -> bool {
+        false
+    }
+
+    /// The text of the clipboard goes to the caret.
+    fn paste_text(&mut self, text: &str, cx: &mut PlaceCx<'_>) {
+        let _ = (text, cx);
+    }
+
     /// Select All was asked for. `true` when the place chose what it has.
     fn select_all(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         let _ = cx;

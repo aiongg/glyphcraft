@@ -131,6 +131,8 @@ pub fn system_text() -> Result<Option<String>, String> {
 pub enum PasteKind {
     Paste,
     Special,
+    /// To the caret in a text of the window with places.
+    Text,
     /// Copied attributes onto the selected paths or nodes.
     Attributes,
     /// Copied glyphs after the content of the edited glyph.
@@ -504,6 +506,10 @@ pub fn finish_pdf(app: &mut GlyphCraftApp) -> bool {
 
 /// Pastes `text` as `kind` asks, after what views posted: the shell calls it when the clipboard's text arrives.
 pub fn paste(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) {
+    if kind == PasteKind::Text && text.len() <= MAX_PASTE_BYTES {
+        crate::places::commands::paste_text(app, text);
+        return;
+    }
     match paste_msg(app, text, kind) {
         Ok(msg) => app.sent.push(msg),
         Err(e) => app.status = e,

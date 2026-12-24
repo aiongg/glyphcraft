@@ -187,7 +187,7 @@ fn an_anchor_is_chosen_in_the_pane() {
     let anchor = json!({"glyph": "o", "layer": layer, "name": "top", "x": 200, "y": 500});
     t.ok("engine.execute", json!({"command": "anchor.add", "params": anchor}));
     t.frames(4);
-    press(&mut t, "top");
+    // The new one is selected, and its form shows.
     assert!(t.app.tools.selection.anchors.contains("top"));
     enter_in_pane(&mut t, "Horizontal position", "215");
     let font = t.app.session.font().unwrap();
@@ -806,7 +806,7 @@ fn an_accent_that_is_not_drawn_is_a_small_sign_and_the_message_opens_it() {
 #[test]
 fn the_list_of_components_is_called_as_its_button() {
     let mut t = high("n");
-    tap(&mut t, "Add Component\u{2026}");
+    tap(&mut t, "Add Component");
     let picker = t.app.view.components.picker.as_ref().unwrap();
     assert_eq!(picker.title.as_deref(), Some("Add Component"));
 }

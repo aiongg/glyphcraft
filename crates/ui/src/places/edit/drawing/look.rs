@@ -6,6 +6,7 @@ use glyphcraft_engine::settings::UserSettings;
 
 use crate::canvas::hinting::tokens::HintTokens;
 use crate::canvas::tokens::{Hollow, Tokens};
+use crate::places::edit::layers::DrawsOn;
 use crate::places::tokens::{Look, size};
 
 /// `from`, the canvas's tokens, with the colours and weights of the window. `rulers`: they show.
@@ -129,6 +130,18 @@ pub fn hint_tokens(from: &HintTokens, look: &Look) -> HintTokens {
         ps_marker: look.hold,
         ps_warning: look.bad,
         ..*from
+    }
+}
+
+/// What one draws in the background has the color it shows behind the glyph, and no filling: the glyph lies under it.
+pub fn in_background(t: &mut Tokens, look: &Look, on: DrawsOn) {
+    t.outline = match on {
+        DrawsOn::Outline => look.marks[1],
+        DrawsOn::Layer => look.good,
+    };
+    (t.component_aligned, t.component_manual, t.component_shiftable) = (t.outline, t.outline, t.outline);
+    if let Some(hollow) = &mut t.hollow {
+        hollow.glyph = Color32::TRANSPARENT;
     }
 }
 
