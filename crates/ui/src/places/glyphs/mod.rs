@@ -672,7 +672,7 @@ const AROUND: f32 = 34.0;
 
 impl Glyphs {
     /// Does what was picked in the options row; `made` are the letters that can be made from parts.
-    fn act(&mut self, act: Act, made: &[Arc<str>], ui: &Ui, cx: &mut PlaceCx<'_>) {
+    fn take(&mut self, act: Act, made: &[Arc<str>], ui: &Ui, cx: &mut PlaceCx<'_>) {
         match (act, self.show.set.clone()) {
             (Act::Sort(sort), _) => {
                 self.show.sort = sort;
@@ -759,7 +759,7 @@ impl Place for Glyphs {
         let looks_wide = looks.iter().map(|l| l.width + step).sum::<f32>();
         let acts_wide = shelf.map_or(0.0, |_| mine::CHOICE + step) + acts.iter().map(|(_, text)| button(text) + step).sum::<f32>();
         let all_fit = looks_wide + acts_wide <= room;
-        let acts_fit = all_fit || size::ICON_BUTTON + step + acts_wide <= room;
+        let acts_fit = all_fit || size::icon_button() + step + acts_wide <= room;
         let mut act = None;
         if all_fit {
             for l in &looks {
@@ -796,7 +796,7 @@ impl Place for Glyphs {
             }
         }
         if let Some(act) = act {
-            self.act(act, &made, ui, cx);
+            self.take(act, &made, ui, cx);
         }
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
