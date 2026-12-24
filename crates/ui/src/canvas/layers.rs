@@ -79,6 +79,7 @@ pub const LAYERS: &[PaintLayer] = &[
     PaintLayer { id: "outlineAtLocation", paint: paint::background::at_location },
     PaintLayer { id: "textColor", paint: color::paint::text },
     PaintLayer { id: "textGlyphs", paint: super::text::paint::glyphs },
+    PaintLayer { id: "metricNames", paint: paint::metrics::names },
     PaintLayer { id: "markCloud", paint: super::mark_cloud::paint },
     PaintLayer { id: "color", paint: color::paint::paint },
     PaintLayer { id: "ttPreviewOutlines", paint: hinting::pixels::outlines },
