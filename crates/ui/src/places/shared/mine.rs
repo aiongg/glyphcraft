@@ -7,6 +7,7 @@
 //! | changing | in the font it is an undo step and is saved with the font (`font.record.set`); on the computer it is neither |
 //! | into the font | the computer keeps its own, so an undo loses nothing |
 //! | out of the font | the computer's shows again; it takes over the font's when it has none |
+//! | removing | what shows goes, from both shelves when both have it; another one the computer has in its place stays |
 //!
 //! [`Texts`] holds the texts of a place that way. Sets of letters are filters, which the engine keeps on both shelves
 //! (`fontView.addListFilter`). [`choice`] and [`Texts::choice`] are the controls. What a place notes by itself is no such thing: see

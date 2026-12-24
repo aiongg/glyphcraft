@@ -400,7 +400,7 @@ fn a_feature_has_the_name_it_was_given() {
 }
 
 #[test]
-fn a_text_is_kept_in_the_font_until_it_is_reset() {
+fn a_text_is_kept_in_the_font_until_it_is_removed() {
     let mut t = started();
     go(&mut t, json!({"place": "proof"}));
     let before = steps(&t);
@@ -409,11 +409,44 @@ fn a_text_is_kept_in_the_font_until_it_is_reset() {
     keep(&mut t, "Kept in this font");
     write(&mut t, "ooo");
     assert_eq!((kept(&t, "proof.texts"), steps(&t)), (json!({"own": "ooo"}), before + 2));
-    press(&mut t, "Reset Text");
+    press(&mut t, "Remove Text");
     assert_eq!((kept(&t, "proof.texts"), steps(&t)), (json!(null), before + 3));
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(3);
     assert_eq!(lines(&mut t, "ooo").len(), 1);
+}
+
+/// Remove Text takes the text that shows, from the font and this computer when both have it. Another one this computer has
+/// in its place stays, and shows. Undo brings back all that went.
+#[test]
+fn remove_text_takes_what_shows_and_undo_brings_it_back() {
+    let texts = |text: Option<&str>| text.map_or(json!({}), |text| json!({"own": text}));
+    let kept_now = |t: &TestApp| (kept(t, "proof.texts"), t.app.places.as_ref().unwrap().first.made["proof"].work().remove(0).1);
+    for (font, own) in [(Some("ooo"), Some("hon")), (Some("ooo"), Some("ooo")), (Some("ooo"), None), (None, Some("hon"))] {
+        let mut t = started();
+        if font.is_some() {
+            let set = json!({"name": "proof.texts", "value": texts(font)});
+            t.ok("engine.execute", json!({"command": "font.record.set", "params": set}));
+        }
+        go(&mut t, json!({"place": "proof"}));
+        t.app.places.as_mut().unwrap().first.made.get_mut("proof").unwrap().take_work("proof.texts", &texts(own));
+        restore(&mut t, json!({"text": "own"}));
+        let (shown, before) = (font.or(own).unwrap(), kept_now(&t));
+        assert_eq!(lines(&mut t, shown).len(), 1, "{font:?} {own:?}");
+
+        press(&mut t, "Remove Text");
+        let stays = own.filter(|_| font.is_some() && own != font);
+        assert_eq!(kept_now(&t), (json!(null), texts(stays)), "{font:?} {own:?}");
+        assert_eq!(lines(&mut t, shown).len(), 0, "{font:?} {own:?}");
+        if let Some(stays) = stays {
+            assert_eq!(lines(&mut t, stays).len(), 1);
+        }
+
+        chord(&mut t, "z");
+        t.frames(4);
+        assert_eq!(kept_now(&t), before, "{font:?} {own:?}");
+        assert_eq!(lines(&mut t, shown).len(), 1, "{font:?} {own:?}");
+    }
 }
 
 /// The rows of the list `name`, which it closes again.
@@ -459,7 +492,7 @@ fn texts_of_former_pages_stand_under_my_texts() {
         kept["capitals"] = json!(now);
         assert_eq!(work(&t), kept);
     }
-    press(&mut t, "Reset Text");
+    press(&mut t, "Remove Text");
     kept.as_object_mut().unwrap().remove("capitals");
     assert_eq!((work(&t), lines(&mut t, "noh").len()), (kept, 1));
 }

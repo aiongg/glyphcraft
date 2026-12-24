@@ -9,7 +9,7 @@ use egui::{Align, Align2, Color32, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 
 use super::effects::{self, Sample};
-use super::{Format, LEAD, OWN, POINTS, Page, Paper, Proof, ProofWords, To, Wording, language, styles, texts};
+use super::{Format, LEAD, POINTS, Page, Paper, Proof, ProofWords, To, Wording, language, styles, texts};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, Choice, List, MenuRow, Number, Row, Section, Segment, Text, Turn};
 use crate::places::kit::{self, Icon, say};
@@ -251,7 +251,7 @@ impl Proof {
         }
     }
 
-    /// One's own text, where it is kept, and the way back to the sample it began as.
+    /// One's own text, where it is kept, and the button that removes it. Without one the sample it began as shows.
     fn text_field(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords) {
         self.mine_list(ui, cx, words);
         let font_now = Arc::clone(&cx.view.doc.font);
@@ -289,13 +289,8 @@ impl Proof {
         if let Some(own) = self.kept.choice(ui, cx, key, &text, mine) {
             self.own.insert(key.to_string(), own);
         }
-        if panel::buttons(ui, &[Button::new(words.reset.as_str())]).is_some() {
-            self.own.remove(key);
-            if self.kept.shelf(&font_now, key) == Shelf::Font {
-                self.kept.keep(cx, key, None, words.reset.as_str());
-            }
-            self.mine = Some(OWN);
-            self.mark = None;
+        if panel::buttons(ui, &[Button::new(words.remove.as_str())]).is_some() {
+            self.remove(cx, key, &text, words);
         }
     }
 

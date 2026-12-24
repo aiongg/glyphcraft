@@ -27,6 +27,7 @@ pub mod texts;
 
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
@@ -40,7 +41,7 @@ pub use self::kinds::{Format, Page, Paper, To, Wording};
 use self::page::{Block, Mark, Sheet};
 use self::set::Shapers;
 use self::styles::Styles;
-use super::shared::mine::Texts;
+use super::shared::mine::{Shelf, Texts};
 use super::shared::pan::{self, Move};
 use super::shared::weights::Weight;
 use super::shared::words::{Drawn, Words};
@@ -79,7 +80,10 @@ craft::ui::words! {
         size: "glyphcraftProof.size" = "Size";
         lead: "glyphcraftProof.lead" = "Line spacing";
         text_field: "glyphcraftProof.textField" = "Text of the page";
-        reset: "glyphcraftProof.reset" = "Reset Text";
+        remove: "glyphcraftProof.remove" = "Remove Text";
+        removed: "glyphcraftProof.removed" = "The text is gone. Undo brings it back.";
+        /// After a text went out of the font, where this computer has another one in its place.
+        other_shows: "glyphcraftProof.otherShows" = "Your other text, kept on this computer, shows now";
         page: "glyphcraftProof.page" = "Page";
         format: "glyphcraftProof.format" = "Format";
         a4: "glyphcraftProof.a4" = "A4";
@@ -170,6 +174,29 @@ const WISH: u8 = 6;
 const OWN: &str = "own";
 const KEPT: [&str; 5] = [OWN, "story", "languages", "capitals", "sizes"];
 
+/// Most removed texts that Undo brings back.
+const MOST_REMOVED: usize = 20;
+
+/// A text Remove Text took from this computer. It comes back as long as no other one is written in its place.
+struct Removed {
+    key: &'static str,
+    text: String,
+    by: Undoes,
+}
+
+/// What brings a removed text back.
+enum Undoes {
+    /// Undo in Proof, while this font shows and has so many undo steps ([`step`]).
+    Proof((u64, usize)),
+    /// The undo step of the font `id`, which had the same text. `gone` once the font is without it.
+    Font { id: u64, gone: bool },
+}
+
+/// The font that shows and how many undo steps it has.
+fn step(cx: &mut PlaceCx<'_>) -> (u64, usize) {
+    cx.old_window().session.active().map_or((0, 0), |doc| (doc.id, doc.history.undo.len()))
+}
+
 /// What the paragraphs of a page were made of.
 #[derive(PartialEq)]
 struct MadeKey {
@@ -210,6 +237,10 @@ pub struct Proof {
     /// The texts one typed on this computer, and the ones the font keeps.
     own: BTreeMap<String, String>,
     kept: Texts,
+    /// The texts taken from this computer, the last one at the end.
+    removed: Vec<Removed>,
+    /// Undo brings one of them back now, whatever the font has to undo.
+    undoes: bool,
     /// The list the words come from.
     words: Words,
     samples: Option<Samples>,
@@ -252,6 +283,8 @@ impl Default for Proof {
             mine: None,
             own: BTreeMap::new(),
             kept: Texts::new("proof.texts", texts::MAX_TEXT),
+            removed: Vec::new(),
+            undoes: false,
             words: Words::default(),
             samples: None,
             zoom: 1.0,
@@ -329,6 +362,63 @@ impl Proof {
             }
         }
         all
+    }
+
+    /// Removes the text `key`, which reads `shown`: out of the font when the font keeps it, else from this computer. The same
+    /// text in both goes from both. Another one that this computer has in its place stays, and shows from now on.
+    fn remove(&mut self, cx: &mut PlaceCx<'_>, key: &'static str, shown: &str, words: &ProofWords) {
+        let in_font = self.kept.shelf(&cx.view.doc.font, key) == Shelf::Font;
+        let own = if !in_font || self.own.get(key).is_some_and(|own| own == shown) { self.own.remove(key) } else { None };
+        if let Some(text) = own {
+            let by = if in_font { Undoes::Font { id: step(cx).0, gone: false } } else { Undoes::Proof(step(cx)) };
+            self.removed.push(Removed { key, text, by });
+            if self.removed.len() > MOST_REMOVED {
+                self.removed.remove(0);
+            }
+        }
+        if in_font {
+            self.kept.keep(cx, key, None, words.remove.as_str());
+        } else {
+            cx.say(words.removed.as_str());
+        }
+        let other = self.own.contains_key(key);
+        if other {
+            cx.say(words.other_shows.as_str());
+        }
+        self.mine = Some(if other { key } else { OWN });
+        self.mark = None;
+    }
+
+    /// The removed text Undo brings back now, by its place among them.
+    fn next_back(&self, now: (u64, usize)) -> Option<usize> {
+        self.removed.iter().rposition(|removed| matches!(removed.by, Undoes::Proof(at) if at == now))
+    }
+
+    /// Keeps up with what became of the removed texts: one that is back in the font is back on this computer too, and one with
+    /// another text in its place is given up.
+    fn follow_removed(&mut self, cx: &mut PlaceCx<'_>) {
+        if self.removed.is_empty() {
+            self.undoes = false;
+            return;
+        }
+        let (font, now) = (Arc::clone(&cx.view.doc.font), step(cx));
+        for mut removed in std::mem::take(&mut self.removed) {
+            if self.own.contains_key(removed.key) {
+                continue;
+            }
+            if let Undoes::Font { id, gone } = &mut removed.by
+                && *id == now.0
+            {
+                let there = self.kept.get(&font, removed.key).is_some_and(|text| text == removed.text);
+                if there && *gone {
+                    self.own.insert(removed.key.to_string(), removed.text);
+                    continue;
+                }
+                *gone |= !there;
+            }
+            self.removed.push(removed);
+        }
+        self.undoes = self.next_back(now).is_some();
     }
 
     /// The sample texts, for what is drawn of the font now.
@@ -426,6 +516,7 @@ impl Place for Proof {
 
     fn middle(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
         self.wish = self.wish.saturating_sub(1);
+        self.follow_removed(cx);
         if let Some(by) = pan::pinch(ui, canvas.rect) {
             self.zoom = (self.zoom * by).clamp(*ZOOM.start(), *ZOOM.end());
         }
@@ -460,6 +551,21 @@ impl Place for Proof {
     fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
         self.zoom = what.factor().map_or(1.0, |by| (self.zoom * by).clamp(*ZOOM.start(), *ZOOM.end()));
         true
+    }
+
+    fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
+        self.follow_removed(cx);
+        let now = step(cx);
+        let Some(at) = self.next_back(now).filter(|_| !redo) else { return false };
+        let removed = self.removed.remove(at);
+        self.own.insert(removed.key.to_string(), removed.text);
+        self.mine = Some(removed.key);
+        self.mark = None;
+        true
+    }
+
+    fn undoes(&self) -> bool {
+        self.undoes
     }
 
     fn settle(&mut self) {
