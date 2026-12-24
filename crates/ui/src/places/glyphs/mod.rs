@@ -48,7 +48,7 @@ use super::shared::language_list::Finder;
 use super::shared::letters::LetterWords;
 use super::shared::mine::{self, Shelf};
 use super::tokens::{Look, font, gap, size};
-use super::{Place, PlaceCx, PlaceDef, Press};
+use super::{Place, PlaceCx, PlaceDef, Press, Seen};
 use crate::app::GlyphCraftApp;
 use crate::app::sidebar::path_value;
 
@@ -444,25 +444,10 @@ impl Glyphs {
         self.open_letters(&names, cx);
     }
 
-    /// Opens letters of the font in Edit, several side by side; a Draw that shows beside takes them instead.
+    /// Opens letters of the font, several side by side.
     fn open_letters(&mut self, names: &[Arc<str>], cx: &mut PlaceCx<'_>) {
-        let Some(first) = names.first() else { return };
-        let several = names.len() > 1;
-        if cx.other != Some(super::draw::DEF.id) {
-            let mut at = json!({ "glyph": &**first, "tool": "select" });
-            if several {
-                at["glyphs"] = json!(strings(names));
-            }
-            self.showed = false;
-            cx.go(super::edit::DEF.id, at);
-            return;
-        }
-        if several && let Err(error) = crate::shell::tabs::edit_glyphs(cx.old_window(), &strings(names)) {
-            cx.say(error);
-            return;
-        }
         self.showed = false;
-        cx.go(super::draw::DEF.id, json!({ "glyph": &**first }));
+        cx.open_in_edit(Seen { letters: names.to_vec(), ..Seen::default() });
     }
 
     fn set_mark(&mut self, mark: Option<usize>, cx: &mut PlaceCx<'_>) {

@@ -4,15 +4,16 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Align2, CursorIcon, Rect, Response, Stroke, Ui, pos2, vec2};
-use serde_json::json;
+use glyphcraft_textlayout::Item;
 
 use super::axis::Axis;
-use super::{Weights, WeightsWords};
-use crate::places::PlaceCx;
+use super::{Mode, Weights, WeightsWords};
 use crate::places::kit::{self, say};
+use crate::places::shared::doc::MAX_TEXT;
 use crate::places::shared::line::{Line, Placed, Stage};
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::{PlaceCx, Seen};
 
 /// The least height of a row; more of them than fit scroll with the held one.
 const ROW: f32 = 58.0;
@@ -149,9 +150,23 @@ impl Weights {
             cx.hold(name);
         }
         if canvas.double_clicked() {
-            let name = Arc::clone(&cx.focus.glyph);
-            cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*name }));
+            let seen = self.as_seen(cx);
+            cx.open_in_edit(seen);
         }
+    }
+
+    /// The held letter as one sees it here: in its word, while the word shows.
+    pub(super) fn as_seen(&mut self, cx: &PlaceCx<'_>) -> Seen {
+        let mut seen = Seen::letter(&cx.focus.glyph);
+        if self.mode != Mode::Word || self.word(cx).get(self.at) != Some(&cx.focus.glyph) {
+            return seen;
+        }
+        let (text, doc) = (self.shown_word(cx), &cx.view.doc);
+        // `at` counts the letters the font has.
+        let has = |item: &Item| matches!(item, Item::Glyph { name, .. } if doc.font.glyph(name).is_some());
+        let place = doc.items(&text, MAX_TEXT).iter().enumerate().filter(|(_, item)| has(item)).map(|(i, _)| i).nth(self.at);
+        seen.word = place.map(|place| (text, place));
+        seen
     }
 
     /// The letter `by` places on in the word.

@@ -2,7 +2,6 @@
 //! calculated one, the axes, and adding a weight.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use craft::ui::contract::{Entry as Choice, Trigger};
 use craft::ui::menu::Menu;
@@ -245,8 +244,8 @@ impl Weights {
         let Some((style, twice)) = picked.and_then(|(i, twice)| Some((family.styles.get(i)?, twice))) else { return };
         self.choose(cx, style);
         if twice {
-            let name = Arc::clone(&cx.focus.glyph);
-            cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*name }));
+            let seen = self.as_seen(cx);
+            cx.open_in_edit(seen);
         }
     }
 

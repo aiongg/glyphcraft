@@ -563,6 +563,7 @@ impl Places {
         let linked = self.linked();
         let active = self.on_second == second;
         let other = self.other(second);
+        let back = self.back.filter(|(slot, from)| *slot == second && *from != place).map(|(_, from)| from);
         let slot = if second { self.second.as_mut()? } else { &mut self.first };
         let id = slot.id;
         let mut made = slot.made.remove(place)?;
@@ -584,6 +585,7 @@ impl Places {
                 languages: &mut self.languages,
                 active,
                 other,
+                back,
                 asks: &mut asks,
                 folded: &folded,
                 change: &mut change,
@@ -934,7 +936,7 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             continue;
         }
         // Draw keeps every plain key for its tools; with nothing selected or under way Escape has none of their work left.
-        let idle = app.session.interaction().is_none() && app.tools.selection.is_empty() && !crate::canvas::text::text_mode(&app.view);
+        let idle = super::at_rest(app);
         let leaves = press.key == Key::Escape && press.mods == Modifiers::NONE && idle && places.active().place == super::draw::DEF.id;
         let taken = !(leaves && places.back().is_some()) && places.with(app, second, |made, cx| made.key(ui, press, cx)).unwrap_or(false);
         if !taken {
@@ -1027,7 +1029,8 @@ fn key_line(ui: &mut Ui, line: Rect, places: &mut Places, app: &mut GlyphCraftAp
     }
     // Where Escape has work in the place itself, the place says so.
     let taken = hints.iter().any(|h| h.keys == "Esc");
-    let stays = [super::glyphs::DEF.id, super::edit::DEF.id, super::features::DEF.id].contains(&places.active().place);
+    let place = places.active().place;
+    let stays = [super::glyphs::DEF.id, super::features::DEF.id].contains(&place) || (place == super::edit::DEF.id && places.back().is_none());
     if !taken && !stays && places.doc.is_some() {
         let back = places.back().map(|d| words.key_back.as_str().replace("{place}", &(d.title)(ui)));
         hints.push(Hint::new("Esc", back.unwrap_or_else(|| words.key_all.as_str().to_string())));

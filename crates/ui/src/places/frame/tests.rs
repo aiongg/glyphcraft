@@ -547,7 +547,44 @@ fn enter_in_a_field_ends_the_typing_and_the_next_one_is_the_places() {
     assert_eq!(place(&mut t), json!("change"));
     key(&mut t, "Enter", json!({}));
     t.frames(3);
-    assert_eq!(place(&mut t), json!("draw"));
+    assert_eq!(place(&mut t), json!("edit"));
+}
+
+/// Compare and Release, which take files, have a test of this of their own.
+#[test]
+fn every_place_that_leads_to_drawing_opens_the_letter_in_edit_and_escape_leads_back() {
+    let mut t = window();
+    for (command, params) in [
+        ("glyph.addGlyphs", json!({"text": "acutecomb"})),
+        ("path.addRectangle", json!({"glyph": "acutecomb", "x": 0, "y": 540, "width": 80, "height": 80})),
+    ] {
+        t.ok("engine.execute", json!({"command": command, "params": params}));
+    }
+    t.frames(3);
+    let now = |t: &TestApp| {
+        let first = &t.app.places.as_ref().unwrap().first;
+        (first.place, first.focus.glyph.to_string(), first.focus.weight)
+    };
+    let cases = [
+        ("weights", json!({"glyph": "o", "view": "letter"}), "D", "o"),
+        ("weights", json!({"glyph": "h", "view": "word"}), "D", "h"),
+        ("weights", json!({"glyph": "o", "view": "styles"}), "D", "o"),
+        ("change", json!({"glyph": "n", "ready": "sides", "names": ["n", "o"]}), "Enter", "n"),
+        ("marks", json!({"glyph": "acutecomb", "page": "marks"}), "Enter", "acutecomb"),
+    ];
+    for (place, mut at, name, letter) in cases {
+        at["place"] = json!(place);
+        at["weight"] = json!(2);
+        go(&mut t, at);
+        t.frames(3);
+        assert_eq!(now(&t), (place, letter.to_string(), 2));
+        key(&mut t, name, json!({}));
+        t.frames(6);
+        assert_eq!(now(&t), ("edit", letter.to_string(), 2), "from {place}");
+        key(&mut t, "Escape", json!({}));
+        t.frames(3);
+        assert_eq!(now(&t).0, place);
+    }
 }
 
 /// The keys that edit a text do nothing to the letters while one types.

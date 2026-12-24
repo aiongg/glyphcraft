@@ -109,12 +109,12 @@ fn the_settings_come_back_and_odd_ones_are_put_right() {
 }
 
 #[test]
-fn enter_opens_the_letter_in_draw() {
+fn enter_opens_the_letter_in_edit() {
     let mut t = change("sides");
     key(&mut t, "ArrowRight", json!({}));
     key(&mut t, "Enter", json!({}));
     t.frames(3);
-    assert_eq!(place(&mut t), json!("draw"));
+    assert_eq!(place(&mut t), json!("edit"));
 }
 
 #[test]

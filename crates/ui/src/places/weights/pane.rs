@@ -17,7 +17,7 @@ use crate::places::shared::letters::{LetterWords, MARK_LABELS, mark_of};
 use crate::places::shared::order::Kind;
 use crate::places::shared::scripts;
 use crate::places::tokens::{Look, bold, font, gap, size};
-use crate::places::{PlaceCx, inset};
+use crate::places::{PlaceCx, Seen, inset};
 
 /// Most letters to repair, and to look at, that the pane shows.
 const CHIPS: usize = 40;
@@ -164,7 +164,8 @@ impl Weights {
             self.finish(cx);
             let layer = kink.map_or(&fault.layer, |k| &k.between.0);
             cx.hold_drawing(layer);
-            cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*held, "layer": layer }));
+            let seen = Seen { layer: Some(layer.clone()), ..self.as_seen(cx) };
+            cx.open_in_edit(seen);
         }
     }
 

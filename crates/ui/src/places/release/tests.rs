@@ -126,7 +126,10 @@ fn letters_that_do_not_match_are_named_and_can_be_matched() {
     // The letter leads to its drawing.
     click(&mut t, "o");
     let shown = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
-    assert_eq!(shown["place"], json!("draw"));
+    assert_eq!((&shown["place"], &shown["glyph"]), (&json!("edit"), &json!("o")));
+    key(&mut t, "Escape", json!({}));
+    // Escape leads back to the page.
+    wait(&mut t, "Match their points");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

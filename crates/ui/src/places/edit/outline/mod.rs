@@ -394,6 +394,11 @@ impl Tool for Outline {
         state
     }
 
+    /// A drawing of the letter other than that of the held weight: Draw selects it once the canvas shows the letter.
+    fn open(&mut self, at: &Value, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        Place::open(&mut self.draw, at, cx);
+    }
+
     fn restore(&mut self, state: &Value) {
         Place::restore(&mut self.draw, state);
         let id = |key: &str| state.get(key).and_then(Value::as_str);
