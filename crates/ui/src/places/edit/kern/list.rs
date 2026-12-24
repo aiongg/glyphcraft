@@ -458,9 +458,9 @@ impl Kern {
             Act::Take => self.list.part = Some(Part::Take(Take::new(rows.len() > 1))),
             Act::Clean => self.list.part = Some(Part::Clean(Clean::default())),
             Act::FirstValues => self.first_values(cx, list),
-            Act::Auto => cx.fire(CommandRef::new("kerning.autoKern")),
-            Act::Distance => cx.fire(CommandRef::new("kerning.kernToDistance")),
-            Act::Remove => cx.fire(CommandRef::new("kerning.removePairsByRule")),
+            Act::Auto => cx.fire(CommandRef::new("dialog.autoKern")),
+            Act::Distance => cx.fire(CommandRef::new("dialog.kernToDistance")),
+            Act::Remove => cx.fire(CommandRef::new("dialog.removeKerningPairs")),
         }
     }
 
