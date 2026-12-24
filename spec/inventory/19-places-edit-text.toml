@@ -5,7 +5,7 @@
 id = "places.edit.textPanel"
 area = "ui-chrome"
 milestone = "M5"
-summary = "The panel Text looks for a text and offers it in the strip of the canvas: what is typed in its field, words of the chosen list with the held letter and others to read (for a script without a list, those of the app's own story in it), the sample strings of the settings, in a font for a script other than Latin after paragraphs in that script, and texts the person kept. The rows are drawn in the font at the held weight, joined and in their direction. The held letter stands for the placeholder of a sample and stays held."
+summary = "The panel Text lists texts for the canvas: words with the held letter from the lists for the languages of the font, the sample strings of the settings, in a font for a script other than Latin after paragraphs in that script, and the texts the person kept. A press adds one as a line under the others, or puts it into the line in use while nothing stands in that; Enter in the field does the same with what is typed. The line has the style, size and line spacing of the one in use. The rows are drawn in the font at the held weight, joined and in their direction. The held letter stands for the placeholder of a sample and stays held."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 guesses = ["A sample string is left out while the font lacks more than half of its characters."]
@@ -14,7 +14,7 @@ guesses = ["A sample string is left out while the font lacks more than half of i
 id = "places.edit.textByName"
 area = "ui-chrome"
 milestone = "M5"
-summary = "After a stroke in the field of the panel Text the letters whose names begin so stand under it, at most twelve. A press on one, or Enter for the first, completes the name and offers the text."
+summary = "After a stroke in the field of the panel Text the letters whose names begin so stand under it, at most twelve. A press on one, or Enter for the first, completes the name."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
@@ -22,9 +22,10 @@ status = "inferred"
 id = "places.edit.ownTexts"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Keep this text puts the text one works in among the person's own, in the font (`edit.mine`, an undo step) or on this computer, at most 100 altogether. The menu of a row moves it to the other or removes it."
+summary = "Add to My Texts keeps what stands in the field of the panel Text on this computer, at most 100 texts. Those the font has (`edit.mine`) stand in the same list. Delete Text takes the selected one away, in the font as an undo step. Import Texts adds the lines of a text file, up to 1 MB of it, each once."
 ref = "docs/ui-canvas.md"
 status = "inferred"
+guesses = ["The texts of the font come first, then those of the computer, the newest first."]
 
 [[behavior]]
 id = "places.edit.lacking"
@@ -33,3 +34,21 @@ milestone = "M5"
 summary = "A character of a text that the font lacks stands there as a pale sign: one the window's own font does not have, such as every combining mark, by its number. A round button under it adds the letter, behind the end of a line that lacks several another button adds them all, and Properties has both under Not in font. A letter is added as Enter in the search of Glyphs adds it: built from its parts, or empty, with its joined forms, and with the marks it is built from when only these are missing. It is one undo step, and nothing is added without a press. A letter that is there and not drawn stands pale in the text too, by its sign, its number or, without a character, its name."
 ref = "docs/ui-canvas.md"
 status = "inferred"
+
+[[behavior]]
+id = "places.edit.lineForm"
+area = "ui-chrome"
+milestone = "M5"
+summary = "With the caret in a line, or the line selected as a whole, Properties shows only the line: size and line spacing, each axis with its drawings as dots, the features, the language of all there are, the direction and the height lines. A chip switches a feature for the line and nothing in the font; those that always work stand folded below, Reset Features takes every switch back, and Update All Features shows while automatic ones are out of date. What is off in the font has no chip."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = ["Until one chooses a direction the segments show the one the letters have.", "Top to bottom is off, as lines are not set that way yet."]
+
+[[behavior]]
+id = "places.edit.sideForm"
+area = "ui-chrome"
+milestone = "M5"
+summary = "With the tool Spacing Properties shows the side that is held: its number, which is dragged as one undo step and takes sums and links such as `= n + 10`, what it is linked to, the glyphs that move with it, those with the same side, which Link All links in one step, and the line that measures at a height, shared with the tool. No Link lets the side go with the value it has. A side out of step has a button beside its number that sets it. A glyph made of parts takes a number, and its link is its first part."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = ["The list of links offers the glyphs with the same side; any other glyph is typed into the number."]
