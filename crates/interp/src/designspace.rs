@@ -470,40 +470,38 @@ impl Designspace {
         if points.iter().all(|(k, v)| (k - v).abs() <= SAME) { None } else { Some(points) }
     }
 
-    /// Checks that the origin can span the designspace in a variable font
-    /// (`masters.minimalSetup`, `variable.originNeedsMinimalSetup`): on every axis, on each side
-    /// of the origin the range reaches, some master or virtual master must differ from the origin
-    /// on that axis alone. The refusal names the first axis and side that has none.
-    pub fn check_variable_origin(&self) -> Result<(), InterpError> {
-        let Some(origin) = self.origin() else { return Err(InterpError::BadMasterSetup("the font has no masters".into())) };
-        match self.unreached_from(&origin.location.0, false) {
-            None => Ok(()),
-            Some((axis, label)) => Err(InterpError::BadMasterSetup(format!(
-                "no master lies {label} the origin `{}` on the {axis} axis alone; add one, or choose another origin",
-                origin.name
-            ))),
-        }
+    /// What a variable font cannot show from its origin (`masters.minimalSetup`,
+    /// `variable.originNeedsMinimalSetup`), as a warning: on some side of the origin masters differ
+    /// from it on an axis, but none on that axis alone, so nothing changes along the axis until
+    /// another one moves too. The font can be built all the same, as fontc and fontmake build it. A
+    /// side with no master at all is no gap, wherever the range or the map of the axis ends: the
+    /// axis just changes nothing there.
+    pub fn origin_gap(&self) -> Option<String> {
+        let origin = self.origin()?;
+        let (axis, label) = self.unreached_from(&origin.location.0)?;
+        Some(format!(
+            "nothing changes on the {axis} axis alone {label} the origin `{}`: every master there differs from it on another axis too; add a master that differs on {axis} alone, or choose another origin",
+            origin.name
+        ))
     }
 
-    /// The first axis, and the side of `o` on it ("below", "above"), that the axis range reaches
-    /// but no master or virtual master differing from `o` on that axis alone does. With
-    /// `as_default`, `o` is taken as the default of every axis in place of the origin.
-    pub(crate) fn unreached_from(&self, o: &[f64], as_default: bool) -> Option<(&str, &'static str)> {
+    /// The first axis, and the side of `o` on it ("below", "above"), where masters or virtual
+    /// masters lie but none that differs from `o` on that axis alone.
+    pub(crate) fn unreached_from(&self, o: &[f64]) -> Option<(&str, &'static str)> {
         let sources: Vec<&Location> = self.masters.iter().map(|m| &m.location).chain(self.virtual_masters.iter().map(|v| &v.location)).collect();
         for (k, a) in self.axes.iter().enumerate() {
             let Some(&ok) = o.get(k) else { continue };
-            let (lo, def, hi) = a.oriented();
-            let def = if as_default { a.sign() * ok } else { def };
-            for (needed, side, label) in [(lo < def, -1.0, "below"), (hi > def, 1.0, "above")] {
-                if !needed {
-                    continue;
-                }
-                let reached = sources.iter().any(|l| {
-                    let only_here = l.0.iter().zip(o).enumerate().all(|(j, (v, w))| j == k || same(*v, *w));
+            for (side, label) in [(-1.0, "below"), (1.0, "above")] {
+                let (mut beyond, mut alone) = (false, false);
+                for l in &sources {
                     let here = l.0.get(k).copied().unwrap_or(ok);
-                    only_here && (a.sign() * (here - ok)) * side > 0.0
-                });
-                if !reached {
+                    if same(here, ok) || a.sign() * (here - ok) * side <= 0.0 {
+                        continue;
+                    }
+                    beyond = true;
+                    alone |= l.0.iter().zip(o).enumerate().all(|(j, (v, w))| j == k || same(*v, *w));
+                }
+                if beyond && !alone {
                     return Some((&a.name, label));
                 }
             }
@@ -635,16 +633,20 @@ fn axis_info(font: &Font, i: usize, tag: &str, origin: f64, designs: &[f64], war
     oriented.push(sign * origin);
     let lowest = |v: &[f64]| v.iter().copied().fold(f64::INFINITY, f64::min);
     let highest = |v: &[f64]| v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let degenerate = same(lowest(&oriented), highest(&oriented));
+    let still = same(lowest(&oriented), highest(&oriented));
     if let Some((umin, umax)) = explicit_ends {
         oriented.push(sign * map.to_design(umin));
         oriented.push(sign * map.to_design(umax));
     }
     let (lo, hi) = (lowest(&oriented), highest(&oriented));
+    // A range the source states holds although no master moves on the axis: alternate layers, rules
+    // and cross-axis mappings may use it, and both oracles write it.
+    let stated = axis.values.is_empty() && axis.range.is_some_and(|r| r.minimum < r.maximum);
+    let degenerate = still && !(stated && lo < hi);
     let (imin, imax) = (sign * lo, sign * hi);
     if degenerate {
-        // Every master at one value: no extent, and user and internal coordinates are the same,
-        // as the oracles treat it.
+        // Every master at one value, and no range stated: no extent, and user and internal
+        // coordinates are the same, as the oracles treat it.
         let range = AxisRange { minimum: origin, default: origin, maximum: origin };
         let map = Mapping::new(vec![(origin, origin)], origin);
         return Ok(AxisInfo {
@@ -854,7 +856,7 @@ pub(crate) mod tests {
         assert_eq!((ds.avar_map(0), ds.avar_map(1)), (None, None));
         let locations: Vec<_> = ds.virtual_masters().iter().map(|v| v.location.0.clone()).collect();
         assert_eq!(locations, [[600.0, 400.0], [800.0, 400.0]]);
-        assert_eq!(ds.check_variable_origin(), Ok(()));
+        assert_eq!(ds.origin_gap(), None);
     }
 
     #[test]
@@ -913,17 +915,46 @@ pub(crate) mod tests {
 
     #[test]
     fn the_minimal_setup_is_checked_for_the_variable_origin() {
-        // The handbook's example: Thin can be the origin, Black cannot.
+        // The handbook's example: Thin spans both axes, Black does not.
         let mut f =
             font(&[("Weight", "wght"), ("Width", "wdth")], &[("Thin Narrow", &[200.0, 60.0]), ("Thin", &[200.0, 100.0]), ("Black", &[900.0, 100.0])]);
         set_origin(&mut f, "m1");
-        assert_eq!(Designspace::new(&f).unwrap().check_variable_origin(), Ok(()));
+        assert_eq!(Designspace::new(&f).unwrap().origin_gap(), None);
         set_origin(&mut f, "m2");
-        let refused = Designspace::new(&f).unwrap().check_variable_origin();
-        assert!(matches!(&refused, Err(InterpError::BadMasterSetup(m)) if m.contains("Width") && m.contains("Black")), "{refused:?}");
+        let gap = Designspace::new(&f).unwrap().origin_gap().unwrap();
+        assert!(gap.contains("the Width axis alone below the origin `Black`"), "{gap}");
         Arc::make_mut(&mut f.info).params.remove(ORIGIN);
-        let refused = Designspace::new(&f).unwrap().check_variable_origin();
-        assert!(matches!(&refused, Err(InterpError::BadMasterSetup(m)) if m.contains("Weight")), "{refused:?}");
+        let gap = Designspace::new(&f).unwrap().origin_gap().unwrap();
+        assert!(gap.contains("the Weight axis alone above the origin `Thin Narrow`"), "{gap}");
+    }
+
+    /// The ends of an axis past its masters, by the map or a stated range, are no gap of the origin. A stated range
+    /// holds also where no master moves; a map alone gives such an axis none, as in the oracles.
+    #[test]
+    fn an_axis_may_reach_past_its_masters() {
+        type Points = &'static [(f64, f64)];
+        type Ends = (f64, f64, f64);
+        const MAP: Points = &[(300.0, 30.0), (400.0, 80.0), (700.0, 200.0), (900.0, 250.0)];
+        let cases: [(&str, &[f64], Points, Option<Ends>, Ends); 8] = [
+            ("a map to both sides", &[80.0, 200.0], MAP, None, (300.0, 400.0, 900.0)),
+            ("a map below", &[80.0, 200.0], &MAP[..3], None, (300.0, 400.0, 700.0)),
+            ("a map above", &[80.0, 200.0], &MAP[1..], None, (400.0, 400.0, 900.0)),
+            ("a range to both sides", &[400.0, 700.0], &[], Some((300.0, 400.0, 900.0)), (300.0, 400.0, 900.0)),
+            ("a range below", &[400.0, 700.0], &[], Some((300.0, 400.0, 700.0)), (300.0, 400.0, 700.0)),
+            ("a range above", &[400.0, 700.0], &[], Some((400.0, 400.0, 900.0)), (400.0, 400.0, 900.0)),
+            ("a range where nothing moves", &[400.0, 400.0], &[], Some((300.0, 400.0, 900.0)), (300.0, 400.0, 900.0)),
+            ("a map where nothing moves", &[80.0, 80.0], MAP, None, (80.0, 80.0, 80.0)),
+        ];
+        for (what, masters, map, stated, external) in cases {
+            let mut f = font(&[("Weight", "wght")], &[("Regular", &masters[..1]), ("Bold", &masters[1..])]);
+            if !map.is_empty() {
+                edit_params(&mut f, |p| params::set_axis_mappings(p, "wght", map).unwrap());
+            }
+            Arc::make_mut(&mut f.axes)[0].range = stated.map(|(minimum, default, maximum)| AxisRange { minimum, default, maximum });
+            let ds = Designspace::new(&f).unwrap();
+            assert_eq!(ds.origin_gap(), None, "{what}");
+            assert_eq!(range(&ds.axes()[0])[1], external, "{what}");
+        }
     }
 
     #[test]
