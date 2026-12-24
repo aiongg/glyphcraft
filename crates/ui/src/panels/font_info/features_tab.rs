@@ -525,7 +525,7 @@ fn entry_pane(ui: &mut Ui, model: &FeaturesModel, entry: &EntryPane, height: f32
     unplaced(ui, model, words);
     let gap = Env::of(ui).tokens.space.gap.row;
     let under = if memory.under > 0.0 { memory.under } else { (NOTES_LINES + 4.0) * line };
-    let code = code_editor::view(ui, entry, code_editor::Room { top, height: height - gap, under });
+    let code = code_editor::view(ui, entry, code_editor::Room { top, height: height - gap, under, mark: None });
     let selection = code.selection;
     sent.extend(code.sent);
     let divider_top = ui.cursor().min.y;
