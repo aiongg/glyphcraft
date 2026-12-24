@@ -513,6 +513,11 @@ impl DocState {
         io::stamp_with(self.path.as_deref()?, &self.saved, self.file_format(), self.written_ufos())
     }
 
+    /// The files and folders [`DocState::stamp_now`] looks at, the document's own first; none without a file.
+    pub(crate) fn stamped_files(&self) -> Vec<PathBuf> {
+        self.path.as_deref().map_or_else(Vec::new, |path| io::stamped_files(path, &self.saved, self.file_format(), self.written_ufos()))
+    }
+
     /// The names of the UFOs saves of this designspace wrote, beside those its masters name.
     pub(crate) fn written_ufos(&self) -> &[String] {
         self.ext::<WrittenUfos>().map_or(&[], |w| w.0.as_slice())

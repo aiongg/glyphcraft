@@ -181,7 +181,8 @@ the ranking by speakers are the owner's decision; keep them.
 - **What is typed in a cell** belongs to the letters it was begun for (`Writing::names`). The press that ends the typing may
   already choose another letter.
 - **Rules** (`glyphs/rules.rs`) are the engine's `RuleTree`. They narrow whatever set shows (`Showing::rules`). Empty and
-  Changed since have no property of the engine and are kept as rules in its rule language.
+  Changed since have no property of the engine and are kept as rules in its rule language. Empty means still to be drawn:
+  it leaves out what is meant to be blank (`isBlank` there, `glyphdata::is_blank` for a character), as Checks and Release do.
 - **Sets together** (`Showing::also`): sets of one group of the left pane add up, groups narrow each other (`Set::group`).
 - **What looks at every letter** (sets that fill themselves, letters out of step) waits while a button of the pointer is down.
 - **Typing over the grid** finds a letter or a sign: `Press::text` is what a key typed, and `Place::typed` gets a character that

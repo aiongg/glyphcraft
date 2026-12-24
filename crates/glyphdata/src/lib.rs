@@ -21,6 +21,7 @@
 #![forbid(unsafe_code)]
 
 mod agl;
+mod blank;
 pub mod blob;
 mod blocks;
 #[cfg(feature = "build")]
@@ -41,6 +42,7 @@ pub mod xml;
 
 use std::fmt;
 
+pub use blank::is_blank;
 pub use blocks::{BLOCKS, Block, block_named, block_of};
 pub use data::{Found, GlyphData, Info, MAX_CODE_POINTS, MAX_CUSTOM_FILES, MAX_DECOMPOSITION_DEPTH, MAX_NAME_BYTES, Source, Sourced, Via};
 pub use names::{NameError, NameProblem, code_point_name, parse_code_point_name, validate};

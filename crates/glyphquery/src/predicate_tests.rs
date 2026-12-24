@@ -409,3 +409,25 @@ fn digit_and_word_classes_are_ascii() {
     }
     assert_eq!(Replacement::new(r"(\d)", r"<\1>", false).unwrap().apply("a1\u{663}"), "a<1>\u{663}");
 }
+
+/// Joiners and the Arabic number sign share a general category, and only the number sign is drawn.
+#[test]
+fn a_glyph_is_blank_when_nothing_is_to_be_drawn_for_it() {
+    let mut font = Font::new("Test");
+    font.glyphs = Default::default();
+    let glyphs: [(&str, &[u32]); 9] = [
+        (".notdef", &[]),
+        ("space", &[0x20, 0xA0]),
+        ("nbspace", &[]),
+        ("zwj", &[0x200D]),
+        ("fe0f", &[0xFE0F]),
+        ("mixed", &[0x20, 0x61]),
+        ("number-ar", &[0x600]),
+        ("logo", &[0xE000]),
+        ("a.alt", &[]),
+    ];
+    for (name, codes) in glyphs {
+        font.add_glyph(name, codes.to_vec(), 600.0).unwrap();
+    }
+    assert_eq!(run(&font, &GlyphData::new().unwrap(), "isBlank"), ["space", "nbspace", "zwj", "fe0f"]);
+}
