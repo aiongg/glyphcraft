@@ -107,6 +107,8 @@ struct Change {
     side: Side,
     /// Units added to the side so far.
     delta: f64,
+    /// What followed what when it began: `delta` counts from there.
+    links: Rc<Links>,
     how: How,
 }
 
@@ -242,14 +244,17 @@ impl Space {
             cx.commit();
         }
         let label = fill(words.space_of.as_str(), "letter", &cx.view.doc.show(&glyph));
-        let links = self.links(cx);
+        let links = match &self.change {
+            Some(change) if goes_on => Rc::clone(&change.links),
+            _ => self.links(cx),
+        };
         let Some(at) = cx.view.weight().cloned() else { return };
         if !goes_on {
             self.texts.rest(cx);
             cx.begin(&label);
         }
         cx.preview(links::shift(&cx.view.doc.font, &links, &at, &glyph, self.side, delta, &label));
-        self.change = Some(Change { glyph, weight, side: self.side, delta, how });
+        self.change = Some(Change { glyph, weight, side: self.side, delta, links, how });
     }
 
     /// Makes what is under way an undo step now, so that the next pass reads the font with it.
