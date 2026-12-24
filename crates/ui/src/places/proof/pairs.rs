@@ -80,6 +80,6 @@ mod tests {
         let doc = Doc::read(&mut session, None).unwrap();
         let drawn = Words::default().to_look_at(session.settings(), &doc, None);
         let text = text(&doc, &drawn, &doc.font.masters.first().unwrap().id);
-        assert_eq!(text.lines().collect::<Vec<_>>(), ["nnAVnn", "nnVAnn", "nnoAnn"]);
+        assert_eq!(text.lines().collect::<Vec<_>>(), ["nnAVnn", "nnVAnn", "nnVonn", "nnoAnn"]);
     }
 }

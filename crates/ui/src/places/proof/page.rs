@@ -1,19 +1,21 @@
 //! The pages on the desk: their paragraphs, where each line stands on the paper, and what is drawn of them.
 //!
 //! A page is measured in points of the paper: sizes, columns and margins are those of the print. Only drawing knows how
-//! large the paper shows, so a zoom sets nothing again.
+//! large the paper shows, so a zoom sets nothing again, and [`printed`] gives the printer the same lines.
+
+mod printed;
 
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Color32, Id, Painter, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, Color32, Painter, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use glyphcraft_engine::cmd::proof::MAX_PLACED_SHEETS;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_textlayout::WidthCache;
 use glyphcraft_textlayout::preview::{FALLBACK_RAISE, Source};
 use glyphcraft_textlayout::shaping::FeatureSetting;
-use serde_json::json;
 
 use super::lacking::{self, Lacking};
 use super::set::{self, Letter, Room, SetLine, Setting, sooner};
@@ -42,7 +44,7 @@ const STYLE_MOST: usize = 110;
 const NEAR: usize = 24;
 /// Most paragraphs of a page, and most sheets of paper.
 const MAX_BLOCKS: usize = 400;
-const MAX_SHEETS: usize = 500;
+const MAX_SHEETS: usize = MAX_PLACED_SHEETS;
 /// Most times a sample text is set again to fill the first sheet.
 const ROUNDS: usize = 60;
 
@@ -641,37 +643,6 @@ impl Proof {
             cx.open_in_edit(seen);
         }
     }
-
-    /// The page as the Print dialog takes it, and whether all of it fits there.
-    pub(super) fn runs(&mut self, cx: &PlaceCx<'_>) -> (Vec<serde_json::Value>, bool) {
-        /// What the dialog takes, with room to spare.
-        const MAX_BYTES: usize = 15_000;
-        const MAX_PARAGRAPHS: usize = 120;
-        let blocks = self.blocks(cx);
-        let features: Vec<String> = self.features.iter().map(|(t, on)| if *on { t.clone() } else { format!("-{t}") }).collect();
-        // To a tenth of a point, in the sizes the dialog takes.
-        let points = |size: f32| ((f64::from(size) * 10.0).round() / 10.0).clamp(4.0, 720.0);
-        let space = cx.view.doc.letter(' ').is_some();
-        let sheet = self.sheet.as_ref().filter(|sheet| Rc::ptr_eq(&sheet.key.blocks, &blocks));
-        let pieces = sheet.map(|sheet| sheet.pieces.as_slice()).unwrap_or_default();
-        let (mut runs, mut bytes, mut whole) = (Vec::new(), 0usize, true);
-        for (i, block) in blocks.iter().enumerate() {
-            // Of a line that does not wrap, what shows of it.
-            let line = pieces.iter().find(|piece| !block.wraps && piece.block == Some(i)).and_then(|piece| piece.lines.first());
-            let text = line.map_or(block.text.as_str(), |line| line.text.as_str());
-            bytes = bytes.saturating_add(text.len() + 4);
-            if i >= MAX_PARAGRAPHS || bytes > MAX_BYTES {
-                whole = false;
-                break;
-            }
-            // Runs follow each other in a line: each ends its own, and a small empty line makes the gap.
-            runs.push(json!({ "text": format!("{text}\n"), "size": points(block.size), "features": features }));
-            if space && block.wraps {
-                runs.push(json!({ "text": " \n", "size": points(block.size * AFTER) }));
-            }
-        }
-        (runs, whole)
-    }
 }
 
 /// Draws a letter with its origin at `(x, y)`; one the font lacks in the window's own face.
@@ -692,11 +663,6 @@ fn draw(
             say_on(painter, at, Align2::CENTER_CENTER, &c.to_string(), font((em * 0.8).clamp(4.0, STAND_IN)), pale);
         }
     }
-}
-
-/// The id of the field one's own text is typed in.
-pub fn field(slot: Id) -> Id {
-    slot.with("proof text")
 }
 
 #[cfg(test)]

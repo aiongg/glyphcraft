@@ -279,6 +279,12 @@ fn a_skipped_instance_names_its_glyphs() {
     assert_eq!((&skipped["instance"], &skipped["glyphs"][0]["glyph"]), (&json!("Medium"), &json!("A")), "{reply}");
     assert!(skipped["glyphs"][0]["layer"].is_string(), "{reply}");
 
+    // The plan names the files that will be missing.
+    let plan =
+        run(&mut s, "font.compilePlan", json!({ "formats": ["ttf"], "containers": ["plain", "woff2"], "strict": false, "sections": ["outputs"] }));
+    let missing: Vec<&str> = plan["skipped"][0]["files"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap()).collect();
+    assert_eq!((&plan["skipped"][0]["instance"], missing), (&json!("Medium"), vec!["TestSans-Medium.ttf", "TestSans-Medium.woff2"]), "{plan}");
+
     let only = s.execute("file.exportStatic", &json!({ "instances": ["Medium"], "strict": false })).unwrap_err();
     assert_eq!(only.data().unwrap()["skipped"][0]["instance"], "Medium");
     let variable = run(&mut s, "file.exportCheck", json!({ "tab": "variable" }));

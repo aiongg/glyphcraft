@@ -281,6 +281,11 @@ pub fn faults<'a>(kinds: impl IntoIterator<Item = &'a Arc<Kind>>) -> usize {
     kinds.into_iter().filter(|kind| kind.fault()).map(|kind| kind.count).sum()
 }
 
+/// How many errors there are: the sum of the rows of the list that have the sign of one.
+pub fn errors<'a>(kinds: impl IntoIterator<Item = &'a Arc<Kind>>) -> usize {
+    kinds.into_iter().filter(|kind| kind.worst == Severity::Fail).map(|kind| kind.count).sum()
+}
+
 /// What Fix All does, tried on a copy of the font.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tried {
@@ -682,6 +687,7 @@ mod tests {
         assert_eq!(of(Repair::Kerning).letters[0].second.as_deref(), Some("o"));
         assert_eq!(of(Repair::Spacing).count, 1, "a width is repaired where one spaces");
         assert_eq!(kinds.iter().filter(|k| k.repair == Repair::Files).map(|k| k.count).collect::<Vec<_>>(), [1, 340]);
+        assert_eq!(errors(&kinds), 1, "warnings and notes are no errors");
     }
 
     #[test]

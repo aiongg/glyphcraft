@@ -37,7 +37,7 @@ status = "inferred"
 id = "places.release.checks"
 area = "qa"
 milestone = "M5"
-summary = "Export shows the number of errors of the font and of the files that would be written in a bar over its panel, with a button that opens the panel Checks in Edit."
+summary = "Export shows in a bar over its panel how many errors the panel Checks of Edit lists for the font and for the files that would be written, or that they are being looked for. A button opens that panel at the font or at the files, whichever has more of them. A file that something stops stays in the list of files with the reason, and its style has the sign of an error."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 

@@ -7,7 +7,6 @@ use egui::{Align2, CursorIcon, Rect, Response, Stroke, Ui, pos2, vec2};
 use glyphcraft_textlayout::Item;
 
 use super::axis::Axis;
-use super::screen::line_at;
 use super::{Mode, Weights, WeightsWords};
 use crate::places::kit::{self, say};
 use crate::places::shared::doc::MAX_TEXT;
@@ -65,7 +64,7 @@ impl Weights {
             && rows.iter().all(|r| (axis.value(&r.weight) - v).abs() >= super::axis::APART)
         {
             let weight = axis.weight(v);
-            let line = line_at(cx, &weight, &names);
+            let line = Line::at(&cx.view, &weight, &names);
             rows.push(Row { weight, at: None, drawn: false, line });
             rows.sort_by(|a, b| axis.value(&a.weight).total_cmp(&axis.value(&b.weight)));
         }

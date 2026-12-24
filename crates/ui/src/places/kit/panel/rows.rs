@@ -68,6 +68,7 @@ pub struct Row<'a> {
     icon: Option<Icon>,
     paint: Option<(f32, Paint<'a>)>,
     drawn: Option<Paint<'a>>,
+    high: f32,
     icons: Vec<HeadIcon<'a>>,
     check: Option<Option<bool>>,
     sign: Option<(Icon, Color32, &'a str)>,
@@ -87,6 +88,7 @@ impl<'a> Row<'a> {
             icon: None,
             paint: None,
             drawn: None,
+            high: part::row(),
             icons: Vec::new(),
             check: None,
             sign: None,
@@ -124,6 +126,12 @@ impl<'a> Row<'a> {
     #[must_use]
     pub fn drawn(self, paint: Paint<'a>) -> Self {
         Row { drawn: Some(paint), ..self }
+    }
+
+    /// How high it is, for a row whose picture needs more than [`part::row`]. Not in a [`long_list`].
+    #[must_use]
+    pub fn high(self, high: f32) -> Self {
+        Row { high, ..self }
     }
 
     /// Icons at its right end, which show while the pointer is on the row or the row is selected.
@@ -169,7 +177,7 @@ impl<'a> Row<'a> {
     /// Shows it. The response is for a menu ([`super::context_menu`]) and for a drag.
     pub fn show(self, ui: &mut Ui) -> (Response, Option<RowTurn>) {
         let look = Look::of(ui);
-        let given = ui.allocate_space(vec2(ui.available_width(), part::row())).1;
+        let given = ui.allocate_space(vec2(ui.available_width(), self.high)).1;
         let rect = if self.plain { given } else { over_margins(ui, given) };
         let id = ui.scope_id().with(self.id);
         let response = pressable(ui, rect, id, self.name, (self.on, self.off, self.grip));
