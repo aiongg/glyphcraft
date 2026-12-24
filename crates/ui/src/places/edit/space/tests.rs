@@ -489,16 +489,25 @@ fn up_and_down_move_the_number_in_a_field() {
     assert_eq!(sides(&t, "h", 0), h, "a letter to follow is no number");
 }
 
+/// Space over a text "oho" of the font's own, at its h. Space would put a letter it is asked for in a line of its own, so
+/// Select goes to it first.
+fn at_the_h_of_oho(size: u32) -> TestApp {
+    let mut s = font();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "oho", "size": size}]}})).unwrap();
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    t.app.session = s;
+    t.frames(2);
+    go(&mut t, json!({"place": "edit", "tool": "select", "glyph": "h"}));
+    go(&mut t, json!({"place": "edit", "tool": "space"}));
+    assert!(found(&mut t, "Left of h").is_some());
+    t
+}
+
 /// The letters between the letters of a text take room on its lines and are no part of it: nothing holds them, the arrows
 /// pass over them, and the text stays as it was typed.
 #[test]
 fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
-    let mut s = font();
-    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "oho", "size": 100}]}})).unwrap();
-    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
-    t.app.session = s;
-    t.frames(2);
-    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "h"}));
+    let mut t = at_the_h_of_oho(100);
     t.frames(4);
     let held = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.glyph.to_string();
     let text = |t: &mut TestApp| t.ok("ui.inspect", json!({}))["places"]["window"]["first"]["states"]["edit"]["texts"].clone();
@@ -534,12 +543,7 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
 /// A click on a small number takes its letter and types into that number; so does a double click.
 #[test]
 fn a_small_number_is_typed_into_at_a_click() {
-    let mut s = font();
-    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "oho", "size": 300}]}})).unwrap();
-    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
-    t.app.session = s;
-    t.frames(2);
-    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "h"}));
+    let mut t = at_the_h_of_oho(300);
     press(&mut t, "Numbers under letters");
     key(&mut t, "ArrowUp", json!({}));
     let large = rect(&mut t, "Left of o");
