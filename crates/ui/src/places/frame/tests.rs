@@ -186,9 +186,9 @@ fn after_the_font_menu_enter_opens_the_letter_and_no_menu() {
     }
 }
 
-/// Close closes the page to add letters and not the font behind it; the next one is the font's.
+/// Close closes the dialog that adds letters and not the font behind it; the next one is the font's.
 #[test]
-fn close_leaves_the_page_to_add_letters_before_the_font() {
+fn close_closes_the_dialog_that_adds_letters_before_the_font() {
     let mut t = window();
     go(&mut t, json!({"place": "glyphs"}));
     let close = |t: &mut TestApp| {
@@ -201,7 +201,7 @@ fn close_leaves_the_page_to_add_letters_before_the_font() {
     t.frames(3);
     let shows = |t: &mut TestApp| {
         let all = t.ok("ui.elements", json!({"limit": 2000}));
-        all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "A set, a language, or the glyphs")
+        all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "Characters, /names or A–Z")
     };
     assert!(shows(&mut t));
     assert_eq!(close(&mut t), fonts);

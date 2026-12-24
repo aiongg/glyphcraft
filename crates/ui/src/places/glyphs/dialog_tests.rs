@@ -1,0 +1,117 @@
+//! The dialogs of Glyphs, driven the way a person does.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+use serde_json::{Value, json};
+
+use super::data::own_of;
+use crate::places::testing::{go, kept, key, started, steps};
+use crate::testing::TestApp;
+
+fn glyphs() -> TestApp {
+    let mut t = started();
+    go(&mut t, json!({"place": "glyphs", "glyph": "n"}));
+    t
+}
+
+/// The controls called exactly `name`. Those of a dialog come after the ones behind it.
+fn called(t: &mut TestApp, name: &str) -> Vec<String> {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let named = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name);
+    named.map(|e| e["id"].as_str().unwrap().to_string()).collect()
+}
+
+/// Presses the control of the dialog called exactly `name`.
+fn press(t: &mut TestApp, name: &str) {
+    let id = called(t, name).pop().unwrap_or_else(|| panic!("no `{name}`"));
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
+fn write(t: &mut TestApp, text: &str) {
+    t.ok("ui.text", json!({ "text": text }));
+    t.frames(4);
+}
+
+fn has(t: &TestApp, name: &str) -> bool {
+    t.app.session.font().unwrap().glyph(name).is_some()
+}
+
+fn reads(t: &TestApp, text: &str) -> bool {
+    t.frames.texts().iter().any(|run| run.text == text)
+}
+
+#[test]
+fn add_glyphs_takes_what_is_typed_checked_sets_and_languages() {
+    let mut t = glyphs();
+    let before = steps(&t);
+    key(&mut t, "Insert", json!({}));
+    t.frames(3);
+    write(&mut t, "/n.alt/o.alt é n");
+    assert!(reads(&t, "Empty: 3"), "n is there already");
+    // One that is pressed is left out.
+    press(&mut t, "o.alt");
+    press(&mut t, "Add 2 Glyphs");
+    assert_eq!((has(&t, "n.alt"), has(&t, "o.alt"), has(&t, "eacute"), steps(&t)), (true, false, true, before + 1));
+    assert!(called(&mut t, "Cancel").is_empty(), "the dialog closes");
+
+    go(&mut t, json!({"place": "glyphs", "add": "sets"}));
+    write(&mut t, "figures");
+    press(&mut t, "Figures");
+    press(&mut t, "Add 10 Glyphs");
+    assert!(('0'..='9').all(|c| t.app.session.font().unwrap().glyphs.iter().any(|g| g.unicodes == [u32::from(c)])));
+
+    // A language can be followed without its glyphs.
+    let before = steps(&t);
+    go(&mut t, json!({"place": "glyphs", "add": "languages"}));
+    write(&mut t, "Čeština");
+    press(&mut t, "Czech");
+    press(&mut t, "Add Language");
+    assert_eq!((called(&mut t, "Czech").len(), steps(&t)), (1, before), "it stands in the left pane");
+}
+
+#[test]
+fn a_smart_set_is_made_of_rules_and_shows() {
+    let mut t = glyphs();
+    let before = steps(&t);
+    press(&mut t, "New Smart Set…");
+    assert!(reads(&t, "1 glyphs"), "H is the only uppercase glyph");
+    press(&mut t, "Name");
+    write(&mut t, "Capitals");
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(3);
+    press(&mut t, "Add Rule");
+    assert_eq!(called(&mut t, "Delete Rule").len(), 2);
+    press(&mut t, "Any rule");
+    let with_character = t.app.session.font().unwrap().glyphs.iter().filter(|g| !g.unicodes.is_empty()).count();
+    assert!(reads(&t, &format!("{with_character} glyphs")), "a new rule finds every glyph with a character");
+    press(&mut t, "Delete Rule");
+    press(&mut t, "Font");
+    press(&mut t, "Add Set");
+    assert!(called(&mut t, "Add Set").is_empty(), "the dialog closes");
+    let own = own_of(&t.app.session, t.app.session.font().unwrap());
+    assert_eq!(own.iter().map(|o| (o.name.as_str(), o.rules.is_some())).collect::<Vec<_>>(), [("Capitals", true)]);
+    assert_ne!(kept(&t, "glyphs.sets"), Value::Null, "it is kept in the font");
+    assert_eq!(steps(&t), before + 1);
+    assert_eq!((called(&mut t, "Remove Filter: Capitals").len(), called(&mut t, "o").len()), (1, 0), "the set shows");
+}
+
+#[test]
+fn several_glyphs_are_renamed_in_one_step_and_stay_chosen() {
+    let mut t = glyphs();
+    t.ok("engine.execute", json!({"command": "glyph.addGlyphs", "params": {"text": "n.alt o.alt", "onExisting": "keep"}}));
+    t.frames(4);
+    t.app.view.font_view.selected = vec!["n.alt".to_string(), "o.alt".to_string()];
+    t.app.view_changed();
+    t.frames(4);
+    let before = steps(&t);
+    key(&mut t, "F2", json!({}));
+    t.frames(3);
+    write(&mut t, ".alt");
+    press(&mut t, "Replace with");
+    write(&mut t, ".ss01");
+    assert!(reads(&t, "n.ss01") && reads(&t, "o.ss01"), "the new names show before");
+    press(&mut t, "Rename 2 Glyphs");
+    assert!(has(&t, "n.ss01") && has(&t, "o.ss01") && !has(&t, "n.alt"));
+    assert_eq!((steps(&t), t.app.view.font_view.selected.clone()), (before + 1, vec!["n.ss01".to_string(), "o.ss01".to_string()]));
+    assert!(called(&mut t, "Replace with").is_empty(), "the dialog closes");
+}

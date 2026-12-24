@@ -666,8 +666,8 @@ impl Glyphs {
             if let Some(to) = mine::choice(ui, self.sets_in) {
                 self.sets_in = to;
             }
-            if wide(ui, words.replace_names.as_str()) {
-                cx.fire(CommandRef::new("edit.findAndReplace"));
+            if wide(ui, words.rename.as_str()) {
+                self.rename(real.to_vec());
             }
             if wide(ui, words.take_out.as_str()) {
                 cx.fire(CommandRef::new("glyph.removeGlyph"));

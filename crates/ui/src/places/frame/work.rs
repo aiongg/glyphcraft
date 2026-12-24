@@ -61,6 +61,7 @@ const fn part(name: &'static str, at: &'static [(&'static str, &'static str)], l
 
 /// Every part of the work.
 pub const PARTS: &[Part] = &[
+    part("start.text", &[("start", "/text")], 12 * KB, Rule::Last),
     part("edit.texts", &[("edit", "/texts")], 64 * KB, Rule::Texts),
     part("edit.own", &[("edit", "/textPanel/own")], 64 * KB, Rule::Own),
     part("edit.beside", &[("edit", "/tools/space/compare")], 24 * KB, Rule::Each),

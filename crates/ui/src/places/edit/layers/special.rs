@@ -4,8 +4,6 @@
 //! them together, as a saved version is by its name. Numbers are those a user of the font sees; the font keeps design
 //! values.
 
-use std::sync::Arc;
-
 use egui::{Align2, Ui, pos2, vec2};
 use glyphcraft_engine::interp::Designspace;
 use glyphcraft_model::{AxisRule, Font, Glyph, Layer, axes};
