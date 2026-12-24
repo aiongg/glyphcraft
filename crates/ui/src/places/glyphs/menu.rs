@@ -204,9 +204,7 @@ impl Glyphs {
                     picked = picked.or(rows(ui, &list));
                 });
                 let mut middle = vec![entry(Do::Export(!exports), words.in_files.as_str()).checked(exports), Choice::separator()];
-                if one {
-                    middle.push(entry(Do::Rename, words.rename.as_str()));
-                }
+                middle.push(entry(Do::Rename, words.rename.as_str()));
                 middle.push(entry(Do::Change, words.change_them.as_str()));
                 middle.push(entry(Do::Set, words.make_set.as_str()));
                 picked = picked.or(rows(ui, &middle));
@@ -253,7 +251,7 @@ impl Glyphs {
             Do::Kern => cx.go(crate::places::edit::DEF.id, with("kern")),
             Do::Mark(mark) => self.set_mark(mark, cx),
             Do::Export(on) => self.set_export(on, cx),
-            Do::Rename => self.pane.rename(&names),
+            Do::Rename => self.rename(names),
             Do::Set => self.make_set(words.make_set.as_str(), cx),
             Do::Change => self.change(cx),
             Do::Like(how) => {

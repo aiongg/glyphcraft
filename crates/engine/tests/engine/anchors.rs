@@ -4,6 +4,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
@@ -221,6 +222,41 @@ fn set_and_reset_anchors_for_all_masters_change_every_master_layer() {
     assert_eq!(anchor(f, "A", "top"), (300.0, 700.0));
     assert_eq!(names(f, "A", "m01"), names(f, "A", "m02"), "both masters get the same set");
     refused(&mut s, "glyph.resetAnchorsForAllMasters", json!({"glyph": "A", "layer": "m01"}), "every master layer");
+}
+
+/// A font whose capitals have `UCtop` gets no `top` beside it, in any master and by either command; the check for missing
+/// anchors asks for the same names.
+#[test]
+fn set_and_reset_anchors_go_by_the_names_the_font_uses() {
+    let mut s = set_anchors_fixture(true);
+    s.edit("own names", |f| {
+        f.add_glyph("acutecomb.case", Vec::new(), 0.0)?;
+        f.glyph_mut("acutecomb.case")?.layers[0].anchors.push(Anchor::new("_UCtop", 0.0, 700.0));
+        for name in ["B", "C"] {
+            f.glyph_mut(name)?.layers[0].anchors.push(Anchor::new("UCtop", 300.0, 700.0));
+        }
+        f.glyph_mut("A")?.layers[0].anchors = vec![Anchor::new("UCtop", 10.0, 10.0)];
+        Ok(())
+    })
+    .unwrap();
+    let missing = json!({"profile": "outlines", "checks": ["check.anchors.missing"]});
+    let found = run(&mut s, "audit.run", missing.clone());
+    assert_eq!(found["results"].as_array().map(Vec::len), Some(1), "only the second master lacks it: {found}");
+    assert_eq!(found["results"][0]["location"]["anchors"], json!(["UCtop"]));
+
+    run(&mut s, "glyph.setAnchorsForAllMasters", json!({"glyph": "A"}));
+    let f = s.font().unwrap();
+    assert_eq!(anchor(f, "A", "UCtop"), (10.0, 10.0));
+    let named = |f: &Font, layer: &str| BTreeSet::from_iter(names(f, "A", layer));
+    let all = BTreeSet::from(["UCtop", "bottom", "ogonek"].map(String::from));
+    assert_eq!((named(f, "m01"), named(f, "m02")), (all.clone(), all.clone()));
+    let found = run(&mut s, "audit.run", missing);
+    assert_eq!(found["results"].as_array().map(Vec::len), Some(0), "{found}");
+
+    run(&mut s, "glyph.resetAnchorsForAllMasters", json!({"glyph": "A"}));
+    let f = s.font().unwrap();
+    assert_eq!((named(f, "m01"), named(f, "m02")), (all.clone(), all));
+    assert_eq!(anchor(f, "A", "UCtop"), (300.0, 700.0));
 }
 
 /// A path from (100, 0) to (300, 100) and an anchor `top` at (0, 500) on an italic master of

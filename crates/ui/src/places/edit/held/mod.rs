@@ -147,7 +147,7 @@ const NAME: f32 = 15.0;
 /// The widest a field or a choice at the end of a row gets, and the most it takes of the row.
 const FIELD: f32 = 104.0;
 const PART: f32 = 0.55;
-/// The width of a button of a row of signs: narrower than one of the options row, so that a row holds four at 168 points.
+/// The width of a button of a row of signs: narrower than one of the options bar, so that a row holds four at 168 points.
 const SIGN: f32 = 28.0;
 
 /// What the section keeps from pass to pass.

@@ -58,10 +58,10 @@ use shared::languages::Chosen;
 use shared::line::Cluster;
 use shared::pan::Move;
 use shared::store::View;
+use shared::weights::Weight;
 
 /// The places, in the order of the bar.
-pub const PLACES: &[PlaceDef] =
-    &[start::DEF, glyphs::DEF, edit::DEF, marks::DEF, features::DEF, weights::DEF, proof::DEF, release::DEF];
+pub const PLACES: &[PlaceDef] = &[start::DEF, glyphs::DEF, edit::DEF, marks::DEF, features::DEF, weights::DEF, proof::DEF, release::DEF];
 
 /// What the window knows of a place before it is made.
 pub struct PlaceDef {
@@ -156,27 +156,15 @@ pub trait Place {
         ""
     }
 
-    /// What the row of weights writes beside a weight's name. `view` is the font at that weight.
-    fn weight_note(&self, view: &View, cx: &PlaceCx<'_>) -> String {
-        let _ = (view, cx);
-        String::new()
-    }
-
     /// What the row of weights draws at every weight: the held letter, or the letters this place works on together.
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         vec![Arc::clone(&cx.focus.glyph)]
     }
 
-    /// What the row draws at the weight of `view` instead of those letters: glyphs that stand on each other.
-    fn weight_cluster(&self, view: &View, cx: &PlaceCx<'_>) -> Option<Cluster> {
-        let _ = (view, cx);
+    /// What the strip draws at `weight`, a stop of any axis, instead of those letters: glyphs that stand on each other.
+    fn weight_cluster(&self, weight: &Weight, cx: &PlaceCx<'_>) -> Option<Cluster> {
+        let _ = (weight, cx);
         None
-    }
-
-    /// Whether what [`Place::weight_note`] says at a weight does not fit the other weights: the row marks it.
-    fn weight_off(&self, view: &View, cx: &PlaceCx<'_>) -> bool {
-        let _ = (view, cx);
-        false
     }
 
     /// A key was pressed. `true` when it was for this place; the window's own keys come after.

@@ -122,6 +122,11 @@ icons! {
     NodeCorner = "node-corner",
     /// A point the outline runs through smoothly.
     NodeSmooth = "node-smooth",
+    /// A smooth node whose curve may change its bend faster.
+    NodeLoose = "node-loose",
+    /// A smooth node where a curve goes over into a line, and one where a line goes over into a curve.
+    NodeCurveLine = "node-curve-line",
+    NodeLineCurve = "node-line-curve",
     /// The point a path begins at.
     NodeStart = "node-start",
     /// A straight piece of outline.

@@ -212,9 +212,12 @@ fn told_glyph(answer: &Answer, letter: &Letter, there: Option<&Weight>, cx: &Pla
     let renamed = letter.there.as_deref().filter(|name| *name != &*letter.name);
     let at = masters(cx, letter.masters.iter().map(String::as_str));
     let held = cx.view.weight().and_then(|w| w.drawn.as_ref());
-    let widths = letter.there.as_deref().zip(there).filter(|_| letter.kind == Kind::Space).map(|(name, weight)| {
-        (answer.other.letter(weight, name).width, cx.view.get(&letter.name).width)
-    });
+    let widths = letter
+        .there
+        .as_deref()
+        .zip(there)
+        .filter(|_| letter.kind == Kind::Space)
+        .map(|(name, weight)| (answer.other.letter(weight, name).width, cx.view.get(&letter.name).width));
     let quiet = match (widths, at.first()) {
         (Some((then, now)), _) if (then - now).abs() > APART => format!("{} \u{2192} {}", number(then.round()), number(now.round())),
         // The same at the master one holds: it differs in this one.

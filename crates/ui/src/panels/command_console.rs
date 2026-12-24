@@ -174,13 +174,7 @@ fn command_log(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, rows: u1
 
 /// The editor's text, `rows` lines of it at a time. Gives the field, and the lines its last selection touches, counted
 /// from 1.
-pub fn editor_field(
-    ui: &mut Ui,
-    words: &ConsoleWords,
-    model: &ConsoleModel,
-    rows: usize,
-    sent: &mut Vec<Msg>,
-) -> (Response, Option<(usize, usize)>) {
+pub fn editor_field(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, rows: usize, sent: &mut Vec<Msg>) -> (Response, Option<(usize, usize)>) {
     let out = TextField::new(words.editor.clone(), Bind::given(model.editor.clone()))
         .mono()
         .lines(rows)

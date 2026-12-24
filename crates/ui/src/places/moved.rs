@@ -61,7 +61,7 @@ mod tests {
             for with_edit in [false, true] {
                 let mut states = json!({ old: { "size": 200.0 }, "proof": { "page": "text" } });
                 if with_edit {
-                    states["edit"] = json!({ "tool": "text", "faces": ["oval"], "styles": { "page": "axes" } });
+                    states["edit"] = json!({ "tool": "text", "faces": ["oval"] });
                 }
                 let pane = json!({ "open": false, "width": 260.0 });
                 let slot = json!({ "place": old, "left": pane, "states": states });
@@ -82,7 +82,7 @@ mod tests {
                 let edit = state(&places.first.made);
                 assert_eq!(edit["tool"], tool, "{old}");
                 if with_edit {
-                    assert_eq!((&edit["faces"], &edit["styles"]["page"]), (&json!(["oval"]), &json!("axes")), "{old}");
+                    assert_eq!(&edit["faces"], &json!(["oval"]), "{old}");
                 }
                 assert!(places.first.made.contains_key("proof"), "{old}");
                 let written = places.stored_value();

@@ -1,4 +1,4 @@
-//! Union, difference and intersection with the nonzero rule, on Bézier paths and on contours, and
+//! Union, difference, intersection and exclusion with the nonzero rule, on Bézier paths and on contours, and
 //! the conversion of their results back to nodes (docs/plans/M3.md › M3.6, input rule 7).
 
 use std::collections::{HashMap, HashSet};
@@ -34,6 +34,8 @@ pub enum BoolOp {
     /// What is in the first set and not in the second.
     Difference,
     Intersection,
+    /// What is in one of the two sets and not in both.
+    Exclusion,
 }
 
 /// What Remove Overlap does with open paths and with paths of one node, which take no part in
@@ -80,7 +82,7 @@ pub fn binary(a: &[BezPath], b: &[BezPath], op: BoolOp) -> Result<Vec<BezPath>, 
     let empty_a = segment_count(&pa) == 0;
     let empty_b = segment_count(&pb) == 0;
     let nothing = match op {
-        BoolOp::Union => empty_a && empty_b,
+        BoolOp::Union | BoolOp::Exclusion => empty_a && empty_b,
         BoolOp::Difference => empty_a,
         BoolOp::Intersection => empty_a || empty_b,
     };
@@ -93,6 +95,7 @@ pub fn binary(a: &[BezPath], b: &[BezPath], op: BoolOp) -> Result<Vec<BezPath>, 
             BoolOp::Union => in_a || in_b,
             BoolOp::Difference => in_a && !in_b,
             BoolOp::Intersection => in_a && in_b,
+            BoolOp::Exclusion => in_a != in_b,
         }
     };
     let bounds = pa.bounding_box().union(pb.bounding_box());
@@ -792,7 +795,7 @@ mod hangs {
         let input = paths.clone();
         let out = crate::run_with_time_limit(Duration::from_secs(1), move || crate::union(&input)).unwrap().unwrap();
         let (a, b) = (paths.clone(), vec![glyphcraft_geom::Affine::translate((37.0, 11.0)) * paths[0].clone()]);
-        for op in [BoolOp::Union, BoolOp::Difference, BoolOp::Intersection] {
+        for op in [BoolOp::Union, BoolOp::Difference, BoolOp::Intersection, BoolOp::Exclusion] {
             let (a, b) = (a.clone(), b.clone());
             crate::run_with_time_limit(Duration::from_secs(1), move || binary(&a, &b, op)).unwrap().unwrap();
         }

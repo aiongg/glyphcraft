@@ -4,19 +4,21 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use craft::host::{Host, Picked, ScriptedFiles};
 use egui::{Rect, pos2};
 use glyphcraft_model::{Path, Shape};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::clear_of;
 use super::found::large;
-use crate::places::testing::{found, go, press, rect, started, steps};
+use crate::app::APP;
+use crate::places::testing::{found, go, hover, press, rect, started, steps, written};
 use crate::shell::dock::PanelId;
 use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 use crate::testing::TestApp;
 
 /// A path that is open is left out of the files.
-const FAULT: &str = "Open lines";
+const FAULT: &str = "Open paths";
 /// A point on another one changes nothing in them.
 const DETAIL: &str = "Coincident points";
 
@@ -76,30 +78,50 @@ fn closed(t: &TestApp, name: &str) -> bool {
     layers.iter().filter(|layer| layer.is_master_layer()).all(|layer| matches!(&layer.shapes[0], Shape::Path(path) if path.closed))
 }
 
-/// The button Fix all once it can be pressed: its number, and none when there is nothing to repair.
-fn fix_all(t: &mut TestApp) -> Option<String> {
-    let all = t.ok("ui.elements", json!({"limit": 2000}));
-    let label = |e: &serde_json::Value| e["label"].as_str().filter(|label| label.starts_with("Fix all ")).map(str::to_string);
-    all["elements"].as_array().unwrap().iter().find_map(label)
+/// The buttons called just `name`, with the places they stand at.
+fn buttons(t: &mut TestApp, name: &str) -> Vec<(Value, Rect)> {
+    let all = t.ok("ui.elements", json!({"role": "button", "limit": 2000}));
+    let at = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap() as f32;
+    let place = |e: &Value| Rect::from_min_max(pos2(at(e, 0), at(e, 1)), pos2(at(e, 2), at(e, 3)));
+    let named = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name);
+    named.map(|e| (e.clone(), place(e))).collect()
 }
 
-/// Where the picture of `name` stands under the first line that starts with `kind`.
-fn picture(t: &mut TestApp, kind: &str, name: &str) -> (String, Rect) {
-    let line = rect(t, kind);
-    let all = t.ok("ui.elements", json!({"limit": 2000}));
-    let mut found: Vec<(String, Rect)> = all["elements"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|e| e["label"].as_str().is_some_and(|label| label.starts_with(&format!("{name}: "))))
-        .map(|e| {
-            let at = |i: usize| e["rect"][i].as_f64().unwrap() as f32;
-            (e["id"].as_str().unwrap().to_string(), Rect::from_min_max(pos2(at(0), at(1)), pos2(at(2), at(3))))
-        })
-        .filter(|(_, at)| at.top() >= line.bottom() - 1.0)
-        .collect();
-    found.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
-    found.first().cloned().unwrap()
+fn click(t: &mut TestApp, (button, _): (Value, Rect)) {
+    assert_eq!(button["enabled"], true, "{button}");
+    t.ok("ui.click", json!({"element": button["id"]}));
+    t.frames(4);
+}
+
+/// Presses the one of the three segments called `name`.
+fn about(t: &mut TestApp, name: &str) {
+    let (_, files) = buttons(t, "Files").remove(0);
+    let beside = |at: &Rect| (at.top() - files.top()).abs() < 1.0;
+    let segment = buttons(t, name).into_iter().find(|(_, at)| beside(at)).unwrap();
+    click(t, segment);
+}
+
+/// Presses the icon `name` of the row `row`, which shows while the pointer is on it.
+fn icon(t: &mut TestApp, row: &str, name: &str) {
+    let row = rect(t, row);
+    hover(t, row.center());
+    t.frames(2);
+    let icon = buttons(t, name).into_iter().find(|(_, at)| row.contains(at.center())).unwrap();
+    click(t, icon);
+}
+
+/// Whether Fix All in the bottom row can be pressed.
+fn fix_all(t: &mut TestApp) -> bool {
+    buttons(t, "Fix All").iter().any(|(button, _)| button["enabled"] == true)
+}
+
+/// Whether the row `row` shows, with the number `count`.
+fn counts(t: &mut TestApp, row: &str, count: usize) -> bool {
+    found(t, row).is_some_and(|at| written(t, at).contains(&count.to_string()))
+}
+
+fn held(t: &TestApp) -> Arc<str> {
+    Arc::clone(&t.app.places.as_ref().unwrap().first.focus.glyph)
 }
 
 /// Nobody is made to wait for minutes, or to lose the window for want of memory, by going to Release. The held letter
@@ -125,31 +147,31 @@ fn a_large_font_is_checked_only_when_one_asks() {
         assert!(found(&mut t, "Checks: Not checked yet").is_some(), "{page}");
     }
     assert!(found(&mut t, FAULT).is_none());
-    press(&mut t, "Check now");
+    press(&mut t, "Check Again");
     assert!(wait(&mut t, |t| found(t, "Checks: Faults: ").is_some()), "the font and its files were looked at");
     assert!(found(&mut t, FAULT).is_some());
-    assert!(found(&mut t, "Check now").is_none());
     t.frames(20);
-    assert_eq!(fix_all(&mut t), None, "Fix all is not tried");
+    assert!(!fix_all(&mut t), "Fix All is not tried");
     // Another font, and nothing begins by itself again.
     t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["o"], "value": 700}}));
     t.frames(10);
-    assert!(found(&mut t, "Check now").is_some());
+    assert!(found(&mut t, "Checks: Not checked yet").is_some());
 }
 
 #[test]
-fn a_fault_shows_with_its_letters_leads_there_and_is_repaired_in_one_step() {
+fn a_fault_shows_its_glyphs_leads_there_and_is_repaired_in_one_step() {
     let mut t = faulty(&["n", "o"], "h");
     open(&mut t);
     // One in each letter and weight.
-    assert!(wait(&mut t, |t| found(t, &format!("{FAULT}: 4")).is_some()));
-    let (id, _) = picture(&mut t, FAULT, "o");
-    t.ok("ui.click", json!({"element": id}));
-    t.frames(4);
-    let focus = |t: &TestApp| Arc::clone(&t.app.places.as_ref().unwrap().first.focus.glyph);
-    assert_eq!(&*focus(&t), "o", "a press on the picture holds its letter");
+    assert!(wait(&mut t, |t| counts(t, FAULT, 4)));
+    press(&mut t, FAULT);
+    let row = rect(&mut t, FAULT);
+    let under = |at: &Rect| at.top() >= row.bottom() - 1.0 && at.top() < row.bottom() + row.height() && row.x_range().contains(at.center().x);
+    let glyph = buttons(&mut t, "o").into_iter().find(|(_, at)| under(at)).unwrap();
+    click(&mut t, glyph);
+    assert_eq!(&*held(&t), "o", "a press on the glyph holds it");
     let before = steps(&t);
-    press(&mut t, &format!("Fix, {FAULT}"));
+    icon(&mut t, FAULT, "Fix");
     assert!(wait(&mut t, |t| closed(t, "n") && closed(t, "o")));
     assert_eq!(steps(&t), before + 1);
     assert!(wait(&mut t, |t| found(t, FAULT).is_none()), "what is repaired leaves the list");
@@ -174,45 +196,56 @@ fn fix_all_opens_a_hole_in_one_step_and_goes() {
         .unwrap();
     go(&mut t, json!({"place": "edit", "glyph": "o", "tool": "select"}));
     open(&mut t);
-    assert!(wait(&mut t, |t| fix_all(t).is_some()));
-    assert_eq!(fix_all(&mut t).as_deref(), Some("Fix all 2"));
+    assert!(wait(&mut t, fix_all));
     assert!(found(&mut t, "Faults: 2").is_some(), "the sign has the number of the list");
     let before = steps(&t);
-    press(&mut t, "Fix all 2");
+    press(&mut t, "Fix All");
     assert_eq!(steps(&t), before + 1);
     let shapes = |t: &TestApp| t.app.session.font().unwrap().glyph("o").unwrap().layers.iter().map(|l| l.shapes.len()).max();
     assert_eq!(shapes(&t), Some(2), "nothing melted");
-    // Without a number it stays until the font is looked at again.
-    assert!(wait(&mut t, |t| found(t, "Fix all").is_none()), "no button where nothing can be repaired");
+    assert!(!fix_all(&mut t), "off until the font was looked at again, and where nothing can be repaired");
     assert!(wait(&mut t, |t| found(t, "Faults: ").is_none()));
 }
 
-/// A new font has the alphabet, most of it not drawn: one gray line that leads to those letters.
+/// A new font has the alphabet, most of it not drawn: one row that leads to those letters.
 #[test]
-fn letters_without_a_drawing_are_one_line_and_no_fault() {
+fn letters_without_a_drawing_are_one_row_and_no_fault() {
     let mut t = started();
     go(&mut t, json!({"place": "edit", "glyph": "n", "tool": "select"}));
     open(&mut t);
     let count = crate::places::release::letters::empty(&t.app.session).len();
     assert!(count > 1);
-    assert!(wait(&mut t, |t| found(t, &format!("{count} glyphs are empty")).is_some()));
-    assert!(found(&mut t, "Empty glyphs").is_none());
-    press(&mut t, &format!("{count} glyphs are empty"));
+    assert!(wait(&mut t, |t| counts(t, "Empty glyphs", count)));
+    assert_eq!(buttons(&mut t, "Empty glyphs").len(), 1);
+    press(&mut t, "Empty glyphs");
     t.frames(3);
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "glyphs");
 }
 
+/// Under Glyph the buttons of a row are about the held glyph alone; under Font about all of its kind.
 #[test]
-fn an_ignored_fault_leaves_the_list_and_comes_back_with_the_ignored() {
-    let mut t = faulty(&["n"], "h");
+fn a_fault_is_ignored_in_one_glyph_or_in_all_and_comes_back_with_the_ignored() {
+    let mut t = faulty(&["n", "o"], "n");
     open(&mut t);
-    assert!(wait(&mut t, |t| found(t, &format!("{FAULT}: 2")).is_some()));
-    t.ok("engine.execute", json!({"command": "audit.ignoreIssue", "params": {"check": "check.outlines.openPath", "glyph": "n"}}));
+    assert!(wait(&mut t, |t| counts(t, FAULT, 4)));
+    about(&mut t, "Glyph");
+    assert!(counts(&mut t, FAULT, 2));
+    icon(&mut t, FAULT, "Ignore");
     assert!(wait(&mut t, |t| found(t, FAULT).is_none()));
-    press(&mut t, "List of checks");
-    press(&mut t, "Show ignored");
+    about(&mut t, "Font");
+    assert!(counts(&mut t, FAULT, 2), "that of o stays");
+    icon(&mut t, FAULT, "Ignore");
+    assert!(wait(&mut t, |t| found(t, FAULT).is_none()));
+
+    // The dots at the tab of this panel stand over its segments.
+    let (_, files) = buttons(&mut t, "Files").remove(0);
+    let over = |at: &Rect| at.top() < files.top() && at.left() < files.right() + 40.0 && at.right() > files.left();
+    let dots = buttons(&mut t, "Panel Menu").into_iter().filter(|(_, at)| over(at)).max_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+    click(&mut t, dots.unwrap());
+    press(&mut t, "Show Ignored");
     assert!(wait(&mut t, |t| found(t, FAULT).is_some()));
-    assert!(found(&mut t, &format!("{FAULT}: ")).is_none(), "it does not count");
+    icon(&mut t, FAULT, "Stop Ignoring");
+    assert!(wait(&mut t, |t| counts(t, FAULT, 4)));
 }
 
 #[test]
@@ -222,12 +255,11 @@ fn the_sign_at_the_held_letter_counts_its_faults_and_opens_the_list() {
     press(&mut t, "Faults: ");
     assert!(t.app.places.as_ref().unwrap().dock.is_open(PanelId::Own("edit.checks")));
     assert!(wait(&mut t, |t| found(t, FAULT).is_some()));
-    // The list is about the held letter: h, which has no such fault, has none in it.
+    // The list is about the held letter: h has no such fault.
     go(&mut t, json!({"place": "edit", "glyph": "h"}));
     assert!(found(&mut t, FAULT).is_none());
-    let all = t.ok("ui.elements", json!({"limit": 2000}));
-    let here = |e: &serde_json::Value| e["label"] == "Glyph" && !e["role"].as_str().is_some_and(|role| role.starts_with("menuItem"));
-    assert!(all["elements"].as_array().unwrap().iter().any(here), "the choice stays");
+    about(&mut t, "Font");
+    assert!(wait(&mut t, |t| counts(t, FAULT, 2)));
 }
 
 /// The sign at the held letter stands off the boxes of parts to draw: right of them, else left, else where it was.
@@ -250,15 +282,29 @@ fn the_sign_at_the_held_letter_stands_off_the_boxes_of_parts_to_draw() {
 }
 
 #[test]
-fn what_makes_no_file_wrong_has_no_sign_and_waits_in_a_folded_group() {
+fn what_makes_no_file_wrong_shows_but_has_no_sign_and_no_part_in_fix_all() {
     let mut t = untidy(&["n"], "n");
     open(&mut t);
-    assert!(wait(&mut t, |t| found(t, "Details").is_some()));
-    assert!(found(&mut t, DETAIL).is_none(), "the group is folded");
+    assert!(wait(&mut t, |t| counts(t, DETAIL, 2)));
     assert!(found(&mut t, "Faults: ").is_none(), "no sign at the letter");
-    assert!(found(&mut t, "Fix all").is_none(), "and nothing for Fix all, although the point could be taken out");
-    press(&mut t, "Details");
-    assert!(wait(&mut t, |t| found(t, &format!("{DETAIL}: 2")).is_some()));
+    t.frames(20);
+    assert!(!fix_all(&mut t), "although the point could be taken out");
+}
+
+#[test]
+fn the_report_is_saved_as_what_its_name_ends_in() {
+    let mut t = faulty(&["n"], "n");
+    let path = std::env::temp_dir().join(format!("glyphcraft-checks-{}.txt", std::process::id()));
+    t.app.host =
+        Arc::new(Host::builder(APP).files(Arc::new(ScriptedFiles::answering([Picked::Saved { path: path.clone(), file_type: None }]))).build());
+    go(&mut t, json!({"place": "release", "page": "checks"}));
+    assert!(wait(&mut t, |t| found(t, FAULT).is_some()));
+    press(&mut t, "Panel Menu");
+    press(&mut t, "Save Report");
+    assert!(wait(&mut t, |_| path.exists()));
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("check.outlines.openPath"), "{text}");
+    let _ = std::fs::remove_file(&path);
 }
 
 /// Features opens at the entry with the fault, though another one was chosen there last, and its code shows the place.
@@ -273,11 +319,32 @@ fn a_missing_letter_in_the_code_leads_to_its_line() {
     t.app.view.font_info.features.selected = vec![key(&t, "ss01")];
     go(&mut t, json!({"place": "edit", "glyph": "n", "tool": "select"}));
     open(&mut t);
-    assert!(wait(&mut t, |t| found(t, "Feature code names a missing glyph").is_some()));
-    press(&mut t, "Feature code names a missing glyph");
+    assert!(wait(&mut t, |t| found(t, "Missing glyphs in features").is_some()));
+    press(&mut t, "Missing glyphs in features");
     t.frames(8);
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "features");
     let view = &t.app.view.font_info.features;
     assert_eq!(view.selected, [key(&t, "ss02")]);
     assert!(view.jump.is_none(), "the code showed and took the place");
+}
+
+#[test]
+fn a_mark_the_features_leave_apart_is_a_row() {
+    let mut t = started();
+    let run = |t: &mut TestApp, command: &str, params: Value| {
+        t.ok("engine.execute", json!({"command": command, "params": params}));
+    };
+    run(&mut t, "glyph.addGlyphs", json!({"text": "acutecomb"}));
+    for layer in crate::places::testing::masters(&t.app.session) {
+        run(&mut t, "path.addRectangle", json!({"glyph": "acutecomb", "layer": layer, "x": 60, "y": 540, "width": 80, "height": 80}));
+        for (glyph, name) in [("acutecomb", "_top"), ("n", "top")] {
+            run(&mut t, "anchor.add", json!({"glyph": glyph, "layer": layer, "name": name, "x": 100, "y": 500}));
+        }
+    }
+    assert!(super::unattached::unattached(&mut t.app.session).is_empty());
+    // Written by hand, for another glyph: n is left out.
+    let code = "markClass acutecomb <anchor 100 500> @TOP;\npos base o <anchor 200 500> mark @TOP;";
+    run(&mut t, "font.features.addFeature", json!({"tag": "mark", "code": code}));
+    let found = super::unattached::unattached(&mut t.app.session);
+    assert_eq!(found.iter().map(|(base, mark)| (&**base, &**mark)).collect::<Vec<_>>(), [("n", "acutecomb")]);
 }

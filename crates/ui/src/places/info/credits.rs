@@ -292,12 +292,9 @@ mod tests {
     #[test]
     fn a_license_is_known_by_its_name() {
         let ours = "This Font Software is licensed under the SIL Open Font License, Version 1.1.";
-        assert_eq!(["", " ", OPEN_LICENSE, ours, "Ask us"].map(License::of), [
-            License::None,
-            License::None,
-            License::Open,
-            License::Open,
-            License::Custom
-        ]);
+        assert_eq!(
+            ["", " ", OPEN_LICENSE, ours, "Ask us"].map(License::of),
+            [License::None, License::None, License::Open, License::Open, License::Custom]
+        );
     }
 }

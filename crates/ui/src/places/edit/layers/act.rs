@@ -1,0 +1,826 @@
+//! What presses, drags, menus and buttons of Layers do. Every change of the font is a command, one undo step.
+
+use std::sync::Arc;
+
+use craft::ui::runtime::commands::CommandRef;
+use egui::{Rect, Ui, pos2, vec2};
+use glyphcraft_engine::cmd::drawing_group;
+use glyphcraft_model::{Font, Glyph, Layer, Shape};
+use glyphcraft_tools::{Item as Picked, Selection};
+use serde_json::{Value, json};
+
+use super::behind::{self, Source};
+use super::special::{self, Reach, TAG};
+use super::tree::{Item, Key, versions};
+use super::{Layers, PaneWords, batch, edit_sketch, is_special, name_of, note, shown, step, take};
+use crate::places::PlaceCx;
+use crate::places::edit::Edit;
+use crate::places::kit::Icon;
+use crate::places::kit::panel::{self, Edge, IconButton, MenuRow, Strip, StripPick, Text};
+use crate::places::properties::Thing as Chosen;
+use crate::places::tokens::{Look, part};
+
+/// Most other masters a drawing is copied to, and most users of a glyph listed.
+const MASTERS: usize = 64;
+const USERS: usize = 200;
+
+/// Whether `from` can be dropped at `edge` of `to`, and where it then lands.
+pub(super) fn lands(from: &Key, to: &Key, edge: Edge) -> Option<Edge> {
+    let between = if edge == Edge::Into { Edge::Below } else { edge };
+    match (from, to) {
+        _ if from == to => None,
+        (Key::Version(_), Key::Version(_)) | (Key::Free(_), Key::Free(_)) | (Key::Color(_), Key::Color(_)) => Some(between),
+        (Key::Version(_), Key::Drawing) => Some(between),
+        (Key::Behind(_), Key::Behind(_)) => Some(between),
+        (Key::Shape(a, _), Key::Shape(b, _)) if a == b => Some(between),
+        (Key::Shape(..), Key::Background) => Some(Edge::Into),
+        // Into a group, or out of every group.
+        (Key::Free(_) | Key::Behind(_), Key::Group(_) | Key::Background) => Some(Edge::Into),
+        (Key::Shape(..), Key::Outline) => Some(between),
+        (Key::Outline, Key::Drawing) => Some(between),
+        _ => None,
+    }
+}
+
+/// `list` with `from` taken out and put above or below `to`.
+fn moved<T: Clone + PartialEq>(list: &[T], from: &T, to: &T, edge: Edge) -> Vec<T> {
+    let mut out: Vec<T> = list.iter().filter(|x| *x != from).cloned().collect();
+    let at = out.iter().position(|x| x == to).map_or(out.len(), |i| if edge == Edge::Above { i } else { i + 1 });
+    out.insert(at.min(out.len()), from.clone());
+    out
+}
+
+/// Where the layer `id` goes among its master's layers to stand on top, or above or below `onto`, as the rows show
+/// them: the newest first, against the order in the font.
+fn under(glyph: &Glyph, master: &str, id: &str, onto: Option<&str>, edge: Edge) -> Option<usize> {
+    let rows = glyph.layers.iter().filter(|l| l.master == master && !l.is_master_layer()).rev();
+    let mut rows: Vec<String> = rows.map(|l| l.id.clone()).collect();
+    let id = id.to_string();
+    match onto {
+        Some(onto) => rows = moved(&rows, &id, &onto.to_string(), edge),
+        None => {
+            rows.retain(|l| *l != id);
+            rows.insert(0, id.clone());
+        }
+    }
+    let at = rows.iter().position(|l| *l == id)?;
+    Some(rows.len() - 1 - at)
+}
+
+fn layer<'a>(glyph: &'a Glyph, id: &str) -> Option<&'a Layer> {
+    glyph.layers.iter().find(|l| l.id == id)
+}
+
+/// The id of the layer a row stands for.
+fn layer_of<'a>(key: &'a Key, master: &'a str) -> Option<&'a str> {
+    match key {
+        Key::Drawing => Some(master),
+        Key::Version(id) | Key::Special(id) | Key::Color(id) | Key::Free(id) => Some(id),
+        _ => None,
+    }
+}
+
+fn is_color(layer: &Layer) -> bool {
+    let a = &layer.info.attrs;
+    a.color_palette.is_some() || a.full_color || a.svg || a.sbix_size.is_some()
+}
+
+fn select_layer(cx: &mut PlaceCx<'_>, glyph: &Glyph, id: &str) {
+    let font = Arc::clone(&cx.view.doc.font);
+    if shown(&font, cx, glyph).is_some_and(|on| on != id) {
+        cx.run("layers.select", json!({ "glyphs": [glyph.name], "layer": id }));
+    }
+}
+
+fn select(cx: &mut PlaceCx<'_>, selection: Selection) {
+    let app = cx.old_window();
+    app.tools.image = false;
+    app.tools.selection = selection;
+}
+
+fn shapes_of(glyph: &Glyph, master: &str, side_background: bool) -> Vec<usize> {
+    let Some(own) = glyph.layer(master) else { return Vec::new() };
+    let count = if side_background { own.info.background.as_ref().map_or(0, |b| b.shapes.len()) } else { own.shapes.len() };
+    (0..count).collect()
+}
+
+/// Moves `shapes` of the layer `layer` from one side to the other.
+fn across(glyph: &Glyph, layer: &str, from_background: bool, shapes: &[usize]) -> Vec<Value> {
+    let side = if from_background { "background" } else { "foreground" };
+    let on = json!({ "glyph": glyph.name, "layer": layer, "side": side, "shapes": shapes });
+    vec![step("path.addSelectionToBackground", on.clone()), step("edit.delete", on)]
+}
+
+/// The next free "Layer n".
+fn layer_name(glyph: &Glyph, words: &PaneWords) -> String {
+    let taken = |name: &str| glyph.layers.iter().any(|l| name_of(l) == name);
+    let all = (1..=glyph.layers.len() + 1).map(|n| words.layer.as_str().replace("{number}", &n.to_string()));
+    all.into_iter().find(|n| !taken(n)).unwrap_or_default()
+}
+
+impl Layers {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn press(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, master: &str, items: &[Item], key: Key, keys: egui::Modifiers) {
+        if self.renaming.as_ref() != Some(&key) {
+            self.renaming = None;
+        }
+        if keys.command {
+            if let Some(at) = self.rows.iter().position(|k| *k == key) {
+                self.rows.remove(at);
+            } else {
+                self.rows.push(key);
+            }
+            return;
+        }
+        if keys.shift
+            && let Some(first) = self.rows.first().cloned()
+        {
+            let at = |k: &Key| items.iter().position(|i| i.key == *k);
+            if let Some((a, b)) = at(&first).zip(at(&key)) {
+                let range = items.iter().skip(a.min(b)).take(a.abs_diff(b) + 1).map(|i| i.key.clone());
+                self.rows = std::iter::once(first.clone()).chain(range.filter(|k| *k != first)).collect();
+                return;
+            }
+        }
+        self.selected = match &key {
+            Key::Picture => Some(Chosen::Picture),
+            Key::Behind(i) => Some(Chosen::Behind(i.to_string())),
+            Key::Color(id) => Some(Chosen::Color(id.clone())),
+            _ => None,
+        };
+        // The drawing and its shapes are lit by what is selected on the canvas.
+        self.rows = if matches!(key, Key::Drawing | Key::Shape(..)) { Vec::new() } else { vec![key.clone()] };
+        match &key {
+            Key::Drawing => {
+                edit_sketch(cx, false);
+                select_layer(cx, glyph, master);
+            }
+            Key::Version(id) | Key::Special(id) | Key::Color(id) | Key::Free(id) => {
+                edit_sketch(cx, false);
+                select_layer(cx, glyph, id);
+                select(cx, Selection::new());
+            }
+            Key::Shape(layer, i) => {
+                edit_sketch(cx, false);
+                select_layer(cx, glyph, layer);
+                select(cx, Selection::from_items([Picked::Shape(*i)]));
+            }
+            Key::Outline => {
+                select_layer(cx, glyph, master);
+                edit_sketch(cx, true);
+            }
+            Key::Picture => cx.old_window().tools.image = true,
+            Key::Behind(_) | Key::Group(_) | Key::Colors | Key::Background => {}
+        }
+    }
+
+    pub(super) fn eye(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, key: &Key, on: bool) {
+        match key {
+            Key::Version(id) => self.behind.compare(id, on),
+            Key::Special(id) => cx.run("layers.toggleVisibility", json!({ "glyphs": [glyph.name], "layer": id, "visible": on })),
+            Key::Colors => glyph.layers.iter().filter(|l| is_color(l)).for_each(|l| self.color.hide(l.id.clone(), !on)),
+            Key::Color(id) => self.color.hide(id.clone(), !on),
+            Key::Background => self.background = on,
+            Key::Group(name) => {
+                for member in self.members(glyph, name) {
+                    self.eye(cx, glyph, &member, on);
+                }
+            }
+            Key::Free(id) if on => {
+                self.hidden.remove(id);
+            }
+            Key::Free(id) => {
+                self.hidden.insert(id.clone());
+            }
+            Key::Behind(i) => {
+                if let Some(entry) = self.behind.entries.get_mut(*i) {
+                    entry.on = on;
+                }
+            }
+            Key::Outline => self.sketch = on,
+            Key::Picture => self.picture = on,
+            Key::Drawing | Key::Shape(..) => {}
+        }
+    }
+
+    pub(super) fn lock(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, master: &str, key: &Key, on: bool) {
+        let command = if on { "path.lockPath" } else { "path.unlockPath" };
+        if let Key::Group(name) = key {
+            let steps = glyph
+                .layers
+                .iter()
+                .filter(|l| drawing_group(l) == Some(name.as_str()))
+                .filter(|l| super::tree::locked(l).is_some())
+                .map(|l| step(command, json!({ "glyph": glyph.name, "layer": l.id, "shapes": (0..l.shapes.len()).collect::<Vec<_>>() })))
+                .collect();
+            batch(cx, "Lock Layer", steps);
+        } else if let Some(id) = layer_of(key, master) {
+            let shapes: Vec<usize> = layer(glyph, id).map_or_else(Vec::new, |l| {
+                l.shapes.iter().enumerate().filter(|(_, s)| matches!(s, Shape::Path(_) | Shape::Component(_))).map(|(i, _)| i).collect()
+            });
+            if !shapes.is_empty() {
+                cx.run(command, json!({ "glyph": glyph.name, "layer": id, "shapes": shapes }));
+            }
+        } else if let Key::Shape(id, i) = key {
+            cx.run(command, json!({ "glyph": glyph.name, "layer": id, "shapes": [i] }));
+        } else if *key == Key::Picture {
+            let font = Arc::clone(&cx.view.doc.font);
+            if let Some(id) = shown(&font, cx, glyph) {
+                cx.run(if on { "image.lock" } else { "image.unlock" }, json!({ "glyph": glyph.name, "layer": id }));
+            }
+        }
+    }
+
+    pub(super) fn rename(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, key: &Key, name: &str, words: &PaneWords) {
+        let one = |id: &str| step("layers.rename", json!({ "glyph": glyph.name, "layer": id, "name": name }));
+        match key {
+            // A version has one name in every master.
+            Key::Version(id) => batch(cx, "Rename Version", special::together(glyph, id).iter().map(|l| one(l)).collect()),
+            Key::Free(id) => batch(cx, words.layer.as_str(), vec![one(id)]),
+            Key::Group(old) => {
+                let name: Arc<str> = name.into();
+                for entry in self.behind.entries.iter_mut().filter(|e| e.group.as_deref() == Some(old.as_str())) {
+                    entry.group = Some(Arc::clone(&name));
+                }
+                self.rows.clear();
+                let ids: Vec<&str> = glyph.layers.iter().filter(|l| drawing_group(l) == Some(old.as_str())).map(|l| l.id.as_str()).collect();
+                if !ids.is_empty() {
+                    cx.run("layers.setDrawingGroup", json!({ "glyph": glyph.name, "layers": ids, "group": &*name }));
+                }
+            }
+            Key::Shape(id, i) => cx.run("path.nameContour", json!({ "glyph": glyph.name, "layer": id, "path": i, "name": name })),
+            _ => {}
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn drop_row(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PlaceCx<'_>,
+        glyph: &Glyph,
+        master: &str,
+        from: &Key,
+        to: &Key,
+        edge: Edge,
+        words: &PaneWords,
+    ) {
+        match (from, to) {
+            (Key::Free(_) | Key::Behind(_), Key::Group(name)) => self.put_in(cx, glyph, std::slice::from_ref(from), Some(name)),
+            (Key::Free(_) | Key::Behind(_), Key::Background) => self.put_in(cx, glyph, std::slice::from_ref(from), None),
+            (Key::Version(id), Key::Drawing) if edge == Edge::Above => take::all(cx, glyph, id, words),
+            (Key::Version(id), Key::Drawing) => {
+                if let Some(to) = under(glyph, master, id, None, edge) {
+                    cx.run("layers.reorder", json!({ "glyph": glyph.name, "layer": id, "toIndex": to }));
+                }
+            }
+            (Key::Version(id), Key::Version(onto)) | (Key::Free(id), Key::Free(onto)) => {
+                if let Some(to) = under(glyph, master, id, Some(onto.as_str()), edge) {
+                    cx.run("layers.reorder", json!({ "glyph": glyph.name, "layer": id, "toIndex": to }));
+                }
+            }
+            (Key::Color(id), Key::Color(onto)) => {
+                if let Some(here) = self.color.here(cx, Look::of(ui)) {
+                    let shown: Vec<String> = here.layers().iter().rev().map(|(l, _)| l.id.clone()).collect();
+                    batch(cx, words.color.as_str(), here.reorder(&moved(&shown, id, onto, edge), id));
+                }
+            }
+            (Key::Behind(a), Key::Behind(b)) => {
+                let order: Vec<usize> = (0..self.behind.entries.len()).collect();
+                let old = self.behind.entries.clone();
+                self.behind.entries = moved(&order, a, b, edge).iter().filter_map(|i| old.get(*i).cloned()).collect();
+                self.rows.clear();
+            }
+            (Key::Shape(id, a), Key::Shape(_, b)) => {
+                let order: Vec<usize> = (0..layer(glyph, id).map_or(0, |l| l.shapes.len())).collect();
+                select(cx, Selection::new());
+                cx.run("glyph.setShapeOrder", json!({ "glyph": glyph.name, "layer": id, "order": moved(&order, a, b, edge) }));
+            }
+            (Key::Shape(id, i), Key::Background | Key::Outline) => {
+                select(cx, Selection::new());
+                batch(cx, words.background.as_str(), across(glyph, id, false, &[*i]));
+            }
+            (Key::Outline, Key::Drawing) => {
+                batch(cx, words.outline.as_str(), across(glyph, master, true, &shapes_of(glyph, master, true)));
+            }
+            _ => {}
+        }
+    }
+
+    /// Deletes what the rows of `keys` stand for, as one step. The drawing that is exported stays.
+    pub(super) fn delete(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, glyph: &Glyph, master: &str, keys: &[Key]) {
+        let font = Arc::clone(&cx.view.doc.font);
+        let on = shown(&font, cx, glyph).unwrap_or_default();
+        let mut layers: Vec<String> = Vec::new();
+        let mut entries: Vec<usize> = Vec::new();
+        let mut shapes: Vec<(String, Vec<usize>)> = Vec::new();
+        let mut steps = Vec::new();
+        let keys: Vec<Key> = keys
+            .iter()
+            .flat_map(|key| match key {
+                Key::Group(name) => self.members(glyph, name),
+                _ => vec![key.clone()],
+            })
+            .collect();
+        for key in &keys {
+            match key {
+                Key::Version(id) | Key::Special(id) => layers.extend(special::together(glyph, id)),
+                Key::Free(id) => layers.push(id.clone()),
+                Key::Color(id) => match self.color.here(cx, Look::of(ui)) {
+                    Some(here) => layers.extend(here.kin(id).into_iter().map(|l| l.id.clone())),
+                    None => layers.push(id.clone()),
+                },
+                Key::Colors => layers.extend(glyph.layers.iter().filter(|l| l.master == master && is_color(l)).map(|l| l.id.clone())),
+                Key::Behind(i) => entries.push(*i),
+                Key::Shape(id, i) => match shapes.iter_mut().find(|(l, _)| l == id) {
+                    Some((_, list)) => list.push(*i),
+                    None => shapes.push((id.clone(), vec![*i])),
+                },
+                Key::Outline => steps.push(step("path.clearBackground", json!({ "glyph": glyph.name, "layer": master }))),
+                Key::Picture => steps.push(step("edit.delete", json!({ "glyph": glyph.name, "layer": on, "image": true }))),
+                Key::Drawing | Key::Background | Key::Group(_) => {}
+            }
+        }
+        entries.sort_unstable();
+        entries.dedup();
+        for i in entries.into_iter().rev() {
+            if i < self.behind.entries.len() {
+                self.behind.entries.remove(i);
+            }
+        }
+        for (id, list) in shapes {
+            select(cx, Selection::new());
+            steps.push(step("edit.delete", json!({ "glyph": glyph.name, "layer": id, "side": "foreground", "shapes": list })));
+        }
+        layers.sort();
+        layers.dedup();
+        if !layers.is_empty() {
+            // The canvas goes back to the drawing before the layer it shows is gone.
+            if layers.contains(&on) {
+                select_layer(cx, glyph, master);
+            }
+            steps.push(step("layers.delete", json!({ "glyphs": [glyph.name], "layers": layers })));
+        }
+        self.rows.clear();
+        self.selected = None;
+        batch(cx, "Delete Layer", steps);
+    }
+
+    fn keep_version(&mut self, cx: &mut PlaceCx<'_>, font: &Font, glyph: &Glyph, words: &PaneWords) {
+        let name = special::next_name(glyph, words);
+        let on = font.masters.iter().filter(|m| glyph.layer(&m.id).is_some());
+        let steps = on.map(|m| step("layers.addBackupLayer", json!({ "glyphs": [glyph.name], "master": m.id, "name": name }))).collect();
+        batch(cx, "New Version", steps);
+    }
+
+    fn new_layer(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, master: &str, words: &PaneWords) {
+        self.background = true;
+        self.turned.remove(&Key::Background);
+        let params = json!({ "glyph": glyph.name, "master": master, "name": layer_name(glyph, words) });
+        // Shown once it is there.
+        cx.ask(TAG, "layers.addDrawingLayer", params);
+    }
+
+    /// What is in the group `name`.
+    fn members(&self, glyph: &Glyph, name: &str) -> Vec<Key> {
+        let layers = glyph.layers.iter().filter(|l| drawing_group(l) == Some(name)).map(|l| Key::Free(l.id.clone()));
+        let behind = self.behind.entries.iter().enumerate().filter(|(_, e)| e.group.as_deref() == Some(name)).map(|(i, _)| Key::Behind(i));
+        layers.chain(behind).collect()
+    }
+
+    /// Puts the layers and the things behind among `keys` into the group `name`, or out of every group.
+    fn put_in(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, keys: &[Key], name: Option<&str>) {
+        let mut ids = Vec::new();
+        for key in keys {
+            match key {
+                Key::Free(id) => ids.push(id.clone()),
+                Key::Behind(i) => {
+                    if let Some(entry) = self.behind.entries.get_mut(*i) {
+                        entry.group = name.map(Arc::from);
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.rows.clear();
+        if !ids.is_empty() {
+            cx.run("layers.setDrawingGroup", json!({ "glyph": glyph.name, "layers": ids, "group": name }));
+        }
+    }
+
+    /// A new group with the layers and things behind among `keys`.
+    fn group(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, keys: &[Key]) {
+        let taken = |name: &str| !self.members(glyph, name).is_empty();
+        let all = glyph.layers.len() + self.behind.entries.len() + 1;
+        let Some(name) = (1..=all).map(|n| format!("Group {n}")).find(|n| !taken(n)) else { return };
+        self.put_in(cx, glyph, keys, Some(&name));
+        self.renaming = Some(Key::Group(name));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn row_menu(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, master: &str, key: &Key, item: &Item, words: &PaneWords) -> Vec<MenuRow> {
+        let mut rows = Vec::new();
+        match key {
+            Key::Drawing => {
+                rows.push(MenuRow::new("background", "Copy to Background").key("\u{2318}J"));
+                rows.push(MenuRow::new("version", "New Version"));
+            }
+            Key::Version(id) => {
+                rows.push(MenuRow::new("top", "Move to Top").icon(Icon::Export));
+                rows.push(MenuRow::new("duplicate", "Duplicate Version"));
+                let points = glyph.layer(master).and_then(|own| take::points(cx, glyph, own, None, id));
+                if let Some(points) = points {
+                    rows.push(MenuRow::new("points", points.words(words)));
+                }
+            }
+            Key::Special(_) => {
+                rows.push(MenuRow::new("turn", "Turn into Version"));
+                rows.push(MenuRow::new("masters", "Copy to Other Masters"));
+            }
+            Key::Shape(id, i) => {
+                if let Some(Shape::Component(c)) = layer(glyph, id).and_then(|l| l.shapes.get(*i)) {
+                    rows.push(MenuRow::new("base", "Edit Base Glyph"));
+                    rows.push(MenuRow::new("users", format!("Show Glyphs Using {}", cx.view.doc.show(&c.glyph))).icon(Icon::Grid));
+                    rows.push(MenuRow::new("decompose", "Decompose Component"));
+                }
+            }
+            Key::Outline => rows.push(MenuRow::new("unbackground", "Move to Glyph")),
+            Key::Picture => {
+                rows.push(MenuRow::new("trace", "Trace Image\u{2026}"));
+                rows.push(MenuRow::new("replace", "Replace Picture\u{2026}"));
+            }
+            Key::Behind(i) => {
+                if self.behind.entries.get(*i).is_some_and(|e| e.from == Source::Here && e.letter.is_some()) {
+                    rows.push(MenuRow::new("edit", "Edit Glyph"));
+                }
+                rows.push(MenuRow::new("group", "Group Layers"));
+            }
+            Key::Free(_) => {
+                rows.push(MenuRow::new("group", "Group Layers"));
+            }
+            Key::Group(_) => rows.push(MenuRow::new("ungroup", "Ungroup Layers")),
+            Key::Colors | Key::Color(_) | Key::Background => {}
+        }
+        if !rows.is_empty() {
+            rows.push(MenuRow::Line);
+        }
+        if item.renames {
+            rows.push(MenuRow::new("rename", "Rename"));
+        }
+        if let Some(on) = item.eye {
+            rows.push(MenuRow::new("eye", if on { "Hide Layer" } else { "Show Layer" }));
+        }
+        if let Some(on) = item.lock {
+            rows.push(MenuRow::new("lock", if on { "Unlock Layer" } else { "Lock Layer" }));
+        }
+        rows.push(MenuRow::new("delete", "Delete Layer").off(matches!(key, Key::Drawing | Key::Background)));
+        rows
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn row_picked(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, glyph: &Glyph, master: &str, key: &Key, picked: &str, words: &PaneWords) {
+        let font = Arc::clone(&cx.view.doc.font);
+        let id = layer_of(key, master).unwrap_or(master);
+        match (picked, key) {
+            ("background", _) => cx.run("path.selectionToBackground", json!({ "glyph": glyph.name, "layer": master, "side": "foreground" })),
+            ("version", _) => self.keep_version(cx, &font, glyph, words),
+            ("top", _) => take::all(cx, glyph, id, words),
+            ("duplicate", _) => {
+                let name = special::next_name(glyph, words);
+                let copy = |from: &String| {
+                    let master = &layer(glyph, from)?.master;
+                    Some(step("layers.addBackupLayer", json!({ "glyphs": [glyph.name], "master": master, "from": from, "name": name })))
+                };
+                batch(cx, "Duplicate Version", special::together(glyph, id).iter().filter_map(copy).collect());
+            }
+            ("points", _) => {
+                if let Some(own) = glyph.layer(master)
+                    && let Some(points) = take::points(cx, glyph, own, None, id)
+                {
+                    take::some(cx, glyph, master, id, &points);
+                }
+            }
+            ("turn", _) => {
+                if let Some(layer) = layer(glyph, id) {
+                    special::back_to_version(cx, glyph, layer, words);
+                }
+            }
+            ("masters", _) => {
+                let others = font.masters.iter().filter(|m| m.id != master).take(MASTERS);
+                let copy = |to: &str| step("edit.copyLayerToLayer", json!({ "glyphs": [glyph.name], "from": id, "to": to }));
+                batch(cx, "Copy to Other Masters", others.map(|m| copy(&m.id)).collect());
+            }
+            ("base" | "users" | "decompose", Key::Shape(on, i)) => {
+                let Some(Shape::Component(c)) = layer(glyph, on).and_then(|l| l.shapes.get(*i)) else { return };
+                match picked {
+                    "base" => cx.hold(&c.glyph),
+                    "users" => self.users = Some(c.glyph.as_str().into()),
+                    _ => cx.run("component.decompose", json!({ "glyph": glyph.name, "layer": on, "components": [i] })),
+                }
+            }
+            ("unbackground", _) => batch(cx, words.outline.as_str(), across(glyph, master, true, &shapes_of(glyph, master, true))),
+            ("trace", _) => {
+                if let Some(on) = shown(&font, cx, glyph) {
+                    cx.run("glyph.autotraceImage", json!({ "glyphs": [glyph.name], "layer": on }));
+                }
+            }
+            ("replace", _) => {
+                if let Some(on) = shown(&font, cx, glyph) {
+                    cx.fire(CommandRef::with_params("glyph.addImage", json!({ "glyphs": [glyph.name], "layer": on })));
+                }
+            }
+            ("edit", Key::Behind(i)) => {
+                if let Some(letter) = self.behind.entries.get(*i).and_then(|e| e.letter.clone()) {
+                    cx.hold(&letter);
+                }
+            }
+            ("rename", _) => self.renaming = Some(key.clone()),
+            ("group", _) => {
+                let keys = if self.rows.contains(key) { self.rows.clone() } else { vec![key.clone()] };
+                self.group(cx, glyph, &keys);
+            }
+            ("ungroup", Key::Group(name)) => {
+                let members = self.members(glyph, name);
+                self.put_in(cx, glyph, &members, None);
+            }
+            ("eye", _) => {
+                let on = match key {
+                    Key::Version(id) => self.behind.compares(id),
+                    Key::Special(id) => layer(glyph, id).is_some_and(|l| l.info.visible),
+                    Key::Colors => glyph.layers.iter().any(|l| is_color(l) && !self.color.hides(&l.id)),
+                    Key::Color(id) => !self.color.hides(id),
+                    Key::Background => self.background,
+                    Key::Group(name) => self.members(glyph, name).iter().any(|m| match m {
+                        Key::Free(id) => !self.hidden.contains(id),
+                        Key::Behind(i) => self.behind.entries.get(*i).is_some_and(|e| e.on),
+                        _ => false,
+                    }),
+                    Key::Free(id) => !self.hidden.contains(id),
+                    Key::Behind(i) => self.behind.entries.get(*i).is_some_and(|e| e.on),
+                    Key::Outline => self.sketch,
+                    Key::Picture => self.picture,
+                    Key::Drawing | Key::Shape(..) => return,
+                };
+                self.eye(cx, glyph, key, !on);
+            }
+            ("lock", _) => {
+                let on = match key {
+                    Key::Shape(id, i) => layer(glyph, id).and_then(|l| l.shapes.get(*i)).is_some_and(|s| match s {
+                        Shape::Path(p) => p.info.locked,
+                        Shape::Component(c) => c.info.locked,
+                        _ => false,
+                    }),
+                    Key::Group(name) => {
+                        glyph.layers.iter().filter(|l| drawing_group(l) == Some(name.as_str())).all(|l| super::tree::locked(l) != Some(false))
+                    }
+                    Key::Picture => {
+                        let on = shown(&font, cx, glyph).unwrap_or_default();
+                        layer(glyph, &on).and_then(|l| l.info.image.as_ref()).is_some_and(|i| i.locked)
+                    }
+                    _ => layer(glyph, id).and_then(super::tree::locked) == Some(true),
+                };
+                self.lock(cx, glyph, master, key, !on);
+            }
+            ("delete", _) => {
+                let keys = if self.rows.contains(key) { self.rows.clone() } else { vec![key.clone()] };
+                self.delete(ui, cx, glyph, master, &keys);
+            }
+            _ => {}
+        }
+    }
+
+    /// What stands under the tree: the numbers of a range or intermediate drawing, and the glyphs that use a component.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn under(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Arc<Font>, glyph: &Arc<Glyph>, reaches: &[Reach], words: &PaneWords) {
+        let on = shown(font, cx, glyph).unwrap_or_default();
+        if let Some(layer) = glyph.layers.iter().find(|l| l.id == on && is_special(l)) {
+            special::numbers(ui, cx, font, glyph, layer, reaches, words);
+        }
+        let Some(base) = self.users.clone() else { return };
+        let users: Vec<Arc<str>> = font
+            .glyphs
+            .iter()
+            .filter(|g| g.layers.iter().any(|l| l.shapes.iter().any(|s| matches!(s, Shape::Component(c) if *c.glyph == *base))))
+            .take(USERS)
+            .map(|g| Arc::from(g.name.as_str()))
+            .collect();
+        panel::empty(ui, &format!("Glyphs using {}", cx.view.doc.show(&base)));
+        if let Some(StripPick::Glyph(name)) = Strip::new("users", &users).wrap().show(ui, &cx.view, cx.ink) {
+            cx.hold(&name);
+        }
+    }
+
+    /// The row of buttons: at the left what goes behind and the color layers, at the right versions, layers and the trash.
+    pub(super) fn foot(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, here: Option<(&Glyph, &str)>, words: &PaneWords) {
+        let line = ui.available_rect_before_wrap();
+        let side = part::slot();
+        let square = |x: f32| Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side));
+        let none = here.is_none();
+        let mut x = line.left() + part::S;
+        let add = IconButton::new(Icon::Behind, "Add Glyph to Background").flies().off(none).show(ui, square(x));
+        x += side;
+        let style = IconButton::new(Icon::Weights, "Add Style to Background").flies().off(none).show(ui, square(x));
+        x += side;
+        let picture = IconButton::new(Icon::Picture, "Add Picture to Background").off(none).show(ui, square(x));
+        x += side + part::S;
+        let color = IconButton::new(Icon::ColorLayer, "Add Color Layer").flies().off(none).show(ui, square(x));
+
+        let lit = here.map_or_else(Vec::new, |(glyph, master)| {
+            let font = Arc::clone(&cx.view.doc.font);
+            self.lit(cx, &font, glyph, master)
+        });
+        let can_delete = lit.iter().any(|k| !matches!(k, Key::Drawing | Key::Background));
+        let mut x = line.right() - part::S - side;
+        let trash = IconButton::new(Icon::Trash, "Delete Layer").off(!can_delete).show(ui, square(x));
+        x -= side;
+        let layer = IconButton::new(Icon::LayerAdd, "New Layer").off(none).show(ui, square(x));
+        // A group is made of the rows of the background that are selected.
+        let grouped = lit.iter().any(|k| matches!(k, Key::Free(_) | Key::Behind(_)));
+        x -= side;
+        let group = IconButton::new(Icon::Folder, "New Group").off(!grouped).show(ui, square(x));
+        x -= side;
+        let version = IconButton::new(Icon::VersionAdd, "New Version").off(none).show(ui, square(x));
+
+        let Some((glyph, master)) = here else { return };
+        let font = Arc::clone(&cx.view.doc.font);
+        if version.clicked() {
+            self.keep_version(cx, &font, glyph, words);
+        }
+        if group.clicked() {
+            self.group(cx, glyph, &lit);
+        }
+        if layer.clicked() {
+            self.new_layer(cx, glyph, master, words);
+        }
+        if trash.clicked() {
+            self.delete(ui, cx, glyph, master, &lit);
+        }
+        if picture.clicked() {
+            let on = shown(&font, cx, glyph).unwrap_or_else(|| master.to_string());
+            cx.fire(CommandRef::with_params("glyph.addImage", json!({ "glyphs": [glyph.name], "layer": on })));
+        }
+        if let Some(id) = panel::menu(ui, &color, "Add Color Layer", &Layers::color_rows(false)) {
+            self.add_color(ui, cx, id);
+        }
+        self.styles(ui, cx, &style);
+        self.glyphs(ui, cx, &add, words);
+    }
+
+    /// The styles one can put behind.
+    fn styles(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, opener: &egui::Response) {
+        let names: Vec<Arc<str>> = cx.view.doc.weights.iter().map(|w| w.name.as_str().into()).collect();
+        let has = |name: &str| self.behind.entries.iter().any(|e| matches!(&e.from, Source::Style(s) if **s == *name));
+        let picked = panel::popover(ui, opener, "Add Style to Background", 200.0, |ui| {
+            let mut picked = None;
+            panel::list(ui, |ui| {
+                for name in &names {
+                    let (response, _) = panel::Row::new(("style", name), name).check(Some(has(name))).show(ui);
+                    if response.clicked() {
+                        picked = Some(Arc::clone(name));
+                    }
+                }
+            });
+            picked
+        });
+        if let Some(Some(name)) = picked {
+            let from = Source::Style(name);
+            if let Some(at) = self.behind.entries.iter().position(|e| e.from == from) {
+                self.behind.entries.remove(at);
+            } else if !self.behind.add(from, None, behind::Edge::Left) {
+                cx.say("Background is full");
+            }
+            self.background = true;
+        }
+    }
+
+    /// The glyphs one can put behind: one that is typed, those alike, the one as saved and those of other fonts.
+    fn glyphs(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, opener: &egui::Response, words: &PaneWords) {
+        enum Pick {
+            Glyph(Arc<str>),
+            Typed(String),
+            From(Source),
+        }
+        let open = opener.clicked();
+        if open {
+            self.find.clear();
+        }
+        let others: Vec<(u64, String)> = {
+            let session = &cx.old_window().session;
+            let active = session.active().map(|d| d.id);
+            session.documents().iter().filter(|d| Some(d.id) != active).take(behind::FONTS).map(|d| (d.id, d.title.clone())).collect()
+        };
+        let alike = self.behind.similar(cx);
+        let saved = cx.saved_font().is_some();
+        let saved_name = take::saved_name(cx, words).to_string();
+        let find = self.find.clone();
+        let picked = panel::popover(ui, opener, "Add Glyph to Background", 260.0, |ui| {
+            let mut picked = None;
+            let field = panel::one(ui);
+            if let Some(typed) = Text::new("Find glyph", Some(&find)).placeholder("Find glyph").show(ui, field) {
+                picked = Some(Pick::Typed(typed));
+            }
+            for (title, list) in ["Same left side", "Same right side", "Same width"].into_iter().zip(&alike) {
+                if list.is_empty() {
+                    continue;
+                }
+                note(ui, title);
+                if let Some(StripPick::Glyph(name)) = Strip::new(title, list).wrap().show(ui, &cx.view, cx.ink) {
+                    picked = Some(Pick::Glyph(name));
+                }
+            }
+            panel::list(ui, |ui| {
+                if saved && panel::Row::new("saved", &saved_name).show(ui).0.clicked() {
+                    picked = Some(Pick::From(Source::Saved));
+                }
+                for (id, title) in &others {
+                    if panel::Row::new(("font", id), title).show(ui).0.clicked() {
+                        picked = Some(Pick::From(Source::Open(*id)));
+                    }
+                }
+            });
+            picked
+        });
+        let Some(Some(picked)) = picked else { return };
+        let (from, letter) = match picked {
+            Pick::Glyph(name) => (Source::Here, Some(name)),
+            Pick::Typed(typed) => {
+                let typed = typed.trim();
+                // A glyph's name, else the character that was typed.
+                let named = if cx.view.doc.font.glyph(typed).is_some() {
+                    Some(typed.into())
+                } else {
+                    typed.chars().next().and_then(|c| cx.view.doc.letter(c).cloned())
+                };
+                let Some(named) = named else {
+                    cx.say(format!("Not in font: {typed}"));
+                    return;
+                };
+                (Source::Here, Some(named))
+            }
+            Pick::From(from) => (from, None),
+        };
+        let edge = behind::first_edge(cx, letter.as_deref().unwrap_or(&cx.focus.glyph.clone()));
+        if !self.behind.add(from, letter, edge) {
+            cx.say(words.full.as_str());
+        }
+        self.background = true;
+        panel::shut(ui, opener);
+    }
+
+    /// Does what the menu of the panel was asked for.
+    pub(super) fn act_menu(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, asked: &str, glyph: &Glyph, master: &str, words: &PaneWords) {
+        let font = Arc::clone(&cx.view.doc.font);
+        let on = json!({ "glyph": glyph.name, "layer": master });
+        if self.add_color(ui, cx, asked) {
+            return;
+        }
+        match asked {
+            "background" => cx.run("path.selectionToBackground", json!({ "glyph": glyph.name, "layer": master, "side": "foreground" })),
+            "swap" => cx.run("path.swapWithBackground", on),
+            "clear" => cx.run("path.clearBackground", on),
+            "version" => self.keep_version(cx, &font, glyph, words),
+            "compare" => versions(glyph, master).iter().for_each(|l| self.behind.compare(&l.id, true)),
+            "between" | "range" => {
+                let reaches = special::reaches(&font);
+                let adds = special::adds(cx, &reaches, words);
+                let wanted = |add: &&(special::Add, String)| {
+                    add.1 == if asked == "between" { words.add_between.as_str() } else { words.add_alternate.as_str() }
+                };
+                if let Some((add, _)) = adds.iter().find(wanted) {
+                    self.add_drawing(ui, cx, add);
+                }
+            }
+            "masters" => {
+                if let Some(id) = shown(&font, cx, glyph) {
+                    let others = font.masters.iter().filter(|m| m.id != master).take(MASTERS);
+                    let copy = |to: &str| step("edit.copyLayerToLayer", json!({ "glyphs": [glyph.name], "from": id, "to": to }));
+                    batch(cx, "Copy to Other Masters", others.map(|m| copy(&m.id)).collect());
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The rows behind the three dots of the panel.
+pub(crate) fn menu_rows(_: &Edit, _: &Ui) -> Vec<MenuRow> {
+    let mut rows = vec![
+        MenuRow::new("background", "Copy to Background").key("\u{2318}J"),
+        MenuRow::new("swap", "Swap with Background").key("\u{2303}\u{2318}J"),
+        MenuRow::new("clear", "Clear Background"),
+        MenuRow::Line,
+        MenuRow::new("version", "New Version"),
+        MenuRow::new("compare", "Compare Versions\u{2026}"),
+        MenuRow::Line,
+        MenuRow::new("between", "Add Intermediate Layer"),
+        MenuRow::new("range", "Add Range Layer\u{2026}"),
+        MenuRow::Line,
+    ];
+    rows.extend(Layers::color_rows(false).into_iter().skip(1));
+    rows.extend([MenuRow::Line, MenuRow::new("masters", "Copy to Other Masters")]);
+    rows
+}
+
+pub(crate) fn menu_picked(edit: &mut Edit, picked: &'static str, _: &mut PlaceCx<'_>) {
+    edit.canvas.layers.asked = Some(picked);
+}

@@ -20,16 +20,10 @@ use crate::places::{PlaceCx, inset};
 use crate::shell::dock::PanelId;
 use crate::shell::table_viewer::{MAX_HELD_NODES, shown};
 
-pub const DEF: PanelDef = PanelDef::new(
-    "edit.tables",
-    |w| &w.edit_tables,
-    |w| &w.edit_tables_for,
-    "view-table",
-    Stands::Window(Some("tableViewer.show")),
-    Body::Own(show),
-)
-.reads(&[PanelId::TableViewer])
-.menu(rows, picked);
+pub const DEF: PanelDef =
+    PanelDef::new("edit.tables", |w| &w.edit_tables, |w| &w.edit_tables_for, "view-table", Stands::Window(Some("tableViewer.show")), Body::Own(show))
+        .reads(&[PanelId::TableViewer])
+        .menu(rows, picked);
 
 craft::ui::words! {
     /// The words of the panel Tables, beside those of the Table Viewer.

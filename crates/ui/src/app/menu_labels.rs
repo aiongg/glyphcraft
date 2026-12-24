@@ -27,6 +27,7 @@ const OWN_DIALOGS: &[&str] = &[
     "file.print",
     "glyph.addComponent",
     "glyph.addComponentAllMasters",
+    "settings.editShortcuts",
     "window.crossAxisMappings",
 ];
 

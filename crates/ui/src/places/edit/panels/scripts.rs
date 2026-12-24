@@ -17,25 +17,17 @@ use crate::app::models::console::ConsoleModel;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::command_console::{ConsoleWords, editor_field, input_line};
 use crate::panels::font_info::code_editor::paint_numbers;
-use crate::places::kit::panel::{
-    Button, HeadIcon, IconButton, MenuRow, Row, RowTurn, Text, body_and_foot, empty, long_list, one, popover, shut,
-};
+use crate::places::kit::panel::{Button, HeadIcon, IconButton, MenuRow, Row, RowTurn, Text, body_and_foot, empty, long_list, one, popover, shut};
 use crate::places::kit::{self, Icon, bare_scroll, lay_line};
 use crate::places::tokens::{Look, font, part, size};
 use crate::places::{PlaceCx, inset};
 use crate::shell::dock::PanelId;
 use crate::shell::macro_editor::{self, EXTENSION, line_count};
 
-pub const DEF: PanelDef = PanelDef::new(
-    "edit.scripts",
-    |w| &w.edit_scripts,
-    |w| &w.edit_scripts_for,
-    "script",
-    Stands::Window(Some("window.macroPanel")),
-    Body::Own(show),
-)
-.reads(&[PanelId::CommandConsole])
-.menu(rows, picked);
+pub const DEF: PanelDef =
+    PanelDef::new("edit.scripts", |w| &w.edit_scripts, |w| &w.edit_scripts_for, "script", Stands::Window(Some("window.macroPanel")), Body::Own(show))
+        .reads(&[PanelId::CommandConsole])
+        .menu(rows, picked);
 
 craft::ui::words! {
     /// The words of the panel Scripts, beside those of the Command Console.

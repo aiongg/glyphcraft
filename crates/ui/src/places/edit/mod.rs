@@ -13,12 +13,10 @@
 //! | [`undone`] | undo and redo bring what they change into view |
 //! | [`checks`] | what is wrong in the font: the panel, and the sign at the held letter |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
-//! | [`features`] | the panel Features: what the features of the font do in the text at hand |
 //! | [`bar`] | the options bar: its parts, and what every tool has at the right end |
 //! | [`shows`] | the eye: what shows on the canvas |
 //! | [`frame`] | the dock around the canvas: the rail, where the panels stand |
 //! | [`panels`] | the panels, a file for each |
-//! | [`styles`] | the Styles panel: the styles, heights and axes of the font |
 //! | [`words`] | the panel Text: words, samples and own texts for the canvas |
 //! | [`preview`] | the panel Preview: the text at hand small |
 //! | [`drawing`] | the canvas of the drawing tools, inside a text |
@@ -32,10 +30,10 @@ pub mod checks;
 pub mod color;
 pub mod drawing;
 pub mod eye;
-pub mod features;
 pub mod frame;
 pub mod hand;
 pub mod held;
+pub mod held_keys;
 pub mod hit;
 pub mod kern;
 mod label;
@@ -48,7 +46,6 @@ pub mod panels;
 pub mod preview;
 pub mod shows;
 pub mod space;
-pub mod styles;
 pub mod texts;
 pub mod tool;
 pub mod typing;
@@ -66,10 +63,7 @@ use craft::behavior::overlay::Side;
 use craft::keymap::{Chord, Mods};
 use craft::ui::runtime::env::Env;
 use egui::layers::ShapeIdx;
-use egui::{
-    Align2, CursorIcon, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui, Vec2,
-    WidgetInfo, pos2, vec2,
-};
+use egui::{Align2, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
 use glyphcraft_engine::{DocState, font_record};
 use glyphcraft_model::Font;
@@ -84,7 +78,6 @@ use self::lay::{Around, Block, Laid, Letter, Line};
 use self::texts::{At, Known, LEADS, Offer, Own, RECORD, SIZES, Spot, Stack, Text, TextId};
 use self::tool::{Phase, Pointer, TOOLS, Tool};
 use super::kit;
-use super::kit::text::{lay, say_on};
 use super::proof::lacking;
 use super::shared::cell;
 use super::shared::doc::{Doc, MAX_TEXT};
@@ -94,7 +87,7 @@ use super::shared::line::Stage;
 use super::shared::pan::{self, Move};
 use super::shared::rulers;
 use super::shared::scripts;
-use super::shared::store::{Lacks, View};
+use super::shared::store::Lacks;
 use super::shared::weights::{Beside, Weight};
 use super::shared::words::Words;
 use super::tokens::{Look, font, gap, size};
@@ -164,9 +157,9 @@ pub const DEF: PlaceDef = PlaceDef {
 
 /// The size of a first text, in points per em.
 const FIRST: f32 = 120.0;
-/// Height lines have their names from this size on, and this far apart, in points on the screen.
-const NAMES_FROM: f64 = 70.0;
-const NAMES_APART: f32 = 11.0;
+/// Where the first text begins in a view nobody moved: from the left edge, and its label from the upper one.
+const GUTTER: f64 = 44.0;
+const ABOVE: f64 = 26.0;
 /// The room a thing that is brought into view gets around it, on the canvas.
 const AIR: f64 = 24.0;
 /// The part of the paper that a letter takes which is fitted to it.
@@ -191,12 +184,11 @@ const LINE_KEYS: &[Chord] = &[
     Chord::new(Mods::NONE, craft::keymap::Key::Enter),
 ];
 /// How far under the upper edge of a text the middle of its label stands, on the screen. A text has one from this height
-/// of the room for it on, and a height line leaves its name out within this distance.
+/// of the room for it on.
 const HEAD_DOWN: f32 = 15.0;
 /// The edge of the line in use, at the left of the paper.
 const EDGE: f32 = 3.0;
 const HEAD_FROM: f64 = 20.0;
-const HEAD_APART: f32 = 13.0;
 
 /// What [`Canvas::laid`] was made from.
 struct From {
@@ -286,6 +278,8 @@ pub struct Canvas {
     pub stack: Stack,
     pub laid: Rc<Laid>,
     pub eye: Eye,
+    /// How deep the rulers at the left and the top of the paper are; 0 while they don't show.
+    edge: f32,
     held: Option<Spot>,
     /// The text of the letter one let go of: it stays the one in use, until a click beside all of them.
     last: Option<TextId>,
@@ -744,7 +738,7 @@ impl Canvas {
         let (desk, zoom) = (self.desk(), self.eye.zoom);
         let air = |room: f32, takes: f64| (AIR / zoom.max(1.0)).min((f64::from(room) / zoom - takes) / 2.0).max(0.0);
         let (x, y) = (air(desk.width(), area.width()), air(desk.height(), area.height()));
-        let edge = f64::from(rulers::band()) / zoom;
+        let edge = f64::from(self.edge) / zoom;
         Area::new(area.x0 - x - edge, area.y0 - y - edge, area.x1 + x, area.y1 + y)
     }
 
@@ -773,36 +767,28 @@ impl Canvas {
         first.map_or(block.top, |line| line.top - lay::HEAD / self.eye.zoom.max(1.0))
     }
 
-    /// The paper without the rulers.
+    /// The paper without the rulers, where they show.
     fn desk(&self) -> Rect {
         let paper = self.eye.paper;
-        Rect::from_min_max(paper.min + Vec2::splat(rulers::band()), paper.max)
+        Rect::from_min_max(paper.min + Vec2::splat(self.edge), paper.max)
     }
 
     fn strip_id(&self) -> Option<TextId> {
         self.stack.strip().map(|offer| offer.text.id)
     }
 
-    /// The view one begins with: the texts in the middle of the paper, not zoomed, or their beginning when they are larger.
-    /// `strip`: the offered one counts too.
+    /// The view one begins with: the first line at the upper left of the paper, at the upper right where it is read from
+    /// right to left, not zoomed. `strip`: the offered one counts too.
     fn home(&self, strip: bool) -> Eye {
         let desk = self.desk();
-        let (wide, high) = (f64::from(desk.width()), f64::from(desk.height()));
         let without = self.strip_id().filter(|_| !strip);
         let lines = || self.laid.lines.iter().filter(move |line| Some(line.text) != without);
-        let mut eye = Eye { zoom: 1.0, at: (-4.0 * AIR, -AIR).into(), ..self.eye };
+        let mut eye = Eye { zoom: 1.0, at: (-GUTTER, -ABOVE).into(), ..self.eye };
         let Some(area) = lines().map(Line::area).reduce(|a, b| a.union(b)).filter(Area::is_finite) else { return eye };
         let to_left = lines().next().is_some_and(|line| line.to_left);
-        let x = if area.width() + 2.0 * AIR <= wide {
-            area.center().x - wide / 2.0
-        } else if to_left {
-            area.x1 + AIR - wide
-        } else {
-            area.x0 - AIR
-        };
-        let y = if area.height() + 2.0 * lay::HEAD <= high { area.center().y - high / 2.0 } else { area.y0 - lay::HEAD };
+        let x = if to_left { area.x1 + GUTTER - f64::from(desk.width()) } else { area.x0 - GUTTER };
         let by = desk.min - self.eye.paper.min;
-        eye.at = (x - f64::from(by.x), y - f64::from(by.y)).into();
+        eye.at = (x - f64::from(by.x), area.y0 - lay::HEAD - ABOVE - f64::from(by.y)).into();
         eye
     }
 
@@ -1022,7 +1008,7 @@ impl Canvas {
         let laid = Rc::clone(&self.laid);
         let Some(line) = laid.lines.iter().find(|l| l.text == id && l.items.start <= caret && caret <= l.items.end) else { return true };
         let zoom = self.eye.zoom;
-        let (edge, air) = (f64::from(rulers::band()) / zoom, AIR / zoom);
+        let (edge, air) = (f64::from(self.edge) / zoom, AIR / zoom);
         let x = line.left + line.caret_x(caret) * line.scale;
         let high = f64::from(self.eye.paper.height()) / zoom;
         let (top, bottom) = (line.top - edge - air, line.bottom + air);
@@ -1245,9 +1231,8 @@ impl Canvas {
         other.then_some(glyph)
     }
 
-    /// The band and the edge of the line in use, and the height lines where `heights` and the text have them. Returns where their names stand
-    /// ([`Canvas::paint_names`]), each with the place of its line and of its height there.
-    fn paint_ground(&self, painter: &Painter, look: &Look, heights: bool) -> Vec<(Rect, usize, usize)> {
+    /// The band and the edge of the line in use, and the height lines where `heights` and the text have them.
+    fn paint_ground(&self, painter: &Painter, look: &Look, heights: bool) {
         let paper = self.eye.paper;
         let y = |y: f64| self.eye.to_screen((0.0, y).into()).y;
         let used = self.in_use();
@@ -1255,28 +1240,14 @@ impl Canvas {
             let band = Rect::from_x_y_ranges(paper.x_range(), y(self.top_of(block))..=y(block.bottom));
             painter.rect_filled(band, 0.0, look.pane);
         }
-        let held = self.held().map(|(line, _)| (line.text, line.row));
-        // Where the middles of names stand: that of a height stays away from the heads and from the names of other lines.
-        let heads: Vec<f32> = self.laid.blocks.iter().filter_map(|block| self.head_of(block)).collect();
-        let mut names: Vec<f32> = Vec::new();
-        let mut named_at = Vec::new();
         let seen = self.laid.seen(&self.eye);
-        for (l, line) in self.laid.lines.iter().enumerate().skip(seen.start).take(seen.len()) {
-            let Some(text) = self.stack.get(line.text).filter(|text| heights && text.heights && Some(text.id) == used) else { continue };
+        for line in self.laid.lines.get(seen).unwrap_or_default() {
+            if !(heights && Some(line.text) == used && self.stack.get(line.text).is_some_and(|text| text.heights)) {
+                continue;
+            }
             let stage = self.eye.stage(line, 0.0);
-            let named = f64::from(text.size) * self.eye.zoom >= NAMES_FROM && (line.row == 0 || held == Some((line.text, line.row)));
-            for (h, height) in line.heights.iter().enumerate() {
-                let at = stage.point(0.0, height.y).y.round() + 0.5;
-                painter.hline(paper.x_range(), at, Stroke::new(1.0, look.hair));
-                let middle = at - 2.0 - size::CAPTION / 2.0;
-                let free = |names: &[f32], apart: f32| names.iter().all(|other| (other - middle).abs() >= apart);
-                if named && free(&names, NAMES_APART) && free(&heads, HEAD_APART) {
-                    let from = Pos2::new(paper.left() + rulers::band() + gap::S, at - 2.0);
-                    let name = lay(painter, &height.name, font(size::CAPTION), look.quiet);
-                    let rect = Align2::LEFT_BOTTOM.anchor_size(from, name.size());
-                    names.push(middle);
-                    named_at.push((rect, l, h));
-                }
+            for height in line.heights.iter() {
+                painter.hline(paper.x_range(), stage.point(0.0, *height).y.round() + 0.5, Stroke::new(1.0, look.hair));
             }
         }
         // Over the height lines.
@@ -1284,19 +1255,6 @@ impl Canvas {
             let left = self.desk().left();
             let edge = Rect::from_x_y_ranges(left..=left + EDGE, y(self.top_of(block))..=y(block.bottom));
             painter.rect_filled(edge, 0.0, look.hold);
-        }
-        named_at
-    }
-
-    /// The names of the height lines, over the letters: each on a ground of its own, so that a letter at the edge of the
-    /// paper covers none of them.
-    fn paint_names(&self, painter: &Painter, look: &Look, names: &[(Rect, usize, usize)]) {
-        let used = self.in_use();
-        for &(rect, l, h) in names {
-            let Some((line, height)) = self.laid.lines.get(l).and_then(|line| Some((line, line.heights.get(h)?))) else { continue };
-            let ground = if Some(line.text) == used { look.pane } else { look.paper };
-            painter.rect_filled(rect.expand2(vec2(gap::XS, 0.0)), gap::XS, ground);
-            say_on(painter, rect.min, Align2::LEFT_TOP, &height.name, font(size::CAPTION), look.quiet);
         }
     }
 
@@ -1498,11 +1456,8 @@ pub struct Edit {
     faces: Vec<&'static str>,
     letters: Letters,
     words: Words,
-    styles: styles::Styles,
     /// What the files of the panels keep.
     panels: panels::State,
-    /// The panel Features.
-    features: features::Features,
     /// The panel Text.
     text_panel: words::Panel,
     /// The panel Preview.
@@ -1533,9 +1488,7 @@ impl Default for Edit {
             faces: Vec::new(),
             letters: Letters::default(),
             words: Words::default(),
-            styles: styles::Styles::default(),
             panels: panels::State::default(),
-            features: features::Features::default(),
             text_panel: words::Panel::default(),
             preview: preview::Preview::default(),
             font: None,
@@ -1812,26 +1765,6 @@ impl Edit {
             kit::say(ui, at, Align2::LEFT_CENTER, &weight.name, font(size::TEXT), color);
         }
     }
-
-    /// The names of the height lines: a press opens the Styles panel at that height. They take the whole press, a drag too,
-    /// so that the tool gets none of it.
-    fn height_names(&mut self, ui: &Ui, laid: &Laid, names: &[(Rect, usize, usize)], cx: &mut PlaceCx<'_>) {
-        for &(rect, l, h) in names {
-            let Some((line, height)) = laid.lines.get(l).and_then(|line| Some((line, line.heights.get(h)?))) else { continue };
-            let response = ui.interact(rect.expand2(vec2(gap::XS, 0.0)), cx.slot.with(("height name", l, h)), Sense::click_and_drag());
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &height.name));
-            if !response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                continue;
-            }
-            // The numbers are to be those of this line.
-            if line.view.weight != cx.focus.weight
-                && let Some(spot) = line.first().and_then(|at| line.spot(at))
-            {
-                self.canvas.hold(spot, cx);
-            }
-            self.styles.open_height(&height.name, cx);
-        }
-    }
 }
 
 impl Edit {
@@ -1904,6 +1837,7 @@ impl Place for Edit {
         self.panels.batch.batch.tend(ui, cx);
         self.panels.compare.tend(ui, cx);
         self.canvas.eye.paper = ui.max_rect();
+        self.canvas.edge = if cx.old_window().view.display.rulers { rulers::band() } else { 0.0 };
         self.canvas.paper = Some(paper.id);
         // Type text from a menu or Search is this place's Text tool; today's canvas goes on selecting under it.
         if cx.old_window().view.tool == TEXT_TOOL {
@@ -1956,7 +1890,7 @@ impl Place for Edit {
         let open = self.canvas.held_spot().filter(|_| draws);
         let heights = cx.old_window().view.display.metrics;
         let first = painter.add(Shape::Noop);
-        let (laid, names) = (Rc::clone(&self.canvas.laid), self.canvas.paint_ground(&painter, look, heights));
+        self.canvas.paint_ground(&painter, look, heights);
         if let Some(tool) = self.tools.get(self.on).filter(|_| !space) {
             tool.under(&painter, look, &self.canvas);
             tool.behind(&painter, look, ink, &self.canvas);
@@ -1965,16 +1899,13 @@ impl Place for Edit {
         time("colors", || self.canvas.find_colors(look, cx));
         self.canvas.find_signs(cx);
         time("letters", || self.canvas.paint_letters(&painter, look, ink, open));
-        self.canvas.paint_names(&painter, look, &names);
         self.canvas.painted = Some((painter.layer_id(), first.0..painter.add(Shape::Noop).0));
         if !space {
             self.tool(|tool, canvas| tool.over(ui, canvas, cx));
-            // Over what a tool that draws lays out, and before the tool is told of the next press.
-            self.height_names(ui, &laid, &names, cx);
             self.lacks.signs(ui, &self.canvas, cx);
         }
         self.lacks.pass(ui, cx);
-        if !draws {
+        if !draws && self.canvas.edge > 0.0 {
             self.rulers(ui);
         }
         self.weights_of_lines(ui);
@@ -2009,16 +1940,8 @@ impl Place for Edit {
         self.button
     }
 
-    fn weight_note(&self, view: &View, _: &PlaceCx<'_>) -> String {
-        self.tool_on().map(|tool| tool.weight_note(view, &self.canvas)).unwrap_or_default()
-    }
-
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         self.tool_on().and_then(|tool| tool.weight_letters(&self.canvas)).unwrap_or_else(|| vec![Arc::clone(&cx.focus.glyph)])
-    }
-
-    fn weight_off(&self, view: &View, _: &PlaceCx<'_>) -> bool {
-        self.tool_on().is_some_and(|tool| tool.weight_off(view, &self.canvas))
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
@@ -2143,9 +2066,6 @@ impl Place for Edit {
         if let Some(lead) = at.get("color").and_then(Value::as_str).and_then(color::Lead::of) {
             self.canvas.layers.color.lead_to(lead);
         }
-        if let Some(page) = at.get("styles").and_then(Value::as_str).and_then(styles::Page::of) {
-            self.styles.open(page, cx);
-        }
         if ["with", "path"].iter().any(|key| at.get(*key).is_some_and(Value::is_string)) {
             self.panels.compare.open(at, cx);
         }
@@ -2188,7 +2108,7 @@ impl Place for Edit {
 
     fn settle(&mut self) {
         self.pressed = None;
-        self.styles.settle();
+        self.panels.properties.settle();
         for tool in &mut self.tools {
             tool.settle();
         }
@@ -2201,14 +2121,6 @@ impl Place for Edit {
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         if tag == checks::FIXED {
             self.checks.answer(out, cx);
-            return;
-        }
-        if tag.starts_with(styles::TAG) {
-            self.styles.answer(tag, out, cx);
-            return;
-        }
-        if tag == features::KEPT {
-            self.features.answer(out, &mut self.canvas);
             return;
         }
         if tag == lacks::TAG {
@@ -2232,18 +2144,18 @@ impl Place for Edit {
 
     fn save(&self) -> Value {
         let tools: Map<String, Value> = TOOLS.iter().zip(&self.tools).map(|(def, tool)| (def.id.to_string(), tool.save())).collect();
-        json!({ "tool": self.button, "faces": self.faces, "tools": tools, "styles": self.styles.save(), "textPanel": self.text_panel.save(), "preview": self.preview.save() })
+        json!({ "tool": self.button, "faces": self.faces, "tools": tools, "textPanel": self.text_panel.save(), "preview": self.preview.save(), "letters": self.letters.save() })
     }
 
     fn restore(&mut self, state: &Value) {
-        if let Some(styles) = state.get("styles") {
-            self.styles.restore(styles);
-        }
         if let Some(panel) = state.get("textPanel") {
             self.text_panel.restore(panel);
         }
         if let Some(preview) = state.get("preview") {
             self.preview.restore(preview);
+        }
+        if let Some(letters) = state.get("letters") {
+            self.letters.restore(letters);
         }
         for (def, tool) in TOOLS.iter().zip(&mut self.tools) {
             if let Some(state) = state.get("tools").and_then(|t| t.get(def.id)) {

@@ -562,6 +562,12 @@ impl Places {
         self.second.as_ref().filter(|_| self.on_second).unwrap_or(&self.first)
     }
 
+    /// The tool that is on in the place that has the keys; empty where it has none.
+    pub fn held_tool(&self) -> &'static str {
+        let slot = self.active();
+        slot.made.get(slot.place).map_or("", |made| made.held_tool())
+    }
+
     /// Whether the place that has the keys takes something back itself, whatever the font has to undo.
     fn undoes(&self) -> bool {
         let slot = self.active();

@@ -9,7 +9,7 @@
 //! | [`agree`] | the sides that no longer have the room of what they follow |
 //! | [`level`] | the line that measures the room of letters at a height |
 //! | [`paint`] | the sides and numbers on the canvas |
-//! | [`pane`] | the options row and the page of the right pane |
+//! | [`pane`] | the options bar and the page of the right pane |
 
 mod agree;
 pub mod alike;
@@ -427,7 +427,7 @@ impl Default for Space {
             alike: Alike::default(),
             compare: Compare::default(),
             words: Words::default(),
-            numbers: false,
+            numbers: true,
             low: RefCell::default(),
             taken: Vec::new(),
             on_number: [None; 2],
@@ -1156,17 +1156,6 @@ impl Tool for Space {
         self.line(name, canvas, cx);
     }
 
-    fn weight_note(&self, view: &View, canvas: &Canvas) -> String {
-        let Some((_, letter)) = canvas.held().filter(|(_, l)| l.stands() && l.missing.is_none()) else { return String::new() };
-        let drawn = view.get(&letter.name);
-        format!("{}  {}", number(drawn.left().round()), number(drawn.right().round()))
-    }
-
-    fn weight_off(&self, view: &View, canvas: &Canvas) -> bool {
-        let of = |(_, letter): (_, &Letter)| [Side::Left, Side::Right].into_iter().any(|side| self.off(&letter.name, view, side).is_some());
-        canvas.held().is_some_and(of)
-    }
-
     fn settle(&mut self) {
         self.change = None;
         self.drag = None;
@@ -1182,14 +1171,14 @@ impl Tool for Space {
     }
 
     fn save(&self) -> Value {
-        json!({ "words": self.words.choice(), "numbers": self.numbers, "between": self.between.save(), "level": self.level.save() })
+        json!({ "words": self.words.choice(), "showNumbers": self.numbers, "between": self.between.save(), "level": self.level.save() })
     }
 
     fn restore(&mut self, state: &Value) {
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.choose(list);
         }
-        self.numbers = state.get("numbers").and_then(Value::as_bool).unwrap_or(false);
+        self.numbers = state.get("showNumbers").and_then(Value::as_bool).unwrap_or(true);
         self.between.restore(state.get("between"));
         self.level.restore(state.get("level"));
     }

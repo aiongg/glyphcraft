@@ -108,7 +108,8 @@ fn strike_param((ppem, depth): (u16, u8)) -> Value {
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let words = Env::of(ui).words::<BitmapWords>();
     let editor = Env::of(ui).words::<BitmapEditorWords>();
-    let choices: Vec<Choice<(u16, u8)>> = cx.view.doc.font.bitmap_strikes.iter().map(|s| Choice::new((s.ppem, s.depth), named(&words, s.ppem, s.depth))).collect();
+    let choices: Vec<Choice<(u16, u8)>> =
+        cx.view.doc.font.bitmap_strikes.iter().map(|s| Choice::new((s.ppem, s.depth), named(&words, s.ppem, s.depth))).collect();
     let all = ui.available_rect_before_wrap();
     let floor = all.bottom() - part::foot();
 
@@ -181,11 +182,22 @@ enum Ask {
 
 fn named(words: &BitmapWords, ppem: u16, depth: u8) -> String {
     let size = ppem.to_string();
-    if depth > 1 { words.gray.fill(&[("size", size.as_str()), ("depth", depth.to_string().as_str())]) } else { words.ppem.fill(&[("size", size.as_str())]) }
+    if depth > 1 {
+        words.gray.fill(&[("size", size.as_str()), ("depth", depth.to_string().as_str())])
+    } else {
+        words.ppem.fill(&[("size", size.as_str())])
+    }
 }
 
 /// The size, the button that draws the glyph again, and in a size with grays the shade that is drawn with.
-fn head(ui: &mut Ui, words: &BitmapWords, model: &BitmapEditorModel, now: Option<(u16, u8)>, glyph: &str, choices: &[Choice<(u16, u8)>]) -> Option<Ask> {
+fn head(
+    ui: &mut Ui,
+    words: &BitmapWords,
+    model: &BitmapEditorModel,
+    now: Option<(u16, u8)>,
+    glyph: &str,
+    choices: &[Choice<(u16, u8)>],
+) -> Option<Ask> {
     let rect = one(ui);
     let slot = Rect::from_center_size(pos2(rect.right() + part::OUT - part::slot() / 2.0, rect.center().y), vec2(part::slot(), part::slot()));
     let field = Rect::from_min_max(rect.min, pos2(slot.left() - part::XS, rect.bottom()));
@@ -232,10 +244,8 @@ fn paint(
     let (Some(a), Some(b)) = (at(left, top), at(right, bottom)) else { return };
     painter.rect_filled(Rect::from_two_pos(a, b), 0.0, look.hair);
     if let Some(cell) = &model.bitmap {
-        let corners = (
-            at(cell.left, cell.bottom.saturating_add(i32::from(cell.height))),
-            at(cell.left.saturating_add(i32::from(cell.width)), cell.bottom),
-        );
+        let corners =
+            (at(cell.left, cell.bottom.saturating_add(i32::from(cell.height))), at(cell.left.saturating_add(i32::from(cell.width)), cell.bottom));
         if let (Some(p), Some(q)) = corners {
             paint_bitmap(painter, Rect::from_two_pos(p, q), cell, look.ink);
         }

@@ -195,15 +195,7 @@ impl Files {
 
 /// The glyphs that do not blend: each leads to its drawing or to what is wrong, and one button repairs those that need
 /// nobody to draw.
-fn unblended(
-    ui: &mut Ui,
-    cx: &mut PlaceCx<'_>,
-    plan: &Plan,
-    letters: Vec<Arc<str>>,
-    by_hand: &mut Option<ByHand>,
-    words: &FilesWords,
-    fresh: bool,
-) {
+fn unblended(ui: &mut Ui, cx: &mut PlaceCx<'_>, plan: &Plan, letters: Vec<Arc<str>>, by_hand: &mut Option<ByHand>, words: &FilesWords, fresh: bool) {
     panel::over_list(ui, words.blend.as_str(), "");
     let chips: Vec<Chip> = letters.iter().take(LETTERS).map(|name| chip(cx, name)).collect();
     if let Some(name) = kit::chips(ui, "release.stops", &cx.view, cx.ink, &chips, PROBLEM_GLYPH, |_| ()) {

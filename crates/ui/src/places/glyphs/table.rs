@@ -11,7 +11,7 @@ use std::sync::Arc;
 use craft::ui::contract::overlay::Anchor;
 use craft::ui::contract::{Bind, Entry as Choice, Props as _, ShowContainer as _};
 use craft::ui::menu::{Menu, entry_rows};
-use egui::{Align2, Key, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align2, Color32, Key, Painter, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::{Glyph, GlyphProps, PropsCache};
 use glyphcraft_spacing::Field;
 use serde_json::{Value, json};
@@ -32,9 +32,9 @@ use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// The height of the head at the text size of Compact.
 const HEAD: f32 = 26.0;
-/// How tall a row is for a letter of one size, and the least it is.
-const ROW: f32 = 0.55;
-const LEAST: f32 = 26.0;
+/// The height of a row at the text size of Compact, and the size of the glyphs in it, in points to the em.
+const ROW: f32 = 36.0;
+const GLYPH: f32 = 20.0;
 
 /// A column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -97,7 +97,7 @@ impl Col {
         Col::BottomGroup,
     ];
     const FIRST: [Col; 10] =
-        [Col::Name, Col::Code, Col::Left, Col::Width, Col::Right, Col::LeftGroup, Col::RightGroup, Col::Kind, Col::Tags, Col::State];
+        [Col::Name, Col::Code, Col::Kind, Col::Width, Col::Left, Col::Right, Col::LeftGroup, Col::RightGroup, Col::Parts, Col::Tags];
 
     /// The engine's name of the column.
     fn id(self) -> &'static str {
@@ -134,13 +134,13 @@ impl Col {
         match self {
             Col::Letter => words.letter.as_str(),
             Col::Name => words.name.as_str(),
-            Col::Code => words.code.as_str(),
+            Col::Code => words.unicode.as_str(),
             Col::Left => words.left.as_str(),
             Col::Width => words.width.as_str(),
             Col::Right => words.right.as_str(),
             Col::LeftGroup => words.left_group.as_str(),
             Col::RightGroup => words.right_group.as_str(),
-            Col::Kind => words.kind.as_str(),
+            Col::Kind => words.category.as_str(),
             Col::Script => words.script.as_str(),
             Col::Tags => words.tags.as_str(),
             Col::State => words.state.as_str(),
@@ -159,11 +159,15 @@ impl Col {
     /// How wide the column is at the text size of Compact.
     fn width(self) -> f32 {
         match self {
-            Col::Letter => 64.0,
-            Col::Left | Col::Width | Col::Right => 64.0,
-            Col::Code | Col::Files | Col::Direction => 84.0,
-            Col::Name | Col::Tags | Col::FileName => 132.0,
-            Col::Note | Col::Parts => 160.0,
+            Col::Letter => 44.0,
+            Col::Left | Col::Width | Col::Right => 52.0,
+            Col::Code => 64.0,
+            Col::Files | Col::Direction => 84.0,
+            Col::LeftGroup | Col::RightGroup | Col::Tags => 80.0,
+            Col::Kind => 88.0,
+            Col::Name | Col::Parts => 112.0,
+            Col::FileName => 132.0,
+            Col::Note => 160.0,
             Col::Changed => 148.0,
             _ => 108.0,
         }
@@ -266,8 +270,8 @@ impl Default for Table {
 }
 
 /// The height of a row for letters of `size`, and that of the head.
-pub fn row_height(letter: f32) -> f32 {
-    size::row(LEAST).max(letter * ROW)
+pub fn row_height() -> f32 {
+    size::row(ROW)
 }
 
 pub fn head_height() -> f32 {
@@ -555,7 +559,15 @@ impl Table {
                         (true, Col::Name) if on => look.hold,
                         _ => look.text,
                     };
-                    write_in(ui, cell, &shown, font(size::TEXT), colour, col.number());
+                    let mut rest = cell;
+                    // A group is named after a glyph: that glyph stands before the name, in the font one edits.
+                    if matches!(col, Col::LeftGroup | Col::RightGroup) && font_now.glyph(&shown).is_some() && stands(&cx.view, &shown) {
+                        let inside = ui.painter().with_clip_rect(ui.clip_rect().intersect(cell));
+                        let place = Rect::from_min_size(pos2(cell.left() + gap::XS, cell.top()), vec2(GLYPH, cell.height()));
+                        small(&inside, cx, &shown, place, look.ink);
+                        rest.min.x = place.right();
+                    }
+                    write_in(ui, rest, &shown, font(size::TEXT), colour, col.number());
                 }
             }
             if lead && col == self.at && col != Col::Letter {
@@ -617,19 +629,25 @@ fn write_in(ui: &Ui, cell: Rect, words: &str, face: egui::FontId, colour: egui::
     ui.painter().galley(anchor.anchor_size(at, galley.size()).min, galley, colour);
 }
 
+/// The glyph `name` in the middle of `cell`, at the size of the table.
+fn small(painter: &Painter, cx: &PlaceCx<'_>, name: &str, cell: Rect, colour: Color32) {
+    let drawn = cx.view.get(name);
+    let scale = GLYPH / (cx.view.em() as f32).max(1.0);
+    let base = cell.center().y + GLYPH * 0.35;
+    let (at, scale) = stand(&drawn, Cell { room: cell, base, scale }, 1.0);
+    cx.ink.letter(painter, &drawn, at, scale, colour);
+}
+
 /// The letter in its cell.
 fn picture(ui: &Ui, cx: &PlaceCx<'_>, cell: Rect, item: &Item, style: &Style, exports: bool) {
     let look = Look::of(ui);
-    let letter = cell.height() * 0.86;
+    let letter = GLYPH;
     let code = match item {
         Item::Has(name) => {
             let inside = ui.painter().with_clip_rect(ui.clip_rect().intersect(cell));
             if stands(&cx.view, name) {
-                let drawn = cx.view.get(name);
-                let scale = letter / (cx.view.em() as f32 * 1.14);
                 let room = cell.shrink2(vec2(gap::S / 2.0, 1.0));
-                let (at, scale) = stand(&drawn, Cell { room, base: cell.top() + letter * 0.76, scale }, 1.0);
-                cx.ink.letter(&inside, &drawn, at, scale, if exports { look.ink } else { look.between });
+                small(&inside, cx, name, room, if exports { look.ink } else { look.between });
             } else {
                 pale(&inside, look, &cx.view, name, cell.shrink(2.0));
             }
@@ -638,7 +656,7 @@ fn picture(ui: &Ui, cx: &PlaceCx<'_>, cell: Rect, item: &Item, style: &Style, ex
         Item::Lacks(wish) => wish.code,
     };
     if let Some(sign) = sign(code) {
-        let face = font((letter * 0.6).min(style.size));
+        let face = font(letter.min(style.size));
         say(ui, cell.center(), Align2::CENTER_CENTER, &sign, face, look.pale);
     }
 }

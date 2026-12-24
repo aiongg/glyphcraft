@@ -40,6 +40,24 @@ fn moves_of(steps: &Value) -> Vec<Move> {
 }
 
 impl Weights {
+    /// Spreads the calculated styles between the masters of the line of `weight`, so that the stem of `letter` grows by as
+    /// many units from style to style.
+    pub(super) fn distribute(&mut self, cx: &mut PlaceCx<'_>, letter: &str, weight: &Weight, label: &str, words: &WeightsWords) {
+        let ask = json!({ "glyph": letter, "location": axis::location(&cx.view.doc, weight), "by": "units" });
+        let out = match cx.query("interpolation.evenStems", &ask) {
+            Ok(out) => out,
+            Err(refusal) => return cx.say(refusal),
+        };
+        let moves: Vec<Value> = moves_of(&out).iter().map(|m| json!({ "from": m.from, "to": m.to })).collect();
+        match out.get("axis") {
+            Some(tag) if !moves.is_empty() => {
+                self.proposal = None;
+                cx.edit(batch(label, vec![step("font.instance.setPlaces", json!({ "axis": tag, "moves": moves }))]));
+            }
+            _ => cx.say(words.steps_even.as_str()),
+        }
+    }
+
     /// Forgets places that were proposed for another letter or another state of the font.
     pub(super) fn check_proposal(&mut self, cx: &PlaceCx<'_>) {
         let holds = |p: &Proposal| Arc::ptr_eq(&p.font, &cx.view.doc.font) && p.glyph == cx.focus.glyph;

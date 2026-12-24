@@ -61,6 +61,7 @@ const fn part(name: &'static str, at: &'static [(&'static str, &'static str)], l
 
 /// Every part of the work.
 pub const PARTS: &[Part] = &[
+    part("start.text", &[("start", "/text")], 12 * KB, Rule::Last),
     part("edit.texts", &[("edit", "/texts")], 64 * KB, Rule::Texts),
     part("edit.own", &[("edit", "/textPanel/own")], 64 * KB, Rule::Own),
     part("edit.beside", &[("edit", "/tools/space/compare")], 24 * KB, Rule::Each),
@@ -602,7 +603,7 @@ mod tests {
     fn a_file_with_the_work_inside_the_arrangements_opens_with_everything() {
         let edit = |texts: Value, own: Value, seen: &str| {
             json!({
-                "faces": ["select", "text"], "tool": "text", "texts": texts, "styles": { "page": "axes" },
+                "faces": ["select", "text"], "tool": "text", "texts": texts,
                 "layers": { "behind": [{ "from": "weights", "letter": null, "on": true, "tint": 0, "edge": "left" }] },
                 "preview": { "own": true, "words": "nono", "weight": null, "size": 32.0, "turned": false, "inverted": false, "blurred": false, "pixels": false, "zoom": 2 },
                 "textPanel": { "own": own, "inFont": true, "words": "auto", "more": false },
@@ -652,11 +653,7 @@ mod tests {
         let mut places = Places::of(window, read);
         assert_eq!((places.first.place, places.second.as_ref().unwrap().place, places.window.first.left.width), ("edit", "edit", 300.0));
         let state = whole("edit", places.first.made["edit"].as_ref());
-        assert_eq!(
-            (&state["tool"], &state["styles"]["page"], &state["textPanel"]["own"]),
-            (&json!("space"), &json!("axes"), &json!(["hoho", "noh", "Tomato", "nono"])),
-            "Space was open"
-        );
+        assert_eq!((&state["tool"], &state["textPanel"]["own"]), (&json!("space"), &json!(["hoho", "noh", "Tomato", "nono"])), "Space was open");
         assert_eq!((&state["textPanel"]["inFont"], &state["tools"]["space"]["numbers"]), (&json!(true), &json!(true)));
         assert_eq!((&places.stored_value()["work"], &places.stored_value()["places"]), (work, &json!([{ "file": "/a", "place": "edit" }])));
 

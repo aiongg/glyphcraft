@@ -13,7 +13,7 @@ status = "inferred"
 id = "places.edit.palettes"
 area = "color"
 milestone = "M11"
-summary = "The panel Palettes in Edit lists the palettes of the font, or those of the weight one works at when it has its own, and the letters show the chosen one. A palette is for any, light or dark backgrounds. Each color has its number, swatch, name and code; the swatch opens the picker with the opacity, and a drag there is one step. The bottom row adds a color to every palette, duplicates the palette and deletes the selected color, which is refused while a layer uses it. The menu of the panel renames and deletes the palette and generates a dark one."
+summary = "The panel Palettes in Edit lists the palettes of the font, or those of the weight one works at when it has its own, and the letters show the chosen one. A font without palettes has only the button that makes the first one, with a color. A palette is for any, light or dark backgrounds. Each color has its number, swatch, name and code; the swatch opens the picker with the opacity, and a drag there is one step. The bottom row adds a color to every palette, duplicates the palette and deletes the selected color, which is refused while a layer uses it. The menu of the panel renames and deletes the palette and generates a dark one."
 ref = "docs/ui-places.md"
 status = "inferred"
 
