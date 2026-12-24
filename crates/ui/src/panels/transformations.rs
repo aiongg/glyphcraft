@@ -60,9 +60,9 @@ craft::ui::words! {
         align_center_v: "glyphcraftTransform.alignCenterVertical" = "Align Vertical Centers";
         align_bottom: "glyphcraftTransform.alignBottom" = "Align Bottom";
         union: "glyphcraftTransform.union" = "Union";
-        union_tip: "glyphcraftTransform.unionTip" = "Merge the closed paths";
+        union_tip: "glyphcraftTransform.unionTip" = "Make one shape of all";
         subtract: "glyphcraftTransform.subtract" = "Subtract";
-        subtract_tip: "glyphcraftTransform.subtractTip" = "Take the shape in front out of those behind it";
+        subtract_tip: "glyphcraftTransform.subtractTip" = "Take the shape in front out of those behind it: makes one shape. Cut out keeps both.";
         intersect: "glyphcraftTransform.intersect" = "Intersect";
         intersect_tip: "glyphcraftTransform.intersectTip" = "Keep where the shapes lie over each other";
         nothing: "glyphcraftTransform.nothing" = "Open a glyph to transform it";
@@ -76,7 +76,7 @@ pub struct Props<'a> {
     pub sent: &'a mut Vec<Msg>,
 }
 
-/// The panel without the shape buttons ([`combine`]) and without a scroll area of its own, for a pane that scrolls as a
+/// The panel without the shape buttons ([`combine`]), the align buttons ([`align`]) and without a scroll area of its own, for a pane that scrolls as a
 /// whole.
 pub fn body(ui: &mut Ui, mut props: Props<'_>) {
     view(&mut props, ui);
@@ -85,12 +85,39 @@ pub fn body(ui: &mut Ui, mut props: Props<'_>) {
 pub fn show(ui: &mut Ui, mut props: Props<'_>) {
     super::widgets::scrolling(ui, |ui| {
         view(&mut props, ui);
+        align(ui, Props { model: props.model, sent: &mut *props.sent });
         combine(ui, Props { model: props.model, sent: &mut *props.sent });
     });
 }
 
+/// The align buttons: each command with its drawing and its name.
+pub fn aligns(words: &TransformWords) -> [(&'static str, &'static str, &Label); 6] {
+    [
+        ("transform.alignLeft", "objalign-left", &words.align_left),
+        ("transform.alignCenterHorizontal", "objalign-hcenter", &words.align_center_h),
+        ("transform.alignRight", "objalign-right", &words.align_right),
+        ("transform.alignTop", "objalign-top", &words.align_top),
+        ("transform.alignCenterVertical", "objalign-vcenter", &words.align_center_v),
+        ("transform.alignBottom", "objalign-bottom", &words.align_bottom),
+    ]
+}
+
+fn align(ui: &mut Ui, props: Props<'_>) {
+    let words = Env::of(ui).words::<TransformWords>();
+    let m: &TransformModel = props.model;
+    let _ = Row::new().show(ui, |ui, _| {
+        for (id, name, label) in aligns(&words) {
+            if icon(ui, name, label, m.targets.is_some() && m.align)
+                && let Some(t) = &m.targets
+            {
+                props.sent.push(t.run(id, json!({})));
+            }
+        }
+    });
+}
+
 /// Union, subtract and intersect.
-pub fn combine(ui: &mut Ui, props: Props<'_>) {
+fn combine(ui: &mut Ui, props: Props<'_>) {
     let words = Env::of(ui).words::<TransformWords>();
     let m: &TransformModel = props.model;
     let enabled = m.targets.is_some();
@@ -235,21 +262,6 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         ] {
             if icon(ui, name, label, enabled) {
                 press(sent, id, angle.clone());
-            }
-        }
-    });
-
-    let _ = Row::new().show(ui, |ui, _| {
-        for (id, name, label) in [
-            ("transform.alignLeft", "objalign-left", &words.align_left),
-            ("transform.alignCenterHorizontal", "objalign-hcenter", &words.align_center_h),
-            ("transform.alignRight", "objalign-right", &words.align_right),
-            ("transform.alignTop", "objalign-top", &words.align_top),
-            ("transform.alignCenterVertical", "objalign-vcenter", &words.align_center_v),
-            ("transform.alignBottom", "objalign-bottom", &words.align_bottom),
-        ] {
-            if icon(ui, name, label, enabled && m.align) {
-                press(sent, id, json!({}));
             }
         }
     });

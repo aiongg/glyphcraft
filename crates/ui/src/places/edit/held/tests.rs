@@ -291,6 +291,19 @@ fn a_part_held_by_a_mark_place_says_so_when_it_is_dragged() {
     assert_ne!(placed(&t, "signed", 1)[0].0, was[0].0);
 }
 
+/// The point numbers are measured from changes with a press on it, not with the keys that come after.
+#[test]
+fn the_nine_points_take_a_press_and_no_key() {
+    let mut t = edit();
+    let point = |t: &TestApp| t.app.view.palette.reference_point.clone();
+    tap(&mut t, "Measured from: right");
+    assert_eq!(point(&t), "right");
+    for name in ["ArrowUp", "ArrowLeft", "Space", "Return"] {
+        key(&mut t, name, json!({}));
+    }
+    assert_eq!(point(&t), "right");
+}
+
 /// Another part in its place, and none, in both weights, as a new part comes into both.
 #[test]
 fn a_part_is_changed_and_deleted_in_both_weights() {

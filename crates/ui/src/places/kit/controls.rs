@@ -242,6 +242,15 @@ pub fn row(ui: &mut Ui, icon: Option<Icon>, words: &str, end: &str, on: bool) ->
 
 /// A switch with words. Returns whether it was pressed.
 pub fn switch(ui: &mut Ui, words: &str, on: bool) -> bool {
+    switch_row(ui, words, on).clicked()
+}
+
+/// [`switch`] with a hint that says what it does.
+pub fn switch_told(ui: &mut Ui, words: &str, tip: &str, on: bool) -> bool {
+    switch_row(ui, words, on).on_hover_text(tip).clicked()
+}
+
+fn switch_row(ui: &mut Ui, words: &str, on: bool) -> Response {
     let look = Look::of(ui);
     let rect = room(ui, ui.available_width(), size::row(32.0));
     let response = press_on(ui, rect, ui.scope_id().with(("switch", words)), words, true, on);
@@ -253,7 +262,7 @@ pub fn switch(ui: &mut Ui, words: &str, on: bool) -> bool {
     ui.painter().rect_filled(track, 8.0, if on { look.hold } else { look.track });
     let knob = pos2(if on { track.right() - 8.0 } else { track.left() + 8.0 }, track.center().y);
     ui.painter().circle_filled(knob, 6.0, look.paper);
-    response.clicked()
+    response
 }
 
 /// A key and what it does, in the line at the bottom.

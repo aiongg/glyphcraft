@@ -150,6 +150,7 @@ craft::ui::words! {
         end_round: "glyphcraftDraw.endRound" = "Round";
         end_square: "glyphcraftDraw.endSquare" = "Square";
         cut_out: "glyphcraftDraw.cutOut" = "Cut out";
+        cut_out_tip: "glyphcraftDraw.cutOutTip" = "A hole in the shapes behind it: keeps both shapes. Subtract makes one shape.";
         make_part: "glyphcraftDraw.makePart" = "Make a part";
         parts: "glyphcraftDraw.parts" = "Parts";
         add_part: "glyphcraftDraw.addPart" = "Add a part\u{2026}";

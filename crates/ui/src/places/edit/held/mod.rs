@@ -308,8 +308,17 @@ fn sign(ui: &mut Ui, icon: Icon, name: &str, on: Option<bool>, enabled: bool) ->
     sign_of(ui, icon, name, (on, false), enabled)
 }
 
+/// [`sign`] for something it does, with a hint that says more than its name.
+pub(in crate::places) fn sign_told(ui: &mut Ui, icon: Icon, name: &str, tip: &str, enabled: bool) -> bool {
+    drawn_sign(ui, icon, (name, tip), (None, false), enabled)
+}
+
 /// [`sign`]; `half` for a state that is on for some of what it says.
-fn sign_of(ui: &mut Ui, icon: Icon, name: &str, (on, half): (Option<bool>, bool), enabled: bool) -> bool {
+fn sign_of(ui: &mut Ui, icon: Icon, name: &str, state: (Option<bool>, bool), enabled: bool) -> bool {
+    drawn_sign(ui, icon, (name, name), state, enabled)
+}
+
+fn drawn_sign(ui: &mut Ui, icon: Icon, (name, tip): (&str, &str), (on, half): (Option<bool>, bool), enabled: bool) -> bool {
     let rect = ui.allocate_space(vec2(SIGN, size::control())).1;
     let id = ui.scope_id().with(("sign", name));
     let look = Look::of(ui);
@@ -327,11 +336,11 @@ fn sign_of(ui: &mut Ui, icon: Icon, name: &str, (on, half): (Option<bool>, bool)
     focus_ring(ui, &response, rect, look);
     let colour = if lit || half { look.hold } else { look.icon };
     icon::paint(ui.painter(), rect, icon, size::icon(), if enabled || lit { colour } else { colour.gamma_multiply(0.35) });
-    response.on_hover_text(name).clicked() && enabled
+    response.on_hover_text(tip).clicked() && enabled
 }
 
 /// Signs beside each other, in as many rows as they need.
-fn signs<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+pub(in crate::places) fn signs<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
         add(ui)
