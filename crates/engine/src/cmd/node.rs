@@ -148,7 +148,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .when("editView"),
         cmd!(
             "path.insertNode",
-            "Insert Node",
+            "Add Node",
             [],
             None,
             "{glyph: name, layer?: id, side?, segment: [shape, node], t?: number strictly between 0 and 1 (default 0.5), near?: [x, y] (the segment's point nearest to it), snap?: \"extremum\" | \"inflection\" (the one nearest to near, else to t), matchLayers?: bool} splits the segment without changing its shape (up to grid rounding). `matchLayers: true` makes the same edit on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take is refused, the segment split at the same t → {node: [shape, node], selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
@@ -757,7 +757,7 @@ fn split_segment(s: &mut Session, v: &Value, command: &'static str) -> Result<Va
         (at, grid(font))
     };
     let plan = Plan::of(s.font()?, &p, &t)?;
-    let index = s.edit(&undo_label(&p, "Insert Node"), |font| {
+    let index = s.edit(&undo_label(&p, "Add Node"), |font| {
         let index = t.edit_layer(font, |layer| {
             let mut parts = layer.parts_mut(t.side);
             let path = parts.path_mut(shape).ok_or_else(|| p.bad("`segment` does not resolve"))?;
