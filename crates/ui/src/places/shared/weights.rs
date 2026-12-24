@@ -108,6 +108,14 @@ impl Weight {
         self.blend.iter().filter(|(_, part)| part.abs() > 1e-4).map(|(id, _)| id.as_str())
     }
 
+    /// The names of the drawings a change at this weight goes to, where it is none of them itself; none at a drawn weight.
+    pub fn between<'f>(&self, font: &'f Font) -> Vec<&'f str> {
+        if self.drawn.is_some() {
+            return Vec::new();
+        }
+        self.sources().filter_map(|id| font.master(id).ok().map(|m| m.name.as_str())).collect()
+    }
+
     /// Where this weight stands in another state of the row: by its drawing, else its place on the axes, else its name.
     pub fn again(&self, row: &[Weight]) -> Option<usize> {
         let drawn = || self.drawn.as_ref().and_then(|id| row.iter().position(|w| w.drawn.as_ref() == Some(id)));
