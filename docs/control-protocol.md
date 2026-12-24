@@ -69,16 +69,23 @@ as a user, or in a container, that can reach only those files.
   refused while a root is set: the steps they run cannot be checked first. So is
   `app.recoverDocuments`, since the copies of unsaved work lie outside the roots; `ui.inspect`
   gives a copy's `original` as null when it lies outside the read root.
+- While a root is set, a request cannot set the list of extension indexes, since the app reads it and
+  installs from it by itself, nor choose the autohinter program, nor turn on External Preview or
+  Test Install for agents.
 - What a request begins stays its own after the reply: the answer to a question, the save on closing
   or quitting, an export, a test install or a comparison that runs on. Whatever the window does next
   is confined too, until the person at the keyboard presses, types or drops something. Requests that
-  only read (`app.state`, `ui.inspect`, `ui.elements`, `events.list`, `ui.screenshot`…) change nothing in this.
+  only read (`app.state`, `ui.inspect`, `ui.elements`, `events.list`, `ui.screenshot`…, and
+  `engine.execute` of a command that `engine.commands` marks as a `query`) change nothing in this.
 - The person at the keyboard is not confined: files opened from the command line, everything done
   with the mouse and keyboard, and the answer to a file window, also one that a request opened. Work
-  the person began goes on as theirs while requests are carried. A request that arrives within a few
-  frames of a press of the person's waits until that press has taken effect, and a press within a few
-  frames of a request counts as the request's: a save it asks for may be refused, and works when
-  pressed again. A press of the person's drops the window input still waiting.
+  the person began goes on as theirs while requests are carried. While a root is set, a request that arrives
+  right after a press of the person's waits until that press has taken effect: a few frames, or about a
+  quarter of a second in a window that is hidden or minimized, and longer while they go on typing.
+  Requests that only read do not wait. The other way round, a mouse press within a few frames of a
+  request, or while its window input runs, counts as the request's: a save it asks for may be refused,
+  and works when pressed again. A shortcut of the person's is theirs also then, except right after a
+  request that typed keys or held a modifier key.
 - One thing is confined for the person too while a root is set, because a request can read it in the
   window: what the window works out by itself, such as previews, placed pictures, the check of feature
   code, what stops the files in Release and the results in Checks. Linked files and included feature
