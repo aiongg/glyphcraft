@@ -190,6 +190,10 @@ the ranking by speakers are the owner's decision; keep them.
   a second after another one goes on with it (`Glyphs::sign`): both go into the search field, which has the keyboard from
   there on. In such a name figures and `.` count as signs. Enter opens the first letter found; Escape empties the field and
   gives the keyboard back to the letters.
+- **A letter the font lacks** is added by Enter, and the line under the letters says so before (`Glyphs::says_adds`). What a
+  person may not have wanted is told with `PlaceCx::say_undo`: its button takes that step back while it is the last one.
+- **Enter and Space on the paper count as a click** for egui: ask `canvas.clicked_by(PointerButton::Primary)` for a press.
+- **A letter in a cell** stands where `cell::stand` says: on the line, or in the middle of the cell when it would leave it.
 - **A search field owns what is typed for it.** What comes after the press on it, or after the key that asks for it, waits
   until it holds the keyboard (`craft_ext`'s `keys::gate`). Use `kit::find` for every field of that kind.
 - **Search** (`Order::search`) finds the letters a text means: by sign, name, code point and Unicode name (`alef`, `ka`), and

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Component, Glyph, Localized, Shape, Transform};
+use glyphcraft_engine::model::{Component, Glyph, Localized, Shape, Snippet, Transform};
 use glyphcraft_testkit::{Fixture, rect};
 use serde_json::{Value, json};
 
@@ -362,6 +362,35 @@ fn remove_glyph_asks_about_components_and_metrics_keys() {
     // Nothing to ask: no answer needed.
     run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["Z"]}));
     assert!(s.font().unwrap().glyph("Z").is_none());
+}
+
+/// The rules written by hand that name a letter are told before it goes, wherever they stand; automatic ones are written
+/// again without it.
+#[test]
+fn remove_glyph_names_the_rules_that_use_it() {
+    let mut s = Fixture::Drawn.session();
+    s.edit("rules", |f| {
+        let code = |name: &str, code: &str, automatic| Snippet { name: name.into(), code: code.into(), automatic, ..Snippet::default() };
+        let features = Arc::make_mut(&mut f.features);
+        features.prefixes.push(code("Languages", "# A\nlanguagesystem DFLT dflt;", false));
+        features.classes.push(code("Round", "O C", false));
+        features.features.push(code("liga", "sub B by C;\nsub A by O;", false));
+        features.features.push(code("ss01", "sub A by B;", true));
+        Ok(())
+    })
+    .unwrap();
+    let before = s.doc().unwrap().font.clone();
+    for (glyphs, told) in [
+        (vec!["A"], vec![("A", "feature `liga`, line 2")]),
+        (vec!["O"], vec![("O", "class `Round`, line 1"), ("O", "feature `liga`, line 2")]),
+        (vec!["A", "B"], vec![("B", "feature `liga`, line 1"), ("A", "feature `liga`, line 2")]),
+        (vec!["Z"], vec![]),
+    ] {
+        let r = run(&mut s, "glyph.removeGlyph", json!({"glyphs": glyphs, "confirm": false}));
+        let told: Vec<Value> = told.into_iter().map(|(name, place)| json!({"name": name, "place": place})).collect();
+        assert_eq!(r["usedInCode"], json!(told), "{glyphs:?}");
+    }
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "asking changes nothing");
 }
 
 #[test]

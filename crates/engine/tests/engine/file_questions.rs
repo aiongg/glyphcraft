@@ -84,7 +84,7 @@ fn a_save_that_leaves_data_out_is_asked_about_once() {
 #[test]
 fn a_family_into_one_ufo_is_refused_and_asks_nothing() {
     let dir = glyphcraft_testkit::temp_dir("questions-family");
-    let mut s = palette_font();
+    let mut s = smart_font();
     s.edit("a second weight", |f| {
         Arc::make_mut(&mut f.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         let mut bold = f.default_master()?.clone();
@@ -109,7 +109,8 @@ fn a_family_into_one_ufo_is_refused_and_asks_nothing() {
     assert!(e.contains("designspace"), "this is said before what would be left out: {e}");
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
     // An export writes a UFO for each master, and asks as before.
-    assert_eq!(ask(&mut s, "file.exportUfo", json!({"destination": dir.join("out")}))[0]["kind"], "losses");
+    let export = ask(&mut s, "file.exportUfo", json!({"destination": dir.join("out"), "decomposeSmartStuff": false}));
+    assert_eq!(export.iter().map(|q| &q["kind"]).collect::<Vec<_>>(), ["losses"]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
