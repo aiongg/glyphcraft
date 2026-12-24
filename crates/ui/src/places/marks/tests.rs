@@ -134,3 +134,42 @@ fn an_anchor_missing_in_another_weight_shows_among_the_missing_ones() {
     assert!(found(&mut t, "acutecomb on n").is_some());
     assert!(found(&mut t, "acutecomb on o").is_none());
 }
+
+#[test]
+fn with_edit_all_masters_an_anchor_moves_in_every_master() {
+    let mut t = started();
+    press(&mut t, "acutecomb on o");
+    key(&mut t, "E", json!({"cmd": true, "shift": true}));
+    key(&mut t, "ArrowUp", json!({"shift": true}));
+    for master in [0, 1] {
+        assert_eq!(at(&t, "o", "top", master), Some((250.0, 510.0)), "master {master}");
+    }
+}
+
+/// Opens the menu of the row of `mark` and gives its row Add Form for Capitals.
+fn case_row(t: &mut TestApp, mark: &str) -> Value {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let row = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == mark).unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": row, "button": "right"}));
+    t.frames(3);
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Add Form for Capitals").unwrap().clone()
+}
+
+#[test]
+fn the_form_for_capitals_is_a_copy_with_the_anchors_made_once() {
+    let mut t = started();
+    let before = steps(&t);
+    let item = case_row(&mut t, "acutecomb");
+    assert_eq!(item["enabled"], true, "{item}");
+    t.ok("ui.click", json!({"element": item["id"]}));
+    t.frames(6);
+    assert_eq!(steps(&t), before + 1);
+    for master in [0, 1] {
+        assert_eq!(at(&t, "acutecomb.case", "_top", master), Some((100.0, 500.0)), "master {master}");
+    }
+    go(&mut t, json!({"place": "marks", "glyph": "acutecomb"}));
+    t.frames(3);
+    let item = case_row(&mut t, "acutecomb");
+    assert_eq!(item["enabled"], false, "{item}");
+}

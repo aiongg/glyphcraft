@@ -1,0 +1,213 @@
+//! Batch Edit, driven the way a person or an agent does.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use craft::host::{Host, Picked, ScriptedFiles};
+use egui::{Rect, pos2, vec2};
+use serde_json::{Value, json};
+
+use crate::app::APP;
+use crate::places::change::recipe::{Make, Recipe};
+use crate::places::change::steps::{Kind, Step};
+use crate::places::testing::{chord, go, masters, sides, started, steps};
+use crate::testing::TestApp;
+
+/// Edit at n with n and o selected, and the panel open.
+fn panel() -> TestApp {
+    let mut t = started();
+    t.frames.screen(vec2(1440.0, 1600.0));
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    t.app.view.font_view.selected = vec!["n".into(), "o".into()];
+    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.batch", "show": true}}));
+    t.frames(6);
+    t
+}
+
+/// The elements called exactly `name`, with where they stand.
+fn called(t: &mut TestApp, name: &str) -> Vec<(String, Rect)> {
+    let all = t.ok("ui.elements", json!({"limit": 3000}));
+    let all = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name);
+    let place = |e: &Value| {
+        let [x0, y0, x1, y1]: [f32; 4] = serde_json::from_value(e["rect"].clone()).ok()?;
+        Some((e["id"].as_str()?.to_string(), Rect::from_min_max(pos2(x0, y0), pos2(x1, y1))))
+    };
+    all.filter_map(place).collect()
+}
+
+fn click(t: &mut TestApp, id: &str) {
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
+/// The control of the panel called `name`: other panels have some of the same names, and stand beside this one.
+fn control(t: &mut TestApp, name: &str) -> Option<String> {
+    let add = called(t, "Add Step").first().expect("the panel is open").1;
+    let inside = |at: &Rect| (add.left() - 16.0..add.right() + 24.0).contains(&at.center().x);
+    called(t, name).into_iter().find(|(_, at)| inside(at)).map(|(id, _)| id)
+}
+
+fn press(t: &mut TestApp, name: &str) {
+    let id = control(t, name).unwrap_or_else(|| panic!("no `{name}` in the panel"));
+    click(t, &id);
+}
+
+/// Adds the step called `name`.
+fn add(t: &mut TestApp, name: &str) {
+    press(t, "Add Step");
+    let row = called(t, name).pop().unwrap_or_else(|| panic!("no step `{name}`")).0;
+    click(t, &row);
+}
+
+fn enter(t: &mut TestApp, field: &str, text: &str) {
+    press(t, field);
+    t.ok("ui.text", json!({"text": text}));
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(4);
+}
+
+/// Presses the main button called `name` and waits for the undo step; the run is on another thread.
+fn run(t: &mut TestApp, name: &str) {
+    let before = steps(t);
+    press(t, name);
+    for _ in 0..600 {
+        if steps(t) > before {
+            t.frames(3);
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        t.frames(2);
+    }
+    panic!("`{name}` changed nothing: {}", crate::places::testing::said(t));
+}
+
+fn width(t: &TestApp, glyph: &str, master: usize) -> f64 {
+    sides(t, glyph, master).1
+}
+
+#[test]
+fn the_selected_glyphs_change_in_every_master_as_one_step_and_not_before_the_button() {
+    let mut t = panel();
+    let (n, bold, h, before) = (width(&t, "n", 0), width(&t, "n", 1), width(&t, "H", 0), steps(&t));
+    add(&mut t, "Change Spacing");
+    enter(&mut t, "Left", "10");
+    enter(&mut t, "Right", "30");
+    assert_eq!((width(&t, "n", 0), steps(&t)), (n, before), "the steps alone change nothing");
+    run(&mut t, "Change 2 Glyphs");
+    assert_eq!((width(&t, "n", 0), width(&t, "n", 1), width(&t, "H", 0)), (n + 40.0, bold + 40.0, h));
+    assert_eq!(steps(&t), before + 1);
+    chord(&mut t, "z");
+    assert_eq!((width(&t, "n", 0), width(&t, "n", 1)), (n, bold));
+}
+
+/// A step that was deleted does nothing, and a held glyph that is not selected is changed alone.
+#[test]
+fn a_deleted_step_is_gone_and_the_held_glyph_goes_alone() {
+    let mut t = panel();
+    t.app.view.font_view.selected = vec!["o".into(), "h".into()];
+    let (n, o) = (width(&t, "n", 0), width(&t, "o", 0));
+    add(&mut t, "Set Width");
+    press(&mut t, "Delete Step");
+    assert!(control(&mut t, "Delete Step").is_none());
+    add(&mut t, "Change Spacing");
+    enter(&mut t, "Right", "5");
+    run(&mut t, "Change 1 Glyph");
+    assert_eq!((width(&t, "n", 0), width(&t, "o", 0)), (n + 5.0, o));
+}
+
+#[test]
+fn copies_get_the_suffix_and_one_that_is_there_stays() {
+    let mut t = panel();
+    let (n, before) = (width(&t, "n", 0), steps(&t));
+    press(&mut t, "New glyphs");
+    enter(&mut t, "Suffix", "ss01");
+    run(&mut t, "Add 2 Glyphs");
+    let font = t.app.session.font().unwrap().clone();
+    assert!(font.glyph("n.ss01").is_some() && font.glyph("o.ss01").is_some());
+    assert_eq!((width(&t, "n", 0), steps(&t)), (n, before + 1));
+    t.app.view.font_view.selected = vec!["n".into(), "h".into()];
+    t.frames(3);
+    assert!(control(&mut t, "Add 1 Glyph").is_some());
+}
+
+#[test]
+fn superscripts_and_subscripts_are_made_in_every_master() {
+    let mut t = panel();
+    t.app.view.font_view.selected = vec!["n".into()];
+    press(&mut t, "New glyphs");
+    press(&mut t, "Kind");
+    let row = called(&mut t, "Subscripts / Superscripts").pop().unwrap().0;
+    click(&mut t, &row);
+    run(&mut t, "Add 2 Glyphs");
+    let font = t.app.session.font().unwrap();
+    for name in ["n.sups", "n.subs"] {
+        let glyph = font.glyph(name).unwrap();
+        assert!(masters(&t.app.session).iter().all(|m| glyph.layer(m).is_some()), "{name}");
+    }
+}
+
+/// The recipe goes into a file and comes back from one; a file that is something else leaves it as it was.
+#[test]
+fn a_recipe_is_saved_and_opened_by_the_menu_of_the_panel() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-batch-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut t = panel();
+    let chooser = Arc::new(ScriptedFiles::held());
+    t.app.host = Arc::new(Host::builder(APP).files(chooser.clone()).build());
+    let choose = |t: &mut TestApp, row: &str, answer: Picked| {
+        let add = called(t, "Add Step")[0].1;
+        let dots = called(t, "Panel Menu").into_iter().filter(|(_, at)| (add.left()..add.right() + 40.0).contains(&at.center().x));
+        let dots = dots.filter(|(_, at)| at.bottom() < add.top()).max_by(|a, b| a.1.top().total_cmp(&b.1.top())).unwrap().0;
+        click(t, &dots);
+        let row = called(t, row).pop().unwrap().0;
+        click(t, &row);
+        assert_eq!(chooser.open(), 1);
+        chooser.answer(answer).unwrap();
+        t.frames(6);
+    };
+    let saved = dir.join("Slanted.json");
+    add(&mut t, "Slant");
+    choose(&mut t, "Save Recipe…", Picked::Saved { path: saved.clone(), file_type: None });
+    assert_eq!(Recipe::read(&std::fs::read(&saved).unwrap()).unwrap().steps, [Step::neutral(Kind::Slant, 0.0)]);
+
+    let other = Recipe { make: Make::copies(), steps: vec![Step::new(Kind::Sides, 5.0)], ..Recipe::default() };
+    std::fs::write(&saved, other.written()).unwrap();
+    choose(&mut t, "Open Recipe…", Picked::Paths(vec![saved.clone()]));
+    assert!(control(&mut t, "Add 2 Glyphs").is_some() && control(&mut t, "Left").is_some());
+
+    std::fs::write(&saved, "{}").unwrap();
+    choose(&mut t, "Open Recipe…", Picked::Paths(vec![saved]));
+    assert_eq!(crate::places::testing::said(&mut t), json!("Not a recipe: Slanted.json"));
+    assert!(control(&mut t, "Add 2 Glyphs").is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What this computer keeps comes back in another window, and what cannot be read changes nothing.
+#[test]
+fn the_recipe_is_kept_with_the_work() {
+    use crate::places::Place as _;
+
+    let mut place = crate::places::edit::Edit::default();
+    let kept = |place: &crate::places::edit::Edit| place.work().into_iter().find(|(part, _)| *part == super::WORK).unwrap().1;
+    assert_eq!(kept(&place), Value::Null, "nobody made one");
+    place.take_work(super::WORK, &json!({"steps": [{"kind": "slant", "a": 1e9}]}));
+    assert_eq!(kept(&place)["steps"][0]["a"], json!(60.0));
+    place.take_work(super::WORK, &json!({"steps": [{"kind": "melt", "a": 1}]}));
+    assert_eq!(kept(&place)["steps"][0]["kind"], json!("slant"));
+}
+
+/// Glyphs leads here with what is selected there.
+#[test]
+fn glyphs_opens_the_panel_for_its_selection() {
+    let mut t = started();
+    t.frames.screen(vec2(1440.0, 1600.0));
+    go(&mut t, json!({"place": "glyphs", "glyph": "n"}));
+    t.app.view.font_view.selected = vec!["n".into(), "o".into()];
+    t.app.view_changed();
+    t.frames(6);
+    crate::places::testing::press(&mut t, "Change them");
+    t.frames(6);
+    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("edit"));
+    assert!(control(&mut t, "Change 2 Glyphs").is_some());
+}

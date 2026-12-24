@@ -556,10 +556,10 @@ impl Glyphs {
         }
     }
 
-    /// Opens the chosen letters in Change.
+    /// Opens Edit with the panel Batch Edit, which is for the chosen letters while the one that is held is among them.
     fn change(&self, cx: &mut PlaceCx<'_>) {
-        let names = strings(&self.real(cx));
-        cx.go(super::change::DEF.id, json!({ "names": names }));
+        cx.open_in_edit(super::Seen::letter(&cx.focus.glyph));
+        cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": super::edit::panels::batch::DEF.id, "show": true })));
     }
 
     /// Makes a set of the chosen letters, those the font lacks among them. `button`: the words that were pressed.

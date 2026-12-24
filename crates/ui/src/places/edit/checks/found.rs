@@ -9,7 +9,7 @@ use glyphcraft_engine::{AUDIT_NOT_COMPILED, AuditMemory, Session};
 use glyphcraft_model::{Features, Font};
 use serde_json::{Value, json};
 
-use super::blending;
+use super::{blending, unattached};
 use crate::app::timing;
 use crate::places::release::letters;
 use crate::places::release::work::Desk;
@@ -161,6 +161,43 @@ pub struct Kind {
 }
 
 impl Kind {
+    /// The kind of the pairs [`unattached`] found; `None` without any.
+    fn unattached(pairs: Vec<(Arc<str>, Arc<str>)>) -> Option<Kind> {
+        let letters: Vec<Letter> = pairs
+            .into_iter()
+            .take(MAX_LETTERS)
+            .map(|(base, mark)| Letter {
+                name: base,
+                second: Some(mark),
+                count: 1,
+                fixable: 0,
+                safe: 0,
+                ignored: false,
+                worst: Severity::Warn,
+                master: None,
+                layer: None,
+                points: Vec::new(),
+                spot: None,
+            })
+            .collect();
+        (!letters.is_empty()).then(|| Kind {
+            check: unattached::CHECK.to_string(),
+            grade: Grade::Fault,
+            label: "Not in the features".to_string(),
+            repair: Repair::Features,
+            about: About::Pairs,
+            worst: Severity::Warn,
+            count: letters.len(),
+            letters,
+            field: None,
+            spot: None,
+            characters: BTreeSet::new(),
+            fixable: 0,
+            safe: 0,
+            ignored: 0,
+        })
+    }
+
     pub fn key(&self) -> KindKey {
         (self.check.clone(), self.about, self.grade)
     }
@@ -229,7 +266,13 @@ pub fn look(session: &mut Session, desk: &Desk, scope: &Scope, memory: Option<Au
     let writing = session.font().map(|font| Writing::of(font, overlaps_stay)).map_err(|e| e.to_string())?;
     let empty: Arc<[Arc<str>]> = letters::empty(session).into();
     let none = empty.iter().cloned().collect();
-    let kinds = kinds(report.get("results"), &checks(&listed), writing, &none, letters::drawn(session));
+    let mut kinds = kinds(report.get("results"), &checks(&listed), writing, &none, letters::drawn(session));
+    let apart = match scope {
+        Scope::Source => unattached::unattached(session),
+        Scope::Letter(name) => unattached::unattached(session).into_iter().filter(|(base, mark)| base == name || mark == name).collect(),
+        Scope::Files => Vec::new(),
+    };
+    kinds.extend(Kind::unattached(apart).map(Arc::new));
     Ok(Found { kinds, empty, unmade: unmade(&report), memory, report: Arc::new(report) })
 }
 

@@ -140,8 +140,15 @@ impl Marks {
                     if lack > 0 {
                         row = row.sign(Icon::Warning, look.warn, words.missing_anchors.as_str());
                     }
-                    if row.show(ui).1.is_some() {
+                    let (response, turn) = row.show(ui);
+                    if turn.is_some() {
                         self.choose(mark, cx);
+                    }
+                    let case = format!("{mark}.case");
+                    let has = mark.ends_with(".case") || cx.view.doc.font.glyph(&case).is_some();
+                    let rows = [MenuRow::new("case", words.add_case.as_str()).off(has)];
+                    if panel::context_menu(ui, &response, mark, &rows) == Some("case") {
+                        cx.ask("case", "glyph.duplicateGlyph", json!({ "glyphs": [&**mark], "suffix": "case" }));
                     }
                 }
             });

@@ -264,7 +264,7 @@ the ranking by speakers are the owner's decision; keep them.
   the font is not made for, only the letters of that script count, not the figures and signs it shares with others.
 - **"Missing for languages"** counts what the followed languages lack, and shows once there is such a language.
 - **Spaces and joiners** are letters of the lists (`Kind::Blank` in `shared/order.rs`), with a bracket drawn by
-  `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All letters in Batch Edit, the
+  `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All glyphs in Batch Edit, the
   effects of Proof. The lists of letters without a kerning group leave them out too.
 - **A new letter that joins** brings the forms Unicode's joining type asks for (`engine::joined_letters`): initial, medial and
   final, only a final one for a letter such as reh, none for hamza. It holds for typed letters, languages and lists of one's

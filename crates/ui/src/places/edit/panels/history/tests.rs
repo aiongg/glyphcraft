@@ -62,6 +62,10 @@ fn a_press_on_a_step_goes_there_and_clearing_keeps_the_font() {
     assert_eq!((count(&t), steps(&t)), (drawings + 2, 3), "a version in each of the two masters, in one step");
     let before = Arc::clone(&t.app.session.active().unwrap().font);
     press(&mut t, "Clear History");
+    press(&mut t, "Cancel");
+    assert_eq!((steps(&t), undone(&t)), (3, 0), "Cancel keeps every step");
+    press(&mut t, "Clear History");
+    press(&mut t, "Clear");
     assert_eq!((steps(&t), undone(&t)), (0, 0));
     assert!(Arc::ptr_eq(&t.app.session.active().unwrap().font, &before));
 }

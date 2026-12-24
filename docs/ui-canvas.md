@@ -211,6 +211,13 @@ themselves.
 Masters, styles and axes have a screen of their own (`weights/`); `places.go {place: weights, view: axes}` opens one of its
 lists.
 
+**Batch Edit** (`edit/panels/batch.rs`, the recipe and its run in `places/change/`) carries steps out on many glyphs, or on
+copies of them, as one undo step. Selected glyphs are the ones selected in Glyphs while the held glyph is among them, else the
+held one. The run works on a copy of the font on a thread of its own and lands whether the panel shows or not
+(`Batch::tend`); a font that changed meanwhile has it run again. Glyphs that come out open, closed up or no longer
+compatible are counted in the message, which opens them. A recipe is kept on this computer, and Save Recipe writes it as
+JSON.
+
 **Preview** (`edit/preview/`) shows the text of the held letter, or words of its own, through the same `lay` as the canvas,
 in a `Stack` of its own at one size: another size only scales the page, and a new text, font or line break lays it out
 again. The picture is a texture kept until what it shows changes. As pixels, the letters come from a small font of those

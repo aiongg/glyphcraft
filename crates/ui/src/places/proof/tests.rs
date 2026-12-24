@@ -3,7 +3,7 @@
 
 use serde_json::json;
 
-use crate::dialogs::print::Style;
+use crate::dialogs::print::{PageLayout, Paper, Style};
 use crate::places::testing::{chord, element, found, go, keep, kept, key, masters, pinch, press, rect, started, steps, swipe, typed_at_the_start};
 use crate::testing::TestApp;
 
@@ -13,8 +13,15 @@ fn shown(t: &TestApp) -> (&'static str, String) {
     (first.place, first.focus.glyph.to_string())
 }
 
-/// Types `text` over the text of the page.
+/// Has Proof take `state`, as a workspace does.
+fn restore(t: &mut TestApp, state: serde_json::Value) {
+    t.app.places.as_mut().unwrap().first.made.get_mut("proof").unwrap().restore(&state);
+    t.frames(4);
+}
+
+/// Types `text` over the text of the page, which is one's own.
 fn write(t: &mut TestApp, text: &str) {
+    restore(t, json!({"text": "own"}));
     let field = element(t, "Text of the page");
     t.ok("ui.set", json!({"element": field, "value": text}));
     t.frames(4);
@@ -32,6 +39,7 @@ fn lines(t: &mut TestApp, text: &str) -> Vec<String> {
 fn the_first_press_in_the_text_puts_the_caret_there() {
     let mut t = started();
     go(&mut t, json!({"place": "proof"}));
+    restore(&mut t, json!({"text": "own"}));
     let text = typed_at_the_start(&mut t, "Text of the page");
     assert!(text.chars().count() > 5 && text.starts_with('~'), "{text}");
 }
@@ -44,9 +52,7 @@ fn a_press_on_a_letter_opens_it_in_edit_and_escape_comes_back_to_the_text() {
     go(&mut t, json!({"place": "proof", "weight": 2}));
     write(&mut t, "ooo\n\nhon");
     for (choice, tool) in [("edit", "select"), ("space", "space")] {
-        let first = &mut t.app.places.as_mut().unwrap().first;
-        first.made.get_mut("proof").unwrap().restore(&json!({"leadsTo": choice}));
-        t.frames(3);
+        restore(&mut t, json!({"leadsTo": choice}));
         // The line's middle is its middle letter.
         let line = lines(&mut t, "ooo").remove(0);
         t.ok("ui.click", json!({"element": line}));
@@ -75,6 +81,7 @@ fn print_opens_the_dialog_with_the_page_at_the_held_weight() {
     let mut t = started();
     go(&mut t, json!({"place": "proof", "weight": 2}));
     write(&mut t, "noh\n\nhon");
+    restore(&mut t, json!({"format": "a3", "points": 10}));
     // The middle of the paper lies below the two paragraphs.
     let paper = element(&mut t, "Paper");
     t.ok("ui.click", json!({"element": paper}));
@@ -85,9 +92,50 @@ fn print_opens_the_dialog_with_the_page_at_the_held_weight() {
     assert!(print.open);
     // Small empty lines make the gaps between paragraphs.
     let texts: Vec<(&str, f64)> = print.setup.runs.iter().map(|r| (r.text.as_str(), r.size)).filter(|(text, _)| !text.trim().is_empty()).collect();
-    assert_eq!(texts, [("noh\n", 44.0), ("hon\n", 11.5)]);
+    assert_eq!(texts, [("noh\n", 24.0), ("hon\n", 10.0)], "in the points of the paper");
     let bold = masters(&t.app.session)[1].clone();
-    assert_eq!(t.app.printing.setup.style, Style::Master(bold));
+    assert_eq!((&t.app.printing.setup.style, t.app.printing.setup.paper), (&Style::Master(bold), Paper::A3));
+}
+
+/// Card Q1: a press on a page shows it. The glyph table has every glyph, and prints as the chart of the font.
+#[test]
+fn the_pages_of_the_pane_show_and_the_glyph_table_prints_as_a_chart() {
+    let mut t = started();
+    go(&mut t, json!({"place": "proof"}));
+    write(&mut t, "noh");
+    press(&mut t, "Waterfall");
+    assert!(lines(&mut t, "noh").len() >= 7, "the line in the sizes that fit the window");
+    press(&mut t, "Glyph table");
+    assert_eq!((lines(&mut t, "noh").len(), lines(&mut t, "o").len()), (0, 1));
+    // The keys of the pages are named in the menu of the panel, and do the same.
+    key(&mut t, "ArrowUp", json!({}));
+    assert!(lines(&mut t, "noh").len() >= 7);
+    press(&mut t, "Panel Menu");
+    press(&mut t, "Next Page");
+    assert_eq!(lines(&mut t, "noh").len(), 0);
+    press(&mut t, "Print…");
+    assert!(t.app.printing.open);
+    assert_eq!((t.app.printing.setup.layout, t.app.printing.setup.paper), (PageLayout::FontChart, Paper::A4));
+}
+
+/// The sample fills the columns of the first sheet; one's own text comes once.
+#[test]
+fn a_sample_fills_the_page_and_the_settings_of_the_paper_set_it_again() {
+    let mut t = started();
+    go(&mut t, json!({"place": "proof"}));
+    let labels = |t: &mut TestApp| {
+        let all = t.ok("ui.elements", json!({"role": "label", "limit": 2000}));
+        all["elements"].as_array().unwrap().len()
+    };
+    let sample = labels(&mut t);
+    write(&mut t, "noh\n\nhon");
+    assert!(sample > labels(&mut t) + 5, "{sample}");
+    // Beside a second column the line of a paragraph is shorter.
+    write(&mut t, &format!("noh\n\n{}", "hon ".repeat(60)));
+    let two = rect(&mut t, "hon hon");
+    restore(&mut t, json!({"columns": 1}));
+    let one = rect(&mut t, "hon hon");
+    assert!(one.width() > 1.7 * two.width(), "{one:?} {two:?}");
 }
 
 #[test]
@@ -95,9 +143,7 @@ fn every_weight_stands_below_the_other_under_its_name() {
     let mut t = started();
     go(&mut t, json!({"place": "proof"}));
     write(&mut t, "noh");
-    let button = element(&mut t, "Every weight");
-    t.ok("ui.click", json!({"element": button}));
-    t.frames(4);
+    press(&mut t, "All Styles");
     assert_eq!(lines(&mut t, "noh").len(), 3, "Light, Medium and Bold");
 }
 
@@ -110,11 +156,7 @@ fn every_style_has_the_other_widths_and_a_press_leads_to_them() {
     t.frames(3);
     go(&mut t, json!({"place": "proof", "weight": 1}));
     write(&mut t, "noh");
-    assert!(found(&mut t, "Every weight").is_none());
-    press(&mut t, "Every style");
-    // Small enough for all of them to show.
-    t.app.places.as_mut().unwrap().first.made.get_mut("proof").unwrap().restore(&json!({"size": 0.5}));
-    t.frames(4);
+    press(&mut t, "All Styles");
     let all = lines(&mut t, "noh");
     assert_eq!(all.len(), 5, "Light, Medium and Bold, Narrow Light and Narrow Bold");
     t.ok("ui.click", json!({"element": all[4]}));
@@ -148,7 +190,7 @@ fn letters_without_a_picture_are_named_over_the_page() {
         .unwrap();
     t.frames(3);
     go(&mut t, json!({"place": "proof"}));
-    let (blend, drawing) = ("No picture where the sign stands: the drawings of", "No picture where the sign stands: there is no drawing of");
+    let (blend, drawing) = ("Drawings don’t blend:", "No drawing:");
     // The weights are Light, Medium between the drawings, and Bold.
     for (weight, text, says) in [
         (0, "nohH", [None, None]),
@@ -188,33 +230,26 @@ fn a_feature_has_the_name_it_was_given() {
         .unwrap();
     go(&mut t, json!({"place": "proof"}));
     write(&mut t, "noh");
+    // The section is folded at first. The bar has a place of this name too, at the left.
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let heads = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Features");
+    let head = heads.max_by(|a, b| a["rect"][0].as_f64().unwrap().total_cmp(&b["rect"][0].as_f64().unwrap())).unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": head}));
     // The features show when the preview font is built.
     let mut there = false;
     for _ in 0..200 {
         t.frames(1);
-        there = found(&mut t, "Dotted O ss01").is_some();
+        there = found(&mut t, "Dotted O").is_some();
         if there {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    assert!(there && found(&mut t, "Stylistic Set 2 ss02").is_some());
-}
-
-/// Without A and a the row of weights shows the first capital and the first small letter that are drawn.
-#[test]
-fn the_row_of_weights_shows_letters_the_font_has() {
-    let mut t = started();
-    go(&mut t, json!({"place": "proof"}));
-    t.frames(3);
-    let mut places = t.app.places.take().unwrap();
-    let letters = places.with(&mut t.app, false, |made, cx| made.weight_letters(cx)).unwrap();
-    assert_eq!(letters.iter().map(|name| &**name).collect::<Vec<_>>(), ["H", "h"]);
-    t.app.places = Some(places);
+    assert!(there && found(&mut t, "Stylistic Set 2").is_some());
 }
 
 #[test]
-fn a_page_is_kept_in_the_font_until_it_is_as_at_first() {
+fn a_text_is_kept_in_the_font_until_it_is_reset() {
     let mut t = started();
     go(&mut t, json!({"place": "proof"}));
     let before = steps(&t);
@@ -222,8 +257,8 @@ fn a_page_is_kept_in_the_font_until_it_is_as_at_first() {
     assert_eq!((kept(&t, "proof.texts"), steps(&t)), (json!(null), before));
     keep(&mut t, "Kept in this font");
     write(&mut t, "ooo");
-    assert_eq!((kept(&t, "proof.texts"), steps(&t)), (json!({"story": "ooo"}), before + 2));
-    press(&mut t, "As it was at first");
+    assert_eq!((kept(&t, "proof.texts"), steps(&t)), (json!({"own": "ooo"}), before + 2));
+    press(&mut t, "Reset Text");
     assert_eq!((kept(&t, "proof.texts"), steps(&t)), (json!(null), before + 3));
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(3);
@@ -262,7 +297,7 @@ fn a_letter_in_color_shows_its_colors_and_the_page_can_be_black() {
     let mut t = started();
     go(&mut t, json!({"place": "proof"}));
     write(&mut t, "noh");
-    assert!(found(&mut t, "Black").is_none(), "a font without color has nothing to choose");
+    assert!(found(&mut t, "Color").is_none(), "a font without color has nothing to choose");
     for master in masters(&t.app.session) {
         let params = json!({"glyph": "n", "layer": master, "index": 0, "add": true});
         t.ok("engine.execute", json!({"command": "layer.convertToColorPalette", "params": params}));
@@ -278,7 +313,7 @@ fn a_letter_in_color_shows_its_colors_and_the_page_can_be_black() {
         paint.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Mesh(m) if m.texture_id != egui::TextureId::default())).count()
     };
     let colored = pictures(&mut t);
-    press(&mut t, "Black");
+    press(&mut t, "Color");
     let black = pictures(&mut t);
     assert_eq!(colored, black + 1, "the letter n is a picture in its colors");
     // The print is black too.
