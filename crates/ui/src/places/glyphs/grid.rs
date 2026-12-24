@@ -9,11 +9,12 @@ use egui::{Align2, Key, Pos2, Rect, Response, Role, Sense, Shape, Stroke, Ui, Wi
 use glyphcraft_model::Font;
 
 use super::GlyphsWords;
-use super::data::{Item, Section, Showing, sign, width_of};
+use super::data::{Item, Section, Showing, width_of};
 use super::table::{self, Col, Extra, To};
 use crate::places::PlaceCx;
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Icon, icon, number, say};
+use crate::places::shared::cell;
 use crate::places::shared::letters::mark_of;
 use crate::places::shared::order::Order;
 use crate::places::shared::store::View;
@@ -527,18 +528,11 @@ fn letter(
     let mut mark = None;
     let words_under = match item {
         Item::Has(name) => {
-            let drawn = view.get(name);
-            let scale = scale_of(view, style.size);
-            let wide = drawn.width as f32 * scale;
             let glyph = view.doc.font.glyph(name);
             let export = glyph.is_none_or(|g| g.export);
             let ink = if export { look.ink } else { look.between };
-            if drawn.bounds.is_some() {
-                cx.ink.letter(ui.painter(), &drawn, pos2(rect.center().x - wide / 2.0, base), scale, ink);
-            } else if let Some(sign) = sign(glyph.and_then(|g| g.unicodes.first().copied())) {
-                // Nothing is drawn yet: the sign stands there pale.
-                say(ui, pos2(rect.center().x, rect.top() + style.size * 0.5), Align2::CENTER_CENTER, &sign, font(style.size * 0.55), look.pale);
-            }
+            let room = Rect::from_min_size(rect.min, vec2(rect.width(), style.size)).shrink(2.0);
+            cell::letter(ui.painter(), look, view, cx.ink, name, cell::Cell { room, base, scale: scale_of(view, style.size) }, ink);
             if glyph.is_some_and(|g| !g.info.note.trim().is_empty()) {
                 let corner = rect.right_top() + vec2(-5.0, 4.0);
                 let points = vec![corner - vec2(7.0, 0.0), corner, corner + vec2(0.0, 7.0)];

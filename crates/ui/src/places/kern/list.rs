@@ -16,6 +16,7 @@ use super::seen::State;
 use super::values::Pair;
 use super::{Kern, KernWords, Mode, Progress, fill, show, signed, value};
 use crate::places::kit::{self, Icon, press_on, say};
+use crate::places::shared::cell;
 use crate::places::shared::line::{Line, Stage};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
@@ -237,7 +238,8 @@ impl Kern {
                 let line = Line::of(&cx.view, &[&pair.0, &pair.1]);
                 let room = Rect::from_min_max(rect.min, pos2(end.left() - gap::L, rect.bottom()));
                 let clip = ui.painter().with_clip_rect(room.intersect(ui.clip_rect()));
-                Stage { origin: pos2(rect.left() + gap::M, rect.top() + 28.0), scale }.draw(&clip, cx.ink, &line, |_| look.ink);
+                let stage = Stage { origin: pos2(rect.left() + gap::M, rect.top() + 28.0), scale };
+                cell::line(&clip, look, &cx.view, cx.ink, &line, stage, look.ink);
                 if response.clicked() {
                     picked = Some(pair.clone());
                 }
