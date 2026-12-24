@@ -3,11 +3,13 @@
 //! Where the others reach the place of the drawing, the engine blends them. The Bold of a font that has only a Regular
 //! beside it would be a copy of the Regular, so it is made as thick as the Bold of the letters that blend, with sides
 //! that change as theirs do. Where no letter says how the font changes there, or the drawing differs in more than its
-//! weight, the copy is all there is: [`Again::Copy`], which is said before anything happens.
+//! weight, the copy is all there is: [`Again::Copy`], which is said before anything happens. The only drawing of a letter
+//! is copied as it is, and nobody is asked: nothing is lost.
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::cmd::special_layers::{copied_from, keeps_its_parts};
+use glyphcraft_engine::cmd::special_layers::{Begins, begins_from, keeps_its_parts};
 use glyphcraft_engine::components::align::is_aligned;
+use glyphcraft_engine::interp::instance::is_drawn;
 use glyphcraft_engine::stem_width;
 use glyphcraft_model::{Font, Glyph, Layer, Shape, axes};
 use serde_json::{Value, json};
@@ -20,6 +22,8 @@ use crate::places::shared::order::Kind;
 use crate::places::shared::store::Drawn;
 use crate::places::space::links::Links;
 
+/// The tag of the command that begins a drawing again.
+pub(super) const AGAIN: &str = "again";
 /// How many letters say how the font changes from one drawing to the other.
 const SAMPLE: usize = 24;
 /// The thickest a stroke gets or loses, as the engine takes it.
@@ -30,14 +34,27 @@ const MOST: f64 = 1000.0;
 pub enum Again {
     /// Blended from the others, or carried on from one of them as the font does: the steps.
     Follows(Vec<Value>),
-    /// As a plain copy of this drawing, a layer id.
-    Copy { of: String, steps: Vec<Value> },
+    /// As a plain copy of this drawing, a layer id. `asks`: something is drawn there, which the copy takes the place of.
+    Copy { of: String, steps: Vec<Value>, asks: bool },
+    /// It cannot, and why.
+    Not(Why),
+}
+
+/// Why a drawing cannot begin again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// The letter has no other drawing.
+    Alone,
+    /// The other drawings do not blend with each other.
+    Apart,
 }
 
 impl Again {
-    pub fn command(&self, label: &str) -> CommandRef {
-        let (Again::Follows(steps) | Again::Copy { steps, .. }) = self;
-        batch(label, steps.clone())
+    pub fn command(&self, label: &str) -> Option<CommandRef> {
+        match self {
+            Again::Follows(steps) | Again::Copy { steps, .. } => Some(batch(label, steps.clone())),
+            Again::Not(_) => None,
+        }
     }
 }
 
@@ -54,8 +71,14 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
     let font = &*doc.font;
     let name = glyph.name.as_str();
     let mut steps = vec![step("layers.reInterpolate", json!({ "glyph": name, "layer": layer }))];
-    let Some(from) = copied_from(font, glyph, layer) else { return Again::Follows(steps) };
-    let copy = |steps| Again::Copy { of: from.clone(), steps };
+    let from = match begins_from(font, glyph, layer) {
+        Begins::Copy(from) => from,
+        Begins::Blend => return Again::Follows(steps),
+        Begins::Nothing => return Again::Not(Why::Alone),
+        Begins::Not => return Again::Not(Why::Apart),
+    };
+    let there = glyph.layers.iter().find(|l| l.id == layer);
+    let copy = |steps| Again::Copy { of: from.clone(), steps, asks: there.is_some_and(|l| !l.shapes.is_empty()) };
     let Some(own) = glyph.layer(&from) else { return copy(steps) };
     if !heavier_only(font, &from, layer) {
         return copy(steps);
@@ -68,6 +91,9 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
             steps.push(step("spacing.setWidth", json!({ "glyphs": [name], "layer": layer, "value": (own.width + more).max(0.0).round() })));
         }
         return Again::Follows(steps);
+    }
+    if !there.is_some_and(is_drawn) && glyph.layers.iter().filter(|l| l.is_master_layer() && is_drawn(l)).count() == 1 {
+        return copy(steps);
     }
     let Some(change) = change(doc, glyph, &from, layer) else { return copy(steps) };
     let amount = change.stem.round().clamp(-MOST, MOST);
@@ -88,6 +114,13 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
         steps.push(step("glyph.updateMetrics", json!({ "glyphs": [name], "layer": layer, "keepComposites": true })));
     }
     Again::Follows(steps)
+}
+
+/// Whether the master `a` is bolder than `b`; `None` where they differ in something else, or not in their weight.
+pub fn bolder(font: &Font, a: &str, b: &str) -> Option<bool> {
+    let i = font.axes.iter().position(|axis| axis.tag == "wght").filter(|_| heavier_only(font, a, b))?;
+    let weight = |id: &str| font.master(id).ok().map(|m| axes::mapping(font, i).to_user(axes::design_value(&m.location, i)));
+    Some(weight(a)? > weight(b)?)
 }
 
 fn first_part(layer: &Layer) -> Option<&str> {

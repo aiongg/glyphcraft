@@ -44,7 +44,7 @@ use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use self::add::Sides;
-use self::again::Again;
+use self::again::{AGAIN, Again};
 use self::columns::Column;
 use self::family::Kept;
 use self::faults::Faults;
@@ -121,6 +121,7 @@ craft::ui::words! {
         /// Instead of a weight's name, for a drawing of one letter between the weights.
         single: "glyphcraftWeights.single" = "The drawing in between";
         fault_points: "glyphcraftWeights.faultPoints" = "{weight} has other points than {other}.";
+        fault_undrawn: "glyphcraftWeights.faultUndrawn" = "{weight} is not drawn yet.";
         fault_shapes: "glyphcraftWeights.faultShapes" = "{weight} has {count} shapes, {other} has {others}.";
         fault_parts: "glyphcraftWeights.faultParts" = "{weight} is not built of the same parts as {other}.";
         fault_order: "glyphcraftWeights.faultOrder" = "The shapes of {weight} stand in another order than in {other}.";
@@ -142,6 +143,13 @@ craft::ui::words! {
         copy_note: "glyphcraftWeights.copyNote" = "{weight} will look like {other} until you draw it.";
         copy_go: "glyphcraftWeights.copyGo" = "Begin with a copy";
         copy_leave: "glyphcraftWeights.copyLeave" = "Cancel";
+        /// Said once a drawing began again as a copy.
+        copied_lighter: "glyphcraftWeights.copiedLighter" = "Copied from {other}: make it lighter now.";
+        copied_bolder: "glyphcraftWeights.copiedBolder" = "Copied from {other}: make it bolder now.";
+        copied: "glyphcraftWeights.copied" = "Copied from {other}: draw {weight} now.";
+        /// Why no drawing can begin again.
+        again_alone: "glyphcraftWeights.againAlone" = "No other weight of this letter is drawn.";
+        again_apart: "glyphcraftWeights.againApart" = "The other weights do not blend with each other. Put those right first.";
         open_draw: "glyphcraftWeights.openDraw" = "Open it in Edit";
         styles: "glyphcraftWeights.styles" = "Styles";
         add_weight: "glyphcraftWeights.addWeight" = "Add a weight";
@@ -316,6 +324,8 @@ pub struct Weights {
     again: Option<Begun>,
     /// The letter whose drawing is to begin again as a copy, while that is asked.
     asked: Option<Arc<str>>,
+    /// What to say once the drawing that begins again as a copy is there.
+    copied: Option<String>,
     /// The plain letters shown beside the held one.
     beside: Option<(Arc<Font>, Arc<str>, Vec<char>)>,
 }
@@ -348,6 +358,7 @@ impl Default for Weights {
             stems: Stems::default(),
             again: None,
             asked: None,
+            copied: None,
             beside: None,
         }
     }
@@ -642,9 +653,14 @@ impl Place for Weights {
         self.drag = None;
     }
 
-    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut PlaceCx<'_>) {
+    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         if tag == ADDED && out.is_err() {
             self.hold_next = None;
+        }
+        if tag == AGAIN
+            && let Some(words) = self.copied.take().filter(|_| out.is_ok())
+        {
+            cx.say_undo(words);
         }
     }
 

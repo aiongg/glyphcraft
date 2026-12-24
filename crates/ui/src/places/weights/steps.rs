@@ -8,6 +8,7 @@ use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::axis::{self, APART, Axis};
+use super::edit::{batch, step};
 use super::family::{Family, Style};
 use super::{Weights, WeightsWords, fill};
 use crate::places::PlaceCx;
@@ -173,7 +174,7 @@ impl Weights {
         let leave = kit::button(ui, words.leave_places.as_str(), true, true).clicked();
         if let Some(tag) = family.along.and_then(|i| cx.view.doc.font.axes.get(i)).map(|a| a.tag.clone()).filter(|_| take) {
             self.finish(cx);
-            cx.run("font.instance.setPlaces", json!({ "axis": tag, "moves": moves }));
+            cx.edit(batch(words.take_places.as_str(), vec![step("font.instance.setPlaces", json!({ "axis": tag, "moves": moves }))]));
         }
         if take || leave {
             self.proposal = None;

@@ -561,10 +561,10 @@ impl GlyphCraftApp {
             crate::places::frame::outside_command(self);
         }
         self.drain();
-        let id = msg.command_id().map(str::to_owned);
+        let name = failing_name(&msg);
         let result = self.apply(msg, ask_files, origin);
         if let Err(error) = &result {
-            self.status = with_command_id(id, error.clone());
+            self.status = with_name(name, error.clone());
             self.status_failed = true;
         }
         self.drain();
@@ -584,8 +584,8 @@ impl GlyphCraftApp {
 
     /// [`Self::apply_msg`], with the command's reply.
     pub(crate) fn apply_msg_reply(&mut self, msg: Msg) -> Result<Value, String> {
-        let id = msg.command_id().map(str::to_owned);
-        self.apply(msg, true, Origin::Person).map_err(|error| with_command_id(id, error))
+        let name = failing_name(&msg);
+        self.apply(msg, true, Origin::Person).map_err(|error| with_name(name, error))
     }
 
     /// Applies one message: the only code that runs `Session::execute`. Tool input runs the toolbox, whose answer
@@ -1101,10 +1101,22 @@ pub(crate) fn select_glyph_first(id: &str) -> String {
     format!("{label}: select a glyph first")
 }
 
-/// `error` with the id of the command that failed in front, when the message ran one.
-fn with_command_id(id: Option<String>, error: String) -> String {
-    match id {
-        Some(id) => format!("{id}: {error}"),
+/// What stands before the error when `msg` fails: the id of its command, or what a batch calls itself.
+fn failing_name(msg: &Msg) -> Option<String> {
+    let id = msg.command_id()?;
+    let params = match msg {
+        Msg::Run(command) => &command.params,
+        Msg::Ask(question) => &question.command.params,
+        _ => return Some(id.to_owned()),
+    };
+    let label = params.get("label").and_then(Value::as_str).filter(|label| id == targets::BATCH && !label.is_empty());
+    Some(label.unwrap_or(id).to_owned())
+}
+
+/// `error` with `name` ([`failing_name`]) in front.
+fn with_name(name: Option<String>, error: String) -> String {
+    match name {
+        Some(name) => format!("{name}: {error}"),
         None => error,
     }
 }

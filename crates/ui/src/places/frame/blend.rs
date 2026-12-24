@@ -112,7 +112,7 @@ pub fn sign(ui: &mut Ui, cell: Rect, id: Id, bad: &Bad, made: &dyn Place, cx: &m
         }
     }
     // A drawing that would only be a copy is asked about in Weights.
-    let follows = || bad.again.as_ref().filter(|a| matches!(a, Again::Follows(_))).map(|a| a.command(bad.fault.label(&words)));
+    let follows = || bad.again.as_ref().filter(|a| matches!(a, Again::Follows(_))).and_then(|a| a.command(bad.fault.label(&words)));
     let repair = bad.fault.repair(&cx.focus.glyph, &words).or_else(follows);
     let mut choices: Vec<Entry<Do>> = Vec::new();
     if repair.is_some() {

@@ -1217,6 +1217,7 @@ own = true
 notes = "Verified by the M9 planning pass: the handbook copy names no Re-Interpolate item in the Layers palette, its actions menu or the context menu, so the row is our own. Whether the reference app has such an item is a check for the reference app (docs/plans/M9.md § 8). A component that alignment would move in one of the layers read stays where the interpolation puts it."
 guesses = [
   "The layer's own drawing is left out of the sources it is interpolated from; settle by observing an item of this name in the reference app's Layers palette, if it has one.",
+  "A layer without an outline is no source while another one has a drawing. A glyph that is not drawn at the origin is interpolated from the drawings it has, and a single drawing is copied to every place.",
   "With no location given, a master layer uses its master's location and an intermediate layer its coordinates; a backup layer needs a location and is refused without one.",
   "An alternate layer is interpolated from the other layers of its range set at its location, the way static instances switch to that set; settle with the reference app's item, if it has one.",
   "The interpolation uses the font's Font Type model and extrapolates beyond the masters, as static instances do; settle with the reference app's item, if it has one.",

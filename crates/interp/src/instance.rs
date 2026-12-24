@@ -60,7 +60,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::parallel;
-use glyphcraft_geom::variation::VariationModel;
+use glyphcraft_geom::variation::{VariationError, VariationModel};
 use glyphcraft_model::param_names::{STYLE_FLAGS, by_name, catalogue_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{
@@ -70,7 +70,7 @@ use glyphcraft_model::{
 
 use crate::InterpError;
 use crate::compat::{self, MasterPairs};
-use crate::designspace::{Designspace, Location, NormLocation, Placement};
+use crate::designspace::{Designspace, Location, NormLocation, Placement, same};
 use crate::hoi;
 use crate::kern_groups::KernGroups;
 use crate::regions;
@@ -284,6 +284,62 @@ pub fn source_weights(font: &Font, sources: &GlyphSources, location: &Location, 
     let at = At { x: location, y: None };
     let (layers, _, weights) = glyph_inputs(&designspace, glyph, sources, &at, None, options, &mut ModelCache::new())?;
     Ok(layers.iter().map(|l| l.id.clone()).zip(weights.x).collect())
+}
+
+/// The layer of `sources`' glyph at `location` from what is drawn of it, and the weight of each source, by layer id. As
+/// [`interpolate_layer`], but a source without an outline has no say while another has one, and a glyph that is not drawn
+/// at the origin is interpolated from the drawings it has. On an axis where all of those lie at one place they stand for
+/// every place, so a single drawing gives a copy of itself.
+pub fn interpolate_drawn(
+    font: &Font,
+    sources: &GlyphSources,
+    location: &Location,
+    options: &InterpOptions,
+) -> Result<(Layer, Vec<(String, f64)>), InterpError> {
+    let glyph = font.glyph(&sources.glyph).ok_or_else(|| InterpError::UnknownGlyph(sources.glyph.clone()))?;
+    let drawn = drawn_sources(glyph, sources);
+    match interpolate_layer(font, &drawn, location, options) {
+        Ok(layer) => return Ok((layer, source_weights(font, &drawn, location, options)?)),
+        Err(InterpError::Variation(VariationError::NoDefault)) => {}
+        Err(e) => return Err(e),
+    }
+    let mut location = location.clone();
+    for (i, slot) in location.0.iter_mut().enumerate() {
+        let mut places = drawn.main.iter().filter_map(|s| s.location.0.get(i).copied());
+        if let Some(first) = places.next()
+            && places.all(|v| same(v, first))
+        {
+            *slot = first;
+        }
+    }
+    let (designspace, drawn, location) = match regions::in_sub_space(font, &drawn, &location)? {
+        Some(part) => part,
+        None => (Designspace::new(font)?, drawn, location),
+    };
+    let designspace = designspace.spanned_by(drawn.main.iter().map(|s| (s.master.as_str(), &s.location)));
+    let layer = interpolate_layer_in(font, &designspace, &drawn, &location, options)?;
+    let (layers, _, weights) = glyph_inputs(&designspace, glyph, &drawn, &At { x: location, y: None }, None, options, &mut ModelCache::new())?;
+    Ok((layer, layers.iter().map(|l| l.id.clone()).zip(weights.x).collect()))
+}
+
+/// Whether `layer` holds an outline or a component; an image is only something to draw over.
+pub fn is_drawn(layer: &Layer) -> bool {
+    layer.shapes.iter().any(|s| !matches!(s, Shape::Image(_)))
+}
+
+/// `sources` without those that are not drawn, in each list that has one that is.
+fn drawn_sources(glyph: &Glyph, sources: &GlyphSources) -> GlyphSources {
+    let drawn = |s: &&Source| glyph.layers.iter().any(|l| l.id == s.layer_id && is_drawn(l));
+    let keep = |list: &mut Vec<Source>| {
+        let some: Vec<Source> = list.iter().filter(drawn).cloned().collect();
+        if !some.is_empty() {
+            *list = some;
+        }
+    };
+    let mut out = sources.clone();
+    keep(&mut out.main);
+    out.alternates.iter_mut().for_each(|set| keep(&mut set.sources));
+    out
 }
 
 /// Where the glyphs of an instance interpolate: a designspace and the instance's place in it.
@@ -1166,7 +1222,7 @@ fn is_one(w: f64) -> bool {
 /// values and stroke values ([`stroke::blend`]) are not.
 fn combine(layers: &[&Layer], weights: &Weights, round: bool, issues: &mut stroke::Issues) -> Result<Option<Layer>, InterpError> {
     if weights.x.len() != layers.len() || weights.y.len() != layers.len() {
-        return Err(InterpError::Variation(glyphcraft_geom::variation::VariationError::BadValues));
+        return Err(InterpError::Variation(VariationError::BadValues));
     }
     let only = |w: &[f64]| {
         let ones: Vec<usize> = w.iter().enumerate().filter(|(_, v)| is_one(**v)).map(|(i, _)| i).collect();

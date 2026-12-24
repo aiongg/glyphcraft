@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::interp::instance::is_drawn;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use serde_json::{Value, json};
 
@@ -29,6 +30,8 @@ const MAX_TOLD: usize = 200;
 /// What is wrong.
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
+    /// Nothing is drawn here, and in another drawing something is.
+    Undrawn,
     /// Other numbers of points.
     Points,
     /// Other numbers of shapes: in this drawing, and in the others.
@@ -56,7 +59,7 @@ impl What {
     fn check(&self) -> Option<&'static str> {
         Some(match self {
             What::Points => "check.variations.nodeCount",
-            What::Shapes(..) => "check.variations.pathCount",
+            What::Undrawn | What::Shapes(..) => "check.variations.pathCount",
             What::Parts => "check.variations.componentMismatch",
             What::Mixed => "check.variations.nodeTypeMismatch",
             What::Order(_) => "check.variations.contourOrder",
@@ -123,7 +126,13 @@ pub struct Fault {
 impl Fault {
     /// Whether the drawing has to begin again from the others ([`super::again`]): no order or first point puts it right.
     pub fn begins_again(&self) -> bool {
-        matches!(self.what, What::Points | What::Shapes(..) | What::Parts) && !self.layer.is_empty()
+        matches!(self.what, What::Undrawn | What::Points | What::Shapes(..) | What::Parts) && !self.layer.is_empty()
+    }
+
+    /// The fault as the drawing `held` of `glyph` has it, where that one is not drawn either: the engine names one of them.
+    pub fn at(&self, glyph: &Glyph, held: Option<&str>) -> Option<Fault> {
+        let own = held.and_then(|id| glyph.layer(id)).filter(|l| self.what == What::Undrawn && l.id != self.layer && !is_drawn(l))?;
+        Some(Fault { layer: own.id.clone(), ..self.clone() })
     }
 
     /// The steps that put it right with the points it has, one after the other; none when it has to begin again or
@@ -372,6 +381,14 @@ pub fn of_one(cx: &mut PlaceCx<'_>, glyph: &Arc<Glyph>) -> Vec<Fault> {
             }
         }
     }
+    // The engine counts drawings with nothing in them as alike, and may name one of them for all.
+    if let Some(fault) = out.iter().find(|f| f.what == What::Undrawn).cloned() {
+        for master in font.masters.iter() {
+            if let Some(more) = fault.at(glyph, Some(&master.id)).filter(|more| out.iter().all(|f| f.layer != more.layer)) {
+                out.push(more);
+            }
+        }
+    }
     out
 }
 
@@ -410,14 +427,24 @@ fn read(glyph: &Glyph, report: &Value, matchable: bool) -> Option<Fault> {
     let told = report.get("mismatches").and_then(Value::as_array);
     let mixed = told.filter(|_| matchable).and_then(|told| told.iter().find(|m| of_order(m)));
     if let Some(m) = mixed.or_else(|| first("mismatches")) {
-        let (against, id) = (text(m, "layerA"), text(m, "layerB"));
+        let (mut against, mut id) = (text(m, "layerA"), text(m, "layerB"));
+        let shapes = (text(m, "kind") == "shapeCount").then(|| (count(m, "b").unwrap_or_default(), count(m, "a").unwrap_or_default()));
+        // Between a drawing and one with nothing in it the fault is the empty one's, however many of those there are.
+        if let Some((own, 0)) = shapes
+            && own > 0
+        {
+            std::mem::swap(&mut against, &mut id);
+        }
         let at = index(m, "shape").and_then(|shape| {
             let Shape::Path(path) = outline(layer(glyph, &id)?).nth(shape)? else { return None };
             let node = path.nodes.get(index(m, "node").unwrap_or(0))?;
             Some((node.x, node.y))
         });
         let what = match text(m, "kind").as_str() {
-            "shapeCount" => What::Shapes(count(m, "b").unwrap_or_default(), count(m, "a").unwrap_or_default()),
+            "shapeCount" => match shapes.unwrap_or_default() {
+                (0, _) | (_, 0) => What::Undrawn,
+                (own, others) => What::Shapes(own, others),
+            },
             _ if mixed.is_some() => What::Mixed,
             "nodeCount" | "segmentType" => What::Points,
             "shapeKind" | "componentGlyph" => What::Parts,
