@@ -113,3 +113,17 @@ fn a_layer_goes_into_a_group_only_at_its_middle() {
     assert_eq!([102.0, 115.0, 128.0].map(|y| Edge::at(row, y, true)), [Edge::Above, Edge::Into, Edge::Below]);
     assert_eq!([102.0, 114.0, 116.0].map(|y| Edge::at(row, y, false)), [Edge::Above, Edge::Above, Edge::Below]);
 }
+
+#[test]
+fn the_icon_of_a_layer_shows_under_the_pointer_and_does_not_press_the_row() {
+    let (mut fixture, given) = shown(|ui| {
+        let row = LayerRow::new("part", "acutecomb").value("top").lock(false, "Lock Layer");
+        row.icons(vec![HeadIcon::new("users", Icon::Grid, "Show Glyphs Using acutecomb")]).show(ui).1
+    });
+    assert!(fixture.by_label("Show Glyphs Using acutecomb").is_none());
+    let row = fixture.by_label("acutecomb").unwrap();
+    fixture.frame(vec![egui::Event::PointerMoved(row.center())]).settle();
+    let users = fixture.by_label("Show Glyphs Using acutecomb").unwrap();
+    fixture.click(&users).settle();
+    assert_eq!(*given.borrow(), [LayerTurn::Icon("users")]);
+}
