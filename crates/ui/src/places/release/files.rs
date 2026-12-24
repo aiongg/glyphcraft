@@ -70,10 +70,11 @@ craft::ui::words! {
         web: "glyphcraftReleaseFiles.web" = "For the web  .woff2";
         web_whole: "glyphcraftReleaseFiles.webWhole" = "Web, all in one  .woff2";
         try_it: "glyphcraftReleaseFiles.tryIt" = "Try it in another app";
-        try_note: "glyphcraftReleaseFiles.tryNote" = "Puts test copies among the fonts of this computer. Open the other app again if it does not list them.";
+        try_note: "glyphcraftReleaseFiles.tryNote" = "Puts test copies among the fonts of this computer.";
         install: "glyphcraftReleaseFiles.install" = "Install a test";
         remove: "glyphcraftReleaseFiles.remove" = "Remove the tests";
-        installed: "glyphcraftReleaseFiles.installed" = "Installed as a test";
+        installed: template "glyphcraftReleaseFiles.installed" = "{font} is installed. Open the other app again if it does not list it.";
+        not_installed: "glyphcraftReleaseFiles.notInstalled" = "The test was not installed";
         removed: template "glyphcraftReleaseFiles.removed" = "Test fonts removed: {n}";
         settings: "glyphcraftReleaseFiles.settings" = "All settings…";
         browser: "glyphcraftReleaseFiles.browser" = "In the browser, files are written one by one from All settings.";
@@ -309,6 +310,8 @@ struct Outcome {
     warnings: Vec<String>,
     errors: Vec<String>,
     left_out: Vec<String>,
+    /// The test copies among the fonts of this computer.
+    installed: Vec<PathBuf>,
     stopped: bool,
 }
 
@@ -316,6 +319,7 @@ impl Outcome {
     /// Adds the reply of a command that wrote fonts.
     fn read(&mut self, reply: &Value) {
         let mut warnings = texts(reply, "warnings");
+        self.installed.extend(texts(reply, "installed").into_iter().map(PathBuf::from));
         for font in list(reply, "fonts") {
             warnings.extend(texts(font, "warnings"));
             self.files.extend(list(font, "files").filter_map(|f| {
@@ -414,7 +418,6 @@ struct Question {
 struct Last {
     outcome: Outcome,
     of: (u64, u64),
-    test: bool,
 }
 
 /// Files being written: of which font at which revision, and whether it is a test.
@@ -436,6 +439,8 @@ pub struct Files {
     plan: Checked<Question, Plan>,
     running: Option<Writing>,
     last: Option<Last>,
+    /// What came of the last test copies.
+    tested: Option<Last>,
     /// The window for the folder that is open, and whether the files are written once it is chosen.
     picking: Option<(PickId, bool)>,
     /// The font and revision whose empty letters somebody has to decide on before the files are written.
@@ -467,7 +472,7 @@ impl Files {
     /// Another font came: its folder is the one its files went to last.
     pub fn enter(&mut self, cx: &mut PlaceCx<'_>) {
         self.plan = Checked::default();
-        self.last = None;
+        (self.last, self.tested) = (None, None);
         self.picking = None;
         (self.asks, self.decided) = (None, None);
         self.file = cx.old_window().session.active().and_then(|d| d.path.as_deref()).map(|p| p.to_string_lossy().into_owned());
@@ -517,7 +522,12 @@ impl Files {
                 None => self.running = Some(now),
                 Some(out) => {
                     let outcome = out.unwrap_or_else(|message| Outcome { errors: vec![message], ..Outcome::default() });
-                    self.last = Some(Last { outcome, of: now.of, test: now.test });
+                    let last = Some(Last { outcome, of: now.of });
+                    if now.test {
+                        self.tested = last;
+                    } else {
+                        self.last = last;
+                    }
                 }
             }
         }
@@ -576,7 +586,7 @@ impl Files {
         if self.running.is_some() {
             return (words.state_writing.as_str().to_string(), Stand::Unknown);
         }
-        if let Some(last) = self.last.as_ref().filter(|l| !l.test && l.of == version(cx) && l.outcome.errors.is_empty())
+        if let Some(last) = self.last.as_ref().filter(|l| l.of == version(cx) && l.outcome.errors.is_empty())
             && !last.outcome.files.is_empty()
         {
             let stand = if last.outcome.left_out.is_empty() && !last.outcome.stopped { Stand::Done } else { Stand::Open };
@@ -602,6 +612,7 @@ impl Files {
                 return;
             }
             self.ready(ui, cx, &words, self.plan.fresh(&question));
+            self.test_came(ui, cx, &words);
             self.came(ui, cx, &words);
             self.stops(ui, cx, &words);
             self.names(ui, cx, &words);
@@ -683,17 +694,33 @@ impl Files {
         }
     }
 
+    /// What came of the last test copies. The files that were written before stay listed below it.
+    fn test_came(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords) {
+        let Some(last) = self.tested.as_ref().filter(|l| l.of.0 == cx.view.doc.id) else { return };
+        let out = &last.outcome;
+        if out.stopped && out.installed.is_empty() {
+            return;
+        }
+        let head = match out.installed.is_empty() {
+            true => words.not_installed.as_str().to_string(),
+            false => words.installed.fill(&[("font", cx.view.doc.font.family_name.as_str())]),
+        };
+        parts::head(ui, &head);
+        for error in out.errors.iter().take(MESSAGES) {
+            parts::lines(ui, error, font(size::TEXT), Look::of(ui).bad);
+            ui.add_space(gap::XS);
+        }
+        left_out(ui, out, words);
+        warned(ui, out, words);
+        show_folder(ui, cx, out.installed.first(), "test", words);
+    }
+
     /// What came of the last run.
     fn came(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords) {
         let Some(last) = self.last.as_ref().filter(|l| l.of.0 == cx.view.doc.id) else { return };
         let look = Look::of(ui);
         let out = &last.outcome;
-        let head = match (out.files.is_empty(), last.test) {
-            (true, _) => words.written_none.as_str(),
-            (false, true) => words.installed.as_str(),
-            (false, false) => words.written.as_str(),
-        };
-        parts::head(ui, head);
+        parts::head(ui, if out.files.is_empty() { words.written_none.as_str() } else { words.written.as_str() });
         for error in out.errors.iter().take(MESSAGES) {
             parts::lines(ui, error, font(size::TEXT), look.bad);
             ui.add_space(gap::XS);
@@ -708,26 +735,11 @@ impl Files {
             parts::line(ui, &file.name, &weight(file.bytes));
         }
         and_more(ui, out.files.len(), SHOWN, words);
-        if !out.left_out.is_empty() {
-            parts::note(ui, words.left_out.fill(&[("styles", out.left_out.join(", ").as_str())]).as_str());
-        }
-        if let Some(first) = out.files.first()
-            && cx.old_window().opener.can_reveal()
-        {
-            ui.add_space(gap::S);
-            if kit::button(ui, words.show.as_str(), false, true).clicked()
-                && let Err(why) = cx.old_window().opener.reveal(&first.path)
-            {
-                cx.say(why);
-            }
-        }
+        left_out(ui, out, words);
+        show_folder(ui, cx, out.files.first().map(|file| &file.path), "files", words);
         if !out.warnings.is_empty() {
             parts::head(ui, words.to_look.as_str());
-            for warning in out.warnings.iter().take(MESSAGES) {
-                parts::note(ui, warning);
-                ui.add_space(gap::XS);
-            }
-            and_more(ui, out.warnings.len(), MESSAGES, words);
+            warned(ui, out, words);
         }
     }
 
@@ -930,6 +942,31 @@ fn and_more(ui: &mut Ui, count: usize, shown: usize, words: &FilesWords) {
     }
 }
 
+/// The styles that were not written.
+fn left_out(ui: &mut Ui, out: &Outcome, words: &FilesWords) {
+    if !out.left_out.is_empty() {
+        parts::note(ui, words.left_out.fill(&[("styles", out.left_out.join(", ").as_str())]).as_str());
+    }
+}
+
+fn warned(ui: &mut Ui, out: &Outcome, words: &FilesWords) {
+    for warning in out.warnings.iter().take(MESSAGES) {
+        parts::note(ui, warning);
+        ui.add_space(gap::XS);
+    }
+    and_more(ui, out.warnings.len(), MESSAGES, words);
+}
+
+/// The button that shows the folder `file` is in, where the system can. `of` tells the buttons of a page apart.
+fn show_folder(ui: &mut Ui, cx: &mut PlaceCx<'_>, file: Option<&PathBuf>, of: &str, words: &FilesWords) {
+    let Some(file) = file.filter(|_| cx.old_window().opener.can_reveal()) else { return };
+    ui.add_space(gap::S);
+    let pressed = ui.push_id(("folder", of), |ui| kit::button(ui, words.show.as_str(), false, true).clicked()).inner;
+    if pressed && let Err(why) = cx.old_window().opener.reveal(file) {
+        cx.say(why);
+    }
+}
+
 /// How far the files are.
 fn progress(ui: &mut Ui, running: &Running<Outcome>, words: &FilesWords) {
     let now = running.desk.progress();
@@ -949,6 +986,14 @@ fn progress(ui: &mut Ui, running: &Running<Outcome>, words: &FilesWords) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A test install sends no list of files, only where its copies are.
+    #[test]
+    fn an_installed_test_is_something_that_was_done() {
+        let mut out = Outcome::default();
+        out.read(&json!({"fonts": [{"instance": "Regular"}], "installed": ["/fonts/GlyphCraftTest-1-Toldo.ttf"], "warnings": ["one"]}));
+        assert_eq!((out.files.len(), out.installed.len(), out.warnings.len()), (0, 1, 1));
+    }
 
     #[test]
     fn the_formats_become_one_run_each_and_one_weight_has_no_file_of_all_weights() {

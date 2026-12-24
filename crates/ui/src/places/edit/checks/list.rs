@@ -12,6 +12,7 @@ use egui::{Align, Align2, Layout, Rect, Response, ScrollArea, Ui, UiBuilder, Vec
 use serde_json::json;
 
 use super::found::{About, Grade, Kind, Letter, Profiles, Repair};
+use super::plain::PlainWords;
 use super::{Act, Answer, At, Checks, ChecksWords, now, tint};
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Chip, Icon, lay, press_on, say};
@@ -57,7 +58,6 @@ pub struct Row {
     pub letters: Vec<usize>,
     pub count: usize,
     pub fixable: usize,
-    pub safe: usize,
 }
 
 /// The kinds that show: the faults by the place that repairs them, what stops the files first, then the details.
@@ -65,21 +65,19 @@ pub struct Row {
 pub struct List {
     pub groups: Vec<(Repair, Vec<Row>)>,
     pub details: Vec<Row>,
-    /// How many faults Fix all repairs.
-    pub safe: usize,
 }
 
 impl Row {
     fn of(kind: &Arc<Kind>, key: &ListKey) -> Option<Row> {
         if kind.about == About::Font {
             let shows = (kind.count > 0 && key.wants(kind, kind.worst)) || (key.ignored && kind.ignored > 0);
-            let row = Row { kind: Arc::clone(kind), letters: Vec::new(), count: kind.count, fixable: kind.fixable, safe: kind.safe };
+            let row = Row { kind: Arc::clone(kind), letters: Vec::new(), count: kind.count, fixable: kind.fixable };
             return (shows && key.here.is_none()).then_some(row);
         }
         // A letter with open faults stands once, although others of its faults are ignored.
         let open = |letter: &Letter| !letter.ignored && key.wants(kind, letter.worst);
         let named: HashSet<&Arc<str>> = if key.ignored { kind.letters.iter().filter(|l| open(l)).map(|l| &l.name).collect() } else { HashSet::new() };
-        let mut row = Row { kind: Arc::clone(kind), letters: Vec::new(), count: 0, fixable: 0, safe: 0 };
+        let mut row = Row { kind: Arc::clone(kind), letters: Vec::new(), count: 0, fixable: 0 };
         for (i, letter) in kind.letters.iter().enumerate() {
             if key.here.as_ref().is_some_and(|here| letter.name != *here && letter.second.as_ref() != Some(here)) {
                 continue;
@@ -88,7 +86,6 @@ impl Row {
                 row.letters.push(i);
                 row.count += letter.count;
                 row.fixable += letter.fixable;
-                row.safe += letter.safe;
             } else if key.ignored && letter.ignored && (kind.about == About::Pairs || !named.contains(&letter.name)) {
                 row.letters.push(i);
             }
@@ -111,7 +108,6 @@ impl List {
             worse.then(b.count.cmp(&a.count))
         });
         let (rows, details): (Vec<Row>, Vec<Row>) = rows.into_iter().partition(|row| row.kind.fault());
-        let safe = rows.iter().map(|row| row.safe).sum();
         let mut groups: Vec<(Repair, Vec<Row>)> = Repair::ALL.into_iter().map(|repair| (repair, Vec::new())).collect();
         for row in rows {
             if let Some((_, group)) = groups.iter_mut().find(|(repair, _)| *repair == row.kind.repair) {
@@ -121,7 +117,7 @@ impl List {
         groups.retain(|(_, rows)| !rows.is_empty());
         // A stable sort: places with equally bad faults keep their order.
         groups.sort_by_key(|(_, rows)| std::cmp::Reverse(rows.iter().filter(|row| !row.ignored()).map(|row| row.kind.grade).max()));
-        List { groups, details, safe }
+        List { groups, details }
     }
 
     /// The faults, without the details.
@@ -212,9 +208,8 @@ impl Checks {
     pub fn show(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, files: bool) {
         let words = Env::of(ui).words::<ChecksWords>();
         self.shown = Some(ui.ctx().cumulative_pass_nr());
-        if self.nothing != words.nothing_fixed.as_str() {
-            self.nothing = words.nothing_fixed.as_str().to_string();
-        }
+        self.words = Some(Arc::clone(&words));
+        self.plain = Some(Env::of(ui).words::<PlainWords>());
         self.keep(ui.ctx(), cx, files);
         let (key, list) = self.list(cx);
         let laid = (ui.available_width(), key);
@@ -234,6 +229,16 @@ impl Checks {
                     }
                 });
             }
+            let empty = self.empty(cx).len();
+            if empty > 0 && !self.here {
+                let text = if empty == 1 { words.empty_one.as_str().to_string() } else { words.empty.fill(&[("n", empty.to_string().as_str())]) };
+                inset(ui, gap::L, |ui| {
+                    ui.add_space(gap::M);
+                    if quiet(ui, &text).clicked() {
+                        acts.push(Act::Empty(text));
+                    }
+                });
+            }
             if !list.details.is_empty() {
                 let count = list.details.iter().map(|row| row.count).sum();
                 cx.folded_count(ui, "checks.details", words.details.as_str(), Some(count), |ui, cx| {
@@ -245,7 +250,7 @@ impl Checks {
             ui.add_space(gap::L);
         });
         for act in acts {
-            self.act(act, &list, cx);
+            self.act(act, cx);
         }
     }
 
@@ -278,10 +283,11 @@ impl Checks {
                     say(ui, pos2(at.right() - gap::XS, at.center().y), Align2::RIGHT_CENTER, &part, font(size::SMALL), look.quiet);
                 }
             });
-            if list.safe > 0 {
+            // Pale while the font has changed since: the number may be another one soon.
+            if let Some((tried, ready)) = self.tried(cx) {
                 ui.add_space(gap::S);
-                if kit::button(ui, &format!("{} {}", words.fix_all.as_str(), list.safe), true, true).clicked() {
-                    acts.push(Act::FixSafe);
+                if kit::button(ui, &format!("{} {}", words.fix_all.as_str(), tried.fewer), true, ready).clicked() {
+                    acts.push(Act::FixAll(tried.clone()));
                 }
             }
             let unmade = !self.unmade(cx).is_empty();
@@ -354,10 +360,11 @@ impl Checks {
     fn kind(&self, ui: &mut Ui, words: &ChecksWords, row: &Row, acts: &mut Vec<Act>) {
         let look = Look::of(ui);
         let kind = &row.kind;
+        let label = self.label(kind);
         let ready = !self.waits(kind, None);
         let rect = ui.allocate_space(vec2(ui.available_width(), size::row(28.0))).1;
         let open = self.open.contains(&kind.key());
-        let name = if row.count == 0 { kind.label.clone() } else { format!("{}: {}", kind.label, row.count) };
+        let name = if row.count == 0 { label.to_string() } else { format!("{label}: {}", row.count) };
         let response = press_on(ui, rect, ui.scope_id().with("kind"), &name, true, open);
         if response.hovered() {
             ui.painter().rect_filled(rect, look.radius, look.hover);
@@ -365,21 +372,21 @@ impl Checks {
         kit::controls::focus_ring(ui, &response, rect, look);
         let mut right = rect.right() - gap::XS;
         if row.fixable > 0 {
-            let text = format!("{} {}", words.fix.as_str(), row.fixable);
-            let wide = lay(ui.painter(), &text, bold(size::SMALL), look.hold).size().x + 2.0 * gap::S;
+            let text = words.fix.as_str();
+            let wide = lay(ui.painter(), text, bold(size::SMALL), look.hold).size().x + 2.0 * gap::S;
             let at = Rect::from_min_max(pos2(right - wide, rect.top() + 2.0), pos2(right, rect.bottom() - 2.0));
-            let fix = kit::press(ui, at, ui.scope_id().with("fix"), &format!("{text}, {}", kind.label), ready);
+            let fix = kit::press(ui, at, ui.scope_id().with("fix"), &format!("{text}, {label}"), ready);
             if ready && fix.hovered() {
                 ui.painter().rect_filled(at, look.radius, look.soft);
             }
             kit::controls::focus_ring(ui, &fix, at, look);
-            say(ui, at.center(), Align2::CENTER_CENTER, &text, bold(size::SMALL), if ready { look.hold } else { look.pale });
+            say(ui, at.center(), Align2::CENTER_CENTER, text, bold(size::SMALL), if ready { look.hold } else { look.pale });
             if fix.clicked() {
                 acts.push(self.fix(row));
             }
             right = at.left() - gap::XS;
         }
-        if row.count > row.fixable {
+        if row.count > 0 {
             let at = say(ui, pos2(right, rect.center().y), Align2::RIGHT_CENTER, &row.count.to_string(), font(size::SMALL), look.quiet);
             right = at.left() - gap::S;
         }
@@ -387,10 +394,10 @@ impl Checks {
         let sign = kit::mark(ui, pos2(rect.left(), rect.center().y), Icon::Warning, "", colour);
         let left = sign.right() + gap::S;
         let text = if row.ignored() || !ready { look.pale } else { look.text };
-        kit::text::lay_line(ui, pos2(left, rect.center().y), &kind.label, font(size::TEXT), text, right - left);
+        kit::text::lay_line(ui, pos2(left, rect.center().y), label, font(size::TEXT), text, right - left);
         let mut choices = Vec::new();
         if row.fixable > 0 && ready {
-            choices.push(Entry::new(Pick::FixAll, format!("{} {}", words.fix_all.as_str(), row.fixable)));
+            choices.push(Entry::new(Pick::FixAll, words.fix.as_str().to_string()));
         }
         if row.count > 0 {
             choices.push(Entry::new(Pick::IgnoreAll, words.ignore_all.as_str().to_string()));
@@ -403,9 +410,11 @@ impl Checks {
         } else {
             choices.push(Entry::new(Pick::Go, words.go.as_str().to_string()));
         }
-        let picked = Menu::context(kind.label.clone(), &response).pick(ui, &choices).picked;
+        let picked = Menu::context(label.to_string(), &response).pick(ui, &choices).picked;
         self.picked(picked, row, None, acts);
-        let mut tip = kind.description.clone();
+        // The engine's words, with the names of tables, come after what one sees and does.
+        let mut tip = self.plain.as_ref().and_then(|plain| plain.of(&kind.check)).map(|[_, what]| format!("{what}\n")).unwrap_or_default();
+        tip.push_str(&kind.description);
         for said in &kind.said {
             tip.push('\n');
             tip.extend(said.chars().take(MESSAGE));
@@ -449,7 +458,7 @@ impl Checks {
             // A repair and an entry of the ignored name a letter; of pairs they take the whole kind.
             let single = kind.about == About::Letters;
             if single && letter.fixable > 0 && !gone {
-                choices.push(Entry::new(Pick::Fix, format!("{} {}", words.fix.as_str(), letter.fixable)));
+                choices.push(Entry::new(Pick::Fix, words.fix.as_str().to_string()));
             }
             if single {
                 choices.push(match letter.ignored {
@@ -471,7 +480,7 @@ impl Checks {
             let text = format!("+{rest}");
             let wide = lay(child.painter(), &text, font(size::SMALL), look.hold).size().x + 2.0 * gap::S;
             let at = child.allocate_space(vec2(wide, LETTER + 2.0)).1;
-            let response = kit::press(&child, at, child.scope_id().with("rest"), &format!("{text}, {}", kind.label), true);
+            let response = kit::press(&child, at, child.scope_id().with("rest"), &format!("{text}, {}", self.label(kind)), true);
             kit::controls::focus_ring(&child, &response, at, look);
             say(&child, at.center(), Align2::CENTER_CENTER, &text, font(size::SMALL), look.hold);
             if response.clicked() {
@@ -504,6 +513,19 @@ impl Checks {
     fn fix(&self, row: &Row) -> Act {
         Act::Fix(Arc::clone(&row.kind), (row.kind.about == About::Letters).then(|| row.letters.clone()))
     }
+}
+
+/// A gray line one can press.
+fn quiet(ui: &mut Ui, text: &str) -> Response {
+    let look = Look::of(ui);
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::row(28.0))).1;
+    let response = press_on(ui, rect, ui.scope_id().with("quiet"), text, true, false);
+    if response.hovered() {
+        ui.painter().rect_filled(rect, look.radius, look.hover);
+    }
+    kit::controls::focus_ring(ui, &response, rect, look);
+    kit::text::lay_line(ui, pos2(rect.left(), rect.center().y), text, font(size::TEXT), look.quiet, rect.width());
+    response
 }
 
 /// Two letters beside each other, or their names when one of them is a group.
