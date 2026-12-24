@@ -490,7 +490,7 @@ fn make_pages(app: &mut GlyphCraftApp) -> Result<(), String> {
             ctx.request_repaint();
         }
     };
-    app.host.jobs().spawn("print pages", Box::new(make));
+    crate::jobs::spawn(&app.host, "print pages", make);
     land(app);
     Ok(())
 }

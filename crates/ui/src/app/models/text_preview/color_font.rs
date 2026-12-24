@@ -107,7 +107,7 @@ fn start(host: &Host, font: Arc<Font>, target: Target, options: Options) -> Land
             *slot = Some(result);
         }
     };
-    host.jobs().spawn("text preview color font", Box::new(job));
+    crate::jobs::spawn(host, "text preview color font", job);
     landing
 }
 

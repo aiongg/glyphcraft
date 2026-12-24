@@ -200,7 +200,7 @@ fn start(job: Job, session: &Session, host: &Host) -> Result<(Option<InstanceKey
             *slot = Some(done);
         }
     };
-    host.jobs().spawn("preview shaping", Box::new(run));
+    crate::jobs::spawn(host, "preview shaping", run);
     Ok((key, landing))
 }
 

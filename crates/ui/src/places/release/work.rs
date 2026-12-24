@@ -155,7 +155,7 @@ impl<R: Send + 'static> Running<R> {
             *out.lock().unwrap_or_else(PoisonError::into_inner) = Some(made);
             there.wake();
         };
-        app.host.jobs().spawn(name, Box::new(run));
+        crate::jobs::spawn(&app.host, name, run);
         Some(Running { desk, landing })
     }
 

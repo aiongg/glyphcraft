@@ -186,7 +186,7 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
             drop(landing);
             ctx.request_repaint();
         };
-        app.host.jobs().spawn("files changed on disk", Box::new(job));
+        crate::jobs::spawn(&app.host, "files changed on disk", job);
     }
     ctx.request_repaint_after(Duration::from_secs_f64(EVERY));
 }

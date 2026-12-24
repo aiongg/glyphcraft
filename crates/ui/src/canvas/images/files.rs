@@ -208,7 +208,7 @@ impl ImageFiles {
                 ctx.request_repaint();
             }
         };
-        host.jobs().spawn("placed image", Box::new(job));
+        crate::jobs::spawn(host, "placed image", job);
         // Inline jobs (the web, tests) have landed already.
         self.collect();
         match self.entries.get(path) {

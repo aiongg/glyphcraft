@@ -113,7 +113,7 @@ fn start(app: &mut GlyphCraftApp, place: Place, wanted: Box<Wanted>) {
         job();
         return;
     }
-    app.host.jobs().spawn("font for lines of text", Box::new(job));
+    crate::jobs::spawn(&app.host, "font for lines of text", job);
 }
 
 #[cfg(test)]

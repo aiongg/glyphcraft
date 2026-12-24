@@ -342,7 +342,7 @@ fn spawn(app: &mut GlyphCraftApp, job: Job, work: impl FnOnce() -> Done + Send +
             ctx.request_repaint();
         }
     };
-    app.host.jobs().spawn("extension download", Box::new(run));
+    crate::jobs::spawn(&app.host, "extension download", run);
     app.view.extensions.manager.touch();
 }
 

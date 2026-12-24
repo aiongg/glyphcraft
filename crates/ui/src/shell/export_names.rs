@@ -104,5 +104,5 @@ fn start(app: &mut GlyphCraftApp, key: Key) {
         }
     };
     app.export_names.job = Some((key, token, landing));
-    app.host.jobs().spawn("exported names", Box::new(job));
+    crate::jobs::spawn(&app.host, "exported names", job);
 }

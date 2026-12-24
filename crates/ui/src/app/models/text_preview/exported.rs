@@ -133,7 +133,7 @@ fn start(host: &Host, source: FontSource, reach: Reach, last_export: Vec<PathBuf
             *slot = Some(entries);
         }
     };
-    host.jobs().spawn("text preview exported fonts", Box::new(job));
+    crate::jobs::spawn(host, "text preview exported fonts", job);
     landing
 }
 

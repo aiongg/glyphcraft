@@ -168,6 +168,6 @@ fn start(host: &Host, key: FontKey, source: Source) -> Landing {
             *slot = Some(result);
         }
     };
-    host.jobs().spawn("text preview font", Box::new(job));
+    crate::jobs::spawn(host, "text preview font", job);
     landing
 }

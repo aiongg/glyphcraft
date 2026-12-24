@@ -132,7 +132,7 @@ fn begin(landing: Landing, cx: &mut PlaceCx<'_>) {
             ctx.request_repaint();
         }
     };
-    app.host.jobs().spawn("features out of date", Box::new(job));
+    crate::jobs::spawn(&app.host, "features out of date", job);
 }
 
 /// What Update says it did to a copy of `font`; nothing when it is refused.
