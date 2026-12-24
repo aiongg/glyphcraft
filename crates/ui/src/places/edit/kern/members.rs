@@ -1,0 +1,305 @@
+//! Changing a group: letters come in, go out, or two groups become one, with what that does to the kerning said before it
+//! happens. The change is tried on a copy of the font, and the values before and after are compared.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use craft::ui::runtime::commands::CommandRef;
+use egui::{Ui, vec2};
+use glyphcraft_engine::Session;
+use glyphcraft_model::Font;
+use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Position, Side as Stored, facing};
+use serde_json::{Value, json};
+
+use super::pane::wrapped;
+use super::{Kern, KernToolWords, Target, call, fill, show, signed};
+use crate::places::PlaceCx;
+use crate::places::kern::groups::{Groups, Join, with_forms};
+use crate::places::kern::values::{self, Pair};
+use crate::places::kit::{self, Chip};
+use crate::places::shared::line::Side;
+use crate::places::shared::order::Kind;
+use crate::places::shared::store::View;
+use crate::places::tokens::{Look, font, gap, size};
+
+/// Most letters one picks at once, and most letters without a group offered to pick.
+const PICKED: usize = 200;
+const OFFERED: usize = 60;
+/// Most values compared to say what changes.
+const COMPARED: usize = 200_000;
+/// Most changes named one by one.
+const NAMED: usize = 3;
+
+/// A change of a group under way.
+pub struct Editing {
+    pub side: Side,
+    add: Vec<Arc<str>>,
+    out: Vec<Arc<str>>,
+    /// Letters from another group bring their whole group.
+    whole: bool,
+    plan: Option<Plan>,
+}
+
+impl Editing {
+    pub fn new(side: Side) -> Editing {
+        Editing { side, add: Vec::new(), out: Vec::new(), whole: false, plan: None }
+    }
+}
+
+/// What the picked letters do, worked out once for them and the font.
+struct Plan {
+    of: (Arc<Font>, usize, Vec<Arc<str>>, Vec<Arc<str>>, bool),
+    command: Option<CommandRef>,
+    changes: usize,
+    named: Vec<String>,
+}
+
+/// The steps that make the group `from` part of the group `into`: pairs of `from` go to `into` where it has none with the
+/// same other side, and the letters of `from` join it.
+pub fn merge(font: &Font, side: GroupSide, from: &str, into: &str, masters: &[String]) -> Vec<Value> {
+    let command = if side == GroupSide::Right { "kerning.setRightGroup" } else { "kerning.setLeftGroup" };
+    let mut gone = Vec::new();
+    let mut new = Vec::new();
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let first = facing(direction, Position::First) == side;
+        for m in direction.table(&font.kerning).0.iter().filter(|m| masters.contains(&m.master)) {
+            let mut old: Vec<(String, f64)> = Vec::new();
+            let mut there: BTreeSet<String> = BTreeSet::new();
+            for row in &m.firsts {
+                for (second, value) in &row.seconds {
+                    let (own, other) = if first { (&row.first, second) } else { (second, &row.first) };
+                    let (own, other) = (Stored::from_stored(own), Stored::from_stored(other));
+                    if own.is_group() && own.name() == from {
+                        old.push((other.command(), *value));
+                    } else if own.is_group() && own.name() == into {
+                        there.insert(other.command());
+                    }
+                }
+            }
+            let pair = |own: String, other: &str| if first { (own, other.to_string()) } else { (other.to_string(), own) };
+            let spelled: Vec<Value> = old
+                .iter()
+                .map(|(other, _)| {
+                    let (left, right) = pair(format!("@{from}"), other);
+                    json!({ "left": left, "right": right })
+                })
+                .collect();
+            let kept: Vec<Value> = old
+                .iter()
+                .filter(|(other, _)| !there.contains(other))
+                .map(|(other, value)| {
+                    let (left, right) = pair(format!("@{into}"), other);
+                    json!({ "left": left, "right": right, "value": value })
+                })
+                .collect();
+            if !spelled.is_empty() {
+                gone.push(json!({ "command": "kerning.deletePairs", "params": { "pairs": spelled, "master": m.master, "direction": direction.name() } }));
+            }
+            if !kept.is_empty() {
+                new.push(json!({ "command": "kerning.setPairs", "params": { "pairs": kept, "master": m.master, "direction": direction.name() } }));
+            }
+        }
+    }
+    let letters: Vec<&str> = font.glyphs.iter().filter(|g| side.of(&g.kern_groups) == Some(from)).map(|g| g.name.as_str()).collect();
+    let mut steps = gone;
+    steps.push(json!({ "command": command, "params": { "glyphs": letters, "group": into } }));
+    steps.extend(new);
+    steps
+}
+
+/// The kerning of `left` and `right` in one drawing.
+fn applied(view: &View, index: &KernIndex, master: &str, left: &str, right: &str) -> f64 {
+    let Some(reads) = view.doc.order.reads(left, right) else { return 0.0 };
+    index.lookup(reads.direction, master, reads.first, reads.second).ok().flatten().map_or(0.0, |a| a.value)
+}
+
+/// How many pairs with one of `letters` at `side` of the gap get another value from `command` in the drawing of `view`,
+/// and the first of them in words.
+fn effect(view: &View, side: Side, letters: &[Arc<str>], command: &CommandRef) -> (usize, Vec<String>) {
+    let font = &view.doc.font;
+    let Some(master) = view.weight().and_then(|w| w.nearest()) else { return (0, Vec::new()) };
+    let mut copy = Session::new();
+    if copy.add_document(Font::clone(font), None).is_err() || copy.execute(&command.id, &command.params).is_err() {
+        return (0, Vec::new());
+    }
+    let Ok(changed) = copy.font() else { return (0, Vec::new()) };
+    let (before, after) = (KernIndex::new(font), KernIndex::new(changed));
+    let mut others: BTreeSet<String> = BTreeSet::new();
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        for m in direction.table(&font.kerning).0.iter().filter(|m| m.master == master) {
+            for row in &m.firsts {
+                for stored in std::iter::once(&row.first).chain(row.seconds.iter().map(|(s, _)| s)) {
+                    let stored = Stored::from_stored(stored);
+                    if stored.is_group() {
+                        for side in [GroupSide::Left, GroupSide::Right] {
+                            others.extend(before.members(side, stored.name()).map(str::to_string));
+                        }
+                    } else {
+                        others.insert(stored.name().to_string());
+                    }
+                }
+            }
+        }
+    }
+    let (mut count, mut named) = (0, Vec::new());
+    for (letter, other) in letters.iter().flat_map(|l| others.iter().map(move |o| (l, o))).take(COMPARED) {
+        let (left, right): (&str, &str) = if side == Side::Left { (letter, other) } else { (other, letter) };
+        let (was, is) = (applied(view, &before, master, left, right), applied(view, &after, master, left, right));
+        if (was - is).abs() > 0.01 {
+            count += 1;
+            if named.len() < NAMED {
+                let pair: Pair = (left.into(), right.into());
+                named.push(format!("{} {} → {}", show(view, &pair), signed(was), signed(is)));
+            }
+        }
+    }
+    (count, named)
+}
+
+fn group_in(view: &View, side: GroupSide, name: &str) -> Option<String> {
+    view.doc.font.glyph(name).and_then(|g| side.of(&g.kern_groups).map(str::to_string))
+}
+
+/// The change the picked letters make to the group of `letter`.
+fn command(view: &View, side: Side, letter: &Arc<str>, editing: &Editing, label: &str) -> (Option<CommandRef>, Vec<Arc<str>>) {
+    let facing = values::group_side(side);
+    let masters = values::own_masters(view);
+    let group = group_in(view, facing, letter);
+    let mut groups = Groups::read(&view.doc.font, &masters);
+    if !editing.out.is_empty() {
+        let out = with_forms(view, facing, &editing.out);
+        groups.leave(facing, &out);
+        return (groups.command(label), out);
+    }
+    let added = with_forms(view, facing, &editing.add);
+    if editing.whole {
+        let into = group.clone().unwrap_or_default();
+        let from: BTreeSet<String> = added.iter().filter_map(|n| group_in(view, facing, n)).filter(|g| *g != into).collect();
+        if group.is_some() && !from.is_empty() {
+            let steps: Vec<Value> = from.iter().flat_map(|from| merge(&view.doc.font, facing, from, &into, &masters)).collect();
+            let glyphs = view.doc.font.glyphs.iter().filter(|g| facing.of(&g.kern_groups).is_some_and(|g| from.contains(g)));
+            let letters = glyphs.map(|g| Arc::from(g.name.as_str())).collect();
+            return (Some(values::batch(label, steps)), letters);
+        }
+    }
+    let join = match group {
+        Some(_) => Join { letters: added.clone(), to: Some(Arc::clone(letter)) },
+        None => Join { letters: std::iter::once(Arc::clone(letter)).chain(added.iter().cloned()).collect(), to: None },
+    };
+    groups.join(facing, &[join], None);
+    (groups.command(label), added)
+}
+
+impl Kern {
+    /// Under the letters of a group: pick letters to add, or one of its own to take out, read what happens, do it.
+    pub(super) fn change_group(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, t: &Target, side: Side, pressed: Option<Arc<str>>, words: &KernToolWords) {
+        let look = Look::of(ui);
+        let letter = Arc::clone(values::letter(&t.pair, side));
+        let facing = values::group_side(side);
+        let group = group_in(&t.view, facing, &letter);
+        let Some(mut editing) = self.editing.take() else { return };
+        // A letter of the group that is pressed goes out; pressed again it stays.
+        if let Some(name) = pressed.filter(|_| group.is_some() && editing.add.is_empty()) {
+            match editing.out.iter().position(|n| *n == name) {
+                Some(at) => {
+                    editing.out.remove(at);
+                }
+                None if editing.out.len() < PICKED => editing.out.push(name),
+                None => {}
+            }
+        }
+        let mut done = false;
+        let rect = ui.allocate_space(vec2(ui.available_width(), 30.0)).1;
+        let id = cx.slot.with(("kern add", side == Side::Left));
+        let typed = kit::typed(ui, rect, id, words.type_letters.as_str(), "", words.type_letters.as_str(), false);
+        let mut picked: Vec<Arc<str>> = typed.entered.map(|text| t.view.doc.letters(&text)).unwrap_or_default();
+        ui.add_space(gap::XS);
+        let loose: Vec<Chip> = t
+            .view
+            .doc
+            .order
+            .entries
+            .iter()
+            .filter(|e| e.base == e.name && !matches!(e.kind, Kind::Mark | Kind::Other) && e.name != letter)
+            .filter(|e| t.view.doc.font.glyph(&e.name).is_some_and(|g| facing.of(&g.kern_groups).is_none()))
+            .take(OFFERED)
+            .map(|e| Chip { name: Arc::clone(&e.name), held: editing.add.contains(&e.name), loose: true, ..Chip::default() })
+            .collect();
+        if !loose.is_empty() {
+            wrapped(ui, words.loose.as_str(), font(size::SMALL), look.quiet);
+            let key = if side == Side::Left { "kern loose left" } else { "kern loose right" };
+            if let Some(name) = kit::chips(ui, key, &t.view, cx.ink, &loose, 22.0, |_| {}) {
+                match editing.add.iter().position(|n| *n == name) {
+                    Some(at) => {
+                        editing.add.remove(at);
+                    }
+                    None => picked.push(name),
+                }
+            }
+        }
+        for name in picked {
+            let same = group.is_some() && group_in(&t.view, facing, &name) == group;
+            if name != letter && !same && !editing.add.contains(&name) && editing.add.len() < PICKED {
+                editing.add.push(name);
+                editing.out.clear();
+            }
+        }
+        if editing.add.is_empty() && editing.out.is_empty() {
+            if group.is_some() {
+                ui.add_space(gap::XS);
+                wrapped(ui, words.take_out_hint.as_str(), font(size::SMALL), look.quiet);
+            }
+        } else {
+            let font_now = Arc::clone(&t.view.doc.font);
+            let of = (font_now, t.view.weight, editing.add.clone(), editing.out.clone(), editing.whole);
+            let same = |p: &Plan| Arc::ptr_eq(&p.of.0, &of.0) && p.of.1 == of.1 && p.of.2 == of.2 && p.of.3 == of.3 && p.of.4 == of.4;
+            if !editing.plan.as_ref().is_some_and(same) {
+                let (command, letters) = command(&t.view, side, &letter, &editing, words.groups.as_str());
+                let (changes, named) = command.as_ref().map_or((0, Vec::new()), |c| effect(&t.view, side, &letters, c));
+                editing.plan = Some(Plan { of, command, changes, named });
+            }
+            ui.add_space(gap::S);
+            let other = editing.add.iter().any(|n| group_in(&t.view, facing, n).is_some());
+            if other && group.is_some() {
+                let choices = [(false, words.move_only.as_str()), (true, words.join_whole.as_str())];
+                for (whole, text) in choices {
+                    let mark = if editing.whole == whole { format!("{text}  ✓") } else { text.to_string() };
+                    if kit::button(ui, &mark, true, true).clicked() {
+                        editing.whole = whole;
+                    }
+                    ui.add_space(gap::XS);
+                }
+            }
+            let rule = if editing.out.is_empty() { &words.takes } else { &words.keeps };
+            wrapped(ui, rule.as_str(), font(size::SMALL), look.quiet);
+            if let Some(plan) = &editing.plan {
+                let count = if plan.changes == 0 {
+                    words.changes_none.as_str().to_string()
+                } else {
+                    fill(words.changes.as_str(), "count", &plan.changes.to_string())
+                };
+                wrapped(ui, &count, font(size::SMALL), look.text);
+                for line in &plan.named {
+                    wrapped(ui, line, font(size::SMALL), look.quiet);
+                }
+                ui.add_space(gap::S);
+                let (list, text) = if editing.out.is_empty() { (&editing.add, &words.add) } else { (&editing.out, &words.take_out) };
+                let names: Vec<String> = list.iter().take(8).map(|n| call(&t.view, n)).collect();
+                let text = fill(text.as_str(), "letters", &names.join(" "));
+                if kit::button(ui, &text, true, plan.command.is_some()).clicked()
+                    && let Some(command) = plan.command.clone()
+                {
+                    cx.edit(command);
+                    done = true;
+                }
+            }
+        }
+        ui.add_space(gap::XS);
+        if kit::button(ui, words.cancel.as_str(), true, true).clicked() {
+            done = true;
+        }
+        if !done {
+            self.editing = Some(editing);
+        }
+    }
+}
