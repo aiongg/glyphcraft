@@ -47,6 +47,12 @@ impl Drawn {
         Drawn { id: NEXT.fetch_add(1, Ordering::Relaxed), outline, width, bounds }
     }
 
+    /// `glyph` as `master` draws it, for a font no place shows: nothing keeps it.
+    pub fn of(font: &Font, glyph: &Glyph, master: &str) -> Drawn {
+        let width = glyph.layer(master).map_or(0.0, |l| l.width);
+        Drawn::new(font.outline_of(glyph, master).unwrap_or_default(), width)
+    }
+
     /// The room left of the outline.
     pub fn left(&self) -> f64 {
         self.bounds.map_or(0.0, |b| b.x0)
