@@ -87,8 +87,9 @@ A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), its button in `
 - **A change** is `cx.begin`, `cx.preview`, `cx.commit`, as in every place. State it from the values before it. Another
   tool, letter, weight or place, an undo and a save commit it and call `settle`; the canvas then sends nothing more of that
   drag. A run of arrow presses is one change; end it in `pass`, 0.7 s after the last press.
-- **Paint** with `under` (between the height lines and the letters) and `over` (numbers, handles, fields; ids from
-  `cx.slot`). Only lines of `laid.seen(&eye)`. With Space held neither is called.
+- **Paint** with `under` (between the height lines and the letters), `behind` (letters behind those of the texts, over what
+  `under` painted) and `over` (numbers, handles, fields; ids from `cx.slot`). Only lines of `laid.seen(&eye)`. With Space
+  held none of them is called.
 - **Panels.** `options`; `right`, the content of Properties while the tool is on; `left` of Kern, the panel Pairs; `keys`,
   and what the row of weights says.
 - **Offer** a text with `canvas.offer(Offer { by, name, text, hold }, cx)`; `canvas.like(items, cx)` makes one that looks

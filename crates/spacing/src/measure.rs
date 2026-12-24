@@ -46,6 +46,12 @@ fn slant(font: &Font, layer: &Layer) -> Option<(f64, f64)> {
     slant_of(font, m, shown_metrics::layer_italic_angle(font, m, layer))
 }
 
+/// How far the point of a measuring line at height `y` lies right of where that line passes half the x-height: 0 in a
+/// layer without an italic angle. What is measured across an outline at `y` is measured from there.
+pub fn slant_at(font: &Font, glyph: &Glyph, layer: &Layer, y: f64) -> f64 {
+    glyph_slant(font, glyph, layer).map_or(0.0, |(tan, y0)| tan * (y - y0))
+}
+
 /// [`slant`] with the layer's glyph at hand, which `layer` may be a copy of or interpolated from.
 pub(crate) fn glyph_slant(font: &Font, glyph: &Glyph, layer: &Layer) -> Option<(f64, f64)> {
     let m = font.masters.iter().find(|m| m.id == layer.master)?;
@@ -186,7 +192,7 @@ pub(crate) fn at_height(path: &BezPath, y: f64, slant: Option<(f64, f64)>) -> Op
 }
 
 /// The smallest and largest x where `path` meets the line at height `y`.
-fn crossings(path: &BezPath, y: f64) -> Option<(f64, f64)> {
+pub fn crossings(path: &BezPath, y: f64) -> Option<(f64, f64)> {
     if path.elements().is_empty() {
         return None;
     }
