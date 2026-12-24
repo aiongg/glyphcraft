@@ -76,6 +76,8 @@ the pages; a mark stands at a page with something open.
   `doc.font.glyph(name)` whether it exists. Shaped lines come from `cx.lines(&ask)`, which never waits for a font to be
   built (`docs/engine-api.md` › Lines of text). What an engine query knows comes from `cx.query(id, &params)`; it is
   worked out at each call, so keep it by the font.
+- **Ask for a file through `cx.pick` or `cx.pick_for`**, never the host's file service. The path then goes to the font
+  that showed when you asked, and to none once that one was closed.
 - **Change through commands.** `cx.run(id, params)` or `cx.edit(command)` is one undo step, made after the pass.
   `cx.ask(tag, id, params)` does the same and brings the reply or the refusal to your `answer`. `cx.fire(command)` acts
   as a menu does: on the letter and weight one holds, with the command's dialog if it has one. The window shows every
