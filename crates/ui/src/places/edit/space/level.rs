@@ -1,5 +1,5 @@
-//! The room of letters at one height: a line across every text, which the pointer moves up and down, with the room left and
-//! right of the black of each letter where the line crosses it. Letters whose widest part is a serif or a tail are compared
+//! The room of letters at one height: a line across the text in use, which the pointer moves up and down, with the room left
+//! and right of the black of each letter where the line crosses it. Letters whose widest part is a serif or a tail are compared
 //! at their stems this way. The fields of a side go on meaning the whole letter.
 
 use std::cell::RefCell;
@@ -115,13 +115,13 @@ impl Level {
         if !canvas.height.on {
             return None;
         }
-        let seen = canvas.laid.seen(&canvas.eye);
+        let (seen, used) = (canvas.laid.seen(&canvas.eye), canvas.in_use());
         let far = |(i, line): (usize, &Line)| {
             let y = canvas.eye.stage(line, 0.0).point(0.0, canvas.height.of(&line.view)).y;
             ((y - at.y).abs() <= NEAR).then_some((i, (y - at.y).abs()))
         };
         let lines = canvas.laid.lines.iter().enumerate().skip(seen.start).take(seen.len());
-        lines.filter_map(far).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
+        lines.filter(|(_, line)| Some(line.text) == used).filter_map(far).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
     }
 
     /// The pointer took the line to `at`.

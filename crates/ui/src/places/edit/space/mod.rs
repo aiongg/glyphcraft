@@ -29,7 +29,7 @@ use std::sync::Arc;
 use craft::behavior::kurbo::Rect as Area;
 use craft::keymap::{Chord, Key as CKey, Mods};
 use craft::ui::runtime::env::Env;
-use egui::{CursorIcon, Key, Pos2, Rect, Ui};
+use egui::{CursorIcon, Key, Pos2, Ui};
 use glyphcraft_engine::shortcuts::Custom;
 use glyphcraft_model::Font;
 use glyphcraft_textlayout::Item;
@@ -409,12 +409,11 @@ struct Space {
     alike: Alike,
     compare: Compare,
     words: Words,
-    /// Small numbers stand under all letters: the room at both sides and the width.
+    /// Under every letter of the line in use stand the rooms at its sides, not only under the held one.
     numbers: bool,
-    /// Where the small numbers stand, and the large ones of the held letter, each as it was painted last.
+    /// Where the numbers of the letters that are not held stand, as they were painted last.
     low: RefCell<Vec<Low>>,
-    taken: Vec<Rect>,
-    /// The small number the last press was on, and the one the press before it was on.
+    /// The one of these the last press was on, and the one the press before it was on.
     on_number: [Option<Typing>; 2],
     between: Between,
     off: Off,
@@ -434,9 +433,8 @@ impl Default for Space {
             alike: Alike::default(),
             compare: Compare::default(),
             words: Words::default(),
-            numbers: false,
+            numbers: true,
             low: RefCell::default(),
-            taken: Vec::new(),
             on_number: [None; 2],
             between: Between::default(),
             off: Off::default(),
@@ -614,7 +612,7 @@ impl Space {
         self.press_by(side, to - now, canvas, cx, words);
     }
 
-    /// The letter and the small number at a place on the screen.
+    /// The letter and the number under it at a place on the screen.
     fn low_at(&self, at: Pos2) -> Option<((usize, usize), Typing)> {
         self.low.borrow().iter().find(|low| low.rect.contains(at)).map(|low| (low.at, low.what))
     }
@@ -652,15 +650,6 @@ impl Space {
     /// The same for the width.
     fn reads_width(cx: &PlaceCx<'_>, links: &Links, held: &Held) -> String {
         links.width(&held.name).map_or_else(|| number(held.drawn.width.round()), |link| reads_link(&cx.view.doc, link, Side::Right))
-    }
-
-    /// The room that a side which follows another one has: what `reads` leaves out.
-    fn has(links: &Links, held: &Held, side: Side) -> Option<String> {
-        links.of(&held.name, side).map(|_| number(side_of(&held.drawn, side).round()))
-    }
-
-    fn has_wide(links: &Links, held: &Held) -> Option<String> {
-        links.width(&held.name).map(|_| number(held.drawn.width.round()))
     }
 
     /// What was typed for a side: a number moves it, a letter is followed.
@@ -856,8 +845,8 @@ impl Space {
         canvas.offer(Offer { by: "space", name, text, hold }, cx);
     }
 
-    /// The numbers of a letter that one can type and that are of the kind of `like`, in the order one reads. A side that joins
-    /// its neighbour has none, nor has a letter in which nothing is drawn, but for its width.
+    /// The numbers of a letter that one can type and that stand in the row of `like`, in the order one reads. A side that joins
+    /// its neighbour has none. A letter in which nothing is drawn has its width in place of the sides.
     fn numbers_of(&self, height: &Height, line: &Line, letter: &Letter, like: Typing, mono: bool) -> Vec<Typing> {
         let Some(weight) = line.view.weight().filter(|_| letter.missing.is_none()) else { return Vec::new() };
         let font = &line.view.doc.font;
@@ -869,8 +858,14 @@ impl Space {
         }
         let free = both.into_iter().filter(|side| drawn && !sides::joined(font, weight, &letter.name, letter.to_left, *side));
         match like {
-            Typing::Width if kind.has_width() => vec![Typing::Width],
-            Typing::Side(_) => free.map(Typing::Side).collect(),
+            Typing::Side(_) | Typing::Width if letter.drawn.bounds.is_none() => {
+                if kind.has_width() {
+                    vec![Typing::Width]
+                } else {
+                    Vec::new()
+                }
+            }
+            Typing::Side(_) | Typing::Width => free.map(Typing::Side).collect(),
             Typing::Level(_) if self.level.rooms(height, &line.view, letter).is_some() => free.map(Typing::Level).collect(),
             _ => Vec::new(),
         }
@@ -1020,7 +1015,7 @@ impl Tool for Space {
                 if self.drag.is_some() {
                     self.finish(cx);
                 }
-                // The first click of a double one took the letter, whose small numbers are gone since.
+                // The first click of a double one took the letter, whose numbers are fields since.
                 let [last, before] = self.on_number;
                 match pointer.phase {
                     Phase::Click => last.into_iter().for_each(|what| self.type_into(what, canvas, cx)),
@@ -1091,7 +1086,8 @@ impl Tool for Space {
             }
             Key::Equals => {
                 self.finish(cx);
-                self.typing = Some((Typing::Side(self.side), true));
+                let empty = canvas.held().is_some_and(|(_, letter)| letter.drawn.bounds.is_none());
+                self.typing = Some((if empty { Typing::Width } else { Typing::Side(self.side) }, true));
             }
             Key::Escape if self.change.is_some() => {
                 self.change = None;
@@ -1112,12 +1108,7 @@ impl Tool for Space {
     }
 
     fn over(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        let before = std::mem::take(&mut self.taken);
         paint::numbers(self, ui, canvas, cx);
-        // The small numbers around it are painted before these.
-        if (self.numbers || canvas.height.on) && self.taken != before {
-            ui.ctx().request_repaint();
-        }
     }
 
     fn options(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
@@ -1176,14 +1167,14 @@ impl Tool for Space {
     }
 
     fn save(&self) -> Value {
-        json!({ "words": self.words.choice(), "numbers": self.numbers, "between": self.between.save() })
+        json!({ "words": self.words.choice(), "all_numbers": self.numbers, "between": self.between.save() })
     }
 
     fn restore(&mut self, state: &Value) {
         if let Some(list) = state.get("words").and_then(Value::as_str) {
             self.words.choose(list);
         }
-        self.numbers = state.get("numbers").and_then(Value::as_bool).unwrap_or(false);
+        self.numbers = state.get("all_numbers").and_then(Value::as_bool).unwrap_or(true);
         self.between.restore(state.get("between"));
     }
 

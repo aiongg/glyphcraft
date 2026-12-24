@@ -3,14 +3,14 @@
 
 use std::sync::Arc;
 
-use egui::{CursorIcon, Modifiers, PointerButton, Pos2, Rangef, Rect, pos2};
+use egui::{CursorIcon, Modifiers, PointerButton, Pos2, Rangef, Rect, pos2, vec2};
 use glyphcraft_model::{Anchor, Axis, Component, Instance, Shape};
 use glyphcraft_spacing::Field;
 use serde_json::{Value, json};
 
 use super::agree;
 use super::compare::Compare;
-use super::paint::{beside, shares};
+use super::paint::{places, shares};
 use super::sides::{self as rules, Kind};
 use crate::places::edit::lay::Gap;
 use crate::places::edit::space::links;
@@ -368,7 +368,6 @@ fn a_width_and_a_multiple_of_a_side_follow_a_letter_until_a_number_is_typed() {
     let before = steps(&t);
     enter(&mut t, "Width in the options row", "=n");
     assert_eq!((widths(&t, "o"), steps(&t)), (widths(&t, "n"), before + 1), "in every weight");
-    assert!(found(&mut t, "Width of o = n").is_some());
     hold(&mut t, "n");
     enter(&mut t, "Right side in the options row", "45");
     assert_eq!(widths(&t, "n")[0], 495.0);
@@ -699,8 +698,12 @@ fn up_and_down_move_the_number_in_a_field() {
 /// Space over a text "oho" of the font's own, at its h. Space would put a letter it is asked for in a line of its own, so
 /// Select goes to it first.
 fn at_the_h_of_oho(size: u32) -> TestApp {
+    at_the_h(json!([{"text": "oho", "size": size}]))
+}
+
+fn at_the_h(texts: Value) -> TestApp {
     let mut s = font();
-    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "oho", "size": size}]}})).unwrap();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": texts}})).unwrap();
     let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
     t.app.session = s;
     t.frames(2);
@@ -739,12 +742,16 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     t.frames(4);
     let held = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.glyph.to_string();
     let text = |t: &mut TestApp| t.ok("ui.inspect", json!({}))["places"]["window"]["first"]["states"]["edit"]["texts"].clone();
-    // From the first o to the h, by the numbers over their middles.
+    let middle = |t: &mut TestApp, letter: &str| {
+        let [left, right] = ["Left", "Right"].map(|side| rect(t, &format!("{side} of {letter}")));
+        (left.left() + right.right()) / 2.0
+    };
+    // From the first o to the h.
     let apart = |t: &mut TestApp| {
-        let h = rect(t, "Width of h").center().x;
+        let h = middle(t, "h");
         key(t, "ArrowUp", json!({}));
         assert_eq!(held(t), "o", "{}", text(t));
-        let o = rect(t, "Width of o").center().x;
+        let o = middle(t, "o");
         key(t, "ArrowDown", json!({}));
         h - o
     };
@@ -754,7 +761,7 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     // The o is 490 units wide and the h 470: 480 from middle to middle, and one n of 480 more.
     let far = apart(&mut t);
     assert!(near > 10.0 && (far - 2.0 * near).abs() < 1.0, "{near} {far}");
-    let n = pos2(rect(&mut t, "Width of h").center().x - near, rect(&mut t, "Left of h").top() - 30.0);
+    let n = pos2(middle(&mut t, "h") - near, rect(&mut t, "Left of h").top() - 30.0);
     drag(&mut t, PointerButton::Primary, n, pos2(n.x + 1.0, n.y));
     assert_eq!(held(&t), "h", "a press on the n holds nothing");
     key(&mut t, "ArrowDown", json!({}));
@@ -766,20 +773,37 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     assert!((apart(&mut t) - near).abs() < 1.0);
 }
 
-/// A click on a small number takes its letter and types into that number; so does a double click.
+/// Every letter of the line in use has the rooms at its sides under it, each at its side, and a line that is not in use has
+/// none. No width stands with them.
+#[test]
+fn both_rooms_stand_under_every_letter_of_the_line_in_use() {
+    let mut t = at_the_h(json!([{"text": "oho", "size": 200}, {"text": "oho", "size": 200}]));
+    let (left, right) = (rect(&mut t, "Left of h"), rect(&mut t, "Right of h"));
+    let wide = 1.1 * (right.right() - left.left());
+    let row = Rect::from_x_y_ranges(left.left() - wide..=right.right() + wide, left.y_range());
+    let mut runs: Vec<(f32, String)> =
+        t.frames.texts().iter().filter(|run| row.contains(run.rect.center())).map(|run| (run.rect.left(), run.text.clone())).collect();
+    runs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let shown: Vec<&str> = runs.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(shown, ["40", "30", "50", "30", "40", "30"], "{runs:?}");
+    let under = t.frames.texts().iter().filter(|run| run.text == "50" && (run.rect.center().x - left.center().x).abs() < 3.0).count();
+    assert_eq!(under, 1, "the other line has no numbers");
+    assert!(found(&mut t, "Width of h").is_none());
+}
+
+/// A click on the number of another letter takes that letter and types into the number; so does a double click.
 #[test]
 fn a_small_number_is_typed_into_at_a_click() {
     let mut t = at_the_h_of_oho(300);
-    press(&mut t, "Numbers under glyphs");
     key(&mut t, "ArrowUp", json!({}));
-    let large = rect(&mut t, "Left of o");
-    // The small number begins where the large one does, near the foot of the line.
-    let small = pos2(large.left() + 6.0, large.bottom() - 6.0);
+    let number = rect(&mut t, "Left of o");
+    // It stands there too while another letter is held.
+    let place = pos2(number.left() + 6.0, number.bottom() - 6.0);
     for (count, value) in [(1, 70.0), (2, 55.0)] {
         key(&mut t, "ArrowDown", json!({}));
         assert!(found(&mut t, "Left of h").is_some());
-        assert_eq!(hover(&mut t, small), CursorIcon::Text);
-        t.ok("ui.click", json!({"x": small.x, "y": small.y, "count": count}));
+        assert_eq!(hover(&mut t, place), CursorIcon::Text);
+        t.ok("ui.click", json!({"x": place.x, "y": place.y, "count": count}));
         t.frames(4);
         t.ok("ui.text", json!({"text": value.to_string()}));
         t.ok("ui.key", json!({"key": "Return"}));
@@ -789,18 +813,25 @@ fn a_small_number_is_typed_into_at_a_click() {
     }
 }
 
-/// Small numbers of kerned letters and those beside the large ones have rooms that do not overlap.
+/// The numbers of kerned letters have rooms that do not overlap, and in a narrow letter they stand over each other.
 #[test]
-fn small_numbers_keep_out_of_each_others_way() {
+fn numbers_keep_out_of_each_others_way() {
     let gap = |left, from, to| Gap { left, right: left + 1, from, to, kern: to - from };
     let ends = [(0.0, 500.0), (420.0, 900.0), (930.0, 1400.0)];
     let rooms = shares(ends.into_iter(), &[gap(0, 500.0, 420.0), gap(1, 900.0, 930.0)]);
     assert_eq!(rooms, [(0.0, 460.0), (460.0, 900.0), (930.0, 1400.0)]);
-    let large = |from, to, top| Rect::from_min_max(pos2(from, top), pos2(to, top + 24.0));
-    let rows = Rangef::new(80.0, 100.0);
-    let left = |taken: &[Rect]| beside(Rangef::new(100.0, 200.0), rows, taken);
-    assert_eq!(left(&[large(90.0, 120.0, 78.0), large(190.0, 230.0, 78.0)]), Rangef::new(120.0, 190.0));
-    assert_eq!(left(&[large(90.0, 120.0, 20.0), large(210.0, 240.0, 78.0)]), Rangef::new(100.0, 200.0), "over it and past it");
+    let sizes = [vec2(14.0, 12.0), vec2(20.0, 12.0)];
+    for (wide, rows) in [(100.0, 1.0), (47.0, 1.0), (46.0, 2.0), (14.0, 2.0)] {
+        let across = Rangef::new(200.0, 200.0 + wide);
+        let ([left, right], needed) = places(sizes, across, 50.0);
+        assert_eq!(needed, rows, "{wide}");
+        let apart = if rows == 1.0 {
+            across.min < left.left() && left.right() < right.left() && right.right() < across.max
+        } else {
+            left.bottom() <= right.top()
+        };
+        assert!(apart, "{wide}: {left:?} {right:?}");
+    }
 }
 
 /// The letter held in a place is the choice of a macro being recorded, though the window behind shows another one.
