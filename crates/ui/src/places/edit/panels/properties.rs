@@ -12,6 +12,7 @@ use super::super::Edit;
 use super::super::frame::bodies;
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::places::PlaceCx;
+use crate::places::kit::panel::MenuRow;
 use crate::places::properties::{Of, Properties, Thing};
 use crate::shell::dock::PanelId;
 use crate::shell::{every_weight, masters};
@@ -25,12 +26,27 @@ pub const DEF: PanelDef =
         PanelId::SmartComponent,
         PanelId::AnchorContext,
         PanelId::Selections,
-    ]);
+    ])
+    .menu(rows, picked);
 
 /// What the panel keeps from pass to pass.
 #[derive(Default)]
 pub struct State {
     forms: Properties,
+    /// What showed last, which the rows behind the three dots are for.
+    shown: Option<Thing>,
+}
+
+fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {
+    let State { forms, shown } = &edit.panels.properties;
+    shown.as_ref().map(|thing| forms.menu(thing, ui)).unwrap_or_default()
+}
+
+fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
+    let Edit { panels, canvas, .. } = edit;
+    if let Some(thing) = &panels.properties.shown {
+        Properties::picked(id, &Of { thing, canvas: Some(canvas) }, cx);
+    }
 }
 
 impl State {
@@ -47,6 +63,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     if !panels.properties.forms.show(ui, &mut Of { thing: &thing, canvas: Some(canvas) }, cx) {
         bodies::properties(edit, ui, cx);
     }
+    edit.panels.properties.shown = Some(thing);
 }
 
 /// What is selected: what the tool that is on works on, else a row of Layers, else what is selected in the drawing, else the
@@ -67,6 +84,10 @@ fn selected(edit: &Edit, cx: &mut PlaceCx<'_>) -> Thing {
     let Some(glyph) = doc.font.glyph(&name) else { return Thing::Missing(name) };
     let app = cx.old_window();
     let every = every_weight::on(app);
+    // The instructions of the tool Hint for TrueType are no part of the selection.
+    if app.models.palette.info_box.tt.is_some() {
+        return Thing::Hint;
+    }
     let side = if app.view.edit_background { LayerSide::Background } else { LayerSide::Foreground };
     let smart = !app.models.palette.smart.components.is_empty();
     let layer = masters::shown_layer(&doc.font, &app.view.layers, glyph);
