@@ -72,6 +72,7 @@ use self::texts::{At, LEADS, Offer, Own, RECORD, SIZES, Spot, Stack, Text, TextI
 use self::tool::{Phase, Pointer, TOOLS, Tool};
 use super::kit::text::{number, say_on};
 use super::kit::{self, Hint};
+use super::proof::lacking;
 use super::shared::cell;
 use super::shared::doc::{Doc, MAX_TEXT};
 use super::shared::ink::Ink;
@@ -80,7 +81,7 @@ use super::shared::line::Stage;
 use super::shared::pan::{self, Move};
 use super::shared::rulers;
 use super::shared::scripts;
-use super::shared::store::View;
+use super::shared::store::{Lacks, View};
 use super::shared::weights::{Beside, Weight};
 use super::shared::words::Words;
 use super::tokens::{Look, font, gap, size};
@@ -1079,6 +1080,11 @@ impl Canvas {
                     crate::canvas::color::paint::draw(painter, art, to_screen, swatch::text(look.ink));
                     continue;
                 }
+                if no_picture(line, letter) {
+                    let (at, wide) = (stage.point(0.0, letter.y), letter.drawn.width as f32 * stage.scale);
+                    lacking::sign(painter, (at.x, at.y), wide, line.view.em() as f32 * stage.scale, look.warn);
+                    continue;
+                }
                 match letter.missing {
                     None => ink.letter(painter, &letter.drawn, stage.point(0.0, letter.y), stage.scale, look.ink),
                     Some(c) => {
@@ -1105,6 +1111,16 @@ impl Canvas {
                 painter.vline(stage.point(x, 0.0).x.round() + 0.5, y(line.top)..=y(line.bottom), Stroke::new(1.0, look.edge));
             }
         }
+    }
+}
+
+/// Whether a letter has no picture at the weight of its line and nothing else would say so: its drawings do not blend, or
+/// this weight has no drawing of it and the window's font no sign for it.
+fn no_picture(line: &Line, letter: &Letter) -> bool {
+    match &letter.drawn.lacks {
+        Some(Lacks::Blend(_)) => true,
+        Some(Lacks::Drawing) => !cell::is_blank(&line.view, &letter.name) && cell::sign(&line.view.doc, &letter.name).is_none(),
+        None => false,
     }
 }
 

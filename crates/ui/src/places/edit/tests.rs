@@ -12,7 +12,7 @@ use serde_json::json;
 use super::eye::Eye;
 use super::texts::{At, Own, RECORD, Stack, Text, followed};
 use crate::places::shared::rulers;
-use crate::places::testing::{chord, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, sides, steps, swipe, window};
+use crate::places::testing::{chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, sides, steps, swipe, window};
 use crate::testing::TestApp;
 
 fn items(text: &str) -> Vec<Item> {
@@ -388,7 +388,8 @@ fn a_mark_place_shows_one_mark_until_all_are_asked_for() {
     assert_eq!(widths(&cloud("n\u{301}")), [60.0], "the one of the text");
 }
 
-/// The view goes to the held letter by key: near it, all of it, and with the same key again to the whole text.
+/// The view goes to the held letter by key: near it, all of it, with the same key again to its whole line, and back. The
+/// line with the keys says what comes next.
 #[test]
 fn zooming_by_key_goes_to_the_held_letter() {
     let mut t = edit_of(with_text("hnhnhnhnhnhnhno", 60.0));
@@ -404,8 +405,81 @@ fn zooming_by_key_goes_to_the_held_letter() {
     }
     let (size, left, right) = zoom(&mut t, "view.zoomToActiveLayer");
     assert!(size > 200.0 && left > 0.0 && right < 1.0 && (left + right - 1.0).abs() < 0.1, "{size}, {left} to {right}");
-    assert!((zoom(&mut t, "view.zoomToActiveLayer").0 - 60.0).abs() < 0.01, "the text as it stands without a zoom");
+    let says = |t: &TestApp, what: &str| t.frames.texts().iter().any(|run| run.text == what);
+    assert!(says(&t, "whole line"));
+    // The o ends the line, which takes the width of the paper.
+    let (line, _, right) = zoom(&mut t, "view.zoomToActiveLayer");
+    assert!(line < size && right > 0.88 && right < 0.97, "{line}, to {right}");
+    assert!(says(&t, "whole letter"));
+    assert!((zoom(&mut t, "view.zoomToActiveLayer").0 - size).abs() < 0.01, "one line has no third view");
     assert_eq!(held(&t), "o");
+
+    // Several lines have a view of all of them, after that of the line.
+    let mut t = edit_of(with_text("hn\nno\noh", 60.0));
+    let mut sizes = Vec::new();
+    for next in ["whole line", "all texts", "whole letter"] {
+        sizes.push(zoom(&mut t, "view.zoomToActiveLayer").0);
+        assert!(says(&t, next), "{next}");
+    }
+    assert!(sizes[0] > sizes[1] && sizes[1] > sizes[2], "{sizes:?}");
+}
+
+/// Drags the slider of the size to a part of its way.
+fn slide(t: &mut TestApp, part: f32) {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let rects = all["elements"].as_array().unwrap().iter().filter(|e| e["role"] == "slider" && e["label"] == "Size").map(|e| e["rect"].clone());
+    let rects = rects.map(|r| [0, 1, 2, 3].map(|i| r[i].as_f64().unwrap() as f32));
+    // The one in the row of options, over the panels.
+    let [left, top, right, bottom] = rects.min_by(|a, b| a[1].total_cmp(&b[1])).unwrap();
+    let y = (top + bottom) / 2.0;
+    let to = pos2(left + 7.0 + (right - left - 14.0) * part, y);
+    drag(t, egui::PointerButton::Primary, pos2((left + right) / 2.0, y), to);
+}
+
+/// What one has in hand stays where it is on the screen when the text gets another size or weight: the held letter, the
+/// caret, and with neither the middle of the text. Also after the view was brought near the letter.
+#[test]
+fn a_change_of_the_look_leaves_what_one_has_in_hand_in_place() {
+    // A place of the held o: a part of its width, on the baseline.
+    let foot = |t: &TestApp, part: f64| on_screen(t, part * t.app.models.canvas.glyph.as_ref().unwrap().width, 0.0);
+    for (hand, near) in [("letter", false), ("letter", true), ("caret", false), ("caret", true), ("nothing", false)] {
+        for change in ["larger", "smaller", "weight"] {
+            // A digit is written while one types.
+            if (hand, change) == ("caret", "weight") {
+                continue;
+            }
+            let mut t = edit_of(with_text("non", 100.0));
+            go(&mut t, json!({"place": "edit", "glyph": "o"}));
+            t.frames(4);
+            if near {
+                t.ok("engine.execute", json!({"command": "view.zoomToActiveLayer", "params": {}}));
+                t.frames(3);
+            }
+            let part = if hand == "caret" { 1.0 } else { 0.5 };
+            let (before, size) = (foot(&t, part), stands(&t).0);
+            match hand {
+                "caret" => key(&mut t, "t", json!({})),
+                "nothing" => key(&mut t, "Escape", json!({})),
+                _ => {}
+            }
+            match change {
+                "larger" => slide(&mut t, 0.6),
+                "smaller" => slide(&mut t, 0.4),
+                _ => key(&mut t, "3", json!({})),
+            }
+            t.frames(6);
+            match hand {
+                "caret" => key(&mut t, "Escape", json!({})),
+                "nothing" => go(&mut t, json!({"place": "edit", "glyph": "o"})),
+                _ => {}
+            }
+            t.frames(4);
+            let (after, now) = (foot(&t, part), stands(&t).0);
+            assert_eq!(held(&t), "o", "{hand}, {near}, {change}");
+            assert!(before.distance(after) < 1.5, "{hand}, {near}, {change}: {before:?} {after:?}");
+            assert!(change == "weight" || (now > size) == (change == "larger"), "{hand}, {near}, {change}: {size} {now}");
+        }
+    }
 }
 
 /// A letter picked in the list comes into view, large enough to draw on, however far away its text goes on.
@@ -431,6 +505,64 @@ fn a_letter_without_a_drawing_shows_its_sign() {
     let on_paper = crate::places::testing::written(&t, t.app.view.canvas.rect);
     assert!(on_paper.iter().any(|run| run == "q"), "{on_paper:?}");
     assert!(t.app.session.font().unwrap().glyph("q").unwrap().layers.iter().all(|layer| layer.shapes.is_empty()));
+}
+
+/// The sign of a letter that is not drawn stands on the baseline, as high as the heights of the font say, at every zoom.
+#[test]
+fn signs_stand_on_the_baseline_at_the_heights_of_the_font() {
+    let mut s = font();
+    let master = masters(&s)[0].clone();
+    s.edit("heights", |font| {
+        font.set_metric_pos(&master, glyphcraft_model::metric::X_HEIGHT, 430.0)?;
+        font.set_metric_pos(&master, glyphcraft_model::metric::CAP_HEIGHT, 810.0)?;
+        Ok(())
+    })
+    .unwrap();
+    s.execute("glyph.setUnicodes", &json!({"glyphs": ["q"], "unicodes": ["0071"]})).unwrap();
+    s.execute("glyph.setUnicodes", &json!({"glyphs": ["Q"], "unicodes": ["0051"]})).unwrap();
+    // The font has no Ж.
+    let mut t = edit_of(noted(s, "qnQ\u{416}", 100.0));
+    for step in 0..5 {
+        let (zoom, base) = (t.app.view.canvas.zoom as f32, on_screen(&t, 0.0, 0.0).y);
+        // The heights of the small letters and of the capitals of Inter, of its em.
+        for (sign, high) in [("q", 430.0 / 0.546), ("Q", 810.0 / 0.7275), ("\u{416}", 810.0 / 0.7275)] {
+            let paper = t.app.view.canvas.rect;
+            let Some(at) = t.frames.texts().iter().find(|run| run.text == sign && paper.contains(run.rect.center())).map(|run| run.rect) else {
+                assert!(step > 1, "{sign} shows");
+                continue;
+            };
+            // A line of Inter is 1.21 em high, of which 0.97 are over the baseline.
+            let em = high * zoom;
+            assert!((at.height() / (1.21 * em) - 1.0).abs() < 0.04, "{sign} at {zoom}: {at:?}");
+            assert!((at.top() + 0.969 * em - base).abs() < 0.03 * em + 1.0, "{sign} at {zoom}: {at:?} on {base}");
+        }
+        t.ok("engine.execute", json!({"command": "view.zoomIn", "params": {}}));
+        t.frames(3);
+    }
+}
+
+/// A letter whose drawings do not blend has a sign in its place at the weights between them, whatever tool is on.
+#[test]
+fn a_letter_that_does_not_blend_has_a_sign_in_the_line() {
+    let mut s = with_text("non", 200.0);
+    s.edit("a point less", |font| {
+        if let Some(Shape::Path(path)) = font.glyph_mut("o")?.layers.get_mut(1).and_then(|layer| layer.shapes.first_mut()) {
+            path.nodes.pop();
+        }
+        Ok(())
+    })
+    .unwrap();
+    let mut t = edit_of(s);
+    for tool in ["select", "text", "space", "kern"] {
+        for (weight, signs) in [(0, 0), (1, 1), (2, 0)] {
+            go(&mut t, json!({"place": "edit", "tool": tool, "weight": weight}));
+            t.frames(6);
+            // The sign is 0.6 em high: no letter of the font is.
+            let paper = t.app.view.canvas.rect;
+            let high = |r: &&Rect| paper.contains(r.center()) && (r.height() - 120.0).abs() < 1.5 && r.width() > 40.0;
+            assert_eq!(t.frames.shape_bounds().iter().filter(high).count(), signs, "{tool} at {weight}");
+        }
+    }
 }
 
 /// Another open font and back: the text stands where one left it.
@@ -955,7 +1087,7 @@ fn all_masters_stand_over_the_word_which_stays() {
     let mut t = edit_of(with_text("noh", 200.0));
     go(&mut t, json!({"place": "edit", "glyph": "o"}));
     t.frames(4);
-    let named = |t: &TestApp| ["Light", "Bold"].map(|name| t.frames.texts().iter().filter(|run| run.text == name).count());
+    let named = |t: &TestApp| ["Regular", "Bold"].map(|name| t.frames.texts().iter().filter(|run| run.text == name).count());
     let (before, had) = (steps(&t), named(&t));
     t.ok("engine.execute", json!({"command": "edit.showAllMasters", "params": {}}));
     t.frames(8);
@@ -966,7 +1098,7 @@ fn all_masters_stand_over_the_word_which_stays() {
     assert_eq!((&*focus.glyph, focus.weight), ("o", 0));
 
     // The numbers of the held letter end above the line of the next weight.
-    let numbers = rect(&mut t, "Width");
+    let numbers = rect(&mut t, "Width 490");
     let paper = t.app.view.canvas.rect;
     let bold = t.frames.texts().iter().find(|run| run.text == "Bold" && paper.contains(run.rect.center())).unwrap().rect;
     let up = |t: &TestApp, y: f64| on_screen(t, 0.0, 0.0).y - on_screen(t, 0.0, y).y;
@@ -1100,11 +1232,11 @@ fn escape_closes_the_strip() {
 fn the_numbers_go_with_a_letter_that_is_out_of_sight() {
     for by in [-3000.0, 3000.0] {
         let mut t = edit_of(with_text("n", 200.0));
-        assert!(found(&mut t, "Width").is_some());
+        assert!(found(&mut t, "Width 480").is_some());
         let at = on_screen(&t, 250.0, 250.0);
         swipe(&mut t, at, vec2(0.0, by));
         t.frames(3);
-        assert!(found(&mut t, "Width").is_none(), "scrolled by {by}");
+        assert!(found(&mut t, "Width 480").is_none(), "scrolled by {by}");
     }
 }
 

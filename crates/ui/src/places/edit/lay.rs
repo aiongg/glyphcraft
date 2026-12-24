@@ -517,6 +517,15 @@ fn plain(row: &Row<'_>, view: &View) -> StringLine {
     line
 }
 
+/// A letter without a picture at the weight of its line has no width of its own: it takes the room the line gives it, so
+/// that one can point at it and hold it.
+fn with_room(drawn: Rc<Drawn>, advance: f64) -> Rc<Drawn> {
+    if drawn.lacks.is_none() || drawn.width > 0.0 {
+        return drawn;
+    }
+    Rc::new(Drawn { lacks: drawn.lacks.clone(), ..Drawn::new(BezPath::new(), advance) })
+}
+
 /// The letters and gaps of a line. Its place on the canvas is still to be said.
 fn stand(row: &Row<'_>, view: View, shaped: Option<StringLine>) -> Line {
     let line = shaped.unwrap_or_else(|| plain(row, &view));
@@ -536,7 +545,7 @@ fn stand(row: &Row<'_>, view: View, shaped: Option<StringLine>) -> Line {
     };
     let letter = |g: &StringGlyph| {
         let (name, missing, drawn) = match &g.shown {
-            Shown::Glyph(name) => (Arc::clone(name), None, view.get(name)),
+            Shown::Glyph(name) => (Arc::clone(name), None, with_room(view.get(name), g.advance)),
             Shown::Missing(c) => (Arc::from(""), Some(*c), Rc::new(Drawn::new(BezPath::new(), g.advance))),
         };
         let to_left = match view.doc.order.flow(&name) {
