@@ -23,6 +23,12 @@ pub const MAX_LOCATION_AXES: usize = 64;
 /// Largest advance, in font units, a live advance function may give; larger values are clamped
 /// so the shaper's sums stay far from `i32` overflow.
 const MAX_LIVE_ADVANCE: i32 = 1 << 20;
+/// The features that put marks on their letters.
+const MARK_FEATURES: [Tag; 4] = [Tag::new(b"mark"), Tag::new(b"mkmk"), Tag::new(b"abvm"), Tag::new(b"blwm")];
+/// The scripts a shaper reads, in this order, for a text whose own script a table does not name.
+const FALLBACK_SCRIPTS: [Tag; 3] = [Tag::new(b"DFLT"), Tag::new(b"dflt"), Tag::new(b"latn")];
+const HEBREW: Tag = Tag::new(b"hebr");
+const DEFAULT_LANGUAGE: Tag = Tag::new(b"dflt");
 /// The glyph a dropped default-ignorable character stands as while the text is shaped.
 const HIDDEN_GLYPH: GlyphId = GlyphId::new(u32::MAX);
 
@@ -123,11 +129,39 @@ impl ShapingFont {
         text.into_iter().map(glyph).collect()
     }
 
-    /// The scripts the font's `GPOS` is for; none without the table.
-    pub fn position_scripts(&self) -> Vec<Tag> {
-        let font = read_fonts::FontRef::new(&self.bytes).ok();
-        let scripts = font.as_ref().and_then(|f| f.gpos().ok()).and_then(|gpos| gpos.script_list().ok());
-        scripts.map(|list| list.script_records().iter().map(|r| r.script_tag()).collect()).unwrap_or_default()
+    /// The language system (script, language) a text goes without attached marks for, although the font has them for
+    /// another. `scripts` are the text's OpenType script tags, `language` the language asked for. `None` when the
+    /// system a shaper reads has a feature for marks, or no system has.
+    pub fn without_marks(&self, scripts: &[Tag], language: Option<Tag>) -> Option<(Tag, Tag)> {
+        let first = *scripts.first()?;
+        let font = read_fonts::FontRef::new(&self.bytes).ok()?;
+        let gpos = font.gpos().ok()?;
+        let (list, features) = (gpos.script_list().ok()?, gpos.feature_list().ok()?);
+        let for_marks = |index: usize| features.feature_records().get(index).is_some_and(|r| MARK_FEATURES.contains(&r.feature_tag()));
+        if !features.feature_records().iter().any(|r| MARK_FEATURES.contains(&r.feature_tag())) {
+            return None;
+        }
+        let record = |tag: Tag| list.script_records().iter().find(|r| r.script_tag() == tag);
+        // Of a script's two tags a shaper reads one; marks under either are enough here to say nothing.
+        let own: Vec<_> = scripts.iter().filter_map(|tag| record(*tag)).collect();
+        // A shaper passes over the whole table for Hebrew unless it names the script.
+        let shared = if own.is_empty() && first != HEBREW { FALLBACK_SCRIPTS.iter().find_map(|tag| record(*tag)) } else { None };
+        let mut without = (first, DEFAULT_LANGUAGE);
+        for r in own.iter().copied().chain(shared) {
+            let script = r.script(list.offset_data()).ok()?;
+            let named = language.and_then(|tag| script.lang_sys_records().iter().find(|s| s.lang_sys_tag() == tag));
+            let system = match named {
+                Some(s) => Some(s.lang_sys(script.offset_data()).ok()?),
+                None => script.default_lang_sys().transpose().ok()?,
+            };
+            if system.is_some_and(|s| s.feature_indices().iter().any(|i| for_marks(usize::from(i.get())))) {
+                return None;
+            }
+            if let Some(s) = named.filter(|_| shared.is_none()) {
+                without = (r.script_tag(), s.lang_sys_tag());
+            }
+        }
+        Some(without)
     }
 
     /// The glyph a private-use code point stands for.

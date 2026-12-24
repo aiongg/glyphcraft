@@ -225,24 +225,29 @@ pub fn hold<'a>(line: &mut StringLine, anchors: &dyn Fn(&str) -> &'a [AnchorAt])
     }
 }
 
-/// The marks of `line` that nothing holds although another glyph has an anchor for them; [`hold`] ran before.
-pub fn unheld<'a>(line: &'a StringLine, anchors: &dyn Fn(&str) -> &'a [AnchorAt]) -> Vec<&'a Arc<str>> {
-    let own: Vec<(&StringGlyph, &Arc<str>, &[AnchorAt])> = line
+/// The marks of `line` that nothing holds although a glyph near them has an anchor for them: that glyph and the mark.
+/// [`hold`] ran before.
+pub fn unheld<'a>(line: &'a StringLine, anchors: &dyn Fn(&str) -> &'a [AnchorAt]) -> Vec<(&'a Arc<str>, &'a Arc<str>)> {
+    let own: Vec<Option<(&StringGlyph, &Arc<str>, &[AnchorAt])>> = line
         .glyphs
         .iter()
-        .filter_map(|g| match &g.shown {
+        .map(|g| match &g.shown {
             Shown::Glyph(name) => Some((g, name, anchors(name))),
             Shown::Missing(_) => None,
         })
         .collect();
-    let held_by_none = |(mark, _, theirs): &&(&StringGlyph, &Arc<str>, &[AnchorAt])| {
+    let loose = |i: usize| {
+        let (mark, name, theirs) = own.get(i).copied().flatten()?;
         let classes: Vec<&str> = theirs.iter().filter_map(|(n, ..)| n.strip_prefix('_')).filter(|c| !c.is_empty()).collect();
-        let near = |base: &StringGlyph| base.item <= mark.item && !std::ptr::eq(base, *mark);
-        mark.on.is_none()
-            && !classes.is_empty()
-            && own.iter().any(|(b, _, list)| near(b) && list.iter().any(|(n, ..)| classes.iter().any(|c| offers(n, c))))
+        if mark.on.is_some() || classes.is_empty() {
+            return None;
+        }
+        let near = (1..=MAX_HOLD_DISTANCE).flat_map(|d| [i.checked_sub(d), i.checked_add(d)]).flatten();
+        let mut bases = near.filter_map(|j| own.get(j).copied().flatten()).filter(|(g, ..)| g.item <= mark.item);
+        let (_, base, _) = bases.find(|(_, _, list)| list.iter().any(|(n, ..)| classes.iter().any(|c| offers(n, c))))?;
+        Some((base, name))
     };
-    own.iter().filter(held_by_none).map(|(_, name, _)| *name).collect()
+    (0..own.len()).filter_map(loose).collect()
 }
 
 fn holder(glyphs: &[StringGlyph], anchors: &[&[AnchorAt]], i: usize) -> Option<Held> {
