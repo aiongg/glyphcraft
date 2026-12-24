@@ -4,6 +4,7 @@ use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::focus::{self, FocusRequest};
 use craft::ui::runtime::keys;
 use craft::ui::text::TextField;
+use craft_ext::ui::text::ClickCaret;
 use egui::{Context, Event, Id, Key, Rect, Response, Ui, vec2};
 
 use super::part;
@@ -198,11 +199,15 @@ fn show(
 pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take: bool) -> Typed {
     part(ui, room(rect), id, egui::Layout::left_to_right(egui::Align::Center), |ui| {
         let before = text.clone();
+        let mut click = ClickCaret::begin(ui.ctx(), id, &before);
         let mut field = TextField::search(name.to_string(), Bind::bound(&mut *text))
             .placeholder(name.to_string())
             .limit(LIMIT)
             .id_salt(id)
             .sizing(Sizing::FillWidth);
+        if let Some(at) = click.caret() {
+            field = field.caret(Bind::bound(at));
+        }
         if take {
             field = field.request_focus(FocusRequest::Take);
             ui.ctx().request_repaint();
@@ -210,6 +215,7 @@ pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take
         let leaves = before.is_empty() && !keys::escape_places(ui.ctx()).is_empty();
         let ends = leaves || ui.input(|i| i.key_pressed(Key::Enter));
         let out = field.show(ui);
+        click.end(ui.ctx(), &out.response);
         let entered = (before != *text).then(|| text.clone());
         noted(ui, ends, Typed { entered, has_focus: holds(ui, &out.response), left_by_tab: out.left_by_tab, stepped: false })
     })

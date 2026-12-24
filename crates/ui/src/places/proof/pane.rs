@@ -6,6 +6,7 @@ use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusRequest};
 use craft::ui::text::TextField;
+use craft_ext::ui::text::ClickCaret;
 use egui::{Align2, Color32, Rect, Ui, pos2, vec2};
 
 use super::effects::{self, Sample};
@@ -86,18 +87,24 @@ impl Proof {
     fn text_field(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords) {
         let before = self.text(cx);
         let mut text = before.clone();
+        let id = page::field(cx.slot, self.page);
+        let mut click = ClickCaret::begin(ui.ctx(), id, &before);
         let mut field = TextField::new(words.text_field.as_str().to_string(), Bind::bound(&mut text))
             .lines(LINES)
             .max_lines(MOST_LINES)
             .limit(texts::MAX_TEXT)
             .escape_keeps()
-            .id_salt(page::field(cx.slot, self.page))
+            .id_salt(id)
             .sizing(Sizing::FillWidth);
+        if let Some(at) = click.caret() {
+            field = field.caret(Bind::bound(at));
+        }
         if self.wish > 0 {
             field = field.request_focus(FocusRequest::Take);
             ui.ctx().request_repaint();
         }
         let out = field.show(ui);
+        click.end(ui.ctx(), &out.response);
         if out.response.has_focus() || focus::has(ui.ctx(), out.response.id) {
             self.wish = 0;
         } else if text == before {
