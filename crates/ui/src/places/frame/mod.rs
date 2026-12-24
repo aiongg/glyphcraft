@@ -50,7 +50,6 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WindowKey};
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::runtime::keys;
-use craft::ui::runtime::overlay;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{AppShell, ShellDialogsCx as _, Slot as ShellSlot};
 use craft_ext::ui::runtime::keys::gate::writes;
@@ -1233,7 +1232,7 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
 /// for a key that is held; with other keys held and during a drag it does nothing. Neither does it from a floating window
 /// without the part that was used last (`reaches` is false), nor while a menu or popover is open, which is what one uses then.
 fn is_for_middle(ctx: &egui::Context, places: &Places, press: Press, reaches: bool) -> bool {
-    if !reaches || !overlay::open_popups(ctx).is_empty() {
+    if !reaches || used::menu_open(ctx) {
         return false;
     }
     let slot = places.active();

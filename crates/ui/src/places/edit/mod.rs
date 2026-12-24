@@ -60,6 +60,8 @@ use craft::behavior::kurbo::{Affine, Point, Rect as Area};
 use craft::behavior::overlay::Side;
 use craft::keymap::{Chord, Mods};
 use craft::ui::runtime::env::Env;
+use craft::ui::runtime::focus::{self, FocusTarget};
+use craft::ui::runtime::overlay;
 use craft::ui::runtime::windows::WindowHost;
 use egui::layers::ShapeIdx;
 use egui::{Align2, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2, vec2};
@@ -1858,6 +1860,18 @@ impl Edit {
     }
 }
 
+/// Whether the pointer went up beside whatever has the keyboard: a press on the empty room or on a row of a panel leaves it
+/// with the tab of the panel, which has no use for what one types. A field and an open menu keep it.
+fn left_by_press(ui: &Ui) -> bool {
+    let ctx = ui.ctx();
+    if !ctx.input(|i| i.pointer.any_released()) || WindowHost::of(ctx).typing() || !overlay::open_popups(ctx).is_empty() {
+        return false;
+    }
+    let at = ctx.input(|i| i.pointer.interact_pos());
+    let keeps = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id)).map(|response| response.rect);
+    at.zip(keeps).is_some_and(|(at, keeps)| !keeps.contains(at))
+}
+
 /// The keys under which a file that was chosen for a panel comes to [`Edit::take_file`].
 pub const IMPORT_TEXTS: &str = "importTexts";
 pub const SAVE_PICTURE: &str = "savePicture";
@@ -1970,8 +1984,16 @@ impl Place for Edit {
             self.turn_to(button);
         }
         let here = ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == paper.id);
-        if types && here && cx.active {
-            self.write(ui, cx);
+        if types && cx.active {
+            if here {
+                self.write(ui, cx);
+            } else {
+                // Another control has the keyboard: what it leaves of the letters comes with their keys.
+                self.late = true;
+                if left_by_press(ui) {
+                    let _ = focus::request(ui.ctx(), FocusTarget::Id(paper.id));
+                }
+            }
         }
         let draws = self.tool_on().is_some_and(|tool| tool.draws());
         let space = here && cx.active && !types && !draws && ui.input(|i| i.key_down(Key::Space));

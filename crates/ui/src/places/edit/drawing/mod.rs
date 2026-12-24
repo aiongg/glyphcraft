@@ -31,7 +31,6 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::focus::{self, FocusTarget};
-use craft::ui::runtime::overlay;
 use egui::{Event, Id, Key, Layout, Modifiers, Painter, Rect, Ui};
 use glyphcraft_textlayout::Text;
 use glyphcraft_tools::Selection;
@@ -260,7 +259,7 @@ impl Draw {
         self.types = canvas::text::text_mode(&app.view);
         self.clean = here && active && !self.types && ui.input(|i| i.key_down(Key::Space));
         // Delete is the canvas's only while it is what was used last, and no menu or popover is open over it.
-        let covered = !overlay::open_popups(ui.ctx()).is_empty();
+        let covered = used::menu_open(ui.ctx());
         let aside = covered || !used::is_middle(ui.ctx(), cx.slot, cx.place);
         let (held_down, works) = ui.input(|i| {
             let presses = |wants: &dyn Fn(Key, bool) -> bool| {

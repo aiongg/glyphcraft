@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use glyphcraft_engine::color::palette;
 use glyphcraft_model::{Font, Shape};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
@@ -547,9 +547,8 @@ fn after_the_canvas_was_used_delete_acts_there() {
     }
 }
 
-/// While one works in a text of the canvas after a press in a panel, Backspace takes a letter.
-#[test]
-fn backspace_takes_a_letter_of_the_text_after_a_press_in_a_panel() {
+/// Edit with the Text tool in the text nho, whose caret stands before the last letter.
+fn typing() -> TestApp {
     let mut s = crate::places::testing::font();
     s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "nho", "size": 60}]}})).unwrap();
     let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
@@ -557,11 +556,43 @@ fn backspace_takes_a_letter_of_the_text_after_a_press_in_a_panel() {
     t.frames(2);
     go(&mut t, json!({"place": "edit", "tool": "text"}));
     assert_eq!(written(&t)[0]["text"], "nho");
-    use_layers(&mut t);
     key(&mut t, "End", json!({}));
-    key(&mut t, "Backspace", json!({}));
-    t.frames(2);
-    assert_eq!(written(&t)[0]["text"], "nh");
+    key(&mut t, "ArrowLeft", json!({}));
+    t
+}
+
+/// While one works in a text of the canvas, a press in a panel that is not on a field leaves the keyboard with the text: the
+/// first key after it moves the caret, takes a letter or writes one.
+#[test]
+fn a_press_in_a_panel_leaves_the_keyboard_with_the_text() {
+    let presses: [(&str, fn(&mut TestApp)); 3] = [
+        ("a trash can that is off", use_layers),
+        ("the empty room of a panel", |t| {
+            let trash = rect(t, "Delete Layer").center();
+            click(t, trash - vec2(60.0, 40.0), &[]);
+        }),
+        ("a row of a panel", |t| press(t, "Path 1")),
+    ];
+    let mut wrong = Vec::new();
+    for (what, pressing) in presses {
+        for (first, wanted) in [("End", "nh"), ("letter", "nhno")] {
+            let mut t = typing();
+            pressing(&mut t);
+            if first == "End" {
+                key(&mut t, "End", json!({}));
+                key(&mut t, "Backspace", json!({}));
+            } else {
+                let down = |pressed| Event::Key { key: Key::N, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+                t.frame_with(vec![down(true), Event::Text("n".into())]);
+                t.frame_with(vec![down(false)]);
+            }
+            t.frames(2);
+            if written(&t)[0]["text"] != wanted {
+                wrong.push(format!("{what}, then {first}: {} and not {wanted}", written(&t)[0]["text"]));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// The texts of Edit.
@@ -670,6 +701,17 @@ fn delete_is_the_canvas_s_once_the_panel_is_gone() {
         t.frames(2);
         assert_eq!(shapes(&t)[0], 0, "{what}");
     }
+}
+
+/// A panel that came out of its icon stays open while one draws: Delete is the canvas's all the same.
+#[test]
+fn delete_on_the_canvas_beside_a_panel_that_came_out_of_its_icon() {
+    let mut t = drawing();
+    panel(&mut t, "edit.palettes", true);
+    hold(&mut t, true);
+    key(&mut t, "Delete", json!({}));
+    t.frames(2);
+    assert_eq!(shapes(&t)[0], 0);
 }
 
 /// What says by its name what it deletes runs from a menu or Search, whatever was used last.

@@ -25,6 +25,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
+use craft::ui::runtime::overlay;
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Context, Event, Id, Key, Order, Rect, Ui};
 
@@ -33,6 +34,9 @@ pub const MIDDLE: &str = "middle";
 /// The names of the panes at its sides.
 pub const LEFT: &str = "left";
 pub const RIGHT: &str = "right";
+
+/// By how much the edge of a panel may stand outside of the layer it is shown in.
+const EDGE: f32 = 4.0;
 
 /// The commands with keys of their own that delete on the canvas, whatever was used last.
 pub const DELETES: [&str; 5] =
@@ -125,6 +129,9 @@ struct Used {
     drawn: Option<Part>,
     /// The parts beside the middle that were drawn in this pass.
     shown: Vec<Part>,
+    /// Where the parts over the window stand, of this pass and of the one before: a panel that came out of its icon.
+    over: Vec<Rect>,
+    over_before: Vec<Rect>,
     /// A press of this pass is on a part.
     pressed: bool,
     /// The press of this pass is on no part.
@@ -192,6 +199,7 @@ pub fn begin(ctx: &Context, now: Begin) -> bool {
             used.shown.clear();
         }
         (used.drawn, used.pressed, used.passed) = (None, false, false);
+        used.over_before = std::mem::take(&mut used.over);
         if pressed || !down {
             used.before = None;
         }
@@ -215,7 +223,11 @@ pub fn part<R>(ui: &mut Ui, rect: Rect, part: Part, add: impl FnOnce(&mut Ui) ->
     let here = pressed(ui, rect);
     // In a window of its own the part sees presses that the main window does not.
     let anywhere = ui.input(|i| i.pointer.any_pressed());
+    let over = ui.layer_id().order != Order::Background;
     let around = with(ui.ctx(), |used| {
+        if over {
+            used.over.push(rect);
+        }
         let beside = part.name != MIDDLE;
         if beside && !used.shown.contains(&part) {
             used.shown.push(part);
@@ -280,6 +292,16 @@ pub fn middle(ctx: &Context) {
 /// Whether Delete is for the middle of `place` in `slot`.
 pub fn is_middle(ctx: &Context, slot: Id, place: &'static str) -> bool {
     with(ctx, |used| used.last.is_none_or(|last| (last.slot, last.place) != (slot, place)))
+}
+
+/// Whether a menu, a list or a popover is open. A panel that came out of its icon is none, although the framework shows it as
+/// one: it stays open while one works on the canvas.
+pub fn menu_open(ctx: &Context) -> bool {
+    let popups = overlay::open_popups(ctx);
+    with(ctx, |used| {
+        let is_panel = |shown: Rect| used.over.iter().chain(&used.over_before).any(|part| shown.contains_rect(part.shrink(EDGE)));
+        popups.iter().any(|(_, _, shown)| !is_panel(*shown))
+    })
 }
 
 /// The name of the part beside the middle that was used last.
