@@ -6,10 +6,10 @@
 //! - the editor features a UFO keeps only in glyph lib keys that other UFO tools ignore (corner
 //!   components, caps, brushes, segments, smart components), when the command added some.
 //!
-//! An edit that changes only glyphs is compared on those glyphs and the glyphs tied to them by
-//! components ([`scoped`]), so a drag on a large font costs what the dragged glyph costs. Only
-//! when that comparison finds a difference are the whole fonts' loss reports built, for the
-//! exact wording.
+//! An edit that changes only glyphs and kerning is compared on those glyphs, the glyphs tied to them
+//! by components, and the kerning ([`scoped`]), so an edit in a large font costs what the edited glyph
+//! costs. Only when that comparison finds a difference are the whole fonts' loss reports built
+//! ([`crate::io::save_losses`], which saves the font's information on trial), for the exact wording.
 //!
 //! No commands live here: [`crate::Session`] calls [`attach`] after every editing command.
 
@@ -28,7 +28,7 @@ use crate::DocState;
 /// Most warnings one command's reply gains.
 const MAX_WARNINGS: usize = 8;
 
-/// Most glyphs an edit is compared on glyph by glyph; past this the whole fonts are compared.
+/// Most glyphs an edit's fonts are cut down to; past this they are compared with all their glyphs.
 const MAX_SCOPED: usize = 256;
 
 /// Most new items one warning names.
@@ -93,7 +93,7 @@ fn edit_warnings(before: &Font, after: &Font) -> Vec<String> {
         out.extend(new_losses(before, after));
         return out;
     };
-    if new.glyphs.is_empty() && old.glyphs.is_empty() {
+    if new.glyphs.is_empty() && old.glyphs.is_empty() && old.kerning == new.kerning {
         // Nothing the reports read differs.
         return Vec::new();
     }
@@ -101,29 +101,31 @@ fn edit_warnings(before: &Font, after: &Font) -> Vec<String> {
     let mut out = new_features(&old, &new);
     // A loss line can carry a count over the whole font, so the wording comes from the whole
     // fonts, once the scoped reports show there is a difference to word.
-    if loss_reports_differ(&old, &new) {
+    if loss_reports_may_differ(&old, &new) {
         out.extend(new_losses(before, after));
     }
     out
 }
 
-/// `before` and `after` cut down to the glyphs an edit that changed only glyphs is compared on:
-/// the glyphs it changed, added or removed, with every glyph tied to those by components (used
-/// or using, in either font) and the colour layer glyphs named after them, which the save names
-/// from the same base. Every count the loss report and the feature count make adds up glyph by
+/// `before` and `after` cut down to the glyphs an edit that changed only glyphs and kerning is compared on:
+/// the glyphs it changed, added or removed, the glyphs that use those as components, at any depth, the
+/// colour layer glyphs named after them, which the save names from the same base, and the glyphs all of
+/// these use. Every count the loss report and the feature count make adds up glyph by
 /// glyph, given the font-level data and the glyphs a glyph's components use, so the cut-down
-/// fonts differ wherever the whole ones do. `None`: compare the whole fonts, because font-level
-/// data changed (masters decide which layers are lost, kerning and colour data reach into
-/// glyphs) or more than [`MAX_SCOPED`] glyphs are tied to the edit.
+/// fonts differ wherever the whole ones do. Kerning that changed stays whole, else it is left out: what the report counts in it
+/// depends on no glyph, and nothing it counts in glyphs depends on kerning. With more than
+/// [`MAX_SCOPED`] glyphs tied to the edit, all glyphs stay. `None`: other font-level data changed, so
+/// the whole reports have to be compared (masters decide which layers are lost).
 fn scoped(before: &Font, after: &Font) -> Option<(Font, Font)> {
-    let font_level_same = Font { glyphs: before.glyphs.clone(), ..after.clone() }.same_as(before);
+    let font_level_same = Font { glyphs: before.glyphs.clone(), kerning: before.kerning.clone(), ..after.clone() }.same_as(before);
     if !font_level_same {
         return None;
     }
-    let names = scope(before, after)?;
+    let Some(names) = scope(before, after) else { return Some((before.clone(), after.clone())) };
     let only = |font: &Font| {
         let glyphs: Vec<Arc<Glyph>> = font.glyphs.iter().filter(|g| names.contains(&g.name)).cloned().collect();
-        Font { glyphs: GlyphTable::from_glyphs(glyphs), ..font.clone() }
+        let kerning = if Arc::ptr_eq(&before.kerning, &after.kerning) { Arc::default() } else { font.kerning.clone() };
+        Font { glyphs: GlyphTable::from_glyphs(glyphs), kerning, ..font.clone() }
     };
     Some((only(before), only(after)))
 }
@@ -165,40 +167,43 @@ fn colour_bases(name: &str) -> impl Iterator<Item = &str> {
     name.match_indices(".color").filter_map(move |(i, _)| name.get(..i))
 }
 
-/// The changed glyphs ([`changed_names`]) and the glyphs tied to them, as [`scoped`] describes;
-/// `None` past [`MAX_SCOPED`] glyphs or a tie deeper than the model allows components to nest.
+/// The changed glyphs ([`changed_names`]), the glyphs whose counts can change with theirs, and the glyphs
+/// all of those use, as [`scoped`] describes; `None` past [`MAX_SCOPED`] glyphs or ties deeper than the
+/// model allows components to nest.
 fn scope(before: &Font, after: &Font) -> Option<HashSet<String>> {
     let mut scope = changed_names(before, after)?;
     if scope.is_empty() {
         return Some(scope);
     }
-    let fonts = [before, after];
+    // What uses them, and the color layer glyphs and bases of the same name. The glyphs outside the scope
+    // are the same in both fonts, so one is looked through.
+    grow(&mut scope, |scope| {
+        let bases = scope.iter().flat_map(|name| colour_bases(name)).filter(|b| !scope.contains(*b));
+        let mut tied: Vec<String> = bases.filter(|b| [before, after].iter().any(|f| f.glyphs.get(b).is_some())).map(str::to_string).collect();
+        let outside = after.glyphs.iter().filter(|g| !scope.contains(&g.name));
+        let depends = |g: &Glyph| components(g).any(|c| scope.contains(c)) || colour_bases(&g.name).any(|b| scope.contains(b));
+        tied.extend(outside.filter(|g| depends(g)).map(|g| g.name.clone()));
+        tied
+    })?;
+    // What those use. Other users of these are the same before and after, and are not needed.
+    grow(&mut scope, |scope| {
+        let glyphs = scope.iter().flat_map(|name| [before, after].into_iter().filter_map(move |f| f.glyphs.get(name)));
+        glyphs.flat_map(|g| components(g)).filter(|c| !scope.contains(*c)).map(str::to_string).collect()
+    })?;
+    Some(scope)
+}
+
+/// Adds to `scope` what `tied` finds for it until that is nothing new; `None` past [`MAX_SCOPED`] names or
+/// more rounds than components may nest.
+fn grow(scope: &mut HashSet<String>, tied: impl Fn(&HashSet<String>) -> Vec<String>) -> Option<()> {
     for _ in 0..=MAX_COMPONENT_DEPTH {
-        let mut tied: Vec<String> = Vec::new();
-        for name in &scope {
-            for font in fonts {
-                if let Some(g) = font.glyphs.get(name) {
-                    tied.extend(components(g).filter(|c| !scope.contains(*c)).map(str::to_string));
-                }
-                tied.extend(colour_bases(name).filter(|b| !scope.contains(*b) && font.glyphs.get(b).is_some()).map(str::to_string));
-            }
+        let found = tied(scope);
+        if found.is_empty() {
+            return Some(());
         }
-        for font in fonts {
-            for g in font.glyphs.iter().filter(|g| !scope.contains(&g.name)) {
-                if components(g).any(|c| scope.contains(c)) || colour_bases(&g.name).any(|b| scope.contains(b)) {
-                    tied.push(g.name.clone());
-                }
-            }
-        }
-        let mut grew = false;
-        for name in tied {
-            grew |= scope.insert(name);
-        }
+        scope.extend(found);
         if scope.len() > MAX_SCOPED {
             return None;
-        }
-        if !grew {
-            return Some(scope);
         }
     }
     None
@@ -314,11 +319,11 @@ fn new_losses(before: &Font, after: &Font) -> Vec<String> {
         .collect()
 }
 
-/// Whether the save loss reports of `before` and `after` differ at all.
+/// Whether the save loss reports of `before` and `after`, which differ only in glyphs and kerning, may
+/// differ at all.
 #[cfg(not(target_arch = "wasm32"))]
-fn loss_reports_differ(before: &Font, after: &Font) -> bool {
-    let Some(format) = crate::io::SaveFormat::of_source(after.source.format) else { return false };
-    crate::io::save_losses(before, format) != crate::io::save_losses(after, format)
+fn loss_reports_may_differ(before: &Font, after: &Font) -> bool {
+    crate::io::SaveFormat::of_source(after.source.format).is_some_and(|format| crate::io::save_losses_may_differ(before, after, format))
 }
 
 /// The browser has no loss report (it writes no files by path); the features are still named.
@@ -328,7 +333,7 @@ fn new_losses(_: &Font, _: &Font) -> Vec<String> {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn loss_reports_differ(_: &Font, _: &Font) -> bool {
+fn loss_reports_may_differ(_: &Font, _: &Font) -> bool {
     false
 }
 
@@ -405,6 +410,103 @@ mod tests {
         assert_eq!(w, whole);
         assert_eq!(w.len(), 1, "{w:?}");
         assert!(w[0].ends_with("(1 more)"), "{w:?}");
+    }
+
+    /// [`large`] as a designspace of two masters, the second a layer of the first one's UFO, whose
+    /// vertical kerning no file holds. `g0001` and `g0002` have notes XML has no place for.
+    fn designspace() -> Font {
+        let mut font = large();
+        font.source.format = SourceFormat::Designspace;
+        let mut second = glyphcraft_model::Master { id: "m02".into(), name: "Middle".into(), ..Default::default() };
+        second.extra.insert(Family::Designspace, "layer", Plist::String(Str::new("middle")));
+        Arc::make_mut(&mut font.masters).push(second);
+        for name in ["g0001", "g0002"] {
+            font.glyph_mut(name).unwrap().info.note = "a\u{1}b".into();
+        }
+        font
+    }
+
+    /// Runs `id` in `s` and returns the warnings of the reply, the ones comparing the whole fonts
+    /// gives, and how many whole loss reports the command built.
+    fn run(s: &mut crate::Session, id: &str, params: &Value) -> (Vec<String>, Vec<String>, usize) {
+        let before = s.active().unwrap().font.clone();
+        let built = || crate::io::WHOLE_REPORTS.with(std::cell::Cell::get);
+        let start = built();
+        let reply = s.execute(id, params).unwrap_or_else(|e| panic!("{id} {params}: {e}"));
+        let count = built() - start;
+        let after = s.active().unwrap().font.clone();
+        let mut whole = new_features(&before, &after);
+        whole.extend(new_losses(&before, &after));
+        let got = reply.get("warnings").and_then(Value::as_array).cloned().unwrap_or_default();
+        (got.iter().filter_map(Value::as_str).map(str::to_string).collect(), whole, count)
+    }
+
+    /// Every edit warns as comparing the whole fonts does, and one that changes nothing the reports
+    /// read builds no whole report.
+    #[test]
+    fn edits_warn_as_the_whole_comparison_does_and_build_it_only_for_a_difference() {
+        use serde_json::json;
+        let note = |glyph: &str, note: &str| ("glyph.setNote", json!({"glyphs": [glyph], "note": note}));
+        let kern = |master: &str, direction: &str| {
+            ("kerning.setPair", json!({"left": "A", "right": "I", "value": -30, "master": master, "direction": direction}))
+        };
+        let step = |(id, params): (&str, Value)| json!({"command": id, "params": params});
+        let batch = |steps: Vec<Value>| ("command.batch", json!({"label": "Several", "steps": steps}));
+        let many: Vec<String> = (600..600 + MAX_SCOPED + 1).map(|i| format!("g{i:04}")).collect();
+        // The edit, a part of its warning (`None`: no warning), and whether the reports differ.
+        let edits = [
+            (("spacing.setWidth", json!({"glyphs": ["g0500"], "value": 520})), None, false),
+            (("spacing.setWidth", json!({"glyphs": ["A"], "value": 610})), None, false),
+            (kern("m01", "ltr"), None, false),
+            (kern("m01", "vertical"), None, false),
+            (kern("m02", "vertical"), Some("masters that are layers of another UFO (1)"), true),
+            (note("g0500", "plain"), None, false),
+            (note("g0500", "a\u{1}b"), Some("control characters in notes, which XML has no place for (3)"), true),
+            // One of three is repaired: the line with the new count is new.
+            (note("g0500", ""), Some("control characters in notes, which XML has no place for (2)"), true),
+            (("spacing.setWidth", json!({"glyphs": many, "value": 530})), None, false),
+            (batch(vec![step(note("g0001", "")), step(note("g0002", ""))]), None, true),
+            (batch(vec![step(note("g0003", "plain")), step(kern("m01", "rtl"))]), None, false),
+            (batch(vec![step(note("g0003", "\u{1}")), step(kern("m02", "rtl"))]), Some("control characters in notes"), true),
+        ];
+        let mut s = crate::Session::new();
+        s.add_document(designspace(), None).unwrap();
+        for ((id, params), part, differs) in &edits {
+            let (got, whole, built) = run(&mut s, id, params);
+            assert_eq!(got, whole, "{id} {params}");
+            assert_eq!(part.is_some(), !got.is_empty(), "{id} {params}: {got:?}");
+            assert!(part.is_none_or(|part| got.iter().any(|w| w.contains(part))), "{id} {params}: {got:?}");
+            assert_eq!(built, if *differs { 2 } else { 0 }, "whole reports built for {id} {params}");
+        }
+        for id in ["edit.undo", "edit.undo", "edit.redo", "edit.redo"] {
+            let (got, _, built) = run(&mut s, id, &json!({}));
+            assert_eq!((got, built), (Vec::new(), 0), "{id} puts back what was there");
+        }
+        // A batch that fails changes nothing, and the edit it held warns when it is made after all.
+        let font = s.active().unwrap().font.clone();
+        let (id, params) = batch(vec![step(note("g0700", "\u{1}")), step(note("missing", ""))]);
+        assert!(s.execute(id, &params).is_err());
+        assert!(Arc::ptr_eq(&font, &s.active().unwrap().font));
+        let (id, params) = note("g0700", "\u{1}");
+        let (got, whole, _) = run(&mut s, id, &params);
+        assert_eq!(got, whole);
+        assert_eq!(got.len(), 1, "{got:?}");
+    }
+
+    /// An edit is compared on what uses the edited glyph, at any depth, and what those use, not on the
+    /// other glyphs that use the same parts.
+    #[test]
+    fn glyphs_that_only_share_a_part_with_the_edited_one_are_left_out() {
+        let mut before = large();
+        for (glyph, parts) in [("g0001", ["A", "g0009"]), ("g0002", ["g0001", "g0008"]), ("g0003", ["g0009", "g0007"])] {
+            let shapes = parts.map(|part| Shape::Component(glyphcraft_model::Component::new(part, 0.0, 0.0)));
+            before.glyph_mut(glyph).unwrap().layer_mut("m01").unwrap().shapes.extend(shapes);
+        }
+        let mut after = before.clone();
+        after.glyph_mut("A").unwrap().layer_mut("m01").unwrap().width = 620.0;
+        let (old, new) = scoped(&before, &after).unwrap();
+        assert_eq!(names(&new), ["A", "I", "g0001", "g0002", "g0008", "g0009"]);
+        assert_eq!(names(&old), names(&new));
     }
 
     /// An edit of font-level data is compared on the whole fonts.

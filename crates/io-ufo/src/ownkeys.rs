@@ -1522,9 +1522,23 @@ pub(crate) struct Carried {
     pub features: bool,
 }
 
+impl Carried {
+    pub const ALL: Self = Carried { info: true, settings: true, design: true, instances: true, features: true };
+    pub const NONE: Self = Carried { info: false, settings: false, design: false, instances: false, features: false };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often [`carried`] has run on this thread.
+    pub(crate) static CARRIED_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Writes `font` without its glyphs to the files `files` names and reads it back with our keys, for
-/// what is still not the same.
+/// what is still not the same. The answer depends on neither the glyphs nor the kerning ([`skeleton`]),
+/// which [`ufo::info_losses_may_differ`] builds on.
 pub(crate) fn carried(font: &Font, files: FilesFrom) -> Carried {
+    #[cfg(test)]
+    CARRIED_CALLS.with(|n| n.set(n.get().saturating_add(1)));
     let docs: Vec<Doc<'_>> = if files == FilesFrom::Designspace {
         vec![Doc::Designspace]
     } else {
@@ -1536,7 +1550,7 @@ pub(crate) fn carried(font: &Font, files: FilesFrom) -> Carried {
         None => [&f.prefixes, &f.classes, &f.features].iter().all(|l| l.len() <= MAX_LIST),
         Some(v) => features::apply(&v, &features::read_back(f)).is_some_and(|(f, all)| all && features::record(&f) == Some(v)),
     };
-    let mut out = Carried { info: true, settings: true, design: true, instances: true, features };
+    let mut out = Carried { features, ..Carried::ALL };
     for doc in docs {
         let bare = skeleton(font, doc);
         let back = trip(&stow(&bare, doc), doc).map(|mut back| {
@@ -1545,7 +1559,7 @@ pub(crate) fn carried(font: &Font, files: FilesFrom) -> Carried {
             unstow(&mut back, if doc == Doc::Designspace { doc } else { Doc::Ufo(&id) });
             back
         });
-        let Some(back) = back else { return Carried { info: false, settings: false, design: false, instances: false, features } };
+        let Some(back) = back else { return Carried { features, ..Carried::NONE } };
         let left = records(&bare, &back, doc);
         out.info &= !left.any(&[FONT_PARAMS, FONT_PROPERTIES, DATE, MASTER_PARAMS, MASTER_PROPERTIES]);
         out.settings &= !left.any(&[SETTINGS, FONT_EXTRA, MASTER]);

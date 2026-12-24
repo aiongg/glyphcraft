@@ -664,16 +664,6 @@ impl Lost {
     }
 }
 
-/// `x` without its native entries under `keys`: path data that the format's own writer either
-/// keeps or names in its loss report.
-fn without(x: &glyphcraft_model::Extra, keys: &[&str]) -> glyphcraft_model::Extra {
-    let mut x = x.clone();
-    for k in keys {
-        x.remove(Family::Native, k);
-    }
-    x
-}
-
 /// What saving could not keep: extra entries and kept shapes of other format families. The UFO
 /// and designspace readers' entries are records of the files as read; only the data some of them
 /// hold is reported ([`glyphcraft_io_ufo::ufo::kept_data_losses`]), not the file layout, and
@@ -683,62 +673,57 @@ fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
     // The glyph whose entries are being counted; `None` for the font's own.
     let current: std::cell::Cell<Option<&str>> = std::cell::Cell::new(None);
     let record = |f: Family| matches!(f, Family::Ufo | Family::Designspace);
-    let mut count = |x: &glyphcraft_model::Extra| {
+    // Counts the entries of `x` but for those `kept` says the format has a place for.
+    let mut count = |x: &glyphcraft_model::Extra, kept: &dyn Fn(&glyphcraft_model::ExtraEntry) -> bool| {
         let layout = |e: &glyphcraft_model::ExtraEntry| e.key.as_str().starts_with(glyphcraft_io_glyphs::LAYOUT_KEY);
-        for e in x.iter().filter(|e| !targets.contains(&e.family) && !record(e.family) && !layout(e)) {
+        for e in x.iter().filter(|e| !targets.contains(&e.family) && !record(e.family) && !layout(e) && !kept(e)) {
             counts.entry(family_name(e.family)).or_default().add(1, current.get());
         }
     };
     // A UFO keeps the keys a `.glyphs` file or a newer GlyphCraft had, except on shapes, in
     // GlyphCraft's own lib keys.
     let ufo = targets.contains(&Family::Ufo);
-    let rest = |x: &glyphcraft_model::Extra| {
-        let mut x = x.clone();
-        if ufo {
-            x.retain(|e| !matches!(e.family, Family::Glyphs | Family::Native));
-        }
-        x
-    };
-    count(&rest(&font.extra));
-    font.metrics.iter().for_each(|m| count(&rest(&m.extra)));
-    font.masters.iter().for_each(|m| count(&rest(&m.extra)));
+    let own = |e: &glyphcraft_model::ExtraEntry| ufo && matches!(e.family, Family::Glyphs | Family::Native);
+    let none = |_: &glyphcraft_model::ExtraEntry| false;
+    // Path data that the format's own writer either keeps or names in its loss report.
+    let native = |e: &glyphcraft_model::ExtraEntry, keys: &[&str]| e.family == Family::Native && keys.contains(&e.key.as_str());
+    let drawn = |e: &glyphcraft_model::ExtraEntry| native(e, &[CAP_AXIS_KEY, MASK_MODE_KEY]);
+    count(&font.extra, &own);
+    font.metrics.iter().for_each(|m| count(&m.extra, &own));
+    font.masters.iter().for_each(|m| count(&m.extra, &own));
     for g in font.glyphs.iter() {
         current.set(Some(&g.name));
-        count(&rest(&g.extra));
+        count(&g.extra, &own);
         for l in &g.layers {
-            count(&rest(&l.extra));
-            count(&rest(&l.info.attrs.extra));
-            l.info.guides.iter().for_each(|g| count(&rest(&g.extra)));
-            l.info.annotations.iter().for_each(|a| count(&rest(&a.extra)));
-            l.info.image.iter().for_each(|i| count(&rest(&i.extra)));
+            count(&l.extra, &own);
+            count(&l.info.attrs.extra, &own);
+            l.info.guides.iter().for_each(|g| count(&g.extra, &own));
+            l.info.annotations.iter().for_each(|a| count(&a.extra, &own));
+            l.info.image.iter().for_each(|i| count(&i.extra, &own));
             let background = l.info.background.as_ref();
             if let Some(b) = background {
-                count(&rest(&b.extra));
-                b.guides.iter().for_each(|g| count(&rest(&g.extra)));
-                b.annotations.iter().for_each(|a| count(&rest(&a.extra)));
-                b.image.iter().for_each(|i| count(&rest(&i.extra)));
+                count(&b.extra, &own);
+                b.guides.iter().for_each(|g| count(&g.extra, &own));
+                b.annotations.iter().for_each(|a| count(&a.extra, &own));
+                b.image.iter().for_each(|i| count(&i.extra, &own));
             }
             let anchors = l.anchors.iter().chain(background.into_iter().flat_map(|b| b.anchors.iter()));
-            anchors.for_each(|a| count(&a.extra));
+            anchors.for_each(|a| count(&a.extra, &none));
             for s in l.shapes.iter().chain(background.into_iter().flat_map(|b| b.shapes.iter())) {
                 match s {
                     Shape::Path(p) => {
-                        count(&without(&p.extra, &[CONTOUR_NAME]));
-                        count(&without(&p.info.attrs.extra, &[CAP_AXIS_KEY, MASK_MODE_KEY]));
+                        count(&p.extra, &|e| native(e, &[CONTOUR_NAME]));
+                        count(&p.info.attrs.extra, &drawn);
                         // A node's other attribute keys travel in a UFO's node user data.
                         for n in &p.nodes {
-                            let mut x = n.info.extra.clone();
-                            if targets.contains(&Family::Ufo) {
-                                x.remove(Family::Glyphs, "attr");
-                            }
-                            count(&x);
+                            count(&n.info.extra, &|e| ufo && e.family == Family::Glyphs && e.key.as_str() == "attr");
                         }
                     }
                     Shape::Component(c) => {
-                        count(&c.extra);
-                        count(&without(&c.info.attrs.extra, &[CAP_AXIS_KEY, MASK_MODE_KEY]));
+                        count(&c.extra, &none);
+                        count(&c.info.attrs.extra, &drawn);
                     }
-                    Shape::Image(i) => count(&i.extra),
+                    Shape::Image(i) => count(&i.extra, &none),
                     Shape::Raw(_) => {}
                 }
             }
@@ -983,23 +968,53 @@ fn ufo_images_as_png_by_header(font: &Font, files: FilesFrom) -> Option<Font> {
 /// named; one whose header the decoder refuses is. A file with a good header and a damaged body
 /// is named by the save but not here.
 pub fn save_losses(font: &Font, format: SaveFormat) -> Vec<Value> {
-    let own = crate::linked::unlinked(font);
-    let (moved, dropped) = placed(&own, format).unzip();
-    let font: &Font = moved.as_ref().unwrap_or(&own);
-    let files_from = if format == SaveFormat::Designspace { FilesFrom::Designspace } else { FilesFrom::Single };
-    let converted = if format.is_ufo() { ufo_images_as_png_by_header(font, files_from) } else { None };
-    let mut losses = loss_report(converted.as_ref().unwrap_or(font), format);
-    losses.extend(dropped.unwrap_or_default());
+    #[cfg(test)]
+    WHOLE_REPORTS.with(|n| n.set(n.get().saturating_add(1)));
+    let (font, dropped) = as_saved(font, format);
+    let mut losses = loss_report(&font, format);
+    losses.extend(dropped);
     losses
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times [`save_losses`] has run on this thread.
+    pub(crate) static WHOLE_REPORTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether [`save_losses`] of `a` and `b` in `format` may differ, where the two fonts differ in nothing
+/// but their glyphs and their kerning. `false` is certain. It costs what the glyphs and the kerning of
+/// the two fonts cost, not a trial save of the font's information
+/// ([`glyphcraft_io_ufo::ufo::info_losses_may_differ`]).
+pub(crate) fn save_losses_may_differ(a: &Font, b: &Font, format: SaveFormat) -> bool {
+    if !format.is_ufo() {
+        return save_losses(a, format) != save_losses(b, format);
+    }
+    let ((a, a_dropped), (b, b_dropped)) = (as_saved(a, format), as_saved(b, format));
+    a_dropped != b_dropped
+        || contents_losses(&a, format) != contents_losses(&b, format)
+        || ufo_strike_losses(&a) != ufo_strike_losses(&b)
+        || glyphcraft_io_ufo::ufo::info_losses_may_differ(&a, &b, files_from(format))
+}
+
+/// `font` as a save in `format` prepares it, for its loss report, and the losses of that.
+fn as_saved(font: &Font, format: SaveFormat) -> (Font, Vec<Value>) {
+    let own = crate::linked::unlinked(font).into_owned();
+    let (font, dropped) = placed(&own, format).unwrap_or((own, Vec::new()));
+    let converted = if format.is_ufo() { ufo_images_as_png_by_header(&font, files_from(format)) } else { None };
+    (converted.unwrap_or(font), dropped)
+}
+
+/// Where the UFO writer for `format` finds the files of a master.
+fn files_from(format: SaveFormat) -> FilesFrom {
+    if format == SaveFormat::Designspace { FilesFrom::Designspace } else { FilesFrom::Single }
 }
 
 /// The losses of saving `font`, as [`save`] has prepared it, in `format`.
 fn loss_report(font: &Font, format: SaveFormat) -> Vec<Value> {
-    let files_from = if format == SaveFormat::Designspace { FilesFrom::Designspace } else { FilesFrom::Single };
-    let mut losses = if format == SaveFormat::Native { Vec::new() } else { losses(font, format.families()) };
+    let mut losses = contents_losses(font, format);
     if format.is_ufo() {
-        losses.extend(ufo_layer_losses(font, format == SaveFormat::Designspace));
-        losses.extend(ufo_info_losses(font, files_from));
+        losses.extend(ufo_info_losses(font, files_from(format)));
         losses.extend(ufo_strike_losses(font));
     }
     if matches!(format, SaveFormat::Glyphs | SaveFormat::GlyphsPackage) {
@@ -1008,6 +1023,15 @@ fn loss_report(font: &Font, format: SaveFormat) -> Vec<Value> {
     // A single file has no place for a package's side files (UI state, version 4 feature files).
     if format == SaveFormat::Glyphs && !font.files.is_empty() {
         losses.push(side_files(&font.files, SourceFormat::GlyphsPackage));
+    }
+    losses
+}
+
+/// The part of [`loss_report`] that comes before the font information: keys, shapes and layers.
+fn contents_losses(font: &Font, format: SaveFormat) -> Vec<Value> {
+    let mut losses = if format == SaveFormat::Native { Vec::new() } else { losses(font, format.families()) };
+    if format.is_ufo() {
+        losses.extend(ufo_layer_losses(font, format == SaveFormat::Designspace));
     }
     losses
 }
