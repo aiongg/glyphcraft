@@ -190,7 +190,7 @@ impl Kern {
             }
         };
         let row = ui.allocate_space(vec2(ui.available_width(), 26.0)).1;
-        let button = Rect::from_min_max(pos2(row.right() - gap::XS - size::ICON_BUTTON, row.top()), pos2(row.right() - gap::XS, row.bottom()));
+        let button = Rect::from_min_max(pos2(row.right() - gap::XS - size::icon_button(), row.top()), pos2(row.right() - gap::XS, row.bottom()));
         let text = fill(&fill(words.looked.as_str(), "seen", &seen.to_string()), "count", &list.len().to_string());
         kit::lay_line(ui, pos2(row.left() + gap::M, row.center().y), &text, font(size::SMALL), look.quiet, button.left() - row.left() - gap::M);
         let mut act = None;

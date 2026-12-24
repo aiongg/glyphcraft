@@ -406,7 +406,7 @@ fn first_edge(cx: &PlaceCx<'_>, name: &str) -> Edge {
 /// A field on the full width with its words in it.
 fn field(ui: &mut Ui, cx: &PlaceCx<'_>, name: &str) -> Option<String> {
     ui.add_space(gap::XS);
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
     let typed = kit::typed(ui, rect, cx.slot.with(("layers field", name)), name, "", name, false);
     typed.entered.filter(|t| !t.trim().is_empty())
 }
