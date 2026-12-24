@@ -18,43 +18,73 @@ use crate::interp_cache::InterpCache;
 /// Longest side of a letter's picture, in pixels.
 const MAX_SIDE: f64 = 2048.0;
 
-/// The letters of a document at one master or instance.
+/// The letters of a document at one master, instance or place between the masters.
 pub(super) struct Letters {
     font: Arc<Font>,
     revision: u64,
     place: Place,
     assets: Arc<dyn AssetStore>,
-    /// The document's name of each glyph, by its compiled name.
-    names: HashMap<String, String>,
+    /// The document's name of each glyph, by its compiled name; `None` where the letters go by the document's names.
+    names: Option<HashMap<String, String>>,
     files: ColorFiles,
     blends: InterpCache,
 }
 
-enum Place {
+pub(super) enum Place {
     /// How the letters of a master draw.
     Master(Mode),
     /// The instance at this index.
     Instance(usize),
+    /// A place on the axes, in design coordinates.
+    Location(Vec<f64>),
+}
+
+impl Place {
+    /// The master with the id `id`.
+    pub(super) fn master(font: &Font, id: &str) -> Place {
+        Place::Master(cell_mode(font, id, false))
+    }
 }
 
 impl Letters {
     /// `names` gives the compiled name of each glyph by its name in the document.
     pub(super) fn new(font: Arc<Font>, revision: u64, target: Target, assets: Arc<dyn AssetStore>, names: &HashMap<String, String>) -> Letters {
         let place = match target {
-            Target::Master(id) => Place::Master(cell_mode(&font, &id, false)),
+            Target::Master(id) => Place::master(&font, &id),
             Target::Instance(index) => Place::Instance(index),
         };
         let names = names.iter().map(|(own, compiled)| (compiled.clone(), own.clone())).collect();
-        Letters { font, revision, place, assets, names, files: ColorFiles::default(), blends: InterpCache::new() }
+        Letters { names: Some(names), ..Letters::at(font, revision, place, assets) }
+    }
+
+    /// The letters at `place`, by the names the document has for them.
+    pub(super) fn at(font: Arc<Font>, revision: u64, place: Place, assets: Arc<dyn AssetStore>) -> Letters {
+        Letters { font, revision, place, assets, names: None, files: ColorFiles::default(), blends: InterpCache::new() }
+    }
+
+    /// The colors of the letter `name`; `None` for a black one.
+    pub(super) fn of(&mut self, name: &str, pixels_per_unit: f64) -> Option<ColorDrawing> {
+        if self.has(name) { self.drawing(name, pixels_per_unit) } else { None }
+    }
+
+    /// The document's name of the glyph `name`.
+    fn own(&self, name: &str) -> Option<String> {
+        self.names.as_ref().map_or_else(|| Some(name.to_string()), |names| names.get(name).cloned())
     }
 
     fn content(&mut self, name: &str) -> Option<Content> {
-        let own = self.names.get(name)?;
+        let own = &self.own(name)?;
         let mut sources = Sources { assets: self.assets.as_ref(), files: &mut self.files, text: TEXT, palette: 0 };
         let drawn = match &self.place {
             Place::Master(mode) => content(&self.font, self.font.glyph(own)?, mode, None, &mut sources),
-            Place::Instance(index) => {
-                let view = self.blends.instance_color_view(&self.font, self.revision, *index, std::slice::from_ref(own)).ok()?;
+            Place::Instance(_) | Place::Location(_) => {
+                let names = std::slice::from_ref(own);
+                let view = match &self.place {
+                    Place::Location(location) => self.blends.location_color_view(&self.font, self.revision, location, names),
+                    Place::Instance(index) => self.blends.instance_color_view(&self.font, self.revision, *index, names),
+                    Place::Master(_) => return None,
+                };
+                let view = view.ok()?;
                 let mode = Mode::Layers { master: view.masters.first()?.id.clone(), kind: ColorLayerKind::FullColor };
                 content(&view, view.glyph(own)?, &mode, None, &mut sources)
             }
@@ -65,10 +95,10 @@ impl Letters {
 
 impl Colors for Letters {
     fn has(&self, name: &str) -> bool {
-        let Some(glyph) = self.names.get(name).and_then(|own| self.font.glyph(own)) else { return false };
+        let Some(glyph) = self.own(name).and_then(|own| self.font.glyph(&own)) else { return false };
         match &self.place {
             Place::Master(mode) => has_color(glyph, mode),
-            Place::Instance(_) => glyph_color(glyph) != GlyphColor::None,
+            Place::Instance(_) | Place::Location(_) => glyph_color(glyph) != GlyphColor::None,
         }
     }
 

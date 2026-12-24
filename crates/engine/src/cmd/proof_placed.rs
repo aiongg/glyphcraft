@@ -1,0 +1,383 @@
+//! The layout `placed` of `font.proof`: pages that were set elsewhere, printed as they stand.
+//!
+//! The caller breaks the lines and fills the columns; it gives the place of each line and the glyphs in it. So a page shown
+//! on the screen has the same lines on paper, whatever its columns, line spacing, sizes and styles. The outlines come
+//! from the document's drawings, at its masters and between them, as the window shows them; nothing is compiled.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use glyphcraft_compile::drawing::shown_outline;
+use glyphcraft_model::Font;
+use glyphcraft_proof::{MAX_VECTOR_SEGMENTS, PageMark, PlacedLetter, PlacedPages, ProofOptions};
+use serde_json::{Map, Value};
+
+use super::Result;
+use super::proof::Source;
+use super::proof_color::{Letters, Place};
+use crate::interp_cache::{InterpCache, ViewError, unblended};
+use crate::params::Params;
+
+/// The name of the layout.
+pub(super) const LAYOUT: &str = "placed";
+/// Most sheets of paper, and most glyphs, labels and frames on all of them together.
+pub const MAX_PLACED_SHEETS: usize = 500;
+pub const MAX_PLACED: usize = 250_000;
+/// Most styles the lines are set in.
+const MAX_STYLES: usize = 64;
+/// Longest label, in bytes.
+const MAX_LABEL: usize = 1_000;
+/// The sizes of a line and of a label, in points.
+const SIZES: std::ops::RangeInclusive<f64> = 1.0..=2_000.0;
+/// Largest place on a sheet, in points, and in a line, in font units, to either side.
+const MAX_POINTS: f64 = 100_000.0;
+const MAX_UNITS: f64 = 10_000_000.0;
+/// Glyphs interpolated in one go.
+const BATCH: usize = 400;
+/// Pixels per inch of a letter in color that is a picture.
+const PICTURE_DENSITY: f64 = 300.0;
+/// The frame in place of a glyph without a drawing: its least width, its height and the room at its sides, in ems.
+const LEAST: f64 = 0.3;
+const HIGH: f64 = 0.6;
+const SIDE: f64 = 0.05;
+/// The parameters that go with the layout; another would have no effect.
+const KEYS: &[&str] = &["document", "layout", "placed", "pageSize", "color", "format", "output", "outputDir", "noClobber"];
+
+enum Style {
+    /// The master with this id.
+    Master(String),
+    /// A place between the masters, one coordinate per axis.
+    Location(Vec<f64>),
+}
+
+struct Line {
+    /// Points per em.
+    size: f64,
+    at: [f64; 2],
+    /// `at` is the middle of the line, not its left end.
+    middle: bool,
+    /// The place in [`Placed::used`] of each glyph, and how far right and up of `at` it stands, in font units.
+    glyphs: Vec<(usize, f64, f64)>,
+}
+
+#[derive(Default)]
+struct Sheet {
+    /// The labels and frames.
+    marks: Vec<PageMark>,
+    lines: Vec<Line>,
+}
+
+/// A glyph in one style.
+struct Used {
+    style: usize,
+    glyph: String,
+    /// The largest size it has, in points per em.
+    largest: f64,
+}
+
+/// The pages as they were given, for one font.
+pub(super) struct Placed {
+    size: [f64; 2],
+    styles: Vec<Style>,
+    sheets: Vec<Sheet>,
+    used: Vec<Used>,
+}
+
+/// Whether `params` ask for this layout.
+pub(super) fn asked(params: &Value) -> bool {
+    params.get("layout").and_then(Value::as_str) == Some(LAYOUT)
+}
+
+/// `value` as an object with no other keys than `keys`.
+fn object<'v>(p: &Params<'_>, value: &'v Value, what: &str, keys: &[&str]) -> Result<&'v Map<String, Value>> {
+    let map = value.as_object().ok_or_else(|| p.bad(format!("{what} must be an object")))?;
+    match map.keys().find(|key| !keys.contains(&key.as_str())) {
+        Some(key) => Err(p.bad(format!("{what} has no `{key}`: it takes {}", keys.join(", ")))),
+        None => Ok(map),
+    }
+}
+
+fn list<'v>(p: &Params<'_>, map: &'v Map<String, Value>, key: &str) -> Result<&'v [Value]> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(&[]),
+        Some(Value::Array(list)) => Ok(list),
+        Some(_) => Err(p.bad(format!("`{key}` of `placed` must be a list"))),
+    }
+}
+
+fn number(p: &Params<'_>, value: Option<&Value>, key: &str, most: f64) -> Result<f64> {
+    let number = value.and_then(Value::as_f64).filter(|v| v.is_finite() && v.abs() <= most);
+    number.ok_or_else(|| p.bad(format!("`{key}` holds numbers from -{most} to {most}")))
+}
+
+fn numbers<const N: usize>(p: &Params<'_>, value: Option<&Value>, key: &str) -> Result<[f64; N]> {
+    let given = value.and_then(Value::as_array).filter(|list| list.len() == N).ok_or_else(|| p.bad(format!("`{key}` needs {N} numbers")))?;
+    let mut out = [0.0; N];
+    for (to, value) in out.iter_mut().zip(given) {
+        *to = number(p, Some(value), key, MAX_POINTS)?;
+    }
+    Ok(out)
+}
+
+fn size(p: &Params<'_>, map: &Map<String, Value>) -> Result<f64> {
+    let size = map.get("size").and_then(Value::as_f64).filter(|size| SIZES.contains(size));
+    size.ok_or_else(|| p.bad(format!("a line and a label of `placed` need `size`, from {} to {} points", SIZES.start(), SIZES.end())))
+}
+
+fn flag(p: &Params<'_>, map: &Map<String, Value>, key: &str) -> Result<bool> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(false),
+        Some(value) => value.as_bool().ok_or_else(|| p.bad(format!("`{key}` of `placed` must be true or false"))),
+    }
+}
+
+fn style(p: &Params<'_>, font: &Font, value: &Value) -> Result<Style> {
+    let map = object(p, value, "a style of `placed`", &["master", "location"])?;
+    match (map.get("master"), map.get("location")) {
+        (Some(master), None) => {
+            let name = master.as_str().ok_or_else(|| p.bad("`master` of a style is a master's id or name"))?;
+            let found = font.masters.iter().find(|m| m.id == name).or_else(|| font.masters.iter().find(|m| m.name == name));
+            found.map(|m| Style::Master(m.id.clone())).ok_or_else(|| p.bad(format!("no master has the id or name `{name}`")))
+        }
+        (None, Some(location)) => {
+            let given = location.as_array().filter(|list| !list.is_empty() && list.len() == font.axes.len());
+            let given = given.ok_or_else(|| p.bad(format!("`location` of a style needs a number for each axis of the font: {}", font.axes.len())))?;
+            Ok(Style::Location(given.iter().map(|v| number(p, Some(v), "location", MAX_UNITS)).collect::<Result<_>>()?))
+        }
+        _ => Err(p.bad("a style of `placed` is {master} or {location}")),
+    }
+}
+
+/// Reads and checks the pages in `p`, for `font`.
+pub(super) fn read(p: &Params<'_>, raw: &Value, font: &Font) -> Result<Placed> {
+    if let Some(key) = raw.as_object().and_then(|map| map.keys().find(|key| !KEYS.contains(&key.as_str()))) {
+        return Err(p.bad(format!("`{key}` does not apply to the layout {LAYOUT}: it takes {}", KEYS.join(", "))));
+    }
+    if !p.bool_or("document", false)? {
+        return Err(p.bad(format!("the layout {LAYOUT} proofs the active document: give `document` true")));
+    }
+    if p.opt_str("format")?.is_some_and(|format| format != "pdf") {
+        return Err(p.bad(format!("the layout {LAYOUT} makes PDF pages")));
+    }
+    let size = match p.get("pageSize") {
+        None => ProofOptions::default().page_size,
+        given => numbers(p, given, "pageSize")?,
+    };
+    let given = p.get("placed").ok_or_else(|| p.bad(format!("the layout {LAYOUT} needs `placed`")))?;
+    let map = object(p, given, "`placed`", &["styles", "sheets"])?;
+    let styles = list(p, map, "styles")?;
+    let sheets = list(p, map, "sheets")?;
+    if styles.len() > MAX_STYLES {
+        return Err(p.bad(format!("`placed` takes at most {MAX_STYLES} styles")));
+    }
+    if sheets.is_empty() || sheets.len() > MAX_PLACED_SHEETS {
+        return Err(p.bad(format!("`placed` takes from 1 to {MAX_PLACED_SHEETS} sheets")));
+    }
+    let styles = styles.iter().map(|value| style(p, font, value)).collect::<Result<Vec<_>>>()?;
+    let mut reader = Reader { p, font, styles: styles.len(), left: MAX_PLACED, known: HashMap::new(), used: Vec::new() };
+    let sheets = sheets.iter().map(|value| reader.sheet(value)).collect::<Result<Vec<_>>>()?;
+    let used = reader.used;
+    Ok(Placed { size, styles, sheets, used })
+}
+
+struct Reader<'a, 'p> {
+    p: &'a Params<'p>,
+    font: &'a Font,
+    styles: usize,
+    /// How many more glyphs, labels and frames the pages take.
+    left: usize,
+    /// The place in `used` of each glyph, by style.
+    known: HashMap<(usize, &'a str), usize>,
+    used: Vec<Used>,
+}
+
+impl<'a> Reader<'a, '_> {
+    fn take(&mut self, count: usize) -> Result<()> {
+        let left = self.left.checked_sub(count);
+        self.left = left.ok_or_else(|| self.p.bad(format!("`placed` holds at most {MAX_PLACED} glyphs, labels and boxes")))?;
+        Ok(())
+    }
+
+    fn sheet(&mut self, value: &'a Value) -> Result<Sheet> {
+        let p = self.p;
+        let map = object(p, value, "a sheet of `placed`", &["lines", "labels", "boxes"])?;
+        let (lines, labels, boxes) = (list(p, map, "lines")?, list(p, map, "labels")?, list(p, map, "boxes")?);
+        self.take(labels.len().saturating_add(boxes.len()))?;
+        let mut sheet = Sheet::default();
+        for value in boxes {
+            sheet.marks.push(PageMark::Frame(numbers(p, Some(value), "boxes")?));
+        }
+        for value in labels {
+            let map = object(p, value, "a label of `placed`", &["text", "size", "at", "middle"])?;
+            let text = map.get("text").and_then(Value::as_str).filter(|text| text.len() <= MAX_LABEL);
+            let text = text.ok_or_else(|| p.bad(format!("a label of `placed` needs `text` of at most {MAX_LABEL} bytes")))?;
+            let at = numbers(p, map.get("at"), "at")?;
+            sheet.marks.push(PageMark::Label { text: text.to_string(), at, size: size(p, map)?, middle: flag(p, map, "middle")? });
+        }
+        for value in lines {
+            sheet.lines.push(self.line(value)?);
+        }
+        Ok(sheet)
+    }
+
+    fn line(&mut self, value: &'a Value) -> Result<Line> {
+        let p = self.p;
+        let map = object(p, value, "a line of `placed`", &["style", "size", "at", "middle", "glyphs", "offsets", "raised"])?;
+        let style = match map.get("style") {
+            None | Some(Value::Null) => 0,
+            Some(value) => value.as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or(usize::MAX),
+        };
+        if style >= self.styles {
+            return Err(p.bad("`style` of a line is the place of one of the styles of `placed`, from 0"));
+        }
+        let (names, offsets, raised) = (list(p, map, "glyphs")?, list(p, map, "offsets")?, list(p, map, "raised")?);
+        if offsets.len() != names.len() || !(raised.is_empty() || raised.len() == names.len()) {
+            return Err(p.bad("a line of `placed` needs one of `offsets` for each of its `glyphs`, and as many of `raised` or none"));
+        }
+        self.take(names.len())?;
+        let size = size(p, map)?;
+        let mut glyphs = Vec::with_capacity(names.len());
+        for (i, (name, x)) in names.iter().zip(offsets).enumerate() {
+            let name = name.as_str().ok_or_else(|| p.bad("`glyphs` of a line holds glyph names"))?;
+            let x = number(p, Some(x), "offsets", MAX_UNITS)?;
+            let y = raised.get(i).map_or(Ok(0.0), |y| number(p, Some(y), "raised", MAX_UNITS))?;
+            glyphs.push((self.glyph(style, name, size)?, x, y));
+        }
+        Ok(Line { size, at: numbers(p, map.get("at"), "at")?, middle: flag(p, map, "middle")?, glyphs })
+    }
+
+    /// The place in `used` of the glyph `name` in a style, which has it at `size`.
+    fn glyph(&mut self, style: usize, name: &'a str, size: f64) -> Result<usize> {
+        if let Some(nth) = self.known.get(&(style, name)).copied() {
+            if let Some(used) = self.used.get_mut(nth) {
+                used.largest = used.largest.max(size);
+            }
+            return Ok(nth);
+        }
+        if self.font.glyph(name).is_none() {
+            return Err(self.p.bad(format!("the font has no glyph `{name}`")));
+        }
+        let nth = self.used.len();
+        self.known.insert((style, name), nth);
+        self.used.push(Used { style, glyph: name.to_string(), largest: size });
+        Ok(nth)
+    }
+}
+
+/// A glyph in one style, drawn.
+#[derive(Default)]
+struct Drawn {
+    /// Its place among the letters of the pages; `None` for one that has no drawing.
+    letter: Option<usize>,
+    /// Its advance, in font units.
+    width: f64,
+}
+
+/// The letters of the pages as they are made.
+struct Making {
+    letters: Vec<PlacedLetter>,
+    drawn: Vec<Drawn>,
+    /// How many segments the outlines may still have.
+    left: usize,
+}
+
+impl Making {
+    /// Draws the glyph `nth` of `used` as the font `from` has it at its master `master`.
+    fn draw(&mut self, p: &Params<'_>, (nth, used): (usize, &Used), (from, master): (&Font, &str), colors: Option<&mut Letters>) -> Result<()> {
+        let Some(glyph) = from.glyph(&used.glyph) else { return Ok(()) };
+        let Some(layer) = glyph.layer(master) else { return Ok(()) };
+        let segments = super::view_export::segments(&shown_outline(from, glyph, master).unwrap_or_default());
+        let left = self.left.checked_sub(segments.len());
+        self.left = left.ok_or_else(|| p.bad(format!("the outlines have more than {MAX_VECTOR_SEGMENTS} segments: print fewer glyphs")))?;
+        let em = f64::from(from.units_per_em.max(1));
+        let color = colors.and_then(|colors| colors.of(&used.glyph, used.largest / em * PICTURE_DENSITY / 72.0));
+        if let Some(drawn) = self.drawn.get_mut(nth) {
+            *drawn = Drawn { letter: Some(self.letters.len()), width: if layer.width.is_finite() { layer.width } else { 0.0 } };
+            self.letters.push(PlacedLetter { name: used.glyph.clone(), segments, color });
+        }
+        Ok(())
+    }
+}
+
+impl Placed {
+    /// How many sheets there are.
+    pub(super) fn count(&self) -> usize {
+        self.sheets.len()
+    }
+
+    /// The family, and the master when all lines are of one.
+    pub(super) fn label(&self, font: &Font) -> String {
+        let style = match self.styles.as_slice() {
+            [Style::Master(id)] => font.master(id).map_or("", |master| master.name.as_str()),
+            _ => "",
+        };
+        format!("{} {style}", font.family_name).trim().to_string()
+    }
+
+    /// The pages as a PDF file, with the letters in their colors or black.
+    pub(super) fn pdf(&self, p: &Params<'_>, source: &Source, color: bool) -> Result<Vec<u8>> {
+        let font = &source.font;
+        let (letters, drawn) = self.letters(p, source, color)?;
+        let em = f64::from(font.units_per_em.max(1));
+        let pages = self.sheets.iter().map(|sheet| page(sheet, &drawn, em)).collect();
+        Ok(glyphcraft_proof::write_pages(&PlacedPages { title: self.label(font), size: self.size, letters, pages })?)
+    }
+
+    fn letters(&self, p: &Params<'_>, source: &Source, color: bool) -> Result<(Vec<PlacedLetter>, Vec<Drawn>)> {
+        let font = &source.font;
+        let drawn = self.used.iter().map(|_| Drawn::default()).collect();
+        let mut making = Making { letters: Vec::with_capacity(self.used.len()), drawn, left: MAX_VECTOR_SEGMENTS };
+        let mut blends = InterpCache::new();
+        for (nth, style) in self.styles.iter().enumerate() {
+            let used: Vec<(usize, &Used)> = self.used.iter().enumerate().filter(|(_, used)| used.style == nth).collect();
+            let place = match style {
+                Style::Master(id) => Place::master(font, id),
+                Style::Location(location) => Place::Location(location.clone()),
+            };
+            let mut colors = color.then(|| Letters::at(Arc::clone(font), source.revision, place, Arc::clone(&source.assets)));
+            match style {
+                Style::Master(id) => {
+                    for one in used {
+                        making.draw(p, one, (font, id), colors.as_mut())?;
+                    }
+                }
+                Style::Location(location) => {
+                    for batch in used.chunks(BATCH) {
+                        let names: Vec<String> = batch.iter().map(|(_, used)| used.glyph.clone()).collect();
+                        let view = blends.location_drawings(font, source.revision, location, &names);
+                        let view = view.map_err(|e| ViewError::from(e).refusing(|message| p.bad(message)))?;
+                        let Some(master) = view.masters.first() else { continue };
+                        // A glyph with a part that does not blend is not drawn without that part.
+                        for one in batch.iter().filter(|(_, used)| unblended(font, Some(&view), &used.glyph.as_str().into()).is_none()) {
+                            making.draw(p, *one, (&view, &master.id), colors.as_mut())?;
+                        }
+                    }
+                }
+            }
+        }
+        Ok((making.letters, making.drawn))
+    }
+}
+
+/// What stands on a sheet; `em` is the font's units per em.
+fn page(sheet: &Sheet, drawn: &[Drawn], em: f64) -> Vec<PageMark> {
+    let mut marks = sheet.marks.clone();
+    for line in &sheet.lines {
+        let scale = line.size / em;
+        let last = line.glyphs.last().and_then(|(nth, x, _)| Some(x + drawn.get(*nth)?.width));
+        let shift = last.filter(|_| line.middle).map_or(0.0, |end| end / 2.0);
+        let [left, baseline] = line.at;
+        for (nth, x, y) in &line.glyphs {
+            let Some(glyph) = drawn.get(*nth) else { continue };
+            let (x, y) = (left + (x - shift) * scale, baseline - y * scale);
+            marks.push(match glyph.letter {
+                Some(letter) => PageMark::Letter { letter, at: [x, y], scale },
+                None => {
+                    let wide = (glyph.width * scale).max(LEAST * line.size) - 2.0 * SIDE * line.size;
+                    PageMark::Frame([x + SIDE * line.size, y - HIGH * line.size, wide, HIGH * line.size])
+                }
+            });
+        }
+    }
+    marks
+}
