@@ -659,6 +659,27 @@ mod tests {
         }
     }
 
+    /// Return in a field is OK, and the number typed there is kept.
+    #[test]
+    fn return_keeps_the_number_being_typed() {
+        use crate::testing::TestApp;
+
+        let mut t = TestApp::new();
+        t.ok("engine.execute", json!({"command": "app.settings", "params": {"section": "editing"}}));
+        t.frames(4);
+        let all = t.ok("ui.elements", json!({"limit": 2000}))["elements"].as_array().cloned().unwrap_or_default();
+        let field = all.iter().find(|e| e["label"] == "Lever Ratio" && e["role"] != "label").expect("the number field")["id"].clone();
+        t.ok("ui.click", json!({"element": field}));
+        t.frames(2);
+        t.ok("ui.key", json!({"key": "a", "cmd": true}));
+        t.ok("ui.text", json!({"text": "12"}));
+        t.frames(2);
+        t.ok("ui.key", json!({"key": "Return"}));
+        t.frames(4);
+        assert_eq!(t.app.session.settings().get("editing.leverRatio").ok().and_then(|v| v.as_f64()), Some(12.0));
+        assert!(!t.app.view.settings.open);
+    }
+
     /// The search finds each section by its name and by the name of every preference in it.
     #[test]
     fn the_search_words_name_every_preference() {
