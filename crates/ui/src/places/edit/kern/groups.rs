@@ -1,16 +1,13 @@
 //! Glyphs that change their kerning group, with what becomes of the pairs ([`moved`]):
 //!
-//! - In another group a glyph has the kerning of that group. Its own exceptions stay.
+//! - In another group a glyph has the kerning of that group. What it has by itself, 0 too, stays as an exception.
 //! - A new group of glyphs that have one gets a copy of its pairs, so that nothing moves.
+//! - A new group of glyphs that have none gets the pairs of the first of them, and the others keep theirs.
 //! - A group that loses its last glyph goes with its pairs, and the window says how many went ([`Gone`]).
 //! - Out of every group a glyph keeps the kerning it had, as pairs of its own.
 //!
-//! The engine's group commands name the group of a letter and leave the pairs alone. [`Groups`] works the pairs out along
-//! with the groups, in every drawing and direction, and gives the commands that make the font so in one step:
-//!
-//! - A letter that leaves takes the kerning it has with it, as pairs of its own.
-//! - A letter that joins takes the kerning of the group. What only the letter had, it keeps as a value of its own.
-//! - A letter without a group that others join gives its pairs to the new group.
+//! The engine's commands take the pairs along when glyphs come into a group. For letters that leave one, [`Groups`] works
+//! the pairs out, in every drawing and direction, and gives the commands that make the font so in one step.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -29,8 +26,6 @@ use crate::places::shared::order::{Flow, Kind};
 use crate::places::shared::scripts::plain_of;
 use crate::places::shared::store::View;
 
-/// How far values may differ, in parts of the em, for a letter to take its group's when groups are made from the shapes.
-const SAME: f64 = 0.01;
 /// How far an accented letter's width may differ from its letter's, in parts of the em, for both to have the same sides.
 const AS_WIDE: f64 = 0.01;
 /// How far the left sides of an accented letter that is wider and of its letter may differ, in parts of the em, for both to
@@ -71,12 +66,6 @@ struct Table {
     master: String,
     was: BTreeMap<(End, End), f64>,
     now: BTreeMap<(End, End), f64>,
-}
-
-/// Letters that come together on one side: in the group of `to`, or in a new one.
-pub struct Join {
-    pub letters: Vec<Arc<str>>,
-    pub to: Option<Arc<str>>,
 }
 
 /// The groups of a font and its pairs, as they are and as they become.
@@ -134,19 +123,22 @@ impl Groups {
     pub fn leave(&mut self, side: GroupSide, letters: &[Arc<str>]) {
         self.work(side, |work| {
             for letter in letters {
-                work.detach(letter, true);
+                work.detach(letter);
             }
         });
     }
 
-    /// Letters come together. Where the group has a value the letter takes it; with `differs` it keeps its own when that
-    /// is further off than so many units.
-    pub fn join(&mut self, side: GroupSide, joins: &[Join], differs: Option<f64>) {
+    /// Names for new groups on `side`, each after one of `glyphs`, that no group and no pair uses.
+    fn names(&mut self, side: GroupSide, glyphs: &[&str]) -> Vec<String> {
+        let mut names = Vec::with_capacity(glyphs.len());
         self.work(side, |work| {
-            for join in joins {
-                work.join(join, differs);
+            for glyph in glyphs {
+                let name = work.fresh(glyph);
+                work.members.entry(name.clone()).or_default();
+                names.push(name);
             }
         });
+        names
     }
 
     /// How many pairs each letter has by itself on one side.
@@ -265,34 +257,8 @@ struct Work {
 }
 
 impl Work {
-    fn join(&mut self, join: &Join, differs: Option<f64>) {
-        let mut letters = join.letters.iter().map(|l| &**l).peekable();
-        let head: &str = match &join.to {
-            Some(to) => to,
-            None => {
-                let Some(first) = letters.next() else { return };
-                self.detach(first, true);
-                first
-            }
-        };
-        if join.to.is_some() && letters.peek().is_none() {
-            return;
-        }
-        let group = match self.of.get(head) {
-            Some(group) => group.clone(),
-            None => self.begin(head, head),
-        };
-        for letter in letters {
-            if self.of.get(letter) != Some(&group) {
-                self.detach(letter, false);
-                self.attach(letter, &group, differs);
-            }
-        }
-    }
-
-    /// Takes a letter out of its group. With `keep` the values it had there become its own; so do those of a group that
-    /// ends with it.
-    fn detach(&mut self, letter: &str, keep: bool) {
+    /// Takes a letter out of its group. The values it had there become its own.
+    fn detach(&mut self, letter: &str) {
         let Some(group) = self.of.remove(letter) else { return };
         let last = self.members.get_mut(&group).is_none_or(|members| {
             members.remove(letter);
@@ -304,13 +270,7 @@ impl Work {
         let across = &self.across;
         let shared: End = (true, group);
         for Rows { first, rows } in &mut self.tables {
-            let row = if last {
-                rows.remove(&shared)
-            } else if keep {
-                rows.get(&shared).cloned()
-            } else {
-                None
-            };
+            let row = if last { rows.remove(&shared) } else { rows.get(&shared).cloned() };
             let Some(row) = row else { continue };
             let own = rows.entry((false, letter.to_string())).or_default();
             // The letter's own pair with a whole group applies before a pair of its group with one letter of that.
@@ -318,45 +278,6 @@ impl Work {
             let more: Vec<(End, f64)> = row.into_iter().filter(|(other, _)| !own.contains_key(other) && !hidden(other)).collect();
             own.extend(more);
         }
-    }
-
-    /// Puts a letter that is in no group into `group`.
-    fn attach(&mut self, letter: &str, group: &str, differs: Option<f64>) {
-        self.of.insert(letter.to_string(), group.to_string());
-        self.members.entry(group.to_string()).or_default().insert(letter.to_string());
-        let across = &self.across;
-        let none = Row::new();
-        for Rows { first, rows } in &mut self.tables {
-            let Some(own) = rows.remove(&(false, letter.to_string())) else { continue };
-            let shared = rows.get(&(true, group.to_string())).unwrap_or(&none);
-            let stays = |other: &End, value: f64| {
-                let theirs = shared.get(other).or_else(|| group_of(across, other).and_then(|g| shared.get(&g)));
-                theirs.is_none_or(|t| differs.is_some_and(|d| (t - value).abs() > d))
-            };
-            let (whole, single): (Row, Row) = own.into_iter().partition(|(other, _)| other.0);
-            let whole: Row = whole.into_iter().filter(|(other, v)| stays(other, *v)).collect();
-            // A value with a whole group that stays would apply in place of the group's here: the single one stays too.
-            let covered = |other: &End| group_of(across, other).is_some_and(|g| whole.contains_key(&g)) && (*first || !shared.contains_key(other));
-            let single: Row = single.into_iter().filter(|(other, v)| covered(other) || stays(other, *v)).collect();
-            let mut kept = whole;
-            kept.extend(single);
-            if !kept.is_empty() {
-                rows.insert((false, letter.to_string()), kept);
-            }
-        }
-    }
-
-    /// Begins a group, named after the letter `after`, with a letter that is in none, and gives it the letter's pairs.
-    fn begin(&mut self, letter: &str, after: &str) -> String {
-        let name = self.fresh(after);
-        self.of.insert(letter.to_string(), name.clone());
-        self.members.entry(name.clone()).or_default().insert(letter.to_string());
-        for Rows { rows, .. } in &mut self.tables {
-            if let Some(row) = rows.remove(&(false, letter.to_string())) {
-                rows.insert((true, name.clone()), row);
-            }
-        }
-        name
     }
 
     /// A name for a group, after a letter, that no letter and no pair uses.
@@ -554,9 +475,10 @@ pub(crate) fn moved(view: &View, side: GroupSide, glyphs: &[Arc<str>], to: &Pick
             groups.command(label).map(plain)
         }
         Pick::New if first.is_none() => {
-            let mut groups = Groups::read(font, &values::own_masters(view));
-            groups.join(side, &[Join { letters: glyphs.to_vec(), to: None }], None);
-            groups.command(label).map(plain)
+            let head = *names.first()?;
+            let name = Groups::read(font, &values::own_masters(view)).names(side, &[head]).pop()?;
+            let params = json!({ "side": side.name(), "glyphs": names, "group": name, "pairsOfGlyph": head });
+            Some(plain(values::batch(label, vec![json!({ "command": "kerning.newGroup", "params": params })])))
         }
         Pick::New => Some(new(None, first)),
         // A name that was typed and that no group has.
@@ -585,8 +507,8 @@ pub(crate) fn moved(view: &View, side: GroupSide, glyphs: &[Arc<str>], to: &Pick
 /// when every set is a group already.
 ///
 /// A set with glyphs of a group gets a copy of the pairs of that group, by which those glyphs keep their kerning. In one
-/// without, the glyph that has the most pairs by itself gives them to the others. A group that loses all its glyphs goes, and
-/// its name is free for the new group.
+/// without, the glyph that has the most pairs by itself gives them to the others, which keep what they have by themselves
+/// where it differs. A group that loses all its glyphs goes, and its name is free for the new group.
 pub(crate) fn from_shapes(view: &View, side: GroupSide, sets: &[Vec<Arc<str>>], label: &str) -> Option<Regroup> {
     let mut groups = Groups::read(&view.doc.font, &values::own_masters(view));
     let was = groups.now.of(side).clone();
@@ -603,26 +525,20 @@ pub(crate) fn from_shapes(view: &View, side: GroupSide, sets: &[Vec<Arc<str>>], 
     let (grouped, free): (Vec<&[Arc<str>]>, Vec<&[Arc<str>]>) =
         sets.into_iter().partition(|set| set.iter().any(|letter| was.contains_key(&**letter)));
     let pairs = groups.own_pairs(side);
-    let mut names = Vec::with_capacity(grouped.len());
-    groups.work(side, |work| {
-        for set in free {
-            let most = set.iter().enumerate().max_by_key(|(i, letter)| (pairs.get(&***letter).copied().unwrap_or(0), std::cmp::Reverse(*i)));
-            let (Some(first), Some((_, head))) = (set.first(), most) else { continue };
-            work.begin(head, first);
-            let letters = set.iter().filter(|letter| *letter != head).cloned().collect();
-            work.join(&Join { letters, to: Some(Arc::clone(head)) }, Some(view.em() * SAME));
-        }
-        for first in grouped.iter().filter_map(|set| set.first()) {
-            let name = work.fresh(first);
-            work.members.entry(name.clone()).or_default();
-            names.push(name);
-        }
-    });
-    let mut steps = groups.steps();
+    let firsts: Vec<&str> = free.iter().chain(&grouped).filter_map(|set| set.first()).map(|first| &**first).collect();
+    let names = groups.names(side, &firsts);
+    let mut steps = Vec::with_capacity(names.len());
+    for (set, name) in free.iter().zip(&names) {
+        let most = set.iter().enumerate().max_by_key(|(i, letter)| (pairs.get(&***letter).copied().unwrap_or(0), std::cmp::Reverse(*i)));
+        let Some((_, head)) = most else { continue };
+        let letters: Vec<&str> = set.iter().map(|letter| &**letter).collect();
+        let params = json!({ "side": side.name(), "glyphs": letters, "group": name, "pairsOfGlyph": &**head });
+        steps.push(json!({ "command": "kerning.newGroup", "params": params }));
+    }
     let mut renamed: BTreeSet<String> = BTreeSet::new();
     let mut renames = Vec::new();
     let mut emptied: BTreeSet<&str> = members.iter().filter(|(_, all)| all.is_subset(&moving)).map(|(group, _)| *group).collect();
-    for (set, name) in grouped.iter().zip(&names) {
+    for (set, name) in grouped.iter().zip(names.iter().skip(free.len())) {
         let of = set.iter().find_map(|letter| was.get(&**letter));
         if let Some(of) = of {
             emptied.remove(of.as_str());
@@ -727,7 +643,7 @@ mod tests {
         }
         run("kerning.setLeftGroup", json!({"glyphs": ["A", "B", "C"], "group": "A"}));
         run("kerning.setRightGroup", json!({"glyphs": ["V", "W"], "group": "V"}));
-        for (first, second, value) in [("@A", "@V", -50), ("B", "@V", -32), ("C", "W", -23), ("Y", "@V", 14)] {
+        for (first, second, value) in [("@A", "@V", -50), ("B", "@V", -32), ("C", "W", -23), ("@A", "Y", -5), ("Y", "@V", 14)] {
             run("kerning.setPair", json!({"left": first, "right": second, "value": value, "direction": "rtl"}));
         }
         let all = |s: &Session| -> Vec<f64> {
@@ -741,33 +657,90 @@ mod tests {
         change(&mut s, |g| g.leave(GroupSide::Left, &names(&["C", "A"])));
         change(&mut s, |g| g.leave(GroupSide::Right, &names(&["W"])));
         assert_eq!(all(&s), before);
-        change(&mut s, |g| g.join(GroupSide::Left, &[Join { letters: names(&["Y"]), to: Some("B".into()) }], None));
+        put(&mut s, GroupSide::Left, &["Y"], &Pick::Into("A".into()));
         let font = s.font().unwrap();
         let index = KernIndex::new(font);
-        let value = index.lookup(Direction::Rtl, &font.masters.first().unwrap().id, "Y", "V").unwrap().unwrap().value;
-        assert_eq!(value, -50.0, "Y takes the group's");
+        let value = |second: &str| index.lookup(Direction::Rtl, &font.masters.first().unwrap().id, "Y", second).unwrap().unwrap().value;
+        assert_eq!((value("V"), value("Y")), (14.0, -5.0), "Y keeps its own and takes the group's where it has none");
     }
 
     #[test]
-    fn a_new_group_gives_the_first_letters_values_and_the_rest_keeps_what_only_it_had() {
+    fn a_new_group_gives_the_first_letters_values_and_the_rest_keeps_its_own() {
         let mut s = font();
-        s.execute("kerning.setPair", &json!({"left": "V", "right": "A", "value": -60})).unwrap();
-        s.execute("kerning.setPair", &json!({"left": "W", "right": "A", "value": -44})).unwrap();
-        s.execute("kerning.setPair", &json!({"left": "W", "right": "Y", "value": 7})).unwrap();
+        for (left, right, value) in [("V", "A", -60), ("V", "B", -30), ("W", "A", -44), ("W", "Y", 7)] {
+            s.execute("kerning.setPair", &json!({"left": left, "right": right, "value": value})).unwrap();
+        }
         let before = all(&s);
-        change(&mut s, |g| g.join(GroupSide::Right, &[Join { letters: names(&["V", "W"]), to: None }], None));
-        let expected: Vec<_> = before.into_iter().map(|(a, b, v)| (a, b, if (a, b) == ("W", "A") { -60.0 } else { v })).collect();
+        put(&mut s, GroupSide::Right, &["V", "W"], &Pick::New);
+        let expected: Vec<_> = before.into_iter().map(|(a, b, v)| (a, b, if (a, b) == ("W", "B") { -30.0 } else { v })).collect();
         assert_eq!(all(&s), expected);
     }
 
     #[test]
-    fn a_letter_that_joins_takes_the_groups_values() {
+    fn a_letter_that_joins_keeps_its_own_values_and_takes_the_groups_where_it_has_none() {
         let mut s = font();
-        change(&mut s, |g| g.join(GroupSide::Left, &[Join { letters: names(&["Y"]), to: Some("V".into()) }], None));
-        let now = all(&s);
-        let of = |a: &str, b: &str| now.iter().find(|(x, y, _)| (*x, *y) == (a, b)).unwrap().2;
-        assert_eq!((of("A", "Y"), of("B", "Y"), of("Y", "Y")), (-50.0, -32.0, 14.0));
-        assert_eq!((of("A", "V"), of("A", "W"), of("Y", "W")), (-50.0, -41.0, 9.0), "the others stay");
+        let before = all(&s);
+        put(&mut s, GroupSide::Left, &["Y"], &Pick::Into("V".into()));
+        // The group of A, B and C had a value with Y alone, which the pair of B with the group of V would hide.
+        let expected: Vec<_> = before.into_iter().map(|(a, b, v)| (a, b, if (a, b) == ("Y", "Y") { 14.0 } else { v })).collect();
+        assert_eq!(all(&s), expected);
+    }
+
+    /// Every way in the window by which glyphs come into a group, on both sides and in both drawings: n goes first, h has
+    /// another value of its own in Light and the same in Bold, H has 0 in Light only, and T has none.
+    #[test]
+    fn glyphs_that_come_into_a_group_keep_the_values_they_have_by_themselves() {
+        let glyphs = ["n", "h", "H", "T"];
+        for (side, setter) in [(GroupSide::Right, "kerning.setRightGroup"), (GroupSide::Left, "kerning.setLeftGroup")] {
+            for way in ["new", "into", "typed", "shapes"] {
+                let what = format!("{way} on the {}", side.name());
+                let mut s = crate::places::testing::font();
+                let masters = crate::places::testing::masters(&s);
+                let pairs = [("n", 0, -60), ("n", 1, -80), ("h", 0, -55), ("h", 1, -80), ("H", 0, 0)];
+                for (glyph, master, value) in pairs {
+                    let (left, right) = if side == GroupSide::Right { (glyph, "o") } else { ("o", glyph) };
+                    s.execute("kerning.setPair", &json!({"left": left, "right": right, "value": value, "master": masters.get(master)})).unwrap();
+                }
+                if way == "into" {
+                    s.execute(setter, &json!({"glyphs": ["n"], "group": "n"})).unwrap();
+                    s.execute("kerning.setPairs", &json!({"pairs": [pair_of(side, "@n", -60)], "master": masters.first()})).unwrap();
+                    s.execute("kerning.setPairs", &json!({"pairs": [pair_of(side, "@n", -80)], "master": masters.get(1)})).unwrap();
+                }
+                let values = |s: &Session| -> Vec<[Option<f64>; 2]> {
+                    let index = KernIndex::new(s.font().unwrap());
+                    let value = |glyph: &str, master: &String| {
+                        let (left, right) = if side == GroupSide::Right { (glyph, "o") } else { ("o", glyph) };
+                        index.lookup(Direction::Ltr, master, left, right).unwrap().map(|applied| applied.value)
+                    };
+                    glyphs.iter().map(|glyph| [0, 1].map(|nth| masters.get(nth).and_then(|master| value(glyph, master)))).collect()
+                };
+                let undo = s.active().unwrap().history.undo.len();
+                match way {
+                    "new" => put(&mut s, side, &glyphs, &Pick::New),
+                    "into" => put(&mut s, side, &["h", "H", "T"], &Pick::Into("n".into())),
+                    "typed" => put(&mut s, side, &glyphs, &Pick::Into("Fresh".into())),
+                    _ => {
+                        let view = View { doc: Doc::read(&mut s, None).unwrap(), weight: 0, store: Rc::default() };
+                        let made = from_shapes(&view, side, &[names(&glyphs)], "Groups").unwrap().command;
+                        s.execute(&made.id, &made.params).unwrap();
+                        None
+                    }
+                };
+                // A group with a typed name begins without values.
+                let given = if way == "typed" { [None, None] } else { [Some(-60.0), Some(-80.0)] };
+                let [light, bold] = given;
+                assert_eq!(values(&s), [[Some(-60.0), Some(-80.0)], [Some(-55.0), Some(-80.0)], [Some(0.0), bold], [light, bold]], "{what}");
+                let group = |name: &str| side.of(&s.font().unwrap().glyph(name).unwrap().kern_groups).map(str::to_string);
+                assert!(group("n").is_some() && glyphs.iter().all(|name| group(name) == group("n")), "{what}");
+                assert_eq!(s.active().unwrap().history.undo.len(), undo + 1, "{what}");
+            }
+        }
+    }
+
+    /// The pair of `own` on `side` with o.
+    fn pair_of(side: GroupSide, own: &str, value: i32) -> Value {
+        let (left, right) = if side == GroupSide::Right { (own, "o") } else { ("o", own) };
+        json!({ "left": left, "right": right, "value": value })
     }
 
     /// What went with the change, as its groups and the number of their pairs.
@@ -895,16 +868,5 @@ mod tests {
         assert_eq!(with("d", GroupSide::Left), ["d", "dcaron"]);
         assert_eq!(with("d", GroupSide::Right), ["d"]);
         assert_eq!(with("odieresis", GroupSide::Left), ["odieresis"], "an accented form alone goes alone");
-    }
-
-    #[test]
-    fn a_value_that_differs_stays_when_asked() {
-        let mut s = font();
-        s.execute("kerning.setPair", &json!({"left": "V", "right": "A", "value": -60})).unwrap();
-        s.execute("kerning.setPair", &json!({"left": "W", "right": "A", "value": -20})).unwrap();
-        s.execute("kerning.setPair", &json!({"left": "Y", "right": "B", "value": -20})).unwrap();
-        let before = all(&s);
-        change(&mut s, |g| g.join(GroupSide::Right, &[Join { letters: names(&["W"]), to: Some("V".into()) }], Some(10.0)));
-        assert_eq!(all(&s), before);
     }
 }

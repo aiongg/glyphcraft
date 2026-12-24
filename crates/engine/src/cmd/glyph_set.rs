@@ -18,10 +18,12 @@ use glyphcraft_model::{
     Component, Font, Glyph, GlyphTable, Layer, MAX_COMPONENT_DEPTH, MAX_GLYPHS, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, ModelError, Shape, glyph_order,
     insert_by_sort_key,
 };
+use glyphcraft_spacing::kerning::GroupSide;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::common::{locked_entry, skip_locked};
+use super::kerning_group_edits::keep_own_values;
 use super::merged_layers::set_aside_crowded;
 use super::paste_scale::{self, PasteScale};
 use super::widths::{new_glyph_layers, new_layer_width};
@@ -1125,6 +1127,7 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
     let added: Vec<String> = new_glyphs.iter().map(|g| g.name.clone()).collect();
     let notes = s.edit("Paste Special", |font| {
         let both = BothGuides::of(font);
+        let before = font.clone();
         let mut notes = Vec::new();
         for o in &writes {
             let mut g = font.glyph_mut(&o.target)?;
@@ -1132,6 +1135,7 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
                 notes.push(json!({"glyph": o.target, "reason": reason}));
             }
         }
+        GroupSide::ALL.into_iter().try_for_each(|side| keep_own_values(&p, font, &before, side))?;
         insert_by_sort_key(font, &data, new_glyphs)?;
         Ok(notes)
     })?;

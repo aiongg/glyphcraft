@@ -8,6 +8,7 @@ use glyphcraft_model::{Font, KernGroups};
 use glyphcraft_spacing::kerning::{GroupSide, Lock, Position, check_group_name, group_list, locks, shortcut_edit, stored_pair};
 use serde_json::{Value, json};
 
+use super::kerning_group_edits::keep_own_values;
 use super::shared::{MAX_KERN_VALUE, direction, editable_master};
 use super::*;
 use crate::params::{Params, TargetKind};
@@ -103,7 +104,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Left Kerning Group",
             [],
             None,
-            "{glyphs: [names], group: string|null} set the left kerning group of each glyph (used when the glyph is second in a left-to-right pair); null or \"\" clears it. A name may hold only A–Z, a–z, 0–9, `_`, `.` and `-`, without `@`. All masters and directions share the group → {glyphs: [names], side: \"left\", group: string|null}",
+            "{glyphs: [names], group: string|null} set the left kerning group of each glyph (used when the glyph is second in a left-to-right pair); null or \"\" clears it. A name may hold only A–Z, a–z, 0–9, `_`, `.` and `-`, without `@`. All masters and directions share the group. What a glyph has as a pair of its own, 0 too, stays in every master; for that it can get a pair with a single glyph. Where it has none it takes the values of the group → {glyphs: [names], side: \"left\", group: string|null}",
             has_doc,
             set_left
         )
@@ -276,13 +277,14 @@ fn set_group(s: &mut Session, raw: &Value, id: &'static str, label: &str, side: 
         return Err(p.bad("`glyphs` is empty"));
     }
     s.edit(label, |font| {
+        let before = font.clone();
         for name in &names {
             let mut g = font.glyph_mut(name)?;
             if side.of(&g.kern_groups) != group.as_deref() {
                 *slot(&mut g.kern_groups, side) = group.clone();
             }
         }
-        Ok(())
+        keep_own_values(&p, font, &before, side)
     })?;
     Ok(json!({ "glyphs": names, "side": side.name(), "group": group }))
 }

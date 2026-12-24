@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4704 guesses on 2184 rows (939 of them live commands).**
+**4705 guesses on 2184 rows (939 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -3219,7 +3219,8 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `kerning.joinGroups` | M5 | inferred | yes | The choice for a partner holds in every master, so that a pair does not take one group's value in one master and the other's in the next. |
 | `kerning.joinGroups` | M5 | inferred | yes | Pairs that a glyph has by itself stay and keep counting, also where the other group had a pair that would come before them. |
 | `kerning.joinGroups` | M5 | inferred | yes | A master whose last pairs would become 0 keeps them as pairs of 0: without any pair it would take the values of the other masters in a variable font. |
-| `kerning.newGroup` | M5 | inferred | yes | Glyphs of several groups, or of none, begin a group without pairs unless the call names the group whose pairs it copies. |
+| `kerning.newGroup` | M5 | inferred | yes | Glyphs of several groups, or of none, begin a group without pairs unless the call names the group whose pairs it copies, or the glyph whose own pairs become those of the group. |
+| `kerning.newGroup` | M5 | inferred | yes | What a glyph has as a pair of its own, 0 too, stays as an exception when it comes into a group. |
 | `kerning.newGroup` | M5 | inferred | yes | Without a name the group is called after its first glyph, with .2, .3 and so on when that is taken. |
 
 ## `19-places-weights.toml`

@@ -106,7 +106,7 @@
 //! group_edits::deleted(entry: &MasterKerning, Regrouping, group: &str, keep: bool) -> Option<Deleted>
 //! group_edits::joined(entry: &MasterKerning, Regrouping, &Join) -> Option<Joined>
 //! group_edits::copied(entry: &MasterKerning, Regrouping, to: &str, of: Option<&str>, stay: &HashSet<&str>) -> Option<Copied>
-//! group_edits::between_masters(table: &mut KernTable, own: &[Option<SideGroups>], shared: &SideGroups, Position, group: &str) -> Option<Vec<usize>>
+//! group_edits::between_masters(table: &mut KernTable, own: &[Option<SideGroups>], shared: &SideGroups, Position, touched: &dyn Fn(&str, Option<&str>) -> bool) -> Option<Vec<usize>>
 //! ```
 
 pub mod group_edits;

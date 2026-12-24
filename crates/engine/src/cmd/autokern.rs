@@ -51,6 +51,7 @@ use serde_json::{Map, Value, json};
 
 use super::autospace::{default_glyphs, master_ids, opt_in};
 use super::common::master_metrics;
+use super::kerning_group_edits::keep_own_values;
 use super::shared::{MAX_KERN_VALUE, direction as any_direction};
 use super::*;
 use crate::params::{Params, TargetKind};
@@ -1024,6 +1025,7 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
     let mut seen: HashSet<&str> = HashSet::new();
     if apply && !assign.is_empty() {
         s.edit("Build Kerning Groups", |font| {
+            let before = font.clone();
             for (glyph, side, name) in &assign {
                 let mut gm = font.glyph_mut(glyph)?;
                 let slot = group_slot(&mut gm.kern_groups, *side);
@@ -1034,7 +1036,8 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
                     }
                 }
             }
-            Ok(())
+            // With `replaceExisting` a new group can have the name of an old one, and with it the pairs that name it.
+            sides.iter().try_for_each(|side| keep_own_values(&p, font, &before, *side))
         })?;
     }
     Ok(json!({"groups": groups_json, "glyphs": changed, "skipped": skipped}))

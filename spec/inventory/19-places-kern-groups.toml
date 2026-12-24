@@ -45,7 +45,7 @@ label = "New Kerning Group"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{side: left|right|top|bottom, glyphs: [names], group?: name, pairsOf?: name|null, apply?: bool} → {side, group, glyphs, pairsOf, emptied: [names], masters: [{master, direction, pairs, exceptions}]}"
+params = "{side: left|right|top|bottom, glyphs: [names], group?: name, pairsOf?: name|null, pairsOfGlyph?: name, apply?: bool} → {side, group, glyphs, pairsOf, emptied: [names], masters: [{master, direction, pairs, exceptions}]}"
 area = "spacing-kerning"
 milestone = "M5"
 summary = "Moves glyphs to a new kerning group with a copy of the pairs of the group they come from, in every master and direction, so that nothing moves until a value is changed. A group that loses its last glyph goes with its pairs."
@@ -53,6 +53,7 @@ ref = "docs/ui-canvas.md"
 status = "inferred"
 own = true
 guesses = [
-  "Glyphs of several groups, or of none, begin a group without pairs unless the call names the group whose pairs it copies.",
+  "Glyphs of several groups, or of none, begin a group without pairs unless the call names the group whose pairs it copies, or the glyph whose own pairs become those of the group.",
+  "What a glyph has as a pair of its own, 0 too, stays as an exception when it comes into a group.",
   "Without a name the group is called after its first glyph, with .2, .3 and so on when that is taken.",
 ]

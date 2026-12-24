@@ -426,3 +426,102 @@ fn a_new_group_copies_pairs_and_an_emptied_one_goes() {
     assert!(refused(&mut s, "kerning.newGroup", json!({"side": "right", "glyphs": []})).contains("empty"));
     assert!(refused(&mut s, "kerning.newGroup", json!({"side": "right", "glyphs": ["O"], "pairsOf": "none"})).contains("`pairsOf`"));
 }
+
+/// Every way by which glyphs come into the group of T, on both sides and in both directions, where the group is kerned
+/// with a group and with single glyphs. A value a glyph has by itself stays, whatever the group has, in each master for
+/// itself, and where it has none it gets that of T; the instance between the masters agrees.
+#[test]
+fn glyphs_that_come_into_a_group_keep_the_values_they_have_by_themselves() {
+    // T, and D with other values, Q with the same ones, C with 0; G has none. D and C have some in one master only.
+    let light = [
+        ("T", "@V", -50),
+        ("T", "W", -41),
+        ("T", "Y", -7),
+        ("D", "@V", -20),
+        ("D", "Y", -3),
+        ("D", "O", 11),
+        ("Q", "@V", -50),
+        ("Q", "Y", -7),
+        ("C", "V", 0),
+        ("C", "Y", 0),
+    ];
+    let bold = [("T", "@V", -60), ("T", "W", -44), ("T", "Y", -9), ("D", "Y", -9), ("Q", "@V", -60), ("Q", "Y", -30), ("C", "V", -1)];
+    let ways = ["new", "all at once", "one by one", "copied", "joined", "all kept"];
+    for (side, direction) in [("right", "ltr"), ("left", "ltr"), ("right", "rtl"), ("left", "rtl")] {
+        let first = (side == "right") == (direction == "ltr");
+        let (own_setter, other_setter) =
+            if side == "right" { ("kerning.setRightGroup", "kerning.setLeftGroup") } else { ("kerning.setLeftGroup", "kerning.setRightGroup") };
+        for way in ways {
+            let what = format!("{way}, {side}, {direction}");
+            let mut s = masters(&[500.0]);
+            run(&mut s, other_setter, json!({"glyphs": ["V", "W"], "group": "V"}));
+            for (master, pairs) in [("m01", light.as_slice()), ("bold", bold.as_slice())] {
+                for (own, other, value) in pairs {
+                    let (left, right) = if first { (own, other) } else { (other, own) };
+                    let pair = json!({"left": left, "right": right, "value": value, "master": master, "direction": direction});
+                    run(&mut s, "kerning.setPair", pair);
+                }
+            }
+            if way != "new" {
+                run(&mut s, "kerning.newGroup", json!({"side": side, "glyphs": ["T"], "group": "T", "pairsOfGlyph": "T"}));
+            }
+            if ["joined", "all kept"].contains(&way) {
+                run(&mut s, own_setter, json!({"glyphs": ["D", "Q", "C", "G"], "group": "X"}));
+            }
+            let along = Direction::from_name(direction).unwrap();
+            let values = |s: &Session| -> Vec<(char, char, [Option<f64>; 2])> {
+                let index = KernIndex::new(s.font().unwrap());
+                let value = |own: char, other: char, master: &str| {
+                    let (a, b) = if first { (own, other) } else { (other, own) };
+                    index.lookup(along, master, &a.to_string(), &b.to_string()).unwrap().map(|applied| applied.value)
+                };
+                LETTERS.into_iter().flat_map(|a| LETTERS.map(|b| (a, b, ["m01", "bold"].map(|master| value(a, b, master))))).collect()
+            };
+            let before = values(&s);
+            let entering = ["D", "Q", "C", "G"];
+            match way {
+                "new" => {
+                    run(&mut s, "kerning.newGroup", json!({"side": side, "glyphs": ["T", "D", "Q", "C", "G"], "pairsOfGlyph": "T"}));
+                }
+                "all at once" => {
+                    run(&mut s, own_setter, json!({"glyphs": entering, "group": "T"}));
+                }
+                "one by one" => {
+                    for glyph in entering {
+                        run(&mut s, own_setter, json!({"glyphs": [glyph], "group": "T"}));
+                    }
+                }
+                "copied" => {
+                    run(&mut s, "kerning.newGroup", json!({"side": side, "glyphs": entering, "pairsOf": "T"}));
+                }
+                _ => {
+                    let keep = way == "all kept";
+                    run(&mut s, "kerning.joinGroups", json!({"side": side, "into": "T", "from": "X", "keepOthers": keep}));
+                }
+            }
+            let of_t = |other: char| before.iter().find(|(own, partner, _)| (*own, *partner) == ('T', other)).unwrap().2;
+            for ((own, other, was), (.., is)) in before.iter().zip(values(&s)) {
+                let takes = "DQCG".contains(*own) && way != "all kept";
+                let given = of_t(*other);
+                let should: Vec<f64> = (0..2).map(|nth| was[nth].or(given[nth].filter(|_| takes)).unwrap_or(0.0)).collect();
+                assert_eq!(is.map(|value| value.unwrap_or(0.0)).to_vec(), should, "{what}: {own} with {other}");
+            }
+            if direction == "ltr" {
+                assert_same(&in_instance(&s, 0), &middle(&s, ["m01", "bold"]), &what);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_glyph_that_gives_a_new_group_its_pairs_is_one_of_its_glyphs_and_in_no_group() {
+    let mut s = font();
+    let mut fails = |more: Value| {
+        let mut params = json!({"side": "right", "glyphs": ["T", "D"], "group": "new"});
+        params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        refused(&mut s, "kerning.newGroup", params)
+    };
+    assert!(fails(json!({"pairsOfGlyph": "V"})).contains("not one of `glyphs`"));
+    assert!(fails(json!({"pairsOfGlyph": "D"})).contains("is in the right group `O`"));
+    assert!(fails(json!({"pairsOfGlyph": "T", "pairsOf": "O"})).contains("not both"));
+}
