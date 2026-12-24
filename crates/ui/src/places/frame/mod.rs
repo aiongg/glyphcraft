@@ -105,6 +105,8 @@ craft::ui::words! {
         /// In the menu at the sign of a drawing that does not blend.
         hide_points: "glyphcraftFrame.hidePoints" = "Hide nodes";
         in_masters: "glyphcraftFrame.inMasters" = "Open in Masters";
+        /// `{style}` can't be calculated, since the masters don't match; `{master}` is the one that differs, or a component.
+        style_missing: "glyphcraftFrame.styleMissing" = "{style} is missing: {master} doesn't match";
         /// `{place}` is a place, or several with commas.
         too_large: "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
     }

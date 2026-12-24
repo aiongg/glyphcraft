@@ -11,6 +11,7 @@
 //! | [`tool`] | what a tool is, and the list of them |
 //! | [`again`] | the way back to the glyph one let go of |
 //! | [`lacks`] | the characters of a text that the font lacks, and the buttons that add them |
+//! | [`missing`] | the row over the axes: what is missing of a glyph whose masters don't match, and its repair |
 //! | [`undone`] | undo and redo bring what they change into view |
 //! | [`checks`] | what is wrong in the font: the panel, and the sign at the held letter |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
@@ -40,6 +41,7 @@ mod label;
 pub mod lacks;
 pub mod lay;
 pub mod layers;
+pub mod missing;
 pub mod outline;
 mod pane;
 pub mod panels;
@@ -97,7 +99,6 @@ use super::{Place, PlaceCx, PlaceDef, Press};
 use crate::app::catalog::SELECT_TOOL;
 use crate::app::timing::time;
 use crate::canvas::color::swatch;
-use crate::canvas::paint::components;
 use crate::canvas::text::TEXT_TOOL;
 use crate::dialogs::windows::modal_open;
 use crate::places::used;
@@ -1775,6 +1776,8 @@ pub struct Edit {
     late: bool,
     checks: checks::Checks,
     lacks: lacks::Lacks,
+    /// What is missing of the held letter.
+    missing: crate::places::shared::missing::Watch,
     /// The letter another place sent, until the texts are shaped.
     lead: Option<Lead>,
 }
@@ -1802,6 +1805,7 @@ impl Default for Edit {
             late: false,
             checks: checks::Checks::default(),
             lacks: lacks::Lacks::default(),
+            missing: Default::default(),
             lead: None,
         }
     }
@@ -2330,18 +2334,8 @@ impl Place for Edit {
         self.weights_of_lines(ui);
         self.labels(ui, cx);
         self.checks.arrive(ui.ctx(), draws, cx);
-        if draws
-            && !space
-            && let Some((line, letter)) = self.canvas.held()
-        {
-            let area = letter_area(line, letter);
-            let corner = self.canvas.eye.to_screen((area.x1, area.y1).into());
-            let app = cx.old_window();
-            let glyph = app.models.canvas.glyph.as_ref().filter(|g| g.name == *letter.name && !app.view.edit_background);
-            let boxes = glyph.map(|g| components::boxes(g, app.view.canvas)).unwrap_or_default();
-            self.checks.sign(ui, corner, (self.canvas.desk(), &boxes), cx);
-        }
         self.panels.compare.over(ui, &self.canvas, cx);
+        self.missing_row(ui, space, cx);
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
