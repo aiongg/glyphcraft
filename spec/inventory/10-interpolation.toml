@@ -468,12 +468,14 @@ kind = "engine"
 params = "{glyphs?: [name], masters?: [id], includeSpecialLayers?: bool, enforceAll?: bool, startPoints?: bool}"
 area = "interpolation"
 milestone = "M9"
-summary = "Query: reports per glyph whether its layers are compatible and, if not, the first mismatch per layer pair (path count, node count or segment type at path/segment index, anchor set, component count or reference, shape order), plus warnings for segments whose angle differs by more than 20° and for crossing shape correspondences. `matchable` names the incompatible glyphs whose outlines match once their shapes and first nodes stand in one order. Alternate layers are compared among themselves, not with master layers."
+summary = "Query: reports per glyph whether its layers are compatible and, if not, the first mismatch per layer pair (path count, node count or segment type at path/segment index, anchor set, component count or reference, shape order), plus warnings for segments whose angle differs by more than 20° and for crossing shape correspondences. `matchable` names the incompatible glyphs whose outlines match once their shapes and first nodes stand in one order. With startPoints, `causes` says why the masters do not match (one cause for each master that differs, with the steps that repair it where no new drawing is needed). Alternate layers are compared among themselves, not with master layers."
 ref = "Interpolation › Outline Compatibility"
 status = "inferred"
 guesses = [
   "Crossing shapes: another order is reported when its matching cost is below 0.95 of the stored order's and it keeps the layers compatible; each layer is compared with the last one before it that had no crossing, so the first layer's order is taken as right.",
   "The 20° warning measures the angle of each segment's chord from its start node to its end node; settle with the Master Compatibility view on a segment that turns by 19° and 21°.",
+  "Causes: the master at fault is the one that differs from most of the others; without a majority the first master the others follow is taken as right, and both are named.",
+  "Causes: a path runs the other way when its area has the other sign; a path of the same direction whose nodes lie nearer in reverse only begins elsewhere.",
 ]
 notes = "GlyphCraft: the command reports shape count and kind, node count, segment type, component glyph and anchor differences, the angle warnings, and crossing shape correspondences: compatible layers whose shapes match better in another order (the matching of check.variations.contourOrder, from fontTools), with that order. `startPoints` adds the paths that begin at another node or run the other way, by the test of check.variations.wrongStartPoint, with the node to begin at."
 observe = [
