@@ -9,6 +9,7 @@ use egui::{Rect, pos2};
 use glyphcraft_model::{Path, Shape};
 use serde_json::json;
 
+use super::clear_of;
 use super::found::large;
 use crate::places::testing::{element, found, go, press, rect, started, steps};
 use crate::shell::dock::PanelId;
@@ -227,6 +228,25 @@ fn the_sign_at_the_held_letter_counts_its_faults_and_opens_the_list() {
     go(&mut t, json!({"place": "edit", "glyph": "h"}));
     assert!(found(&mut t, FAULT).is_none());
     let _ = element(&mut t, "Letter");
+}
+
+/// The sign at the held letter stands off the boxes of parts to draw: right of them, else left, else where it was.
+#[test]
+fn the_sign_at_the_held_letter_stands_off_the_boxes_of_parts_to_draw() {
+    let room = Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 300.0));
+    let at = |left: f32, right: f32| Rect::from_min_max(pos2(left, 100.0), pos2(right, 130.0));
+    // What is asked, the sign, the boxes, and where the sign begins.
+    for (what, sign, boxes, left) in [
+        ("no box", at(100.0, 140.0), vec![], 100.0),
+        ("a box elsewhere", at(100.0, 140.0), vec![at(200.0, 230.0)], 100.0),
+        ("a box under its left half", at(100.0, 140.0), vec![at(90.0, 120.0)], 124.0),
+        ("two boxes, the second in the way", at(100.0, 140.0), vec![at(130.0, 170.0), at(90.0, 120.0)], 174.0),
+        ("a box at the right end", at(350.0, 390.0), vec![at(340.0, 380.0)], 296.0),
+        ("a box as wide as the room", at(100.0, 140.0), vec![at(0.0, 400.0)], 100.0),
+    ] {
+        let stands = clear_of(sign, &boxes, room);
+        assert_eq!((stands.left(), stands.top(), stands.size()), (left, sign.top(), sign.size()), "{what}");
+    }
 }
 
 #[test]

@@ -572,6 +572,46 @@ fn a_font_is_shown_with_a_word_that_fits_the_paper() {
     }
 }
 
+/// The first view goes with the size of the window as long as the person leaves it alone: the words fit the paper again,
+/// and a text somebody made stays in the middle with its size.
+#[test]
+fn the_first_view_goes_with_the_window_until_somebody_moves_it() {
+    let sizes = [vec2(1180.0, 800.0), vec2(1440.0, 900.0), vec2(1180.0, 800.0)];
+    let resized = |t: &mut TestApp, size: egui::Vec2| {
+        t.frames.window(size);
+        t.frames(8);
+        stands(t)
+    };
+    // A word the height of the paper limits, and one its width does. The first letter is held: of "o" the whole word.
+    for text in ["o", "hamburgefonstiv"] {
+        let codes: Vec<u32> = text.chars().map(u32::from).collect();
+        let mut t = opened(crate::places::testing::font_of(&codes, &[]), json!({"place": "edit"}));
+        let [small, large, again] = sizes.map(|size| resized(&mut t, size));
+        for (size, left, right) in [small, large, again] {
+            assert!(left > 0.0 && right < 1.0, "{text}, {size}: {left} to {right}");
+            assert!(text != "o" || (left + right - 1.0).abs() < 0.1, "{size}: {left} to {right}");
+        }
+        assert!(large.0 > small.0 && (again.0 - small.0).abs() < 0.01, "{text}: {small:?}, {large:?}, {again:?}");
+        assert_eq!(saved(&mut t, "resized"), "null", "{text}");
+    }
+
+    let mut t = edit_of(with_text("hno", 60.0));
+    for size in sizes {
+        let (points, left, right) = resized(&mut t, size);
+        assert!((points - 60.0).abs() < 0.01 && left > 0.3 && right < 0.7, "{points}: {left} to {right}");
+    }
+
+    // A view the person zoomed keeps its zoom, also once it is back at the size it was zoomed at.
+    let mut t = edit();
+    let _ = resized(&mut t, sizes[0]);
+    t.ok("engine.execute", json!({"command": "view.zoomIn", "params": {}}));
+    t.frames(3);
+    let zoomed = stands(&t).0;
+    for size in sizes {
+        assert!((resized(&mut t, size).0 - zoomed).abs() < 0.01, "{size:?}");
+    }
+}
+
 /// A text somebody made keeps its size, and begins in view.
 #[test]
 fn a_kept_text_keeps_its_size() {

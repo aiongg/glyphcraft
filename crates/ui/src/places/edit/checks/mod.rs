@@ -692,9 +692,9 @@ impl Checks {
         Some((count, worst))
     }
 
-    /// The sign at the held letter: how many faults it has. It stands at `corner`, as far as `room` shows it. A press
-    /// opens the list at this letter.
-    pub fn sign(&mut self, ui: &Ui, corner: Pos2, room: Rect, cx: &mut PlaceCx<'_>) {
+    /// The sign at the held letter: how many faults it has. It stands at `corner`, as far as `room` shows it, and off the
+    /// `boxes` of parts to draw. A press opens the list at this letter.
+    pub fn sign(&mut self, ui: &Ui, corner: Pos2, (room, boxes): (Rect, &[Rect]), cx: &mut PlaceCx<'_>) {
         let glyph = Arc::clone(&cx.focus.glyph);
         let listed = self.shown.is_some_and(|shown| is_recent(ui.ctx(), shown));
         if !listed && !cx.changing() && cx.view.doc.font.glyph(&glyph).is_some() && !self.whole.fresh(&now(cx)) {
@@ -711,7 +711,8 @@ impl Checks {
         }
         let rect = Rect::from_center_size(inner.clamp(pos2(corner.x - size.x / 2.0, corner.y - size.y / 2.0)), size);
         // The numbers under the letter stand at the same corner.
-        let rect = kit::text::above(ui.ctx(), cx.slot, rect);
+        let above = |rect: Rect| kit::text::above(ui.ctx(), cx.slot, rect);
+        let rect = above(clear_of(above(rect), boxes, room));
         let response = kit::press(ui, rect, cx.slot.with("checks.sign"), &format!("{}: {text}", words.faults.as_str()), true);
         ui.painter().rect(rect, look.radius, look.paper, look.control_edge(response.hovered()), StrokeKind::Inside);
         kit::controls::focus_ring(ui, &response, rect, look);
@@ -721,6 +722,23 @@ impl Checks {
             cx.run("audit.showPanel", json!({ "visible": true }));
         }
     }
+}
+
+/// `rect` moved to the right until it covers none of `boxes`, or to the left where `room` ends before that. Where neither
+/// side has a place it stays.
+fn clear_of(rect: Rect, boxes: &[Rect], room: Rect) -> Rect {
+    let covered = |rect: Rect| boxes.iter().copied().find(|over| over.intersects(rect));
+    let moved = |right: bool| {
+        let mut rect = rect;
+        for _ in 0..boxes.len() {
+            let Some(over) = covered(rect) else { break };
+            let by = if right { over.right() + gap::XS - rect.left() } else { over.left() - gap::XS - rect.right() };
+            rect = rect.translate(vec2(by, 0.0));
+        }
+        let within = if right { rect.right() <= room.right() - gap::S } else { rect.left() >= room.left() + gap::S };
+        (within && covered(rect).is_none()).then_some(rect)
+    };
+    if covered(rect).is_none() { rect } else { moved(true).or_else(|| moved(false)).unwrap_or(rect) }
 }
 
 /// Whether a macro is being recorded, which takes commands.
