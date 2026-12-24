@@ -38,6 +38,7 @@
 # Edit
 "edit.undo" = "Takes back the last change to the font."
 "edit.redo" = "Applies again the change you last undid."
+"edit.clearHistory" = "Drops all undo and redo steps of the font. The font stays as it is."
 "edit.cut" = "Copies the selected parts of a glyph and then deletes them."
 "edit.copy" = "Copies the selected parts of a glyph, or the selected glyphs, to the clipboard."
 "edit.paste" = "Adds what is on the clipboard to the current layer: outlines, glyphs, vector drawings or text."
