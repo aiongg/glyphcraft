@@ -4,11 +4,13 @@
 
 use std::sync::Arc;
 
+use craft::host::{Host, ScriptedFiles};
 use egui::{CursorIcon, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect, TouchPhase, Vec2, pos2, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_model::{Axis, Font, Instance, Layer};
 use serde_json::{Value, json};
 
+use crate::app::APP;
 use crate::testing::TestApp;
 
 /// n, o, h and an n with a part, drawn at Light and Bold on a weight axis; h follows the left side of n. The sides
@@ -357,16 +359,22 @@ fn names(t: &mut TestApp, wanted: impl Fn(&Value) -> bool) -> Vec<String> {
 }
 
 /// Picks each row that is on in the menu `open` opens, each in a window of its own from `make`. None may answer with a
-/// parameter it lacks, and one that ends in `…` opens a dialog or shows something new.
+/// parameter it lacks, and one that ends in `…` opens a dialog or a file window, or shows something new.
 pub fn every_row_works(make: impl Fn() -> TestApp, open: impl Fn(&mut TestApp)) {
     let on = |e: &Value| e["role"].as_str().is_some_and(|role| role.starts_with("menuItem")) && e["enabled"] == true;
-    let mut t = make();
+    // The window, and the file windows that open over it, which stay open.
+    let make = || {
+        let (mut t, files) = (make(), Arc::new(ScriptedFiles::held()));
+        t.app.host = Arc::new(Host::builder(APP).files(files.clone()).build());
+        (t, files)
+    };
+    let (mut t, _) = make();
     let before = names(&mut t, on);
     open(&mut t);
     let rows: Vec<String> = names(&mut t, on).into_iter().filter(|row| !before.contains(row)).collect();
     assert!(!rows.is_empty(), "no menu opened");
     for row in rows {
-        let mut t = make();
+        let (mut t, files) = make();
         let before = names(&mut t, |_| true);
         open(&mut t);
         let all = t.ok("ui.elements", json!({"limit": 2000}));
@@ -377,7 +385,7 @@ pub fn every_row_works(make: impl Fn() -> TestApp, open: impl Fn(&mut TestApp)) 
         let told = format!("{} {said}", t.app.status);
         assert!(!told.contains('`'), "{row}: {told}");
         if row.ends_with('…') {
-            let shows = t.app.dialogs.open.is_some() || names(&mut t, |_| true).iter().any(|name| !before.contains(name));
+            let shows = t.app.dialogs.open.is_some() || files.open() > 0 || names(&mut t, |_| true).iter().any(|name| !before.contains(name));
             assert!(shows, "{row} opens nothing: {told}");
         }
     }
