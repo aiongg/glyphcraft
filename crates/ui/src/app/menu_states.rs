@@ -80,6 +80,8 @@ pub const SWITCHES: &[&str] = &[
     "view.animateAxis",
     "audit.showPanel",
     "script.recordMacro",
+    "view.leftPane",
+    "view.rightPane",
 ];
 
 /// Edit menu rows that a focused list or text mode takes before the selection is asked (`app::clipboard`).
@@ -94,6 +96,7 @@ const PICKER_ROWS: &[&str] =
 pub fn refresh(app: &mut GlyphCraftApp) {
     let checks = checks(app);
     app.catalog.set_checks(checks);
+    app.catalog.set_places(app.places.is_some());
     if app.tools.toolbox.busy() {
         return;
     }
@@ -118,6 +121,7 @@ fn greyed_key(app: &GlyphCraftApp) -> u64 {
     app.view.glyph.hash(&mut h);
     app.view.edit_background.hash(&mut h);
     crate::canvas::text::text_mode(&app.view).hash(&mut h);
+    app.places.as_ref().map(|places| (places.has_pane(true), places.has_pane(false))).hash(&mut h);
     app.tools.focus.hash(&mut h);
     app.tools.image.hash(&mut h);
     serde_json::to_string(&app.tools.selection).unwrap_or_default().hash(&mut h);
@@ -188,6 +192,8 @@ fn checked(app: &GlyphCraftApp, id: &str) -> Option<bool> {
         "path.editBackground" => app.view.edit_background,
         "path.togglePowerNudge" => app.session.settings().get_bool(glyphcraft_tools::drag_aids::POWER_NUDGE_SETTING).unwrap_or(false),
         "window.palette" => crate::shell::window::palette_shows(app),
+        "view.leftPane" => app.places.as_ref().is_some_and(|places| places.pane_shows(true)),
+        "view.rightPane" => app.places.as_ref().is_some_and(|places| places.pane_shows(false)),
         "window.previewPanel" => shows(PanelId::Preview),
         "view.animateAxis" => app.view.preview.sweep.is_some(),
         "audit.showPanel" => shows(PanelId::FontAudit),
