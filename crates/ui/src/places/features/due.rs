@@ -1,5 +1,6 @@
-//! Which entries the app writes are out of date: what Update would add, change or remove. Update runs on a copy of the
-//! font beside the window's work, once the letters, the kerning and the code rest for a moment. The font does not change.
+//! Which entries the app writes are out of date: what Update would change or remove. Features the font has the
+//! letters for and lacks are not counted, and a press does not add them: the person may have left them out. Update runs on a
+//! copy of the font beside the window's work, once the letters, the kerning and the code rest for a moment. The font does not change.
 
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -14,6 +15,12 @@ use crate::shell::font_info_tabs::EntryKind;
 
 /// The command that brings them up to date, as one undo step.
 pub const UPDATE: &str = "font.features.update";
+
+/// The parameters of [`UPDATE`]: it does what [`Due::list`] says and no more.
+pub fn params() -> Value {
+    json!({ "add": false })
+}
+
 /// How long the font must rest before it is looked at, and how often to look for the end, in seconds.
 const PAUSE: f64 = 0.8;
 const LOOK: f64 = 0.1;
@@ -131,7 +138,7 @@ fn begin(landing: Landing, cx: &mut PlaceCx<'_>) {
 /// What Update says it did to a copy of `font`; nothing when it is refused.
 fn look(font: &Arc<Font>, path: Option<std::path::PathBuf>) -> Entries {
     let mut session = Session::new();
-    let reply = session.add_document(Font::clone(font), path).and_then(|()| session.execute(UPDATE, &json!({})));
+    let reply = session.add_document(Font::clone(font), path).and_then(|()| session.execute(UPDATE, &params()));
     reply.map(|reply| entries(&reply)).unwrap_or_default()
 }
 

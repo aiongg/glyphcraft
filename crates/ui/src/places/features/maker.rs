@@ -63,7 +63,7 @@ enum Act {
 
 /// The forms the letters of `text` have beside each other in a word, before the feature `tag` and the later ones act.
 /// `None` when there is nothing to say: a font whose letters do not join, or letters that merge or part on the way.
-fn formed(doc: &Doc, setting: &Setting, tag: &str, text: &str) -> Option<Vec<Arc<str>>> {
+pub fn formed(doc: &Doc, setting: &Setting, tag: &str, text: &str) -> Option<Vec<Arc<str>>> {
     let shaper = setting.shaper()?;
     let early = |tag: &[u8]| EARLY.iter().any(|e| e.as_slice() == tag);
     let joins = shaper.features().iter().any(|t| early(&t.to_be_bytes()) && !matches!(&t.to_be_bytes(), b"ccmp" | b"locl"));

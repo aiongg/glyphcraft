@@ -8,6 +8,7 @@
 //! | [`hit`] | what a point is on |
 //! | [`tool`] | what a tool is, and the list of them |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
+//! | [`features`] | the panel Features: what the features of the font do in the text at hand |
 //! | [`frame`] | the dock around the canvas: the rail and the panels |
 //! | [`outline`], [`typing`], [`space`], [`kern`], [`hand`] | the tools |
 //!
@@ -16,6 +17,7 @@
 
 pub mod color;
 pub mod eye;
+pub mod features;
 pub mod frame;
 pub mod hand;
 pub mod hit;
@@ -682,6 +684,8 @@ pub struct Edit {
     button: &'static str,
     letters: Letters,
     words: Words,
+    /// The panel Features.
+    features: features::Features,
     /// The font the texts are of.
     font: Option<u64>,
     /// The texts this computer keeps for fonts that have none.
@@ -703,6 +707,7 @@ impl Default for Edit {
             button,
             letters: Letters::default(),
             words: Words::default(),
+            features: features::Features::default(),
             font: None,
             kept: Value::Null,
             left: Vec::new(),
@@ -958,6 +963,8 @@ impl Place for Edit {
             ui.add_space(gap::L);
         }
         pane::size_of(ui, &mut self.canvas);
+        ui.add_space(gap::S);
+        features::button(ui, &self.canvas, cx);
         ui.add_space(gap::L);
         self.tool(|tool, canvas| tool.options(ui, canvas, cx));
     }
@@ -1133,6 +1140,10 @@ impl Place for Edit {
     }
 
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+        if tag == features::KEPT {
+            self.features.answer(out, &mut self.canvas);
+            return;
+        }
         self.tool(|tool, canvas| tool.answer(tag, out, canvas, cx));
     }
 
