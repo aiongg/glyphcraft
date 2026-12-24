@@ -2,6 +2,7 @@
 
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget, KeepKeys, KeyUse};
+use craft::ui::runtime::overlay;
 use egui::{Align, CursorIcon, Id, Layout, Pos2, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
 use super::{FrameWords, Places, split_bottom, split_top, weights_row};
@@ -173,7 +174,8 @@ pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraft
         canvas.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, words.paper.as_str()));
         // The paper holds the keyboard: Tab and the arrows are the place's own while no field has it.
         focus::host_canvas(ui.ctx(), id, KeyUse::CANVAS.with_keep(KeepKeys::Tab).with_claims(made.claims()));
-        let idle = ui.ctx().memory(|m| m.focused().is_none());
+        // A press on a row of an open popup leaves the keyboard with nobody: the canvas taking it would close the popup.
+        let idle = ui.ctx().memory(|m| m.focused().is_none()) && overlay::open_popups(ui.ctx()).is_empty();
         if canvas.clicked() || canvas.drag_started() || (idle && cx.active) {
             let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
         }
