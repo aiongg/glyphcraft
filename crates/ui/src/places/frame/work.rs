@@ -18,7 +18,7 @@ use crate::places::edit::texts::MAX_TEXTS;
 use crate::places::edit::words::MOST as MAX_OWN;
 use crate::places::kern::seen;
 use crate::places::marks::looked;
-use crate::places::{Place, def};
+use crate::places::{Place, def, moved};
 
 /// What is kept when both sides have a part, and when it is too large.
 #[derive(Clone, Copy)]
@@ -69,9 +69,6 @@ pub const PARTS: &[Part] = &[
     part("edit.preview", &[("edit", "/preview/words")], 12 * KB, Rule::Last),
     part("edit.previewWeight", &[("edit", "/preview/weight")], 2 * KB, Rule::Last),
     part("kern.seen", &[("edit", "/tools/kern/seen"), ("kern", "/seen")], 48 * KB, Rule::Marks(seen::join)),
-    part("kern.own", &[("kern", "/own")], 12 * KB, Rule::Last),
-    part("draw.word", &[("draw", "/word")], 12 * KB, Rule::Last),
-    part("space.own", &[("space", "/own")], 12 * KB, Rule::Last),
     part("marks.looked", &[("marks", "/sheet/looked")], 40 * KB, Rule::Marks(looked::join)),
     part("features.text", &[("features", "/text")], 12 * KB, Rule::Last),
     part("weights.text", &[("weights", "/text")], 12 * KB, Rule::Last),
@@ -82,6 +79,19 @@ pub const PARTS: &[Part] = &[
     part("release.formats", &[("release", "/files/formats")], KB, Rule::Last),
     part("release.folders", &[("release", "/files/folders")], 56 * KB, Rule::Each),
 ];
+
+/// The texts one typed in the places Edit took over: their names among the parts, and where they stood in the state of the
+/// place. They are among the person's own texts now.
+const TYPED: [(&str, &str, &str); 3] = [("space.own", "space", "/own"), ("kern.own", "kern", "/own"), ("draw.word", "draw", "/word")];
+/// The text Kern began with, which nobody typed.
+const KERN_FIRST: &str = "Tomorrow AVAILABLE Type";
+
+/// `text`, typed in one of these places, as a part of the work. `None` when nobody typed it.
+fn typed(text: &Value) -> Option<Found> {
+    let text = text.as_str().filter(|text| !text.trim().is_empty() && *text != KERN_FIRST)?;
+    let part = PARTS.iter().find(|part| part.name == "edit.own")?;
+    Some(Found { part, value: json!([text]) })
+}
 
 const fn sum(parts: &[Part]) -> usize {
     match parts {
@@ -208,6 +218,7 @@ impl Work {
                 work.add(part, value);
             }
         }
+        work.take_over(TYPED.iter().filter_map(|(name, ..)| typed(value.get(*name)?)).collect());
         work
     }
 
@@ -395,7 +406,7 @@ pub struct Found {
 }
 
 /// Takes the work out of the states of `window`: files of windows that kept it there have it, and a command that hands
-/// over what `ui.inspect` gave.
+/// over what `ui.inspect` gave. The states of the places Edit took over go.
 pub fn lift(window: &mut Arrangement) -> Vec<Found> {
     let mut found = Vec::new();
     for slot in std::iter::once(&mut window.first).chain(window.second.as_mut()) {
@@ -405,6 +416,10 @@ pub fn lift(window: &mut Arrangement) -> Vec<Found> {
                 found.extend(value.map(|value| Found { part, value }));
             }
         }
+        for (_, place, at) in TYPED {
+            found.extend(slot.states.get(place).and_then(|state| typed(state.pointer(at)?)));
+        }
+        slot.states.retain(|place, _| moved::tool(place).is_none());
     }
     found
 }
@@ -445,7 +460,7 @@ pub fn whole(id: &str, made: &dyn Place) -> Value {
 }
 
 /// Puts `value` into `state` at the JSON pointer `at`.
-fn put(state: &mut Value, at: &str, value: Value) {
+pub fn put(state: &mut Value, at: &str, value: Value) {
     let mut here = state;
     for key in at.split('/').skip(1) {
         if !here.is_object() {

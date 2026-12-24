@@ -202,7 +202,6 @@ pub const DEF: PlaceDef = PlaceDef {
     id: "draw",
     title: |ui| Env::of(ui).words::<DrawWords>().title.as_str().to_string(),
     key: Some(Key::D),
-    group: Some("letters"),
     shows: true,
     make: || Box::new(Draw::default()),
 };

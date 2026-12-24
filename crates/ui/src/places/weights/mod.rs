@@ -228,7 +228,6 @@ pub const DEF: PlaceDef = PlaceDef {
     id: "weights",
     title: |ui| Env::of(ui).words::<WeightsWords>().title.as_str().to_string(),
     key: None,
-    group: None,
     // A font with one weight can get a second one here.
     shows: true,
     make: || Box::new(Weights::default()),

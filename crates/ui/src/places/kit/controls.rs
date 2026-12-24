@@ -121,8 +121,8 @@ pub fn segments<T: Copy + PartialEq>(ui: &mut Ui, now: T, choices: &[(T, &str, &
     picked
 }
 
-/// A place in the top bar. `band` is the shared ground of places that belong together.
-pub fn nav_button(ui: &mut Ui, words: &str, id: &str, on: bool, band: bool, side: f32) -> Response {
+/// A place in the top bar.
+pub fn nav_button(ui: &mut Ui, words: &str, id: &str, on: bool, side: f32) -> Response {
     let look = Look::of(ui);
     // The words do not move when they turn bold.
     let wide = lay(ui.painter(), words, font(size::TEXT), look.quiet).size().x;
@@ -131,7 +131,7 @@ pub fn nav_button(ui: &mut Ui, words: &str, id: &str, on: bool, band: bool, side
     if on {
         ui.painter().rect(rect, look.radius, look.paper, look.control_edge(false), egui::StrokeKind::Outside);
     } else if response.hovered() {
-        ui.painter().rect_filled(rect, look.radius, if band { look.pane } else { look.hover });
+        ui.painter().rect_filled(rect, look.radius, look.hover);
     }
     focus_ring(ui, &response, rect, look);
     let (face, colour) = if on { (bold(size::TEXT), look.ink) } else { (font(size::TEXT), look.quiet) };

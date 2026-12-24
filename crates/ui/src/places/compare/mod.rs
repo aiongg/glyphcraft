@@ -170,7 +170,6 @@ pub const DEF: PlaceDef = PlaceDef {
     id: "compare",
     title: |ui| Env::of(ui).words::<CompareWords>().title.as_str().to_string(),
     key: None,
-    group: None,
     // The bar has no room for it by itself: Search, Release and the File menu lead here.
     shows: false,
     make: || Box::new(Compare::default()),

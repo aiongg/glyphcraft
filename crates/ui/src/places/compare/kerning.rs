@@ -369,13 +369,13 @@ impl Compare {
         }
     }
 
-    /// Opens the held pair in Kern, by the letters its sides show by.
+    /// Opens the held pair in Edit with Kern on, by the letters its sides show by.
     pub(super) fn open_in_kern(&self, cx: &mut PlaceCx<'_>) {
         let Some(answer) = &self.answer else { return };
         let Some(pair) = answer.found.pairs.get(self.pair) else { return };
         let (first, second) = (self.sides.of(answer, pair, Position::First), self.sides.of(answer, pair, Position::Second));
         if let (Some(first), Some(second)) = (&first.here, &second.here) {
-            cx.go(crate::places::kern::DEF.id, json!({ "pair": [&**first, &**second] }));
+            cx.go(crate::places::edit::DEF.id, json!({ "tool": "kern", "pair": [&**first, &**second] }));
         }
     }
 }

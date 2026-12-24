@@ -21,7 +21,8 @@ const STEPS: usize = 200;
 /// The font's letters. A press puts one on the canvas, by the tool that is on.
 pub fn letters(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let held = Arc::clone(&cx.focus.glyph);
-    if let Some(name) = edit.letters.show(ui, &cx.view, cx.ink, &held, None) {
+    let note = edit.letter_note();
+    if let Some(name) = edit.letters.show(ui, &cx.view, cx.ink, &held, note) {
         edit.tool(|tool, canvas| tool.pick(&name, canvas, cx));
     }
 }

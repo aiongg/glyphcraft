@@ -151,7 +151,7 @@ pub fn follows(id: &str) -> Option<Follows> {
 
 /// Whether what a person does in a letter goes to every weight now.
 pub fn on(app: &GlyphCraftApp) -> bool {
-    let here = app.places.as_ref().is_none_or(|places| matches!(places.active().place, "edit" | "draw"));
+    let here = app.places.as_ref().is_none_or(|places| places.active().place == crate::places::edit::DEF.id);
     here && app.view.display.match_when_editing
 }
 

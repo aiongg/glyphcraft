@@ -155,7 +155,6 @@ pub const DEF: PlaceDef = PlaceDef {
     id: "kern",
     title: |ui| Env::of(ui).words::<KernWords>().title.as_str().to_string(),
     key: Some(Key::K),
-    group: Some("letters"),
     shows: true,
     make: || Box::new(Kern::default()),
 };

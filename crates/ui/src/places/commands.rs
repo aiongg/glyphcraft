@@ -4,6 +4,7 @@ use craft::ui::runtime::commands::CommandRef;
 use serde_json::Value;
 
 use super::frame::{self, Places, arrange};
+use super::moved;
 use crate::app::GlyphCraftApp;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::dock::PanelId;
@@ -27,7 +28,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Go to Place",
         menu: &[],
         shortcut: None,
-        params: "{place: start | glyphs | edit | draw | space | kern | marks | features | weights | change | compare | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (draw), pair?: [name, name] (kern), spot?: name of an anchor (marks), tool?: id of a tool, styles?: list | heights | axes, color?: shape | layers (edit: the color of the selected shapes, the list of color layers), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), letters | text | kerning | more (compare), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), ready?: own | smallCaps | smallFigures | ending | size | weight | width | slant | oneWidth | sides | corners (change), names?: [name] or text?: the letters (change), with?: saved | id of a version, or path?: a font file (compare), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        params: "{place: start | glyphs | edit | marks | features | weights | change | compare | proof | release, glyph?: name, side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern), styles?: list | heights | axes, color?: shape | layers (edit: the color of the selected shapes, the list of color layers), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), letters | text | kerning | more (compare), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), ready?: own | smallCaps | smallFigures | ending | size | weight | width | slant | oneWidth | sides | corners (change), names?: [name] or text?: the letters (change), with?: saved | id of a version, or path?: a font file (compare), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     },
     UiCommand {
         id: "places.arrange",
@@ -106,7 +107,14 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         }
         "places.go" => {
             let id = string(p, "place")?.ok_or("`place` is required")?;
-            let place = super::def(id).ok_or("there is no such place")?.id;
+            let place = super::def(moved::place(id)).ok_or("there is no such place")?.id;
+            // A tool that is named goes before the one of a place that moved.
+            let with_tool = moved::tool(id).filter(|_| p.get("tool").is_none()).map(|tool| {
+                let mut p = p.clone();
+                super::put(&mut p, "tool", tool);
+                p
+            });
+            let p = with_tool.as_ref().unwrap_or(p);
             with(app, |places, app| {
                 places.read(app);
                 if places.doc.is_none() && place != super::start::DEF.id {

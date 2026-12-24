@@ -56,6 +56,12 @@ use crate::places::shared::words::Words;
 use crate::places::space::links::{self, Entered, Links};
 use crate::places::{PlaceCx, Press};
 
+/// Both sides of the letter `name`, for the list of letters.
+pub fn both_sides(view: &View, name: &str) -> String {
+    let letter = view.get(name);
+    format!("{}  {}", number(letter.left()), number(letter.right()))
+}
+
 pub const DEF: ToolDef = ToolDef {
     id: "space",
     buttons: &[Button::new("space", Icon::Sides, Key::S, |ui| Env::of(ui).words::<EditWords>().space.as_str().to_string())],

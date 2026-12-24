@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 
 use super::work::{self, MAX_WORK, Work};
 use crate::places::tokens::size;
+use crate::places::{edit, moved};
 
 /// Most setups kept and the longest name of one.
 const MAX_SETUPS: usize = 64;
@@ -29,7 +30,7 @@ const MAX_LANGUAGES: usize = 48 * 1024;
 const MAX_PLACES: usize = 48 * 1024;
 /// The same of the panels of the window with panels (`shell::kept_layout`), which stand beside all this in the file.
 pub const MAX_PANELS: usize = 48 * 1024;
-/// The most bytes the layout of the window takes when every part is at its limit: 505 KB of work, 304 of setups, 192 of the
+/// The most bytes the layout of the window takes when every part is at its limit: 469 KB of work, 304 of setups, 192 of the
 /// other four, and one for the names of the parts and what stands around them. The app's settings file takes 1 MB.
 pub const MAX_LAYOUT: usize = MAX_WORK + MAX_NAMED + MAX_LAST + MAX_LANGUAGES + MAX_PLACES + MAX_PANELS + 1024;
 
@@ -140,11 +141,48 @@ impl Arrangement {
         if let Some(rest) = rest.as_object_mut() {
             rest.retain(|key, _| key != "first" && key != "second");
         }
-        Arrangement { first: slot("first").unwrap_or_default(), second: slot("second"), ..read_fields(&rest) }.checked()
+        Arrangement { first: slot("first").unwrap_or_default(), second: slot("second"), ..read_fields(&rest) }.moved().checked()
     }
 
     pub fn write(&self) -> Value {
         serde_json::to_value(self).unwrap_or(Value::Null)
+    }
+
+    /// Edit stands where a place it took over stood, with the tool that does its work. What these places kept of how they
+    /// looked goes over as far as Edit shows the same and has nothing of its own; their texts and marks are the work's
+    /// ([`work::lift`]), which takes their states out.
+    fn moved(mut self) -> Arrangement {
+        /// The place, what it kept, and where Edit has it.
+        const LOOKS: [(&str, &str, &str); 3] =
+            [("draw", "stems", "/tools/outline/stems"), ("space", "words", "/tools/space/words"), ("kern", "words", "/tools/kern/words")];
+        let id = edit::DEF.id;
+        let mut old = false;
+        for slot in std::iter::once(&mut self.first).chain(self.second.as_mut()) {
+            let tool = moved::tool(&slot.place);
+            old |= tool.is_some() || slot.states.keys().any(|place| moved::tool(place).is_some());
+            for (place, key, at) in LOOKS {
+                if let Some(look) = slot.states.get(place).and_then(|state| state.get(key)).cloned() {
+                    let state = slot.states.entry(id.into()).or_default();
+                    if state.pointer(at).is_none() {
+                        work::put(state, at, look);
+                    }
+                }
+            }
+            if let Some(tool) = tool {
+                slot.place = id.into();
+                work::put(slot.states.entry(id.into()).or_default(), "/tool", tool.into());
+            }
+        }
+        // The folds of their sections go with them.
+        self.folded.retain(|key| key.split_once('/').is_none_or(|(place, _)| moved::tool(place).is_none()));
+        for (place, ..) in moved::MOVED {
+            old |= self.shown.remove(place).is_some();
+        }
+        if old {
+            // Edit had been taken out of the bar beside them: now it is the way to their work.
+            self.shown.remove(id);
+        }
+        self
     }
 
     fn checked(mut self) -> Arrangement {
@@ -229,11 +267,11 @@ const MAX_VISITS: usize = 100;
 pub struct Visits(Vec<(String, &'static str)>);
 
 impl Visits {
-    /// Reads what [`Visits::save`] gave; a place that is gone is left out.
+    /// Reads what [`Visits::save`] gave; a place that is gone is left out, and Edit stands for those it took over.
     pub fn read(value: &Value) -> Visits {
         let one = |v: &Value| {
             let id = v.get("place")?.as_str()?;
-            Some((v.get("file")?.as_str()?.to_string(), crate::places::def(id)?.id))
+            Some((v.get("file")?.as_str()?.to_string(), crate::places::def(moved::place(id))?.id))
         };
         Visits(value.as_array().into_iter().flatten().take(MAX_VISITS).filter_map(one).collect())
     }

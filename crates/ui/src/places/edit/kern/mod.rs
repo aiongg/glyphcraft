@@ -931,7 +931,7 @@ impl Tool for Kern {
     }
 
     fn save(&self) -> Value {
-        json!({ "list": self.list.save(), "behind": self.behind })
+        json!({ "list": self.list.save(), "behind": self.behind, "words": self.words.lists.choice() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -939,6 +939,9 @@ impl Tool for Kern {
             self.list.restore(list);
         }
         self.behind = state.get("behind").and_then(Value::as_bool).unwrap_or(false);
+        if let Some(list) = state.get("words").and_then(Value::as_str) {
+            self.words.lists.choose(list);
+        }
     }
 
     fn work(&self) -> Vec<(&'static str, Value)> {

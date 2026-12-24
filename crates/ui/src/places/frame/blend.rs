@@ -21,7 +21,7 @@ use crate::places::tokens::{Look, gap, size};
 use crate::places::weights::WeightsWords;
 use crate::places::weights::again::{self, Again};
 use crate::places::weights::faults::{self, Fault};
-use crate::places::{Place, PlaceCx, draw, edit, weights};
+use crate::places::{Place, PlaceCx, edit, weights};
 
 /// A drawing that does not blend.
 #[derive(Clone, Debug)]
@@ -103,7 +103,7 @@ pub fn sign(ui: &mut Ui, cell: Rect, id: Id, bad: &Bad, made: &dyn Place, cx: &m
     if response.clicked() {
         cx.hold_drawing(&bad.master);
         // The points show where the letter is drawn.
-        if !(cx.place == draw::DEF.id || (cx.place == edit::DEF.id && made.points_itself())) {
+        if !(cx.place == edit::DEF.id && made.points_itself()) {
             let glyph = Arc::clone(&cx.focus.glyph);
             cx.go(edit::DEF.id, json!({ "glyph": &*glyph, "tool": "select" }));
         }

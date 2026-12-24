@@ -16,6 +16,7 @@ use crate::places::shared::cell;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
+use crate::places::shared::words::PICKER;
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, inset};
 use crate::shell::font_info_tabs::{EntryKey, EntryKind, select_entries};
@@ -123,6 +124,16 @@ impl Kern {
         ui.add_space(gap::M);
         if kit::icon_button(ui, Icon::Behind, words.behind.as_str(), "", Some(self.behind), true).clicked() {
             self.behind = !self.behind;
+        }
+        // The words a pair is offered in come from this list.
+        if ui.available_width() >= PICKER + gap::M {
+            ui.add_space(gap::M);
+            if self.words.lists.picker(ui, cx)
+                && let Some(pair) = self.asked.as_ref().filter(|asked| canvas.strip_id() == Some(asked.text)).map(|asked| asked.pair.clone())
+            {
+                // The pair in the strip stands in a word of that list at once.
+                self.offer_pair(&pair, canvas, cx);
+            }
         }
     }
 

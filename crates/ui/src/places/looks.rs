@@ -168,7 +168,6 @@ fn mixed(tokens: &Tokens, mode: Mode, contrast: Contrast) -> Look {
         split: colour(on_pane(T::LineBorder)),
         edge: colour(on_pane(T::LineControlEdge)),
         hover: colour(hover),
-        band: colour(if dark { mix(frame, hover, 0.7) } else { mix(frame, pane, 0.6) }),
         hold: colour(hold),
         soft: colour(soft),
         on_hold: colour(on_hold),
