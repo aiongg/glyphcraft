@@ -13,6 +13,7 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
   `cx.focus` follows: its name, and the weight of its line.
 - **A weight pressed in the row** goes to the text of the held letter. If its line has a weight of its own, the line of the
   pressed weight is held instead; without such a line, the held line goes there.
+- **The scales beside the row** take every text along to another width or slant (`At::find`): a text keeps how heavy it is.
 - **The strip** is the one text a pane offers, above the person's. They begin at height 0 of the canvas and the strip ends
   there, so an offer moves none of them; the view moves to show it and goes back on Close. The next offer replaces it.
   Keep, or typing into it, makes it the person's first text.
@@ -128,8 +129,9 @@ selected.
 
 **The workspace one begins with:** the rail and Letters at the left, with Pairs behind it; Properties over Layers at the
 right; the weights under the canvas. Kern brings Pairs to the front, and the next tool puts Letters back. Whoever goes
-back to Letters while Kern is on keeps them there, until they press Pairs themselves. Features, Styles and Marks open
-their place.
+back to Letters while Kern is on keeps them there, until they press Pairs themselves. Features and Marks open their
+place. Styles (`edit/styles/`) has three pages, Styles, Heights and Axes; `places.go {place: edit, styles: heights}` opens
+one.
 
 **Workspaces** are arrangements kept under a name (`frame/arrange.rs`), in Window › Workspace. One holds the panels, the
 places that show and their panes, but nothing of the work: the canvas, its texts and their undo go over into the next
