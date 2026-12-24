@@ -333,6 +333,8 @@ pub struct Canvas {
     painted: Option<(LayerId, Range<usize>)>,
     /// What the Layers panel and the drawing share.
     pub layers: layers::Layers,
+    /// The line that measures the room of letters, for the tool Spacing and for Properties.
+    pub height: space::Height,
     /// Whether a text has letters with colors, as it was laid out.
     colors: Option<(Rc<Laid>, TextId, bool)>,
     /// The signs of the characters the font lacks, of the texts as they were laid out ([`cell::sign_of`]).
@@ -432,7 +434,7 @@ impl Canvas {
     }
 
     /// The person changes something about a line: an offered one is theirs from then on. Returns whether it was offered.
-    fn adopt(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> bool {
+    pub fn adopt(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> bool {
         let offered = self.strip_id() == Some(id);
         if offered {
             self.keep(cx);
@@ -442,7 +444,7 @@ impl Canvas {
     }
 
     /// Gives a line another size or line spacing: an undo step, the whole of a drag one.
-    fn measure(&mut self, id: TextId, size: f32, lead: f32, cx: &mut PlaceCx<'_>) {
+    pub fn measure(&mut self, id: TextId, size: f32, lead: f32, cx: &mut PlaceCx<'_>) {
         let offered = self.adopt(id, cx);
         self.stay();
         if offered {
@@ -1098,7 +1100,7 @@ impl Canvas {
     }
 
     /// A copy of a line under it, in use. `None` when the canvas is full.
-    fn double_text(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> Option<TextId> {
+    pub fn double_text(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> Option<TextId> {
         self.adopt(id, cx);
         let depth = depth(cx);
         let new = self.stack.twice(depth, id)?;
@@ -2242,7 +2244,7 @@ impl Place for Edit {
 
     fn save(&self) -> Value {
         let tools: Map<String, Value> = TOOLS.iter().zip(&self.tools).map(|(def, tool)| (def.id.to_string(), tool.save())).collect();
-        json!({ "tool": self.button, "faces": self.faces, "tools": tools, "styles": self.styles.save(), "textPanel": self.text_panel.save(), "preview": self.preview.save() })
+        json!({ "tool": self.button, "faces": self.faces, "tools": tools, "height": self.canvas.height.save(), "styles": self.styles.save(), "textPanel": self.text_panel.save(), "preview": self.preview.save() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -2255,6 +2257,7 @@ impl Place for Edit {
         if let Some(preview) = state.get("preview") {
             self.preview.restore(preview);
         }
+        self.canvas.height.restore(state.get("height"));
         for (def, tool) in TOOLS.iter().zip(&mut self.tools) {
             if let Some(state) = state.get("tools").and_then(|t| t.get(def.id)) {
                 tool.restore(state);
