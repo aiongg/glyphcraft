@@ -144,10 +144,12 @@ dock has no bottom edge, so the row of weights is a part of the frame, which one
 In this order:
 
 1. Cmd or Ctrl with Z: the texts, if it is their turn.
-2. The rail, V P N O R T S K H, in every tool that does not type. No tool takes these for something else.
-3. The tool (`Tool::key`).
-4. Escape goes to Select, `/` to the search of the letters.
-5. The window: 1 to 9 for the weights, `\`, Escape, the keys of places.
+2. A panel of a tool that has the keyboard (`Tool::panel_key`), whatever tool is on: the rows of Pairs. A key it has no
+   use for goes on, and but for the weights gives the keyboard back.
+3. The rail, V P N O R T S K H, in every tool that does not type. No tool takes these for something else.
+4. The tool (`Tool::key`).
+5. Escape goes to Select, `/` to the search of the letters.
+6. The window: 1 to 9 for the weights, `\`, Escape, the keys of places.
 
 A tool that types gets every key without Cmd or Ctrl, and what they write in `typed`. Escape leaves it. Kern types a pair
 with Enter or `/`, since T is Text; Q, E, 0, G, A and X stay Kern's.
@@ -183,7 +185,7 @@ one pass later, so such a layout is made twice. Limits: 40 texts, 10,000 letters
 ## Commands
 
 Tools change the font only with commands that exist: Space `spacing.*` through `space::links::shift`, `follow` and
-`release`; Kern `kerning.setPair`, `removePair`, `removeException` and `autoKern` through `kern::values` and
+`release`; Kern `kerning.setPair`, `setPairs`, `removePair`, `deletePairs`, `removeException` and `autoKern` through `kern::values` and
 `kern::groups`; drawing what the toolbox sends. New shell commands, with their rows in
 `spec/inventory/19-places-edit.toml`: `canvas.tool`, `canvas.newText`, `canvas.setText`, `canvas.moveText`,
 `canvas.removeText`, `canvas.offer`, `canvas.keep`, `canvas.close`. `places.go` takes `edit` with `tool`, `glyph`, `side`
