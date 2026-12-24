@@ -4,7 +4,8 @@ A *place* is one kind of work on the font (Draw, Space, Kern …). It fills the 
 same everywhere. The code is in `crates/ui/src/places/`. Start it with `glyphcraft --new-window`, the setting
 `appearance.newWindow`, or the shell command `window.newWindow {on}`; the window with panels is the default.
 
-The first cut has Start, Glyphs, Draw, Space, Kern, Weights, Features, Proof and Release. The commands of the menus stay
+The first cut has Start, Glyphs, Draw, Space, Kern, Weights, Features, Proof and Release. Change is reached from Search and
+Glyphs, and stands in the bar when one adds it there. The commands of the menus stay
 reachable through the font menu and Search (Ctrl K). The font menu (`frame/font_menu.rs`, F10) holds every menu as a
 submenu; on the Mac, where they are at the top of the screen (`app/native_menu.rs`), it holds the open fonts and File.
 
@@ -18,11 +19,13 @@ submenu; on the Mac, where they are at the top of the screen (`app/native_menu.r
 |---|---|
 | `options`, `left`, `middle`, `right` | what stands in the options row, the panes and the middle; `parts` turns them off |
 | `weight_note` | the words beside each weight in the row |
+| `weight_cluster` | glyphs that stand on each other, drawn at each weight in the row instead of the letters |
 | `keys`, `key` | the line at the bottom, and what a plain key does here |
 | `open` | going to a thing of this place, from `cx.go("space", json!({"glyph": "n", "side": "left"}))` |
 | `settle` | forgetting your drag: the window made the change you had open an undo step |
 | `answer` | the reply to a command you gave to `cx.ask` |
-| `save`, `restore` | what is kept of this place between runs |
+| `save`, `restore` | what is kept of this place between runs, on this computer |
+| `notes` | what the place noted about the font by itself, such as the pairs looked at; a save writes it into the font |
 
 `space/` is the worked example of a new place, `draw/` and `glyphs/` of today's canvas and panels in the frame.
 
@@ -55,6 +58,17 @@ submenu; on the Mac, where they are at the top of the screen (`app/native_menu.r
   closes by its cross or Escape. While your place lends the same panel room, the command opens no second one.
 - **If the engine lacks something, leave the control out** and note it.
 
+## What stays, and where
+
+- **Made by a person, kept in the font** (a set, a text): an undo step, saved with the font in every source format. Use
+  `shared/mine.rs` for texts, the filter commands with a path under `fontFilters` for sets of letters, `font.record.set`
+  for anything else. Offer the choice "In this font / On this computer" where it is made.
+- **Noted by a place** (looked at): `notes`. No undo step, and it does not mark the font as changed. Give nothing when
+  the person did nothing: opening and saving a font must leave no trace of the window in it.
+- **On this computer** (the arrangement, sizes, lists for all fonts): `save` and `restore`.
+- A name in the record is `<place>.<thing>`. What a font holds there is untrusted: read it with `font_record::get`, which
+  checks sizes and depth, and check the rest yourself.
+
 ## Shared pieces
 
 Add to them rather than making a second one.
@@ -64,9 +78,13 @@ Add to them rather than making a second one.
 | `tokens.rs` | `Look::of(ui)` for the colours and corners of the theme that shows, `gap`, `size`, `font`, `bold`. No literal colour elsewhere: a test fails on one |
 | `theme.rs`, `looks.rs` | GlyphCraft's own theme, whose values are `LIGHT` and `DARK`; how any other theme becomes a `Look`. A new colour needs a field, its two values and its line in `looks.rs` |
 | `kit/` | buttons, segments, lists, slider, fields, chips, words. The name you give a control is how tests and agents find it |
-| `shared/line.rs` | a line of letters with kerning: draw it, and ask which letter or side a point is on. It does not shape |
+| `shared/line.rs` | a line of letters with kerning, given as they stand from left to right: draw it, and ask which letter or side a point is on. It does not shape |
+| `shared/order.rs` | the letters by kind; `Order::reads` says which of two letters side by side is read first and which direction kerns them |
 | `shared/letters.rs` | the list of letters on the left |
-| `shared/words.rs` | real words that hold a letter or a pair and that the font can set (`Words::holding`), words to read (`Words::text`), and the choice of the word list (`Words::picker`, for the options row). Keep one `Words` in your struct and save its `choice` |
+| `shared/mine.rs` | what a person made, in this font or on this computer: `choice` for the control, `Texts` for the texts of a place |
+| `shared/scripts.rs` | the script of a letter by its Unicode property, the main script of a font, and the straight and round letter another one is judged by in its script (`beside` for a glyph, `plain_beside` for text), and the one its stems are measured by (`straight`). No script or language is a special case: ask here instead of naming one |
+| `cx.languages` (`shared/languages.rs`) | the languages the person chose for the font, by their keys; `None` until then |
+| `shared/words.rs` | real words that hold a letter or a pair and that the font can set (`Words::holding`), words to read (`Words::text`), and the choice of the word list (`Words::picker`, for the options row). Automatic takes the languages the person chose for the font, else all it covers, in turn. Keep one `Words` in your struct and save its `choice` |
 | `cx.ink.letter(…)` | fills a letter at any size and keeps the fill |
 | `cx.section(…)` | a section of the right pane that folds |
 

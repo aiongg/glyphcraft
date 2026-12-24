@@ -562,6 +562,11 @@ glyph.resetAnchors
 glyph.resetAnchorsForAllMasters
 file.importFeatures
 file.exportFeatures
+font.features.rules
+font.features.addRule
+font.features.setRule
+font.features.moveRule
+font.features.removeRules
 font.axes.list
 font.axes.add
 font.axes.set
@@ -611,6 +616,11 @@ hoi.describe
 glyph.setSourceActive
 view.showSourceInfluence
 interpolation.glyphSources
+interpolation.stems
+interpolation.evenStems
+font.instance.setPlaces
+interpolation.kinks
+interpolation.repairKinks
 font.instance.addForEachMaster
 font.instance.toMaster
 font.instance.addVariableFontSetting
@@ -1102,3 +1112,8 @@ dialog.confirm
 dialog.cancel
 font.statLabels.list
 font.statLabels.set
+font.record.set
+font.record.note
+font.record.remove
+font.record.get
+font.record.list

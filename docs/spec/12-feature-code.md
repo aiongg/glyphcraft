@@ -854,6 +854,76 @@ GlyphCraft warns of a `languagesystem` statement after a feature block, of `excl
 subtable of its lookup shadows. `features lint --warnings all` also notes contextual and `ignore`
 rules that can never match. None of these changes a table.
 
+## 14. Rules as data
+
+Our own design; no reference app documents it. The code stays the only store of the rules: they are
+read from it and written into it, so features made by hand, in another app and in the window are the
+same thing. Rows: `spec/inventory/23-feature-rules.toml`; code: `crates/features/src/rules/`.
+
+### Reading (`font.features.rules`)
+
+- Every rule of the prefixes and features, in the order they are compiled in, by pages of at most
+  1,000 rules. A font's code is read up to 300,000 rules (`truncated` says that there are more).
+- The stored code is read, not the assembled one: places are byte ranges of an entry's code, lines
+  and columns count from 1. Included files are not read; the `include` statement is a `text` rule.
+- `kind`: `single`, `ligature`, `multiple`, `alternates`, `delete`, `contextual` (with `change`,
+  what it does to its letters), `exception` (`ignore`), `position` (with `position`, what it moves),
+  `lookup` (runs a named lookup) and `text` (not understood).
+- `before`, `input`, `after`, `results`: each letter as written, the class when a class was written,
+  and its glyphs. `complete` is false when part of a set could not be read: an unknown class, a glyph
+  number, a set past the limits.
+- `feature`, `lookup`, `script`, `languages`, `flags`, `condition`, `build`: what holds at the rule's
+  place. A lookup in a prefix has no feature; `usedIn` lists the features that run it.
+- `origin`: `generated` in an automatic entry, `app` between the marks below, else `hand`.
+- Not covered: kerning, marks and alternate layers, which become lookups when the font is built and
+  stand in no entry (`font.features.expandCode` with `includeImplicit` shows what of them is code).
+
+**Ids.** An id comes from the words of the rule, its feature, lookup, script, languages and
+condition. It stays the same when other code changes or rules change places, and is another one when
+the rule changes. An id that no longer exists names a rule that was changed or taken out. Equal rules
+at places that hold the same are numbered in text order.
+
+**Marks.** Rules made by the app stand between two comments in the same block:
+
+```
+# GlyphCraft rules: Features
+sub f_f_i by f_f_i.swsh;
+# GlyphCraft rules end
+```
+
+The name behind the colon is their maker, the part of the app they were made in. A mark without its
+end marks nothing.
+
+### Writing (`font.features.addRule`, `setRule`, `moveRule`, `removeRules`)
+
+Each command changes one stretch of one entry, one undo step; every other byte stays as it is.
+
+- **Letters** are given as a glyph name, `"@Class"` or a list of both. Substitutions of every kind
+  can be written, with letters before and after, and exceptions. Moving and spacing rules can be
+  read, moved and taken out, not yet changed; so can rules that run named lookups on their letters,
+  of which `before` and `after` can be changed.
+- **A new rule** goes between the marks of its maker, in the entry of its feature, which is made
+  when the font has none. Rules that look at neighbors go before the first rule of their language,
+  others behind its last one: a general rule that comes first takes the letter away from the rule
+  that needs it. Within a block: exceptions, contextual rules, ligatures, then `multiple` and
+  `delete`, `single`, `alternates`; more letters first. A rule for a language goes to the rules of
+  that language, which are started behind those of its script when there are none.
+- An exception holds for the contextual rules that follow it in the same lookup. To except a letter
+  from one certain rule, put it `above` that rule.
+- Rules of a language are written behind the rules for all languages and run after them.
+- Where lookup flags are in force, a block turns them off for its rules and on again behind them.
+- **Taking out** a rule takes its line when nothing else stands on it. The marks go with the last
+  rule between them, and a feature entry that held nothing but rules of the app goes with its last.
+- **Moving** is for two rules at places that hold the same.
+- **The check.** The code is compiled for the first master, and for the variable font when the entry
+  has code for it, before the font changes. An error refuses the edit; the message names the rule and
+  quotes the compiler. Where the stored code has errors already, only one in the rule itself does,
+  so that broken code can be mended. Warnings about the rule come back in
+  `warnings`, for example that another rule for the same letter loses its effect. An entry that is
+  turned off is compiled for the check as if it were on.
+- **Generated code** is refused with the reason: Update would write it anew. `takeOver` makes the
+  entry one written by hand in the same undo step.
+
 ## Open questions
 
 Editor

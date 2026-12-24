@@ -154,7 +154,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     let merged = diff.is_empty() || (accept.is_some() && rejected == 0);
     if merged && let Some(doc) = s.docs_mut().get_mut(i) {
         doc.stamp = stamp;
-        let same = doc.font.same_as(&disk);
+        let same = crate::font_record::same_font_but_notes(&doc.font, &disk);
         doc.saved = if same { doc.font.clone() } else { Arc::new(disk.clone()) };
         doc.recovered &= !same;
     }
@@ -428,7 +428,7 @@ fn part_differs(a: &Font, b: &Font, part: &str) -> bool {
                 || a.units_per_em != b.units_per_em
                 || a.version_major != b.version_major
                 || a.version_minor != b.version_minor
-                || ne(&a.info, &b.info)
+                || ne(&a.info, &b.info) && !crate::font_record::same_but_notes(&a.info, &b.info)
         }
         "axes" => ne(&a.axes, &b.axes),
         "masters" => ne(&a.masters, &b.masters) || ne(&a.metrics, &b.metrics) || ne(&a.stems, &b.stems) || ne(&a.numbers, &b.numbers),
