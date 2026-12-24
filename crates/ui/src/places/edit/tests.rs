@@ -1795,7 +1795,7 @@ fn the_line_with_the_keys_says_how_far_the_arrows_move() {
 /// before.
 #[test]
 fn letters_the_font_lacks_are_added_from_the_text() {
-    // On the paper, or in Properties, which begins at 1,100 points.
+    // On the paper, or in Properties, which begins right of 1,100 points in a window of 1,440.
     let button = |t: &mut TestApp, name: &str, pane: bool| {
         let all = t.ok("ui.elements", json!({"limit": 2000}));
         let here = |e: &&serde_json::Value| e["label"] == name && (e["rect"][0].as_f64().unwrap() > 1100.0) == pane;
@@ -1819,6 +1819,7 @@ fn letters_the_font_lacks_are_added_from_the_text() {
             s.execute("glyph.addGlyphs", &json!({"text": "acutecomb"})).unwrap();
         }
         let mut t = edit_of(noted(s, text, 100.0));
+        t.frames.screen(vec2(1440.0, 900.0));
         t.frames(6);
         let names = |t: &TestApp| t.app.session.font().unwrap().glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
         let (before, made) = (names(&t), steps(&t));
