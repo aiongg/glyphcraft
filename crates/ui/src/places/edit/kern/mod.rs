@@ -58,7 +58,7 @@ use self::near::Near;
 use self::pairs::Pairs;
 use self::reading::to_left;
 use self::seen::{NOTE, Seen};
-use self::values::{Alone, Held, Pair};
+use self::values::{Held, Pair};
 use self::words::Found;
 use super::lay::{Gap, Line};
 use super::texts::{Offer, Spot, TextId};
@@ -340,7 +340,6 @@ struct Asked {
 struct Change {
     pair: Pair,
     weight: usize,
-    only: Alone,
     /// What it writes, with the values from before it.
     held: Vec<Held>,
     /// Units added so far.
@@ -368,8 +367,6 @@ pub struct Kern {
     /// The letters beside the gap that was taken, the left one first.
     pick: Option<(Spot, Spot)>,
     asked: Option<Asked>,
-    /// The sides that kern alone from the next change on.
-    only: Alone,
     change: Option<Change>,
     /// As `change`, for several pairs of the list.
     many: Option<many::Many>,
@@ -445,7 +442,6 @@ impl Kern {
 
     /// What one says about a pair does not carry over to the next one.
     fn fresh(&mut self) {
-        self.only = Alone::default();
         self.typing = None;
         self.editing = None;
     }
@@ -496,11 +492,6 @@ impl Kern {
         }
     }
 
-    /// The sides that kern alone: those with a value of their own in the font, and those chosen here.
-    fn alone(&self, view: &View, pair: &Pair) -> Alone {
-        values::alone(view, pair).or(self.only)
-    }
-
     fn label(view: &View, pair: &Pair, words: &KernToolWords) -> String {
         fill(words.kern_of.as_str(), "pair", &show(view, pair))
     }
@@ -515,14 +506,14 @@ impl Kern {
                 self.many = None;
                 cx.commit();
             }
-            let held = values::hold(&target.view, &target.pair, self.only);
+            let held = values::hold(&target.view, &target.pair);
             if held.is_empty() {
                 return;
             }
             cx.begin(&label);
             tell_between(&target.view, cx, words);
             let (pair, weight) = (target.pair.clone(), target.view.weight);
-            self.change = Some(Change { pair, weight, only: self.only, held, delta: 0.0, how });
+            self.change = Some(Change { pair, weight, held, delta: 0.0, how });
         }
         if let Some(change) = &mut self.change {
             change.delta = delta;
@@ -543,7 +534,7 @@ impl Kern {
     }
 
     fn goes_on(&self, target: &Target, drag: bool) -> bool {
-        let same = |c: &Change| c.pair == target.pair && c.weight == target.view.weight && c.only == self.only && matches!(c.how, How::Drag) == drag;
+        let same = |c: &Change| c.pair == target.pair && c.weight == target.view.weight && matches!(c.how, How::Drag) == drag;
         self.change.as_ref().is_some_and(same)
     }
 
@@ -551,7 +542,7 @@ impl Kern {
     fn nudge(&mut self, delta: f64, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         self.finish(cx);
         let Some(t) = self.target(canvas) else { return };
-        let held = values::hold(&t.view, &t.pair, self.only);
+        let held = values::hold(&t.view, &t.pair);
         if !held.is_empty() {
             tell_between(&t.view, cx, words);
             cx.edit(values::change(&held, delta, &Self::label(&t.view, &t.pair, words)));
@@ -586,7 +577,7 @@ impl Kern {
         self.finish(cx);
         let Some(t) = self.target(canvas) else { return };
         let label = Self::label(&t.view, &t.pair, words);
-        if let Some(command) = values::clear(&values::hold(&t.view, &t.pair, self.only), &label) {
+        if let Some(command) = values::clear(&values::hold(&t.view, &t.pair), &label) {
             tell_between(&t.view, cx, words);
             cx.edit(command);
         }
@@ -604,9 +595,12 @@ impl Kern {
             if let Some(command) = values::back(&t.view, &t.pair, side, &label) {
                 cx.edit(command);
             }
-            self.only.set(side, false);
         } else {
-            self.only.set(side, !self.only.has(side));
+            let label = fill(words.only.as_str(), "letter", &call(&t.view, values::letter(&t.pair, side)));
+            if let Some(command) = values::open(&t.view, &t.pair, side, &label) {
+                tell_between(&t.view, cx, words);
+                cx.edit(command);
+            }
         }
     }
 
@@ -736,14 +730,12 @@ impl Tool for Kern {
     fn leave(&mut self, _: &mut Canvas, _: &mut PlaceCx<'_>) {
         self.fresh();
         self.asked = None;
-        self.sheet.leave();
         self.page.open = false;
     }
 
     fn pass(&mut self, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         self.ghost = None;
         self.insist(canvas, cx);
-        self.sheet_only(canvas, cx);
         self.seen.follow(&cx.view.doc.font);
         if self.shapes.is_some() || self.valued.is_some() {
             self.answered(cx, &Env::of(ui).words::<KernToolWords>());

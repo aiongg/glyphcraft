@@ -190,6 +190,27 @@ fn the_sign_counts_the_letters_that_move_together() {
     assert!(found(&mut t, "Kern n with group, 1").is_some());
 }
 
+/// Kerning a letter alone is a step like any other, also while the pair has no value: undo takes it back and leaves the text.
+#[test]
+fn a_letter_that_kerns_alone_is_one_step_whatever_the_value() {
+    for value in [0, -30] {
+        let mut t = started(font(), "n", "o");
+        run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h"], "group": "n"}));
+        if value != 0 {
+            run(&mut t, "kerning.setPair", json!({"left": "@n", "right": "o", "value": value}));
+        }
+        let shows = |t: &mut TestApp| (kern(t, "n", "o", 0), kern(t, "h", "o", 0), t.ok("ui.inspect", json!({}))["editText"].clone());
+        let (before, was) = (steps(&t), shows(&mut t));
+        key(&mut t, "Q", json!({}));
+        assert!(found(&mut t, "Kern n with group").is_some(), "{value}");
+        assert_eq!((kern(&t, "n", "o", 0), steps(&t)), (Some(f64::from(value)), before + 1), "{value}");
+        t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+        t.frames(4);
+        assert!(found(&mut t, "Kern n alone").is_some(), "{value}");
+        assert_eq!((shows(&mut t), steps(&t)), (was, before), "{value}");
+    }
+}
+
 /// The first letter of a pair read from right to left stands at the right, with its sign and its group under it.
 #[test]
 fn both_groups_stand_under_their_letters_from_right_to_left_too() {

@@ -180,7 +180,7 @@ impl Kern {
         if let Some((text, _)) = drawings_beside(&t.view, &words).filter(|_| from.is_none()) {
             notes.push((Some(Icon::Bolder), text, look.quiet));
         }
-        let own = self.alone(&t.view, &t.pair);
+        let own = alone(&t.view, &t.pair);
         for side in [Side::Left, Side::Right] {
             if own.has(side) {
                 notes.push((Some(Icon::Unchain), call(&t.view, letter(&t.pair, side)), look.warn));
