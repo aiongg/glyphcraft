@@ -96,7 +96,7 @@ fn master_sources_at(font: &Font, at: &[f64]) -> Result<Vec<MasterSource>, Compi
     let mut sources = Vec::new();
     // A glyph that does not export adds its places to the composites it is drawn into.
     let bases = |g: &glyphcraft_model::Glyph| -> Vec<String> {
-        let shapes = g.layers.iter().flat_map(|l| &l.shapes);
+        let shapes = g.layers.iter().filter(|l| !l.is_backup_layer()).flat_map(|l| &l.shapes);
         shapes.filter_map(|s| if let glyphcraft_model::Shape::Component(c) = s { Some(c.glyph.clone()) } else { None }).collect()
     };
     let mut used: HashSet<String> = font.glyphs.iter().filter(|g| g.export).map(|g| g.name.clone()).collect();

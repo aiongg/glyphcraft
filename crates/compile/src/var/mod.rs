@@ -965,7 +965,7 @@ impl Output {
 /// writes these components, and smart ones ([`is_smart`]), as paths of each master, so what they
 /// draw is compared as part of `name`.
 fn pinned_bases<'a>(font: &'a Font, name: &str) -> HashSet<&'a str> {
-    let layers = font.glyph(name).into_iter().flat_map(|g| &g.layers);
+    let layers = font.glyph(name).into_iter().flat_map(|g| &g.layers).filter(|l| !l.is_backup_layer());
     let components = layers.flat_map(|l| l.shapes.iter().map(move |s| (l, s)));
     components
         .filter_map(|(l, s)| match s {

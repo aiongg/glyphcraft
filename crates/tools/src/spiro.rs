@@ -3,11 +3,11 @@
 //!
 //! | Gesture | Result |
 //! |---|---|
-//! | click | adds a point of the latched kind ([`SpiroTool::set_kind`]); with none latched, a G4 curve point |
-//! | Shift+click | a G2 curve point, when no kind is latched |
-//! | Alt+click | a corner point, when no kind is latched |
-//! | Cmd+click | a left point (curve before, straight line after), when no kind is latched |
-//! | Cmd+Shift+click | a right point (straight line before, curve after), when no kind is latched |
+//! | click | adds a point of the kind chosen in the options bar ([`crate::ToolOptions::spiro`]), at first a G4 curve point |
+//! | Shift+click | a G2 curve point, whatever is chosen |
+//! | Alt+click | a corner point, whatever is chosen |
+//! | Cmd+click | a left point (curve before, straight line after), whatever is chosen |
+//! | Cmd+Shift+click | a right point (straight line before, curve after), whatever is chosen |
 //! | drag a point, or drag right after adding one | moves it; the whole curve is recomputed |
 //! | click the first point | closes the contour and adds it |
 //! | Return, Escape, a double-click, or leaving the tool | adds the open contour |
@@ -18,7 +18,8 @@
 //! outline.
 
 use glyphcraft_geom::spiro::{MAX_SPIRO_POINTS, SpiroKind, SpiroPoint, Spline};
-use glyphcraft_geom::{BezPath, Point};
+use glyphcraft_geom::{BezPath, PathEl, Point};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::draw::params;
@@ -26,12 +27,50 @@ use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
 use crate::pencil::nodes_of;
-use crate::rapid::{node_value, preview_lines};
+use crate::rapid::{lines, node_value, preview_lines};
 use crate::stroked::{self, curved, stroked};
 use crate::tool::{Context, Tool, ToolSettings};
 
 /// How near the added cubics stay to the spiral, in font units.
 pub const TOLERANCE: f64 = 0.25;
+
+/// The kind of point a click adds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Spiro {
+    /// The smoothest curve (G4).
+    #[default]
+    Smooth,
+    /// A curve that may change its bend faster (G2).
+    Loose,
+    Corner,
+    /// The curve goes over into a straight line, or the line into a curve.
+    CurveLine,
+    LineCurve,
+}
+
+impl Spiro {
+    /// The kind a click adds while `mods` are down, with this one chosen: a key wins for as long as it is held.
+    pub fn held(self, mods: Modifiers) -> Spiro {
+        match (mods.cmd, mods.shift, mods.alt) {
+            (true, true, false) => Spiro::LineCurve,
+            (true, false, false) => Spiro::CurveLine,
+            (false, false, true) => Spiro::Corner,
+            (false, true, false) => Spiro::Loose,
+            _ => self,
+        }
+    }
+
+    fn kind(self) -> SpiroKind {
+        match self {
+            Spiro::Smooth => SpiroKind::G4,
+            Spiro::Loose => SpiroKind::G2,
+            Spiro::Corner => SpiroKind::Corner,
+            Spiro::CurveLine => SpiroKind::Left,
+            Spiro::LineCurve => SpiroKind::Right,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Held {
@@ -46,7 +85,6 @@ struct Held {
 #[derive(Clone, Debug, Default)]
 pub struct SpiroTool {
     points: Vec<SpiroPoint>,
-    latched: Option<SpiroKind>,
     held: Option<Held>,
     /// The curve through the points (open), while it can be solved.
     curve: Option<BezPath>,
@@ -55,44 +93,40 @@ pub struct SpiroTool {
     /// The shapes of the layer, and the settings, at the last pointer event.
     shapes: usize,
     settings: ToolSettings,
+    /// Where the pointer rests while a click there would add a point, and the curve that would lead to it.
+    hover: Option<Point>,
+    next: Option<BezPath>,
 }
 
 impl SpiroTool {
-    /// Latches the kind of point a plain click adds; `None` returns to modifier keys.
-    pub fn set_kind(&mut self, kind: Option<SpiroKind>) {
-        self.latched = kind;
-    }
-
-    pub fn kind(&self) -> Option<SpiroKind> {
-        self.latched
-    }
-
     /// The points placed so far.
     pub fn points(&self) -> &[SpiroPoint] {
         &self.points
-    }
-
-    fn kind_for(&self, m: Modifiers) -> SpiroKind {
-        if let Some(kind) = self.latched {
-            return kind;
-        }
-        match (m.cmd, m.shift, m.alt) {
-            (true, true, _) => SpiroKind::Right,
-            (true, false, _) => SpiroKind::Left,
-            (false, _, true) => SpiroKind::Corner,
-            (false, true, false) => SpiroKind::G2,
-            (false, false, false) => SpiroKind::G4,
-        }
     }
 
     fn refresh(&mut self) {
         self.curve = Spline::solve(&self.points, false).ok().map(|s| s.to_bez(TOLERANCE));
     }
 
+    /// Works out the curve from the last point to one of the kind `kind` at the pointer; a straight line where there is no
+    /// curve through the points.
+    fn aim(&mut self, kind: Spiro) {
+        self.next = self.hover.zip(self.points.last().map(|p| p.at)).map(|(at, last)| {
+            let points: Vec<SpiroPoint> = self.points.iter().copied().chain([SpiroPoint { at, kind: kind.kind() }]).collect();
+            let whole = Spline::solve(&points, false).ok().map(|s| s.to_bez(TOLERANCE));
+            whole.and_then(|whole| after(&whole, last)).unwrap_or_else(|| {
+                let mut line = BezPath::new();
+                line.move_to(last);
+                line.line_to(at);
+                line
+            })
+        });
+    }
+
     /// Adds the contour and starts a new one. A contour without a curve through it is kept so
     /// its points can be moved, unless `force`; too few points add nothing.
     fn finish(&mut self, closed: bool, force: bool) -> Output {
-        self.held = None;
+        (self.held, self.hover, self.next) = (None, None, None);
         let enough = if closed { self.points.len() >= 3 } else { self.points.len() >= 2 };
         if !enough {
             self.points.clear();
@@ -113,6 +147,23 @@ impl SpiroTool {
             None => Output::handled(),
         }
     }
+}
+
+/// The part of the open `path` behind its node nearest to `from`.
+fn after(path: &BezPath, from: Point) -> Option<BezPath> {
+    let end = |el: &PathEl| match *el {
+        PathEl::MoveTo(p) | PathEl::LineTo(p) | PathEl::QuadTo(_, p) | PathEl::CurveTo(_, _, p) => Some(p),
+        PathEl::ClosePath => None,
+    };
+    let els = path.elements();
+    let away = |el: &PathEl| end(el).map_or(f64::INFINITY, |p| dist(p, from));
+    // The last element ends at the pointer.
+    let nodes = els.get(..els.len().checked_sub(1)?)?;
+    let (at, start) = nodes.iter().enumerate().min_by(|a, b| away(a.1).total_cmp(&away(b.1)))?;
+    let mut out = BezPath::new();
+    out.move_to(end(start)?);
+    els.iter().skip(at + 1).for_each(|el| out.push(*el));
+    Some(out)
 }
 
 /// `path.addPath` for `path`, or `None` when it has too few nodes.
@@ -136,18 +187,21 @@ impl Tool for SpiroTool {
         }
         self.target = cx.scene.target();
         (self.shapes, self.settings) = (cx.scene.layer.shapes.len(), cx.settings);
+        let tolerance = cx.view.units(cx.settings.hit_tolerance);
+        let free = !self.points.is_empty() && self.points.len() < MAX_SPIRO_POINTS && self.points.iter().all(|p| dist(p.at, ev.pos) > tolerance);
+        self.hover = Some(ev.pos).filter(|_| free && ev.kind == PointerKind::Move && !cx.scene.locked);
+        self.aim(cx.settings.options.spiro.held(ev.mods));
         match ev.kind {
             PointerKind::Down => {
                 if cx.scene.locked {
                     return Output::handled();
                 }
-                let tolerance = cx.view.units(cx.settings.hit_tolerance);
                 let hit = self.points.iter().position(|p| dist(p.at, ev.pos) <= tolerance);
                 let (index, close) = match hit {
                     Some(0) if self.points.len() >= 3 => (0, true),
                     Some(i) => (i, false),
                     None if self.points.len() < MAX_SPIRO_POINTS => {
-                        self.points.push(SpiroPoint { at: ev.pos, kind: self.kind_for(ev.mods) });
+                        self.points.push(SpiroPoint { at: ev.pos, kind: cx.settings.options.spiro.held(ev.mods).kind() });
                         self.refresh();
                         (self.points.len() - 1, false)
                     }
@@ -186,12 +240,18 @@ impl Tool for SpiroTool {
         match ev.key {
             Key::Escape | Key::Return => self.finish(false, true),
             Key::Backspace | Key::Delete if self.held.is_none() => {
+                self.next = None;
                 self.points.pop();
                 self.refresh();
                 Output::handled()
             }
             _ => Output::default(),
         }
+    }
+
+    fn modifiers(&mut self, cx: &Context<'_>, mods: Modifiers) -> Output {
+        self.aim(cx.settings.options.spiro.held(mods));
+        Output::default()
     }
 
     /// Leaving the tool adds the contour drawn so far.
@@ -222,6 +282,9 @@ impl Tool for SpiroTool {
                 })
                 .collect(),
         };
+        if let Some(next) = &self.next {
+            out.extend(lines(next, OverlayKind::DrawNext));
+        }
         for (i, p) in self.points.iter().enumerate() {
             let held = self.held.is_some_and(|h| h.index == i);
             out.push(Overlay::Marker { kind: if held { OverlayKind::Hover } else { OverlayKind::DrawHandle }, at: p.at });
@@ -310,7 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn modifier_keys_and_the_latch_choose_the_point_kind() {
+    fn a_held_key_or_the_choice_gives_the_point_kind() {
         let layer = Layer::new("m01", 600.0);
         let mut tool = SpiroTool::default();
         let mods = [Modifiers::NONE, Modifiers::SHIFT, Modifiers::ALT, Modifiers::CMD, Modifiers::CMD.with_shift()];
@@ -319,9 +382,34 @@ mod tests {
         }
         let kinds: Vec<SpiroKind> = tool.points().iter().map(|p| p.kind).collect();
         assert_eq!(kinds, [SpiroKind::G4, SpiroKind::G2, SpiroKind::Corner, SpiroKind::Left, SpiroKind::Right]);
-        tool.set_kind(Some(SpiroKind::Corner));
-        click(&mut tool, &layer, 600.0, 50.0, Modifiers::SHIFT);
-        assert_eq!(tool.points().last().unwrap().kind, SpiroKind::Corner);
+        // What was chosen holds for a plain click, and a held key wins.
+        let held = [Modifiers::NONE, Modifiers::SHIFT, Modifiers::CMD].map(|mods| Spiro::Corner.held(mods).kind());
+        assert_eq!(held, [SpiroKind::Corner, SpiroKind::G2, SpiroKind::Left]);
+    }
+
+    /// The dashed line goes from the last point to the pointer alone, and is straight behind a point that ends a curve.
+    #[test]
+    fn the_line_to_the_pointer_begins_at_the_last_point() {
+        let layer = Layer::new("m01", 600.0);
+        let (scene, selection) = (Scene::new("A", "m01", &layer), Selection::new());
+        let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings: ToolSettings::default() };
+        for (last, straight) in [(Modifiers::NONE, false), (Modifiers::CMD, true)] {
+            let mut tool = SpiroTool::default();
+            click(&mut tool, &layer, 0.0, 0.0, Modifiers::NONE);
+            click(&mut tool, &layer, 100.0, 80.0, last);
+            tool.pointer(&cx, &PointerEvent::new(PointerKind::Move, 220.0, 0.0, Modifiers::NONE));
+            let next: Vec<(Point, Point)> = tool
+                .overlays()
+                .iter()
+                .filter_map(|o| match o {
+                    Overlay::Line { kind: OverlayKind::DrawNext, from, to } => Some((*from, *to)),
+                    _ => None,
+                })
+                .collect();
+            let (first, end) = (next.first().unwrap().0, next.last().unwrap().1);
+            assert!(dist(first, Point::new(100.0, 80.0)) < 1e-3 && dist(end, Point::new(220.0, 0.0)) < 1e-3, "{first:?} to {end:?}");
+            assert_eq!(next.len() == 1, straight);
+        }
     }
 
     #[test]

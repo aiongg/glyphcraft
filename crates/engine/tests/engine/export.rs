@@ -706,6 +706,53 @@ fn export_variable_writes_one_variable_font_with_the_masters_as_its_extremes() {
     assert!(err.contains("not compatible") && err.contains('A'), "{err}");
 }
 
+/// Layers to draw on, alone or in a group, are in no font, and the masters blend as they do without them.
+#[test]
+fn layers_to_draw_on_change_no_table_and_no_blend() {
+    let dir = temp("drawing-layers");
+    let mut s = two_masters(&dir, TWO_MASTERS);
+    run(&mut s, "glyph.newGlyph", json!({"name": "B"}));
+    for (layer, right) in [("m01", 400.0), ("m02", 500.0)] {
+        run(&mut s, "path.addPath", json!({"glyph": "B", "layer": layer, "nodes": rect(50.0, 0.0, right, 700.0)}));
+    }
+    let build = |s: &mut Session, name: &str| {
+        let out = dir.join(name);
+        let formats = ["ttf", "otf", "variable", "variable-cff2", "ttf-interpolatable"];
+        run(s, "font.compile", json!({"formats": formats, "outputLayout": "by-format", "destination": out, "timestamp": 0}));
+        // Of A alone: B stands only in a layer to draw on of A.
+        run(s, "font.compile", json!({"formats": ["ttf"], "glyphs": ["A"], "destination": out.join("alone"), "timestamp": 0}));
+        names(&out).into_iter().map(|file| (file.clone(), tables(&std::fs::read(out.join(&file)).unwrap()))).collect::<Vec<_>>()
+    };
+    let without = build(&mut s, "without");
+    let files: Vec<&str> = without.iter().map(|(file, _)| file.as_str()).collect();
+    for file in ["instance_ttf/TestSans-Medium.ttf", "variable_ttf/TestSansVF.ttf", "alone/TestSans-Medium.ttf"] {
+        assert!(files.contains(&file), "no {file} in {files:?}");
+    }
+    let blend = run(&mut s, "interpolation.checkCompatibility", json!({}));
+    assert_eq!(blend["incompatible"], json!([]));
+
+    let triangle = json!([{"x": 0, "y": 0}, {"x": 900, "y": 0}, {"x": 450, "y": 900}]);
+    let mut ids = Vec::new();
+    for name in ["Layer 1", "Layer 2"] {
+        let made = run(&mut s, "layers.addDrawingLayer", json!({"glyph": "A", "master": "m01", "name": name}));
+        run(&mut s, "path.addPath", json!({"glyph": "A", "layer": made["layer"], "nodes": triangle}));
+        ids.push(made["layer"].clone());
+    }
+    run(&mut s, "glyph.addComponent", json!({"glyph": "A", "layer": ids.first(), "component": "B"}));
+    run(&mut s, "layers.setDrawingGroup", json!({"glyph": "A", "layers": [ids.last()], "group": "Stems"}));
+    let layers = &s.font().unwrap().glyph("A").unwrap().layers;
+    let shapes: Vec<usize> = layers.iter().filter(|l| l.is_backup_layer()).map(|l| l.shapes.len()).collect();
+    assert_eq!(shapes, [2, 1], "both are drawn on");
+
+    let with = build(&mut s, "with");
+    assert_eq!(with.iter().map(|(file, _)| file.as_str()).collect::<Vec<_>>(), files);
+    for ((file, was), (_, now)) in without.iter().zip(&with) {
+        assert!(was == now, "{file} is another font");
+    }
+    assert_eq!(run(&mut s, "interpolation.checkCompatibility", json!({})), blend);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// One request builds static and variable fonts into the reference compiler's folders, and the
 /// plan lists exactly the files the compile writes (M2.8).
 #[test]

@@ -130,7 +130,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Font Info…",
         &["File"],
         Some("Cmd+I"),
-        "{page?: 'names'|'credits'|'lines'|'files'|'font'|'notes'|'more', key?: the field or parameter to go to, scope?: 'font'|'master'|'instance' and target?: index of the weight or style (more), find?: text (more), field?: a field as a check names it, tab?: 'font'|'masters'|'exports'|'features'|'other'|'notes'} show Font Info of the current font, where it was left when nothing is given. The window with places has pages, and shows the panel with tabs for `masters`, `exports` and `features`; the window with panels has the panel, which reads `tab` alone",
+        "{page?: 'font'|'names'|'credits'|'lines'|'files'|'notes'|'more', key?: the field or parameter to go to, scope?: 'font'|'master'|'instance' and target?: index of the master or style (more), find?: text for the search over all fields, field?: a field as a check names it, tab?: 'font'|'masters'|'exports'|'features'|'other'|'notes'} show Font Info of the current font, where it was left when nothing is given. The window with places has pages, and shows the panel with tabs for `masters`, `exports` and `features`; the window with panels has the panel, which reads `tab` alone",
     ),
     window(
         "font.info.selectTab",
@@ -843,8 +843,8 @@ pub(super) const ROWS: &[WindowSpec] = &[
     ),
     window(
         "settings.editShortcuts",
-        "Edit Shortcuts…",
-        &[],
+        "Keyboard Shortcuts…",
+        &["Help"],
         None,
         "{open?: bool (default true), command?: id} open or close the Keyboard Shortcuts dialog, on a command when one is named. ui.inspect reports it as settings.shortcutsOpen",
     ),
@@ -1509,7 +1509,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Go to Place",
         &[],
         None,
-        "{place: start | glyphs | edit | marks | features | weights | change | compare | proof | release, glyph?: name, side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), letters | text | kerning | more (compare), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), ready?: own | smallCaps | smallFigures | ending | size | weight | width | slant | oneWidth | sides | corners (change), names?: [name] or text?: the letters (change), with?: saved | id of a version, or path?: a font file (compare), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        "{place: start | glyphs | edit | marks | features | weights | compare | proof | release, glyph?: name, side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), letters | text | kerning | more (compare), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (compare), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     ),
     window(
         "places.arrange",
