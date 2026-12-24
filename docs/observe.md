@@ -32,7 +32,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1885 rows to check: 3764 guesses and 1252 observe steps.**
+**1885 rows to check: 3766 guesses and 1252 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
@@ -556,6 +556,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: What lies right of the transformation origin moves up; the handbook does not say which side moves.
 - [ ] `transform.alignLeft` (M3, handbook, live): Align Left
   - Guess: Aligning a single object or point changes nothing and says so (Palette question 7).
+  - Guess: A path whose nodes are all selected moves as one object; the selected nodes of other paths move one by one, and both go to the box around the whole selection.
 - [ ] `transform.booleanUnion` (M3, handbook, live): Union
   - Guess: Open paths stay as they are, unlike Remove Overlap, and components are not changed (Palette question 8).
 - [ ] `transform.booleanSubtract` (M3, handbook, live): Subtract
@@ -5163,6 +5164,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The scope is the union of the masters of every instance that needs two or more masters, rather than the pairs each instance needs; as compatibility is an equivalence the two differ only when two groups of masters share no instance. Settle with two instances, each between a different pair of four masters, and one pair incompatible with the other.
   - Observe: In F1 (two masters) with a third master at 400 and only a Thin instance, give Black an incompatible glyph: note whether that glyph shows the red indicators.
 - [ ] `compatibility.exportBlocked` (behavior, M9, handbook): Export of interpolated static instances and of variable fonts fails while any…
+  - Guess: A path that matches node by node and runs the other way round in one master stops the styles that blend it and the variable font, as an incompatible glyph does; one that only begins at another node and folds, or is thin and turned over, gives a warning.
   - Guess: A variable export checks compatibility only for the glyphs left after Export, Keep and Remove Glyphs, so a work-in-progress glyph listed in Remove Glyphs does not stop it; the handbook applies the lists to the export without saying whether the check runs before or after them.
   - Guess: A static instance between the masters is refused for an incompatible glyph that Remove Glyphs leaves out only when an exported glyph has it as a component or a token reads it.
   - Guess: An incompatible glyph that does not export stops an export in which an exported glyph has it as a component, where fontmake's instancer draws it from one source; settle by exporting an instance of such a composite from the reference app.

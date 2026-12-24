@@ -207,3 +207,61 @@ fn an_instance_document_keeps_an_incompatible_glyph_that_does_not_export() {
     assert!(out.glyph("o").is_some() && notes.iter().any(|n| n.contains("`o`")), "{notes:?}");
     assert!(crate::hinted_instance_font(&font(), 0, &options).is_err(), "an exporting one is refused");
 }
+
+/// The glyphs with a path that goes astray on the way to the instance, as its export draws them, and in the variable font.
+fn astray(f: &Font) -> [Vec<String>; 2] {
+    let prepared = crate::prepare_source(f, &mut Vec::new());
+    let found = astray_at(f, &prepared, &Target::Instance(0), &Options::default()).unwrap();
+    let variable = crate::var::astray_paths(f, None).unwrap();
+    [found, variable].map(|list| list.into_iter().map(|path| path.glyph).collect())
+}
+
+/// [`font`] with an `o` that joins and runs the other way round in Black, exported or not.
+fn turned(exports: bool) -> Font {
+    let mut f = font();
+    let mut back = Path::rect(0.0, 0.0, 300.0, 700.0);
+    back.reverse();
+    {
+        let mut o = f.glyph_mut("o").unwrap();
+        o.export = exports;
+        o.layers[0].shapes = vec![rect(200.0)];
+        o.layers[1].shapes = vec![Shape::Path(back)];
+    }
+    f
+}
+
+/// A path counts in the glyphs an export draws, as it draws them: not that of a glyph nothing uses, nor where a component
+/// is pinned to one master, whose drawing then is the same in all.
+#[test]
+fn a_path_goes_astray_where_an_export_draws_it() {
+    assert_eq!(astray(&turned(true)), [["o"], ["o"]]);
+    let mut f = turned(false);
+    assert_eq!(astray(&f), [["o"], ["o"]], "drawn in c");
+    let pin = |f: &mut Font, layer: usize, to: &str| {
+        let mut glyph = f.glyph_mut("c").unwrap();
+        let Shape::Component(c) = &mut glyph.layers[layer].shapes[0] else { panic!("no component") };
+        c.info.master_id = Some(to.into());
+    };
+    pin(&mut f, 0, "thin");
+    pin(&mut f, 1, "thin");
+    assert_eq!(astray(&f), [[""; 0]; 2], "pinned");
+    pin(&mut f, 0, "black");
+    assert_eq!(astray(&f), [["c"], ["c"]], "pinned to the other master in one of them");
+}
+
+/// A designspace rule swaps the drawings of two glyphs in an instance: what counts is the glyph the drawing ends up in.
+#[test]
+fn a_path_goes_astray_under_the_name_a_rule_gives_it() {
+    let mut f = turned(false);
+    f.source.format = glyphcraft_model::SourceFormat::Designspace;
+    let rule = r#"<designspace format="5.0"><rules><rule name="s"><conditionset/><sub name="a" with="o"/></rule></rules></designspace>"#;
+    let family = glyphcraft_model::Family::Designspace;
+    f.glyphs = GlyphTable::from_glyphs(f.glyphs.iter().filter(|g| g.name.len() == 1 && "ao".contains(g.name.as_str())).cloned().collect());
+    assert_eq!(astray(&f)[0], [""; 0], "nothing draws o");
+    Arc::make_mut(&mut f.extra).push(family, "document", Value::String(rule.into()));
+    assert_eq!(astray(&f)[0], ["o"], "a has the drawing of o");
+    for (name, exports) in [("a", false), ("o", true)] {
+        f.glyph_mut(name).unwrap().export = exports;
+    }
+    assert_eq!(astray(&f)[0], [""; 0], "o has the drawing of a");
+}
