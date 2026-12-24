@@ -1310,6 +1310,9 @@ impl Place for Edit {
             self.choose("text", cx);
         }
         let types = self.tool_on().is_some_and(|tool| tool.types());
+        if types {
+            craft_ext::ui::runtime::keys::gate::writing(ui.ctx(), true);
+        }
         let went = self.canvas.follow(types, cx);
         if self.lead.is_some() {
             self.led(cx);

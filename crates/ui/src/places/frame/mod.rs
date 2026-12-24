@@ -43,6 +43,7 @@ use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::runtime::keys;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{AppShell, ShellDialogsCx as _};
+use craft_ext::ui::runtime::keys::gate::writes;
 use egui::{Event, Id, Key, Modifiers, Rect, Ui, pos2, vec2};
 use glyphcraft_model::axes;
 use serde_json::{Value, json};
@@ -941,10 +942,6 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         let taken = !(leaves && places.back().is_some()) && places.with(app, second, |made, cx| made.key(ui, press, cx)).unwrap_or(false);
         if !taken {
             window_key(places, app, second, press);
-        } else if key == Key::Slash && text.is_none_or(|c| c == '/') {
-            // It asked for a search field: the rest is typed there.
-            kit::typed_after(&ctx, events.collect());
-            break;
         } else if button.is_some() {
             // The person goes on in the place, and so does the keyboard.
             let _ = focus::request(&ctx, FocusTarget::Id(canvas));
@@ -956,11 +953,6 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
 fn one(text: &str) -> Option<char> {
     let mut chars = text.chars();
     chars.next().filter(|_| chars.next().is_none())
-}
-
-/// Whether `key` writes a character in a field.
-fn writes(key: Key, mods: Modifiers) -> bool {
-    !(mods.command || mods.ctrl || mods.alt) && (key == Key::Space || one(key.symbol_or_name()).is_some())
 }
 
 fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press: Press) {
@@ -1189,5 +1181,7 @@ pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: Comman
     app.fire(command);
 }
 
+#[cfg(test)]
+mod keys_tests;
 #[cfg(test)]
 mod tests;

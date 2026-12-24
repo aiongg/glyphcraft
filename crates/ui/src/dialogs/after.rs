@@ -5,10 +5,12 @@
 //! or from the OK of a run-on-OK dialog) when the result calls for it ([`after_run`]); a run an `engine.execute`
 //! request asks for opens none.
 
+use craft::ui::runtime::commands::CommandRef;
 use serde_json::{Map, Value};
 
 use super::spec::DialogSpec;
-use crate::app::GlyphCraftApp;
+use crate::app::menu_alternates::DIALOG_ROWS;
+use crate::app::{GlyphCraftApp, Msg};
 
 /// The follow-up dialog that `command`, run with `request` and returning `result`, asks, with the parameters to open
 /// it with.
@@ -52,7 +54,12 @@ pub fn fired(app: &mut GlyphCraftApp, id: &str, params: &Value, targets: &Map<St
     if empty && (super::macros::fired(app, id) || super::font_questions::fired(app, id)) {
         return true;
     }
-    let Some(spec) = empty.then(|| super::for_command(id)).flatten() else { return false };
+    let Some(spec) = empty.then(|| super::for_command(id)).flatten() else {
+        // A command whose dialog is a window of its own is asked for by that window's command.
+        let window = DIALOG_ROWS.iter().find(|(command, _)| empty && *command == id);
+        app.sent.extend(window.map(|(_, dialog)| Msg::Shell(CommandRef::new(*dialog))));
+        return window.is_some();
+    };
     if let Err(e) = super::form::open(app, &spec, targets) {
         app.status = e;
     }
