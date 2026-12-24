@@ -48,14 +48,14 @@ craft::ui::words! {
     pub struct ProofWords {
         /// The place's name in the bar.
         title: "glyphcraftProof.title" = "Proof";
-        paper: "glyphcraftProof.paper" = "Letters and paper exchanged";
+        paper: "glyphcraftProof.paper" = "Glyphs and paper exchanged";
         one: "glyphcraftProof.one" = "One weight";
         all: "glyphcraftProof.all" = "Every weight";
         /// The same two in a font with styles of other widths, slants or sizes too.
         one_style: "glyphcraftProof.oneStyle" = "One style";
         all_styles: "glyphcraftProof.allStyles" = "Every style";
         /// Below the last style of the page: the font has `{count}` that do not show.
-        styles_more: "glyphcraftProof.stylesMore" = "{count} more styles";
+        styles_more: "glyphcraftProof.stylesMore" = "More styles: {count}";
         black: "glyphcraftProof.black" = "Black";
         color: "glyphcraftProof.color" = "Color";
         /// Before Edit and its tool Space: where a press on a letter leads.
@@ -67,7 +67,7 @@ craft::ui::words! {
         languages: "glyphcraftProof.languages" = "Languages";
         capitals: "glyphcraftProof.capitals" = "Capitals and figures";
         sizes: "glyphcraftProof.sizes" = "One line, many sizes";
-        letters: "glyphcraftProof.letters" = "Each letter in words";
+        letters: "glyphcraftProof.letters" = "Each glyph in words";
         own: "glyphcraftProof.own" = "My text";
         text: "glyphcraftProof.text" = "Text";
         text_field: "glyphcraftProof.textField" = "Text of the page";
@@ -78,7 +78,7 @@ craft::ui::words! {
         no_features: "glyphcraftProof.noFeatures" = "This font has none to switch";
         reading: "glyphcraftProof.reading" = "Reading the features…";
         /// `{count}` features that change nothing on the page.
-        more: "glyphcraftProof.more" = "{count} that change nothing here";
+        more: "glyphcraftProof.more" = "Change nothing here: {count}";
         less: "glyphcraftProof.less" = "Only those that change this page";
         /// On the paper of My text before anything was typed.
         empty: "glyphcraftProof.empty" = "Type or paste a text on the right";
@@ -89,7 +89,7 @@ craft::ui::words! {
         cut: "glyphcraftProof.cut" = "Only the first part of the page is printed: it is longer than the Print dialog takes";
         key_click: "glyphcraftProof.keyClick" = "Click";
         /// `{place}` is Edit, or its tool Space.
-        key_open: "glyphcraftProof.keyOpen" = "open the letter in {place}";
+        key_open: "glyphcraftProof.keyOpen" = "open the glyph in {place}";
         key_type: "glyphcraftProof.keyType" = "type";
         key_page: "glyphcraftProof.keyPage" = "page";
         key_print: "glyphcraftProof.keyPrint" = "print";

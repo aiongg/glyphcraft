@@ -94,13 +94,13 @@ craft::ui::words! {
         close: "glyphcraftFrame.close" = "Close this place";
         dismiss: "glyphcraftFrame.dismiss" = "Close this message";
         saving: "glyphcraftFrame.saving" = "Saving…";
-        linked: "glyphcraftFrame.linked" = "Shows the same letter and weight";
+        linked: "glyphcraftFrame.linked" = "Shows the same glyph and weight";
         paper: "glyphcraftFrame.paper" = "Paper";
         /// In the menu at the sign of a drawing that does not blend.
-        hide_points: "glyphcraftFrame.hidePoints" = "Hide points";
+        hide_points: "glyphcraftFrame.hidePoints" = "Hide nodes";
         in_weights: "glyphcraftFrame.inWeights" = "Open in Weights";
         key_panes: "glyphcraftFrame.keyPanes" = "hide the panes";
-        key_all: "glyphcraftFrame.keyAll" = "all letters";
+        key_all: "glyphcraftFrame.keyAll" = "all glyphs";
         /// `{place}` is the place one came from.
         key_back: "glyphcraftFrame.keyBack" = "back to {place}";
         /// `{place}` is a place, or several with commas.

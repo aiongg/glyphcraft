@@ -91,7 +91,7 @@ fn letter(p: &Params, key: &str, font: &Font, name: &str) -> Result<String> {
 fn letters(p: &Params, key: &str, font: &Font) -> Result<Option<Vec<String>>> {
     let Some(items) = p.opt_array(key)? else { return Ok(None) };
     if items.len() > rules::MAX_ITEMS {
-        return Err(p.bad(format!("`{key}` holds more than {} letters", rules::MAX_ITEMS)));
+        return Err(p.bad(format!("`{key}` holds more than {} glyphs", rules::MAX_ITEMS)));
     }
     let mut out = Vec::with_capacity(items.len());
     for item in items {
@@ -99,7 +99,7 @@ fn letters(p: &Params, key: &str, font: &Font) -> Result<Option<Vec<String>>> {
             Value::String(name) => out.push(letter(p, key, font, name)?),
             Value::Array(names) => {
                 if names.is_empty() || names.len() > MAX_SET_GLYPHS {
-                    return Err(p.bad(format!("a list in `{key}` holds 1 to {MAX_SET_GLYPHS} letters, got {}", names.len())));
+                    return Err(p.bad(format!("a list in `{key}` holds 1 to {MAX_SET_GLYPHS} glyphs, got {}", names.len())));
                 }
                 let mut list = Vec::with_capacity(names.len());
                 for name in names {
@@ -296,14 +296,14 @@ fn add_rule(s: &mut Session, raw: &Value) -> Result<Value> {
     let font = s.font()?;
     let parts = Parts {
         before: letters(&p, "before", font)?.unwrap_or_default(),
-        input: letters(&p, "input", font)?.ok_or_else(|| p.bad("`input` is required: the letters that change"))?,
+        input: letters(&p, "input", font)?.ok_or_else(|| p.bad("`input` is required: the glyphs that change"))?,
         after: letters(&p, "after", font)?.unwrap_or_default(),
         results: letters(&p, "results", font)?.unwrap_or_default(),
         choice: p.bool_or("choice", false)?,
         exception: p.bool_or("exception", false)?,
     };
     if !parts.exception && p.get("results").is_none() {
-        return Err(p.bad("`results` is required: what the letters become ([] takes them away)"));
+        return Err(p.bad("`results` is required: what the glyphs become ([] takes them away)"));
     }
     let (script, language) = (tag(&p, "script")?, tag(&p, "language")?);
     if language.is_some() && script.is_none() {

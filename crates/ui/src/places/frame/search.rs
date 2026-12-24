@@ -27,7 +27,7 @@ craft::ui::words! {
     pub struct SearchWords {
         field: "glyphcraftSearch.field" = "Search everything";
         place: "glyphcraftSearch.place" = "Place";
-        letter: "glyphcraftSearch.letter" = "Letter";
+        letter: "glyphcraftSearch.letter" = "Glyph";
         setup: "glyphcraftSearch.setup" = "Workspace";
         tool: "glyphcraftSearch.tool" = "Tool";
         panel: "glyphcraftSearch.panel" = "Panel";

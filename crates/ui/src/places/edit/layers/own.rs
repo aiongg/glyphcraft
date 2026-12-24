@@ -141,13 +141,7 @@ impl Layers {
             picture: self.behind.outline(font, &held, &master).map(|drawn| Picture { drawn, em, color: None }),
             ..Row::default()
         }];
-        list.push(Row {
-            key: SKETCH.into(),
-            name: words.sketch.as_str().into(),
-            note: words.sketch_note.as_str().into(),
-            eye: Some(self.sketch),
-            ..Row::default()
-        });
+        list.push(Row { key: SKETCH.into(), name: words.sketch.as_str().into(), eye: Some(self.sketch), ..Row::default() });
         for layer in glyph.layers.iter().filter(|l| l.master == master && is_special(l)).take(SPECIALS) {
             list.push(Row {
                 key: layer.id.clone(),
@@ -415,7 +409,13 @@ impl Layers {
                 let (name, note) = match shape {
                     Shape::Path(path) => {
                         let name = words.path.as_str().replace("{number}", &(i + 1).to_string());
-                        (name, words.points.as_str().replace("{count}", &path.nodes.iter().filter(|n| n.on_curve()).count().to_string()))
+                        (
+                            name,
+                            match path.nodes.iter().filter(|n| n.on_curve()).count() {
+                                1 => words.point.as_str().to_string(),
+                                n => words.points.as_str().replace("{count}", &n.to_string()),
+                            },
+                        )
                     }
                     Shape::Component(c) => (words.part.as_str().replace("{name}", &cx.view.doc.show(&c.glyph)), String::new()),
                     Shape::Image(_) => (words.image.as_str().to_string(), String::new()),

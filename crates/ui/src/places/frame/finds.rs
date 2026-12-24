@@ -72,7 +72,8 @@ impl Thing {
         let name = name.into();
         let mut words = Vec::new();
         words_of(&name, &mut words);
-        Thing {
+        let plain = names::plain(&name);
+        let thing = Thing {
             phrase: folded(name.trim_end_matches('…')),
             name,
             under: under.into(),
@@ -84,7 +85,8 @@ impl Thing {
             first: Vec::new(),
             also: Vec::new(),
             about: Vec::new(),
-        }
+        };
+        thing.called_all(plain.as_deref())
     }
 
     /// It is also called `name`.
@@ -341,7 +343,7 @@ fn command(ui: &Ui, app: &GlyphCraftApp, name: String, mut under: String, comman
     if plain {
         thing = thing.known_as(&id);
         if let Some((label, _)) = known {
-            thing = thing.called(label).called_all(names::plain(label).as_deref());
+            thing = thing.called(label);
         }
     }
     thing.does(glyphcraft_engine::help::text(&id).unwrap_or_default())

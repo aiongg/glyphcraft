@@ -34,10 +34,10 @@ craft::ui::words! {
         cut: "glyphcraftReleaseLines.cut" = "Where Windows cuts";
         top: "glyphcraftReleaseLines.top" = "Highest";
         bottom: "glyphcraftReleaseLines.bottom" = "Lowest";
-        reach: template "glyphcraftReleaseLines.reach" = "Letters: {low} to {high}";
+        reach: template "glyphcraftReleaseLines.reach" = "Glyphs: {low} to {high}";
         measuring: "glyphcraftReleaseLines.measuring" = "Measuring…";
         cut_off: "glyphcraftReleaseLines.cutOff" = "Cut off";
-        make_room: "glyphcraftReleaseLines.makeRoom" = "Make room for every letter";
+        make_room: "glyphcraftReleaseLines.makeRoom" = "Make room for every glyph";
         differ: "glyphcraftReleaseLines.differ" = "Weights differ";
         uneven: "glyphcraftReleaseLines.uneven" = "Mac and Windows differ";
         same: "glyphcraftReleaseLines.same" = "Same lines everywhere";
@@ -45,7 +45,7 @@ craft::ui::words! {
         step: "glyphcraftReleaseLines.step" = "Line Spacing";
         state: template "glyphcraftReleaseLines.state" = "{n} × size";
         state_differ: "glyphcraftReleaseLines.stateDiffer" = "Not the same";
-        state_cut: template "glyphcraftReleaseLines.stateCut" = "Letters cut off: {n}";
+        state_cut: template "glyphcraftReleaseLines.stateCut" = "Glyphs cut off: {n}";
     }
 }
 

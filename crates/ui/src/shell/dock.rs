@@ -281,8 +281,8 @@ craft::ui::words! {
         // The panels of Edit (`places::edit::frame::panels`), and what each is for.
         edit_tools: "glyphcraftPanel.editTools" = "Tools";
         edit_tools_for: "glyphcraftPanel.editToolsFor" = "The tools";
-        edit_letters: "glyphcraftPanel.editLetters" = "Letters";
-        edit_letters_for: "glyphcraftPanel.editLettersFor" = "Letters of the font";
+        edit_letters: "glyphcraftPanel.editLetters" = "Glyphs";
+        edit_letters_for: "glyphcraftPanel.editLettersFor" = "Glyphs of the font";
         edit_pairs: "glyphcraftPanel.editPairs" = "Pairs";
         edit_pairs_for: "glyphcraftPanel.editPairsFor" = "Pairs to kern";
         edit_kerning_preview: "glyphcraftPanel.editKerningPreview" = "Kerning Preview";
@@ -292,7 +292,7 @@ craft::ui::words! {
         edit_layers: "glyphcraftPanel.editLayers" = "Layers";
         edit_layers_for: "glyphcraftPanel.editLayersFor" = "Drawings, versions, what stands behind";
         edit_weights: "glyphcraftPanel.editWeights" = "Weights";
-        edit_weights_for: "glyphcraftPanel.editWeightsFor" = "The letter in every weight";
+        edit_weights_for: "glyphcraftPanel.editWeightsFor" = "The glyph in every weight";
         edit_transform: "glyphcraftPanel.editTransform" = "Transform";
         edit_transform_for: "glyphcraftPanel.editTransformFor" = "Mirror, turn, scale, slant, align";
         edit_text: "glyphcraftPanel.editText" = "Text";
@@ -302,21 +302,21 @@ craft::ui::words! {
         edit_styles: "glyphcraftPanel.editStyles" = "Styles";
         edit_styles_for: "glyphcraftPanel.editStylesFor" = "Axes, styles, heights";
         edit_used_in: "glyphcraftPanel.editUsedIn" = "Used In";
-        edit_used_in_for: "glyphcraftPanel.editUsedInFor" = "Letters that share components";
+        edit_used_in_for: "glyphcraftPanel.editUsedInFor" = "Glyphs that share components";
         edit_preview: "glyphcraftPanel.editPreview" = "Preview";
         edit_preview_for: "glyphcraftPanel.editPreviewFor" = "Text small and as pixels";
         edit_checks: "glyphcraftPanel.editChecks" = "Checks";
         edit_checks_for: "glyphcraftPanel.editChecksFor" = "Faults in the font";
         edit_marks: "glyphcraftPanel.editMarks" = "Marks";
-        edit_marks_for: "glyphcraftPanel.editMarksFor" = "Marks and their letters";
+        edit_marks_for: "glyphcraftPanel.editMarksFor" = "Marks and their base glyphs";
         edit_history: "glyphcraftPanel.editHistory" = "History";
         edit_history_for: "glyphcraftPanel.editHistoryFor" = "Steps to go back to";
         edit_scripts: "glyphcraftPanel.editScripts" = "Scripts and Log";
         edit_scripts_for: "glyphcraftPanel.editScriptsFor" = "Run scripts, read output";
         edit_modules: "glyphcraftPanel.editModules" = "Filter Modules";
         edit_modules_for: "glyphcraftPanel.editModulesFor" = "Installed modules";
-        edit_bitmaps: "glyphcraftPanel.editBitmaps" = "Bitmap Letters";
-        edit_bitmaps_for: "glyphcraftPanel.editBitmapsFor" = "Letters pixel by pixel";
+        edit_bitmaps: "glyphcraftPanel.editBitmaps" = "Bitmap Glyphs";
+        edit_bitmaps_for: "glyphcraftPanel.editBitmapsFor" = "Glyphs pixel by pixel";
         edit_tables: "glyphcraftPanel.editTables" = "Tables of a Finished Font";
         edit_tables_for: "glyphcraftPanel.editTablesFor" = "The tables of a finished font";
         edit_instances: "glyphcraftPanel.editInstances" = "Preview of Instances";
@@ -324,7 +324,7 @@ craft::ui::words! {
         edit_text_preview: "glyphcraftPanel.editTextPreview" = "Text Preview";
         edit_text_preview_for: "glyphcraftPanel.editTextPreviewFor" = "Long texts, find, finished fonts";
         edit_hinting: "glyphcraftPanel.editHinting" = "Hinting Preview";
-        edit_hinting_for: "glyphcraftPanel.editHintingFor" = "Letters as hinted pixels";
+        edit_hinting_for: "glyphcraftPanel.editHintingFor" = "Glyphs as hinted pixels";
         edit_audit: "glyphcraftPanel.editAudit" = "Audit Report";
         edit_audit_for: "glyphcraftPanel.editAuditFor" = "Every result, families, reports";
         edit_font_info: "glyphcraftPanel.editFontInfo" = "Font Info Tabs";
@@ -340,7 +340,7 @@ craft::ui::words! {
         edit_layer_kinds: "glyphcraftPanel.editLayerKinds" = "Layer Kinds";
         edit_layer_kinds_for: "glyphcraftPanel.editLayerKindsFor" = "Intermediate, alternate and color layers";
         edit_sources: "glyphcraftPanel.editSources" = "Glyph Sources";
-        edit_sources_for: "glyphcraftPanel.editSourcesFor" = "Where on the axes a letter is drawn";
+        edit_sources_for: "glyphcraftPanel.editSourcesFor" = "Where on the axes a glyph is drawn";
         edit_dimensions: "glyphcraftPanel.editDimensions" = "Dimensions";
         edit_dimensions_for: "glyphcraftPanel.editDimensionsFor" = "Notes of stems and widths";
     }

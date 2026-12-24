@@ -10,7 +10,7 @@ craft::ui::words! {
         /// The list of rules, as assistive technology names it.
         rules: "glyphcraftRules.rules" = "Rules";
         make: "glyphcraftRules.make" = "Make a rule";
-        empty: "glyphcraftRules.empty" = "No rules yet. Make the first one: choose what it does and type the letters.";
+        empty: "glyphcraftRules.empty" = "No rules yet. Make the first one: choose what it does and type the glyphs.";
         empty_shared: "glyphcraftRules.emptyShared" = "No rules here";
         code: "glyphcraftRules.code" = "Code";
         code_tip: "glyphcraftRules.codeTip" = "Show the rules as code beside the pictures";
@@ -22,28 +22,28 @@ craft::ui::words! {
         // What a rule does.
         what: "glyphcraftRules.what" = "What the rule does";
         form: "glyphcraftRules.form" = "Another form";
-        join: "glyphcraftRules.join" = "Several letters become one";
+        join: "glyphcraftRules.join" = "Several glyphs become one";
         split: "glyphcraftRules.split" = "One becomes several";
         choice: "glyphcraftRules.choice" = "A choice of forms";
-        beside: "glyphcraftRules.beside" = "Only beside certain letters";
+        beside: "glyphcraftRules.beside" = "Only beside certain glyphs";
         not: "glyphcraftRules.not" = "Not here";
 
         // The places of a rule.
         before: "glyphcraftRules.before" = "After any of these";
         before_more: "glyphcraftRules.beforeMore" = "And before that";
-        letters: "glyphcraftRules.letters" = "Letters";
-        any_letters: "glyphcraftRules.anyLetters" = "Any of these letters";
+        letters: "glyphcraftRules.letters" = "Glyphs";
+        any_letters: "glyphcraftRules.anyLetters" = "Any of these glyphs";
         stay: "glyphcraftRules.stay" = "These stay as they are";
         after: "glyphcraftRules.after" = "Before any of these";
         after_more: "glyphcraftRules.afterMore" = "And after that";
         becomes: "glyphcraftRules.becomes" = "Become";
         one_of: "glyphcraftRules.oneOf" = "One of these";
-        more_beside: "glyphcraftRules.moreBeside" = "One more letter further on";
+        more_beside: "glyphcraftRules.moreBeside" = "One more glyph further on";
         clear: "glyphcraftRules.clear" = "Clear";
-        type_tip: "glyphcraftRules.typeTip" = "Type letters, or press them below. f_i or /name is a letter by its name, @name a list of letters";
+        type_tip: "glyphcraftRules.typeTip" = "Type characters, or press glyphs below. f_i or /name is a glyph by its name, @name a list of glyphs";
 
         // Ways to finish it.
-        endings: "glyphcraftRules.endings" = "Every letter with a form ending in…";
+        endings: "glyphcraftRules.endings" = "Every glyph with a form ending in…";
         offers: "glyphcraftRules.offers" = "In this font";
         /// Before the other way to read what one typed: a letter by its name, or a row of letters.
         either: "glyphcraftRules.either" = "Or";
@@ -65,7 +65,7 @@ craft::ui::words! {
         take_out: "glyphcraftRules.takeOut" = "Take out";
         earlier: "glyphcraftRules.earlier" = "Run earlier";
         later: "glyphcraftRules.later" = "Run later";
-        order_tip: "glyphcraftRules.orderTip" = "Of two rules for the same letter the earlier one acts";
+        order_tip: "glyphcraftRules.orderTip" = "Of two rules for the same glyph the earlier one acts";
         take_over: "glyphcraftRules.takeOver" = "Take over";
         open_shared: "glyphcraftRules.openShared" = "Go to its code";
         stays: "glyphcraftRules.stays" = "stays";
@@ -75,11 +75,11 @@ craft::ui::words! {
         named: "glyphcraftRules.named" = "by shared rules";
         in_lookup: "glyphcraftRules.inLookup" = "in “{name}”";
         with_condition: "glyphcraftRules.withCondition" = "in some weights";
-        with_flags: "glyphcraftRules.withFlags" = "looks past some letters";
+        with_flags: "glyphcraftRules.withFlags" = "looks past some glyphs";
 
         // Why a rule can't be changed here.
         generated: "glyphcraftRules.generated" = "This feature is written for you. Take it over to change it: it is then yours, and no longer brought up to date by itself.";
-        stuck_moves: "glyphcraftRules.stuckMoves" = "This rule moves letters or their space: change it in the code.";
+        stuck_moves: "glyphcraftRules.stuckMoves" = "This rule moves glyphs or their space: change it in the code.";
         stuck_named: "glyphcraftRules.stuckNamed" = "Rules with a name of their own do the change here: change those, or the code.";
         stuck_runs: "glyphcraftRules.stuckRuns" = "This line runs other rules: change those.";
         stuck_several: "glyphcraftRules.stuckSeveral" = "This rule lists several exceptions: change it in the code.";
@@ -87,14 +87,14 @@ craft::ui::words! {
         stuck_set: "glyphcraftRules.stuckSet" = "A list in this rule can't be read whole: change it in the code.";
 
         // What is missing.
-        lack_letters: "glyphcraftRules.lackLetters" = "Type the letters the rule is for";
-        lack_two: "glyphcraftRules.lackTwo" = "Type the letters that join, two or more";
+        lack_letters: "glyphcraftRules.lackLetters" = "Type the glyphs the rule is for";
+        lack_two: "glyphcraftRules.lackTwo" = "Type the glyphs that join, two or more";
         lack_result: "glyphcraftRules.lackResult" = "Choose what they become";
-        lack_parts: "glyphcraftRules.lackParts" = "Type the letters it becomes, two or more";
-        lack_one: "glyphcraftRules.lackOne" = "Several letters become one: name just one letter here";
-        lack_beside: "glyphcraftRules.lackBeside" = "Type a letter that stands before or after";
+        lack_parts: "glyphcraftRules.lackParts" = "Type the glyphs it becomes, two or more";
+        lack_one: "glyphcraftRules.lackOne" = "Several glyphs become one: name just one glyph here";
+        lack_beside: "glyphcraftRules.lackBeside" = "Type a glyph that stands before or after";
         /// `{from}` letters and `{to}` forms.
-        lack_count: "glyphcraftRules.lackCount" = "{from} letters and {to} forms: give each letter its form, in the same order";
+        lack_count: "glyphcraftRules.lackCount" = "Glyphs: {from}, forms: {to}. Give each glyph its form, in the same order";
         /// `{letter}` is not in the font.
         lack_unknown: "glyphcraftRules.lackUnknown" = "This font has no {letter}";
         lack_same: "glyphcraftRules.lackSame" = "Nothing is changed yet";
@@ -104,7 +104,7 @@ craft::ui::words! {
         no_move: "glyphcraftRules.noMove" = "These two rules hold for different languages or stand in different parts of the code, so they can't change places.";
         comment: "glyphcraftRules.comment" = "There is a note inside this rule, which would be lost: change it in the code.";
         /// `{why}` is what the compiler says.
-        no_compile: "glyphcraftRules.noCompile" = "The rule does not work with the rest of the font: {why}. Change its letters, or look at the code.";
+        no_compile: "glyphcraftRules.noCompile" = "The rule does not work with the rest of the font: {why}. Change its glyphs, or look at the code.";
         no_change: "glyphcraftRules.noChange" = "Not possible: {why}";
         /// Before a warning of the engine.
         warning: "glyphcraftRules.warning" = "Look at this: {why}";

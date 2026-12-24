@@ -177,7 +177,7 @@ fn copy(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     }
     let text = serde_json::to_string(&json!({ "format": INSTANCES_FORMAT, "instances": copied })).map_err(|e| format!("Copy: {e}"))?;
     let instances = copied.iter().map(serde_json::to_string).collect::<Result<Vec<_>, _>>().map_err(|e| format!("Copy: {e}"))?;
-    app.status = format!("Copied {} instances", instances.len());
+    app.status = if instances.len() == 1 { "Copied 1 instance".into() } else { format!("Copied {} instances", instances.len()) };
     app.clipboard.out = Some(text.clone());
     app.view.project.copied = Some(CopiedInstances { project, text, instances });
     Ok(())

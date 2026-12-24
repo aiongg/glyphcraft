@@ -172,7 +172,7 @@ fn the_options_row_folds_into_a_menu_beside_another_place() {
         let edge = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap();
         here.map(|e| (edge(e, 0), edge(e, 2))).find(|(left, _)| *left > f64::from(from)).unwrap_or_else(|| panic!("no {name}"))
     };
-    let stands = ["Grid", "Lines", "Order, and what shows", "Add letters…", "Size of the letters"].map(edges);
+    let stands = ["Grid", "Lines", "Order, and what shows", "Add glyphs…", "Size of the glyphs"].map(edges);
     assert!(stands.windows(2).all(|w| w[0].1 <= w[1].0), "{stands:?}");
     for picked in ["Show widths", "By width"] {
         press(&mut t, "Order, and what shows");
@@ -219,7 +219,7 @@ fn a_typed_name_is_taken_or_the_window_says_why_not() {
         ("n", "uni006E", "uni006E", None),
         ("n", "uni0416", "Zhe-cy", Some("Named Zhe-cy, the usual name of uni0416")),
         ("n", "uni006F", "n", Some("already a glyph `o`, the usual name of `uni006F`")),
-        ("n", " ", "n", Some("A letter needs a name")),
+        ("n", " ", "n", Some("A glyph needs a name")),
     ] {
         let mut t = glyphs();
         enter(&mut t, &format!("Name {from}"), typed);
@@ -263,7 +263,7 @@ fn enter_in_the_search_does_what_the_line_says() {
     ] {
         let mut t = glyphs();
         let before = steps(&t);
-        let field = element(&mut t, "Find a letter");
+        let field = element(&mut t, "Find a glyph");
         click(&mut t, &field);
         for part in parts {
             match *part {
@@ -281,7 +281,7 @@ fn enter_in_the_search_does_what_the_line_says() {
     }
     // A quick hand: the sign and Enter in one pass.
     let mut t = glyphs();
-    enter(&mut t, "Find a letter", "&");
+    enter(&mut t, "Find a glyph", "&");
     t.frames(3);
     assert!(has(&t, "ampersand"));
 }
@@ -330,7 +330,7 @@ fn a_font_suggests_the_languages_of_its_own_scripts() {
     for key in one {
         let script = key.split_inclusive('/').next().unwrap();
         let all = letters_of(&[key]);
-        for (what, drawn) in [("all letters", &all[..]), ("all but one", &all[1..])] {
+        for (what, drawn) in [("all glyphs", &all[..]), ("all but one", &all[1..])] {
             let list = suggests(drawn, &[]);
             assert!(!list.is_empty() && list.len() <= 8 && list.iter().all(|k| k.starts_with(script)), "{key}, {what}: {list:?}");
         }
@@ -591,7 +591,7 @@ fn a_set_of_another_script_is_not_begun_by_the_signs_it_shares() {
 #[test]
 fn a_word_for_signs_finds_their_set_on_the_page_that_adds_letters() {
     let mut t = glyphs();
-    press(&mut t, "Add letters…");
+    press(&mut t, "Add glyphs…");
     t.ok("ui.text", json!({"text": "figures"}));
     t.frames(3);
     press(&mut t, "Figures");
@@ -602,7 +602,7 @@ fn a_word_for_signs_finds_their_set_on_the_page_that_adds_letters() {
 
 /// Types `text` on the page that adds letters.
 fn wanted(t: &mut TestApp, text: &str) {
-    press(t, "Add letters…");
+    press(t, "Add glyphs…");
     t.ok("ui.text", json!({ "text": text }));
     t.frames(4);
 }
@@ -740,23 +740,23 @@ fn ranges_and_the_set_of_capitals_add_whole_alphabets() {
 fn a_joined_name_of_a_standard_ligature_proposes_the_letter_first() {
     for (typed, letter, code) in [("f_i", "fi", 0xFB01), ("f_l", "fl", 0xFB02)] {
         let mut t = glyphs();
-        press(&mut t, "Add letters…");
+        press(&mut t, "Add glyphs…");
         t.ok("ui.text", json!({"text": typed}));
         t.frames(3);
         press(&mut t, "Add 1");
         let font = t.app.session.font().unwrap();
         let made = font.glyph(letter).unwrap();
-        assert_eq!((made.unicodes.as_slice(), made.layers[0].shapes.len()), ([code].as_slice(), 2), "{letter} is built from two letters");
+        assert_eq!((made.unicodes.as_slice(), made.layers[0].shapes.len()), ([code].as_slice(), 2), "{letter} is built from two glyphs");
         assert!(font.glyph(typed).is_none());
         // Once it is there, the joined name means itself.
-        press(&mut t, "Add letters…");
+        press(&mut t, "Add glyphs…");
         t.ok("ui.text", json!({"text": typed}));
         t.frames(3);
         press(&mut t, "Add 1");
         assert!(has(&t, typed), "{typed}");
     }
     let mut t = glyphs();
-    press(&mut t, "Add letters…");
+    press(&mut t, "Add glyphs…");
     t.ok("ui.text", json!({"text": "f_i"}));
     t.frames(3);
     press(&mut t, "f_i");
@@ -798,7 +798,7 @@ fn a_set_of_ones_own_comes_from_chosen_letters_or_from_a_pasted_list() {
 fn the_field_at_the_left_finds_sets_and_languages_by_any_of_their_names() {
     for (typed, row) in [("Čeština", "Czech"), ("ไทย", "Thai"), ("Cyrillic C", "Cyrillic Core")] {
         let mut t = glyphs();
-        enter(&mut t, "Find a letter", typed);
+        enter(&mut t, "Find a glyph", typed);
         press(&mut t, row);
         assert!(adds(&mut t).is_some(), "{typed}: the letters of {row} show, and the font lacks some");
     }
@@ -977,7 +977,7 @@ fn the_dialog_of_a_new_set_has_the_words_of_its_button() {
 
 /// What the search field says.
 fn sought(t: &mut TestApp) -> String {
-    let field = element(t, "Find a letter");
+    let field = element(t, "Find a glyph");
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let field = all["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(field)).unwrap().clone();
     field["value"].as_str().unwrap_or_default().to_string()
@@ -988,7 +988,7 @@ fn sought(t: &mut TestApp) -> String {
 fn a_quick_hand_types_into_the_search_and_not_over_the_grid() {
     let typed = |key, text: &str| [key_press(key, Modifiers::NONE), Event::Text(text.into())];
     let mut t = glyphs();
-    let at = rect(&mut t, "Find a letter").center();
+    let at = rect(&mut t, "Find a glyph").center();
     let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
     let mut events = vec![Event::PointerMoved(at), button(true), button(false)];
     events.extend(typed(Key::H, "h"));
@@ -1029,7 +1029,7 @@ fn a_typed_sign_is_found_and_enter_in_the_search_opens_the_first() {
         assert_eq!(first(&mut t)["glyph"], json!(name), "{text}");
         t.frames.advance(1.5);
     }
-    enter(&mut t, "Find a letter", "h");
+    enter(&mut t, "Find a glyph", "h");
     let now = first(&mut t);
     assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("edit"), json!("h")));
 }
@@ -1147,7 +1147,7 @@ fn what_is_built_with_a_letter_is_found_under_a_title_of_its_own() {
     }
     t.frames(4);
     assert!(!reads(&t, "Built with n"));
-    let field = element(&mut t, "Find a letter");
+    let field = element(&mut t, "Find a glyph");
     t.ok("ui.click", json!({"element": field}));
     t.ok("ui.text", json!({"text": "n"}));
     t.frames(4);
@@ -1183,9 +1183,9 @@ fn the_space_is_listed_and_found_and_its_width_is_set() {
     click(&mut t, &row);
     assert_eq!((called(&mut t, "space").len(), called(&mut t, "n").len()), (1, 0));
     for text in ["0020", "space"] {
-        let row = called(&mut t, "All letters").remove(0);
+        let row = called(&mut t, "All glyphs").remove(0);
         click(&mut t, &row);
-        let field = element(&mut t, "Find a letter");
+        let field = element(&mut t, "Find a glyph");
         click(&mut t, &field);
         t.ok("ui.text", json!({"text": text}));
         t.frames(4);
@@ -1220,7 +1220,7 @@ fn a_font_with_nothing_drawn_shows_pale_letters_beside_its_sets() {
     t.app.session = font_of(&[], &[0x41, 0x61]);
     go(&mut t, json!({"place": "glyphs"}));
     t.frames(4);
-    let row = rect(&mut t, "All letters");
+    let row = rect(&mut t, "All glyphs");
     let words = written(&t, row);
     assert!(["A", "a"].iter().all(|letter| words.iter().any(|w| w == letter)), "{words:?}");
 }

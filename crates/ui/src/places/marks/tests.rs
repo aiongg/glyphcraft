@@ -120,7 +120,7 @@ fn a_drag_of_the_mark_moves_the_chosen_anchor_as_one_step() {
     assert_eq!(steps(&t), before + 1);
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(4);
-    press(&mut t, "Acute accent on every letter");
+    press(&mut t, "Acute accent on every glyph");
     drag(&mut t, PointerButton::Primary, from, from + vec2(44.0, -22.0));
     assert_eq!((at(&t, "n", "top", 0), at(&t, "acutecomb", "_top", 0)), (Some((250.0, 500.0)), Some((0.0, 450.0))));
 }

@@ -25,7 +25,7 @@ craft::ui::words! {
         fix: template "glyphcraftBlending.fix" = "Fix {n}";
         /// The step in the history.
         step: "glyphcraftBlending.step" = "Fix";
-        tip: "glyphcraftBlending.tip" = "Puts the shapes and first points of these letters in the same order in all weights, so that they blend. No outline changes.";
+        tip: "glyphcraftBlending.tip" = "Puts the shapes and first nodes of these glyphs in the same order in all weights, so that they blend. No outline changes.";
     }
 }
 

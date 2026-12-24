@@ -89,13 +89,13 @@ fn a_changed_letter_goes_back_to_the_saved_one_at_every_weight_as_one_step() {
     widen(&mut t, "o", 25.0);
     let before = steps(&t);
     compare(&mut t, json!({"glyph": "n"}));
-    wait(&mut t, "Letters 2");
+    wait(&mut t, "Glyphs 2");
     wait(&mut t, "Go back to this");
     assert_eq!((width(&t, "n", 0), steps(&t)), (n + 40.0, before), "looking changes nothing");
     key(&mut t, "t", json!({}));
     until(&mut t, |t| width(t, "n", 0) == n);
     assert_eq!((width(&t, "n", 1), steps(&t)), (bold, before + 1));
-    wait(&mut t, "Letters 1");
+    wait(&mut t, "Glyphs 1");
     // The next one is held already, and goes back at one weight alone.
     let o = (width(&t, "o", 0), width(&t, "o", 1));
     press(&mut t, "Only at ");
@@ -169,10 +169,10 @@ fn a_letter_that_is_gone_comes_back_from_another_file_which_stays_as_it_is() {
         })
         .unwrap();
     compare(&mut t, json!({"path": file}));
-    wait(&mut t, "Take this letter");
-    press(&mut t, "Take this letter");
+    wait(&mut t, "Take this glyph");
+    press(&mut t, "Take this glyph");
     until(&mut t, |t| t.app.session.font().unwrap().glyph("H").is_some());
-    wait(&mut t, "Letters");
+    wait(&mut t, "Kerning");
     assert!(masters(&t.app.session).iter().all(|m| t.app.session.font().unwrap().glyph("H").unwrap().layer(m).is_some()));
     assert_eq!(std::fs::read(&file).unwrap(), kept);
     let _ = std::fs::remove_dir_all(&dir);
@@ -199,7 +199,7 @@ fn a_file_the_person_chose_is_read_while_a_request_is_carried() {
     t.app.run_now(Msg::Shell(chosen), false).unwrap();
     t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
     t.ok("ui.move", json!({"x": 5, "y": 5}));
-    wait(&mut t, "Take this letter");
+    wait(&mut t, "Take this glyph");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -311,7 +311,7 @@ fn an_unchanged_font_is_compared_with_the_version_before_it() {
     t.ok("engine.execute", json!({"command": "file.save", "params": {}}));
     t.frames(2);
     compare(&mut t, json!({}));
-    wait(&mut t, "Letters 1");
+    wait(&mut t, "Glyphs 1");
     press(&mut t, "Go back to all of it");
     until(&mut t, |t| width(t, "n", 0) == n);
     let _ = std::fs::remove_dir_all(&dir);
@@ -334,7 +334,7 @@ fn every_page_shows_with_and_without_differences_and_while_the_font_changes() {
         }
         for page in ["letters", "text", "kerning", "more"] {
             compare(&mut t, json!({"page": page, "with": "saved"}));
-            wait(&mut t, if changed { "Letters 1" } else { "Letters" });
+            wait(&mut t, if changed { "Glyphs 1" } else { "Kerning" });
             for name in ["ArrowDown", "Tab", "ArrowUp", "ArrowRight", "Tab"] {
                 key(&mut t, name, json!({}));
             }

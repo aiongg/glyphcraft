@@ -43,7 +43,7 @@ craft::ui::words! {
     pub struct TextPanelWords {
         field: "glyphcraftTextPanel.field" = "Text or /name";
         /// The letters whose names begin as the one in the field.
-        names: "glyphcraftTextPanel.names" = "Letters by name";
+        names: "glyphcraftTextPanel.names" = "Glyphs by name";
         /// What the strip on the canvas is called while it shows a text from the field, and words.
         typed: "glyphcraftTextPanel.typed" = "Text";
         words: "glyphcraftTextPanel.words" = "Words";

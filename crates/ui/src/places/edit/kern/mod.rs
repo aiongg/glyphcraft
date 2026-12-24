@@ -97,14 +97,14 @@ craft::ui::words! {
         locked: "glyphcraftEditKern.locked" = "Kerning of {weight}";
         off: "glyphcraftEditKern.off" = "Kerning off";
         touch: "glyphcraftEditKern.touch" = "Touching";
-        moves: "glyphcraftEditKern.moves" = "Letters in the group";
+        moves: "glyphcraftEditKern.moves" = "Glyphs in the group";
         kerns: "glyphcraftEditKern.kerns" = "Pairs that change";
         /// `{letter}` is the letter whose group it is.
         change_group: "glyphcraftEditKern.changeGroup" = "{letter}: change group";
         /// A press shows all letters of a large group, or only the first ones again.
         all_letters: "glyphcraftEditKern.allLetters" = "All {count}";
         fewer: "glyphcraftEditKern.fewer" = "Fewer";
-        type_letters: "glyphcraftEditKern.typeLetters" = "Add letters";
+        type_letters: "glyphcraftEditKern.typeLetters" = "Add glyphs";
         loose: "glyphcraftEditKern.loose" = "No group";
         add: "glyphcraftEditKern.add" = "Add {letters}";
         take_out: "glyphcraftEditKern.takeOut" = "Take out {letters}";
@@ -117,9 +117,9 @@ craft::ui::words! {
         all_groups: "glyphcraftEditKern.allGroups" = "All groups";
         back_to_pair: "glyphcraftEditKern.backToPair" = "Back to pair";
         right_short: "glyphcraftEditKern.rightShort" = "Right";
-        right_sides: "glyphcraftEditKern.rightSides" = "Right sides of letters";
+        right_sides: "glyphcraftEditKern.rightSides" = "Right sides of glyphs";
         left_short: "glyphcraftEditKern.leftShort" = "Left";
-        left_sides: "glyphcraftEditKern.leftSides" = "Left sides of letters";
+        left_sides: "glyphcraftEditKern.leftSides" = "Left sides of glyphs";
         find_group: "glyphcraftEditKern.findGroup" = "Find a group";
         name: "glyphcraftEditKern.name" = "Group name";
         kerned_with: "glyphcraftEditKern.kernedWith" = "Kerned with";
@@ -128,7 +128,7 @@ craft::ui::words! {
         no_groups: "glyphcraftEditKern.noGroups" = "No groups";
         from_shapes: "glyphcraftEditKern.fromShapes" = "Groups from shapes";
         /// `{count}` new groups, `{letters}` letters.
-        shaped: "glyphcraftEditKern.shaped" = "New groups: {count}, letters: {letters}";
+        shaped: "glyphcraftEditKern.shaped" = "New groups: {count}, glyphs: {letters}";
         shaped_none: "glyphcraftEditKern.shapedNone" = "No new groups";
         find: "glyphcraftEditKern.find" = "Type a pair";
         which: "glyphcraftEditKern.which" = "Which pairs";
@@ -194,7 +194,7 @@ craft::ui::words! {
         key_move: "glyphcraftEditKern.keyMove" = "closer, wider";
         key_move_left: "glyphcraftEditKern.keyMoveLeft" = "wider, closer";
         key_gap: "glyphcraftEditKern.keyGap" = "next gap";
-        key_only: "glyphcraftEditKern.keyOnly" = "only this letter";
+        key_only: "glyphcraftEditKern.keyOnly" = "only this glyph";
         key_member: "glyphcraftEditKern.keyMember" = "next in group";
         key_none: "glyphcraftEditKern.keyNone" = "no kerning";
         key_value: "glyphcraftEditKern.keyValue" = "type the value";

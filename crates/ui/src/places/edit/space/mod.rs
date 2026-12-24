@@ -95,10 +95,10 @@ craft::ui::words! {
         same_right: "glyphcraftEditSpace.sameRight" = "Same right side";
         followers: "glyphcraftEditSpace.followers" = "Followers";
         stop: "glyphcraftEditSpace.stop" = "Stop following";
-        add: "glyphcraftEditSpace.add" = "Add letters";
+        add: "glyphcraftEditSpace.add" = "Add glyphs";
         compare: "glyphcraftEditSpace.compare" = "Compare between";
-        compare_first: "glyphcraftEditSpace.compareFirst" = "First letter to compare with";
-        compare_second: "glyphcraftEditSpace.compareSecond" = "Second letter to compare with";
+        compare_first: "glyphcraftEditSpace.compareFirst" = "First glyph to compare with";
+        compare_second: "glyphcraftEditSpace.compareSecond" = "Second glyph to compare with";
         show_line: "glyphcraftEditSpace.showLine" = "Show the line";
         words: "glyphcraftEditSpace.words" = "Words";
         words_with: "glyphcraftEditSpace.wordsWith" = "Words with {letter}";
@@ -118,12 +118,12 @@ craft::ui::words! {
         space_of: "glyphcraftEditSpace.spaceOf" = "Space of {letter}";
         followed: "glyphcraftEditSpace.followed" = "Follow {letter}";
         released: "glyphcraftEditSpace.released" = "{letter} on its own";
-        unknown: "glyphcraftEditSpace.unknown" = "No such letter";
+        unknown: "glyphcraftEditSpace.unknown" = "No such glyph";
         /// The switch of the small numbers under all letters.
-        numbers: "glyphcraftEditSpace.numbers" = "Numbers under letters";
+        numbers: "glyphcraftEditSpace.numbers" = "Numbers under glyphs";
         /// The choice of the letters that stand before and after every letter of the texts, what it reads while there are none,
         /// and its row for none.
-        between: "glyphcraftEditSpace.between" = "Letters between";
+        between: "glyphcraftEditSpace.between" = "Glyphs between";
         between_off: "glyphcraftEditSpace.betweenOff" = "Between";
         between_none: "glyphcraftEditSpace.betweenNone" = "None";
         /// The switch of the line that measures at a height, the field for that height, and the two numbers of the held
@@ -145,8 +145,8 @@ craft::ui::words! {
         key_left: "glyphcraftEditSpace.keyLeft" = "left side";
         /// While a number is typed.
         key_number: "glyphcraftEditSpace.keyNumber" = "next number";
-        key_next: "glyphcraftEditSpace.keyNext" = "next letter";
-        key_follow: "glyphcraftEditSpace.keyFollow" = "follow a letter";
+        key_next: "glyphcraftEditSpace.keyNext" = "next glyph";
+        key_follow: "glyphcraftEditSpace.keyFollow" = "follow a glyph";
     }
 }
 

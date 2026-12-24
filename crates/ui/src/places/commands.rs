@@ -63,7 +63,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Color Shape",
         menu: &[],
         shortcut: None,
-        params: "{} go to the color of the shapes selected in Edit: on the black drawing to the letter's full-color layer, which is added in every weight when the letter has no color layer, else to its uppermost one, with the same shapes selected and their colors open; refused while Edit does not show",
+        params: "{} go to the color of the shapes selected in Edit: on the black drawing to the glyph's full-color layer, which is added in every weight when the glyph has no color layer, else to its uppermost one, with the same shapes selected and their colors open; refused while Edit does not show",
     },
 ];
 

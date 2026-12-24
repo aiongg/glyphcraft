@@ -66,7 +66,7 @@ craft::ui::words! {
         legibility: "glyphcraftChecks.legibility" = "Vehicles";
         /// Whether the list is about the font or the held letter.
         font: "glyphcraftChecks.font" = "Font";
-        letter: "glyphcraftChecks.letter" = "Letter";
+        letter: "glyphcraftChecks.letter" = "Glyph";
         more: "glyphcraftChecks.more" = "List of checks";
         show_ignored: "glyphcraftChecks.showIgnored" = "Show ignored";
         everything: "glyphcraftChecks.everything" = "Everything";
@@ -86,12 +86,12 @@ craft::ui::words! {
         /// A repair was not taken: the font is another one than at the press.
         moved: "glyphcraftChecks.moved" = "The font changed meanwhile. Press Fix again.";
         /// A repair was tried and taken back.
-        more_faults: "glyphcraftChecks.moreFaults" = "Not fixed: that would make more faults than it repairs. Press the letter to draw it.";
-        other_shape: "glyphcraftChecks.otherShape" = "Not fixed: the letter would look different. Press the letter to draw it.";
-        no_blend: "glyphcraftChecks.noBlend" = "Not fixed: the weights would no longer match. Press the letter to draw it.";
+        more_faults: "glyphcraftChecks.moreFaults" = "Not fixed: that would make more faults than it repairs. Press the glyph to draw it.";
+        other_shape: "glyphcraftChecks.otherShape" = "Not fixed: the glyph would look different. Press the glyph to draw it.";
+        no_blend: "glyphcraftChecks.noBlend" = "Not fixed: the weights would no longer match. Press the glyph to draw it.";
         /// Letters without a drawing, which are no faults.
-        empty: template "glyphcraftChecks.empty" = "{n} letters are empty";
-        empty_one: "glyphcraftChecks.emptyOne" = "1 letter is empty";
+        empty: template "glyphcraftChecks.empty" = "{n} glyphs are empty";
+        empty_one: "glyphcraftChecks.emptyOne" = "1 glyph is empty";
         ignore: "glyphcraftChecks.ignore" = "Ignore";
         ignore_all: "glyphcraftChecks.ignoreAll" = "Ignore all";
         unignore: "glyphcraftChecks.unignore" = "Stop ignoring";
@@ -112,7 +112,7 @@ craft::ui::words! {
         marks: "glyphcraftChecks.marks" = "Marks";
         features: "glyphcraftChecks.features" = "Features";
         weights: "glyphcraftChecks.weights" = "Weights";
-        letters: "glyphcraftChecks.letters" = "Letters";
+        letters: "glyphcraftChecks.letters" = "Glyphs";
         files: "glyphcraftChecks.files" = "Names and files";
         /// What makes no file wrong: overlaps, points off the grid, near misses, taste.
         details: "glyphcraftChecks.details" = "Details";
