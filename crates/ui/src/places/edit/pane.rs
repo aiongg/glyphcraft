@@ -20,14 +20,16 @@ const WEIGHT: f32 = 160.0;
 /// The slider of the size of the text worked in.
 pub fn size_of(ui: &mut Ui, canvas: &mut Canvas) {
     let words = Env::of(ui).words::<EditWords>();
-    let Some((id, mut value)) = canvas.text().map(|text| (text.id, text.size)) else { return };
+    let Some((id, now)) = canvas.text().map(|text| (text.id, text.size)) else { return };
     // Room for the large sizes without crowding the small ones: the slider runs along the logarithm.
-    let mut at = value.log2();
+    let mut at = now.log2();
     let hint = words.size_hint.as_str().replace("{key}", &kit::controls::shortcut(ui.ctx(), "Ctrl"));
     if kit::controls::size_slider_told(ui, (words.size.as_str(), &hint), &mut at, SIZES.start().log2()..=SIZES.end().log2(), TRACK) && at.is_finite()
     {
-        value = at.exp2().round().clamp(*SIZES.start(), *SIZES.end());
-        canvas.stack.look(id, |text| text.size = value);
+        let value = at.exp2().round().clamp(*SIZES.start(), *SIZES.end());
+        if value != now {
+            canvas.look(id, |text| text.size = value);
+        }
     }
 }
 
@@ -52,7 +54,7 @@ pub fn this_text(ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let typed = kit::typed_number(ui, row, cx.slot.with("lead"), words.line_spacing.as_str(), &now, "", false);
         if let Some(entered) = typed.entered {
             match entered.trim().trim_end_matches('%').trim().parse::<f32>().ok().filter(|v| v.is_finite()) {
-                Some(value) => canvas.stack.look(id, |text| text.lead = (value / 100.0).clamp(*LEADS.start(), *LEADS.end())),
+                Some(value) => canvas.look(id, |text| text.lead = (value / 100.0).clamp(*LEADS.start(), *LEADS.end())),
                 None => cx.say(words.no_number.as_str()),
             }
         }
@@ -62,17 +64,17 @@ pub fn this_text(ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
             if let Some(weight) = kit::pick(ui, words.weight.as_str(), &held, &choices, WEIGHT)
                 && let Some(to) = weights.get(weight)
             {
-                canvas.stack.look(id, |text| text.at = At::of(to));
+                canvas.look(id, |text| text.at = At::of(to));
                 if canvas.held().is_some_and(|(line, _)| line.text == id) {
                     cx.hold_weight(weight);
                 }
             }
         }
         if kit::switch(ui, words.height_lines.as_str(), heights) {
-            canvas.stack.look(id, |text| text.heights = !heights);
+            canvas.look(id, |text| text.heights = !heights);
         }
         if colored && kit::switch(ui, words.in_color.as_str(), !black) {
-            canvas.stack.look(id, |text| text.black = !black);
+            canvas.look(id, |text| text.black = !black);
         }
         let mut act = None;
         if !offered {

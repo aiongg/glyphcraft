@@ -66,6 +66,11 @@ fn place(width: f32, frame: CellFrame, rect: Rect) -> Option<(f32, Pos2)> {
     (scale.is_finite() && scale > 0.0).then_some((scale, pos2(left, baseline)))
 }
 
+/// [`place`] in a frame from `descender` to `ascender`, for a sign that stands in the place of a glyph.
+pub fn stand(width: f32, ascender: f32, descender: f32, rect: Rect) -> Option<(f32, Pos2)> {
+    place(width, CellFrame::new(ascender, descender), rect)
+}
+
 /// Draws the glyph's placed image in `rect`, behind the glyph, placed as the glyph `width` wide is, clipped to the
 /// cell.
 pub fn paint_image(cx: &ContentPainterCx<'_>, rect: Rect, image: &PlacedImage, width: f32, frame: CellFrame) {

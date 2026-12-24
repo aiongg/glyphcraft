@@ -147,7 +147,7 @@ impl Hand {
     }
 
     fn set(&self, canvas: &mut Canvas, features: Vec<String>) {
-        canvas.stack.look(self.text, |text| match self.row.and_then(|row| text.own.get_mut(&row)) {
+        canvas.look(self.text, |text| match self.row.and_then(|row| text.own.get_mut(&row)) {
             Some(own) => own.features = Some(features),
             None => text.features = features,
         });
