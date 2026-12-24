@@ -364,6 +364,11 @@ fn opener(def: &crate::places::edit::frame::panels::PanelDef) -> Option<&'static
     }
 }
 
+/// The panel that `command` opens in place of a row of a menu.
+pub fn panel_of(command: &CommandRef) -> Option<&'static crate::places::edit::frame::panels::PanelDef> {
+    PANELS.iter().find(|def| no_parameters(command) && opener(def).is_some_and(|id| command.id.as_str() == id))
+}
+
 /// The panels of Edit, which are also found by the names of the older panels they stand for. Those that open over the window
 /// by themselves have rows in the menus.
 fn panels(ui: &Ui, app: &GlyphCraftApp, words: &SearchWords, no_font: Option<&String>, out: &mut Vec<Thing>) {

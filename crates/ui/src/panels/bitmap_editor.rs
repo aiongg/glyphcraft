@@ -23,7 +23,7 @@ use craft::ui::layout_components::Row;
 use craft::ui::menu::Menu;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, Label};
-use egui::{Mesh, Painter, Rect, Response, Sense, Shape, Stroke, Ui, pos2, vec2};
+use egui::{Color32, Mesh, Painter, Rect, Response, Sense, Shape, Stroke, Ui, pos2, vec2};
 use serde_json::json;
 
 use crate::app::models::bitmap_editor::BitmapEditorModel;
@@ -43,7 +43,7 @@ const ZOOM_STEPS: [u8; 9] = [2, 3, 4, 6, 8, 12, 16, 32, 48];
 /// Largest side of the actual-size preview, in points; a larger bitmap is cut off.
 const MAX_PREVIEW: f32 = 256.0;
 /// The grid shows while a pixel is at least this many points a side.
-const MIN_GRID_CELL: f64 = 4.0;
+pub const MIN_GRID_CELL: f64 = 4.0;
 /// How opaque the grid's lines are against the metric lines.
 const GRID_SHARE: f32 = 0.35;
 /// The values of the canvas menu's items: a tool's word, a transform's `op`, or one of these.
@@ -128,14 +128,15 @@ fn view(props: &mut Props<'_>, ui: &mut Ui) {
         return;
     };
     let sent = &mut *props.sent;
-    top_row(ui, &words, model, glyph, strike, props.tokens, sent);
+    let tokens = props.tokens;
+    top_row(ui, &words, model, glyph, strike, tokens, sent);
     if strike.depth > 1 {
         shades(ui, &words, model, sent);
     }
     if model.bitmap.is_none() {
         Text::new(words.empty.clone()).shade(Shade::Muted).show(ui);
     }
-    pixels(ui, &words, model, strike, props.tokens, props.canvas, sent);
+    pixels(ui, &words, model, strike, props.canvas, sent, &|painter, frame, area| paint(painter, frame, area, model, strike, tokens));
 }
 
 fn top_row(
@@ -197,13 +198,13 @@ fn actual_size(ui: &mut Ui, words: &BitmapEditorWords, model: &BitmapEditorModel
         snap(rect.top()) + top.saturating_sub(cell.bottom.saturating_add(i32::from(cell.height))) as f32 * pixel,
     );
     let size = vec2(f32::from(cell.width) * pixel, f32::from(cell.height) * pixel);
-    paint_bitmap(&painter, Rect::from_min_size(min, size), cell, tokens);
+    paint_bitmap(&painter, Rect::from_min_size(min, size), cell, tokens.outline);
 }
 
-/// Paints `cell`'s bitmap over `rect`.
-fn paint_bitmap(painter: &Painter, rect: Rect, cell: &StrikeCell, tokens: &Tokens) {
+/// Paints `cell`'s bitmap over `rect` in `ink`.
+pub fn paint_bitmap(painter: &Painter, rect: Rect, cell: &StrikeCell, ink: Color32) {
     let mut mesh = Mesh::with_texture(strike_texture(painter.ctx(), "glyphcraftBitmapEditor", cell));
-    mesh.add_rect_with_uv(rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tokens.outline);
+    mesh.add_rect_with_uv(rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), ink);
     painter.add(Shape::mesh(mesh));
 }
 
@@ -241,14 +242,18 @@ fn shown_box(model: &BitmapEditorModel, strike: StrikeShown) -> (i32, i32, i32, 
     (clamp(left.saturating_sub(PAD)), clamp(bottom.saturating_sub(PAD)), clamp(right.saturating_add(PAD)), clamp(top.saturating_add(PAD)))
 }
 
-fn pixels(
+/// Paints what the canvas shows: where the pixels lie, and the box of pixels `(left, bottom, right, top)` it shows.
+pub type Draw<'a> = &'a dyn Fn(&Painter, &PixelFrame, (i32, i32, i32, i32));
+
+/// The pixel canvas over the room of `ui`, with its tools and its menu. `draw` paints it.
+pub fn pixels(
     ui: &mut Ui,
     words: &BitmapEditorWords,
     model: &BitmapEditorModel,
     strike: StrikeShown,
-    tokens: &Tokens,
     canvas: &mut BitmapCanvas,
     sent: &mut Vec<Msg>,
+    draw: Draw<'_>,
 ) {
     let (left, bottom, right, top) = shown_box(model, strike);
     let (cols, rows) = (f64::from((right - left).max(1)), f64::from((top - bottom).max(1)));
@@ -277,7 +282,7 @@ fn pixels(
         let Some(space) = canvas_space(&Env::of(ui).view()) else { return };
         let frame = PixelFrame { to_screen: space.view.affine(), cell, left: f64::from(left), top: f64::from(top) };
         let painter = ui.painter_at(space.view.rect);
-        paint(&painter, &frame, (left, bottom, right, top), model, strike, tokens);
+        draw(&painter, &frame, (left, bottom, right, top));
         tool.set_frame(Some(frame));
         if let Some(pass) = tool_pass(&body.env) {
             let host = ToolHost::new();
@@ -420,7 +425,7 @@ fn paint(
             corner(cell.left, cell.bottom.saturating_add(i32::from(cell.height))),
             corner(cell.left.saturating_add(i32::from(cell.width)), cell.bottom),
         ) {
-            paint_bitmap(painter, Rect::from_two_pos(p, q), cell, tokens);
+            paint_bitmap(painter, Rect::from_two_pos(p, q), cell, tokens.outline);
         }
     }
     if model.show_outline {
