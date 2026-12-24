@@ -485,7 +485,7 @@ impl Layers {
             self.row_picked(ui, cx, glyph, master, &key, picked, words);
         }
         if let Some((from, to, edge)) = drop {
-            self.drop_row(cx, glyph, master, &from, &to, edge, words);
+            self.drop_row(ui, cx, glyph, master, &from, &to, edge, words);
         }
     }
 

@@ -8,7 +8,8 @@
 //! | [`behind`] | glyphs and pictures behind the drawing |
 //! | [`color`] | adding color layers; the colors are in `edit/color` |
 //! | [`take`] | taking a version back: the whole glyph, or the chosen nodes |
-//! | [`special`] | adding range and intermediate drawings, and where they apply |
+//! | [`special`] | adding range and intermediate drawings, and where they apply (card L5) |
+//! | [`forms`] | the values of the other rows in Properties |
 //!
 //! Nothing here depends on the tool that is on. [`show`] is the panel's content; [`Layers::behind`] and [`paint`] put
 //! what stands behind under the drawing.
@@ -39,6 +40,7 @@ use self::tree::Key;
 use super::Canvas;
 use super::color::Colors;
 use crate::places::PlaceCx;
+use crate::places::kit::panel::Turn;
 use crate::places::kit::{Icon, panel};
 use crate::places::properties::Thing as Chosen;
 use crate::places::tokens::Look;
@@ -67,9 +69,6 @@ craft::ui::words! {
         from_on: "glyphcraftCanvasLayers.fromOn" = "From: {axis}",
         to_on: "glyphcraftCanvasLayers.toOn" = "To: {axis}",
         place_on: "glyphcraftCanvasLayers.placeOn" = "Place: {axis}",
-        no_number: "glyphcraftCanvasLayers.noNumber" = "Not a number: {text}",
-        reversed: "glyphcraftCanvasLayers.reversed" = "From is above To",
-        outside: "glyphcraftCanvasLayers.outside" = "Outside {ends}",
         to_version: "glyphcraftCanvasLayers.toVersion" = "Turn into Version",
         use_letter: "glyphcraftCanvasLayers.useLetter" = "Move to Top",
         use_points: "glyphcraftCanvasLayers.usePoints" = "Use {count} Nodes",
@@ -102,6 +101,8 @@ pub struct Layers {
     dragged: Option<Key>,
     /// The glyph whose users are listed under the tree.
     users: Option<Arc<str>>,
+    /// The glyph can have a range or an intermediate drawing: the masters of the font blend.
+    blends: bool,
     /// What the menu of the panel was asked for, done when the panel shows.
     asked: Option<&'static str>,
     /// What is typed into the field that finds a glyph for the background.
@@ -109,6 +110,8 @@ pub struct Layers {
     pictures: tree::Pictures,
     /// The row whose values Properties shows, when it has a form. `None` for what Properties reads from the canvas.
     pub selected: Option<Chosen>,
+    /// The glyph as it was when the drag of a number in Properties began.
+    before: Option<Arc<Glyph>>,
     /// What is kept about colors.
     pub color: Colors,
     /// What Edit painted in this pass that stands under the drawing.
@@ -130,10 +133,12 @@ impl Default for Layers {
             renaming: None,
             dragged: None,
             users: None,
+            blends: false,
             asked: None,
             find: String::new(),
             pictures: tree::Pictures::default(),
             selected: None,
+            before: None,
             color: Colors::default(),
             below: Vec::new(),
         }
@@ -164,10 +169,38 @@ impl Layers {
         if cx.old_window().tools.selection.len() > 0 {
             self.selected = None;
         }
+        if self.selected.as_ref().is_some_and(|row| !self.stands(cx, row)) {
+            self.selected = None;
+            self.rows.clear();
+        }
         if self.new.is_some()
             && let Some(glyph) = cx.view.doc.font.glyph(&cx.focus.glyph).cloned()
         {
             self.show_new(ui, cx, &glyph);
+        }
+    }
+
+    /// Whether the row Properties shows is still there: an undo or another weight takes it away.
+    fn stands(&self, cx: &PlaceCx<'_>, row: &Chosen) -> bool {
+        let Some(glyph) = cx.view.doc.font.glyph(&cx.focus.glyph) else { return false };
+        let master = cx.view.weight().and_then(|w| w.drawn.as_deref());
+        let layer = |id: &str| glyph.layers.iter().find(|l| l.id == id && Some(l.master.as_str()) == master);
+        match row {
+            Chosen::Range(id) => layer(id).is_some_and(is_special),
+            Chosen::Color(id) => layer(id).is_some(),
+            Chosen::Behind(at) => at.parse::<usize>().is_ok_and(|at| at < self.behind.entries.len()),
+            _ => true,
+        }
+    }
+
+    /// The glyph the change `turn` starts from: every step of a drag counts from the glyph as it was at the press.
+    fn counted(&mut self, turn: &Turn<f64>, glyph: &Arc<Glyph>) -> Arc<Glyph> {
+        match turn {
+            Turn::To(_) | Turn::Done(_) => self.before.as_ref().filter(|b| b.name == glyph.name).unwrap_or(glyph).clone(),
+            _ => {
+                self.before = matches!(turn, Turn::Begin).then(|| Arc::clone(glyph));
+                Arc::clone(glyph)
+            }
         }
     }
 
@@ -221,11 +254,15 @@ impl Layers {
         let font = Arc::clone(&cx.view.doc.font);
         let glyph = font.glyph(&cx.focus.glyph).filter(|_| canvas.held().is_some_and(|(_, l)| !l.name.is_empty())).cloned();
         let master = cx.view.weight().and_then(|w| w.drawn.clone());
+        // Between two drawings the panel offers one for the place one holds.
+        let reaches = special::reaches(&font);
+        self.blends = glyph.is_some() && !reaches.is_empty();
+        let between = self.blends && master.is_none();
         let here = glyph.zip(master).filter(|(g, m)| g.layer(m).is_some());
-        if let Some(asked) = self.asked.take()
-            && let Some((glyph, master)) = &here
-        {
-            self.act_menu(ui, cx, asked, glyph, master, &words);
+        match (self.asked.take(), &here) {
+            (Some(asked), Some((glyph, master))) => self.act_menu(ui, cx, asked, glyph, master, &words),
+            (Some(asked), None) if between => self.add_special(ui, cx, asked, &words),
+            _ => {}
         }
         // The tree and the row under it take turns with the panel.
         let both = RefCell::new((self, cx));
@@ -233,11 +270,13 @@ impl Layers {
             ui,
             "layers",
             |ui| {
-                let Some((glyph, master)) = &here else { return };
                 let (layers, cx) = &mut *both.borrow_mut();
-                let reaches = special::reaches(&font);
+                if between && panel::Section::bare(ui, "layers.between", |ui| wide(ui, Icon::Plus, words.add_between.as_str())) {
+                    layers.add_special(ui, cx, "between", &words);
+                }
+                let Some((glyph, master)) = &here else { return };
                 layers.tree(ui, cx, &font, glyph, master, &reaches, &words);
-                layers.under(ui, cx, &font, glyph, &reaches, &words);
+                layers.under(ui, cx, &font);
             },
             |ui| {
                 let (layers, cx) = &mut *both.borrow_mut();

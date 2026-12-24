@@ -6,17 +6,21 @@
 
 use std::sync::Arc;
 
-use egui::{Align2, Ui, pos2, vec2};
+use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::Env;
+use egui::Ui;
 use glyphcraft_engine::interp::Designspace;
 use glyphcraft_model::{AxisRule, Font, Glyph, Layer, axes};
+use glyphcraft_tools::Selection;
 use serde_json::{Map, Value, json};
 
-use super::{Layers, PaneWords, batch, note, step};
-use super::{edit_sketch, is_version, name_of};
+use super::{Chosen, Layers, PaneWords, act, batch, step};
+use super::{edit_sketch, is_special, is_version, name_of};
 use crate::places::PlaceCx;
-use crate::places::kit::{self, text::number};
+use crate::places::kit::Icon;
+use crate::places::kit::panel::{Kind, Number, Section, Turn, follow, row, what};
+use crate::places::kit::text::number;
 use crate::places::shared::weights::Weight;
-use crate::places::tokens::{Look, font, gap, size};
 
 /// The tag of the commands whose new drawing is shown once it is there ([`PlaceCx::ask`]).
 pub const TAG: &str = "layers.added";
@@ -71,6 +75,32 @@ impl Reach {
     fn span(&self, rule: AxisRule) -> (Option<String>, Option<String>) {
         let (min, max) = (rule.min.map(|v| self.shown(v)), rule.max.map(|v| self.shown(v)));
         if self.falls() { (max, min) } else { (min, max) }
+    }
+
+    /// The ends of the axis as a user reads them, the smaller number first.
+    fn ends(&self) -> (f64, f64) {
+        let (a, b) = (self.map.to_user(self.low), self.map.to_user(self.high));
+        (a.min(b), a.max(b))
+    }
+
+    /// From and to of `rule` as a user reads them. An open side reaches to the end of the axis.
+    fn from_to(&self, rule: AxisRule) -> (f64, f64) {
+        let (least, most) = self.ends();
+        let seen = |v: Option<f64>, open: f64| v.map_or(open, |v| self.map.to_user(v));
+        if self.falls() { (seen(rule.max, least), seen(rule.min, most)) } else { (seen(rule.min, least), seen(rule.max, most)) }
+    }
+
+    /// `rule` with its From (`first`), or else its To, where a user reads `v`. A side at the end of the axis is open.
+    fn with(&self, rule: AxisRule, first: bool, v: f64) -> AxisRule {
+        let at = self.design(v);
+        // From is the low end, unless the numbers a user sees fall as the design values rise.
+        if first != self.falls() {
+            let min = at.filter(|at| *at > self.low).map(|at| at.min(rule.max.unwrap_or(f64::INFINITY)));
+            AxisRule { min, ..rule }
+        } else {
+            let max = at.filter(|at| *at < self.high).map(|at| at.max(rule.min.unwrap_or(f64::NEG_INFINITY)));
+            AxisRule { max, ..rule }
+        }
     }
 }
 
@@ -127,7 +157,7 @@ pub fn name(font: &Font, reaches: &[Reach], layer: &Layer, words: &PaneWords) ->
             Some(format!("{} {range}", axis_name(font, i)))
         });
         let ranges = ranges.collect::<Vec<_>>().join(", ");
-        kinds.push(if ranges.is_empty() { words.to_alternate.as_str().into() } else { words.alternate.as_str().replace("{where}", &ranges) });
+        kinds.push(words.alternate.as_str().replace("{where}", &ranges));
     }
     if !attrs.coordinates.is_empty() {
         let places = attrs.coordinates.iter().enumerate().filter_map(|(i, v)| {
@@ -139,12 +169,16 @@ pub fn name(font: &Font, reaches: &[Reach], layer: &Layer, words: &PaneWords) ->
     kinds.join(" \u{00B7} ")
 }
 
+/// The kind of drawing `named` begins with: "Range: {where}" is a Range.
+fn kind(named: &str) -> &str {
+    named.split(':').next().unwrap_or_default().trim()
+}
+
 /// Whether `layer` is the in-between drawing at `place`, a design value for each axis of the font.
 fn stands_at(font: &Font, layer: &Layer, place: &[f64]) -> bool {
     let attrs = &layer.info.attrs;
-    let Ok(master) = font.master(&layer.master) else { return false };
-    let own = |axis: usize| attrs.coordinates.get(axis).copied().flatten().unwrap_or_else(|| axes::design_value(&master.location, axis));
-    !attrs.coordinates.is_empty() && attrs.axis_rules.is_empty() && place.iter().enumerate().all(|(axis, v)| (own(axis) - v).abs() < APART)
+    let there = |(axis, v): (usize, &f64)| place_on(font, layer, axis).is_some_and(|own| (own - v).abs() < APART);
+    !attrs.coordinates.is_empty() && attrs.axis_rules.is_empty() && place.iter().enumerate().all(there)
 }
 
 /// The alternates of the range `rules`, in every weight.
@@ -229,17 +263,6 @@ fn place_between(cx: &PlaceCx<'_>, reaches: &[Reach], weight: &Weight) -> Option
     Some(place)
 }
 
-/// The place on `reach` that was typed into a field: `None` when it is no number, else the place, or none for an empty
-/// field.
-fn typed_place(text: &str, reach: &Reach) -> Option<Option<f64>> {
-    let text = text.trim().replace(',', ".").replace('\u{2212}', "-");
-    if text.is_empty() {
-        return Some(None);
-    }
-    let seen = text.parse::<f64>().ok().filter(|v| v.is_finite())?;
-    reach.design(seen).map(Some)
-}
-
 impl Layers {
     /// The reply to what was asked under [`TAG`]: the new drawing is shown as soon as it is there.
     pub fn answer(&mut self, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
@@ -266,6 +289,9 @@ impl Layers {
         if let Some(layer) = drawn.as_deref().and_then(|master| of(Some(master))) {
             edit_sketch(cx, false);
             cx.run("layers.select", json!({ "glyphs": [glyph.name], "layer": layer.id }));
+            act::select(cx, Selection::new());
+            self.rows.clear();
+            self.selected = is_special(layer).then(|| Chosen::Range(layer.id.clone()));
             return;
         }
         if drawn.is_none()
@@ -348,90 +374,87 @@ pub(super) fn adds(cx: &PlaceCx<'_>, reaches: &[Reach], words: &PaneWords) -> Ve
     out
 }
 
-/// Where the shown alternate or in-between drawing applies: from and to on each axis, or its place there.
-pub(super) fn numbers(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, glyph: &Glyph, layer: &Layer, reaches: &[Reach], words: &PaneWords) {
-    if !layer.info.attrs.axis_rules.is_empty() {
-        for reach in reaches {
-            range(ui, cx, font, glyph, layer, reach, words);
+impl Layers {
+    /// Card L5: where the range or intermediate drawing `id` applies.
+    pub(crate) fn range_form(&mut self, ui: &mut Ui, id: &str, cx: &mut PlaceCx<'_>) {
+        let font = Arc::clone(&cx.view.doc.font);
+        let Some(glyph) = font.glyph(&cx.focus.glyph).cloned() else { return };
+        let Some(layer) = glyph.layers.iter().find(|l| l.id == id) else { return };
+        let words = Env::of(ui).words::<PaneWords>();
+        let reaches = reaches(&font);
+        let off = glyph.info.locked;
+        let (ranged, placed) = (!layer.info.attrs.axis_rules.is_empty(), !layer.info.attrs.coordinates.is_empty());
+        let (icon, title) = if ranged { (Icon::Range, words.alternate.as_str()) } else { (Icon::Axis, words.between.as_str()) };
+        what(ui, Kind::Icon(icon), kind(title), "", Vec::new());
+        if ranged {
+            for reach in &reaches {
+                let mut turned = None;
+                ui.push_id(("range", &reach.tag), |ui| {
+                    Section::new("range.axis", &reach.name)
+                        .show(ui, cx, |ui, _| turned = from_to(ui, reach, rule_of(layer, reach.axis), off, &words));
+                });
+                let Some((first, turn)) = turned else { continue };
+                // On its way the range may become that of another drawing, which stays what it is.
+                let before = self.counted(&turn, &glyph);
+                follow(cx, "Change Range", turn, |v| set_range(&font, &before, id, reach, first, v));
+            }
+        }
+        if placed {
+            let turned = Section::bare(ui, "range.place", |ui| {
+                let mut turned = None;
+                for reach in &reaches {
+                    let field = row(ui, &reach.name);
+                    let name = words.place_on.as_str().replace("{axis}", &reach.name);
+                    let now = place_on(&font, layer, reach.axis).map(|at| reach.map.to_user(at));
+                    let (least, most) = reach.ends();
+                    if let Some(turn) = Number::new(&name, now).range(least..=most).off(off).show(ui, field) {
+                        turned = Some((reach, turn));
+                    }
+                }
+                turned
+            });
+            if let Some((reach, turn)) = turned {
+                follow(cx, "Change Place", turn, |v| {
+                    let own = |axis: usize| layer.info.attrs.coordinates.get(axis).copied().flatten();
+                    let at = |axis: usize| if axis == reach.axis { reach.design(v) } else { own(axis) };
+                    let places: Map<String, Value> = font.axes.iter().enumerate().map(|(axis, a)| (a.tag.clone(), json!(at(axis)))).collect();
+                    CommandRef::with_params("layers.setIntermediate", json!({ "glyph": glyph.name, "layers": [id], "coordinates": places }))
+                });
+            }
         }
     }
-    if !layer.info.attrs.coordinates.is_empty() {
-        for reach in reaches {
-            place(ui, cx, font, glyph, layer, reach, words);
-        }
-    }
-    ui.add_space(gap::S);
 }
 
-fn range(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, glyph: &Glyph, layer: &Layer, reach: &Reach, words: &PaneWords) {
-    ui.add_space(gap::XS);
-    note(ui, &reach.name);
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
-    let half = ((rect.width() - gap::L) / 2.0).max(1.0);
-    let left = egui::Rect::from_min_size(rect.min, vec2(half, rect.height()));
-    let right = egui::Rect::from_min_size(pos2(rect.right() - half, rect.top()), left.size());
-    kit::say(ui, rect.center(), Align2::CENTER_CENTER, "\u{2013}", self::font(size::TEXT), Look::of(ui).quiet);
-    let rule = rule_of(layer, reach.axis);
-    let (from, to) = reach.span(rule);
-    for (rect, first, now, title, empty) in
-        [(left, true, from, words.from_on.as_str(), words.from.as_str()), (right, false, to, words.to_on.as_str(), words.to.as_str())]
+/// The place of the in-between drawing `layer` on an axis: its own, or that of the weight it belongs to.
+fn place_on(font: &Font, layer: &Layer, axis: usize) -> Option<f64> {
+    let own = layer.info.attrs.coordinates.get(axis).copied().flatten();
+    own.or_else(|| font.master(&layer.master).ok().map(|m| axes::design_value(&m.location, axis)))
+}
+
+/// The fields From and To of `rule`, and what was done with one of them: `true` with From.
+fn from_to(ui: &mut Ui, reach: &Reach, rule: AxisRule, off: bool, words: &PaneWords) -> Option<(bool, Turn<f64>)> {
+    let ((from, to), (least, most)) = (reach.from_to(rule), reach.ends());
+    let mut turned = None;
+    // From goes no further than To, and To begins at From.
+    for (first, label, title, now, ends) in [(true, &words.from, &words.from_on, from, least..=to), (false, &words.to, &words.to_on, to, from..=most)]
     {
-        let title = title.replace("{axis}", &reach.name);
-        let id = cx.slot.with(("layers range", &layer.id, &reach.tag, first));
-        let typed = kit::typed_number(ui, rect, id, &title, now.as_deref().unwrap_or_default(), empty, false);
-        let Some(text) = typed.entered else { continue };
-        let Some(value) = typed_place(&text, reach) else {
-            cx.say(words.no_number.as_str().replace("{text}", &text));
-            continue;
-        };
-        // The first number is the low end, unless the numbers a user sees fall as the design values rise.
-        let next = if first != reach.falls() { AxisRule { min: value, ..rule } } else { AxisRule { max: value, ..rule } };
-        if next.min.zip(next.max).is_some_and(|(min, max)| min > max) {
-            cx.say(words.reversed.as_str().to_string());
-            continue;
+        let field = row(ui, label.as_str());
+        let name = title.as_str().replace("{axis}", &reach.name);
+        if let Some(turn) = Number::new(&name, Some(now)).range(ends).off(off).show(ui, field) {
+            turned = Some((first, turn));
         }
-        if next.min.is_some_and(|v| v > reach.high) || next.max.is_some_and(|v| v < reach.low) {
-            let (low, high) = reach.span(AxisRule { min: Some(reach.low), max: Some(reach.high) });
-            let ends = format!("{}\u{2013}{}", low.unwrap_or_default(), high.unwrap_or_default());
-            cx.say(words.outside.as_str().replace("{ends}", &ends));
-            continue;
-        }
-        let mut rules: Vec<AxisRule> = (0..font.axes.len()).map(|i| rule_of(layer, i)).collect();
-        if let Some(slot) = rules.get_mut(reach.axis) {
-            *slot = next;
-        }
-        let layers = alternates(glyph, &layer.info.attrs.axis_rules);
-        cx.run("layers.setAlternate", json!({ "glyph": glyph.name, "layers": layers, "ranges": ranges(font, &rules) }));
     }
+    turned
 }
 
-fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, glyph: &Glyph, layer: &Layer, reach: &Reach, words: &PaneWords) {
-    ui.add_space(gap::XS);
-    note(ui, &reach.name);
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
-    let own = |axis: usize| layer.info.attrs.coordinates.get(axis).copied().flatten();
-    let now = own(reach.axis).map(|v| reach.shown(v)).unwrap_or_default();
-    // An empty field stands for the place of the weight the drawing belongs to.
-    let usual = font.master(&layer.master).map(|m| reach.shown(axes::design_value(&m.location, reach.axis))).unwrap_or_default();
-    let title = words.place_on.as_str().replace("{axis}", &reach.name);
-    let id = cx.slot.with(("layers place", &layer.id, &reach.tag));
-    let Some(text) = kit::typed_number(ui, rect, id, &title, &now, &usual, false).entered else { return };
-    let Some(value) = typed_place(&text, reach) else {
-        cx.say(words.no_number.as_str().replace("{text}", &text));
-        return;
-    };
-    if value.is_some_and(|v| v < reach.low || v > reach.high) {
-        let (low, high) = reach.span(AxisRule { min: Some(reach.low), max: Some(reach.high) });
-        let ends = format!("{}\u{2013}{}", low.unwrap_or_default(), high.unwrap_or_default());
-        cx.say(words.outside.as_str().replace("{ends}", &ends));
-        return;
+/// Sets From (`first`) or To of the alternate `id` of `glyph` on one axis, in every weight.
+fn set_range(font: &Font, glyph: &Glyph, id: &str, reach: &Reach, first: bool, v: f64) -> CommandRef {
+    let old = glyph.layers.iter().find(|l| l.id == id).map(|l| l.info.attrs.axis_rules.clone()).unwrap_or_default();
+    let mut rules: Vec<AxisRule> = (0..font.axes.len()).map(|i| old.get(i).copied().unwrap_or_default()).collect();
+    if let Some(rule) = rules.get_mut(reach.axis) {
+        *rule = reach.with(*rule, first, v);
     }
-    let mut coordinates = Map::new();
-    for (i, axis) in font.axes.iter().enumerate() {
-        let at = if i == reach.axis { value } else { own(i) };
-        coordinates.insert(axis.tag.clone(), json!(at));
-    }
-    cx.run("layers.setIntermediate", json!({ "glyph": glyph.name, "layers": [layer.id], "coordinates": coordinates }));
+    CommandRef::with_params("layers.setAlternate", json!({ "glyph": glyph.name, "layers": alternates(glyph, &old), "ranges": ranges(font, &rules) }))
 }
 
 /// Makes versions of the drawings that go together with `layer`. Those without a name get the next one, the same in every
