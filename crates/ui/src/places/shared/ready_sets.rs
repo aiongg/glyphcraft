@@ -9,12 +9,13 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::Ui;
+use egui::{Align2, Ui, pos2, vec2};
 use glyphcraft_engine::language_list::folded;
-use glyphcraft_engine::ready_letters::{Letter, of_set};
+use glyphcraft_engine::ready_letters::{Letter, of_set, once};
 use glyphcraft_model::glyphdata::{GlyphData, sets};
 
-use crate::places::kit::{self, Icon};
+use crate::places::kit::{self, Icon, say};
+use crate::places::tokens::{Look, bold, font, gap, size};
 
 craft::ui::words! {
     /// The words of the lists of sets and languages.
@@ -71,7 +72,7 @@ impl Ready {
             script: set.script.clone(),
             script_name: data.script_display_name(&set.script),
             default: set.default,
-            letters: of_set(data, set).into_iter().filter(letter).collect(),
+            letters: once(of_set(data, set).into_iter().filter(letter)),
         };
         let list: Vec<ReadySet> = sets::builtin().map(|s| s.glyph_sets.iter().map(ready).collect()).unwrap_or_default();
         let list = Rc::new(list);
@@ -130,6 +131,15 @@ pub fn rows(sets: &[ReadySet], find: &str, open: bool, scripts: &HashSet<String>
         out.push(SetRow::Set(at));
     }
     out
+}
+
+/// The title over the sets, over the languages or over the sets of a script, as high as [`kit::row`]; `note` says what
+/// their letters do or do not hold.
+pub fn title(ui: &mut Ui, words: &str, note: &str) {
+    let look = Look::of(ui);
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::row(32.0))).1;
+    let head = say(ui, pos2(rect.left() + gap::L, rect.center().y), Align2::LEFT_CENTER, words, bold(size::TEXT), look.text);
+    say(ui, pos2(head.right() + gap::S, rect.center().y), Align2::LEFT_CENTER, note, font(size::SMALL), look.quiet);
 }
 
 /// Draws the row of [`SetRow::More`], as high as [`kit::row`]; a press opens or closes the others.

@@ -17,7 +17,7 @@ use crate::places::PlaceCx;
 use crate::places::kit::{self, press_on, say};
 use crate::places::shared::language_list::{Finder, Listing, Row};
 use crate::places::shared::languages::MAX_FOLLOWED;
-use crate::places::shared::ready_sets::{self, Pick, ReadySet, ReadyWords, SetRow};
+use crate::places::shared::ready_sets::{self, Pick, ReadySet, ReadyWords, SetRow, title};
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// The width of the list of sets and languages, a row of it, and the foot with the buttons.
@@ -289,14 +289,6 @@ struct Lists<'a> {
     every: &'a [Cover],
     sets: &'a [SetRow],
     languages: &'a [Row],
-}
-
-/// The title over the sets, or over the languages, and what they do or do not hold.
-fn title(ui: &mut Ui, words: &str, note: &str) {
-    let look = Look::of(ui);
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
-    let head = say(ui, pos2(rect.left() + gap::L, rect.center().y), Align2::LEFT_CENTER, words, bold(size::TEXT), look.text);
-    say(ui, pos2(head.right() + gap::S, rect.center().y), Align2::LEFT_CENTER, note, font(size::SMALL), look.quiet);
 }
 
 /// The list of sets and languages, each with what the font lacks of it. Returns the one pressed.
