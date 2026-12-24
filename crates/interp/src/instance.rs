@@ -72,6 +72,7 @@ use crate::InterpError;
 use crate::astray::{self, AstrayPath};
 use crate::compat::{self, MasterPairs};
 use crate::designspace::{Designspace, Location, NormLocation, Placement, same};
+use crate::doc_rules::DocRules;
 use crate::hoi;
 use crate::kern_groups::KernGroups;
 use crate::regions;
@@ -490,7 +491,7 @@ pub fn instance_font(font: &Font, instance: usize, options: &InterpOptions) -> R
 /// [`instance_font`], with what the export report should say: that the instance was
 /// extrapolated, and each glyph that could not be interpolated.
 pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOptions) -> Result<(Font, Vec<String>), InterpError> {
-    build_instance(font, instance, options, true).map(|(font, notes, _)| (font, notes))
+    build_instance(font, instance, options, true, Part::Whole).map(|(font, notes, _)| (font, notes))
 }
 
 /// [`instance_font_with_notes`] where no glyph that cannot be interpolated fails the instance: an
@@ -499,12 +500,39 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
 /// the instance when the font it writes needs one. Only a glyph that does not export has a note.
 /// A limit still fails the instance.
 pub fn instance_font_with_stand_ins(font: &Font, instance: usize, options: &InterpOptions) -> Result<(Font, Vec<String>, Vec<StandIn>), InterpError> {
-    build_instance(font, instance, options, false)
+    build_instance(font, instance, options, false, Part::Whole)
+}
+
+/// The rules of the document `font` came from that swap glyphs in its static instances
+/// ([`crate::doc_rules::document_rules`]); `None` for a font that is not of the UFO family.
+pub fn instance_rules(font: &Font) -> Option<DocRules> {
+    if glyphcraft_model::is_ufo_family(font.source.format) { crate::doc_rules::document_rules(font) } else { None }
+}
+
+/// The glyphs of [`instance_font_with_notes`] alone. The master, the kerning and the font's
+/// information are not interpolated, for a caller that keeps them while only glyphs change. `rules`
+/// is [`instance_rules`] of the font.
+pub fn instance_glyphs(font: &Font, instance: usize, options: &InterpOptions, rules: Option<&DocRules>) -> Result<GlyphTable, InterpError> {
+    build_instance(font, instance, options, true, Part::Glyphs(rules)).map(|(font, ..)| font.glyphs)
+}
+
+/// How much of an instance [`build_instance`] makes.
+#[derive(Clone, Copy)]
+enum Part<'r> {
+    Whole,
+    /// The glyphs, swapped by these rules of the document; the rest of the font stays as it is.
+    Glyphs(Option<&'r DocRules>),
 }
 
 /// The instance font; with `strict`, an exporting glyph that cannot be interpolated fails it, and
 /// without, every glyph that cannot be interpolated is listed.
-fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict: bool) -> Result<(Font, Vec<String>, Vec<StandIn>), InterpError> {
+fn build_instance(
+    font: &Font,
+    instance: usize,
+    options: &InterpOptions,
+    strict: bool,
+    part: Part<'_>,
+) -> Result<(Font, Vec<String>, Vec<StandIn>), InterpError> {
     let inst = font.instances.get(instance).ok_or(InterpError::UnknownInstance(instance))?;
     let label = if inst.name.is_empty() { format!("#{instance}") } else { inst.name.clone() };
     let (designspace, declared) =
@@ -539,24 +567,31 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
         ));
     }
     let manual = manual_weights(inst);
-    let mut cache = ModelCache::new();
 
     // Master-bound values.
-    let weights = match &manual {
-        Some(m) => {
-            let w: Vec<(String, f64)> = designspace.masters().iter().map(|d| (d.id.clone(), m.get(d.id.as_str()).copied().unwrap_or(0.0))).collect();
-            MasterWeights { y: w.clone(), x: w }
-        }
-        None => {
-            let x = bound_weights(font, designspace, &at.x, options, &mut cache)?;
-            let y = match &at.y {
-                Some(y) => bound_weights(font, designspace, y, options, &mut cache)?,
-                None => x.clone(),
+    let bound = match part {
+        Part::Glyphs(_) => None,
+        Part::Whole => {
+            let weights = match &manual {
+                Some(m) => {
+                    let w: Vec<(String, f64)> =
+                        designspace.masters().iter().map(|d| (d.id.clone(), m.get(d.id.as_str()).copied().unwrap_or(0.0))).collect();
+                    MasterWeights { y: w.clone(), x: w }
+                }
+                None => {
+                    let mut cache = ModelCache::new();
+                    let x = bound_weights(font, designspace, &at.x, options, &mut cache)?;
+                    let y = match &at.y {
+                        Some(y) => bound_weights(font, designspace, y, options, &mut cache)?,
+                        None => x.clone(),
+                    };
+                    MasterWeights { x, y }
+                }
             };
-            MasterWeights { x, y }
+            let master = interpolate_master(font, origin, &weights, &inst.location, Some(inst), &mut notes)?;
+            Some((weights, master))
         }
     };
-    let master = interpolate_master(font, origin, &weights, &inst.location, Some(inst), &mut notes)?;
 
     // Glyphs.
     let build = |cache: &mut ModelCache, _: usize, g: &Arc<Glyph>| -> Result<Built, InterpError> {
@@ -685,14 +720,20 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
 
     // A designspace's own rules swap glyphs in a static instance, as fontmake's instancer does.
     let mut renamed = HashMap::new();
-    if glyphcraft_model::is_ufo_family(font.source.format)
-        && let Some(rules) = crate::doc_rules::document_rules(font)
-    {
+    let read = match part {
+        Part::Whole => instance_rules(font),
+        Part::Glyphs(_) => None,
+    };
+    let rules = match part {
+        Part::Whole => read.as_ref(),
+        Part::Glyphs(rules) => rules,
+    };
+    if let Some(rules) = rules {
         if rules.truncated {
             notes.push(crate::doc_rules::cut_note());
         }
         let names: HashSet<String> = glyphs.iter().map(|g| g.name.clone()).collect();
-        let swaps = crate::doc_rules::swaps_at(&rules, &inst.location, |n| names.contains(n));
+        let swaps = crate::doc_rules::swaps_at(rules, &inst.location, |n| names.contains(n));
         let swapped = crate::doc_rules::apply_swaps(&mut glyphs, &swaps);
         for (old, new) in swapped.failed {
             notes
@@ -706,16 +747,24 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
         }
     }
 
+    // As fontmake's instancer: a source that states classes gives them to the instance on it.
+    let categories = source_categories(font, &inst.location);
+    if let Some(categories) = categories {
+        let read_from = ufo_classes::read_source(font);
+        take_categories(categories, read_from.as_deref().unwrap_or(origin), &mut glyphs);
+    }
+
     let mut out = font.clone();
-    let mut master = master;
+    let Some((weights, mut master)) = bound else {
+        out.glyphs = GlyphTable::from_glyphs(glyphs);
+        return Ok((out, notes, stand_ins));
+    };
     if glyphcraft_model::is_ufo_family(font.source.format) {
         ufo_instance_info(font, &inst.location, &weights.x, &mut out, &mut master);
     }
     let mut kerning = interpolate_kerning(font, &weights.x, &origin.id, options.round_kerning)?;
-    // As fontmake's instancer: a source that states classes gives them to the instance on it.
-    if let Some(categories) = source_categories(font, &inst.location) {
-        let read_from = ufo_classes::read_source(font);
-        take_categories(categories, read_from.as_deref().unwrap_or(origin), &mut glyphs, &mut master);
+    if let Some(categories) = categories {
+        keep_categories(categories, &mut master);
     }
     // The pairs are interpolated under the names the masters kern; the swaps then rename them.
     crate::doc_rules::rename_references(&renamed, &mut kerning, &mut out.groups, &mut master);
@@ -753,11 +802,11 @@ pub fn source_categories<'f>(font: &'f Font, location: &[f64]) -> Option<&'f Dic
     (unlike(origin) || ufo_kept::default_source(font).is_some_and(|m| unlike(&m))).then_some(map)
 }
 
-/// Gives the instance's glyphs and its one master the class map of a source. `origin` is the master
-/// whose classes the glyphs hold.
+/// Gives the instance's glyphs the class map of a source. `origin` is the master whose classes the
+/// glyphs hold.
 /// A glyph whose stored class is not what the origin's map says was classed since the file was
 /// read, and keeps it.
-fn take_categories(categories: &Dict, origin: &Master, glyphs: &mut [Arc<Glyph>], master: &mut Master) {
+fn take_categories(categories: &Dict, origin: &Master, glyphs: &mut [Arc<Glyph>]) {
     let read = ufo_classes::kept_map(&origin.extra);
     for g in glyphs.iter_mut() {
         let own = g.info.opentype_category.as_deref();
@@ -770,6 +819,10 @@ fn take_categories(categories: &Dict, origin: &Master, glyphs: &mut [Arc<Glyph>]
             Arc::make_mut(g).info.opentype_category = new;
         }
     }
+}
+
+/// Gives the instance's one master the class map of a source.
+fn keep_categories(categories: &Dict, master: &mut Master) {
     let mut lib = master.extra.get(Family::Ufo, UFO_LIB).and_then(Value::as_dict).cloned().unwrap_or_default();
     lib.insert(ufo_classes::OPENTYPE_CATEGORIES, Value::Dict(categories.clone()));
     master.extra.insert(Family::Ufo, UFO_LIB, Value::Dict(lib));
