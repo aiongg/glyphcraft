@@ -139,10 +139,8 @@ impl Settings {
                 fields.run(cx, FORMAT, "font.settings.set", json!({ FORMAT: picked }));
             }
             let kind = self.values.get(KIND).and_then(Value::as_str).unwrap_or("default").to_string();
-            let kinds = [
-                Choice::new("default".to_string(), words.kind_default.as_str()),
-                Choice::new("variable".to_string(), words.kind_variable.as_str()),
-            ];
+            let kinds =
+                [Choice::new("default".to_string(), words.kind_default.as_str()), Choice::new("variable".to_string(), words.kind_variable.as_str())];
             let name = words.kind.as_str();
             if let Some(picked) = fields.list_row(ui, KIND, (name, name), Some(&kind), &kinds) {
                 fields.run(cx, KIND, "font.settings.set", json!({ KIND: picked }));
