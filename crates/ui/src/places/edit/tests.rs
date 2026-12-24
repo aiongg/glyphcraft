@@ -952,6 +952,23 @@ fn a_line_is_selected_as_a_whole_beside_its_letters() {
     assert_eq!(written(&t), ["no"], "the next line is in use and not selected");
 }
 
+/// The step that made a line takes it away again, and the line over it is in use, as one always is.
+#[test]
+fn a_line_is_in_use_after_the_one_that_was_copied_goes_with_undo() {
+    let mut t = edit_of(with_text("no", 130.0));
+    press(&mut t, "Duplicate Line");
+    assert_eq!(written(&t), ["no", "no"]);
+    chord(&mut t, "z");
+    t.frames(3);
+    assert_eq!(written(&t), ["no"]);
+    // Typing goes on in it.
+    key(&mut t, "t", json!({}));
+    key(&mut t, "End", json!({}));
+    t.ok("ui.text", json!({"text": "h"}));
+    t.frames(3);
+    assert_eq!(written(&t), ["noh"]);
+}
+
 /// What is broken in two looks the same on both sides, the lower one keeps what its first line had of its own, and a size is
 /// a step that leaves the words alone.
 #[test]

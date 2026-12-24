@@ -1106,6 +1106,7 @@ impl Canvas {
         let depth = depth(cx);
         let before = self.held.and_then(|spot| Some((spot, self.stack.get(spot.text)?.items.items().to_vec())));
         let all = before.as_ref().map(|_| self.stack.letters_in_order());
+        let used = self.in_use().and_then(|id| self.stack.texts().position(|text| text.id == id));
         let still = self.still;
         if self.stack.measures(redo) {
             self.stay();
@@ -1130,6 +1131,14 @@ impl Canvas {
             && let Some(text) = self.stack.get(spot.text)
         {
             self.held = Some(Spot { item: texts::followed(&before, text.items.items(), spot.item), ..spot });
+        }
+        // The line one worked in went with the step: the one over it is in use.
+        if let Some(at) = used.filter(|_| done && self.held.is_none() && self.in_use().is_none()) {
+            let next = self.stack.texts().nth(at.saturating_sub(1)).map(|text| text.id);
+            if let Some(next) = next {
+                self.lay(cx);
+                self.work_in(next, cx);
+            }
         }
         done
     }
