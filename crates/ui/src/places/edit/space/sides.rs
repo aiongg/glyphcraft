@@ -4,8 +4,9 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_model::{Font, Shape, param_flag};
-use glyphcraft_spacing::derives_metrics;
+use glyphcraft_geom::expr::Expr;
+use glyphcraft_model::{Font, MAX_COORDINATE, Shape, param_flag};
+use glyphcraft_spacing::{Field, derives_metrics, glyph_metric, metrics_source};
 use serde_json::{Value, json};
 
 use crate::places::shared::line::Side;
@@ -129,6 +130,44 @@ pub fn target(links: &Links, name: &str, side: Side) -> Edge {
 
 fn batch(label: &str, steps: Vec<Value>) -> CommandRef {
     CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps }))
+}
+
+/// `weight` with every drawing of the glyph `name` in it, so that a change goes to all of them. A drawing that has the
+/// widths of another one goes with that one.
+pub fn every(font: &Font, weight: &Weight, name: &str) -> Weight {
+    let own = |id: &str| metrics_source(font, id).is_none_or(|from| from.id == id);
+    let has = |id: &str| font.glyph(name).is_some_and(|glyph| glyph.layer(id).is_some());
+    let blend = font.masters.iter().filter(|m| own(&m.id) && has(&m.id)).map(|m| (m.id.clone(), 1.0)).collect();
+    Weight { blend, ..weight.clone() }
+}
+
+/// Moves the drawing inside its width, to the right by `delta` units: one side gets the room that the other one gives. The
+/// letters that follow either side go along.
+pub fn slide(base: &Base, kind: &Kind, weight: &Weight, name: &str, delta: f64, label: &str) -> CommandRef {
+    let left = shift(base, kind, weight, name, Side::Left, delta, label);
+    if *kind == Kind::Mono {
+        return left;
+    }
+    let right = shift(base, kind, weight, name, Side::Right, -delta, label);
+    let steps = |command: &CommandRef| command.params.get("steps").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut all = steps(&left);
+    all.extend(steps(&right));
+    batch(label, all)
+}
+
+/// What a sum such as `= (n + o) / 2` comes to at `weight`; a letter in it stands for its own `field`. `letter` gives the
+/// glyph for a character or a name. `None` when a letter is not in the font or has no such value, or when it is no sum.
+pub fn sum(font: &Font, weight: &Weight, field: Field, text: &str, letter: impl Fn(&str) -> Option<Arc<str>>) -> Option<f64> {
+    let text = text.trim().replace(['\u{2212}', '–'], "-");
+    let sum = Expr::parse(text.strip_prefix('=').unwrap_or(&text)).ok()?;
+    let value = |name: &str| {
+        let glyph = font.glyph(&letter(name)?)?;
+        // Between two drawings it is made of theirs, as the letter is.
+        let mut parts = weight.blend.iter().filter(|(_, part)| part.abs() > 1e-4);
+        parts.try_fold(0.0_f64, |sum, (master, part)| Some(sum + part * glyph_metric(font, glyph, glyph.layer(master)?, field).ok()??))
+    };
+    let value = sum.eval(value).ok()?;
+    (value.abs() <= MAX_COORDINATE).then(|| (value + 0.5).floor())
 }
 
 /// Moves a side by `delta` units at `weight`: more room is positive.

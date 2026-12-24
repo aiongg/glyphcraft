@@ -58,6 +58,10 @@ pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             ui.add_space(gap::M);
         }
     }
+    if kit::icon_button(ui, Icon::Sides, words.numbers.as_str(), "", Some(tool.numbers), true).clicked() {
+        tool.numbers = !tool.numbers;
+    }
+    ui.add_space(gap::M);
     if ui.available_width() >= PICKER {
         tool.words.picker(ui, cx);
     }
@@ -147,9 +151,14 @@ pub(super) fn page(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut 
     let weight = one.view.weight().map(|w| w.name.clone()).unwrap_or_default();
     inset(ui, gap::L, |ui| {
         ui.add_space(gap::M);
+        // The weight stands beside the letter, so that both sides, the width and the letters that go along show at once.
         let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+        let wide = kit::lay(ui.painter(), &shown, bold(size::TITLE), look.text).size().x.min(rect.width());
         kit::lay_line(ui, rect.left_center(), &shown, bold(size::TITLE), look.text, rect.width());
-        text_in(ui, &weight, look.quiet);
+        let from = pos2(rect.left() + wide + gap::S, rect.center().y);
+        if from.x < rect.right() {
+            kit::lay_line(ui, from, &weight, font(size::TEXT), look.quiet, rect.right() - from.x);
+        }
     });
     if let Some(name) = notes(tool.side, ui, &one, &kind, cx, &words) {
         tool.line(&name, canvas, cx);
@@ -165,22 +174,13 @@ pub(super) fn page(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut 
         let (mut entered, mut asked) = (None, None);
         inset(ui, gap::L, |ui| {
             ui.add_space(gap::S);
-            // In a narrow pane the field stands under its title.
-            let stacked = ui.available_width() < NARROW;
-            let row = ui.allocate_space(vec2(ui.available_width(), if stacked { 52.0 } else { 28.0 })).1;
+            let (head, field) = halves(ui);
             let on = tool.side == side;
-            let wide = if stacked { row.width() } else { (row.width() * 0.5).min(104.0) };
-            let head = if stacked {
-                Rect::from_min_size(row.min, vec2(row.width(), 22.0))
-            } else {
-                Rect::from_min_max(row.min, pos2(row.right() - wide - gap::S, row.bottom()))
-            };
             if press(ui, head, cx.slot.with(("edit space side", title)), title, true).clicked() {
                 tool.finish(cx);
                 tool.side = side;
             }
             kit::lay_line(ui, head.left_center(), title, bold(size::TEXT), if on { look.hold } else { look.text }, head.width());
-            let field = Rect::from_min_max(pos2(row.right() - wide, row.bottom() - 28.0), row.max);
             let name = fill(words.value.as_str(), "side", title);
             let text = Space::reads(cx, &links, &one, side);
             entered = kit::typed(ui, field, cx.slot.with(("edit space value", title)), &name, &text, "", false).entered;
@@ -207,8 +207,8 @@ pub(super) fn page(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut 
     let mut entered = None;
     inset(ui, gap::L, |ui| {
         ui.add_space(gap::S);
-        text_in(ui, words.width.as_str(), look.text);
-        let rect = ui.allocate_space(vec2(ui.available_width(), 28.0)).1;
+        let (head, rect) = halves(ui);
+        kit::lay_line(ui, head.left_center(), words.width.as_str(), bold(size::TEXT), look.text, head.width());
         let name = fill(words.value.as_str(), "side", words.width.as_str());
         let text = number(one.drawn.width.round());
         entered = kit::typed(ui, rect, cx.slot.with("edit space width"), &name, &text, "", false).entered;
@@ -219,6 +219,19 @@ pub(super) fn page(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut 
     same(tool, ui, canvas, &one, cx, &words);
     followers(tool, ui, canvas, &one, &kind, cx, &words);
     compare(tool, ui, canvas, &one, cx, &words);
+}
+
+/// A row for a title and its field; in a narrow pane the field stands under the title.
+fn halves(ui: &mut Ui) -> (Rect, Rect) {
+    let stacked = ui.available_width() < NARROW;
+    let row = ui.allocate_space(vec2(ui.available_width(), if stacked { 52.0 } else { 28.0 })).1;
+    let wide = if stacked { row.width() } else { (row.width() * 0.5).min(104.0) };
+    let head = if stacked {
+        Rect::from_min_size(row.min, vec2(row.width(), 22.0))
+    } else {
+        Rect::from_min_max(row.min, pos2(row.right() - wide - gap::S, row.bottom()))
+    };
+    (head, Rect::from_min_max(pos2(row.right() - wide, row.bottom() - 28.0), row.max))
 }
 
 /// Words that wrap, so that nothing is cut in a narrow pane.

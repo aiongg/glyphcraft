@@ -2,25 +2,54 @@
 
 use craft::behavior::kurbo::Point;
 use craft::ui::runtime::env::Env;
-use egui::{Align2, CursorIcon, Painter, Rect, Stroke, Ui, pos2, vec2};
+use egui::{Align2, CursorIcon, Painter, Rangef, Rect, Stroke, Ui, pos2, vec2};
 
 use super::super::Canvas;
 use super::sides::{self, Kind};
 use super::{Space, SpaceToolWords, Typing, fill, held, side_of};
 use crate::places::PlaceCx;
 use crate::places::kit::text::say_on;
-use crate::places::kit::{self, lay, number, press};
+use crate::places::kit::{self, Icon, lay, number, press};
 use crate::places::shared::line::Side;
-use crate::places::tokens::{Look, bold, font, size};
+use crate::places::shared::store::Drawn;
+use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// The dashes of a joined side, and the space between them, in points.
 const DASH: (f32, f32) = (4.0, 3.0);
 
+/// The small numbers under a letter: over the end of its sides, and how far apart when they have to stand in two rows.
+const LOW: f32 = 8.0;
+const ROW: f32 = 11.0;
+/// The least room between two numbers beside each other, and the narrowest letter that has any.
+const APART: f32 = 5.0;
+const LEAST: f32 = 14.0;
+
 /// Half the least width of the band that shows which side a press would take, in points.
 const GHOST: f32 = 3.0;
 
+/// The room at both sides of a letter in small numbers at the foot of `across`; where they don't fit beside each other the
+/// right one stands under the left one.
+fn small(painter: &Painter, look: &Look, across: Rangef, bottom: f32, drawn: &Drawn) {
+    if across.span() < LEAST {
+        return;
+    }
+    let texts = [drawn.left(), drawn.right()].map(|room| number(room.round()));
+    let [left, right] = texts.map(|text| lay(painter, &text, font(size::CAPTION), look.quiet));
+    let foot = bottom - LOW;
+    let beside = left.size().x + right.size().x + APART + 4.0 <= across.span();
+    let places = if beside {
+        [(across.min + 2.0, foot), (across.max - 2.0 - right.size().x, foot)]
+    } else {
+        [(across.center() - left.size().x / 2.0, foot - ROW), (across.center() - right.size().x / 2.0, foot)]
+    };
+    for (galley, (x, y)) in [left, right].into_iter().zip(places) {
+        painter.galley(pos2(x, y - galley.size().y / 2.0), galley, look.quiet);
+    }
+}
+
 pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canvas) {
     let held = canvas.held().map(|(_, letter)| letter.name.clone()).filter(|name| !name.is_empty());
+    let spot = canvas.held_spot().and_then(|spot| canvas.laid.find(spot));
     let across = canvas.eye.paper.x_range();
     let seen = canvas.laid.seen(&canvas.eye);
     for (l, line) in canvas.laid.lines.iter().enumerate().skip(seen.start).take(seen.len()) {
@@ -34,6 +63,10 @@ pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canva
                 continue;
             }
             let ours = held.as_ref() == Some(&letter.name);
+            // The held letter has large ones, which one can type into.
+            if tool.numbers && spot != Some((l, i)) {
+                small(painter, look, Rangef::new(from, to), bottom, &letter.drawn);
+            }
             for (side, edge) in [(Side::Left, from), (Side::Right, to)] {
                 let on = ours && tool.side == side;
                 let ghost = !ours && tool.ghost == Some((l, i, side));
@@ -141,6 +174,9 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             ui.painter().rect_stroke(rect, look.radius_chip, look.control_edge(true), egui::StrokeKind::Inside);
         }
         ui.painter().galley(rect.center() - galley.size() / 2.0, galley, look.ink);
+        if what == Typing::Width && tool.drag.is_some_and(|drag| drag.every) {
+            kit::mark(ui, pos2(rect.right() + gap::XS, rect.center().y), Icon::Weights, words.every_weight.as_str(), look.hold);
+        }
         // The name of a number that cannot change stands there all the same.
         if response.clicked() && can {
             tool.finish(cx);
