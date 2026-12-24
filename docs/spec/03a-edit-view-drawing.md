@@ -419,8 +419,8 @@ Construction details where the handbook is silent (our design, `inferred`):
 ## 8. Converting nodes and segments
 
 - `path.toggleNodeType` (`Return`, or double-click a node): smooth ↔ corner for the selected
-  nodes. Corner → smooth adds missing handles on both sides and may move points so the handles
-  line up, which can change the outline.
+  nodes. A straight segment stays straight. Corner → smooth lines up the two handles, or turns the
+  handle beside a straight segment onto that line, which can change the outline.
 - `path.toggleNodeTypeKeepingOutline` (`Alt+Return`, `Alt`+double-click): same, but nothing moves.
 - `path.convertSegmentToCurve` (`Alt`+click a line segment): adds a handle at each end node. With
   `Shift` too, one handle is horizontal and the other vertical (`orthogonal: true`,
@@ -1040,9 +1040,10 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
    anchors, then guides, then back to the start.
 9. **Corner → smooth conversion**: the exact rule for placing the new handles and which points
    move; and the heuristics Tidy up Paths uses to classify nodes (angle tolerance).
-   **Answered for M3 (our decision, 2026-10-09):** missing handles are added at one third of the
-   segment; two handles that are not collinear are turned to the bisector of their directions,
-   keeping their lengths. Tidy up Paths classifies a node as smooth within 1° (the
+   **Answered (our decision; a tester who knows the reference app says a straight line stays
+   straight there):** no handles are added; two handles that are not collinear are turned to the
+   bisector of their directions, and a handle beside a straight segment onto its line, keeping
+   their lengths. Tidy up Paths classifies a node as smooth within 1° (the
    `kinkedSmoothNode` threshold). A tutorial video showing it would confirm or correct this.
 10. **Delete with reconstruction**: fitting method and tolerance; behaviour when the selection
     includes handles only, or all nodes of a path.

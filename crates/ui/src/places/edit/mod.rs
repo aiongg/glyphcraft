@@ -7,6 +7,7 @@
 //! | [`eye`] | the view: the one way between the canvas and the screen |
 //! | [`hit`] | what a point is on |
 //! | [`tool`] | what a tool is, and the list of them |
+//! | [`undone`] | undo and redo bring what they change into view |
 //! | [`checks`] | what is wrong in the font: the panel, and the sign at the held letter |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
 //! | [`features`] | the panel Features: what the features of the font do in the text at hand |
@@ -40,6 +41,7 @@ pub mod styles;
 pub mod texts;
 pub mod tool;
 pub mod typing;
+mod undone;
 pub mod words;
 
 use std::ops::Range;
@@ -192,6 +194,8 @@ pub struct Canvas {
     fresh: Option<Fresh>,
     /// The letter the strip was offered for, until its text is shaped ([`Canvas::insist`]).
     wanted: Option<(TextId, Arc<str>)>,
+    /// A step of the font was asked for, and what it changes is to be seen.
+    undone: Option<undone::Undone>,
     /// What has the keyboard while the paper does.
     pub paper: Option<Id>,
     /// The shapes of this pass that are the ground, the letters and what a tool shows under them.
@@ -1172,6 +1176,13 @@ impl Place for Edit {
         if let Some(name) = self.canvas.follow(types, cx) {
             self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
         }
+        if let Some(changed) = self.canvas.out_of_sight(cx) {
+            self.tool(|tool, canvas| {
+                tool.bring(&changed.name, canvas, cx);
+                canvas.show_changed(&changed, cx);
+            });
+            ui.ctx().request_repaint();
+        }
         self.canvas.layers.color.pass(ui, cx);
         if self.canvas.settle_in(cx) {
             ui.ctx().request_repaint();
@@ -1290,14 +1301,18 @@ impl Place for Edit {
     }
 
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
+        // What one held in the place one comes from, before the font's text begins here with a letter of its own.
+        // The letter the window begins with by itself is nobody's choice.
+        let before = Arc::clone(&cx.focus.glyph);
+        let chosen = (scripts::first_letter(&cx.view.doc).as_ref() != Some(&before)).then_some(before);
         self.begin(cx);
         self.canvas.lay(cx);
         if let Some((_, button)) = at.get("tool").and_then(Value::as_str).and_then(tool::button) {
             self.choose(button.id, cx);
         }
         // A font that shows here for the first time began with a letter of its text: the one asked for is brought.
-        let asked = at.get("glyph").and_then(Value::as_str).filter(|name| **name != *cx.focus.glyph && cx.view.doc.font.glyph(name).is_some());
-        if let Some(name) = asked.map(Arc::<str>::from) {
+        let asked = at.get("glyph").and_then(Value::as_str).map(Arc::<str>::from).or(chosen);
+        if let Some(name) = asked.filter(|name| *name != cx.focus.glyph && cx.view.doc.font.glyph(name).is_some()) {
             self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
         }
         self.tool(|tool, canvas| tool.open(at, canvas, cx));
@@ -1322,7 +1337,11 @@ impl Place for Edit {
     }
 
     fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
-        self.canvas.undo(redo, cx)
+        let own = self.canvas.undo(redo, cx);
+        if !own {
+            self.canvas.undoing(cx);
+        }
+        own
     }
 
     /// Today's panels and menus act on the letter the drawing tools point the old window at.

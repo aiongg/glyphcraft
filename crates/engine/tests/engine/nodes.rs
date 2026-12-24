@@ -270,16 +270,12 @@ fn toggling_node_types_and_converting_segments() {
     run(&mut s, "path.toggleNodeType", json!({"glyph": "A", "points": [[0, 1]]}));
     assert!(!nodes(&mut s, "A", 0)[1].smooth, "toggling again makes it a corner");
 
-    // A corner between two lines turning smooth gets handles on both sides, lined up.
-    let r = run(&mut s, "path.toggleNodeType", json!({"glyph": "B", "points": [[0, 1]]}));
-    assert_eq!(r["selection"]["points"], json!([[0, 3]]));
+    // Between two lines only the type changes: a straight line stays straight.
+    let r = run(&mut s, "path.toggleNodeType", json!({"glyph": "B", "points": [[0, 0], [0, 1], [0, 2], [0, 3]]}));
+    assert_eq!(r["selection"]["points"], json!([[0, 0], [0, 1], [0, 2], [0, 3]]));
     let n = nodes(&mut s, "B", 0);
-    assert_eq!(
-        n.iter().map(|n| n.kind.as_str()).collect::<Vec<_>>(),
-        ["line", "offcurve", "offcurve", "curve", "offcurve", "offcurve", "curve", "line"]
-    );
-    assert!(n[3].smooth && (n[3].x, n[3].y) == (100.0, 0.0));
-    assert!(bend(&n[3], &n[2], &n[4]).abs() < 0.02, "handles in line: {n:?}");
+    assert!(n.iter().all(|n| n.smooth && n.kind == "line"), "{n:?}");
+    assert_eq!(xy(&n), [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)]);
 
     // Straight segments become curves with handles on the line; curves are left alone.
     let r = run(&mut s, "path.convertSegmentToCurve", json!({"glyph": "C", "segments": [[0, 1], [0, 0]]}));

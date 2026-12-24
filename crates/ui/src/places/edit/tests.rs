@@ -597,3 +597,48 @@ fn the_numbers_of_two_stems_never_cover_each_other_or_a_small_letter() {
     let [Some(first), Some(last)] = stems(400.0) else { panic!("both have a number") };
     assert!(first.right() < last.left(), "{first:?} {last:?}");
 }
+
+/// A part of a letter opens as itself, also where the text joins it with the letter before it.
+#[test]
+fn an_accent_opens_from_the_letter_that_has_it() {
+    let mut t = edit_of(crate::places::testing::font_of(&[0x6E, 0x301, 0x144], &[]));
+    go(&mut t, json!({"place": "edit", "glyph": "uni0144"}));
+    t.frames(6);
+    assert_eq!(held(&t), "uni0144");
+    t.ok("engine.execute", json!({"command": "component.editBaseGlyph", "params": {"glyph": "uni0301"}}));
+    t.frames(8);
+    assert_eq!(held(&t), "uni0301");
+}
+
+/// The letter held in Glyphs opens, though the font's text begins here with letters of its own.
+#[test]
+fn the_letter_held_in_glyphs_opens_in_a_font_that_is_new_here() {
+    let mut t = window();
+    go(&mut t, json!({"place": "glyphs", "glyph": "H"}));
+    go(&mut t, json!({"place": "edit"}));
+    t.frames(6);
+    assert_eq!(held(&t), "H");
+}
+
+/// Undo and Redo bring the drawing they change; one that shows stays where it is, and so does the held letter.
+#[test]
+fn undo_shows_what_it_changes() {
+    let mut t = edit_of(with_text("no", 200.0));
+    let bar = |glyph: &str, layer: &str| json!({"command": "path.addRectangle", "params": {"glyph": glyph, "layer": layer, "x": 0, "y": 600, "width": 50, "height": 50}});
+    let master = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        places.doc.as_ref().unwrap().weights[places.first.focus.weight].drawn.clone()
+    };
+    let light = masters(&t.app.session)[0].clone();
+    t.ok("engine.execute", bar("o", &light));
+    t.frames(3);
+    chord(&mut t, "z");
+    t.frames(6);
+    assert_eq!(held(&t), "n", "o stands beside it");
+
+    t.ok("engine.execute", bar("H", "m02"));
+    t.frames(3);
+    chord(&mut t, "z");
+    t.frames(6);
+    assert_eq!((held(&t), master(&t)), ("H".to_string(), Some("m02".to_string())));
+}
