@@ -558,7 +558,8 @@ fn search_puts_first_what_a_word_means() {
         ("svg", "Outlines"),
         ("Illustrator", "Outlines"),
         ("add component", "Add Part"),
-        ("new backup layer", "Keep Version"),
+        ("new backup layer", "Layers"),
+        ("keep version", "Layers"),
     ] {
         let names = answers(&mut t, typed);
         // The first answer is the chosen one.
