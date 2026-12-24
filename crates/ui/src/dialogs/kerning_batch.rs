@@ -32,12 +32,13 @@ use craft::ui::runtime::env::{Env, Label, WordSet as _};
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::table::Table;
 use craft::ui::text::{NumberField, TextField};
-use egui::Ui;
+use egui::{Ui, Vec2, vec2};
 use serde_json::{Map, Value, json};
 
 use super::windows;
 use crate::app::GlyphCraftApp;
 use crate::panels::kerning_window::format_value;
+use crate::panels::widgets::row_field;
 use crate::shell::kerning_window::{Batch, Given, MasterChoice};
 
 craft::ui::words! {
@@ -104,6 +105,8 @@ craft::ui::words! {
 /// Most pairs the dialogs hand to a command.
 /// They are measured on the window's thread, twice: for the preview and for Apply.
 const MAX_PAIRS: usize = 20_000;
+/// How large the dialogs with a preview open.
+const SIZE: Vec2 = vec2(720.0, 600.0);
 /// Most rows a dialog lists; the rest are applied with the ticked ones.
 const MAX_ROWS: usize = 20_000;
 /// Most characters of the typed list.
@@ -602,7 +605,7 @@ impl BatchDialog {
 }
 
 fn number(ui: &mut Ui, label: &Label, value: &mut Option<f64>) {
-    let _ = Field::new(label.clone()).show(ui, |ui, _| {
+    let _ = row_field(label.clone()).show(ui, |ui, _| {
         NumberField::new(label.clone(), Bind::bound(value)).show(ui);
     });
 }
@@ -644,7 +647,7 @@ fn settings_part(ui: &mut Ui, words: &KerningBatchWords, kind: Batch, s: &mut Se
     if matches!(kind, Batch::AutoKern | Batch::Distance) {
         pairs_part(ui, words, s);
     }
-    let _ = Row::new().fill_width().show(ui, |ui, _| {
+    let _ = Row::new().fill_width().wrap(true).show(ui, |ui, _| {
         if kind != Batch::Vertical {
             let mut directions = vec![Entry::new("ltr".to_string(), words.ltr.clone()), Entry::new("rtl".to_string(), words.rtl.clone())];
             if kind == Batch::Remove {
@@ -655,18 +658,18 @@ fn settings_part(ui: &mut Ui, words: &KerningBatchWords, kind: Batch, s: &mut Se
         let masters: Vec<Entry<String>> = std::iter::once(Entry::new(String::new(), words.every_master.clone()))
             .chain(choices.iter().map(|m| Entry::new(m.id.clone(), m.name.clone())))
             .collect();
-        let _ = Field::new(words.masters.clone()).show(ui, |ui, _| {
+        let _ = row_field(words.masters.clone()).show(ui, |ui, _| {
             Select::new(words.masters.clone(), Bind::bound(&mut s.master), &masters).show(ui);
         });
     });
     match kind {
         Batch::AutoKern => {
-            let _ = Row::new().fill_width().show(ui, |ui, _| {
+            let _ = Row::new().fill_width().wrap(true).show(ui, |ui, _| {
                 number(ui, &words.separation, &mut s.separation);
                 number(ui, &words.minimum, &mut s.minimum);
                 number(ui, &words.round, &mut s.round);
             });
-            let _ = Row::new().fill_width().show(ui, |ui, _| {
+            let _ = Row::new().fill_width().wrap(true).show(ui, |ui, _| {
                 check(ui, &words.only_closer, &mut s.only_closer);
                 check(ui, &words.touching, &mut s.touching);
                 check(ui, &words.keep_existing, &mut s.keep_existing);
@@ -674,7 +677,7 @@ fn settings_part(ui: &mut Ui, words: &KerningBatchWords, kind: Batch, s: &mut Se
         }
         Batch::Distance => number(ui, &words.distance, &mut s.distance),
         Batch::Remove => {
-            let _ = Row::new().fill_width().show(ui, |ui, _| {
+            let _ = Row::new().fill_width().wrap(true).show(ui, |ui, _| {
                 number(ui, &words.smaller_than, &mut s.smaller_than);
                 number(ui, &words.exceptions_within, &mut s.exceptions_within);
             });
@@ -760,8 +763,13 @@ impl StackDialog for BatchDialog {
             if kind == Batch::Vertical { Vec::new() } else { vec![FooterButton::new(words.preview.clone(), DialogRole::Other)] };
         let BatchDialog { settings, choices, vertical_pairs, report, open, .. } = self;
         let mut shown_value = false;
-        let shown = FormDialog::new(title.clone(), Bind::bound(&mut shown_value))
-            .shaped(windows::form(ui, "kerningBatch"))
+        // The list of a preview has its room from the start, so the window does not jump when it comes.
+        let form = FormDialog::new(title.clone(), Bind::bound(&mut shown_value));
+        let form = match kind {
+            Batch::Vertical => form.shaped(windows::form(ui, "kerningVertical")),
+            _ => form.shaped(windows::listing(ui, "kerningPreview", SIZE)),
+        };
+        let shown = form
             .opened(Bind::bound(open))
             .ok_label(words.apply.clone())
             .cancel_label(words.close.clone())

@@ -249,6 +249,54 @@ fn long_texts_wrap_in_export_results() {
     }
 }
 
+/// The labels of a row of fields stand beside them, also the longest one.
+#[test]
+fn fields_in_a_row_stand_on_one_line() {
+    let rows: [(&str, Value, &[&str]); 3] = [
+        ("smartGlyph.showSettings", json!({"glyph": "A"}), &["Minimum", "Maximum"]),
+        ("dialog.autoKern", json!({}), &["Target Gap", "Smallest Value", "Round To"]),
+        ("dialog.removeKerningPairs", json!({}), &["Smaller Than", "Exceptions Within"]),
+    ];
+    for (command, params, labels) in rows {
+        let mut t = NativeApp::on_a_screen();
+        t.ok("engine.execute", json!({"command": "smartGlyph.addProperty", "params": {"glyph": "A", "name": "Width"}}));
+        let before = t.windows();
+        t.ok("engine.execute", json!({"command": command, "params": params}));
+        t.frames(10);
+        let window = t.windows().into_iter().find(|id| !before.contains(id)).unwrap_or_else(|| panic!("{command} opens a window"));
+        let heights: Vec<f32> = labels.iter().map(|label| middle(&t, window, label).y).collect();
+        assert!(heights.iter().all(|y| (y - heights[0]).abs() < 3.0), "{command}: {labels:?} at {heights:?}");
+    }
+}
+
+/// A window at the size of its content grows with it, once, and stays on its screen; what the person made larger stays.
+#[test]
+fn a_window_grows_with_its_content() {
+    let mut t = NativeApp::on_a_screen();
+    let add = |t: &mut NativeApp, name: &str| {
+        t.ok("engine.execute", json!({"command": "smartGlyph.addProperty", "params": {"glyph": "A", "name": name}}));
+        t.frames(10);
+    };
+    add(&mut t, "Width");
+    let window = opened(&mut t, "smartGlyph.showSettings", json!({"glyph": "A"}));
+    t.frames(10);
+    let first = t.place(window);
+    for name in ["Height", "Slant", "Depth"] {
+        add(&mut t, name);
+    }
+    let (grown, screen) = (t.place(window), t.ctx.content_rect());
+    assert!(grown.height() > first.height() + 60.0, "{first} to {grown}");
+    assert!(screen.expand(1.0).contains_rect(grown), "{grown}");
+    let inside = Rect::from_min_size(Pos2::ZERO, grown.size());
+    for button in ["+", "Close"] {
+        assert!(inside.contains_rect(bounds(&t, window, button)), "{button} is in view");
+    }
+    t.put(window, Rect::from_min_size(grown.min, grown.size() + vec2(40.0, 90.0)));
+    let larger = t.place(window);
+    add(&mut t, "Bend");
+    assert_eq!(t.place(window).size(), larger.size(), "there is room left");
+}
+
 /// A panel comes back where it was left and as large as it was; a form where it was left, as large as its content is.
 #[test]
 fn windows_come_back_where_they_were_left() {

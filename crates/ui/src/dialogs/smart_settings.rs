@@ -215,7 +215,7 @@ fn properties_tab(ui: &mut Ui, words: &SmartSettingsWords, glyph: &str, data: &S
                 outbox.push(Msg::run("smartGlyph.setProperty", json!({"glyph": glyph, "property": p.name, "name": name.trim()})));
             }
             for (label, key, value) in [(&words.minimum, "min", p.min), (&words.maximum, "max", p.max)] {
-                if let Some(v) = widgets::number(ui, label.clone(), Some(value)) {
+                if let Some(v) = widgets::row_number(ui, label.clone(), Some(value)) {
                     let mut params = json!({"glyph": glyph, "property": p.name});
                     if let Some(m) = params.as_object_mut() {
                         m.insert(key.into(), json!(v));

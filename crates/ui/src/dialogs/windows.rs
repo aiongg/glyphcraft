@@ -18,7 +18,7 @@
 //! window that has the keyboard ([`closes_window`]).
 //!
 //! A window that opens, or takes the size of its content just after, stands wholly on its screen ([`keep_on_screen`]).
-//! Afterwards the person may push it over the edge.
+//! Afterwards the person may push it over the edge. A window at the size of its content grows with it.
 //!
 //! Places are kept where the main window's is (`window.json`, handed over by [`keep_places`]).
 
@@ -325,35 +325,66 @@ pub fn closes_window(app: &GlyphCraftApp, command: &CommandRef, source: FireSour
     app.dialogs.modal
 }
 
-/// Each window beside the main one: when it opened, and the size it was last looked at with.
-type Opened = HashMap<ViewportId, (f64, Vec2)>;
+/// A window beside the main one, as it was last looked at.
+#[derive(Clone, Copy)]
+struct Seen {
+    /// When it opened, or grew.
+    since: f64,
+    size: Vec2,
+    /// The least it may be made: for a window as large as its content, that content.
+    least: Vec2,
+}
 
-/// After the main window's pass: brings the windows that just opened wholly onto their screen, so that the cross of each
-/// is in reach. Nothing is known of the size of a window's content before it shows.
+type Windows = HashMap<ViewportId, Seen>;
+
+/// After the main window's pass: enlarges the windows whose content needs more room than they have, and brings those that
+/// just opened or grew wholly onto their screen, so that the cross of each is in reach. Nothing is known of the size of
+/// a window's content before it shows, and craft leaves an open window at its size when the content grows.
 pub fn keep_on_screen(ctx: &Context) {
     let host = WindowHost::of(ctx);
-    if !host.positions_reported() {
-        return;
-    }
+    let positions = host.positions_reported();
     let id = Id::unique("glyphcraft.windowsOpened");
-    let last: Opened = ctx.data(|data| data.get_temp(id)).unwrap_or_default();
+    let last: Windows = ctx.data(|data| data.get_temp(id)).unwrap_or_default();
     let (now, open) = ctx.input(|i| (i.time, i.raw.viewports.keys().copied().filter(|id| *id != ViewportId::ROOT).collect::<Vec<_>>()));
-    let mut seen = Opened::new();
+    let mut seen = Windows::new();
     for window in open {
         let Some(facts) = host.facts(window) else { continue };
+        let least = ctx.viewport_for(window, |state| state.builder.min_inner_size).unwrap_or(Vec2::ZERO);
         let outer = facts.outer.unwrap_or(facts.inner);
-        let (since, size) = last.get(&window).copied().unwrap_or((now, Vec2::ZERO));
-        seen.insert(window, (since, outer.size()));
-        if facts.state != WindowState::Normal || now - since > SETTLES || size == outer.size() {
+        let before = last.get(&window).copied().unwrap_or(Seen { since: now, size: Vec2::ZERO, least });
+        // Once for each time the content grows: a window that got less room than it needs keeps what it got.
+        let missing = if larger(least, before.least) { missing(least, facts.inner.size()) } else { Vec2::ZERO };
+        let grows = missing != Vec2::ZERO;
+        let since = if grows { now } else { before.since };
+        seen.insert(window, Seen { since, size: outer.size(), least });
+        if facts.state != WindowState::Normal || !(grows || (now - since <= SETTLES && before.size != outer.size())) {
             continue;
         }
+        if !positions {
+            if grows {
+                host.act(window, WindowAction::SetInnerSize(facts.inner.size() + missing));
+            }
+            continue;
+        }
+        let outer = Rect::from_min_size(outer.min, outer.size() + missing);
         let screen = host.monitor_of(window).or_else(|| host.monitor_of(ViewportId::ROOT)).zip(facts.scale);
-        if let Some(to) = screen.and_then(|(screen, scale)| onto(outer, screen.work_points_at(scale))) {
+        let moved = screen.and_then(|(screen, scale)| onto(outer, screen.work_points_at(scale)));
+        if let Some(to) = moved.or(grows.then_some(outer)) {
             host.set_outer(window, to);
             move_kept(ctx, window, to);
         }
     }
     ctx.data_mut(|data| data.insert_temp(id, seen));
+}
+
+/// Whether `a` is larger than `b` along either axis, by more than rounding.
+fn larger(a: Vec2, b: Vec2) -> bool {
+    a.x > b.x + 0.5 || a.y > b.y + 0.5
+}
+
+/// What `size` lacks of `least`; nothing for a difference of rounding.
+fn missing(least: Vec2, size: Vec2) -> Vec2 {
+    if larger(least, size) { (least - size).max(Vec2::ZERO) } else { Vec2::ZERO }
 }
 
 /// Where a window at `outer` goes to stand wholly on `screen`, no larger than it; `None` when it does already.

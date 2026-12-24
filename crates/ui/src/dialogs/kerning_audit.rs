@@ -27,12 +27,13 @@ use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::table::Table;
 use craft::ui::text::NumberField;
-use egui::Ui;
+use egui::{Ui, Vec2, vec2};
 use serde_json::{Value, json};
 
 use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::kerning_window::format_value;
+use crate::panels::widgets::row_field;
 use crate::shell::kerning_window::{Audit, MasterChoice, MatchSummary};
 
 craft::ui::words! {
@@ -75,6 +76,8 @@ craft::ui::words! {
     }
 }
 
+/// How large the audit opens.
+const SIZE: Vec2 = vec2(720.0, 560.0);
 /// The picked index of the first extra footer button (`FormOutput::picked`).
 const FIRST_EXTRA: usize = 2;
 /// The picked index of OK, which a held OK reports instead of `accepted`.
@@ -161,7 +164,7 @@ impl StackDialog for AuditDialog {
         let findings = &report.findings;
         let mut shown_value = false;
         let shown = FormDialog::new(words.audit_title.clone(), Bind::bound(&mut shown_value))
-            .shaped(windows::form(ui, "kerningAudit"))
+            .shaped(windows::listing(ui, "kerningExceptions", SIZE))
             .opened(Bind::bound(open))
             .ok_label(words.add_exceptions.clone())
             .cancel_label(words.close.clone())
@@ -169,12 +172,12 @@ impl StackDialog for AuditDialog {
             .accept_stays_open(true)
             .extra_buttons([audit])
             .show(ui, |ui, _, _| {
-                let _ = Row::new().fill_width().show(ui, |ui, _| {
-                    Field::new(words.threshold.clone()).show(ui, |ui, _| {
+                let _ = Row::new().fill_width().wrap(true).show(ui, |ui, _| {
+                    row_field(words.threshold.clone()).show(ui, |ui, _| {
                         NumberField::new(words.threshold.clone(), Bind::bound(threshold)).show(ui);
                     });
                     Segmented::new(words.direction.clone(), Bind::bound(direction), &directions).show(ui);
-                    Field::new(words.masters.clone()).show(ui, |ui, _| {
+                    row_field(words.masters.clone()).show(ui, |ui, _| {
                         Select::new(words.masters.clone(), Bind::bound(master), &masters).show(ui);
                     });
                 });

@@ -23,7 +23,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::table::Table;
 use craft::ui::text::TextField;
-use egui::Ui;
+use egui::{Ui, Vec2, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Font, Glyph};
 use serde_json::{Map, Value, json};
@@ -49,6 +49,8 @@ craft::ui::words! {
     }
 }
 
+/// How large the pop-up opens.
+const SIZE: Vec2 = vec2(440.0, 560.0);
 /// Longest query, in characters: four bytes each stay within the search's byte limit.
 const MAX_QUERY_CHARS: usize = 64;
 /// Most results one search lists (the search's own limit).
@@ -273,7 +275,7 @@ impl StackDialog for FindGlyphsDialog {
             Entry::new("all".to_string(), words.by_all.clone()),
         ];
         let shown = FormDialog::new(words.title.clone(), Bind::bound(selection))
-            .shaped(windows::form(ui, "findGlyphs"))
+            .shaped(windows::listing(ui, "glyphSearch", SIZE))
             .opened(Bind::bound(open))
             .ok_label(words.insert.clone())
             .show(ui, |ui, _, selection| {
