@@ -68,7 +68,9 @@ impl AuditServices for EngineServices {
     }
 
     fn compatibility(&self, font: &Font) -> std::result::Result<CompatibilityReport, Unavailable> {
-        Ok(glyphcraft_audit::structural_report(font))
+        let mut report = glyphcraft_audit::structural_report(font);
+        report.matchable = super::match_masters::matchable(font, report.compatible.keys().map(String::as_str));
+        Ok(report)
     }
 
     fn glyphs_checked(&self, done: usize, total: usize) -> bool {

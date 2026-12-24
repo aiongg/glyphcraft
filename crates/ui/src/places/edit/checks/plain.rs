@@ -37,9 +37,9 @@ craft::ui::words! {
         shapes_differ: "glyphcraftFaults.shapesDiffer" = "Not the same shapes in every weight";
         shapes_differ_do: "glyphcraftFaults.shapesDifferDo" = "A weight has more or fewer shapes than another, so the weights between them can't be made. Draw the missing one.";
         points_differ: "glyphcraftFaults.pointsDiffer" = "Not the same points in every weight";
-        points_differ_do: "glyphcraftFaults.pointsDifferDo" = "The points of a shape differ from weight to weight, so the weights between them can't be made. Add or remove points until they match.";
+        points_differ_do: "glyphcraftFaults.pointsDifferDo" = "The points of a shape differ from weight to weight, so the weights between them can't be made. Where only their order differs, Fix puts it right. Else add or remove points until they match.";
         parts_differ: "glyphcraftFaults.partsDiffer" = "Not the same parts in every weight";
-        parts_differ_do: "glyphcraftFaults.partsDifferDo" = "The letter is put together from other parts in another weight, so the weights between them can't be made. Use the same parts, in the same order.";
+        parts_differ_do: "glyphcraftFaults.partsDifferDo" = "The letter is put together from other parts in another weight, so the weights between them can't be made. Where only their order differs, Fix puts it right. Else use the same parts in all weights.";
         no_part: "glyphcraftFaults.noPart" = "Missing parts";
         no_part_do: "glyphcraftFaults.noPartDo" = "The letter uses a part the font does not have. Add that glyph, or take the part out.";
         empty_part: "glyphcraftFaults.emptyPart" = "Parts without a drawing";

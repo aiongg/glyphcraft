@@ -13,7 +13,7 @@ use serde_json::json;
 
 use super::found::{About, Grade, Kind, Letter, Profiles, Repair};
 use super::plain::PlainWords;
-use super::{Act, Answer, At, Checks, ChecksWords, now, tint};
+use super::{Act, Answer, At, Checks, ChecksWords, blending, now, tint};
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Chip, Icon, lay, press_on, say};
 use crate::places::release::parts::beside;
@@ -374,15 +374,16 @@ impl Checks {
         kit::controls::focus_ring(ui, &response, rect, look);
         let mut right = rect.right() - gap::XS;
         if row.fixable > 0 {
-            let text = words.fix.as_str();
-            let wide = lay(ui.painter(), text, bold(size::SMALL), look.hold).size().x + 2.0 * gap::S;
+            let text =
+                if blending::UNMATCHED.contains(&kind.check.as_str()) { blending::name(ui, row.fixable) } else { words.fix.as_str().to_string() };
+            let wide = lay(ui.painter(), &text, bold(size::SMALL), look.hold).size().x + 2.0 * gap::S;
             let at = Rect::from_min_max(pos2(right - wide, rect.top() + 2.0), pos2(right, rect.bottom() - 2.0));
             let fix = kit::press(ui, at, ui.scope_id().with("fix"), &format!("{text}, {label}"), ready);
             if ready && fix.hovered() {
                 ui.painter().rect_filled(at, look.radius, look.soft);
             }
             kit::controls::focus_ring(ui, &fix, at, look);
-            say(ui, at.center(), Align2::CENTER_CENTER, text, bold(size::SMALL), if ready { look.hold } else { look.pale });
+            say(ui, at.center(), Align2::CENTER_CENTER, &text, bold(size::SMALL), if ready { look.hold } else { look.pale });
             if fix.clicked() {
                 acts.push(self.fix(row));
             }

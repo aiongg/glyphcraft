@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use glyphcraft_audit::Finding;
+use glyphcraft_audit::{Finding, Leaders};
 use glyphcraft_components::propagate::base_layer;
 use glyphcraft_geom::{Affine, Piece, Point, Segment, Vec2, round_point};
 use glyphcraft_hinting::Renumbered;
@@ -21,6 +21,7 @@ use glyphcraft_pathops::{OpenCorner, find_open_corners};
 use serde_json::{Value, json};
 
 use super::common::{components_by_lock, grid};
+use super::match_masters::compatible;
 use super::shared::{MAX_LAYER_SHAPES, renumber_hints};
 use super::*;
 use crate::params::{MAX_TARGETS, Params, TargetKind as K, Targets, kind};
@@ -469,6 +470,17 @@ pub(super) fn step_calls(fix: &str, font: &Font, glyph: &Glyph, layer: &Layer, f
                 }
             }
         }
+        "matchMasters" if !findings.is_empty() => {
+            // What a result names is the neighbour, which may itself be matched in this step.
+            let lead = Leaders::new(font).and_then(|leaders| {
+                let (_, lead) = leaders.of(glyph).into_iter().find(|(follows, _)| follows.id == layer.id)?;
+                (!compatible(lead, layer)).then(|| lead.id.clone())
+            });
+            if let Some(lead) = lead {
+                out.calls.push(("glyph.matchMasters", json!({"glyph": g, "reference": lead, "layers": [l]})));
+            }
+        }
+        "matchMasters" => {}
         "fixCompatibility" => {
             // The shape order goes first; the start points the same check run proposed name
             // shapes by their place before it, so they follow their shapes to the new place.

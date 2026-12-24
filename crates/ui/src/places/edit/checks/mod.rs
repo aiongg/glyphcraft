@@ -3,6 +3,7 @@
 //!
 //! | Module | Holds |
 //! |---|---|
+//! | [`blending`] | the button for letters whose shapes stand in another order from weight to weight |
 //! | [`found`] | a run of the checks and its answer, sorted for the list |
 //! | [`list`] | what shows: the head, the groups, the letters |
 //! | [`plain`] | the common faults in plain words |
@@ -21,6 +22,7 @@
 //! A run away from the document leaves the one the engine keeps for commands and agents alone. So a repair names its
 //! checks and letters instead of results, and finds them again in the font as it is then.
 
+pub mod blending;
 pub mod found;
 mod list;
 mod plain;
@@ -399,7 +401,9 @@ impl Checks {
                         .filter(|letter| letter.fixable > 0 && !letter.ignored)
                         .map(|letter| Arc::clone(&letter.name))
                         .collect();
-                    if let Some(o) = params.as_object_mut() {
+                    if blending::UNMATCHED.contains(&kind.check.as_str()) {
+                        params = blending::call(&names);
+                    } else if let Some(o) = params.as_object_mut() {
                         o.insert("glyphs".into(), json!(names.iter().map(|name| &**name).collect::<Vec<&str>>()));
                     }
                     for name in names {
