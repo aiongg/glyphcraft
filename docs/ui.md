@@ -280,8 +280,9 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
 - **Dialogs and panels are windows of the system** (`dialogs/windows.rs`). A new dialog takes one of its functions, or it
   stays inside the app's own window: `form` (for `FormDialog::shaped`), `dialog`, `question`, `tool` for a modeless one,
   `panel`. Where no second window can open (a browser, full screen, a maximised window under Wayland) they change nothing
-  and the dialog is a layer in the window. A modeless dialog also says so in `StackDialog::modeless`, and calls
-  `close_on_escape` after its body. In a body, `ui.ctx()` is the dialog's window: ask `windows::modal_open` whether a
+  and the dialog is a layer in the window. A modeless dialog also says so in `StackDialog::modeless`, calls
+  `own_keys` after its body (Escape, the key of the search), and shows nothing while `waits` says that the search is open.
+  In a body, `ui.ctx()` is the dialog's window: ask `windows::modal_open` whether a
   dialog waits, not egui's memory, and don't take `content_rect` for the size of the app. Close and Close Tab close the
   window that has the keyboard (`closes_window`); the other shortcuts reach the font. craft's own prompts (unsaved
   changes, recovery, alerts) are layers in the main window.
