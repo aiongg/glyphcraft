@@ -2,7 +2,8 @@
 //!
 //! The engine lays a line out once (`PlaceCx::lines`) and says which glyph holds each mark, by which places. From that a
 //! line is laid out again at any weight, and after a place has moved, without shaping: what stands on a letter goes
-//! where the two places meet. A line is shaped anew when the glyphs, the names of their places or the features change.
+//! where the two places meet. A line is shaped anew when the glyphs, the names of their places, the features, the kerning
+//! or the font's settings change.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -11,7 +12,7 @@ use std::sync::Arc;
 use egui::{Color32, Pos2, Rect, Ui};
 use glyphcraft_engine::cmd::preview_line::Place;
 use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk, MAX_LINES};
-use glyphcraft_model::{Features, Font};
+use glyphcraft_model::{Features, Font, FontInfo, Kerning};
 use glyphcraft_textlayout::strings::{Shown, StringLine, is_ignorable};
 
 use super::draw;
@@ -319,7 +320,26 @@ struct With {
     doc: u64,
     order: Rc<Order>,
     features: Arc<Features>,
+    kerning: Arc<Kerning>,
+    info: Arc<FontInfo>,
     named: u64,
+}
+
+impl With {
+    fn of(known: &Known, doc: &Doc) -> With {
+        let font = &known.font;
+        let (features, kerning, info) = (Arc::clone(&font.features), Arc::clone(&font.kerning), Arc::clone(&font.info));
+        With { doc: doc.id, order: Rc::clone(&known.order), features, kerning, info, named: known.named }
+    }
+
+    fn same(&self, other: &With) -> bool {
+        self.doc == other.doc
+            && self.named == other.named
+            && Rc::ptr_eq(&self.order, &other.order)
+            && Arc::ptr_eq(&self.features, &other.features)
+            && Arc::ptr_eq(&self.kerning, &other.kerning)
+            && Arc::ptr_eq(&self.info, &other.info)
+    }
 }
 
 /// The lines shaped so far.
@@ -338,15 +358,13 @@ pub struct Shapes {
 impl Shapes {
     /// Forgets what another state of the font gave.
     fn refresh(&mut self, known: &Known, doc: &Doc) {
-        let same = self.with.as_ref().is_some_and(|w| {
-            w.doc == doc.id && w.named == known.named && Rc::ptr_eq(&w.order, &known.order) && Arc::ptr_eq(&w.features, &known.font.features)
-        });
-        if !same || self.kept.len() > MAX_KEPT {
+        let now = With::of(known, doc);
+        if !self.with.as_ref().is_some_and(|with| with.same(&now)) || self.kept.len() > MAX_KEPT {
             self.kept.clear();
             self.waiting.clear();
             self.message = None;
             self.plain = false;
-            self.with = Some(With { doc: doc.id, order: Rc::clone(&known.order), features: Arc::clone(&known.font.features), named: known.named });
+            self.with = Some(now);
         }
     }
 

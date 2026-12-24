@@ -688,3 +688,61 @@ fn a_mark_that_is_not_drawn_stands_pale_in_the_table() {
     let words = written(&t, cell);
     assert!(words.iter().any(|w| w.contains('\u{300}') || w == "gravecomb"), "{words:?}");
 }
+
+/// The window with e, a dot below, an acute, and ẹ put together from them; only e has places for marks.
+fn dotted(format: glyphcraft_model::SourceFormat) -> TestApp {
+    let mut session = crate::places::testing::font();
+    let set = |font: &mut glyphcraft_model::Font| {
+        font.source.format = format;
+        Ok(())
+    };
+    session.edit("the kind of source", set).unwrap();
+    let mut t = TestApp::with(session);
+    run(&mut t, "window.newWindow", json!({"on": true}));
+    letter(&mut t, "e", "top");
+    give(&mut t, "e", "bottom", 200.0, 0.0);
+    mark(&mut t, "dotbelowcomb", "_bottom", 100.0, 0.0);
+    mark(&mut t, "acutecomb", "_top", 100.0, 500.0);
+    run(&mut t, "glyph.addGlyphs", json!({"text": "\u{1EB9}"}));
+    t
+}
+
+/// A UFO passes the anchors of e on to ẹ neither in a text nor in the font that is built, so that ẹ with an acute lacks
+/// one, which the button gives where e has it, in the drawings that lack it. In a font of our own nothing is missing.
+#[test]
+fn a_letter_of_parts_gets_the_anchor_a_ufo_does_not_pass_on() {
+    use glyphcraft_model::SourceFormat;
+    let lack = |t: &TestApp| known(t).1.lack(&"edotbelow".into(), &"acutecomb".into()).map(|(g, s)| format!("{g} {s}"));
+    let one = json!({"place": "marks", "glyph": "edotbelow", "spot": "top"});
+    let mut t = dotted(SourceFormat::Native);
+    go(&mut t, one.clone());
+    assert_eq!((lack(&t), found(&mut t, "Add anchor")), (None, None));
+
+    let mut t = dotted(SourceFormat::Designspace);
+    // At one weight only, not the one lines are shaped at.
+    let (doc, _) = known(&t);
+    let start = doc.weights[doc.start].nearest().unwrap().to_string();
+    let all = masters(&t.app.session);
+    let (there, lacks) = if all[0] == start { (1, 0) } else { (0, 1) };
+    run(&mut t, "anchor.add", json!({"glyph": "edotbelow", "layer": all[there], "name": "top", "x": 210, "y": 610}));
+    go(&mut t, one);
+    assert_eq!(lack(&t).as_deref(), Some("edotbelow top"));
+    let before = steps(&t);
+    press(&mut t, "Add anchor");
+    assert_eq!((at(&t, "edotbelow", "top", lacks), at(&t, "edotbelow", "top", there)), (Some((200.0, 600.0)), Some((210.0, 610.0))));
+    assert_eq!((lack(&t), steps(&t), found(&mut t, "Add anchor")), (None, before + 1, None));
+}
+
+/// What was looked at before a letter got its anchors in another place is not kept.
+#[test]
+fn a_combination_follows_anchors_given_elsewhere() {
+    let mut t = dotted(glyphcraft_model::SourceFormat::Designspace);
+    let page = json!({"place": "marks", "page": "one"});
+    go(&mut t, json!({"place": "marks", "glyph": "edotbelow", "spot": "top"}));
+    element(&mut t, "Add anchor");
+    go(&mut t, json!({"place": "edit", "glyph": "edotbelow"}));
+    give(&mut t, "edotbelow", "top", 200.0, 600.0);
+    go(&mut t, page);
+    assert_eq!(found(&mut t, "Add anchor"), None);
+    element(&mut t, "All marks above");
+}

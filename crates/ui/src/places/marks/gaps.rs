@@ -398,7 +398,7 @@ fn cell(ui: &mut Ui, cx: &PlaceCx<'_>, known: &Known, weight: &Weight, one: &Unb
     if response.hovered() {
         ui.painter().rect_filled(rect, look.radius_chip, look.hover);
     }
-    if let Some(puts) = known.compose(weight, &one.parts) {
+    if let Some(puts) = known.assemble(weight, &one.parts) {
         let scale = LETTER / (cx.view.em() as f32 * 1.14);
         let wide = one.parts.first().map_or(0.0, |n| cx.view.get(n).width) as f32 * scale;
         let colour = if response.hovered() { look.hold } else { look.between };
