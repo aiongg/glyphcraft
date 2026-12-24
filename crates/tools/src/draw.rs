@@ -11,10 +11,10 @@
 //! | `Shift` | the new node keeps to 45° steps from the previous one, a dragged handle to 45° steps from its node |
 //! | click the other end of the path being drawn | close the path |
 //! | click an open end of another path | while drawing: join the two paths; otherwise: continue that path from that end |
-//! | click a node, not drawing | open a closed path there (two coincident ends); split an open path there |
-//! | click a segment, not drawing | `path.insertNode` at the clicked place: the path gets a node there and keeps its shape |
-//! | click a segment while drawing | the next node of the path being drawn, on the segment (the clicked path is left alone) |
-//! | `Shift`+click a segment | `path.insertNode` at the extremum or inflection nearest to the click; with `Alt` in all masters; a segment without one takes a plain click |
+//! | click a node, not drawing, or an inner one of the path being drawn | `edit.delete`: the node goes, the shape stays as far as it can |
+//! | click a segment, not drawing, or one of the path being drawn | `path.insertNode` at the clicked place: the path gets a node there and keeps its shape |
+//! | click a segment or a node of another path while drawing | the next node of the path being drawn, there (the clicked path is left alone) |
+//! | `Shift`+click a segment that gets a node | `path.insertNode` at the extremum or inflection nearest to the click; with `Alt` in all masters; a segment without one takes a plain click |
 //! | `Backspace` (the end node selected, or nothing) | `edit.delete` of the last node; the drawing goes on from the one before |
 //! | `Escape`, another tool | end the path |
 //!
@@ -27,6 +27,8 @@
 //!
 //! In a glyph (else a font) with quadratic curves the drawn curves are quadratic: the dragged
 //! handles are the segment's off-curve points, two of them or the only one there is.
+//!
+//! A sign beside the pointer says what a click does before one clicks ([`Sign`]); both go by `DrawTool::aim`.
 //!
 //! Undo and redo keep the drawing: the tool follows its path by its end nodes, and goes on from
 //! the end the path has. It ends when the path is gone or closed.
@@ -41,7 +43,7 @@ use serde_json::{Map, Value, json};
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
 use crate::hit::{Hit, HitResult, hit_test, segment_test};
-use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
+use crate::output::{Action, Invocation, Output, Overlay, OverlayKind, Sign};
 use crate::scene::Scene;
 use crate::segment::segments;
 use crate::selection::{Item, Selection};
@@ -317,6 +319,23 @@ impl End {
     }
 }
 
+/// What a press does at a place.
+#[derive(Clone, Debug)]
+enum Aim {
+    /// The end of the path being drawn, or an open end to go on from: a drag pulls its handle out.
+    Pull { d: Drawing, at: Point },
+    /// The other end of the path being drawn.
+    Close { d: Drawing, end: Point, other: End },
+    /// An open end of another path.
+    Join { d: Drawing, end: Point, other: End },
+    /// A segment gets a node at `at`.
+    Add { shape: usize, node: usize, at: Point },
+    /// A node goes.
+    Delete { shape: usize, node: usize },
+    /// A new node, on what is under the pointer.
+    Place(Option<HitResult>),
+}
+
 #[derive(Clone, Debug)]
 enum Kind {
     /// The first node of a new path, at shape index `shape`.
@@ -472,6 +491,10 @@ pub struct DrawTool {
     /// The drawn curves are quadratic.
     quadratic: bool,
     hover: Option<Point>,
+    /// What a click does where the pointer is, and where the node it adds comes.
+    sign: Option<(Sign, Option<Point>)>,
+    /// Where a click added or deleted a node, until the pointer leaves that place.
+    done_at: Option<Point>,
     /// `Space` is held during the press.
     space: bool,
 }
@@ -593,28 +616,70 @@ impl DrawTool {
         }
     }
 
+    /// What a press at `pos` does; the sign beside the pointer says the same before it.
+    fn aim(&self, cx: &Context<'_>, pos: Point) -> Aim {
+        let scene = cx.scene;
+        let hit = hit_test(scene, &cx.view, pos, cx.settings.hit_tolerance).filter(|h| !h.locked);
+        let drawing = self.drawing.zip(self.end_pos);
+        if let Some(HitResult { hit: Hit::Node { shape, node }, at, .. }) = &hit {
+            let (shape, node) = (*shape, *node);
+            match drawing {
+                Some((d, end)) if shape == d.shape => {
+                    if node == d.end_index() {
+                        return Aim::Pull { d, at: end };
+                    }
+                    if node != d.other_index() {
+                        return Aim::Delete { shape, node };
+                    }
+                    if let Some(other) = End::of(scene, shape, node) {
+                        return Aim::Close { d, end, other };
+                    }
+                }
+                Some((d, end)) if scene.is_open_end(shape, node) => {
+                    if let Some(other) = End::of(scene, shape, node) {
+                        return Aim::Join { d, end, other };
+                    }
+                }
+                Some(_) => {}
+                None if scene.is_open_end(shape, node) => {
+                    let count = scene.path(shape).map_or(0, |p| p.nodes.len());
+                    return Aim::Pull { d: Drawing { shape, at_start: node == 0 && count > 1, count, pending: None }, at: *at };
+                }
+                None => return Aim::Delete { shape, node },
+            }
+            return Aim::Place(hit);
+        }
+        // A segment also counts where a handle or an anchor lies over it. A path being drawn goes on over other paths.
+        let segment = segment_test(scene, &cx.view, pos, cx.settings.hit_tolerance).filter(|h| !h.locked);
+        if let Some(HitResult { hit: Hit::Segment { shape, node, .. }, at, .. }) = segment
+            && drawing.is_none_or(|(d, _)| d.shape == shape)
+        {
+            return Aim::Add { shape, node, at };
+        }
+        Aim::Place(hit)
+    }
+
+    fn is_near(&self, cx: &Context<'_>, a: Point, b: Point) -> bool {
+        dist(cx.view.to_screen(a), cx.view.to_screen(b)) < cx.settings.drag_threshold
+    }
+
     fn down(&mut self, cx: &Context<'_>, ev: &PointerEvent) -> Output {
         let mut out = self.end_gesture();
         out.handled = true;
         self.space = false;
+        self.sign = None;
         let scene = cx.scene;
         self.refresh(scene);
         let quadratic = self.draws_quadratic(scene);
         let base = Selection::new().targets(scene);
         let shapes = scene.layer.shapes.len();
-        let hit = hit_test(scene, &cx.view, ev.pos, cx.settings.hit_tolerance).filter(|h| !h.locked);
-
-        if ev.mods.shift
-            && let Some(HitResult { hit: Hit::Segment { shape, node, .. }, .. }) = &hit
-            && let Some(invocation) = insert_at_extreme(scene, &base, *shape, *node, ev.pos, ev.mods.alt)
+        if let Some(near) = self.done_at.take()
+            && self.is_near(cx, near, ev.pos)
         {
-            self.gesture = Gesture::Click(invocation);
+            // The second press of a double click does not take back what the first one did.
+            self.done_at = Some(near);
             return out;
         }
-        let node_hit = match hit.as_ref().map(|h| &h.hit) {
-            Some(Hit::Node { shape, node }) => Some((*shape, *node)),
-            _ => None,
-        };
         let new = |kind: Kind, node: Point, inn: Option<Point>| Placing {
             kind,
             h: Handles::new(node, ev.pos, ev.mods, inn),
@@ -623,45 +688,29 @@ impl DrawTool {
             quadratic,
             sent: None,
         };
-        let placing = match (self.drawing, self.end_pos) {
-            (Some(d), Some(end)) => match node_hit {
-                Some((s, n)) if s == d.shape && n == d.end_index() => {
-                    self.gesture = Gesture::Pull { h: Box::new(Handles::new(end, ev.pos, ev.mods, None)), d };
-                    return out;
+        let placing = match self.aim(cx, ev.pos) {
+            Aim::Pull { d, at } => {
+                self.gesture = Gesture::Pull { h: Box::new(Handles::new(at, ev.pos, ev.mods, None)), d };
+                return out;
+            }
+            Aim::Add { shape, node, .. } => {
+                let extreme = if ev.mods.shift { insert_at_extreme(scene, &base, shape, node, ev.pos, ev.mods.alt) } else { None };
+                let at = json!({"segment": [shape, node], "near": [ev.pos.x, ev.pos.y]});
+                self.gesture = Gesture::Click(extreme.unwrap_or_else(|| Invocation::new("path.insertNode", params(&base, at))));
+                return out;
+            }
+            Aim::Delete { shape, node } => {
+                self.gesture = Gesture::Click(Invocation::new("edit.delete", params(&base, json!({"points": [[shape, node]]}))));
+                return out;
+            }
+            Aim::Close { d, end, other } => new(Kind::Close { d, end, other }, other.at, other.mirrored()),
+            Aim::Join { d, end, other } => new(Kind::Join { d, end, other }, other.at, other.mirrored()),
+            Aim::Place(hit) => {
+                let at = Self::place(cx, ev, hit.as_ref(), self.end_pos.filter(|_| self.drawing.is_some()));
+                match (self.drawing, self.end_pos) {
+                    (Some(d), Some(end)) => new(Kind::Append { d, end }, at, None),
+                    _ => new(Kind::Start { shape: shapes }, at, None),
                 }
-                Some((s, n)) if s == d.shape && n == d.other_index() && d.count >= 2 => match End::of(scene, s, n) {
-                    Some(other) => new(Kind::Close { d, end, other }, other.at, other.mirrored()),
-                    None => return out,
-                },
-                Some((s, n)) if s != d.shape && scene.is_open_end(s, n) => match End::of(scene, s, n) {
-                    Some(other) => new(Kind::Join { d, end, other }, other.at, other.mirrored()),
-                    None => return out,
-                },
-                _ => {
-                    let at = Self::place(cx, ev, hit.as_ref(), Some(end));
-                    new(Kind::Append { d, end }, at, None)
-                }
-            },
-            _ => {
-                if let Some((s, n)) = node_hit {
-                    if scene.is_open_end(s, n) {
-                        let count = scene.path(s).map_or(0, |p| p.nodes.len());
-                        let d = Drawing { shape: s, at_start: n == 0 && count > 1, count, pending: None };
-                        let at = scene.node(s, n).map_or(ev.pos, |node| node.point());
-                        self.gesture = Gesture::Pull { h: Box::new(Handles::new(at, ev.pos, ev.mods, None)), d };
-                    } else if let Some(invocation) = open_at(scene, &base, s, n, shapes) {
-                        self.gesture = Gesture::Click(invocation);
-                    }
-                    return out;
-                }
-                let segment = segment_test(scene, &cx.view, ev.pos, cx.settings.hit_tolerance).filter(|h| !h.locked);
-                if let Some(HitResult { hit: Hit::Segment { shape, node, .. }, .. }) = segment {
-                    let at = json!({"segment": [shape, node], "near": [ev.pos.x, ev.pos.y]});
-                    self.gesture = Gesture::Click(Invocation::new("path.insertNode", params(&base, at)));
-                    return out;
-                }
-                let at = Self::place(cx, ev, hit.as_ref(), None);
-                new(Kind::Start { shape: shapes }, at, None)
             }
         };
         let label = match placing.kind {
@@ -701,7 +750,10 @@ impl DrawTool {
         self.space = false;
         match std::mem::take(&mut self.gesture) {
             Gesture::Idle => out.handled = false,
-            Gesture::Click(invocation) => out.push(Action::Run { invocation }),
+            Gesture::Click(invocation) => {
+                self.done_at = Some(ev.pos);
+                out.push(Action::Run { invocation });
+            }
             Gesture::Pull { mut h, mut d } => {
                 h.update(&cx.view, threshold, ev.pos, ev.mods, false);
                 if h.dragging {
@@ -751,6 +803,27 @@ impl DrawTool {
         out
     }
 
+    fn sign_at(&self, cx: &Context<'_>, pos: Point) -> Option<(Sign, Option<Point>)> {
+        if self.done_at.is_some() || cx.scene.locked {
+            return None;
+        }
+        match self.aim(cx, pos) {
+            Aim::Add { at, .. } => Some((Sign::Plus, Some(at))),
+            Aim::Delete { .. } => Some((Sign::Minus, None)),
+            Aim::Close { .. } => Some((Sign::Circle, None)),
+            Aim::Join { .. } => Some((Sign::Slash, None)),
+            Aim::Pull { .. } if self.drawing.is_none() => Some((Sign::Slash, None)),
+            Aim::Pull { .. } | Aim::Place(_) => None,
+        }
+    }
+
+    /// The sign of the pointer.
+    fn signs(&self) -> Vec<Overlay> {
+        let (Some((sign, node)), Some(at)) = (self.sign, self.hover.filter(|p| finite(*p))) else { return Vec::new() };
+        let node = node.map(|at| Overlay::Marker { kind: OverlayKind::NewNode, at });
+        node.into_iter().chain([Overlay::Sign { at, sign }]).collect()
+    }
+
     /// The segment the next click would add, from the end of the path being drawn to the
     /// pointer, and the handle waiting at the end.
     fn rubber_band(&self) -> Vec<Overlay> {
@@ -760,10 +833,12 @@ impl DrawTool {
             v.push(Overlay::Line { kind: OverlayKind::DrawHandle, from: end, to: p });
             v.push(Overlay::Marker { kind: OverlayKind::DrawHandle, at: p });
         }
-        let Some(to) = self.hover.filter(|p| finite(*p)) else { return v };
+        // A click that adds or deletes a node does not draw on.
+        let draws = !matches!(self.sign, Some((Sign::Plus | Sign::Minus, _)));
+        let Some(to) = self.hover.filter(|p| draws && finite(*p)) else { return v };
         let mut from = end;
         for p in samples(end, &off_curves(end, d.pending, None, to, self.quadratic), to, self.quadratic) {
-            v.push(Overlay::Line { kind: OverlayKind::DrawPreview, from, to: p });
+            v.push(Overlay::Line { kind: OverlayKind::DrawNext, from, to: p });
             from = p;
         }
         v
@@ -785,18 +860,12 @@ fn insert_at_extreme(scene: &Scene, base: &Map<String, Value>, shape: usize, nod
     Some(Invocation::new(id, params(base, json!({"segment": [shape, node], "t": t}))))
 }
 
-/// Opens the path `shape` at its on-curve node `node`: a closed path becomes an open one that
-/// starts and ends there; an open path is split there into two. `path.deleteAndBreak` removes
-/// the segment that ends at the node, and the same segment is added back as a path of its own
-/// and joined on, so the outline does not change. `shapes` is the layer's shape count.
-fn open_at(scene: &Scene, base: &Map<String, Value>, shape: usize, node: usize, shapes: usize) -> Option<Invocation> {
-    Some(batch(OPEN_PATH, open_steps(scene.path(shape)?, base, (shape, node), shapes)?))
-}
-
 /// What opening a path at one of its nodes is called as an undo step.
 pub const OPEN_PATH: &str = "Open Path";
 
-/// The steps of a `command.batch` that open `path`, the shape `shape` of a layer with `shapes` shapes, at its on-curve
+/// The steps of a `command.batch` that open `path` at a node: a closed path becomes an open one that starts and ends
+/// there; an open path is split there into two. `path.deleteAndBreak` removes the segment that ends at the node, and the
+/// same segment is added back as a path of its own and joined on, so the outline does not change. `path` is the shape `shape` of a layer with `shapes` shapes, at its on-curve
 /// node `node`, which is no open end. `base` is the address of the layer. `None` for a closed path of one node.
 pub fn open_steps(path: &Path, base: &Map<String, Value>, (shape, node): (usize, usize), shapes: usize) -> Option<Vec<Value>> {
     if path.closed && path.nodes.iter().filter(|n| n.on_curve()).count() < 2 {
@@ -843,6 +912,8 @@ impl Tool for DrawTool {
                 self.hover = Some(ev.pos);
                 if matches!(self.gesture, Gesture::Idle) {
                     self.refresh(cx.scene);
+                    self.done_at = self.done_at.filter(|at| self.is_near(cx, *at, ev.pos));
+                    self.sign = self.sign_at(cx, ev.pos);
                 }
                 Output::default()
             }
@@ -908,7 +979,7 @@ impl Tool for DrawTool {
     fn cancel(&mut self) -> Output {
         let out = self.end_gesture();
         self.stop();
-        self.hover = None;
+        (self.hover, self.sign, self.done_at) = (None, None, None);
         self.space = false;
         out
     }
@@ -926,7 +997,11 @@ impl Tool for DrawTool {
             Gesture::Placing(p) => p.h.overlays(true),
             Gesture::Pull { h, .. } => h.overlays(false),
             Gesture::Click(_) => Vec::new(),
-            Gesture::Idle => self.rubber_band(),
+            Gesture::Idle => {
+                let mut v = self.rubber_band();
+                v.extend(self.signs());
+                v
+            }
         }
     }
 }

@@ -146,8 +146,8 @@ fn a_node_beats_a_segment_and_a_segment_click_selects_its_ends() {
     assert_eq!(h.selection, points(&[(0, 0)]));
 }
 
-/// A click with the pen on an outline adds a point there, also beside a handle or an anchor. On a point it opens the path,
-/// beside the outline it begins one, and a path being drawn goes on over the outline.
+/// A click with the pen on an outline adds a point there, also beside a handle or an anchor. On a point it deletes the
+/// point, beside the outline it begins a path, and a path being drawn goes on over the outline of another.
 #[test]
 fn a_pen_click_on_an_outline_adds_a_point() {
     let mut layer = test_layer();
@@ -163,7 +163,7 @@ fn a_pen_click_on_an_outline_adds_a_point() {
     assert_eq!(press(1.0, 50.0), added(json!([0, 0]), json!([1.0, 50.0])), "the side that closes the path");
     assert_eq!(press(450.0, 0.0), added(json!([2, 1]), json!([450.0, 0.0])), "an open path");
     assert_eq!(press(100.0, 52.0), added(json!([0, 2]), json!([100.0, 52.0])), "an anchor on it");
-    assert_eq!(press(100.0, 100.0).0.unwrap().0, "command.batch", "a point opens the path");
+    assert_eq!(press(100.0, 100.0).0.unwrap().0, "edit.delete", "a point goes");
     let (run, previews) = press(50.0, 50.0);
     assert!(run.is_none() && previews > 0, "inside it a path begins");
 
@@ -174,6 +174,44 @@ fn a_pen_click_on_an_outline_adds_a_point() {
     h.click(&mut pen, 50.0, 0.0, NONE);
     assert_eq!(h.count(|a| matches!(a, Action::Run { .. })), 0, "a path being drawn goes on");
     assert_eq!(h.count(|a| matches!(a, Action::Commit)), 2);
+}
+
+/// The sign beside the pen, and what a click there runs.
+#[test]
+fn the_sign_beside_the_pen_says_what_a_click_does() {
+    let sign =
+        |pen: &crate::draw::DrawTool| pen.overlays().into_iter().find_map(|o| if let Overlay::Sign { sign, .. } = o { Some(sign) } else { None });
+    let mut h = Harness::new(test_layer());
+    let mut pen = crate::draw::DrawTool::default();
+    for (x, y, expected) in [(50.0, 1.0, Some(Sign::Plus)), (100.0, 100.0, Some(Sign::Minus)), (400.0, 0.0, Some(Sign::Slash)), (600.0, 300.0, None)]
+    {
+        h.pointer(&mut pen, Move, x, y, NONE);
+        assert_eq!(sign(&pen), expected, "at ({x}, {y})");
+    }
+    // A double click adds one node, though the pointer is on that node after the first click.
+    h.click(&mut pen, 50.0, 0.0, NONE);
+    h.layer = {
+        let mut layer = test_layer();
+        layer.shapes[0] = Shape::Path(Path::new(true, vec![on(0.0, 0.0), on(50.0, 0.0), on(100.0, 0.0), on(100.0, 100.0), on(0.0, 100.0)]));
+        layer
+    };
+    h.click(&mut pen, 50.0, 0.0, NONE);
+    assert_eq!(h.count(|a| matches!(a, Action::Run { .. })), 1);
+    h.pointer(&mut pen, Move, 80.0, 60.0, NONE);
+    h.pointer(&mut pen, Move, 50.0, 0.0, NONE);
+    assert_eq!(sign(&pen), Some(Sign::Minus));
+
+    // The path being drawn: its first node closes it, its inner ones go, its segments get nodes.
+    let mut h = Harness::new(test_layer());
+    let mut pen = crate::draw::DrawTool::default();
+    h.layer.shapes.push(Shape::Path(Path::new(false, vec![on(600.0, 0.0), on(700.0, 0.0), on(700.0, 100.0)])));
+    h.click(&mut pen, 700.0, 100.0, NONE);
+    for (x, y, expected) in [(600.0, 0.0, Sign::Circle), (700.0, 0.0, Sign::Minus), (650.0, 0.0, Sign::Plus), (400.0, 0.0, Sign::Slash)] {
+        h.pointer(&mut pen, Move, x, y, NONE);
+        assert_eq!(sign(&pen), Some(expected), "at ({x}, {y})");
+    }
+    h.pointer(&mut pen, Move, 50.0, 0.0, NONE);
+    assert_eq!(sign(&pen), None, "another path's segment");
 }
 
 #[test]
@@ -579,8 +617,11 @@ fn double_clicks_toggle_a_node_or_select_a_path() {
     let out = h.pointer(&mut t, DoubleClick, 0.0, 0.0, NONE);
     let run = runs(&out);
     assert_eq!(run.len(), 1);
-    assert_eq!(run[0].id, "path.toggleNodeType");
-    assert_eq!(run[0].params["points"], json!([[0, 0]]));
+    assert_eq!(run[0].id, "path.convertNodes", "both handles at once between straight segments");
+    assert_eq!((&run[0].params["points"], &run[0].params["to"]), (&json!([[0, 0]]), &json!("smooth")));
+    let mut beside_a_curve = Harness::new(smooth_layer());
+    let out = beside_a_curve.pointer(&mut t, DoubleClick, 200.0, 200.0, NONE);
+    assert_eq!(runs(&out)[0].id, "path.toggleNodeType");
     let out = h.pointer(&mut t, DoubleClick, 0.0, 0.0, Modifiers::ALT);
     assert_eq!(runs(&out)[0].id, "path.toggleNodeTypeKeepingOutline");
 }
@@ -1113,26 +1154,50 @@ fn modifier_drag(h: &mut Harness, from: (f64, f64), to: (f64, f64), mods: Modifi
 }
 
 #[test]
-fn alt_on_a_handle_keeps_its_angle_and_ctrl_alt_mirrors_it() {
+fn alt_on_a_handle_frees_it_and_ctrl_alt_mirrors_it() {
     let mut h = Harness::new(smooth_layer());
-    let kept = modifier_drag(&mut h, (300.0, 200.0), (337.0, 261.0), Modifiers::ALT);
-    assert_eq!(kept.id, "selection.move");
-    assert_eq!(kept.params["points"], json!([[0, 4]]));
-    assert_eq!(kept.params["mode"], json!("pointsOnly"));
-    assert!(kept.params.get("duplicate").is_none(), "a handle alone has nothing to copy");
+    let free = |inv: &Invocation| {
+        assert_eq!(inv.id, "command.batch");
+        let (corner, moved) = (&inv.params["steps"][0], &inv.params["steps"][1]);
+        assert_eq!((&corner["params"]["points"], &corner["params"]["to"]), (&json!([[0, 3]]), &json!("corner")), "its node");
+        assert_eq!((&moved["command"], &moved["params"]["points"]), (&json!("selection.move"), &json!([[0, 4]])));
+        assert!(moved["params"].get("mode").is_none() && moved["params"].get("duplicate").is_none());
+    };
+    free(&modifier_drag(&mut h, (300.0, 200.0), (337.0, 261.0), Modifiers::ALT));
     assert!(matches!(h.actions.iter().find(|a| matches!(a, Action::Begin { .. })), Some(Action::Begin { label }) if label == "Move"));
 
     let mirrored = modifier_drag(&mut h, (300.0, 200.0), (337.0, 261.0), Modifiers::ALT.with_ctrl());
     assert_eq!(mirrored.params["mode"], json!("mirror"));
     assert_eq!((mirrored.params["dx"].as_f64(), mirrored.params["dy"].as_f64()), (Some(37.0), Some(61.0)), "Ctrl suspends snapping");
 
-    // Alt added during a handle drag keeps the angle; it does not nudge.
+    // Alt added during a handle drag frees it; it does not nudge.
     let mut t = SelectTool::default();
     h.actions.clear();
     h.pointer(&mut t, Down, 300.0, 200.0, NONE);
     h.pointer(&mut t, Drag, 320.0, 230.0, NONE);
     h.pointer(&mut t, Drag, 337.0, 261.0, Modifiers::ALT);
-    assert_eq!(h.previews().last().unwrap().params["mode"], json!("pointsOnly"));
+    free(h.previews().last().unwrap());
+}
+
+/// A handle opposite a straight segment has a lock beside it. A click on it makes the node a corner; the handle stays
+/// selected.
+#[test]
+fn a_click_on_the_lock_frees_the_handle() {
+    let mut layer = Layer::new("m01", 600.0);
+    let mut node = on(100.0, 0.0);
+    node.smooth = true;
+    layer.shapes.push(Shape::Path(Path::new(false, vec![on(0.0, 0.0), node, off(150.0, 0.0), off(200.0, 50.0), curve(200.0, 100.0)])));
+    let mut h = Harness::new(layer);
+    h.selection = points(&[(0, 2)]);
+    // The sign is 9 right and 22 above the handle, 20 by 18.
+    let out = h.pointer(&mut SelectTool::default(), Down, 169.0, 13.0, NONE);
+    let run = runs(&out);
+    assert_eq!((run[0].id.as_str(), &run[0].params["points"]), ("path.toggleNodeTypeKeepingOutline", &json!([[0, 1]])));
+    assert_eq!(h.selection, points(&[(0, 2)]));
+
+    for other in [vec![(0, 3)], vec![(0, 1)], vec![(0, 2), (0, 3)]] {
+        assert_eq!(node_facts::locked_handle(&h.layer, &points(&other)), None, "{other:?}");
+    }
 }
 
 #[test]
