@@ -8,7 +8,7 @@ use craft::ui::contract::{Entry as Choice, Trigger};
 use craft::ui::menu::Menu;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Align, Align2, Key, Layout, Rect, Ui, pos2, vec2};
+use egui::{Align, Align2, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
@@ -31,13 +31,13 @@ const LETTERS: f32 = 28.0;
 const FIRST: usize = 2_000;
 
 /// What a list in an order of the panel's own was made from.
-type From = (Rc<Vec<Pair>>, Arc<Font>, usize);
+type MadeFrom = (Rc<Vec<Pair>>, Arc<Font>, usize);
 
 /// What the panel holds beside [`crate::places::kern::pairs::Pairs`].
 #[derive(Default)]
 pub struct List {
     by_value: bool,
-    ordered: Option<(From, Rc<Vec<Pair>>)>,
+    ordered: Option<(MadeFrom, Rc<Vec<Pair>>)>,
     /// How many of a list are looked at, and what that was counted for.
     counted: Option<(Rc<Vec<Pair>>, u64, Arc<Font>, usize)>,
     /// Bring the held pair into view.
@@ -150,7 +150,6 @@ impl Kern {
     fn field(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         let width = ui.available_width();
         let rect = Rect::from_min_size(ui.cursor().min + vec2(gap::S, gap::S), vec2(width - 2.0 * gap::S, 30.0));
-        let enter = ui.input(|i| i.key_pressed(Key::Enter));
         let before = self.pairs.find.clone();
         let typed = kit::find(ui, rect, cx.slot.with("kern find"), words.find.as_str(), &mut self.pairs.find, self.ask_find);
         ui.allocate_space(vec2(width, gap::S + 30.0 + gap::XS));
@@ -170,13 +169,6 @@ impl Kern {
                 canvas.offer(Offer { by: "kern", name, text, hold: Some(1) }, cx);
             }
         }
-        if enter && typed.has_focus {
-            ui.memory_mut(|m| {
-                if let Some(id) = m.focused() {
-                    m.surrender_focus(id);
-                }
-            });
-        }
     }
 
     /// How many of the list are looked at, with the menu of what can be done to the list.
@@ -184,9 +176,11 @@ impl Kern {
         let look = Look::of(ui);
         let version = self.seen.version();
         let font_now = Arc::clone(&cx.view.doc.font);
-        let kept = self.list.counted.as_ref().filter(|(from, v, was, _)| {
-            Rc::ptr_eq(from, list) && *v == version && (Arc::ptr_eq(was, &font_now) || self.change.is_some())
-        });
+        let kept = self
+            .list
+            .counted
+            .as_ref()
+            .filter(|(from, v, was, _)| Rc::ptr_eq(from, list) && *v == version && (Arc::ptr_eq(was, &font_now) || self.change.is_some()));
         let seen = match kept {
             Some((.., count)) => *count,
             None => {
@@ -202,13 +196,9 @@ impl Kern {
         let mut act = None;
         kit::part(ui, button, "kern more", Layout::left_to_right(Align::Center), |ui| {
             let response = kit::icon_button(ui, Icon::Dots, words.more.as_str(), "", None, true);
-            let choices = [
-                (Act::FirstValues, &words.first_values),
-                (Act::Auto, &words.auto),
-                (Act::Distance, &words.distance),
-                (Act::Remove, &words.remove),
-            ]
-            .map(|(act, text)| Choice::new(act, text.as_str().to_string()));
+            let choices =
+                [(Act::FirstValues, &words.first_values), (Act::Auto, &words.auto), (Act::Distance, &words.distance), (Act::Remove, &words.remove)]
+                    .map(|(act, text)| Choice::new(act, text.as_str().to_string()));
             act = Menu::new(words.more.as_str().to_string()).opened_by(&response, Trigger::Click).pick(ui, &choices).picked;
         });
         match act {

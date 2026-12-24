@@ -45,12 +45,7 @@ use crate::places::{PlaceCx, Press};
 
 pub const DEF: ToolDef = ToolDef {
     id: "kern",
-    buttons: &[Button {
-        id: "kern",
-        icon: Icon::Kerning,
-        key: Key::K,
-        name: |ui| Env::of(ui).words::<EditWords>().kern.as_str().to_string(),
-    }],
+    buttons: &[Button { id: "kern", icon: Icon::Kerning, key: Key::K, name: |ui| Env::of(ui).words::<EditWords>().kern.as_str().to_string() }],
     make: || Box::new(Kern::default()),
 };
 
@@ -311,7 +306,8 @@ impl Kern {
                 let gap = line.gaps.get(g)?;
                 Some(line.letters.get(gap.left)?.items.start.min(line.letters.get(gap.right)?.items.start))
             };
-            let mut gaps: Vec<usize> = (0..line.gaps.len()).filter(|g| pair_of(line, *g).is_some_and(|p| reading::reads(&line.view, &p).is_some())).collect();
+            let mut gaps: Vec<usize> =
+                (0..line.gaps.len()).filter(|g| pair_of(line, *g).is_some_and(|p| reading::reads(&line.view, &p).is_some())).collect();
             gaps.sort_by_key(|g| read(*g));
             all.extend(gaps.into_iter().map(|g| (l, g)));
         }
@@ -358,9 +354,7 @@ impl Kern {
     }
 
     fn goes_on(&self, target: &Target, drag: bool) -> bool {
-        let same = |c: &Change| {
-            c.pair == target.pair && c.weight == target.view.weight && c.only == self.only && matches!(c.how, How::Drag) == drag
-        };
+        let same = |c: &Change| c.pair == target.pair && c.weight == target.view.weight && c.only == self.only && matches!(c.how, How::Drag) == drag;
         self.change.as_ref().is_some_and(same)
     }
 
@@ -453,9 +447,8 @@ impl Kern {
     /// The first gap on the canvas with this pair, taken and shown; without one the pair is offered.
     fn go_to(&mut self, pair: &Pair, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let laid = Rc::clone(&canvas.laid);
-        let found = laid.lines.iter().enumerate().find_map(|(l, line)| {
-            Some((l, (0..line.gaps.len()).find(|g| pair_of(line, *g).as_ref() == Some(pair))?))
-        });
+        let found =
+            laid.lines.iter().enumerate().find_map(|(l, line)| Some((l, (0..line.gaps.len()).find(|g| pair_of(line, *g).as_ref() == Some(pair))?)));
         match found {
             Some((l, g)) => {
                 self.hold_gap(l, g, canvas, cx);

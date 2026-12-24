@@ -20,7 +20,7 @@ use crate::places::kit::{self, Chip};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Kind;
 use crate::places::shared::store::View;
-use crate::places::tokens::{Look, font, gap, size};
+use crate::places::tokens::{Look, font, gap};
 
 /// Most letters one picks at once, and most letters without a group offered to pick.
 const PICKED: usize = 200;
@@ -93,7 +93,9 @@ pub fn merge(font: &Font, side: GroupSide, from: &str, into: &str, masters: &[St
                 })
                 .collect();
             if !spelled.is_empty() {
-                gone.push(json!({ "command": "kerning.deletePairs", "params": { "pairs": spelled, "master": m.master, "direction": direction.name() } }));
+                gone.push(
+                    json!({ "command": "kerning.deletePairs", "params": { "pairs": spelled, "master": m.master, "direction": direction.name() } }),
+                );
             }
             if !kept.is_empty() {
                 new.push(json!({ "command": "kerning.setPairs", "params": { "pairs": kept, "master": m.master, "direction": direction.name() } }));
@@ -143,7 +145,8 @@ fn effect(view: &View, side: Side, letters: &[Arc<str>], command: &CommandRef) -
     }
     let (mut count, mut named) = (0, Vec::new());
     for (letter, other) in letters.iter().flat_map(|l| others.iter().map(move |o| (l, o))).take(COMPARED) {
-        let (left, right): (&str, &str) = if side == Side::Left { (letter, other) } else { (other, letter) };
+        let (letter, other): (&str, &str) = (letter, other);
+        let (left, right) = if side == Side::Left { (letter, other) } else { (other, letter) };
         let (was, is) = (applied(view, &before, master, left, right), applied(view, &after, master, left, right));
         if (was - is).abs() > 0.01 {
             count += 1;
@@ -192,7 +195,15 @@ fn command(view: &View, side: Side, letter: &Arc<str>, editing: &Editing, label:
 
 impl Kern {
     /// Under the letters of a group: pick letters to add, or one of its own to take out, read what happens, do it.
-    pub(super) fn change_group(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, t: &Target, side: Side, pressed: Option<Arc<str>>, words: &KernToolWords) {
+    pub(super) fn change_group(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut PlaceCx<'_>,
+        t: &Target,
+        side: Side,
+        pressed: Option<Arc<str>>,
+        words: &KernToolWords,
+    ) {
         let look = Look::of(ui);
         let letter = Arc::clone(values::letter(&t.pair, side));
         let facing = values::group_side(side);

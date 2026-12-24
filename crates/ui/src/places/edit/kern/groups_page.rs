@@ -123,11 +123,8 @@ impl Kern {
             kit::find(ui, rect, cx.slot.with("kern find group"), words.find_group.as_str(), &mut self.page.find, false);
             let find = self.page.find.trim();
             let sought = cx.view.doc.letters(find);
-            let matches: Vec<_> = cards
-                .cards
-                .iter()
-                .filter(|c| find.is_empty() || c.name.contains(find) || sought.iter().any(|n| c.letters.contains(n)))
-                .collect();
+            let matches: Vec<_> =
+                cards.cards.iter().filter(|c| find.is_empty() || c.name.contains(find) || sought.iter().any(|n| c.letters.contains(n))).collect();
             if cards.cards.is_empty() {
                 ui.add_space(gap::M);
                 wrapped(ui, words.no_groups.as_str(), font(size::SMALL), look.quiet);

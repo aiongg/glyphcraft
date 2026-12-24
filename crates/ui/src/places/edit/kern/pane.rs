@@ -160,15 +160,7 @@ impl Kern {
 
     /// The letters of one group of the pair, those with a value of their own marked with it, with the ways to change it.
     /// Returns the pair with a letter that was pressed.
-    fn group_of_pair(
-        &mut self,
-        ui: &mut Ui,
-        canvas: &Canvas,
-        cx: &mut PlaceCx<'_>,
-        t: &Target,
-        side: Side,
-        words: &KernToolWords,
-    ) -> Option<Pair> {
+    fn group_of_pair(&mut self, ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>, t: &Target, side: Side, words: &KernToolWords) -> Option<Pair> {
         let look = Look::of(ui);
         let letter = Arc::clone(values::letter(&t.pair, side));
         let members = values::members(&t.view, &t.pair, side);
