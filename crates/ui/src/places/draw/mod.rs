@@ -254,7 +254,8 @@ impl Default for Draw {
 
 impl Draw {
     /// A weight between two drawings has no outline of its own to edit: Draw goes to the drawing it takes most from and
-    /// says so. `false` when the row has no drawing to go to.
+    /// says so. `false` when the row has no drawing to go to, or when it stands between the drawings of another axis: there
+    /// one looks at what is calculated.
     fn drawn_weight(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) -> bool {
         let row = Rc::clone(&cx.view.doc.weights);
         let Some(held) = row.get(cx.focus.weight) else { return false };
@@ -264,6 +265,9 @@ impl Draw {
         let near = |a: &&(usize, &Weight), b: &&(usize, &Weight)| (a.1.along - held.along).abs().total_cmp(&(b.1.along - held.along).abs());
         let drawings: Vec<(usize, &Weight)> = row.iter().enumerate().filter(|(_, w)| w.drawn.is_some()).collect();
         let largest = drawings.iter().find(|(_, w)| w.drawn.as_deref() == held.nearest());
+        if largest.is_none() && cx.view.doc.scales.iter().any(Scale::away) {
+            return false;
+        }
         let Some((i, to)) = largest.or_else(|| drawings.iter().min_by(near)) else { return false };
         let words = Env::of(ui).words::<DrawWords>();
         cx.say(words.calculated.as_str().replace("{weight}", &held.name).replace("{drawn}", &to.name));
@@ -283,11 +287,11 @@ impl Draw {
         if !app.view.tabs.font_view_shows()
             && self.told.as_ref() == Some(&want)
             && on != want.2
-            && let Some(i) = drawn(on.as_deref())
+            && let Some(on) = on.filter(|id| want.2.is_some() || drawn(Some(id.as_str())).is_some())
         {
-            // Another master came from a menu or a shortcut: the row follows.
+            // Another master came from a menu or a shortcut: the row follows, to another width too.
             self.told = None;
-            cx.hold_weight(i);
+            cx.hold_drawing(&on);
             return;
         }
         let app = cx.old_window();
@@ -571,20 +575,16 @@ impl Place for Draw {
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
         self.entry = None;
         let Some(layer) = at.get("layer").and_then(Value::as_str) else { return };
-        let row = Rc::clone(&cx.view.doc.weights);
-        let drawn = |id: &str| row.iter().position(|w| w.drawn.as_deref() == Some(id));
-        if let Some(weight) = drawn(layer) {
+        if cx.view.doc.font.master(layer).is_ok() {
             self.at_layer = None;
-            cx.hold_weight(weight);
+            cx.hold_drawing(layer);
             return;
         }
         let held = Arc::clone(&cx.focus.glyph);
         let master = cx.view.doc.font.glyph(&held).and_then(|g| g.layers.iter().find(|l| l.id == layer)).map(|l| l.master.clone());
         let Some(master) = master else { return };
         // The canvas stays at the weight the drawing belongs to.
-        if let Some(weight) = drawn(&master) {
-            cx.hold_weight(weight);
-        }
+        cx.hold_drawing(&master);
         self.at_layer = Some((held, layer.to_string()));
     }
 

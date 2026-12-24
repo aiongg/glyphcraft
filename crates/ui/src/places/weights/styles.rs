@@ -107,8 +107,10 @@ impl Weights {
 
     fn choose(&mut self, cx: &mut PlaceCx<'_>, style: &Style) {
         self.finish(cx);
-        if let Some(row) = style.row {
-            cx.hold_weight(row);
+        match style.row {
+            Some(row) => cx.hold_weight(row),
+            None if !style.weight.location.is_empty() => cx.hold_at(&style.weight.location),
+            None => {}
         }
         self.chosen = Some(Chosen { location: style.weight.location.clone(), name: style.weight.name.clone(), weight: cx.focus.weight });
     }
@@ -261,7 +263,7 @@ impl Weights {
         }
         let Some((style, twice)) = picked.and_then(|(i, twice)| Some((family.styles.get(i)?, twice))) else { return };
         self.choose(cx, style);
-        if twice && style.row.is_some() {
+        if twice {
             let name = Arc::clone(&cx.focus.glyph);
             cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*name }));
         }
@@ -274,7 +276,7 @@ impl Weights {
         let doc = Rc::clone(&cx.view.doc);
         let mut todo: Option<CommandRef> = None;
         let mut said: Option<String> = None;
-        let starts = style.weight.drawn.is_some() && doc.weights.get(doc.start).is_some_and(|w| w.drawn == style.weight.drawn);
+        let starts = doc.is_origin(&style.weight);
         let id = cx.slot.with(("style", style.instance, style.weight.drawn.clone()));
         let label = fill(words.style_step.as_str(), "name", &style.weight.name);
         ui.add_space(gap::M + 2.0);

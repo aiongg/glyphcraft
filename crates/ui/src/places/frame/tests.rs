@@ -8,7 +8,7 @@ use std::sync::Arc;
 use egui::{PointerButton, pos2};
 use serde_json::{Value, json};
 
-use crate::places::testing::{drag, element, enter, go, key, masters, said, started, steps, window};
+use crate::places::testing::{drag, element, enter, go, key, masters, rect, said, started, steps, window};
 use crate::places::{Place, PlaceCx};
 use crate::testing::TestApp;
 
@@ -450,4 +450,34 @@ fn search_leads_to_the_letters_of_a_set_and_of_a_language() {
         assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("glyphs"), "{typed}");
         element(&mut t, letter);
     }
+}
+
+/// Light and Bold are drawn at two widths. The scale at the left of the row leads to the narrow ones and to places
+/// between them; the letter stays in its weight, in the row and in the texts, and is drawn where there is a drawing.
+#[test]
+fn the_scale_of_a_second_axis_leads_to_its_drawings_and_between_them() {
+    let mut t = started();
+    t.app.session = crate::places::testing::two_axes();
+    t.frames(3);
+    go(&mut t, json!({"place": "edit", "glyph": "n", "weight": 2}));
+    let held = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        let doc = places.doc.as_ref().unwrap();
+        let weight = &doc.weights[places.first.focus.weight];
+        (weight.drawn.clone(), weight.location.clone(), doc.names[places.first.focus.weight].clone(), doc.weights.len())
+    };
+    assert_eq!((held(&t).0.as_deref(), held(&t).2.as_str()), (Some("m02"), "Bold"));
+    let track = rect(&mut t, "Breadth");
+    let (left, middle, right) = (track.left() + 7.0, track.center().x, track.right() - 7.0);
+    drag(&mut t, PointerButton::Primary, pos2(right, track.center().y), pos2(left, track.center().y));
+    t.frames(3);
+    assert_eq!(held(&t), (Some("m04".into()), vec![900.0, 75.0], "Bold".into(), 2));
+    assert_eq!(t.app.view.layers.master.as_deref(), Some("m04"), "one draws there");
+    drag(&mut t, PointerButton::Primary, pos2(left, track.center().y), pos2(middle, track.center().y));
+    t.frames(3);
+    let (drawn, at, name, count) = held(&t);
+    assert_eq!((drawn, name.as_str(), count), (None, "Bold", 3), "calculated, with every weight of the usual width");
+    assert!(at[0] == 900.0 && at[1] > 80.0 && at[1] < 95.0, "{at:?}");
+    go(&mut t, json!({"place": "edit", "axes": {"wdth": 100}}));
+    assert_eq!(held(&t).0.as_deref(), Some("m02"), "and back");
 }

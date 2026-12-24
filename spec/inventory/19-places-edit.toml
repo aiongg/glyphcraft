@@ -181,3 +181,12 @@ milestone = "M5"
 summary = "The fields for a side and the width in Edit take a number, a letter to follow, or a sum such as =(n+o)/2, in which a letter stands for its own side or width. A sum sets its result and follows nothing."
 ref = "docs/ui-canvas.md"
 status = "inferred"
+
+[[behavior]]
+id = "places.weights.scales"
+area = "interpolation"
+milestone = "M5"
+summary = "A font with drawings along further axes (width, slant, size) has a short scale for each at the left of the row of weights. Its dots are where something is drawn; a press or a drag goes to a dot or to a place between, a double click back to where the font starts from, the arrow keys from dot to dot. The row then shows the weights at that place, calculated ones where fewer than two exist there, and the letter, the texts and every place follow in the same weight."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["All texts and both places beside each other stand at the same place on the further axes."]

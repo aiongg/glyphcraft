@@ -256,7 +256,7 @@ pub fn take_out(style: &Style, label: &str) -> CommandRef {
 /// Takes an axis out, with the styles and drawings that lie away from the place the font starts from.
 pub fn take_axis_out(doc: &Doc, index: usize, label: &str) -> Option<CommandRef> {
     let font = &doc.font;
-    let home = axes::design_value(&doc.weights.get(doc.start)?.location, index);
+    let home = axes::design_value(&axes::origin(font).or(font.masters.first())?.location, index);
     let away = |location: &[f64]| (axes::design_value(location, index) - home).abs() >= APART;
     let styles: Vec<Value> =
         font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none() && away(&i.location)).map(|(i, _)| json!({ "index": i })).collect();

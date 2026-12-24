@@ -1,11 +1,12 @@
-//! The row of weights: the held letter at every weight, what the place says of it there, and the axis below.
+//! The row of weights: the held letter at every weight, what the place says of it there, the axis below, and the scales
+//! of the other axes at the left ([`super::scales`]).
 
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Galley, Id, Painter, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
-use super::{FrameWords, Places};
+use super::{FrameWords, Places, scales};
 use crate::app::GlyphCraftApp;
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{lay, press_on};
@@ -70,6 +71,10 @@ fn labels(on: &Painter, made: &dyn Place, view: &View, cx: &PlaceCx<'_>, name: &
 pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp, second: bool) {
     let look = Look::of(ui);
     let words = Env::of(ui).words::<FrameWords>();
+    let (left, row) = scales::split(row, places);
+    if let Some(left) = left {
+        scales::show(ui, left, places, app, second);
+    }
     let picked = places.with(app, second, |made, cx| {
         let count = cx.view.doc.weights.len();
         let inside = row.shrink2(vec2(gap::S, 0.0));
@@ -80,7 +85,10 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
             .weights
             .iter()
             .enumerate()
-            .map(|(i, weight)| labels(ui.painter(), &*made, &cx.view.at(i), cx, &weight.name, look, i == cx.focus.weight))
+            .map(|(i, weight)| {
+                let name = cx.view.doc.names.get(i).unwrap_or(&weight.name);
+                labels(ui.painter(), &*made, &cx.view.at(i), cx, name, look, i == cx.focus.weight)
+            })
             .collect();
         let widths: Vec<(f32, f32)> = said.iter().map(|(name, note)| (name.size().x, note.size().x)).collect();
         let Shares { fit, column, beside } = Shares::of(&widths, inside.width(), font(size::SMALL).size);
@@ -125,7 +133,7 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
             let most = column - ROOM - if beside { space + note.size().x } else { 0.0 };
             let name = if name.size().x > most {
                 response = response.on_hover_text(&weight.name);
-                lay_in(&clip, &weight.name, font(size::SMALL), if on { look.hold } else { look.quiet }, most)
+                lay_in(&clip, name.text(), font(size::SMALL), if on { look.hold } else { look.quiet }, most)
             } else {
                 name
             };

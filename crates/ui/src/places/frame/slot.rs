@@ -152,7 +152,7 @@ pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraft
     let linked = second && places.window.second.as_ref().is_some_and(|setup| setup.linked);
     let mut middle = rect;
     // A second place that follows the first needs no weights of its own.
-    let weights = row && parts.weights && !linked && places.doc.as_ref().is_some_and(|d| d.weights.len() > 1);
+    let weights = row && parts.weights && !linked && places.doc.as_ref().is_some_and(|d| d.facts.weights);
     if weights {
         let (above, row) = split_bottom(middle, size::WEIGHTS.min(middle.height() / 2.0));
         middle = above;

@@ -465,7 +465,7 @@ impl Canvas {
         let (id, rows) = (text.id, text.rows());
         let own = |row: usize| text.own.get(&row).and_then(|own| own.at.as_ref());
         let row = self.held.map(|spot| text.row_of(spot.item)).filter(|row| own(*row).is_some());
-        let other = row.and_then(|_| (0..rows.len()).find(|r| own(*r) == Some(&at)));
+        let other = row.and_then(|_| (0..rows.len()).find(|r| own(*r).and_then(|own| own.find(&cx.view.doc.weights)) == Some(weight)));
         if let (Some(row), Some(other), Some(spot)) = (row, other, self.held) {
             if let (Some(from), Some(to)) = (rows.get(row), rows.get(other)) {
                 let item = (to.start + spot.item.saturating_sub(from.start)).min(to.end.saturating_sub(1)).max(to.start);
