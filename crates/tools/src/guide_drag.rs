@@ -7,6 +7,8 @@
 //! | drag a power guide's knob | the same with `guide.movePowerGuide`, which moves its linked nodes too |
 //! | drag the guide elsewhere | `guide.setProperties` with a new `angle`: the guide turns about its knob, following the pointer |
 //! | drag an angle-locked guide elsewhere | it moves, as a knob drag does |
+//! | drag any guide elsewhere on a canvas with rulers ([`crate::Rulers`]) | it moves; one that lies or stands straight moves across itself only |
+//! | drag a moving guide onto its ruler | `guide.remove`; it is back when the drag leaves the ruler again |
 //! | `Shift` while a guide moves | it moves only sideways or only up and down, and snaps along that axis |
 //! | double-click the knob | the guide turns by 90° (an angle-locked guide does not) |
 //! | double-click the guide elsewhere | the guide's properties dialog ([`PROPERTIES_DIALOG`]) |
@@ -56,6 +58,18 @@ pub fn on_knob(cx: &Context<'_>, scope: GuideScope, g: &Guide, pos: Point) -> bo
 fn norm_angle(a: f64) -> f64 {
     let r = a.rem_euclid(360.0);
     if r.is_finite() && r < 360.0 { r } else { 0.0 }
+}
+
+/// Whether a guide at `angle` degrees lies rather than stands.
+pub fn lies(angle: f64) -> bool {
+    let (sin, cos) = angle.to_radians().sin_cos();
+    sin.abs() <= cos.abs()
+}
+
+/// The way a guide at `angle` degrees moves when it keeps its line's direction in view: up and down for one that lies
+/// straight, sideways for one that stands straight.
+fn across(angle: f64) -> Option<HoldAxis> {
+    (angle.rem_euclid(90.0) == 0.0).then(|| if lies(angle) { HoldAxis::Vertical } else { HoldAxis::Horizontal })
 }
 
 /// The angle in degrees of the line from `from` to `to`.
@@ -127,6 +141,12 @@ pub struct GuideDrag {
     angle: f64,
     pub last_pos: Point,
     last_sent: Option<(f64, f64, f64)>,
+    /// The one way the guide moves, when its line was pressed.
+    across: Option<HoldAxis>,
+    /// It carries linked nodes along.
+    power: bool,
+    /// The drag is on the guide's ruler: the guide is taken out.
+    gone: bool,
     pub snap: Option<Snap>,
 }
 
@@ -139,14 +159,55 @@ impl GuideDrag {
         if !editable(cx.scene, r, g) || !finite(k) || !finite(pos) || !g.angle.is_finite() {
             return None;
         }
-        let (mode, grab) = if on_knob(cx, r.scope, g, pos) {
+        let knob = on_knob(cx, r.scope, g, pos);
+        let across = if knob || cx.settings.rulers.is_none() { None } else { across(g.angle) };
+        let (mode, grab) = if knob {
             (Mode::Move, k)
-        } else if g.angle_locked {
+        } else if g.angle_locked || cx.settings.rulers.is_some() {
             (Mode::Move, if finite(at) { at } else { pos })
         } else {
             (Mode::Turn, pos)
         };
-        Some(Self { guide: r, mode, down: pos, grab, knob: k, angle: g.angle, last_pos: pos, last_sent: None, snap: None })
+        // A power guide carries its linked nodes along, which only `guide.movePowerGuide` does.
+        let power = mode == Mode::Move && glyphcraft_model::guide_data::is_power_guide(g);
+        Some(Self {
+            guide: r,
+            mode,
+            down: pos,
+            grab,
+            knob: k,
+            angle: g.angle,
+            last_pos: pos,
+            last_sent: None,
+            across,
+            power,
+            gone: false,
+            snap: None,
+        })
+    }
+
+    /// The guide that is dragged.
+    pub fn guide(&self) -> GuideRef {
+        self.guide
+    }
+
+    /// Whether the drag is on the guide's ruler, which takes the guide out.
+    pub fn gone(&self) -> bool {
+        self.gone
+    }
+
+    /// What a badge beside the pointer says: where the guide is, or its angle while it turns.
+    pub fn badge(&self) -> Option<String> {
+        let (x, y, angle) = self.last_sent?;
+        let number = crate::output::badge_number;
+        Some(match self.mode {
+            Mode::Turn => format!("{}°", number(angle)),
+            Mode::Move => match across(angle) {
+                Some(HoldAxis::Vertical) => number(y),
+                Some(HoldAxis::Horizontal) => number(x),
+                None => format!("{}, {}", number(x), number(y)),
+            },
+        })
     }
 
     /// The undo step's label.
@@ -164,13 +225,25 @@ impl GuideDrag {
             return None;
         }
         self.last_pos = pos;
+        if self.mode == Mode::Move && cx.settings.rulers.is_some_and(|r| r.take(self.angle, cx.view.to_screen(pos))) {
+            self.snap = None;
+            self.last_sent = None;
+            if std::mem::replace(&mut self.gone, true) {
+                return None;
+            }
+            let mut params = cx.scene.target();
+            params.insert("guides".into(), json!([{"scope": self.guide.scope.as_str(), "index": self.guide.index}]));
+            return Some(Invocation::new("guide.remove", Value::Object(params)));
+        }
+        // While it was taken out its address was another guide's.
+        let own = (!std::mem::take(&mut self.gone)).then_some(self.guide);
         let mut params = target(cx.scene, self.guide);
         let sent = match self.mode {
             Mode::Move => {
                 let to = Point::new(self.grab.x + pos.x - self.down.x, self.grab.y + pos.y - self.down.y);
-                let axis = mods.shift.then(|| HoldAxis::of(self.grab, to));
+                let axis = self.across.or_else(|| mods.shift.then(|| HoldAxis::of(self.grab, to)));
                 let to = axis.map_or(to, |a| a.hold(self.grab, to));
-                self.snap = if mods.ctrl { None } else { Some(snap_apart(cx, self.guide, to, axis)) };
+                self.snap = if mods.ctrl { None } else { Some(snap_apart(cx, own, to, axis)) };
                 let to = self.snap.as_ref().map_or(to, |s| s.point);
                 let (x, y) = (self.knob.x + to.x - self.grab.x, self.knob.y + to.y - self.grab.y);
                 if !(x.is_finite() && y.is_finite()) {
@@ -195,24 +268,20 @@ impl GuideDrag {
             return None;
         }
         self.last_sent = Some(sent);
-        // A power guide carries its linked nodes along, which only `guide.movePowerGuide` does.
-        let power = self.mode == Mode::Move && guide(cx.scene, self.guide).is_some_and(glyphcraft_model::guide_data::is_power_guide);
-        let id = if power { "guide.movePowerGuide" } else { "guide.setProperties" };
+        let id = if self.power { "guide.movePowerGuide" } else { "guide.setProperties" };
         Some(Invocation::new(id, Value::Object(params)))
     }
 }
 
 /// Snaps `p` as a node would snap, along `axis` only when there is one, except to the guide being
-/// dragged.
-fn snap_apart(cx: &Context<'_>, r: GuideRef, p: Point, axis: Option<HoldAxis>) -> Snap {
+/// dragged, at `own` in the scene while the scene has it.
+fn snap_apart(cx: &Context<'_>, own: Option<GuideRef>, p: Point, axis: Option<HoldAxis>) -> Snap {
     let (moving, distance) = (Moving::default(), cx.settings.snap_distance);
     let snap_in = |scene: &Scene<'_>| match axis {
         Some(axis) => snap_along(scene, &cx.view, p, axis, &moving, distance),
         None => snap(scene, &cx.view, p, &moving, distance),
     };
-    if !cx.scene.guides_shown {
-        return snap_in(cx.scene);
-    }
+    let Some(r) = own.filter(|_| cx.scene.guides_shown) else { return snap_in(cx.scene) };
     match r.scope {
         GuideScope::Local => {
             let mut layer: Layer = (*cx.scene.layer).clone();
