@@ -4,7 +4,8 @@
 //! of one mark, and nothing while something is dragged.
 //!
 //! Which marks attach comes from [`glyphcraft_engine::components::marks`]; a glyph's anchors are its effective ones, so a
-//! composite shows the cloud at the anchors it gets from its components. The marks of one list and anchor are one shape
+//! composite shows the cloud at the anchors it gets from its components, where the font that is built has them
+//! ([`PassedAnchors`]: a UFO passes them on only when its filter list says so). The marks of one list and anchor are one shape
 //! placed at each glyph's anchor: a fill of their union, one texture per zoom step for all the glyphs, and on the
 //! edited glyph their outlines.
 //! [`refresh`] keeps the shapes while a drag runs, and only places them again.
@@ -16,8 +17,9 @@ use std::sync::Arc;
 use craft::behavior::kurbo::Affine;
 use craft::ui::primitives::TextureCache;
 use egui::{Color32, ColorImage, Pos2, Rect, Shape, Stroke, TextureOptions};
+use glyphcraft_engine::compile::PassedAnchors;
 use glyphcraft_engine::components::marks::{AttachingMark, attaching_marks, listed_marks};
-use glyphcraft_engine::components::propagate::effective_anchors_with;
+use glyphcraft_engine::components::propagate::{AnchorSource, effective_anchors_with};
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Font, LayerSide};
 use glyphcraft_geom::{BezPath, Shape as _};
@@ -166,9 +168,12 @@ fn parts(app: &GlyphCraftApp, key: &Key, cache: &mut CloudCache) -> Option<Vec<C
     }
     // The places of the selected anchors on each glyph, by name and layer, with the shape each shows.
     let mut placed: HashMap<(&str, &str), Vec<Placed>> = HashMap::new();
+    let passed = PassedAnchors::of(font, &master);
     let mut out = Vec::new();
     for (item, glyph, layer) in items {
-        let on = placed.entry((glyph, layer)).or_insert_with(|| clouds_on(font, &data, glyph, layer, key, &master, &mut cache.shapes));
+        let on = placed
+            .entry((glyph, layer))
+            .or_insert_with(|| clouds_on(font, &data, (glyph, layer), key, (master.as_str(), &passed), &mut cache.shapes));
         out.extend(on.iter().map(|(at, shape)| CloudPart { item, at: *at, shape: Arc::clone(shape) }));
     }
     Some(out)
@@ -177,13 +182,21 @@ fn parts(app: &GlyphCraftApp, key: &Key, cache: &mut CloudCache) -> Option<Vec<C
 /// Where a mark goes and the shape it shows.
 type Placed = ([f64; 2], Arc<MarkShape>);
 
-/// The selected anchors that layer `layer` of `glyph` has, with the marks that attach at each.
-fn clouds_on(font: &Font, data: &GlyphData, glyph: &str, layer: &str, key: &Key, master: &str, shapes: &mut Shapes) -> Vec<Placed> {
+/// The selected anchors that a layer of a glyph has in the font that is built, with the marks that attach at each.
+fn clouds_on(
+    font: &Font,
+    data: &GlyphData,
+    (glyph, layer): (&str, &str),
+    key: &Key,
+    (master, passed): (&str, &PassedAnchors),
+    shapes: &mut Shapes,
+) -> Vec<Placed> {
     let Ok(anchors) = effective_anchors_with(font, Some(data), glyph, layer) else { return Vec::new() };
+    let all = passed.reach(glyph);
     let mut listed: Option<Option<Vec<String>>> = None;
     let mut out = Vec::new();
     for name in &key.anchors {
-        let Some(a) = anchors.iter().find(|a| a.name == *name) else { continue };
+        let Some(a) = anchors.iter().find(|a| a.name == *name && (all || a.source == AnchorSource::Own)) else { continue };
         let list = listed.get_or_insert_with(|| listed_marks(data, glyph)).clone();
         let shape = shapes
             .entry((list, name.clone()))

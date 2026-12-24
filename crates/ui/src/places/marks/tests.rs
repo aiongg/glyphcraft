@@ -143,9 +143,9 @@ fn the_letters_without_the_anchor_get_it_in_every_weight() {
 #[test]
 fn an_anchor_is_taken_out_in_every_weight_and_given_back() {
     let mut t = started();
-    press(&mut t, "Remove anchor");
+    press(&mut t, "Remove mark place");
     assert!((0..2).all(|m| at(&t, "n", "top", m).is_none()));
-    press(&mut t, "Add anchor");
+    press(&mut t, "Add mark place");
     assert!((0..2).all(|m| at(&t, "n", "top", m).is_some()));
 }
 
@@ -393,8 +393,8 @@ fn a_press_on_a_cell_holds_the_combination_and_leads_to_the_anchor_that_holds_it
 fn a_cell_without_an_anchor_gets_one_in_every_weight() {
     let mut t = accented();
     go(&mut t, json!({"place": "marks", "page": "combinations"}));
-    press(&mut t, "o\u{301}, no anchor");
-    press(&mut t, "Add anchor");
+    press(&mut t, "o\u{301}, no mark place");
+    press(&mut t, "Add mark place");
     assert!((0..2).all(|m| at(&t, "o", "top", m).is_some()));
     t.frames(4);
     element(&mut t, "All marks above");
@@ -522,7 +522,7 @@ fn an_accent_that_stands_alone_is_not_opened_on_a_letter() {
     element(&mut t, "Height 540");
     go(&mut t, json!({"place": "marks", "page": "missing"}));
     press(&mut t, "o");
-    element(&mut t, "Add anchor");
+    element(&mut t, "Add mark place");
     go(&mut t, json!({"place": "marks", "glyph": "grave", "spot": "_top"}));
     assert!(found(&mut t, "All combinations").is_none() && found(&mut t, "Where it sits").is_none());
     assert!(found(&mut t, "Stack it with").is_none(), "no accent like it is in the font");
@@ -716,7 +716,7 @@ fn a_letter_of_parts_gets_the_anchor_a_ufo_does_not_pass_on() {
     let one = json!({"place": "marks", "glyph": "edotbelow", "spot": "top"});
     let mut t = dotted(SourceFormat::Native);
     go(&mut t, one.clone());
-    assert_eq!((lack(&t), found(&mut t, "Add anchor")), (None, None));
+    assert_eq!((lack(&t), found(&mut t, "Add mark place")), (None, None));
 
     let mut t = dotted(SourceFormat::Designspace);
     // At one weight only, not the one lines are shaped at.
@@ -728,9 +728,9 @@ fn a_letter_of_parts_gets_the_anchor_a_ufo_does_not_pass_on() {
     go(&mut t, one);
     assert_eq!(lack(&t).as_deref(), Some("edotbelow top"));
     let before = steps(&t);
-    press(&mut t, "Add anchor");
+    press(&mut t, "Add mark place");
     assert_eq!((at(&t, "edotbelow", "top", lacks), at(&t, "edotbelow", "top", there)), (Some((200.0, 600.0)), Some((210.0, 610.0))));
-    assert_eq!((lack(&t), steps(&t), found(&mut t, "Add anchor")), (None, before + 1, None));
+    assert_eq!((lack(&t), steps(&t), found(&mut t, "Add mark place")), (None, before + 1, None));
 }
 
 /// What was looked at before a letter got its anchors in another place is not kept.
@@ -739,11 +739,11 @@ fn a_combination_follows_anchors_given_elsewhere() {
     let mut t = dotted(glyphcraft_model::SourceFormat::Designspace);
     let page = json!({"place": "marks", "page": "one"});
     go(&mut t, json!({"place": "marks", "glyph": "edotbelow", "spot": "top"}));
-    element(&mut t, "Add anchor");
+    element(&mut t, "Add mark place");
     go(&mut t, json!({"place": "edit", "glyph": "edotbelow"}));
     give(&mut t, "edotbelow", "top", 200.0, 600.0);
     go(&mut t, page);
-    assert_eq!(found(&mut t, "Add anchor"), None);
+    assert_eq!(found(&mut t, "Add mark place"), None);
     element(&mut t, "All marks above");
 }
 
@@ -761,4 +761,30 @@ fn a_capital_with_a_place_for_capital_marks_is_asked_for_no_other() {
     let lack = |letter: &str| known.lack(&letter.into(), &"acutecomb".into()).map(|(g, s)| format!("{g} {s}"));
     assert_eq!((lack("H"), lack("o").as_deref()), (None, Some("o top")));
     assert_eq!((known.form_for("H", "acutecomb").as_deref(), known.form_for("o", "acutecomb")), (Some("acutecomb.case"), None));
+}
+
+/// Of what a language writes the table counts the combinations whose mark has no place, apart from missing letters.
+#[test]
+fn a_table_counts_the_combinations_without_a_mark_place() {
+    use super::grid::{Ask, Grid};
+    use super::sheet::Sheet;
+    use glyphcraft_model::glyphdata::sets::Language;
+    use std::rc::Rc;
+    let mut t = accented();
+    let (doc, known) = known(&t);
+    let known = Rc::new(known);
+    let free = Language {
+        id: "x".into(),
+        name: "X".into(),
+        script: "latin".into(),
+        characters: "nohx".chars().map(u32::from).collect(),
+        free_marks: vec![0x301],
+        ..Language::default()
+    };
+    let grid = Rc::new(Grid::of(&known, &doc, &Ask::default(), Some(&free)));
+    let mut sheet = Sheet::default();
+    let mut places = t.app.places.take().unwrap();
+    let count = places.with(&mut t.app, false, |_, cx| sheet.lacking(&grid, &known, cx)).flatten();
+    t.app.places = Some(places);
+    assert_eq!(count, Some(2), "o and h; n has the place and x is not in the font");
 }

@@ -20,7 +20,9 @@ use crate::app::models::guide_box::GuideBox;
 use crate::app::models::palette::{InfoBoxModel, SelectionKind, StrokeModel, Targets};
 use crate::app::timing::time;
 use crate::app::{GlyphCraftApp, Msg};
+use crate::panels::transformations::TransformWords;
 use crate::panels::{info_box, transformations};
+use crate::places::edit::held::{sign_told, signs};
 use crate::places::kit::{self, Chip, Icon, icon, number, press_on, say};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Order;
@@ -111,6 +113,47 @@ pub fn takes(targets: &Value, size: f64) -> bool {
 pub fn back_to_paper(ui: &Ui, cx: &PlaceCx<'_>, typed: &kit::Typed) {
     if typed.entered.is_some() && typed.has_focus && !typed.stepped {
         let _ = focus::request(ui.ctx(), FocusTarget::Id(cx.slot.with("canvas")));
+    }
+}
+
+/// The signs that make one shape of several, or cut one out of the other.
+fn combine(ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    let words = Env::of(ui).words::<TransformWords>();
+    let targets = cx.old_window().models.palette.transform.boolean.clone();
+    let mut act = None;
+    signs(ui, |ui| {
+        for (icon, id, name, tip) in [
+            (Icon::Unite, "transform.booleanUnion", &words.union, &words.union_tip),
+            (Icon::Subtract, "transform.booleanSubtract", &words.subtract, &words.subtract_tip),
+            (Icon::Intersect, "transform.booleanIntersect", &words.intersect, &words.intersect_tip),
+        ] {
+            let told = format!("{}\n{}", name.as_str(), tip.as_str());
+            if sign_told(ui, icon, name.as_str(), &told, targets.is_some()) {
+                act = targets.as_ref().map(|t| t.run(id, json!({})));
+            }
+        }
+    });
+    if let Some(Msg::Run(command)) = act {
+        cx.edit(command);
+    }
+}
+
+/// The signs that bring what is held to one line.
+fn align(ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    const ICONS: [Icon; 6] = [Icon::AlignLeft, Icon::AlignAcross, Icon::AlignRight, Icon::AlignTop, Icon::AlignDown, Icon::AlignBottom];
+    let words = Env::of(ui).words::<TransformWords>();
+    let model = &cx.old_window().models.palette.transform;
+    let targets = model.targets.clone().filter(|_| model.align);
+    let mut act = None;
+    signs(ui, |ui| {
+        for (icon, (id, _, name)) in ICONS.into_iter().zip(transformations::aligns(&words)) {
+            if sign_told(ui, icon, name.as_str(), name.as_str(), targets.is_some()) {
+                act = targets.as_ref().map(|t| t.run(id, json!({})));
+            }
+        }
+    });
+    if let Some(Msg::Run(command)) = act {
+        cx.edit(command);
     }
 }
 
@@ -220,8 +263,7 @@ impl Draw {
         // Two shapes can be made one, or one cut out of the other.
         if layer.shapes.iter().filter(|s| matches!(s, Shape::Path(p) if p.closed)).count() > 1 {
             cx.section(ui, "combine", words.combine.as_str(), None, false, |ui, cx| {
-                let GlyphCraftApp { models, sent, .. } = cx.old_window();
-                transformations::combine(ui, transformations::Props { model: &models.palette.transform, sent });
+                combine(ui, cx);
             });
         }
         time("parts", || self.parts(ui, cx, glyph, layer, &words));
@@ -239,6 +281,7 @@ impl Draw {
             ui.spacing_mut().item_spacing = vec2(gap::S, gap::S);
             let GlyphCraftApp { models, sent, .. } = cx.old_window();
             transformations::body(ui, transformations::Props { model: &models.palette.transform, sent });
+            align(ui, cx);
         });
         ui.add_space(gap::XL);
     }
@@ -509,7 +552,7 @@ impl Draw {
                 act = Some(every("path.setStroke", json!({ "width": width })));
             }
             ui.add_space(gap::XS);
-            if kit::switch(ui, words.cut_out.as_str(), masked) {
+            if kit::switch_told(ui, words.cut_out.as_str(), words.cut_out_tip.as_str(), masked) {
                 act = Some(every("path.setMask", json!({ "mask": !masked })));
             }
             if wide(ui, words.make_part.as_str()) {

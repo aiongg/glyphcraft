@@ -4,12 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use craft::behavior::kurbo::{Point, Rect as Box2, Shape as _, Vec2};
 use craft::ui::runtime::commands::CommandRef;
-use egui::{Align2, Rect, Ui, pos2, vec2};
+use egui::{Align2, Rect, Role, Sense, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::{Layer, NodeKind, Path};
 use glyphcraft_tools::draw::{self, OPEN_PATH};
 use serde_json::{Value, json};
 
-use super::{Held, Here, MIXED, batch, cell, cells, entered, read, sign, signs};
+use super::{Held, Here, MIXED, SIGN, batch, cell, cells, entered, read, sign, signs};
 use crate::app::Msg;
 use crate::app::models::palette::{SelectionKind, Targets};
 use crate::panels::widgets;
@@ -436,7 +436,7 @@ fn turns(ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>, reference: Option<&
     let mut act: Option<CommandRef> = None;
     signs(ui, |ui| {
         if let Some(reference) = reference {
-            if let Some(point) = widgets::box_point(ui, here.words.measured_from.clone(), Some(reference)) {
+            if let Some(point) = nine(ui, here.words.measured_from.as_str(), reference) {
                 act = Some(CommandRef::with_params("infoBox.setReferencePoint", json!({ "point": point })));
             }
             ui.add_space(gap::XS);
@@ -461,6 +461,31 @@ fn turns(ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>, reference: Option<&
     if let Some(command) = act {
         cx.edit(command);
     }
+}
+
+/// The nine points of a box, of which `now` is chosen. A press on another one chooses it, and nothing else does: it never
+/// has the keyboard, whose arrows and Space are for the canvas. Returns the point pressed.
+fn nine(ui: &mut Ui, name: &str, now: &str) -> Option<&'static str> {
+    let look = Look::of(ui);
+    let side = 3.0 * SIGN;
+    let square = ui.allocate_space(vec2(side, side)).1;
+    ui.painter().rect(square, look.radius, look.paper, look.control_edge(false), StrokeKind::Inside);
+    let mut picked = None;
+    for (i, point) in (0u8..).zip(widgets::BOX_POINTS) {
+        let at = square.min + vec2(f32::from(i % 3), f32::from(i / 3)) * SIGN;
+        let cell = Rect::from_min_size(at, vec2(SIGN, SIGN));
+        let on = point == now;
+        let response = ui.interact(cell, ui.scope_id().with(("nine", point)), Sense::CLICK);
+        response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, format!("{name}: {point}")));
+        if response.hovered() {
+            ui.painter().rect_filled(cell.shrink(2.0), look.radius, look.hover);
+        }
+        ui.painter().circle_filled(cell.center(), if on { 4.0 } else { 2.0 }, if on { look.hold } else { look.quiet });
+        if response.on_hover_text(name).clicked() && !on {
+            picked = Some(point);
+        }
+    }
+    picked
 }
 
 /// Two numbers of a part that is placed by its mark places can only be read.

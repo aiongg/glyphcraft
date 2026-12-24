@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use craft::behavior::kurbo::Point;
-use egui::{Rect, pos2, vec2};
+use egui::{Event, Key, Modifiers, Rect, pos2, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_textlayout::Item;
 
@@ -11,7 +11,7 @@ use serde_json::json;
 use super::eye::Eye;
 use super::texts::{At, Own, RECORD, Stack, Text, followed};
 use crate::places::shared::rulers;
-use crate::places::testing::{chord, enter, font, found, go, kept, key, masters, press, rect, sides, steps, window};
+use crate::places::testing::{chord, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, sides, steps, window};
 use crate::testing::TestApp;
 
 fn items(text: &str) -> Vec<Item> {
@@ -156,6 +156,41 @@ fn typed_letters_stand_in_the_text_and_undo_takes_them_back() {
     assert!(saved(&mut t, "typed").contains("hoho"));
     chord(&mut t, "z");
     assert!(!saved(&mut t, "undone").contains("hoho"));
+}
+
+/// The keys `names` pressed and let go within one pass, as a slow computer hands them over, with what each writes.
+fn at_once(t: &mut TestApp, names: &str) {
+    let mut events = Vec::new();
+    for c in names.chars() {
+        let key = if c == '!' { Key::Escape } else { Key::from_name(&c.to_uppercase().to_string()).unwrap() };
+        let press = |pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+        events.push(press(true));
+        if c != '!' {
+            events.push(Event::Text(c.to_string()));
+        }
+        events.push(press(false));
+    }
+    t.frame_with(events);
+    t.frames(3);
+}
+
+/// Escape (`!`) ends the typing at the place where it was pressed, however fast the keys come one after the other.
+#[test]
+fn escape_ends_the_typing_for_every_key_after_it() {
+    for (keys, text, tool) in [
+        (&["t", "ho", "!", "s"][..], "ho", "space"),
+        (&["t", "ho", "!s"], "ho", "space"),
+        (&["t", "ho!s"], "ho", "space"),
+        (&["tho!s"], "ho", "space"),
+        (&["t", "ho!tn"], "hon", "text"),
+    ] {
+        let mut t = edit();
+        for pressed in keys {
+            at_once(&mut t, pressed);
+        }
+        let on = t.app.places.as_ref().unwrap().first.made["edit"].held_tool();
+        assert_eq!((written(&t), on), (vec![text.to_string()], tool), "{keys:?}");
+    }
 }
 
 #[test]
@@ -335,6 +370,51 @@ fn a_mark_place_shows_one_mark_until_all_are_asked_for() {
     assert_eq!(widths(&cloud("n\u{301}")), [60.0], "the one of the text");
 }
 
+/// The view goes to the held letter by key: near it, all of it, and with the same key again to the whole text.
+#[test]
+fn zooming_by_key_goes_to_the_held_letter() {
+    let mut t = edit_of(with_text("hnhnhnhnhnhnhno", 60.0));
+    go(&mut t, json!({"place": "edit", "glyph": "o"}));
+    let zoom = |t: &mut TestApp, id: &str| {
+        t.ok("engine.execute", json!({"command": id, "params": {}}));
+        t.frames(3);
+        stands(t)
+    };
+    for _ in 0..8 {
+        let (_, left, right) = zoom(&mut t, "view.zoomIn");
+        assert!(left < 1.0 && right > 0.0, "{left} to {right}");
+    }
+    let (size, left, right) = zoom(&mut t, "view.zoomToActiveLayer");
+    assert!(size > 200.0 && left > 0.0 && right < 1.0 && (left + right - 1.0).abs() < 0.1, "{size}, {left} to {right}");
+    assert!((zoom(&mut t, "view.zoomToActiveLayer").0 - 60.0).abs() < 0.01, "the text as it stands without a zoom");
+    assert_eq!(held(&t), "o");
+}
+
+/// A letter picked in the list comes into view, large enough to draw on, however far away its text goes on.
+#[test]
+fn a_letter_picked_in_the_list_is_in_view() {
+    let mut t = edit_of(with_text(&format!("{}o", "hn".repeat(60)), 60.0));
+    press(&mut t, "o");
+    t.frames(3);
+    let (size, left, right) = stands(&t);
+    assert_eq!(held(&t), "o");
+    assert!(size >= 300.0 && left > 0.0 && right < 1.0, "{size}, {left} to {right}");
+}
+
+/// The canvas shows the sign of a letter that has no drawing yet, and draws nothing into it.
+#[test]
+fn a_letter_without_a_drawing_shows_its_sign() {
+    let mut s = font();
+    s.execute("glyph.newGlyph", &json!({"name": "q", "unicodes": ["0071"]})).unwrap();
+    let mut t = edit_of(noted(s, "nq", 200.0));
+    go(&mut t, json!({"place": "edit", "glyph": "q"}));
+    t.frames(4);
+    assert_eq!(held(&t), "q");
+    let on_paper = crate::places::testing::written(&t, t.app.view.canvas.rect);
+    assert!(on_paper.iter().any(|run| run == "q"), "{on_paper:?}");
+    assert!(t.app.session.font().unwrap().glyph("q").unwrap().layers.iter().all(|layer| layer.shapes.is_empty()));
+}
+
 /// Another open font and back: the text stands where one left it.
 #[test]
 fn a_font_shows_as_it_was_left() {
@@ -368,8 +448,17 @@ fn a_font_shows_as_it_was_left() {
 fn texts_of_another_script_give_way_to_words_of_the_font() {
     let mut stack = Stack::default();
     let doc = crate::places::shared::doc::Doc::none();
+    let drawn = |text: &str, empty: &str| {
+        let codes = |text: &str| text.chars().map(u32::from).collect::<Vec<u32>>();
+        let mut s = crate::places::testing::font_of(&codes(text), &codes(empty));
+        crate::places::shared::doc::Doc::read(&mut s, None).unwrap()
+    };
+    for (doc, foreign) in [(drawn("Told", "hursay"), true), (drawn("", "Thursday"), false), (drawn("hursday", "T"), false)] {
+        stack.read(&json!({"texts": [{"text": "Thursday"}]}), &doc);
+        assert_eq!(stack.foreign(&doc), foreign, "letters without a drawing are lacking once some have one");
+    }
     stack.read(&json!({"texts": [{"text": "hamburg"}]}), &doc);
-    assert!(stack.foreign() && stack.made());
+    assert!(stack.foreign(&doc) && stack.made());
     stack.words(&json!({"texts": [{"text": "hamburg"}]}), &doc);
     assert!(!stack.made());
     let id = stack.mine()[0].id;
@@ -378,6 +467,32 @@ fn texts_of_another_script_give_way_to_words_of_the_font() {
     assert!(!stack.made() && stack.noted().is_none(), "a size that fits is no change of the person's");
     stack.look(id, |text| text.size = 90.0);
     assert!(stack.made());
+}
+
+/// The word a font is shown with is not among the texts a save writes, unless somebody wrote in it or it stands alone.
+#[test]
+fn a_word_nobody_wrote_is_not_kept_beside_a_text() {
+    let doc = crate::places::shared::doc::Doc::none();
+    let kept = |stack: &Stack| {
+        let texts = stack.noted().unwrap()["texts"].clone();
+        texts.as_array().unwrap().iter().map(|text| text["text"].as_str().unwrap().to_string()).collect::<Vec<String>>()
+    };
+    let mut stack = Stack::default();
+    stack.words(&json!({"texts": [{"text": "Thursday"}]}), &doc);
+    let id = stack.mine()[0].id;
+    stack.look(id, |text| text.size = 90.0);
+    assert_eq!(kept(&stack), ["Thursday"]);
+    stack.add(0, Text::new(items("Told"), At::default(), 120.0), None).unwrap();
+    assert_eq!(kept(&stack), ["Told"]);
+    let mut again = Stack::default();
+    again.read(&stack.saved(), &doc);
+    assert_eq!((again.mine().len(), again.mine()[0].given), (2, true), "going to another font and back loses nothing");
+    stack.write(id, 0, |text| {
+        let _ = text.replace(0..0, items("a"));
+    });
+    assert_eq!(kept(&stack), ["aThursday", "Told"]);
+    assert!(stack.undo(0));
+    assert_eq!(kept(&stack), ["Told"]);
 }
 
 #[test]
@@ -389,6 +504,57 @@ fn choosing_tools_changes_neither_the_texts_nor_the_font() {
     }
     assert_eq!((sides(&t, "n", 0), t.app.session.active().unwrap().history.undo.len()), before);
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], "edit");
+}
+
+/// A weight between two drawings shows with a drawing tool as with the others. Who draws on a letter there is offered a
+/// drawing of it, which opens; a second time it is the same one.
+#[test]
+fn a_weight_between_two_drawings_shows_and_offers_a_drawing() {
+    let drawn =
+        |t: &TestApp| t.app.session.font().unwrap().glyph("n").unwrap().layers.iter().filter(|l| !l.info.attrs.coordinates.is_empty()).count();
+    let weight = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.weight;
+    for tool in ["v", "p", "o"] {
+        let mut t = edit_of(with_text("n", 400.0));
+        let middle = on_screen(&t, 250.0, 250.0);
+        key(&mut t, tool, json!({}));
+        for _ in 0..2 {
+            key(&mut t, "2", json!({}));
+            t.frames(6);
+            assert_eq!(weight(&t), 1, "{tool}");
+            assert!(found(&mut t, "Draw Medium here").is_none(), "{tool}: only when one tries to draw");
+            click(&mut t, middle);
+            press(&mut t, "Draw Medium here");
+            t.frames(8);
+            assert_eq!(drawn(&t), 1, "{tool}");
+            assert_ne!(weight(&t), 1, "{tool}: it shows with the weight it belongs to");
+        }
+        assert!(draws_between(&t), "{tool}: the new drawing is the one on the canvas");
+    }
+}
+
+/// Whether today's canvas shows a drawing between two weights.
+fn draws_between(t: &TestApp) -> bool {
+    let font = t.app.session.font().unwrap();
+    let shown = crate::shell::masters::shown_layer(font, &t.app.view.layers, font.glyph("n").unwrap());
+    shown.is_some_and(|layer| !layer.info.attrs.coordinates.is_empty())
+}
+
+/// Space with a drag moves the view while a drawing tool is on, and nothing of the letter.
+#[test]
+fn space_moves_the_view_under_a_drawing_tool() {
+    for tool in ["v", "p", "o", "r"] {
+        let mut t = edit_of(with_text("hno", 300.0));
+        key(&mut t, tool, json!({}));
+        let (before, done) = (on_screen(&t, 50.0, 500.0), t.app.session.active().unwrap().history.undo.len());
+        for i in 1..=2 {
+            let from = on_screen(&t, 50.0, 500.0);
+            drag_with_space(&mut t, from, from + egui::vec2(40.0, 30.0));
+            let by = on_screen(&t, 50.0, 500.0) - before;
+            assert!((by - i as f32 * egui::vec2(40.0, 30.0)).length() < 1.0, "{tool}: {by:?}");
+        }
+        assert_eq!(t.app.session.active().unwrap().history.undo.len(), done, "{tool}");
+        assert_eq!(held(&t), "n");
+    }
 }
 
 #[test]
@@ -422,6 +588,27 @@ fn a_letter_no_text_has_is_offered_and_is_not_one_of_the_texts() {
     assert!(!saved(&mut t, "offer").contains('H'), "the strip is no text of the person's");
     press(&mut t, "Keep");
     assert!(saved(&mut t, "keep").contains('H'));
+}
+
+/// The word another place shows comes along, also where a text here has the letter; a text that has the word is used.
+#[test]
+fn a_letter_opened_from_a_word_stands_in_that_word() {
+    let mut t = edit();
+    key(&mut t, "t", json!({}));
+    chord(&mut t, "a");
+    t.ok("ui.text", json!({"text": "nn"}));
+    key(&mut t, "Escape", json!({}));
+    let at = json!({"place": "edit", "glyph": "n", "word": "hon", "item": 2, "weight": 2});
+    go(&mut t, at.clone());
+    t.frames(6);
+    let focus = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.clone();
+    assert_eq!((&*focus(&t).glyph, focus(&t).weight), ("n", 2));
+    press(&mut t, "Keep");
+    assert!(saved(&mut t, "word").contains("hon"));
+    go(&mut t, at);
+    t.frames(6);
+    assert_eq!(&*focus(&t).glyph, "n");
+    assert!(found(&mut t, "Keep").is_none(), "nothing is offered twice");
 }
 
 fn tool(t: &TestApp) -> &'static str {

@@ -164,7 +164,7 @@ impl Draw {
         painter.galley(rect.min + vec2(gap::XS, gap::XS), galley, look.paper);
     }
 
-    /// A drag that starts on a locked guide moves nothing: says why, once a drag.
+    /// A drag that starts on a locked guide, or on a part that stays where it is, moves nothing: says why, once a drag.
     pub(super) fn tell_locked(&mut self, ui: &Ui, room: Rect, cx: &mut PlaceCx<'_>) {
         let (down, drags, from) = ui.input(|i| (i.pointer.primary_down(), i.pointer.is_decidedly_dragging(), i.pointer.press_origin()));
         if !down {
@@ -174,6 +174,8 @@ impl Draw {
             let locked = matches!(cx.old_window().tools.over, Over::Guide { locked: true, .. });
             if locked && !self.over && from.is_some_and(|p| room.contains(p)) {
                 cx.say(Env::of(ui).words::<DrawWords>().guide_locked.as_str());
+            } else if let Some(from) = from.filter(|p| !self.over && room.contains(*p)) {
+                self.tell_part(from, cx);
             }
         }
     }

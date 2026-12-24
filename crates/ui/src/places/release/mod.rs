@@ -20,7 +20,7 @@ use craft::ui::runtime::env::Env;
 use egui::{Key, Layout, Response, Ui};
 use serde_json::{Value, json};
 
-use super::edit::checks::{self, Checks};
+use super::edit::checks::{self, Checks, State};
 use super::kit::{self, Hint};
 use super::tokens::gap;
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, inset};
@@ -30,7 +30,7 @@ use work::Checked;
 
 pub mod credits;
 pub mod files;
-mod letters;
+pub mod letters;
 pub mod lines;
 pub mod names;
 pub mod parts;
@@ -45,7 +45,8 @@ craft::ui::words! {
         /// How the checks stand; a number follows.
         faults: "glyphcraftRelease.faults" = "Faults:";
         no_faults: "glyphcraftRelease.noFaults" = "No faults";
-        looking: "glyphcraftRelease.looking" = "Being looked at";
+        looking: "glyphcraftRelease.looking" = "Checking…";
+        not_checked: "glyphcraftRelease.notChecked" = "Could not be checked";
         key_part: "glyphcraftRelease.keyPart" = "go through the parts";
         key_write: "glyphcraftRelease.keyWrite" = "write the files";
         compare: "glyphcraftRelease.compare" = "What changed…";
@@ -203,10 +204,11 @@ impl Release {
             }
             Page::Checks => {
                 let words = env.words::<ReleaseWords>();
-                let stand = match self.checks.count(cx) {
-                    Some(0) => (words.no_faults.as_str().to_string(), Stand::Done),
-                    Some(count) => (format!("{} {count}", words.faults.as_str()), Stand::Open),
-                    None => (words.looking.as_str().to_string(), Stand::Unknown),
+                let stand = match self.checks.state(cx) {
+                    State::Faults(0) => (words.no_faults.as_str().to_string(), Stand::Done),
+                    State::Faults(count) => (format!("{} {count}", words.faults.as_str()), Stand::Open),
+                    State::Failed => (words.not_checked.as_str().to_string(), Stand::Open),
+                    State::Looking => (words.looking.as_str().to_string(), Stand::Unknown),
                 };
                 (words.checks.as_str().to_string(), stand)
             }
@@ -255,7 +257,7 @@ impl Place for Release {
         self.files.poll(ui, cx);
         self.pages.keep(ui, cx);
         if self.page != Page::Checks {
-            self.checks.keep(ui.ctx(), cx, false);
+            self.checks.keep(ui.ctx(), cx, true);
         }
         match self.page {
             Page::Letters => self.letters.page(ui, cx),
@@ -301,6 +303,11 @@ impl Place for Release {
         true
     }
 
+    /// Files that are being written go on.
+    fn hidden(&mut self) {
+        self.checks.stop();
+    }
+
     /// `page` is one of the parts of a release, `folder` where the files go.
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
         self.enter(cx);
@@ -326,6 +333,10 @@ impl Place for Release {
 
     fn save(&self) -> Value {
         json!({ "page": self.page.id(), "files": self.files.save() })
+    }
+
+    fn returns(&self) -> bool {
+        true
     }
 
     fn restore(&mut self, state: &Value) {

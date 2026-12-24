@@ -105,6 +105,8 @@ pub struct PaletteView {
     pub reference_point: String,
     /// Editing the Info box width or height scales both.
     pub size_locked: bool,
+    /// Editing the width or height of a placed image sets both.
+    pub image_size_locked: bool,
     pub transform: TransformSettings,
     /// The Fit Curve range fields; `None`: the font's range.
     pub fit_curve_range: Option<[f64; 2]>,
@@ -120,6 +122,7 @@ impl Default for PaletteView {
         PaletteView {
             reference_point: "bottomLeft".into(),
             size_locked: false,
+            image_size_locked: true,
             transform: TransformSettings::default(),
             fit_curve_range: None,
             modules: Default::default(),
@@ -165,8 +168,10 @@ pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), S
             Ok(())
         }
         "infoBox.setSizeLock" => {
-            let locked = flag(p, "locked")?.unwrap_or(!app.view.palette.size_locked);
-            app.view.palette.size_locked = locked;
+            let image = flag(p, "image")?.unwrap_or(false);
+            let palette = &mut app.view.palette;
+            let lock = if image { &mut palette.image_size_locked } else { &mut palette.size_locked };
+            *lock = flag(p, "locked")?.unwrap_or(!*lock);
             Ok(())
         }
         "transform.setOrigin" => {

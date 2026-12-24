@@ -1,19 +1,19 @@
 //! Typing a text note on the canvas (`annotationText`, `annotation.update`).
 //!
 //! A click with the Text Annotation tool adds a note (`annotation.add`) and opens a multi-line field at its box; a
-//! double-click on a text note with any annotation tool opens the same field. Return adds a line. `Cmd+Return` or a
-//! click outside commits the text through `annotation.update`; `Escape` cancels. A new note is added and typed as one
-//! undo step: committing undoes the bare add and adds the note again with its text, and a new note left empty or
-//! cancelled is removed by that undo.
+//! double-click on a text note with any annotation tool opens the same field. Return adds a line. `Cmd+Return`,
+//! `Escape` and a click outside keep the text through `annotation.update`; that click does nothing else on the canvas. A
+//! note without text goes. A new note is added and typed as one undo step: keeping it undoes the bare add and adds the
+//! note again with its text, and a new note left empty is removed by that undo.
 
 use craft::ui::contract::{Bind, Show as _, ShowContainer as _};
 use craft::ui::popover::Popover;
 use craft::ui::runtime::env::Env;
-use craft::ui::runtime::overlay::CloseReason;
 use craft::ui::text::TextField;
 use egui::{Pos2, Ui};
 use glyphcraft_engine::model::LayerSide;
 use glyphcraft_geom::Point;
+use glyphcraft_tools::PointerKind;
 use glyphcraft_tools::annotate::{Kind, hits};
 use serde_json::{Value, json};
 
@@ -44,8 +44,8 @@ pub struct NoteEdit {
     pub width: f64,
     /// The field is open; the popover writes `false` when it closes.
     pub open: bool,
-    /// The field closed: `Some(true)` commits, `Some(false)` cancels.
-    pub done: Option<bool>,
+    /// The field closed.
+    pub done: bool,
 }
 
 /// After a tool's command ran: a text note the Text Annotation tool added opens its field.
@@ -74,7 +74,7 @@ pub fn after_tool_run(app: &mut GlyphCraftApp, id: &str, params: &Value) {
         position: [a.x, a.y],
         width: glyphcraft_tools::annotate::text_width(a),
         open: true,
-        done: None,
+        done: false,
     });
 }
 
@@ -104,13 +104,12 @@ pub fn double_click(app: &mut GlyphCraftApp, pos: Point) {
         position: [a.x, a.y],
         width: glyphcraft_tools::annotate::text_width(a),
         open: true,
-        done: None,
+        done: false,
     });
 }
 
-/// The commands that finish `note`: `commit` takes its text, else it is cancelled. `revision` is the active
-/// document's now.
-pub fn plan(note: &NoteEdit, commit: bool, revision: Option<(u64, u64)>) -> Vec<Msg> {
+/// The commands that finish `note`. `revision` is the active document's now.
+pub fn plan(note: &NoteEdit, revision: Option<(u64, u64)>) -> Vec<Msg> {
     let mut address = json!({"glyph": note.glyph, "layer": note.layer});
     if note.side == LayerSide::Background
         && let Some(o) = address.as_object_mut()
@@ -126,30 +125,33 @@ pub fn plan(note: &NoteEdit, commit: bool, revision: Option<(u64, u64)>) -> Vec<
     };
     let undoable = note.new && note.added_at.is_some() && note.added_at == revision;
     let empty = note.text.trim().is_empty();
-    match (commit, note.new) {
-        (false, false) => Vec::new(),
-        (false, true) | (true, true) if empty || !commit => {
-            if undoable {
-                vec![Msg::run("edit.undo", json!({}))]
-            } else {
-                vec![Msg::run("annotation.delete", with(json!({"annotations": [note.index]})))]
-            }
-        }
-        (true, true) if undoable => vec![
+    match (empty, undoable) {
+        (true, true) => vec![Msg::run("edit.undo", json!({}))],
+        (true, false) => vec![Msg::run("annotation.delete", with(json!({"annotations": [note.index]})))],
+        (false, true) => vec![
             Msg::run("edit.undo", json!({})),
             Msg::run("annotation.add", with(json!({"type": "text", "position": note.position, "width": note.width, "text": note.text}))),
         ],
-        _ if note.text == note.original && !note.new => Vec::new(),
-        _ => vec![Msg::run("annotation.update", with(json!({"annotation": note.index, "text": note.text})))],
+        (false, false) if note.text == note.original => Vec::new(),
+        (false, false) => vec![Msg::run("annotation.update", with(json!({"annotation": note.index, "text": note.text})))],
     }
+}
+
+/// Whether a pointer event belongs to the click that ends a note: its press, and what follows until the button comes up.
+pub fn takes(app: &mut GlyphCraftApp, kind: PointerKind) -> bool {
+    match kind {
+        PointerKind::Down => app.overlays.ends_note = app.overlays.note.is_some(),
+        PointerKind::Up => return std::mem::take(&mut app.overlays.ends_note),
+        PointerKind::Move | PointerKind::Drag | PointerKind::DoubleClick => {}
+    }
+    app.overlays.ends_note
 }
 
 /// Finishes the note whose field closed. Runs in `drain`'s pass, after the messages.
 pub fn finish(app: &mut GlyphCraftApp) {
-    let Some(commit) = app.overlays.note.as_ref().and_then(|n| n.done) else { return };
-    let Some(note) = app.overlays.note.take() else { return };
+    let Some(note) = app.overlays.note.take_if(|note| note.done) else { return };
     let revision = app.session.active().map(|d| (d.id, d.revision));
-    for msg in plan(&note, commit, revision) {
+    for msg in plan(&note, revision) {
         if let Err(error) = app.apply_msg(msg) {
             app.status = error;
             break;
@@ -172,20 +174,7 @@ pub fn show(ui: &mut Ui, props: EditorProps<'_>) {
     let (text, open) = (&mut note.text, &mut note.open);
     let out = Popover::new(words.note.clone(), Bind::bound(open)).at_point(props.at).show(ui, |ui, _| {
         let edit = TextField::new(words.note.clone(), Bind::bound(&mut *text)).lines(lines).limit(MAX_TEXT).submits().show(ui);
-        if edit.escaped {
-            Some(false)
-        } else if edit.submitted {
-            Some(true)
-        } else {
-            None
-        }
+        edit.escaped || edit.submitted
     });
-    let done = out.inner.flatten().or(match out.output.closed {
-        Some(CloseReason::Escape) => Some(false),
-        Some(_) => Some(true),
-        None => None,
-    });
-    if done.is_some() {
-        note.done = done;
-    }
+    note.done |= out.inner.unwrap_or_default() || out.output.closed.is_some();
 }

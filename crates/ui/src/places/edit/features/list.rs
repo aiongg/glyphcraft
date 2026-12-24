@@ -11,8 +11,8 @@ use egui::{Align2, Rect, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_textlayout::Item;
 
 use super::{EditFeaturesWords, Features, Hand, fill, is_on, turned};
-use crate::places::edit::texts::{Offer, Own, Text};
-use crate::places::edit::{Canvas, item};
+use crate::places::edit::texts::{Offer, Own, SIZES, Text};
+use crate::places::edit::{Canvas, item, lay};
 use crate::places::kit::{self, Icon, lay_line, press_on, say};
 use crate::places::proof::effects::{self, Sample};
 use crate::places::proof::pane::example;
@@ -22,14 +22,16 @@ use crate::places::{PlaceCx, inset};
 use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 
 /// Who offers the two lines.
-const BY: &str = "features";
-/// The rows of a feature one switches, of one that is always on, and of a title; the letters of an example.
+pub const BY: &str = "features";
+/// The rows of a feature with an example, of one without, and of a title; the letters of an example.
 const ROW: f32 = 54.0;
 const LOW: f32 = 34.0;
 const HEAD: f32 = 32.0;
 const LETTERS: f32 = 24.0;
 /// The height of a pill.
 const PILL: f32 = 20.0;
+/// The part of the paper that two lines may fill at least, however high the line under them is.
+const SHARE: f64 = 0.5;
 /// Most letters of the text one works in that go into a line, and words that hold the letters of an example.
 const LONGEST: usize = 40;
 const WORDS: usize = 2;
@@ -37,7 +39,7 @@ const WORDS: usize = 2;
 /// What a press in the panel does.
 pub enum Act {
     Switch(String, bool),
-    /// The tag, the name and the example.
+    /// The tag, what the two lines are called and the example.
     Compare(String, String, Option<Sample>),
     Defaults,
     Make,
@@ -70,6 +72,19 @@ pub fn typed(doc: &Doc, text: &str) -> Vec<Item> {
     text.chars().filter(|c| !c.is_control()).map(of).collect()
 }
 
+/// The size for a text of two lines over the one worked in: that of `text`, or as much less as lets both show.
+fn beside(canvas: &Canvas, text: &Text) -> f32 {
+    let of = canvas.held().map(|(line, _)| line).or_else(|| canvas.laid.lines.iter().find(|line| Some(line.text) == canvas.text().map(|t| t.id)));
+    let Some((line, now)) = of.and_then(|line| Some((line, canvas.stack.get(line.text)?))) else { return text.size };
+    let high = f64::from(canvas.desk().height()) / canvas.eye.zoom;
+    let own = line.bottom - line.top;
+    let room = (high - own - 2.0 * lay::HEAD).max(high * SHARE);
+    // The height of a line of `text` at the size it has.
+    let one = own * f64::from(text.size) / f64::from(now.size) * f64::from(text.lead) / f64::from(now.lead);
+    let size = f64::from(text.size) * (room / (2.0 * one)).min(1.0);
+    if size.is_finite() { (size.floor() as f32).clamp(*SIZES.start(), *SIZES.end()) } else { text.size }
+}
+
 /// `line` twice: without `tag`, and with it. It looks like the text at hand, with the rest of its features.
 pub fn twice(canvas: &Canvas, cx: &PlaceCx<'_>, hand: &Hand, line: Vec<Item>, tag: &str) -> Text {
     let line: Vec<Item> = line.into_iter().filter(|item| *item != Item::LineBreak).collect();
@@ -78,6 +93,7 @@ pub fn twice(canvas: &Canvas, cx: &PlaceCx<'_>, hand: &Hand, line: Vec<Item>, ta
     items.extend(line);
     let own = |on: bool| Own { at: None, features: Some(turned(&hand.features, tag, on)) };
     let mut text = canvas.like(items, cx);
+    text.size = beside(canvas, &text);
     text.language.clone_from(&hand.language);
     text.rtl = hand.rtl;
     text.own = BTreeMap::from([(0, own(false)), (1, own(true))]);
@@ -105,12 +121,6 @@ fn place(text: &Text, names: &[Arc<str>]) -> Option<usize> {
     }
     let is = |(item, name): (&Item, &Arc<str>)| matches!(item, Item::Glyph { name: have, .. } if **have == **name);
     text.items.items().windows(names.len()).position(|some| some.iter().zip(names).all(is))
-}
-
-/// The character of a letter, or of the letter it is a form of.
-fn character(doc: &Doc, name: &str) -> Option<char> {
-    let of = |name: &str| doc.order.entry(name).and_then(|e| e.code).and_then(char::from_u32).filter(|c| !c.is_control());
-    of(name).or_else(|| of(name.split_once('.')?.0))
 }
 
 /// The title over a group.
@@ -201,14 +211,17 @@ impl Features {
         words: &EditFeaturesWords,
     ) -> Option<Act> {
         let look = Look::of(ui);
+        // Rows without an example are lower once it is known that there is none.
+        let high = if sample.is_none() && (one.off || self.effects.none(&one.tag)) { LOW } else { high };
         let rect = ui.allocate_space(vec2(ui.available_width(), size::row(high))).1;
         if !ui.is_rect_visible(rect) {
             return None;
         }
         let mut act = None;
         let id = ui.scope_id().with(("feature", &one.tag));
-        let shows = offered == Some(one.title.as_str());
-        let says = if one.off { words.open.as_str().to_string() + ": " + &one.title } else { fill(words.compare.as_str(), "feature", &one.title) };
+        let compares = fill(words.compare.as_str(), "feature", &one.title);
+        let shows = offered == Some(compares.as_str());
+        let says = if one.off { words.open.as_str().to_string() + ": " + &one.title } else { compares.clone() };
         let response = press_on(ui, rect, id, &says, true, shows);
         if shows || response.hovered() {
             ui.painter().rect_filled(rect, look.radius, if shows { look.soft } else { look.hover });
@@ -227,7 +240,7 @@ impl Features {
         }
         let response = response.on_hover_text(says);
         if response.clicked() {
-            act = Some(if one.off { Act::Open(one.key.clone()) } else { Act::Compare(one.tag.clone(), one.title.clone(), sample.cloned()) });
+            act = Some(if one.off { Act::Open(one.key.clone()) } else { Act::Compare(one.tag.clone(), compares, sample.cloned()) });
         }
         let name = if one.off { words.off_in_font.as_str().to_string() } else { fill(words.here.as_str(), "feature", &one.title) };
         let switch = press_on(ui, pill, id.with("here"), &name, !one.off, on);
@@ -288,7 +301,7 @@ impl Features {
 /// Words that hold `letters`, or the letters alone where no word does.
 pub fn words_with(words: &mut crate::places::shared::words::Words, letters: &[Arc<str>], cx: &PlaceCx<'_>) -> Vec<Item> {
     let doc = &cx.view.doc;
-    let Some(text) = letters.iter().map(|name| character(doc, name)).collect::<Option<String>>() else {
+    let Some(text) = letters.iter().map(|name| effects::character(doc, name)).collect::<Option<String>>() else {
         return letters.iter().map(|name| item(doc, name)).collect();
     };
     if text.chars().any(char::is_alphabetic) {

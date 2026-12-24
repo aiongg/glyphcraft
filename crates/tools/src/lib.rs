@@ -46,6 +46,7 @@ pub mod draw;
 pub mod erase;
 pub mod event;
 pub mod extra_nodes;
+mod free_parts;
 pub mod geometry;
 pub mod guide_drag;
 pub mod hand;

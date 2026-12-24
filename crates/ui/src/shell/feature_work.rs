@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex};
 use glyphcraft_engine::cmd::features_check::{CheckContext, check_context, check_font, compile_instance};
 use glyphcraft_engine::cmd::features_expand::expand_font;
 use glyphcraft_engine::feature_state::{AheadCompile, SessionFeaturesExt as _, compile_ahead};
+use glyphcraft_engine::include_files::IncludeTexts;
 use glyphcraft_engine::model::{Features, Font, Snippet};
 use glyphcraft_engine::work::{self, Token};
 use serde_json::{Value, json};
@@ -64,8 +65,8 @@ pub struct FeatureWork {
     check: Option<(FeatureDraft, Landing<Result<Value, String>>)>,
     /// New code waits for a compile.
     compile_wanted: bool,
-    /// The active document and its feature entries as last seen.
-    entries: Option<(u64, Arc<Features>)>,
+    /// The active document, its feature entries and the texts of its included files as last seen.
+    entries: Option<(u64, Arc<Features>, IncludeTexts)>,
     /// The document revision last seen while a compile waits, and the time it was first seen.
     still: Option<((u64, u64), f64)>,
     /// The compile under way.
@@ -121,13 +122,15 @@ fn same_code(a: &Features, b: &Features) -> bool {
     same(&a.prefixes, &b.prefixes) && same(&a.classes, &b.classes) && same(&a.features, &b.features)
 }
 
-/// Feature entries of the document that changed since the last look are compiled in the background, however they
+/// Feature entries and included files of the document that changed since the last look are compiled in the background, however they
 /// changed: an undo, a macro or an agent's command. A document looked at for the first time is left as it is.
 fn watch_entries(app: &mut GlyphCraftApp) {
-    let now = app.session.active().map(|d| (d.id, Arc::clone(&d.font.features)));
+    let now = app.session.active().map(|d| (d.id, Arc::clone(&d.font.features), d.changed_includes().clone()));
     let work = &mut app.feature_work;
     let changed = match (&work.entries, &now) {
-        (Some((seen, before)), Some((id, entries))) if seen == id => !Arc::ptr_eq(before, entries) && !same_code(before, entries),
+        (Some((seen, before, read)), Some((id, entries, texts))) if seen == id => {
+            read != texts || (!Arc::ptr_eq(before, entries) && !same_code(before, entries))
+        }
         _ => false,
     };
     if changed {

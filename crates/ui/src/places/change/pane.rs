@@ -268,13 +268,13 @@ impl Change {
                 turn = kit::button(ui, title, true, self.work.is_none()).clicked();
                 ui.add_space(gap::S);
             }
-            open = kit::button(ui, words.in_draw.as_str(), true, true).clicked();
+            open = kit::button(ui, words.in_edit.as_str(), true, true).clicked();
         });
         if turn {
             self.leave_out(&Arc::clone(&pair.to));
         }
         if open {
-            self.open_in_draw(cx);
+            self.open_in_edit(cx);
         }
     }
 }

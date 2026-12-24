@@ -130,7 +130,7 @@ impl PencilTool {
         }
         let list: Vec<Value> = nodes.iter().map(node_json).collect();
         let base = Selection::new().targets(cx.scene);
-        Some(Invocation::new("path.addPath", params(&base, json!({"closed": closed, "nodes": list}))))
+        Some(Invocation::new("path.addPath", params(&base, json!({"closed": closed, "holes": closed, "nodes": list}))))
     }
 }
 

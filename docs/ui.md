@@ -181,7 +181,8 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   `canvas/reference_font.rs`: its `refresh` (after `overlays::refresh`) builds the outline when the font, the glyph or
   the fields changed, into `OverlayData::reference`, which the `referenceFont` layer paints. Reporter module
   drawings are read the same way (`canvas/reporters.rs`) and paint as `reportersBack` and `reportersFront`. A text note is
-  typed in a field over its box (`canvas/annotation_editor.rs`).
+  typed in a field over its box (`canvas/annotation_editor.rs`): Cmd+Return, Escape and a click outside keep the text,
+  that click does nothing else, and a note without text goes.
   Placed images are `canvas/images/`: `images::refresh` (after `drain`) decodes their files through `ImageFiles`
   (large ones on the host's jobs) into `ToolView::images`, which the `images` and `imageSelection` layers paint; the
   image's press, drags and keys come before the toolbox's, and whether it is selected is `Tools::image`.
@@ -406,6 +407,7 @@ only; each module's doc names the craft file the piece is meant for.
 | `craft_ext::ui::runtime::commands::{param_def, fired_command}` | an `AppCatalog` indexed by the binding key (`CommandRef::key`: id and parameters), so one id takes a definition and a default binding per parameter set | the numbered shortcuts: Cmd+1 to Cmd+9 select a master, Cmd+Alt+2 to Cmd+Alt+9 show a tab |
 | `craft_ext::ui::text::{StepKeys, ArrowSteps}` (`arrow_steps`, `stepped`) | a `steps` prop on `TextField` that keeps the arrows for a stepped value, as `NumberField` does | the metric fields that take a number or a key (`panels::widgets::key_or_number`), Font Info's minor version field |
 | `craft_ext::ui::runtime::keys` (`region_claims`, `focused_claims`) | `claims` on a focus scope (held while focus is inside it and the focused stop neither keeps nor types the chord) and a per-instance `KeyUse::claims` | the Axis Mappings dialog: the arrows move the selected point while no field or list has focus; Pairs & Phrases: Ctrl or Alt with Up and Down step a group member while the list has focus |
+| `craft_ext::ui::runtime::pointer::end_lost_press` | a memoized view that runs while one of its roots holds an open press | the bodies of both docks: hover and tooltips go on after a divider was dropped away from the pointer |
 | `craft_ext::ui::display::{PointerOnPicture, PicturePointer}` (`pointer`) | a `pointer` prop on `Picture` that senses presses and reports them as picture events | the Axis Mappings graph: a click on a point selects it, a click on the line adds a point, a drag moves a point |
 
 The stand-ins paint over what craft drew, so they cover the plain forms only (a row without icon, toggles or

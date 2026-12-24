@@ -162,6 +162,11 @@ pub fn pick<T: craft::behavior::Value>(ui: &mut Ui, name: &str, now: &T, choices
 
 /// The size of the letters on the paper: a small and a large letter with a slider between them.
 pub fn size_slider(ui: &mut Ui, name: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>, width: f32) -> bool {
+    size_slider_told(ui, (name, name), value, range, width)
+}
+
+/// As [`size_slider`], with a hint that says more than the name.
+pub fn size_slider_told(ui: &mut Ui, (name, hint): (&str, &str), value: &mut f32, range: std::ops::RangeInclusive<f32>, width: f32) -> bool {
     let look = Look::of(ui);
     let (low, high) = (*range.start(), *range.end());
     let rect = room(ui, width + 34.0, size::control());
@@ -185,7 +190,7 @@ pub fn size_slider(ui: &mut Ui, name: &str, value: &mut f32, range: std::ops::Ra
     let knob = pos2(from + (to - from) * part, track.center().y);
     let edge = if response.hovered() || response.dragged() { look.hold } else { look.quiet };
     ui.painter().circle(knob, 7.0, look.paper, Stroke::new(1.5, edge));
-    let _ = response.on_hover_text(name);
+    let _ = response.on_hover_text(hint);
     changed
 }
 
@@ -238,13 +243,23 @@ pub fn row(ui: &mut Ui, icon: Option<Icon>, words: &str, end: &str, on: bool) ->
     let end = say(ui, pos2(rect.right() - gap::S, rect.center().y), Align2::RIGHT_CENTER, end, font(size::SMALL), look.quiet);
     let colour = if on { look.hold } else { look.text };
     let galley = lay_in(ui.painter(), words, font(size::TEXT), colour, end.left() - x - gap::S);
-    let at = Align2::LEFT_CENTER.anchor_size(pos2(x, rect.center().y), galley.size()).min;
+    let (at, cut) = (Align2::LEFT_CENTER.anchor_size(pos2(x, rect.center().y), galley.size()).min, galley.elided);
     ui.painter().galley(at, galley, colour);
-    response
+    // Words the row has no room for are in its hint.
+    if cut { response.on_hover_text(words) } else { response }
 }
 
 /// A switch with words. Returns whether it was pressed.
 pub fn switch(ui: &mut Ui, words: &str, on: bool) -> bool {
+    switch_row(ui, words, on).clicked()
+}
+
+/// [`switch`] with a hint that says what it does.
+pub fn switch_told(ui: &mut Ui, words: &str, tip: &str, on: bool) -> bool {
+    switch_row(ui, words, on).on_hover_text(tip).clicked()
+}
+
+fn switch_row(ui: &mut Ui, words: &str, on: bool) -> Response {
     let look = Look::of(ui);
     let rect = room(ui, ui.available_width(), size::row(32.0));
     let response = press_on(ui, rect, ui.scope_id().with(("switch", words)), words, true, on);
@@ -256,7 +271,7 @@ pub fn switch(ui: &mut Ui, words: &str, on: bool) -> bool {
     ui.painter().rect_filled(track, 8.0, if on { look.hold } else { look.track });
     let knob = pos2(if on { track.right() - 8.0 } else { track.left() + 8.0 }, track.center().y);
     ui.painter().circle_filled(knob, 6.0, look.paper);
-    response.clicked()
+    response
 }
 
 /// A key and what it does, in the line at the bottom.

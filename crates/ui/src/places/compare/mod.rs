@@ -133,7 +133,7 @@ craft::ui::words! {
         left: "glyphcraftCompare.left" = "Left";
         right: "glyphcraftCompare.right" = "Right";
         thick: "glyphcraftCompare.thick" = "Stem";
-        in_draw: "glyphcraftCompare.inDraw" = "Open in Draw";
+        in_edit: "glyphcraftCompare.inEdit" = "Open in Edit";
         none_held: "glyphcraftCompare.noneHeld" = "Press a letter to see more of it.";
         // Pairs.
         same_pairs: "glyphcraftCompare.samePairs" = "Every pair is the same";
@@ -1011,7 +1011,7 @@ impl Place for Compare {
             }
             Key::Enter if listed && !press.repeat => {
                 if self.page == Page::Letters {
-                    self.open_in_draw(cx);
+                    self.open_in_edit(cx);
                 } else {
                     self.open_in_kern(cx);
                 }

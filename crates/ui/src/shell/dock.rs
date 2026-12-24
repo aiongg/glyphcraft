@@ -619,6 +619,7 @@ pub fn show_panel(ui: &mut Ui, app: &mut GlyphCraftApp, panel: PanelId) {
 
 impl DockPanels<PanelId> for Panels<'_> {
     fn body(&mut self, panel: &PanelId, ui: &mut Ui, _: &mut BodyCx<'_>) {
+        craft_ext::ui::runtime::pointer::end_lost_press(ui.ctx());
         self.parts.body(panel, ui);
     }
 

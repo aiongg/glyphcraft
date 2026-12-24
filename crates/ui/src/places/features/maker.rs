@@ -6,12 +6,12 @@
 use std::sync::Arc;
 
 use craft::ui::contract::Entry as Choice;
-use egui::{Align, Align2, Key, Layout, Rect, Ui, pos2, vec2};
+use egui::{Align, Align2, Id, Key, Layout, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_textlayout::shaping::FeatureSetting;
 use glyphcraft_textlayout::strings::{self, Reach, Shown};
 
 use super::book::Part;
-use super::draft::{Draft, Slot, What};
+use super::draft::{Draft, Slot, What, is_name};
 use super::fill;
 use super::language;
 use super::picture::Pen;
@@ -53,6 +53,7 @@ enum Act {
     Hold(Part, usize),
     Clear(Part, usize),
     More(Part),
+    Read(Part, usize, String),
     Take(Vec<Arc<str>>),
     Ending(String),
     Add(Vec<Arc<str>>),
@@ -71,7 +72,7 @@ pub fn formed(doc: &Doc, setting: &Setting, tag: &str, text: &str) -> Option<Vec
         return None;
     }
     let count = text.chars().take(JOINED + 1).count();
-    if !(2..=JOINED).contains(&count) || !text.chars().all(|c| doc.letter(c).is_some()) {
+    if !(2..=JOINED).contains(&count) || !text.chars().all(|c| doc.letter(c).is_some()) || is_name(doc, text) {
         return None;
     }
     let items: Vec<Reach> = text.chars().map(Reach::Glyph).collect();
@@ -88,6 +89,36 @@ pub fn formed(doc: &Doc, setting: &Setting, tag: &str, text: &str) -> Option<Vec
         _ => None,
     };
     if one_each { glyphs.iter().map(name).collect() } else { None }
+}
+
+/// The words before what a row of offers begins with.
+fn caption_of(ui: &mut Ui, words: &str, height: f32) {
+    let look = Look::of(ui);
+    let wide = kit::lay(ui.painter(), words, font(size::SMALL), look.quiet).size().x;
+    let at = ui.allocate_space(vec2(wide, height)).1;
+    say(ui, at.left_center(), Align2::LEFT_CENTER, words, font(size::SMALL), look.quiet);
+}
+
+/// `letters` to press, with `label` behind them. `None` where the row has no room for them.
+fn offer(ui: &mut Ui, view: &View, cx: &PlaceCx<'_>, (id, name): (Id, &str), letters: &[Arc<str>], label: &str, on: bool) -> Option<Response> {
+    let look = Look::of(ui);
+    let scale = SMALL_LETTERS / view.em() as f32;
+    let few: f32 = letters.iter().take(FEW).map(|n| (view.get(n).width as f32 * scale).max(8.0) + 3.0).sum();
+    let words = kit::lay(ui.painter(), label, font(size::SMALL), look.quiet).size().x;
+    let more = if letters.len() > FEW { 28.0 } else { 0.0 };
+    let width = few + more + words + 3.0 * gap::S;
+    if width > ui.available_width() {
+        return None;
+    }
+    let rect = ui.allocate_space(vec2(width, size::control() + 4.0)).1;
+    let response = kit::press_on(ui, rect, id, name, true, on);
+    let ground = if on || response.hovered() { look.soft } else { look.paper };
+    ui.painter().rect(rect, look.radius, ground, look.control_edge(response.hovered()), egui::StrokeKind::Inside);
+    let pen = Pen { painter: ui.painter().with_clip_rect(ui.clip_rect().intersect(rect)), view, ink: cx.ink, look, size: SMALL_LETTERS };
+    let set = super::book::Set { text: String::new(), class: None, count: letters.len(), glyphs: letters.to_vec() };
+    let end = pen.set(&set, (rect.left() + gap::S, rect.center().y), FEW, look.ink);
+    say(ui, pos2(rect.left() + gap::S + end + gap::S, rect.center().y), Align2::LEFT_CENTER, label, font(size::SMALL), look.quiet);
+    Some(response.on_hover_text(name))
 }
 
 impl Rules {
@@ -140,9 +171,8 @@ impl Rules {
         match act {
             Act::Turn(what, beside) => {
                 draft.turn(what, beside);
-                if !draft.parts().contains(&part) || draft.slots(part).get(at).is_none() {
-                    self.held = (Part::Input, 0);
-                }
+                self.held = draft.free().unwrap_or((Part::Input, 0));
+                self.wish = super::WISH;
             }
             Act::Hold(part, at) => {
                 self.held = (part, at);
@@ -150,7 +180,7 @@ impl Rules {
             }
             Act::Clear(part, at) => {
                 if let Some(slot) = draft.slots_mut(part).get_mut(at) {
-                    *slot = Slot { run: slot.run, ..Slot::default() };
+                    *slot = Slot { run: slot.run, one: slot.one, ..Slot::default() };
                 }
                 self.held = (part, at);
                 self.wish = super::WISH;
@@ -163,10 +193,14 @@ impl Rules {
                 self.held = (part, at);
                 self.wish = super::WISH;
             }
-            Act::Take(names) => {
-                let run = draft.what == What::Split;
-                *draft.slots_mut(Part::Results) = vec![Slot::of(doc, &names, run)];
+            Act::Read(part, at, text) => {
+                if let Some(slot) = draft.slots_mut(part).get_mut(at) {
+                    slot.text = text;
+                }
+                self.held = (part, at);
+                self.wish = super::WISH;
             }
+            Act::Take(names) => draft.take(doc, &names),
             Act::Ending(ending) => {
                 let (letters, forms) = self.endings.all(doc, &ending);
                 if !letters.is_empty() {
@@ -347,7 +381,6 @@ impl Rules {
 
     /// Ways to finish the rule with letters the font has.
     fn offers(&self, ui: &mut Ui, draft: &Draft, view: &View, cx: &PlaceCx<'_>, words: &RuleWords) -> Option<Act> {
-        let look = Look::of(ui);
         let doc = &view.doc;
         let mut act = None;
         let height = size::control() + 4.0;
@@ -370,36 +403,27 @@ impl Rules {
             if part != Part::Results && !forms.is_empty() && kit::button(ui, words.joined_forms.as_str(), false, true).clicked() {
                 act = Some(Act::Add(forms));
             }
+            if let Some(other) = draft.slots(part).get(at).and_then(|slot| slot.other_reading(doc)) {
+                caption_of(ui, words.either.as_str(), height);
+                let name = format!("{} {}", words.either.as_str(), other.says);
+                let id = ui.scope_id().with("other reading");
+                if offer(ui, view, cx, (id, &name), &other.letters, &other.says, false).is_some_and(|r| r.clicked()) {
+                    act = Some(Act::Read(part, at, other.text));
+                }
+            }
             let offers = draft.offers(doc, &self.endings);
             if offers.is_empty() {
                 return;
             }
-            let title = kit::lay(ui.painter(), words.offers.as_str(), font(size::SMALL), look.quiet).size().x;
-            let at = ui.allocate_space(vec2(title, height)).1;
-            say(ui, at.left_center(), Align2::LEFT_CENTER, words.offers.as_str(), font(size::SMALL), look.quiet);
+            caption_of(ui, words.offers.as_str(), height);
             let have: Vec<Arc<str>> = draft.results.iter().flat_map(|s| s.letters(doc)).collect();
-            for (i, offer) in offers.into_iter().enumerate() {
-                let scale = SMALL_LETTERS / view.em() as f32;
-                let few: f32 = offer.results.iter().take(FEW).map(|n| (view.get(n).width as f32 * scale).max(8.0) + 3.0).sum();
-                let label = kit::lay(ui.painter(), &offer.label, font(size::SMALL), look.quiet).size().x;
-                let more = if offer.results.len() > FEW { 28.0 } else { 0.0 };
-                let width = few + more + label + 3.0 * gap::S;
-                if width > ui.available_width() {
-                    break;
-                }
-                let rect = ui.allocate_space(vec2(width, height)).1;
-                let names: Vec<&str> = offer.results.iter().take(FEW).map(|n| &**n).collect();
+            for (i, found) in offers.into_iter().enumerate() {
+                let names: Vec<&str> = found.results.iter().take(FEW).map(|n| &**n).collect();
                 let name = format!("{}: {}", words.becomes.as_str(), names.join(" "));
-                let on = have == offer.results;
-                let response = kit::press_on(ui, rect, ui.scope_id().with(("offer", i)), &name, true, on);
-                let ground = if on || response.hovered() { look.soft } else { look.paper };
-                ui.painter().rect(rect, look.radius, ground, look.control_edge(response.hovered()), egui::StrokeKind::Inside);
-                let pen = Pen { painter: ui.painter().with_clip_rect(ui.clip_rect().intersect(rect)), view, ink: cx.ink, look, size: SMALL_LETTERS };
-                let set = super::book::Set { text: String::new(), class: None, count: offer.results.len(), glyphs: offer.results.clone() };
-                let end = pen.set(&set, (rect.left() + gap::S, rect.center().y), FEW, look.ink);
-                say(ui, pos2(rect.left() + gap::S + end + gap::S, rect.center().y), Align2::LEFT_CENTER, &offer.label, font(size::SMALL), look.quiet);
-                if response.on_hover_text(name).clicked() {
-                    act = Some(Act::Take(offer.results));
+                let id = ui.scope_id().with(("offer", i));
+                let Some(response) = offer(ui, view, cx, (id, &name), &found.results, &found.label, have == found.results) else { break };
+                if response.clicked() {
+                    act = Some(Act::Take(found.results));
                 }
             }
         });

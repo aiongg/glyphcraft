@@ -665,6 +665,56 @@ fn fit_curve_sets_handle_percentages() {
     assert!(s.execute("fitCurve.getHandleLength", &json!({"glyph": "A", "points": [[0, 0]]})).is_err(), "one end node names no segment");
 }
 
+/// With `holes` a path put inside another runs against it, in the step that adds it, whatever adds it. What was there stays
+/// as it is, and without `holes` a path is added as it is given.
+#[test]
+fn a_path_put_inside_another_becomes_a_hole() {
+    let area = |s: &Session, shape: usize| match &s.font().unwrap().glyph("A").unwrap().layers[0].shapes[shape] {
+        Shape::Path(path) => glyphcraft_geom::Shape::area(&path.to_bez().unwrap()),
+        other => panic!("{other:?}"),
+    };
+    let around = || {
+        let mut s = Session::with_document();
+        run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 500, "height": 500}));
+        s
+    };
+    let inner = json!([{"x": 100, "y": 100}, {"x": 200, "y": 100}, {"x": 200, "y": 200}, {"x": 100, "y": 200}]);
+    let copied = {
+        let mut s = Session::with_document();
+        run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": inner}));
+        run(&mut s, "edit.copy", json!({"glyph": "A"}))["json"].clone()
+    };
+    for (id, params) in [
+        ("path.addPath", json!({"nodes": inner})),
+        ("path.addRectangle", json!({"x": 100, "y": 100, "width": 100, "height": 100})),
+        ("path.addEllipse", json!({"x": 100, "y": 100, "width": 100, "height": 100})),
+        ("edit.paste", json!({"json": copied})),
+    ] {
+        for holes in [false, true] {
+            let mut s = around();
+            let steps = s.active().unwrap().history.undo.len();
+            let mut params = params.clone();
+            params["glyph"] = json!("A");
+            params["holes"] = json!(holes);
+            run(&mut s, id, params);
+            assert!(area(&s, 0) > 0.0, "{id}");
+            assert_eq!(area(&s, 1) < 0.0, holes, "{id}");
+            assert_eq!(s.active().unwrap().history.undo.len(), steps + 1, "{id}");
+            // Another one inside the hole is filled again.
+            run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 140, "y": 140, "width": 20, "height": 20, "holes": true}));
+            assert_eq!(area(&s, 2) > 0.0, holes, "{id}");
+        }
+    }
+    // The pen closes a path that is there already.
+    let mut s = around();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": inner}));
+    let turned = run(&mut s, "path.reverseContours", json!({"glyph": "A", "shapes": [1], "holes": true}));
+    assert!(turned["reversed"] == 1 && area(&s, 1) < 0.0 && area(&s, 0) > 0.0, "{turned}");
+    let again = run(&mut s, "path.reverseContours", json!({"glyph": "A", "shapes": [1], "holes": true}));
+    assert!(again["reversed"] == 0 && area(&s, 1) < 0.0, "{again}");
+    assert!(s.execute("path.reverseContours", &json!({"glyph": "A", "holes": true})).is_err(), "it takes the paths by name");
+}
+
 /// `points` name the paths they are on: only those are turned round.
 #[test]
 fn reverse_contours_takes_the_paths_of_the_points() {

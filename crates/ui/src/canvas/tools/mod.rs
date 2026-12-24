@@ -268,6 +268,11 @@ impl Tools {
         }
     }
 
+    /// Whether a tool is changing something with the button down.
+    pub fn changes(&self) -> bool {
+        self.before.is_some()
+    }
+
     /// The glyph, layer and side the selection belongs to.
     pub fn target(&self) -> Option<&Target> {
         self.target.as_ref()

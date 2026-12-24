@@ -247,7 +247,7 @@ impl Compare {
                 Hit::Hold(i) => self.hold(i, cx),
                 Hit::Open(i) => {
                     self.hold(i, cx);
-                    self.open_in_draw(cx);
+                    self.open_in_edit(cx);
                 }
                 Hit::Take(kind) => self.take_group(kind),
             }

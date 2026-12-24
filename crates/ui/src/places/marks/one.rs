@@ -9,7 +9,6 @@ use std::sync::Arc;
 use craft::behavior::kurbo::Vec2;
 use egui::{Key, Pos2, Rect, Response, Stroke, Ui, pos2, vec2};
 use glyphcraft_model::metric as kinds;
-use serde_json::json;
 
 use super::badge::{Badge, anchor, fact};
 use super::edit::{self, Mover, Reach};
@@ -437,7 +436,7 @@ impl Marks {
                 .or_else(|| canvas.double_clicked().then(|| (0..open.now.pieces.len()).find(|i| !boxes.iter().any(|b| b.0 == *i))).flatten());
             if let Some(piece) = twice.and_then(|i| open.now.pieces.get(i)) {
                 self.finish(cx);
-                cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*piece.name }));
+                cx.open_in_edit(self.as_seen(&piece.name));
             }
         }
 
@@ -546,7 +545,7 @@ impl Marks {
                 ui.add_space(gap::S);
                 fact(ui, Icon::Joined, words.one_drawing.as_str(), "");
                 if let Some(glyph) = glyph.filter(|_| kit::button(ui, words.draw.as_str(), true, true).clicked()) {
-                    cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*glyph }));
+                    cx.open_in_edit(self.as_seen(&glyph));
                 }
             });
             return;

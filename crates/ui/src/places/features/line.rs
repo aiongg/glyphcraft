@@ -125,7 +125,7 @@ impl FeaturesPlace {
         if !own.is_empty() {
             return if usual.split_whitespace().any(|word| word == own) { usual } else { format!("{own} {usual}") };
         }
-        let code = |name: &std::sync::Arc<str>| cx.view.doc.order.entry(name).and_then(|e| e.code).and_then(char::from_u32);
+        let code = |name: &std::sync::Arc<str>| effects::character(&cx.view.doc, name);
         let sample = tag.and_then(|t| self.effects.of(t)).filter(|s| !s.here);
         let letters: String = sample.map(|s| s.before.iter().filter_map(code).collect()).unwrap_or_default();
         if letters.is_empty() || usual.contains(&letters) { usual } else { format!("{letters} {usual}") }
@@ -141,7 +141,7 @@ impl FeaturesPlace {
         if let Some(wake) = setting.wake {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wake.clamp(0.01, 5.0)));
         }
-        let entry = model.entry.as_ref().filter(|e| e.key.kind == EntryKind::Feature && self.files.chosen.is_none());
+        let entry = model.entry.as_ref().filter(|e| e.key.kind == EntryKind::Feature && !self.elsewhere());
         let tag = self.files.chosen.clone().or_else(|| entry.map(|e| e.key.name.clone()));
         let disabled = entry.is_some_and(|e| features(model).get(e.key.index).is_some_and(|row| row.disabled));
         let width = (paper.width() - 2.0 * SIDE).max(40.0);
@@ -309,7 +309,7 @@ pub(super) fn try_features(place: &mut FeaturesPlace, model: &FeaturesModel, cx:
     let text = place.usual(cx);
     let tags = place.tags(model);
     let view = cx.view.clone();
-    place.effects.step(&view, &setting, &text, &tags)
+    place.effects.step(&view, &setting, &text, &tags) || place.effects.by_rules(cx)
 }
 
 #[cfg(test)]

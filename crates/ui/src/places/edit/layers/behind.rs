@@ -107,8 +107,8 @@ pub struct Behind {
     /// Font files read; `None` for one that cannot be.
     files: Vec<(Arc<str>, Option<Arc<Font>>)>,
     similar: Option<(Arc<Font>, Arc<str>, Vec<Arc<str>>)>,
-    /// Whether the picture of the layer last asked about is gone.
-    picture: Option<(Arc<Font>, String, bool)>,
+    /// Whether the picture last asked about is gone, by letter and layer: the drawings of a weight share one layer id.
+    picture: Option<(Arc<Font>, Arc<str>, String, bool)>,
 }
 
 fn color(tint: u8, look: &Look) -> Color32 {
@@ -634,10 +634,10 @@ impl Layers {
             }
             return;
         };
-        if !self.behind.picture.as_ref().is_some_and(|(f, l, _)| Arc::ptr_eq(f, &font) && *l == layer.id) {
+        if !self.behind.picture.as_ref().is_some_and(|(f, g, l, _)| Arc::ptr_eq(f, &font) && *g == held && *l == layer.id) {
             let reply = cx.query("image.getInfo", &json!({ "glyph": &*held, "layer": layer.id })).unwrap_or_default();
             let gone = reply.pointer("/image/problem").is_some_and(|p| !p.is_null());
-            self.behind.picture = Some((Arc::clone(&font), layer.id.clone(), gone));
+            self.behind.picture = Some((Arc::clone(&font), Arc::clone(&held), layer.id.clone(), gone));
         }
         let row = Row {
             key: "picture".into(),
@@ -657,7 +657,7 @@ impl Layers {
                 _ => {}
             }
         }
-        if self.behind.picture.as_ref().is_some_and(|p| p.2) {
+        if self.behind.picture.as_ref().is_some_and(|p| p.3) {
             let text = words.picture_gone.as_str();
             kit::sign(ui, Icon::Warning, text, text, Look::of(ui).warn);
         } else if wide(ui, Icon::Pen, words.trace.as_str()) {

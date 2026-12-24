@@ -164,7 +164,18 @@ fn the_first_text_is_a_varied_word_of_the_main_script_or_its_drawn_letters() {
         assert!(varied(&text) >= 7 && text.chars().all(|c| letters.contains(c)), "{from}: {text}");
         assert!(!languages_of(&text).is_empty() && (from == "en" || !text.is_ascii()), "{from}: {text}");
     }
-    for (letters, text) in [("HnohO", "hno"), ("BAC", "ABC"), ("กขคงabc", "กขคง"), ("קחסר", "קחסר"), ("", "")] {
+    for (letters, text) in [
+        ("HnohO", "hno"),
+        ("BAC", "ABC"),
+        ("กขคงabc", "กขคง"),
+        ("קחסר", "קחסר"),
+        ("\u{5F0}\u{5F1}קחסר\u{FB21}", "קחסר"),
+        ("אבגדהולםמש", "הגשם"),
+        // No story is in this script: the one word there is.
+        ("აილრთუქ", "ქართული"),
+        ("Tdlob", "bdlo"),
+        ("", ""),
+    ] {
         let (s, doc) = only(letters);
         assert_eq!(begins(&mut Words::default(), &s, &doc, None), text, "{letters}");
     }
@@ -245,4 +256,18 @@ fn words_to_read_beside_a_letter_are_in_its_script_or_rows_of_its_letters() {
     }
     let signs = read("!");
     assert!(signs.iter().any(|w| GREEK.contains(w.chars().next().unwrap())) && signs.iter().any(|w| RUSSIAN.contains(w.chars().next().unwrap())));
+}
+
+/// Arabic has no list of words: those of our story in it stand for one.
+#[test]
+fn a_script_without_a_list_has_the_words_of_the_story_in_it() {
+    let story = crate::places::proof::texts::story_in("Arabic").unwrap();
+    let letters: std::collections::HashSet<char> = story.chars().filter(|c| c.is_alphabetic()).collect();
+    let (s, doc) = only(&letters.into_iter().collect::<String>());
+    let mut words = Words::default();
+    let first = begins(&mut words, &s, &doc, None);
+    let read = words.to_read_with(s.settings(), &doc, None, "ج");
+    let held = look(&mut words, &s, &doc, "ج");
+    assert!(read.len() > 40 && held.len() > 2 && held.iter().all(|word| word.contains('ج')) && !made_up(&held, "ج"), "{held:?} {read:?}");
+    assert!(read.iter().chain(&held).chain([&first]).all(|word| word.chars().count() > 1 && story.contains(word.as_str())), "{first} {read:?}");
 }

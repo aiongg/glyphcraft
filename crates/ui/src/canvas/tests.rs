@@ -640,6 +640,35 @@ fn a_selected_anchor_shows_its_mark_cloud() {
     assert!(app.tools.view.cloud.parts.is_empty(), "off shows none");
 }
 
+/// The cloud shows on a letter beside the edited one at an anchor that it has from a part only where the font that is
+/// built has it: not in a UFO whose filter list does not pass anchors on.
+#[test]
+fn the_mark_cloud_shows_what_the_built_font_places() {
+    let mut app = app();
+    for name in ["acutecomb", "comp"] {
+        run(&mut app, "glyph.newGlyph", json!({"name": name}));
+    }
+    run(&mut app, "path.addRectangle", json!({"glyph": "acutecomb", "x": 0, "y": 500, "width": 40, "height": 20}));
+    run(&mut app, "anchor.add", json!({"glyph": "acutecomb", "name": "_top", "x": 10, "y": 500}));
+    run(&mut app, "anchor.add", json!({"glyph": "A", "name": "top", "x": 150, "y": 700}));
+    run(&mut app, "glyph.addComponent", json!({"glyph": "comp", "component": "A"}));
+    edit(&mut app, "A");
+    shell(&mut app, "editView.setText", json!({"glyphs": ["A", "comp"]}));
+    shell(&mut app, "editView.setCursor", json!({"index": 0}));
+    shell(&mut app, "selection.set", json!({"anchors": ["top"]}));
+    let mut items = |format: glyphcraft_model::SourceFormat| {
+        let set = |font: &mut glyphcraft_model::Font| {
+            font.source.format = format;
+            Ok(())
+        };
+        app.session.edit("the kind of source", set).unwrap();
+        app.project();
+        app.tools.view.cloud.parts.iter().map(|p| p.item).collect::<Vec<_>>()
+    };
+    assert_eq!(items(glyphcraft_model::SourceFormat::Native), [None, Some(1)]);
+    assert_eq!(items(glyphcraft_model::SourceFormat::Ufo), [None]);
+}
+
 /// Show all glyphs that use this glyph as a component opens them in a new tab, in font order.
 #[test]
 fn the_users_of_a_glyph_open_in_a_tab() {

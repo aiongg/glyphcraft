@@ -17,10 +17,10 @@ use serde_json::{Value, json};
 
 use super::parts::{self, Fields, Stand};
 use super::work::{Checked, Desk};
-use crate::places::PlaceCx;
 use crate::places::kit::{self, Chip, number, say};
 use crate::places::shared::line::{Line, Stage};
 use crate::places::tokens::{Look, font, gap, size};
+use crate::places::{PlaceCx, Seen};
 
 craft::ui::words! {
     /// The words of the page Line spacing.
@@ -294,7 +294,7 @@ pub fn page(ui: &mut Ui, cx: &mut PlaceCx<'_>, measured: &mut Measured, fields: 
                 .map(|(name, by)| Chip { name: Arc::clone(name), under: number(by.ceil()), off: true, tip: name.to_string(), ..Chip::default() })
                 .collect();
             if let Some(name) = kit::chips(ui, "release.cut", &cx.view, cx.ink, &chips, 40.0, |_| ()) {
-                cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*name }));
+                cx.open_in_edit(Seen::letter(&name));
             }
             ui.add_space(gap::S);
             if kit::button(ui, words.make_room.as_str(), false, true).clicked() {

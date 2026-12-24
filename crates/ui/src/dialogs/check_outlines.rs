@@ -24,7 +24,12 @@ pub const SPECS: &[DialogSpec] = &[DialogSpec::new(
 
 fn fields(_: &Session) -> Vec<Field> {
     vec![
-        Field::bool("overlapChecks", "Overlaps and Tiny Paths", true, "Look for overlapping paths and for paths smaller than the area below"),
+        Field::bool(
+            "overlapChecks",
+            "Overlaps and Tiny Paths",
+            true,
+            "Look for overlapping paths, holes that fill in and paths smaller than the area below",
+        ),
         Field::number("minArea", "Smallest Path Area", 0.0, 1_000_000.0, 25.0, "A path that covers less than this many square units is tiny"),
         Field::bool("basicChecks", "Points and Segments", true, "Look for points on top of each other, flat curves and points on a straight line"),
         Field::number("tolerance", "Tolerance", 0.0, 100.0, 0.0, "How many units a curve or point may be off the line and still count as flat"),

@@ -399,7 +399,5 @@ fn a_style_of_another_width_is_the_drawing_that_opens_from_its_row() {
     assert_eq!(held(&t), ("weights", Some("m03".into())));
     key(&mut t, "D", json!({}));
     t.frames(3);
-    assert_eq!(held(&t), ("draw", Some("m03".into())));
-    go(&mut t, json!({"place": "edit"}));
     assert_eq!(held(&t), ("edit", Some("m03".into())));
 }

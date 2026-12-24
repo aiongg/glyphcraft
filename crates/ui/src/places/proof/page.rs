@@ -11,12 +11,12 @@ use serde_json::json;
 
 use super::set::{self, Letter, Room, SetLine, Setting, sooner};
 use super::{Page, Proof, ProofWords, colors, texts};
-use crate::places::PlaceCx;
 use crate::places::kit::{number, say};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::pan;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, font, size};
+use crate::places::{PlaceCx, Seen};
 
 /// The sizes of a page's paragraphs, in points per em: the headline, the first lines, the text, the small text.
 const HEAD: f32 = 88.0;
@@ -31,6 +31,8 @@ const MANY: [f32; 9] = [80.0, 64.0, 50.0, 38.0, 28.0, 22.0, 18.0, 15.0, 12.0];
 /// Most characters of a headline and of the lines under it; longer ones are text.
 const HEAD_MOST: usize = 120;
 const LEAD_MOST: usize = 260;
+/// Most characters on either side of a letter that open with it.
+const NEAR: usize = 24;
 /// Most paragraphs of a page.
 const MAX_BLOCKS: usize = 400;
 
@@ -205,6 +207,34 @@ impl Sheet {
         }
         Sheet { key, pieces, height: top + FOOT }
     }
+
+    /// The word the letter at `at` stands in, and its place there.
+    fn word_at(&self, at: Mark) -> Option<(String, usize)> {
+        let letter = self.pieces.get(at.piece)?.lines.get(at.line)?.letters.get(at.letter)?;
+        // Every weight has all the paragraphs.
+        let block = self.key.blocks.get(at.piece.checked_rem(self.key.blocks.len())?)?;
+        word_around(&block.text, letter.item)
+    }
+}
+
+/// The word around the character `at` of `text`, with a slash as Edit's texts write it, and the place of the character in it.
+/// A script without spaces gives what stands near.
+pub fn word_around(text: &str, at: usize) -> Option<(String, usize)> {
+    let chars: Vec<char> = text.chars().collect();
+    let within = |i: &usize| chars.get(*i).is_some_and(|c| !c.is_whitespace());
+    if !within(&at) {
+        return None;
+    }
+    let start = (0..at).rev().take(NEAR).take_while(within).last().unwrap_or(at);
+    let end = (at..chars.len()).take(NEAR).take_while(within).last().unwrap_or(at);
+    let mut word = String::new();
+    for c in chars.get(start..=end)? {
+        word.push(*c);
+        if *c == '/' {
+            word.push(' ');
+        }
+    }
+    Some((word, at - start))
 }
 
 /// The switches as the shaper takes them.
@@ -370,9 +400,11 @@ impl Proof {
         let Some((mark, weight, name)) = under else { return };
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         if canvas.clicked() {
+            let features = sheet.key.features.iter().map(|(tag, on)| if *on { tag.clone() } else { format!("-{tag}") }).collect();
+            let seen = Seen { word: sheet.word_at(mark), features, tool: self.to.tool(), ..Seen::letter(&name) };
             self.mark = Some(mark);
             cx.hold_weight(weight);
-            cx.go(self.to.id(), json!({ "glyph": &*name }));
+            cx.open_in_edit(seen);
         }
     }
 

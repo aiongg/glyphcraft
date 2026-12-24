@@ -78,25 +78,29 @@ craft::ui::words! {
         find_language: "glyphcraftMarks.findLanguage" = "Find a language";
         this_font: "glyphcraftMarks.thisFont" = "Whole font";
         /// `{count}` letters a language needs and the font has not.
-        lacking: "glyphcraftMarks.lacking" = "{count} missing";
+        lacking: "glyphcraftMarks.lacking" = "{count} letters missing";
+        lacking_one: "glyphcraftMarks.lackingOne" = "1 letter missing";
+        /// `{count}` combinations of the table have a mark without a place.
+        no_places: "glyphcraftMarks.noPlaces" = "{count} lack a place";
+        no_places_one: "glyphcraftMarks.noPlacesOne" = "1 lacks a place";
         /// The last row of a search: `{count}` more languages have the sought name.
         no_marks_in: "glyphcraftMarks.noMarksIn" = "+{count} without marks";
         looked: "glyphcraftMarks.looked" = "{seen} / {count}";
         /// The font takes the letter and the mark apart: nobody writes them together.
         unwritten: "glyphcraftMarks.unwritten" = "not written so";
-        no_place: "glyphcraftMarks.noPlace" = "no anchor";
+        no_place: "glyphcraftMarks.noPlace" = "no mark place";
         /// Letter and mark have their anchors, and the font's features do not use them.
         no_rule: "glyphcraftMarks.noRule" = "not in the features";
         not_there: "glyphcraftMarks.notThere" = "not in the font";
         unshaped: "glyphcraftMarks.unshaped" = "Shown without the font's features: {reason}";
-        give_one: "glyphcraftMarks.giveOne" = "Add anchor";
+        give_one: "glyphcraftMarks.giveOne" = "Add mark place";
         build_one: "glyphcraftMarks.buildOne" = "Build it";
         in_words: "glyphcraftMarks.inWords" = "In words";
         key_right: "glyphcraftMarks.keyRight" = "looks right, next";
         key_language: "glyphcraftMarks.keyLanguage" = "find a language";
         key_back: "glyphcraftMarks.keyBack" = "all combinations";
         missing: "glyphcraftMarks.missing" = "Missing";
-        missing_tip: "glyphcraftMarks.missingTip" = "Missing anchors and letters";
+        missing_tip: "glyphcraftMarks.missingTip" = "Missing mark places and letters";
         nothing_missing: "glyphcraftMarks.nothingMissing" = "Nothing missing";
         /// The way back from one combination to the sheet of all.
         all: "glyphcraftMarks.all" = "All combinations";
@@ -111,9 +115,9 @@ craft::ui::words! {
         /// The three moves in the Edit menu, and going back to the anchors.
         undo_letter: "glyphcraftMarks.undoLetter" = "Move the Marks on {letter}";
         undo_mark: "glyphcraftMarks.undoMark" = "Move the {mark} on Every Letter";
-        undo_follow: "glyphcraftMarks.undoFollow" = "Link {letter} to the Anchors";
+        undo_follow: "glyphcraftMarks.undoFollow" = "Link {letter} to the Mark Places";
         undo_only: "glyphcraftMarks.undoOnly" = "Move the {mark} in {letter}";
-        not_here: "glyphcraftMarks.notHere" = "No anchor here";
+        not_here: "glyphcraftMarks.notHere" = "No mark place here";
         one_drawing: "glyphcraftMarks.oneDrawing" = "One drawing";
         moves: "glyphcraftMarks.moves" = "Moves";
         these_change: "glyphcraftMarks.theseChange" = "Linked letters";
@@ -142,17 +146,17 @@ craft::ui::words! {
         height: "glyphcraftMarks.height" = "Height";
         across: "glyphcraftMarks.across" = "Off the middle";
         /// `{place}` is a place such as Above, `{letter}` a letter.
-        added: "glyphcraftMarks.added" = "Anchor on {letter}: {place}";
-        remove: "glyphcraftMarks.remove" = "Remove anchor";
-        removed: "glyphcraftMarks.removed" = "Take the anchor off {letter}: {place}";
+        added: "glyphcraftMarks.added" = "Mark place on {letter}: {place}";
+        remove: "glyphcraftMarks.remove" = "Remove mark place";
+        removed: "glyphcraftMarks.removed" = "Take the mark place off {letter}: {place}";
         unbuilt: "glyphcraftMarks.unbuilt" = "Can be built";
         build_all: "glyphcraftMarks.buildAll" = "Build all {count}";
         built: "glyphcraftMarks.built" = "{count} built";
         built_none: "glyphcraftMarks.builtNone" = "Nothing built";
         /// `{place}` is a place such as Above.
-        lack: "glyphcraftMarks.lack" = "No anchor: {place}";
+        lack: "glyphcraftMarks.lack" = "No mark place: {place}";
         give: "glyphcraftMarks.give" = "Add to all {count}";
-        gave: "glyphcraftMarks.gave" = "Anchor on {count} letters: {place}";
+        gave: "glyphcraftMarks.gave" = "Mark place on {count} letters: {place}";
         /// `{count}` more marks or letters than there is room for.
         and_more: "glyphcraftMarks.andMore" = "+{count}";
         no_font_marks: "glyphcraftMarks.noFontMarks" = "No marks";

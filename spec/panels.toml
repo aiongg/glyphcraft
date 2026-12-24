@@ -1368,6 +1368,7 @@ modules = [
     "dialogs/export_results.rs",
     "app/export_results.rs",
     "dialogs/print.rs",
+    "dialogs/include_question.rs",
     "dialogs/loss_question.rs",
 ]
 queries = [

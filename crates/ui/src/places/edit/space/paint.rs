@@ -212,7 +212,7 @@ const FREE: f32 = 26.0;
 
 /// The width of a number of the held letter, in the wider of its two faces.
 fn wide(ui: &Ui, text: &str) -> f32 {
-    lay(ui.painter(), text, bold(size::ON_PAPER), Color32::BLACK).size().x
+    lay(ui.painter(), text, bold(size::ON_PAPER), Look::of(ui).ink).size().x
 }
 
 /// The numbers of the held letter under its sides and its width over it, each one a field once it is pressed. Where the

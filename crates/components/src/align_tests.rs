@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use glyphcraft_model::{Alignment, Anchor, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, GlyphTable, Layer, Path, Shape, Transform};
 
-use crate::align::{AlignMode, align_layer, aligned_components, aligned_placement, component_alignment, is_aligned, layer_alignment};
+use crate::align::{
+    AlignMode, Standing, align_layer, aligned_components, aligned_placement, component_alignment, is_aligned, layer_alignment, standing,
+};
 use crate::propagate::AnchorCache;
 
 pub(crate) const M: &str = "m01";
@@ -177,6 +179,33 @@ fn a_mark_without_a_matching_anchor_stays_put_and_is_reported() {
     let solo = alone.glyph("solo").unwrap();
     assert!(layer_alignment(&alone, solo, &solo.layers[0], &mut AnchorCache::new()).unwrap().unattached.is_empty());
     assert_eq!(aligned(&alone, "solo").width, 300.0);
+}
+
+/// A mark names the anchor that holds it, the letters beside each other are held by nothing.
+#[test]
+fn what_holds_a_component_is_known_by_name() {
+    let stem = drawn("stem", 120.0, (20.0, 0.0, 100.0, 500.0), &[("#exit", 100.0, 400.0)]);
+    let arch = drawn("arch", 300.0, (0.0, 300.0, 300.0, 500.0), &[("#entry", 0.0, 400.0)]);
+    let free = with_info(part("A"), ComponentInfo { alignment: Alignment::Disabled, ..ComponentInfo::default() });
+    let viet = with_info(part("acute"), ComponentInfo { anchor: Some("top_viet".into()), ..ComponentInfo::default() });
+    let f = font(vec![
+        letter_a(),
+        top_mark("acute"),
+        stem,
+        arch,
+        composite("AAacute", vec![part("A"), free, part("acute"), viet, part("A")]),
+        composite("m", vec![part("stem"), part("arch")]),
+        composite("Alpha", vec![part("A")]),
+    ]);
+    let of = |name: &str| {
+        let g = f.glyph(name).unwrap();
+        standing(&f, g, g.layer(M).unwrap()).unwrap()
+    };
+    let held = |name: &str| Standing::Held(name.to_string());
+    assert_eq!(of("AAacute"), [(0, Standing::Beside), (2, held("top")), (3, held("top_viet")), (4, Standing::Beside)]);
+    assert_eq!(of("m"), [(0, Standing::Beside), (1, held("exit"))]);
+    assert_eq!(of("Alpha"), [(0, Standing::Alone)]);
+    assert!(of("A").is_empty());
 }
 
 #[test]

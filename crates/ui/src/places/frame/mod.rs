@@ -137,6 +137,11 @@ impl Slot {
     /// Shows the place `id`, made anew when it never showed here.
     fn show(&mut self, id: &'static str) {
         if let Some(d) = def(id) {
+            if self.place != d.id
+                && let Some(left) = self.made.get_mut(self.place)
+            {
+                left.hidden();
+            }
             self.place = d.id;
             self.made.entry(d.id).or_insert_with(d.make);
         }
@@ -456,7 +461,9 @@ impl Places {
         let at = led.as_ref().unwrap_or(at);
         self.languages.renew();
         let from = slot.place;
-        if def(place).is_none_or(|d| d.group != super::space::DEF.group) {
+        let edits = place == super::edit::DEF.id;
+        if (edits && from != place) || def(place).is_none_or(|d| d.group != super::space::DEF.group) {
+            // Edit leads back only from what was pressed in a place ([`Ask::Go`]).
             self.back = None;
         } else if slot.made.get(from).is_some_and(|p| p.returns()) {
             self.back = Some((second, from));
@@ -469,6 +476,12 @@ impl Places {
             }
             made.open(at, cx);
         });
+    }
+
+    /// Whether Escape can lead back to `place` in a slot.
+    fn returns_to(&self, second: bool, place: &str) -> bool {
+        let slot = if second { self.second.as_ref() } else { Some(&self.first) };
+        slot.and_then(|slot| slot.made.get(place)).is_some_and(|made| made.returns())
     }
 
     /// The place Escape leads to from the one that has the keys, when it is not the letters.
@@ -574,6 +587,7 @@ impl Places {
         let linked = self.linked();
         let active = self.on_second == second;
         let other = self.other(second);
+        let back = self.back.filter(|(slot, from)| *slot == second && *from != place).map(|(_, from)| from);
         let slot = if second { self.second.as_mut()? } else { &mut self.first };
         let id = slot.id;
         let mut made = slot.made.remove(place)?;
@@ -595,6 +609,7 @@ impl Places {
                 languages: &mut self.languages,
                 active,
                 other,
+                back,
                 asks: &mut asks,
                 folded: &folded,
                 change: &mut change,
@@ -632,6 +647,9 @@ impl Places {
                         self.on_second = !second;
                     }
                     self.go(app, second != beside, to, &at);
+                    if to == super::edit::DEF.id && to != place && !beside && self.returns_to(second, place) {
+                        self.back = Some((second, place));
+                    }
                 }
                 Ask::Stand(location) => self.stand(app, second, &location),
                 Ask::Say(words) => {
@@ -953,7 +971,7 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             continue;
         }
         // Draw keeps every plain key for its tools; with nothing selected or under way Escape has none of their work left.
-        let idle = app.session.interaction().is_none() && app.tools.selection.is_empty() && !crate::canvas::text::text_mode(&app.view);
+        let idle = super::at_rest(app);
         let leaves = press.key == Key::Escape && press.mods == Modifiers::NONE && idle && places.active().place == super::draw::DEF.id;
         let taken = !(leaves && places.back().is_some()) && places.with(app, second, |made, cx| made.key(ui, press, cx)).unwrap_or(false);
         if !taken {
@@ -1038,7 +1056,8 @@ fn key_line(ui: &mut Ui, line: Rect, places: &mut Places, app: &mut GlyphCraftAp
     }
     // Where Escape has work in the place itself, the place says so.
     let taken = hints.iter().any(|h| h.keys == "Esc");
-    let stays = [super::glyphs::DEF.id, super::edit::DEF.id].contains(&places.active().place);
+    let place = places.active().place;
+    let stays = [super::glyphs::DEF.id, super::features::DEF.id].contains(&place) || (place == super::edit::DEF.id && places.back().is_none());
     if !taken && !stays && places.doc.is_some() {
         let back = places.back().map(|d| words.key_back.as_str().replace("{place}", &(d.title)(ui)));
         hints.push(Hint::new("Esc", back.unwrap_or_else(|| words.key_all.as_str().to_string())));

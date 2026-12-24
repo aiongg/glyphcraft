@@ -27,6 +27,7 @@ use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::drag;
 use craft::ui::runtime::env::{Env, WordSet as _};
+use craft_ext::ui::runtime::pointer::end_lost_press;
 use egui::{Align, Event, Layout, Rect, Ui, vec2};
 use serde_json::{Value, json};
 
@@ -437,6 +438,7 @@ struct Panels<'a> {
 
 impl DockPanels<PanelId> for Panels<'_> {
     fn body(&mut self, panel: &PanelId, ui: &mut Ui, _: &mut BodyCx<'_>) {
+        end_lost_press(ui.ctx());
         let room = ui.available_rect_before_wrap();
         if !room.is_positive() {
             return;
@@ -445,6 +447,12 @@ impl DockPanels<PanelId> for Panels<'_> {
             dock::show_panel(ui, self.app, *panel);
             return;
         };
+        // The dock measures a panel in the pass that shows it. The panel fills its room whatever is in it, and egui sets
+        // what is centered at the top while it measures, so its controls would stand at two places in one pass.
+        if ui.is_sizing_pass() {
+            ui.allocate_rect(room, egui::Sense::hover());
+            return;
+        }
         if let Body::Old(old) = def.body {
             // They stand under each other, each in its part of the height.
             let high = room.height() / old.len().max(1) as f32;
@@ -463,6 +471,12 @@ impl DockPanels<PanelId> for Panels<'_> {
     }
 
     fn group_view(&mut self, group: &[PanelId], _: usize, ui: &mut Ui, at: GroupAt, _: &mut BodyCx<'_>) -> Option<f32> {
+        // As in `body`: both views fill the room they are given.
+        if let GroupAt::Show(rect) = at
+            && ui.is_sizing_pass()
+        {
+            return (group.contains(&panels::TOOLS) || group.contains(&PanelId::Document)).then(|| rect.height());
+        }
         if group.contains(&panels::TOOLS) {
             return Some(match at {
                 GroupAt::Measure(width) => rail::height(ui, width),

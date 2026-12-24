@@ -1,6 +1,6 @@
 //! Add Feature: the plus button beside the Features heading of Font Info opens it. Typing in its search field filters
-//! the registered feature tags by tag or name (`font.features.listAvailable`); Up and Down move through the list from
-//! the field. Add, Return or a double-click adds the selected feature with `font.features.addFeature`, generated
+//! the registered feature tags by tag or name (`font.features.listAvailable`), the one it names in full first; Up and Down
+//! move through the list from the field. Add, Return or a double-click adds the selected feature with `font.features.addFeature`, generated
 //! automatically when Update could write its code for the font. Tags the font already has are marked and cannot be
 //! added. Cancel and Escape add nothing.
 
@@ -16,6 +16,7 @@ use craft::ui::runtime::env::Env;
 use craft::ui::table::Table;
 use craft::ui::text::TextField;
 use egui::Ui;
+use glyphcraft_engine::features::registry;
 use serde_json::{Value, json};
 
 use super::windows;
@@ -100,7 +101,8 @@ impl FeaturePicker {
         if query.is_empty() { json!({}) } else { json!({ "query": query }) }
     }
 
-    /// Takes the query's result; the selection goes to the first feature that can be added.
+    /// Takes the query's result; the selection goes to the first feature that can be added. One that is typed in full is
+    /// meant also when the font has it: no other one is chosen in its place.
     pub fn fill(&mut self, result: &Value) {
         let features = result.get("features").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
         self.choices = features
@@ -115,7 +117,9 @@ impl FeaturePicker {
                 })
             })
             .collect();
-        let first = self.choices.iter().position(|c| !c.in_font);
+        let typed = self.query.trim();
+        let is_typed = |c: &FeatureChoice| c.tag.eq_ignore_ascii_case(typed) || c.name.eq_ignore_ascii_case(typed);
+        let first = self.choices.iter().position(is_typed).or_else(|| self.choices.iter().position(|c| !c.in_font));
         self.selection = first.map_or_else(Selection::default, |at| Selection::new(vec![at], Some(at), Some(at)));
         self.listed = Some(self.query.clone());
         self.error = None;
@@ -134,6 +138,16 @@ impl FeaturePicker {
     pub fn command(&self, at: usize) -> Option<Msg> {
         let c = self.choices.get(at).filter(|c| !c.in_font)?;
         Some(Msg::run("font.features.addFeature", json!({ "tag": c.tag, "automatic": c.can_generate })))
+    }
+
+    /// What Return on the row `at` runs. Text typed in the pass of Return has a list of its own, whose first feature is the
+    /// one that is meant.
+    fn entered(&self, at: Option<usize>) -> Option<Msg> {
+        if !self.needs_listing() {
+            return self.command(at?);
+        }
+        let first = registry::search(&self.query).next()?;
+        self.command(self.choices.iter().position(|c| c.tag == first.tag)?)
     }
 }
 
@@ -192,13 +206,13 @@ impl StackDialog for FeaturePicker {
                 }
                 selection.lead.or_else(|| selection.items.first().copied()).and_then(|at| choices.get(at)).is_some_and(|c| !c.in_font)
             });
-        if let Some(command) = self.activated.take().and_then(|at| self.command(at)) {
+        if let Some(command) = self.activated.take().and_then(|at| self.entered(Some(at))) {
             return Some(DialogResult::Ok(command));
         }
         match (shown.accepted, shown.closed) {
             (Some(selection), _) => {
                 let at = selection.lead.or_else(|| selection.items.first().copied());
-                Some(at.and_then(|at| self.command(at)).map_or(DialogResult::Cancel, DialogResult::Ok))
+                Some(self.entered(at).map_or(DialogResult::Cancel, DialogResult::Ok))
             }
             (None, Some(_)) => Some(DialogResult::Cancel),
             (None, None) => None,

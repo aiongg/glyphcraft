@@ -187,8 +187,8 @@ fn a_refused_component_move_says_why_in_the_status_line() {
     assert!(app.status.starts_with("selection.move"), "{}", app.status);
 }
 
-/// The Text Annotation tool adds a note and opens its field; committing typed text is one undo step, Escape on a new
-/// note leaves the font as it was, and a double-click edits an existing note's text.
+/// The Text Annotation tool adds a note and opens its field; typed text is kept in one undo step, a note left without text
+/// goes, and a double-click edits an existing note's text.
 #[test]
 fn text_notes_are_typed_on_the_canvas() {
     let mut app = edit_app();
@@ -201,7 +201,7 @@ fn text_notes_are_typed_on_the_canvas() {
     let note = app.overlays.note.as_mut().expect("the field opens on the new note");
     assert!(note.new);
     note.text = "Kern this\nand that".into();
-    note.done = Some(true);
+    note.done = true;
     app.drain();
     let list = annotations(&app);
     assert_eq!(list.len(), 1);
@@ -213,14 +213,8 @@ fn text_notes_are_typed_on_the_canvas() {
     pointer(&mut app, PointerKind::Up, 900.0, 300.0);
     assert_eq!(annotations(&app).len(), 2);
     let note = app.overlays.note.as_mut().unwrap();
-    note.text = "dropped".into();
-    note.done = Some(false);
-    app.drain();
-    assert_eq!(annotations(&app).len(), 1, "Escape removes the new note");
-
-    pointer(&mut app, PointerKind::Down, 900.0, 300.0);
-    pointer(&mut app, PointerKind::Up, 900.0, 300.0);
-    app.overlays.note.as_mut().unwrap().done = Some(true);
+    note.text = " ".into();
+    note.done = true;
     app.drain();
     assert_eq!(annotations(&app).len(), 1, "a new note left empty is removed");
 
@@ -229,7 +223,7 @@ fn text_notes_are_typed_on_the_canvas() {
     assert!(!note.new);
     assert_eq!(note.index, 0);
     note.text = "Kern".into();
-    note.done = Some(true);
+    note.done = true;
     app.drain();
     assert_eq!(annotations(&app)[0].text.as_deref(), Some("Kern"));
 }
@@ -257,12 +251,12 @@ fn notes_and_overlays_work_on_a_backup_layer() {
     pointer(&mut app, PointerKind::Up, 500.0, 500.0);
     let note = app.overlays.note.as_mut().expect("the field opens on the backup layer's note");
     note.text = "old".into();
-    note.done = Some(true);
+    note.done = true;
     app.drain();
     pointer(&mut app, PointerKind::DoubleClick, 505.0, 495.0);
     let note = app.overlays.note.as_mut().expect("a double-click reopens it");
     note.text = "older".into();
-    note.done = Some(true);
+    note.done = true;
     app.drain();
     assert_eq!(texts(&app), [Some("older".to_string())]);
     assert!(annotations(&app).is_empty(), "the master layer takes none");
@@ -285,31 +279,40 @@ fn autometer_and_audit_switches_reach_the_layers() {
     assert!(app.overlays.audit_runs >= 1);
 }
 
-/// Escape on an existing note's field leaves its text as it was, and a commit with the text unchanged runs nothing.
+/// The click that ends a note keeps its text and begins no other one, also while the button moves; the next one does. A
+/// note whose text was taken out goes.
 #[test]
-fn escape_leaves_an_existing_note_unchanged() {
+fn a_click_that_ends_a_note_begins_none() {
     let mut app = edit_app();
     shell(&mut app, "annotation.setTool", json!({"tool": "text"}));
-    pointer(&mut app, PointerKind::Down, 500.0, 500.0);
-    pointer(&mut app, PointerKind::Up, 500.0, 500.0);
+    let click = |app: &mut GlyphCraftApp, x: f64| {
+        pointer(app, PointerKind::Down, x, 500.0);
+        pointer(app, PointerKind::Up, x, 500.0);
+    };
+    click(&mut app, 500.0);
     let note = app.overlays.note.as_mut().unwrap();
     note.text = "Kern".into();
-    note.done = Some(true);
+    // The press beside the field closes it in the pass that brings the press.
+    note.done = true;
+    pointer(&mut app, PointerKind::Down, 900.0, 500.0);
+    pointer(&mut app, PointerKind::Drag, 960.0, 540.0);
+    pointer(&mut app, PointerKind::Up, 960.0, 540.0);
+    assert_eq!(annotations(&app).iter().map(|a| a.text.as_deref()).collect::<Vec<_>>(), [Some("Kern")]);
+    click(&mut app, 900.0);
+    assert!(app.overlays.note.as_ref().is_some_and(|note| note.new), "the next click begins one");
+    app.overlays.note.as_mut().unwrap().done = true;
     app.drain();
-    let revision = app.session.active().map(|d| d.revision);
 
-    pointer(&mut app, PointerKind::DoubleClick, 505.0, 495.0);
-    let note = app.overlays.note.as_mut().expect("a double-click opens the note's field");
-    note.text = "Kern this".into();
-    note.done = Some(false);
-    app.drain();
-    assert_eq!(annotations(&app)[0].text.as_deref(), Some("Kern"));
-    assert_eq!(app.session.active().map(|d| d.revision), revision, "Escape changes nothing");
-
-    pointer(&mut app, PointerKind::DoubleClick, 505.0, 495.0);
-    app.overlays.note.as_mut().unwrap().done = Some(true);
-    app.drain();
-    assert_eq!(app.session.active().map(|d| d.revision), revision, "an unchanged commit changes nothing");
+    let revision = |app: &GlyphCraftApp| app.session.active().map(|d| d.revision);
+    let before = revision(&app);
+    for (text, left) in [("Kern", 1), ("", 0)] {
+        pointer(&mut app, PointerKind::DoubleClick, 505.0, 495.0);
+        let note = app.overlays.note.as_mut().expect("a double-click opens the note's field");
+        note.text = text.into();
+        note.done = true;
+        app.drain();
+        assert_eq!((annotations(&app).len(), revision(&app) == before), (left, left == 1), "{text:?}");
+    }
 }
 
 /// Finishing a note: a new note undoes its bare add only while the document is still at the add's revision; after
@@ -330,7 +333,7 @@ fn finishing_a_note_plans_its_commands() {
         position: [10.0, 20.0],
         width: 200.0,
         open: false,
-        done: Some(true),
+        done: true,
     };
     let at_add = Some((1, 7));
     let address = json!({"glyph": "A", "layer": "m01", "side": "background"});
@@ -340,25 +343,32 @@ fn finishing_a_note_plans_its_commands() {
         p
     };
     assert_eq!(
-        plan(&note, true, at_add),
+        plan(&note, at_add),
         vec![
             Msg::run("edit.undo", json!({})),
             Msg::run("annotation.add", with(json!({"type": "text", "position": [10.0, 20.0], "width": 200.0, "text": "Note"}))),
         ]
     );
-    assert_eq!(plan(&note, false, at_add), vec![Msg::run("edit.undo", json!({}))]);
     let moved = Some((1, 8));
-    assert_eq!(plan(&note, true, moved), vec![Msg::run("annotation.update", with(json!({"annotation": 2, "text": "Note"})))]);
-    assert_eq!(plan(&note, false, moved), vec![Msg::run("annotation.delete", with(json!({"annotations": [2]})))]);
+    assert_eq!(plan(&note, moved), vec![Msg::run("annotation.update", with(json!({"annotation": 2, "text": "Note"})))]);
     let empty = NoteEdit { text: " \n".into(), ..note.clone() };
-    assert_eq!(plan(&empty, true, at_add), vec![Msg::run("edit.undo", json!({}))]);
+    assert_eq!(plan(&empty, at_add), vec![Msg::run("edit.undo", json!({}))]);
+    assert_eq!(plan(&empty, moved), vec![Msg::run("annotation.delete", with(json!({"annotations": [2]})))]);
     let existing = NoteEdit { new: false, added_at: None, original: "Old".into(), ..note };
-    assert!(plan(&existing, false, at_add).is_empty());
-    assert_eq!(plan(&existing, true, at_add), vec![Msg::run("annotation.update", with(json!({"annotation": 2, "text": "Note"})))]);
+    assert_eq!(plan(&existing, at_add), vec![Msg::run("annotation.update", with(json!({"annotation": 2, "text": "Note"})))]);
 }
 
 /// A level line is at 0 degrees whichever end it was drawn from.
 #[test]
 fn the_angle_of_a_line_does_not_say_where_it_began() {
     assert_eq!([0.0, 180.0, -180.0, 179.99, 90.0, -90.0, 210.0].map(super::guides::slope), [0.0, 0.0, 0.0, 0.0, 90.0, 90.0, 30.0]);
+}
+
+/// A tight corner gives a tooth no longer than the comb allows, in its own direction; a short one is as it is.
+#[test]
+fn a_tooth_of_the_comb_has_a_longest_length() {
+    use super::aids::tooth_end;
+    let on = Point::new(10.0, 10.0);
+    assert_eq!(tooth_end(on, Point::new(10.0, 4010.0), 120.0), Point::new(10.0, 130.0));
+    assert_eq!(tooth_end(on, Point::new(10.0, 60.0), 120.0), Point::new(10.0, 60.0));
 }

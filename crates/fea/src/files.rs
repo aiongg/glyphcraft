@@ -16,13 +16,45 @@ use crate::{Diagnostic, MAX_INCLUDE_FILES, MAX_PATH_BYTES, Severity};
 /// (native targets only): each path is normalised against that folder and may climb out of it,
 /// as the reference compilers read it; each file is read once, must be a regular file, must pass
 /// the [`IncludeCheck`] when one is set, and counts towards [`crate::Limits::include_files`] and
-/// [`crate::Limits::text_bytes`].
+/// [`crate::Limits::text_bytes`]. A file with a text of its own in [`VirtualFiles::include_texts`]
+/// is not read: that text stands for it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VirtualFiles {
     root: String,
     files: BTreeMap<String, Arc<str>>,
     include_dir: Option<PathBuf>,
     include_check: Option<IncludeCheck>,
+    include_texts: IncludeTexts,
+}
+
+/// Texts that stand for files on disk, by path with links followed: what an editor changed in an
+/// included file and has not written yet. A clone is cheap.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IncludeTexts(Arc<BTreeMap<PathBuf, Arc<str>>>);
+
+impl IncludeTexts {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn get(&self, path: &Path) -> Option<&Arc<str>> {
+        self.0.get(path)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&PathBuf, &Arc<str>)> {
+        self.0.iter()
+    }
+
+    /// Puts `text` for `path`; returns the one before.
+    pub fn insert(&mut self, path: PathBuf, text: Arc<str>) -> Option<Arc<str>> {
+        Arc::make_mut(&mut self.0).insert(path, text)
+    }
+}
+
+impl FromIterator<(PathBuf, Arc<str>)> for IncludeTexts {
+    fn from_iter<I: IntoIterator<Item = (PathBuf, Arc<str>)>>(texts: I) -> Self {
+        Self(Arc::new(texts.into_iter().collect()))
+    }
 }
 
 /// Decides whether an included file on disk may be read: given its path with links followed, an
@@ -60,7 +92,7 @@ impl VirtualFiles {
         check_path(root_path)?;
         let mut files = BTreeMap::new();
         files.insert(root_path.to_string(), Arc::from(root_text));
-        Ok(Self { root: root_path.to_string(), files, include_dir: None, include_check: None })
+        Ok(Self { root: root_path.to_string(), files, include_dir: None, include_check: None, include_texts: IncludeTexts::default() })
     }
 
     /// Adds or replaces a file. Refused: a bad path (as for [`VirtualFiles::new`]) or more than
@@ -89,6 +121,30 @@ impl VirtualFiles {
 
     pub fn include_check(&self) -> Option<&IncludeCheck> {
         self.include_check.as_ref()
+    }
+
+    /// Reads `texts` in place of the files on disk they stand for.
+    pub fn with_include_texts(mut self, texts: IncludeTexts) -> Self {
+        self.include_texts = texts;
+        self
+    }
+
+    pub fn include_texts(&self) -> &IncludeTexts {
+        &self.include_texts
+    }
+
+    /// The text that stands for the file on disk at `file`, with the file's path with links
+    /// followed. The file itself may be gone.
+    pub fn text_for(&self, file: &Path) -> Option<(PathBuf, Arc<str>)> {
+        if self.include_texts.is_empty() {
+            return None;
+        }
+        let real = match file.canonicalize() {
+            Ok(real) => real,
+            Err(_) => file.parent()?.canonicalize().ok()?.join(file.file_name()?),
+        };
+        let text = Arc::clone(self.include_texts.get(&real)?);
+        Some((real, text))
     }
 
     pub fn root(&self) -> &str {

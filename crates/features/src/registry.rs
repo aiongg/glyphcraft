@@ -291,11 +291,29 @@ pub fn lookup(tag: &str) -> Option<&'static FeatureTag> {
     TAGS.iter().find(|t| t.tag == tag)
 }
 
-/// The registered features whose tag or name contains `query`, ignoring case, in tag order;
-/// every feature for an empty query.
+/// The registered features whose tag or name contains `query`, ignoring case: first the one it names in full, then those
+/// whose tag or name begins with it, those with a word that does, and the rest, each in tag order. Every feature in tag
+/// order for an empty query.
 pub fn search(query: &str) -> impl Iterator<Item = &'static FeatureTag> {
     let query = query.trim().to_lowercase();
-    TAGS.iter().filter(move |t| query.is_empty() || t.tag.to_lowercase().contains(&query) || t.name.to_lowercase().contains(&query))
+    let mut found: Vec<(u8, &'static FeatureTag)> = TAGS.iter().filter_map(|t| Some((nearness(t, &query)?, t))).collect();
+    found.sort_by_key(|(near, _)| *near);
+    found.into_iter().map(|(_, t)| t)
+}
+
+/// How near `tag` is to the lowercase `query`, 0 the nearest; `None` when it does not contain it.
+fn nearness(tag: &FeatureTag, query: &str) -> Option<u8> {
+    let texts = [tag.tag.to_lowercase(), tag.name.to_lowercase()];
+    let any = |is: &dyn Fn(&str) -> bool| texts.iter().any(|text| is(text));
+    if any(&|text| text == query) {
+        Some(0)
+    } else if any(&|text| text.starts_with(query)) {
+        Some(1)
+    } else if any(&|text| text.split([' ', '-']).any(|word| word.starts_with(query))) {
+        Some(2)
+    } else {
+        any(&|text| text.contains(query)).then_some(3)
+    }
 }
 
 #[cfg(test)]
@@ -319,8 +337,10 @@ mod tests {
         assert_eq!(url("zero"), "https://learn.microsoft.com/typography/opentype/spec/features_uz#tag-zero");
         let found: Vec<&str> = search("small cap").map(|t| t.tag).collect();
         assert_eq!(found, ["c2sc", "smcp"]);
-        // Case is ignored, and a name match counts: every Ligatures feature.
+        // Case is ignored, and a name match counts: every Ligatures feature, after the one whose tag it is.
         let found: Vec<&str> = search("LIGA").map(|t| t.tag).collect();
-        assert_eq!(found, ["clig", "dlig", "hlig", "liga", "rlig"]);
+        assert_eq!(found, ["liga", "clig", "dlig", "hlig", "rlig"]);
+        assert_eq!(search("small capitals").map(|t| t.tag).collect::<Vec<_>>(), ["smcp", "c2sc"]);
+        assert_eq!(search("").map(|t| t.tag).collect::<Vec<_>>(), all().iter().map(|t| t.tag).collect::<Vec<_>>());
     }
 }

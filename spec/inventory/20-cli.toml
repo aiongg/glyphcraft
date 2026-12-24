@@ -1870,7 +1870,7 @@ id = "check outlines"
 usage = "glyphcraft-cli check outlines INPUT... [--fix] [--no-overlap-checks] [--no-basic-checks] [--min-area N] [--tolerance N] [--glyphs LIST] [--all] [-o OUT] [--decimal] [--no-keep-contour-order] [--keep-original backup-layer|none] [--clear-cache]"
 options = [
   "--fix: correct the reported problems and write the result",
-  "--no-overlap-checks: skip the overlap and tiny-contour tests",
+  "--no-overlap-checks: skip the overlap, path-direction and tiny-contour tests",
   "--no-basic-checks: skip coincident points, flat curves and collinear lines",
   "--min-area N: bounding-box area below which a small contour counts as tiny; default 25",
   "--tolerance N: largest distance from a straight line, in units, at which a curve counts as flat and a point as collinear; default 0",
@@ -1888,7 +1888,7 @@ equivalents = [
 ]
 area = "qa"
 milestone = "M12"
-summary = "Examines glyph outlines for overlapping contours, coincident points, collinear line segments, curves that are really straight lines, contours too small to matter and glyphs without contours, in a source or a binary font. With --fix it repairs what it reports. This is the classic AFDKO outline check with the same options and defaults."
+summary = "Examines glyph outlines for overlapping contours, contours that run the wrong way, coincident points, collinear line segments, curves that are really straight lines, contours too small to matter and glyphs without contours, in a source or a binary font. With --fix it repairs what it reports; in a font file a contour that only runs the wrong way is reported and stays. This is the classic AFDKO outline check with the same options and defaults."
 ref = "AFDKO checkoutlinesufo.py; docs/spec/21-qa.md › checkoutlinesufo"
 status = "docs"
 notes = "Built in M12.44 on audit.checkOutlines. The reference names -e/--error-correction-mode, -g/--glyph-list, -f/--glyph-file, -d/--decimal, --ignore-contour-order, -w/--write-to-default-layer, --clear-hash-map, -o/--output-file and --quiet-mode are accepted beside ours. A UFO input keeps the outline hash of each glyph it examined in data/com.adobe.type.processedHashMap, in the file format of the reference (a Python dictionary, `'glyph': ['hash', ['programs']],` per line); the hash is the reference's (advance width, point types and coordinates, components with their base glyphs' data; a text of 128 characters or more is its SHA-512 digest), taken from the master layers as they are after a fix. A later run leaves out glyphs whose hash matches an entry that lists this program, and prints how many glyphs it examined and how many it left out; --all examines every glyph again, --clear-cache deletes the file of each UFO input and exits. A glyph the run reported and did not repair is not recorded, so the next run reports it again. Entries of other programs are kept. A run with other tests or limits than the default ones (--no-overlap-checks, --no-basic-checks, --min-area, --tolerance) examines every glyph and leaves the hashes alone. Other inputs keep no hashes. A UFO is opened for the run, so its results come from the open document. A font file with nothing to repair is copied to the output that was named, as checkoutlinesufo copies its input to -o before it checks; in place, nothing is written."

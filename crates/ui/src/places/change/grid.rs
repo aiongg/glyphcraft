@@ -121,7 +121,7 @@ impl Change {
                 Hit::Turn(name) => self.leave_out(&name),
                 Hit::Open(name) => {
                     self.hold(&name, cx);
-                    self.open_in_draw(cx);
+                    self.open_in_edit(cx);
                 }
             }
         }

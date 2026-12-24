@@ -40,11 +40,13 @@ craft::ui::words! {
         one_of: "glyphcraftRules.oneOf" = "One of these";
         more_beside: "glyphcraftRules.moreBeside" = "One more letter further on";
         clear: "glyphcraftRules.clear" = "Clear";
-        type_tip: "glyphcraftRules.typeTip" = "Type letters, or press them below. /name is a letter by its name, @name a list of letters";
+        type_tip: "glyphcraftRules.typeTip" = "Type letters, or press them below. f_i or /name is a letter by its name, @name a list of letters";
 
         // Ways to finish it.
         endings: "glyphcraftRules.endings" = "Every letter with a form ending in…";
         offers: "glyphcraftRules.offers" = "In this font";
+        /// Before the other way to read what one typed: a letter by its name, or a row of letters.
+        either: "glyphcraftRules.either" = "Or";
         joined_forms: "glyphcraftRules.joinedForms" = "Their forms in a word too";
         everywhere: "glyphcraftRules.everywhere" = "For every language";
         language: "glyphcraftRules.language" = "For which language";
@@ -89,6 +91,7 @@ craft::ui::words! {
         lack_two: "glyphcraftRules.lackTwo" = "Type the letters that join, two or more";
         lack_result: "glyphcraftRules.lackResult" = "Choose what they become";
         lack_parts: "glyphcraftRules.lackParts" = "Type the letters it becomes, two or more";
+        lack_one: "glyphcraftRules.lackOne" = "Several letters become one: name just one letter here";
         lack_beside: "glyphcraftRules.lackBeside" = "Type a letter that stands before or after";
         /// `{from}` letters and `{to}` forms.
         lack_count: "glyphcraftRules.lackCount" = "{from} letters and {to} forms: give each letter its form, in the same order";
@@ -148,6 +151,7 @@ impl RuleWords {
             Lack::Letters => self.lack_letters.as_str().to_string(),
             Lack::Two => self.lack_two.as_str().to_string(),
             Lack::Result => self.lack_result.as_str().to_string(),
+            Lack::One => self.lack_one.as_str().to_string(),
             Lack::Parts => self.lack_parts.as_str().to_string(),
             Lack::Beside => self.lack_beside.as_str().to_string(),
             Lack::Count(from, to) => fill(&fill(self.lack_count.as_str(), "from", &from.to_string()), "to", &to.to_string()),

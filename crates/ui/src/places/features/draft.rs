@@ -53,6 +53,8 @@ pub struct Slot {
     pub fixed: Option<Fixed>,
     /// Its letters follow each other.
     pub run: bool,
+    /// It takes a single letter, the one that several become: a word is its name.
+    pub one: bool,
     /// The forms the letters of the text have beside each other, and the text they were found for.
     pub formed: Option<(String, Vec<Arc<str>>)>,
 }
@@ -73,8 +75,26 @@ pub struct Typed {
     pub lacks: Option<String>,
 }
 
-/// The letters of `text`: characters, `/name` for a letter without one, `@name` for a list of the font. Spaces part them.
-pub fn read(doc: &Doc, text: &str) -> Typed {
+/// The letter called `word`, for a word of more than one character.
+fn called(doc: &Doc, word: &str) -> Option<Arc<str>> {
+    word.chars().nth(1)?;
+    doc.font.glyph(word).map(|g| Arc::from(g.name.as_str()))
+}
+
+/// Whether `word` is read as the name of the letter called so, and not as its characters: it joins names or has an ending,
+/// as `f_i` and `a.alt` do, or it has a character the font lacks. `fi` is an f and an i.
+fn by_name(doc: &Doc, word: &str) -> bool {
+    word.contains(['_', '.', '-']) || word.chars().any(|c| doc.letter(c).is_none())
+}
+
+/// Whether `word` stands for a letter of the font by its name, without a slash before it.
+pub fn is_name(doc: &Doc, word: &str) -> bool {
+    called(doc, word).is_some() && by_name(doc, word)
+}
+
+/// The letters of `text`: characters, a name, `/name` for one that could be characters too, `@name` for a list of the font.
+/// Spaces part them. `one`: a single letter is wanted, so that a word is a name.
+fn read(doc: &Doc, text: &str, one: bool) -> Typed {
     let mut out = Typed::default();
     for word in text.split_whitespace() {
         if let Some(name) = word.strip_prefix('@') {
@@ -87,11 +107,17 @@ pub fn read(doc: &Doc, text: &str) -> Typed {
         }
         // A slash begins a name, which ends at the next one.
         let (typed, names) = word.split_once('/').map_or((word, None), |(typed, names)| (typed, Some(names)));
-        for c in typed.chars() {
-            match doc.letter(c) {
-                Some(name) => out.picks.push(Pick::Letter(Arc::clone(name))),
-                None => {
-                    out.lacks.get_or_insert_with(|| c.to_string());
+        if let Some(name) = called(doc, typed).filter(|_| one || by_name(doc, typed)) {
+            out.picks.push(Pick::Letter(name));
+        } else if one && typed.chars().nth(1).is_some() {
+            out.lacks.get_or_insert_with(|| typed.to_string());
+        } else {
+            for c in typed.chars() {
+                match doc.letter(c) {
+                    Some(name) => out.picks.push(Pick::Letter(Arc::clone(name))),
+                    None => {
+                        out.lacks.get_or_insert_with(|| c.to_string());
+                    }
                 }
             }
         }
@@ -119,7 +145,10 @@ pub fn typed(doc: &Doc, name: &str) -> String {
 
 /// `names` as one would type them.
 fn written(doc: &Doc, names: &[Arc<str>]) -> String {
-    names.iter().map(|n| typed(doc, n)).collect::<String>().trim_end().to_string()
+    let text = names.iter().map(|n| typed(doc, n)).collect::<String>().trim_end().to_string();
+    // Letters that side by side are a name stand apart.
+    let same = read(doc, &text, false).picks.iter().filter_map(letter).eq(names);
+    if same { text } else { names.iter().map(|n| typed(doc, n).trim_end().to_string()).collect::<Vec<String>>().join(" ") }
 }
 
 impl Slot {
@@ -160,7 +189,7 @@ impl Slot {
         }
         match &self.formed {
             Some((text, names)) if self.run && *text == self.text => Typed { picks: names.iter().cloned().map(Pick::Letter).collect(), lacks: None },
-            _ => read(doc, &self.text),
+            _ => read(doc, &self.text, self.one),
         }
     }
 
@@ -224,8 +253,42 @@ impl Slot {
     /// Adds the letter `name` at its end.
     pub fn add(&mut self, doc: &Doc, name: &str) {
         self.fixed = None;
-        self.text.push_str(&typed(doc, name));
+        let count = |text: &str| read(doc, text, self.one).picks.len();
+        let added = typed(doc, name);
+        let next = format!("{}{added}", self.text);
+        // Beside what stands there it can be read as a part of a name: then it stands apart.
+        let whole = count(&next) == count(&self.text) + 1;
+        self.text = if whole { next } else { format!("{} {added}", self.text.trim_end()) };
     }
+
+    /// The other way to read its last word, when that is the name of a letter and a row of letters too.
+    pub fn other_reading(&self, doc: &Doc) -> Option<Reading> {
+        if self.fixed.is_some() || self.one {
+            return None;
+        }
+        let word = self.text.split_whitespace().next_back().filter(|word| !word.contains(['/', '@']))?;
+        let name = called(doc, word)?;
+        let letters: Vec<Arc<str>> = word.chars().map(|c| doc.letter(c).cloned()).collect::<Option<_>>()?;
+        let (says, letters) = if by_name(doc, word) {
+            (word.chars().map(String::from).collect::<Vec<String>>().join(" "), letters)
+        } else {
+            (format!("/{name}"), vec![name])
+        };
+        let text = format!("{}{says} ", self.text.trim_end().strip_suffix(word)?);
+        // A single letter is none of the letters that join, nor what a letter falls into.
+        let enough = !self.run || read(doc, &text, false).picks.len() > 1;
+        enough.then_some(Reading { text, says, letters })
+    }
+}
+
+/// A way to read what is typed in a slot.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reading {
+    /// The text that can be read in this way only, and what the word is in it.
+    pub text: String,
+    pub says: String,
+    /// The letters of the word.
+    pub letters: Vec<Arc<str>>,
 }
 
 fn letter(pick: &Pick) -> Option<&Arc<str>> {
@@ -244,6 +307,8 @@ pub enum Lack {
     Result,
     /// Fewer than two letters to become.
     Parts,
+    /// More than one letter where several become one.
+    One,
     /// Neither a letter before nor one after.
     Beside,
     /// So many letters and so many forms.
@@ -300,7 +365,8 @@ impl Draft {
     pub fn turn(&mut self, what: What, beside: bool) {
         let text = |slots: &[Slot]| slots.first().cloned().unwrap_or_default();
         self.input = vec![Slot { run: what == What::Join, ..text(&self.input) }];
-        self.results = if what == What::Not { Vec::new() } else { vec![Slot { run: what == What::Split, ..text(&self.results) }] };
+        let result = Slot { run: what == What::Split, one: what == What::Join, ..text(&self.results) };
+        self.results = if what == What::Not { Vec::new() } else { vec![result] };
         self.what = what;
         self.beside = beside || what == What::Not;
         if self.beside {
@@ -310,6 +376,18 @@ impl Draft {
                 }
             }
         }
+    }
+
+    /// The first place without letters, those the rule is for before those beside them and what they become.
+    pub fn free(&self) -> Option<(Part, usize)> {
+        let shown = self.parts();
+        let mut order = [Part::Input, Part::Before, Part::After, Part::Results].into_iter().filter(|part| shown.contains(part));
+        order.find_map(|part| Some((part, self.slots(part).iter().position(Slot::is_empty)?)))
+    }
+
+    /// Makes `names` what the letters become.
+    pub fn take(&mut self, doc: &Doc, names: &[Arc<str>]) {
+        self.results = vec![Slot { one: self.what == What::Join, ..Slot::of(doc, names, self.what == What::Split) }];
     }
 
     /// `rule`, whose sets are whole, to be changed. `None` for one that can't be written again.
@@ -344,6 +422,9 @@ impl Draft {
         };
         if draft.results.is_empty() && what != What::Not {
             draft.results.push(Slot::default());
+        }
+        for slot in &mut draft.results {
+            slot.one = what == What::Join;
         }
         let was = Part::ALL.into_iter().map(|p| (p.key(), Value::Array(draft.values(doc, p)))).collect();
         draft.change = Some(Changed { id: rule.id.clone(), was });
@@ -413,6 +494,7 @@ impl Draft {
             What::Join if input.len() < 2 => return Err(Lack::Two),
             What::Split if results.len() < 2 => return Err(if results.is_empty() { Lack::Result } else { Lack::Parts }),
             _ if results.is_empty() => return Err(Lack::Result),
+            What::Join if self.results.iter().filter_map(|s| s.count(doc)).sum::<usize>() > 1 => return Err(Lack::One),
             What::Form => {
                 let count = |slots: &[Slot]| slots.first().and_then(|s| s.count(doc));
                 if let (Some(from), Some(to)) = (count(&self.input), count(&self.results))
@@ -626,6 +708,65 @@ impl Endings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// f, _, i, j and fi as letters, and f_i by its name alone.
+    fn doc() -> Rc<Doc> {
+        let mut session = crate::places::testing::font();
+        let letters = [("f", "0066"), ("i", "0069"), ("j", "006A"), ("underscore", "005F"), ("fi", "FB01"), ("f_i", "")];
+        for (name, code) in letters {
+            let codes: Vec<&str> = Some(code).filter(|code| !code.is_empty()).into_iter().collect();
+            session.execute("glyph.newGlyph", &json!({ "name": name, "unicodes": codes })).unwrap();
+        }
+        Doc::read(&mut session, None).unwrap()
+    }
+
+    /// What `text` holds, side by side, and what it lacks.
+    fn holds(doc: &Doc, text: &str, one: bool) -> String {
+        let read = read(doc, text, one);
+        let names: Vec<&str> = read.picks.iter().filter_map(letter).map(|n| &**n).collect();
+        format!("{}{}", names.join(" "), read.lacks.map(|l| format!(" -{l}")).unwrap_or_default())
+    }
+
+    #[test]
+    fn a_word_is_a_name_or_letters() {
+        let doc = doc();
+        for (text, several, one) in [
+            ("fi", "f i", "fi"),
+            ("f_i", "f_i", "f_i"),
+            ("f_i j", "f_i j", "f_i j"),
+            ("f _ i", "f underscore i", "f underscore i"),
+            ("/fi", "fi", "fi"),
+            ("j/f_i", "j f_i", "j f_i"),
+            ("f_j", "f underscore j", " -f_j"),
+            ("fx", "f -x", " -fx"),
+        ] {
+            assert_eq!((holds(&doc, text, false).as_str(), holds(&doc, text, true).as_str()), (several, one), "{text}");
+        }
+    }
+
+    #[test]
+    fn letters_written_side_by_side_stay_those_letters() {
+        let doc = doc();
+        let names = |l: &[&str]| l.iter().map(|n| Arc::from(*n)).collect::<Vec<Arc<str>>>();
+        for (letters, text) in [(["f", "i", "j"], "fij"), (["f", "underscore", "i"], "f _ i"), (["f_i", "fi", "j"], "/f_i ﬁj")] {
+            assert_eq!(Slot::of(&doc, &names(&letters), false).text, text);
+            let mut pressed = Slot::default();
+            for letter in letters {
+                pressed.add(&doc, letter);
+            }
+            assert_eq!(pressed.letters(&doc), names(&letters), "{}", pressed.text);
+        }
+    }
+
+    #[test]
+    fn a_word_that_can_be_both_offers_the_other_reading() {
+        let doc = doc();
+        let other = |text: &str, run: bool| Slot { text: text.into(), run, ..Slot::default() }.other_reading(&doc).map(|r| r.text);
+        assert_eq!(other("j fi", false).as_deref(), Some("j /fi "));
+        assert_eq!(other("f_i", false).as_deref(), Some("f _ i "));
+        // One letter alone joins with nothing.
+        assert_eq!((other("fi", true), other("/fi", false), other("f", false)), (None, None, None));
+    }
 
     #[test]
     fn joined_letters_are_known_by_their_names() {

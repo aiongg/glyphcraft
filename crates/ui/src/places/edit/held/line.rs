@@ -116,7 +116,7 @@ impl Held {
                 act = Some(set(json!({ "width": width })));
             }
             ui.add_space(gap::XS);
-            if kit::switch(ui, draw.cut_out.as_str(), masked) {
+            if kit::switch_told(ui, draw.cut_out.as_str(), draw.cut_out_tip.as_str(), masked) {
                 act = Some(every("path.setMask", json!({ "mask": !masked })));
             }
             if wide(ui, draw.make_part.as_str()) {

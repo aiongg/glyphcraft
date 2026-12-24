@@ -42,7 +42,7 @@ use super::release::work::{Desk, Running};
 use super::shared::letters::LetterWords;
 use super::shared::order::Kind;
 use super::tokens::{Look, font, gap, size};
-use super::{Place, PlaceCx, PlaceDef, Press};
+use super::{Place, PlaceCx, PlaceDef, Press, Seen};
 
 craft::ui::words! {
     /// The words of Change.
@@ -156,7 +156,7 @@ craft::ui::words! {
         thick: "glyphcraftChange.thick" = "Stem";
         leave_out: "glyphcraftChange.leaveOut" = "Leave it out";
         take_in: "glyphcraftChange.takeIn" = "Take it in";
-        in_draw: "glyphcraftChange.inDraw" = "Open in Draw";
+        in_edit: "glyphcraftChange.inEdit" = "Open in Edit";
         key_walk: "glyphcraftChange.keyWalk" = "go through the letters";
         key_out: "glyphcraftChange.keyOut" = "leave out or take in";
         key_next: "glyphcraftChange.keyNext" = "next to look at";
@@ -624,9 +624,8 @@ impl Change {
         }
     }
 
-    fn open_in_draw(&self, cx: &mut PlaceCx<'_>) {
-        let glyph = Arc::clone(&cx.focus.glyph);
-        cx.go(super::draw::DEF.id, json!({ "glyph": &*glyph }));
+    fn open_in_edit(&self, cx: &mut PlaceCx<'_>) {
+        cx.open_in_edit(Seen::letter(&cx.focus.glyph));
     }
 
     /// Today's window of every filter and command, on the letters chosen here.
@@ -787,7 +786,7 @@ impl Place for Change {
                     self.leave_out(&at);
                 }
             }
-            Key::Enter if !press.repeat => self.open_in_draw(cx),
+            Key::Enter if !press.repeat => self.open_in_edit(cx),
             _ => return false,
         }
         true

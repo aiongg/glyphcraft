@@ -431,6 +431,13 @@ fn feature_picker_adds_the_selected_feature_and_cancel_adds_nothing() {
     ] }));
     assert_eq!(picker.selection.items, vec![1], "the first feature the font lacks is selected");
     assert_eq!(picker.command(0), None);
+    picker.query = "AALT".into();
+    picker.fill(&json!({ "features": [
+        { "tag": "aalt", "name": "Access All Alternates", "inFont": true },
+        { "tag": "xalt", "name": "Not aalt" },
+    ] }));
+    assert_eq!(picker.selection.items, vec![0], "no other one stands in for a tag that is typed in full");
+    picker = FeaturePicker::default();
     let answered = |press: &'static str| {
         let dialog = Rc::new(RefCell::new(FeaturePicker::default()));
         dialog.borrow_mut().fill(&json!({ "features": [{ "tag": "smcp", "name": "Small Capitals", "canGenerate": true }] }));

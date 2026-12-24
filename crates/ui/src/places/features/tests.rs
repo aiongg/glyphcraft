@@ -1,11 +1,15 @@
 //! Features, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use std::path::PathBuf;
+
+use craft::ui::runtime::commands::CommandRef;
 use egui::{PointerButton, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Snippet;
 use serde_json::{Value, json};
 
+use crate::app::Msg;
 use crate::places::testing::{drag, element, enter, font, go, key, masters, press, rect, started, steps, typed_at_the_start};
 use crate::testing::TestApp;
 
@@ -298,12 +302,11 @@ fn a_set_gets_the_name_apps_show() {
     assert_eq!(t.app.session.font().unwrap().features.features[0].labels[0].value, "Round n");
 }
 
-/// The code of many UFOs is a list of files.
-#[test]
-fn features_of_included_files_are_listed_as_such_and_not_offered_again() {
-    let folder = std::env::temp_dir().join(format!("glyphcraft-included-{}", std::process::id()));
+/// Features over a font whose code is one line that includes `caps.fea`, which holds `code`, in a folder of its own.
+fn including(name: &str, code: &str) -> (TestApp, PathBuf) {
+    let folder = std::env::temp_dir().join(format!("glyphcraft-included-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("caps.fea"), "feature smcp { sub n by n.sc; } smcp;").unwrap();
+    std::fs::write(folder.join("caps.fea"), code).unwrap();
     let mut s = font();
     add_letter(&mut s, "n.sc", None);
     s.edit("an included file", |font| {
@@ -318,14 +321,114 @@ fn features_of_included_files_are_listed_as_such_and_not_offered_again() {
     t.frames(2);
     go(&mut t, json!({"place": "features", "glyph": "n"}));
     assert!(comes(&mut t, "Small Capitals smcp, from a file"));
+    (t, folder)
+}
+
+/// The code of many UFOs is a list of files.
+#[test]
+fn features_of_included_files_are_listed_as_such_and_not_offered_again() {
+    let (mut t, folder) = including("listed", "feature smcp { sub n by n.sc; } smcp;");
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     assert!(all["elements"].as_array().unwrap().iter().all(|e| e["label"] != "Small Capitals"), "it is not offered as well");
     assert_eq!(count(&mut t, "Included files"), 1, "the shared code without a name has one to read");
     set(&mut t, TEXT, "noh");
     press(&mut t, "Small Capitals smcp, from a file");
     assert!(comes(&mut t, "With Small Capitals: one letter changes"));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Faults 4, 5 and 7 of the first hour with a font whose code is ten files.
+#[test]
+fn the_text_of_an_included_file_is_changed_seen_at_work_and_written_when_the_answer_says_so() {
+    let was = "# By hand\r\nfeature smcp { sub n by n.sc; } smcp;\r\n";
+    let (mut t, folder) = including("changed", was);
+    let file = folder.join("caps.fea");
+    let on_disk = || std::fs::read_to_string(&file).unwrap();
+    set(&mut t, TEXT, "noh");
+    press(&mut t, "Small Capitals smcp, from a file");
     press(&mut t, "Show that code");
-    element(&mut t, "Feature Code");
+    let field = element(&mut t, "Feature Code");
+    t.ok("ui.set", json!({"element": field, "value": "# By hand\nfeature smcp { sub [n o] by [n.sc n.sc]; } smcp;\n"}));
+    t.frames(3);
+    assert_eq!((t.app.session.active().unwrap().modified(), on_disk()), (true, was.to_string()));
+    element(&mut t, "caps.fea, not written");
+    press(&mut t, "Small Capitals smcp, from a file");
+    assert!(comes(&mut t, "With Small Capitals: 2 letters change"), "the letters follow the text before it is written");
+
+    for (answer, changed) in [("Font Only", true), ("Write", false)] {
+        t.app.sent.push(Msg::run("file.save", json!({})));
+        t.frames(4);
+        assert_eq!(on_disk(), was, "nothing is written before the answer");
+        let button = exact(&mut t, answer);
+        t.ok("ui.click", json!({"element": button}));
+        t.frames(4);
+        assert_eq!(t.app.session.active().unwrap().modified(), changed, "{answer}");
+    }
+    assert_eq!(on_disk(), "# By hand\r\nfeature smcp { sub [n o] by [n.sc n.sc]; } smcp;\r\n");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Types `words` into the text of `caps.fea` and stays in the field, so only the window has them.
+fn type_in_file(t: &mut TestApp, words: &str) {
+    press(t, "Small Capitals smcp, from a file");
+    press(t, "Show that code");
+    let field = element(t, "Feature Code");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(4);
+    t.ok("ui.text", json!({"text": words}));
+    t.frames(4);
+    assert!(!t.app.view.typed_files.is_empty());
+    assert!(t.app.session.documents().iter().all(|doc| !doc.modified()), "the document has no word of it yet");
+}
+
+/// Cmd+S while one types: the question comes, and Write writes what stands in the field.
+#[test]
+fn a_save_while_one_types_in_an_included_file_has_what_is_typed() {
+    let was = "# By hand\nfeature smcp { sub n by n.sc; } smcp;\n";
+    let (mut t, folder) = including("typing", was);
+    let on_disk = || std::fs::read_to_string(folder.join("caps.fea")).unwrap();
+    type_in_file(&mut t, "# typed");
+    t.app.sent.push(Msg::run("file.save", json!({})));
+    t.frames(4);
+    assert_eq!(on_disk(), was, "nothing is written before the answer");
+    let button = exact(&mut t, "Write");
+    t.ok("ui.click", json!({"element": button}));
+    t.frames(4);
+    assert!(on_disk().contains("# typed"), "{}", on_disk());
+    assert!(!t.app.session.active().unwrap().modified());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn what_is_typed_in_an_included_file_goes_to_its_own_document_when_another_one_shows() {
+    let (mut t, folder) = including("typing-new", "# By hand\nfeature smcp { sub n by n.sc; } smcp;\n");
+    let first = t.app.session.active().unwrap().id;
+    type_in_file(&mut t, "# typed");
+    t.app.sent.push(Msg::run("file.new", json!({})));
+    t.frames(4);
+    go(&mut t, json!({"place": "features"}));
+    assert_ne!(t.app.session.active().unwrap().id, first);
+    for doc in t.app.session.documents() {
+        let typed = doc.changed_includes().iter().any(|(_, text)| text.contains("# typed"));
+        assert_eq!(typed, doc.id == first, "{}", doc.title);
+    }
+    assert!(t.app.view.typed_files.is_empty());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Save in the close question, then Font Only: the font is saved, and the message says what still keeps it open.
+#[test]
+fn a_font_whose_included_files_were_not_written_stays_open_and_the_message_names_them() {
+    let (mut t, folder) = including("close", "feature smcp { sub n by n.sc; } smcp;\n");
+    run(&mut t, "font.features.setIncluded", json!({"include": "caps.fea", "code": "feature smcp { sub o by n.sc; } smcp;\n"}));
+    let app = &mut t.app;
+    assert!(crate::app::close::fired(app, &CommandRef::with_params("file.close", json!({}))));
+    app.closing.from_window = true;
+    app.sent.push(Msg::Shell(CommandRef::with_params("window.closePrompt", json!({"answer": "save"}))));
+    app.drain();
+    app.run_now(Msg::Shell(CommandRef::with_params("window.fileQuestion", json!({"answer": "fontOnly"}))), false).unwrap();
+    assert!(app.status.starts_with("changes in the files that `"), "{}", app.status);
+    assert!(!app.closing.is_open() && app.session.active().unwrap().modified());
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -414,4 +517,58 @@ fn a_right_click_turns_several_off_at_once_and_the_search_finds_by_any_name() {
         let rows = ["Small Capitals smcp", "Stylistic Set 1 ss01", "Low Low"].map(|row| (row, count(&mut t, row)));
         assert_eq!(rows.into_iter().filter(|(_, n)| *n > 0).map(|(row, _)| row).collect::<Vec<_>>(), [found], "{text}");
     }
+}
+
+/// The window in Features with letters that join and an empty Standard Ligatures.
+fn ligatures() -> TestApp {
+    let mut t = started();
+    for (name, code) in [("f", Some("0066")), ("i", Some("0069")), ("underscore", Some("005F")), ("f_i", None)] {
+        add_letter(&mut t.app.session, name, code);
+    }
+    run(&mut t, "font.features.addFeature", json!({"tag": "liga", "code": ""}));
+    go(&mut t, json!({"place": "features"}));
+    t
+}
+
+#[test]
+fn a_feature_typed_by_its_tag_is_the_one_that_is_added() {
+    let mut t = started();
+    go(&mut t, json!({"place": "features"}));
+    press(&mut t, "Add a feature");
+    enter(&mut t, "Search features", "liga");
+    t.frames(3);
+    let names: Vec<String> = t.app.session.font().unwrap().features.features.iter().map(|f| f.name.clone()).collect();
+    assert_eq!(names, ["liga"]);
+}
+
+/// The kind of rule gives its first field the keyboard, and a letter is typed there by its name.
+#[test]
+fn a_ligature_is_made_by_typing_its_letters_and_its_name() {
+    let mut t = ligatures();
+    press(&mut t, "Make a rule");
+    press(&mut t, "Several letters become one");
+    t.ok("ui.text", json!({"text": "fi"}));
+    t.frames(3);
+    set(&mut t, TO, "f_i");
+    press(&mut t, "Keep the rule");
+    assert!(code(&t).contains("sub f i by f_i;"), "{}", code(&t));
+}
+
+#[test]
+fn a_joined_letter_gets_the_name_standard_ligatures_go_by_in_one_step() {
+    let mut t = ligatures();
+    let before = steps(&t);
+    press(&mut t, "Rename to fi");
+    let font = t.app.session.font().unwrap();
+    assert!(font.glyph("fi").is_some() && font.glyph("f_i").is_none());
+    let liga = &font.features.features[0];
+    assert!(liga.automatic && liga.code.contains("sub f i by fi;"), "{}", liga.code);
+    assert_eq!((steps(&t), count(&mut t, "Rename to")), (before + 1, 0));
+}
+
+#[test]
+fn escape_with_nothing_open_stays_in_features() {
+    let mut t = feature("ss01", "sub n by o;");
+    key(&mut t, "Escape", json!({}));
+    assert!(comes(&mut t, "Make a rule"));
 }

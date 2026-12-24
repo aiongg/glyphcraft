@@ -20,9 +20,9 @@ const CURVE_SAMPLES: usize = 8;
 pub struct ComponentGeom {
     /// The component's index among the layer's shapes.
     pub shape: usize,
-    /// The component cannot be dragged: it is locked (`components.lockedCannotMove`) or aligned
-    /// automatically in both directions (`components.autoAlignedCannotMove`). A component aligned
-    /// only horizontally can be dragged; `selection.move` keeps its x.
+    /// The component is locked (`components.lockedCannotMove`) or aligned automatically in both
+    /// directions (`components.autoAlignedCannotMove`): it cannot be dragged, unless the drag frees
+    /// it ([`crate::free_parts`]). A component aligned only horizontally can be dragged; `selection.move` keeps its x.
     pub locked: bool,
     /// The component is aligned horizontally: a drag moves it up and down only.
     pub x_fixed: bool,

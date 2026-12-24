@@ -25,6 +25,8 @@ pub struct Typed {
     /// Up or Down moved the number of a [`typed_number`]. The new one is in [`Typed::entered`] and the field keeps the
     /// keyboard: what closes after Enter stays open.
     pub stepped: bool,
+    /// Escape was pressed in it in this pass. It has put the text back, or emptied the field of a search.
+    pub escaped: bool,
 }
 
 /// Whether the field that gave `response` has the keyboard.
@@ -210,7 +212,8 @@ fn show(
         let committed = out.events.committed();
         let proposed = Proposed { text: out.events.value().cloned(), ended: committed.is_some() || out.escaped };
         let entered = committed.filter(|t| *t != text).cloned();
-        let typed = Typed { entered, has_focus: holds(ui, &out.response), left_by_tab: out.left_by_tab, stepped: false };
+        let has_focus = holds(ui, &out.response);
+        let typed = Typed { entered, has_focus, left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped };
         (noted(ui, enter, typed), proposed)
     })
 }
@@ -236,10 +239,10 @@ pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take
         let leaves = before.is_empty() && !keys::escape_places(ui.ctx()).is_empty();
         let ends = leaves || ui.input(|i| i.key_pressed(Key::Enter));
         let out = field.show(ui);
-        click.end(ui.ctx(), &out.response);
+        click.end(ui, &out.response);
         let entered = (before != *text).then(|| text.clone());
         let has_focus = holds(ui, &out.response);
-        noted(ui, ends, Typed { entered, has_focus, left_by_tab: out.left_by_tab, stepped: false })
+        noted(ui, ends, Typed { entered, has_focus, left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped })
     })
 }
 

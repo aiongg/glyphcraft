@@ -13,6 +13,7 @@ use glyphcraft_engine::cmd::text_preview_lines::LineText;
 use glyphcraft_engine::language_list::Entry;
 use serde_json::{Value, json};
 
+use super::badge::fact;
 use super::grid::{self, Ask, Grid, Joint, Sign, text};
 use super::known::Known;
 use super::looked::{self, Looked};
@@ -42,6 +43,8 @@ const LANGUAGE: f32 = 28.0;
 const MORE: f32 = 32.0;
 /// Most cells the way to the next one looks at.
 const MAX_WALK: usize = 20_000;
+/// Largest table whose marks without a place are counted: all its cells are shaped for that.
+const MAX_COUNTED: usize = 4_000;
 /// The width of a choice in the options.
 const PICK: f32 = 132.0;
 
@@ -65,6 +68,14 @@ struct Progress {
     looked: u64,
     joint: Joint,
     seen: usize,
+    count: usize,
+}
+
+/// How many cells of a grid have a mark without a place.
+struct Lacking {
+    grid: Rc<Grid>,
+    known: Rc<Known>,
+    joint: Joint,
     count: usize,
 }
 
@@ -106,6 +117,7 @@ pub struct Sheet {
     laid_for: Option<(Rc<Known>, usize)>,
     pub looked: Looked,
     progress: Option<Progress>,
+    lacking: Option<Lacking>,
     pub words: Words,
 }
 
@@ -132,6 +144,7 @@ impl Default for Sheet {
             laid_for: None,
             looked: Looked::default(),
             progress: None,
+            lacking: None,
             words: Words::default(),
         }
     }
@@ -360,6 +373,27 @@ impl Sheet {
         (seen, count)
     }
 
+    /// How many of the combinations a language writes have a mark without a place. Counted once per change of the font;
+    /// `None` until all are shaped, and for a table that is too large.
+    pub(super) fn lacking(&mut self, grid: &Rc<Grid>, known: &Rc<Known>, cx: &mut PlaceCx<'_>) -> Option<usize> {
+        if let Some(l) = &self.lacking
+            && Rc::ptr_eq(&l.grid, grid)
+            && Rc::ptr_eq(&l.known, known)
+            && l.joint == self.joint
+        {
+            return Some(l.count);
+        }
+        let cells = grid.used.as_ref().filter(|used| used.len() <= MAX_COUNTED)?;
+        let lines: Vec<LineText> = cells.iter().map(|(r, c)| text(&grid.signs((*r, c + 1)), self.joint)).collect();
+        self.shape(lines.clone(), known, cx);
+        if lines.iter().any(|line| self.shapes.waiting().contains(line)) {
+            return None;
+        }
+        let count = lines.iter().filter_map(|line| self.shapes.get(line)).filter(|shape| shape.state == State::Loose).count();
+        self.lacking = Some(Lacking { grid: Rc::clone(grid), known: Rc::clone(known), joint: self.joint, count });
+        Some(count)
+    }
+
     pub fn save(&self) -> Value {
         json!({ "language": self.ask.language, "script": self.ask.script.as_ref().filter(|_| self.ask.chosen), "upper": self.ask.upper, "size": self.size, "looked": self.looked.write() })
     }
@@ -460,6 +494,7 @@ impl Marks {
         if self.sheet.ask.language.is_some() {
             let grid = self.sheet.grid(&known, cx);
             let (seen, count) = self.sheet.progress(&grid, &cx.view.doc.title);
+            let lacking = self.sheet.lacking(&grid, &known, cx).unwrap_or(0);
             inset(ui, gap::L, |ui| {
                 let track = ui.allocate_space(vec2(ui.available_width(), 11.0)).1;
                 let track = Rect::from_x_y_ranges(track.x_range(), track.center().y - 1.5..=track.center().y + 1.5);
@@ -469,6 +504,9 @@ impl Marks {
                     ui.painter().rect_filled(Rect::from_min_size(track.min, vec2(track.width() * part, track.height())), 1.5, look.hold);
                 }
                 note(ui, &fill(&fill(words.looked.as_str(), "seen", &seen.to_string()), "count", &count.to_string()));
+                if let Some(said) = counted(lacking, words.no_places_one.as_str(), words.no_places.as_str()) {
+                    fact(ui, kit::Icon::Warning, &said, "");
+                }
             });
         }
         let now = self.sheet.ask.language.clone();
@@ -776,6 +814,15 @@ impl Marks {
     }
 }
 
+/// `count` things in words; nothing for none.
+fn counted(count: usize, one: &str, many: &str) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some(one.to_string()),
+        _ => Some(fill(many, "count", &count.to_string())),
+    }
+}
+
 /// A language in the list, with how many of its letters the font lacks. Returns whether it was pressed.
 fn language_row(ui: &mut Ui, rect: Rect, one: &Entry, key: &str, lacks: usize, on: bool, words: &MarksWords) -> bool {
     let look = Look::of(ui);
@@ -783,7 +830,7 @@ fn language_row(ui: &mut Ui, rect: Rect, one: &Entry, key: &str, lacks: usize, o
     if on || response.hovered() {
         ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
     }
-    let end = if lacks > 0 { fill(words.lacking.as_str(), "count", &lacks.to_string()) } else { String::new() };
+    let end = counted(lacks, words.lacking_one.as_str(), words.lacking.as_str()).unwrap_or_default();
     let end = say(ui, pos2(rect.right() - gap::S, rect.center().y), Align2::RIGHT_CENTER, &end, font(size::SMALL), look.quiet);
     let colour = if on {
         look.hold

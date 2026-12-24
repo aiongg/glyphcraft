@@ -85,7 +85,7 @@ impl Rule {
         let Some(check) = what.check() else { return false };
         let severity = self.0.get(check).copied().unwrap_or(Severity::Fail);
         // Overlaps are no matter of these checks.
-        Grade::of(check, severity, false) == Grade::Detail
+        Grade::of(check, severity == Severity::Fail, false) == Grade::Detail
     }
 }
 

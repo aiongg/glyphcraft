@@ -14,7 +14,6 @@ use super::edit::Edit;
 use super::family::same;
 use super::faults::{Fault, What as Broken};
 use super::{Change, Drag, Show, Typing, Weights, WeightsWords, What, fill};
-use crate::places::PlaceCx;
 use crate::places::kit::{self, lay, number, press, say};
 use crate::places::shared::line::{Side, Stage};
 use crate::places::shared::order::Kind;
@@ -22,6 +21,7 @@ use crate::places::shared::store::{Drawn, View};
 use crate::places::shared::weights::Weight;
 use crate::places::space::links::{self, Entered};
 use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::{PlaceCx, Seen};
 
 /// The least room of a column; more of them than fit scroll with the held one.
 const COLUMN: f32 = 118.0;
@@ -340,8 +340,8 @@ impl Weights {
             }
         }
         if canvas.double_clicked() {
-            let name = Arc::clone(&cx.focus.glyph);
-            cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*name, "layer": cell.column.layer() }));
+            let layer = cell.column.layer().map(str::to_string);
+            cx.open_in_edit(Seen { layer, ..Seen::letter(&cx.focus.glyph) });
         }
     }
 

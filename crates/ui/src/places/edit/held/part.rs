@@ -7,7 +7,7 @@ use glyphcraft_model::{Layer, Shape};
 use serde_json::{Value, json};
 
 use super::point::{cell_or_read, fixed};
-use super::{Held, Here, airy, batch, cells, choice, number_row, sign, signs, slider_row, step};
+use super::{Held, Here, airy, batch, cells, choice, number_row, sign, sign_of, signs, slider_row, step};
 use crate::app::models::component_state::{ComponentState, component_state};
 use crate::app::models::components::{ComponentBox, SmartModel, SmartRow, component_box};
 use crate::app::{GlyphCraftApp, Msg};
@@ -92,18 +92,79 @@ fn each(cx: &mut PlaceCx<'_>, here: &Here<'_>, part: &ComponentBox, label: &str,
     }
 }
 
-/// Following the mark places, the lock, and back to the size and the angle it was drawn with.
+/// Whether the held parts are placed automatically, in every weight the sign changes.
+struct Chain {
+    /// The weights in which all of them are, and those in which none is.
+    all: Vec<String>,
+    none: Vec<String>,
+    /// In some weight only a few of them are.
+    some: bool,
+    /// Something can be taken out of automatic placing, or put back.
+    placed: bool,
+    free: bool,
+}
+
+impl Chain {
+    fn of(here: &Here<'_>, part: &ComponentBox) -> Chain {
+        let mut chain = Chain { all: Vec::new(), none: Vec::new(), some: false, placed: false, free: false };
+        for layer in here.drawings(|layer| parts(layer, &part.components)) {
+            let state = component_state(here.font, layer, &part.components);
+            let name = here.font.master(&layer.master).map(|m| m.name.clone()).unwrap_or_default();
+            chain.placed |= !state.aligned.is_empty();
+            chain.free |= !state.alignable.is_empty();
+            if state.aligned.is_empty() {
+                chain.none.push(name);
+            } else if state.aligned.len() == state.count {
+                chain.all.push(name);
+            } else {
+                chain.some = true;
+            }
+        }
+        chain
+    }
+
+    fn on(&self) -> bool {
+        !self.half() && !self.all.is_empty()
+    }
+
+    fn half(&self) -> bool {
+        self.some || !(self.all.is_empty() || self.none.is_empty())
+    }
+
+    /// A part that is locked where it stands is unlocked first.
+    fn can(&self) -> bool {
+        self.free || (self.placed && !self.half())
+    }
+
+    /// How it is, and what a press does. The weights that are fewer are named.
+    fn hint(&self, here: &Here<'_>) -> String {
+        let words = here.words;
+        let named = |text: &str, names: &[String]| text.replace("{names}", &names.join(", "));
+        if self.some {
+            words.some_for_you.as_str().to_string()
+        } else if self.none.is_empty() {
+            words.for_you.as_str().to_string()
+        } else if self.all.is_empty() {
+            words.by_hand.as_str().to_string()
+        } else if self.none.len() <= self.all.len() {
+            named(words.by_hand_in.as_str(), &self.none)
+        } else {
+            named(words.for_you_in.as_str(), &self.all)
+        }
+    }
+}
+
+/// Automatic placing, the lock, and back to the size and the angle it was drawn with.
 fn states(ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>, part: &ComponentBox) {
     let (words, state) = (here.words, &part.state);
     signs(ui, |ui| {
-        let follows = state.count > 0 && state.aligned.len() == state.count;
-        let can = !(state.aligned.is_empty() && state.alignable.is_empty());
-        if sign(ui, Icon::Chain, words.follows.as_str(), Some(follows), can) {
-            // Of parts that differ the others follow too.
-            if state.alignable.is_empty() {
-                each(cx, here, part, words.follows.as_str(), "component.disableAutomaticAlignment", |state| state.aligned);
+        let chain = Chain::of(here, part);
+        if sign_of(ui, Icon::Chain, &chain.hint(here), (Some(chain.on()), chain.half()), chain.can()) {
+            // Where parts or weights differ, the others are placed too.
+            if chain.free {
+                each(cx, here, part, words.place_for_you.as_str(), "component.enableAutomaticAlignment", |state| state.alignable);
             } else {
-                each(cx, here, part, words.follows.as_str(), "component.enableAutomaticAlignment", |state| state.alignable);
+                each(cx, here, part, words.place_by_hand.as_str(), "component.disableAutomaticAlignment", |state| state.aligned);
             }
         }
         let locked = state.count > 0 && state.locked.len() == state.count;
