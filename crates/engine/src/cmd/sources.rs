@@ -61,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Merge Sources",
             [],
             None,
-            "{base: path, other: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} compare BASE with OTHER as source.diff does (parts, glyphs and tolerance as there) and apply the chosen changes from OTHER to a copy of BASE: the ids source.diff returned, or \"all\". The result is checked and written in BASE's format to output (or BASE.merged in outputDir or beside BASE); BASE itself is replaced only with inPlace, and OTHER never. All or nothing: an id that is not among the changes as the sources are now (one of them changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then nothing is written. A designspace is not written where its UFOs would replace BASE's (unless inPlace) or OTHER's → {applied: [id], output: path, format, losses}",
+            "{base: path, other: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} compare BASE with OTHER as source.diff does (parts, glyphs and tolerance as there) and apply the chosen changes from OTHER to a copy of BASE: the ids source.diff returned, or \"all\". The result is checked and written in BASE's format to output (or BASE.merged in outputDir or beside BASE); BASE itself is replaced only with inPlace, and OTHER never. All or nothing: an id that is not among the changes as the sources are now (one of them changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then nothing is written. A designspace is not written where its UFOs would replace BASE's (unless inPlace) or OTHER's. An intermediate layer the merge puts where another source of its glyph stands is left out of interpolation, as glyph.setSourceActive does it, with a warning, and masters it puts at one place are named in one → {applied: [id], output: path, format, losses, warnings?: [string]}",
             always,
             merge
         ).files(const { &[FileParam::read("base"), FileParam::read("other"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -79,7 +79,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Merge Changes from File",
             [],
             None,
-            "{path: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number} compare the active document with a source file as document.compareWithFile does (with the same parts, glyphs and tolerance) and apply the chosen changes from the file to the document as one undo step: the ids document.compareWithFile returned, or \"all\". All or nothing: an id that is not among the changes as the document and the file are now (either changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then the document is unchanged. A locked glyph whose drawing the changes would alter is left as it is and listed (with masters or axes among the changes, the merge is refused instead). Nothing is written to disk → {applied: [id], skipped?: [{glyph, reason}]}",
+            "{path: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number} compare the active document with a source file as document.compareWithFile does (with the same parts, glyphs and tolerance) and apply the chosen changes from the file to the document as one undo step: the ids document.compareWithFile returned, or \"all\". All or nothing: an id that is not among the changes as the document and the file are now (either changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then the document is unchanged. A locked glyph whose drawing the changes would alter is left as it is and listed (with masters or axes among the changes, the merge is refused instead). Intermediate layers and masters that come to one place are treated as in source.merge. Nothing is written to disk → {applied: [id], skipped?: [{glyph, reason}], warnings?: [string]}",
             has_doc,
             merge_from_file
         ).files(const { &[FileParam::read("path")] }),
@@ -209,7 +209,7 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
         "is not among the changes from the document to the file as they are now (one of them changed since it was listed, or the parts or glyphs differ): the document is unchanged",
     )?;
     let skipped = leave_locked(base, &other, &mut chosen);
-    let merged = apply::apply(base, &other, &d, &chosen)?;
+    let (merged, warnings) = apply::apply(base, &other, &d, &chosen)?;
     merged
         .check()
         .map_err(|e| EngineError::Interaction(format!("the merged document would not be a consistent font ({e}): the document is unchanged")))?;
@@ -222,7 +222,18 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
     })?;
     let mut reply = json!({ "applied": applied });
     report_locked(&mut reply, skipped);
+    report_warnings(&mut reply, warnings);
     Ok(reply)
+}
+
+/// Adds the `warnings` of a merge to its reply when there are any.
+#[cfg(not(target_arch = "wasm32"))]
+fn report_warnings(reply: &mut Value, warnings: Vec<String>) {
+    if !warnings.is_empty()
+        && let Some(o) = reply.as_object_mut()
+    {
+        o.insert("warnings".into(), json!(warnings));
+    }
 }
 
 /// Takes the changes that would alter the drawing of a locked glyph of `base` out of `chosen`,
@@ -303,14 +314,16 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
         &take,
         "is not among the changes from BASE to OTHER as they are now (one of them changed since it was listed, or the parts or glyphs differ): nothing was written",
     )?;
-    let merged = apply::apply(&base, &other, &d, &chosen)?;
+    let (merged, warnings) = apply::apply(&base, &other, &d, &chosen)?;
     merged.check().map_err(|e| EngineError::Interaction(format!("the merged source would not be a consistent font ({e}): nothing was written")))?;
     if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(&out_path) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", out_path.display())));
     }
     let saved = crate::io::save(&merged, &out_path, format)?;
     let applied: Vec<&str> = chosen.iter().map(|c| c.id.as_str()).collect();
-    Ok(json!({ "applied": applied, "output": out_path.to_string_lossy(), "format": format.name(), "losses": saved.losses }))
+    let mut reply = json!({ "applied": applied, "output": out_path.to_string_lossy(), "format": format.name(), "losses": saved.losses });
+    report_warnings(&mut reply, warnings);
+    Ok(reply)
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -241,7 +241,7 @@ mod instance;
 mod layout_file;
 mod merge_file;
 mod merge_masters;
-mod merged_layers;
+pub(crate) mod merged_layers;
 mod metrics_report;
 mod optimize;
 mod outlines_file;

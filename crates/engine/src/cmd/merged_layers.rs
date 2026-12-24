@@ -1,6 +1,6 @@
 //! The layers of a single-master font on the axes of the font it is merged into
 //! (`font.mergeFontsToMasters`), and the intermediate layers that glyphs brought together from two
-//! fonts cannot both keep where they are.
+//! fonts, or from two states of one, cannot both keep where they are.
 //!
 //! Intermediate coordinates and alternate ranges are stored in the order of the font's own axes, and
 //! component locations and interpolation curves by axis tag. An axis carries over when the merged
@@ -8,12 +8,16 @@
 //! do the other coordinates mean the same there.
 
 use glyphcraft_interp::places::Places;
+use glyphcraft_interp::sources::{is_inactive, set_inactive};
 use glyphcraft_model::alternates::in_plain_form;
 use glyphcraft_model::axes::design_value;
 use glyphcraft_model::{Axis, AxisRule, Font, Layer, LayerAttrs, Shape};
 
 use super::axes::Remap;
 use super::axis_refs::{TagEdit, edit_glyphs};
+
+/// Most glyphs a warning names; the rest are counted.
+const MAX_NAMED_GLYPHS: usize = 8;
 
 /// Two design coordinates this close are one.
 const SAME_COORDINATE: f64 = 1e-9;
@@ -38,6 +42,47 @@ pub(super) fn set_aside_crowded(places: &Places, layers: &mut [Layer]) -> usize 
         }
     }
     crowded.len()
+}
+
+/// Leaves the intermediate layers among the `copied` ones in `layers`, all of one glyph, out of
+/// interpolation where another source of the glyph stands; whether there were any that took part.
+/// Tell the user with [`left_out`].
+pub(crate) fn leave_out_crowded(places: &Places, layers: &mut [Layer], copied: impl Fn(&Layer) -> bool) -> bool {
+    let mut any = false;
+    for i in places.crowded(layers, copied) {
+        if let Some(layer) = layers.get_mut(i)
+            && !is_inactive(layer)
+        {
+            set_inactive(layer, true);
+            any = true;
+        }
+    }
+    any
+}
+
+/// The warning about the `glyphs` [`leave_out_crowded`] changed.
+pub(crate) fn left_out(glyphs: &[String]) -> Option<String> {
+    let named = named_glyphs(glyphs)?;
+    Some(format!("intermediate layers of {named} stand where another source of the glyph does: they are left out of interpolation"))
+}
+
+/// The warning about the `glyphs` [`set_aside_crowded`] changed.
+pub(super) fn set_aside(glyphs: &[String]) -> Option<String> {
+    let named = named_glyphs(glyphs)?;
+    Some(format!("intermediate layers of {named} stand where another source of the glyph does: they are backup layers now"))
+}
+
+/// The first of `glyphs` by name and how many more there are; `None` without glyphs.
+pub(super) fn named_glyphs(glyphs: &[String]) -> Option<String> {
+    if glyphs.is_empty() {
+        return None;
+    }
+    let mut named = glyphs.iter().take(MAX_NAMED_GLYPHS).map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
+    let more = glyphs.len().saturating_sub(MAX_NAMED_GLYPHS);
+    if more > 0 {
+        named.push_str(&format!(" and {more} more"));
+    }
+    Some(named)
 }
 
 /// `font` with what its layers say on its own axes said on `axes`, where its master sits at

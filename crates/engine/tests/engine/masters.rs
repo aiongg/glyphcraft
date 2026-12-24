@@ -12,6 +12,7 @@ use glyphcraft_interp::{Designspace, GlyphSources};
 use glyphcraft_model::fc_keys::LINKED_SOURCE;
 use glyphcraft_model::plist::{Array, Dict, Str, Value as Plist};
 use glyphcraft_model::{Axis, AxisRule, Component, Font, Instance, Layer, Master, MetricValue, Param, Shape, fc_keys};
+use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -227,6 +228,46 @@ fn others(bold: f64, brace: f64) -> Font {
     font(&s).clone()
 }
 
+/// [`two_masters`] with the brace layer of `a` under Regular.
+fn under_regular() -> Font {
+    let mut font = others(700.0, 550.0);
+    font.glyph_mut("a").unwrap().layers.iter_mut().find(|l| l.id == "brace-b").unwrap().master = "m01".into();
+    font
+}
+
+/// A session with `font` as it was opened.
+fn opened(font: Font) -> Session {
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    s
+}
+
+/// `s` as it was saved, and then Bold copied to where the brace layer of `a` is, and that layer drawn wider.
+fn a_master_added_since(s: &mut Session) {
+    *s = opened(font(s).clone());
+    run(s, "font.master.duplicate", json!({"masters": ["m02"], "axes": {"wght": 550}}));
+    s.edit("draw", |font| {
+        font.glyph_mut("a")?.layers.iter_mut().find(|l| l.id == "brace-a").unwrap().width = 999.0;
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// Copies the glyph `a` of the second document, which has a brace layer under Regular, over the one of the first.
+fn use_the_other_font(s: &mut Session, command: &str, from: &str, to: &str) -> String {
+    s.add_document(under_regular(), None).unwrap();
+    run(s, "document.activate", json!({"index": 0}));
+    let row = json!({from: {"document": 1, "master": "m01"}, to: {"document": 0, "master": "m01"}, "row": {"category": "glyph", "key": "a"}});
+    let r = run(s, command, row.clone());
+    says(&r, "`a` stand where another source of the glyph does: they are left out of interpolation");
+    assert_eq!((&r["changed"], &run(s, command, row)["changed"]), (&json!(true), &json!(false)), "the second copy has nothing to change");
+    "a".into()
+}
+
+fn says(reply: &Value, text: &str) {
+    assert!(reply["warnings"].to_string().contains(text), "no word of `{text}`: {reply}");
+}
+
 /// The glyph `a` of `from`, copied.
 fn copied(from: Font) -> Value {
     let mut s = Session::new();
@@ -234,18 +275,20 @@ fn copied(from: Font) -> Value {
     run(&mut s, "edit.copy", json!({"glyphs": ["a"]}))["json"].clone()
 }
 
-/// Every way to copy a master, or the layers of masters, leaves each glyph with one source at a place, and an intermediate
-/// layer goes with the copy where it has a place of its own there. The glyph has one at 550 under Bold, which is at 700.
+/// Every way to copy a master, or the layers of masters, to paste, to take back and to merge leaves each glyph with one
+/// source at a place, and the reply names the glyphs with a layer that gave way. An intermediate layer goes with the copy
+/// where it has a place of its own there. The glyph has one at 550 under Bold, which is at 700.
 #[test]
 fn no_copy_of_a_master_puts_two_sources_of_a_glyph_at_one_place() {
     type Way = fn(&mut Session) -> String;
     let set = |own: &[(&str, f64, bool)]| own.iter().map(|(m, v, on)| (m.to_string(), *v, *on)).collect::<Vec<_>>();
-    let ways: [(&str, Way, Vec<(String, f64, bool)>); 8] = [
+    let ways: [(&str, Way, Vec<(String, f64, bool)>); 14] = [
         (
             "a copy that is moved afterwards",
             |s| {
-                let id = run(s, "font.master.duplicate", json!({"masters": ["m02"]}))["masters"][0]["id"].clone();
-                run(s, "font.master.setAxisLocation", json!({"masters": [{"id": id}], "location": {"wght": 800}}));
+                let r = run(s, "font.master.duplicate", json!({"masters": ["m02"]}));
+                says(&r, "`a` stay with master `Bold` alone");
+                run(s, "font.master.setAxisLocation", json!({"masters": [{"id": r["masters"][0]["id"]}], "location": {"wght": 800}}));
                 "a".into()
             },
             set(&[("m02", 550.0, true)]),
@@ -253,7 +296,7 @@ fn no_copy_of_a_master_puts_two_sources_of_a_glyph_at_one_place() {
         (
             "a copy at a place",
             |s| {
-                run(s, "font.master.duplicate", json!({"masters": ["m02"], "axes": {"wght": 800}}));
+                says(&run(s, "font.master.duplicate", json!({"masters": ["m02"], "axes": {"wght": 800}})), "`a` stay with master `Bold` alone");
                 "a".into()
             },
             set(&[("m02", 550.0, true)]),
@@ -296,18 +339,72 @@ fn no_copy_of_a_master_puts_two_sources_of_a_glyph_at_one_place() {
         ),
         (
             "a glyph of a font with other places",
-            |s| run(s, "edit.paste", json!({"json": copied(others(900.0, 700.0))}))["glyphs"][0].as_str().unwrap().into(),
+            |s| {
+                let r = run(s, "edit.paste", json!({"json": copied(others(900.0, 700.0))}));
+                let glyph = r["glyphs"][0].as_str().unwrap().to_string();
+                says(&r, &format!("`{glyph}` stand where another source of the glyph does: they are backup layers now"));
+                glyph
+            },
             Vec::new(),
         ),
         (
             "a glyph pasted over one with an intermediate layer there",
             |s| {
-                run(s, "edit.pasteSpecial", json!({"json": copied(others(700.0, 550.0)), "mode": "sameName"}));
+                says(&run(s, "edit.pasteSpecial", json!({"json": copied(others(700.0, 550.0)), "mode": "sameName"})), "`a` stand where");
                 let a = font(s).glyph("a").unwrap();
                 assert!(["brace-a", "brace-b"].iter().all(|id| a.layers.iter().any(|l| l.id == *id)), "no drawing is lost");
                 "a".into()
             },
             set(&[("m02", 550.0, true)]),
+        ),
+        (
+            "a glyph copied from the right font",
+            |s| use_the_other_font(s, "compareFonts.useRight", "right", "left"),
+            set(&[("m02", 550.0, true), ("m01", 550.0, false)]),
+        ),
+        (
+            "a glyph copied from the left font",
+            |s| use_the_other_font(s, "compareFonts.useLeft", "left", "right"),
+            set(&[("m02", 550.0, true), ("m01", 550.0, false)]),
+        ),
+        (
+            "a glyph taken back from the saved document",
+            |s| {
+                a_master_added_since(s);
+                says(&run(s, "document.takeFrom", json!({"glyphs": ["a"]})), "`a` stand where");
+                "a".into()
+            },
+            set(&[("m02", 550.0, false)]),
+        ),
+        (
+            "a glyph reverted",
+            |s| {
+                a_master_added_since(s);
+                says(&run(s, "file.revertGlyph", json!({"glyphs": ["a"]})), "`a` stand where");
+                "a".into()
+            },
+            set(&[("m02", 550.0, false)]),
+        ),
+        (
+            "a layer reverted",
+            |s| {
+                a_master_added_since(s);
+                says(&run(s, "file.revertGlyph", json!({"glyphs": ["a"], "layers": ["brace-a"]})), "`a` stand where");
+                "a".into()
+            },
+            set(&[("m02", 550.0, false)]),
+        ),
+        (
+            "the layers of a glyph merged from a file with other places",
+            |s| {
+                let path = temp_dir("merged-places").join("Other.glyphcraft");
+                run(&mut opened(others(900.0, 700.0)), "file.saveAs", json!({"path": path}));
+                let found = run(s, "document.compareWithFile", json!({"path": path}));
+                let id = found["changes"].as_array().unwrap().iter().find(|c| c["field"] == "otherLayers").unwrap()["id"].clone();
+                says(&run(s, "document.mergeFromFile", json!({"path": path, "take": [id]})), "`a` stand where");
+                "a".into()
+            },
+            set(&[("m02", 700.0, false)]),
         ),
     ];
     for (what, way, wanted) in ways {
@@ -319,6 +416,48 @@ fn no_copy_of_a_master_puts_two_sources_of_a_glyph_at_one_place() {
             let sources = GlyphSources::of(font(&s), &designspace, &g.name);
             assert!(sources.is_ok(), "{what}: {sources:?}");
         }
+    }
+}
+
+/// A place given for a copy has to be free of other masters, those copied by the same call included.
+#[test]
+fn a_copy_of_a_master_is_not_placed_on_another_master() {
+    let mut s = two_masters();
+    for (masters, at, there) in [(json!(["m01"]), 700, "`Bold`"), (json!(["m02"]), 700, "`Bold`"), (json!(["m01", "m02"]), 500, "`Regular`")] {
+        refused(&mut s, "font.master.duplicate", json!({"masters": masters, "axes": {"wght": at}}), &format!("where master {there} is"));
+    }
+    run(&mut s, "font.master.duplicate", json!({"masters": ["m01", "m02"]}));
+    assert_eq!(font(&s).masters.len(), 4, "without a place the copies stand on their originals");
+}
+
+#[test]
+fn a_merge_names_the_masters_it_puts_at_one_place() {
+    let path = temp_dir("merged-masters").join("Other.glyphcraft");
+    let mut other = two_masters();
+    run(&mut other, "font.master.add", json!({"name": "Heavy", "axes": {"wght": 700}}));
+    run(&mut other, "file.saveAs", json!({"path": path}));
+    says(&run(&mut two_masters(), "document.mergeFromFile", json!({"path": path, "take": "all"})), "masters `Bold` and `Heavy` are at one place");
+}
+
+/// Else two sources would be at one place again once the file is opened.
+#[test]
+fn a_layer_left_out_of_interpolation_is_left_out_in_the_file() {
+    let mut s = two_masters();
+    use_the_other_font(&mut s, "compareFonts.useRight", "right", "left");
+    let took_part = |s: &Session| {
+        let mut found: Vec<(f64, bool)> = places(s, "a").into_iter().map(|(_, at, on)| (at, on)).collect();
+        found.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        found
+    };
+    assert_eq!(took_part(&s), [(550.0, false), (550.0, true)]);
+    for file in ["Places.glyphcraft", "Places.glyphs", "Places.designspace"] {
+        let path = temp_dir("saved-places").join(file);
+        run(&mut opened(font(&s).clone()), "file.saveAs", json!({"path": path}));
+        let mut back = Session::new();
+        run(&mut back, "file.open", json!({"path": path}));
+        assert_eq!(took_part(&back), [(550.0, false), (550.0, true)], "{file}");
+        let sources = GlyphSources::of(font(&back), &Designspace::new(font(&back)).unwrap(), "a");
+        assert!(sources.is_ok(), "{file}: {sources:?}");
     }
 }
 

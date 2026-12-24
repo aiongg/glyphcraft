@@ -18,9 +18,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use glyphcraft_interp::places::Places;
 use glyphcraft_model::{Font, Glyph, Image, Layer, MAX_GLYPHS, MetricDef, MetricValue, Param, Shape};
 use serde_json::json;
 
+use super::merged_layers::{leave_out_crowded, left_out};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -39,7 +41,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Use Left",
             [],
             None,
-            "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the left master to the right one, as one undo step in the right document; `key` is the row key compareFonts.diff returns, and a kerning row's `first` and `second`, when given, name the pair. A glyph row copies the master layer's width, shapes, anchors, metrics keys and guides, the glyph's code points (those no other glyph of the receiving font maps), category, subcategory, export flag and metrics keys, and replaces the master's special layers by copies of the giving master's, with the smart-glyph properties they name that the receiving glyph lacks (adding the glyph when the right font lacks it; special layers tied to axis locations are refused when the fonts' axes differ; image paths are rewritten for the receiving document's folder); a row the left side has no value for removes the value on the right for font info and kerning, and is refused for metrics and glyphs → {changed, document, master, category, key}",
+            "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the left master to the right one, as one undo step in the right document; `key` is the row key compareFonts.diff returns, and a kerning row's `first` and `second`, when given, name the pair. A glyph row copies the master layer's width, shapes, anchors, metrics keys and guides, the glyph's code points (those no other glyph of the receiving font maps), category, subcategory, export flag and metrics keys, and replaces the master's special layers by copies of the giving master's, with the smart-glyph properties they name that the receiving glyph lacks (adding the glyph when the right font lacks it; special layers tied to axis locations are refused when the fonts' axes differ; image paths are rewritten for the receiving document's folder; a copied intermediate layer that would stand where another source of the glyph does is left out of interpolation, as glyph.setSourceActive does it, with a warning); a row the left side has no value for removes the value on the right for font info and kerning, and is refused for metrics and glyphs → {changed, document, master, category, key, warnings?: [string]}",
             has_doc,
             use_left
         ),
@@ -48,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Use Right",
             [],
             None,
-            "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the right master to the left one, as one undo step in the left document (see compareFonts.useLeft) → {changed, document, master, category, key}",
+            "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the right master to the left one, as one undo step in the left document (see compareFonts.useLeft) → {changed, document, master, category, key, warnings?: [string]}",
             has_doc,
             use_right
         ),
@@ -583,17 +585,21 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
     let before = s.documents().get(to.index).map(|d| d.revision);
     let label = if from_left { "Use Left" } else { "Use Right" };
     let names = if from_left { ("left", "right") } else { ("right", "left") };
-    edit_document(s, to.index, label, |font| {
+    let warning = edit_document(s, to.index, label, |font| {
         let copy = Transfer { p: &p, source: &source, from: &from.master, to: &to.master, names };
         match category {
-            Category::FontInfo => copy.font_info(font, key),
-            Category::MasterMetrics => copy.master_metric(font, key),
+            Category::FontInfo => copy.font_info(font, key).map(|()| None),
+            Category::MasterMetrics => copy.master_metric(font, key).map(|()| None),
             Category::Glyph => copy.glyph(font, key),
-            Category::Kerning => copy.kerning(font, key, sides.clone()),
+            Category::Kerning => copy.kerning(font, key, sides.clone()).map(|()| None),
         }
     })?;
     let changed = s.documents().get(to.index).map(|d| d.revision) != before;
-    Ok(json!({ "changed": changed, "document": to.index, "master": to.master, "category": category.name(), "key": key }))
+    let mut out = json!({ "changed": changed, "document": to.index, "master": to.master, "category": category.name(), "key": key });
+    if let (Some(warning), Some(o)) = (warning, out.as_object_mut()) {
+        o.insert("warnings".into(), json!([warning]));
+    }
+    Ok(out)
 }
 
 /// One Use Left or Use Right: copies a row's value from `source`'s master `from` into the
@@ -713,7 +719,8 @@ impl Transfer<'_> {
         Arc::make_mut(&mut font.masters).iter_mut().find(|m| m.id == to).ok_or_else(|| self.p.bad(format!("the receiving font has no master `{to}`")))
     }
 
-    fn glyph(&self, font: &mut Font, name: &str) -> Result<()> {
+    /// → what to tell the user about its special layers.
+    fn glyph(&self, font: &mut Font, name: &str) -> Result<Option<String>> {
         let (giver, _) = self.names;
         let src_glyph = self
             .source
@@ -765,11 +772,13 @@ impl Transfer<'_> {
     }
 
     /// Replaces the receiving master's special layers of glyph `name` by copies of the giving
-    /// master's, with new ids. Layers tied to axis locations need both fonts to have the same axes.
-    fn special_layers(&self, font: &mut Font, src_glyph: &Glyph, name: &str) -> Result<()> {
+    /// master's, with new ids. Layers tied to axis locations need both fonts to have the same axes; one
+    /// that would stand where another source of the glyph does is left out of interpolation, and the
+    /// warning about it returned.
+    fn special_layers(&self, font: &mut Font, src_glyph: &Glyph, name: &str) -> Result<Option<String>> {
         let (from, to) = (self.from, self.to);
         let giving: Vec<&Layer> = special_layers(src_glyph, from).collect();
-        let Some(g) = font.glyph(name) else { return Ok(()) };
+        let Some(g) = font.glyph(name) else { return Ok(None) };
         // The poles of a smart glyph's layers name its properties.
         let named = |property: &str| giving.iter().any(|l| l.info.attrs.smart_poles.iter().any(|pole| pole.property == property));
         let lacking: Vec<_> =
@@ -778,7 +787,7 @@ impl Transfer<'_> {
             if !lacking.is_empty() {
                 font.glyph_mut(name)?.info.parts.extend(lacking);
             }
-            return Ok(());
+            return Ok(None);
         }
         let located = |l: &Layer| !l.info.attrs.coordinates.is_empty() || !l.info.attrs.axis_rules.is_empty();
         let tags = |f: &Font| f.axes.iter().map(|a| a.tag.clone()).collect::<Vec<_>>();
@@ -788,21 +797,30 @@ impl Transfer<'_> {
                 "glyph `{name}` has intermediate or alternate layers, and the {giver} font's axes differ from the receiving font's; they cannot be copied"
             )));
         }
-        let mut g = font.glyph_mut(name)?;
-        g.layers.retain(|l| !(l.master == to && !l.is_master_layer() && !l.info.attrs.is_empty()));
-        if !lacking.is_empty() {
-            g.info.parts.extend(lacking);
-        }
+        let mut next = Glyph::clone(g);
+        next.layers.retain(|l| !(l.master == to && !l.is_master_layer() && !l.info.attrs.is_empty()));
         for src in giving {
-            let taken = |id: &str| g.layers.iter().any(|l| l.id == id);
+            let taken = |id: &str| next.layers.iter().any(|l| l.id == id);
             let id = super::layers::new_layer_id(&format!("{name}|{to}|{}", src.id), taken)
                 .ok_or_else(|| self.p.bad(format!("could not find a free layer id in glyph `{name}`")))?;
             let mut copy = src.clone();
             copy.id = id;
             copy.master = to.to_string();
-            g.layers.push(copy);
+            next.layers.push(copy);
         }
-        Ok(())
+        // The master's other layers state no place, so its intermediate ones are the copies.
+        let crowded = leave_out_crowded(&Places::of(font), &mut next.layers, |l| l.master == to);
+        let warning = if crowded { left_out(&[name.to_string()]) } else { None };
+        // Taking the same row again changes nothing.
+        let same = are_copies(&special_layers(g, to).collect::<Vec<_>>(), &special_layers(&next, to).collect::<Vec<_>>());
+        if same && lacking.is_empty() {
+            return Ok(warning);
+        }
+        if !lacking.is_empty() {
+            next.info.parts.extend(lacking);
+        }
+        *font.glyph_mut(name)? = next;
+        Ok(warning)
     }
 
     fn kerning(&self, font: &mut Font, key: &str, sides: Option<(String, String)>) -> Result<()> {
