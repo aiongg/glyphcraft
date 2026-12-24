@@ -298,7 +298,7 @@ pub struct Canvas {
     /// `laid` need not be made again in the next pass.
     whole: bool,
     /// The letter, the weight and the place of the row of weights the window was told last, to notice when it changes them.
-    told: Option<(Arc<str>, usize, Beside)>,
+    told: Option<(Arc<str>, Option<At>, Beside)>,
     /// The view and the held letter from before a text was offered.
     before: Option<(Eye, Option<Spot>)>,
     fresh: Option<Fresh>,
@@ -455,7 +455,7 @@ impl Canvas {
     }
 
     fn tell(&mut self, cx: &PlaceCx<'_>) {
-        self.told = Some((Arc::clone(&cx.focus.glyph), cx.focus.weight, cx.view.doc.stands().clone()));
+        self.told = Some((Arc::clone(&cx.focus.glyph), cx.view.doc.weights.get(cx.focus.weight).map(At::of), cx.view.doc.stands().clone()));
     }
 
     /// Holds the letter `name` where a text has it: in the text one works in, else in the first one from the top.
@@ -1127,7 +1127,9 @@ impl Canvas {
         // Where the row went to another width, the text goes along to the weight as heavy, and the window may hold another.
         let doc = &cx.view.doc;
         let left = |stood: &Beside| stood != doc.stands() && self.weight_at().and_then(|at| at.find(&doc.weights)) != Some(row);
-        if self.told.as_ref().is_some_and(|(_, weight, stood)| *weight != row || left(stood)) {
+        // By the place on the axes: between two weights another one can have the same place in the row.
+        let now = doc.weights.get(row).map(At::of);
+        if self.told.as_ref().is_some_and(|(_, at, stood)| *at != now || left(stood)) {
             self.weigh(row, cx);
         }
         self.lay(cx);

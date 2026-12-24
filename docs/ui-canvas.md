@@ -13,7 +13,7 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   pressed or asked for.
 - **A weight pressed in the row** goes to the text of the held letter. If its line has a weight of its own, the line of the
   pressed weight is held instead; without such a line, the held line goes there.
-- **The scales beside the row** take every text along to another width or slant (`At::find`): a text keeps how heavy it is.
+- **The further axes of the strip** take every text along to another width or slant (`At::find`): a text keeps how heavy it is.
 - **One line is in use** (`Canvas::in_use`): that of the held letter, or with the caret. A band, an edge at the left and its
   label in the accent show it. (On the screen a text is called a line; Enter makes another row in it.) A click beside all
   lines deselects (`Canvas::deselect`): then none is in use.

@@ -1174,6 +1174,35 @@ fn a_weight_of_the_row_goes_to_the_text_one_works_in() {
     assert!(saved(&mut t, "weight").contains("Bold"));
 }
 
+/// The line in use goes along to every number between two weights, also from one such number to the next.
+#[test]
+fn the_line_in_use_follows_an_axis_between_two_weights() {
+    let mut t = edit();
+    key(&mut t, "t", json!({}));
+    t.ok("ui.text", json!({"text": "o"}));
+    key(&mut t, "Escape", json!({}));
+    let ends = {
+        let doc = std::rc::Rc::clone(t.app.places.as_ref().unwrap().doc.as_ref().unwrap());
+        let along = doc.along.unwrap();
+        [doc.weights[0].location[along], doc.weights[1].location[along]]
+    };
+    for part in [0.3, 0.6] {
+        let at = (ends[0] + (ends[1] - ends[0]) * part).round();
+        let mut places = t.app.places.take().unwrap();
+        let location = places.with(&mut t.app, false, |_, cx| {
+            let mut location = cx.view.weight().unwrap().location.clone();
+            location[cx.view.doc.along.unwrap()] = at;
+            location
+        });
+        places.stand(&mut t.app, false, &location.unwrap());
+        t.app.places = Some(places);
+        t.frames(5);
+        let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
+        let held = &state["texts"]["texts"][0]["weight"]["at"];
+        assert!(held.as_array().unwrap().iter().any(|v| v.as_f64() == Some(at)), "{at}: {held}");
+    }
+}
+
 /// The first text of a font may lack the letter Edit is opened at.
 #[test]
 fn edit_opens_at_the_letter_asked_for() {
