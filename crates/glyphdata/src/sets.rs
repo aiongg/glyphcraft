@@ -2,13 +2,14 @@
 //! Languages section and its missing-glyph badges) and the glyph sets a new document can start
 //! from (the Start Window's chooser).
 //!
-//! The languages are the exemplar characters of the Unicode CLDR locales, and those of the Google
-//! Fonts language data for languages CLDR lacks: the main letters, with the single-character
-//! uppercase form of each lowercase letter added, and the exemplar strings of several characters
-//! (a letter with its combining marks, a digraph), grouped under the glyph database's script ids.
-//! Letters used now and then, figures and punctuation are kept apart: only the main letters say
-//! whether a font covers a language. How many people use a language is CLDR's count. The glyph sets are the Google Fonts glyph sets. `cargo xtask
-//! glyphsets --generate` compiles all of it into `data/sets.bin` (sources and licences:
+//! The languages are the exemplar characters of the Unicode CLDR locales, those of the Google Fonts
+//! language data for languages CLDR lacks, and entries of our own (`xtask/languages.toml`) for those
+//! neither has: the main letters, with the single-character uppercase form of each lowercase letter
+//! added, and the exemplar strings of several characters (a letter with its combining marks, a
+//! digraph), grouped under the glyph database's script ids. Letters used now and then, figures and
+//! punctuation are kept apart: only the main letters say whether a font covers a language. How many
+//! people use a language is CLDR's count. The glyph sets are the Google Fonts glyph sets. `cargo
+//! xtask glyphsets --generate` compiles all of it into `data/sets.bin` (sources and licences:
 //! `xtask/glyphsets.toml`, `ASSETS.md`, `NOTICE`); it is decoded once, on first use.
 //!
 //! The blob uses the container of [`crate::blob`] with these sections (integers little-endian; a
