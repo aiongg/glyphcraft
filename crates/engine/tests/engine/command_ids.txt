@@ -557,6 +557,11 @@ glyph.resetAnchors
 glyph.resetAnchorsForAllMasters
 file.importFeatures
 file.exportFeatures
+font.features.rules
+font.features.addRule
+font.features.setRule
+font.features.moveRule
+font.features.removeRules
 font.axes.list
 font.axes.add
 font.axes.set
