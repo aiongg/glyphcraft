@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use egui::{Align2, Rect, Ui, pos2, vec2};
+use egui::{Align2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_engine::cmd::preview_line::Place;
 use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk};
 use glyphcraft_model::Font;
@@ -131,10 +131,15 @@ impl Lines {
                             Some(Item::Missing(c)) => *c,
                             _ => *c,
                         };
-                        // A number has no room here.
-                        let sign = cell::sign_of(&cx.view.doc, data.as_deref(), c);
-                        if let Some(sign) = sign.map(|sign| if cell::is_number(&sign) { cell::RING.to_string() } else { sign }) {
-                            let middle = pos2(origin.x + glyph.advance as f32 * scale / 2.0, base);
+                        let Some(sign) = cell::sign_of(&cx.view.doc, data.as_deref(), c) else { continue };
+                        let wide = glyph.advance as f32 * scale;
+                        let middle = pos2(origin.x + wide / 2.0, base);
+                        if cell::is_number(&sign) {
+                            // A number has no room here: a box says that there is something.
+                            let high = LETTERS * 0.5;
+                            let room = Rect::from_min_max(pos2(middle.x - wide * 0.3, base - high), pos2(middle.x + wide * 0.3, base));
+                            painter.rect_stroke(room, 0.0, Stroke::new(1.0, look.pale), StrokeKind::Inside);
+                        } else {
                             say_on(&painter, middle, Align2::CENTER_BOTTOM, &sign, font(LETTERS * 0.8), look.pale);
                         }
                     }

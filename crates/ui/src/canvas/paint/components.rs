@@ -51,15 +51,16 @@ pub fn paint(cx: &PaintCx<'_>) {
 }
 
 /// Writes the character of a part that is not drawn yet in its box: a letter on the lower edge, which is its baseline, a
-/// mark in the middle.
+/// mark or a number in the middle.
 fn paint_sign(cx: &PaintCx<'_>, sign: &PartSign, corners: [[f64; 2]; 4]) {
     let Some(points) = corners.iter().map(|p| screen(cx, *p)).collect::<Option<Vec<_>>>() else { return };
     let room = Rect::from_points(&points);
     let (size, colour) = ((sign.em * cx.camera.scale()) as f32, cx.tokens.component_to_draw);
-    if sign.mark {
-        cell::put_mark(cx.painter, &sign.text, room, size, colour);
+    let written = cell::boxed(cx.painter, sign.character);
+    if sign.mark || cell::is_number(&written) {
+        cell::put_middle(cx.painter, &written, room, size, colour);
     } else {
-        cell::put_sign(cx.painter, &sign.text, room.center_bottom(), size, room.width(), colour);
+        cell::put_sign(cx.painter, &written, room.center_bottom(), size, room.width(), colour);
     }
 }
 
