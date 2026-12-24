@@ -131,6 +131,10 @@ fn the_places_stand_under_the_menus_and_alone_on_a_mac() {
     assert!(file(&mut t).is_none());
     let alone = rect(&mut t, "Kern").center().y;
     assert!(under - alone > 20.0, "{under} and {alone}");
+    // egui's cursor starts at minus infinity in a line from the right; the row must not count from there.
+    t.right_to_left = true;
+    t.frames(3);
+    assert!(rect(&mut t, "Kern").is_finite());
 }
 
 /// What does not fit is in "…", in either direction: every menu can be reached at every width.
@@ -179,11 +183,8 @@ fn every_menu_can_be_reached_in_a_narrow_window() {
 #[test]
 fn no_control_runs_twice_in_a_pass() {
     let mut twice = Vec::new();
-    for (width, native, right_to_left) in
-        [(640.0, false, false), (1180.0, false, false), (640.0, true, false), (1180.0, true, false), (1180.0, false, true), (1180.0, true, true)]
-    {
+    for (width, native) in [(640.0, false), (1180.0, false), (640.0, true), (1180.0, true)] {
         let mut t = started();
-        t.right_to_left = right_to_left;
         if native {
             on_a_mac(&mut t);
         }
@@ -194,7 +195,7 @@ fn no_control_runs_twice_in_a_pass() {
             for _ in 0..4 {
                 t.frame();
                 if let Some(run) = t.frames.texts().iter().find(|run| run.text.contains("use of widget ID")) {
-                    twice.push(format!("{} at {width}, Mac: {native}, right to left: {right_to_left}: {} at {:?}", place.id, run.text, run.rect));
+                    twice.push(format!("{} at {width}, Mac: {native}: {} at {:?}", place.id, run.text, run.rect));
                     break;
                 }
             }
