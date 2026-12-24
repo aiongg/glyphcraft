@@ -268,3 +268,32 @@ fn a_full_color_layer_is_added_as_a_copy_and_leaves_the_layer_it_copies() {
     assert_eq!(font(&s), before);
     fails(&mut s, "layer.convertToColor", json!({"glyph": "E", "layer": "m01"}), "master layer");
 }
+
+#[test]
+fn a_picture_layer_is_added_with_its_file_and_without_outlines() {
+    let mut s = session();
+    let before = font(&s);
+    for (command, file, more) in
+        [("layer.convertToIColor", "Images/E 64.png", json!({"size": 64})), ("layer.convertToSvg", "Images/E.svg", json!({}))]
+    {
+        let mut params = json!({"glyph": "E", "layer": "m01", "add": true, "path": file});
+        params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let r = run(&mut s, command, params);
+        assert_eq!(r["image"], absolute(file).as_str());
+        let new = layer(&s, "E", r["layer"].as_str().unwrap());
+        assert_eq!((new.master.as_str(), new.width, new.shapes.len()), ("m01", 600.0, 0));
+        // Placed as the command that sets the file of a layer places it.
+        run(&mut s, command, json!({"glyph": "E", "layer": "x1"}));
+        if command == "layer.convertToIColor" {
+            run(&mut s, "layer.setIColorSize", json!({"glyph": "E", "layer": "x1", "size": 64}));
+            run(&mut s, "layer.setIColorImage", json!({"glyph": "E", "layer": "x1", "path": file}));
+        } else {
+            run(&mut s, "layer.setSvgImage", json!({"glyph": "E", "layer": "x1", "path": file}));
+        }
+        assert_eq!(new.info.image, layer(&s, "E", "x1").info.image);
+        while font(&s) != before {
+            run(&mut s, "edit.undo", json!({}));
+        }
+    }
+    fails(&mut s, "layer.convertToSvg", json!({"glyph": "E", "layer": "m01", "add": true, "path": "E.png"}), ".svg");
+}
