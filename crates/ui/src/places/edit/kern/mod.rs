@@ -942,7 +942,7 @@ impl Tool for Kern {
     }
 
     fn save(&self) -> Value {
-        json!({ "list": self.list.save(), "behind": self.behind, "bare": self.bare, "words": self.words.lists.choice() })
+        json!({ "list": self.list.save(), "behind": self.behind, "bare": self.bare })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -951,9 +951,6 @@ impl Tool for Kern {
         }
         self.behind = state.get("behind").and_then(Value::as_bool).unwrap_or(false);
         self.bare = state.get("bare").and_then(Value::as_bool).unwrap_or(false);
-        if let Some(list) = state.get("words").and_then(Value::as_str) {
-            self.words.lists.choose(list);
-        }
     }
 
     fn work(&self) -> Vec<(&'static str, Value)> {
