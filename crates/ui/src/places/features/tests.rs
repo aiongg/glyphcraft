@@ -3,9 +3,9 @@
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Snippet;
-use serde_json::json;
+use serde_json::{Value, json};
 
-use crate::places::testing::{element, enter, font, go, key, press, started, steps};
+use crate::places::testing::{element, enter, font, go, key, masters, press, started, steps};
 use crate::testing::TestApp;
 
 /// The field of the line, and those of a rule.
@@ -16,12 +16,17 @@ const TO: &str = "Become";
 /// Code by hand with what an edit must leave alone: comments, odd spaces, a class, a lookup with a flag, a language.
 const HAND: &str = "# By hand\n@Low = [n  o\th];\n\nlookup up {\n    lookupflag IgnoreMarks; # marks\n    sub n by H;\n} up;\n\nsub  o  by  H ;   # the big one\nlookupflag 0;\nscript latn;\nlanguage TRK exclude_dflt;\n  sub @Low' n by H;\n";
 
-/// Whether an element's name begins with `name`, once the background work had time to end.
+/// Whether an element's name or the words of a text begin with `name`, once the background work had time to end.
 fn comes(t: &mut TestApp, name: &str) -> bool {
+    // A text has its words as its value and no name.
+    let is = |e: &Value| {
+        let words = if e["role"] == "label" { &e["value"] } else { &e["label"] };
+        words.as_str().is_some_and(|w| w.starts_with(name))
+    };
     for _ in 0..200 {
         t.frames(1);
-        let all = t.ok("ui.elements", json!({"prefix": name}));
-        if !all["elements"].as_array().unwrap().is_empty() {
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        if all["elements"].as_array().unwrap().iter().any(is) {
             return true;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -39,6 +44,15 @@ fn exact(t: &mut TestApp, name: &str) -> String {
 /// How many elements have a name that begins with `name`.
 fn count(t: &mut TestApp, name: &str) -> usize {
     t.ok("ui.elements", json!({"prefix": name, "limit": 1000}))["elements"].as_array().unwrap().len()
+}
+
+/// Adds the letter `name`, for the character `code`, a low box at every weight.
+fn add_letter(s: &mut Session, name: &str, code: Option<&str>) {
+    let codes: Vec<&str> = code.into_iter().collect();
+    s.execute("glyph.newGlyph", &json!({"name": name, "unicodes": codes})).unwrap();
+    for master in masters(s) {
+        s.execute("path.addRectangle", &json!({"glyph": name, "layer": master, "x": 40, "y": 0, "width": 300, "height": 400})).unwrap();
+    }
 }
 
 fn run(t: &mut TestApp, command: &str, params: serde_json::Value) {
@@ -68,9 +82,10 @@ fn set(t: &mut TestApp, field: &str, text: &str) {
 #[test]
 fn a_set_the_font_has_shapes_for_is_added_and_switched_with_one_press_each() {
     let mut t = started();
-    t.ok("engine.execute", json!({"command": "path.addRectangle", "params": {"glyph": "n.sc", "x": 40, "y": 0, "width": 300, "height": 400}}));
+    add_letter(&mut t.app.session, "n.sc", None);
     go(&mut t, json!({"place": "features"}));
-    let ready = element(&mut t, "Small Capitals");
+    // With N in the font "Small Capitals From Capitals" is ready too.
+    let ready = exact(&mut t, "Small Capitals");
     t.ok("ui.click", json!({"element": ready}));
     t.frames(4);
     let of = |t: &TestApp| t.app.session.font().unwrap().features.features.iter().map(|f| (f.name.clone(), f.disabled)).collect::<Vec<_>>();
@@ -182,7 +197,7 @@ fn a_rule_runs_before_another_and_goes_by_a_key() {
 #[test]
 fn a_rule_the_app_wrote_is_taken_over_when_a_change_of_it_is_kept() {
     let mut t = started();
-    run(&mut t, "path.addRectangle", json!({"glyph": "n.sc", "x": 40, "y": 0, "width": 300, "height": 400}));
+    add_letter(&mut t.app.session, "n.sc", None);
     run(&mut t, "font.features.addFeature", json!({"tag": "smcp", "automatic": true}));
     go(&mut t, json!({"place": "features"}));
     let (was, before) = (code(&t), steps(&t));
@@ -228,14 +243,28 @@ fn a_rule_can_be_for_one_language_the_font_names() {
     assert!(at("script latn;") < at("language TRK") && at("language TRK") < at("sub n by o;"), "{code}");
 }
 
+/// Shared code stands before the features in the font, and in Features only once one chooses it.
+#[test]
+fn a_feature_shows_when_the_chosen_one_is_removed() {
+    let mut t = started();
+    run(&mut t, "font.features.addPrefix", json!({"name": "Languages", "code": "languagesystem DFLT dflt;"}));
+    for tag in ["ss01", "calt"] {
+        run(&mut t, "font.features.addFeature", json!({"tag": tag, "code": ""}));
+    }
+    go(&mut t, json!({"place": "features"}));
+    press(&mut t, "Contextual Alternates calt");
+    let button = exact(&mut t, "Remove");
+    t.ok("ui.click", json!({"element": button}));
+    t.frames(4);
+    assert_eq!(t.app.session.font().unwrap().features.features.len(), 1);
+    assert_eq!(count(&mut t, "Make a rule"), 1);
+}
+
 #[test]
 fn letters_that_join_are_typed_plainly_and_get_their_forms() {
     let mut t = started();
-    for (name, unicode) in [("beh-ar", "0628"), ("alef-ar", "0627"), ("beh-ar.init", ""), ("alef-ar.fina", ""), ("beh_alef-ar", "")] {
-        run(&mut t, "path.addRectangle", json!({"glyph": name, "x": 40, "y": 0, "width": 300, "height": 400}));
-        if !unicode.is_empty() {
-            run(&mut t, "glyph.setUnicodes", json!({"glyphs": [name], "unicodes": [unicode]}));
-        }
+    for (name, code) in [("beh-ar", Some("0628")), ("alef-ar", Some("0627")), ("beh-ar.init", None), ("alef-ar.fina", None), ("beh_alef-ar", None)] {
+        add_letter(&mut t.app.session, name, code);
     }
     for (tag, code) in [("rlig", ""), ("init", "sub beh-ar by beh-ar.init;"), ("fina", "sub alef-ar by alef-ar.fina;")] {
         run(&mut t, "font.features.addFeature", json!({"tag": tag, "code": code}));
@@ -265,7 +294,7 @@ fn features_of_included_files_are_listed_as_such_and_not_offered_again() {
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("caps.fea"), "feature smcp { sub n by n.sc; } smcp;").unwrap();
     let mut s = font();
-    s.execute("path.addRectangle", &json!({"glyph": "n.sc", "x": 40, "y": 0, "width": 300, "height": 400})).unwrap();
+    add_letter(&mut s, "n.sc", None);
     s.edit("an included file", |font| {
         std::sync::Arc::make_mut(&mut font.features).prefixes.push(Snippet { code: "include(caps.fea);".into(), ..Snippet::default() });
         Ok(())
@@ -278,7 +307,8 @@ fn features_of_included_files_are_listed_as_such_and_not_offered_again() {
     t.frames(2);
     go(&mut t, json!({"place": "features", "glyph": "n"}));
     assert!(comes(&mut t, "Small Capitals smcp, from a file"));
-    assert_eq!(count(&mut t, "Small Capitals"), 1, "it is not offered as well");
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    assert!(all["elements"].as_array().unwrap().iter().all(|e| e["label"] != "Small Capitals"), "it is not offered as well");
     assert_eq!(count(&mut t, "Included files"), 1, "the shared code without a name has one to read");
     set(&mut t, TEXT, "noh");
     press(&mut t, "Small Capitals smcp, from a file");

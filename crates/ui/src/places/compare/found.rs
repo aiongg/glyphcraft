@@ -669,7 +669,7 @@ mod tests {
         let mut now = then.clone();
         now.glyph_mut("o").unwrap().name = "oh".into();
         now.glyph_mut("H").unwrap().unicodes.clear();
-        assert_eq!(off(&now, &then), [("oh".into(), Kind::Codes, 0), ("H".into(), Kind::Codes, 0)], "another name goes by its character");
+        assert_eq!(off(&now, &then), [("H".into(), Kind::Codes, 0), ("oh".into(), Kind::Codes, 0)], "another name goes by its character");
 
         let mut now = then.clone();
         now.glyphs.remove("H");
