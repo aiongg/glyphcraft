@@ -621,7 +621,7 @@ fn write_document(
     doc.remove_ext::<crate::CollectionFace>();
     doc.remove_ext::<crate::OpenedThrough>();
     super::file_questions::report_saved(doc);
-    s.note_saved(id, before, after);
+    s.note_file(id, before, after);
     // Undo steps carry their own folder (`HistoryEntry::path`). The starting font of a running
     // batch or interaction becomes an undo step under the new folder, so it is rewritten here.
     let rebase = |font: &mut Arc<Font>| *font = crate::assets::rebased(Arc::clone(font), old_path.as_deref(), Some(&path), format.is_ufo());

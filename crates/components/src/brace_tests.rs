@@ -185,3 +185,19 @@ fn derived_sidebearings_count_corners_on_an_intermediate_base_layer() {
     f.glyphs.get_mut("A").unwrap().layers[1].info.hints.push(CornerHint::new("_corner.serif", 0, 3).to_hint());
     assert!(lsb(&f).is_some_and(|l| l < 0.0), "the serif sticks out to the left: {:?}", lsb(&f));
 }
+
+/// Moving a master moves the parts of the layers between the masters, and no others.
+#[test]
+fn a_moved_master_moves_only_intermediate_layers() {
+    let f = font();
+    let all: Vec<String> = f.glyphs.iter().map(|g| g.name.clone()).collect();
+    let mut f = realign_glyphs(f, &all).unwrap();
+    f.glyphs.get_mut("Aalt").unwrap().layers[0].width = 999.0;
+    let mut new = f.clone();
+    Arc::make_mut(&mut new.masters)[1].location = vec![800.0];
+    let out = realign(&f, new).unwrap();
+    let width = |id: &str| out.glyph("Aalt").unwrap().layers.iter().find(|l| l.id == id).unwrap().width;
+    // Halfway now from A's layer at 500 (500 wide) to its Bold master (600).
+    assert!((width("Aalt-650") - 550.0).abs() < 1e-9, "{}", width("Aalt-650"));
+    assert_eq!((width("light"), width("bold")), (999.0, 600.0));
+}

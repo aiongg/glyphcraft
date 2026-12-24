@@ -69,7 +69,7 @@ fn repaired(t: &TestApp, calls: &[Value]) -> (Vec<Value>, Arc<Font>) {
 
 /// A press of Fix, whose work ends when the second part is called, or with `all` one of Fix all, whose font is there.
 fn press(t: &mut TestApp, all: bool) -> (Option<Desk>, Box<dyn FnOnce()>) {
-    let calls = vec![json!({"checks": ["check.outlines.openPath"], "safeOnly": false})];
+    let calls = vec![json!({"checks": ["check.outlines.openPath"], "safeOnly": false, "keepOriginal": "none"})];
     let made = repaired(t, &calls);
     let ready = all.then(|| (t.app.session.active().unwrap().revision, Arc::clone(&made.1)));
     let mut places = t.app.places.take().unwrap();
@@ -152,7 +152,7 @@ fn repairs_pressed_one_after_the_other_all_land() {
     let steps = state(&t, id).unwrap().1;
     let mut places = t.app.places.take().unwrap();
     for check in ["check.outlines.openPath", "check.outlines.openPath"] {
-        let calls = vec![json!({"checks": [check], "safeOnly": false})];
+        let calls = vec![json!({"checks": [check], "safeOnly": false, "keepOriginal": "none"})];
         places.repairs.press(&t.app, Pressed { label: "Fix".into(), calls, ready: None });
     }
     t.app.places = Some(places);
