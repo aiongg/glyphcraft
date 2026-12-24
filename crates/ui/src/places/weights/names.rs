@@ -15,6 +15,11 @@ pub const USUAL: [(f64, &str); 9] = [
     (900.0, "Black"),
 ];
 
+/// The number that goes with a usual name.
+pub fn class_of(name: &str) -> Option<f64> {
+    USUAL.iter().find(|(_, usual)| usual.eq_ignore_ascii_case(name)).map(|(class, _)| *class)
+}
+
 /// Whether a style or a drawing of the font is called `name`.
 fn taken(font: &Font, name: &str) -> bool {
     font.instances.iter().any(|i| i.name.eq_ignore_ascii_case(name)) || font.masters.iter().any(|m| font.master_name(m).eq_ignore_ascii_case(name))

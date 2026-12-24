@@ -28,7 +28,7 @@ struct Row {
 }
 
 /// The word at a place that is no weight of the row.
-fn between(cx: &PlaceCx<'_>, weight: &Weight, names: &[Arc<str>]) -> Line {
+pub(super) fn between(cx: &PlaceCx<'_>, weight: &Weight, names: &[Arc<str>]) -> Line {
     let doc = &cx.view.doc;
     // Its kerning lies between the kerning of the drawings beside it.
     let beside: Vec<_> = weight
@@ -49,7 +49,7 @@ fn between(cx: &PlaceCx<'_>, weight: &Weight, names: &[Arc<str>]) -> Line {
 
 impl Weights {
     /// The letters of the word. The held letter is one of them: one chosen in the list stands in for the last one held.
-    fn word(&mut self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
+    pub(super) fn word(&mut self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         let held = Arc::clone(&cx.focus.glyph);
         let mut names = cx.view.doc.letters(&self.text);
         if names.is_empty() {
