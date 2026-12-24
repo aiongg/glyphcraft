@@ -12,7 +12,7 @@
 use std::collections::HashSet;
 
 use glyphcraft_hinting::Renumbered;
-use glyphcraft_interp::instance::{interpolate_drawn, interpolate_layer, is_drawn};
+use glyphcraft_interp::instance::{interpolate_drawn, interpolate_layer, is_drawn, source_weights};
 use glyphcraft_interp::labels::{layer_title, special_label};
 use glyphcraft_interp::sources::set_inactive;
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, RangeSet, Source};
@@ -483,7 +483,8 @@ fn add_intermediate(s: &mut Session, value: &Value) -> Result<Value> {
     layer.id.clone_from(&id);
     layer.shapes = new.shapes;
     layer.anchors = new.anchors;
-    Copies::new(font, font).place(&glyph, read_from(font, g, &sources, &location, &interp_options(font)), &mut layer);
+    let weights = source_weights(font, &sources, &location, &interp_options(font)).unwrap_or_default();
+    Copies::new(font, font).place(&glyph, with_a_part(g, &weights), &mut layer);
     layer.info.vert_width = new.info.vert_width;
     layer.info.vert_origin = new.info.vert_origin;
     let mut coords: Vec<Option<f64>> = vec![None; font.axes.len()];
@@ -704,6 +705,11 @@ pub fn keeps_its_parts(font: &Font, glyph: &Glyph, layer: &Layer) -> bool {
     crate::stated_placement::stays(font, glyph, layer)
 }
 
+/// The layers of `glyph` that have a part in an interpolation, by the weight of each layer id.
+fn with_a_part<'g>(glyph: &'g Glyph, weights: &[(String, f64)]) -> Vec<&'g Layer> {
+    glyph.layers.iter().filter(|l| weights.iter().any(|(id, part)| *id == l.id && part.abs() > LEAST_PART)).collect()
+}
+
 /// Layer `id` of `glyph` with its drawing replaced by the interpolation of the glyph's other
 /// drawings at its location; the reason when it cannot be. Components stay in place as `copies` has it.
 fn reinterpolated(
@@ -731,12 +737,11 @@ fn reinterpolated(
         return Err("the glyph has no other layer to interpolate from".into());
     }
     let (new, weights) = interpolate_drawn(font, &others, &location, options).map_err(|e| e.to_string())?;
-    let read = |l: &&Layer| weights.iter().any(|(id, part)| *id == l.id && part.abs() > LEAST_PART);
     let mut out = layer.clone();
     out.width = new.width;
     out.shapes = new.shapes;
     out.anchors = new.anchors;
-    copies.place(&glyph.name, glyph.layers.iter().filter(read), &mut out);
+    copies.place(&glyph.name, with_a_part(glyph, &weights), &mut out);
     out.info.vert_width = new.info.vert_width;
     out.info.vert_origin = new.info.vert_origin;
     Ok(out)
