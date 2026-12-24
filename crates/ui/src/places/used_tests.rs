@@ -767,12 +767,13 @@ fn delete_is_the_canvas_s_once_the_panel_is_gone() {
     }
 }
 
-/// A panel that came out of its icon stays open while one draws: Delete is the canvas's all the same.
+/// A panel that came out of its icon stays open while one works on the canvas: Delete is the canvas's all the same.
 #[test]
 fn delete_on_the_canvas_beside_a_panel_that_came_out_of_its_icon() {
     let mut t = drawing();
     panel(&mut t, "edit.palettes", true);
     assert!(popups(&t) > 0, "Palettes comes out of its icon");
+    click(&mut t, pos2(600.0, 500.0), &[]);
     hold(&mut t, true);
     key(&mut t, "Delete", json!({}));
     t.frames(2);
