@@ -146,9 +146,11 @@ frames. Long work stays on that thread and is cancelled from another one through
 `confine(Some(&roots), || ...)` put a read root and a write root in force on the calling thread. While they are,
 every command's declared file parameters are checked before it runs, the files a document links to are read only
 inside the read root, and commands that open files no parameter names (macros, recent documents, URLs, copies of
-unsaved work) are refused. A UI acting for the person at the computer runs without roots; a host that forwards an agent's requests
-puts them in force around each one. Details: the module's documentation and `docs/mcp.md` § Confining file
-access.
+unsaved work) are refused. Whatever opens a file asks the roots again there: reads go through `file_access::{open, read,
+read_to_string, read_dir}`, writes through `glyphcraft_format::output`. `Scope` says for whom a thread works, the person
+(`Scope::PERSON`) or a request (`Scope::request(roots)`); a host that forwards an agent's requests runs each one in the
+request's scope, and hands `file_access::scope()` to work that runs later or on another thread.
+Details: the module's documentation and `docs/mcp.md` § Confining file access.
 
 ## What the panels ask
 

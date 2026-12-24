@@ -167,7 +167,7 @@ pub fn is_collection_file(path: &Path) -> bool {
         return false;
     }
     let mut head = Vec::new();
-    let read = std::fs::File::open(path).and_then(|f| f.take(8).read_to_end(&mut head));
+    let read = crate::file_access::open(path).and_then(|f| f.take(8).read_to_end(&mut head));
     read.is_ok() && is_collection(&head)
 }
 

@@ -664,7 +664,7 @@ fn record_macro(s: &mut Session, value: &Value) -> Result<Value> {
 fn open_folder(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("script.openScriptsFolder", value)?;
     let dir = macros_dir(s, &p)?;
-    glyphcraft_format::output::create_dir_all(&dir).map_err(|e| EngineError::Io(format!("{}: {e}", dir.display())))?;
+    crate::extensions::make_own_folder(&dir).map_err(EngineError::Io)?;
     Ok(json!({ "path": dir.display().to_string() }))
 }
 

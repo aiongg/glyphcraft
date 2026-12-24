@@ -79,6 +79,50 @@ pub fn opens_window(ctx: &Context) {
     ctx.data_mut(|d| d.get_temp_mut_or_default::<Said>(said()).opens = true);
 }
 
+fn acted_id() -> Id {
+    Id::unique("craft_ext.keys.gate.acts")
+}
+
+/// Says that the person did something that is no event of the window, such as choosing an item of the Mac's menu bar.
+pub fn acted(ctx: &Context) {
+    ctx.data_mut(|d| {
+        let acts = d.get_temp_mut_or_default::<u64>(acted_id());
+        *acts = acts.wrapping_add(1);
+    });
+}
+
+/// Moves whenever the person pressed, typed or dropped something in one of the windows. The repeats of a held key do not
+/// count, and neither does what an automation client injects: it comes into the input behind this gate.
+pub fn acts(ctx: &Context) -> u64 {
+    ctx.data(|d| d.get_temp(acted_id())).unwrap_or_default()
+}
+
+/// Counts the input of a pass of `window` for [`acts`], as it came from the system.
+pub fn count(ctx: &Context, window: ViewportId, events: &[Event], dropped: bool) {
+    // The system does not say that a press repeats: egui finds out later, from the keys that are down.
+    let repeats = |event: &Event| match event {
+        Event::Key { key, pressed: true, repeat, .. } => *repeat || ctx.input_for(window, |i| i.key_down(*key)),
+        _ => false,
+    };
+    let held = events.iter().any(repeats);
+    let act = |event: &Event| match event {
+        Event::Key { pressed: true, .. } => !repeats(event),
+        // The letter a held key types comes with each repeat.
+        Event::Text(_) => !held,
+        Event::PointerButton { .. }
+        | Event::Paste(_)
+        | Event::Copy
+        | Event::Cut
+        | Event::Ime(_)
+        | Event::Touch { .. }
+        | Event::AccessKitActionRequest(_) => true,
+        _ => false,
+    };
+    if dropped || events.iter().any(act) {
+        acted(ctx);
+    }
+}
+
 impl Now {
     /// The pass of `viewport` that begins at `time`.
     pub fn of(ctx: &Context, viewport: ViewportId, time: Option<f64>) -> Now {
@@ -462,6 +506,7 @@ impl egui::Plugin for KeyGate {
 
     fn input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         let window = input.viewport_id;
+        count(ctx, window, &input.events, !input.dropped_files.is_empty());
         let now = Now::of(ctx, window, input.time);
         let focused = input.viewports.get(&window).is_some_and(|info| info.focused == Some(true));
         input.events = self.pass(window, focused, std::mem::take(&mut input.events), now);
@@ -490,6 +535,27 @@ mod tests {
                 [key(k, true, NONE), Event::Text(c.into()), key(k, false, NONE)]
             })
             .collect()
+    }
+
+    /// What the person does counts once for each press, however long the key is held.
+    #[test]
+    fn the_repeats_of_a_held_key_are_no_acts() {
+        let ctx = Context::default();
+        let typed = || vec![key(Key::A, true, NONE), Event::Text("a".into())];
+        let counted = |events: Vec<Event>| {
+            let before = acts(&ctx);
+            count(&ctx, ViewportId::ROOT, &events, false);
+            ctx.begin_pass(RawInput { events, ..RawInput::default() });
+            let _ = ctx.end_pass();
+            acts(&ctx) != before
+        };
+        assert!(counted(typed()));
+        assert!(!counted(typed()) && !counted(typed()), "held");
+        assert!(!counted(vec![key(Key::A, false, NONE)]));
+        assert!(counted(typed()), "pressed again");
+        assert!(counted(vec![Event::Text("ä".into())]), "a letter without a key");
+        assert!(!counted(vec![Event::PointerMoved(egui::Pos2::ZERO)]));
+        assert!(counted(click()));
     }
 
     fn click() -> Vec<Event> {

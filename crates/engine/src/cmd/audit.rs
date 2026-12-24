@@ -586,7 +586,7 @@ fn read_glyph_file(path: &std::path::Path) -> Result<String> {
             .map_err(|_| EngineError::Input(format!("cannot read the glyph list {}: it is not UTF-8 text", path.display())));
     }
     let mut text = String::new();
-    std::fs::File::open(path)
+    crate::file_access::open(path)
         .and_then(|f| f.take(MAX_GLYPH_FILE + 1).read_to_string(&mut text))
         .map_err(|e| EngineError::Input(format!("cannot read the glyph list {}: {e}", path.display())))?;
     if text.len() as u64 > MAX_GLYPH_FILE {
@@ -984,7 +984,7 @@ fn load_paths(paths: &[String]) -> Result<Target> {
                     return Err(too_many());
                 }
             } else {
-                for e in std::fs::read_dir(path).map_err(|e| EngineError::Input(format!("cannot read the folder {raw}: {e}")))? {
+                for e in crate::file_access::read_dir(path).map_err(|e| EngineError::Input(format!("cannot read the folder {raw}: {e}")))? {
                     let Ok(e) = e else { continue };
                     if entries.len() >= MAX_FOLDER_ENTRIES {
                         return Err(too_many());
@@ -1058,7 +1058,7 @@ fn starts_as_font(path: &std::path::Path) -> bool {
         return bytes.get(..4).is_some_and(|head| glyphcraft_container::sniff(head).is_some());
     }
     let mut head = [0u8; 4];
-    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && glyphcraft_container::sniff(&head).is_some()
+    crate::file_access::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && glyphcraft_container::sniff(&head).is_some()
 }
 
 /// Adds one file of a path target: each face of a compiled font, or a source.

@@ -84,7 +84,7 @@ impl PairListRow {
 
 /// Reads a pair list file, refusing one over [`MAX_PAIR_LIST_BYTES`] without reading the rest.
 pub fn read_pair_list_file(path: &str) -> Result<Vec<u8>, String> {
-    let file = std::fs::File::open(path).map_err(|e| format!("cannot open {path}: {e}"))?;
+    let file = crate::file_access::open(std::path::Path::new(path)).map_err(|e| format!("cannot open {path}: {e}"))?;
     let mut bytes = Vec::new();
     let cap = u64::try_from(MAX_PAIR_LIST_BYTES).unwrap_or(u64::MAX).saturating_add(1);
     file.take(cap).read_to_end(&mut bytes).map_err(|e| format!("cannot read {path}: {e}"))?;
