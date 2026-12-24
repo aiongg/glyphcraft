@@ -19,7 +19,7 @@ const TRACK: [f32; 2] = [220.0, 120.0];
 /// A track from `low` to `high` with `marks` on it. Returns where it was pulled to.
 fn slider(ui: &mut Ui, name: &str, now: f64, (low, high): (f64, f64), marks: impl Iterator<Item = f64>, width: f32) -> Option<f64> {
     let look = Look::of(ui);
-    let rect = ui.allocate_space(vec2(width, size::CONTROL)).1;
+    let rect = ui.allocate_space(vec2(width, size::control())).1;
     let response = ui.interact(rect, ui.scope_id().with(("place", name)), Sense::click_and_drag());
     response.widget_info(|| WidgetInfo::slider(true, now, name));
     let (from, to) = (rect.left() + 8.0, rect.right() - 8.0);
@@ -52,7 +52,7 @@ impl Weights {
         if let Some(v) = slider(ui, words.place.as_str(), now, (axis.low, axis.high), marks, track) {
             self.place = Some(v.clamp(axis.low, axis.high));
         }
-        let field = ui.allocate_space(vec2(60.0, size::CONTROL)).1;
+        let field = ui.allocate_space(vec2(60.0, size::control())).1;
         let text = number(axis.shown(now).round());
         let typed = kit::typed(ui, field, cx.slot.with("weights place"), words.place_number.as_str(), &text, "", false);
         if let Some(text) = typed.entered {

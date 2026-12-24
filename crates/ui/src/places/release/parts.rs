@@ -58,7 +58,7 @@ pub fn head(ui: &mut Ui, words: &str) {
 pub fn main_button(ui: &mut Ui, words: &str, enabled: bool) -> Response {
     let look = Look::of(ui);
     let galley = kit::lay(ui.painter(), words, bold(size::TEXT), look.on_hold);
-    let rect = ui.allocate_space(vec2(galley.size().x + 2.0 * gap::L, size::CONTROL + gap::XS)).1;
+    let rect = ui.allocate_space(vec2(galley.size().x + 2.0 * gap::L, size::control() + gap::XS)).1;
     let response = kit::press(ui, rect, ui.scope_id().with(("main", words)), words, enabled);
     ui.painter().rect_filled(rect, look.radius, if enabled { look.hold } else { look.track });
     kit::controls::focus_ring(ui, &response, rect, look);
@@ -68,7 +68,7 @@ pub fn main_button(ui: &mut Ui, words: &str, enabled: bool) -> Response {
 
 /// Controls beside each other.
 pub fn beside(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL + gap::XS)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::control() + gap::XS)).1;
     kit::part(ui, rect, name, egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = gap::S;
         add(ui);
@@ -89,7 +89,7 @@ pub struct Field<'a> {
 /// A field under its name and what it is for. Returns what was entered.
 pub fn field(ui: &mut Ui, slot: Id, field: &Field<'_>) -> Option<String> {
     named(ui, field.title, field.about);
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
     kit::typed(ui, rect, slot.with(("release", field.key)), field.title, field.text, field.placeholder, false).entered
 }
 
@@ -143,13 +143,13 @@ pub enum Stand {
     Unknown,
 }
 
-/// The mark of a stand, `size::ICON_SMALL` wide, around `at`.
+/// The mark of a stand, [`size::icon`] wide, around `at`.
 pub fn mark(ui: &Ui, at: egui::Pos2, stand: Stand) {
     let look = Look::of(ui);
     match stand {
         Stand::Done => {
-            let rect = Rect::from_center_size(at, egui::Vec2::splat(size::ICON_SMALL));
-            icon::paint(ui.painter(), rect, Icon::Check, size::ICON_SMALL, look.marks[2]);
+            let rect = Rect::from_center_size(at, egui::Vec2::splat(size::icon()));
+            icon::paint(ui.painter(), rect, Icon::Check, size::icon(), look.marks[2]);
         }
         Stand::Open => {
             ui.painter().circle_filled(at, 4.5, look.marks[0]);

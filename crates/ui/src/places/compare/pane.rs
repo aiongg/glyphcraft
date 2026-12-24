@@ -129,7 +129,7 @@ impl Compare {
 
         inset(ui, gap::L, |ui| {
             ui.add_space(gap::M);
-            let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
             let name = say(ui, rect.left_center(), Align2::LEFT_CENTER, &letter.name, bold(size::TITLE), look.text);
             let shown = cx.view.doc.show(&letter.name);
             if letter.here && *shown != *letter.name {

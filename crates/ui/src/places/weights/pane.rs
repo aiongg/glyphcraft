@@ -273,7 +273,7 @@ impl Weights {
                 ui.painter().galley(Align2::RIGHT_CENTER.anchor_size(pos2(right(head, i), head.center().y), galley.size()).min, galley, look.quiet);
             }
             for name in &letters {
-                let rect = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
+                let rect = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
                 ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
                 let response = press(ui, rect, ui.scope_id().with(("thickness", name)), name, true);
                 if response.hovered() {

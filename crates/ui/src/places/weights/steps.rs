@@ -127,7 +127,7 @@ impl Weights {
         let stem = proposed.map(|m| m.stem).or_else(|| self.stem_at(cx, &style.weight));
         let text = stem.map_or_else(|| "–".to_string(), |v| number(v.round()));
         ui.add_space(gap::XS);
-        let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+        let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
         let room = rect.width() - super::styles::FIELD - gap::S;
         kit::text::lay_line(ui, rect.left_center(), &label, font(size::TEXT), look.text, room);
         let at = Rect::from_min_max(pos2(rect.right() - super::styles::FIELD, rect.top()), rect.max);

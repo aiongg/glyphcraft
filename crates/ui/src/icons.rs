@@ -1,8 +1,9 @@
 //! The icons of the app: the SVG set of [`set`], registered with craft, named by [`id`] in craft's controls, shown by
 //! [`button`], and painted by [`paint`] where a place lays out its own row.
 //!
-//! The set is drawn on a grid of 16 units and shows at one unit per point, so its edges land on whole pixels at 1x and
-//! 2x. The tool rail shows icons in a box of 20 points; [`boxed`] is the same drawing with a margin around it.
+//! The set is drawn on a grid of 16 units. An icon shows at craft's `size.icon.md`: 16 points in the interface size
+//! Compact, where its edges land on whole pixels at 1x and 2x, and 18 in Comfortable. The tool rail shows icons in a box
+//! of `size.icon.lg`, 20 and 22 points; [`boxed`] is the same drawing with a margin around it.
 
 mod set;
 
@@ -20,14 +21,11 @@ use egui::{Color32, Painter, Pos2, Rect, Vec2, pos2};
 
 use set::ICONS;
 
-/// The side in points an icon shows at.
-pub const SIDE: f32 = 16.0;
-
 /// What each name's id starts with, which keeps the set apart from craft's own icons.
 const PREFIX: &str = "gc-";
 const BOXED_PREFIX: &str = "gc-boxed-";
 
-/// The grid every document of the set is drawn on, and the same grid with a margin for a box of 20 points.
+/// The grid every document of the set is drawn on, and the same grid with a margin for the box of the tool rail.
 const GRID: &str = "viewBox=\"0 0 16 16\"";
 const BOXED_GRID: &str = "viewBox=\"-2 -2 20 20\"";
 
@@ -71,12 +69,12 @@ pub fn id(name: &str) -> IconId {
     known.map_or_else(|| IconId::from(Cow::Owned(format!("{PREFIX}{name}"))), IconId::new)
 }
 
-/// The id of the icon `name` in a box of 20 points.
+/// The id of the icon `name` in the box of the tool rail.
 fn boxed(name: &'static str) -> &'static str {
     ids().get(name).map_or(name, |ids| ids.boxed)
 }
 
-/// An icon button that shows the icon `name` at [`SIDE`].
+/// An icon button that shows the icon `name` at `size.icon.md`.
 pub fn button(name: &str) -> IconButton<'static> {
     IconButton::new(id(name)).glyphs(GlyphRole::Tool)
 }
@@ -167,9 +165,11 @@ mod tests {
         let whole = |v: f32| (v - v.round()).abs() < 1e-3;
         for pixels in [1.0, 1.25, 1.5, 2.0] {
             for centre in [pos2(20.0, 22.0), pos2(20.5, 22.25), pos2(7.3, 9.9)] {
-                let square = on_pixels(centre, SIDE, pixels);
-                assert!([square.min.x, square.min.y, square.width()].into_iter().all(|v| whole(v * pixels)), "{centre:?} at {pixels}");
-                assert!((square.center() - centre).length() * pixels <= 1.5, "{centre:?} at {pixels}: {square:?}");
+                for side in [16.0, 18.0] {
+                    let square = on_pixels(centre, side, pixels);
+                    assert!([square.min.x, square.min.y, square.width()].into_iter().all(|v| whole(v * pixels)), "{centre:?} at {pixels}");
+                    assert!((square.center() - centre).length() * pixels <= 1.5, "{centre:?} at {pixels}: {square:?}");
+                }
             }
         }
     }

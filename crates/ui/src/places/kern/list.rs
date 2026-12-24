@@ -133,7 +133,7 @@ impl Kern {
         let look = Look::of(ui);
         let seen = self.looked_at(cx, list);
         let row = ui.allocate_space(vec2(ui.available_width(), 26.0)).1;
-        let button = Rect::from_min_max(pos2(row.right() - gap::S - size::ICON_BUTTON, row.top()), pos2(row.right() - gap::S, row.bottom()));
+        let button = Rect::from_min_max(pos2(row.right() - gap::S - size::icon_button(), row.top()), pos2(row.right() - gap::S, row.bottom()));
         let track = Rect::from_x_y_ranges(row.left() + gap::L + 4.0..=button.left() - gap::S, row.center().y - 1.5..=row.center().y + 1.5);
         ui.painter().rect_filled(track, 1.5, look.track);
         if !list.is_empty() && seen > 0 {

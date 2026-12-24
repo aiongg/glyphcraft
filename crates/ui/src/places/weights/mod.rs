@@ -431,7 +431,7 @@ impl Place for Weights {
         self.repair_button(ui, cx, &words);
         if self.mode != Mode::Letter {
             let width = (ui.available_width() - gap::S).clamp(80.0, 260.0);
-            let rect = ui.allocate_space(vec2(width, size::CONTROL)).1;
+            let rect = ui.allocate_space(vec2(width, size::control())).1;
             let before = self.shown_word(cx);
             let mut text = before.clone();
             kit::find(ui, rect, cx.slot.with("weights word"), words.text.as_str(), &mut text, false);

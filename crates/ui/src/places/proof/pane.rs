@@ -170,7 +170,7 @@ impl Proof {
         let mut switched = None;
         for tag in &shown {
             let on = self.features.get(tag).copied().unwrap_or(effects::ON.contains(&tag.as_str()));
-            let rect = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
             let area = rect.expand2(vec2(gap::S, 0.0));
             let name = effects::name(tag);
             let response = press_on(ui, area, ui.scope_id().with(("feature", tag)), &format!("{name} {tag}"), true, on);

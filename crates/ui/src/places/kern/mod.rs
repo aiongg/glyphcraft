@@ -598,9 +598,12 @@ impl Place for Kern {
         if self.mode == Mode::Own {
             ui.add_space(super::tokens::gap::M);
             let width = (ui.available_width() - 200.0 - PICKER).clamp(80.0, 320.0);
-            let rect = egui::Rect::from_min_size(egui::pos2(ui.cursor().left(), ui.max_rect().center().y - 14.0), egui::vec2(width, 28.0));
+            let rect = egui::Rect::from_min_size(
+                egui::pos2(ui.cursor().left(), ui.max_rect().center().y - super::tokens::size::control() / 2.0),
+                egui::vec2(width, super::tokens::size::control()),
+            );
             kit::find(ui, rect, cx.slot.with("kern text"), words.text.as_str(), &mut self.own, false);
-            ui.allocate_space(egui::vec2(width, 28.0));
+            ui.allocate_space(egui::vec2(width, super::tokens::size::control()));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let track = if ui.available_width() < 260.0 { 72.0 } else { 120.0 };

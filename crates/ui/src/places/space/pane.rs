@@ -86,7 +86,7 @@ impl Space {
         let links = self.links(cx);
         let title = if side == Side::Left { words.left.as_str() } else { words.right.as_str() };
         // The title and the side's number, which also takes "= n".
-        let row = ui.allocate_space(vec2(ui.available_width(), 28.0)).1;
+        let row = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
         let on = self.side == side;
         let head = Rect::from_min_max(row.min, pos2(row.right() - 110.0, row.bottom()));
         if press(ui, head, cx.slot.with(("side", title)), title, true).clicked() {
@@ -138,7 +138,7 @@ impl Space {
             if response.hovered() {
                 ui.painter().rect_filled(rect, look.radius_chip, look.hover);
             }
-            icon::paint(ui.painter(), rect, Icon::Plus, size::ICON_SMALL, look.quiet);
+            icon::paint(ui.painter(), rect, Icon::Plus, size::icon(), look.quiet);
             add = response.on_hover_text(words.add.as_str()).clicked();
         });
         if add {
@@ -146,7 +146,7 @@ impl Space {
         }
         if let Some((_, fresh)) = self.adding.filter(|(s, _)| *s == side) {
             ui.add_space(gap::S);
-            let rect = ui.allocate_space(vec2(ui.available_width(), 28.0)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
             let typed = kit::typed(ui, rect, cx.slot.with(("adding", title)), words.add_field.as_str(), "", words.add_field.as_str(), fresh);
             if fresh && typed.has_focus {
                 self.adding = Some((side, false));

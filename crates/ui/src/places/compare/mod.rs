@@ -815,7 +815,7 @@ impl Compare {
                 stop = kit::button(ui, words.stop.as_str(), false, true).clicked();
                 let text = words.comparing.fill(&[("n", format!("{percent:.0}").as_str())]);
                 let wide = kit::lay(ui.painter(), &text, font(size::TEXT), look.quiet).size().x;
-                let room = ui.allocate_space(vec2(wide, size::CONTROL)).1;
+                let room = ui.allocate_space(vec2(wide, size::control())).1;
                 say(ui, room.left_center(), Align2::LEFT_CENTER, &text, font(size::TEXT), look.quiet);
             } else if kin {
                 all = kit::button(ui, words.all_back.as_str(), false, back).clicked();
@@ -840,13 +840,13 @@ impl Compare {
         kit::part(ui, rect, "compare.wait", Layout::top_down(Align::Center), |ui| {
             if let Some(error) = failed {
                 let title = if error.is_empty() { words.stopped.as_str() } else { words.failed.as_str() };
-                let line = ui.allocate_space(vec2(ui.available_width(), 28.0)).1;
+                let line = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
                 say(ui, line.center(), Align2::CENTER_CENTER, title, bold(size::TITLE), look.text);
                 super::release::parts::note(ui, &error);
                 ui.add_space(gap::M);
                 again = kit::button(ui, words.again.as_str(), false, true).clicked();
             } else if let Some(part) = progress {
-                let line = ui.allocate_space(vec2(ui.available_width(), 28.0)).1;
+                let line = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
                 let text = words.comparing.fill(&[("n", format!("{:.0}", (part * 100.0).floor()).as_str())]);
                 say(ui, line.center(), Align2::CENTER_CENTER, &text, font(size::TITLE), look.quiet);
                 super::release::parts::bar(ui, words.title.as_str(), part);
