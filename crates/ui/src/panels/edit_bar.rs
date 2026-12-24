@@ -12,8 +12,6 @@
 //! | Interpolation Axis pop-up | `hoi.selectAxis {axis}` |
 //! | Zoom field: screen points per 1000 units, as the font size the text shows at | `view.setZoom {size}` |
 
-use craft::behavior::IconId;
-use craft::ui::buttons::IconButton;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _};
 use craft::ui::display::Divider;
 use craft::ui::pickers::Select;
@@ -28,6 +26,7 @@ use super::widgets;
 use crate::app::Msg;
 use crate::canvas::hoi::AxisChoice;
 use crate::canvas::text::WritingDirection;
+use crate::icons;
 
 craft::ui::words! {
     /// The words of the Edit View's status bar controls.
@@ -75,7 +74,7 @@ fn shell(id: &str, params: serde_json::Value) -> Msg {
 /// The Preview Area button, beside the Features menu.
 pub fn preview_button(ui: &mut Ui, props: Props<'_>) {
     let words = Env::of(ui).words::<EditBarWords>();
-    let out = IconButton::new(IconId::new("eye"))
+    let out = icons::button("eye")
         .label(words.preview.clone())
         .tooltip(words.preview_tip.clone())
         .selected(props.bar.preview_area)
@@ -92,12 +91,12 @@ pub fn end_controls(ui: &mut Ui, props: Props<'_>) {
     let bar = props.bar;
     let sent = props.sent;
     let directions: [(WritingDirection, &'static str, &Label); 3] = [
-        (WritingDirection::Ltr, "pilcrow_right", &words.left_to_right),
-        (WritingDirection::Rtl, "pilcrow_left", &words.right_to_left),
-        (WritingDirection::Ttb, "type_mask_vertical", &words.top_to_bottom),
+        (WritingDirection::Ltr, "pdir-ltr", &words.left_to_right),
+        (WritingDirection::Rtl, "pdir-rtl", &words.right_to_left),
+        (WritingDirection::Ttb, "tool-type-vertical", &words.top_to_bottom),
     ];
     for (direction, icon, label) in directions {
-        let out = IconButton::new(IconId::new(icon))
+        let out = icons::button(icon)
             .label(label.clone())
             .tooltip(label.clone())
             .selected(bar.direction == direction)
@@ -109,16 +108,16 @@ pub fn end_controls(ui: &mut Ui, props: Props<'_>) {
     }
     Divider::vertical().show(ui);
     let (icon, tip) = match bar.kerning {
-        KerningMode::None => ("unlink", &words.kerning_none),
+        KerningMode::None => ("link-broken", &words.kerning_none),
         KerningMode::Kerning => ("link", &words.kerning_on),
         KerningMode::Locked => ("lock", &words.kerning_locked),
     };
-    let out = IconButton::new(IconId::new(icon)).label(words.kerning.clone()).tooltip(tip.clone()).id_salt("glyphcraftEditBar.kerning").show(ui);
+    let out = icons::button(icon).label(words.kerning.clone()).tooltip(tip.clone()).id_salt("glyphcraftEditBar.kerning").show(ui);
     if out.clicked() {
         sent.push(shell("kerning.setMode", json!({})));
     }
     Divider::vertical().show(ui);
-    if IconButton::new(IconId::new("zoom_out")).label(words.zoom_out.clone()).tooltip(words.zoom_out.clone()).show(ui).clicked() {
+    if icons::button("zoom-out").label(words.zoom_out.clone()).tooltip(words.zoom_out.clone()).show(ui).clicked() {
         sent.push(shell("view.zoomOut", json!({})));
     }
     let zoom = Some(bar.zoom.round());
@@ -128,7 +127,7 @@ pub fn end_controls(ui: &mut Ui, props: Props<'_>) {
     {
         sent.push(shell("view.setZoom", json!({ "size": size })));
     }
-    if IconButton::new(IconId::new("zoom_in")).label(words.zoom_in.clone()).tooltip(words.zoom_in.clone()).show(ui).clicked() {
+    if icons::button("tool-zoom").label(words.zoom_in.clone()).tooltip(words.zoom_in.clone()).show(ui).clicked() {
         sent.push(shell("view.zoomIn", json!({})));
     }
 }

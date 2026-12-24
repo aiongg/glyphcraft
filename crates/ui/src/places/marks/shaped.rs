@@ -1,0 +1,359 @@
+//! Letters with their marks, shaped: joined, in clusters, each mark on the glyph that holds it.
+//!
+//! The engine lays a line out once (`PlaceCx::lines`) and says which glyph holds each mark, by which places. From that a
+//! line is laid out again at any weight, and after a place has moved, without shaping: what stands on a letter goes
+//! where the two places meet. A line is shaped anew when the glyphs, the names of their places or the features change.
+
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use egui::{Color32, Pos2, Rect, Ui};
+use glyphcraft_engine::cmd::preview_line::Place;
+use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk, MAX_LINES};
+use glyphcraft_model::{Features, Font};
+use glyphcraft_textlayout::strings::{Shown, StringLine, is_ignorable};
+
+use super::known::{Known, On, Put};
+use super::paper::draw;
+use crate::places::PlaceCx;
+use crate::places::shared::doc::Doc;
+use crate::places::shared::order::Order;
+use crate::places::shared::store::View;
+use crate::places::shared::weights::Weight;
+use crate::shell::line_work::LinesNow;
+
+/// Most lines kept; past it they are shaped again.
+const MAX_KEPT: usize = 20_000;
+/// Most lines of one call: what they hold together stays far below what the engine takes.
+const BATCH: usize = 1_000;
+/// Longest line asked for, in characters or glyphs.
+const LONGEST: usize = 20;
+/// The room of a character the font lacks, in ems.
+const MISSING: f64 = 0.5;
+
+/// Whether a combination can be read as it stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Every mark sits on something, or takes room of its own.
+    Sits,
+    /// A mark has no place.
+    Loose,
+    /// The font lacks a character of it.
+    Lacks,
+}
+
+/// A glyph of a shaped line.
+#[derive(Clone, Debug)]
+struct Piece {
+    shown: Shown,
+    /// Where it stands from the end of the one before it.
+    lead: f64,
+    y: f64,
+    /// What it takes of the line beyond its own width; `None` when it takes nothing.
+    extra: Option<f64>,
+    on: Option<On>,
+}
+
+/// A shaped line, as it can be laid out at any weight.
+#[derive(Clone, Debug)]
+pub struct Shape {
+    pieces: Vec<Piece>,
+    pub state: State,
+}
+
+/// A mark and what holds it: its own place `by`, and the place `at` of the holder.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hold {
+    pub mark: Arc<str>,
+    pub by: Arc<str>,
+    pub holder: Arc<str>,
+    pub at: Arc<str>,
+}
+
+/// A line laid out at a weight, in font units from its left end.
+#[derive(Clone, Debug, Default)]
+pub struct Laid {
+    pub puts: Vec<Put>,
+    /// The characters the font lacks, and where they stand.
+    pub missing: Vec<(char, f64)>,
+    pub width: f64,
+}
+
+/// The advance of a glyph at a weight, read from its drawings.
+fn advance(font: &Font, weight: &Weight, name: &str) -> f64 {
+    let Some(glyph) = font.glyph(name) else { return 0.0 };
+    weight.blend.iter().filter_map(|(master, part)| glyph.layer(master).map(|l| l.width * part)).sum()
+}
+
+impl Shape {
+    fn of(line: &StringLine, known: &Known, weight: &Weight) -> Shape {
+        let mut pen = 0.0;
+        let mut pieces = Vec::with_capacity(line.glyphs.len());
+        for g in &line.glyphs {
+            let own = match &g.shown {
+                Shown::Glyph(name) => advance(&known.font, weight, name),
+                Shown::Missing(_) => known.em() * MISSING,
+            };
+            let on = g.on.as_ref().map(|h| On { glyph: h.glyph, at: h.anchor.as_str().into(), by: h.mark.as_str().into() });
+            pieces.push(Piece { shown: g.shown.clone(), lead: g.x - pen, y: g.y, extra: (g.advance != 0.0).then_some(g.advance - own), on });
+            pen += g.advance;
+        }
+        Shape::told(pieces, known)
+    }
+
+    /// `text` put together by the places alone: for a font whose features cannot be read.
+    fn plain(text: &LineText, known: &Known, doc: &Doc, weight: &Weight) -> Shape {
+        let signs: Vec<Shown> = match text {
+            LineText::Text(text) => {
+                let typed = text.chars().filter(|c| !is_ignorable(*c));
+                typed.map(|c| doc.letter(c).map_or(Shown::Missing(c), |n| Shown::Glyph(Arc::clone(n)))).collect()
+            }
+            LineText::Glyphs(names) => names.iter().map(|n| Shown::Glyph(n.as_str().into())).collect(),
+        };
+        let names: Option<Vec<Arc<str>>> = signs
+            .iter()
+            .map(|s| match s {
+                Shown::Glyph(name) => Some(Arc::clone(name)),
+                Shown::Missing(_) => None,
+            })
+            .collect();
+        let puts = names.and_then(|names| known.compose(weight, &names));
+        let piece = |(i, shown): (usize, Shown)| {
+            let mark = matches!(&shown, Shown::Glyph(name) if known.stands_on(name));
+            let on = puts.as_ref().and_then(|p| p.get(i)).and_then(|p| p.on.clone());
+            Piece { shown, lead: 0.0, y: 0.0, extra: (!mark).then_some(0.0), on }
+        };
+        Shape::told(signs.into_iter().enumerate().map(piece).collect(), known)
+    }
+
+    fn told(pieces: Vec<Piece>, known: &Known) -> Shape {
+        let lacks = pieces.iter().any(|p| matches!(p.shown, Shown::Missing(_)));
+        let loose = |p: &Piece| p.on.is_none() && matches!(&p.shown, Shown::Glyph(name) if known.stands_on(name));
+        let state = if lacks {
+            State::Lacks
+        } else if pieces.len() > 1 && pieces.iter().any(loose) {
+            State::Loose
+        } else {
+            State::Sits
+        };
+        Shape { pieces, state }
+    }
+
+    pub fn names(&self) -> impl Iterator<Item = &Arc<str>> {
+        self.pieces.iter().filter_map(|p| match &p.shown {
+            Shown::Glyph(name) => Some(name),
+            Shown::Missing(_) => None,
+        })
+    }
+
+    /// Each held mark with what holds it, in the order they stand on each other.
+    pub fn holds(&self) -> Vec<Hold> {
+        let name = |p: &Piece| match &p.shown {
+            Shown::Glyph(name) => Some(Arc::clone(name)),
+            Shown::Missing(_) => None,
+        };
+        let held = self.pieces.iter().filter_map(|p| Some((p, p.on.as_ref()?)));
+        let mut out: Vec<(usize, Hold)> = held
+            .filter_map(|(p, on)| {
+                let holder = name(self.pieces.get(on.glyph)?)?;
+                Some((self.depth(on), Hold { mark: name(p)?, by: Arc::clone(&on.by), holder, at: Arc::clone(&on.at) }))
+            })
+            .collect();
+        out.sort_by_key(|(depth, _)| *depth);
+        out.into_iter().map(|(_, hold)| hold).collect()
+    }
+
+    /// How many glyphs lie between this mark and the letter.
+    fn depth(&self, on: &On) -> usize {
+        let mut at = Some(on);
+        let mut depth = 0;
+        while let Some(on) = at.filter(|_| depth < self.pieces.len()) {
+            depth += 1;
+            at = self.pieces.get(on.glyph).and_then(|p| p.on.as_ref());
+        }
+        depth
+    }
+
+    /// The first mark without a place, and the glyph it was meant for: the nearest one that is no mark.
+    pub fn loose(&self, known: &Known) -> Option<(Arc<str>, Arc<str>)> {
+        let mut letters = self.names().filter(|n| !known.stands_on(n));
+        let letter = letters.next()?;
+        let mark = self.pieces.iter().filter(|p| p.on.is_none()).find_map(|p| match &p.shown {
+            Shown::Glyph(name) if known.stands_on(name) => Some(name),
+            _ => None,
+        })?;
+        Some((Arc::clone(letter), Arc::clone(mark)))
+    }
+
+    /// The line at a weight, with the places as `known` has them.
+    pub fn lay(&self, known: &Known, weight: &Weight) -> Laid {
+        let mut out = Laid::default();
+        let mut at: Vec<Option<(f64, f64)>> = Vec::with_capacity(self.pieces.len());
+        for p in &self.pieces {
+            at.push(p.on.is_none().then_some((out.width + p.lead, p.y)));
+            if let Some(extra) = p.extra {
+                out.width += extra
+                    + match &p.shown {
+                        Shown::Glyph(name) => advance(&known.font, weight, name),
+                        Shown::Missing(_) => known.em() * MISSING,
+                    };
+            }
+        }
+        // A mark on a mark waits for the one below it.
+        for _ in 0..self.pieces.len() {
+            let mut waits = false;
+            for (i, p) in self.pieces.iter().enumerate() {
+                let (Some(on), Some(None)) = (&p.on, at.get(i)) else { continue };
+                let Some((x, y)) = at.get(on.glyph).copied().flatten() else {
+                    waits = true;
+                    continue;
+                };
+                let holder = self.pieces.get(on.glyph).map(|h| &h.shown);
+                let there = match (holder, &p.shown) {
+                    (Some(Shown::Glyph(holder)), Shown::Glyph(mark)) => known.spot(weight, holder, &on.at).zip(known.spot(weight, mark, &on.by)),
+                    _ => None,
+                };
+                let (dx, dy) = there.map_or((0.0, 0.0), |(a, b)| (a.x - b.x, a.y - b.y));
+                if let Some(slot) = at.get_mut(i) {
+                    *slot = Some((x + dx, y + dy));
+                }
+            }
+            if !waits {
+                break;
+            }
+        }
+        for (p, at) in self.pieces.iter().zip(&at) {
+            let (x, y) = at.unwrap_or_default();
+            match &p.shown {
+                Shown::Glyph(name) => out.puts.push(Put { on: p.on.clone(), ..Put::new(name, x, y) }),
+                Shown::Missing(c) => out.missing.push((*c, x)),
+            }
+        }
+        out
+    }
+}
+
+impl Laid {
+    /// The box of everything drawn, in font units with y up: left, bottom, right, top.
+    pub fn bounds(&self, view: &View) -> Option<(f64, f64, f64, f64)> {
+        let mut all: Option<(f64, f64, f64, f64)> = None;
+        for put in &self.puts {
+            let Some(b) = view.get(&put.name).bounds else { continue };
+            let one = (b.x0 + put.dx, b.y0 + put.dy, b.x1 + put.dx, b.y1 + put.dy);
+            all = Some(all.map_or(one, |a| (a.0.min(one.0), a.1.min(one.1), a.2.max(one.2), a.3.max(one.3))));
+        }
+        all
+    }
+
+    /// Draws the line with its start on the baseline at `at`. A character the font lacks shows in the window's own type.
+    pub fn draw(&self, ui: &Ui, cx: &PlaceCx<'_>, at: Pos2, scale: f32, colour: Color32, lacks: Color32) {
+        draw(ui, cx, &self.puts, at, scale, colour);
+        let em = cx.view.em() as f32 * scale;
+        for (c, x) in &self.missing {
+            let middle = egui::pos2(at.x + *x as f32 * scale + em * MISSING as f32 / 2.0, at.y);
+            let face = crate::places::tokens::font((em * 0.8).clamp(8.0, 200.0));
+            crate::places::kit::say(ui, middle, egui::Align2::CENTER_BOTTOM, &c.to_string(), face, lacks);
+        }
+    }
+
+    /// Draws the line in the middle of `rect`, as large as fits and at most `most` points per unit.
+    pub fn draw_in(&self, ui: &Ui, cx: &PlaceCx<'_>, rect: Rect, most: f32, colour: Color32, lacks: Color32) {
+        let em = cx.view.em();
+        let (x0, y0, x1, y1) = self.bounds(&cx.view).unwrap_or((0.0, 0.0, self.width.max(em * MISSING), em * 0.7));
+        let fits = (rect.width() / (x1 - x0).max(1.0) as f32).min(rect.height() / (y1 - y0).max(1.0) as f32);
+        let scale = most.min(fits);
+        let at = rect.center() + egui::vec2(-((x0 + x1) / 2.0) as f32 * scale, ((y0 + y1) / 2.0) as f32 * scale);
+        self.draw(ui, cx, at, scale, colour, lacks);
+    }
+}
+
+/// What the kept lines were shaped with.
+struct With {
+    doc: u64,
+    order: Rc<Order>,
+    features: Arc<Features>,
+    named: u64,
+}
+
+/// The lines shaped so far.
+#[derive(Default)]
+pub struct Shapes {
+    with: Option<With>,
+    kept: HashMap<LineText, Rc<Shape>>,
+    /// The kept lines put together plainly while a font is being built for them.
+    waiting: HashSet<LineText>,
+    /// Why the lines are put together without the font's features.
+    pub message: Option<String>,
+}
+
+impl Shapes {
+    /// Forgets what another state of the font gave.
+    fn refresh(&mut self, known: &Known, doc: &Doc) {
+        let same = self.with.as_ref().is_some_and(|w| {
+            w.doc == doc.id && w.named == known.named && Rc::ptr_eq(&w.order, &known.order) && Arc::ptr_eq(&w.features, &known.font.features)
+        });
+        if !same || self.kept.len() > MAX_KEPT {
+            self.kept.clear();
+            self.waiting.clear();
+            self.message = None;
+            self.with = Some(With { doc: doc.id, order: Rc::clone(&known.order), features: Arc::clone(&known.font.features), named: known.named });
+        }
+    }
+
+    /// Shapes those of `texts` that are not kept yet, all at once.
+    pub fn ask(&mut self, texts: impl IntoIterator<Item = LineText>, known: &Known, cx: &mut PlaceCx<'_>) {
+        let doc = Rc::clone(&cx.view.doc);
+        self.refresh(known, &doc);
+        let mut new: Vec<LineText> = Vec::new();
+        for text in texts {
+            let long = match &text {
+                LineText::Text(text) => text.chars().count(),
+                LineText::Glyphs(names) => names.len(),
+            };
+            if (1..=LONGEST).contains(&long) && (!self.kept.contains_key(&text) || self.waiting.contains(&text)) && !new.contains(&text) {
+                new.push(text);
+            }
+        }
+        let Some(weight) = doc.weights.get(doc.start) else { return };
+        let Some(master) = weight.nearest() else { return };
+        for some in new.chunks(BATCH.min(MAX_LINES)) {
+            let reply = cx.lines(&LinesAsk::new(some.to_vec(), Place::Master(master.to_string())));
+            if !matches!(reply, Ok(LinesNow::Building)) {
+                for text in self.waiting.drain() {
+                    self.kept.remove(&text);
+                }
+            }
+            let shaped = match reply {
+                Ok(LinesNow::Ready(lines)) if lines.shaped => Some(lines.lines),
+                Ok(LinesNow::Building) => {
+                    self.waiting.extend(some.iter().cloned());
+                    None
+                }
+                Ok(LinesNow::Ready(lines)) => {
+                    self.message = Some(lines.message.unwrap_or_default());
+                    None
+                }
+                Err(why) => {
+                    self.message = Some(why);
+                    None
+                }
+            };
+            for (i, text) in some.iter().enumerate() {
+                let line = shaped.as_ref().and_then(|l| l.get(i)).filter(|l| l.error.is_none());
+                let shape = line.map_or_else(|| Shape::plain(text, known, &doc, weight), |line| Shape::of(line, known, weight));
+                self.kept.insert(text.clone(), Rc::new(shape));
+            }
+        }
+    }
+
+    /// The kept lines that stand in for shaped ones.
+    pub fn waiting(&self) -> &HashSet<LineText> {
+        &self.waiting
+    }
+
+    /// The shape of `text`, if it was asked for.
+    pub fn get(&self, text: &LineText) -> Option<Rc<Shape>> {
+        self.kept.get(text).cloned()
+    }
+}

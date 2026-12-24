@@ -226,6 +226,7 @@ impl Draw {
                 let sizes = (!point && s.anchor.is_none()).then_some((s.width, s.height));
                 (head, (s.x, s.y), sizes, Some(s.place.clone()))
             }
+            None if info.guide.is_some() => (words.guide.as_str().to_string(), (None, None), None, None),
             None => {
                 let whole = json!({
                     "glyph": &*cx.focus.glyph,
@@ -272,6 +273,21 @@ impl Draw {
                             cx.say(words.no_number.as_str());
                         }
                     }
+                }
+            }
+            if let Some(guide) = &info.guide
+                && !guide.locked
+            {
+                let whose = [(false, words.guide_here.as_str(), ""), (true, words.guide_every.as_str(), words.guide_every_tip.as_str())];
+                if let Some(every) = kit::segments(ui, guide.global, &whose)
+                    && every != guide.global
+                {
+                    let mut params = guide.target.with(json!({}));
+                    if let Some(params) = params.as_object_mut() {
+                        let one = params.remove("guide");
+                        params.insert("guides".into(), json!([one]));
+                    }
+                    act = Some(CommandRef::with_params(if every { "guide.makeGlobal" } else { "guide.makeLocal" }, params));
                 }
             }
             ui.add_space(gap::S);

@@ -36,6 +36,8 @@ use egui::{Align2, Id, Key, Layout, Modifiers, Painter, Rect, Response, Ui};
 use glyphcraft_tools::Selection;
 use serde_json::{Value, json};
 
+pub use self::rules::BAND as RULER;
+
 use self::behind::Behind;
 use self::numbers::{Edited, Typing};
 use self::word::{Around, Word};
@@ -105,6 +107,11 @@ craft::ui::words! {
         loops: "glyphcraftDraw.loops" = "That letter follows this one already.";
         space_of: "glyphcraftDraw.spaceOf" = "Space of {letter}";
         add_guide: "glyphcraftDraw.addGuide" = "Add a guide";
+        guide: "glyphcraftDraw.guide" = "Guide";
+        guide_here: "glyphcraftDraw.guideHere" = "This letter";
+        guide_every: "glyphcraftDraw.guideEvery" = "Every letter";
+        guide_every_tip: "glyphcraftDraw.guideEveryTip" = "Every letter of this weight has the guide";
+        guide_locked: "glyphcraftDraw.guideLocked" = "This guide is locked. Right-click it to unlock it.";
         beside: "glyphcraftDraw.beside" = "You draw \u{201c}{name}\u{201d}.";
         between: "glyphcraftDraw.between" = "a drawing between the weights";
         back_to: "glyphcraftDraw.backTo" = "Back to {weight}";
@@ -199,8 +206,10 @@ pub struct Draw {
     entry: Option<(Typing, bool)>,
     /// The pointer is on something that stands on the paper.
     over: bool,
-    /// A guide is pulled out of a ruler: where it is, `None` while it is still on one.
-    guide: Option<Option<[f64; 2]>>,
+    /// A guide is pulled out of a ruler.
+    guide: Option<rules::Pull>,
+    /// This drag was told that the guide under it is locked.
+    lock_told: bool,
     /// A drawing of the letter to go to that is not the one of a weight in the row.
     at_layer: Option<(Arc<str>, String)>,
     thick: Stems,
@@ -225,6 +234,7 @@ impl Default for Draw {
             entry: None,
             over: false,
             guide: None,
+            lock_told: false,
             at_layer: None,
             thick: Stems::default(),
             users: None,
@@ -397,6 +407,7 @@ impl Place for Draw {
         }
         if !(self.clean || self.types) {
             self.on_top(ui, room, cx);
+            self.tell_locked(ui, room, cx);
         }
         if !self.over
             && let Some(item) = sight::neighbour(ui, room, cx.old_window())
@@ -436,6 +447,12 @@ impl Place for Draw {
             return false;
         }
         match press.key {
+            // Nothing else goes on while a guide is pulled.
+            _ if self.guide.is_some() => {
+                if press.key == Key::Escape {
+                    self.put_back(cx);
+                }
+            }
             Key::Home => cx.run("editView.previousGlyph", json!({})),
             Key::End => cx.run("editView.nextGlyph", json!({})),
             Key::Slash => self.letters.focus_find = true,

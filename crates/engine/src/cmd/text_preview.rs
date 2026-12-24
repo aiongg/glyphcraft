@@ -51,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Text Preview Layout",
         [],
         None,
-        "{text?: string (at most 1,000,000 characters; needed without `lines`), lines?: [string | [glyph names]] (in place of `text`: at most 2,000 short lines of at most 1,000 characters or glyphs, 20,000 together, each laid out by itself on one line; the reply is the second form), master?: id or name | instance?: name or index | location?: {axis tag: value} | font?: path of a compiled font file (one of them; default: the first master), face?: index (with `font`: a member of a collection, default 0), size?: points (4 to 1000, default 36), lineLength?: number (default: 600 points at `size`), lineUnit?: \"units\" | \"em\" (thousandths of an em) | \"points\" (at `size`) (default \"units\"), direction?: \"default\" | \"ltr\" | \"rtl\" (default: the first letter's), orientation?: \"horizontal\" | \"vertical\", runs?: [{start, end, direction: \"ltr\" | \"rtl\"}] (character ranges with their own direction), features?: [tag, -tag to switch a default off, or tag=value], script?: OpenType script tag, language?: OpenType language tag (`URD`; both with `lines`), color?: bool, palette?: index (with `color`), firstLine?: number (default 0), lineCount?: number (default: as many as fit)} the text laid out as Text Preview lays it out: one item per character, mixed directions in UAX #9 order, lines broken at UAX #14 opportunities on widths shaped through the full preview font of the master or instance, each line listed shaped through that font. A location is laid out by code point with the kerning interpolated there. A font file (`textPreview.fontFiles` lists them) is laid out from its own cmap, metrics and layout tables, and nothing of the open document applies; none needs to be open. Each line lists its glyphs in text order with their origin (font units, y up; a right-to-left line ends at x = 0, a column runs down from y = 0), advance and item (character index); `source` is \"font\", or \"fallback\" for a character the font lacks, drawn in the interface font centered at `centre`. At most 5,000 glyphs and 1,000 lines are listed; `nextLine` is where the next call starts. With `color`, `colors` gives each listed glyph's color layers in the shown master → {direction, unitsPerEm, scale, lineHeight, ascender, lineLength, master, instance, file?: {path, face, family, style} (with `font`), shaped, features, message, lineTotal, firstLine, nextLine, lines: [{index, baseline, length, items: [start, end], end: \"mandatory\" | \"allowed\" | \"forced\" | \"end\", shaped, runs: [{start, end, level, rtl}], glyphs: [{name | char, source, item, x, y, advance, center?}]}], colors?: {glyph: [{layer, kind, entry?, color?}]}} | {unitsPerEm, shaped, message, lines: [{length, rtl, glyphs: [{name | char, source, item, x, y, advance, on?: {glyph, anchor, anchorAt, mark, markAt, offset}}]}]} (with `lines`: x runs from the line's left end and the glyphs stand from left to right; `on` is there for a mark another glyph holds: that glyph's index in the line, its anchor and the mark's own with their places on their glyphs, and the way from the holder's origin to the mark's. Of the other parameters `lines` reads the place, `direction`, `features`, `script` and `language`)",
+        "{text?: string (at most 1,000,000 characters; needed without `lines`), lines?: [string | [glyph names]] (in place of `text`: at most 2,000 short lines of at most 1,000 characters or glyphs, 20,000 together, each laid out by itself on one line; the reply is the second form), master?: id or name | instance?: name or index | location?: {axis tag: value} | font?: path of a compiled font file (one of them; default: the first master), face?: index (with `font`: a member of a collection, default 0), size?: points (4 to 1000, default 36), lineLength?: number (default: 600 points at `size`), lineUnit?: \"units\" | \"em\" (thousandths of an em) | \"points\" (at `size`) (default \"units\"), direction?: \"default\" | \"ltr\" | \"rtl\" (default: the first letter's), orientation?: \"horizontal\" | \"vertical\", runs?: [{start, end, direction: \"ltr\" | \"rtl\"}] (character ranges with their own direction), features?: [tag, -tag to switch a default off, or tag=value], script?: OpenType script tag, language?: OpenType language tag (`URD`; both with `lines`), color?: bool, palette?: index (with `color`), firstLine?: number (default 0), lineCount?: number (default: as many as fit)} the text laid out as Text Preview lays it out: one item per character, mixed directions in UAX #9 order, lines broken at UAX #14 opportunities on widths shaped through the preview font of the master, instance or location, each line listed shaped through that font. At a location a vertical text, and one of more than 20,000 characters, is laid out by code point with the kerning interpolated there. A font file (`textPreview.fontFiles` lists them) is laid out from its own cmap, metrics and layout tables, and nothing of the open document applies; none needs to be open. Each line lists its glyphs in text order with their origin (font units, y up; a right-to-left line ends at x = 0, a column runs down from y = 0), advance and item (character index); `source` is \"font\", or \"fallback\" for a character the font lacks, drawn in the interface font centered at `centre`. At most 5,000 glyphs and 1,000 lines are listed; `nextLine` is where the next call starts. With `color`, `colors` gives each listed glyph's color layers in the shown master → {direction, unitsPerEm, scale, lineHeight, ascender, lineLength, master, instance, file?: {path, face, family, style} (with `font`), shaped, features, message, lineTotal, firstLine, nextLine, lines: [{index, baseline, length, items: [start, end], end: \"mandatory\" | \"allowed\" | \"forced\" | \"end\", shaped, runs: [{start, end, level, rtl}], glyphs: [{name | char, source, item, x, y, advance, center?}]}], colors?: {glyph: [{layer, kind, entry?, color?}]}} | {unitsPerEm, shaped, message, lines: [{length, rtl, glyphs: [{name | char, source, item, x, y, advance, on?: {glyph, anchor, anchorAt, mark, markAt, offset}}]}]} (with `lines`: x runs from the line's left end and the glyphs stand from left to right; `on` is there for a mark another glyph holds: that glyph's index in the line, its anchor and the mark's own with their places on their glyphs, and the way from the holder's origin to the mark's. Of the other parameters `lines` reads the place, `direction`, `features`, `script` and `language`)",
         always,
         layout
     )
@@ -190,13 +190,20 @@ fn encoded(p: &Params, font: &Font, text: &str) -> Result<Vec<String>> {
     Ok(out)
 }
 
-/// The font, master and shaper of `place`, holding the glyphs `names` (an instance's or a location's view).
-pub(super) fn at(s: &mut Session, p: &Params, place: &Place, names: &[String], color: bool) -> Result<At> {
+/// Finds the glyphs a text shows with a shaper that knows every substitution (`crate::live_lines`).
+pub(super) type Finder<'a> = &'a mut dyn FnMut(&PreviewShaper) -> Vec<u16>;
+
+/// The font, master and shaper of `place`, holding the glyphs `names` (an instance's or a location's view). With
+/// `finder` the shaper holds the positions of the glyphs it finds, else those of every glyph.
+pub(super) fn at(s: &mut Session, p: &Params, place: &Place, names: &[String], color: bool, finder: Option<Finder<'_>>) -> Result<At> {
     let (view, master) = super::preview_line::view_at(s, p, place, names, color)?;
-    let (shaper, message) = match place {
-        Place::Master(m) => split(full_shaper(s, &PreviewPlace::Master(m.clone()))?),
-        Place::Instance(i) => split(full_shaper(s, &PreviewPlace::Instance(*i))?),
-        Place::Location(_) => (None, Some("A location is laid out by code point: no preview font is compiled there".to_string())),
+    let (shaper, message) = match (finder, place) {
+        (Some(finder), _) => split(crate::live_lines::shaper(s, place, finder)?),
+        (None, Place::Master(m)) => split(full_shaper(s, &PreviewPlace::Master(m.clone()))?),
+        (None, Place::Instance(i)) => split(full_shaper(s, &PreviewPlace::Instance(*i))?),
+        (None, Place::Location(_)) => {
+            (None, Some("This text is laid out by code point at a location: no preview font is compiled there".to_string()))
+        }
     };
     Ok(At { view, master, shaper, message })
 }
@@ -376,8 +383,16 @@ pub(super) fn paragraph(s: &mut Session, p: &Params, color: bool, layers: bool) 
         Shown::Place(Place::Master(_)) => Some(s.kern_index()?),
         Shown::Place(Place::Instance(_) | Place::Location(_)) | Shown::File(_) => None,
     };
+    // The glyphs the shaper was made for; `None`: every glyph.
+    let mut found: Option<HashSet<u16>> = None;
+    let in_lines = !vertical && length <= super::text_preview_lines::MAX_LINE_ITEMS;
+    let mut find = |finder: &PreviewShaper| {
+        let gids = super::text_preview_lines::glyphs_of_text(&font, finder, text, rtl, &extra);
+        found = Some(gids.iter().copied().collect());
+        gids
+    };
     let mut at = match &shown {
-        Shown::Place(place) => at(s, p, place, &names, layers)?,
+        Shown::Place(place) => at(s, p, place, &names, layers, in_lines.then_some(&mut find as Finder<'_>))?,
         Shown::File(file) => {
             let (shaper, message) = split(file.shaper.clone());
             At { view: Arc::clone(&file.font), master: file.master.clone(), shaper, message }
@@ -391,7 +406,20 @@ pub(super) fn paragraph(s: &mut Session, p: &Params, color: bool, layers: bool) 
         let more = missing_glyphs(&drawn, &at.view, &font);
         if !more.is_empty() && names.len().saturating_add(more.len()) <= MAX_VIEW_GLYPHS {
             names.extend(more);
-            at = self::at(s, p, place, &names, layers)?;
+            at = self::at(s, p, place, &names, layers, in_lines.then_some(&mut find as Finder<'_>))?;
+            laid = lay(p, &at, &what, &extra, first, count)?;
+        }
+    }
+    // Text in runs of its own directions or broken into lines can join otherwise than the finder read it.
+    if let (Shown::Place(place @ (Place::Master(_) | Place::Instance(_))), Some(found), Some(shaper)) = (&shown, &found, at.shaper.clone()) {
+        let mut drawn = Vec::new();
+        preview::drawn(&laid.text, &laid.layout, &laid.shaped, laid.lines.clone(), usize::MAX, &mut drawn);
+        let known = |d: &Drawn| match &d.source {
+            Source::Glyph(name) => shaper.glyph_id(name).is_none_or(|gid| found.contains(&gid)),
+            Source::Fallback(_) => true,
+        };
+        if !drawn.iter().all(known) {
+            at = self::at(s, p, place, &names, layers, None)?;
             laid = lay(p, &at, &what, &extra, first, count)?;
         }
     }

@@ -2,7 +2,6 @@
 //! typed (`fontView.setSearch`) and takes the keyboard on `fontView.focusSearch`, and the Grid View and List View
 //! buttons (`fontView.setViewMode`).
 
-use craft::behavior::IconId;
 use craft::ui::bars::{Bar, BarKind};
 use craft::ui::choice::Segmented;
 use craft::ui::contract::{Bind, Entry, Show as _, ShowContainer as _};
@@ -17,14 +16,15 @@ use super::FontViewWords;
 use crate::app::font_view::ViewMode;
 use crate::app::models::font_view::FontViewModel;
 use crate::app::{Msg, ViewMsg};
+use crate::icons;
 
 pub fn show(ui: &mut Ui, model: &FontViewModel, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<FontViewWords>();
     let mut text = model.search.clone();
     let mut mode = model.mode;
     let modes = [
-        Entry::new(ViewMode::Grid, words.grid_view.clone()).icon(IconId::new("layout_grid")),
-        Entry::new(ViewMode::List, words.list_view.clone()).icon(IconId::new("list")),
+        Entry::new(ViewMode::Grid, words.grid_view.clone()).icon(icons::id("view-grid")),
+        Entry::new(ViewMode::List, words.list_view.clone()).icon(icons::id("view-list")),
     ];
     let _ = Bar::new(words.view.clone(), BarKind::Tool).show(ui, |ui, _| {
         let field = TextField::search(words.search.clone(), Bind::bound(&mut text)).placeholder(words.search.clone()).show(ui);

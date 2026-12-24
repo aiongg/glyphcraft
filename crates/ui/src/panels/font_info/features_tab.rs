@@ -34,9 +34,9 @@ use std::borrow::Cow;
 use std::fmt::Debug;
 use std::hash::Hash;
 
-use craft::behavior::{Axis, EditEvent, GesturePhase, IconId, Selection, SelectionChange, keyed};
+use craft::behavior::{Axis, EditEvent, GesturePhase, Selection, SelectionChange, keyed};
 use craft::theme::variant::Tone;
-use craft::ui::buttons::{Button, IconButton};
+use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{
     Bind, CollectionEvent, Entry, Props as _, ReorderRule, RowAlign, Scroll, Show as _, ShowCollection as _, ShowContainer as _, Trigger,
@@ -64,6 +64,7 @@ use super::rows;
 use super::{code_editor, expanded_code};
 use crate::app::models::font_features::{EntryPane, EntryRow, FeaturesModel, GroupModel, SnippetsModel};
 use crate::app::{Msg, ViewMsg};
+use crate::icons;
 use crate::shell::font_info::{InfoDialog, open_params};
 use crate::shell::font_info_tabs::{COMPILE, EntryKey, EntryKind, ExpandedView, PASTE_ENTRIES, select_entries};
 
@@ -328,12 +329,12 @@ fn sidebar_group(ui: &mut Ui, model: &FeaturesModel, group: &GroupModel, words: 
                 row = row.ink(RowInk::Dimmed);
             }
             if e.automatic {
-                row = row.trailing_part(UPDATE_PART, TrailingFace::Icon(IconId::new("refresh").into()), words.update_row.clone());
+                row = row.trailing_part(UPDATE_PART, TrailingFace::Icon(icons::id("refresh").into()), words.update_row.clone());
             }
             if e.error {
                 row = row.trailing_tone(Tone::Bad).trailing_part(
                     ERROR_PART,
-                    TrailingFace::Icon(IconId::new("error").into()),
+                    TrailingFace::Icon(icons::id("error").into()),
                     words.jump_to_error.clone(),
                 );
             }
@@ -454,8 +455,7 @@ fn sidebar_group(ui: &mut Ui, model: &FeaturesModel, group: &GroupModel, words: 
 /// The minus, Update and Compile buttons under the sidebar.
 fn bottom_buttons(ui: &mut Ui, model: &FeaturesModel, words: &FeaturesWords, sent: &mut Vec<Msg>) {
     Row::new().show(ui, |ui, _| {
-        let minus =
-            IconButton::new(IconId::new("minus")).label(words.remove.clone()).tooltip(words.remove.clone()).enabled(!model.selected.is_empty());
+        let minus = icons::button("minus").label(words.remove.clone()).tooltip(words.remove.clone()).enabled(!model.selected.is_empty());
         if minus.show(ui).clicked() && !model.selected.is_empty() {
             let entries: Vec<Value> = model.selected.iter().map(|k| Value::Object(k.params())).collect();
             sent.push(Msg::run("font.features.remove", json!({ "entries": entries })));
@@ -630,7 +630,7 @@ fn label_rows(ui: &mut Ui, entry: &EntryPane, words: &FeaturesWords, sent: &mut 
             {
                 sent.push(if text.trim().is_empty() { remove(language) } else { set(language, text) });
             }
-            if IconButton::new(IconId::new("minus")).label(words.remove_name.clone()).tooltip(words.remove_name.clone()).show(ui).clicked() {
+            if icons::button("minus").label(words.remove_name.clone()).tooltip(words.remove_name.clone()).show(ui).clicked() {
                 sent.push(remove(language));
             }
         });

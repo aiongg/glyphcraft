@@ -347,6 +347,8 @@ pub struct GlyphCraftApp {
     /// holds the keyboard focus ([`clipboard::to_focused_list`]).
     /// The Features tab's checks and compiles off the window's thread.
     pub(crate) feature_work: crate::shell::feature_work::FeatureWork,
+    /// The font being built for the places' lines of text, off the window's thread.
+    pub(crate) line_work: crate::shell::line_work::LineWork,
     /// The Exports tab's names as exported, computed off the window's thread.
     pub(crate) export_names: crate::shell::export_names::ExportNamesWork,
     pub(crate) window: Option<egui::Context>,
@@ -384,6 +386,7 @@ impl GlyphCraftApp {
     /// export where an Export Folder parameter climbs out of the destination (`Session::set_export_outside`); the
     /// control channel turns that off for its requests.
     pub fn new(mut session: Session, host: Arc<Host>) -> GlyphCraftApp {
+        crate::icons::register();
         session.set_export_outside(true);
         session.set_window_commands(shortcuts::window_commands());
         let root = appearance::root();
@@ -436,6 +439,7 @@ impl GlyphCraftApp {
             graphics: None,
             control: crate::control::Control::default(),
             feature_work: Default::default(),
+            line_work: Default::default(),
             export_names: Default::default(),
             window: None,
             places: None,
@@ -666,6 +670,7 @@ impl GlyphCraftApp {
                     clipboard::after_run(self, &command.id, &reply);
                     crate::shell::font_info_tabs::after_run(self, &command.id, &reply);
                 }
+                crate::dialogs::languages::after_run(self, &command.id, &reply);
                 crate::dialogs::word_lists::after_run(self, &command.id, &reply);
                 crate::shell::project::after_run(self, &command.id, &reply);
                 crate::shell::extension_downloads::after_run(self, &command.id, &params, &reply);

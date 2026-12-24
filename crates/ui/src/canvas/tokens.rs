@@ -111,6 +111,8 @@ pub struct Tokens {
     pub label_size: f32,
     /// Room between a line or a marker and its label.
     pub label_gap: f32,
+    /// Room the names of the metric lines keep from the left edge, for a ruler that lies there.
+    pub metric_name_inset: f32,
     pub background_outline_width: f32,
     pub visible_layer_outline_width: f32,
     pub reference_outline_width: f32,
@@ -297,6 +299,7 @@ impl Tokens {
             attachment_band_width: 10.0,
             label_size: 10.0,
             label_gap: 4.0,
+            metric_name_inset: 0.0,
             background_outline_width: 1.0,
             visible_layer_outline_width: 0.75,
             reference_outline_width: 1.0,

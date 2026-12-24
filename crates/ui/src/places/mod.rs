@@ -14,6 +14,7 @@
 //! side: everything a place remembers is in that value, nothing in a global. It reads the font and acts through the
 //! [`PlaceCx`] it is handed, and it is known to the window by its [`PlaceDef`] in [`PLACES`].
 
+pub mod change;
 pub mod commands;
 pub mod draw;
 pub mod features;
@@ -41,15 +42,17 @@ use glyphcraft_engine::DocState;
 use serde_json::Value;
 
 use crate::app::{GlyphCraftApp, Msg, Preview};
+use crate::shell::line_work::LinesNow;
 use kit::Hint;
 use shared::doc::Facts;
 use shared::ink::Ink;
 use shared::languages::Chosen;
+use shared::line::Cluster;
 use shared::store::View;
 
 /// The places, in the order of the bar.
 pub const PLACES: &[PlaceDef] =
-    &[start::DEF, glyphs::DEF, draw::DEF, space::DEF, kern::DEF, marks::DEF, features::DEF, weights::DEF, proof::DEF, release::DEF];
+    &[start::DEF, glyphs::DEF, draw::DEF, space::DEF, kern::DEF, marks::DEF, features::DEF, weights::DEF, change::DEF, proof::DEF, release::DEF];
 
 /// What the window knows of a place before it is made.
 pub struct PlaceDef {
@@ -131,6 +134,12 @@ pub trait Place {
     /// What the row of weights draws at every weight: the held letter, or the letters this place works on together.
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         vec![Arc::clone(&cx.focus.glyph)]
+    }
+
+    /// What the row draws at the weight of `view` instead of those letters: glyphs that stand on each other.
+    fn weight_cluster(&self, view: &View, cx: &PlaceCx<'_>) -> Option<Cluster> {
+        let _ = (view, cx);
+        None
     }
 
     /// Whether what [`Place::weight_note`] says at a weight does not fit the other weights: the row marks it.
@@ -300,11 +309,10 @@ impl PlaceCx<'_> {
     }
 
     /// Lays out short lines at one place on the axes, shaped as the font is now (`docs/engine-api.md` › Lines of text).
-    pub fn lines(
-        &mut self,
-        ask: &glyphcraft_engine::cmd::text_preview_lines::LinesAsk,
-    ) -> Result<glyphcraft_engine::cmd::text_preview_lines::Lines, String> {
-        glyphcraft_engine::cmd::text_preview_lines::lines(&mut self.app.session, ask).map_err(|e| e.to_string())
+    /// Never waits for a font to be built: [`LinesNow::Building`] says to draw plain letters and ask again in the next
+    /// pass, which comes by itself.
+    pub fn lines(&mut self, ask: &glyphcraft_engine::cmd::text_preview_lines::LinesAsk) -> Result<LinesNow, String> {
+        crate::shell::line_work::lines(self.app, ask)
     }
 
     /// Fires `command` the way a menu does: it may open its dialog, and it acts on the letter and weight one holds (in

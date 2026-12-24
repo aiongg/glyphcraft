@@ -369,6 +369,33 @@ fn the_text_layers_draw_the_other_glyphs_the_kerned_gaps_and_the_cursor() {
     assert_eq!((count(&painted(&app, behind_shapes), t.selection), painted(&app, cursor_shapes).len()), (2, 0));
 }
 
+/// Under the Text tool the edited glyph looks as the same glyph beside it: filled, with no stroke that makes it bolder.
+#[test]
+fn text_mode_draws_the_edited_glyph_as_its_neighbours() {
+    let mut app = text_app();
+    run(&mut app, "path.addRectangle", json!({"glyph": "V", "x": 100, "y": 0, "width": 400, "height": 500}));
+    run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 100, "y": 0, "width": 300, "height": 600}));
+    run(&mut app, "glyph.addComponent", json!({"glyph": "A", "component": "V"}));
+    for glyph in ["V", "A"] {
+        shell(&mut app, "editView.setText", json!({"glyphs": [glyph, glyph]}));
+        shell(&mut app, "editView.setCursor", json!({"index": 0}));
+        shell(&mut app, "editView.toggleTextMode", json!({"mode": "text"}));
+        let sizes = |shapes: Vec<Shape>| -> Vec<(bool, i32, i32)> {
+            let of = |s: &Shape| {
+                let size = s.visual_bounding_rect().size();
+                (matches!(s, Shape::Mesh(_)), size.x.round() as i32, size.y.round() as i32)
+            };
+            shapes.iter().map(of).collect()
+        };
+        let mut edited = painted(&app, crate::canvas::paint::outline::shapes);
+        edited.extend(painted(&app, crate::canvas::paint::components::shapes));
+        let beside = sizes(painted(&app, glyph_shapes));
+        assert_eq!(beside.len(), 1, "{glyph}");
+        assert_eq!(sizes(edited), beside, "{glyph}");
+        shell(&mut app, "editView.toggleTextMode", json!({"mode": "edit"}));
+    }
+}
+
 /// T and F in the right group T; o, c and e in the left group o.
 fn grouped_app() -> GlyphCraftApp {
     let mut app = text_app();

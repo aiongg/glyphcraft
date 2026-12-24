@@ -6,8 +6,7 @@
 //! the command runs (`glyphcraft_fontinfo::value::check`) first: a refused value stays in its field, its message shows
 //! under the row, and nothing is sent.
 
-use craft::behavior::IconId;
-use craft::ui::buttons::{Button, IconButton};
+use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Validity};
 use craft::ui::display::{Shade, Text};
@@ -22,6 +21,7 @@ use serde_json::{Map, Value as Json, json};
 
 use super::FontInfoWords;
 use crate::app::models::font_info::{DictEntry, Editor, RowDialog, RowModel, RowSort};
+use crate::icons;
 
 /// Lines the list field shows.
 const LIST_LINES: usize = 4;
@@ -293,7 +293,7 @@ fn languages(ui: &mut Ui, name: &str, entries: &[(String, String)], all: &[Entry
                     edit = Some(Edit::Language { language: language.clone(), text: typed.clone() });
                 }
                 if alt {
-                    let minus = IconButton::new(IconId::new("minus")).label(words.remove_language.clone()).tooltip(words.remove_language.clone());
+                    let minus = icons::button("minus").label(words.remove_language.clone()).tooltip(words.remove_language.clone());
                     if minus.id_salt((name, "remove", at)).show(ui).clicked() {
                         edit = Some(Edit::RemoveLanguage(language.clone()));
                     }
@@ -313,7 +313,7 @@ fn languages(ui: &mut Ui, name: &str, entries: &[(String, String)], all: &[Entry
 
 /// The plus button that adds the language `free`, disabled when the field has every language.
 fn add_language(ui: &mut Ui, salt: (&str, usize), free: Option<&str>, words: &FontInfoWords) -> Option<Edit> {
-    let plus = IconButton::new(IconId::new("plus")).label(words.add_language.clone()).tooltip(words.add_language.clone());
+    let plus = icons::button("plus").label(words.add_language.clone()).tooltip(words.add_language.clone());
     let clicked = plus.enabled(free.is_some()).id_salt((salt, "add")).show(ui).clicked();
     free.filter(|_| clicked).map(|free| Edit::AddLanguage(free.to_string()))
 }

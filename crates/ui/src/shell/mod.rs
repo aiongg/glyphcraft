@@ -34,6 +34,7 @@ pub mod kept_layout;
 pub mod kerning_review;
 pub mod kerning_tools;
 pub mod kerning_window;
+pub mod line_work;
 pub mod macro_editor;
 pub mod masters;
 pub mod numbered_keys;

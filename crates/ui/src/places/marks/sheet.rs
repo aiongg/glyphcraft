@@ -1,0 +1,694 @@
+//! The sheet: letters down, marks across, each cell the letter with the mark as a line of text shows it.
+//!
+//! What it has comes from [`super::grid`]; how a cell looks from [`super::shaped`]. Only the cells in view are shaped and
+//! drawn. A cell whose mark has no place is a pale dot, or the pale letter where the chosen language needs it.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use craft::ui::contract::Entry as Choice;
+use egui::{Align, Align2, Key, Layout, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
+use glyphcraft_engine::cmd::text_preview_lines::LineText;
+use glyphcraft_engine::language_list::Entry;
+use serde_json::{Value, json};
+
+use super::grid::{self, Ask, Grid, Joint, Listed, Sign, text};
+use super::known::Known;
+use super::looked::{self, Looked};
+use super::pane::note;
+use super::ready::apart;
+use super::shaped::{Laid, Shape, Shapes, State};
+use super::{Marks, MarksWords, Mode, fill, table};
+use crate::places::kit::{self, press_on, say};
+use crate::places::shared::order::{Kind, Order};
+use crate::places::shared::words::Words;
+use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::{PlaceCx, Press, inset};
+
+/// The sizes of the letters, in points per em.
+pub const SIZES: std::ops::RangeInclusive<f32> = 24.0..=110.0;
+/// A row, a column and the head, for letters of one point per em.
+const ROW: f32 = 1.55;
+const COLUMN: f32 = 1.12;
+const HEAD: f32 = 0.9;
+/// Where the baseline lies in a row.
+const BASE: f32 = 1.06;
+/// The height of a language in the list.
+const LANGUAGE: f32 = 28.0;
+/// Most cells the way to the next one looks at.
+const MAX_WALK: usize = 20_000;
+/// The width of a choice in the options.
+const PICK: f32 = 132.0;
+
+/// Every language there is, the person's own among them: the same list until one of them changes.
+fn source(cx: &PlaceCx<'_>) -> Arc<Vec<Entry>> {
+    cx.app.session.languages().unwrap_or_default()
+}
+
+/// The languages in the left pane, and what they were read from.
+struct Languages {
+    source: Arc<Vec<Entry>>,
+    order: Rc<Order>,
+    list: Rc<Vec<Listed>>,
+}
+
+/// What the grid was made from.
+struct Made {
+    named: u64,
+    order: Rc<Order>,
+    source: Arc<Vec<Entry>>,
+    ask: Ask,
+    grid: Rc<Grid>,
+}
+
+/// How many cells of a grid one looked at.
+struct Progress {
+    grid: Rc<Grid>,
+    looked: u64,
+    joint: Joint,
+    seen: usize,
+    count: usize,
+}
+
+/// The state of the sheet.
+pub struct Sheet {
+    pub ask: Ask,
+    pub joint: Joint,
+    pub size: f32,
+    pub focus_find: bool,
+    find: String,
+    languages: Option<Languages>,
+    made: Option<Made>,
+    /// The held cell: row and column, and what stands there.
+    at: (usize, usize),
+    pub held: Vec<Sign>,
+    /// The glyph the window held last, to notice when it changes from outside.
+    glyph: Option<Arc<str>>,
+    reveal: bool,
+    pub shapes: Shapes,
+    /// What the cells in view look like, for one state of the font at one weight.
+    laid: HashMap<LineText, Rc<Laid>>,
+    sums: HashMap<LineText, u32>,
+    laid_for: Option<(Rc<Known>, usize)>,
+    pub looked: Looked,
+    progress: Option<Progress>,
+    pub words: Words,
+}
+
+impl Default for Sheet {
+    fn default() -> Self {
+        Sheet {
+            ask: Ask::default(),
+            joint: Joint::default(),
+            size: 44.0,
+            focus_find: false,
+            find: String::new(),
+            languages: None,
+            made: None,
+            at: (0, 0),
+            held: Vec::new(),
+            glyph: None,
+            reveal: true,
+            shapes: Shapes::default(),
+            laid: HashMap::new(),
+            sums: HashMap::new(),
+            laid_for: None,
+            looked: Looked::default(),
+            progress: None,
+            words: Words::default(),
+        }
+    }
+}
+
+impl Sheet {
+    /// Goes to the held glyph in the next pass.
+    pub fn follow(&mut self) {
+        self.glyph = None;
+        self.reveal = true;
+    }
+
+    /// The held combination as a line.
+    pub fn line(&self) -> LineText {
+        text(&self.held, self.joint)
+    }
+
+    pub fn grid(&mut self, known: &Rc<Known>, cx: &PlaceCx<'_>) -> Rc<Grid> {
+        let source = source(cx);
+        if let Some(made) = &self.made
+            && Arc::ptr_eq(&made.source, &source)
+            && made.named == known.named
+            && Rc::ptr_eq(&made.order, &known.order)
+            && made.ask == self.ask
+        {
+            return Rc::clone(&made.grid);
+        }
+        let language = self.ask.language.as_deref().and_then(|id| source.iter().find(|l| grid::key(l) == id));
+        if language.is_none() {
+            // A language that was taken out of the list.
+            self.ask.language = None;
+        }
+        let grid = Rc::new(Grid::of(known, &cx.view.doc, &self.ask, language.map(|l| &**l)));
+        if !grid.joins {
+            self.joint = Joint::Alone;
+        }
+        self.made = Some(Made { named: known.named, order: Rc::clone(&known.order), ask: self.ask.clone(), grid: Rc::clone(&grid), source });
+        self.at = grid.find(&self.held).unwrap_or((self.at.0.min(grid.rows.len().saturating_sub(1)), self.at.1.min(grid.columns.len())));
+        self.held = grid.signs(self.at);
+        self.reveal = true;
+        grid
+    }
+
+    /// Turns to the letter or mark the window holds, when it changed from outside.
+    fn aim(&mut self, known: &Known, cx: &PlaceCx<'_>) {
+        let held = &cx.focus.glyph;
+        if self.glyph.as_ref() == Some(held) {
+            return;
+        }
+        self.glyph = Some(Arc::clone(held));
+        let doc = &cx.view.doc;
+        let Some(entry) = known.order.entry(held).or_else(|| {
+            // A form that is not typed is looked at as the letter it belongs to.
+            let (base, _) = known.data.split_suffix(held);
+            known.order.entry(base)
+        }) else {
+            return;
+        };
+        let Some(code) = entry.code.filter(|c| !self.held.iter().any(|s| s.code == Some(*c))) else { return };
+        if entry.kind == Kind::Mark {
+            let letter = self.held.first().cloned();
+            self.held = letter.into_iter().chain([Sign::typed(doc, code)]).collect();
+        } else if known.letter(entry) || apart(&known.data, code).is_some() {
+            let mark = self.held.get(1..).and_then(<[Sign]>::last).cloned();
+            self.held = match apart(&known.data, code) {
+                Some(codes) => codes.iter().map(|c| Sign::typed(doc, *c)).collect(),
+                None => std::iter::once(Sign::typed(doc, code)).chain(mark).collect(),
+            };
+            self.ask.upper = entry.kind.plain() == Kind::Upper;
+            if self.ask.language.is_none() {
+                self.ask.script = known.script(&entry.name).or(self.ask.script.take());
+            }
+        }
+        // The grid finds the cell again.
+        self.made = None;
+    }
+
+    /// Holds a cell, and its letter in the window.
+    fn go(&mut self, grid: &Grid, at: (usize, usize), cx: &mut PlaceCx<'_>) {
+        self.at = at;
+        self.held = grid.signs(at);
+        if let Some(name) = self.held.first().and_then(|s| s.glyph.as_ref()) {
+            cx.hold(name);
+        }
+        self.glyph = Some(Arc::clone(&cx.focus.glyph));
+    }
+
+    /// Shapes `lines` and forgets what was laid out for another state of the font or another weight.
+    pub fn shape(&mut self, lines: Vec<LineText>, known: &Rc<Known>, cx: &mut PlaceCx<'_>) {
+        let weight = cx.view.weight;
+        if !self.laid_for.as_ref().is_some_and(|(seen, at)| Rc::ptr_eq(seen, known) && *at == weight) {
+            if !self.laid_for.as_ref().is_some_and(|(seen, _)| Rc::ptr_eq(seen, known)) {
+                self.sums.clear();
+            }
+            self.laid.clear();
+            self.laid_for = Some((Rc::clone(known), weight));
+        }
+        // What was laid out of lines that stand in for shaped ones goes with them.
+        for line in self.shapes.waiting() {
+            self.laid.remove(line);
+            self.sums.remove(line);
+        }
+        self.shapes.ask(lines, known, cx);
+    }
+
+    /// `line` at the held weight, once it is shaped.
+    pub fn laid(&mut self, line: &LineText, known: &Known, cx: &PlaceCx<'_>) -> Option<(Rc<Shape>, Rc<Laid>)> {
+        let shape = self.shapes.get(line)?;
+        if let Some(laid) = self.laid.get(line) {
+            return Some((shape, Rc::clone(laid)));
+        }
+        let laid = Rc::new(shape.lay(known, cx.view.weight()?));
+        self.laid.insert(line.clone(), Rc::clone(&laid));
+        Some((shape, laid))
+    }
+
+    fn sum(&mut self, line: &LineText, shape: &Shape, known: &Known, cx: &PlaceCx<'_>) -> u32 {
+        if let Some(sum) = self.sums.get(line) {
+            return *sum;
+        }
+        let sum = looked::sum(shape, known, &cx.view.doc.weights);
+        self.sums.insert(line.clone(), sum);
+        sum
+    }
+
+    /// Whether the combination was looked at and stands as it did then; `None` for one not looked at.
+    fn seen(&mut self, line: &LineText, shape: &Shape, known: &Known, cx: &PlaceCx<'_>) -> Option<bool> {
+        let was = self.looked.seen(&cx.view.doc.title, line)?;
+        Some(was == self.sum(line, shape, known, cx))
+    }
+
+    /// How many of the cells a language writes were looked at. Counted once per change of either.
+    fn progress(&mut self, grid: &Rc<Grid>, title: &str) -> (usize, usize) {
+        let looked = self.looked.version();
+        if let Some(p) = &self.progress
+            && Rc::ptr_eq(&p.grid, grid)
+            && p.looked == looked
+            && p.joint == self.joint
+        {
+            return (p.seen, p.count);
+        }
+        let cells = grid.used.iter().flatten();
+        let count = grid.used.as_ref().map_or(0, |u| u.len());
+        let seen = cells.filter(|(r, c)| self.looked.seen(title, &text(&grid.signs((*r, c + 1)), self.joint)).is_some()).count();
+        self.progress = Some(Progress { grid: Rc::clone(grid), looked, joint: self.joint, seen, count });
+        (seen, count)
+    }
+
+    pub fn save(&self) -> Value {
+        json!({ "language": self.ask.language, "script": self.ask.script, "upper": self.ask.upper, "size": self.size, "looked": self.looked.write() })
+    }
+
+    pub fn restore(&mut self, state: &Value) {
+        let short = |key: &str| state.get(key).and_then(Value::as_str).filter(|s| s.len() <= 64).map(str::to_string);
+        self.ask.language = short("language");
+        self.ask.script = short("script");
+        self.ask.upper = state.get("upper").and_then(Value::as_bool) == Some(true);
+        if let Some(size) = state.get("size").and_then(Value::as_f64).filter(|s| s.is_finite()) {
+            self.size = (size as f32).clamp(*SIZES.start(), *SIZES.end());
+        }
+        if let Some(looked) = state.get("looked") {
+            self.looked.read(looked);
+        }
+    }
+}
+
+/// What a combination is called: its letter and marks, as they are typed or by their names.
+pub fn called(signs: &[Sign]) -> String {
+    let typed: Option<String> = signs.iter().map(Sign::char).collect();
+    typed.unwrap_or_else(|| signs.iter().filter_map(|s| s.glyph.as_deref()).collect::<Vec<_>>().join(" + "))
+}
+
+impl Marks {
+    /// The script, the case, the place in a word and the mark that is there already.
+    pub(super) fn sheet_options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords) {
+        let Some(known) = self.known(cx) else { return };
+        let grid = self.sheet.grid(&known, cx);
+        if self.sheet.ask.language.is_none() && grid.scripts.len() > 1 {
+            let now = grid.script.clone().unwrap_or_default();
+            let choices: Vec<Choice<String>> = grid.scripts.iter().map(|s| Choice::new(s.clone(), known.data.script_display_name(s))).collect();
+            if let Some(script) = kit::pick(ui, words.script.as_str(), &now, &choices, PICK) {
+                self.sheet.ask.script = Some(script);
+                self.sheet.ask.first = None;
+            }
+        }
+        if grid.cases {
+            let choices = [(false, words.lowercase.as_str(), ""), (true, words.uppercase.as_str(), "")];
+            if let Some(upper) = kit::segments(ui, self.sheet.ask.upper, &choices) {
+                self.sheet.ask.upper = upper;
+            }
+        }
+        if grid.joins {
+            let choices = [
+                (Joint::Alone, words.alone.as_str(), ""),
+                (Joint::Start, words.start.as_str(), ""),
+                (Joint::Middle, words.middle.as_str(), ""),
+                (Joint::End, words.end.as_str(), ""),
+            ];
+            if let Some(joint) = kit::segments(ui, self.sheet.joint, &choices) {
+                self.sheet.joint = joint;
+            }
+        }
+        if grid.free && !grid.columns.is_empty() {
+            let mut choices = vec![Choice::new(String::new(), words.no_first.as_str().to_string()), Choice::separator()];
+            choices.extend(grid.columns.iter().filter_map(|s| s.glyph.as_ref()).map(|name| {
+                let title = table::title(&known, name);
+                Choice::new(name.to_string(), title.clone()).closed_label(fill(words.first.as_str(), "mark", &title))
+            }));
+            let now = self.sheet.ask.first.as_ref().and_then(|s| s.glyph.as_ref()).map(|g| g.to_string()).unwrap_or_default();
+            if let Some(name) = kit::pick(ui, words.first_name.as_str(), &now, &choices, PICK + 36.0) {
+                self.sheet.ask.first = grid.columns.iter().find(|s| s.glyph.as_deref() == Some(name.as_str())).cloned();
+            }
+        }
+    }
+
+    /// What the sheet shows: the font, or what a language writes.
+    pub(super) fn languages(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords) {
+        let look = Look::of(ui);
+        let Some(known) = self.known(cx) else { return };
+        let all = source(cx);
+        let list = match &self.sheet.languages {
+            Some(l) if Rc::ptr_eq(&l.order, &known.order) && Arc::ptr_eq(&l.source, &all) => Rc::clone(&l.list),
+            _ => {
+                let list = grid::languages(&all, &known.data, &cx.view.doc);
+                self.sheet.languages = Some(Languages { source: all, order: Rc::clone(&known.order), list: Rc::clone(&list) });
+                list
+            }
+        };
+        let top = ui.cursor().min;
+        let width = ui.available_width();
+        let field = Rect::from_min_size(top + vec2(gap::M, gap::M), vec2(width - 2.0 * gap::M, 30.0));
+        let ask = std::mem::take(&mut self.sheet.focus_find);
+        kit::find(ui, field, cx.slot.with("marks language"), words.find_language.as_str(), &mut self.sheet.find, ask);
+        ui.allocate_space(vec2(width, gap::M + 30.0 + gap::S));
+        let mut choose: Option<Option<String>> = None;
+        inset(ui, gap::S, |ui| {
+            if kit::row(ui, None, words.this_font.as_str(), "", self.sheet.ask.language.is_none()).clicked() {
+                choose = Some(None);
+            }
+        });
+        if self.sheet.ask.language.is_some() {
+            let grid = self.sheet.grid(&known, cx);
+            let (seen, count) = self.sheet.progress(&grid, &cx.view.doc.title);
+            inset(ui, gap::L, |ui| {
+                let track = ui.allocate_space(vec2(ui.available_width(), 11.0)).1;
+                let track = Rect::from_x_y_ranges(track.x_range(), track.center().y - 1.5..=track.center().y + 1.5);
+                ui.painter().rect_filled(track, 1.5, look.track);
+                if seen > 0 {
+                    let part = seen as f32 / count.max(1) as f32;
+                    ui.painter().rect_filled(Rect::from_min_size(track.min, vec2(track.width() * part, track.height())), 1.5, look.hold);
+                }
+                note(ui, &fill(&fill(words.looked.as_str(), "seen", &seen.to_string()), "count", &count.to_string()));
+            });
+        }
+        let sought = self.sheet.find.trim().to_lowercase();
+        let named = |l: &&Listed| [&l.name, &l.own_name].iter().any(|n| n.to_lowercase().contains(&sought));
+        let found: Vec<&Listed> = list.iter().filter(|l| sought.is_empty() || named(l)).collect();
+        let now = self.sheet.ask.language.clone();
+        egui::ScrollArea::vertical().id_salt("marks languages").auto_shrink([false, false]).show_viewport(ui, |ui, seen| {
+            let origin = ui.max_rect().min;
+            let width = ui.max_rect().width();
+            ui.set_height(found.len() as f32 * LANGUAGE + gap::S);
+            let first = (seen.top() / LANGUAGE).floor().max(0.0) as usize;
+            let shown = (seen.height() / LANGUAGE).ceil().max(0.0) as usize + 1;
+            for (i, one) in found.iter().enumerate().skip(first).take(shown) {
+                let rect = Rect::from_min_size(origin + vec2(gap::S, i as f32 * LANGUAGE), vec2(width - 2.0 * gap::S, LANGUAGE));
+                let on = now.as_ref() == Some(&one.key);
+                let response = press_on(ui, rect, ui.scope_id().with(("language", &one.key)), &one.name, true, on);
+                if on || response.hovered() {
+                    ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
+                }
+                let end = if one.lack > 0 { fill(words.lacking.as_str(), "count", &one.lack.to_string()) } else { String::new() };
+                let end = say(ui, pos2(rect.right() - gap::S, rect.center().y), Align2::RIGHT_CENTER, &end, font(size::SMALL), look.quiet);
+                let colour = if on {
+                    look.hold
+                } else if one.lack > 0 {
+                    look.quiet
+                } else {
+                    look.text
+                };
+                let at = pos2(rect.left() + gap::S, rect.center().y);
+                kit::text::lay_line(ui, at, &one.name, font(size::TEXT), colour, end.left() - at.x - gap::S);
+                if response.clicked() {
+                    choose = Some(Some(one.key.clone()));
+                }
+            }
+        });
+        if let Some(language) = choose {
+            self.sheet.ask.language = language;
+            self.sheet.ask.first = None;
+        }
+    }
+
+    pub(super) fn combinations_sheet(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords) {
+        let look = Look::of(ui);
+        let Some(known) = self.known(cx) else { return };
+        self.sheet.aim(&known, cx);
+        let grid = self.sheet.grid(&known, cx);
+        let whole = ui.max_rect();
+        if grid.rows.is_empty() || grid.columns.is_empty() {
+            let (head, more) = if self.sheet.ask.language.is_some() {
+                (words.no_marks_written.as_str(), "")
+            } else {
+                (words.no_font_marks.as_str(), words.no_font_marks_text.as_str())
+            };
+            say(ui, whole.center() - vec2(0.0, 13.0), Align2::CENTER_CENTER, head, bold(size::TITLE), look.text);
+            say(ui, whole.center() + vec2(0.0, 13.0), Align2::CENTER_CENTER, more, font(size::TEXT), look.quiet);
+            return;
+        }
+        let letter = self.sheet.size;
+        let scale = letter / cx.view.em() as f32;
+        let cell = vec2((letter * COLUMN).max(34.0), letter * ROW);
+        let head = (letter * HEAD).max(34.0);
+        let foot = if self.sheet.shapes.message.is_some() { 26.0 } else { 0.0 };
+        let left = whole.left() + gap::M + cell.x;
+        let body = Rect::from_min_max(pos2(left, whole.top() + head), pos2(whole.right(), whole.bottom() - foot));
+        if !body.is_positive() {
+            return;
+        }
+        let target = std::mem::take(&mut self.sheet.reveal).then_some(self.sheet.at);
+        let mut go = None;
+        let mut open = false;
+        // Where the first cell stands in this pass, which may be far outside.
+        let start = kit::part(ui, body, "marks sheet", Layout::top_down(Align::Min), |ui| {
+            let area = egui::ScrollArea::both().id_salt("marks cells").auto_shrink([false, false]);
+            let out = area.show_viewport(ui, |ui, seen| {
+                let origin = ui.max_rect().min;
+                ui.set_width(grid.columns.len() as f32 * cell.x + gap::L);
+                ui.set_height(grid.rows.len() as f32 * cell.y + gap::L);
+                if let Some((row, column)) = target {
+                    let at = vec2(column.saturating_sub(1) as f32 * cell.x, row as f32 * cell.y);
+                    let one = Rect::from_min_size(at.to_pos2(), cell);
+                    if !seen.contains_rect(one) {
+                        ui.scroll_to_rect_animation(one.translate(origin.to_vec2()), None, egui::style::ScrollAnimation::none());
+                    }
+                }
+                let span = |from: f32, length: f32, step: f32, count: usize| {
+                    let first = (from / step).floor().max(0.0) as usize;
+                    first.min(count)..first.saturating_add((length / step).ceil().max(0.0) as usize + 1).min(count)
+                };
+                let rows = span(seen.top(), seen.height(), cell.y, grid.rows.len());
+                let columns = span(seen.left(), seen.width(), cell.x, grid.columns.len());
+                let cells: Vec<((usize, usize), LineText)> = rows
+                    .flat_map(|row| columns.clone().map(move |column| (row, column + 1)))
+                    .filter(|at| grid.wants(*at))
+                    .map(|at| (at, text(&grid.signs(at), self.sheet.joint)))
+                    .collect();
+                self.sheet.shape(cells.iter().map(|(_, line)| line.clone()).collect(), &known, cx);
+                for (at, line) in &cells {
+                    let min = origin + vec2((at.1 - 1) as f32 * cell.x, at.0 as f32 * cell.y);
+                    match self.sheet_cell(ui, cx, &known, &grid, *at, line, Rect::from_min_size(min, cell), scale, words) {
+                        Some(Pressed::Once) => go = Some(*at),
+                        Some(Pressed::Twice) => {
+                            go = Some(*at);
+                            open = true;
+                        }
+                        None => {}
+                    }
+                }
+                for row in span(seen.top(), seen.height(), cell.y, grid.rows.len()) {
+                    let y = origin.y + (row + 1) as f32 * cell.y - 0.5;
+                    ui.painter().hline(ui.clip_rect().x_range(), y, Stroke::new(1.0, look.hair));
+                }
+                origin
+            });
+            out.inner
+        });
+        // The letters stay at the left and the marks at the top while the cells scroll.
+        let side = Rect::from_min_max(pos2(whole.left(), body.top()), body.left_bottom());
+        kit::part(ui, side, "marks letters", Layout::top_down(Align::Min), |ui| {
+            let first = ((body.top() - start.y) / cell.y).floor().max(0.0) as usize;
+            let shown = (side.height() / cell.y).ceil().max(0.0) as usize + 1;
+            let lines: Vec<(usize, LineText)> =
+                (first..grid.rows.len()).take(shown).map(|row| (row, text(&grid.signs((row, 0)), self.sheet.joint))).collect();
+            self.sheet.shape(lines.iter().map(|(_, line)| line.clone()).collect(), &known, cx);
+            for (row, line) in &lines {
+                let min = pos2(body.left() - cell.x, start.y + *row as f32 * cell.y);
+                if self.sheet_cell(ui, cx, &known, &grid, (*row, 0), line, Rect::from_min_size(min, cell), scale, words).is_some() {
+                    go = Some((*row, 0));
+                }
+            }
+        });
+        let top = Rect::from_min_max(pos2(body.left(), whole.top()), body.right_top());
+        kit::part(ui, top, "marks marks", Layout::top_down(Align::Min), |ui| {
+            let first = ((body.left() - start.x) / cell.x).floor().max(0.0) as usize;
+            let shown = (top.width() / cell.x).ceil().max(0.0) as usize + 1;
+            for (column, sign) in grid.columns.iter().enumerate().skip(first).take(shown) {
+                let rect = Rect::from_min_size(pos2(start.x + column as f32 * cell.x, top.top()), vec2(cell.x, top.height()));
+                let name = sign.glyph.as_ref().map(|g| table::title(&known, g)).or_else(|| known.data.unicode_name(sign.code?)).unwrap_or_default();
+                let on = self.sheet.at.1 == column + 1;
+                let response = press_on(ui, rect, ui.scope_id().with(("mark", column)), &name, true, on);
+                if on || response.hovered() {
+                    ui.painter().rect_filled(rect.shrink(2.0), look.radius, if on { look.soft } else { look.hover });
+                }
+                if let Some(glyph) = &sign.glyph {
+                    let drawn = cx.view.get(glyph);
+                    if let Some(b) = drawn.bounds {
+                        let room = rect.shrink(5.0);
+                        let fits = (room.width() / b.width().max(1.0) as f32).min(room.height() / b.height().max(1.0) as f32);
+                        let (scale, middle) = (scale.min(fits), b.center());
+                        let origin = pos2(rect.center().x - middle.x as f32 * scale, rect.center().y + middle.y as f32 * scale);
+                        cx.ink.letter(ui.painter(), &drawn, origin, scale, if on { look.hold } else { look.quiet });
+                    }
+                } else if let Some(c) = sign.char() {
+                    say(ui, rect.center(), Align2::CENTER_CENTER, &format!("\u{25CC}{c}"), font(letter * 0.5), look.pale);
+                }
+                if response.on_hover_text(name).clicked() {
+                    go = Some((self.sheet.at.0, column + 1));
+                }
+            }
+        });
+        ui.painter().hline(whole.left() + gap::M..=whole.right(), body.top() - 0.5, look.rule());
+        if let Some(why) = self.sheet.shapes.message.as_ref().filter(|_| foot > 0.0) {
+            let at = pos2(whole.left() + gap::L, whole.bottom() - foot / 2.0);
+            let said = fill(words.unshaped.as_str(), "reason", why);
+            kit::text::lay_line(ui, at, &said, font(size::SMALL), look.warn, whole.width() - 2.0 * gap::L);
+        }
+        if let Some(at) = go {
+            self.finish(cx);
+            self.sheet.go(&grid, at, cx);
+            if open {
+                self.to_place(false, cx);
+            }
+        }
+    }
+
+    /// One cell. Nothing stands where a mark has no place, save a dot; a letter the language needs shows pale.
+    #[allow(clippy::too_many_arguments)]
+    fn sheet_cell(
+        &mut self,
+        ui: &mut Ui,
+        cx: &PlaceCx<'_>,
+        known: &Known,
+        grid: &Grid,
+        at: (usize, usize),
+        line: &LineText,
+        rect: Rect,
+        scale: f32,
+        words: &MarksWords,
+    ) -> Option<Pressed> {
+        let look = Look::of(ui);
+        let (shape, laid) = self.sheet.laid(line, known, cx)?;
+        let on = at == self.sheet.at;
+        let signs = grid.signs(at);
+        let mut name = called(&signs);
+        match shape.state {
+            State::Sits => {}
+            State::Loose => name = format!("{name}, {}", words.no_place.as_str()),
+            State::Lacks => name = format!("{name}, {}", words.not_there.as_str()),
+        }
+        let response = press_on(ui, rect, ui.scope_id().with(("combination", at)), &name, true, on);
+        if on {
+            ui.painter().rect(rect.shrink(1.0), look.radius, look.soft, Stroke::new(1.5, look.hold), StrokeKind::Inside);
+        } else if response.hovered() {
+            ui.painter().rect_filled(rect.shrink(1.0), look.radius, look.hover);
+        }
+        let base = rect.top() + rect.height() * BASE / ROW;
+        // A wide cluster gets smaller, so that it stays in its cell.
+        let scale = scale.min((rect.width() - 4.0) / (laid.width as f32).max(1.0));
+        let start = pos2(rect.center().x - laid.width as f32 * scale / 2.0, base);
+        match shape.state {
+            State::Sits => laid.draw(ui, cx, start, scale, look.ink, look.pale),
+            State::Loose if grid.used.is_none() => {
+                ui.painter().circle_filled(rect.center(), 1.5, look.pale);
+            }
+            State::Loose | State::Lacks => {
+                laid.draw(ui, cx, start, scale, look.pale, look.pale);
+                ui.painter().circle_stroke(rect.right_top() + vec2(-8.0, 8.0), 3.0, Stroke::new(1.5, look.warn));
+            }
+        }
+        if shape.state == State::Sits
+            && let Some(same) = self.sheet.seen(line, &shape, known, cx)
+        {
+            ui.painter().circle_filled(rect.right_top() + vec2(-8.0, 8.0), 2.5, if same { look.dot } else { look.unsaved });
+        }
+        if response.double_clicked() { Some(Pressed::Twice) } else { response.clicked().then_some(Pressed::Once) }
+    }
+
+    pub(super) fn sheet_key(&mut self, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        let Some(known) = self.known(cx) else { return false };
+        let grid = self.sheet.grid(&known, cx);
+        let (row, column) = self.sheet.at;
+        let last = (grid.rows.len().saturating_sub(1), grid.columns.len());
+        let to = match press.key {
+            Key::ArrowUp => (row.saturating_sub(1), column),
+            Key::ArrowDown => ((row + 1).min(last.0), column),
+            Key::ArrowLeft => (row, column.saturating_sub(1)),
+            Key::ArrowRight => (row, (column + 1).min(last.1)),
+            Key::Tab => self.next(&known, &grid, press.mods.shift, cx),
+            Key::Enter | Key::Q => {
+                self.to_place(false, cx);
+                return true;
+            }
+            Key::W => {
+                self.to_place(true, cx);
+                return true;
+            }
+            Key::Slash => {
+                self.sheet.focus_find = true;
+                return true;
+            }
+            _ => return false,
+        };
+        self.finish(cx);
+        self.sheet.go(&grid, to, cx);
+        self.sheet.reveal = true;
+        true
+    }
+
+    /// The next cell to look at, in the order one reads. Going on says that the held one looks right; going back says
+    /// nothing.
+    fn next(&mut self, known: &Rc<Known>, grid: &Grid, back: bool, cx: &mut PlaceCx<'_>) -> (usize, usize) {
+        let title = cx.view.doc.title.clone();
+        let line = self.sheet.line();
+        if !back
+            && !self.sheet.shapes.waiting().contains(&line)
+            && let Some(shape) = self.sheet.shapes.get(&line).filter(|s| s.state == State::Sits)
+        {
+            let sum = self.sheet.sum(&line, &shape, known, cx);
+            self.sheet.looked.mark(&title, &line, sum);
+        }
+        let Some(weight) = cx.view.weight() else { return self.sheet.at };
+        let wide = grid.columns.len() + 1;
+        let all = grid.rows.len() * wide;
+        let from = self.sheet.at.0 * wide + self.sheet.at.1;
+        // In a sheet of everything only what sits is looked at; in that of a language also what is missing.
+        let worth = |at: (usize, usize)| {
+            if at.1 == 0 || !grid.wants(at) {
+                return false;
+            }
+            let signs = grid.signs(at);
+            if grid.used.is_none() {
+                let names: Option<Vec<Arc<str>>> = signs.iter().map(|s| s.glyph.clone()).collect();
+                if names.is_none_or(|n| known.compose(weight, &n).is_none()) {
+                    return false;
+                }
+            }
+            back || self.sheet.looked.seen(&title, &text(&signs, self.sheet.joint)).is_none()
+        };
+        let step = |by: usize| if back { (from + all - by % all.max(1)) % all.max(1) } else { (from + by) % all.max(1) };
+        let found = (1..all.min(MAX_WALK)).map(step).map(|i| (i / wide, i % wide)).find(|at| worth(*at));
+        found.unwrap_or(self.sheet.at)
+    }
+
+    /// Opens the place that holds the last mark of the held combination: on the letter, or on the mark.
+    pub(super) fn to_place(&mut self, on_mark: bool, cx: &mut PlaceCx<'_>) {
+        let Some(known) = self.known(cx) else { return };
+        let holds = self.holding(&known, cx);
+        let (glyph, spot) = match holds.last() {
+            Some(hold) if on_mark => (Arc::clone(&hold.mark), Some(Arc::clone(&hold.by))),
+            Some(hold) => (Arc::clone(&hold.holder), Some(Arc::clone(&hold.at))),
+            None => {
+                let sign = if on_mark { self.sheet.held.get(1..).and_then(<[Sign]>::last) } else { self.sheet.held.first() };
+                let Some(glyph) = sign.and_then(|s| s.glyph.clone()) else { return };
+                (glyph, None)
+            }
+        };
+        self.open_place(&glyph, spot, cx);
+    }
+
+    /// Shows the place `spot` of `glyph`; Escape there comes back to the sheet.
+    pub(super) fn open_place(&mut self, glyph: &Arc<str>, spot: Option<Arc<str>>, cx: &mut PlaceCx<'_>) {
+        self.show(Mode::Spots, cx);
+        cx.hold(glyph);
+        self.spot = spot;
+        self.only = None;
+        self.back = true;
+    }
+}
+
+/// How a cell was pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pressed {
+    Once,
+    Twice,
+}

@@ -29,6 +29,7 @@ pub mod tokens;
 pub mod tools;
 
 use craft::behavior::CanvasView;
+use craft::behavior::CursorIcon;
 use craft::behavior::kurbo::Size;
 use craft::keymap::Mods;
 use craft::ui::canvas::{Canvas, CanvasTool, NavigationOptions, NoTool, ToolHost, canvas_space, tool_pass};
@@ -116,6 +117,13 @@ pub trait ActiveTool: CanvasTool {
 
     /// Whether the canvas stands in a place, which reads the letters itself ([`CanvasProps::in_place`]).
     fn set_in_place(&mut self, _on: bool) {}
+
+    /// The pointer's shape over the canvas in the coming pass ([`tools::ToolView::cursor`]).
+    fn set_cursor(&mut self, _cursor: CursorIcon) {}
+
+    /// Whether a button of the pointer is down in the coming pass, or comes up in it. When the press is not the
+    /// tool's own, something else has the pointer (a ruler a guide is pulled out of), and the tool hears nothing.
+    fn set_button_down(&mut self, _down: bool) {}
 }
 
 impl ActiveTool for NoTool {}
@@ -193,6 +201,8 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) -> eg
     let compatibility = props.compatibility;
     let tool = &mut *props.tool;
     tool.set_in_place(props.in_place);
+    tool.set_cursor(props.tools.cursor);
+    tool.set_button_down(ui.input(|i| i.pointer.any_down() || i.pointer.any_released()));
     let mut reply = None;
     let extent = scroll_bars::extent(document, text::text_rect(text, top, glyph.map_or(0.0, |g| g.descender)), top).filter(|_| !props.in_place);
     let mut scrolled = None;

@@ -35,9 +35,8 @@
 
 use std::borrow::Cow;
 
-use craft::behavior::{EditEvent, GesturePhase, IconId, Mixed, Selection, keyed};
+use craft::behavior::{EditEvent, GesturePhase, Mixed, Selection, keyed};
 use craft::theme::variant::Tone;
-use craft::ui::buttons::IconButton;
 use craft::ui::choice::Checkbox;
 use craft::ui::contract::{
     Bind, CollectionEvent, Entry, Props as _, ReorderRule, Scroll, Show as _, ShowCollection as _, ShowContainer as _, Trigger,
@@ -60,6 +59,7 @@ use super::param_value::number_json;
 use super::{param_order, rows, tools_menu};
 use crate::app::Msg;
 use crate::app::models::font_exports::{ExportFields, ExportsModel, Flag, MAX_WARNINGS_SHOWN, PLUS_MENU, WEIGHT_CLASSES, WIDTH_CLASSES};
+use crate::icons;
 use crate::shell::font_info::{InfoDialog, Target, open_params};
 use crate::shell::font_info_tabs::select_exports;
 
@@ -231,7 +231,7 @@ fn export_list(ui: &mut Ui, model: &ExportsModel, words: &ExportsWords, sent: &m
                 row = row.trailing_strong(words.variable.clone(), words.variable.clone());
             }
             if model.conflicts.contains(at) {
-                row = row.trailing_icon(IconId::new("warning"), conflict.clone());
+                row = row.trailing_icon(icons::id("warning"), conflict.clone());
             }
             row
         });
@@ -257,7 +257,7 @@ fn export_list(ui: &mut Ui, model: &ExportsModel, words: &ExportsWords, sent: &m
 /// The plus menu, the minus and Duplicate buttons and the More menu under the list.
 fn list_buttons(ui: &mut Ui, model: &ExportsModel, words: &ExportsWords, sent: &mut Vec<Msg>) {
     Row::new().show(ui, |ui, _| {
-        let plus = IconButton::new(IconId::new("plus")).label(words.add.clone()).tooltip(words.add.clone()).show(ui);
+        let plus = icons::button("plus").label(words.add.clone()).tooltip(words.add.clone()).show(ui);
         let items: Vec<Entry<&'static str>> = PLUS_MENU
             .iter()
             .zip(&model.plus)
@@ -274,11 +274,11 @@ fn list_buttons(ui: &mut Ui, model: &ExportsModel, words: &ExportsWords, sent: &
             sent.push(Msg::run(command, params));
         }
         let remove = remove_selected(model);
-        let minus = IconButton::new(IconId::new("minus")).label(words.remove.clone()).tooltip(words.remove.clone()).enabled(remove.is_some());
+        let minus = icons::button("minus").label(words.remove.clone()).tooltip(words.remove.clone()).enabled(remove.is_some());
         if minus.show(ui).clicked() {
             sent.extend(remove);
         }
-        let copy = IconButton::new(IconId::new("copy")).label(words.duplicate.clone()).tooltip(words.duplicate.clone());
+        let copy = icons::button("copy").label(words.duplicate.clone()).tooltip(words.duplicate.clone());
         if copy.enabled(!model.entries.is_empty()).show(ui).clicked() {
             sent.push(Msg::run("font.instance.duplicate", json!({ "instances": model.selected })));
         }
@@ -373,7 +373,7 @@ pub fn class_row(ui: &mut Ui, label: &Label, salt: &str, value: Option<f64>, sta
             if let Some(Some(n)) = NumberField::new(label.clone(), Bind::given(value)).show(ui).edit.events.committed() {
                 chosen = Some(*n);
             }
-            let button = IconButton::new(IconId::new("chevron_down")).label(menu.clone()).tooltip(menu.clone()).id_salt((salt, "menu")).show(ui);
+            let button = icons::button("chevron-down").label(menu.clone()).tooltip(menu.clone()).id_salt((salt, "menu")).show(ui);
             let entries: Vec<Entry<u16>> = standard
                 .iter()
                 .zip(names)

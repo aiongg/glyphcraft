@@ -33,8 +33,7 @@
 
 use std::borrow::Cow;
 
-use craft::behavior::{EditEvent, GesturePhase, IconId, Mixed, Selection, keyed};
-use craft::ui::buttons::IconButton;
+use craft::behavior::{EditEvent, GesturePhase, Mixed, Selection, keyed};
 use craft::ui::buttons::toggle_button::ToggleButton;
 use craft::ui::contract::{
     Bind, CollectionEvent, Entry, Props as _, ReorderRule, Scroll, Show as _, ShowCollection as _, ShowContainer as _, Trigger,
@@ -55,6 +54,7 @@ use serde_json::{Value, json};
 use super::{param_order, rows, tools_menu};
 use crate::app::Msg;
 use crate::app::models::font_masters::MastersTabModel;
+use crate::icons;
 use crate::panels::master_icons::{MasterGlyph, paint_icon};
 use crate::shell::font_info::{InfoDialog, open_params};
 use crate::shell::font_info_masters::select_masters;
@@ -247,7 +247,7 @@ fn master_list(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent:
 /// The plus menu and the minus button under the list.
 fn list_buttons(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent: &mut Vec<Msg>) {
     Row::new().show(ui, |ui, _| {
-        let plus = IconButton::new(IconId::new("plus")).label(words.add.clone()).tooltip(words.add.clone()).show(ui);
+        let plus = icons::button("plus").label(words.add.clone()).tooltip(words.add.clone()).show(ui);
         let entries = [
             Entry::new(Plus::Add, words.add_master.clone()),
             Entry::new(Plus::OtherFont, words.add_other_font.clone()),
@@ -260,7 +260,7 @@ fn list_buttons(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent
             None => {}
         }
         let remove = remove_selected(model);
-        let minus = IconButton::new(IconId::new("minus")).label(words.remove.clone()).tooltip(words.remove.clone()).enabled(remove.is_some());
+        let minus = icons::button("minus").label(words.remove.clone()).tooltip(words.remove.clone()).enabled(remove.is_some());
         if minus.show(ui).clicked() {
             sent.extend(remove);
         }
@@ -305,10 +305,10 @@ fn metrics(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent: &mu
                     sent.push(Msg::run("font.master.setMetric", json!({ "masters": sel, "metric": at, "zone": v })));
                 }
                 let tip = scoped(&words.edit_metric, &words.scope, &m.scope);
-                if IconButton::new(IconId::new("more")).label(words.edit_metric.clone()).tooltip(tip).id_salt(("metricEdit", at)).show(ui).clicked() {
+                if icons::button("more").label(words.edit_metric.clone()).tooltip(tip).id_salt(("metricEdit", at)).show(ui).clicked() {
                     sent.push(open_dialog("fontInfo.metricEditor", json!({ "metric": at })));
                 }
-                let minus = IconButton::new(IconId::new("minus")).label(words.remove_metric.clone()).tooltip(words.remove_metric.clone());
+                let minus = icons::button("minus").label(words.remove_metric.clone()).tooltip(words.remove_metric.clone());
                 if minus.id_salt(("metricRemove", at)).show(ui).clicked() {
                     sent.push(Msg::run("font.metrics.remove", json!({ "metric": at })));
                 }
@@ -334,10 +334,10 @@ fn stems(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent: &mut 
                 sent.push(Msg::run("font.master.setStem", json!({ "masters": sel, "stem": at, "value": v })));
             }
             let tip = scoped(&words.stem_scope, &words.scope, &s.scope);
-            if IconButton::new(IconId::new("more")).label(words.stem_scope.clone()).tooltip(tip).id_salt(("stemScope", at)).show(ui).clicked() {
+            if icons::button("more").label(words.stem_scope.clone()).tooltip(tip).id_salt(("stemScope", at)).show(ui).clicked() {
                 sent.push(open_dialog("fontInfo.stemScope", json!({ "stem": at })));
             }
-            let minus = IconButton::new(IconId::new("minus")).label(words.remove_stem.clone()).tooltip(words.remove_stem.clone());
+            let minus = icons::button("minus").label(words.remove_stem.clone()).tooltip(words.remove_stem.clone());
             if minus.id_salt(("stemRemove", at)).show(ui).clicked() {
                 sent.push(Msg::run("font.stems.remove", json!({ "stem": at })));
             }
@@ -362,7 +362,7 @@ fn numbers(ui: &mut Ui, model: &MastersTabModel, words: &MastersWords, sent: &mu
             if let Some(v) = number(ui, &Label::from(name.clone()), *value) {
                 sent.push(Msg::run("font.master.setNumber", json!({ "masters": sel, "number": at, "value": v })));
             }
-            let minus = IconButton::new(IconId::new("minus")).label(words.remove_number.clone()).tooltip(words.remove_number.clone());
+            let minus = icons::button("minus").label(words.remove_number.clone()).tooltip(words.remove_number.clone());
             if minus.id_salt(("numberRemove", at)).show(ui).clicked() {
                 sent.push(Msg::run("font.numbers.remove", json!({ "number": at })));
             }

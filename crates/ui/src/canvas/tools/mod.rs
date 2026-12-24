@@ -17,6 +17,7 @@ pub mod tokens;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use craft::behavior::CursorIcon;
 use glyphcraft_editing::{EditTarget, SceneOptions};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::glyphdata::GlyphData;
@@ -57,6 +58,29 @@ pub struct ToolView {
     pub cloud: crate::canvas::mark_cloud::Cloud,
     /// The active tool is one under which Fill Preview fills the edited glyph: Text, Hand or Zoom.
     pub fills: bool,
+    /// The pointer's shape over the canvas: what the active tool does there.
+    pub cursor: CursorIcon,
+}
+
+/// What a Select tool has under the pointer, as far as the pointer's shape tells it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Over {
+    #[default]
+    Nothing,
+    /// A point, a handle, an anchor or a component: a drag moves it.
+    Thing,
+    /// A guide at an angle in degrees.
+    Guide { angle: f64, locked: bool },
+}
+
+/// The arrows across a guide at `angle` degrees.
+pub fn across_guide(angle: f64) -> CursorIcon {
+    match (angle / 45.0).round().rem_euclid(4.0) as u8 {
+        1 => CursorIcon::ResizeNwSe,
+        2 => CursorIcon::ResizeHorizontal,
+        3 => CursorIcon::ResizeNeSw,
+        _ => CursorIcon::ResizeVertical,
+    }
 }
 
 /// The tools' side of the app: the toolbox, the selection and the running interaction.
@@ -75,6 +99,8 @@ pub struct Tools {
     mods: Modifiers,
     /// The edited side's placed image is selected (`canvas::images`); it belongs to the same target as the selection.
     pub image: bool,
+    /// What the pointer is over.
+    pub over: Over,
     /// The selected smart components' handles and sizes.
     pub smart: glyphcraft_editing::SmartCache,
     /// What [`ToolView::cloud`] was worked out from.
@@ -104,6 +130,7 @@ impl Default for Tools {
             checked: None,
             mods: Modifiers::NONE,
             image: false,
+            over: Over::Nothing,
             smart: glyphcraft_editing::SmartCache::default(),
             cloud: crate::canvas::mark_cloud::CloudCache::default(),
             marks_key: None,
@@ -218,9 +245,26 @@ impl Tools {
             marks: self.view.marks.clone(),
             cloud: self.view.cloud.clone(),
             fills: matches!(self.toolbox.active_id(), "text" | "hand" | "zoom"),
+            cursor: self.cursor(),
         };
         if view != self.view {
             self.view = view;
+        }
+    }
+
+    fn cursor(&self) -> CursorIcon {
+        match self.toolbox.active_id() {
+            "text" => CursorIcon::Text,
+            "hand" if self.toolbox.busy() => CursorIcon::Grabbing,
+            "hand" => CursorIcon::Grab,
+            "zoom" if self.mods.alt => CursorIcon::ZoomOut,
+            "zoom" => CursorIcon::ZoomIn,
+            "draw" | "pencil" | "pixel" | "rectangle" | "ellipse" | "measurement" | "knife" | "erase" | "lasso" => CursorIcon::Crosshair,
+            _ => match self.over {
+                Over::Guide { angle, locked: false } => across_guide(angle),
+                Over::Thing => CursorIcon::Move,
+                Over::Guide { .. } | Over::Nothing => CursorIcon::Default,
+            },
         }
     }
 

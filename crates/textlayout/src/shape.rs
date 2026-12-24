@@ -49,9 +49,9 @@ const JOINING_SCRIPTS: &[&[u8; 4]] =
 /// substitution features. Build it once per preview font and share it.
 pub struct PreviewShaper {
     font: ShapingFont,
-    names: Vec<Arc<str>>,
-    ids: HashMap<Arc<str>, u16>,
-    private_use: HashMap<u16, u32>,
+    names: Arc<[Arc<str>]>,
+    ids: Arc<HashMap<Arc<str>, u16>>,
+    private_use: Arc<HashMap<u16, u32>>,
     features: Vec<Tag>,
     /// The last shapings, newest last.
     shaped: Mutex<VecDeque<(ShapeKey, Arc<Shaped>)>>,
@@ -86,9 +86,9 @@ impl PreviewShaper {
     /// font's feature tags (each kept once, at most [`MAX_FEATURES`]).
     pub fn new(bytes: Arc<[u8]>, glyph_order: &[String], private_use: &[(u32, u16)], features: &[Tag]) -> Result<Self, ShapeError> {
         let font = ShapingFont::new(bytes, private_use)?;
-        let names: Vec<Arc<str>> = glyph_order.iter().take(usize::from(u16::MAX) + 1).map(|n| Arc::from(n.as_str())).collect();
+        let names: Arc<[Arc<str>]> = glyph_order.iter().take(usize::from(u16::MAX) + 1).map(|n| Arc::from(n.as_str())).collect();
         let mut ids = HashMap::with_capacity(names.len());
-        for (gid, name) in (0u16..).zip(&names) {
+        for (gid, name) in (0u16..).zip(names.iter()) {
             ids.entry(name.clone()).or_insert(gid);
         }
         let mut reverse = HashMap::with_capacity(private_use.len());
@@ -101,7 +101,19 @@ impl PreviewShaper {
                 tags.push(*tag);
             }
         }
-        Ok(Self { font, names, ids, private_use: reverse, features: tags, shaped: Mutex::default() })
+        Ok(Self { font, names, ids: Arc::new(ids), private_use: Arc::new(reverse), features: tags, shaped: Mutex::default() })
+    }
+
+    /// Another state of the preview font, with the same glyphs and features: only `bytes` differ.
+    pub fn with_bytes(&self, bytes: Arc<[u8]>) -> Result<Self, ShapeError> {
+        Ok(Self {
+            font: self.font.with_bytes(bytes)?,
+            names: Arc::clone(&self.names),
+            ids: Arc::clone(&self.ids),
+            private_use: Arc::clone(&self.private_use),
+            features: self.features.clone(),
+            shaped: Mutex::default(),
+        })
     }
 
     /// The font's feature tags, each once.
@@ -136,6 +148,11 @@ impl PreviewShaper {
             kept.pop_front();
         }
         kept.push_back((key, Arc::clone(shaped)));
+    }
+
+    /// The glyph id of a glyph of the preview font.
+    pub fn glyph_id(&self, name: &str) -> Option<u16> {
+        self.ids.get(name).copied()
     }
 
     /// The name of a glyph id of the preview font.

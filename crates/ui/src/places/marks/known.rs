@@ -5,7 +5,9 @@
 //! anchor is `top`. [`Known`] is read once per change of the font and stays as it was while a place is dragged;
 //! [`live`] reads the one letter that moves.
 
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -13,12 +15,13 @@ use glyphcraft_engine::components::default_anchors::{default_anchor_names, defau
 use glyphcraft_engine::components::marks::listed_marks;
 use glyphcraft_engine::components::propagate::{effective_anchors_for_master_with, effective_anchors_with};
 use glyphcraft_engine::components::{AnchorSource, EffectiveAnchor};
-use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::glyphdata::{GlyphData, SubCategory};
 use glyphcraft_model::{Font, Shape};
 
+use super::ready::apart;
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
-use crate::places::shared::order::{Kind, Order};
+use crate::places::shared::order::{Entry, Kind, Order};
 use crate::places::shared::store::Drawn;
 use crate::places::shared::weights::Weight;
 
@@ -43,12 +46,28 @@ pub struct Spot {
     pub from: Option<Arc<str>>,
 }
 
+/// What holds a mark: a glyph beside it, by its place in the list both stand in, that glyph's place `at` and the mark's
+/// own, `by`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct On {
+    pub glyph: usize,
+    pub at: Arc<str>,
+    pub by: Arc<str>,
+}
+
 /// A glyph and how far it is moved from the origin.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Put {
     pub name: Arc<str>,
     pub dx: f64,
     pub dy: f64,
+    pub on: Option<On>,
+}
+
+impl Put {
+    pub fn new(name: &Arc<str>, dx: f64, dy: f64) -> Put {
+        Put { name: Arc::clone(name), dx, dy, on: None }
+    }
 }
 
 /// The places at a weight out of those at its masters: each master gives its part, and a place one of them lacks is
@@ -100,6 +119,12 @@ pub fn partner<'s>(mark: &'s [Spot], at: &str) -> Option<&'s Spot> {
     named(at).or_else(|| at.rsplit_once('_').filter(|(plain, _)| !plain.is_empty()).and_then(|(plain, _)| named(plain)))
 }
 
+/// [`partner`] by the names alone: whether a mark with the places `own` sits at `at`.
+pub fn partner_named(own: &HashSet<Arc<str>>, at: &str) -> bool {
+    let has = |name: &str| own.iter().any(|n| n.strip_prefix('_') == Some(name));
+    !at.starts_with('_') && (has(at) || at.rsplit_once('_').is_some_and(|(plain, _)| !plain.is_empty() && has(plain)))
+}
+
 /// Letters may carry marks.
 fn carries(kind: Kind) -> bool {
     matches!(kind, Kind::Upper | Kind::Lower | Kind::Letter | Kind::Alternate)
@@ -119,6 +144,8 @@ pub struct Known {
     /// The marks that go into the files, in the order of the list.
     pub marks: Vec<Arc<str>>,
     users: HashMap<Arc<str>, Vec<Arc<str>>>,
+    /// The same while every glyph has places of the same names, wherever they stand.
+    pub named: u64,
 }
 
 impl Known {
@@ -129,6 +156,17 @@ impl Known {
             let anchors = effective_anchors_for_master_with(&font, Some(&*data), &master.id).map(|m| m.anchors).unwrap_or_default();
             masters.insert(master.id.clone(), anchors);
         }
+        // The maps have no order of their own, so what each glyph gives is added up.
+        let named = masters
+            .iter()
+            .flat_map(|(master, glyphs)| glyphs.iter().map(move |(glyph, anchors)| (master, glyph, anchors)))
+            .map(|(master, glyph, anchors)| {
+                let mut hash = DefaultHasher::new();
+                (master, glyph).hash(&mut hash);
+                anchors.iter().for_each(|a| a.name.hash(&mut hash));
+                hash.finish()
+            })
+            .fold(0u64, u64::wrapping_add);
         let exports = |name: &str| font.glyph(name).is_some_and(|g| g.export);
         let marks = doc.order.entries.iter().filter(|e| e.kind == Kind::Mark && exports(&e.name)).map(|e| Arc::clone(&e.name)).collect();
         let mut users: HashMap<Arc<str>, Vec<Arc<str>>> = HashMap::new();
@@ -142,7 +180,12 @@ impl Known {
                 }
             }
         }
-        Known { data, order: Rc::clone(&doc.order), masters, marks, users, font }
+        Known { data, order: Rc::clone(&doc.order), masters, marks, users, named, font }
+    }
+
+    /// Font units per em, at least 1.
+    pub fn em(&self) -> f64 {
+        f64::from(self.font.units_per_em.max(1))
     }
 
     fn anchors(&self, master: &str, glyph: &str) -> &[EffectiveAnchor] {
@@ -167,7 +210,7 @@ impl Known {
             .marks
             .iter()
             .filter(|m| &***m != glyph && listed.as_ref().is_none_or(|l| l.iter().any(|n| **n == ***m)))
-            .filter_map(|m| partner(&self.spots(weight, m), at).map(|s| Put { name: Arc::clone(m), dx: -s.x, dy: -s.y }))
+            .filter_map(|m| partner(&self.spots(weight, m), at).map(|s| Put::new(m, -s.x, -s.y)))
             .collect();
         let upper = self.order.entry(glyph).is_some_and(|e| e.kind.plain() == Kind::Upper);
         let names: HashSet<Arc<str>> = here.iter().map(|p| Arc::clone(&p.name)).collect();
@@ -183,21 +226,23 @@ impl Known {
     /// that has the place, else on the letter. `None` when one of them has nowhere to sit.
     pub fn compose(&self, weight: &Weight, names: &[Arc<str>]) -> Option<Vec<Put>> {
         let (first, marks) = names.split_first()?;
-        let mut free = self.spots(weight, first);
-        let mut out = vec![Put { name: Arc::clone(first), dx: 0.0, dy: 0.0 }];
+        // The places that are free, each with the glyph of `out` that has it.
+        let mut free: Vec<(usize, Spot)> = self.spots(weight, first).into_iter().map(|s| (0, s)).collect();
+        let mut out = vec![Put::new(first, 0.0, 0.0)];
         for mark in marks {
             let own = self.spots(weight, mark);
-            let (at, by) = free.iter().find_map(|spot| partner(&own, &spot.name).map(|by| (spot, by)))?;
+            let (holder, at, by) = free.iter().find_map(|(i, spot)| partner(&own, &spot.name).map(|by| (*i, spot.clone(), by.clone())))?;
             let (dx, dy) = (at.x - by.x, at.y - by.y);
+            let me = out.len();
             // What sits next at this place sits on this mark.
             for next in own.iter().filter(|s| !s.name.starts_with('_')) {
                 let moved = Spot { x: next.x + dx, y: next.y + dy, ..next.clone() };
-                match free.iter_mut().find(|s| s.name == next.name) {
-                    Some(spot) => *spot = moved,
-                    None => free.push(moved),
+                match free.iter_mut().find(|(_, s)| s.name == next.name) {
+                    Some(spot) => *spot = (me, moved),
+                    None => free.push((me, moved)),
                 }
             }
-            out.push(Put { name: Arc::clone(mark), dx, dy });
+            out.push(Put { on: Some(On { glyph: holder, at: at.name, by: by.name }), ..Put::new(mark, dx, dy) });
         }
         Some(out)
     }
@@ -224,16 +269,54 @@ impl Known {
     /// A letter that has the place `at`, to show a mark on; of the script of the mark's code if there is one.
     pub fn carrier(&self, mark: &str, at: &str) -> Option<Arc<str>> {
         let script = self.script(mark);
-        let has = |e: &&crate::places::shared::order::Entry| {
-            carries(e.kind)
-                && e.base == e.name
-                && !markless(e.code)
-                && self.masters.values().any(|m| m.get(&*e.name).is_some_and(|l| l.iter().any(|a| a.name == at)))
-        };
-        let lower = |e: &&crate::places::shared::order::Entry| e.kind != Kind::Upper;
+        let has = |e: &&Entry| self.letter(e) && self.masters.values().any(|m| m.get(&*e.name).is_some_and(|l| l.iter().any(|a| a.name == at)));
+        let lower = |e: &&Entry| e.kind.plain() != Kind::Upper;
         let entries = || self.order.entries.iter().filter(has);
         let same = || entries().filter(|e| script.is_some() && self.script(&e.name) == script);
         same().find(lower).or_else(|| same().next()).or_else(|| entries().find(lower)).or_else(|| entries().next()).map(|e| Arc::clone(&e.name))
+    }
+
+    /// Whether marks can sit on `e` and it has none: also a letter drawn as a copy of another, as Cyrillic а of Latin a.
+    pub fn letter(&self, e: &Entry) -> bool {
+        let whole = e.code.map_or(e.base == e.name, |c| apart(&self.data, c).is_none());
+        carries(e.kind.plain()) && whole && !markless(e.code)
+    }
+
+    /// How a mark behaves in a line: it stands on a letter, beside it, or is only the picture of an accent.
+    fn sub_category(&self, mark: &str) -> Option<SubCategory> {
+        let codes = self.font.glyph(mark).map(|g| g.unicodes.as_slice()).unwrap_or_default();
+        self.data.lookup(mark, codes).sub_category.map(|s| s.value)
+    }
+
+    /// Whether `mark` takes no room of its own, so that it needs a place on a letter.
+    pub fn stands_on(&self, mark: &str) -> bool {
+        self.order.entry(mark).is_some_and(|e| e.kind == Kind::Mark)
+            && matches!(self.sub_category(mark), Some(SubCategory::Nonspacing | SubCategory::Enclosing))
+    }
+
+    /// Whether `mark` is typed after a letter: not the sign of an accent that stands alone.
+    pub fn typed_after(&self, mark: &str) -> bool {
+        self.sub_category(mark) != Some(SubCategory::Spacing)
+    }
+
+    /// Where the place `at` of `glyph` is at a weight.
+    pub fn spot(&self, weight: &Weight, glyph: &str, at: &str) -> Option<Spot> {
+        self.spots(weight, glyph).into_iter().find(|s| *s.name == *at)
+    }
+
+    /// Why the mark `mark` does not sit on `letter`: the glyph that lacks a place, and which. `None` when both have one.
+    pub fn lack(&self, letter: &Arc<str>, mark: &Arc<str>) -> Option<(Arc<str>, Arc<str>)> {
+        let mut own: Vec<Arc<str>> = self.places(mark).into_iter().filter(|n| n.len() > 1 && n.starts_with('_')).collect();
+        own.sort();
+        if own.is_empty() {
+            let usual: Option<Arc<str>> =
+                default_anchor_names(&self.font, &self.data, mark).iter().find(|n| n.starts_with('_')).map(|n| Arc::from(n.as_str()));
+            return Some((Arc::clone(mark), usual.unwrap_or_else(|| "_top".into())));
+        }
+        let has = self.places(letter);
+        let first = own.first().and_then(|n| n.strip_prefix('_'))?;
+        let sits = own.iter().filter_map(|n| n.strip_prefix('_')).any(|n| has.contains(n));
+        (!sits).then(|| (Arc::clone(letter), first.into()))
     }
 
     /// The script a glyph belongs to; `None` for what every script uses.
@@ -271,10 +354,10 @@ impl Known {
         }
         // By kind and script: how many have it, and which lack it.
         let mut groups: HashMap<(Kind, Option<String>), (usize, Vec<Arc<str>>)> = HashMap::new();
-        for e in self.order.entries.iter().filter(|e| carries(e.kind) && e.base == e.name && !markless(e.code)) {
+        for e in self.order.entries.iter().filter(|e| self.letter(e)) {
             let Some(glyph) = self.font.glyph(&e.name).filter(|g| g.export && g.layers.iter().any(|l| !l.shapes.is_empty())) else { continue };
             let lacks = self.font.masters.iter().any(|m| glyph.layer(&m.id).is_some() && !self.anchors(&m.id, &e.name).iter().any(|a| a.name == at));
-            let group = groups.entry((e.kind, self.script(&e.name))).or_default();
+            let group = groups.entry((e.kind.plain(), self.script(&e.name))).or_default();
             if lacks { group.1.push(Arc::clone(&e.name)) } else { group.0 += 1 }
         }
         for (having, lack) in groups.into_values() {
@@ -389,6 +472,11 @@ pub struct Keeper {
 }
 
 impl Keeper {
+    /// What was known last.
+    pub fn last(&self) -> Option<&Rc<Known>> {
+        self.known.as_ref().map(|(_, known)| known)
+    }
+
     /// What is known of the font; while a change is open (`moving`), what was known before it. `None` only when the
     /// glyph data cannot be read.
     pub fn get(&mut self, cx: &PlaceCx<'_>, moving: bool) -> Option<Rc<Known>> {

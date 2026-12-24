@@ -880,7 +880,7 @@ gestures = [
   "drag just outside the bounding box: rotate about the opposite knob (Alt about the selection centre)",
   "Ctrl while dragging: suspend magnetic guides and node snapping",
   "click an anchor: select it; double-click an anchor: rename it",
-  "click a guide: select it; drag its knob: move it; drag the guide elsewhere: change its angle; double-click the knob: turn it by 90°",
+  "click a guide: select it; drag its knob: move it; drag the guide elsewhere: change its angle (in the window with places: move it, and onto its ruler to take it out); double-click the knob: turn it by 90°",
   "right-click or Ctrl+click: open the context menu for the item under the pointer",
   "Shift+V or click-and-hold on the toolbar icon › Lasso Select: switch to the Lasso tool (Shift+V again: Select All Layers)",
 ]

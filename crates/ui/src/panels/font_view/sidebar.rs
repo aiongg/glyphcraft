@@ -18,7 +18,7 @@
 
 use std::borrow::Cow;
 
-use craft::behavior::{DisplayOrder, EditEvent, IconId, ItemSource, Selection};
+use craft::behavior::{DisplayOrder, EditEvent, ItemSource, Selection};
 use craft::ui::buttons::Button;
 use craft::ui::contract::{Bind, CollectionEvent, Entry, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Tracked, Trigger};
 use craft::ui::display::Text;
@@ -38,6 +38,7 @@ use crate::app::models::sidebar::{SidebarModel, SidebarRow};
 use crate::app::sidebar::{path_value, unique_name};
 use crate::app::{Msg, ViewMsg};
 use crate::dialogs::sidebar_filters;
+use crate::icons;
 
 craft::ui::words! {
     /// The words of the sidebar.
@@ -190,7 +191,7 @@ fn entries(ui: &mut Ui, model: &SidebarModel, words: &SidebarWords, sent: &mut V
             if row.is_section() {
                 item
             } else if row.complete() {
-                item.trailing_icon(IconId::new("check"), words.complete.clone())
+                item.trailing_icon(icons::id("check"), words.complete.clone())
             } else if let (Some(p), Some(e)) = (row.present, row.expected) {
                 item.trailing(format!("{p}/{e}"))
             } else {

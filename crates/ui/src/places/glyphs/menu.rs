@@ -122,6 +122,7 @@ enum Do {
     Export(bool),
     Rename,
     Set,
+    Change,
     Like(Like),
     Duplicate,
     TakeOut,
@@ -181,6 +182,7 @@ impl Glyphs {
                 if one {
                     middle.push(entry(Do::Rename, words.rename.as_str()));
                 }
+                middle.push(entry(Do::Change, words.change_them.as_str()));
                 middle.push(entry(Do::Set, words.make_set.as_str()));
                 picked = picked.or(rows(ui, &middle));
                 if one {
@@ -213,6 +215,7 @@ impl Glyphs {
             Do::Export(on) => self.set_export(on, cx),
             Do::Rename => self.pane.rename(&names),
             Do::Set => self.make_set(cx),
+            Do::Change => self.change(cx),
             Do::Like(how) => {
                 if let Some(name) = first {
                     self.show_like(&name, how, ui, cx, words);
