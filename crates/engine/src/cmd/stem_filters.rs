@@ -39,7 +39,7 @@ use crate::params::Params;
 
 const LAYER_TARGETS: &[TargetKind] = &[TargetKind::Glyphs, TargetKind::Layer];
 
-/// Most stem-detection work (segment visits of ink tests) one filter command does across all its
+/// Most stem-detection work (segment visits of ink tests, 15 to 50 ns each) one filter command does across all its
 /// glyphs and layers. Past it the command fails and changes nothing.
 pub const MAX_STEM_FILTER_WORK: usize = 1_000_000_000;
 
