@@ -6,6 +6,7 @@ use std::sync::Arc;
 /// What a result means for the files; only [`Grade::Detail`] is left out of the sign, the number of faults and Fix all.
 pub use glyphcraft_engine::audit_grade::AuditGrade as Grade;
 use glyphcraft_engine::{AUDIT_NOT_COMPILED, AuditMemory, Session};
+use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use crate::places::release::letters;
@@ -206,6 +207,8 @@ pub struct Tried {
     pub calls: Vec<Value>,
     /// How many faults fewer there are after them.
     pub fewer: usize,
+    /// The font after them, which shares with the one before what they left alone.
+    pub font: Option<Arc<Font>>,
 }
 
 /// What [`try_all`] begins with.
@@ -218,8 +221,8 @@ pub struct Start {
 }
 
 /// Repairs every fault of the font `session` holds that can be repaired without changing how a letter looks, looks again,
-/// and goes on until that brings nothing more. A repair can bring up a fault that the next one settles, so the calls go as
-/// far as the fewest faults were left.
+/// and goes on until that brings nothing more. A repair can bring up a fault that the next one settles, so what counts is
+/// the font with the fewest faults.
 pub fn try_all(session: &mut Session, desk: &Desk, start: Start) -> Result<Tried, String> {
     let Start { scopes, kinds, mut memory } = start;
     let mut see = |session: &mut Session| -> Result<Vec<Arc<Kind>>, String> {
@@ -235,7 +238,7 @@ pub fn try_all(session: &mut Session, desk: &Desk, start: Start) -> Result<Tried
         None => see(session)?,
     };
     let before = faults(&kinds);
-    let (mut calls, mut least) = (Vec::new(), (before, 0));
+    let (mut calls, mut least, mut best) = (Vec::new(), before, Tried::default());
     while calls.len() < ROUNDS {
         let Some(mut call) = repair(&kinds) else { break };
         // The copy of a drawing as it was is made before its first repair.
@@ -251,12 +254,13 @@ pub fn try_all(session: &mut Session, desk: &Desk, start: Start) -> Result<Tried
         calls.push(call);
         kinds = see(session)?;
         let left = faults(&kinds);
-        if left < least.0 {
-            least = (left, calls.len());
+        if left < least {
+            least = left;
+            let font = Arc::clone(&session.doc().map_err(|e| e.to_string())?.font);
+            best = Tried { calls: calls.clone(), fewer: before.saturating_sub(left), font: Some(font) };
         }
     }
-    calls.truncate(least.1);
-    Ok(Tried { calls, fewer: before.saturating_sub(least.0) })
+    Ok(best)
 }
 
 /// The parameters of the `audit.fix` that repairs the faults among `kinds` that are safe to repair; `None` without any.
@@ -529,8 +533,8 @@ mod tests {
         scopes.iter().flat_map(|scope| look(session, &Desk::alone(), scope, None).unwrap().kinds).collect()
     }
 
-    /// Tries it on a copy, then does it: there are as many faults fewer as was said, it is one step, and nothing is left
-    /// that could be repaired as well.
+    /// Tries it on a copy, then takes the font from there: there are as many faults fewer as was said, it is one step, the
+    /// calls give the same drawings, and nothing is left that could be repaired as well.
     fn promise_kept(s: &mut Session, scopes: &[Scope]) -> Tried {
         let kinds = all(s, scopes);
         let before = faults(&kinds);
@@ -539,7 +543,22 @@ mod tests {
         let tried = try_all(&mut copy, &Desk::alone(), start).unwrap();
         let steps = s.doc().unwrap().history.undo.len();
         let calls: Vec<Value> = tried.calls.iter().map(|call| json!({"command": "audit.fix", "params": call})).collect();
-        s.execute("command.batch", &json!({"label": "Fix all", "steps": calls})).unwrap();
+        let mut called = s.detached().unwrap().session();
+        called.execute("command.batch", &json!({"label": "Fix all", "steps": calls})).unwrap();
+        let font = Arc::clone(tried.font.as_ref().unwrap());
+        s.edit("Fix all", |f| {
+            *f = Font::clone(&font);
+            Ok(())
+        })
+        .unwrap();
+        let drawings = |s: &Session| -> Vec<_> {
+            let glyphs = &s.font().unwrap().glyphs;
+            glyphs
+                .iter()
+                .map(|g| (g.name.clone(), g.unicodes.clone(), g.layers.iter().map(|l| (l.width, l.shapes.clone())).collect::<Vec<_>>()))
+                .collect()
+        };
+        assert_eq!(drawings(s), drawings(&called));
         assert_eq!(faults(&all(s, scopes)), before - tried.fewer);
         assert_eq!(s.doc().unwrap().history.undo.len(), steps + 1);
         let mut copy = s.detached().unwrap().session();

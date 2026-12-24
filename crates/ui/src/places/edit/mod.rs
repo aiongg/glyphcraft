@@ -1660,6 +1660,10 @@ impl Place for Edit {
         }
     }
 
+    fn hidden(&mut self) {
+        self.checks.stop();
+    }
+
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         if tag == checks::FIXED {
             self.checks.answer(out, cx);

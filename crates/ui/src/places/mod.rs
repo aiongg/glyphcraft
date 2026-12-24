@@ -245,6 +245,9 @@ pub trait Place {
     /// behind it; a drag that goes on with the button held must not begin again.
     fn settle(&mut self) {}
 
+    /// Its slot shows another place now. What works for it on other threads can stop until it shows again.
+    fn hidden(&mut self) {}
+
     /// The answer to a command given to [`PlaceCx::ask`]: its reply, or why it was refused.
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         let _ = (tag, out, cx);
