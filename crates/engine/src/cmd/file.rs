@@ -91,9 +91,21 @@ fn new(s: &mut Session, p: &Value) -> Result<Value> {
     if family.trim().is_empty() {
         return Err(p.bad("`familyName` must not be empty"));
     }
-    s.add_document(Font::new(family), None)?;
+    let mut font = Font::new(family);
+    both_spaces(&mut font)?;
+    s.add_document(font, None)?;
     let doc = s.doc()?;
     Ok(json!({ "title": doc.title, "glyphs": doc.font.glyphs.len() }))
+}
+
+/// Gives the space of a new font the no-break space as well, unless another glyph has it. A text with one shows a box in a
+/// font that lacks it.
+pub(super) fn both_spaces(font: &mut Font) -> Result<()> {
+    let with = |code: u32| font.glyphs.iter().find(|g| g.unicodes.contains(&code)).map(|g| g.name.clone());
+    if let (Some(space), None) = (with(0x20), with(0xA0)) {
+        font.glyph_mut(&space)?.unicodes.push(0xA0);
+    }
+    Ok(())
 }
 
 pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {

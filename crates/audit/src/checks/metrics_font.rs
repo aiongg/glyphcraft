@@ -658,10 +658,15 @@ pub(crate) fn hhea_matches_typo(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut 
         ("descender", "descender", hhea.descender().to_i16(), "sTypoDescender", os2.s_typo_descender()),
         ("line-gap", "lineGap", hhea.line_gap().to_i16(), "sTypoLineGap", os2.s_typo_line_gap()),
     ];
+    // How much farther apart the lines of a text are by hhea than by OS/2. Other values can add up to the same.
+    let line = |ascender: i16, descender: i16, gap: i16| f64::from(ascender) - f64::from(descender) + f64::from(gap);
+    let apart = line(hhea.ascender().to_i16(), hhea.descender().to_i16(), hhea.line_gap().to_i16())
+        - line(os2.s_typo_ascender(), os2.s_typo_descender(), os2.s_typo_line_gap());
     for (code, hname, h, tname, t) in pairs {
         if h != t {
             let msg = format!("hhea.{hname} is {h} but OS/2.{tname} is {t}.");
-            sink.push(Hit::new(code, msg).data("actual", f64::from(h)).data("expected", f64::from(t)).place(field(ctx, "hhea", hname)));
+            let hit = Hit::new(code, msg).data("actual", f64::from(h)).data("expected", f64::from(t)).data("apart", apart);
+            sink.push(hit.place(field(ctx, "hhea", hname)));
         }
     }
 }
@@ -712,8 +717,13 @@ pub(crate) fn win_ascent_descent(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut
         }
         place
     };
+    let line = ctx.font.hhea().ok().map(|hhea| (f64::from(hhea.ascender().to_i16()), -f64::from(hhea.descender().to_i16())));
     let mut report = |code: &'static str, name: &str, actual: i32, expected: i32, msg: String, gid: Option<GlyphId>| {
-        let hit = Hit::new(code, msg).data("actual", f64::from(actual)).data("expected", f64::from(expected));
+        let mut hit = Hit::new(code, msg).data("actual", f64::from(actual)).data("expected", f64::from(expected));
+        // The room the line has on that side by hhea.
+        if let Some((above, below)) = line {
+            hit = hit.data("line", if code == "ascent" { above } else { below });
+        }
         sink.push(hit.place(with_glyph(field(ctx, "OS/2", name), gid)));
     };
     if ascent < top {

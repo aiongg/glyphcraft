@@ -1,6 +1,12 @@
 //! What a result of the checks means for the font files that are written: whether something in them is wrong, or the
 //! drawing is only not as tidy as it could be. Whoever counts faults asks here, so that all count the same.
 
+use serde_json::Value;
+
+/// How many letters are drawn before their widths say that a font means to have equal ones. A new font gives every
+/// letter the same width, and figures and small caps of a few letters often share one.
+const WIDTHS_FROM: usize = 27;
+
 /// What a result means for the files that are written, by the check that made it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AuditGrade {
@@ -32,15 +38,75 @@ impl AuditGrade {
             }
             // The export takes these apart.
             "components.nested" | "components.transformed" => AuditGrade::Detail,
+            // Thin strokes that may break up at small sizes on screens of long ago, in every font without instructions.
+            "hinting.smartDropout" => AuditGrade::Detail,
             _ if failed => AuditGrade::Fault,
             _ => AuditGrade::Detail,
         }
+    }
+
+    /// The grade of a result as `audit.run` gives it; `None` when its numbers, or that the font has only so many letters
+    /// `drawn`, say that nothing is wrong: what an export works out by itself for a new font does no harm.
+    pub fn of_result(result: &Value, drawn: usize, overlaps_stay: bool) -> Option<AuditGrade> {
+        let text = |key: &str| result.get(key).and_then(Value::as_str).unwrap_or_default();
+        let number = |key: &str| result.get("data")?.get(key)?.as_f64();
+        let check = text("check");
+        let harmless = match (check.strip_prefix("check.").unwrap_or(check), text("code")) {
+            // The lines of a text are as far apart by both.
+            ("metrics.hheaMatchesTypo", _) => number("apart") == Some(0.0),
+            // Nothing is cut off, and the line keeps that room for the letters anyway.
+            ("metrics.winAscentDescent", _) => {
+                number("actual").zip(number("expected")).is_some_and(|(is, drawn)| is >= drawn) && number("actual") <= number("line")
+            }
+            ("metrics.monospaceFlags", "mono-bad-panose" | "mono-bad-is-fixed-pitch") => drawn < WIDTHS_FROM,
+            _ => false,
+        };
+        (!harmless).then(|| AuditGrade::of(check, text("severity") == "fail", overlaps_stay))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
+
+    #[test]
+    fn what_an_export_works_out_by_itself_is_a_fault_only_when_it_does_harm() {
+        const FAULT: Option<AuditGrade> = Some(AuditGrade::Fault);
+        let of = |check: &str, code: &str, data: Value, drawn: usize| {
+            let id = format!("check.{check}");
+            assert!(glyphcraft_audit::CHECKS.iter().any(|c| c.id == id), "{id}");
+            AuditGrade::of_result(&json!({"check": id, "code": code, "severity": "fail", "data": data}), drawn, false)
+        };
+        let (lines, win, widths) = ("metrics.hheaMatchesTypo", "metrics.winAscentDescent", "metrics.monospaceFlags");
+        let cases = [
+            // 1000 -200 0 and 800 -200 200.
+            (lines, "ascender", json!({"actual": 1000.0, "expected": 800.0, "apart": 0.0}), 90, None),
+            (lines, "line-gap", json!({"actual": 0.0, "expected": 200.0, "apart": 0.0}), 90, None),
+            (lines, "ascender", json!({"actual": 1000.0, "expected": 800.0, "apart": 200.0}), 1, FAULT),
+            (lines, "ascender", json!({"actual": 700.0, "expected": 800.0, "apart": -100.0}), 1, FAULT),
+            (lines, "ascender", json!({"actual": 1000.0, "expected": 800.0}), 1, FAULT),
+            // Only an o is drawn, then a y, then a letter below the line's room.
+            (win, "descent", json!({"actual": 200.0, "expected": 12.0, "line": 200.0}), 1, None),
+            (win, "descent", json!({"actual": 200.0, "expected": 0.0, "line": 200.0}), 90, None),
+            (win, "descent", json!({"actual": 200.0, "expected": 260.0, "line": 200.0}), 1, FAULT),
+            (win, "ascent", json!({"actual": 1000.0, "expected": 1100.0, "line": 1200.0}), 1, FAULT),
+            (win, "ascent", json!({"actual": 3000.0, "expected": 700.0, "line": 1000.0}), 90, FAULT),
+            (win, "descent", json!({"actual": 200.0, "expected": 12.0}), 1, FAULT),
+            (widths, "mono-bad-panose", json!({}), 1, None),
+            (widths, "mono-bad-is-fixed-pitch", json!({}), 26, None),
+            (widths, "mono-bad-panose", json!({}), 27, FAULT),
+            // Somebody set these.
+            (widths, "bad-is-fixed-pitch", json!({}), 1, FAULT),
+            (widths, "bad-panose", json!({}), 1, FAULT),
+            ("hinting.smartDropout", "lacks-smart-dropout", json!({}), 90, Some(AuditGrade::Detail)),
+            ("glyphset.whitespaceGlyphs", "missing-whitespace-glyph", json!({"codepoint": 160.0}), 1, FAULT),
+        ];
+        for (check, code, data, drawn, grade) in cases {
+            assert_eq!(of(check, code, data.clone(), drawn), grade, "{check} {code} {data} with {drawn} letters");
+        }
+    }
 
     #[test]
     fn a_fault_is_what_makes_the_files_wrong() {
