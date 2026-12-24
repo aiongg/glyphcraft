@@ -190,3 +190,11 @@ summary = "A font with drawings along further axes (width, slant, size) has a sh
 ref = "docs/ui-places.md"
 status = "inferred"
 guesses = ["All texts and both places beside each other stand at the same place on the further axes."]
+
+[[behavior]]
+id = "places.edit.layersAlternate"
+area = "layers"
+milestone = "M5"
+summary = "Layers in Edit adds an alternate from the held weight to the end of the axis, at the lowest weight up to it, with a drawing for every weight, and an in-between drawing at a calculated weight or in the middle to the next drawing. The one shown has From and To for each axis, or its place, in the numbers a user of the font sees; a change goes to the whole alternate as one undo step. A right click or the menu key on a drawing, the sketch or a saved version renames it, copies it to the sketch, a version or another weight, uses it as the drawing, turns a version into an alternate or in-between drawing and back, and deletes it. Versions of one name and drawings of one alternate change together in every weight."
+ref = "docs/ui-canvas.md"
+status = "inferred"

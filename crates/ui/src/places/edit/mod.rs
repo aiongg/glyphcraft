@@ -1145,6 +1145,10 @@ impl Place for Edit {
             self.styles.answer(tag, out, cx);
             return;
         }
+        if tag == layers::TAG {
+            self.canvas.layers.answer(out, cx);
+            return;
+        }
         self.tool(|tool, canvas| tool.answer(tag, out, canvas, cx));
     }
 
