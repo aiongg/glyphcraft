@@ -13,7 +13,7 @@ use serde_json::json;
 use super::known::{Known, partner};
 use super::ready::takes_general;
 use super::stand::Side;
-use super::{Marks, MarksWords, for_marks, note};
+use super::{Marks, MarksWords, fill, for_marks, note};
 use crate::places::kit::{self, Chip, press_on, say};
 use crate::places::shared::order::Kind;
 use crate::places::shared::{cell, heading};
