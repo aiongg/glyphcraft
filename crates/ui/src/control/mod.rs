@@ -178,7 +178,8 @@ pub struct Control {
     stage: Option<elements::Stage>,
     /// Where the window input requests queued stands.
     input: Input,
-    /// Window input was dropped while a button or a key of it may be held: it is let go once the window draws again.
+    /// Window input was dropped, and the release of the button and keys it holds waits, before any input queued since, for
+    /// the window to draw again.
     holds: bool,
     /// The window input of a request that has not settled presses keys.
     keys: bool,
@@ -412,7 +413,6 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
         app.control.undrawn = app.control.undrawn.saturating_add(1);
     } else {
         app.control.drawn = Some(now);
-        let_go(app, now);
     }
     #[cfg(not(target_arch = "wasm32"))]
     server::logic(app, ctx);
@@ -472,7 +472,8 @@ fn run_sent(app: &mut GlyphCraftApp, scope: &Scope) -> bool {
 }
 
 /// Drops the window input of a request that a hidden window does not carry, once the person waits for its end. Answers
-/// whether there was any. What it holds is let go in the first frame that is drawn ([`let_go`]).
+/// whether there was any. The release of what it holds stands first in the queue, and runs in the first frame that is
+/// drawn ([`shows`]).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn drop_input(app: &mut GlyphCraftApp) -> bool {
     note(app);
@@ -483,28 +484,24 @@ fn drop_input(app: &mut GlyphCraftApp) -> bool {
     }
     let Some(host) = &control.window else { return false };
     // A change of an element that takes several rounds has no input in flight between two of them.
-    if control.input != Input::InFlight && control.stage.is_none() && host.injected_idle() {
+    if control.input != Input::InFlight && control.stage.is_none() && (control.holds || host.injected_idle()) {
         return false;
     }
-    host.cancel_injected();
-    (control.input, control.queued_in, control.holds) = (Input::Idle, None, true);
+    host.end_injection();
+    (control.input, control.queued_in, control.holds) = (Input::Idle, None, !host.injected_idle());
     true
 }
 
-/// The window draws again: lets go of the button and keys that dropped input holds. What the release sets off, such as the
-/// press of a button under the pointer, is the request's.
-fn let_go(app: &mut GlyphCraftApp, now: Moment) {
+/// A pass of the UI begins, so the window shows, and the pass carries the release of what dropped input held. What that sets
+/// off, such as the press of a button under the pointer, is the request's.
+pub fn shows(app: &mut GlyphCraftApp) {
+    if !app.control.holds {
+        return;
+    }
+    let now = now(app);
     let control = &mut app.control;
-    if !std::mem::take(&mut control.holds) {
-        return;
-    }
-    let Some(host) = &control.window else { return };
-    host.end_injection();
-    if host.injected_idle() {
-        return;
-    }
     control.person_waits |= control.by == By::Person;
-    (control.by, control.request_at, control.input) = (By::Request, Some(now), Input::InFlight);
+    (control.holds, control.by, control.request_at, control.input) = (false, By::Request, Some(now), Input::InFlight);
 }
 
 /// Sees who acted since it was last asked.
@@ -520,7 +517,8 @@ fn note(app: &mut GlyphCraftApp) {
     if control.by == By::Person {
         return;
     }
-    if control.input != Input::Idle || control.window.as_ref().is_some_and(|host| !host.injected_idle()) {
+    // A release that waits for a hidden window keeps nothing of the request going.
+    if control.input != Input::Idle || !control.holds && control.window.as_ref().is_some_and(|host| !host.injected_idle()) {
         control.request_at = Some(now);
     }
     if control.request_at.is_none_or(|at| at.settled(now)) {

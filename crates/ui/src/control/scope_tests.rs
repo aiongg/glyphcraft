@@ -393,6 +393,46 @@ fn a_window_that_shows_again_lets_go_of_what_a_dropped_drag_holds() {
     assert!(!confined(&mut t), "the person acted last");
 }
 
+/// A click that arrives while the window is still hidden, after a drag was dropped there, runs after the release of what
+/// the drag holds.
+#[test]
+fn a_click_sent_to_a_hidden_window_runs_after_the_release_of_a_dropped_drag() {
+    let folders = Folders::new("click-after-drag");
+    let mut t = TestApp::new();
+    folders.confine(&mut t);
+    let addr = listens(&mut t);
+    let down = |t: &TestApp| t.frames.ctx.input(|i| i.pointer.any_down());
+    let drag = ask(addr, json!({"method": "ui.drag", "params": {"x": 5, "y": 5, "toX": 60, "toY": 5, "steps": 50}}));
+    for _ in 0..500 {
+        t.frame();
+        if down(&t) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    gate::acted(&t.frames.ctx);
+    undrawn_until(&mut t, false, |_| drag.is_finished());
+    drag.join().unwrap();
+    undrawn_until(&mut t, false, |t| t.app.control.by == super::By::Person);
+    let click = ask(addr, json!({"method": "ui.click", "params": {"x": 5, "y": 5}}));
+    undrawn_until(&mut t, false, |t| t.app.control.input == super::Input::InFlight);
+    undrawn(&mut t, 20);
+    assert!(!click.is_finished() && down(&t), "a hidden window carries neither");
+    let mut seen = vec![true];
+    for _ in 0..500 {
+        t.frame();
+        if seen.last() != Some(&down(&t)) {
+            seen.push(down(&t));
+        }
+        if click.is_finished() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    assert_eq!(click.join().unwrap()["ok"], true);
+    assert_eq!(seen, [true, false, true, false], "the release, then the click");
+}
+
 /// A change of an element that needs several frames ends with the rest of a request's input, in the same words.
 #[test]
 fn a_hidden_window_drops_a_change_of_an_element_that_is_under_way() {

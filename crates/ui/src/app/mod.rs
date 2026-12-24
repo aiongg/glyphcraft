@@ -1308,6 +1308,7 @@ impl ShellApp for GlyphCraftApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui) {
+        crate::control::shows(self);
         timing::time("window", || {
             crate::control::act(self, |app| {
                 if app.places.is_some() {
