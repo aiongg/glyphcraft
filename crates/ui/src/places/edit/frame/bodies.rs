@@ -63,12 +63,6 @@ pub fn styles(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     edit.styles.show(ui, cx);
 }
 
-/// What the features of the font do in the text at hand.
-pub fn features(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let Edit { features, canvas, .. } = edit;
-    features.show(ui, canvas, cx);
-}
-
 /// The page of the tool that is on.
 pub fn properties(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
