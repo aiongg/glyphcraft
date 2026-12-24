@@ -229,7 +229,7 @@ places that show and their panes, but nothing of the work: the canvas, its texts
 arrangement as they are (`Place::stays`), and what this computer keeps of the work stands beside all arrangements
 (`frame/work.rs`): own texts, marks, what stands behind, the letters beside in Space. The arrangement comes back after a restart. A kept panel this version does not
 have is left out, and one the kept arrangement does not know takes its first place. An arrangement has a version; one
-without it gives way to the workspace one begins with (`frame/mod.rs`, `VERSION`).
+of another version gives way to the workspace one begins with (`frame/mod.rs`, `VERSION`).
 
 **One mechanism.** `ViewState::workspace` is the arrangement in use, for this dock and for the window with panels;
 `Dock::waits` holds the other one while Edit shows. Every command that opens a panel works in both.
