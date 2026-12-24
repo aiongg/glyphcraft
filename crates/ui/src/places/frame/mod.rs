@@ -4,6 +4,7 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`arrange`] | the arrangement as plain data, saved under names |
+//! | [`font_menu`] | the menu under the font's name: every menu of the app |
 //! | [`top`] | the top bar: the font and its menu, the places, save, undo, redo, panes, setups, search |
 //! | [`slot`] | one place with its options row, panes and row of weights |
 //! | [`weights_row`] | the row of weights and the axis under it |
@@ -14,6 +15,7 @@
 //! out what the place asked for after it.
 
 pub mod arrange;
+pub mod font_menu;
 pub mod search;
 pub mod setup;
 pub mod slot;
@@ -140,6 +142,8 @@ pub struct Places {
     pub ink: Ink,
     pub search: search::Search,
     pub panel: setup::Panel,
+    /// The menu under the font's name shows.
+    pub font_menu: bool,
     said: Option<(String, f64)>,
     /// The view models of the old window are read by something that shows, or a command from outside the places ran.
     pub old_models_due: bool,
@@ -173,6 +177,7 @@ impl Places {
             ink: Ink::default(),
             search: Default::default(),
             panel: Default::default(),
+            font_menu: false,
             said: None,
             old_models_due: true,
             slots_made: 2,
@@ -302,6 +307,13 @@ impl Places {
         if self.second.is_some() {
             self.with(app, true, |made, cx| made.settle(cx));
         }
+    }
+
+    /// The menus are opening: what they say must be true of the font and the letter as they are.
+    pub fn menus_open(&mut self, app: &mut GlyphCraftApp) {
+        self.settle(app);
+        self.point(app);
+        self.old_models_due = true;
     }
 
     /// Points the old window at the letter and weight one holds: commands of the menus take their targets from it.
@@ -560,6 +572,10 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         return;
     }
     match press.key {
+        Key::F10 if app.native_menu.is_none() => {
+            places.menus_open(app);
+            places.font_menu = true;
+        }
         Key::Backslash => places.window.bare = !places.window.bare,
         Key::Escape => places.go(app, second, super::glyphs::DEF.id, &Value::Null),
         key if number_key(key).is_some() => {

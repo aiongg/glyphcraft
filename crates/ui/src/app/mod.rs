@@ -28,6 +28,7 @@ pub mod menu_variants;
 pub mod menus_dynamic;
 pub mod models;
 mod msg;
+pub mod native_menu;
 pub(crate) mod notices;
 pub mod open;
 pub mod open_report;
@@ -334,6 +335,8 @@ pub struct GlyphCraftApp {
     pub(crate) window: Option<egui::Context>,
     /// The window with places, while it shows in place of the one with panels (`crate::places`).
     pub places: Option<crate::places::frame::Places>,
+    /// The Mac's menu bar; `None` where the menus are drawn in the window (`native_menu`).
+    pub native_menu: Option<craft::menu::NativeMenu>,
     /// What is kept of the window with places between runs, as last read or shown.
     pub kept_places: Option<Value>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -410,6 +413,7 @@ impl GlyphCraftApp {
             export_names: Default::default(),
             window: None,
             places: None,
+            native_menu: None,
             kept_places: None,
             #[cfg(not(target_arch = "wasm32"))]
             file_panels: None,
@@ -672,6 +676,10 @@ impl GlyphCraftApp {
         if let Some(places) = &mut self.places {
             if !places.wants_old_models() {
                 self.project_commands();
+                if self.native_menu.is_some() {
+                    // The Mac's bar takes new rows only while it is closed, so they are made before it opens.
+                    document_menu::refresh(self);
+                }
                 return;
             }
             places.old_models_due = false;
@@ -909,6 +917,7 @@ fn tool_slots() -> Vec<ToolSlot<&'static str>> {
 
 impl ShellApp for GlyphCraftApp {
     fn frame_input(&mut self) -> FrameInput {
+        native_menu::poll(self);
         FrameInput::new(self.root.clone().tooltips(self.tooltips.show)).host(Arc::clone(&self.host)).commands(self.command_input())
     }
 
@@ -948,6 +957,7 @@ impl ShellApp for GlyphCraftApp {
         if self.window.is_none() {
             self.window = Some(ctx.clone());
         }
+        native_menu::run_clicks(self, ctx);
         self.set_system_dark(appearance::system_dark(&self.root, ctx));
         models::text_preview::logic(&mut self.models.text_preview, ctx);
         models::preview::logic(&self.models.preview_cache, ctx);
@@ -980,6 +990,7 @@ impl ShellApp for GlyphCraftApp {
         if let Some(again) = user_store::save(self) {
             ctx.request_repaint_after(again);
         }
+        native_menu::sync(self, ctx);
         if self.closing.take_close_window() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
