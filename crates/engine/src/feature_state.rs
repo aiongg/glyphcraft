@@ -175,8 +175,6 @@ struct KeptTargets {
     revision: u64,
     /// `targets_key` of the font it read.
     key: Option<u64>,
-    /// The included files changed in the document then.
-    includes: glyphcraft_fea::IncludeTexts,
     check: Arc<TargetCheck>,
 }
 
@@ -280,8 +278,7 @@ impl SessionFeaturesExt for Session {
 
     fn keep_target_check(&mut self, check: Arc<TargetCheck>) {
         let Some(doc) = self.active() else { return };
-        let includes = doc.changed_includes().clone();
-        let (id, kept) = (doc.id, KeptTargets { revision: doc.revision, key: targets_key(&doc.font), includes, check });
+        let (id, kept) = (doc.id, KeptTargets { revision: doc.revision, key: targets_key(&doc.font), check });
         let open: Vec<u64> = self.documents().iter().map(|d| d.id).collect();
         let slot = self.slot_mut::<FeaturesSlot>();
         slot.targets.retain(|id, _| open.contains(id));
@@ -297,9 +294,6 @@ impl SessionFeaturesExt for Session {
         let kept = slot.targets.get(&doc.id)?;
         if kept.revision == doc.revision {
             return Some(Arc::clone(&kept.check));
-        }
-        if kept.includes != *doc.changed_includes() {
-            return None;
         }
         let wanted = kept.key?;
         let asked = (kept.revision, doc.revision);

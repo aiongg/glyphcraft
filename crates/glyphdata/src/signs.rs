@@ -21,8 +21,8 @@ const ALL: &[Signs] = &[
     Signs { id: "signs-figures", name: "Figures", also: &["numbers", "numerals", "digits"], signs: "0123456789" },
     Signs {
         id: "signs-fractions",
-        name: "Fractions, raised and lowered figures",
-        also: &["superscript", "subscript", "superiors", "inferiors", "exponents", "small numbers"],
+        name: "Fractions and small figures",
+        also: &["raised", "lowered", "superscript", "subscript", "superiors", "inferiors", "exponents", "small numbers"],
         signs: "\u{2044}½⅓⅔¼¾⅛⅜⅝⅞⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉",
     },
     Signs {

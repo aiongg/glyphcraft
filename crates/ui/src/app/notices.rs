@@ -12,6 +12,7 @@
 //! | `font.features.update`: `added`, `updated`, `removed` | how many entries it added, changed and removed |
 //! | `document.compareWithFile`: `same` | that nothing differs |
 //! | `file.exportEncodingFile`, `font.exportNamelist`: `skippedCount` | how many glyphs the file leaves out |
+//! | a macro, an action set or macro text run: `named`, `changed` | the letters it names itself and changed, or that it changed nothing |
 //! | any command: `formatWarnings` (what a UFO, UFOZ or designspace save would lose), else the command's own `warnings` | the first warning, and how many follow |
 //!
 //! The notices of the Font View commands (`font_view::incompatible_notice`) come first.
@@ -37,6 +38,8 @@ craft::ui::words! {
         added: "glyphcraftNotice.entriesAdded" = "added";
         changed: "glyphcraftNotice.entriesChanged" = "changed";
         removed: "glyphcraftNotice.entriesRemoved" = "removed";
+        /// After the name of a macro that names its letters itself, when none of them differs now.
+        nothing_changed: "glyphcraftNotice.nothingChanged" = "nothing changed";
         /// After the number of installed test fonts that stayed.
         kept: "glyphcraftNotice.kept" = "kept";
         nothing_to_update: "glyphcraftNotice.nothingToUpdate" = "every automatic entry is up to date";
@@ -70,6 +73,9 @@ pub fn notice(id: &str, reply: &Value) -> Option<String> {
     if id == "font.features.update" {
         return Some(updated(reply));
     }
+    if super::menus_dynamic::runs_macro(id) {
+        return named_letters(reply).or_else(|| format_warning(reply));
+    }
     if id == "font.info.pasteRows" {
         return skipped_rows(id, reply);
     }
@@ -91,6 +97,23 @@ pub fn notice(id: &str, reply: &Value) -> Option<String> {
 
 fn label(id: &str) -> &str {
     glyphcraft_engine::find_command(id).map_or(id, |spec| spec.label)
+}
+
+/// `Recorded Macro: E changed`, for a macro whose steps name letters themselves: they may be others than the chosen ones.
+/// `None` for one that works on what is chosen.
+fn named_letters(reply: &Value) -> Option<String> {
+    let letters: Vec<&str> = reply.get("named")?.as_array()?.iter().filter_map(Value::as_str).collect();
+    let title = reply.get("title").and_then(Value::as_str).unwrap_or_default();
+    let words = ReplyNoticeWords::english();
+    if letters.is_empty() {
+        let nothing = reply.get("changed").and_then(Value::as_bool) == Some(false);
+        return nothing.then(|| format!("{title}: {}", words.nothing_changed.as_str()));
+    }
+    let mut shown: Vec<&str> = letters.iter().copied().take(MAX_NOTICE_NAMES).collect();
+    if letters.len() > MAX_NOTICE_NAMES {
+        shown.push("…");
+    }
+    Some(format!("{title}: {} {}", shown.join(", "), words.changed.as_str()))
 }
 
 /// `Remove Test Installs: 3 removed, 1 kept`.

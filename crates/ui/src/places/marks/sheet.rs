@@ -20,7 +20,7 @@ use super::looked::{self, Looked};
 use super::ready::apart;
 use super::shaped::{Laid, Shape, Shapes, State};
 use super::{Marks, MarksWords, fill, note, table};
-use crate::places::kit::{self, press_on, say};
+use crate::places::kit::{self, lay, press_on, say};
 use crate::places::shared::cell;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::language_list::{Finder, Row, key_of};
@@ -495,6 +495,8 @@ impl Marks {
             let grid = self.sheet.grid(&known, cx);
             let (seen, count) = self.sheet.progress(&grid, &cx.view.doc.title);
             let lacking = self.sheet.lacking(&grid, &known, cx).unwrap_or(0);
+            let open = list.all.iter().find(|one| Some(key_of(one)) == self.sheet.ask.language);
+            let letters = open.map_or(0, |one| grid::lacks(one, &cx.view.doc));
             inset(ui, gap::L, |ui| {
                 let track = ui.allocate_space(vec2(ui.available_width(), 11.0)).1;
                 let track = Rect::from_x_y_ranges(track.x_range(), track.center().y - 1.5..=track.center().y + 1.5);
@@ -504,7 +506,9 @@ impl Marks {
                     ui.painter().rect_filled(Rect::from_min_size(track.min, vec2(track.width() * part, track.height())), 1.5, look.hold);
                 }
                 note(ui, &fill(&fill(words.looked.as_str(), "seen", &seen.to_string()), "count", &count.to_string()));
-                if let Some(said) = counted(lacking, words.no_places_one.as_str(), words.no_places.as_str()) {
+                let letters = counted(letters, words.lacking_one.as_str(), words.lacking.as_str());
+                let places = counted(lacking, words.no_places_one.as_str(), words.no_places.as_str());
+                for said in letters.into_iter().chain(places) {
                     fact(ui, kit::Icon::Warning, &said, "");
                 }
             });
@@ -823,14 +827,19 @@ fn counted(count: usize, one: &str, many: &str) -> Option<String> {
     }
 }
 
-/// A language in the list, with how many of its letters the font lacks. Returns whether it was pressed.
+/// A language in the list, with how many of its letters the font lacks: in words where its name leaves room for them, else
+/// the number. Returns whether it was pressed.
 fn language_row(ui: &mut Ui, rect: Rect, one: &Entry, key: &str, lacks: usize, on: bool, words: &MarksWords) -> bool {
     let look = Look::of(ui);
     let response = press_on(ui, rect, ui.scope_id().with(("language", key)), &one.name, true, on);
     if on || response.hovered() {
         ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
     }
-    let end = counted(lacks, words.lacking_one.as_str(), words.lacking.as_str()).unwrap_or_default();
+    let said = counted(lacks, words.lacking_one.as_str(), words.lacking.as_str());
+    let wide = |text: &str, size: f32| lay(ui.painter(), text, font(size), look.quiet).size().x;
+    let end = said.clone().unwrap_or_default();
+    let fits = wide(&one.name, size::TEXT) + wide(&end, size::SMALL) + 3.0 * gap::S <= rect.width();
+    let end = if fits || lacks == 0 { end } else { lacks.to_string() };
     let end = say(ui, pos2(rect.right() - gap::S, rect.center().y), Align2::RIGHT_CENTER, &end, font(size::SMALL), look.quiet);
     let colour = if on {
         look.hold
@@ -840,7 +849,11 @@ fn language_row(ui: &mut Ui, rect: Rect, one: &Entry, key: &str, lacks: usize, o
         look.text
     };
     let at = pos2(rect.left() + gap::S, rect.center().y);
-    kit::text::lay_line(ui, at, &one.name, font(size::TEXT), colour, end.left() - at.x - gap::S);
+    let room = end.left() - at.x - gap::S;
+    let cut = wide(&one.name, size::TEXT) > room;
+    kit::text::lay_line(ui, at, &one.name, font(size::TEXT), colour, room);
+    let tip: Vec<String> = cut.then(|| one.name.to_string()).into_iter().chain(said.filter(|_| !fits)).collect();
+    let response = if tip.is_empty() { response } else { response.on_hover_text(tip.join("\n")) };
     response.clicked()
 }
 

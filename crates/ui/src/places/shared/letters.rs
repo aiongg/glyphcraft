@@ -36,6 +36,7 @@ craft::ui::words! {
         figure: "glyphcraftLetters.figure" = "Figures";
         punctuation: "glyphcraftLetters.punctuation" = "Punctuation";
         symbol: "glyphcraftLetters.symbol" = "Symbols";
+        blank: "glyphcraftLetters.blank" = "Spaces";
         upper_accented: "glyphcraftLetters.upperAccented" = "Accented capitals";
         lower_accented: "glyphcraftLetters.lowerAccented" = "Accented lowercase";
         alternate: "glyphcraftLetters.alternate" = "Alternates";
@@ -57,6 +58,7 @@ impl LetterWords {
             Kind::Figure => self.figure.as_str(),
             Kind::Punctuation => self.punctuation.as_str(),
             Kind::Symbol => self.symbol.as_str(),
+            Kind::Blank => self.blank.as_str(),
             Kind::UpperAccented => self.upper_accented.as_str(),
             Kind::LowerAccented => self.lower_accented.as_str(),
             Kind::Alternate => self.alternate.as_str(),

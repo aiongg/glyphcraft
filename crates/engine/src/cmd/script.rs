@@ -14,12 +14,13 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
+use super::macro_chosen::{CHOSEN, On, named_letters};
 use super::*;
 use crate::extensions::{LastRun, LoadedMacro, MacroRun, without_session_params};
 use crate::macros::text::{self as macro_text, ParsedText};
 use crate::macros::{
-    self, BUILT_IN_ARGS, MACRO_EXTENSION, MAX_MACRO_NESTING, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_MACRO_TEXT, Macro, MacroError, Recording,
-    Step, StepRef,
+    self, BATCH, BUILT_IN_ARGS, MACRO_EXTENSION, MAX_MACRO_NESTING, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_MACRO_TEXT, Macro, MacroError,
+    Recording, Step, StepRef,
 };
 use crate::params::Params;
 use crate::{EngineError, work};
@@ -31,7 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "(script name)",
             [],
             None,
-            "{macro: name | path | {title?, description?, args?, requires?, steps: [{command: id, params?: object}]}, module?: id (in place of macro), args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", dryRun?: bool} run a macro: `macro` is a macro of the Macros folder (its path there, with or without `.fcmacro`, or its title), a `.fcmacro` file, or the macro itself. Every step's command and every {\"$arg\": name} placeholder is checked first; `args` fill the declared arguments (defaults fill the rest), `glyphs` and `layers` fill the built-in arguments of the same names. In a macro of format version 2 (the version an inline macro has when it names none) a value {\"$step\": n, \"pointer\"?: JSON pointer} takes what step n, an earlier one, returned (the whole result without a pointer); it is filled in just before its step runs, a result with nothing at the pointer fails that step, and dryRun leaves it as written. The steps then run in order as one undo step labelled with the title; if one fails, none takes effect and the error names it (steps counted from 1). A macro may run macros 8 deep and never itself. dryRun: return the filled-in steps without running them → {title, steps: count | [{command, params}], results: [value]}. Or {module: id, args?, glyphs?, layers?, dryRun?} run a script module: it reads the font's names, code points, categories, masters, metrics, the selection (`glyphs`, `layers`) and the layers it asks for, and returns the steps, which run the same way; `args` are its parameters. It must be turned on and may run only the commands its manifest lists, each allowed with script.allowCommands; a script that fails changes nothing → {title, module, steps, results, log: [line]}",
+            "{macro: name | path | {title?, description?, args?, requires?, steps: [{command: id, params?: object}]}, module?: id (in place of macro), args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", chosen?: {front, glyphs?, editedGlyph?, master?, layer?, side?, selection?, image?} (what the person has chosen, in the keys of commands.resolveTargets), dryRun?: bool} run a macro: `macro` is a macro of the Macros folder (its path there, with or without `.fcmacro`, or its title), a `.fcmacro` file, or the macro itself. Every step's command and every {\"$arg\": name} placeholder is checked first; `args` fill the declared arguments (defaults fill the rest), `glyphs` and `layers` fill the built-in arguments of the same names. In a macro of format version 2 (the version an inline macro has when it names none) a value {\"$step\": n, \"pointer\"?: JSON pointer} takes what step n, an earlier one, returned (the whole result without a pointer); it is filled in just before its step runs, a result with nothing at the pointer fails that step, and dryRun leaves it as written. In format version 3 a parameter {\"$chosen\": word} is what is chosen: `glyph` (the step runs once for each chosen letter), `glyphs`, `layer`, `layers`, `master`, or `points`, `segments`, `shapes`, `anchors` and the other parts chosen in the edited letter; `chosen` tells it, and without it `glyphs` and `layers` do. An action set saved with a `scope` takes its letters and layers from there, the selection from `chosen`; `glyphs` and `layers` given here come first. With nothing chosen, a macro that needs letters is refused. The steps then run in order as one undo step labelled with the title; if one fails, none takes effect and the error names it (steps counted from 1). A macro may run macros 8 deep and never itself. dryRun: return the filled-in steps without running them → {title, steps: count | [{command, params}], results: [value], changed: bool (whether the font did), named?: [name] (when steps name letters themselves: those of them the run changed)}. Or {module: id, args?, glyphs?, layers?, chosen?, dryRun?} run a script module: it reads the font's names, code points, categories, masters, metrics, the selection (`glyphs`, `layers`) and the layers it asks for, and returns the steps, which run the same way; `args` are its parameters. It must be turned on and may run only the commands its manifest lists, each allowed with script.allowCommands; a script that fails changes nothing → {title, module, steps, results, log: [line]}",
             always,
             run
         ),
@@ -40,7 +41,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "(macro text)",
             [],
             None,
-            "{text: string (at most 4 MiB), first?: line, last?: line, header?: {title?, description?, args?, requires?}, args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", dryRun?: bool} run lines `first` to `last` of a macro text (counted from 1; default all of them) as one macro, as script.run runs one. A line is a command id then its JSON parameters, or a run-style line (`run --cmd ID --params JSON`, the pair repeated), one step per command; blank lines are skipped. A step reference counts the steps of the lines run. Every line is read and checked first: if one does not read, names an unknown command or an undeclared argument, nothing runs and the error names the line. `header` gives the macro's title (the undo label), description, declared arguments and required modules; `args`, `glyphs` and `layers` fill them as in script.run. The steps run as one undo step; if one fails, none takes effect and the error names its line → {title, steps: count | [{command, params}], results: [value]}",
+            "{text: string (at most 4 MiB), first?: line, last?: line, header?: {title?, description?, args?, requires?, scope?}, args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", chosen?: object, dryRun?: bool} run lines `first` to `last` of a macro text (counted from 1; default all of them) as one macro, as script.run runs one. A line is a command id then its JSON parameters, or a run-style line (`run --cmd ID --params JSON`, the pair repeated), one step per command; blank lines are skipped. A step reference counts the steps of the lines run. Every line is read and checked first: if one does not read, names an unknown command or an undeclared argument, nothing runs and the error names the line. `header` gives the macro's title (the undo label), description, declared arguments and required modules; `args`, `glyphs`, `layers` and `chosen` fill them as in script.run. The steps run as one undo step; if one fails, none takes effect and the error names its line → {title, steps: count | [{command, params}], results: [value], changed: bool, named?: [name]}",
             always,
             run_text
         ),
@@ -58,7 +59,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "(macro as text)",
             [],
             None,
-            "{macro: name | path} a macro as editor text, the way back from script.parseText: `macro` as script.run names one, in the Macros folder or a `.fcmacro` file. Each step is one line, its command id then its parameters as JSON; `header` holds what the lines do not, to pass to script.parseText and script.runText → {text, header: {title, description, args, requires}, lines: count}",
+            "{macro: name | path} a macro as editor text, the way back from script.parseText: `macro` as script.run names one, in the Macros folder or a `.fcmacro` file. Each step is one line, its command id then its parameters as JSON; `header` holds what the lines do not, to pass to script.parseText and script.runText → {text, header: {title, description, args, requires, scope?}, lines: count}",
             always,
             read_text_of
         ),
@@ -67,7 +68,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Re-run Last Script",
             ["Script"],
             Some("Cmd+Alt+R"),
-            "{glyphs?: [name], layers?: [id]} run the macro or script module that ran last again with the same arguments; `glyphs` and `layers` replace the ones it ran with (the current selection) → as script.run",
+            "{glyphs?: [name], layers?: [id], chosen?: object} run the macro or script module that ran last again with the same arguments; `chosen`, what is chosen now, or `glyphs` and `layers` replace the ones it ran with → as script.run",
             has_last_macro,
             rerun_last
         ),
@@ -76,7 +77,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Repeat Actions",
             ["Script"],
             None,
-            "{glyphs?: [name], layers?: [id]} the same as script.rerunLast: run the last macro, action set or script module again → as script.run",
+            "{glyphs?: [name], layers?: [id], chosen?: object} the same as script.rerunLast: run the last macro, action set or script module again → as script.run",
             has_last_macro,
             repeat_last
         ),
@@ -85,7 +86,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Run Action Set",
             ["Script"],
             None,
-            "{set: name | path | [{command: id, params?: object}], args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", dryRun?: bool} run an action set, which is a macro: a macro of the Macros folder, a `.fcmacro` file or the steps themselves; as script.run → as script.run",
+            "{set: name | path | [{command: id, params?: object}], args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", chosen?: object, dryRun?: bool} run an action set, which is a macro: a macro of the Macros folder, a `.fcmacro` file or the steps themselves; as script.run → as script.run",
             always,
             run_action_set
         ),
@@ -94,7 +95,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Save Action Set",
             ["Script"],
             None,
-            "{name: string, steps: [{command: id, params?: object}], title?: string, description?: string, args?: object, requires?: [module id], path?: path, replace?: bool} write the steps as a macro file: `path`, or `name`.fcmacro in the Macros folder. Every step's command and placeholder is checked first; an existing file is replaced only with replace: true → {path}",
+            "{name: string, steps: [{command: id, params?: object}], title?: string, description?: string, args?: object, requires?: [module id], scope?: {glyphs?: \"shown\" | \"selection\" | \"category\" | \"font\", category?: string, layers?: \"active\" | \"visible\" | \"masters\"} (the letters and drawings the set runs on when a run names none), path?: path, replace?: bool} write the steps as a macro file: `path`, or `name`.fcmacro in the Macros folder. Every step's command and placeholder is checked first; an existing file is replaced only with replace: true → {path}",
             always,
             save_action_set
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -103,7 +104,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Record Macro",
             ["Script"],
             None,
-            "{action: \"start\" | \"stop\" | \"cancel\", name?: string, title?: string, description?: string, replace?: bool} start: record every font-changing command that succeeds from now on, from any surface (queries, undo and redo are left out); stop: end the recording and return it as a macro, written as `name`.fcmacro in the Macros folder when `name` is given; cancel: drop it. A recording keeps at most 100,000 steps and 64 MiB of step parameters; past either limit it stops taking steps and stop reports full: true with a message → {recording: bool, macro?, steps?: count, full?: bool, message?: string, path?: path}",
+            "{action: \"start\" | \"stop\" | \"cancel\", name?: string, title?: string, description?: string, replace?: bool} start: record every font-changing command that succeeds from now on, from any surface (queries, undo and redo are left out); a letter, layer, weight or part that is what the person has chosen in the window is recorded as {\"$chosen\": word}, so the macro works on what is chosen as it runs, and every other target by name; stop: end the recording and return it as a macro, written as `name`.fcmacro in the Macros folder when `name` is given; cancel: drop it. A recording keeps at most 100,000 steps and 64 MiB of step parameters; past either limit it stops taking steps and stop reports full: true with a message → {recording: bool, macro?, steps?: count, full?: bool, message?: string, path?: path}",
             always,
             record_macro
         ).writes_files(),
@@ -148,14 +149,23 @@ struct Loaded {
 fn run(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("script.run", value)?;
     if p.get("module").is_some() {
-        return super::script_module::run(s, &p);
+        return run_module(s, value);
     }
     let spec = p
         .get("macro")
         .ok_or_else(|| p.bad("give `macro` (a macro's name, a path to a macro file or a macro object) or `module` (a script module's id)"))?;
     let loaded = load(s, &p, spec)?;
     let args = call_args(&p)?;
-    run_loaded(s, loaded, args, p.bool_or("dryRun", false)?, None)
+    run_loaded(s, loaded, args, p.get(CHOSEN).cloned(), p.bool_or("dryRun", false)?, None)
+}
+
+/// Runs a script module, which takes what is chosen as `glyphs` and `layers`.
+fn run_module(s: &mut Session, value: &Value) -> Result<Value> {
+    let mut params = value.as_object().cloned().unwrap_or_default();
+    if let Some(chosen) = params.remove(CHOSEN).filter(|v| !v.is_null()) {
+        On::of(s, &Macro::default(), &mut params, Some(chosen))?;
+    }
+    super::script_module::run(s, &Params::new("script.run", &Value::Object(params))?)
 }
 
 fn run_action_set(s: &mut Session, value: &Value) -> Result<Value> {
@@ -166,7 +176,7 @@ fn run_action_set(s: &mut Session, value: &Value) -> Result<Value> {
         other => load(s, &p, other)?,
     };
     let args = call_args(&p)?;
-    run_loaded(s, loaded, args, p.bool_or("dryRun", false)?, None)
+    run_loaded(s, loaded, args, p.get(CHOSEN).cloned(), p.bool_or("dryRun", false)?, None)
 }
 
 fn rerun_last(s: &mut Session, value: &Value) -> Result<Value> {
@@ -178,30 +188,38 @@ fn repeat_last(s: &mut Session, value: &Value) -> Result<Value> {
 }
 
 fn rerun(s: &mut Session, p: Params) -> Result<Value> {
-    let (path, m, args) = match s.extensions().last_run.clone() {
+    let now = p.get(CHOSEN).cloned();
+    let (path, m, args, chosen) = match s.extensions().last_run.clone() {
         None => return Err(p.bad("no macro or script has run yet")),
         Some(LastRun::Module(mut params)) => {
             if let Value::Object(map) = &mut params {
+                if let Some(now) = now {
+                    BUILT_IN_ARGS.iter().for_each(|key| _ = map.remove(*key));
+                    map.insert(CHOSEN.into(), now);
+                }
                 for key in BUILT_IN_ARGS {
                     if let Some(v) = p.get(key) {
                         map.insert((*key).to_string(), v.clone());
                     }
                 }
             }
-            return super::script_module::run(s, &Params::new("script.run", &params)?);
+            return run_module(s, &params);
         }
-        Some(LastRun::Macro { path, m, args }) => (path, m, args),
+        Some(LastRun::Macro { path, m, args, chosen }) => (path, m, args, chosen),
     };
     let mut args = match args {
         Value::Object(map) => map,
         _ => Map::new(),
     };
+    if now.is_some() {
+        BUILT_IN_ARGS.iter().for_each(|key| _ = args.remove(*key));
+    }
     for key in BUILT_IN_ARGS {
         if let Some(v) = p.get(key) {
             args.insert((*key).to_string(), v.clone());
         }
     }
-    run_loaded(s, Loaded { key: None, path, m: Arc::new(*m) }, Value::Object(args), false, None)
+    run_loaded(s, Loaded { key: None, path, m: Arc::new(*m) }, Value::Object(args), now.or(chosen), false, None)
 }
 
 /// The macro `spec` names: one of the Macros folder, a macro file, or the macro itself. Inside a
@@ -282,9 +300,9 @@ fn label_of(m: &Macro, path: Option<&str>) -> String {
     }
 }
 
-/// Runs a macro. `lines` gives each step's line in a macro text, which errors name in place of
-/// the step number.
-fn run_loaded(s: &mut Session, loaded: Loaded, args: Value, dry_run: bool, lines: Option<&[usize]>) -> Result<Value> {
+/// Runs a macro. `chosen`: what the person has chosen ([`On`]). `lines` gives each step's line in a macro text, which
+/// errors name in place of the step number.
+fn run_loaded(s: &mut Session, loaded: Loaded, args: Value, chosen: Option<Value>, dry_run: bool, lines: Option<&[usize]>) -> Result<Value> {
     let Loaded { key, path, m } = loaded;
     let label = label_of(&m, path.as_deref());
     if let Some(missing) = m.requires.iter().find(|id| s.extensions().registry.get(id).is_none()) {
@@ -308,14 +326,26 @@ fn run_loaded(s: &mut Session, loaded: Loaded, args: Value, dry_run: bool, lines
     {
         return Err(MacroError::SelfReference(label).into());
     }
+    // A macro of a macro works on what the outer one does, unless its step says otherwise.
+    let on_what = chosen.clone().or_else(|| s.extensions().macro_run.chosen.clone());
+    let mut filled = args.as_object().cloned().unwrap_or_default();
+    let on = On::of(s, &m, &mut filled, on_what).map_err(|e| titled(&label, e))?;
     let mut values_left = s.extensions().macro_run.values_left;
-    let resolved = m.resolve_within(&args, &mut values_left);
+    let resolved = m.resolve_within(&Value::Object(filled), &mut values_left).map_err(|e| on.explain(e));
+    let resolved = resolved.and_then(|steps| {
+        let refs = m.references()?;
+        if m.chosen { put_chosen(s.font().ok(), &m, &on, steps, refs, &mut values_left) } else { Ok((steps, refs)) }
+    });
     s.extensions_mut().macro_run.values_left = values_left;
-    let steps = resolved?;
-    let refs = m.references()?;
+    let (steps, refs) = resolved.map_err(|e| titled(&label, e.into()))?;
     if dry_run {
         return Ok(json!({ "title": label, "steps": steps }));
     }
+    if outermost {
+        s.extensions_mut().macro_run.chosen = on.value().cloned();
+    }
+    let named = named_letters(&m.steps);
+    let before = s.doc().ok().map(|doc| (doc.id, Arc::clone(&doc.font)));
     s.extensions_mut().running_macros.push(key.unwrap_or_default());
     // A panic is caught inside the step, so the batch it started ends with it.
     let ran = super::session::one_step_naming_files(s, &label, "script.run", |s| {
@@ -331,9 +361,71 @@ fn run_loaded(s: &mut Session, loaded: Loaded, args: Value, dry_run: bool, lines
     let results = ran?;
     if outermost {
         work::seal()?;
-        s.extensions_mut().last_run = Some(LastRun::Macro { path, m: Box::new(Arc::unwrap_or_clone(m)), args });
+        s.extensions_mut().last_run = Some(LastRun::Macro { path, m: Box::new(Arc::unwrap_or_clone(m)), args, chosen });
     }
-    Ok(json!({ "title": label, "steps": steps.len(), "results": results }))
+    let mut out = json!({ "title": label, "steps": steps.len(), "results": results, "changed": true });
+    if let (Some((id, before)), Value::Object(map), Ok(doc)) = (before, &mut out, s.doc())
+        && doc.id == id
+    {
+        map.insert("changed".into(), json!(!Arc::ptr_eq(&before, &doc.font) && !doc.font.same_as(&before)));
+        if !named.is_empty() {
+            let changed = |name: &&String| before.glyph(name) != doc.font.glyph(name);
+            map.insert("named".into(), json!(named.iter().filter(changed).collect::<Vec<_>>()));
+        }
+    }
+    Ok(out)
+}
+
+/// `error` with the macro's name in front when it is about what the person chose, which needs no more than that.
+fn titled(label: &str, error: EngineError) -> EngineError {
+    match error {
+        EngineError::BadParams { command, message }
+            if message == MacroError::NothingChosen.to_string() || message.ends_with(crate::macros::CHOOSE_FIRST) =>
+        {
+            EngineError::BadParams { command, message: format!("{label}: {message}") }
+        }
+        other => other,
+    }
+}
+
+/// The steps with what is chosen in place of their `$chosen`, and their references to earlier results.
+fn put_chosen(
+    font: Option<&crate::model::Font>,
+    m: &Macro,
+    on: &On,
+    steps: Vec<Step>,
+    mut refs: Vec<Vec<StepRef>>,
+    values_left: &mut usize,
+) -> std::result::Result<(Vec<Step>, Vec<Vec<StepRef>>), MacroError> {
+    let mut out = Vec::with_capacity(steps.len());
+    for (i, (raw, step)) in m.steps.iter().zip(steps).enumerate() {
+        let n = i + 1;
+        let Some((new, runs)) = on.expand(font, raw, &step, n)? else {
+            out.push(step);
+            continue;
+        };
+        *values_left = values_left
+            .checked_sub(macros::count_values(&new.params, macros::MAX_RESOLVED_VALUES))
+            .ok_or_else(|| MacroError::Limit(format!("values once what is chosen is filled in (at most {})", macros::MAX_RESOLVED_VALUES)))?;
+        if let Some(refs) = refs.get_mut(i).filter(|refs| !refs.is_empty()) {
+            if step.command == BATCH {
+                return Err(MacroError::BadChosen { step: n, why: "a batch with `$chosen` in it takes no result of an earlier step".into() });
+            }
+            if runs > 0 {
+                *refs = (0..runs).flat_map(|run| refs.iter().map(move |r| in_batch(r, run))).collect();
+            }
+        }
+        out.push(new);
+    }
+    Ok((out, refs))
+}
+
+/// The reference `r` of a step in the parameters of step `run` (counted from 0) of the batch the step became.
+fn in_batch(r: &StepRef, run: usize) -> StepRef {
+    use crate::macros::PathPart::{Index, Key};
+    let mut path = vec![Key("steps".into()), Index(run), Key("params".into())];
+    path.extend(r.path.iter().cloned());
+    StepRef { path, ..r.clone() }
 }
 
 /// Runs resolved steps in order. `refs` holds each step's references to earlier results (none for
@@ -411,7 +503,8 @@ fn run_text(s: &mut Session, value: &Value) -> Result<Value> {
     let (parsed, header) = read_text(&p)?;
     let (m, lines) = parsed.into_macro(&header).map_err(|e| p.bad(e))?;
     let args = call_args(&p)?;
-    run_loaded(s, Loaded { key: None, path: None, m: Arc::new(m) }, args, p.bool_or("dryRun", false)?, Some(&lines))
+    let loaded = Loaded { key: None, path: None, m: Arc::new(m) };
+    run_loaded(s, loaded, args, p.get(CHOSEN).cloned(), p.bool_or("dryRun", false)?, Some(&lines))
 }
 
 fn parse_text(_s: &mut Session, value: &Value) -> Result<Value> {
@@ -432,7 +525,10 @@ fn read_text_of(s: &mut Session, value: &Value) -> Result<Value> {
     if text.len() > macros::MAX_MACRO_BYTES {
         return Err(p.bad(format!("the macro's text is longer than {} MiB", macros::MAX_MACRO_BYTES >> 20)));
     }
-    let header = json!({ "title": m.title, "description": m.description, "args": m.args, "requires": m.requires });
+    let mut header = json!({ "title": m.title, "description": m.description, "args": m.args, "requires": m.requires });
+    if let (Some(scope), Value::Object(map)) = (&m.scope, &mut header) {
+        map.insert("scope".into(), json!(scope));
+    }
     Ok(json!({ "text": text, "header": header, "lines": m.steps.len() }))
 }
 
@@ -494,6 +590,9 @@ fn save_action_set(s: &mut Session, value: &Value) -> Result<Value> {
     if let Some(requires) = p.opt_strings("requires")? {
         set.insert("requires".into(), json!(requires));
     }
+    if let Some(scope) = p.opt_object("scope")? {
+        set.insert("scope".into(), Value::Object(scope.clone()));
+    }
     let m = Macro::from_value(&Value::Object(set))?;
     m.check()?;
     let replace = p.bool_or("replace", false)?;
@@ -516,7 +615,8 @@ fn record_macro(s: &mut Session, value: &Value) -> Result<Value> {
                 return Err(p.bad("a macro is already being recorded: stop or cancel it first"));
             }
             work::seal()?;
-            s.extensions_mut().recording = Some(Recording::new());
+            let letters = s.font().ok().map(|font| font.glyphs.iter().map(|g| g.name.clone()).collect());
+            s.extensions_mut().recording = Some(Recording { letters, ..Recording::new() });
             Ok(json!({ "recording": true }))
         }
         "cancel" => {

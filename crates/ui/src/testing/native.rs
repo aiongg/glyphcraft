@@ -208,6 +208,7 @@ impl NativeApp {
     fn with(spec: InstallSpec, moves: bool) -> NativeApp {
         SYSTEM.with(|system| *system.borrow_mut() = System { moves, ..System::default() });
         let ctx = Frames::uninstalled().ctx;
+        ctx.add_plugin(craft_ext::ui::runtime::hints::WindowHints::default());
         // Where windows were left is kept for the run, as the desktop app keeps it in a file.
         let places = Arc::new(Mutex::new(Store::in_memory()));
         assert!(install(&ctx, spec.placement(Arc::clone(&places))).is_ok());

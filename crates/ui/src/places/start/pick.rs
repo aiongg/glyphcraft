@@ -66,12 +66,12 @@ fn pick_row(ui: &mut Ui, name: &str, about: Option<&str>, count: usize, on: bool
     if on {
         icon::paint(ui.painter(), check, Icon::Check, size::icon(), look.hold);
     }
-    let end = say(ui, pos2(rect.right() - gap::S, rect.center().y), Align2::RIGHT_CENTER, &count.to_string(), font(size::SMALL), look.quiet);
-    let from = check.right() + gap::S;
-    let (to, colour) = (end.left() - gap::S, if on { look.hold } else { look.text });
-    match about {
-        Some(about) => ready_sets::write(ui, rect, (from, to), name, about, colour),
-        None => kit::lay_line(ui, pos2(from, rect.center().y), name, font(size::TEXT), colour, to - from),
+    let (from, count, colour) = (check.right() + gap::S, count.to_string(), if on { look.hold } else { look.text });
+    if let Some(about) = about {
+        ready_sets::write(ui, rect, from, (name, count.as_str()), about, colour);
+    } else {
+        let end = say(ui, pos2(rect.right() - gap::S, rect.center().y), Align2::RIGHT_CENTER, &count, font(size::SMALL), look.quiet);
+        kit::lay_line(ui, pos2(from, rect.center().y), name, font(size::TEXT), colour, end.left() - gap::S - from);
     }
     response
 }

@@ -19,10 +19,10 @@ use super::fields::{self, Common, DIFFER, batch, step};
 use super::menu::{Like, parts_of, users_of};
 use super::{Glyphs, GlyphsWords, fill, strings};
 use crate::places::kit::{self, Chip, number, press, say};
-use crate::places::shared::heading;
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::line::Side;
 use crate::places::shared::mine;
+use crate::places::shared::{cell, heading};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
 
@@ -287,6 +287,8 @@ impl Glyphs {
         if drawn.bounds.is_some() {
             let at = pos2(rect.center().x - drawn.width as f32 * scale / 2.0, rect.top() + BASE);
             cx.ink.letter(&ui.painter().with_clip_rect(ui.clip_rect().intersect(rect)), &drawn, at, scale, look.ink);
+        } else if cell::is_blank(&cx.view, name) {
+            cell::blank(ui.painter(), look, &cx.view, name, rect.shrink(gap::L), false);
         } else {
             let code = cx.view.doc.font.glyph(name).and_then(|g| g.unicodes.first().copied());
             let sign = super::data::sign(code).unwrap_or_default();

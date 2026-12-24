@@ -314,7 +314,8 @@ impl Kern {
             editing.forms = Some((Arc::clone(&doc.font), forms));
         }
         let forms = editing.forms.as_ref().map(|(_, forms)| forms.as_slice()).unwrap_or_default();
-        let single = doc.order.entries.iter().filter(|e| e.base == e.name && !matches!(e.kind, Kind::Mark | Kind::Other) && e.name != *letter);
+        let single =
+            doc.order.entries.iter().filter(|e| e.base == e.name && !matches!(e.kind, Kind::Mark | Kind::Blank | Kind::Other) && e.name != *letter);
         let single = single.map(|e| &e.name).filter(|name| ungrouped(*name) && !forms.contains(*name));
         let loose: Vec<Chip> = forms
             .iter()
