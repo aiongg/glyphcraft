@@ -45,6 +45,19 @@ impl Editing {
         Editing { side, add: Vec::new(), out: Vec::new(), whole: false, plan: None }
     }
 
+    /// Picks letters to come into the group of `letter`; those that are in it already stay as they are.
+    fn add_letters(&mut self, view: &View, letter: &Arc<str>, names: Vec<Arc<str>>) {
+        let facing = values::group_side(self.side);
+        let group = group_in(view, facing, letter);
+        for name in names {
+            let same = group.is_some() && group_in(view, facing, &name) == group;
+            if name != *letter && !same && !self.add.contains(&name) && self.add.len() < PICKED {
+                self.add.push(name);
+                self.out.clear();
+            }
+        }
+    }
+
     /// Whether the letter `name` is picked to go out of the group.
     pub fn leaves(&self, name: &str) -> bool {
         self.out.iter().any(|n| **n == *name)
@@ -201,66 +214,19 @@ fn command(view: &View, side: Side, letter: &Arc<str>, editing: &Editing, label:
 }
 
 impl Kern {
-    /// Under the letters of a group: pick letters to add, or one of its own to take out, see how far it reaches, do it.
-    pub(super) fn change_group(
-        &mut self,
-        ui: &mut Ui,
-        cx: &mut PlaceCx<'_>,
-        t: &Target,
-        side: Side,
-        pressed: Option<Arc<str>>,
-        words: &KernToolWords,
-    ) {
+    /// Over the letters of a group: type letters to add, see how far that or taking some out reaches, do it.
+    pub(super) fn change_group(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, t: &Target, side: Side, words: &KernToolWords) {
         let look = Look::of(ui);
         let letter = Arc::clone(values::letter(&t.pair, side));
         let facing = values::group_side(side);
         let group = group_in(&t.view, facing, &letter);
         let Some(mut editing) = self.editing.take() else { return };
-        // A letter of the group that is pressed goes out; pressed again it stays.
-        if let Some(name) = pressed.filter(|_| group.is_some() && editing.add.is_empty()) {
-            match editing.out.iter().position(|n| *n == name) {
-                Some(at) => {
-                    editing.out.remove(at);
-                }
-                None if editing.out.len() < PICKED => editing.out.push(name),
-                None => {}
-            }
-        }
         let mut done = false;
         let rect = ui.allocate_space(vec2(ui.available_width(), 30.0)).1;
         let id = cx.slot.with(("kern add", side == Side::Left));
         let typed = kit::typed(ui, rect, id, words.type_letters.as_str(), "", words.type_letters.as_str(), false);
-        let mut picked: Vec<Arc<str>> = typed.entered.map(|text| t.view.doc.letters(&text)).unwrap_or_default();
-        ui.add_space(gap::XS);
-        let loose: Vec<Chip> = t
-            .view
-            .doc
-            .order
-            .entries
-            .iter()
-            .filter(|e| e.base == e.name && !matches!(e.kind, Kind::Mark | Kind::Other) && e.name != letter)
-            .filter(|e| t.view.doc.font.glyph(&e.name).is_some_and(|g| facing.of(&g.kern_groups).is_none()))
-            .take(OFFERED)
-            .map(|e| Chip { name: Arc::clone(&e.name), held: editing.add.contains(&e.name), loose: true, ..Chip::default() })
-            .collect();
-        if !loose.is_empty() {
-            wrapped(ui, words.loose.as_str(), font(size::SMALL), look.quiet);
-            let key = if side == Side::Left { "kern loose left" } else { "kern loose right" };
-            if let Some(name) = kit::chips(ui, key, &t.view, cx.ink, &loose, 22.0, |_| {}) {
-                match editing.add.iter().position(|n| *n == name) {
-                    Some(at) => {
-                        editing.add.remove(at);
-                    }
-                    None => picked.push(name),
-                }
-            }
-        }
-        for name in picked {
-            let same = group.is_some() && group_in(&t.view, facing, &name) == group;
-            if name != letter && !same && !editing.add.contains(&name) && editing.add.len() < PICKED {
-                editing.add.push(name);
-                editing.out.clear();
-            }
+        if let Some(text) = typed.entered {
+            editing.add_letters(&t.view, &letter, t.view.doc.letters(&text));
         }
         if !(editing.add.is_empty() && editing.out.is_empty()) {
             let font_now = Arc::clone(&t.view.doc.font);
@@ -285,10 +251,7 @@ impl Kern {
                     kit::sign(ui, Icon::Chain, &format!("{} → {}", plan.size.0, plan.size.1), words.moves.as_str(), look.text);
                     kit::sign(ui, Icon::Kerning, &plan.changes.to_string(), words.kerns.as_str(), look.text);
                 });
-                for line in &plan.named {
-                    wrapped(ui, line, font(size::SMALL), look.quiet);
-                }
-                ui.add_space(gap::S);
+                ui.add_space(gap::XS);
                 let (list, text) = if editing.out.is_empty() { (&editing.add, &words.add) } else { (&editing.out, &words.take_out) };
                 let names: Vec<String> = list.iter().take(8).map(|n| call(&t.view, n)).collect();
                 let text = fill(text.as_str(), "letters", &names.join(" "));
@@ -298,6 +261,9 @@ impl Kern {
                     cx.edit(command);
                     done = true;
                 }
+                for line in &plan.named {
+                    wrapped(ui, line, font(size::SMALL), look.quiet);
+                }
             }
         }
         ui.add_space(gap::XS);
@@ -306,6 +272,48 @@ impl Kern {
         }
         if !done {
             self.editing = Some(editing);
+        }
+    }
+
+    /// Picks a letter of the group to go out of it, or lets a picked one stay.
+    pub(super) fn leaves(&mut self, t: &Target, side: Side, name: Arc<str>) {
+        let grouped = group_in(&t.view, values::group_side(side), values::letter(&t.pair, side)).is_some();
+        let Some(editing) = self.editing.as_mut().filter(|e| grouped && e.add.is_empty()) else { return };
+        match editing.out.iter().position(|n| *n == name) {
+            Some(at) => {
+                editing.out.remove(at);
+            }
+            None if editing.out.len() < PICKED => editing.out.push(name),
+            None => {}
+        }
+    }
+
+    /// While a group is changed: letters without a group on that side, to pick from.
+    pub(super) fn loose(&mut self, ui: &mut Ui, cx: &PlaceCx<'_>, t: &Target, side: Side, words: &KernToolWords) {
+        let letter = values::letter(&t.pair, side);
+        let facing = values::group_side(side);
+        let Some(editing) = self.editing.as_mut() else { return };
+        let doc = &t.view.doc;
+        let single = doc.order.entries.iter().filter(|e| e.base == e.name && !matches!(e.kind, Kind::Mark | Kind::Other) && e.name != *letter);
+        let loose: Vec<Chip> = single
+            .filter(|e| doc.font.glyph(&e.name).is_some_and(|g| facing.of(&g.kern_groups).is_none()))
+            .take(OFFERED)
+            .map(|e| Chip { name: Arc::clone(&e.name), held: editing.add.contains(&e.name), loose: true, ..Chip::default() })
+            .collect();
+        if loose.is_empty() {
+            return;
+        }
+        ui.add_space(gap::S);
+        wrapped(ui, words.loose.as_str(), font(size::SMALL), Look::of(ui).quiet);
+        let key = if side == Side::Left { "kern loose left" } else { "kern loose right" };
+        if let Some(name) = kit::chips(ui, key, &t.view, cx.ink, &loose, 22.0, |_| {}) {
+            match editing.add.iter().position(|n| *n == name) {
+                Some(at) => {
+                    editing.add.remove(at);
+                }
+                None => editing.add_letters(&t.view, letter, vec![name]),
+            }
+            ui.ctx().request_repaint();
         }
     }
 }

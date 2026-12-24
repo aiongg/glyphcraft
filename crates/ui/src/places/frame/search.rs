@@ -3,6 +3,7 @@
 use craft::menu::Node;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
+use craft::ui::runtime::keys;
 use egui::{Align2, Id, Key, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use serde_json::{Value, json};
 
@@ -156,6 +157,8 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
                 let mut hit = |key| i.consume_key(egui::Modifiers::NONE, key);
                 (hit(Key::ArrowUp), hit(Key::ArrowDown), hit(Key::Enter), hit(Key::Escape))
             });
+            // craft takes the Escape of its text field out of the events, which would only empty the field.
+            let escape = escape || !keys::escape_places(ui.ctx()).is_empty();
             let typed = kit::find(ui, field, Id::unique("places.search.field"), words.field.as_str(), &mut text, places.search.fresh);
             if typed.entered.is_some() {
                 places.search.at = 0;

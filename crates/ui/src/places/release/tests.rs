@@ -184,3 +184,14 @@ fn letters_without_a_drawing_are_named() {
     go(&mut t, json!({"place": "release", "page": "letters"}));
     wait(&mut t, "Letters: Still empty: ");
 }
+
+/// The languages that are nearly there and those the font writes each have a row for the others.
+#[test]
+fn both_lists_of_languages_open_by_themselves() {
+    let mut t = page("letters");
+    wait(&mut t, "More languages");
+    let all = t.ok("ui.elements", json!({"limit": 5000}));
+    let more = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "More languages");
+    let ids: std::collections::BTreeSet<&str> = more.map(|e| e["id"].as_str().unwrap()).collect();
+    assert_eq!(ids.len(), 2, "each has an id of its own");
+}

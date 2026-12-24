@@ -165,3 +165,19 @@ ref = "docs/ui-canvas.md"
 status = "inferred"
 own = true
 notes = "A run-on-OK dialog over `places.arrange` (`crates/ui/src/dialogs/workspaces.rs`), opened by Window › Workspace › Save Workspace."
+
+[[behavior]]
+id = "places.edit.spaceDrag"
+area = "ui-chrome"
+milestone = "M5"
+summary = "With Space in Edit a drag on a side of a letter changes that side, and a drag on the held letter moves its drawing inside the width. With Alt the drag goes to every drawing of the letter. On the line between two letters the side of the held one is taken. Each drag is one undo step."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.spaceSums"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The fields for a side and the width in Edit take a number, a letter to follow, or a sum such as =(n+o)/2, in which a letter stands for its own side or width. A sum sets its result and follows nothing."
+ref = "docs/ui-canvas.md"
+status = "inferred"

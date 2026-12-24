@@ -1,7 +1,7 @@
 //! The Kern tool, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
-use egui::{CursorIcon, PointerButton, pos2};
+use egui::{CursorIcon, PointerButton, pos2, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_model::Param;
 use glyphcraft_model::plist::Value as Plist;
@@ -185,6 +185,41 @@ fn a_letter_added_from_the_pane_takes_the_groups_kerning() {
     press(&mut t, "Add h");
     assert_eq!(kern(&t, "h", "o", 0), Some(-30.0));
     assert!(!element(&mut t, "Kerning value").is_empty());
+}
+
+#[test]
+fn a_letter_pressed_in_its_group_is_taken_out() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h"], "group": "n"}));
+    run(&mut t, "kerning.setPair", json!({"left": "@n", "right": "o", "value": -30}));
+    press(&mut t, "n: change group");
+    press(&mut t, "Take out h");
+    assert_eq!(kern(&t, "h", "o", 0), Some(-30.0), "nothing before the button");
+    press(&mut t, "Take out h");
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-30.0), None));
+}
+
+/// Whether a control whose name starts with `name` shows without scrolling.
+fn shows(t: &mut TestApp, name: &str) -> bool {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    all["elements"].as_array().unwrap().iter().any(|e| e["visible"] == true && e["label"].as_str().is_some_and(|n| n.starts_with(name)))
+}
+
+/// On a window of 1440 by 900 points a group of any size leaves the way to change it in sight.
+#[test]
+fn a_large_group_is_folded_until_one_asks_for_all_of_it() {
+    let codes: Vec<u32> = (0x61..=0x7A).collect();
+    let mut s = font_of(&codes, &[]);
+    let names: Vec<String> = codes.iter().take(25).map(|c| format!("uni{c:04X}")).collect();
+    s.execute("kerning.setRightGroup", &json!({"glyphs": names, "group": "a"})).unwrap();
+    let mut t = started(s, "uni0061", "uni007A");
+    t.frames.screen(vec2(1440.0, 900.0));
+    t.frames(3);
+    for name in ["Kern a alone, 25", "a: change group", "z: change group", "All groups"] {
+        assert!(shows(&mut t, name), "{name}");
+    }
+    press(&mut t, "All 25");
+    assert!(found(&mut t, "Fewer").is_some() && found(&mut t, "All 25").is_none());
 }
 
 #[test]

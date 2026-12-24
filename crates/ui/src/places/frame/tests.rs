@@ -5,9 +5,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use egui::{PointerButton, pos2};
 use serde_json::{Value, json};
 
-use crate::places::testing::{element, enter, go, key, masters, said, started, steps, window};
+use crate::places::testing::{drag, element, enter, go, key, masters, said, started, steps, window};
 use crate::places::{Place, PlaceCx};
 use crate::testing::TestApp;
 
@@ -110,6 +111,37 @@ fn the_held_weight_stays_held_when_the_row_changes() {
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(2);
     assert_eq!((held(&t).as_str(), t.app.places.as_ref().unwrap().first.focus.weight), ("Bold", 2));
+}
+
+/// Of more weights than the row has room for, a drag along the axis reaches the last one that shows and no further, and
+/// the row goes to it when the button comes up.
+#[test]
+fn a_drag_along_the_axis_of_many_weights_stays_under_the_pointer() {
+    let mut t = started();
+    t.app
+        .session
+        .edit("many styles", |font| {
+            let style = |i: u32| glyphcraft_model::Instance { name: format!("Style {i}"), location: vec![f64::from(i) * 25.0], ..Default::default() };
+            Arc::make_mut(&mut font.instances).extend((5..35).map(style));
+            Ok(())
+        })
+        .unwrap();
+    go(&mut t, json!({"place": "space", "glyph": "n", "weight": 0}));
+    let held = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.weight;
+    let axis = |t: &mut TestApp| {
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let one = all["elements"].as_array().unwrap().iter().find(|e| e["role"] == "slider" && e["label"] == "Weight").unwrap()["rect"].clone();
+        [0, 1, 2, 3].map(|i| one[i].as_f64().unwrap() as f32)
+    };
+    let [left, top, right, bottom] = axis(&mut t);
+    let y = (top + bottom) / 2.0;
+    drag(&mut t, PointerButton::Primary, pos2(left + 8.0, y), pos2(right - 8.0, y));
+    let count = t.app.places.as_ref().unwrap().doc.as_ref().unwrap().weights.len();
+    let reached = held(&t);
+    assert!(reached > 2 && reached < count / 2 + 2, "{reached} of {count}");
+    // The held one stands in the middle now, so the same drag goes on from there.
+    drag(&mut t, PointerButton::Primary, pos2((left + right) / 2.0, y), pos2(right - 8.0, y));
+    assert!(held(&t) > reached);
 }
 
 #[test]
@@ -282,7 +314,7 @@ fn the_pane_rows_show_and_hide_one_pane() {
     assert_eq!(row(&mut t, "view.rightPane"), (json!(true), json!(true)));
 }
 
-/// Search leaves out what the menus grey out, as things are when it opens.
+/// Search leaves out what the menus grey out, as things are when it opens. One Escape closes it, whatever was typed.
 #[test]
 fn search_finds_the_rows_that_can_be_chosen_now() {
     let mut t = started();
@@ -294,6 +326,7 @@ fn search_finds_the_rows_that_can_be_chosen_now() {
         let found = row_shows(t, "Left Pane");
         key(t, "Escape", json!({}));
         t.frames(3);
+        assert!(!t.app.places.as_ref().unwrap().search.open);
         found
     };
     assert!(found(&mut t, "kern"));

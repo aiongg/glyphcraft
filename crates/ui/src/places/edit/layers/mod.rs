@@ -172,9 +172,10 @@ impl Layers {
         }
         egui::ScrollArea::vertical().id_salt(cx.slot.with("layers")).auto_shrink([false, false]).show(ui, |ui| {
             self.letter(ui, cx, &words);
+            // Over the shapes, which can be many.
+            self.behind_section(ui, cx, &words);
             self.shapes(ui, cx, &words);
             self.colors(ui, cx);
-            self.behind_section(ui, cx, &words);
             ui.add_space(gap::XL);
         });
     }

@@ -86,7 +86,7 @@ pub fn tool<'a>(ui: &Ui, name: &str, dialog: Dialog<'a>) -> Dialog<'a> {
     // Its content gives the size, which is not known yet; only the corner counts.
     let first = Rect::from_min_size(main.min + main.size() * TOOL_CORNER, Vec2::splat(1.0));
     let key = prepare(ui.ctx(), name, Some(first), true);
-    dialog.resizable(true).remember(key).viewport()
+    dialog.resizable(true).escape_leaves_fields(true).remember(key).viewport()
 }
 
 /// The modeless `dialog` of a panel in a window of its own, at first at `first`, in points of the main window.
@@ -95,7 +95,7 @@ pub fn panel<'a>(ui: &Ui, name: &str, dialog: Dialog<'a>, first: Rect) -> Dialog
         return dialog;
     }
     let key = prepare(ui.ctx(), name, Some(first), true);
-    dialog.resizable(true).overlay(|overlay| overlay.size(first.size()).min_size(PANEL_MIN)).remember(key).viewport()
+    dialog.resizable(true).escape_leaves_fields(true).overlay(|overlay| overlay.size(first.size()).min_size(PANEL_MIN)).remember(key).viewport()
 }
 
 /// The key the place of the window `name` is kept under, for a craft window that opens by itself; `None` where it stays
@@ -167,14 +167,17 @@ pub fn is_apart(ui: &Ui) -> bool {
 }
 
 /// Closes the window of a modeless dialog on an Escape nothing in it took. Call it after the body. craft closes only
-/// dialogs with buttons by Escape.
+/// dialogs with buttons by Escape. One in a text field leaves the field, and the next one closes the window.
 pub fn close_on_escape(ui: &Ui, cx: &mut BodyCx<'_>) {
     if !is_apart(ui) || ui.is_sizing_pass() {
         return;
     }
     let escape =
         |event: &egui::Event| matches!(event, egui::Event::Key { key: Key::Escape, pressed: true, modifiers, .. } if *modifiers == Modifiers::NONE);
-    if keys::unclaimed_events(ui.ctx()).iter().any(escape) {
+    // craft gives an Escape to the window, and leaves it among the events only while a canvas or a widget of egui has the
+    // keyboard.
+    let given = keys::with_window_intents(ui.ctx(), false, |window| window.take(keys::Intent::Cancel));
+    if given || keys::unclaimed_events(ui.ctx()).iter().any(escape) {
         cx.request_close();
     }
 }

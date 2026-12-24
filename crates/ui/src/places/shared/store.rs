@@ -5,10 +5,11 @@
 //!
 //! A drawn weight is read straight from its master. A weight between masters is interpolated by the engine, many
 //! letters at once: [`View::get`] answers with what it has (the letter before the change, or an empty one) and notes
-//! the wish; [`Store::fulfil`] works the wishes off after the pass, and the frame runs the pass again.
+//! the wish; [`Store::fulfil`] works the wishes off after the pass, and the frame runs the pass again. A letter that was
+//! asked for before and changed since is made ahead of the pass ([`Store::renew`]), so a drag lays out the window once.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -80,7 +81,16 @@ struct Kept {
 pub struct Store {
     kept: RefCell<HashMap<(At, Arc<str>), Kept>>,
     wishes: RefCell<Vec<(Vec<f64>, Arc<str>)>>,
+    /// The letters between masters that were asked for since the last [`Store::renew`].
+    asked: RefCell<HashSet<(At, Arc<str>)>>,
     empty: RefCell<Option<Rc<Drawn>>>,
+}
+
+impl Kept {
+    /// Whether the letter is still as `font` has it.
+    fn holds(&self, font: &Font) -> bool {
+        self.masters == masters_of(font) && self.made_of.iter().all(|g| font.glyph(&g.name).is_some_and(|now| Arc::ptr_eq(now, g)))
+    }
 }
 
 fn key(weight: &Weight) -> At {
@@ -111,6 +121,22 @@ fn masters_of(font: &Font) -> usize {
 }
 
 impl Store {
+    /// Makes the letters between masters anew that the last pass asked for and that changed since, before a pass asks for
+    /// them again.
+    pub fn renew(&self, session: &mut Session) {
+        let asked = std::mem::take(&mut *self.asked.borrow_mut());
+        if asked.is_empty() {
+            return;
+        }
+        let Ok(font) = session.doc().map(|d| Arc::clone(&d.font)) else { return };
+        {
+            let kept = self.kept.borrow();
+            let changed = asked.into_iter().filter(|key| kept.get(key).is_some_and(|k| !k.holds(&font)));
+            self.wishes.borrow_mut().extend(changed.map(|(at, name)| (at.into_iter().map(f64::from_bits).collect(), name)));
+        }
+        self.fulfil(session);
+    }
+
     /// Makes the letters [`View::get`] could not answer. `true` when there were any: the pass is worth running again.
     pub fn fulfil(&self, session: &mut Session) -> bool {
         let mut wishes = std::mem::take(&mut *self.wishes.borrow_mut());
@@ -161,11 +187,11 @@ impl Store {
         let at = (key(weight), short);
         let mut kept = self.kept.borrow_mut();
         let old = kept.get(&at);
-        if let Some(old) = old {
-            let same = |g: &Arc<Glyph>| font.glyph(&g.name).is_some_and(|now| Arc::ptr_eq(now, g));
-            if old.masters == masters_of(font) && old.made_of.iter().all(same) {
-                return Rc::clone(&old.drawn);
-            }
+        if weight.drawn.is_none() {
+            self.asked.borrow_mut().insert(at.clone());
+        }
+        if let Some(old) = old.filter(|old| old.holds(font)) {
+            return Rc::clone(&old.drawn);
         }
         let Some(master) = &weight.drawn else {
             self.wishes.borrow_mut().push((weight.location.clone(), Arc::clone(&at.1)));

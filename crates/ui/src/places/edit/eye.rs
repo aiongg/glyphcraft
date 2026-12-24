@@ -102,7 +102,8 @@ impl Eye {
         let origin = view.rect.center() + egui::vec2((-view.center.x * view.zoom) as f32, ((top - view.center.y) * view.zoom) as f32);
         let by = origin - self.paper.min;
         let at = Point::new(line.left + letter.x * line.scale - f64::from(by.x) / zoom, line.base - letter.y * line.scale - f64::from(by.y) / zoom);
-        if zoom > 0.0 && zoom.is_finite() && at.x.is_finite() && at.y.is_finite() {
+        // Past the ends of the range the view stays as it was: today's canvas counts in its own units.
+        if ZOOM.contains(&zoom) && at.x.is_finite() && at.y.is_finite() {
             (self.zoom, self.at) = (zoom, at);
         }
     }
