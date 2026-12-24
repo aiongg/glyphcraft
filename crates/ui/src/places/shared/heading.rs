@@ -55,7 +55,9 @@ pub fn row(ui: &mut Ui, cx: &PlaceCx<'_>) -> Option<Value> {
         let room = line.width() - code_wide - gap::S;
         let galley = kit::text::lay_in(ui.painter(), &name, bold(size::TITLE), look.text, room);
         let end = line.left() + galley.size().x + gap::S;
-        ui.painter().galley(Align2::LEFT_CENTER.anchor_size(line.left_center(), galley.size()).min, galley, look.text);
+        let at = Align2::LEFT_CENTER.anchor_size(line.left_center(), galley.size());
+        kit::tell_cut(ui, at, &galley, &name);
+        ui.painter().galley(at.min, galley, look.text);
         say(ui, pos2(end, line.center().y), Align2::LEFT_CENTER, &code, font(size::SMALL), look.quiet);
         kit::part(ui, dots, "marks", Layout::left_to_right(Align::Center), |ui| {
             if kit::dot(ui, marks.no_mark.as_str(), None, now.is_none()) {
