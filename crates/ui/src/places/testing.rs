@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use egui::{CursorIcon, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect, TouchPhase, Vec2, pos2, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_model::{Axis, Font, Instance, Layer};
 use serde_json::{Value, json};
@@ -157,7 +158,7 @@ pub fn press(t: &mut TestApp, name: &str) {
 /// Picks where a set or a text is kept, in the choice that stands furthest to the left: `In this font` or
 /// `On this computer`.
 pub fn keep(t: &mut TestApp, shelf: &str) {
-    let all = t.ok("ui.elements", json!({"limit": 5000}));
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
     let mut choices: Vec<&Value> = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Kept").collect();
     choices.sort_by(|a, b| a["rect"][0].as_f64().unwrap().total_cmp(&b["rect"][0].as_f64().unwrap()));
     let id = choices.first().unwrap_or_else(|| panic!("nothing to choose in {all}"))["id"].clone();
@@ -169,4 +170,82 @@ pub fn keep(t: &mut TestApp, shelf: &str) {
 /// What the font keeps under `name` in its record; `null` when nothing.
 pub fn kept(t: &TestApp, name: &str) -> Value {
     glyphcraft_engine::font_record::get(t.app.session.font().unwrap(), name).map_or(Value::Null, |(_, value)| value)
+}
+
+/// Where the first element whose name starts with `name` stands; `None` when there is none.
+pub fn found(t: &mut TestApp, name: &str) -> Option<Rect> {
+    let all = t.ok("ui.elements", json!({"limit": 5000}));
+    let all = all["elements"].as_array().unwrap();
+    let rect = all.iter().find(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)))?["rect"].clone();
+    let at = |i: usize| rect[i].as_f64().map(|v| v as f32);
+    Some(Rect::from_min_max(pos2(at(0)?, at(1)?), pos2(at(2)?, at(3)?)))
+}
+
+/// As [`found`], for an element that must be there.
+pub fn rect(t: &mut TestApp, name: &str) -> Rect {
+    found(t, name).unwrap_or_else(|| panic!("no `{name}` with a place on screen"))
+}
+
+/// The pointer rests at `at`; the cursor it has there.
+pub fn hover(t: &mut TestApp, at: Pos2) -> CursorIcon {
+    t.frame_with(vec![Event::PointerMoved(at)]);
+    t.frame();
+    t.frames.cursor_icon()
+}
+
+fn scroll(phase: TouchPhase, delta: Vec2, source: MouseWheelSource, modifiers: Modifiers) -> Event {
+    let unit = if source == MouseWheelSource::Trackpad { MouseWheelUnit::Point } else { MouseWheelUnit::Line };
+    Event::MouseWheel { unit, delta, phase, source, modifiers }
+}
+
+/// Two fingers on a trackpad with the pointer at `at`, as macOS reports them: they come down, go on by `by` and lift.
+pub fn swipe(t: &mut TestApp, at: Pos2, by: Vec2) {
+    let step = |phase, delta| scroll(phase, delta, MouseWheelSource::Trackpad, Modifiers::NONE);
+    t.frame_with(vec![Event::PointerMoved(at)]);
+    t.frame_with(vec![step(TouchPhase::Start, Vec2::ZERO)]);
+    for _ in 0..4 {
+        t.frame_with(vec![step(TouchPhase::Move, by / 4.0)]);
+    }
+    t.frame_with(vec![step(TouchPhase::End, Vec2::ZERO)]);
+    t.frames(3);
+}
+
+/// Turns the wheel of a mouse by `lines` with `held` down, the pointer at `at`.
+pub fn wheel(t: &mut TestApp, at: Pos2, lines: f32, held: Modifiers) {
+    t.frame_with(vec![Event::PointerMoved(at)]);
+    t.frames.hold(held);
+    t.frame_with(vec![scroll(TouchPhase::Move, vec2(0.0, lines), MouseWheelSource::Wheel, held)]);
+    // A notch runs out over some passes.
+    t.frames(30);
+    t.frames.hold(Modifiers::NONE);
+    t.frames(2);
+}
+
+/// A pinch on a trackpad with the pointer at `at`, which makes things `by` times as large.
+pub fn pinch(t: &mut TestApp, at: Pos2, by: f32) {
+    t.frame_with(vec![Event::PointerMoved(at)]);
+    t.frame_with(vec![Event::Zoom(by)]);
+    t.frames(3);
+}
+
+/// Presses `button` at `from`, goes to `to` in small steps and lets go.
+pub fn drag(t: &mut TestApp, button: PointerButton, from: Pos2, to: Pos2) {
+    let press = |pos, pressed| Event::PointerButton { pos, button, pressed, modifiers: Modifiers::NONE };
+    t.frame_with(vec![Event::PointerMoved(from)]);
+    t.frame_with(vec![press(from, true)]);
+    for part in 1..=8u8 {
+        t.frame_with(vec![Event::PointerMoved(from + (to - from) * (f32::from(part) / 8.0))]);
+    }
+    t.frame_with(vec![press(to, false)]);
+    t.frames(3);
+}
+
+/// As [`drag`] with the main button, while Space is held.
+pub fn drag_with_space(t: &mut TestApp, from: Pos2, to: Pos2) {
+    let space = |pressed| Event::Key { key: Key::Space, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+    t.frame_with(vec![space(true)]);
+    t.frame();
+    drag(t, PointerButton::Primary, from, to);
+    t.frame_with(vec![space(false)]);
+    t.frames(3);
 }

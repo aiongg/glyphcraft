@@ -84,11 +84,13 @@ const MAX_CODE_LINES: f32 = 500.0;
 
 /// The room of the code in the entry pane: where the pane's content starts, the pane's height, and the height what
 /// stands under the code takes.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Room {
     pub top: f32,
     pub height: f32,
     pub under: f32,
+    /// Bytes of the stored code that are marked; a new mark is scrolled to. It leaves the caret and the keyboard alone.
+    pub mark: Option<(usize, usize)>,
 }
 
 /// What the code editor reports.
@@ -110,7 +112,7 @@ pub fn view(ui: &mut Ui, entry: &EntryPane, room: Room) -> CodeOut {
     let height = (room.height - used - room.under).max(MIN_CODE_LINES * row);
     let mut out = CodeOut::default();
     let salt = ("glyphcraftFeatureCode.box", entry.key.kind.name(), entry.key.index, entry.key.name.as_str());
-    super::features_tab::scroll_box(ui, salt, height, |ui| out = field(ui, entry, action, height));
+    super::features_tab::scroll_box(ui, salt, height, |ui| out = field(ui, entry, action, height, room.mark));
     sent.append(&mut out.sent);
     CodeOut { sent, ..out }
 }
@@ -121,7 +123,7 @@ pub(super) fn lines_in(height: f32, line: f32) -> usize {
 }
 
 /// The code field in its box, `height` points tall, with its gutter.
-fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32) -> CodeOut {
+fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32, mark: Option<(usize, usize)>) -> CodeOut {
     let words = Env::of(ui).words::<CodeEditorWords>();
     let key = &entry.key;
     let mut sent = Vec::new();
@@ -206,6 +208,10 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
         if let Some(c) = caret {
             runs.extend(bracket_pair(text, c).into_iter().map(|at| Highlight::underline(at..at.saturating_add(1), accent)));
         }
+        // The mark is a place in the stored code.
+        if let Some((start, end)) = mark.filter(|_| text == entry.code) {
+            runs.push(Highlight::background(start..end, fill));
+        }
         if let Some(r) = &picked {
             let bytes = (byte_of(text, r.start), byte_of(text, r.end));
             if found.contains(&bytes) {
@@ -232,6 +238,7 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
         find_action(ui, &out.response, entry, found, shown, action, &mut sent);
     }
     follow_selection(ui, &out.response, entry, shown, &mut sent);
+    follow_mark(ui, &out.response, shown, mark);
     let selection = out.last_selection(ui.ctx()).and_then(|s| s.within(entry.code.chars().count()));
     if let Some(text) = out.events.committed()
         && !entry.automatic
@@ -245,6 +252,24 @@ fn field(ui: &mut Ui, entry: &EntryPane, action: Option<FindAction>, height: f32
     }
     feature_previews::popover(ui, &out.response, entry, &mut sent);
     CodeOut { sent, selection }
+}
+
+/// Scrolls to a mark that was not there in the last pass.
+fn follow_mark(ui: &mut Ui, field: &Response, shown: &str, mark: Option<(usize, usize)>) {
+    let seen_id = field.id.with("glyphcraftFeatureCode.seenMark");
+    if ui.ctx().data(|d| d.get_temp::<Option<(usize, usize)>>(seen_id)).flatten() == mark {
+        return;
+    }
+    let Some((pos, galley)) = field_layout(ui, field) else {
+        // It waits for a pass in which the field's text has a layout.
+        ui.ctx().request_repaint();
+        return;
+    };
+    ui.ctx().data_mut(|d| d.insert_temp(seen_id, mark));
+    if let Some((start, _)) = mark {
+        let at = CCursor::new(chars_before(shown, start));
+        reveal_rect(ui, galley.pos_from_cursor(at).translate(pos.to_vec2()));
+    }
 }
 
 /// Selects the place the sidebar's error icon jumped to, and keeps the caret in view: when the selection moved since the

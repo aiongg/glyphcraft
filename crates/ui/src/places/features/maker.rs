@@ -1,0 +1,499 @@
+//! Making a rule, or changing one: what it does, its letters in slots one types into, ways to finish it that the font
+//! offers, its language, and every letter of the font below to press. It is tried while one works on it ([`trial`]).
+//!
+//! [`trial`]: super::trial
+
+use std::sync::Arc;
+
+use craft::ui::contract::Entry as Choice;
+use egui::{Align, Align2, Key, Layout, Rect, Ui, pos2, vec2};
+use glyphcraft_textlayout::shaping::FeatureSetting;
+use glyphcraft_textlayout::strings::{self, Reach, Shown};
+
+use super::book::Part;
+use super::draft::{Draft, Slot, What};
+use super::fill;
+use super::language;
+use super::picture::Pen;
+use super::rules::{Rules, paragraph, says_refused};
+use super::trial::Want;
+use super::words::{KINDS, RuleWords};
+use crate::places::PlaceCx;
+use crate::places::kit::{self, Icon, lay_line, press, say};
+use crate::places::proof::set::Setting;
+use crate::places::shared::doc::Doc;
+use crate::places::shared::store::View;
+use crate::places::tokens::{Look, bold, font, gap, size};
+
+/// The width of a slot, and of the arrow before what the letters become.
+const SLOT: std::ops::RangeInclusive<f32> = 118.0..=300.0;
+const ARROW: f32 = 30.0;
+/// The heights of a slot: its caption, its field, its letters.
+const CAPTION: f32 = 20.0;
+const FIELD: f32 = 30.0;
+const PICTURE: f32 = 42.0;
+/// The size of the letters in a slot and in an offer.
+const LETTERS: f32 = 28.0;
+const SMALL_LETTERS: f32 = 20.0;
+/// Letters of an offer.
+const FEW: usize = 3;
+/// Most endings and languages listed.
+const MOST: usize = 80;
+/// From this width on the kinds of rules stand beside each other.
+const WIDE: f32 = 860.0;
+/// The features that give a letter the form of its place in a word, and those before them.
+const EARLY: [&[u8; 4]; 9] = [b"ccmp", b"locl", b"isol", b"init", b"medi", b"fina", b"med2", b"fin2", b"fin3"];
+/// Most letters whose forms beside each other are looked for.
+const JOINED: usize = 64;
+
+/// What a press in the maker does.
+enum Act {
+    Turn(What, bool),
+    Hold(Part, usize),
+    Clear(Part, usize),
+    More(Part),
+    Take(Vec<Arc<str>>),
+    Ending(String),
+    Add(Vec<Arc<str>>),
+    Language(Option<language::Language>),
+    Keep,
+    Cancel,
+}
+
+/// The forms the letters of `text` have beside each other in a word, before the feature `tag` and the later ones act.
+/// `None` when there is nothing to say: a font whose letters do not join, or letters that merge or part on the way.
+fn formed(doc: &Doc, setting: &Setting, tag: &str, text: &str) -> Option<Vec<Arc<str>>> {
+    let shaper = setting.shaper()?;
+    let early = |tag: &[u8]| EARLY.iter().any(|e| e.as_slice() == tag);
+    let joins = shaper.features().iter().any(|t| early(&t.to_be_bytes()) && !matches!(&t.to_be_bytes(), b"ccmp" | b"locl"));
+    if !joins || early(tag.as_bytes()) || text.contains(['/', '@']) || text.contains(char::is_whitespace) {
+        return None;
+    }
+    let count = text.chars().take(JOINED + 1).count();
+    if !(2..=JOINED).contains(&count) || !text.chars().all(|c| doc.letter(c).is_some()) {
+        return None;
+    }
+    let items: Vec<Reach> = text.chars().map(Reach::Glyph).collect();
+    let late: Vec<FeatureSetting> =
+        shaper.features().iter().filter(|t| !early(&t.to_be_bytes())).map(|t| FeatureSetting::global(*t, false)).collect();
+    let as_drawn = |_: u16| -> Option<i32> { None };
+    let em = f64::from(doc.font.units_per_em.max(1));
+    let look = strings::Look { shaper: shaper.as_ref(), language: None, features: &late, advance: &as_drawn, units_per_em: em };
+    let mut glyphs = strings::shape_string(&items, None, &look).glyphs;
+    glyphs.sort_by_key(|g| g.item);
+    let one_each = glyphs.len() == count && glyphs.iter().enumerate().all(|(i, g)| g.item == i);
+    let name = |g: &strings::StringGlyph| match &g.shown {
+        Shown::Glyph(name) if doc.font.glyph(name).is_some() => Some(Arc::clone(name)),
+        _ => None,
+    };
+    if one_each { glyphs.iter().map(name).collect() } else { None }
+}
+
+impl Rules {
+    /// Draws the rule one makes or changes in `room`, for the feature `tag`. `setting` is what texts are set with now.
+    pub fn maker(&mut self, ui: &mut Ui, room: Rect, tag: &str, setting: &Setting, cx: &mut PlaceCx<'_>, words: &RuleWords) {
+        let look = Look::of(ui);
+        let view = cx.view.clone();
+        let Some(mut draft) = self.draft.take() else { return };
+        for part in Part::ALL {
+            for slot in draft.slots_mut(part).iter_mut().filter(|s| s.run && s.fixed.is_none()) {
+                if slot.formed.as_ref().is_none_or(|(text, _)| *text != slot.text) {
+                    let letters = formed(&view.doc, setting, tag, &slot.text);
+                    slot.formed = letters.map(|letters| (slot.text.clone(), letters));
+                }
+            }
+        }
+        let mut act = None;
+        let mut rest = room;
+        kit::part(ui, room, "maker", Layout::top_down(Align::Min), |ui| {
+            act = self.kinds(ui, &draft, words);
+            ui.add_space(gap::S);
+            act = self.slots(ui, &mut draft, &view, cx, words).or(act.take());
+            ui.add_space(gap::S);
+            act = self.offers(ui, &draft, &view, cx, words).or(act.take());
+            ui.add_space(gap::S);
+            act = self.last_row(ui, &draft, &view.doc, tag, cx, words).or(act.take());
+            ui.add_space(gap::S);
+            rest = Rect::from_min_max(pos2(room.left(), ui.cursor().top().min(room.bottom())), room.max);
+        });
+        ui.painter().hline(rest.x_range(), rest.top().round() + 0.5, look.rule());
+        let grid = Rect::from_min_max(rest.min + vec2(0.0, 1.0), rest.max);
+        if grid.height() > 60.0 {
+            let held = Arc::clone(&cx.focus.glyph);
+            let picked = kit::part(ui, grid, "letters to pick", Layout::top_down(Align::Min), |ui| self.letters.show(ui, &view, cx.ink, &held, None));
+            if let Some(name) = picked {
+                act = Some(Act::Add(vec![name]));
+            }
+        }
+        self.draft = Some(draft);
+        if let Some(act) = act {
+            self.act(act, &view.doc, cx);
+        }
+    }
+
+    fn act(&mut self, act: Act, doc: &Doc, cx: &mut PlaceCx<'_>) {
+        let (part, at) = self.held;
+        let Some(draft) = &mut self.draft else { return };
+        // What was refused is about the rule as it was.
+        self.refused = None;
+        match act {
+            Act::Turn(what, beside) => {
+                draft.turn(what, beside);
+                if !draft.parts().contains(&part) || draft.slots(part).get(at).is_none() {
+                    self.held = (Part::Input, 0);
+                }
+            }
+            Act::Hold(part, at) => {
+                self.held = (part, at);
+                self.wish = super::WISH;
+            }
+            Act::Clear(part, at) => {
+                if let Some(slot) = draft.slots_mut(part).get_mut(at) {
+                    *slot = Slot { run: slot.run, ..Slot::default() };
+                }
+                self.held = (part, at);
+                self.wish = super::WISH;
+            }
+            Act::More(part) => {
+                // A letter further on stands at the outer end.
+                let slots = draft.slots_mut(part);
+                let at = if part == Part::Before { 0 } else { slots.len() };
+                slots.insert(at, Slot::default());
+                self.held = (part, at);
+                self.wish = super::WISH;
+            }
+            Act::Take(names) => {
+                let run = draft.what == What::Split;
+                *draft.slots_mut(Part::Results) = vec![Slot::of(doc, &names, run)];
+            }
+            Act::Ending(ending) => {
+                let (letters, forms) = self.endings.all(doc, &ending);
+                if !letters.is_empty() {
+                    draft.turn(What::Form, draft.beside);
+                    draft.input = vec![Slot::of(doc, &letters, false)];
+                    draft.results = vec![Slot::of(doc, &forms, false)];
+                }
+            }
+            Act::Add(names) => {
+                if let Some(slot) = draft.slots_mut(part).get_mut(at) {
+                    for name in names {
+                        slot.add(doc, &name);
+                    }
+                }
+            }
+            Act::Language(language) => draft.language = language,
+            Act::Keep => {
+                if let Some(want) = &self.want {
+                    cx.ask("rule kept", want.command, want.params.clone());
+                }
+            }
+            Act::Cancel => self.cancel(),
+        }
+    }
+
+    /// Keeps the rule, when nothing is missing; whether there was one to keep.
+    pub fn keep(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        let Some(want) = self.draft.as_ref().and(self.want.as_ref()) else { return false };
+        cx.ask("rule kept", want.command, want.params.clone());
+        true
+    }
+
+    /// What the rule does.
+    fn kinds(&self, ui: &mut Ui, draft: &Draft, words: &RuleWords) -> Option<Act> {
+        let look = Look::of(ui);
+        let now = match draft.what {
+            What::Form | What::Not => (draft.what, draft.beside),
+            what => (what, false),
+        };
+        if draft.change.is_some() {
+            // The command that changes a rule leaves its kind as it is.
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+            say(ui, rect.left_center(), Align2::LEFT_CENTER, words.kind(now), bold(size::TEXT), look.text);
+            return None;
+        }
+        let picked = if ui.available_width() >= WIDE {
+            let kinds: Vec<((What, bool), &str, &str)> = KINDS.iter().map(|k| (*k, words.kind(*k), "")).collect();
+            kit::segments(ui, now, &kinds)
+        } else {
+            let kinds: Vec<Choice<(What, bool)>> = KINDS.iter().map(|k| Choice::new(*k, words.kind(*k).to_string())).collect();
+            let width = ui.available_width().min(260.0);
+            kit::pick(ui, words.what.as_str(), &now, &kinds, width)
+        };
+        picked.map(|(what, beside)| Act::Turn(what, beside))
+    }
+
+    fn caption<'w>(draft: &Draft, part: Part, at: usize, words: &'w RuleWords) -> &'w str {
+        match part {
+            Part::Before if at + 1 < draft.before.len() => words.before_more.as_str(),
+            Part::Before => words.before.as_str(),
+            Part::After if at > 0 => words.after_more.as_str(),
+            Part::After => words.after.as_str(),
+            Part::Input if draft.what == What::Not => words.stay.as_str(),
+            Part::Input if draft.what == What::Join => words.letters.as_str(),
+            Part::Input => words.any_letters.as_str(),
+            Part::Results if draft.what == What::Choice => words.one_of.as_str(),
+            Part::Results => words.becomes.as_str(),
+        }
+    }
+
+    /// The places of the rule in the order they are read, and what the letters become at the end.
+    fn slots(&mut self, ui: &mut Ui, draft: &mut Draft, view: &View, cx: &PlaceCx<'_>, words: &RuleWords) -> Option<Act> {
+        let mut order: Vec<(Part, usize)> = Vec::new();
+        for part in draft.parts().into_iter().filter(|p| *p != Part::Results) {
+            order.extend((0..draft.slots(part).len()).map(|at| (part, at)));
+        }
+        if draft.to_left {
+            order.reverse();
+        }
+        let results = if draft.what == What::Not { 0 } else { draft.results.len() };
+        order.extend((0..results).map(|at| (Part::Results, at)));
+        let arrow = if results > 0 { ARROW } else { 0.0 };
+        let count = order.len().max(1) as f32;
+        let width = ((ui.available_width() - arrow - gap::S * (count - 1.0)) / count).clamp(*SLOT.start(), *SLOT.end());
+        let height = CAPTION + FIELD + PICTURE;
+        let mut act = None;
+        let mut typing = false;
+        egui::ScrollArea::horizontal().id_salt("slots").auto_shrink([false, true]).max_height(height).show(ui, |ui| {
+            let look = Look::of(ui);
+            let all = ui.allocate_space(vec2(width * count + gap::S * (count - 1.0) + arrow, height)).1;
+            let mut x = all.left();
+            for (i, (part, at)) in order.iter().copied().enumerate() {
+                if part == Part::Results && i + results == order.len() {
+                    let middle = pos2(x + arrow / 2.0 - gap::S / 2.0, all.top() + CAPTION + FIELD / 2.0);
+                    say(ui, middle, Align2::CENTER_CENTER, "→", font(size::TITLE), look.quiet);
+                    x += arrow;
+                }
+                let rect = Rect::from_min_size(pos2(x, all.top()), vec2(width, height));
+                x += width + gap::S;
+                let (found, has) = self.slot(ui, rect, draft, (part, at), view, cx, words);
+                act = found.or(act.take());
+                typing |= has;
+            }
+        });
+        let enter = ui.input(|i| i.key_pressed(Key::Enter));
+        if enter && (typing || self.typing) && self.want.is_some() {
+            act = Some(Act::Keep);
+        }
+        self.typing = typing;
+        act
+    }
+
+    /// One slot; what was pressed there, and whether its field has the keyboard.
+    #[allow(clippy::too_many_arguments)]
+    fn slot(
+        &mut self,
+        ui: &mut Ui,
+        rect: Rect,
+        draft: &mut Draft,
+        (part, at): (Part, usize),
+        view: &View,
+        cx: &PlaceCx<'_>,
+        words: &RuleWords,
+    ) -> (Option<Act>, bool) {
+        let look = Look::of(ui);
+        let caption = Rules::caption(draft, part, at, words);
+        let held = self.held == (part, at);
+        let to_left = draft.to_left;
+        let outer = match part {
+            Part::Before => at == 0,
+            Part::After => at + 1 == draft.after.len(),
+            _ => false,
+        };
+        let more = outer && draft.slots(part).len() < super::draft::MOST_BESIDE;
+        let Some(slot) = draft.slots_mut(part).get_mut(at) else { return (None, false) };
+        let (mut act, mut has) = (None, false);
+        let top = Rect::from_min_size(rect.min, vec2(rect.width(), CAPTION));
+        let field = Rect::from_min_size(pos2(rect.left(), top.bottom()), vec2(rect.width(), FIELD));
+        let below = Rect::from_min_max(pos2(rect.left(), field.bottom()), rect.max);
+        let colour = if held { look.hold } else { look.quiet };
+        lay_line(ui, top.left_center(), caption, font(size::SMALL), colour, top.width() - if more { size::ICON_BUTTON } else { 0.0 });
+        let id = ui.scope_id().with(("slot", part, at));
+        if more {
+            let end = Rect::from_min_max(pos2(top.right() - 22.0, top.top()), top.max);
+            let response = press(ui, end, id.with("more"), &format!("{}: {caption}", words.more_beside.as_str()), true);
+            let ink = if response.hovered() { look.hold } else { look.quiet };
+            kit::icon::paint(ui.painter(), end, Icon::Plus, size::ICON_SMALL, ink);
+            if response.on_hover_text(words.more_beside.as_str()).clicked() {
+                act = Some(Act::More(part));
+            }
+        }
+        if let Some(fixed) = &slot.fixed {
+            ui.painter().rect_filled(field, look.radius, look.hover);
+            lay_line(ui, field.left_center() + vec2(gap::S, 0.0), &fixed.set.says(), font(size::TEXT), look.text, field.width() - 36.0);
+            let end = Rect::from_min_max(pos2(field.right() - 28.0, field.top()), field.max);
+            let response = press(ui, end, id.with("clear"), &format!("{}: {caption}", words.clear.as_str()), true);
+            kit::icon::paint(ui.painter(), end, Icon::Close, size::SMALL, if response.hovered() { look.hold } else { look.quiet });
+            if response.on_hover_text(words.clear.as_str()).clicked() {
+                act = Some(Act::Clear(part, at));
+            }
+        } else {
+            let typed = kit::find(ui, field, cx.slot.with(("rule slot", part, at)), caption, &mut slot.text, held && self.wish > 0);
+            has = typed.has_focus;
+            if has {
+                self.wish = 0;
+                self.held = (part, at);
+            }
+        }
+        let response = press(ui, below, id, &format!("{caption}, {}", words.letters.as_str()), true);
+        if response.on_hover_text(words.type_tip.as_str()).clicked() {
+            act = Some(Act::Hold(part, at));
+        }
+        let pen = Pen { painter: ui.painter().with_clip_rect(ui.clip_rect().intersect(below)), view, ink: cx.ink, look, size: LETTERS };
+        let run = slot.run;
+        pen.sets(&slot.shown(&view.doc), to_left && run, (below.left() + gap::XS, below.center().y), 5, look.ink);
+        (act, has)
+    }
+
+    /// Ways to finish the rule with letters the font has.
+    fn offers(&self, ui: &mut Ui, draft: &Draft, view: &View, cx: &PlaceCx<'_>, words: &RuleWords) -> Option<Act> {
+        let look = Look::of(ui);
+        let doc = &view.doc;
+        let mut act = None;
+        let height = size::CONTROL + 4.0;
+        let row = ui.allocate_space(vec2(ui.available_width(), height)).1;
+        kit::part(ui, row, "offers", Layout::left_to_right(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = gap::S;
+            let empty = draft.input.iter().all(Slot::is_empty);
+            if draft.what == What::Form && draft.change.is_none() && !self.endings.list.is_empty() && empty {
+                let mut choices = vec![Choice::new(String::new(), words.endings.as_str().to_string())];
+                let endings = self.endings.list.iter().take(MOST);
+                choices.extend(endings.map(|(ending, count)| Choice::new(ending.clone(), format!("{ending}  {count}"))));
+                let width = ui.available_width().min(290.0);
+                if let Some(ending) = kit::pick(ui, words.endings.as_str(), &String::new(), &choices, width).filter(|e| !e.is_empty()) {
+                    act = Some(Act::Ending(ending));
+                }
+                return;
+            }
+            let (part, at) = self.held;
+            let forms = draft.joined_forms(doc, part, at);
+            if part != Part::Results && !forms.is_empty() && kit::button(ui, words.joined_forms.as_str(), false, true).clicked() {
+                act = Some(Act::Add(forms));
+            }
+            let offers = draft.offers(doc, &self.endings);
+            if offers.is_empty() {
+                return;
+            }
+            let title = kit::lay(ui.painter(), words.offers.as_str(), font(size::SMALL), look.quiet).size().x;
+            let at = ui.allocate_space(vec2(title, height)).1;
+            say(ui, at.left_center(), Align2::LEFT_CENTER, words.offers.as_str(), font(size::SMALL), look.quiet);
+            let have: Vec<Arc<str>> = draft.results.iter().flat_map(|s| s.letters(doc)).collect();
+            for (i, offer) in offers.into_iter().enumerate() {
+                let scale = SMALL_LETTERS / view.em() as f32;
+                let few: f32 = offer.results.iter().take(FEW).map(|n| (view.get(n).width as f32 * scale).max(8.0) + 3.0).sum();
+                let label = kit::lay(ui.painter(), &offer.label, font(size::SMALL), look.quiet).size().x;
+                let more = if offer.results.len() > FEW { 28.0 } else { 0.0 };
+                let width = few + more + label + 3.0 * gap::S;
+                if width > ui.available_width() {
+                    break;
+                }
+                let rect = ui.allocate_space(vec2(width, height)).1;
+                let names: Vec<&str> = offer.results.iter().take(FEW).map(|n| &**n).collect();
+                let name = format!("{}: {}", words.becomes.as_str(), names.join(" "));
+                let on = have == offer.results;
+                let response = kit::press_on(ui, rect, ui.scope_id().with(("offer", i)), &name, true, on);
+                let ground = if on || response.hovered() { look.soft } else { look.paper };
+                ui.painter().rect(rect, look.radius, ground, look.control_edge(response.hovered()), egui::StrokeKind::Inside);
+                let pen = Pen { painter: ui.painter().with_clip_rect(ui.clip_rect().intersect(rect)), view, ink: cx.ink, look, size: SMALL_LETTERS };
+                let set = super::book::Set { text: String::new(), class: None, count: offer.results.len(), glyphs: offer.results.clone() };
+                let end = pen.set(&set, (rect.left() + gap::S, rect.center().y), FEW, look.ink);
+                say(ui, pos2(rect.left() + gap::S + end + gap::S, rect.center().y), Align2::LEFT_CENTER, &offer.label, font(size::SMALL), look.quiet);
+                if response.on_hover_text(name).clicked() {
+                    act = Some(Act::Take(offer.results));
+                }
+            }
+        });
+        act
+    }
+
+    /// The language, the letters beside, what is missing or came of the trial, and the two ends.
+    fn last_row(&mut self, ui: &mut Ui, draft: &Draft, doc: &Doc, tag: &str, cx: &mut PlaceCx<'_>, words: &RuleWords) -> Option<Act> {
+        let look = Look::of(ui);
+        let mut act = None;
+        let command = draft.command(doc, tag);
+        self.want = command.as_ref().ok().map(|(name, params)| Want {
+            doc: (doc.id, doc.revision),
+            weight: cx.focus.weight,
+            command: *name,
+            params: params.clone(),
+        });
+        let mut refused = None;
+        let mut warned: Vec<String> = Vec::new();
+        let mut says = (String::new(), look.quiet);
+        match (&command, &self.want) {
+            (Err(lack), _) => says.0 = words.lack(lack),
+            (Ok(_), Some(want)) => {
+                if let Some(wake) = self.trials.step(want, cx) {
+                    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wake.clamp(0.01, 1.0)));
+                }
+                match self.trials.of(want).map(|t| &t.said) {
+                    None => says.0 = words.trying.as_str().to_string(),
+                    Some(Ok(warnings)) => {
+                        says.0 = words.works.as_str().to_string();
+                        warned.extend(warnings.iter().map(|w| fill(words.warning.as_str(), "why", w)));
+                    }
+                    Some(Err(message)) => refused = Some(words.refusal(message)),
+                }
+            }
+            (Ok(_), None) => {}
+        }
+        // The answer to a press counts for more than the trial before it.
+        if let Some(answer) = &self.refused {
+            refused = Some(says_refused(answer, words));
+        }
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::CONTROL + 2.0), Layout::left_to_right(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = gap::S;
+            let keep = if draft.takes_over { &words.keep_take } else { &words.keep };
+            if kit::button(ui, keep.as_str(), false, command.is_ok() && refused.is_none()).clicked() {
+                act = Some(Act::Keep);
+            }
+            if kit::button(ui, words.cancel.as_str(), false, true).clicked() {
+                act = Some(Act::Cancel);
+            }
+            let can_look = matches!(draft.what, What::Join | What::Split | What::Choice) && !draft.beside;
+            if can_look && kit::button(ui, words.beside.as_str(), false, true).clicked() {
+                act = Some(Act::Turn(draft.what, true));
+            }
+            act = self.pick_language(ui, draft, words).or(act.take());
+            if refused.is_none() {
+                let room = ui.available_rect_before_wrap();
+                lay_line(ui, room.left_center(), &says.0, font(size::TEXT), says.1, room.width());
+            }
+        });
+        if let Some(refused) = &refused {
+            ui.add_space(gap::XS);
+            paragraph(ui, refused, look.bad);
+        }
+        for warning in &warned {
+            ui.add_space(gap::XS);
+            paragraph(ui, warning, look.warn);
+        }
+        if draft.takes_over {
+            ui.add_space(gap::XS);
+            paragraph(ui, words.generated.as_str(), look.quiet);
+        }
+        act
+    }
+
+    /// For which language the rule is: one that the font names, else every one. A rule that is changed keeps its own.
+    fn pick_language(&self, ui: &mut Ui, draft: &Draft, words: &RuleWords) -> Option<Act> {
+        let look = Look::of(ui);
+        let list = &self.languages.list;
+        if draft.change.is_some() {
+            let name = language::name(words, draft.language.as_ref()?, list);
+            let says = fill(words.only_for.as_str(), "language", &name);
+            let wide = kit::lay(ui.painter(), &says, font(size::TEXT), look.quiet).size().x;
+            let rect = ui.allocate_space(vec2(wide, size::CONTROL)).1;
+            say(ui, rect.left_center(), Align2::LEFT_CENTER, &says, font(size::TEXT), look.quiet);
+            return None;
+        }
+        if list.is_empty() {
+            return None;
+        }
+        let mut named: Vec<(String, language::Language)> = list.iter().take(MOST).map(|l| (language::name(words, l, list), l.clone())).collect();
+        named.sort();
+        let mut choices = vec![Choice::new(None, words.everywhere.as_str().to_string())];
+        choices.extend(named.into_iter().map(|(name, language)| Choice::new(Some(language), name)));
+        let width = ui.available_width().min(200.0);
+        kit::pick(ui, words.language.as_str(), &draft.language, &choices, width).map(Act::Language)
+    }
+}

@@ -27,7 +27,7 @@ fn chosen(t: &TestApp) -> Vec<String> {
 
 /// The controls called exactly `name`, from left to right.
 fn called(t: &mut TestApp, name: &str) -> Vec<String> {
-    let all = t.ok("ui.elements", json!({"limit": 5000}));
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
     let mut named: Vec<Value> = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name).cloned().collect();
     named.sort_by(|a, b| a["rect"][0].as_f64().unwrap().total_cmp(&b["rect"][0].as_f64().unwrap()));
     named.iter().map(|e| e["id"].as_str().unwrap().to_string()).collect()

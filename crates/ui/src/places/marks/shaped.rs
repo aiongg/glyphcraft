@@ -32,6 +32,9 @@ const LONGEST: usize = 20;
 /// The room of a character the font lacks, in ems.
 const MISSING: f64 = 0.5;
 
+/// What a shaper puts under a mark that has no letter to go on.
+const CIRCLE: char = '\u{25CC}';
+
 /// Whether a combination can be read as it stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -41,6 +44,8 @@ pub enum State {
     Loose,
     /// The font lacks a character of it.
     Lacks,
+    /// The letter does not take the mark: the shaper put a dotted circle between them.
+    Unwritten,
 }
 
 /// A glyph of a shaped line.
@@ -87,7 +92,8 @@ fn advance(font: &Font, weight: &Weight, name: &str) -> f64 {
 }
 
 impl Shape {
-    fn of(line: &StringLine, known: &Known, weight: &Weight) -> Shape {
+    /// `circle` is the font's dotted circle, for a line that does not have one of its own.
+    pub(super) fn of(line: &StringLine, known: &Known, weight: &Weight, circle: Option<&Arc<str>>) -> Shape {
         let mut pen = 0.0;
         let mut pieces = Vec::with_capacity(line.glyphs.len());
         for g in &line.glyphs {
@@ -99,7 +105,11 @@ impl Shape {
             pieces.push(Piece { shown: g.shown.clone(), lead: g.x - pen, y: g.y, extra: (g.advance != 0.0).then_some(g.advance - own), on });
             pen += g.advance;
         }
-        Shape::told(pieces, known)
+        let mut shape = Shape::told(pieces, known);
+        if shape.state != State::Lacks && circle.is_some_and(|c| shape.names().any(|n| n == c)) {
+            shape.state = State::Unwritten;
+        }
+        shape
     }
 
     /// `text` put together by the places alone: for a font whose features cannot be read.
@@ -317,6 +327,7 @@ impl Shapes {
         }
         let Some(weight) = doc.weights.get(doc.start) else { return };
         let Some(master) = weight.nearest() else { return };
+        let circle = doc.letter(CIRCLE);
         for some in new.chunks(BATCH.min(MAX_LINES)) {
             let reply = cx.lines(&LinesAsk::new(some.to_vec(), Place::Master(master.to_string())));
             if !matches!(reply, Ok(LinesNow::Building)) {
@@ -341,7 +352,13 @@ impl Shapes {
             };
             for (i, text) in some.iter().enumerate() {
                 let line = shaped.as_ref().and_then(|l| l.get(i)).filter(|l| l.error.is_none());
-                let shape = line.map_or_else(|| Shape::plain(text, known, &doc, weight), |line| Shape::of(line, known, weight));
+                let shape = line.map_or_else(
+                    || Shape::plain(text, known, &doc, weight),
+                    |line| {
+                        let typed = matches!(text, LineText::Text(t) if t.contains(CIRCLE));
+                        Shape::of(line, known, weight, circle.filter(|_| !typed))
+                    },
+                );
                 self.kept.insert(text.clone(), Rc::new(shape));
             }
         }

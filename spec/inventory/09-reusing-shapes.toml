@@ -850,7 +850,7 @@ milestone = "M6"
 summary = "A user setting, Disable Automatic Alignment for Imported Files, decides whether fonts opened from OpenType or UFO sources start with automatic alignment switched off for all components."
 ref = "Font Info › Other › Disable Automatic Alignment; Settings › User Settings"
 status = "handbook"
-notes = "Documented, not yet observed. Built in M6.15 (`cmd/file.rs`): with the setting on, file.open switches on the opened font's own Disable Automatic Alignment option (Font Info › Other) for a UFO, designspace or compiled font. A file that states the option keeps its own. A UFO or designspace gets it written only when the user sets it in Font Info."
+notes = "Documented, not yet observed. Built in M6.15 (`cmd/file.rs`): with the setting on, file.open switches on the opened font's own Disable Automatic Alignment option (Font Info › Other) for a UFO, designspace or compiled font. A font whose option was switched off in GlyphCraft and saved keeps it off; the false that glyphsLib writes into every UFO is no such choice. A UFO or designspace gets it written only when the user sets it in Font Info."
 guesses = [
   "The setting works through the font's own Disable Automatic Alignment option, which stays on in the document, rather than by setting each component's alignment to disabled; the Font Info of a UFO opened with the setting on, in the reference app, settles it.",
 ]

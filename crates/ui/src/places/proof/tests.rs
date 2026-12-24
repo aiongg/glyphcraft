@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use crate::dialogs::print::Style;
-use crate::places::testing::{chord, element, go, keep, kept, key, masters, press, started, steps};
+use crate::places::testing::{chord, element, found, go, keep, kept, key, masters, pinch, press, rect, started, steps, swipe};
 use crate::testing::TestApp;
 
 /// The place that shows, and its letter.
@@ -20,6 +20,13 @@ fn write(t: &mut TestApp, text: &str) {
     t.frames(4);
 }
 
+/// The lines of the page that read `text`.
+fn lines(t: &mut TestApp, text: &str) -> Vec<String> {
+    let all = t.ok("ui.elements", json!({"role": "label", "limit": 2000}));
+    let found = all["elements"].as_array().unwrap().iter().filter(|e| e["value"].as_str().is_some_and(|v| v.trim_end() == text));
+    found.map(|e| e["id"].as_str().unwrap().to_string()).collect()
+}
+
 /// Job 160: read, see a letter that sticks out, change it, read on.
 #[test]
 fn a_press_on_a_letter_opens_it_in_space_and_escape_comes_back_to_the_text() {
@@ -27,14 +34,13 @@ fn a_press_on_a_letter_opens_it_in_space_and_escape_comes_back_to_the_text() {
     go(&mut t, json!({"place": "proof"}));
     write(&mut t, "ooo\n\nhon");
     // The line's middle is its middle letter.
-    let line = element(&mut t, "ooo");
+    let line = lines(&mut t, "ooo").remove(0);
     t.ok("ui.click", json!({"element": line}));
     t.frames(3);
     assert_eq!(shown(&t), ("space", "o".to_string()));
     key(&mut t, "Escape", json!({}));
     assert_eq!(shown(&t).0, "proof");
-    element(&mut t, "ooo");
-    element(&mut t, "hon");
+    assert_eq!((lines(&mut t, "ooo").len(), lines(&mut t, "hon").len()), (1, 1));
 }
 
 /// Job 161: the page on paper.
@@ -51,7 +57,8 @@ fn print_opens_the_dialog_with_the_page_at_the_held_weight() {
     t.frames(3);
     let print = &t.app.printing;
     assert!(print.open);
-    let texts: Vec<(&str, f64)> = print.setup.runs.iter().map(|r| (r.text.as_str(), r.size)).collect();
+    // Small empty lines make the gaps between paragraphs.
+    let texts: Vec<(&str, f64)> = print.setup.runs.iter().map(|r| (r.text.as_str(), r.size)).filter(|(text, _)| !text.trim().is_empty()).collect();
     assert_eq!(texts, [("noh\n", 44.0), ("hon\n", 11.5)]);
     let bold = masters(&t.app.session)[1].clone();
     assert_eq!(t.app.printing.setup.style, Style::Master(bold));
@@ -65,8 +72,7 @@ fn every_weight_stands_below_the_other_under_its_name() {
     let button = element(&mut t, "Every weight");
     t.ok("ui.click", json!({"element": button}));
     t.frames(4);
-    let all = t.ok("ui.elements", json!({"prefix": "noh", "role": "label"}));
-    assert_eq!(all["elements"].as_array().unwrap().len(), 3, "Light, Medium and Bold: {all}");
+    assert_eq!(lines(&mut t, "noh").len(), 3, "Light, Medium and Bold");
 }
 
 #[test]
@@ -83,5 +89,31 @@ fn a_page_is_kept_in_the_font_until_it_is_as_at_first() {
     assert_eq!((kept(&t, "proof.texts"), steps(&t)), (json!(null), before + 3));
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(3);
-    element(&mut t, "ooo");
+    assert_eq!(lines(&mut t, "ooo").len(), 1);
+}
+
+#[test]
+fn the_page_scrolls_with_two_fingers_and_page_down_and_a_pinch_sets_its_size() {
+    let mut t = started();
+    go(&mut t, json!({"place": "proof"}));
+    write(&mut t, &format!("ooo\n\n{}", "hon\n\n".repeat(80)));
+    let paper = rect(&mut t, "Paper");
+    t.frame_with(vec![egui::Event::PointerMoved(paper.center())]);
+    let first = rect(&mut t, "ooo");
+    swipe(&mut t, paper.center(), egui::vec2(0.0, -40.0));
+    let now = rect(&mut t, "ooo");
+    assert!((now.min.y - first.min.y + 40.0).abs() < 1.0, "{first:?} {now:?}");
+    swipe(&mut t, paper.center(), egui::vec2(0.0, 40.0));
+    pinch(&mut t, paper.center(), 1.25);
+    let large = rect(&mut t, "ooo");
+    assert!((large.height() / first.height() - 1.25).abs() < 0.02, "{first:?} {large:?}");
+    chord(&mut t, "0");
+    assert!((rect(&mut t, "ooo").height() - first.height()).abs() < 0.5);
+    // Outside the text field the key is the page's. A click beside the lines leaves the field and opens no letter.
+    t.ok("ui.click", json!({"x": paper.left() + 12.0, "y": paper.center().y}));
+    t.frames(3);
+    key(&mut t, "PageDown", json!({}));
+    t.frames(30);
+    let down = found(&mut t, "ooo");
+    assert!(down.is_none_or(|r| r.min.y < first.min.y - 300.0), "{first:?} {down:?}");
 }

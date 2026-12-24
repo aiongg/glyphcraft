@@ -1,0 +1,69 @@
+# Source: GlyphCraft's own window design (docs/ui-places.md) over the rules as data (docs/spec/12-feature-code.md § 14);
+# the reference has no counterpart.
+# Date:   2026-12-24
+
+[[behavior]]
+id = "places.features.list"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The left pane of Features lists every feature of the font with its name, its tag, a few letters it changes and a switch, then shared code and lists of letters, then the features the font has the shapes for and does not have, each added with one press."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.features.files"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A feature that is no entry of the font, because it stands in a file the code includes or in shared code, is listed with the others, marked with where it stands, and tried on the line; it is not offered again as one to add. Its rules are not shown. Shared code without a name is called by what it holds."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["The features of an included file are those that work in the preview font and stand in no entry; kerning, marks and optical margins are left out, since the font builds these by itself."]
+
+[[behavior]]
+id = "places.features.rules"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The rules of the chosen feature are shown as pictures drawn from the font: the letters before, what changes, the letters after and the result, right to left where the script is read so. A list of letters shows its first ones and a number, and opens with a press. A rule that can't be changed here says why; code that is no rule is shown as its text. Only the rows in view are drawn and only their pages are read."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.features.make"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A rule is made by choosing what it does (another form, several letters become one, one becomes several, a choice of forms, only beside certain letters, not here) and typing its letters or pressing them in the grid. The place offers ways to finish it with letters the font has, by their names, and a rule for every letter with a form of one ending. Letters that join are typed plainly and stand in the rule with the form they have beside each other. The line shows the rule at work before it is kept; keeping it is one undo step."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["The rule is tried on a copy of the font a quarter of a second after the last change of it.", "Forms are offered for names that continue the letter's name behind a dot, joined letters for names built of the parts with or without underscores."]
+
+[[behavior]]
+id = "places.features.change"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A chosen rule can be changed, taken out, and moved before or after the one beside it; everything else in the code stays byte for byte. A refusal is said in plain words with what one can do. A rule the app wrote is taken over by keeping a change of it, in the same undo step."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.features.code"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The code of the feature stands beside the pictures when one wants it. The chosen rule is marked in it, and the caret in the code chooses the rule it stands in."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.features.language"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A new rule holds for every language, or for one language or script of those the code of the font names. A rule for one says so, and the line is shaped in that language while the rule is chosen or made."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.features.name"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A stylistic set has a field for the name apps show in their menus."
+ref = "docs/ui-places.md"
+status = "inferred"

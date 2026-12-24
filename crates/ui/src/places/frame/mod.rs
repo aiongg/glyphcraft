@@ -32,6 +32,7 @@ use craft::ui::contract::BodyCx;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WindowKey};
 use craft::ui::runtime::keys;
+use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{AppShell, ShellDialogsCx as _};
 use egui::{Id, Key, Modifiers, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
@@ -41,6 +42,7 @@ use super::kit::{self, Hint};
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
 use super::shared::languages::Chosen;
+use super::shared::pan::Move;
 use super::shared::scripts::first_letter;
 use super::shared::store::{Store, View};
 use super::tokens::{Look, font, gap, size};
@@ -723,7 +725,7 @@ fn divider(ui: &mut Ui, rest: Rect, second: Rect, places: &mut Places) {
     };
     let _ = edge;
     let (grip, cursor) = if across {
-        (Rect::from_x_y_ranges(second.left() - 4.0..=second.left() + 5.0, second.y_range()), egui::CursorIcon::ResizeColumn)
+        (Rect::from_x_y_ranges(second.left() - 5.0..=second.left() + 3.0, second.y_range()), egui::CursorIcon::ResizeColumn)
     } else {
         (Rect::from_x_y_ranges(second.x_range(), second.top() - 4.0..=second.top() + 5.0), egui::CursorIcon::ResizeRow)
     };
@@ -750,8 +752,14 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         return;
     }
     let second = places.on_second && places.second.is_some();
+    // Whether a field had the keyboard when these keys came. Enter ends the typing in it and is the field's, though the
+    // field has let go of the keyboard by now.
+    let typing = WindowHost::of(&ctx).typing();
     for event in keys::unclaimed_events(&ctx) {
         let egui::Event::Key { key, pressed: true, repeat, modifiers, .. } = event else { continue };
+        if typing && key == Key::Enter {
+            continue;
+        }
         let press = Press { key, mods: modifiers, repeat };
         if panels::key(places, app, press) {
             continue;
@@ -929,6 +937,17 @@ pub(crate) fn give_back(app: &mut GlyphCraftApp, taken: Option<Shown>) {
     app.places = Some(places);
 }
 
+/// Hands a view command of the menus to the place that has the keys. `false` when it is for the canvas: in the window
+/// with panels, and in Draw as far as Draw leaves it.
+pub fn view(app: &mut GlyphCraftApp, what: Move) -> bool {
+    let Some(mut places) = app.places.take() else { return false };
+    let second = places.on_second && places.second.is_some();
+    let taken = places.with(app, second, |made, cx| made.view(what, cx)).unwrap_or(false);
+    let draws = places.active().place == super::draw::DEF.id;
+    app.places = Some(places);
+    taken || !draws
+}
+
 /// The key `places` of `ui.inspect`, while the window with places shows.
 pub fn inspect(app: &GlyphCraftApp, state: &mut serde_json::Map<String, Value>) {
     if let Some(places) = &app.places {
@@ -972,6 +991,11 @@ pub(super) fn point(app: &mut GlyphCraftApp, glyph: &str, master: Option<&str>) 
 pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: CommandRef) {
     // The state is lent out for the pass, so `outside_command` does not see it.
     places.settle(app);
+    if super::commands::compares(&command) {
+        let second = places.on_second && places.second.is_some();
+        places.go(app, second, super::compare::DEF.id, &Value::Null);
+        return;
+    }
     places.point(app);
     places.old_models_due = true;
     app.fire(command);

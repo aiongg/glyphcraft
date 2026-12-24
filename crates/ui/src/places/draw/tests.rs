@@ -6,7 +6,7 @@ use glyphcraft_model::Shape;
 use serde_json::{Value, json};
 
 use crate::canvas::camera::Camera;
-use crate::places::testing::{element, enter, go, key, masters, said, sides, started, steps};
+use crate::places::testing::{chord, drag_with_space, element, enter, go, key, masters, pinch, said, sides, started, steps, swipe, wheel};
 use crate::testing::TestApp;
 
 /// The window in Draw at `glyph`, once the letter stands where it stays.
@@ -40,6 +40,19 @@ fn press(t: &mut TestApp, name: &str) {
     let id = element(t, name);
     t.ok("ui.click", json!({"element": id}));
     t.frames(4);
+}
+
+/// Types into the field `name` of the right pane: the list on the left has letters called X and Y.
+fn enter_in_pane(t: &mut TestApp, name: &str, text: &str) {
+    let all = t.ok("ui.elements", json!({"limit": 5000}));
+    let left = |e: &Value| e["rect"][0].as_f64().unwrap_or(f64::MIN);
+    let named = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name);
+    let field = named.max_by(|a, b| left(a).total_cmp(&left(b))).unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": text}));
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(3);
 }
 
 fn text(t: &mut TestApp) -> Value {
@@ -165,7 +178,6 @@ fn the_numbers_under_the_letter_set_its_sides_and_its_width() {
 fn a_stem_takes_the_thickness_one_types_at_it() {
     let mut t = started();
     // A letter of one stem, 90 wide.
-    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "l"}}));
     for master in masters(&t.app.session) {
         let stem = json!({"glyph": "l", "layer": master, "x": 60, "y": 0, "width": 90, "height": 700});
         t.ok("engine.execute", json!({"command": "path.addRectangle", "params": stem}));
@@ -185,7 +197,7 @@ fn a_version_is_kept_and_taken_back_in_every_weight() {
     press(&mut t, "Keep");
     let layers = |t: &TestApp| t.app.session.font().unwrap().glyph("n").unwrap().layers.len();
     assert_eq!(layers(&t), 4, "one more for each of the two weights");
-    enter(&mut t, "X", "90");
+    enter_in_pane(&mut t, "X", "90");
     assert_ne!(points(&t, "n"), drawn);
     press(&mut t, "Version 1");
     press(&mut t, "Go back to it");
@@ -196,7 +208,7 @@ fn a_version_is_kept_and_taken_back_in_every_weight() {
 #[test]
 fn a_letter_is_mirrored_and_moved_as_a_whole() {
     let mut t = high("h");
-    enter(&mut t, "Y", "25");
+    enter_in_pane(&mut t, "Y", "25");
     assert!(points(&t, "h").iter().all(|(_, y)| *y == 25.0 || *y == 525.0));
     let before = steps(&t);
     press(&mut t, "Mirror left to right");
@@ -228,7 +240,7 @@ fn an_anchor_and_a_part_are_chosen_in_the_pane() {
     t.frames(6);
     press(&mut t, "top");
     assert!(t.app.tools.selection.anchors.contains("top"));
-    enter(&mut t, "X", "215");
+    enter_in_pane(&mut t, "X", "215");
     let font = t.app.session.font().unwrap();
     assert_eq!(font.glyph("o").unwrap().layer(&layer).unwrap().anchors[0].x, 215.0);
 }
@@ -276,7 +288,63 @@ fn guides(t: &TestApp) -> Vec<(f64, f64, f64)> {
 /// A place on the ruler at the top and on the one at the left.
 fn rulers(t: &TestApp) -> [egui::Pos2; 2] {
     let paper = t.app.view.canvas.rect;
-    [egui::pos2(paper.center().x, paper.top() + 5.0), egui::pos2(paper.left() + 5.0, paper.center().y)]
+    let middle = crate::places::shared::rulers::band() / 2.0;
+    [egui::pos2(paper.center().x, paper.top() + middle), egui::pos2(paper.left() + middle, paper.center().y)]
+}
+
+/// The words painted in one frame: the text, where it stands, what it is clipped to.
+fn words(t: &mut TestApp) -> Vec<(String, egui::Pos2, egui::Rect)> {
+    t.frames.record_paint();
+    t.frame();
+    let shapes = t.frames.take_paint().unwrap().shapes;
+    let word = |s: &egui::epaint::ClippedShape| match &s.shape {
+        egui::Shape::Text(text) => Some((text.galley.job.text.clone(), text.pos, s.clip_rect)),
+        _ => None,
+    };
+    shapes.iter().filter_map(word).collect()
+}
+
+#[test]
+fn the_rulers_count_from_the_baseline_up_with_every_tool() {
+    let mut t = at("n");
+    let paper = t.app.view.canvas.rect;
+    let band = crate::places::shared::rulers::band();
+    let inner = paper.min + egui::vec2(band, band);
+    for tool in ["v", "p", "t"] {
+        key(&mut t, tool, json!({}));
+        t.frames(2);
+        let zero = on_screen(&t, 0.0, 0.0);
+        let words = words(&mut t);
+        let top = |w: &&(String, egui::Pos2, egui::Rect)| w.2.bottom() <= inner.y + 0.5 && w.2.top() >= paper.top() - 0.5;
+        assert!(words.iter().filter(top).any(|w| w.0 == "0" && (w.1.x - zero.x).abs() < 4.0), "{tool}: zero is at the letter's origin");
+        let left: Vec<_> = words.iter().filter(|w| w.2.right() <= inner.x + 0.5 && w.2.left() >= paper.left() - 0.5).collect();
+        assert!(left.iter().any(|w| w.0 == "0" && (w.1.y - zero.y).abs() < 4.0), "{tool}: zero is at the baseline");
+        let minus: Vec<f32> = left.iter().filter(|w| w.0 == "\u{2212}").map(|w| w.1.y).collect();
+        assert!(!minus.is_empty() && minus.iter().all(|y| *y > zero.y), "{tool}: only what is under the baseline is negative");
+    }
+    // The Text tool types: a drag from a ruler makes no guide.
+    let ([top, _], to) = (rulers(&t), on_screen(&t, 240.0, 333.0));
+    drag(&mut t, top, to);
+    assert!(guides(&t).is_empty());
+}
+
+#[test]
+fn the_names_of_the_heights_stand_clear_of_the_rulers() {
+    let mut t = at("n");
+    let paper = t.app.view.canvas.rect;
+    let band = crate::places::shared::rulers::band();
+    // The baseline moves up until it is under the ruler at the top.
+    for from_top in [paper.height() / 2.0, band + 6.0, band / 2.0] {
+        let up = on_screen(&t, 0.0, 0.0).y - paper.top() - from_top;
+        t.app.view.canvas.center.y += f64::from(up) / t.app.view.canvas.zoom;
+        t.frames(2);
+        let words = words(&mut t);
+        let name = words.iter().find(|w| w.0.eq_ignore_ascii_case("baseline"));
+        assert_eq!(name.is_some(), from_top > band, "{from_top}: {words:?}");
+        if let Some((_, at, _)) = name {
+            assert!(at.x >= paper.left() + band && at.y >= paper.top() + band, "{from_top}: {at:?}");
+        }
+    }
 }
 
 #[test]
@@ -448,4 +516,48 @@ fn letters_type_as_soon_as_the_text_tool_is_chosen() {
     let items = text(&mut t)["items"].clone();
     assert_eq!(items.as_array().unwrap().len(), 4, "{items}");
     assert!(items.as_array().unwrap().contains(&json!("h")), "{items}");
+}
+
+#[test]
+fn the_paper_moves_and_zooms_by_hand_and_comes_back() {
+    let mut t = at("n");
+    let before = steps(&t);
+    let corner = on_screen(&t, 50.0, 500.0);
+    let near = |a: egui::Pos2, b: egui::Pos2| (a - b).length() < 1.0;
+
+    // Space works before any click on the paper, and a drag from a point moves no point.
+    drag_with_space(&mut t, corner, corner + egui::vec2(40.0, 30.0));
+    let now = on_screen(&t, 50.0, 500.0);
+    assert!(near(now, corner + egui::vec2(40.0, 30.0)), "{corner:?} {now:?}");
+    swipe(&mut t, corner, egui::vec2(20.0, -30.0));
+    let now = on_screen(&t, 50.0, 500.0);
+    assert!(near(now, corner + egui::vec2(60.0, 0.0)), "{corner:?} {now:?}");
+    click(&mut t, now);
+    assert_eq!(t.app.tools.selection.points.len(), 1, "a click takes the point where it is now");
+    let zoom = t.app.view.canvas.zoom;
+    pinch(&mut t, now, 1.5);
+    assert!(near(on_screen(&t, 50.0, 500.0), now), "the point under the pointer stays");
+    assert!((t.app.view.canvas.zoom / zoom - 1.5).abs() < 0.01);
+    wheel(&mut t, now, 1.0, egui::Modifiers::SHIFT);
+    let aside = on_screen(&t, 50.0, 500.0);
+    assert!(aside.x > now.x + 5.0 && (aside.y - now.y).abs() < 1.0, "Shift with the wheel goes sideways: {now:?} {aside:?}");
+
+    chord(&mut t, "0");
+    t.frames(4);
+    let back = on_screen(&t, 50.0, 500.0);
+    assert!(near(back, corner), "{corner:?} {back:?}");
+    assert_eq!(steps(&t), before);
+}
+
+/// A number that has the keyboard leaves the wheel over the paper to the paper.
+#[test]
+fn the_paper_moves_while_a_number_is_typed() {
+    let mut t = high("n");
+    let field = element(&mut t, "X");
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(3);
+    let corner = on_screen(&t, 50.0, 500.0);
+    swipe(&mut t, corner, egui::vec2(20.0, -30.0));
+    let now = on_screen(&t, 50.0, 500.0);
+    assert!((now - corner - egui::vec2(20.0, -30.0)).length() < 1.0, "{corner:?} {now:?}");
 }

@@ -14,7 +14,10 @@ fn cli(args: &[&str]) -> (i32, String, String) {
 
 /// A TrueType font with `A` at U+0041, a UnicodeData file and a GOADB, in a fresh folder.
 fn files() -> (PathBuf, PathBuf, PathBuf, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("glyphcraft-cli-dump-{}", std::process::id()));
+    // Each test its own: they run at the same time.
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let nth = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("glyphcraft-cli-dump-{}-{nth}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = Session::with_document();

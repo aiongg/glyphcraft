@@ -56,7 +56,7 @@ fn opened(t: &TestApp, panel: PanelId) -> bool {
 /// The window of `panel`: its box, with the names of what is in it.
 fn window(t: &mut TestApp, panel: PanelId) -> Option<(Rect, Vec<Value>)> {
     let title = panel.title(&PanelWords::english()).as_str().to_string();
-    let found = t.ok("ui.elements", json!({"limit": 5000}))["elements"].as_array().cloned().unwrap();
+    let found = t.ok("ui.elements", json!({"limit": 2000}))["elements"].as_array().cloned().unwrap();
     let rect = |e: &Value| {
         let [x0, y0, x1, y1]: [f32; 4] = serde_json::from_value(e["rect"].clone()).unwrap();
         Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1, y1))

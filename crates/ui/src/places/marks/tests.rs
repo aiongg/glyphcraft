@@ -1,9 +1,10 @@
 //! Marks, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use egui::{Modifiers, PointerButton, vec2};
 use serde_json::{Value, json};
 
-use crate::places::testing::{element, enter, go, key, masters, steps, window};
+use crate::places::testing::{chord, drag, drag_with_space, element, enter, found, go, key, masters, pinch, rect, steps, swipe, wheel, window};
 use crate::testing::TestApp;
 
 fn run(t: &mut TestApp, command: &str, params: Value) {
@@ -121,7 +122,7 @@ fn a_letter_the_font_has_the_parts_of_is_built_and_follows_the_place() {
 fn marks_of_every_script_sit_by_their_anchors_and_on_each_other() {
     // Greek, Thai (a vowel sign and a tone over it), Hebrew, Arabic, Devanagari, and two accents on one letter.
     let cases: [(&str, &[(&str, &str)]); 6] = [
-        ("alpha", &[("tonoscomb", "top")]),
+        ("alpha", &[("acutecomb", "top")]),
         ("koKai-thai", &[("saraI-thai", "top"), ("maiEk-thai", "top")]),
         ("bet-hb", &[("dagesh-hb", "center")]),
         ("beh-ar", &[("fatha-ar", "top"), ("shadda-ar", "bottom")]),
@@ -198,7 +199,7 @@ fn the_sheet_has_the_letters_and_marks_of_each_script() {
     let mut t = window();
     let scripts = [
         ("cyrillic", "ie-cy", "brevecomb", "top"),
-        ("greek", "alpha", "tonoscomb", "top"),
+        ("greek", "alpha", "acutecomb", "top"),
         ("thai", "koKai-thai", "saraI-thai", "top"),
         ("hebrew", "bet-hb", "dagesh-hb", "center"),
         ("arabic", "beh-ar", "fatha-ar", "top"),
@@ -304,4 +305,92 @@ fn the_combination_stands_right_in_every_weight() {
     assert_eq!((mark(0), mark(laid.len() - 1)), ((150.0, 0.0), (200.0, 20.0)));
     let middle = mark(1);
     assert!((middle.0 - 175.0).abs() < 0.01 && (middle.1 - 10.0).abs() < 0.01, "between two drawings: {middle:?}");
+}
+
+#[test]
+fn the_letter_moves_and_zooms_by_hand_and_its_places_go_along() {
+    let mut t = started();
+    give(&mut t, "n", "bottom", 250.0, 0.0);
+    t.frames(2);
+    let before = steps(&t);
+    // The number stands at the height of the held place, which is 10 units right of the middle of the letter.
+    let usual = rect(&mut t, "Height 500");
+    let top = egui::pos2(rect(&mut t, "Paper").center().x + 4.4, usual.center().y);
+    let near = |a: egui::Rect, b: egui::Rect| (a.min - b.min).length() < 1.0;
+
+    let by = vec2(40.0, -30.0);
+    swipe(&mut t, top, by);
+    let now = rect(&mut t, "Height 500");
+    assert!(near(now, usual.translate(by)), "{usual:?} {now:?}");
+    // A click takes the place that is under the pointer now.
+    let bottom = top + by + vec2(0.0, 220.0);
+    t.ok("ui.click", json!({"x": bottom.x, "y": bottom.y}));
+    t.frames(3);
+    let held = rect(&mut t, "Height 0");
+    pinch(&mut t, bottom, 1.25);
+    let still = rect(&mut t, "Height 0");
+    assert!((still.center().y - held.center().y).abs() < 1.0, "{held:?} {still:?}");
+    key(&mut t, "Q", json!({}));
+    let far = still.center().y - rect(&mut t, "Height 500").center().y;
+    assert!((far - 275.0).abs() < 1.0, "500 units at 1.25 times the size: {far}");
+
+    chord(&mut t, "0");
+    let back = rect(&mut t, "Height 500");
+    assert!(near(back, usual), "{usual:?} {back:?}");
+    // A drag that begins on the place moves the paper while Space is held, and so does the middle button.
+    drag_with_space(&mut t, top, top + vec2(-50.0, 20.0));
+    drag(&mut t, PointerButton::Middle, top + vec2(-50.0, 20.0), top + vec2(-50.0, 40.0));
+    let now = rect(&mut t, "Height 500");
+    assert!(near(now, usual.translate(vec2(-50.0, 40.0))), "{usual:?} {now:?}");
+    wheel(&mut t, top, 1.0, Modifiers::SHIFT);
+    let aside = rect(&mut t, "Height 500");
+    assert!(aside.min.x > now.min.x + 5.0 && (aside.min.y - now.min.y).abs() < 1.0, "{now:?} {aside:?}");
+    assert_eq!((steps(&t), at(&t, "n", "top", 0)), (before, Some((250.0, 500.0))));
+}
+
+#[test]
+fn a_letter_moved_as_far_as_it_goes_keeps_a_part_on_the_paper() {
+    let mut t = started();
+    let paper = rect(&mut t, "Paper");
+    let usual = rect(&mut t, "Height 500");
+    for _ in 0..3 {
+        swipe(&mut t, paper.center(), vec2(-900.0, 0.0));
+    }
+    let gone = found(&mut t, "Height 500").map(|r| r.min.x);
+    // The number stands beside the right side of the letter.
+    assert!(gone.is_some_and(|x| x > paper.left() && x < usual.min.x - 200.0), "{gone:?} on {paper:?}");
+}
+
+/// A font opens on letters that take marks, and a mark of one script is not offered on the letters of another.
+#[test]
+fn the_sheet_opens_on_a_script_that_has_marks() {
+    use super::grid::{Ask, Grid};
+    let mut t = window();
+    letter(&mut t, "bet-hb", "center");
+    mark(&mut t, "dagesh-hb", "_center", 50.0, 600.0);
+    give(&mut t, "n", "center", 200.0, 250.0);
+    go(&mut t, json!({"place": "marks", "page": "combinations"}));
+    let (doc, known) = known(&t);
+    let mut ask = Ask { script: Some("latin".into()), ..Ask::default() };
+    assert_eq!(Grid::of(&known, &doc, &ask, None).script.as_deref(), Some("hebrew"));
+    ask.chosen = true;
+    let latin = Grid::of(&known, &doc, &ask, None);
+    assert_eq!((latin.script.as_deref(), latin.columns.len()), (Some("latin"), 0), "a script one chooses is shown");
+    let on = |glyph: &str| known.sitting(&doc.weights[0], glyph, "center").len();
+    assert_eq!((on("bet-hb"), on("n")), (1, 0));
+}
+
+/// Shapers put a dotted circle where a letter does not take a mark: no picture of the combination, and no missing place.
+#[test]
+fn a_dotted_circle_that_was_not_typed_says_that_nobody_writes_this() {
+    use super::shaped::{Shape, State};
+    use glyphcraft_textlayout::strings::{Shown, StringGlyph, StringLine};
+    let mut t = started();
+    run(&mut t, "glyph.addGlyphs", json!({"text": "dottedCircle"}));
+    let (doc, known) = known(&t);
+    let circle: std::sync::Arc<str> = "dottedCircle".into();
+    let glyph = |name: &str, item: usize| StringGlyph { shown: Shown::Glyph(name.into()), item, x: 0.0, y: 0.0, advance: 500.0, on: None };
+    let line = StringLine { glyphs: vec![glyph("n", 0), glyph("dottedCircle", 1)], ..StringLine::default() };
+    let state = |circle: Option<&std::sync::Arc<str>>| Shape::of(&line, &known, &doc.weights[0], circle).state;
+    assert_eq!((state(Some(&circle)), state(None)), (State::Unwritten, State::Sits));
 }

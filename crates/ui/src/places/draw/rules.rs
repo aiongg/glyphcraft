@@ -1,10 +1,11 @@
-//! The rulers at the top and the left of the paper, and pulling a guide out of them.
+//! Pulling a guide out of the rulers ([`shared`]) onto the paper.
 
+use craft::behavior::kurbo::Point as KPoint;
 use craft::behavior::{Cursor, CursorPriority};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::cursor;
 use craft::ui::runtime::env::Env;
-use egui::{CursorIcon, Key, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{CursorIcon, Key, Pos2, Rect, Sense, Ui, vec2};
 use glyphcraft_geom::Point;
 use glyphcraft_model::Shape;
 use glyphcraft_tools::{GuideRef, GuideScope, Item, Rulers, Selection};
@@ -15,15 +16,10 @@ use super::{Draw, DrawWords};
 use crate::canvas::camera::Camera;
 use crate::canvas::tools::tokens::ToolTokens;
 use crate::canvas::tools::{Over, across_guide};
+use crate::places::shared::rulers as shared;
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, kit};
 
-/// How wide a ruler is.
-pub const BAND: f32 = gap::M;
-/// The least room between two long ticks, in points, the short ticks from one long one to the next, and the most ticks.
-const LONG: f64 = 80.0;
-const SHORT: i64 = 5;
-const MAX_TICKS: i64 = 600;
 /// The angles of the guides the two rulers give: the top one's lie, the left one's stand.
 const LIES: f64 = 0.0;
 const STANDS: f64 = 90.0;
@@ -47,58 +43,27 @@ enum At {
     Back,
 }
 
-/// The step of the long ticks in font units: 1, 2 or 5 times a power of ten, at least [`LONG`] points apart.
-fn long_step(scale: f64) -> Option<f64> {
-    let least = LONG / scale;
-    if !(least.is_finite() && least > 0.0) {
-        return None;
-    }
-    let ten = 10f64.powf(least.log10().floor());
-    [1.0, 2.0, 5.0, 10.0].into_iter().map(|k| k * ten).find(|step| *step >= least).filter(|step| step.is_finite())
-}
-
-/// The values of the ticks between `from` and `to`, and whether each is a long one.
-fn ticks(from: f64, to: f64, step: f64) -> Vec<(f64, bool)> {
-    let short = step / SHORT as f64;
-    let (first, last) = ((from / short).ceil(), (to / short).floor());
-    if !(first.is_finite() && last.is_finite()) || last < first || last - first > MAX_TICKS as f64 {
-        return Vec::new();
-    }
-    (first as i64..=last as i64).map(|i| (i as f64 * short, i % SHORT == 0)).collect()
-}
-
 impl Draw {
-    /// Draws both rulers; a press on one pulls a guide onto the paper, whatever tool is on. Returns whether the pointer is
-    /// theirs.
-    pub(super) fn rulers(&mut self, ui: &Ui, room: Rect, cx: &mut PlaceCx<'_>, edited: &Edited, camera: &Camera) -> bool {
-        let look = Look::of(ui);
+    /// Draws both rulers, whatever tool is on; a press on one pulls a guide for the letter `edited` onto the paper. Returns
+    /// whether the pointer is theirs.
+    pub(super) fn rulers(&mut self, ui: &Ui, room: Rect, cx: &mut PlaceCx<'_>, edited: Option<&Edited>) -> bool {
+        let app = cx.old_window();
+        let camera = Camera::new(app.view.canvas, app.models.canvas.glyph.as_ref().map_or(0.0, |g| g.ascender));
+        let rulers = shared::Rulers::new(room, camera.affine() * KPoint::ZERO, camera.scale());
+        rulers.paint(ui);
+        let part = |rect: Rect, name: &str| ui.interact(rect, cx.slot.with(name), Sense::click_and_drag());
+        let (corner, across, down) = (part(rulers.corner, "ruler corner"), part(rulers.top, "ruler top"), part(rulers.left, "ruler left"));
+        let hovered = corner.hovered() || across.hovered() || down.hovered();
+        let Some(edited) = edited else {
+            // There is no letter a guide could go to.
+            self.put_back(cx);
+            self.guide = None;
+            return hovered;
+        };
+        let across = across.on_hover_cursor(CursorIcon::ResizeVertical);
+        let down = down.on_hover_cursor(CursorIcon::ResizeHorizontal);
         let words = Env::of(ui).words::<DrawWords>();
-        let top = Rect::from_min_max(room.min, pos2(room.right(), room.top() + BAND));
-        let left = Rect::from_min_max(pos2(room.left(), room.top() + BAND), pos2(room.left() + BAND, room.bottom()));
-        let painter = ui.painter().with_clip_rect(room);
-        for band in [top, left] {
-            painter.rect_filled(band, 0.0, look.pane);
-        }
-        let (low, high) = (camera.to_font(left.left_bottom()), camera.to_font(top.right_top()));
-        if let Some(step) = long_step(camera.scale()) {
-            let length = |long: bool| if long { BAND - 3.0 } else { 4.0 };
-            let stroke = Stroke::new(1.0, look.pale);
-            for (x, long) in ticks(low.x, high.x, step) {
-                let at = camera.to_screen((x, 0.0).into()).x.round() + 0.5;
-                if at > left.right() {
-                    painter.vline(at, top.bottom() - length(long)..=top.bottom(), stroke);
-                }
-            }
-            for (y, long) in ticks(low.y, high.y, step) {
-                let at = camera.to_screen((0.0, y).into()).y.round() + 0.5;
-                if at > top.bottom() {
-                    painter.hline(left.right() - length(long)..=left.right(), at, stroke);
-                }
-            }
-        }
-        let across = ui.interact(top, cx.slot.with("ruler top"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::ResizeVertical);
-        let down = ui.interact(left, cx.slot.with("ruler left"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::ResizeHorizontal);
-        let edges = Rulers { left: f64::from(left.right()), top: f64::from(top.bottom()) };
+        let edges = Rulers { left: f64::from(rulers.left.right()), top: f64::from(rulers.top.bottom()) };
         for (response, angle) in [(&across, LIES), (&down, STANDS)] {
             // The guide comes with the press; egui tells of a drag only some points later.
             if self.guide.is_none() && response.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()) {
@@ -111,8 +76,8 @@ impl Draw {
             }
         }
         let pulls = self.guide.is_some();
-        self.pull(ui, room, edges, cx, edited, camera);
-        pulls || across.hovered() || down.hovered()
+        self.pull(ui, room, edges, cx, edited, &camera);
+        pulls || hovered
     }
 
     /// One pass of pulling a guide: it follows the pointer, is gone while it is on its ruler, and stays where the button
@@ -225,19 +190,4 @@ fn nodes(cx: &mut PlaceCx<'_>) -> Vec<(f64, f64)> {
 fn near(values: impl Iterator<Item = f64>, to: f64, scale: f64) -> Option<f64> {
     let reach = f64::from(ToolTokens::standard().snap_distance);
     values.filter(|v| (v - to).abs() * scale <= reach).min_by(|a, b| (a - to).abs().total_cmp(&(b - to).abs()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{long_step, ticks};
-
-    #[test]
-    fn long_ticks_are_round_numbers_with_room_between_them() {
-        assert_eq!(long_step(1.0), Some(100.0));
-        assert_eq!(long_step(0.25), Some(500.0));
-        assert_eq!(long_step(0.0), None);
-        assert_eq!(long_step(f64::NAN), None);
-        assert_eq!(ticks(-30.0, 45.0, 100.0), [(-20.0, false), (0.0, true), (20.0, false), (40.0, false)]);
-        assert!(ticks(0.0, 1e12, 100.0).is_empty());
-    }
 }

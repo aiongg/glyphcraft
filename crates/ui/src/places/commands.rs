@@ -26,7 +26,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Go to Place",
         menu: &[],
         shortcut: None,
-        params: "{place: start | glyphs | draw | space | kern | marks | features | weights | change | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, layer?: id of a drawing (draw), pair?: [name, name] (kern), spot?: name of an anchor (marks), page?: combinations | places | marks (marks), letters | drawing | lines | names | credits | files (release), folder?: where Release writes, ready?: own | smallCaps | smallFigures | ending | size | weight | width | slant | oneWidth | sides | corners (change), names?: [name] or text?: the letters (change), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        params: "{place: start | glyphs | draw | space | kern | marks | features | weights | change | compare | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, layer?: id of a drawing (draw), pair?: [name, name] (kern), spot?: name of an anchor (marks), page?: combinations | places | marks (marks), letters | drawing | lines | names | credits | files (release), letters | text | kerning | more (compare), folder?: where Release writes, ready?: own | smallCaps | smallFigures | ending | size | weight | width | slant | oneWidth | sides | corners (change), names?: [name] or text?: the letters (change), with?: saved | id of a version, or path?: a font file (compare), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     },
     UiCommand {
         id: "places.arrange",
@@ -117,6 +117,30 @@ pub fn start(app: &mut GlyphCraftApp) -> Result<(), String> {
         places.go(app, false, super::start::DEF.id, &Value::Null);
         Ok(())
     })
+}
+
+/// The menu row that compares the font with a file, which the window with places answers with Compare.
+const COMPARE: &str = "document.compareWithFile";
+
+/// Whether `command`, fired without parameters, leads to the place Compare in the window with places.
+pub fn compares(command: &CommandRef) -> bool {
+    command.id == COMPARE && (command.params.is_null() || command.params.as_object().is_some_and(serde_json::Map::is_empty))
+}
+
+/// Shows Compare for the menu row fired while the window with places shows. `false` for any other command or window.
+pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
+    if !compares(command) || app.places.is_none() {
+        return false;
+    }
+    if let Err(error) = with(app, |places, app| {
+        places.read(app);
+        let second = places.on_second && places.second.is_some();
+        places.go(app, second, super::compare::DEF.id, &Value::Null);
+        Ok(())
+    }) {
+        app.status = error;
+    }
+    true
 }
 
 /// Runs `f` on the new window's state.
