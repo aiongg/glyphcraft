@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, OnceLock};
 
-use glyphcraft_engine::model::glyphdata::GlyphData;
+use glyphcraft_engine::model::glyphdata::{GeneralCategory, GlyphData};
 use glyphcraft_model::{Font, Glyph};
 
 use super::doc::Doc;
@@ -88,14 +88,60 @@ pub fn first_letter(doc: &Doc) -> Option<Arc<str>> {
     first.map(|e| Arc::clone(&e.name))
 }
 
+fn known(script: &str, upper: bool) -> Option<[char; 2]> {
+    PLAIN.iter().find(|(s, _, _)| *s == script).map(|(_, large, small)| if upper { *large } else { *small })
+}
+
+/// The character a glyph is judged as: its own, else that of the letter it is made of or a form of (`a.alt`).
+fn judged_as(doc: &Doc, name: &str) -> Option<char> {
+    let entry = doc.order.entry(name);
+    let of = |name: &str| doc.order.entry(name).and_then(char_of);
+    let form = name.split_once('.').map(|(plain, _)| plain);
+    entry.and_then(char_of).or_else(|| entry.and_then(|e| of(&e.base))).or_else(|| form.and_then(of))
+}
+
+/// The figures 0 and 1 of the script `c` is a figure of.
+fn figures(c: char) -> [char; 2] {
+    let is = |c: char| data().is_some_and(|d| d.general_category(u32::from(c)) == GeneralCategory::Nd);
+    let before = |c: char| u32::from(c).checked_sub(1).and_then(char::from_u32).filter(|c| is(*c));
+    if !is(c) {
+        return ['0', '1'];
+    }
+    let mut zero = c;
+    for _ in 0..9 {
+        let Some(less) = before(zero) else { break };
+        zero = less;
+    }
+    [zero, char::from_u32(u32::from(zero).saturating_add(1)).unwrap_or(zero)]
+}
+
+/// The letters to judge the glyph `name` between, a straight and a round one ([`plain_beside`]); for a figure 0 and 1.
+pub fn beside(doc: &Doc, name: &str) -> [Option<Arc<str>>; 2] {
+    let c = judged_as(doc, name);
+    let figure = doc.order.entry(name).is_some_and(|e| e.kind == Kind::Figure);
+    let two = if figure { Some(figures(c.unwrap_or('0'))) } else { plain_beside(doc, &c.map(String::from).unwrap_or_default()) };
+    two.map_or([None, None], |two| two.map(|c| doc.letter(c).cloned()))
+}
+
+/// The letter whose stem the glyph `name` is measured by: the straight one of its script and case, for a figure 1.
+/// `None` for signs and for scripts without such a letter.
+pub fn straight(doc: &Doc, name: &str) -> Option<Arc<str>> {
+    let c = judged_as(doc, name)?;
+    let by = match doc.order.entry(name)?.kind.plain() {
+        Kind::Figure => figures(c).into_iter().next_back(),
+        Kind::Upper | Kind::Lower | Kind::Letter => known(script_of(c)?, c.is_uppercase()).and_then(|two| two.into_iter().next()),
+        _ => None,
+    };
+    doc.letter(by?).cloned()
+}
+
 /// A straight and a round letter to set `letters` between: of the script of the first letter among them, and large when
 /// that is. Signs stand between letters of the font's main script. `None` when the font has none to give.
 pub fn plain_beside(doc: &Doc, letters: &str) -> Option<[char; 2]> {
     let held = letters.chars().find_map(|c| script_of(c).map(|script| (c, script)));
     let script = held.map(|(_, script)| script).or_else(|| main_of(&doc.font))?;
     let upper = held.is_some_and(|(c, _)| c.is_uppercase());
-    let known = PLAIN.iter().find(|(s, _, _)| *s == script).map(|(_, large, small)| if upper { *large } else { *small });
-    known.filter(|two| two.iter().all(|c| doc.letter(*c).is_some())).or_else(|| {
+    known(script, upper).filter(|two| two.iter().all(|c| doc.letter(*c).is_some())).or_else(|| {
         let alike = |c: &char| plain_script_of(*c) == Some(script) && c.is_uppercase() == upper && !letters.contains(*c);
         let mut some = doc.order.entries.iter().filter_map(char_of).filter(alike);
         let first = some.next()?;
@@ -140,5 +186,17 @@ mod tests {
         }
         assert_eq!(plain_beside(&doc, "ა"), Some(['ბ', 'გ']), "a script without such letters gives its first ones");
         assert_eq!(plain_beside(&doc, "ก"), None);
+    }
+
+    #[test]
+    fn a_glyph_is_judged_and_measured_by_its_own_script() {
+        let doc = doc("HOnoНОноחס01٠١٢бש!კლ", "");
+        let name = |c: char| doc.letter(c).cloned();
+        for (held, two) in [('б', ['н', 'о']), ('H', ['H', 'O']), ('ש', ['ח', 'ס']), ('1', ['0', '1']), ('٢', ['٠', '١'])] {
+            assert_eq!(beside(&doc, &name(held).unwrap()), two.map(name), "{held}");
+        }
+        for (held, by) in [('б', Some('н')), ('O', Some('H')), ('ש', Some('ח')), ('٢', Some('١')), ('!', None), ('კ', None)] {
+            assert_eq!(straight(&doc, &name(held).unwrap()), by.and_then(name), "{held}");
+        }
     }
 }

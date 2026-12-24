@@ -10,6 +10,7 @@ use super::values::Pair;
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::{Flow, Kind};
+use crate::places::shared::scripts::beside;
 use crate::places::shared::words::{Words, made_up};
 
 /// Most words of a list looked at for a line to read.
@@ -135,25 +136,19 @@ impl Found {
     }
 }
 
-/// The letters around a pair that let one judge it: capitals stand between H and O, lowercase between n and o, figures
-/// between 0 and 1. A sign takes the ones of the letter beside it. Outer letters first on both sides. Letters read from
-/// right to left have their own, and nothing stands around a pair no font kerns.
+/// The letters around a pair that let one judge it: a straight and a round one of the script and case of each letter,
+/// figures between 0 and 1. A sign takes the ones of the letter beside it. Outer letters first on both sides. Letters read from
+/// right to left take the forms that join, and nothing stands around a pair no font kerns.
 pub fn around(doc: &Doc, pair: &Pair) -> (Beside, Beside) {
     match doc.order.reads(&pair.0, &pair.1) {
         Some(reads) if reads.direction == Direction::Rtl => return reading::around(doc, &reads),
         Some(_) => {}
         None => return ([None, None], [None, None]),
     }
-    let kind = |n: &str| doc.order.entry(n).map(|e| e.kind.plain());
-    let of = |own: Option<Kind>, other: Option<Kind>| {
-        let letter = |k: &Option<Kind>| matches!(k, Some(Kind::Upper | Kind::Lower | Kind::Figure));
-        let by = match [own, other].into_iter().find(letter).flatten() {
-            Some(Kind::Upper) => ['H', 'O'],
-            Some(Kind::Figure) => ['0', '1'],
-            _ => ['n', 'o'],
-        };
-        by.map(|c| doc.letter(c).cloned())
+    let letter = |n: &&Arc<str>| {
+        let kind = doc.order.entry(n).map(|e| e.kind.plain());
+        matches!(kind, Some(Kind::Upper | Kind::Lower | Kind::Letter | Kind::Figure))
     };
-    let (left, right) = (kind(&pair.0), kind(&pair.1));
-    (of(left, right), of(right, left))
+    let of = |own: &Arc<str>, other: &Arc<str>| beside(doc, [own, other].into_iter().find(letter).unwrap_or(own));
+    (of(&pair.0, &pair.1), of(&pair.1, &pair.0))
 }

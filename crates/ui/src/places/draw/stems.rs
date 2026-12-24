@@ -12,7 +12,7 @@ use super::{Draw, DrawWords};
 use crate::canvas::camera::Camera;
 use crate::places::PlaceCx;
 use crate::places::kit::number;
-use crate::places::shared::order::Kind;
+use crate::places::shared::scripts::straight;
 use crate::places::tokens::Look;
 
 /// The height the strokes are measured at, as a part of the letter's height.
@@ -137,21 +137,9 @@ fn of_engine(reply: &Value, stem: Stem) -> Option<usize> {
 }
 
 impl Draw {
-    /// The letter whose stems the others are measured by: n for small letters, H for capitals, 1 for figures.
-    fn measure_by(cx: &PlaceCx<'_>) -> Option<Arc<str>> {
-        let kind = cx.view.doc.order.entry(&cx.focus.glyph).map(|e| e.kind.plain());
-        let by = match kind {
-            Some(Kind::Upper) => 'H',
-            Some(Kind::Figure) => '1',
-            Some(Kind::Lower) => 'n',
-            _ => return None,
-        };
-        cx.view.doc.letter(by).cloned()
-    }
-
     /// The thickness the held letter should have.
     fn main_stem(&self, cx: &PlaceCx<'_>) -> Option<f64> {
-        let by = Self::measure_by(cx)?;
+        let by = straight(&cx.view.doc, &cx.focus.glyph)?;
         self.thick.of(&cx.view.get(&by), cx.view.em())
     }
 
