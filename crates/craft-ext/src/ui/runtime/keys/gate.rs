@@ -546,7 +546,7 @@ mod tests {
             let before = acts(&ctx);
             count(&ctx, ViewportId::ROOT, &events, false);
             ctx.begin_pass(RawInput { events, ..RawInput::default() });
-            let _ = ctx.end_pass();
+            ctx.end_pass().textures_delta.clear();
             acts(&ctx) != before
         };
         assert!(counted(typed()));
