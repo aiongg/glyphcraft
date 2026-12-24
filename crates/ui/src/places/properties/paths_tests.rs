@@ -152,6 +152,12 @@ fn a_path_becomes_a_stroke_and_loses_it_again() {
     tap(&mut t, "Remove Stroke");
     assert_eq!(stroke(&t, 0), None);
     assert_eq!(boxed(&t, 0, 0), (50.0, 0.0, 400.0, 500.0));
+
+    // As an outline, the line round a closed path is the two edges of the stroke.
+    tap(&mut t, "Draw as Stroke");
+    let before = steps(&t);
+    tap(&mut t, "Convert to Outline");
+    assert_eq!((paths(&t, 0).len(), stroke(&t, 0), steps(&t)), (2, None, before + 1));
 }
 
 #[test]

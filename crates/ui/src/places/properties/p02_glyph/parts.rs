@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::Env;
 use egui::{Rect, Ui};
 use glyphcraft_engine::components::default_anchors::{default_anchor_names, usual_place};
 use glyphcraft_model::{Component, Glyph, Layer, Shape};
@@ -14,6 +15,7 @@ use serde_json::{Value, json};
 use super::super::p28_groups::picture;
 use super::{Way, batch, step};
 use crate::places::PlaceCx;
+use crate::places::edit::drawing::{DrawWords, build};
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, list};
 use crate::places::kit::{Icon, number};
 use crate::places::tokens::{part, size};
@@ -28,6 +30,8 @@ const OTHER: &str = "anchor";
 pub(crate) struct Parts {
     /// The component that is selected here, by its place among the shapes.
     component: Option<usize>,
+    /// What the glyph can be built from while nothing is drawn.
+    recipe: Option<build::Kept>,
     anchor: Option<String>,
     /// An anchor that was added and is to be selected once it is there.
     fresh: Option<String>,
@@ -64,8 +68,17 @@ impl Parts {
             .collect();
         let selected = self.component.filter(|nth| all.iter().any(|(at, _)| at == nth));
         let (mut way, mut picked) = (None, None);
+        // Building replaces what every master has, so it is offered only while none has an outline.
+        if on_canvas && layer.shapes.is_empty() && build::wanted(&cx.view.doc.font, glyph) {
+            let doc = Rc::clone(&cx.view.doc);
+            let held = Arc::from(glyph.name.as_str());
+            self.recipe = Some(build::Kept::renew(self.recipe.take(), &cx.old_window().session, &doc, &held));
+        } else {
+            self.recipe = None;
+        }
+        let recipe = self.recipe.as_ref().map(|kept| &kept.recipe);
         let mut section = Section::new("glyph.components", "Components")
-            .empty(all.is_empty())
+            .empty(all.is_empty() && recipe.is_none())
             .icon(HeadIcon::new("add", Icon::Plus, "Add Component"))
             .icon(HeadIcon::new("delete", Icon::Trash, "Delete Component").off(selected.is_none()));
         if !all.is_empty() {
@@ -74,6 +87,10 @@ impl Parts {
         let pressed = section.show(ui, cx, |ui, cx| {
             let doc = Rc::clone(&cx.view.doc);
             let (view, ink) = (cx.view.clone(), cx.ink);
+            if let Some(recipe) = recipe {
+                let words = Env::of(ui).words::<DrawWords>();
+                build::show(ui, cx, recipe, &words);
+            }
             list(ui, |ui| {
                 for (nth, component) in &all {
                     let name: Arc<str> = Arc::from(component.glyph.as_str());
