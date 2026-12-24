@@ -1849,7 +1849,7 @@ milestone = "M9"
 summary = "By default the style attributes are derived from the instances: their names and axis coordinates are analysed to obtain per-axis value names. The derivation algorithm is not documented and must be designed and compared against the reference."
 ref = "Interpolation › Variable Font Options › Style Attributes Table"
 status = "handbook"
-notes = "Both oracles reproduce the derivation from the exported fonts they observed: fontc `glyphs2fontir/src/stat.rs` follows glyphsLib `builder/stat.py` (both Apache-2.0, no note of being derived from the reference app's source). GlyphCraft ports fontc's (docs/plans/M9.md § 3)."
+notes = "Both oracles reproduce the derivation from the exported fonts they observed: fontc `glyphs2fontir/src/stat.rs` follows glyphsLib `builder/stat.py` (both Apache-2.0, no note of being derived from the reference app's source). GlyphCraft ports fontc's (docs/plans/M9.md § 3). Both derive nothing for a font without an active variable font setting; GlyphCraft derives the same values there, so the named instances of `fvar` have names in `STAT` (docs/spec/40-compile.md § 4a)."
 observe = [
   "In F6 (style names), export the variable fonts of both documents (without and with an `ital` axis), dump `STAT` and compare it with fontc's for the same sources.",
 ]
