@@ -12,8 +12,9 @@
 //! | click the other end of the path being drawn | close the path |
 //! | click an open end of another path | while drawing: join the two paths; otherwise: continue that path from that end |
 //! | click a node, not drawing | open a closed path there (two coincident ends); split an open path there |
-//! | click a segment | a node there, as on empty canvas (the clicked path is left alone) |
-//! | `Shift`+click a segment | `path.insertNode` at the extremum or inflection nearest to the click; with `Alt` in all masters |
+//! | click a segment, not drawing | `path.insertNode` at the clicked place: the path gets a node there and keeps its shape |
+//! | click a segment while drawing | the next node of the path being drawn, on the segment (the clicked path is left alone) |
+//! | `Shift`+click a segment | `path.insertNode` at the extremum or inflection nearest to the click; with `Alt` in all masters; a segment without one takes a plain click |
 //! | `Backspace` (the end node selected, or nothing) | `edit.delete` of the last node; the drawing goes on from the one before |
 //! | `Escape`, another tool | end the path |
 //!
@@ -39,7 +40,7 @@ use serde_json::{Map, Value, json};
 
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
-use crate::hit::{Hit, HitResult, hit_test};
+use crate::hit::{Hit, HitResult, hit_test, segment_test};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
 use crate::scene::Scene;
 use crate::segment::segments;
@@ -651,6 +652,12 @@ impl DrawTool {
                     } else if let Some(invocation) = open_at(scene, &base, s, n, shapes) {
                         self.gesture = Gesture::Click(invocation);
                     }
+                    return out;
+                }
+                let segment = segment_test(scene, &cx.view, ev.pos, cx.settings.hit_tolerance).filter(|h| !h.locked);
+                if let Some(HitResult { hit: Hit::Segment { shape, node, .. }, .. }) = segment {
+                    let at = json!({"segment": [shape, node], "near": [ev.pos.x, ev.pos.y]});
+                    self.gesture = Gesture::Click(Invocation::new("path.insertNode", params(&base, at)));
                     return out;
                 }
                 let at = Self::place(cx, ev, hit.as_ref(), None);

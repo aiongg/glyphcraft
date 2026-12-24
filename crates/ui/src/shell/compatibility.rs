@@ -17,10 +17,11 @@ use crate::canvas::tools::Target;
 pub const MATCHED: &[&str] = &["path.insertNode", "edit.delete", "path.makeNodeFirst", "path.reverseContours"];
 
 /// The parameters of a command the person ran: while Match When Editing is on, the structural edits get `matchLayers`
-/// unless they say.
+/// unless they say. In the window with places a point that is added goes to every weight in any case: it changes no
+/// outline, and a weight without it would no longer blend.
 pub fn with_matching(app: &GlyphCraftApp, id: &str, mut params: Value) -> Value {
-    if app.view.display.match_when_editing
-        && MATCHED.contains(&id)
+    let every = app.places.is_some() && id == "path.insertNode";
+    if (every || (app.view.display.match_when_editing && MATCHED.contains(&id)))
         && let Some(map) = params.as_object_mut()
     {
         map.entry("matchLayers").or_insert(Value::Bool(true));

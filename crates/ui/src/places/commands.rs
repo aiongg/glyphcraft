@@ -7,7 +7,7 @@ use super::frame::{self, Places, arrange};
 use crate::app::GlyphCraftApp;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::dock::PanelId;
-use crate::shell::params::{flag, string};
+use crate::shell::params::{flag, quoted, string};
 
 /// The setting that opens the new window instead of the old one.
 pub const SETTING: &str = "appearance.newWindow";
@@ -272,6 +272,23 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
         app.status = error;
     }
     true
+}
+
+/// Shows the letter `glyph`, else the one that is held, in every weight that has a drawing of it: a strip in Edit, over the
+/// texts, which stay as they are.
+pub fn every_weight(app: &mut GlyphCraftApp, glyph: Option<&str>) -> Result<(), String> {
+    with(app, |places, app| {
+        places.read(app);
+        let name = glyph.map_or_else(|| places.active().focus.glyph.to_string(), str::to_string);
+        let doc = places.doc.as_ref().ok_or("no font is open")?;
+        let there = doc.font.glyph(&name).ok_or_else(|| format!("there is no glyph `{}`", quoted(&name)))?;
+        if !doc.weights.iter().any(|weight| weight.drawn.as_deref().is_some_and(|id| there.layer(id).is_some())) {
+            return Err(format!("glyph `{}` has no drawing in any weight", quoted(&name)));
+        }
+        let second = places.on_second && places.second.is_some();
+        places.go(app, second, super::edit::DEF.id, &serde_json::json!({ "glyph": name, "weights": true }));
+        Ok(())
+    })
 }
 
 /// Runs `f` on the new window's state.
