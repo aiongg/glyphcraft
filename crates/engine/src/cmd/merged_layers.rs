@@ -1,11 +1,13 @@
 //! The layers of a single-master font on the axes of the font it is merged into
-//! (`font.mergeFontsToMasters`).
+//! (`font.mergeFontsToMasters`), and the intermediate layers that glyphs brought together from two
+//! fonts cannot both keep where they are.
 //!
 //! Intermediate coordinates and alternate ranges are stored in the order of the font's own axes, and
 //! component locations and interpolation curves by axis tag. An axis carries over when the merged
 //! font has one of its tag and the font's master is at the same design coordinate on it: only then
 //! do the other coordinates mean the same there.
 
+use glyphcraft_interp::places::Places;
 use glyphcraft_model::alternates::in_plain_form;
 use glyphcraft_model::axes::design_value;
 use glyphcraft_model::{Axis, AxisRule, Font, Layer, LayerAttrs, Shape};
@@ -23,6 +25,19 @@ pub(super) struct Fitted {
     pub set_aside: usize,
     /// How many layers have a component that was drawn at a location the merged font cannot state.
     pub moved_components: usize,
+}
+
+/// Makes backup layers of the intermediate layers in `layers`, all of one glyph, that stand where a
+/// layer of a master or an earlier intermediate layer does; how many there were.
+pub(super) fn set_aside_crowded(places: &Places, layers: &mut [Layer]) -> usize {
+    let crowded = places.crowded(layers, |_| true);
+    for &i in &crowded {
+        if let Some(layer) = layers.get_mut(i) {
+            layer.info.attrs.coordinates = Vec::new();
+            layer.info.attrs.axis_rules = Vec::new();
+        }
+    }
+    crowded.len()
 }
 
 /// `font` with what its layers say on its own axes said on `axes`, where its master sits at

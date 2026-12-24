@@ -22,6 +22,8 @@
 //! - Import Master: a copy of the master with a fresh id when the font already uses its id, its
 //!   axis values matched by axis tag (else name), its metric, stem and number values matched by
 //!   definition; the master's layers of every glyph the font has; its kerning.
+//! - Of both, an intermediate layer that stands where its glyph has a source already is left out,
+//!   with a warning.
 //!
 //! Outlines and metrics are taken as the file holds them: a file with other units per em than the
 //! font is not scaled, and a warning says so.
@@ -37,11 +39,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use glyphcraft_fontinfo::{MAX_IMPORT_FONT, MAX_IMPORT_MASTER, MAX_MASTERS};
+use glyphcraft_interp::places::Places;
 use glyphcraft_model::fc_keys::LINKED_SOURCE;
 use glyphcraft_model::plist::{Str, Value};
 use glyphcraft_model::{Font, Glyph, Layer, MAX_GLYPHS, UserData};
 
 use crate::Result;
+use crate::cmd::masters::remove_layers;
 use crate::stated_placement::Copies;
 
 const IMPORT_FONT: &str = "Import Font";
@@ -300,6 +304,8 @@ fn check_upm(font: &Font, linked: &Font, param: &str, source: &str, warnings: &m
 /// Import Font: the glyphs of `linked` the font lacks, appended, locked and marked.
 fn link_glyphs(font: &mut Font, linked: &Font, source: &str, warnings: &mut Vec<String>) {
     let map = master_map(font, linked);
+    let places = Places::of(font);
+    let mut crowded = 0usize;
     let mut refused: Vec<String> = Vec::new();
     for g in linked.glyphs.iter() {
         if font.glyphs.get(&g.name).is_some() {
@@ -311,6 +317,8 @@ fn link_glyphs(font: &mut Font, linked: &Font, source: &str, warnings: &mut Vec<
         }
         let mut glyph = Glyph::clone(g);
         glyph.layers = g.layers.iter().filter_map(|l| map.get(&l.master).map(|to| moved(l, &l.master, to))).collect();
+        let there = places.crowded(&glyph.layers, |_| true);
+        remove_layers(&mut glyph.layers, &there);
         glyph.file_name = None;
         glyph.info.locked = true;
         mark(&mut glyph.info.user_data, source);
@@ -319,6 +327,7 @@ fn link_glyphs(font: &mut Font, linked: &Font, source: &str, warnings: &mut Vec<
             continue;
         }
         font.glyphs.push(glyph);
+        crowded = crowded.saturating_add(there.len());
     }
     if !refused.is_empty() {
         let more = refused.len().saturating_sub(MAX_NAMED);
@@ -327,6 +336,14 @@ fn link_glyphs(font: &mut Font, linked: &Font, source: &str, warnings: &mut Vec<
             named.push_str(&format!(" and {more} more"));
         }
         warnings.push(format!("{IMPORT_FONT} `{source}`: glyphs left out: {named}"));
+    }
+    warn_crowded(IMPORT_FONT, source, crowded, warnings);
+}
+
+/// Warns that `count` intermediate layers of a linked file are not added.
+fn warn_crowded(param: &str, source: &str, count: usize, warnings: &mut Vec<String>) {
+    if count > 0 {
+        warnings.push(format!("{param} `{source}`: {count} intermediate layers left out: their glyphs have a source at the same place already"));
     }
 }
 
@@ -404,6 +421,8 @@ fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str
     mark(&mut master.user_data, source);
     Arc::make_mut(&mut font.masters).push(master);
 
+    let places = Places::of(font);
+    let (mut crowded, mut stopped) = (0usize, 0usize);
     let mut copies = Copies::new(linked, font);
     let mut copy = |name: &str, of: &Layer| {
         let mut l = moved(of, &src.id, &id);
@@ -423,6 +442,16 @@ fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str
                 g.layers.push(l);
             }
         }
+        let there = places.crowded(&g.layers, |l| l.master == id);
+        crowded = crowded.saturating_add(there.len());
+        remove_layers(&mut g.layers, &there);
+        stopped += usize::from(!places.under_master(&g.layers, &id).is_empty());
+    }
+    warn_crowded(IMPORT_MASTER, source, crowded, warnings);
+    if stopped > 0 {
+        warnings.push(format!(
+            "{IMPORT_MASTER} `{source}`: {stopped} glyphs have an intermediate layer where the imported master is, so they do not interpolate until that layer is left out of interpolation or deleted"
+        ));
     }
 
     let k = Arc::make_mut(&mut font.kerning);

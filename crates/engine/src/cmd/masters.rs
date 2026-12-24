@@ -11,6 +11,9 @@ use std::sync::Arc;
 
 use glyphcraft_color::export;
 use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target, value};
+use glyphcraft_interp::places::Places;
+use glyphcraft_interp::sources::set_inactive;
+use glyphcraft_model::axes::design_value;
 use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, MetricDef, MetricValue, metric};
 use serde_json::{Map, Value, json};
@@ -20,6 +23,9 @@ use super::*;
 use crate::EngineError;
 use crate::params::Params;
 use crate::stated_placement::Copies;
+
+/// Most glyphs a warning names; the rest are counted.
+const MAX_NAMED_GLYPHS: usize = 8;
 
 /// The 25 built-in master icons: a lowercase n at five weights and five widths. The normal width
 /// is spelled by the weight alone, the others `Weight_Width`, as source files store them.
@@ -100,7 +106,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Duplicate Selected",
             [],
             None,
-            "{masters: [id|name|index]} copy each master right after itself, with the same name, its layers in every glyph (backgrounds and special layers included) and its kerning → {masters: [{index, id, of}]}",
+            "{masters: [id|name|index], axes?: {tag: number}} copy each master right after itself, with the same name, its layers in every glyph (backgrounds and special layers included) and its kerning. `axes` places the copies on the axes it names; without it they stand where their originals do until they are moved. An intermediate layer of a master comes along only where the copy of it stands at a place of its own; one that states every coordinate stays with the original alone. An intermediate layer the glyph has where a copy is placed is left out of interpolation, as glyph.setSourceActive does it, and the warnings count these → {masters: [{index, id, of}], warnings: [string]}",
             has_doc,
             duplicate
         ),
@@ -610,6 +616,8 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
     if font.masters.len() + indices.len() > MAX_MASTERS {
         return Err(p.bad(format!("a font has at most {MAX_MASTERS} masters")));
     }
+    let axes = read_axes(&p, font)?;
+    let axis_count = font.axes.len();
     let mut taken = taken_ids(font);
     // (original id, copy id), in the order given.
     let mut pairs = Vec::with_capacity(indices.len());
@@ -619,8 +627,9 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
         taken.insert(copy.clone());
         pairs.push((original, copy));
     }
-    let made = s.edit("Duplicate Masters", |font| {
+    let (made, warnings) = s.edit("Duplicate Masters", |font| {
         let mut made = Vec::with_capacity(pairs.len());
+        let mut warnings = Vec::new();
         for (original, copy) in &pairs {
             let masters = Arc::make_mut(&mut font.masters);
             let Some(at) = masters.iter().position(|m| m.id == *original) else { continue };
@@ -629,9 +638,16 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
             m.id = copy.clone();
             // The copy is the document's own master: with the mark kept, saving would drop it.
             crate::linked::unmark(&mut m.user_data);
+            if let Some(axes) = &axes {
+                m.location = (0..axis_count).map(|i| design_value(&m.location, i)).collect();
+                for &(a, v) in axes {
+                    put(&mut m.location, a, v);
+                }
+            }
             masters.insert(at + 1, m);
             made.push(json!({"index": at + 1, "id": copy, "of": original}));
             copy_layers(font, original, copy)?;
+            warnings.extend(make_room(font, copy));
             copy_kerning(font, original, copy);
         }
         // Later copies can shift earlier ones down the list: report where each one ended up.
@@ -641,15 +657,17 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
                 o.insert("index".into(), json!(i));
             }
         }
-        Ok(made)
+        Ok((made, warnings))
     })?;
-    Ok(json!({"masters": made}))
+    Ok(json!({"masters": made, "warnings": warnings}))
 }
 
-/// Copies every layer tied to `original` in every glyph and ties the copies to `copy`: the master
-/// layer becomes the copy's master layer, the special layers get new ids. Components stay where the
-/// original has them.
+/// Copies the layers tied to `original` in every glyph and ties the copies to the master `copy`,
+/// which the font has: the master layer becomes the copy's master layer, the special layers get new
+/// ids. An intermediate layer is not copied where the glyph has a source at the place of the copy
+/// ([`Places::crowded`]). Components stay where the original has them.
 fn copy_layers(font: &mut Font, original: &str, copy: &str) -> Result<()> {
+    let places = Places::of(font);
     let mut copies = Copies::new(font, font);
     for gi in 0..font.glyphs.len() {
         let has = font.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| l.master == original));
@@ -673,8 +691,49 @@ fn copy_layers(font: &mut Font, original: &str, copy: &str) -> Result<()> {
             l.master = copy.to_string();
             g.layers.push(l);
         }
+        let crowded = places.crowded(&g.layers, |l| l.master == copy);
+        remove_layers(&mut g.layers, &crowded);
     }
     Ok(())
+}
+
+/// Takes the layers at `indices`, in ascending order, out of `layers`.
+pub(crate) fn remove_layers(layers: &mut Vec<Layer>, indices: &[usize]) {
+    for &i in indices.iter().rev() {
+        if i < layers.len() {
+            layers.remove(i);
+        }
+    }
+}
+
+/// Leaves the intermediate layers that stand where the new master `master` does out of
+/// interpolation, which takes one source at a place; what to tell the user about them.
+pub(super) fn make_room(font: &mut Font, master: &str) -> Option<String> {
+    let places = Places::of(font);
+    let mut glyphs: Vec<String> = Vec::new();
+    for gi in 0..font.glyphs.len() {
+        let there = font.glyphs.as_arcs().get(gi).map(|g| places.under_master(&g.layers, master)).unwrap_or_default();
+        if there.is_empty() {
+            continue;
+        }
+        let Some(mut g) = font.glyphs.get_mut_at(gi) else { continue };
+        for i in there {
+            if let Some(layer) = g.layers.get_mut(i) {
+                set_inactive(layer, true);
+            }
+        }
+        glyphs.push(g.name.clone());
+    }
+    if glyphs.is_empty() {
+        return None;
+    }
+    let more = glyphs.len().saturating_sub(MAX_NAMED_GLYPHS);
+    let mut named = glyphs.iter().take(MAX_NAMED_GLYPHS).map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
+    if more > 0 {
+        named.push_str(&format!(" and {more} more"));
+    }
+    let label = font.masters.iter().find(|m| m.id == master).map_or(master, |m| font.master_label(m));
+    Some(format!("intermediate layers of {named} are where master `{label}` is now: they are left out of interpolation"))
 }
 
 /// Copies `original`'s kerning, in every direction and every context, to `copy`.

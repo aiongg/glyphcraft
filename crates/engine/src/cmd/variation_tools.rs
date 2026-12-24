@@ -35,6 +35,7 @@ use glyphcraft_interp::GlyphSources;
 use glyphcraft_interp::designspace::{Designspace, Location};
 use glyphcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer};
 use glyphcraft_interp::params::{self as iparams, AXIS_MAPPINGS, AxisLocationEntry, VIRTUAL_MASTER};
+use glyphcraft_interp::places::Places;
 use glyphcraft_model::axes::{self, Mapping};
 use glyphcraft_model::plist::{Num, Str, Value as PValue};
 use glyphcraft_model::{
@@ -93,7 +94,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Variation…",
             ["Font"],
             None,
-            "{axis: tag | {tag: string, name?: string}, location: number, from?: id|name|index, name?: string, start?: number, style?: bool, keepWidths?: bool, commands?: [{command: id, params?: object}] (at most 1000)} copy a master (the first one by default) with its layers and kerning, and place the copy at `location` on the axis. An axis the font lacks is added first, with every other master, instance and virtual master at `start` (default 0) on it; an axis the font has takes no `start`. A copy of a master with an Axis Location gets the external coordinate of `location` in it, read off the axis's map and beyond its ends along the nearest segment; on a new axis every Axis Location gets the design coordinate. The copy is called `name`, else the original's name, the axis name and the location. Then each command runs, in order, with every text \"$master\" in its params replaced by the copy's id. At the end the metrics keys are applied in the copy, as glyph.updateMetrics with `keepComposites` does. With `keepWidths` (default false) every glyph of the copy then gets the advance width it has in the original, its left side staying where it is. With `style` (default false) the copy also gets a static instance of its name, so that it becomes a file; a font without static instances gets one for every master, since a font that has any writes only those. One undo step; when a command fails, nothing changes → {master: {id, name, index}, axis: {tag, name, added}, results: [value], warnings: [string]}",
+            "{axis: tag | {tag: string, name?: string}, location: number, from?: id|name|index, name?: string, start?: number, style?: bool, keepWidths?: bool, commands?: [{command: id, params?: object}] (at most 1000)} copy a master (the first one by default) with its layers and kerning, as font.master.duplicate does, and place the copy at `location` on the axis. An axis the font lacks is added first, with every other master, instance and virtual master at `start` (default 0) on it; an axis the font has takes no `start`. A copy of a master with an Axis Location gets the external coordinate of `location` in it, read off the axis's map and beyond its ends along the nearest segment; on a new axis every Axis Location gets the design coordinate. The copy is called `name`, else the original's name, the axis name and the location. Then each command runs, in order, with every text \"$master\" in its params replaced by the copy's id. At the end the metrics keys are applied in the copy, as glyph.updateMetrics with `keepComposites` does. With `keepWidths` (default false) every glyph of the copy then gets the advance width it has in the original, its left side staying where it is. With `style` (default false) the copy also gets a static instance of its name, so that it becomes a file; a font without static instances gets one for every master, since a font that has any writes only those. One undo step; when a command fails, nothing changes → {master: {id, name, index}, axis: {tag, name, added}, results: [value], warnings: [string]}",
             has_doc,
             add_variation
         ),
@@ -765,7 +766,10 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
                 s.execute("font.setMasterLocations", &json!({"axis": tag, "offset": start}))?;
             }
         }
-        let copy = s.execute("font.master.duplicate", &json!({"masters": [{"id": from_id}]}))?;
+        // The copy is made at its place, which tells the intermediate layers that come along from those that stay.
+        let mut at = Map::new();
+        at.insert(tag.clone(), json!(location));
+        let copy = s.execute("font.master.duplicate", &json!({"masters": [{"id": from_id}], "axes": at}))?;
         let id = copy.pointer("/masters/0/id").and_then(Value::as_str).map(str::to_string);
         let index = copy.pointer("/masters/0/index").and_then(Value::as_u64);
         let (Some(id), Some(index)) = (id, index) else {
@@ -773,9 +777,6 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
         };
         let axis_label = s.font()?.axes.iter().find(|a| a.tag == tag).map_or_else(|| tag.clone(), |a| a.name.clone());
         let new_name = name.clone().unwrap_or_else(|| format!("{from_name} {axis_label} {location}"));
-        let mut at = Map::new();
-        at.insert(tag.clone(), json!(location));
-        s.execute("font.master.setAxisLocation", &json!({"masters": [{"id": id}], "location": at}))?;
         s.execute("font.master.set", &json!({"masters": [{"id": id}], "name": new_name}))?;
         // The copy came with the external coordinates of the original. On a new axis every master
         // states its own: a master that states none there has the one of its weight or width class.
@@ -809,8 +810,9 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
             crate::macros::hold_result(s.extensions_mut(), &value).map_err(failed)?;
             results.push(value);
         }
+        let mut warnings: Vec<Value> = copy.get("warnings").and_then(Value::as_array).cloned().unwrap_or_default();
         // The commands may have moved a side without those that follow it.
-        let unsettled = super::metrics_keys::settle_new(s, &id)?;
+        warnings.extend(super::metrics_keys::settle_new(s, &id)?.into_iter().map(Value::from));
         if keep_widths {
             keep_advance_widths(s, &id, &from_id)?;
         }
@@ -818,7 +820,7 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
             add_styles(s, &id, &from_id, &tag)?;
         }
         Ok(json!({
-            "warnings": unsettled.into_iter().collect::<Vec<_>>(),
+            "warnings": warnings,
             "master": {"id": id, "name": new_name, "index": index},
             "axis": {"tag": tag, "name": axis_label, "added": existing.is_none()},
             "results": results,
@@ -1093,6 +1095,21 @@ fn merge_by_style(base: &Font, sources: Vec<MergeSource<'_>>) -> std::result::Re
     }
     let (mut out, kerned) = assemble(fitted.first().unwrap_or(base), &on_axes, axes, location, None)?;
     notes.extend(kerned);
+    let places = Places::of(&out);
+    let mut crowded = 0usize;
+    for gi in 0..out.glyphs.len() {
+        if !out.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| !l.is_master_layer() && !l.info.attrs.coordinates.is_empty())) {
+            continue;
+        }
+        if let Some(mut g) = out.glyphs.get_mut_at(gi) {
+            crowded = crowded.saturating_add(super::merged_layers::set_aside_crowded(&places, &mut g.layers));
+        }
+    }
+    if crowded > 0 {
+        notes.push(format!(
+            "{crowded} intermediate layers stand where a master or an intermediate layer of another font does; they are backup layers now"
+        ));
+    }
     leave_designspaces(&mut out);
     Ok((out, notes))
 }

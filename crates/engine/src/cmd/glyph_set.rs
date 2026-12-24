@@ -11,6 +11,7 @@ use glyphcraft_components::recipe::{self, Recipe};
 use glyphcraft_components::{compose, first_places};
 use glyphcraft_fontinfo::ScaleError;
 use glyphcraft_geom::{Rect, Shape as _};
+use glyphcraft_interp::places::Places;
 use glyphcraft_model::glyphdata::{GlyphData, items, validate};
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{
@@ -21,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::common::{locked_entry, skip_locked};
+use super::merged_layers::set_aside_crowded;
 use super::paste_scale::{self, PasteScale};
 use super::widths::{new_glyph_layers, new_layer_width};
 use super::*;
@@ -619,7 +621,9 @@ fn master_map(clip: &GlyphClip, font: &Font) -> HashMap<String, String> {
 
 /// The glyph's layers moved to the target's masters. Layers of masters without a counterpart
 /// are dropped; with `fill` (the glyph data), a target master the glyph has no layer for gets an
-/// empty one as wide as the glyph's first layer, or as a new layer when it has none.
+/// empty one as wide as the glyph's first layer, or as a new layer when it has none, and an
+/// intermediate layer that stands where another source of the glyph does becomes a backup layer:
+/// the target's masters can be at other places than the source's.
 fn map_layers(glyph: &Glyph, map: &HashMap<String, String>, font: &Font, fill: Option<&GlyphData>) -> Vec<Layer> {
     let mut layers = Vec::with_capacity(glyph.layers.len());
     for l in &glyph.layers {
@@ -639,6 +643,25 @@ fn map_layers(glyph: &Glyph, map: &HashMap<String, String>, font: &Font, fill: O
                 layers.push(Layer::new(m.id.as_str(), width));
             }
         }
+        if has_intermediate(&layers) {
+            set_aside_crowded(&Places::of(font), &mut layers);
+        }
+    }
+    layers
+}
+
+fn has_intermediate(layers: &[Layer]) -> bool {
+    layers.iter().any(|l| !l.is_master_layer() && !l.info.attrs.coordinates.is_empty())
+}
+
+/// The layers `target` has once it is overwritten with all of `source`: those of `source`, then its
+/// own that `source` has none in the place of. An intermediate layer of its own that stands where
+/// one of `source` does becomes a backup layer, as does one of either where a master stands.
+fn overwritten_layers(font: &Font, source: &Glyph, target: &Glyph) -> Vec<Layer> {
+    let mut layers = source.layers.clone();
+    layers.extend(target.layers.iter().filter(|l| !source.layers.iter().any(|x| x.id == l.id)).cloned());
+    if has_intermediate(&layers) {
+        set_aside_crowded(&Places::of(font), &mut layers);
     }
     layers
 }
@@ -744,6 +767,8 @@ struct Overwrite {
     target: String,
     /// The copied glyph with its layers moved to the target's masters.
     source: Glyph,
+    /// What the target's layers are when all of the copied glyph is pasted.
+    whole: Vec<Layer>,
     /// The layer shown when copying, as copied.
     active: Option<Layer>,
     /// Target master id → the copied glyph's side bearings on the matching master.
@@ -765,7 +790,8 @@ fn overwrite(font: &Font, clip: &GlyphClip, map: &HashMap<String, String>, c: &C
         })
         .collect();
     let boxes = target.layers.iter().filter(|l| l.is_master_layer()).map(|l| (l.id.clone(), outline_box(font, target, &l.master))).collect();
-    Overwrite { target: target.name.clone(), source, active, metrics, boxes }
+    let whole = overwritten_layers(font, &source, target);
+    Overwrite { target: target.name.clone(), source, whole, active, metrics, boxes }
 }
 
 /// Gives each layer the background its namesake in `before` had, and none where it had no namesake.
@@ -784,13 +810,7 @@ fn apply(target: &mut Glyph, o: &Overwrite, parts: &Parts, background: bool, sho
     let mut notes = Vec::new();
     let src = &o.source;
     if parts.all {
-        let mut layers = src.layers.clone();
-        for l in &target.layers {
-            if !layers.iter().any(|x| x.id == l.id) {
-                layers.push(l.clone());
-            }
-        }
-        let before = std::mem::replace(&mut target.layers, layers);
+        let before = std::mem::replace(&mut target.layers, o.whole.clone());
         if !background {
             keep_backgrounds(&mut target.layers, &before);
         }
