@@ -222,7 +222,7 @@ pub const DEF: PlaceDef = PlaceDef {
     title: |ui| Env::of(ui).words::<MarksWords>().title.as_str().to_string(),
     key: Some(Key::M),
     group: None,
-    shows: |facts| facts.marks || facts.letters,
+    shows: true,
     make: || Box::new(Marks::default()),
 };
 

@@ -222,7 +222,7 @@ pub const DEF: PlaceDef = PlaceDef {
     key: None,
     group: None,
     // A font with one weight can get a second one here.
-    shows: |facts| facts.glyphs > 0,
+    shows: true,
     make: || Box::new(Weights::default()),
 };
 

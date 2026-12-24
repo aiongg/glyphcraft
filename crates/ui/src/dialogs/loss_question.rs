@@ -10,7 +10,7 @@ use craft::ui::display::{Shade, Text};
 use craft::ui::patterns::form_dialogs::FormDialog;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::Ui;
+use egui::{Ui, Vec2, vec2};
 use serde_json::{Value, json};
 
 use super::report_list::{self, Line};
@@ -57,6 +57,8 @@ impl LossDialog {
 
 const WHAT: ColumnKey = ColumnKey::new("what");
 const COUNT: ColumnKey = ColumnKey::new("count");
+/// How large the window opens.
+const SIZE: Vec2 = vec2(640.0, 380.0);
 const PLACE: ColumnKey = ColumnKey::new("where");
 
 impl StackDialog for LossDialog {
@@ -81,7 +83,7 @@ impl StackDialog for LossDialog {
         let message = format!("{} {} {}", question.title, words.cannot_hold.as_str(), question.format);
         let ok = if question.export() { words.export.clone() } else { words.save.clone() };
         let shown = FormDialog::new(words.title.clone(), Bind::bound(outlines))
-            .shaped(windows::question(ui))
+            .shaped(windows::listing(ui, "lossQuestion", SIZE))
             .opened(Bind::bound(open))
             .ok_label(ok)
             .show(ui, |ui, _, outlines| {
@@ -89,7 +91,7 @@ impl StackDialog for LossDialog {
                 let columns = vec![
                     ColumnSpec::new(WHAT, words.what.clone(), ColumnWidth::Content),
                     ColumnSpec::new(COUNT, words.count.clone(), ColumnWidth::Content).numeric(),
-                    ColumnSpec::new(PLACE, words.place.clone(), ColumnWidth::Content),
+                    ColumnSpec::new(PLACE, words.place.clone(), ColumnWidth::fill(1.0)),
                 ];
                 let lines: Vec<Line> = question
                     .losses

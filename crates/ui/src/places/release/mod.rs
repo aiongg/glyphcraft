@@ -53,7 +53,7 @@ craft::ui::words! {
     }
 }
 
-pub const DEF: PlaceDef = PlaceDef { id: "release", title, key: None, group: None, shows: |_| true, make: || Box::new(Release::default()) };
+pub const DEF: PlaceDef = PlaceDef { id: "release", title, key: None, group: None, shows: true, make: || Box::new(Release::default()) };
 
 fn title(ui: &Ui) -> String {
     Env::of(ui).words::<ReleaseWords>().title.as_str().to_string()

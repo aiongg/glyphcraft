@@ -250,6 +250,19 @@ pub fn field_of(entry: &info::Entry, under: String) -> Thing {
         .does(&entry.about)
 }
 
+/// What people look for in Font Info and find elsewhere: the heights, the axes and the weights, which stand with the drawings.
+pub fn beside_info(ui: &Ui) -> [Thing; 3] {
+    let words = Env::of(ui).words::<StylesWords>();
+    let panels = Env::of(ui).words::<PanelWords>();
+    let page = |name: &str, page: &str| {
+        let goal = Goal::Place(edit::DEF.id, json!({ "styles": page }));
+        Thing::new(name, panels.edit_styles.as_str(), goal).known_as(&format!("edit.styles.{page}"))
+    };
+    let place = Env::of(ui).words::<SearchWords>();
+    let weights = Thing::new((weights::DEF.title)(ui), place.place.as_str(), Goal::Place(weights::DEF.id, serde_json::Value::Null));
+    [page(words.heights.as_str(), "heights"), page(words.axes.as_str(), "axes"), weights.known_as("place.weights")]
+}
+
 /// The rows of the menus, then the commands without a row that need nothing told: those with a key or a dialog.
 fn commands(ui: &Ui, app: &GlyphCraftApp, out: &mut Vec<Thing>) {
     let mut seen: Vec<&str> = SKIPPED.to_vec();

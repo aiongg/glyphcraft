@@ -414,15 +414,11 @@ impl Places {
         self.old_models_due = true;
     }
 
-    /// The places the bar shows for the font.
+    /// The places the bar shows: with no font open only Start.
     pub fn shown(&self) -> impl Iterator<Item = &'static PlaceDef> + '_ {
-        let facts = self.doc.as_ref().map(|d| d.facts.clone()).unwrap_or_default();
         let start = super::start::DEF.id;
         let some = self.doc.is_some();
-        super::PLACES
-            .iter()
-            .filter(move |d| some || d.id == start)
-            .filter(move |d| self.window.shown.get(d.id).copied().unwrap_or_else(|| (d.shows)(&facts)))
+        super::PLACES.iter().filter(move |d| some || d.id == start).filter(move |d| self.window.shown.get(d.id).copied().unwrap_or(d.shows))
     }
 
     /// Whether the first slot shows Edit, which has a dock around its canvas.
@@ -710,7 +706,7 @@ impl Places {
             self.met.push(doc.id);
         }
         if new || (other && self.first.place == start) {
-            let kept = file.and_then(|file| self.visits.of(file)).and_then(def).filter(|d| (d.shows)(&doc.facts));
+            let kept = file.and_then(|file| self.visits.of(file)).and_then(def).filter(|d| d.shows);
             let drawn = doc.font.glyphs.iter().any(|g| !g.unicodes.is_empty() && g.layers.iter().any(|l| !l.shapes.is_empty()));
             let first = if drawn { super::edit::DEF.id } else { super::glyphs::DEF.id };
             let place = kept.map_or(first, |d| d.id);
@@ -723,7 +719,7 @@ impl Places {
         }
         self.before = None;
         // Change and Compare show for a job, and Start for no font: none of them is where one works on this one.
-        let works = self.first.place != start && (self.first.def().shows)(&doc.facts);
+        let works = self.first.place != start && self.first.def().shows;
         if let Some(file) = file.filter(|_| works) {
             self.visits.note(file, self.first.place);
         }

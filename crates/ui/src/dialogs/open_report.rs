@@ -6,7 +6,7 @@ use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDi
 use craft::ui::display::Text;
 use craft::ui::patterns::form_dialogs::FormDialog;
 use craft::ui::runtime::env::Env;
-use egui::Ui;
+use egui::{Ui, Vec2, vec2};
 
 use super::report_list::{self, Line};
 use super::windows;
@@ -18,10 +18,14 @@ craft::ui::words! {
         title: "glyphcraftOpenReport.title" = "Open Warnings";
         message: "glyphcraftOpenReport.message" = "was opened, but not everything in its file could be read:";
         warnings: "glyphcraftOpenReport.warnings" = "Warnings";
+        number: "glyphcraftOpenReport.number" = "No.";
         warning: "glyphcraftOpenReport.warning" = "Warning";
         close: "glyphcraftOpenReport.close" = "Close";
     }
 }
+
+/// How large the window opens.
+const SIZE: Vec2 = vec2(640.0, 360.0);
 
 /// The list, with the document it is about.
 pub struct OpenReportDialog {
@@ -40,6 +44,7 @@ impl OpenReportDialog {
     }
 }
 
+const NUMBER: ColumnKey = ColumnKey::new("number");
 const WARNING: ColumnKey = ColumnKey::new("warning");
 
 impl StackDialog for OpenReportDialog {
@@ -57,13 +62,16 @@ impl StackDialog for OpenReportDialog {
         let OpenReportDialog { title, warnings, seen, open, .. } = self;
         let warnings = &*warnings;
         let shown = FormDialog::new(words.title.clone(), Bind::bound(seen))
-            .shaped(windows::form(ui, "openReport"))
+            .shaped(windows::listing(ui, "openReport", SIZE))
             .opened(Bind::bound(open))
             .ok_label(words.close.clone())
             .show(ui, |ui, _, _| {
                 Text::new(format!("{title} {}", words.message.as_str())).show(ui);
-                let columns = vec![ColumnSpec::new(WARNING, words.warning.clone(), ColumnWidth::Content)];
-                let lines: Vec<Line> = warnings.iter().map(|w| Line::new(w.clone())).collect();
+                let columns = vec![
+                    ColumnSpec::new(NUMBER, words.number.clone(), ColumnWidth::Content),
+                    ColumnSpec::new(WARNING, words.warning.clone(), ColumnWidth::fill(1.0)),
+                ];
+                let lines: Vec<Line> = warnings.iter().enumerate().map(|(i, w)| Line::new((i + 1).to_string()).cell(WARNING, w.clone())).collect();
                 let _ = report_list::show(ui, words.warnings.clone(), columns, &lines, None);
                 true
             });

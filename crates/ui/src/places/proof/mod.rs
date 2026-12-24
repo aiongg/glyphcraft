@@ -91,7 +91,7 @@ craft::ui::words! {
     }
 }
 
-pub const DEF: PlaceDef = PlaceDef { id: "proof", title, key: None, group: None, shows: |_| true, make: || Box::new(Proof::default()) };
+pub const DEF: PlaceDef = PlaceDef { id: "proof", title, key: None, group: None, shows: true, make: || Box::new(Proof::default()) };
 
 fn title(ui: &Ui) -> String {
     Env::of(ui).words::<ProofWords>().title.as_str().to_string()

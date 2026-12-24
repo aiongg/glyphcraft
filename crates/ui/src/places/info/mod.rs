@@ -44,6 +44,9 @@ craft::ui::words! {
         font: "glyphcraftInfo.font" = "Font";
         notes: "glyphcraftInfo.notes" = "Notes";
         more: "glyphcraftInfo.more" = "More";
+        heights_for: "glyphcraftInfo.heightsFor" = "x-height, cap height, ascender and descender of each weight";
+        axes_for: "glyphcraftInfo.axesFor" = "What a variable font changes, and where each drawing stands";
+        weights_for: "glyphcraftInfo.weightsFor" = "The drawings of the font, from light to heavy";
     }
 }
 
@@ -340,7 +343,7 @@ impl Info {
     }
 
     /// The search and the pages under it, each with a mark when something on it is open.
-    fn list(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &InfoWords) -> Option<Where> {
+    fn list(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &InfoWords) -> Option<Goal> {
         // The keys that go through the answers, before the field takes them.
         let (mut up, mut down) = (false, false);
         if self.finding && !self.find.is_empty() {
@@ -385,25 +388,24 @@ impl Info {
     }
 
     /// What the search finds, the best first: where it is, its name, its page, what it does.
-    fn answers(&mut self, ui: &Ui) -> Vec<(Where, String, String, String)> {
+    fn answers(&mut self, ui: &Ui) -> Vec<(Goal, String, String, String)> {
         let things = self.things.get_or_insert_with(|| {
             let thing = |entry: Entry| (finds::field_of(&entry, entry.page.name(ui)), entry.about);
-            entries(ui).into_iter().map(thing).collect()
+            let words = Env::of(ui).words::<InfoWords>();
+            let about = [&words.heights_for, &words.axes_for, &words.weights_for].map(|words| words.as_str().to_string());
+            finds::beside_info(ui).into_iter().zip(about).chain(entries(ui).into_iter().map(thing)).collect()
         });
         let typed = Typed::new(&self.find);
         let mut found: Vec<(u8, &Thing, &String)> = things.iter().filter_map(|(thing, about)| Some((thing.rank(&typed)?, thing, about))).collect();
         found.sort_by_key(|(rank, ..)| *rank);
-        let answer = |(_, thing, about): (u8, &Thing, &String)| match &thing.goal {
-            Goal::Info(at) => Some((at.clone(), thing.name.clone(), thing.under.clone(), about.clone())),
-            _ => None,
-        };
-        let out: Vec<_> = found.into_iter().take(MOST).filter_map(answer).collect();
+        let answer = |(_, thing, about): (u8, &Thing, &String)| (thing.goal.clone(), thing.name.clone(), thing.under.clone(), about.clone());
+        let out: Vec<_> = found.into_iter().take(MOST).map(answer).collect();
         self.at = self.at.min(out.len().saturating_sub(1));
         out
     }
 
     /// The page of the search.
-    fn found(&mut self, ui: &mut Ui, words: &InfoWords) -> Option<Where> {
+    fn found(&mut self, ui: &mut Ui, words: &InfoWords) -> Option<Goal> {
         let look = Look::of(ui);
         let answers = self.answers(ui);
         let mut chosen = None;
@@ -486,10 +488,13 @@ impl Place for Info {
                 Page::More => self.more.page(ui, cx, &mut self.pages.fields),
             });
         }
-        if let Some(at) = going {
-            self.go(&at);
-            ui.ctx().request_repaint();
+        match going {
+            Some(Goal::Info(at)) => self.go(&at),
+            // The window closes for it.
+            Some(Goal::Place(place, at)) => cx.go(place, at),
+            _ => return,
         }
+        ui.ctx().request_repaint();
     }
 
     /// `at` is a [`Where`].

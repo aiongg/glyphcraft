@@ -218,7 +218,7 @@ pub const DEF: PlaceDef = PlaceDef {
     title: |ui| Env::of(ui).words::<GlyphsWords>().title.as_str().to_string(),
     key: Some(Key::G),
     group: None,
-    shows: |_| true,
+    shows: true,
     make: || Box::new(Glyphs::default()),
 };
 

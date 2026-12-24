@@ -77,7 +77,7 @@ pub const DEF: PlaceDef = PlaceDef {
     title: |ui| Env::of(ui).words::<SpaceWords>().title.as_str().to_string(),
     key: Some(Key::S),
     group: Some("letters"),
-    shows: |facts| facts.letters,
+    shows: true,
     make: || Box::new(Space::default()),
 };
 
