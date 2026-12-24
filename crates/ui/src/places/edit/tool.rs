@@ -178,7 +178,7 @@ pub trait Tool {
         let _ = (ui, canvas, cx);
     }
 
-    /// The left pane. `false` for the list of letters, which is the canvas's; a press there comes to [`Tool::bring`].
+    /// The left pane. `false` for the list of letters, which is the canvas's; a press there comes to [`Tool::pick`].
     fn left(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
         let _ = (ui, canvas, cx);
         false
@@ -201,6 +201,11 @@ pub trait Tool {
         if !canvas.go(name, cx) {
             canvas.offer_letter(name, cx);
         }
+    }
+
+    /// The person pressed the letter `name` in the list of letters. A tool that types writes it.
+    fn pick(&mut self, name: &Arc<str>, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.bring(name, canvas, cx);
     }
 
     /// What the row of weights writes beside a weight, and draws there: as for a place.

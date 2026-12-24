@@ -1,0 +1,42 @@
+# Source: GlyphCraft's own window design (docs/ui-canvas.md); the reference has no counterpart.
+# Date:   2026-12-24
+
+[[behavior]]
+id = "places.edit.features"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The panel Features of Edit shows the font's features by name, each with an example and its tag as a switch for the text at hand; a held line with features of its own is switched instead of its text. The switch is no undo step and changes nothing in the font. Features that change the held letter stand first, those a reader never switches in a folded section, and one that is off in the font cannot be switched. Defaults takes every switch of the text back. The options row names what the text has beyond the defaults and opens the panel."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.featureCompared"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A press on a feature offers two lines over the person's texts, without it and with it: the line of the text at hand that it changes, else words that hold the letters of its example. The same press again takes them away."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.ruleFromLetter"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Make a rule starts from the held letter with the kinds, forms and trial of the place Features. The rule shows in the second of two lines before it is kept; Keep rule writes it as one undo step and turns its feature on in the text at hand."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.textLanguage"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A text can be set in a language from the one list of languages, and its lines are shaped with that language's forms. A language the feature code names is marked locl. Automatic leaves the language to the letters."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.featuresDue"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A sign counts the entries written by the app that are out of date; a press brings those up to date in one undo step and adds no feature the font lacks."
+ref = "docs/ui-canvas.md"
+status = "inferred"

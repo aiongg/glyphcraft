@@ -235,6 +235,15 @@ impl Tool for Typing {
         }
     }
 
+    /// The letter goes to the caret, in the place of what is selected.
+    fn pick(&mut self, name: &Arc<str>, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        if canvas.text().is_none() {
+            start(canvas, cx);
+        }
+        let new = vec![super::item(&cx.view.doc, name)];
+        write(canvas, cx, new, None);
+    }
+
     fn copy(&mut self, cut: bool, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> Option<String> {
         let text = canvas.text()?;
         let range = text.items.selection();
