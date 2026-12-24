@@ -3982,7 +3982,7 @@ summary = "Restores the selected glyphs to their state in the saved source file,
 ref = "FontForge File menu › Revert Glyph"
 status = "docs"
 origin = "fontforge"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft restores from the copy of the file it last read or wrote, not from a fresh read of the disk; changes made on disk by another program are file.reviewExternalChanges' work. A locked glyph whose layers or metrics keys the saved file would change is skipped and listed in `skipped`."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft restores from the copy of the file it last read or wrote, not from a fresh read of the disk; changes made on disk by another program are file.reviewExternalChanges' work. A locked glyph whose layers or metrics keys the saved file would change is skipped and listed in `skipped`. A component that the saved file has elsewhere than alignment would put it goes back to its place there."
 guesses = [
   "Without glyphs, every glyph that differs from the saved file is reverted; glyphs added since the save are left alone and naming one is refused. Reverting a glyph added since the save in the secondary reference would settle it.",
   "With layers, a layer added since the save is removed and a deleted one is put back. The secondary reference reverts whole glyphs only, so nothing there settles it.",
@@ -5710,14 +5710,14 @@ label = "Review External Changes…"
 menu = ["File"]
 shortcut = ""
 kind = "ui"
-params = "{font?: number, action?: 'review' | 'updateAll' | 'rejectAll' | 'acceptSelected' | 'showText' | 'selectFont' | 'tick' | 'close', glyph?: name, index?: number, keys?: [item key], on?: bool}"
+params = "{font?: number, action?: 'review' | 'updateAll' | 'takeIn' | 'rejectAll' | 'acceptSelected' | 'showText' | 'selectFont' | 'tick' | 'close', glyph?: name, index?: number, keys?: [item key], on?: bool}"
 area = "import-export"
 milestone = "M13"
 summary = "Shows the External Changes window for the open documents whose files changed on disk; its actions answer the window as its buttons do."
 ref = "RoboFont reference › External Changes window"
 status = "docs"
 origin = "robofont"
-notes = "Our shell command for the dialog.externalChanges window, so the menu, shortcuts and agents can open and answer it; the work is file.reviewExternalChanges. selectFont shows another listed font's items and tick ticks or unticks items by key, so every click in the window is a command a script can make too."
+notes = "Our shell command for the dialog.externalChanges window, so the menu, shortcuts and agents can open and answer it; the work is file.reviewExternalChanges. selectFont shows another listed font's items and tick ticks or unticks items by key, so every click in the window is a command a script can make too. With font, the list of that document opens at once. takeIn takes every change of document font without the window; where the document's own unsaved edits changed the same things, it opens the list instead. Reject All is an answer, after which io.watchSourceOnDisk does not tell of that state again; close, which Escape and the cross post, is none, and its line stays."
 
 [[command]]
 id = "file.reviewExternalChanges"
@@ -5748,10 +5748,12 @@ summary = "While a file-per-glyph source is open, the application watches it for
 ref = "RoboFont reference › External Changes window"
 status = "docs"
 origin = "robofont"
-notes = "Documented in the reference's public manual, not yet observed. The check compares each open document's stamp (file count, total size, newest modification time of its files) with the one it had when last read or written; it reads no file and runs only when the window regains focus. A change already asked about is not asked about again until the files change once more. For a front end built on crates/host, services::Host::tick does the check as the focus is gained and returns one notice per state of the files, with the review's report; it waits while a drag or preview runs. file.changedOnDisk lists the changed documents at any time. The web app has no files and never prompts."
+notes = "Documented in the reference's public manual, not yet observed. The check compares each open document's stamp (file count, total size, newest modification time of its files) with the one it had when last read or written; it reads no file. The desktop window looks when it gets the focus and every 4 seconds while it has it, on a thread of its own, one look at a time for a document, and says what it saw in a line above the bottom of the window: the file's name, Review… (the list of dialog.externalChanges), Take In (its takeIn) and a cross. Each state of the files is told once. Files that are gone, that cannot all be looked at or that are still being written are not told, nor is a date at most 2 seconds from the one read or saved with the same number and size of files, nor what a failed save here left. Save asks about a changed file whatever was told: Review…, Replace, Save As… or Cancel; a file that was only touched is saved without the question. For a front end built on crates/host, services::Host::tick does the check as the focus is gained and returns one notice per state of the files, with the review's report; it waits while a drag or preview runs. file.changedOnDisk lists the changed documents at any time. The web app has no files and never prompts."
 guesses = [
   "Every source with a file is watched, single-file sources (.glyphs, .glyphcraft, .designspace) and compiled fonts included, not only file-per-glyph sources; the manual names UFOs only.",
-  "A file that is only touched (same content) refreshes the stamp without a prompt; touching an open UFO in the reference settles it.",
+  "A file that is only touched (same content) is told as changed, since no file is read to tell; Review, Take In and Save find nothing different and refresh the stamp. Touching an open UFO in the reference settles whether it says anything.",
+  "The change is told in a line, not in a prompt, and once for each state of the files; the manual describes a window that opens.",
+  "Take In opens the list when the document's unsaved edits and the file changed the same item, so that no work is replaced unseen; the reference has no such short way.",
   "A document whose file was deleted on disk raises no prompt; the next save writes the file again. Deleting an open UFO in the reference settles it.",
 ]
 

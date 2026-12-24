@@ -6,7 +6,7 @@
 //! weight, the copy is all there is: [`Again::Copy`], which is said before anything happens.
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::cmd::special_layers::copied_from;
+use glyphcraft_engine::cmd::special_layers::{copied_from, keeps_its_parts};
 use glyphcraft_engine::components::align::is_aligned;
 use glyphcraft_engine::stem_width;
 use glyphcraft_model::{Font, Glyph, Layer, Shape, axes};
@@ -62,7 +62,7 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
     }
     // Parts bring the weight of their own letters; only the room they stand in is the other drawing's.
     if !own.shapes.iter().any(|s| matches!(s, Shape::Path(_))) {
-        if !is_aligned(font, own)
+        if (!is_aligned(font, own) || keeps_its_parts(font, glyph, own))
             && let Some(more) = first_part(own).and_then(|part| Some(font.glyph(part)?.layer(layer)?.width - font.glyph(part)?.layer(&from)?.width))
         {
             steps.push(step("spacing.setWidth", json!({ "glyphs": [name], "layer": layer, "value": (own.width + more).max(0.0).round() })));

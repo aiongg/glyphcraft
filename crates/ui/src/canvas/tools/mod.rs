@@ -67,8 +67,9 @@ pub struct ToolView {
 pub enum Over {
     #[default]
     Nothing,
-    /// A point, a handle, an anchor or a component: a drag moves it.
-    Thing,
+    /// A point, a handle, an anchor or a component. A drag moves it unless it is locked, which a component is too that
+    /// automatic alignment places.
+    Thing { locked: bool },
     /// A guide at an angle in degrees.
     Guide { angle: f64, locked: bool },
 }
@@ -262,8 +263,8 @@ impl Tools {
             "draw" | "pencil" | "pixel" | "rectangle" | "ellipse" | "measurement" | "knife" | "erase" | "lasso" => CursorIcon::Crosshair,
             _ => match self.over {
                 Over::Guide { angle, locked: false } => across_guide(angle),
-                Over::Thing => CursorIcon::Move,
-                Over::Guide { .. } | Over::Nothing => CursorIcon::Default,
+                Over::Thing { locked: false } => CursorIcon::Move,
+                Over::Thing { .. } | Over::Guide { .. } | Over::Nothing => CursorIcon::Default,
             },
         }
     }

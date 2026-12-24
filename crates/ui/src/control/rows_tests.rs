@@ -43,6 +43,8 @@ pub(super) fn holding(held: Held) -> TestApp {
         Held::Pair => go(&mut t, json!({"place": "kern", "pair": ["n", "o"]})),
     }
     t.app.host = Arc::new(Host::builder(APP).files(Arc::new(ScriptedFiles::held())).build());
+    // An empty clipboard: without a reader a paste waits for the window, which there is none of here.
+    t.app.clipboard_reader = Some(|| Ok(None));
     t
 }
 

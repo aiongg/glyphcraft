@@ -18,13 +18,16 @@ use std::sync::Arc;
 
 use craft::behavior::{Selection, SelectionChange, keyed};
 use craft::ui::buttons::Button;
-use craft::ui::contract::{Bind, CollectionEvent, Entry as Choice, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _};
+use craft::ui::contract::{
+    Bind, CollectionEvent, Entry as Choice, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
+};
 use craft::ui::display::{Shade, Text};
+use craft::ui::form::{Field, FieldGroup, Help};
 use craft::ui::layout_components::Row;
 use craft::ui::list::{List, ListRow};
 use craft::ui::pickers::Select;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, Label};
 use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
 use egui::Ui;
@@ -65,8 +68,10 @@ craft::ui::words! {
         name: "glyphcraftLanguages.name" = "Name";
         own_name: "glyphcraftLanguages.ownName" = "Name in the Language";
         script: "glyphcraftLanguages.script" = "Script";
-        letters: "glyphcraftLanguages.letters" = "Letters it needs, with spaces between them";
-        marks: "glyphcraftLanguages.marks" = "Marks on its letters";
+        letters: "glyphcraftLanguages.letters" = "Letters";
+        letters_help: "glyphcraftLanguages.lettersHelp" = "Every letter it needs, with spaces between them";
+        marks: "glyphcraftLanguages.marks" = "Marks";
+        marks_help: "glyphcraftLanguages.marksHelp" = "The marks on its letters";
     }
 }
 
@@ -176,7 +181,7 @@ pub fn section(ui: &mut Ui, model: &LanguagesModel, sent: &mut Vec<Msg>) {
     let kept = ui.scope_id().with("found languages");
     let mut found = ui.ctx().data(|data| data.get_temp::<Found>(kept)).unwrap_or_default();
     let mut typed = found.typed.clone();
-    let _ = TextField::search(words.search.clone(), Bind::bound(&mut typed)).limit(MAX_SEARCH).show(ui);
+    let _ = TextField::search(words.search.clone(), Bind::bound(&mut typed)).placeholder(words.search.clone()).limit(MAX_SEARCH).show(ui);
     found.refresh(model, &typed);
     let places = Arc::clone(&found.places);
 
@@ -262,45 +267,56 @@ fn fields(ui: &mut Ui, model: &LanguagesModel, language: &Entry, words: &Languag
         }
         sent.push(Msg::run("settings.setLanguage", params));
     };
-    let name = TextField::new(words.name.clone(), Bind::given(language.name.clone())).limit(MAX_NAME_CHARS).id_salt(("language name", id));
-    if let Some(name) = name.show(ui).events.committed()
-        && !name.trim().is_empty()
-        && name.trim() != language.name
-    {
-        set("name", json!(name.trim()));
-    }
-    let own_name =
-        TextField::new(words.own_name.clone(), Bind::given(language.own_name.clone())).limit(MAX_NAME_CHARS).id_salt(("language own name", id));
-    if let Some(name) = own_name.show(ui).events.committed()
-        && name.trim() != language.own_name
-    {
-        set("ownName", json!(name.trim()));
-    }
-    let scripts: Vec<Choice<String>> = model.scripts.iter().map(|(id, name)| Choice::new(id.clone(), name.clone())).collect();
-    let script = Select::new(words.script.clone(), Bind::given(language.script.clone()), &scripts).id_salt(("language script", id));
-    if let Some(script) = script.show(ui).events.committed()
-        && *script != language.script
-    {
-        set("script", json!(script));
-    }
     let letters = letters_of(language);
-    let text = letters.iter().map(String::as_str).collect::<Vec<_>>().join(" ");
-    let field = TextField::new(words.letters.clone(), Bind::given(text)).lines(LINES).limit(MAX_TEXT).id_salt(("language letters", id));
-    if let Some(typed) = field.show(ui).events.committed() {
-        let typed = read_letters(typed, &letters);
-        if typed != letters {
+    let letters_text = letters.iter().map(String::as_str).collect::<Vec<_>>().join(" ");
+    let _ = FieldGroup::new(words.languages.clone()).id_salt("language fields").show(ui, |ui, _| {
+        let name = line(ui, &words.name, &language.name, ("language name", id));
+        if let Some(name) = name.filter(|name| !name.trim().is_empty() && name.trim() != language.name) {
+            set("name", json!(name.trim()));
+        }
+        let own_name = line(ui, &words.own_name, &language.own_name, ("language own name", id));
+        if let Some(name) = own_name.filter(|name| name.trim() != language.own_name) {
+            set("ownName", json!(name.trim()));
+        }
+        let scripts: Vec<Choice<String>> = model.scripts.iter().map(|(id, name)| Choice::new(id.clone(), name.clone())).collect();
+        let mut script = None;
+        Field::new(words.script.clone()).show(ui, |ui, _| {
+            let select = Select::new(words.script.clone(), Bind::given(language.script.clone()), &scripts).id_salt(("language script", id));
+            script = select.show(ui).events.committed().cloned();
+        });
+        if let Some(script) = script.filter(|script| *script != language.script) {
+            set("script", json!(script));
+        }
+        let mut typed = None;
+        Field::new(words.letters.clone()).help(Help::Text(words.letters_help.clone())).show(ui, |ui, _| {
+            let field = TextField::new(words.letters.clone(), Bind::given(letters_text.clone())).lines(LINES).limit(MAX_TEXT);
+            typed = field.id_salt(("language letters", id)).sizing(Sizing::FillWidth).show(ui).events.committed().cloned();
+        });
+        if let Some(typed) = typed.map(|typed| read_letters(&typed, &letters)).filter(|typed| *typed != letters) {
             set("letters", json!(typed));
         }
-    }
-    let text = marks_text(&language.marks);
-    let field = TextField::new(words.marks.clone(), Bind::given(text.clone())).limit(MAX_TEXT).id_salt(("language marks", id));
-    if let Some(typed) = field.show(ui).events.committed()
-        && *typed != text
-    {
-        // Marks run together with the circle or letter before them; each stands for itself.
-        let marks: Vec<String> = typed.chars().filter(|c| !c.is_whitespace() && !c.is_control() && *c != '\u{25CC}').map(String::from).collect();
-        set("marks", json!(marks));
-    }
+        let text = marks_text(&language.marks);
+        let mut typed = None;
+        Field::new(words.marks.clone()).help(Help::Text(words.marks_help.clone())).show(ui, |ui, _| {
+            let field = TextField::new(words.marks.clone(), Bind::given(text.clone())).limit(MAX_TEXT);
+            typed = field.id_salt(("language marks", id)).sizing(Sizing::FillWidth).show(ui).events.committed().cloned();
+        });
+        if let Some(typed) = typed.filter(|typed| *typed != text) {
+            // Marks run together with the circle or letter before them; each stands for itself.
+            let marks: Vec<String> = typed.chars().filter(|c| !c.is_whitespace() && !c.is_control() && *c != '\u{25CC}').map(String::from).collect();
+            set("marks", json!(marks));
+        }
+    });
+}
+
+/// A name with its label; what was typed there, once it is entered.
+fn line(ui: &mut Ui, label: &Label, held: &str, salt: (&str, &str)) -> Option<String> {
+    let mut typed = None;
+    Field::new(label.clone()).show(ui, |ui, _| {
+        let field = TextField::new(label.clone(), Bind::given(held.to_string())).limit(MAX_NAME_CHARS).id_salt(salt);
+        typed = field.show(ui).events.committed().cloned();
+    });
+    typed
 }
 
 /// The section goes on with the language a command names. A change of the shown language says nothing about what shows: it
@@ -345,7 +361,7 @@ mod tests {
             seen.borrow_mut().extend(sent);
         });
         fixture.settle();
-        let field = fixture.by_label("Letters it needs, with spaces between them").expect("the field with the letters");
+        let field = fixture.by_label("Letters").expect("the field with the letters");
         fixture.click(&field).key(Key::A, Modifiers::COMMAND).type_text("a ng");
         // Clicking Add Language takes the focus from the field, which gives its letters first.
         let add = fixture.by_label("Add Language").expect("Add Language");

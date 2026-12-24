@@ -75,7 +75,7 @@ fn over(toolbox: &Toolbox, cx: &Context<'_>, pos: Point) -> Over {
     let Some(found) = hit_test_with_corners(cx.scene, &cx.view, pos, cx.settings.hit_tolerance) else { return Over::Nothing };
     match found.hit {
         Hit::Guide { guide } => guide_drag::guide(cx.scene, guide).map_or(Over::Nothing, |g| Over::Guide { angle: g.angle, locked: found.locked }),
-        Hit::Node { .. } | Hit::Handle { .. } | Hit::Anchor { .. } | Hit::Component { .. } if !(found.locked || cx.scene.locked) => Over::Thing,
+        Hit::Node { .. } | Hit::Handle { .. } | Hit::Anchor { .. } | Hit::Component { .. } => Over::Thing { locked: found.locked || cx.scene.locked },
         _ => Over::Nothing,
     }
 }

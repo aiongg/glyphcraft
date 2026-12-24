@@ -3,9 +3,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::cmd::external_changes::changed_on_disk;
+use glyphcraft_engine::cmd::external_changes::{Seen, changed_on_disk, looks};
 use glyphcraft_engine::model::Layer;
 use serde_json::{Value, json};
 
@@ -335,5 +336,120 @@ fn bitmap_strikes_another_program_added_are_listed_and_taken() {
     assert_eq!(s.font().unwrap().bitmap_strikes.len(), 1);
     run(&mut s, "edit.undo", json!({}));
     assert!(s.font().unwrap().bitmap_strikes.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What a look at the files of the only document sees.
+fn look(s: &Session) -> Seen {
+    let looks = looks(s);
+    assert_eq!(looks.len(), 1);
+    looks[0].look(Duration::ZERO)
+}
+
+/// The files directly in `dir`.
+fn files_in(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.is_file()).collect()
+}
+
+/// The newest date in the files is `apart` later than it was.
+fn touch(file: &Path, apart: Duration) {
+    let newest = std::fs::metadata(file).unwrap().modified().unwrap();
+    std::fs::File::options().write(true).open(file).unwrap().set_modified(newest + apart).unwrap();
+}
+
+/// One file of hundreds changes, and a look sees it. What a save here writes is no change, not even to a look that
+/// began before the save.
+#[test]
+fn a_look_tells_another_programs_change_from_our_own_save() {
+    let dir = empty_dir("look");
+    let path = dir.join("Many.ufo");
+    let mut font = Session::with_document().font().unwrap().clone();
+    for n in 0..400 {
+        font.add_glyph(&format!("letter{n}"), Vec::new(), 500.0).unwrap();
+    }
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    assert!(looks(&s).is_empty(), "there is no file yet");
+    run(&mut s, "file.saveAs", json!({ "path": path }));
+    assert_eq!(look(&s), Seen::Same);
+
+    let before = looks(&s);
+    run(&mut s, "spacing.setWidth", json!({ "glyphs": ["letter7"], "value": 12345 }));
+    run(&mut s, "file.save", json!({}));
+    assert_eq!(look(&s), Seen::Same);
+    if let Seen::Changed(state) = before[0].look(Duration::ZERO) {
+        assert!(!state.applies(&s), "the save came after the look began");
+    }
+
+    let glif = files_in(&path.join("glyphs")).into_iter().find(|p| p.to_string_lossy().contains("letter300")).unwrap();
+    let text = std::fs::read_to_string(&glif).unwrap();
+    std::fs::write(&glif, text.replace("500", "1500")).unwrap();
+    let Seen::Changed(state) = look(&s) else { panic!("one of its files changed") };
+    assert!(state.applies(&s) && state.file == path);
+    assert!(matches!(look(&s), Seen::Changed(again) if again.same_state(&state)));
+    run(&mut s, "file.reviewExternalChanges", json!({ "accept": "all" }));
+    assert_eq!(width(&s, "letter300"), 1500.0);
+    assert!(!state.applies(&s), "the document has it now");
+    assert_eq!(look(&s), Seen::Same);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A network folder that is gone, or fails halfway, and files that are being written say nothing.
+#[test]
+fn a_look_that_cannot_see_everything_says_nothing() {
+    let (dir, path, s) = saved("look-gone");
+    let away = dir.join("away");
+    std::fs::rename(&path, &away).unwrap();
+    assert_eq!(look(&s), Seen::Unknown, "the folder is gone");
+    std::fs::rename(&away, &path).unwrap();
+    assert_eq!(look(&s), Seen::Same, "and back");
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let glyphs = path.join("glyphs");
+        let mode = |mode| std::fs::set_permissions(&glyphs, std::fs::Permissions::from_mode(mode)).unwrap();
+        // The names can be read, the files cannot be looked at.
+        mode(0o444);
+        // Root sees them all the same.
+        if std::fs::metadata(glyphs.join("A_.glyph")).is_err() {
+            assert_eq!(look(&s), Seen::Unknown, "a part of it cannot be looked at");
+        }
+        mode(0o755);
+        assert_eq!(look(&s), Seen::Same);
+    }
+
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut text = String::new();
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                text.push('x');
+                std::fs::write(path.join("being written"), &text).unwrap();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        while !path.join("being written").exists() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let seen = looks(&s)[0].look(Duration::from_millis(500));
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(seen, Seen::Unknown, "another program is writing");
+    });
+    assert!(matches!(look(&s), Seen::Changed(_)), "it is done");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A drive can write down the date of our own save late, or rounded.
+#[test]
+fn a_date_a_moment_later_is_no_change() {
+    let dir = empty_dir("look-date");
+    let path = dir.join("Test.glyphcraft");
+    let mut s = untitled(1);
+    run(&mut s, "file.saveAs", json!({ "path": path }));
+    touch(&path, Duration::from_millis(1500));
+    assert_eq!(look(&s), Seen::Same);
+    touch(&path, Duration::from_secs(30));
+    assert!(matches!(look(&s), Seen::Changed(_)));
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -15,20 +15,22 @@ pub mod bodies;
 pub mod panels;
 pub mod rail;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use craft::behavior::CancelReason;
 use craft::behavior::dock::{Action, PanelState, Permissions, Workspace};
 use craft::menu::{ItemKind, Row};
 use craft::ui::contract::{Bind, BodyCx, Pad, PlainData, Revision, SizeLimits, Tracked};
-use craft::ui::docking::{DockConfig, DockHeights, DockPanels, GroupAt, GroupDrag, HidePanels, PanelDrag, PanelSpec, PanelSpecs};
+use craft::ui::docking::{DockConfig, DockHeights, DockPanels, GroupAt, GroupDrag, HidePanels, PanelDrag, PanelKey, PanelSpec, PanelSpecs};
 use craft::ui::patterns::dock::DockArea;
 use craft::ui::primitives::IconSpec;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::drag;
 use craft::ui::runtime::env::{Env, WordSet as _};
+use craft::ui::runtime::windows::WindowHost;
 use craft_ext::ui::runtime::pointer::end_lost_press;
-use egui::{Align, Event, Layout, Rect, Ui, vec2};
+use egui::{Align, Event, Layout, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use self::panels::{Body, PANELS, PanelDef, Stands};
@@ -36,7 +38,7 @@ use super::Edit;
 use crate::app::timing::time;
 use crate::app::{GlyphCraftApp, ViewState, names};
 use crate::dialogs::windows::modal_open;
-use crate::places::frame::{Places, slot};
+use crate::places::frame::{Places, search, slot};
 use crate::places::tokens::{Look, size};
 use crate::places::{Parts, PlaceCx, kit};
 use crate::shell::dock::{self, PanelId, PanelWords};
@@ -236,7 +238,13 @@ fn open(workspace: &mut Workspace<PanelId>, panel: PanelId, area: Rect) {
             // It takes the room it is given, less a margin.
             let room = area.is_positive() && area.is_finite();
             let size = panels::def(panel.id()).map_or(FLOATS, floats) + MARGIN;
-            let area = if room { Rect::from_center_size(area.center(), size.min(area.size())) } else { area };
+            let size = size.min(area.size());
+            // The text one works on is in the middle: a panel that goes with it stands under it.
+            let middle = match stands {
+                Stands::Over(..) => pos2(area.center().x, area.bottom() - size.y / 2.0),
+                _ => area.center(),
+            };
+            let area = if room { Rect::from_center_size(middle, size) } else { area };
             dock::show_window(workspace, panel, true, area);
             return;
         }
@@ -517,6 +525,13 @@ fn only_moves(action: &Action<PanelId>) -> bool {
     )
 }
 
+/// Every panel but those in floating windows over `room`; `None` where no window is.
+fn clear_of(layout: &craft::behavior::dock::Layout<PanelId>, room: Rect) -> Option<Tracked<BTreeSet<PanelKey>>> {
+    let over: Vec<_> = layout.floating.iter().filter(|window| window.rect.intersects(room)).collect();
+    let beside = |panel: &&PanelId| !over.iter().any(|window| window.contains(*panel));
+    (!over.is_empty()).then(|| Tracked::new(layout.panels().into_iter().filter(beside).map(PanelKey::of).collect()))
+}
+
 /// Shows the canvas with its panels in `rect`, and carries out what the person did to them.
 pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, parts: Parts, clean: bool) {
     let words = Env::of(ui).words::<PanelWords>();
@@ -527,7 +542,9 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
         // The dialog takes the pointer: the panel stays where it was.
         drag::cancel(ui.ctx(), CancelReason::Dismissed);
     }
-    let hide = if places.window.bare || clean { HidePanels::All } else { HidePanels::None };
+    // Floating panels lie over everything in the main window, the search too: those in its room wait until it closes.
+    let clear = (places.search.open && WindowHost::of(ui.ctx()).opens_windows()).then(|| clear_of(given.layout(), search::room(ui.ctx()))).flatten();
+    let hide = if places.window.bare || clean { HidePanels::All } else { clear.as_ref().map_or(HidePanels::None, HidePanels::Except) };
     let mut flyout = places.dock.flyout.filter(|panel| given.layout().opens_in_flyout(panel));
     let raise = places.dock.raise.take().filter(|panel| given.layout().floating.iter().any(|window| window.contains(panel)));
     let mut panels = Panels { places: &mut *places, app: &mut *app, parts, clean };

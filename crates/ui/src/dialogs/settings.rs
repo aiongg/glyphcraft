@@ -28,7 +28,7 @@ use std::sync::LazyLock;
 
 use craft::ui::buttons::Button;
 use craft::ui::choice::{Checkbox, Segmented};
-use craft::ui::contract::{Bind, Entry, Gap, Props as _, Show as _, ShowContainer as _};
+use craft::ui::contract::{Bind, Entry, Gap, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, PromptChoice, StackDialog, StandardPrompt, dialog_id};
 use craft::ui::display::{Shade, Text};
 use craft::ui::form::Field;
@@ -325,7 +325,7 @@ fn sample_strings(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words
     let Some(g) = model.groups.get(shown) else { return };
     let text = g.strings.join("\n");
     let lines = g.strings.len().clamp(4, 16);
-    if let Some(typed) = TextField::new(words.strings.clone(), Bind::given(text)).lines(lines).show(ui).events.committed() {
+    if let Some(typed) = TextField::new(words.strings.clone(), Bind::given(text)).lines(lines).sizing(Sizing::FillWidth).show(ui).events.committed() {
         let strings: Vec<&str> = typed.lines().filter(|l| !l.is_empty()).collect();
         sent.push(shell("settings.setSampleStrings", json!({ "group": shown, "strings": strings })));
     }
@@ -505,7 +505,8 @@ fn device_notice(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let pending = &app.session.sharing().pending;
     let st = &mut app.view.settings;
     st.noticed.retain(|d| pending.contains(d));
-    if st.open || host.is_open::<StandardPrompt>() {
+    // One question at a time: a save that asks about its file comes first.
+    if st.open || app.view.changed_on_disk.is_some() || host.is_open::<StandardPrompt>() {
         return;
     }
     let Some(device) = pending.iter().find(|d| !st.noticed.contains(d)).cloned() else { return };

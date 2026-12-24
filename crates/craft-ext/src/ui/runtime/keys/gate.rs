@@ -86,8 +86,9 @@ impl Now {
 #[derive(Clone, Copy)]
 struct Opener {
     frame: u64,
-    /// Letters were typed when it came: the first frame after it may still show the old field.
-    typing: bool,
+    /// The first frame after it is too early: letters were typed when it came, and the frame may still show the old field,
+    /// or it is the release of a click, which may select the field's text only then.
+    late: bool,
     press: Option<(Key, Modifiers)>,
 }
 
@@ -146,7 +147,8 @@ fn function(key: Key) -> bool {
 /// Whether `event` may give the keyboard to a field or take it away.
 fn opens(event: &Event, typing: bool) -> bool {
     match event {
-        Event::PointerButton { pressed, .. } => *pressed,
+        // A press gives a field the keyboard. Its release selects the text of the field, at the end of a pass.
+        Event::PointerButton { .. } => true,
         Event::Key { key, pressed: true, modifiers, .. } if typing => chord(*modifiers) || ends(*key) || function(*key),
         Event::Key { key, pressed: true, modifiers, .. } => {
             let moves = matches!(
@@ -175,7 +177,7 @@ impl Gate {
     /// The part of `events` that goes on into the pass `now`, after what waited. The rest waits or is dropped.
     pub fn pass(&mut self, events: Vec<Event>, now: Now) -> Vec<Event> {
         if now.moved {
-            self.opener = Some(Opener { frame: now.frame, typing: now.typing, press: None });
+            self.opener = Some(Opener { frame: now.frame, late: now.typing, press: None });
         }
         let mut queue = std::mem::take(&mut self.waiting);
         queue.extend(events);
@@ -235,7 +237,7 @@ impl Gate {
             return false;
         }
         let since = now.frame.saturating_sub(opener.frame);
-        let there = now.typing && since > u64::from(opener.typing);
+        let there = now.typing && since > u64::from(opener.late);
         !there && since < COMES
     }
 
@@ -294,7 +296,8 @@ impl Gate {
         }
         if opens(event, now.typing) {
             let press = if let Event::Key { key, modifiers, .. } = event { Some((*key, *modifiers)) } else { None };
-            self.opener = Some(Opener { frame: now.frame, typing: now.typing, press });
+            let released = matches!(event, Event::PointerButton { pressed: false, .. });
+            self.opener = Some(Opener { frame: now.frame, late: now.typing || released, press });
         }
     }
 }
@@ -395,6 +398,20 @@ mod tests {
                 assert_eq!(run.went(), ("erase", tools), "{comes}");
             }
         }
+    }
+
+    /// The click selects what the field holds after the text of its pass was typed.
+    #[test]
+    fn what_is_typed_with_the_release_of_a_click_waits_until_the_click_is_done() {
+        let mut run = Run::default();
+        let [press, release] = <[Event; 2]>::try_from(click()).unwrap();
+        run.frame(false, vec![press]).frame(true, Vec::new());
+        let mut events = vec![release];
+        events.extend(word("ev"));
+        run.frame(true, events).frame(true, Vec::new());
+        assert_eq!(run.went(), ("", ""));
+        run.frame(true, Vec::new());
+        assert_eq!(run.went(), ("ev", ""));
     }
 
     #[test]

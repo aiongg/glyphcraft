@@ -73,6 +73,8 @@ struct Read {
     languages: Option<Vec<String>>,
     /// The lists one can choose from, each with the words the font can set.
     lists: Vec<WordList>,
+    /// The scripts some list has words of, also of letters the font lacks.
+    scripts: HashSet<&'static str>,
     /// The places in `lists` that Automatic takes words from, no language before the others: the ones the person chose
     /// for the font, else every one the font covers.
     automatic: Vec<usize>,
@@ -144,6 +146,7 @@ impl Words {
         self.of_script.clear();
         self.drawn = None;
         let mut lists = lists(settings);
+        let scripts = lists.iter().filter_map(|list| list.words.iter().flat_map(|word| word.chars()).find_map(script_of)).collect();
         // How many of a thousand words the font sets.
         let mut shares = Vec::with_capacity(lists.len());
         for list in &mut lists {
@@ -166,7 +169,7 @@ impl Words {
         let places = |some: Vec<(usize, &WordList, usize)>| some.into_iter().map(|(at, _, _)| at).collect::<Vec<usize>>();
         let (automatic, others) = (places(automatic), places(others));
         let languages = languages.map(<[String]>::to_vec);
-        self.read = Some(Read { settings: settings.revision(), order: Rc::clone(&doc.order), languages, lists, automatic, others });
+        self.read = Some(Read { settings: settings.revision(), order: Rc::clone(&doc.order), languages, lists, scripts, automatic, others });
     }
 
     /// The chosen list; `None` for Automatic.
@@ -223,6 +226,7 @@ impl Words {
         words.retain(|word| sets(doc, word));
         if words.is_empty()
             && let Some(script) = letters.chars().find_map(script_of)
+            && self.read.as_ref().is_some_and(|read| !read.scripts.contains(script))
         {
             words = best(vec![told(doc, script).into_iter().filter(|word| word.contains(letters)).collect()], letters);
         }

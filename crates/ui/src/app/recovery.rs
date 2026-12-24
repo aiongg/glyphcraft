@@ -211,12 +211,10 @@ mod tests {
         let done = calls(&log);
         let at = |call: String| done.iter().position(|c| *c == call).unwrap_or_else(|| panic!("{call}: {done:?}"));
         assert!(at(format!("adopt {id} a")) < at(format!("write {id}")), "the copy is this run's at once");
-        // The window gets the focus back: the file is as it was when the work was recovered.
-        t.frame_with(vec![egui::Event::WindowFocused(false)]);
-        t.frame_with(vec![egui::Event::WindowFocused(true)]);
-        t.frames(2);
-        assert!(!t.app.view.extensions.external.open, "the file's old state is not offered over the recovered work");
+        // The file is as it was when the work was recovered, so its old state is not told as a change.
         assert!(glyphcraft_engine::cmd::external_changes::changed_on_disk(&t.app.session).is_empty());
+        let looks = glyphcraft_engine::cmd::external_changes::looks(&t.app.session);
+        assert!(looks.iter().all(|look| look.look(Duration::ZERO) == glyphcraft_engine::cmd::external_changes::Seen::Same));
         let review = t.ok("engine.execute", json!({"command": "file.reviewExternalChanges", "params": {}}));
         assert_eq!((review["changed"].as_bool(), review["saveNeedsForce"].as_bool()), (Some(false), Some(true)), "{review}");
         assert_eq!(t.app.session.font().unwrap().family_name, "Recovered");

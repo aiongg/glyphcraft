@@ -173,6 +173,16 @@ impl Stamp {
         self.modified = self.modified.max(other.modified);
     }
 
+    /// Whether the two differ only in a date, by at most `slack`: a save here whose date the drive wrote down
+    /// afterwards, or rounds.
+    pub(crate) fn same_but_date(&self, other: &Stamp, slack: std::time::Duration) -> bool {
+        let near = match (self.modified, other.modified) {
+            (Some(a), Some(b)) => a.duration_since(b).or_else(|_| b.duration_since(a)).is_ok_and(|apart| apart <= slack),
+            (a, b) => a == b,
+        };
+        near && self.files == other.files && self.bytes == other.bytes
+    }
+
     /// Whether something in it was written after everything in `other`.
     pub(crate) fn newer_than(&self, other: &Stamp) -> bool {
         self.modified > other.modified
@@ -188,13 +198,39 @@ pub fn document_stamp(path: &Path, font: &Font, format: SourceFormat) -> Option<
 /// [`document_stamp`], for a designspace also of the UFOs `written` names, which a save here wrote
 /// ([`PreparedSave::ufos`]).
 pub(crate) fn stamp_with(path: &Path, font: &Font, format: SourceFormat, written: &[String]) -> Option<Stamp> {
-    let mut s = stamp(path)?;
-    if format == SourceFormat::Designspace {
-        for u in designspace_ufos(path, font, written).iter().filter_map(|u| stamp(u)) {
-            s.add(u);
-        }
+    stamp_files(&stamped_files(path, font, format, written))
+}
+
+/// The files and folders [`stamp_with`] looks at: the document's own file first.
+pub(crate) fn stamped_files(path: &Path, font: &Font, format: SourceFormat, written: &[String]) -> Vec<PathBuf> {
+    let ufos = if format == SourceFormat::Designspace { designspace_ufos(path, font, written) } else { Vec::new() };
+    std::iter::once(path.to_path_buf()).chain(ufos).collect()
+}
+
+/// The stamp of `files` together; `None` when the first is not there. The others may be missing.
+fn stamp_files(files: &[PathBuf]) -> Option<Stamp> {
+    let (first, others) = files.split_first()?;
+    let mut s = stamp(first)?;
+    for other in others.iter().filter_map(|file| stamp(file)) {
+        s.add(other);
     }
     Some(s)
+}
+
+/// [`stamp_files`] that fails on whatever it cannot look at, where that one goes on without it: a folder that is gone,
+/// or a network drive that fails halfway, says nothing about a change.
+pub(crate) fn stamp_whole(files: &[PathBuf]) -> std::io::Result<Stamp> {
+    let (first, others) = files.split_first().ok_or(std::io::ErrorKind::NotFound)?;
+    let mut s = walk(first, Err)?;
+    for other in others {
+        match walk(other, Err) {
+            Ok(found) => s.add(found),
+            // One that is not there is not in the stamp of the files as read either.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !other.exists() => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(s)
 }
 
 /// The UFO folders of the designspace at `path` that holds `font`, and those `written` names, each
@@ -209,28 +245,40 @@ fn designspace_ufos(path: &Path, font: &Font, written: &[String]) -> Vec<PathBuf
 
 /// The stamp of a file, or of every file in a folder; `None` when there is nothing there.
 pub fn stamp(path: &Path) -> Option<Stamp> {
-    let meta = std::fs::metadata(path).ok()?;
+    walk(path, |_| Ok(())).ok()
+}
+
+/// The stamp of a file, or of every file in a folder. `unreadable` decides about a file in it that cannot be looked at:
+/// whether to go on without it.
+fn walk(path: &Path, unreadable: fn(std::io::Error) -> std::io::Result<()>) -> std::io::Result<Stamp> {
+    let meta = std::fs::metadata(path)?;
     if meta.is_file() {
-        return Some(Stamp { files: 1, bytes: meta.len(), modified: meta.modified().ok() });
+        return Ok(Stamp { files: 1, bytes: meta.len(), modified: meta.modified().ok() });
     }
     let mut s = Stamp { files: 0, bytes: 0, modified: None };
     let mut stack = vec![path.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).ok()?.flatten() {
-            let Ok(m) = std::fs::symlink_metadata(entry.path()) else { continue };
+        for entry in std::fs::read_dir(&dir)? {
+            let (path, m) = match entry.and_then(|entry| Ok((entry.path(), std::fs::symlink_metadata(entry.path())?))) {
+                Ok(found) => found,
+                Err(e) => {
+                    unreadable(e)?;
+                    continue;
+                }
+            };
             if m.is_dir() {
-                stack.push(entry.path());
+                stack.push(path);
             } else if m.is_file() {
                 s.files += 1;
                 s.bytes += m.len();
                 s.modified = s.modified.max(m.modified().ok());
             }
             if s.files > MAX_PACKAGE_FILES {
-                return Some(s);
+                return Ok(s);
             }
         }
     }
-    Some(s)
+    Ok(s)
 }
 
 /// A regular file's bytes, at most [`glyphcraft_format::MAX_BYTES`].

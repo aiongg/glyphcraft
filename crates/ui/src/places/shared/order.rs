@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::glyphdata::GlyphData;
+pub use glyphcraft_model::glyphdata::is_blank as blank;
 use glyphcraft_model::{Font, Glyph, PropsCache, Shape};
 use glyphcraft_spacing::kerning::Direction;
 use glyphcraft_textlayout::bidi::is_strong_rtl;
@@ -51,12 +52,6 @@ impl Kind {
             other => other,
         }
     }
-}
-
-/// Whether nothing is to be drawn for a character: spaces, joiners and the signs that steer a text.
-pub fn blank(code: u32) -> bool {
-    let steers = matches!(code, 0xAD | 0x61C | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x206F | 0xFEFF | 0xE0000..=0xE007F);
-    steers || char::from_u32(code).is_some_and(|c| c.is_whitespace() || c.is_control())
 }
 
 /// The kind of a glyph that the glyph data counts among the separators. With the spaces and joiners stand signs there that

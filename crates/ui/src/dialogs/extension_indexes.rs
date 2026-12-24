@@ -12,7 +12,7 @@
 
 use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
-use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
+use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::Row;
 use craft::ui::runtime::commands::CommandRef;
@@ -111,7 +111,8 @@ pub fn show(ui: &mut Ui, model: &IndexesModel, new_index: &mut String, sent: &mu
         });
     }
     // Enter adds the index; without `submits` it would press the OK of the window around it.
-    let entered = TextField::new(words.new_index.clone(), Bind::bound(new_index)).limit(MAX_NEW_INDEX_CHARS).submits().show(ui).submitted;
+    let field = TextField::new(words.new_index.clone(), Bind::bound(new_index)).placeholder(words.new_index.clone()).limit(MAX_NEW_INDEX_CHARS);
+    let entered = field.submits().sizing(Sizing::FillWidth).show(ui).submitted;
     let room = model.sources.len() < MAX_INDEXES;
     let _ = Row::new().show(ui, |ui, _| {
         let can_add = room && !new_index.trim().is_empty();

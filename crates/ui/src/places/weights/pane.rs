@@ -12,6 +12,7 @@ use super::again::{self, Again};
 use super::columns::{self, Source};
 use super::faults::{Fault, Kink, What};
 use super::{Weights, WeightsWords, edit, fill};
+use crate::places::edit::checks::blending;
 use crate::places::kit::{self, Chip, number, press, say};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::heading;
@@ -344,23 +345,21 @@ impl Weights {
             return;
         }
         let mut picked = None;
-        let mut all = None;
+        let mixed = self.faults.matchable();
+        let ready = self.faults.settled(&cx.view.doc.font);
+        let mut pressed = false;
         cx.section(ui, "repair", words.to_repair.as_str(), Some(bad.len()), false, |ui, cx| {
             picked = letters(ui, cx, "repair", &bad);
-            if let Some((command, count)) = self.faults.repair_all(words.repair_all_step.as_str()) {
+            if !mixed.is_empty() {
                 ui.add_space(gap::S);
-                let text = fill(words.repair_all.as_str(), "count", &count.to_string());
-                if kit::button(ui, &text, true, true).on_hover_text(words.repair_all_tip.as_str()).clicked() {
-                    all = Some(command);
-                }
+                pressed = blending::button(ui, cx, &mixed, true, ready);
             }
         });
         if let Some(name) = picked {
             self.hold_fault(cx, &name);
         }
-        if let Some(command) = all {
+        if pressed {
             self.finish(cx);
-            cx.edit(command);
         }
     }
 

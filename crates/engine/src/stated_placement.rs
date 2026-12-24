@@ -8,7 +8,10 @@
 //! ([`PLACED`]) and a save leaves it out ([`as_stated`]) where reading the new file would work out
 //! the same. The user setting that switches
 //! alignment off for imported files is left out too ([`SWITCHED_OFF`]).
+//!
+//! A copy of a layer keeps its components in place the same way ([`Copies`]).
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use glyphcraft_components::align::align_layer_cached;
@@ -133,6 +136,74 @@ fn limit(layer: &mut Layer, alignment: Alignment) -> Vec<usize> {
     out
 }
 
+/// Makes copies of the layers of one font look as those layers do. The copy is a new layer, which alignment reaches with
+/// the edit that adds it: a component that stands elsewhere than alignment would put it gets the alignment opening gives
+/// it ([`keep`]), one that alignment agrees with goes on following its base.
+pub(crate) struct Copies {
+    /// The font the layers are of, with the alignment option of the font the copies are for.
+    font: Font,
+    /// The copies are for a UFO, which notes what was worked out.
+    noted: bool,
+    cache: AnchorCache,
+}
+
+impl Copies {
+    pub(crate) fn new(from: &Font, into: &Font) -> Self {
+        let mut font = from.clone();
+        set_option(&mut font, into.info.settings.disables_automatic_alignment);
+        Self { font, noted: is_ufo_family(into.source.format), cache: AnchorCache::new() }
+    }
+
+    /// `copy`, with the shapes of a layer of glyph `name`, or blended from those of several (`of`), keeps each component in
+    /// place that alignment would move in one of them.
+    pub(crate) fn place<'l>(&mut self, name: &str, of: impl IntoIterator<Item = &'l Layer>, copy: &mut Layer) {
+        if !copy.shapes.iter().any(|s| matches!(s, Shape::Component(_))) {
+            return;
+        }
+        let Some(glyph) = self.font.glyph(name).cloned() else { return };
+        let mut placed = BTreeSet::new();
+        for layer in of {
+            let mut own = layer.clone();
+            if let Some(alignment) = worked_out(&self.font, &glyph, layer, &mut self.cache) {
+                limit(&mut own, alignment);
+            }
+            for (i, pair) in copy.shapes.iter_mut().zip(&own.shapes).enumerate() {
+                if let (Shape::Component(c), Shape::Component(from)) = pair
+                    && c.glyph == from.glyph
+                    && held(from.info.alignment) > held(c.info.alignment)
+                {
+                    c.info.alignment = from.info.alignment;
+                    placed.insert(i);
+                }
+            }
+        }
+        if self.noted && !placed.is_empty() {
+            placed.extend(noted(copy).into_iter().flatten());
+            note(copy, &placed.into_iter().collect::<Vec<_>>());
+        }
+    }
+}
+
+/// How much of a component's place `alignment` leaves alone.
+fn held(alignment: Alignment) -> u8 {
+    match alignment {
+        Alignment::Disabled => 2,
+        Alignment::Horizontal => 1,
+        _ => 0,
+    }
+}
+
+/// Whether a copy of `layer` keeps its width and its components where they are ([`Copies`]), whatever their bases do.
+pub(crate) fn stays(font: &Font, glyph: &Glyph, layer: &Layer) -> bool {
+    worked_out(font, glyph, layer, &mut AnchorCache::new()) == Some(Alignment::Disabled)
+}
+
+/// The shapes [`note`] noted on `layer`; `None` without a note.
+fn noted(layer: &Layer) -> Option<Vec<usize>> {
+    let note = layer.extra.get(Family::Ufo, PLACED).and_then(Value::as_array)?;
+    Some(note.items.iter().filter_map(|t| t.as_str()?.parse::<usize>().ok()).collect())
+}
+
 fn note(layer: &mut Layer, shapes: &[usize]) {
     let items = shapes.iter().map(|i| Value::String(Str::new(i.to_string()))).collect();
     layer.extra.insert(Family::Ufo, PLACED, Value::Array(Array { items, ..Array::default() }));
@@ -141,9 +212,9 @@ fn note(layer: &mut Layer, shapes: &[usize]) {
 /// `layer` with the usual rules for the shapes whose alignment opening worked out, when reading
 /// that from a file works out the alignment they have. `font` has its alignment option off.
 fn stated(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) -> Option<Layer> {
-    let note = layer.extra.get(Family::Ufo, PLACED).and_then(Value::as_array)?;
+    let shapes = noted(layer)?;
     let mut out = layer.clone();
-    for i in note.items.iter().filter_map(|t| t.as_str()?.parse::<usize>().ok()) {
+    for i in shapes {
         if let Some(Shape::Component(c)) = out.shapes.get_mut(i)
             && c.info.alignment != Alignment::Default
         {

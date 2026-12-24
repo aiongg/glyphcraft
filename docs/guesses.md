@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4598 guesses on 2141 rows (923 of them live commands).**
+**4600 guesses on 2141 rows (923 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -4591,7 +4591,9 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `spaceCenter.matrixEntry` (behavior) | M13 | docs | – | Up and Down in a matrix cell set the cell's value plus or minus the step as one command; the reference's undo history after several steps would settle it. |
 | `spaceCenter.pointerAndKeys` (behavior) | M13 | docs | – | A press within a few points of a glyph's left or right edge (the canvas's node size) drags that margin, anywhere else inside its box drags the outline; the reference's grab distance would settle it. |
 | `io.watchSourceOnDisk` (behavior) | M13 | docs | – | Every source with a file is watched, single-file sources (.glyphs, .glyphcraft, .designspace) and compiled fonts included, not only file-per-glyph sources; the manual names UFOs only. |
-| `io.watchSourceOnDisk` (behavior) | M13 | docs | – | A file that is only touched (same content) refreshes the stamp without a prompt; touching an open UFO in the reference settles it. |
+| `io.watchSourceOnDisk` (behavior) | M13 | docs | – | A file that is only touched (same content) is told as changed, since no file is read to tell; Review, Take In and Save find nothing different and refresh the stamp. Touching an open UFO in the reference settles whether it says anything. |
+| `io.watchSourceOnDisk` (behavior) | M13 | docs | – | The change is told in a line, not in a prompt, and once for each state of the files; the manual describes a window that opens. |
+| `io.watchSourceOnDisk` (behavior) | M13 | docs | – | Take In opens the list when the document's unsaved edits and the file changed the same item, so that no work is replaced unseen; the reference has no such short way. |
 | `io.watchSourceOnDisk` (behavior) | M13 | docs | – | A document whose file was deleted on disk raises no prompt; the next save writes the file again. Deleting an open UFO in the reference settles it. |
 | `constructions.ruleGrammar` (behavior) | M13 | docs | – | A part whose suffixed name the font lacks falls back to the name before the first dot wherever it appears, as the README says; the library itself does this only for parts with a position. |
 | `constructions.ruleGrammar` (behavior) | M13 | docs | – | Variable values may use other variables (at most 16 deep) and a `#` ends a value; the original replaces variables in one pass and keeps a trailing comment in the value, which breaks its own README example. |

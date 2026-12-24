@@ -47,10 +47,12 @@ fn count(t: &mut TestApp, name: &str) -> usize {
     t.ok("ui.elements", json!({"prefix": name, "limit": 1000}))["elements"].as_array().unwrap().len()
 }
 
-/// Adds the letter `name`, for the character `code`, a low box at every weight.
+/// Draws the letter `name`, for the character `code`, as a low box at every weight; the font gets it if it lacks it.
 fn add_letter(s: &mut Session, name: &str, code: Option<&str>) {
     let codes: Vec<&str> = code.into_iter().collect();
-    s.execute("glyph.newGlyph", &json!({"name": name, "unicodes": codes})).unwrap();
+    if s.font().unwrap().glyph(name).is_none() {
+        s.execute("glyph.newGlyph", &json!({"name": name, "unicodes": codes})).unwrap();
+    }
     for master in masters(s) {
         s.execute("path.addRectangle", &json!({"glyph": name, "layer": master, "x": 40, "y": 0, "width": 300, "height": 400})).unwrap();
     }
