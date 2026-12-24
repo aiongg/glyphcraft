@@ -950,9 +950,8 @@ fn all_masters_stand_over_the_word_which_stays() {
 /// A part of a letter opens as itself, also where the text joins it with the letter before it.
 #[test]
 fn an_accent_opens_from_the_letter_that_has_it() {
-    let mut t = edit_of(crate::places::testing::font_of(&[0x6E, 0x301, 0x144], &[]));
-    go(&mut t, json!({"place": "edit", "glyph": "uni0144"}));
-    t.frames(6);
+    let mut t = opened(crate::places::testing::font_of(&[0x6E, 0x301, 0x144], &[]), json!({"place": "edit", "glyph": "uni0144"}));
+    t.frames(4);
     assert_eq!(held(&t), "uni0144");
     t.ok("engine.execute", json!({"command": "component.editBaseGlyph", "params": {"glyph": "uni0301"}}));
     t.frames(8);
