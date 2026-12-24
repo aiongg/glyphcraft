@@ -2,7 +2,8 @@
 //! every other axis, line spacing. At its left is the grip that moves the line, at its right what copies and deletes it. The
 //! lower edge of the line in use is dragged for its line spacing, and under the last line stands Add Line.
 //!
-//! A line that no letter is held in is brought into use by what one changes about it.
+//! What one changes about a line brings it into use. A click on its label beside the fields selects the line as a whole.
+//! Size and line spacing are undo steps, a whole drag one.
 
 use std::rc::Rc;
 
@@ -12,11 +13,12 @@ use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Color32, CursorIcon, Id, Layout, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
 
 use super::lay::Block;
-use super::texts::{At, LEADS, SIZES, TextId};
+use super::texts::{At, TextId};
 use super::{Edit, EditWords, typing};
 use crate::places::PlaceCx;
 use crate::places::kit::text::{beside, lay_in};
 use crate::places::kit::{self, Icon, icon, number};
+use crate::places::shared::weights::Scale;
 use crate::places::tokens::{Look, font, gap, size};
 
 /// The sizes and line spacings to choose from.
@@ -35,6 +37,10 @@ const NEAR: f32 = 4.0;
 const BAR: Vec2 = vec2(28.0, 3.0);
 /// A drag this long goes along a whole axis.
 const ALONG: f64 = 200.0;
+/// A font with more axes than this shows those in the label that stand away from where the font starts from.
+const MOST_AXES: usize = 3;
+/// The lower edge of a line goes by so many percent of line spacing.
+const LEAD_STEP: f64 = 5.0;
 
 /// A number of the label.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -60,6 +66,8 @@ enum Act {
     Delete(TextId),
     /// Moves a line this many places down.
     Move(TextId, isize),
+    /// Selects the line as a whole.
+    Choose(TextId),
     Add,
 }
 
@@ -199,6 +207,9 @@ impl Edit {
     pub(super) fn labels(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let laid = Rc::clone(&self.canvas.laid);
         let mut act = None;
+        if !ui.input(|i| i.pointer.any_down()) {
+            self.canvas.stack.measured();
+        }
         self.canvas.labelled.clear();
         for (at, block) in laid.blocks.iter().enumerate() {
             if let Some(y) = self.canvas.head_of(block) {
@@ -217,12 +228,20 @@ impl Edit {
     /// The fields of a line and its two buttons, with their middle at the height `y`.
     fn label(&mut self, ui: &mut Ui, block: &Block, y: f32, cx: &mut PlaceCx<'_>) -> Option<Act> {
         let id = block.text;
-        let words = Env::of(ui).words::<EditWords>();
         let look = Look::of(ui);
         let desk = self.canvas.desk();
         let height = size::line(HEIGHT);
         let row = Rect::from_x_y_ranges(desk.x_range(), y - height / 2.0..=y + height / 2.0);
         self.canvas.labelled.push(row);
+        let words = Env::of(ui).words::<EditWords>();
+        // Where it stands over the letters of its line, on a view that is zoomed in, a press between the fields is theirs.
+        let first = self.canvas.laid.lines.get(block.lines.start).map(|line| self.canvas.eye.to_screen((0.0, line.top).into()).y);
+        let mut act = None;
+        if first.is_some_and(|first| row.bottom() <= first + 1.0) {
+            let response = ui.interact(row, cx.slot.with(("label row", id)), Sense::click());
+            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, words.line.as_str()));
+            act = response.clicked().then_some(Act::Choose(id));
+        }
         let used = self.canvas.in_use() == Some(id);
         let screen = |y: f64| self.canvas.eye.to_screen((0.0, y).into()).y;
         let (top, bottom) = (screen(self.canvas.top_of(block)), screen(block.bottom));
@@ -245,6 +264,13 @@ impl Edit {
             let value = scale.shown(scale.at).round();
             numbers.push((Part::Axis(i), Number { name: scale.name.as_str(), value, unit, sign: None, common: stops, step }));
         }
+        // The weight is an axis too.
+        if doc.scales.len() + 1 > MOST_AXES {
+            numbers.retain(|(part, _)| match part {
+                Part::Axis(i) => doc.scales.get(*i).is_some_and(Scale::away),
+                _ => true,
+            });
+        }
         let sign = Some(Icon::LineSpacing);
         numbers.push((Part::Lead, Number { name: words.line_spacing.as_str(), value: lead, unit: "%", sign, common: &COMMON_LEADS, step: 1.0 }));
 
@@ -253,7 +279,6 @@ impl Edit {
         let first = Rect::from_min_size(row.min + vec2(gap::XS, 0.0), vec2(size::icon_button(), height));
         let mut x = beside(ui.ctx(), cx.slot, first).right() + gap::XS;
         let end = desk.right() - 2.0 * size::icon_button() - gap::M;
-        let mut act = None;
         for (at, (part, now)) in numbers.iter().enumerate() {
             if x + TYPING > end {
                 break;
@@ -350,8 +375,10 @@ impl Edit {
             return None;
         }
         let from = ui.data(|d| d.get_temp::<f64>(key))?;
-        let new = ((from + f64::from(response.total_drag_delta()?.y) / whole) * 100.0).round();
-        Some(Act::Number(id, Part::Lead, new)).filter(|_| new.is_finite())
+        let new = ((from + f64::from(response.total_drag_delta()?.y) / whole) * 100.0 / LEAD_STEP).round() * LEAD_STEP;
+        // A press alone leaves a line spacing between two steps as it is.
+        let moved = response.total_drag_delta()?.y != 0.0;
+        Some(Act::Number(id, Part::Lead, new)).filter(|_| moved && new.is_finite())
     }
 
     /// Add Line, under the last line.
@@ -375,12 +402,12 @@ impl Edit {
         let words = Env::of(ui).words::<EditWords>();
         match act {
             Act::Number(id, Part::Size, value) => {
-                self.canvas.adopt(id, cx);
-                self.canvas.look(id, |text| text.size = (value as f32).clamp(*SIZES.start(), *SIZES.end()));
+                let Some(lead) = self.canvas.stack.get(id).map(|text| text.lead) else { return };
+                self.canvas.measure(id, value as f32, lead, cx);
             }
             Act::Number(id, Part::Lead, value) => {
-                self.canvas.adopt(id, cx);
-                self.canvas.look(id, |text| text.lead = (value as f32 / 100.0).clamp(*LEADS.start(), *LEADS.end()));
+                let Some(size) = self.canvas.stack.get(id).map(|text| text.size) else { return };
+                self.canvas.measure(id, size, value as f32 / 100.0, cx);
             }
             Act::Number(id, Part::Axis(scale), value) => {
                 self.canvas.adopt(id, cx);
@@ -414,6 +441,7 @@ impl Edit {
                 self.canvas.adopt(id, cx);
                 self.canvas.shift_text(id, by, cx);
             }
+            Act::Choose(id) => self.canvas.choose_line(id, cx),
             Act::Add => {
                 self.choose("text", cx);
                 if !typing::start(&mut self.canvas, cx) {

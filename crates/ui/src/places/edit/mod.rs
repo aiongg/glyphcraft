@@ -57,7 +57,7 @@ use std::sync::Arc;
 
 use craft::behavior::kurbo::{Affine, Point, Rect as Area};
 use craft::behavior::overlay::Side;
-use craft::keymap::Chord;
+use craft::keymap::{Chord, Mods};
 use craft::ui::runtime::env::Env;
 use egui::layers::ShapeIdx;
 use egui::{
@@ -139,6 +139,7 @@ craft::ui::words! {
         weight: "glyphcraftEdit.weight" = "Weight";
         height_lines: "glyphcraftEdit.heightLines" = "Height lines";
         in_color: "glyphcraftEdit.inColor" = "In color";
+        line: "glyphcraftEdit.line" = "Line";
         move_line: "glyphcraftEdit.moveLine" = "Move Line";
         duplicate_line: "glyphcraftEdit.duplicateLine" = "Duplicate Line";
         delete_line: "glyphcraftEdit.deleteLine" = "Delete Line";
@@ -185,6 +186,14 @@ const NUMBERS: f32 = 36.0;
 /// Letters that are opened together stand this many in a line, and their text is called by this many of them.
 const IN_A_ROW: usize = 12;
 const NAMED: usize = 6;
+/// The keys of a line that is selected as a whole, and of the one with the caret Duplicate Line, although commands have
+/// some of them.
+const LINE_KEYS: &[Chord] = &[
+    Chord::new(Mods::CMD, craft::keymap::Key::D),
+    Chord::new(Mods::NONE, craft::keymap::Key::Backspace),
+    Chord::new(Mods::NONE, craft::keymap::Key::Delete),
+    Chord::new(Mods::NONE, craft::keymap::Key::Enter),
+];
 /// How far under the upper edge of a text the middle of its label stands, on the screen. A text has one from this height
 /// of the room for it on, and a height line leaves its name out within this distance.
 const HEAD_DOWN: f32 = 15.0;
@@ -292,6 +301,8 @@ pub struct Canvas {
     held: Option<Spot>,
     /// The text of the letter one let go of: it stays the one in use, until a click beside all of them.
     last: Option<TextId>,
+    /// The line one selected as a whole ([`Canvas::whole_line`]).
+    chosen: Option<TextId>,
     /// What stands between the letters of the texts ([`Canvas::surround`]).
     around: Option<Around>,
     from: Option<From>,
@@ -368,12 +379,35 @@ impl Canvas {
 
     /// Nothing is selected any more: no letter and no line.
     pub fn deselect(&mut self, cx: &mut PlaceCx<'_>) {
-        (self.held, self.last) = (None, None);
+        (self.held, self.last, self.chosen) = (None, None, None);
         cx.old_window().tools.selection = Selection::new();
     }
 
-    /// Whether a point of the screen is beside every line with its label, and away from the numbers under its letters: a
-    /// click there deselects.
+    /// The line that is selected as a whole, by a click beside its letters or on its label.
+    pub fn whole_line(&self) -> Option<TextId> {
+        self.chosen.filter(|id| self.held.is_none() && self.in_use() == Some(*id))
+    }
+
+    /// Selects a line as a whole: no letter of it is held.
+    fn choose_line(&mut self, id: TextId, cx: &mut PlaceCx<'_>) {
+        cx.old_window().tools.selection = Selection::new();
+        self.let_go();
+        self.work_in(id, cx);
+        self.chosen = Some(id);
+    }
+
+    /// A click where [`Canvas::is_beside`] says so: in the band of a line it selects that line, elsewhere it deselects.
+    pub fn click_beside(&mut self, at: Pos2, cx: &mut PlaceCx<'_>) {
+        let y = |y: f64| self.eye.to_screen((0.0, y).into()).y;
+        let line = self.laid.blocks.iter().find(|block| at.y >= y(self.top_of(block)) && at.y < y(block.bottom)).map(|block| block.text);
+        match line {
+            Some(id) => self.choose_line(id, cx),
+            None => self.deselect(cx),
+        }
+    }
+
+    /// Whether a point of the screen is beside the letters of every line and the labels, and away from the numbers under the
+    /// letters ([`Canvas::click_beside`]).
     pub fn is_beside(&self, at: Pos2) -> bool {
         let near = |line: &Line| {
             let area = line.area();
@@ -395,12 +429,51 @@ impl Canvas {
         self.tell(cx);
     }
 
-    /// The person changes something about a line: an offered one is theirs from then on.
-    fn adopt(&mut self, id: TextId, cx: &mut PlaceCx<'_>) {
-        if self.strip_id() == Some(id) {
+    /// The person changes something about a line: an offered one is theirs from then on. Returns whether it was offered.
+    fn adopt(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> bool {
+        let offered = self.strip_id() == Some(id);
+        if offered {
             self.keep(cx);
         }
         self.work_in(id, cx);
+        offered
+    }
+
+    /// Gives a line another size or line spacing: an undo step, the whole of a drag one.
+    fn measure(&mut self, id: TextId, size: f32, lead: f32, cx: &mut PlaceCx<'_>) {
+        let offered = self.adopt(id, cx);
+        self.stay();
+        if offered {
+            // The step that made it the person's has it.
+            let (size, lead) = (size.clamp(*SIZES.start(), *SIZES.end()), lead.clamp(*LEADS.start(), *LEADS.end()));
+            self.stack.look(id, |text| (text.size, text.lead) = (size, lead));
+        } else {
+            let depth = depth(cx);
+            self.stack.measure(id, depth, size, lead);
+        }
+    }
+
+    /// Breaks a line in two at its caret ([`Stack::split`]).
+    fn split_text(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> Option<TextId> {
+        let (depth, offered) = (depth(cx), self.strip_id() == Some(id));
+        let new = self.stack.split(depth, id)?;
+        if offered {
+            self.before = None;
+        }
+        self.lay(cx);
+        Some(new)
+    }
+
+    /// Puts what stands in a line behind the one over it ([`Stack::join`]).
+    fn join_text(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> Option<(TextId, usize)> {
+        // Into the offered line nothing goes before it is the person's; it is the last one, so it is never the upper.
+        let (depth, offered) = (depth(cx), self.strip_id() == Some(id));
+        let joined = self.stack.join(depth, id)?;
+        if offered {
+            self.before = None;
+        }
+        self.lay(cx);
+        Some(joined)
     }
 
     /// A press on the letter `name` in Glyphs, while no caret stands in a text: it takes the place of the held letter, and
@@ -433,19 +506,28 @@ impl Canvas {
         let stays = self.in_use().filter(|_| types);
         if self.stack.litter(stays) {
             self.stay();
+            // Of an empty line one was in, the end of the one over it is held.
+            let left =
+                self.held.map(|spot| spot.text).filter(|id| Some(*id) != stays && self.stack.get(*id).is_some_and(|text| text.items.is_empty()));
+            let over = left.and_then(|id| self.stack.beside(id, -1)).filter(|text| !text.items.is_empty());
+            let over = over.map(|text| Spot { text: text.id, item: text.items.len() - 1, nth: 0 });
             self.stack.sweep(stays);
             self.lay(cx);
+            if let Some(spot) = over.filter(|spot| self.laid.find(*spot).is_some()) {
+                self.hold(spot, cx);
+            }
         }
     }
 
     /// Holds no letter, until one is pressed or asked for.
     fn let_go(&mut self) {
         self.last = self.held.take().map(|spot| spot.text).or(self.last);
+        self.chosen = None;
     }
 
     /// Holds a letter. The window goes to it and to the weight of its line; that ends a change that is open for another.
     pub fn hold(&mut self, spot: Spot, cx: &mut PlaceCx<'_>) {
-        self.held = Some(spot);
+        (self.held, self.chosen) = (Some(spot), None);
         let Some((name, weight)) = self.held().map(|(line, letter)| (Arc::clone(&letter.name), line.view.weight)) else { return };
         if !name.is_empty() {
             cx.hold(&name);
@@ -1037,7 +1119,26 @@ impl Canvas {
     pub fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
         let depth = depth(cx);
         let before = self.held.and_then(|spot| Some((spot, self.stack.get(spot.text)?.items.items().to_vec())));
+        let all = before.as_ref().map(|_| self.stack.letters_in_order());
+        let still = self.still;
+        if self.stack.measures(redo) {
+            self.stay();
+        }
         let done = if redo { self.stack.redo(depth) } else { self.stack.undo(depth) };
+        if !done {
+            self.still = still;
+        }
+        // A line that was broken in two or joined: the letters are the same ones in the same order, in other lines.
+        if let Some((spot, all)) = self.held.zip(all).filter(|_| done) {
+            let now = self.stack.letters_in_order();
+            let same = all.len() == now.len() && all.iter().zip(&now).all(|(a, b)| a.2 == b.2);
+            if let Some((text, item, _)) = all.iter().position(|(text, item, _)| (*text, *item) == (spot.text, spot.item)).and_then(|at| now.get(at))
+                && same
+            {
+                self.held = Some(Spot { text: *text, item: *item, nth: spot.nth });
+                return true;
+            }
+        }
         // The held letter is known by its place in the text, which the step may have moved.
         if let Some((spot, before)) = before.filter(|_| done)
             && let Some(text) = self.stack.get(spot.text)
@@ -1163,7 +1264,7 @@ impl Canvas {
         let mut named_at = Vec::new();
         let seen = self.laid.seen(&self.eye);
         for (l, line) in self.laid.lines.iter().enumerate().skip(seen.start).take(seen.len()) {
-            let Some(text) = self.stack.get(line.text).filter(|text| heights && text.heights) else { continue };
+            let Some(text) = self.stack.get(line.text).filter(|text| heights && text.heights && Some(text.id) == used) else { continue };
             let stage = self.eye.stage(line, 0.0);
             let named = f64::from(text.size) * self.eye.zoom >= NAMES_FROM && (line.row == 0 || held == Some((line.text, line.row)));
             for (h, height) in line.heights.iter().enumerate() {
@@ -1648,11 +1749,12 @@ impl Edit {
         } else {
             return;
         };
-        // A click beside all lines deselects. A tool that types does it as the button goes down.
+        // A click beside the letters selects the line, one beside all lines deselects. A tool that types does it as the
+        // button goes down.
         let hand = self.button == "hand";
         let types = self.tool_on().is_some_and(|tool| tool.types());
-        if phase == Phase::Click && !types && !hand && self.canvas.is_beside(at) {
-            self.canvas.deselect(cx);
+        if matches!(phase, Phase::Click | Phase::Double) && !types && !hand && self.canvas.is_beside(at) {
+            self.canvas.click_beside(at, cx);
             return;
         }
         let pointer = Pointer { phase, at, from, mods, hit };
@@ -1731,6 +1833,31 @@ impl Edit {
             }
             self.styles.open_height(&height.name, cx);
         }
+    }
+}
+
+impl Edit {
+    /// The keys of a line that is selected as a whole, and Duplicate Line for the one with the caret.
+    fn line_key(&mut self, ui: &Ui, press: Press, types: bool, cx: &mut PlaceCx<'_>) -> bool {
+        let words = Env::of(ui).words::<EditWords>();
+        let whole = self.canvas.whole_line().filter(|_| !types);
+        let Some(id) = whole.or_else(|| self.canvas.in_use().filter(|_| types)) else { return false };
+        let chord = (press.mods.command || press.mods.ctrl) && !press.mods.shift && !press.mods.alt;
+        match press.key {
+            Key::D if chord => {
+                if self.canvas.double_text(id, cx).is_none() {
+                    cx.say(words.full.as_str());
+                }
+            }
+            Key::Backspace | Key::Delete if whole.is_some() && press.mods == Modifiers::NONE => self.canvas.remove_text(id, cx),
+            Key::Enter if whole.is_some() && press.mods == Modifiers::NONE => {
+                self.choose("text", cx);
+                let end = self.canvas.stack.get(id).map_or(0, |text| text.items.len());
+                typing::put(&mut self.canvas, cx, id, end, end);
+            }
+            _ => return false,
+        }
+        true
     }
 }
 
@@ -1904,7 +2031,7 @@ impl Place for Edit {
         } else if self.button != "select" {
             Some(&words.select)
         } else {
-            self.canvas.held.map(|_| &words.let_go)
+            (self.canvas.held.is_some() || self.canvas.whole_line().is_some()).then_some(&words.let_go)
         };
         if let Some(does) = escape.filter(|_| keys.iter().all(|hint| hint.keys != "Esc")) {
             keys.push(Hint::new("Esc", does.as_str()));
@@ -1927,6 +2054,9 @@ impl Place for Edit {
             && let Some(text) = press.text
         {
             self.tool(|tool, canvas| tool.typed(text.encode_utf8(&mut [0; 4]), canvas, cx));
+            return true;
+        }
+        if self.line_key(ui, press, types, cx) {
             return true;
         }
         let button = tool::keyed(press).filter(|_| !types);
@@ -1956,6 +2086,10 @@ impl Place for Edit {
     }
 
     fn claims(&self) -> &'static [Chord] {
+        // Nothing is held while a line is selected as a whole, so the tool has no use for its own.
+        if self.canvas.whole_line().is_some() && self.tool_on().is_some_and(|tool| !tool.types()) {
+            return LINE_KEYS;
+        }
         self.tool_on().map(|tool| tool.claims()).unwrap_or_default()
     }
 

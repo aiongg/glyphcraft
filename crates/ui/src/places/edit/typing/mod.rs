@@ -1,4 +1,5 @@
-//! Text: typing in any line, the caret and the selection. With no line in use, what one types begins a new one.
+//! Text: typing in any line, the caret and the selection. With no line in use, what one types begins a new one. Enter breaks a
+//! line in two, Backspace at its beginning joins it to the one over it.
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -45,6 +46,8 @@ const CARET_KEYS: &[Chord] = &[
     Chord::new(Mods::ALT, CKey::Right),
     Chord::new(ALT_SHIFT, CKey::Left),
     Chord::new(ALT_SHIFT, CKey::Right),
+    // Duplicate Line, which the place does.
+    Chord::new(Mods::CMD, CKey::D),
 ];
 
 /// Most letters that one paste puts in.
@@ -76,7 +79,7 @@ fn here(canvas: &Canvas) -> Option<TextId> {
 }
 
 /// Puts the caret into a text, with the selection from `anchor`, and holds the letter beside it.
-fn put(canvas: &mut Canvas, cx: &mut PlaceCx<'_>, id: TextId, anchor: usize, caret: usize) {
+pub(super) fn put(canvas: &mut Canvas, cx: &mut PlaceCx<'_>, id: TextId, anchor: usize, caret: usize) {
     canvas.stack.caret(id, anchor, caret);
     follow(canvas, cx, id);
 }
@@ -157,25 +160,20 @@ fn caret_line(canvas: &Canvas, id: TextId, caret: usize) -> Option<usize> {
     canvas.laid.lines.iter().position(|l| l.text == id && l.items.start <= caret && caret <= l.items.end)
 }
 
-/// The caret place on the line `by` lines further down that is nearest to where the caret is now.
-fn down(canvas: &Canvas, id: TextId, caret: usize, down: bool) -> usize {
+/// The caret place on the line under or over the one with the caret that is nearest to where the caret is now. With `stay`
+/// set it is one of the same text, as a selection ends where its text does.
+fn down(canvas: &Canvas, id: TextId, caret: usize, down: bool, stay: bool) -> (TextId, usize) {
     let lines = &canvas.laid.lines;
     let now = caret_line(canvas, id, caret);
     let other = now.and_then(|i| if down { i.checked_add(1) } else { i.checked_sub(1) });
-    let other = other.and_then(|i| lines.get(i)).filter(|l| l.text == id);
+    let other = other.and_then(|i| lines.get(i)).filter(|l| !stay || l.text == id);
     match (now.and_then(|i| lines.get(i)), other) {
         (Some(now), Some(to)) => {
             let x = now.left + now.caret_x(caret) * now.scale;
-            to.caret_at((x - to.left) / to.scale)
+            (to.text, to.caret_at((x - to.left) / to.scale))
         }
-        (Some(now), None) => {
-            if down {
-                now.items.end
-            } else {
-                now.items.start
-            }
-        }
-        _ => caret,
+        (Some(now), None) => (id, if down { now.items.end } else { now.items.start }),
+        _ => (id, caret),
     }
 }
 
@@ -256,8 +254,11 @@ impl Tool for Typing {
             Phase::Press => {
                 self.anchor = None;
                 let Some(hit) = &pointer.hit else {
-                    canvas.stack.rest();
-                    canvas.deselect(cx);
+                    // A press on a label is the label's.
+                    if canvas.is_beside(pointer.at) {
+                        canvas.stack.rest();
+                        canvas.deselect(cx);
+                    }
                     return;
                 };
                 let Some(id) = line_of(canvas, hit) else { return };
@@ -354,9 +355,23 @@ impl Tool for Typing {
         let other = if caret == selection.start { selection.end } else { selection.start };
         let line = caret_line(canvas, id, caret).and_then(|i| canvas.laid.lines.get(i));
         let to_left = line.is_some_and(|l| l.to_left);
+        if matches!(press.key, Key::ArrowUp | Key::ArrowDown) {
+            let (text, to) = down(canvas, id, caret, press.key == Key::ArrowDown, mods.shift);
+            put(canvas, cx, text, if mods.shift { other } else { to }, to);
+            return true;
+        }
         let to = match press.key {
             Key::ArrowLeft | Key::ArrowRight => {
                 let forward = (press.key == Key::ArrowRight) != to_left;
+                // Past the end of a line the caret goes on in the next one.
+                let ends = if forward { caret == len } else { caret == 0 };
+                if ends && selection.is_empty() && !mods.shift && !(far && mac) {
+                    let next = canvas.stack.beside(id, if forward { 1 } else { -1 });
+                    if let Some((next, to)) = next.map(|text| (text.id, if forward { 0 } else { text.items.len() })) {
+                        put(canvas, cx, next, to, to);
+                    }
+                    return true;
+                }
                 if far && mac {
                     Some(if forward { row.end } else { row.start })
                 } else if mods.alt || far {
@@ -370,8 +385,6 @@ impl Tool for Typing {
                     Some(caret.saturating_sub(1))
                 }
             }
-            Key::ArrowUp => Some(down(canvas, id, caret, false)),
-            Key::ArrowDown => Some(down(canvas, id, caret, true)),
             Key::Home => Some(if far { 0 } else { row.start }),
             Key::End => Some(if far { len } else { row.end }),
             _ => None,
@@ -381,15 +394,32 @@ impl Tool for Typing {
             return true;
         }
         match press.key {
-            Key::Backspace if len == 0 && canvas.stack.texts().count() > 1 => {
-                canvas.remove_text(id, cx);
-                if let Some((next, end)) = in_use(canvas).map(|text| (text.id, text.items.len())) {
-                    put(canvas, cx, next, end, end);
+            Key::Backspace if len == 0 && canvas.stack.beside(id, -1).is_none() => {
+                // An empty first line goes, and the caret to the one under it.
+                if canvas.stack.beside(id, 1).is_some() {
+                    canvas.remove_text(id, cx);
+                    if let Some(next) = here(canvas) {
+                        put(canvas, cx, next, 0, 0);
+                    }
+                }
+            }
+            Key::Backspace if caret == 0 && selection.is_empty() => {
+                if let Some((over, to)) = canvas.join_text(id, cx) {
+                    put(canvas, cx, over, to, to);
+                }
+            }
+            Key::Delete if caret == len && selection.is_empty() => {
+                let next = canvas.stack.beside(id, 1).map(|text| text.id);
+                if let Some((over, to)) = next.and_then(|next| canvas.join_text(next, cx)) {
+                    put(canvas, cx, over, to, to);
                 }
             }
             Key::Backspace => write(canvas, cx, Vec::new(), Some(false)),
             Key::Delete => write(canvas, cx, Vec::new(), Some(true)),
-            Key::Enter => write(canvas, cx, vec![Item::LineBreak], None),
+            Key::Enter => match canvas.split_text(id, cx) {
+                Some(new) => put(canvas, cx, new, 0, 0),
+                None => cx.say(Env::of(ui).words::<EditWords>().full.as_str()),
+            },
             _ => {}
         }
         true
