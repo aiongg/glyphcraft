@@ -164,8 +164,8 @@ pub enum State {
     Waiting,
     /// Some of it could not be looked at.
     Failed,
-    /// So many faults, without the details.
-    Faults(usize),
+    /// So many errors, as the list shows them.
+    Errors { font: usize, files: usize },
 }
 
 /// What the list is about.
@@ -474,6 +474,15 @@ impl Checks {
         });
     }
 
+    /// The list is about the font or its files from now on, when `what` is `font` or `files`.
+    pub fn turn_to(&mut self, what: &str, cx: &PlaceCx<'_>) {
+        match what {
+            "font" => self.shows = Shows::Font,
+            "files" => (self.shows, self.asked) = (Shows::Files, Some(now(cx))),
+            _ => {}
+        }
+    }
+
     /// How the font as it is now stands, and its files. A number only when nothing is left to look at, so that it stays.
     pub fn state(&self, cx: &PlaceCx<'_>) -> State {
         let at = now(cx);
@@ -482,9 +491,9 @@ impl Checks {
             return if waits { State::Waiting } else { State::Looking };
         }
         match (known(&self.whole, at.0), known(&self.files, at.0)) {
-            (Some((_, whole)), Some((_, files))) => match found::faults(&whole.kinds) + found::faults(&files.kinds) {
-                0 if !files.unmade.is_empty() => State::Failed,
-                count => State::Faults(count),
+            (Some((_, whole)), Some((_, files))) => match (found::errors(&whole.kinds), found::errors(&files.kinds)) {
+                (0, 0) if !files.unmade.is_empty() => State::Failed,
+                (font, files) => State::Errors { font, files },
             },
             _ => State::Failed,
         }

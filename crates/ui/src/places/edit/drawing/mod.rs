@@ -53,9 +53,6 @@ use crate::shell::masters;
 craft::ui::words! {
     /// The words of the drawing tools.
     pub struct DrawWords {
-        same_as_saved: "glyphcraftDraw.sameAsSaved" = "Same as saved";
-        no_related: "glyphcraftDraw.noRelated" = "No related glyph";
-        no_styles: "glyphcraftDraw.noStyles" = "No other style";
         left: "glyphcraftDraw.left" = "Left side";
         right: "glyphcraftDraw.right" = "Right side";
         width: "glyphcraftDraw.width" = "Width";
@@ -264,19 +261,30 @@ impl Draw {
         let colors = layers.color.held(look, self.clean, cx);
         let shows = (layers.picture_shows(), layers.sketch_shows());
         let chosen = if self.clean || self.types { Vec::new() } else { layers.behind(cx, look) };
+        let behind = layers::draws_behind(cx);
+        // The canvas shows something in the background to draw on: the glyph itself stays in sight under it, whatever tool is on.
+        let glyph = layers.glyph_under(cx, look);
         let under = |painter: &Painter, camera: &Camera| {
             painter.extend(below.take());
+            layers::paint(glyph.as_slice(), ink, painter, camera);
             layers::paint(&chosen, ink, painter, camera);
             if let Some(colors) = &colors {
                 colors.paint(painter, camera);
             }
         };
+        let em = cx.view.em();
         let GlyphCraftApp { view, models, sent, active_tool, tools, overlays, .. } = cx.old_window();
         let mut tokens = look::tokens(&models.canvas_tokens, look, view.display.rulers);
         tokens.master_canvas = None;
+        if canvas::tools::little_room(view, em) {
+            look::small(&mut tokens);
+        }
         // The tint of a letter that is open would lie over its color.
         if let Some(hollow) = tokens.hollow.as_mut().filter(|_| colors.as_ref().is_some_and(|c| c.on)) {
             hollow.glyph = egui::Color32::TRANSPARENT;
+        }
+        if let Some(on) = behind {
+            look::in_background(&mut tokens, look, on);
         }
         // The Hint tool must not look like Select.
         let hints_only = view.tool == glyphcraft_tools::hint::ID && !self.clean;
@@ -372,7 +380,7 @@ impl Draw {
             _ if self.guide.is_some() => {}
             Key::Home => cx.run("editView.previousGlyph", json!({})),
             Key::End => cx.run("editView.nextGlyph", json!({})),
-            key => return !press.repeat && self.bar_key(ui, key, layers, cx),
+            key => return !press.repeat && self.bar_key(ui, key, layers),
         }
         true
     }

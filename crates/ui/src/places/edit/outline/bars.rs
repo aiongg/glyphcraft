@@ -48,6 +48,7 @@ craft::ui::words! {
         union: "glyphcraftToolBar.union" = "Union";
         subtract: "glyphcraftToolBar.subtract" = "Subtract";
         intersect: "glyphcraftToolBar.intersect" = "Intersect";
+        exclude: "glyphcraftToolBar.exclude" = "Exclude";
         smooth_node: "glyphcraftToolBar.smoothNode" = "Smooth node";
         corner_node: "glyphcraftToolBar.cornerNode" = "Corner node";
         /// Rapid Pen and Spiro Pen: a node between a line and a curve, and a smooth node that lets the curve bend faster.
@@ -201,6 +202,7 @@ fn select(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
         (Icon::Unite, words.union.as_str(), "transform.booleanUnion"),
         (Icon::Subtract, words.subtract.as_str(), "transform.booleanSubtract"),
         (Icon::Intersect, words.intersect.as_str(), "transform.booleanIntersect"),
+        (Icon::Exclude, words.exclude.as_str(), "transform.booleanExclude"),
     ] {
         if icon(ui, IconButton::new(sign, name).off(one)) {
             let message = cx.old_window().models.palette.transform.boolean.as_ref().map(|targets| targets.run(id, json!({})));

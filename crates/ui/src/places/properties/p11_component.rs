@@ -16,7 +16,7 @@ use crate::app::models::component_state::{ComponentState, component_state};
 use crate::app::models::components::{ComponentBox, component_box};
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{
-    Button, Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Section, Turn, follow, one, pair, row, switch, what,
+    Button, Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Section, Turn, follow, one, pair, row, salted, switch, what,
 };
 use crate::places::tokens::{Look, part};
 use crate::places::{PlaceCx, glyphs};
@@ -249,7 +249,7 @@ impl Parts {
                 let others = || -> Map<String, Value> {
                     source.axes.iter().filter(|a| a.tag != axis.tag).filter_map(|a| Some((a.tag.clone(), json!(a.value?)))).collect()
                 };
-                ui.push_id(("axis", nth), |ui| {
+                salted(ui, ("axis", nth), |ui| {
                     if let Some(turn) = Number::new(&axis.name, axis.value).show(ui, field) {
                         follow(cx, words.drawn_from.as_str(), turn, |v| {
                             let mut location = others();

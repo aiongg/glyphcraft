@@ -6,6 +6,7 @@ use glyphcraft_engine::settings::UserSettings;
 
 use crate::canvas::hinting::tokens::HintTokens;
 use crate::canvas::tokens::{Hollow, Tokens};
+use crate::places::edit::layers::{self, DrawsOn};
 use crate::places::tokens::{Look, size};
 
 /// `from`, the canvas's tokens, with the colours and weights of the window. `rulers`: they show.
@@ -49,6 +50,7 @@ pub fn tokens(from: &Tokens, look: &Look, rulers: bool) -> Tokens {
         anchor_width: 1.5,
         anchor_name: look.quiet,
         glyph: look.pale.gamma_multiply(0.55),
+        apart: false,
     });
 
     t.tools.selection = look.hold;
@@ -95,6 +97,17 @@ pub fn tokens(from: &Tokens, look: &Look, rulers: bool) -> Tokens {
     t
 }
 
+/// The marks of a glyph with little room: smaller nodes and anchors, and only what is needed of handles and names.
+pub fn small(t: &mut Tokens) {
+    t.node_size *= 5.0 / 7.0;
+    t.smooth_node_radius *= 5.0 / 8.0;
+    t.anchor_size *= 8.0 / 12.0;
+    if let Some(hollow) = &mut t.hollow {
+        hollow.selected_scale = 6.0 / 5.0;
+        hollow.apart = true;
+    }
+}
+
 /// The strength of the bar of a hint, and of a selected one.
 const BAR: f32 = 0.24;
 const BAR_SELECTED: f32 = 0.5;
@@ -117,6 +130,18 @@ pub fn hint_tokens(from: &HintTokens, look: &Look) -> HintTokens {
         ps_marker: look.hold,
         ps_warning: look.bad,
         ..*from
+    }
+}
+
+/// What one draws in the background has the color it shows behind the glyph, and no filling: the glyph lies under it.
+pub fn in_background(t: &mut Tokens, look: &Look, on: DrawsOn) {
+    t.outline = match on {
+        DrawsOn::Outline => look.marks[1],
+        DrawsOn::Layer => layers::own_color(look),
+    };
+    (t.component_aligned, t.component_manual, t.component_shiftable) = (t.outline, t.outline, t.outline);
+    if let Some(hollow) = &mut t.hollow {
+        hollow.glyph = Color32::TRANSPARENT;
     }
 }
 

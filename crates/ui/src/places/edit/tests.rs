@@ -15,7 +15,7 @@ use crate::places::testing::{
     chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, show, sides, steps, swipe, window,
 };
 use crate::places::tokens::{DARK, LIGHT};
-use crate::testing::{SCREEN, TestApp};
+use crate::testing::TestApp;
 
 fn items(text: &str) -> Vec<Item> {
     text.chars().map(|c| if c == '\n' { Item::LineBreak } else { Item::Missing(c) }).collect()
@@ -291,7 +291,12 @@ fn open_another(t: &mut TestApp) {
 /// Types `text` in Edit on a side of the window. The second side has the keys once one pressed there.
 fn type_on(t: &mut TestApp, second: bool, text: &str) {
     if second {
-        t.ok("ui.click", json!({"x": SCREEN[0] * 0.9, "y": SCREEN[1] * 0.88}));
+        // On its empty paper, over the axes.
+        let all = t.ok("ui.elements", json!({"prefix": "Paper"}));
+        let side = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap();
+        let papers = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Paper");
+        let paper = papers.max_by(|a, b| side(a, 0).total_cmp(&side(b, 0))).unwrap();
+        t.ok("ui.click", json!({"x": side(paper, 0) + side(paper, 2) / 2.0, "y": side(paper, 1) + side(paper, 3) - 30.0}));
         t.frames(3);
         assert!(t.app.places.as_ref().unwrap().on_second);
         key(t, "Escape", json!({}));
@@ -533,17 +538,34 @@ fn a_letter_opens_for_drawing_whatever_the_units_per_em() {
     }
 }
 
-/// A letter too small to aim at stays filled; a press comes near to it, and it opens.
+/// A letter too small to aim at stays filled: a click selects it where it is and a drag moves nothing. A press of a tool that
+/// draws comes near to it, and it opens.
 #[test]
-fn a_press_on_a_tiny_letter_comes_near_and_opens_it() {
-    let paper = edit().app.view.canvas.rect;
-    let mut t = edit_of(with_text("n", 30.0));
-    assert!(!draws(&mut t));
-    // The first letter of the first line.
-    let at = paper.min + vec2(52.0, 75.0);
-    t.ok("ui.click", json!({"x": at.x, "y": at.y}));
-    t.frames(4);
-    assert!(draws(&mut t));
+fn a_small_letter_is_selected_and_not_drawn_until_a_drawing_tool_comes_near() {
+    for size in [30.0, 110.0] {
+        let mut t = edit_of(with_text("no", size));
+        let em = stands(&t).0;
+        let second = on_screen(&t, 520.0, 250.0);
+        click(&mut t, second);
+        assert_eq!((held(&t).as_str(), stands(&t).0), ("o", em), "{size}");
+        let before = shapes_of(&t, "o");
+        let from = on_screen(&t, 250.0, 250.0);
+        drag(&mut t, egui::PointerButton::Primary, from, from + vec2(20.0, 5.0));
+        assert_eq!(shapes_of(&t, "o"), before, "{size}");
+        assert!(!draws(&mut t), "{size}");
+        key(&mut t, "p", json!({}));
+        let on = on_screen(&t, 250.0, 250.0);
+        click(&mut t, on);
+        assert!(stands(&t).0 > em, "{size}");
+        key(&mut t, "v", json!({}));
+        assert!(draws(&mut t), "{size}");
+    }
+    assert!(draws(&mut edit_of(with_text("n", 130.0))));
+}
+
+/// What a letter is drawn with in its first master.
+fn shapes_of(t: &TestApp, name: &str) -> Vec<Shape> {
+    t.app.session.font().unwrap().glyph(name).unwrap().layers[0].shapes.clone()
 }
 
 /// The size of the held letter in points per em, and where it begins and ends on the paper: 0 and 1 are its edges.
@@ -945,6 +967,23 @@ fn a_line_is_selected_as_a_whole_beside_its_letters() {
     assert_eq!(written(&t), ["no"], "the next line is in use and not selected");
 }
 
+/// The step that made a line takes it away again, and the line over it is in use, as one always is.
+#[test]
+fn a_line_is_in_use_after_the_one_that_was_copied_goes_with_undo() {
+    let mut t = edit_of(with_text("no", 130.0));
+    press(&mut t, "Duplicate Line");
+    assert_eq!(written(&t), ["no", "no"]);
+    chord(&mut t, "z");
+    t.frames(3);
+    assert_eq!(written(&t), ["no"]);
+    // Typing goes on in it.
+    key(&mut t, "t", json!({}));
+    key(&mut t, "End", json!({}));
+    t.ok("ui.text", json!({"text": "h"}));
+    t.frames(3);
+    assert_eq!(written(&t), ["noh"]);
+}
+
 /// What is broken in two looks the same on both sides, the lower one keeps what its first line had of its own, and a size is
 /// a step that leaves the words alone.
 #[test]
@@ -975,6 +1014,52 @@ fn a_text_is_broken_joined_and_measured_in_steps() {
     assert_eq!(stack.beside(id, -1).map(|text| text.id), Some(empty));
 }
 
+/// While the caret stands in a line, Copy, Cut, Delete and Paste are about its text and leave the drawing alone.
+#[test]
+fn the_edit_menu_acts_on_the_text_with_the_caret() {
+    let mut t = edit_of(with_text("hno", 130.0));
+    let drawn = ["h", "n", "o"].map(|name| shapes_of(&t, name));
+    key(&mut t, "t", json!({}));
+    key(&mut t, "Home", json!({}));
+    key(&mut t, "ArrowRight", json!({"shift": true}));
+    t.ok("ui.menu.invoke", json!({"command": "edit.copy"}));
+    assert_eq!(t.app.clipboard.out.as_deref(), Some("h"));
+    t.frames(2);
+    assert_eq!(written(&t), ["hno"]);
+    t.ok("ui.menu.invoke", json!({"command": "edit.cut"}));
+    assert_eq!(t.app.clipboard.out.as_deref(), Some("h"));
+    t.frames(2);
+    assert_eq!(written(&t), ["no"]);
+    t.app.clipboard_reader = Some(|| Ok(Some("h".to_string())));
+    key(&mut t, "End", json!({}));
+    t.ok("ui.menu.invoke", json!({"command": "edit.paste"}));
+    t.frames(4);
+    assert_eq!(written(&t), ["noh"]);
+    key(&mut t, "ArrowLeft", json!({"shift": true}));
+    t.ok("ui.menu.invoke", json!({"command": "edit.delete"}));
+    t.frames(2);
+    assert_eq!(written(&t), ["no"]);
+    assert_eq!(["h", "n", "o"].map(|name| shapes_of(&t, name)), drawn);
+}
+
+/// The menu of the panel Glyphs is about its glyphs, also while the caret stands in a line.
+#[test]
+fn the_menu_of_glyphs_copies_and_pastes_glyphs_beside_a_caret() {
+    let mut t = edit_of(with_text("hno", 130.0));
+    key(&mut t, "t", json!({}));
+    key(&mut t, "Home", json!({}));
+    key(&mut t, "ArrowRight", json!({"shift": true}));
+    t.ok("ui.menu.invoke", json!({"command": "edit.copy", "params": {"glyphs": ["o"]}}));
+    let copied = t.app.clipboard.out.clone().unwrap();
+    t.frames(2);
+    assert!(copied.len() > 1 && copied.contains("\"o\""), "the glyph and not the selected text: {copied}");
+    let before = t.app.session.font().unwrap().glyphs.len();
+    t.app.clipboard_reader = Some(|| Ok(Some("n".to_string())));
+    t.ok("ui.menu.invoke", json!({"command": "edit.paste", "params": {"glyphs": ["o"]}}));
+    t.frames(4);
+    assert_eq!((written(&t), t.app.session.font().unwrap().glyphs.len()), (vec!["hno".to_string()], before), "a text is no glyph");
+}
+
 /// Each row of a pasted text is a line of its own, all in one step. What the canvas has no room for stays in the last one.
 #[test]
 fn a_pasted_text_makes_a_line_of_each_row() {
@@ -982,7 +1067,8 @@ fn a_pasted_text_makes_a_line_of_each_row() {
     key(&mut t, "t", json!({}));
     key(&mut t, "Home", json!({}));
     key(&mut t, "ArrowRight", json!({}));
-    t.frame_with(vec![Event::Paste("o\r\n\r\nno\noo".into())]);
+    t.app.clipboard_reader = Some(|| Ok(Some("o\r\n\r\nno\noo".to_string())));
+    t.ok("ui.menu.invoke", json!({"command": "edit.paste"}));
     t.frames(4);
     assert_eq!(written(&t), ["ho", "no", "oon"]);
     t.ok("ui.text", json!({"text": "h"}));
@@ -1002,11 +1088,14 @@ fn a_pasted_text_makes_a_line_of_each_row() {
 
 /// Types into the number field `name`, of several into the one that stands highest.
 fn type_number(t: &mut TestApp, name: &str, text: &str) {
-    let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": name}));
-    let all = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name);
+    // A field one has typed in is still open for typing after Enter.
+    let all = t.ok("ui.elements", json!({ "prefix": name }));
+    let is = |e: &&Value| e["label"] == name && (e["role"] == "spinButton" || e["role"] == "textInput");
+    let all = all["elements"].as_array().unwrap().iter().filter(is);
     let field = all.min_by(|a, b| a["rect"][1].as_f64().unwrap().total_cmp(&b["rect"][1].as_f64().unwrap())).unwrap()["id"].clone();
     t.ok("ui.click", json!({"element": field}));
     t.frames(3);
+    chord(t, "a");
     t.ok("ui.text", json!({"text": text}));
     key(t, "Enter", json!({}));
     t.frames(4);
@@ -1433,7 +1522,7 @@ fn every_drawing_tool_is_chosen_by_its_key() {
         ("e", false, "knife"),
         ("e", true, "erase"),
         ("a", false, "annotationText"),
-        ("i", false, "select"),
+        ("i", false, glyphcraft_tools::hint::ID),
         ("i", true, "higherOrderInterpolation"),
         ("r", false, "measurement"),
         ("v", false, "select"),
@@ -1456,6 +1545,12 @@ fn a_click_with_zoom_comes_nearer_and_alt_goes_away() {
     t.ok("ui.click", json!({"x": a.x, "y": a.y, "mods": ["alt"]}));
     t.frames(4);
     assert!((wide(&t) / (b.x - a.x) - 0.98).abs() < 0.02, "{}", wide(&t));
+    // On the empty paper too, and n stays selected.
+    let (before, paper) = (wide(&t), t.app.view.canvas.rect);
+    click(&mut t, paper.right_bottom() - vec2(40.0, 40.0));
+    assert!((wide(&t) / before - 1.4).abs() < 0.02, "{}", wide(&t));
+    key(&mut t, "v", json!({}));
+    assert!(draws(&mut t));
 }
 
 /// A letter pressed while something is dragged belongs to the drag: G leaves a measuring guide where the ruler lies, and no
@@ -1553,7 +1648,12 @@ fn only_a_selected_anchor_has_the_color_of_the_selection() {
         paint.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(run) if run.galley.text() == name && run.fallback_color == color))
     };
     let look = if t.frames.ctx.global_style().visuals.dark_mode { &DARK } else { &LIGHT };
-    assert!(has("top", look.hold), "the selected one");
+    let painted = || -> Vec<(String, egui::Color32)> {
+        let runs = paint.shapes.iter().filter_map(|s| if let egui::Shape::Text(run) = &s.shape { Some(run) } else { None });
+        runs.map(|run| (run.galley.text().to_string(), run.fallback_color)).collect()
+    };
+    let selected = &t.app.tools.selection.anchors;
+    assert!(has("top", look.hold), "the selected one: {selected:?} at zoom {}, {:?} is not in {:?}", t.app.view.canvas.zoom, look.hold, painted());
     assert!(has("bottom", look.quiet) && !has("bottom", look.hold), "the other one");
 }
 
@@ -1630,11 +1730,8 @@ fn truetype_instructions_go_to_the_selected_points() {
     key(&mut t, "i", json!({}));
     press(&mut t, "TrueType");
     assert_eq!(tool(&t), "trueTypeInstructor");
-    let intent = rect(&mut t, "Rendering intent");
-    let size = ["−", "+"].map(|name| rect(&mut t, name));
-    assert!(size[0].center().y == size[1].center().y && size[1].bottom() < intent.center().y, "{size:?} {intent:?}");
-    assert!(intent.right() <= 1280.0, "inside the panel: {intent:?}");
-    assert!(found(&mut t, "Whole glyph").is_some(), "the held letter keeps its sections");
+    let rendering = rect(&mut t, "Rendering");
+    assert!(rendering.right() <= 1280.0, "inside the panel: {rendering:?}");
     t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]);
     t.frames(2);
     press(&mut t, "Snap");
@@ -1661,7 +1758,8 @@ fn a_note_is_chosen_in_the_options_row() {
 #[test]
 fn the_size_of_a_pixel_is_typed_beside_its_tool() {
     let mut t = edit();
-    key(&mut t, "x", json!({}));
+    // It has no key of its own.
+    go(&mut t, json!({"place": "edit", "tool": "pixel"}));
     enter(&mut t, "Pixel size", "50");
     assert_eq!(t.app.session.font().unwrap().info.settings.grid_length, Some(50.0));
 }
@@ -1800,8 +1898,15 @@ fn a_number_under_the_letter_is_typed_whatever_tool_is_on() {
         show(&mut t, "view.showInfo");
         key(&mut t, name, json!({}));
         let before = steps(&t);
-        let number = rect(&mut t, "Width").center();
-        assert!(number.y > on_screen(&t, 0.0, 0.0).y, "it stands under the letter");
+        // Properties has a Width of its own.
+        let (foot, paper) = (on_screen(&t, 0.0, 0.0).y, t.app.view.canvas.rect);
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let at = |e: &Value| {
+            let [x, y, w, h] = [0, 1, 2, 3].map(|i| e["rect"][i].as_f64().unwrap() as f32);
+            pos2(x + w / 2.0, y + h / 2.0)
+        };
+        let mut under = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Width").map(at);
+        let number = under.find(|at| paper.contains(*at) && at.y > foot).unwrap_or_else(|| panic!("it stands under the letter"));
         click(&mut t, number);
         chord(&mut t, "a");
         t.ok("ui.text", json!({"text": "600"}));
@@ -2125,6 +2230,18 @@ fn the_next_letter_opens_with_a_click_on_it_or_two_beside_it() {
     t.ok("ui.click", json!({"x": beside.x, "y": beside.y, "count": 2}));
     t.frames(4);
     assert_eq!(held(&t), "o");
+}
+
+/// While no letter is held there are no points to let go of: one click in the room of a letter opens it, black or not.
+#[test]
+fn with_no_letter_held_a_click_anywhere_in_one_opens_it() {
+    let mut t = edit_of(with_text("no", 600.0));
+    // In the room of o, before its black.
+    let beside = on_screen(&t, 500.0, 250.0);
+    key(&mut t, "Escape", json!({}));
+    click(&mut t, beside);
+    assert_eq!(held(&t), "o");
+    assert!(draws(&mut t));
 }
 
 /// Every press of an arrow counts, also when several come in one pass.

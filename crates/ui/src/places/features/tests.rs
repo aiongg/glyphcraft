@@ -97,6 +97,13 @@ fn click(t: &mut TestApp, name: &str) {
     t.frames(4);
 }
 
+/// Selects the rule called `name` by its row: a press on its glyphs edits the rule.
+fn select(t: &mut TestApp, name: &str) {
+    let row = rect(t, name);
+    t.ok("ui.click", json!({"x": row.left() + 20.0, "y": row.center().y}));
+    t.frames(4);
+}
+
 fn make(t: &mut TestApp, kind: &str) {
     press(t, "Add Rule");
     press(t, "Kind of rule");
@@ -211,7 +218,7 @@ fn making_changing_and_taking_out_a_rule_leaves_every_other_byte_of_the_code() {
     // What was there stands in the same order, with the new lines between.
     let mut lines = made.lines();
     assert!(HAND.lines().all(|old| lines.any(|new| new == old)), "{made}");
-    press(&mut t, "h → n");
+    select(&mut t, "h → n");
     key(&mut t, "Delete", json!({}));
     t.frames(3);
     assert_eq!(code(&t), HAND);
@@ -222,7 +229,7 @@ fn making_changing_and_taking_out_a_rule_leaves_every_other_byte_of_the_code() {
     let changed = HAND.replace("by  H ;", "by  n ;");
     assert_eq!(code(&t), changed);
 
-    press(&mut t, "(@Low) n → H");
+    select(&mut t, "(@Low) n → H");
     key(&mut t, "Delete", json!({}));
     t.frames(3);
     assert_eq!(code(&t), changed.replace("  sub @Low' n by H;\n", ""));
@@ -231,7 +238,7 @@ fn making_changing_and_taking_out_a_rule_leaves_every_other_byte_of_the_code() {
 #[test]
 fn a_rule_runs_before_another_and_goes_by_a_key() {
     let mut t = feature("calt", "sub h' n by H;\nsub h' o by n;\n");
-    press(&mut t, "(h) o → n");
+    select(&mut t, "(h) o → n");
     key(&mut t, "ArrowUp", json!({"alt": true}));
     t.frames(3);
     assert_eq!(code(&t), "sub h' o by n;\nsub h' n by H;\n");
@@ -362,8 +369,10 @@ fn features_of_included_files_are_listed_as_such_and_not_offered_again() {
     let named = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Small Capitals").count();
     assert_eq!(named, 1, "it is not offered as well");
     assert_eq!(count(&mut t, "Included files"), 1, "the shared code without a name has one to read");
+    // The first feature is chosen when the screen opens, and Properties has the glyphs it makes.
+    assert!(comes(&mut t, "Show Shared Code"));
+    assert!(comes(&mut t, "n.sc"));
     set(&mut t, TEXT, "noh");
-    click(&mut t, "Small Capitals");
     assert!(comes(&mut t, "On: n.sc o h"));
     press(&mut t, "Show Shared Code");
     element(&mut t, "Feature Code");

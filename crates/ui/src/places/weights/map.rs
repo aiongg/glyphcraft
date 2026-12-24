@@ -11,6 +11,7 @@ use super::lists::{Listed, Listing, MastersWords, Pick};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Choice, List};
 use crate::places::kit::text::{number, say};
+use crate::places::shared::axis_names;
 use crate::places::tokens::{Look, bold, font, part, size};
 
 /// The map as wide as it gets, and its height.
@@ -24,6 +25,8 @@ const OVER: f32 = 30.0;
 const UNDER: f32 = 40.0;
 /// How far a line goes on beyond the outermost places.
 const ON: f32 = 14.0;
+/// Axes the map has room to name; with more of them each name is a list to choose from.
+const NAMED: usize = 2;
 /// Half a master's square, a style's ring and the ring of the place one looks at.
 const SQUARE: f32 = 5.0;
 const RING: f32 = 4.5;
@@ -142,7 +145,10 @@ impl Map {
     pub fn show(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, rect: Rect, listing: &Listing, words: &MastersWords) -> Option<Pick> {
         let (across, up) = self.sides(cx, listing)?;
         let held = cx.view.weight().map(|w| w.location.clone()).unwrap_or_default();
-        let inner = Rect::from_min_max(pos2(rect.left() + LEFT, rect.top() + OVER), pos2(rect.right() - RIGHT, rect.bottom() - UNDER));
+        // The lists stand over the lines and under the numbers.
+        let lists = cx.view.doc.font.axes.len() > NAMED;
+        let (over, under) = if lists { (part::field() + ON + part::XS, part::field() + ON + part::M) } else { (OVER, UNDER) };
+        let inner = Rect::from_min_max(pos2(rect.left() + LEFT, rect.top() + over), pos2(rect.right() - RIGHT, rect.bottom() - under));
         let frame = Frame { inner, across, up };
 
         let id = cx.slot.with("masters.map");
@@ -205,12 +211,13 @@ impl Map {
         }
     }
 
-    /// The names of the axes. In a font with more than two each is a list to choose another one from.
+    /// The names of the axes; in a font with more than [`NAMED`] lists to choose others from.
     fn names(&mut self, ui: &mut Ui, cx: &PlaceCx<'_>, frame: &Frame, rect: Rect, words: &MastersWords) {
         let look = Look::of(ui);
         let all = &cx.view.doc.font.axes;
-        let name = |i: usize| all.get(i).map_or("", |a| a.name.as_str());
-        if all.len() <= 2 {
+        let names: Vec<String> = all.iter().map(|axis| axis_names::called(ui, &axis.tag, &axis.name)).collect();
+        if all.len() <= NAMED {
+            let name = |i: usize| names.get(i).map_or("", String::as_str);
             let face = bold(size::CAPTION);
             say(ui, pos2(rect.right() - part::L, rect.bottom() - part::M), Align2::RIGHT_CENTER, name(frame.across.axis), face.clone(), look.quiet);
             if let Some(up) = &frame.up {
@@ -220,7 +227,7 @@ impl Map {
         }
         let Some(up) = frame.up.as_ref().map(|up| up.axis) else { return };
         let across = frame.across.axis;
-        let choices: Vec<Choice<usize>> = all.iter().enumerate().map(|(i, axis)| Choice::new(i, axis.name.clone())).collect();
+        let choices: Vec<Choice<usize>> = names.into_iter().enumerate().map(|(i, name)| Choice::new(i, name)).collect();
         let small = vec2(LIST.min(rect.width() / 2.0), part::field());
         let under = Rect::from_min_size(pos2(rect.right() - part::XS - small.x, rect.bottom() - small.y), small);
         let over = Rect::from_min_size(rect.min + vec2(part::XS, 0.0), small);

@@ -6,15 +6,15 @@
 //! | [`tree`] | the rows of the tree |
 //! | [`act`] | what presses, drags, menus and buttons do |
 //! | [`behind`] | glyphs and pictures behind the drawing |
-//! | [`peek`] | the keys that show and hide what stands behind |
+//! | [`peek`] | the keys and commands that show and hide what stands behind |
 //! | [`color`] | adding color layers; the colors are in `edit/color` |
 //! | [`take`] | taking a version back: the whole glyph, or the chosen nodes |
 //! | [`special`] | adding range and intermediate drawings, and where they apply (card L5) |
 //! | [`forms`] | the values of the other rows in Properties |
 //! | [`fills`] | how the paths of a full-color layer are painted |
 //!
-//! Nothing here depends on the tool that is on. [`show`] is the panel's content; [`Layers::behind`] and [`paint`] put
-//! what stands behind under the drawing.
+//! Nothing here depends on the tool that is on. [`show`] is the panel's content; [`Layers::behind`], [`Layers::glyph_under`]
+//! and [`paint`] put what stands behind under the drawing.
 
 mod act;
 pub(super) mod behind;
@@ -32,13 +32,14 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Shape, Stroke, Ui};
+use egui::{Color32, Shape, Stroke, Ui};
 use glyphcraft_engine::cmd::is_drawing_layer;
 use glyphcraft_model::{Font, Glyph, Layer};
 use serde_json::{Value, json};
 
 pub(crate) use self::act::{menu_picked, menu_rows};
 pub use self::behind::{Thing, paint};
+pub use self::peek::{Peek, differs_from_saved};
 pub use self::special::TAG;
 use self::tree::Key;
 use super::Canvas;
@@ -66,8 +67,6 @@ craft::ui::words! {
         color: "glyphcraftCanvasLayers.color" = "Color";
         between: "glyphcraftCanvasLayers.between" = "Intermediate: {where}";
         alternate: "glyphcraftCanvasLayers.alternate" = "Range: {where}";
-        /// A range layer whose range has no ends yet.
-        to_alternate: "glyphcraftCanvasLayers.toAlternate" = "Range";
         add_between: "glyphcraftCanvasLayers.addBetween" = "Add Intermediate Layer";
         add_alternate: "glyphcraftCanvasLayers.addAlternate" = "Add Range Layer\u{2026}";
         from: "glyphcraftCanvasLayers.from" = "From";
@@ -83,6 +82,10 @@ craft::ui::words! {
         as_opened: "glyphcraftCanvasLayers.asOpened" = "As Opened";
         full: "glyphcraftCanvasLayers.full" = "Background is full";
         unreadable: "glyphcraftCanvasLayers.unreadable" = "cannot be read";
+        same_as_saved: "glyphcraftCanvasLayers.sameAsSaved" = "Same as saved";
+        no_related: "glyphcraftCanvasLayers.noRelated" = "No related glyph";
+        no_styles: "glyphcraftCanvasLayers.noStyles" = "No other style";
+        no_style_behind: "glyphcraftCanvasLayers.noStyleBehind" = "No style in Background";
     }
 }
 
@@ -111,6 +114,12 @@ pub struct Layers {
     blends: bool,
     /// What the menu of the panel was asked for, done when the panel shows.
     asked: Option<&'static str>,
+    /// What is to be shown or hidden behind the glyph in the next pass.
+    wanted: Vec<Peek>,
+    /// For the menu of the panel ([`Layers::peeks`]).
+    peeks: [(bool, bool); 3],
+    /// The list of the styles one can put behind opens when the panel shows.
+    lists_styles: bool,
     /// What is typed into the field that finds a glyph for the background.
     find: String,
     pictures: tree::Pictures,
@@ -141,6 +150,9 @@ impl Default for Layers {
             users: None,
             blends: false,
             asked: None,
+            wanted: Vec::new(),
+            peeks: [(false, false); 3],
+            lists_styles: false,
             find: String::new(),
             pictures: tree::Pictures::default(),
             selected: None,
@@ -171,6 +183,7 @@ impl Layers {
     /// Once at the beginning of a pass of Edit, whether the panel is open or not.
     pub fn pass(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         self.follow(cx);
+        self.show_wanted(ui, cx);
         // What is selected on the canvas shows in Properties instead of a row.
         if cx.old_window().tools.selection.len() > 0 {
             self.selected = None;
@@ -222,16 +235,23 @@ impl Layers {
         let layers = glyph.layers.iter().filter(|l| l.master == master && is_drawing_layer(l));
         for layer in layers.filter(|l| self.background && l.id != shown && !self.hidden.contains(&l.id)) {
             if let Some(drawn) = self.behind.outline(&font, &held, &layer.id) {
-                things.push(Thing::line(drawn, Stroke::new(1.25, look.good)));
+                things.push(Thing::line(drawn, Stroke::new(1.25, own_color(look))));
             }
         }
-        // While one draws on a layer, the drawing of the glyph stays in sight.
-        if glyph.layers.iter().any(|l| l.id == shown && is_drawing_layer(l))
-            && let Some(drawn) = self.behind.outline(&font, &held, &master)
-        {
-            things.push(Thing::line(drawn, Stroke::new(1.25, look.pale)));
-        }
         things
+    }
+
+    /// The drawing of the held glyph, pale, while one draws on something in its background, for [`paint`] under everything
+    /// else.
+    pub fn glyph_under(&mut self, cx: &mut PlaceCx<'_>, look: &Look) -> Option<Thing> {
+        let font = Arc::clone(&cx.view.doc.font);
+        let held = Arc::clone(&cx.focus.glyph);
+        let glyph = font.glyph(&held)?;
+        let on = draws_behind(cx)?;
+        let shown = shown(&font, cx, glyph)?;
+        let layer = glyph.layers.iter().find(|l| l.id == shown)?;
+        let drawn = self.behind.outline(&font, &held, if on == DrawsOn::Layer { &layer.master } else { &layer.id })?;
+        Some(Thing::filled(drawn, look.pale))
     }
 
     /// Whether the glyph's picture is to be painted.
@@ -270,6 +290,7 @@ impl Layers {
             (Some(asked), None) if between => self.add_special(ui, cx, asked, &words),
             _ => {}
         }
+        self.peeks = self.peeks(cx);
         // The tree and the row under it take turns with the panel.
         let both = RefCell::new((self, cx));
         panel::body_and_foot(
@@ -308,6 +329,12 @@ pub(super) fn is_special(layer: &Layer) -> bool {
     !layer.is_master_layer() && (!layer.info.attrs.coordinates.is_empty() || !layer.info.attrs.axis_rules.is_empty())
 }
 
+/// The color of the layers to draw on, on the canvas and in the tree.
+pub(super) fn own_color(look: &Look) -> Color32 {
+    let [_, _, color] = look.marks;
+    color
+}
+
 pub(super) fn name_of(layer: &Layer) -> &str {
     layer.info.name.as_deref().unwrap_or_default()
 }
@@ -315,6 +342,25 @@ pub(super) fn name_of(layer: &Layer) -> &str {
 /// The id of the drawing the canvas shows for `glyph`.
 pub(super) fn shown(font: &Font, cx: &mut PlaceCx<'_>, glyph: &Glyph) -> Option<String> {
     masters::shown_layer(font, &cx.old_window().view.layers, glyph).map(|l| l.id.clone())
+}
+
+/// What one draws on in place of the glyph, when that is something in its background.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum DrawsOn {
+    /// The outline Copy to Background makes.
+    Outline,
+    /// A layer to draw on.
+    Layer,
+}
+
+pub fn draws_behind(cx: &mut PlaceCx<'_>) -> Option<DrawsOn> {
+    if cx.old_window().view.edit_background {
+        return Some(DrawsOn::Outline);
+    }
+    let font = Arc::clone(&cx.view.doc.font);
+    let glyph = font.glyph(&cx.focus.glyph)?;
+    let shown = masters::shown_layer(&font, &cx.old_window().view.layers, glyph)?;
+    is_drawing_layer(shown).then_some(DrawsOn::Layer)
 }
 
 pub(super) fn edit_sketch(cx: &mut PlaceCx<'_>, on: bool) {

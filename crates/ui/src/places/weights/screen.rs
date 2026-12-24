@@ -2,7 +2,6 @@
 //! style, one row each.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Layout, Rect, ScrollArea, Stroke, Ui, Vec2, pos2, vec2};
@@ -13,7 +12,7 @@ use super::{Weights, WeightsWords, fill};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::Text;
 use crate::places::kit::{self, Icon, number, press_on, say};
-use crate::places::shared::line::{Line, Placed, Stage};
+use crate::places::shared::line::{Line, Stage};
 use crate::places::shared::pan;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, part, size};
@@ -28,19 +27,6 @@ const NAMES: f32 = 136.0;
 const TEXT_SIZE: f32 = 38.0;
 /// How far under the middle of its row a baseline lies, as a part of the size.
 const BASE: f32 = 0.26;
-
-/// `names` set in a line at a place that need not stand in the row of weights.
-pub(super) fn line_at(cx: &PlaceCx<'_>, weight: &Weight, names: &[Arc<str>]) -> Line {
-    let mut line = Line::default();
-    for name in names {
-        let kern = line.letters.last().map_or(0.0, |before: &Placed| cx.view.kern_at(weight, &before.name, name));
-        let letter = cx.view.letter_at(weight, name);
-        let x = line.width + kern;
-        line.width = x + letter.width;
-        line.letters.push(Placed { name: Arc::clone(name), letter, x, kern });
-    }
-    line
-}
 
 impl Weights {
     pub(super) fn screen(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
@@ -118,6 +104,7 @@ impl Weights {
         let look = Look::of(ui);
         let (rows, name): (&[Listed], &str) = match self.lists.tab {
             Tab::Masters => (&listing.masters, words.master_row.as_str()),
+            Tab::Axes if listing.styles.is_empty() => (&listing.masters, words.master_row.as_str()),
             Tab::Styles | Tab::Axes => (&listing.styles, words.style_row.as_str()),
         };
         let names = self.word(cx);
@@ -147,7 +134,7 @@ impl Weights {
             if let Some((note, _)) = &proposed {
                 kit::lay_line(ui, pos2(left, y + part::M), note, font(size::SMALL), look.hold, NAMES - part::L);
             }
-            let line = line_at(cx, proposed.as_ref().map_or(&row.weight, |(_, weight)| weight), &names);
+            let line = Line::at(&cx.view, proposed.as_ref().map_or(&row.weight, |(_, weight)| weight), &names);
             let room = Rect::from_min_max(pos2(left + NAMES, rect.top()), rect.max);
             let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(room));
             Stage { origin: pos2(room.left(), y + TEXT_SIZE * BASE), scale }.draw(&clip, cx.ink, &line, |_| look.ink);

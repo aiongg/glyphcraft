@@ -334,6 +334,10 @@ pub mod part {
     pub fn layer() -> f32 {
         30.0 + grown()
     }
+    /// The row of a font file, with a sample of it.
+    pub fn file() -> f32 {
+        46.0 + grown()
+    }
     pub fn over_list() -> f32 {
         26.0 + grown()
     }

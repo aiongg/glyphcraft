@@ -9,6 +9,7 @@
 //! formats or the folder change. Writing runs `font.compile` once per kind of file; each run writes all its files or
 //! none.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,12 +19,13 @@ use craft::ui::runtime::env::Env;
 use egui::Ui;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::file_access::{self, Scope};
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, Instance};
 use serde_json::{Map, Value, json};
 
 use super::work::{Checked, Desk, Running};
 use crate::places::PlaceCx;
 use crate::places::kit;
+use crate::places::shared::doc::Doc;
 use crate::places::tokens::{Look, size};
 use crate::places::weights::family;
 
@@ -42,6 +44,8 @@ craft::ui::words! {
         remove: "glyphcraftReleaseFiles.remove" = "Remove Test Fonts";
         compare: "glyphcraftReleaseFiles.compare" = "Compare Versions…";
         errors: template "glyphcraftReleaseFiles.errors" = "Errors: {n}";
+        no_errors: "glyphcraftReleaseFiles.noErrors" = "No errors";
+        not_checked: "glyphcraftReleaseFiles.notChecked" = "Not checked";
         show_errors: "glyphcraftReleaseFiles.showErrors" = "Show Errors";
         formats: "glyphcraftReleaseFiles.formats" = "Formats";
         otf: "glyphcraftReleaseFiles.otf" = "OpenType (OTF)";
@@ -49,7 +53,7 @@ craft::ui::words! {
         /// The format, and the row of the font with all masters in one file.
         variable: "glyphcraftReleaseFiles.variable" = "Variable font";
         web: "glyphcraftReleaseFiles.web" = "Web (WOFF2)";
-        web_variable: "glyphcraftReleaseFiles.webVariable" = "Variable web font (WOFF2)";
+        web_variable: "glyphcraftReleaseFiles.webVariable" = "Variable (WOFF2)";
         variable_settings: "glyphcraftReleaseFiles.variableSettings" = "Variable Font Settings";
         styles: "glyphcraftReleaseFiles.styles" = "Styles";
         /// The check that says whether a style becomes a file, in Font Info and in the panel Styles.
@@ -78,6 +82,8 @@ craft::ui::words! {
         left_out: template "glyphcraftReleaseFiles.leftOut" = "Not exported: {styles}";
         problems: "glyphcraftReleaseFiles.problems" = "Problems";
         blend: "glyphcraftReleaseFiles.blend" = "Incompatible masters";
+        /// Why a file is not written, in place of its size.
+        unmatched: template "glyphcraftReleaseFiles.unmatched" = "Incompatible masters: {glyphs}";
         /// A glyph and what keeps it from blending.
         why: template "glyphcraftReleaseFiles.why" = "{letter}: {why}";
         /// Asked before files are written: glyphs without a drawing, which show as blanks where people type them.
@@ -108,6 +114,8 @@ const FOLDERS: bool = cfg!(not(target_arch = "wasm32"));
 /// Most fonts whose folder is kept, and the longest path kept: together less than a setup keeps of a place.
 const FOLDERS_KEPT: usize = 24;
 const PATH: usize = 1_000;
+/// Most glyphs a line names.
+const NAMED: usize = 12;
 
 /// Which files a person asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -218,23 +226,65 @@ struct Blocker {
     /// The letter whose drawings do not match.
     letter: Option<Arc<str>>,
     message: String,
+    /// The styles it was found in; none where the engine names none.
+    styles: Vec<String>,
     /// It stops the file of all weights; else the files of single styles.
     whole: bool,
+}
+
+/// Why a file is not written.
+#[derive(Clone, Debug, PartialEq)]
+enum Why {
+    /// The drawings of these letters do not match.
+    Letters(Vec<Arc<str>>),
+    Text(String),
+}
+
+impl Why {
+    /// It in words.
+    fn says(&self, doc: &Doc, words: &FilesWords) -> String {
+        match self {
+            Why::Letters(letters) => words.unmatched.fill(&[("glyphs", listed(doc, letters, words).as_str())]),
+            Why::Text(text) => text.clone(),
+        }
+    }
+}
+
+/// The first of `letters` as one line, and how many more there are.
+fn listed(doc: &Doc, letters: &[Arc<str>], words: &FilesWords) -> String {
+    let mut out: Vec<String> = letters.iter().take(NAMED).map(|name| doc.show(name)).collect();
+    if letters.len() > NAMED {
+        out.push(words.more.fill(&[("n", (letters.len() - NAMED).to_string().as_str())]));
+    }
+    out.join(", ")
+}
+
+/// A file the formats ask for.
+#[derive(Clone, Debug, PartialEq)]
+struct Asked {
+    /// Empty where the font does not say how the file would be called.
+    name: String,
+    /// The style it is of, as [`label`] names it; empty for a file of all weights.
+    style: String,
+    /// What keeps it from being written.
+    why: Option<Why>,
+}
+
+/// How the engine names the style at `index` of the font's instances.
+fn label(index: usize, style: &Instance) -> String {
+    if style.name.is_empty() { format!("#{index}") } else { style.name.clone() }
 }
 
 /// What would be written.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Plan {
-    files: Vec<String>,
-    /// The same files with the style each is of; the name of its setting for a file of all weights.
-    of: Vec<(String, String)>,
+    /// Every file the formats ask for, in the order of the styles and those of all weights at the end.
+    files: Vec<Asked>,
     /// The runs that can write something.
     steps: Vec<Step>,
     blockers: Vec<Blocker>,
     /// The letters among them that match once their shapes and first points stand in one order.
     matchable: BTreeSet<Arc<str>>,
-    /// The styles that are left out while something stops them.
-    left_out: Vec<String>,
     /// How many of the files are in the folder already.
     there: usize,
     /// The letters that would be in the files without a drawing.
@@ -244,6 +294,36 @@ struct Plan {
 }
 
 impl Plan {
+    /// The files that can be written.
+    fn written(&self) -> impl Iterator<Item = &Asked> {
+        self.files.iter().filter(|file| file.why.is_none())
+    }
+
+    /// Why a file of `style` is not written, or of all weights where that is empty; `None` while all of them are.
+    fn stops(&self, style: &str) -> Option<&Why> {
+        self.files.iter().filter(|file| file.style == style).find_map(|file| file.why.as_ref())
+    }
+
+    /// Why the files of `style` (`whole`: of all weights) are left out. `said`: what the engine says of it.
+    fn why(&self, style: &str, whole: bool, said: String) -> Why {
+        let kind = || self.blockers.iter().filter(move |b| b.whole == whole);
+        let here = |b: &&Blocker| whole || b.styles.is_empty() || b.styles.iter().any(|name| name == style);
+        let mut letters: Vec<Arc<str>> = Vec::new();
+        for letter in kind().filter(here).filter_map(|b| b.letter.as_ref()) {
+            if !letters.contains(letter) {
+                letters.push(Arc::clone(letter));
+            }
+        }
+        if !letters.is_empty() {
+            return Why::Letters(letters);
+        }
+        let message = |b: &&Blocker| b.letter.is_none();
+        let found = kind().filter(here).find(message).map(|b| b.message.clone());
+        // A fault of one style stops the files of all styles.
+        let found = found.or((!said.is_empty()).then_some(said)).or_else(|| kind().find(message).map(|b| b.message.clone()));
+        Why::Text(found.unwrap_or_default())
+    }
+
     /// The empty letters that the files can do without.
     fn spare(&self) -> Vec<Arc<str>> {
         self.empty.iter().filter(|name| !self.in_code.contains(name)).cloned().collect()
@@ -303,13 +383,16 @@ fn plan(session: &mut Session, desk: &Desk, asked: Vec<Step>, folder: Option<Pat
                         Some("glyphName") => {}
                         Some("incompatible") => {
                             let letter = error.get("glyph").and_then(Value::as_str).map(Arc::from);
-                            out.blockers.push(Blocker { letter, message: text(error, "message"), whole });
+                            out.blockers.push(Blocker { letter, message: text(error, "message"), styles: texts(error, "instances"), whole });
                         }
-                        _ => out.blockers.push(Blocker { letter: None, message: text(error, "message"), whole }),
+                        _ => {
+                            let (message, styles) = (text(error, "message"), texts(error, "instances"));
+                            out.blockers.push(Blocker { letter: None, message, styles, whole });
+                        }
                     }
                 }
             }
-            Err(message) => out.blockers.push(Blocker { letter: None, message, whole }),
+            Err(message) => out.blockers.push(Blocker { message, whole, ..Blocker::default() }),
         }
     }
     let letters = out.letters();
@@ -321,36 +404,53 @@ fn plan(session: &mut Session, desk: &Desk, asked: Vec<Step>, folder: Option<Pat
     }
     for step in asked {
         // Letters that do not match cost the styles between the drawings, and the file of all weights.
-        let stopped = out.blockers.iter().any(|b| b.whole == step.whole() && (step.whole() || b.letter.is_none()));
-        if stopped {
-            continue;
-        }
-        let more = if step.whole() { json!({ "sections": ["outputs"] }) } else { json!({ "sections": ["outputs"], "strict": false }) };
+        let whole = step.whole();
+        let stopped = out.blockers.iter().any(|b| b.whole == whole && (whole || b.letter.is_none()));
+        let more = if whole { json!({ "sections": ["outputs"] }) } else { json!({ "sections": ["outputs"], "strict": false }) };
         match desk.run(session, "font.compilePlan", &step.params(more)) {
             Ok(reply) => {
+                let style = |of: &Value| if whole { String::new() } else { text(of, "instance") };
+                let names = |of: &Value| -> Vec<String> { list(of, "files").map(|f| text(f, "name")).filter(|name| !name.is_empty()).collect() };
                 for output in list(&reply, "outputs") {
-                    let style = text(output, "instance");
-                    let names = list(output, "files").map(|f| text(f, "name")).filter(|n| !n.is_empty());
-                    out.of.extend(names.map(|name| (if step.whole() { String::new() } else { style.clone() }, name)));
+                    let style = style(output);
+                    let why = stopped.then(|| out.why(&style, whole, String::new()));
+                    out.files.extend(names(output).into_iter().map(|name| Asked { name, style: style.clone(), why: why.clone() }));
                 }
-                for style in list(&reply, "skipped").map(|s| text(s, "instance")) {
-                    if !out.left_out.contains(&style) {
-                        out.left_out.push(style);
+                for left in list(&reply, "skipped") {
+                    let style = style(left);
+                    let why = Some(out.why(&style, whole, text(left, "reason")));
+                    let mut names = names(left);
+                    // Without a name one row stands for all files of the style.
+                    if names.is_empty() && !out.files.iter().any(|file| file.name.is_empty() && file.style == style) {
+                        names.push(String::new());
                     }
+                    out.files.extend(names.into_iter().map(|name| Asked { name, style: style.clone(), why: why.clone() }));
                 }
-                if list(&reply, "outputs").next().is_some() {
+                if !stopped && list(&reply, "outputs").next().is_some() {
                     out.steps.push(step);
                 }
             }
-            // No style is left without the letters named above.
-            Err(_) if out.blockers.iter().any(|b| b.whole == step.whole() && b.letter.is_some()) => {}
-            Err(message) => out.blockers.push(Blocker { letter: None, message, whole: step.whole() }),
+            Err(message) => {
+                // Letters that do not match, or what else stops these files, are named above.
+                if !out.blockers.iter().any(|b| b.whole == whole) {
+                    out.blockers.push(Blocker { message, whole, ..Blocker::default() });
+                }
+                if whole {
+                    let why = Some(out.why("", whole, String::new()));
+                    out.files.push(Asked { name: String::new(), style: String::new(), why });
+                }
+            }
         }
     }
+    let order: Vec<String> = match session.font() {
+        Ok(font) => font.instances.iter().enumerate().map(|(index, style)| label(index, style)).collect(),
+        Err(_) => Vec::new(),
+    };
+    let place = |style: &str| order.iter().position(|name| name == style).unwrap_or(order.len());
+    out.files.sort_by_key(|file| if file.style.is_empty() { usize::MAX } else { place(&file.style) });
     out.empty = super::letters::empty(session);
-    out.files = out.of.iter().map(|(_, file)| file.clone()).collect();
     if let Some(folder) = folder {
-        out.there = out.files.iter().filter(|name| folder.join(name).exists()).count();
+        out.there = out.written().filter(|file| folder.join(&file.name).exists()).count();
     }
     out.in_code = named_in_code(session, &out.empty);
     out
@@ -559,6 +659,8 @@ pub struct Files {
     pub formats: Formats,
     options: Options,
     folder: Option<PathBuf>,
+    /// Somebody chose the folder, or none; else it is the one the font is in.
+    chosen: bool,
     /// What was typed for a folder and is none.
     not_a_folder: Option<String>,
     /// The folders of fonts by their file, kept between runs.
@@ -602,6 +704,11 @@ fn version(cx: &PlaceCx<'_>) -> (u64, u64) {
     (cx.view.doc.id, cx.view.doc.revision)
 }
 
+/// The font's own file.
+fn own_file<'c>(cx: &'c mut PlaceCx<'_>) -> Option<Cow<'c, str>> {
+    cx.old_window().session.active().and_then(|doc| doc.path.as_deref()).map(Path::to_string_lossy)
+}
+
 /// Whether the font has several weights to put in one file.
 fn varies(cx: &PlaceCx<'_>) -> bool {
     let font = &cx.view.doc.font;
@@ -609,20 +716,42 @@ fn varies(cx: &PlaceCx<'_>) -> bool {
 }
 
 impl Files {
-    /// Another font came: its folder is the one its files went to last.
+    /// Another font came.
     pub fn enter(&mut self, cx: &mut PlaceCx<'_>) {
         self.plan = Checked::default();
         (self.last, self.tested) = (None, None);
         self.due = None;
         (self.asks, self.decided) = (None, None);
         self.not_a_folder = None;
-        self.file = cx.old_window().session.active().and_then(|d| d.path.as_deref()).map(|p| p.to_string_lossy().into_owned());
+        self.file = own_file(cx).map(Cow::into_owned);
+        self.find_folder(cx);
+    }
+
+    /// The font was saved for the first time, or in another place: a folder nobody chose goes along.
+    pub fn follow(&mut self, cx: &mut PlaceCx<'_>) {
+        let now = own_file(cx);
+        if now.as_deref() == self.file.as_deref() {
+            return;
+        }
+        self.file = now.map(Cow::into_owned);
+        if !self.chosen {
+            self.find_folder(cx);
+        }
+    }
+
+    /// The folder the files of the font went to last, else that of its settings, else the one the font is in.
+    fn find_folder(&mut self, cx: &mut PlaceCx<'_>) {
         let kept = self.file.as_ref().and_then(|f| self.folders.get(f)).map(PathBuf::from);
         self.folder = kept.or_else(|| {
             let settings = cx.query("file.exportSettings", &json!({})).ok()?;
             let of = |tab: &str| settings.get(tab)?.get("destination")?.as_str().map(PathBuf::from);
             of("otf").or_else(|| of("variable"))
         });
+        self.chosen = self.folder.is_some();
+        if !self.chosen {
+            let beside = self.file.as_deref().and_then(|file| Path::new(file).parent()).filter(|folder| FOLDERS && folder.is_absolute());
+            self.folder = beside.map(Path::to_path_buf);
+        }
     }
 
     pub fn set_folder(&mut self, folder: PathBuf) {
@@ -636,7 +765,7 @@ impl Files {
             self.folders.insert(file.clone(), text.to_string());
         }
         self.not_a_folder = None;
-        self.folder = Some(folder);
+        (self.folder, self.chosen) = (Some(folder), true);
     }
 
     /// Takes a folder that was typed: a whole path, or nothing to be asked for one at the next export.
@@ -647,7 +776,7 @@ impl Files {
             self.set_folder(path);
             return;
         }
-        self.folder = None;
+        (self.folder, self.chosen) = (None, true);
         if let Some(file) = &self.file {
             self.folders.remove(file);
         }
@@ -907,6 +1036,24 @@ mod tests {
         for own in ["languagesystem DFLT dflt;", "include(systems.fea);"] {
             assert_eq!(font(Some(own)), [mine(own)]);
         }
+    }
+
+    /// The sign at a style in the panel says this: the letters found in that style, else the fault that stops all styles.
+    #[test]
+    fn a_style_says_what_stops_its_files() {
+        let letter = |name: &str, style: &str| Blocker { letter: Some(name.into()), styles: vec![style.into()], ..Blocker::default() };
+        let file = |style: &str, why: Option<Why>| Asked { name: format!("{style}.ttf"), style: style.into(), why };
+        let mut plan = Plan { blockers: vec![letter("j", "Light"), letter("o", "Bold"), letter("j", "Light")], ..Plan::default() };
+        plan.blockers.push(Blocker { letter: Some("n".into()), whole: true, ..Blocker::default() });
+        let light = plan.why("Light", false, "it cannot be interpolated".into());
+        assert_eq!(light, Why::Letters(vec!["j".into()]));
+        assert_eq!(plan.why("Book", false, "its folder is refused".into()), Why::Text("its folder is refused".into()));
+        assert_eq!(plan.why("", true, String::new()), Why::Letters(vec!["n".into()]));
+        plan.files = vec![file("Light", Some(light.clone())), file("Book", None)];
+        assert_eq!((plan.stops("Light"), plan.stops("Book"), plan.stops("")), (Some(&light), None, None));
+        assert_eq!(plan.written().count(), 1);
+        plan.blockers.push(Blocker { message: "two glyphs have one name".into(), styles: vec!["Bold".into()], ..Blocker::default() });
+        assert_eq!(plan.why("Book", false, String::new()), Why::Text("two glyphs have one name".into()));
     }
 
     /// As they begin, the options ask nothing of the compiler, so the files are those of the font's own settings.

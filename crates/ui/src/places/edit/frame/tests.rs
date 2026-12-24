@@ -475,18 +475,16 @@ fn the_search_opens_in_front_of_a_floating_panel() {
     assert_eq!(t.windows().len(), 1, "the panel is back");
 }
 
-/// The hint of what the pointer rests on at `at`.
-fn hint(t: &mut TestApp, at: egui::Pos2) -> Option<String> {
-    hover(t, at);
-    t.frames(2);
-    t.hint.clone()
+/// Whether the button `name` answers the pointer that rests on it.
+fn answers(t: &mut TestApp, name: &str) -> bool {
+    let at = rect(t, name).center();
+    hover(t, at) == egui::CursorIcon::PointingHand
 }
 
-/// The hint of the control `name` in Properties, scrolled into view.
-fn hint_of(t: &mut TestApp, name: &str) -> Option<String> {
+/// [`answers`] for a button in Properties, scrolled into view.
+fn answers_in_properties(t: &mut TestApp, name: &str) -> bool {
     scroll_to(t, name, "Properties");
-    let at = rect(t, name).center();
-    hint(t, at)
+    answers(t, name)
 }
 
 /// The strip that grips the divider between Properties and Layers.
@@ -503,8 +501,54 @@ fn divider_above_layers(t: &mut TestApp) -> egui::Rect {
     across.min_by(|a, b| away(a).total_cmp(&away(b))).unwrap_or_else(|| panic!("no divider across the column in {all}"))
 }
 
+/// Three panels that open over the canvas each show their head.
+#[test]
+fn a_floating_panel_does_not_open_exactly_over_another() {
+    let mut t = edit();
+    for panel in ["edit.compare", "edit.bitmaps", "edit.tables"] {
+        toggle(&mut t, panel);
+        t.frames(2);
+    }
+    let corners: Vec<egui::Pos2> = t.app.view.workspace.layout().floating.iter().map(|window| window.rect.min).collect();
+    assert_eq!(corners.len(), 3);
+    for (nth, corner) in corners.iter().enumerate() {
+        assert!(corners[nth + 1..].iter().all(|other| (other.y - corner.y).abs() >= 20.0), "{corners:?}");
+    }
+}
+
+/// The icons stand between the canvas and Properties, and the panel of one opens over the canvas: Properties and Layers stay
+/// in sight.
+#[test]
+fn a_panel_beside_its_icon_leaves_properties_in_sight() {
+    let mut t = edit();
+    t.frames.screen(vec2(1440.0, 900.0));
+    t.frames(4);
+    let properties = rect(&mut t, "Properties");
+    toggle(&mut t, "edit.checks");
+    t.frames(4);
+    let end = t.app.places.as_ref().unwrap().dock.ends[&PanelId::Own("edit.checks")];
+    assert!(end.x < properties.left(), "{end:?}, {properties:?}");
+    assert_eq!(rect(&mut t, "Properties"), properties);
+}
+
+/// Properties takes 58 parts of the height and Layers 42, in a window of any height.
+#[test]
+fn properties_begins_higher_than_layers() {
+    for high in [800.0, 900.0, 1400.0] {
+        let mut t = edit();
+        t.frames.screen(vec2(1440.0, high));
+        t.frames(4);
+        let [properties, layers] = ["Properties", "Layers"].map(|name| rect(&mut t, name));
+        let at = divider_above_layers(&mut t).center().y;
+        // The foot of the window stands under the column.
+        let end = high - crate::places::tokens::size::foot();
+        let share = (at - properties.top()) / (end - properties.top());
+        assert!((share - 0.58).abs() < 0.02, "{high}: {share}, {properties:?}, {layers:?}");
+    }
+}
+
 /// The divider takes the drag of a press on its lower edge and the header under it the click. Dropped where the divider
-/// can't follow, the header must not keep that press: no control of craft would show hover any more.
+/// can't follow, the header must not keep that press: no control would show that the pointer is on it any more.
 #[test]
 fn the_pointer_finds_controls_after_a_divider_was_dropped_away_from_it() {
     let mut t = edit();
@@ -512,14 +556,14 @@ fn the_pointer_finds_controls_after_a_divider_was_dropped_away_from_it() {
     // A path has its place and its size at the top.
     chord(&mut t, "a");
     t.frames(4);
-    assert_eq!(hint_of(&mut t, "Keep proportions").as_deref(), Some("Keep proportions"));
+    assert!(answers_in_properties(&mut t, "Keep proportions"));
     let layers = rect(&mut t, "Layers");
     // The lower half of the strip lies over the header of Layers.
     let strip = divider_above_layers(&mut t);
     let edge = egui::pos2(strip.center().x, strip.bottom() - 1.0);
     drag(&mut t, egui::PointerButton::Primary, edge, egui::pos2(edge.x, 890.0));
     assert!(rect(&mut t, "Layers").top() > layers.top() + 40.0, "the divider moved");
-    assert_eq!(hint_of(&mut t, "Keep proportions").as_deref(), Some("Keep proportions"));
+    assert!(answers_in_properties(&mut t, "Keep proportions"));
 }
 
 /// One control of every kind in Transform answers the pointer.
@@ -528,14 +572,15 @@ fn the_controls_of_transform_answer_the_pointer() {
     let mut t = edit();
     t.frames.screen(vec2(1440.0, 2400.0));
     t.frames(4);
+    chord(&mut t, "a");
     toggle(&mut t, "edit.transform");
+    t.frames(4);
     let field = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Scale"}));
     let side = |i: usize| field["elements"][0]["rect"][i].as_f64().unwrap() as f32;
     let field = egui::pos2((side(0) + side(2)) / 2.0, (side(1) + side(3)) / 2.0);
     assert_eq!(hover(&mut t, field), egui::CursorIcon::ResizeHorizontal);
-    for name in ["Rotate Clockwise", "Slant Left", "Keep proportions", "Reference point"] {
-        let at = rect(&mut t, name).center();
-        assert_eq!(hint(&mut t, at).as_deref(), Some(name));
+    for name in ["Rotate Clockwise", "Slant Left", "Keep proportions", "Reference point 1"] {
+        assert!(answers(&mut t, name), "{name}");
     }
 }
 

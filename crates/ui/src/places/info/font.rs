@@ -14,7 +14,7 @@ use crate::app::models::font_exports::sentence;
 use crate::app::models::font_info::{FieldWarning, field_warnings};
 use crate::panels::font_info::param_value::number_json;
 use crate::places::PlaceCx;
-use crate::places::kit::panel::{self, Button, Choice, Number, Section, Turn};
+use crate::places::kit::panel::{self, Button, Choice, List, Number, Section, Turn};
 use crate::places::tokens::{Look, part};
 
 craft::ui::words! {
@@ -135,14 +135,14 @@ impl Settings {
             let formats =
                 [Choice::new(2_i64, words.format_2.as_str()), Choice::new(3, words.format_3.as_str()), Choice::new(4, words.format_4.as_str())];
             let name = words.format.as_str();
-            if let Some(picked) = fields.list_row(ui, FORMAT, (name, name), Some(&format), &formats) {
+            if let Some(picked) = fields.list_row(ui, FORMAT, name, List::new(name, Some(&format), &formats)) {
                 fields.run(cx, FORMAT, "font.settings.set", json!({ FORMAT: picked }));
             }
             let kind = self.values.get(KIND).and_then(Value::as_str).unwrap_or("default").to_string();
             let kinds =
                 [Choice::new("default".to_string(), words.kind_default.as_str()), Choice::new("variable".to_string(), words.kind_variable.as_str())];
             let name = words.kind.as_str();
-            if let Some(picked) = fields.list_row(ui, KIND, (name, name), Some(&kind), &kinds) {
+            if let Some(picked) = fields.list_row(ui, KIND, name, List::new(name, Some(&kind), &kinds)) {
                 fields.run(cx, KIND, "font.settings.set", json!({ KIND: picked }));
             }
         });

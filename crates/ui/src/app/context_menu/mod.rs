@@ -419,6 +419,7 @@ pub(crate) fn scene_of(app: &GlyphCraftApp) -> Option<(Scene<'_>, &Selection)> {
     let mut scene = tools::scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.tools.focus.as_ref())?;
     scene.ps_hints = app.models.hint_canvas.ps.clone();
     scene.hoi = app.models.canvas.hoi.clone();
+    tools::hide_handles(&mut scene, app);
     Some((scene, &app.tools.selection))
 }
 

@@ -3,9 +3,11 @@
 use craft::ui::runtime::commands::CommandRef;
 use serde_json::Value;
 
+use super::edit::layers::{Peek, differs_from_saved};
 use super::frame::{self, Places, arrange};
 use super::moved;
 use crate::app::GlyphCraftApp;
+use crate::app::clipboard::PasteKind;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::dock::PanelId;
 use crate::shell::params::{flag, quoted, string};
@@ -28,7 +30,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Go to Place",
         menu: &[],
         shortcut: None,
-        params: "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        params: "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), checks?: font | files (edit: what the panel Checks is about), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     },
     UiCommand {
         id: "places.arrange",
@@ -64,6 +66,27 @@ const COMMANDS: &[UiCommand] = &[
         menu: &[],
         shortcut: None,
         params: "{} go to the color of the shapes selected in Edit: on the black drawing to the glyph's full-color layer, which is added in every weight when the glyph has no color layer, else to its uppermost one, with the same shapes selected and their colors open; refused while Edit does not show",
+    },
+    UiCommand {
+        id: Peek::Similar.command(),
+        label: Peek::Similar.label(),
+        menu: &[],
+        shortcut: None,
+        params: "{} show or hide a similar glyph behind the edited one in Edit: the row of it in the background of Layers, which is added the first time; refused while Edit does not show",
+    },
+    UiCommand {
+        id: Peek::Styles.command(),
+        label: Peek::Styles.label(),
+        menu: &[],
+        shortcut: None,
+        params: "{} show or hide the styles added to the background of Layers in Edit; with none added, open the list of styles to add; refused while Edit does not show",
+    },
+    UiCommand {
+        id: Peek::Saved.command(),
+        label: Peek::Saved.label(),
+        menu: &[],
+        shortcut: None,
+        params: "{} show or hide the outline of the edited glyph as it was last saved in Edit: the row of it in the background of Layers, which is added the first time; refused while Edit does not show",
     },
 ];
 
@@ -195,7 +218,37 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             places.with(app, false, |made, cx| made.open(&serde_json::json!({ "color": "shape" }), cx));
             Ok(())
         }),
-        other => Err(format!("unknown command {other}")),
+        other => {
+            let peek = Peek::of_command(other).ok_or_else(|| format!("unknown command {other}"))?;
+            with(app, |places, app| {
+                places.read(app);
+                let second = edit_side(places).ok_or("Edit does not show")?;
+                places.with(app, second, |made, _| made.peek(peek));
+                Ok(())
+            })
+        }
+    }
+}
+
+/// The side of the window whose Edit the commands act on, `true` for the second: the one that has the keys, else the first.
+fn edit_side(places: &Places) -> Option<bool> {
+    places.doc.as_ref()?;
+    let on_second = places.on_second && places.second.as_ref().is_some_and(|slot| slot.place == super::edit::DEF.id);
+    (on_second || places.docks()).then_some(on_second)
+}
+
+/// Why the command of `peek` can't be chosen now.
+pub fn peek_lacks(app: &GlyphCraftApp, peek: Peek) -> Option<&'static str> {
+    let Some(places) = &app.places else { return Some("only the new window design has this") };
+    let Some(second) = edit_side(places) else { return Some("go to Edit first") };
+    if peek != Peek::Saved {
+        return None;
+    }
+    let slot = places.second.as_ref().filter(|_| second && !places.linked()).unwrap_or(&places.first);
+    match app.session.active() {
+        Some(doc) if doc.path.is_none() => Some("save the font first"),
+        Some(doc) if differs_from_saved(doc, &slot.focus.glyph) => None,
+        _ => Some("the glyph is as it was saved"),
     }
 }
 
@@ -251,27 +304,67 @@ pub fn compares(command: &CommandRef) -> bool {
     command.id == COMPARE && (command.params.is_null() || command.params.as_object().is_some_and(serde_json::Map::is_empty))
 }
 
-/// Hands Undo, Redo and Select All to the place that has the keys, and shows Compare for its menu row. `false` when the
-/// command is still to run.
+/// Runs `f` with the place that has the keys. `None` where there is none.
+fn at_keys<R>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut dyn super::Place, &mut super::PlaceCx<'_>) -> R) -> Option<R> {
+    let mut out = None;
+    let _ = with(app, |places, app| {
+        let second = places.on_second && places.second.is_some();
+        out = places.with(app, second, f);
+        Ok(())
+    });
+    out
+}
+
+/// The text of the clipboard goes to the caret of the place that has the keys.
+pub fn paste_text(app: &mut GlyphCraftApp, text: &str) {
+    let _ = at_keys(app, |place, cx| place.paste_text(text, cx));
+}
+
+/// Copy, Cut, Delete and Paste while a caret stands in a text of a place are about that text. Returns whether they were.
+fn edits_text(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
+    let id = command.id.as_str();
+    // The menu of the panel Glyphs names the glyphs it is about: they come before a caret in a line.
+    if command.params.get("glyphs").is_some() {
+        let pastes = id == "edit.paste" && ["json", "svg", "pdf", "text"].iter().all(|k| command.params.get(k).is_none_or(Value::is_null));
+        if pastes {
+            app.clipboard.request = Some(PasteKind::Glyphs);
+        }
+        return pastes;
+    }
+    match id {
+        "edit.copy" | "edit.cut" | "edit.delete" => {
+            let Some(text) = at_keys(app, |place, cx| place.copy_text(id != "edit.copy", cx)).flatten() else { return false };
+            if let Some(text) = text.filter(|_| id != "edit.delete") {
+                app.clipboard.out = Some(text);
+            }
+            true
+        }
+        "edit.paste" | "edit.pasteSpecial" => {
+            if at_keys(app, |place, _| place.takes_text()) != Some(true) {
+                return false;
+            }
+            match command.params.get("text").and_then(Value::as_str) {
+                Some(text) => paste_text(app, text),
+                None => app.clipboard.request = Some(PasteKind::Text),
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Hands Undo, Redo, Select All and what is about a text to the place that has the keys, and shows Compare for its menu
+/// row. `false` when the command is still to run.
 pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     if matches!(command.id.as_str(), "edit.undo" | "edit.redo") && app.places.is_some() {
         let redo = command.id == "edit.redo";
-        let mut taken = false;
-        let _ = with(app, |places, app| {
-            let second = places.on_second && places.second.is_some();
-            taken = places.with(app, second, |place, cx| place.undo(redo, cx)).unwrap_or(false);
-            Ok(())
-        });
-        return taken;
+        return at_keys(app, |place, cx| place.undo(redo, cx)).unwrap_or(false);
     }
     if command.id == "edit.selectAll" && app.places.is_some() {
-        let mut taken = false;
-        let _ = with(app, |places, app| {
-            let second = places.on_second && places.second.is_some();
-            taken = places.with(app, second, |place, cx| place.select_all(cx)).unwrap_or(false);
-            Ok(())
-        });
-        return taken;
+        return at_keys(app, |place, cx| place.select_all(cx)).unwrap_or(false);
+    }
+    if app.places.is_some() && edits_text(app, command) {
+        return true;
     }
     if !compares(command) || app.places.is_none() {
         return false;

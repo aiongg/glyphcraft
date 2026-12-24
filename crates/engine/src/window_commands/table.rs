@@ -1488,7 +1488,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Print…",
         &["File"],
         Some("Cmd+P"),
-        "{layout?: \"fontChart\"|\"glyphPerPage\"|\"glyphWaterfall\"|\"sampleText\" (default fontChart), glyphs?: [name]|\"selected\"|\"all\" (the Font View selection or every glyph; default every glyph for the chart and the sample text, else the selection), text?: string (the waterfall's and the sample's text; without it the glyphs' characters, else the proof's own sample), pointSize?: number (4 to 720, the sample text's size, default 24), runs?: [{text, size, features?: [tag, or -tag for off]}] (the sample text as runs of their own size, in place of text and pointSize; at most 256, dropped by a later layout or text), master?: id|name, instance?: name (default the default master), paper?: \"letter\"|\"a4\"|\"a3\", landscape?: bool, header?: bool (a title on each page, default true), color?: bool (letters with color layers in their colors, default true; one glyph per page stays an outline), output?: path, saveAs?: bool, close?: bool} opens the Print dialog on the active font's proof pages (font.proof with document), or changes the open dialog; what is left out stays as it was. output writes the pages as a PDF file instead; saveAs asks for that file in the window; close closes the dialog. The pages are made in the background: ui.inspect reports the dialog under `print`: {open, layout, glyphs, making (true until the pages are the ones asked for), pages, font, error}",
+        "{layout?: \"fontChart\"|\"glyphPerPage\"|\"glyphWaterfall\"|\"sampleText\"|\"placed\" (default fontChart), glyphs?: [name]|\"selected\"|\"all\" (the Font View selection or every glyph; default every glyph for the chart and the sample text, else the selection), text?: string (the waterfall's and the sample's text; without it the glyphs' characters, else the proof's own sample), pointSize?: number (4 to 720, the sample text's size, default 24), runs?: [{text, size, features?: [tag, or -tag for off]}] (the sample text as runs of their own size, in place of text and pointSize; at most 256, dropped by a later layout or text), placed?: {styles, sheets} (with the layout placed: pages that are set already, as font.proof takes them; they have their own styles, so of the other choices only paper, landscape and color apply; dropped by a later layout), master?: id|name, instance?: name (default the default master), paper?: \"letter\"|\"a4\"|\"a3\", landscape?: bool, header?: bool (a title on each page, default true), color?: bool (letters with color layers in their colors, default true; one glyph per page stays an outline), output?: path, saveAs?: bool, close?: bool} opens the Print dialog on the active font's proof pages (font.proof with document), or changes the open dialog; what is left out stays as it was. output writes the pages as a PDF file instead; saveAs asks for that file in the window; close closes the dialog. The pages are made in the background: ui.inspect reports the dialog under `print`: {open, layout, glyphs, making (true until the pages are the ones asked for), pages, font, error}",
     ),
     window(
         "view.filterByEncodingFile",
@@ -1509,7 +1509,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Go to Place",
         &[],
         None,
-        "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), checks?: font | files (edit: what the panel Checks is about), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     ),
     window(
         "places.arrange",
@@ -1548,6 +1548,33 @@ pub(super) const ROWS: &[WindowSpec] = &[
         None,
         "{} go to the color of the shapes selected in Edit: on the black drawing to the glyph's full-color layer, which is added in every weight when the glyph has no color layer, else to its uppermost one, with the same shapes selected and their colors open; refused while Edit does not show",
     ),
+    window(
+        "places.showSimilarGlyph",
+        "Show Similar Glyph",
+        &[],
+        Some("B"),
+        "{} show or hide a similar glyph behind the edited one in Edit: the row of it in the background of Layers, which is added the first time; refused while Edit does not show",
+    )
+    .when("editView")
+    .fixed(),
+    window(
+        "places.showStyles",
+        "Show Styles in Background",
+        &[],
+        Some("W"),
+        "{} show or hide the styles added to the background of Layers in Edit; with none added, open the list of styles to add; refused while Edit does not show",
+    )
+    .when("editView")
+    .fixed(),
+    window(
+        "places.showLastSaved",
+        "Show Last Saved",
+        &[],
+        Some("U"),
+        "{} show or hide the outline of the edited glyph as it was last saved in Edit: the row of it in the background of Layers, which is added the first time; refused while Edit does not show",
+    )
+    .when("editView")
+    .fixed(),
     window(
         "editView.getFeatures",
         "Get Preview Features",

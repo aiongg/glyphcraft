@@ -76,11 +76,11 @@ struct Typing {
     seen: Option<Seen>,
 }
 
-/// A text, its caret and the revision of the texts.
+/// A text, its caret and the state of what stands in the texts ([`super::texts::Stack::rewritten`]).
 type Seen = (TextId, usize, u64);
 
 fn caret_now(canvas: &Canvas) -> Option<Seen> {
-    in_use(canvas).map(|text| (text.id, text.items.cursor(), canvas.stack.revision))
+    in_use(canvas).map(|text| (text.id, text.items.cursor(), canvas.stack.rewritten()))
 }
 
 /// The text with the caret.
@@ -287,7 +287,8 @@ impl Tool for Typing {
         here(canvas).map(Thing::Line)
     }
 
-    /// The view goes with the caret where keys and typing take it.
+    /// The view goes with the caret where keys and typing take it. Another size or weight leaves the caret where it is on the
+    /// screen ([`Canvas::look`]).
     fn pass(&mut self, ui: &Ui, canvas: &mut Canvas, _: &mut PlaceCx<'_>) {
         let now = caret_now(canvas);
         if now == self.seen {

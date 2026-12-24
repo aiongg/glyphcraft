@@ -1,6 +1,7 @@
 //! What opens over the window: a popover, a list with search in one, and the body and the bottom row of a dialog.
 
-use craft::ui::contract::{Bind, ShowContainer as _};
+use craft::ui::contract::{Bind, LeastWidth, Props as _, ShowContainer as _, Sizing};
+use craft::ui::layout_components::Stack;
 use craft::ui::popover::Popover;
 use egui::{Id, Key, Modifiers, Rect, Response, ScrollArea, Ui, pos2, vec2};
 
@@ -11,6 +12,11 @@ use crate::places::tokens::{Look, part};
 /// Where it is kept whether the popover of `opener` is open.
 fn open_key(opener: &Response) -> Id {
     opener.id.with("panel.popover")
+}
+
+/// Opens the popover of `opener` without a press on it, before [`popover`] is called.
+pub fn open(ui: &Ui, opener: &Response) {
+    ui.data_mut(|d| d.insert_temp(open_key(opener), true));
 }
 
 /// Closes the popover of `opener`, after something in it was picked.
@@ -29,17 +35,25 @@ pub fn popover<R>(ui: &mut Ui, opener: &Response, name: &str, width: f32, mut ad
     if open && !ui.ctx().egui_wants_keyboard_input() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
         open = false;
     }
+    // The rows stand in a body of this width: in one as wide as its content a field is as wide as its text, not as its frame.
+    let wide = Sizing::RoleWidth(LeastWidth::Points(width.round() as u16));
     let out = if open {
         Popover::new(name.to_string(), Bind::bound(&mut open))
             .opened_by(opener)
             .show(ui, |ui, _| {
-                ui.set_width(width);
-                form::of(ui, key, part::WORDS, |ui| {
-                    ui.spacing_mut().item_spacing = vec2(part::M, part::S);
-                    add(ui)
-                })
+                Stack::new()
+                    .sizing(wide)
+                    .show(ui, |ui, _| {
+                        ui.set_width(width);
+                        form::of(ui, key, part::WORDS, |ui| {
+                            ui.spacing_mut().item_spacing = vec2(part::M, part::S);
+                            add(ui)
+                        })
+                    })
+                    .inner
             })
             .inner
+            .flatten()
     } else {
         None
     };
@@ -69,8 +83,21 @@ pub fn find_list<R>(
     opener: &Response,
     name: &str,
     find: &str,
+    rows: impl FnMut(&mut Ui, &str) -> Option<R>,
+    foot: Option<&str>,
+) -> Option<FindPick<R>> {
+    find_list_at(ui, opener, name, find, rows, foot, None)
+}
+
+/// [`find_list`] that stands `from` points down its rows in this pass, wherever it was scrolled to.
+pub(super) fn find_list_at<R>(
+    ui: &mut Ui,
+    opener: &Response,
+    name: &str,
+    find: &str,
     mut rows: impl FnMut(&mut Ui, &str) -> Option<R>,
     foot: Option<&str>,
+    from: Option<f32>,
 ) -> Option<FindPick<R>> {
     let key = open_key(opener).with("find");
     // What is searched, and whether the field had the keyboard since it opened.
@@ -81,6 +108,10 @@ pub fn find_list<R>(
         held |= typed.has_focus;
         super::super::bare_scroll(ui);
         let scroll = ScrollArea::vertical().id_salt(key.with("rows")).max_height(part::FIND_HEIGHT).auto_shrink([false, true]);
+        let scroll = match from {
+            Some(from) => scroll.vertical_scroll_offset(from),
+            None => scroll,
+        };
         let picked = scroll.show(ui, |ui| list(ui, |ui| rows(ui, &text))).inner;
         let made = foot.is_some_and(|words| {
             let rect = super::one(ui);

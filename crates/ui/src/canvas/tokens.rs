@@ -152,6 +152,9 @@ pub struct Hollow {
     pub anchor_name: Color32,
     /// The inside of the edited glyph.
     pub glyph: Color32,
+    /// The glyph is small: handles only at selected nodes, and the name of an anchor only under the pointer or when it is
+    /// selected.
+    pub apart: bool,
 }
 
 /// The handle-size steps of `appearance.handleSize` and how much each scales nodes, handles and anchors.

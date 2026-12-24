@@ -34,6 +34,13 @@ craft::ui::words! {
         kern_groups: "glyphcraftFaults.kernGroups" = "Glyphs in two kerning groups";
         code: "glyphcraftFaults.code" = "Missing glyphs in features";
         unattached: "glyphcraftFaults.unattached" = "Not in the features";
+        off_grid: "glyphcraftFaults.offGrid" = "Nodes off the grid";
+        near_heights: "glyphcraftFaults.nearHeights" = "Nodes near height lines";
+        near_zones: "glyphcraftFaults.nearZones" = "Nodes near zones";
+        zones: "glyphcraftFaults.zones" = "Overlapping zones";
+        twice: "glyphcraftFaults.twice" = "Duplicate nodes";
+        starts: "glyphcraftFaults.starts" = "Different start nodes";
+        unicode: "glyphcraftFaults.unicode" = "Unicode and name differ";
     }
 }
 
@@ -71,6 +78,13 @@ impl PlainWords {
             "kerning.glyphInSeveralGroups" => &self.kern_groups,
             "layout.undefinedGlyphInFeatures" => &self.code,
             "places.notInFeatures" => &self.unattached,
+            "outlines.nodesOffGrid" => &self.off_grid,
+            "outlines.alignmentMiss" => &self.near_heights,
+            "outlines.nearAlignmentZone" => &self.near_zones,
+            "hinting.zonesOverlapInSource" => &self.zones,
+            "outlines.coincidentPoints" => &self.twice,
+            "variations.wrongStartPoint" => &self.starts,
+            "glyphset.nameCodepointMismatch" => &self.unicode,
             _ => return None,
         };
         Some(name.as_str())

@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::fields::Fields;
 use crate::places::PlaceCx;
-use crate::places::kit::panel::{Choice, Section, Text};
+use crate::places::kit::panel::{Choice, List, Section, Text};
 
 craft::ui::words! {
     /// The words of the page Credits.
@@ -143,11 +143,8 @@ fn text(ui: &mut Ui, cx: &mut PlaceCx<'_>, fields: &mut Fields, key: &str, (name
     let now = value(cx, key);
     // A text with breaks keeps them only in a field over several lines.
     let rows = if now.contains('\n') { rows.max(3) } else { rows };
-    if rows > 1 {
-        fields.long_row(ui, key, (name, name), &now, rows)
-    } else {
-        fields.text_row(ui, key, name, Text::new(name, Some(&now)).placeholder(placeholder))
-    }
+    let field = Text::new(name, Some(&now)).placeholder(placeholder);
+    if rows > 1 { fields.long_row(ui, key, name, field, rows) } else { fields.text_row(ui, key, name, field) }
 }
 
 /// [`text`], and the change when another one is entered.
@@ -236,7 +233,7 @@ fn license(ui: &mut Ui, cx: &mut PlaceCx<'_>, fields: &mut Fields, words: &Credi
     ];
     let now = License::of(&value(cx, "licenses"));
     let name = words.license.as_str();
-    match fields.list_row(ui, LICENSE, (name, name), Some(&now), &choices) {
+    match fields.list_row(ui, LICENSE, name, List::new(name, Some(&now), &choices)) {
         Some(License::None) => {
             let keys: Vec<&str> = ["licenses", "licenseURL"].into_iter().filter(|key| !value(cx, key).is_empty()).collect();
             fields.run(cx, LICENSE, "font.info.removeField", json!({ "scope": "font", "keys": keys }));
@@ -259,7 +256,7 @@ fn embedding_field(ui: &mut Ui, cx: &mut PlaceCx<'_>, fields: &mut Fields, words
     ];
     let now = embedding(bits.as_deref());
     let name = words.embedding.as_str();
-    if let Some(choice) = fields.list_row(ui, EMBEDDING, (name, name), Some(&now), &choices) {
+    if let Some(choice) = fields.list_row(ui, EMBEDDING, name, List::new(name, Some(&now), &choices)) {
         let value = with_embedding(bits.as_deref(), choice);
         let params = json!({ "scope": "font", "name": EMBEDDING, "value": value, "enabled": true, "addMissing": true });
         fields.run(cx, EMBEDDING, "font.customParameters.set", params);
