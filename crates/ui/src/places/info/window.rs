@@ -88,7 +88,7 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         places.info.front = false;
     }
     // As in the places, Enter ends the typing: Undo is the font's again.
-    if !apart && kit::enter_ended(ui.ctx()) {
+    if !apart && kit::typing_ended(ui.ctx()) {
         let _ = focus::request(ui.ctx(), FocusTarget::Id(places.active().id.with("canvas")));
     }
 }

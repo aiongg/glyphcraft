@@ -365,7 +365,7 @@ impl Kern {
             self.enter_many(text, rows, cx, words);
         }
         // Enter and Escape go back to the rows; a press elsewhere has taken the keyboard there.
-        if (left || typed.entered.is_some()) && (kit::enter_ended(ui.ctx()) || ui.input(|i| i.key_pressed(egui::Key::Escape))) {
+        if (left || typed.entered.is_some()) && (kit::typing_ended(ui.ctx()) || ui.input(|i| i.key_pressed(egui::Key::Escape))) {
             self.list.typing = None;
             self.list.keys.take();
         }

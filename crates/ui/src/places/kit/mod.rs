@@ -17,7 +17,7 @@ pub mod text;
 
 pub use chip::{Chip, chip, chips};
 pub use controls::{Hint, button, dot, icon_button, key_hint, nav_button, pick, row, segments, size_slider, switch, title};
-pub use field::{Typed, enter_ended, find, typed};
+pub use field::{Typed, find, typed, typing_ended};
 pub use icon::Icon;
 pub use sign::{badge, badge_size, mark, mark_width, sign};
 pub use text::{lay, lay_line, number, say};
