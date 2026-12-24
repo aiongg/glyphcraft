@@ -1,7 +1,8 @@
 //! Font View's filtering, headless (`docs/spec/05-font-view.md` § 6): which glyphs the sidebar
 //! entries, smart-filter rules and search show (`fontView.queryGlyphs`), the Filters section and
 //! the Languages list (kept in the user settings, so they change no document and make no undo
-//! step; a filter whose path starts with `fontFilters` is kept in the font, as an edit), and the glyphs a sidebar entry expects that the font lacks.
+//! step; a filter whose path starts with `fontFilters` is kept in the font, as an edit), and the
+//! glyphs a sidebar entry expects that the font lacks.
 //!
 //! The evaluation is `glyphcraft_glyphquery`'s. It is given the built-in language sets (CLDR
 //! exemplar characters grouped by script, [`crate::glyph_data::language_sets`]) and the entries of
@@ -210,18 +211,12 @@ fn is_filter_section(section: &str) -> bool {
     section == FILTERS_SECTION || section == "fileFilters"
 }
 
-/// A path inside the Filters section. The sidebar's form, which names the section first, is
-/// taken too, so the paths `fontView.state` lists work here unchanged.
-fn opt_filter_path(p: &Params, key: &str) -> Result<Option<Vec<String>>> {
-    Ok(opt_path(p, key)?.map(|mut path| {
-        if path.len() > 1 && path.first().is_some_and(|s| s == FILTERS_SECTION) {
-            path.remove(0);
-        }
-        path
-    }))
+/// Where a filter is kept, and its path there ([`Shelf::split`]).
+fn opt_filter_path(p: &Params, key: &str) -> Result<Option<(Shelf, Vec<String>)>> {
+    Ok(opt_path(p, key)?.map(Shelf::split))
 }
 
-fn filter_path(p: &Params, key: &str) -> Result<Vec<String>> {
+fn filter_path(p: &Params, key: &str) -> Result<(Shelf, Vec<String>)> {
     opt_filter_path(p, key)?.ok_or_else(|| p.bad(format!("`{key}` is required")))
 }
 
@@ -283,14 +278,18 @@ enum Shelf {
 }
 
 impl Shelf {
-    /// The shelf a path names, and the path inside it.
+    /// The shelf a path names, and the path inside it. The sidebar's form, which names the Filters section first, is
+    /// taken too, so the paths `fontView.state` lists work unchanged; it also reaches a folder of the settings that is
+    /// called like the font's section.
     fn split(mut path: Vec<String>) -> (Shelf, Vec<String>) {
         if path.first().is_some_and(|s| s == FONT_FILTERS) {
             path.remove(0);
-            (Shelf::Font, path)
-        } else {
-            (Shelf::Settings, path)
+            return (Shelf::Font, path);
         }
+        if path.len() > 1 && path.first().is_some_and(|s| s == FILTERS_SECTION) {
+            path.remove(0);
+        }
+        (Shelf::Settings, path)
     }
 
     /// The path of a filter for a reply.
@@ -336,10 +335,7 @@ pub fn font_filters(font: &Font) -> Vec<Filter> {
 
 /// The filter at `path` as the sidebar and the replies of the filter commands write it: in the settings or in the font.
 pub fn filter_named(s: &Session, path: &[String]) -> Option<Filter> {
-    let (shelf, mut path) = Shelf::split(path.to_vec());
-    if shelf == Shelf::Settings && path.len() > 1 && path.first().is_some_and(|s| s == FILTERS_SECTION) {
-        path.remove(0);
-    }
+    let (shelf, path) = Shelf::split(path.to_vec());
     let items = shelf.read(s).ok()?;
     gq::filter_at(&items, &path).ok().cloned()
 }
@@ -562,7 +558,7 @@ fn generate_missing_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
 // ── The Filters section ─────────────────────────────────────────────────────────────────────────
 
 fn add(s: &mut Session, p: &Params, parent_key: &str, filter: Filter) -> Result<Value> {
-    let (shelf, parent) = Shelf::split(opt_filter_path(p, parent_key)?.unwrap_or_default());
+    let (shelf, parent) = opt_filter_path(p, parent_key)?.unwrap_or((Shelf::Settings, Vec::new()));
     let mut items = shelf.read(s)?;
     let path = gq::add_filter(&mut items, &parent, filter).map_err(|e| p.bad(e.to_string()))?;
     shelf.store(s, p, &items)?;
@@ -591,7 +587,7 @@ fn add_filter_folder(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn edit_filter(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("fontView.editFilter", v)?;
-    let (shelf, at) = Shelf::split(filter_path(&p, "filter")?);
+    let (shelf, at) = filter_path(&p, "filter")?;
     let name = match p.opt_str("name")? {
         Some(n) => Some(gq::check_filter_name(n).map_err(|e| bad(&p, "name", e))?),
         None => None,
@@ -631,7 +627,7 @@ fn edit_filter(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn rename_filter(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("fontView.renameFilter", v)?;
-    let (shelf, at) = Shelf::split(filter_path(&p, "filter")?);
+    let (shelf, at) = filter_path(&p, "filter")?;
     let name = p.str("name")?;
     let mut items = shelf.read(s)?;
     let new_path = gq::rename_filter(&mut items, &at, name).map_err(|e| p.bad(e.to_string()))?;
@@ -641,7 +637,7 @@ fn rename_filter(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn remove_filter(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("fontView.removeFilter", v)?;
-    let (shelf, at) = Shelf::split(filter_path(&p, "filter")?);
+    let (shelf, at) = filter_path(&p, "filter")?;
     let mut items = shelf.read(s)?;
     let removed = gq::remove_filter(&mut items, &at).map_err(|e| p.bad(e.to_string()))?;
     shelf.store(s, &p, &items)?;
@@ -650,8 +646,8 @@ fn remove_filter(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn move_filter(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("fontView.moveFilter", v)?;
-    let (shelf, at) = Shelf::split(filter_path(&p, "filter")?);
-    let parent = match opt_filter_path(&p, "parent")?.map(Shelf::split) {
+    let (shelf, at) = filter_path(&p, "filter")?;
+    let parent = match opt_filter_path(&p, "parent")? {
         Some((other, _)) if other != shelf => return Err(p.bad("a filter does not move between the settings and the font: add it there")),
         Some((_, parent)) => parent,
         None => Vec::new(),

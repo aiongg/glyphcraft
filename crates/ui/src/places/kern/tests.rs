@@ -7,9 +7,11 @@ use glyphcraft_engine::Session;
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
 use serde_json::json;
 
+use super::seen::{NOTE, Seen, State};
+use super::values::Pair;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::store::View;
-use crate::places::testing::{element, enter, go, key, steps, window};
+use crate::places::testing::{element, enter, go, kept, key, steps, window};
 use crate::testing::TestApp;
 
 /// What applies between two letters in a drawing.
@@ -271,4 +273,48 @@ fn the_pair_decides_the_direction_and_a_figure_beside_hebrew_is_left_alone() {
     key(&mut t, "ArrowLeft", json!({}));
     key(&mut t, "ArrowDown", json!({}));
     assert_eq!(kern_left(&t, "resh-hb", "alef-hb"), Some(5.0), "typed as one reads");
+}
+
+/// The font that shows, at the first weight.
+fn view(t: &TestApp) -> View {
+    let places = t.app.places.as_ref().unwrap();
+    View { doc: std::rc::Rc::clone(places.doc.as_ref().unwrap()), weight: 0, store: std::rc::Rc::clone(&places.store) }
+}
+
+/// What somebody who marked nothing sees of a pair.
+fn fresh(t: &TestApp, pair: &Pair) -> State {
+    let view = view(t);
+    let mut seen = Seen::default();
+    seen.follow(&view.doc.font);
+    seen.state(&view, pair)
+}
+
+#[test]
+fn a_save_writes_the_pairs_looked_at_and_nothing_when_there_are_none() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-kern-seen-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Seen.glyphcraft");
+    let (no, on): (Pair, Pair) = (("n".into(), "o".into()), ("o".into(), "n".into()));
+    let mut t = started();
+    run(&mut t, "file.saveAs", json!({"path": path}));
+    assert!(glyphcraft_engine::font_record::list(t.app.session.font().unwrap()).is_empty());
+    let before = steps(&t);
+    key(&mut t, "ArrowDown", json!({}));
+    run(&mut t, "file.save", json!({}));
+    assert_eq!((steps(&t), t.app.session.active().unwrap().modified()), (before, false));
+
+    let mut other = started();
+    run(&mut other, "file.open", json!({"path": path}));
+    assert_eq!((fresh(&other, &no), fresh(&other, &on)), (State::Seen, State::New));
+    run(&mut other, "kerning.setPair", json!({"left": "n", "right": "o", "value": -30}));
+    assert_eq!(fresh(&other, &no), State::Changed);
+
+    // A second place on the font adds its marks to the ones that are there.
+    let mut second = Seen::default();
+    second.mark(&view(&other), &on);
+    let note = second.note(other.app.session.active().unwrap()).unwrap();
+    run(&mut other, "font.record.note", json!({"name": NOTE, "value": note}));
+    assert_eq!(kept(&other, NOTE).as_str().unwrap().lines().count(), 2);
+    assert_eq!((fresh(&other, &no), fresh(&other, &on)), (State::Changed, State::Seen));
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -146,3 +146,27 @@ pub fn element(t: &mut TestApp, name: &str) -> String {
     let found = all["elements"].as_array().unwrap().iter().find(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)));
     found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].as_str().unwrap().to_string()
 }
+
+/// Presses the first control whose name starts with `name`.
+pub fn press(t: &mut TestApp, name: &str) {
+    let id = element(t, name);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
+/// Picks where a set or a text is kept, in the choice that stands furthest to the left: `In this font` or
+/// `On this computer`.
+pub fn keep(t: &mut TestApp, shelf: &str) {
+    let all = t.ok("ui.elements", json!({"limit": 5000}));
+    let mut choices: Vec<&Value> = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Kept").collect();
+    choices.sort_by(|a, b| a["rect"][0].as_f64().unwrap().total_cmp(&b["rect"][0].as_f64().unwrap()));
+    let id = choices.first().unwrap_or_else(|| panic!("nothing to choose in {all}"))["id"].clone();
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(3);
+    press(t, shelf);
+}
+
+/// What the font keeps under `name` in its record; `null` when nothing.
+pub fn kept(t: &TestApp, name: &str) -> Value {
+    glyphcraft_engine::font_record::get(t.app.session.font().unwrap(), name).map_or(Value::Null, |(_, value)| value)
+}

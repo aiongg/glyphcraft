@@ -67,9 +67,10 @@ fn stored_filter(s: &Session, filter: &Value, kind: &str) -> Result<Filter, Stri
     glyphcraft_engine::cmd::font_view::filter_named(s, &path).ok_or_else(|| format!("there is no filter `{}`", path.join("/")))
 }
 
-/// `base`, or `base 2`, `base 3`…: the first name no top-level filter has.
+/// `base`, or `base 2`, `base 3`…: the first name no top-level filter of the settings or the font has.
 fn unique_filter_name(s: &Session, base: &str) -> String {
-    let taken: Vec<String> = stored(s).iter().map(|f| f.name().to_string()).collect();
+    let of_font = s.font().map(glyphcraft_engine::cmd::font_view::font_filters).unwrap_or_default();
+    let taken: Vec<String> = stored(s).iter().chain(&of_font).map(|f| f.name().to_string()).collect();
     unique_name(&taken, base)
 }
 

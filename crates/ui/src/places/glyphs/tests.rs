@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::data::{Cover, covers_of, drawn_in, suggested};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::mark_of;
-use crate::places::testing::{characters, element, enter, font_of, go, key, sides, started, steps};
+use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, sides, started, steps};
 use crate::testing::TestApp;
 
 /// The window in Glyphs, at n. The grid has H, then h, n and o.
@@ -191,4 +191,37 @@ fn a_new_font_asks_which_languages_with_all_of_them_in_the_list() {
     click(&mut t, &follow);
     // The left pane has a language now, so its last row offers the others.
     element(&mut t, "All languages");
+}
+
+/// The names of the filters in the settings that are not built in.
+fn on_computer(t: &TestApp) -> Vec<String> {
+    use glyphcraft_engine::settings::Reserved;
+    use glyphcraft_glyphquery::{Filter, default_filters};
+    let stored = t.app.session.settings().reserved::<Vec<Filter>>(Reserved::Filters).unwrap().unwrap_or_default();
+    let given = default_filters();
+    stored.iter().filter(|f| !given.contains(f)).map(|f| f.name().to_string()).collect()
+}
+
+#[test]
+fn an_own_set_moves_between_the_font_and_the_computer_and_undo_loses_nothing() {
+    let mut t = glyphs();
+    let before = steps(&t);
+    let set = json!({"name": "Rounds", "glyphs": ["o"], "folder": "fontFilters"});
+    t.ok("engine.execute", json!({"command": "fontView.addListFilter", "params": set}));
+    t.frames(3);
+    let in_font = json!([{"kind": "list", "name": "Rounds", "glyphs": ["o"]}]);
+    assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t).len(), steps(&t)), (in_font.clone(), 0, before + 1));
+    press(&mut t, "Rounds");
+    keep(&mut t, "On this computer");
+    assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t), steps(&t)), (Value::Null, vec!["Rounds".to_string()], before + 2));
+    assert_eq!(called(&mut t, "Remove this set").len(), 1, "it is still the one that shows");
+    // Undo brings the font's back; the computer has the same one already.
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    t.frames(3);
+    assert_eq!(kept(&t, "glyphs.sets"), in_font);
+    press(&mut t, "Rounds");
+    keep(&mut t, "On this computer");
+    assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t)), (Value::Null, vec!["Rounds".to_string()]));
+    keep(&mut t, "In this font");
+    assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t)), (in_font, vec!["Rounds".to_string()]), "the computer keeps its own");
 }
