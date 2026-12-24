@@ -43,6 +43,8 @@ pub struct LinesAsk {
     /// OpenType script and language; `None` is the shaper's own choice from the text.
     pub script: Option<Tag>,
     pub language: Option<Tag>,
+    /// A language by its BCP 47 tag (`sr-Latn`), in the place of `script` and `language`.
+    pub locale: Option<String>,
     /// Features beyond the defaults, or turning defaults off.
     pub features: Vec<FeatureSetting>,
     /// The direction of every line; `None`: that of its first letter.
@@ -52,7 +54,7 @@ pub struct LinesAsk {
 impl LinesAsk {
     /// `lines` at `place` with the default features.
     pub fn new(lines: Vec<LineText>, place: Place) -> Self {
-        Self { lines, place, script: None, language: None, features: Vec::new(), rtl: None }
+        Self { lines, place, script: None, language: None, locale: None, features: Vec::new(), rtl: None }
     }
 }
 
@@ -114,6 +116,7 @@ impl<'a> Shape<'a> {
         let font = Arc::clone(&s.doc()?.font);
         let units_per_em = f64::from(font.units_per_em.max(1));
         let language = match (ask.script, ask.language) {
+            _ if ask.locale.is_some() => ask.locale.clone(),
             (None, None) => None,
             (script, language) => opentype_language(script.unwrap_or(Tag::new(b"DFLT")), language.unwrap_or(Tag::new(b"dflt"))),
         };
@@ -313,7 +316,15 @@ pub(super) fn query(s: &mut Session, p: &Params) -> Result<Value> {
         Some(_) => return Err(p.bad("`direction` must be 'default', 'ltr' or 'rtl'")),
     };
     let font = Arc::clone(&s.doc()?.font);
-    let ask = LinesAsk { lines, place: place(p, &font)?, script: tag_of("script")?, language: tag_of("language")?, features: features_of(p)?, rtl };
+    let ask = LinesAsk {
+        lines,
+        place: place(p, &font)?,
+        script: tag_of("script")?,
+        language: tag_of("language")?,
+        locale: None,
+        features: features_of(p)?,
+        rtl,
+    };
     Ok(self::lines(s, &ask)?.json())
 }
 
