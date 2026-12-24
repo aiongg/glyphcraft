@@ -20,7 +20,6 @@ use glyphcraft_engine::model::{Component, Font, Glyph, Layer, Path, Shape};
 use glyphcraft_geom::{Affine, BezPath, ParamCurveNearest, PathSeg, Piece, Point, segments};
 use glyphcraft_tools::Selection;
 
-use super::incompatibility::Bar;
 use super::{ProjectCx, Stamp};
 
 /// Most layers the view draws.
@@ -48,8 +47,6 @@ pub struct CompatibilityModel {
     pub drag: Option<EndDrag>,
     /// The difference under the pointer; empty when there is none.
     pub under: String,
-    /// The bars over the text's glyphs that cannot interpolate, whether or not the view is on.
-    pub bars: Vec<Bar>,
     /// Why the edited glyph, or the one selected in Font View, cannot interpolate: the status line's text while it has
     /// no other. Empty when it can.
     pub reason: String,
@@ -204,7 +201,6 @@ pub fn project(model: &mut Tracked<CompatibilityModel>, cx: &mut ProjectCx<'_>) 
         CompatibilityModel::default()
     };
     // `incompatibility::project` keeps these.
-    value.bars.clone_from(&model.bars);
     value.reason.clone_from(&model.reason);
     // `project_probe` and `project_pointer` keep these.
     value.probe.clone_from(&model.probe);

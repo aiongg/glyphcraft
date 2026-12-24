@@ -359,12 +359,6 @@ pub struct CompatTokens {
     pub end_ring_radius: f32,
     /// The lines of the selected nodes and the line end being dragged.
     pub probe: Color32,
-    /// The incompatibility bar: its height, how far above the ascender it sits and its least width.
-    pub bar_height: f32,
-    pub bar_gap: f32,
-    pub bar_min_width: f32,
-    /// Widest line of the reason shown under the pointer.
-    pub reason_width: f32,
 }
 
 impl CompatTokens {
@@ -393,10 +387,6 @@ impl CompatTokens {
             end_radius: 3.5,
             end_ring_radius: 7.0,
             probe: Color32::from_rgb(0xf0, 0x8c, 0x1e),
-            bar_height: 5.0,
-            bar_gap: 3.0,
-            bar_min_width: 12.0,
-            reason_width: 320.0,
         }
     }
 
