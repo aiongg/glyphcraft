@@ -11,6 +11,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Key, Rect, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::cmd::variation_tools::usual_places;
+use glyphcraft_model::pinned::intermediate_location;
 use glyphcraft_model::{Font, axes};
 use serde_json::{Value, json};
 
@@ -473,7 +474,8 @@ fn usual(words: &MastersWords) -> [(&'static str, &str); 5] {
 }
 
 /// Where a copy of the master at `location` goes: a step beside it on the axis of the weights, towards the other masters
-/// where it is the last one. Two masters at one place would leave the font without weights between them.
+/// where it is the last one. Two masters at one place, or a master where a letter has a drawing for a place between
+/// masters, would leave nothing between them.
 fn beside(doc: &Doc, location: &[f64]) -> Option<(String, f64)> {
     let font = &doc.font;
     let index = doc.along.or((!font.axes.is_empty()).then_some(0))?;
@@ -482,7 +484,10 @@ fn beside(doc: &Doc, location: &[f64]) -> Option<(String, f64)> {
     let values = || font.masters.iter().map(|m| axes::design_value(&m.location, index));
     let way = if values().any(|v| v < at - APART) && !values().any(|v| v > at + APART) { -1.0 } else { 1.0 };
     let place = |v: f64| location.iter().enumerate().map(|(i, own)| if i == index { v } else { *own }).collect::<Vec<_>>();
-    let taken = |v: f64| font.masters.iter().any(|m| family::same(&family::full(font, &m.location), &place(v)));
+    let mut held: Vec<Vec<f64>> = font.masters.iter().map(|m| family::full(font, &m.location)).collect();
+    let between = font.glyphs.iter().flat_map(|g| &g.layers).filter(|l| !l.is_master_layer());
+    held.extend(between.filter_map(|l| intermediate_location(font, l)));
+    let taken = |v: f64| held.iter().any(|h| family::same(h, &place(v)));
     (1..=FAR).map(|n| at + way * f64::from(n)).find(|v| !taken(*v)).map(|v| (tag, v))
 }
 
@@ -742,13 +747,14 @@ impl Weights {
         let font = &doc.font;
         let Some(at) = self.lists.master.as_ref().and_then(|id| font.masters.iter().position(|m| m.id == *id)) else { return };
         let Some(master) = font.masters.get(at) else { return };
-        let mut values = json!({ "masters": [{ "index": at + 1 }], "name": fill(words.copy_of.as_str(), "name", font.master_name(master)) });
+        let values = json!({ "masters": [{ "index": at + 1 }], "name": fill(words.copy_of.as_str(), "name", font.master_name(master)) });
+        let mut copy = json!({ "masters": [{ "id": master.id }] });
         if let Some((tag, v)) = beside(doc, &family::full(font, &master.location)) {
-            crate::places::put(&mut values, "axes", json!({ tag: v }));
+            crate::places::put(&mut copy, "axes", json!({ tag: v }));
         }
         self.expect_master(doc);
         // The copy comes after its master.
-        let steps = vec![step("font.master.duplicate", json!({ "masters": [{ "id": master.id }] })), step("font.master.set", values)];
+        let steps = vec![step("font.master.duplicate", copy), step("font.master.set", values)];
         cx.edit(batch(words.duplicate.as_str(), steps));
     }
 

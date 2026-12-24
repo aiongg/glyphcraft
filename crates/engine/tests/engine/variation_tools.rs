@@ -482,6 +482,18 @@ fn special_layers_of_merged_fonts_follow_the_new_axes() {
     other.glyph_mut("I").unwrap().layers.push(layer("weight", &[Some(130.0)], &[]));
     let merged = merge_fonts(&[("Light".into(), Arc::new(other)), ("Bold".into(), Arc::new(static_font("Bold", 700, 320.0, 420.0)))]).unwrap();
     assert!(merged.glyph("I").unwrap().layers.iter().find(|l| l.id == "weight").unwrap().info.attrs.coordinates.is_empty());
+
+    // Both fonts draw 500, and Light draws 700, where Bold is: one drawing is used at a place, the others are backup layers.
+    let with = |name: &str, weight: i64, own: &[(&str, f64)]| {
+        let mut f = static_font(name, weight, 160.0, 260.0);
+        f.axes = Arc::new(vec![axis("Weight", "wght")]);
+        Arc::make_mut(&mut f.masters)[0].location = vec![weight as f64];
+        f.glyph_mut("I").unwrap().layers.extend(own.iter().map(|(id, at)| layer(id, &[Some(*at)], &[])));
+        (name.to_string(), Arc::new(f))
+    };
+    let merged = merge_fonts(&[with("Light", 300, &[("half", 500.0), ("full", 700.0)]), with("Bold", 700, &[("half-b", 500.0)])]).unwrap();
+    let used = merged.glyph("I").unwrap().layers.iter().filter(|l| !l.info.attrs.coordinates.is_empty()).map(|l| l.id.as_str()).collect::<Vec<_>>();
+    assert_eq!((used, merged.glyph("I").unwrap().layers.len()), (vec!["half"], 5));
 }
 
 #[test]

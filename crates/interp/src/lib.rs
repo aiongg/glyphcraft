@@ -12,6 +12,7 @@
 //! | [`regions`] | P12.compile.3 | discrete axes' sub-spaces, variable fonts' axis subsets |
 //! | [`params`] | M9.2 | reading and writing Axis Location, Axis Mappings, Virtual Master, Disable Masters |
 //! | [`sources`] | M9.3 | a glyph's master, intermediate and alternate layers with their locations |
+//! | [`places`] | UI.20 | the copied layers and new masters that stand where a glyph has a source already |
 //! | [`compat`] | M9.3 | the compatibility check and its scope |
 //! | [`astray`] | UI.35 | paths that join and run opposite ways, or begin elsewhere and fold in between |
 //! | [`repair`] | P12.cli.9 | lines made curves where the other sources of a glyph have curves |
@@ -45,6 +46,7 @@ pub mod labels;
 pub mod mapping;
 pub mod overlay;
 pub mod params;
+pub mod places;
 pub mod problems;
 pub mod regions;
 pub mod repair;

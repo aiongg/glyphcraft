@@ -7,10 +7,11 @@ use std::sync::Arc;
 
 use glyphcraft_engine::cmd::masters::MASTER_ICONS;
 use glyphcraft_engine::{EngineError, Session};
-use glyphcraft_interp::Designspace;
+use glyphcraft_interp::sources::is_inactive;
+use glyphcraft_interp::{Designspace, GlyphSources};
 use glyphcraft_model::fc_keys::LINKED_SOURCE;
 use glyphcraft_model::plist::{Array, Dict, Str, Value as Plist};
-use glyphcraft_model::{Axis, Component, Font, Instance, Layer, Master, MetricValue, Param, Shape, fc_keys};
+use glyphcraft_model::{Axis, AxisRule, Component, Font, Instance, Layer, Master, MetricValue, Param, Shape, fc_keys};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -168,8 +169,16 @@ fn add_appends_an_empty_master_with_a_layer_in_every_glyph() {
 }
 
 #[test]
-fn duplicate_copies_layers_brace_layers_and_kerning_right_after_the_original() {
+fn duplicate_copies_layers_alternate_layers_and_kerning_right_after_the_original() {
     let mut s = two_masters();
+    s.edit("an alternate layer", |font| {
+        let mut bracket = Layer::new("m02", 640.0);
+        bracket.id = "bracket-a".into();
+        bracket.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+        font.glyph_mut("a")?.layers.push(bracket);
+        Ok(())
+    })
+    .unwrap();
     run(&mut s, "font.master.set", json!({"masters": ["m01"], "icon": "Light"}));
     let r = run(&mut s, "font.master.duplicate", json!({"masters": ["m01", "Bold"]}));
     let made = r["masters"].as_array().unwrap();
@@ -185,14 +194,132 @@ fn duplicate_copies_layers_brace_layers_and_kerning_right_after_the_original() {
     let a = f.glyph("a").unwrap();
     let copy_layer = a.layers.iter().find(|l| l.id == bold_copy).unwrap();
     assert_eq!(copy_layer.width, a.layers.iter().find(|l| l.id == "m02").unwrap().width);
-    let braces: Vec<&Layer> = a.layers.iter().filter(|l| l.info.attrs.coordinates == vec![Some(550.0)]).collect();
-    assert_eq!(braces.len(), 2, "the brace layer is copied");
-    assert!(braces.iter().any(|l| l.master == bold_copy && l.id != "brace-a"), "the copy is tied to the new master with an id of its own");
+    let brackets: Vec<&Layer> = a.layers.iter().filter(|l| !l.info.attrs.axis_rules.is_empty()).collect();
+    assert_eq!(brackets.len(), 2, "the alternate layer is copied");
+    assert!(brackets.iter().any(|l| l.master == bold_copy && l.id != "bracket-a"), "the copy is tied to the new master with an id of its own");
+    assert_eq!(places(&s, "a"), [("m02".to_string(), 550.0, true)], "the copy of the brace layer would be where the brace layer is");
     assert_eq!(f.kerning.ltr.get(&bold_copy, "T", "o"), Some(-60.0));
     assert_eq!(f.kerning.ltr.get(&regular_copy, "T", "o"), Some(-40.0));
 
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(master_ids(&s), vec!["m01".to_string(), "m02".into()], "one undo step");
+}
+
+/// The intermediate layers of a glyph: their master, their weight and whether they take part in interpolation.
+fn places(s: &Session, glyph: &str) -> Vec<(String, f64, bool)> {
+    let layers = &font(s).glyph(glyph).unwrap().layers;
+    let weight = |l: &Layer| l.info.attrs.coordinates.iter().flatten().next().copied();
+    layers.iter().filter_map(|l| Some((l.master.clone(), weight(l)?, !is_inactive(l)))).collect()
+}
+
+/// [`two_masters`] with a brace layer of its own in `a`, at `brace` under a Bold at `bold`.
+fn others(bold: f64, brace: f64) -> Font {
+    let mut s = two_masters();
+    s.edit("other places", |font| {
+        Arc::make_mut(&mut font.masters)[1].location = vec![bold];
+        let mut a = font.glyph_mut("a")?;
+        let layer = a.layers.iter_mut().find(|l| l.id == "brace-a").unwrap();
+        layer.id = "brace-b".into();
+        layer.info.attrs.coordinates = vec![Some(brace)];
+        Ok(())
+    })
+    .unwrap();
+    font(&s).clone()
+}
+
+/// The glyph `a` of `from`, copied.
+fn copied(from: Font) -> Value {
+    let mut s = Session::new();
+    s.add_document(from, None).unwrap();
+    run(&mut s, "edit.copy", json!({"glyphs": ["a"]}))["json"].clone()
+}
+
+/// Every way to copy a master, or the layers of masters, leaves each glyph with one source at a place, and an intermediate
+/// layer goes with the copy where it has a place of its own there. The glyph has one at 550 under Bold, which is at 700.
+#[test]
+fn no_copy_of_a_master_puts_two_sources_of_a_glyph_at_one_place() {
+    type Way = fn(&mut Session) -> String;
+    let set = |own: &[(&str, f64, bool)]| own.iter().map(|(m, v, on)| (m.to_string(), *v, *on)).collect::<Vec<_>>();
+    let ways: [(&str, Way, Vec<(String, f64, bool)>); 8] = [
+        (
+            "a copy that is moved afterwards",
+            |s| {
+                let id = run(s, "font.master.duplicate", json!({"masters": ["m02"]}))["masters"][0]["id"].clone();
+                run(s, "font.master.setAxisLocation", json!({"masters": [{"id": id}], "location": {"wght": 800}}));
+                "a".into()
+            },
+            set(&[("m02", 550.0, true)]),
+        ),
+        (
+            "a copy at a place",
+            |s| {
+                run(s, "font.master.duplicate", json!({"masters": ["m02"], "axes": {"wght": 800}}));
+                "a".into()
+            },
+            set(&[("m02", 550.0, true)]),
+        ),
+        (
+            "a copy at the place of the intermediate layer",
+            |s| {
+                let r = run(s, "font.master.duplicate", json!({"masters": ["m02"], "axes": {"wght": 550}}));
+                assert!(r["warnings"][0].as_str().unwrap().contains("`a`"), "{r}");
+                "a".into()
+            },
+            set(&[("m02", 550.0, false)]),
+        ),
+        (
+            "a variation on the axis of the intermediate layer",
+            |s| {
+                run(s, "font.addVariation", json!({"axis": "wght", "location": 800, "from": "m02"}));
+                "a".into()
+            },
+            set(&[("m02", 550.0, true)]),
+        ),
+        (
+            "a variation on another axis",
+            |s| {
+                run(s, "font.addVariation", json!({"axis": {"tag": "wdth", "name": "Width"}, "location": 75, "start": 100, "from": "m02"}));
+                "a".into()
+            },
+            set(&[("m02", 550.0, true), ("m03", 550.0, true)]),
+        ),
+        (
+            "a master of another font",
+            |s| {
+                s.add_document(others(550.0, 480.0), None).unwrap();
+                run(s, "document.activate", json!({"index": 0}));
+                let r = run(s, "font.master.addFromOtherFont", json!({"sources": [{"font": 1, "master": "Bold"}]}));
+                assert!(r["warnings"].to_string().contains("intermediate layers of `a`"), "{r}");
+                "a".into()
+            },
+            set(&[("m02", 550.0, false)]),
+        ),
+        (
+            "a glyph of a font with other places",
+            |s| run(s, "edit.paste", json!({"json": copied(others(900.0, 700.0))}))["glyphs"][0].as_str().unwrap().into(),
+            Vec::new(),
+        ),
+        (
+            "a glyph pasted over one with an intermediate layer there",
+            |s| {
+                run(s, "edit.pasteSpecial", json!({"json": copied(others(700.0, 550.0)), "mode": "sameName"}));
+                let a = font(s).glyph("a").unwrap();
+                assert!(["brace-a", "brace-b"].iter().all(|id| a.layers.iter().any(|l| l.id == *id)), "no drawing is lost");
+                "a".into()
+            },
+            set(&[("m02", 550.0, true)]),
+        ),
+    ];
+    for (what, way, wanted) in ways {
+        let mut s = two_masters();
+        let glyph = way(&mut s);
+        assert_eq!(places(&s, &glyph), wanted, "{what}");
+        let designspace = Designspace::new(font(&s)).unwrap();
+        for g in font(&s).glyphs.iter() {
+            let sources = GlyphSources::of(font(&s), &designspace, &g.name);
+            assert!(sources.is_ok(), "{what}: {sources:?}");
+        }
+    }
 }
 
 #[test]

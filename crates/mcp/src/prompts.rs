@@ -241,7 +241,7 @@ fn add_master(a: &Args) -> String {
     format!(
         "Add a master named {name}{axes} to the open font.\n\n\
          1. List the masters and their axis locations with font.master.list.\n\
-         2. Duplicate {from} with font.master.duplicate {{masters}}, so every glyph starts with compatible outlines, then name and place the copy with font.master.set {{masters, name, axes}}. (font.master.add {{name, axes}} adds an empty master instead.)\n\
+         2. Duplicate {from} to its place with font.master.duplicate {{masters, axes}}, so every glyph starts with compatible outlines, then name the copy with font.master.set {{masters, name}}. (font.master.add {{name, axes}} adds an empty master instead.)\n\
          3. Set its metrics with font.master.setMetric.\n\
          4. Change each glyph's outlines on the new master's layer: read it with layer.inspect, redraw with path.addPath or the outline commands, keeping the node structure of the other masters.\n\
          5. Run audit.run and fix the compatibility findings, so the masters interpolate."

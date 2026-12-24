@@ -2521,6 +2521,7 @@ guesses = [
   "Each font also becomes a static instance at its master, so the merged font still exports every input; the secondary reference's instance list after a merge would settle it.",
   "Family name, features and the rest of Font Info are the first font's; the secondary reference's result on fonts with different family names would settle it.",
   "An intermediate or alternate layer on an axis the merged font lacks, or has at another coordinate for its font, becomes a backup layer, with a warning, and a component location there is dropped; the secondary reference's result on a font with such layers would settle it.",
+  "An intermediate layer that is where a master is, or an intermediate layer of an earlier font, becomes a backup layer, with a warning; the secondary reference's result on two fonts with intermediate layers at one place would settle it.",
   "A glyph only some fonts have is kept, without layers for the other masters; the secondary reference's result on fonts with different glyph sets would settle it.",
 ]
 observe = [

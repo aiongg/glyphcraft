@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use egui::{CursorIcon, PointerButton, Rect, pos2, vec2};
+use glyphcraft_engine::interp::{Designspace, GlyphSources};
 use glyphcraft_model::{Component, Instance, Node, NodeKind, Path, Shape};
 use serde_json::json;
 
@@ -514,6 +515,32 @@ fn a_copy_of_a_master_has_a_place_of_its_own() {
     assert_eq!(drawings(&t).last().unwrap(), &("Bold Copy".to_string(), vec![899.0]));
     assert_eq!((steps(&t), looks_at(&t).0), (before + 1, vec![899.0]));
     assert_eq!(boxes(&t, "n")[1], boxes(&t, "n")[2]);
+}
+
+/// The letter is drawn at 500 and at 899 too: the copy goes one step further, and has no second drawing for 500.
+#[test]
+fn a_copy_of_a_master_leaves_a_letter_its_drawings_between() {
+    let mut t = list("masters", 2);
+    t.app
+        .session
+        .edit("between", |font| {
+            let mut n = font.glyph_mut("n")?;
+            let bold = n.layer("m02").unwrap().clone();
+            for at in [500.0, 899.0] {
+                let mut between = bold.clone();
+                between.id = format!("between {at}");
+                between.info.attrs.coordinates = vec![Some(at)];
+                n.layers.push(between);
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.frames(3);
+    click(&mut t, "Duplicate Master");
+    assert_eq!(drawings(&t).last().unwrap(), &("Bold Copy".to_string(), vec![898.0]));
+    let font = t.app.session.font().unwrap();
+    let sources = GlyphSources::of(font, &Designspace::new(font).unwrap(), "n").unwrap();
+    assert_eq!((sources.main.len(), layers(&t, "n")), (5, 5));
 }
 
 #[test]
