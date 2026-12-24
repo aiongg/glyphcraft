@@ -11,13 +11,15 @@ use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::behavior::kurbo::{Affine, Point};
 use glyphcraft_engine::compile::PassedAnchors;
-use glyphcraft_engine::components::default_anchors::{default_anchor_names, default_anchors};
+use glyphcraft_engine::components::default_anchors::{default_anchor_names, mark_line, usual_place};
+use glyphcraft_engine::components::first_places::attaches_otherwise;
 use glyphcraft_engine::components::marks::listed_marks;
 use glyphcraft_engine::components::propagate::{effective_anchors_for_master_with, effective_anchors_with};
 use glyphcraft_engine::components::{AnchorSource, EffectiveAnchor};
 use glyphcraft_model::glyphdata::{GeneralCategory, GlyphData, SubCategory};
-use glyphcraft_model::{Font, Shape};
+use glyphcraft_model::{Font, Layer, Shape};
 
 use super::ready::{apart, general, pictures_marks};
 use super::shaped::stem;
@@ -186,6 +188,9 @@ pub struct Known {
     bound: HashMap<Arc<str>, String>,
     /// For each anchor marks sit at, the one to show it by.
     signs: HashMap<Arc<str>, Arc<str>>,
+    /// The marks that sit only by the place of a part of another kind, as a dot above right by that of the dot above,
+    /// each with the place it should have.
+    otherwise: HashMap<Arc<str>, Arc<str>>,
 }
 
 impl Known {
@@ -232,8 +237,19 @@ impl Known {
                 }
             }
         }
-        let mut known =
-            Known { data, order: Rc::clone(&doc.order), masters, passed, marks, users, named, bound: HashMap::new(), signs: HashMap::new(), font };
+        let mut known = Known {
+            data,
+            order: Rc::clone(&doc.order),
+            masters,
+            passed,
+            marks,
+            users,
+            named,
+            bound: HashMap::new(),
+            signs: HashMap::new(),
+            otherwise: HashMap::new(),
+            font,
+        };
         known.bound = known.marks.iter().filter_map(|m| Some((Arc::clone(m), known.belongs(m)?))).collect();
         let mut signs = HashMap::new();
         for mark in known.ranked(&known.marks) {
@@ -242,7 +258,31 @@ impl Known {
             }
         }
         known.signs = signs;
+        known.otherwise = known.marks.iter().filter_map(|m| Some((Arc::clone(m), known.sits_otherwise(m)?))).collect();
         known
+    }
+
+    /// The place `mark` should have, when all it sits by is a place of another kind that a part of it gives.
+    fn sits_otherwise(&self, mark: &str) -> Option<Arc<str>> {
+        let own = |l: &Layer| l.anchors.iter().any(|a| a.name.starts_with('_'));
+        if self.font.glyph(mark)?.layers.iter().any(own) {
+            return None;
+        }
+        let names: Vec<String> = self.places(mark).iter().filter(|n| n.starts_with('_')).map(|n| n.to_string()).collect();
+        if names.is_empty() {
+            return None;
+        }
+        attaches_otherwise(&names, &default_anchor_names(&self.font, &self.data, mark)).map(|n| Arc::from(n.as_str()))
+    }
+
+    /// Whether `mark` sits only by a place that is not for marks of its kind.
+    pub fn is_otherwise(&self, mark: &str) -> bool {
+        self.otherwise.contains_key(mark)
+    }
+
+    /// Whether any mark has a place to sit by.
+    pub fn sits_any(&self) -> bool {
+        !self.signs.is_empty()
     }
 
     /// Font units per em, at least 1.
@@ -449,6 +489,9 @@ impl Known {
     /// when both have one in all, or when a form of the mark sits there ([`Known::form_for`]). Of several places the letter
     /// could get, it is one the letter has in some drawing, else a usual one for it, else the one most marks sit at.
     pub fn lack(&self, letter: &Arc<str>, mark: &Arc<str>) -> Option<(Arc<str>, Arc<str>)> {
+        if let Some(usual) = self.otherwise.get(mark) {
+            return Some((Arc::clone(mark), Arc::clone(usual)));
+        }
         let mut own: Vec<Arc<str>> = self.places(mark).into_iter().filter(|n| n.len() > 1 && n.starts_with('_')).collect();
         own.sort();
         if own.is_empty() {
@@ -548,18 +591,52 @@ impl Known {
         out
     }
 
-    /// Where the place `at` would stand on `glyph` in `master`: where one of its parts has it, else as on the letters of
-    /// its kind and script that have it, else where the usual places go. `rules` keeps what was worked out for the kind.
+    /// Where the place `at` would stand on `glyph` in `master`: where one of its parts has it; a place at the side of a
+    /// letter with an accent, where it would stand on the letter alone; else as on the letters of its kind and script that
+    /// have it, of marks those drawn over the same height; else where the usual places go. `rules` keeps what was worked
+    /// out for the kind.
     pub fn proposal(&self, rules: &mut Rules, master: &str, glyph: &str, at: &str) -> (f64, f64) {
+        self.proposal_at(rules, master, glyph, at, 0)
+    }
+
+    /// The first part of `glyph` in `master` when it is a letter with marks on it, and how it is placed.
+    fn under(&self, master: &str, glyph: &str) -> Option<(&str, Affine)> {
+        let layer = self.font.glyph(glyph)?.layer(master)?;
+        let mut parts = layer.shapes.iter().map(|s| match s {
+            Shape::Component(c) => Some(c),
+            _ => None,
+        });
+        let first = parts.next()??;
+        let rest: Option<Vec<_>> = parts.collect();
+        let marks = rest.is_some_and(|r| !r.is_empty() && r.iter().all(|c| self.is_mark(&c.glyph)));
+        (marks && !self.is_mark(&first.glyph)).then(|| (first.glyph.as_str(), first.affine()))
+    }
+
+    fn proposal_at(&self, rules: &mut Rules, master: &str, glyph: &str, at: &str, depth: usize) -> (f64, f64) {
         if let Some(a) = self.anchors(master, glyph).iter().find(|a| a.name == at && a.x.is_finite() && a.y.is_finite()) {
             return (a.x, a.y);
         }
+        // What stands above or below goes by the marks that are there already.
+        let side = !at.starts_with('_') && !["top", "bottom"].contains(&at.split('_').next().unwrap_or(at));
+        if side
+            && depth < MAX_WITHIN
+            && let Some((letter, placed)) = self.under(master, glyph)
+        {
+            let (x, y) = self.proposal_at(rules, master, letter, at, depth + 1);
+            let there = placed * Point::new(x, y);
+            return (there.x.round(), there.y.round());
+        }
+        // The height a mark was drawn over: those for capitals sit higher than the others.
+        let line = |name: &str| at.starts_with('_').then(|| mark_line(&self.font, &self.data, name, master)).flatten().map(|y| y.round() as i64);
+        let over = line(glyph);
         let kind = self.order.entry(glyph).map(|e| e.kind.plain());
         let script = self.script(glyph);
         let drawn = |name: &str| self.font.glyph(name).and_then(|g| Drawn::of(&self.font, g, master).bounds);
-        let rule = rules.0.entry((master.to_string(), at.to_string(), kind, script.clone())).or_insert_with(|| {
+        let rule = rules.0.entry((master.to_string(), at.to_string(), kind, script.clone(), over)).or_insert_with(|| {
             let kin = self.order.entries.iter().filter(|e| Some(e.kind) == kind && *e.name != *glyph && self.script(&e.name) == script);
-            let having = kin.filter_map(|e| self.anchors(master, &e.name).iter().find(|a| a.name == at).map(|a| (e, a.x, a.y)));
+            let having = kin
+                .filter(|e| line(&e.name) == over)
+                .filter_map(|e| self.anchors(master, &e.name).iter().find(|a| a.name == at).map(|a| (e, a.x, a.y)));
             let seen: Vec<_> = having.filter_map(|(e, x, y)| drawn(&e.name).map(|b| (b, x, y))).take(DONORS).collect();
             if seen.len() < RULE {
                 return None;
@@ -573,9 +650,8 @@ impl Known {
             return (across.at(b.x0, b.x1).round(), up.at(b.y0, b.y1).round());
         }
         let layer = self.font.glyph(glyph).and_then(|g| g.layer(master));
-        let usual = layer.and_then(|l| default_anchors(&self.font, &self.data, glyph, &l.id).ok()).unwrap_or_default();
-        if let Some(a) = usual.iter().find(|a| a.name == at) {
-            return (a.x, a.y);
+        if let Some((x, y)) = usual_place(&self.font, &self.data, glyph, master, at) {
+            return (x.round(), y.round());
         }
         let below = at.trim_start_matches('_').starts_with("bottom");
         match bounds {
@@ -640,9 +716,9 @@ impl Rule {
     }
 }
 
-type Kin = (String, String, Option<Kind>, Option<String>);
+type Kin = (String, String, Option<Kind>, Option<String>, Option<i64>);
 
-/// The rules worked out for one command: by master, place, kind and script.
+/// The rules worked out for one command: by master, place, kind, script and the height a mark was drawn over.
 #[derive(Default)]
 pub struct Rules(HashMap<Kin, Option<(Rule, Rule)>>);
 

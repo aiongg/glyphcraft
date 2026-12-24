@@ -109,9 +109,10 @@ impl Piece {
         }
     }
 
-    /// A mark that needs a place on a letter and has none.
+    /// A mark that needs a place on a letter and has none, or sits by one that is not for its kind.
     fn is_loose(&self, known: &Known) -> bool {
-        self.on.is_none() && !self.within && self.name().is_some_and(|n| known.stands_on(n))
+        let loose = |n: &Arc<str>| known.stands_on(n) && (self.on.is_none() || known.is_otherwise(n));
+        !self.within && self.name().is_some_and(loose)
     }
 }
 

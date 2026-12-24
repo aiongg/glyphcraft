@@ -20,9 +20,9 @@
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_components::align::{self, AlignMode};
-use glyphcraft_components::compose;
 use glyphcraft_components::propagate::{base_layer, effective_anchors_with};
 use glyphcraft_components::{AttachmentIndex, ComponentIndex, MAX_ANCHOR_NAME_LEN, MAX_LAYER_COMPONENTS};
+use glyphcraft_components::{compose, first_places};
 use glyphcraft_geom::round_to_grid;
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::glyphdata::GlyphData;
@@ -391,6 +391,9 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
     let data = s.glyph_data()?;
     // Every glyph is decomposed before anything changes, so one refusal leaves the font alone.
     let mut built = Vec::with_capacity(names.len());
+    // The font with the parts as the letters need them, and the parts that got anchors.
+    let mut ready = Font::clone(&font);
+    let mut given: Vec<String> = Vec::new();
     for name in &names {
         let g = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
         crate::check_unlocked(g)?;
@@ -401,13 +404,22 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
             .map_err(|e| components_error(&p, e))?
             .or_else(|| compose::twin_of(&font, &data, name).map(|twin| vec![twin]))
             .ok_or_else(|| p.bad(format!("no parts are known for `{name}`: add its parts yourself")))?;
-        let composite = compose::composite_glyph(&font, &data, name, &parts).map_err(|e| components_error(&p, e))?;
+        given.extend(first_places::ready_parts(&mut ready, &data, name, &parts).map_err(|e| components_error(&p, e))?);
+        let composite = compose::composite_glyph(&ready, &data, name, &parts).map_err(|e| components_error(&p, e))?;
         built.push((name.clone(), parts, composite));
     }
     let first_master = all_masters || font.default_master().is_ok_and(|m| m.id == layer_id);
     let mut warnings = Vec::new();
     let done = s.edit(if all_masters { "Create Composite (all masters)" } else { "Create Composite" }, |f| {
         let mut done = Renumbered::default();
+        for part in &given {
+            let Some(from) = ready.glyph(part) else { continue };
+            for layer in f.glyph_mut(part)?.layers.iter_mut() {
+                if let Some(new) = from.layers.iter().find(|l| l.id == layer.id) {
+                    layer.anchors.clone_from(&new.anchors);
+                }
+            }
+        }
         for (name, _, composite) in &built {
             let mut g = f.glyph_mut(name)?;
             if all_masters {
