@@ -80,9 +80,9 @@ const MARGIN: egui::Vec2 = vec2(40.0, 40.0);
 
 /// How large a panel is over the canvas at first.
 fn floats(def: &PanelDef) -> egui::Vec2 {
-    match def.stands {
-        Stands::Window(_) | Stands::More(_) => vec2(820.0, 520.0),
-        Stands::Narrow | Stands::Rail | Stands::Left | Stands::Right | Stands::Dock | Stands::Under => FLOATS,
+    match (def.stands, def.body) {
+        (Stands::Window(_) | Stands::More(_), Body::Old(_)) => vec2(820.0, 520.0),
+        _ => FLOATS,
     }
 }
 
