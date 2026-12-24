@@ -936,6 +936,26 @@ fn a_letter_out_of_step_with_what_it_follows_is_listed_and_set_right() {
     assert!(called(&mut t, "Set 1 right").is_empty());
 }
 
+/// m follows h, and h follows n: m is in step until h is set right.
+#[test]
+fn setting_the_letters_out_of_step_right_leaves_none_that_follow_them_behind() {
+    let mut t = glyphs();
+    let run = |t: &mut TestApp, command: &str, params: Value| t.ok("engine.execute", json!({"command": command, "params": params}));
+    for layer in crate::places::testing::masters(&t.app.session) {
+        run(&mut t, "path.addRectangle", json!({"glyph": "m", "layer": layer, "x": 90, "y": 0, "width": 300, "height": 500}));
+        run(&mut t, "spacing.setLeftSidebearing", json!({"glyphs": ["m"], "layer": layer, "value": "=h"}));
+    }
+    run(&mut t, "path.addRectangle", json!({"glyph": "n", "x": 10, "y": 0, "width": 20, "height": 100}));
+    t.frames(4);
+    let before = steps(&t);
+    press(&mut t, "Out of step");
+    press(&mut t, "Set 1 right");
+    t.frames(3);
+    assert_eq!(["n", "h", "m"].map(|name| sides(&t, name, 0).0), [10.0, 10.0, 10.0]);
+    assert_eq!(steps(&t), before + 1);
+    assert!(called(&mut t, "Set 1 right").is_empty());
+}
+
 /// The dialog that asks for the name of a set is called what the button was.
 #[test]
 fn the_dialog_of_a_new_set_has_the_words_of_its_button() {
