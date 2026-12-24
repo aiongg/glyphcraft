@@ -64,7 +64,7 @@ use craft::ui::runtime::env::RootEnv;
 use craft::ui::runtime::frame::{FrameInput, FrameOutput};
 use craft::ui::shell::app::ShellApp;
 use craft::ui::shell::embed::CloseDecision;
-use glyphcraft_engine::Session;
+use glyphcraft_engine::{Session, file_access};
 use serde_json::{Map, Value, json};
 
 use self::catalog::{Catalog, Kind, TOOL_PREFIX};
@@ -492,6 +492,7 @@ impl GlyphCraftApp {
     /// Applies what was posted: the only place that runs engine commands. A failed command changes nothing and
     /// leaves its message in the status line.
     pub fn drain(&mut self) {
+        saving::run_waiting(self);
         self.drain_with(saving::release);
     }
 
@@ -507,7 +508,17 @@ impl GlyphCraftApp {
         // No other font can come to the front during a drag or over a dialog with a preview: answers wait for its end.
         // A change a place has open ends with the message.
         let settled = self.session.interaction().is_none() || self.change_open;
-        self.sent.extend(self.picks.poll(&self.host, settled, &mut failed));
+        // One answer at a time, and none while a save waits: what is pressed meanwhile is for the font in front. An answer
+        // is the person's, so a request does not take it.
+        let takes = !self.held.waits() && file_access::current().is_none();
+        let came = if takes { self.picks.poll(&self.host, settled, &mut failed) } else { Vec::new() };
+        if (!takes || !came.is_empty())
+            && self.picks.waiting()
+            && let Some(ctx) = &self.window
+        {
+            ctx.request_repaint();
+        }
+        self.sent.extend(came);
         saves(self);
         for error in &failed {
             self.control.events.error(error);

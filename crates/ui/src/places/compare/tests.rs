@@ -6,10 +6,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use craft::host::{Host, Picked, ScriptedFiles};
+use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::file_access::AutomationRoots;
 use glyphcraft_model::{Component, Glyph, Layer, Shape};
 use serde_json::{Value, json};
 
-use crate::app::APP;
+use crate::app::{APP, Msg};
 use crate::places::testing::{element, enter, go, key, masters, press, sides, started, steps};
 use crate::testing::TestApp;
 
@@ -173,6 +175,30 @@ fn a_letter_that_is_gone_comes_back_from_another_file_which_stays_as_it_is() {
     wait(&mut t, "Letters");
     assert!(masters(&t.app.session).iter().all(|m| t.app.session.font().unwrap().glyph("H").unwrap().layer(m).is_some()));
     assert_eq!(std::fs::read(&file).unwrap(), kept);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A request moves the pointer in the pass that begins to read the file: the file is the person's all the same.
+#[test]
+fn a_file_the_person_chose_is_read_while_a_request_is_carried() {
+    let dir = folder("person");
+    let root = dir.join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    let mut t = saved(&dir);
+    let file = dir.join("Other.glyphcraft");
+    std::fs::copy(dir.join("Mine.glyphcraft"), &file).unwrap();
+    t.app
+        .session
+        .edit("one less", |font| {
+            font.glyphs.remove("H");
+            Ok(())
+        })
+        .unwrap();
+    let chosen = CommandRef::with_params("places.go", json!({"place": "compare", "path": file}));
+    t.app.run_now(Msg::Shell(chosen), false).unwrap();
+    t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+    t.ok("ui.move", json!({"x": 5, "y": 5}));
+    wait(&mut t, "Take this letter");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

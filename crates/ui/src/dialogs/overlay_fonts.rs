@@ -423,7 +423,7 @@ impl StackDialog for OverlayDialog {
             .opened(Bind::bound(open))
             .ok_label(words.overlay.clone())
             .ok_enabled(can_run)
-            .show(ui, |ui, _, _| {
+            .show(ui, |ui, cx, _| {
                 let mut remove = None;
                 for (at, source) in settings.sources.iter_mut().enumerate() {
                     let _ = Row::new().show(ui, |ui, _| {
@@ -465,6 +465,7 @@ impl StackDialog for OverlayDialog {
                 if let Some(error) = error {
                     Text::new(error.clone()).shade(Shade::Muted).show(ui);
                 }
+                windows::fits(ui, cx);
                 true
             });
         match (shown.accepted, shown.closed) {

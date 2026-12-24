@@ -32,11 +32,11 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1884 rows to check: 3762 guesses and 1252 observe steps.**
+**1885 rows to check: 3763 guesses and 1252 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
-| **Built milestones (M0 to M6)** | all | **687** |
+| **Built milestones (M0 to M6)** | all | **688** |
 | Built milestones (M0 to M6) | Edit View: drawing, guides, layers and the Palette | 170 |
 | Built milestones (M0 to M6) | Edit View: text mode and preview | 39 |
 | Built milestones (M0 to M6) | Components and anchors | 92 |
@@ -47,7 +47,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 | Built milestones (M0 to M6) | Font Info and features | 34 |
 | Built milestones (M0 to M6) | Interpolation | 4 |
 | Built milestones (M0 to M6) | Files: open, import, export | 74 |
-| Built milestones (M0 to M6) | Settings and the window | 32 |
+| Built milestones (M0 to M6) | Settings and the window | 33 |
 | Built milestones (M0 to M6) | Elsewhere | 8 |
 | **Later milestones (after M6)** | all | **1197** |
 | Later milestones (after M6) | Edit View: drawing, guides, layers and the Palette | 110 |
@@ -66,7 +66,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 | Later milestones (after M6) | Scripts, plug-ins and URLs | 66 |
 | Later milestones (after M6) | Elsewhere | 30 |
 
-## Built milestones (M0 to M6) (687)
+## Built milestones (M0 to M6) (688)
 
 ### Edit View: drawing, guides, layers and the Palette (170)
 
@@ -812,7 +812,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `glyph.setAnchors` (M6, handbook, live): Set Anchors
   - Guess: Set Anchors adds only the default anchors the layer lacks and leaves existing anchors where they are; Set Anchors on a glyph with a moved anchor in the reference app settles it.
   - Guess: On a layer with components, a default anchor that propagation already gives the layer is added where propagation puts it, unless a component is turned by other than half a turn, when it is placed from the outline as it stands; Set Anchors on a composite whose base has a moved anchor in the reference app settles it.
-  - Guess: The default anchors come from our table in `components::default_anchors` (M6.3): letters get top (cap height for uppercase; x-height for lowercase, or the ascender when the outline rises above the middle between the two; the outline's top without a case) and bottom (baseline), centred on the outline and slanted by the italic angle, plus ogonek for A E I O U a e i idotless o u, center for D H L O T d h l o t and topright for L O U d l o t u; marks above get _top at the x-height (cap height for .case and for a mark drawn wholly above the cap height) and top on the outline's top, marks above right _topright at the outline's left at the same height, marks below _bottom on the baseline and bottom on the outline's bottom, ogonekcomb _ogonek, horncomb and caroncomb.alt _topright; Han, Hangul, Kana, Yi and Bopomofo letters get none; the anchors stored in corpus sources saved by the reference app measure the table (M6 plan § 5).
+  - Guess: The default anchors come from our table in `components::default_anchors` (M6.3): letters get top (cap height for uppercase; x-height for lowercase, or the ascender when the outline rises above the middle between the two; the outline's top without a case) and bottom (baseline), centred on the outline and slanted by the italic angle, plus ogonek for A E I O U a e i idotless o u, center for D H L O T d h l o t and topright for L O U d l o t u; marks above get _top at the x-height (cap height for .case and for a mark drawn wholly above the cap height; the next lower line, down to the baseline or the outline's bottom below it, for a mark that lies wholly under its line) and top on the outline's top, marks above right _topright at the outline's left at the same height, marks below _bottom on the baseline and bottom on the outline's bottom, ogonekcomb _ogonek, horncomb and caroncomb.alt _topright; Han, Hangul, Kana, Yi and Bopomofo letters get none; the anchors stored in corpus sources saved by the reference app measure the table (M6 plan § 5).
   - Guess: A ligature named after its parts gets caret_1 to caret_(n-1) on the baseline, dividing the advance width equally; Set Anchors on f_f_l in the reference app settles it.
 - [ ] `glyph.resetAnchors` (M6, handbook, live): Reset Anchors
   - Guess: Reset Anchors keeps locked anchors, since a lock refuses every other change to an anchor; resetting a glyph with a locked anchor in the reference app settles it.
@@ -862,7 +862,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Select only a locked component, press an arrow key and note whether a message appears or nothing happens.
   - Observe: Select an automatically aligned component, press an arrow key and note whether a message appears or nothing happens.
 - [ ] `components.placeholderEmptyBase` (behavior, M6, handbook): A component whose base glyph exists but has an empty layer is…
-  - Guess: A placeholder is a crossed box the width of the base glyph's advance and half an em tall, labelled with the problem; seeing the three placeholders in the reference app settles their look.
+  - Guess: A placeholder is a crossed box the width of the base glyph's advance and half an em tall, labelled with the problem, or holds the character of a base glyph that is not drawn yet; seeing the three placeholders in the reference app settles their look.
   - Observe: Add a component of a glyph whose layer is empty and note how the placeholder looks.
 - [ ] `components.placeholderMissingBase` (behavior, M6, handbook): A component that names a glyph absent from the font is drawn…
   - Observe: Add a component, delete its base glyph, and note the placeholder and whether a click selects it.
@@ -2563,7 +2563,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A caret missing in one master varies over the layers that have it, with a warning; a source with such a glyph would settle what the reference app does.
   - Guess: Carets at the same position are all kept, as fontc keeps them, where ufo2ft keeps one; a ligature with two carets at one position in the reference app's export would settle it.
 
-### Settings and the window (32)
+### Settings and the window (33)
 
 - [ ] `edit.undo` (M0, memory, live): Undo
   - Guess: The menu label and Cmd+Z are recalled from the reference, not read in a source.
@@ -2647,6 +2647,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Forms are offered for names that continue the letter's name behind a dot, joined letters for names built of the parts with or without underscores.
 - [ ] `places.marks.sheet` (behavior, M5, inferred): Marks opens on a sheet of the letters of a script with…
   - Guess: A mark that a language lists by itself goes on every letter of it; one that stands only in a listed sequence goes on that letter.
+- [ ] `places.marks.dots` (behavior, M5, inferred): Where a letter that Unicode calls soft-dotted, such as i, stands with…
+  - Guess: The generated ccmp stands after one written by hand, which goes first.
 
 ### Elsewhere (8)
 

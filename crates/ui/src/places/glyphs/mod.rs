@@ -957,9 +957,9 @@ impl Glyphs {
             }
             (Act::Follow, Set::Language(key)) => self.set_followed(&key, true, cx),
             (Act::SetRight, _) => {
-                let mut stale: Vec<Arc<str>> = self.known.stale.iter().cloned().collect();
-                stale.sort();
-                self.set_right(&stale, cx);
+                // Letters that follow one of these are in step until it moves, so every letter is looked at.
+                let all: Vec<Arc<str>> = cx.view.doc.font.glyphs.iter().map(|g| Arc::from(g.name.as_str())).collect();
+                self.set_right(&all, cx);
             }
             (Act::Keep(_) | Act::Change | Act::Remove | Act::Unfollow | Act::Follow, _) => {}
         }

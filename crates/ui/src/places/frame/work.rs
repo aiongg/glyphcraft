@@ -6,8 +6,10 @@
 //! place, and the rule of each part says what is kept of the two.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use egui::Id;
+use glyphcraft_engine::file_access;
 use serde_json::{Map, Value, json};
 
 use super::arrange::Arrangement;
@@ -407,6 +409,23 @@ pub fn lift(window: &mut Arrangement) -> Vec<Found> {
     found
 }
 
+/// What of `found` a request may hand over: a folder or a file of the work is used when the person presses something, long
+/// after the request, so one outside the automation roots is left out here.
+pub fn inside_roots(mut found: Vec<Found>) -> Vec<Found> {
+    if file_access::current().is_none() {
+        return found;
+    }
+    let inside = |path: &Value, check: fn(&Path) -> Result<(), String>| path.as_str().is_some_and(|path| check(Path::new(path)).is_ok());
+    for Found { part, value } in &mut found {
+        match (part.name, value) {
+            ("release.folders", Value::Object(folders)) => folders.retain(|_, folder| inside(folder, file_access::check_write)),
+            ("compare.files", Value::Array(files)) => files.retain(|file| inside(file, file_access::check_read)),
+            _ => {}
+        }
+    }
+    found
+}
+
 /// Takes out of `state` what stands at the JSON pointer `at`.
 fn take(state: &mut Value, at: &str) -> Option<Value> {
     let (parent, key) = at.rsplit_once('/')?;
@@ -654,8 +673,7 @@ mod tests {
             assert!(takes <= part.limit, "{}: {takes}", part.name);
             assert!(takes + 64 > part.limit || matches!(part.rule, Rule::Marks(_)), "{}: {takes}", part.name);
         }
-        let many = |n: usize| (0..n).map(|i| json!({ "file": format!("/{i}/{}", "x".repeat(900)), "place": "kern" })).collect::<Value>();
-        setups.places = many(1000);
+        setups.places = (0..1000).map(|i| json!({ "file": format!("/{i}/{}", "x".repeat(900)), "place": "kern" })).collect();
         let fonts: Value = (0..1000).map(|i| json!({ "font": format!("/{i}/{}", "x".repeat(900)), "languages": ["thai/th"] })).collect();
         setups.languages = json!({ "fonts": fonts, "used": [] });
         let mut window = Arrangement::default();

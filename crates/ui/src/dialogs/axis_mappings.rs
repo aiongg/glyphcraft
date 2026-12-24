@@ -477,8 +477,9 @@ impl StackDialog for AxisMappingsDialog {
         };
         let AxisMappingsDialog { model, outbox, open, held, drag, .. } = self;
         let shown =
-            FormDialog::new(title, Bind::bound(held)).shaped(windows::form(ui, "axisMappings")).opened(Bind::bound(open)).show(ui, |ui, _, _| {
+            FormDialog::new(title, Bind::bound(held)).shaped(windows::form(ui, "axisMappings")).opened(Bind::bound(open)).show(ui, |ui, cx, _| {
                 view(ui, model, drag, outbox);
+                windows::fits(ui, cx);
                 true
             });
         if shown.accepted.is_some() {

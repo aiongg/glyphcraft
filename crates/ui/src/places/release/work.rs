@@ -146,7 +146,7 @@ impl<R: Send + 'static> Running<R> {
         let landing = Arc::new(Mutex::new(None));
         let (there, out) = (desk.clone(), Arc::clone(&landing));
         let run = move || {
-            let made = file_access::confine(roots.as_ref(), || {
+            let made = file_access::exactly(roots.as_ref(), || {
                 guard::catch_panic(|| {
                     let mut session = away.session();
                     job(&mut session, &there)
@@ -174,7 +174,8 @@ impl<R: Send + 'static> Running<R> {
     }
 }
 
-/// An answer worked out on a thread of its own, and again whenever its question `K` changes. The work ends with it.
+/// An answer worked out on a thread of its own, and again whenever its question `K` changes. The work ends with it. While
+/// the control channel has automation roots, it reads only inside them, for the person too.
 pub struct Checked<K, R> {
     job: Option<(K, Running<R>)>,
     known: Option<(K, Result<R, String>)>,
@@ -246,9 +247,11 @@ impl<K: Clone + PartialEq, R: Send + 'static> Checked<K, R> {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
             return;
         }
-        // The answer is kept and shown to the person too, whoever's input this pass carries. The work writes nothing.
+        // A request sees the answer in the window, whoever's input this pass carries: it is worked out inside the
+        // automation roots.
         let app = cx.old_window();
-        let running = app.session.active().map(|doc| doc.id).and_then(|doc| Running::under(app, doc, name, None, job));
+        let roots = app.control.roots.clone();
+        let running = app.session.active().map(|doc| doc.id).and_then(|doc| Running::under(app, doc, name, roots, job));
         self.job = running.map(|running| (key.clone(), running));
     }
 
