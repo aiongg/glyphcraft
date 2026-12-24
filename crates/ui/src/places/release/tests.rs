@@ -295,7 +295,7 @@ fn empty_letters_are_asked_about_and_can_be_left_out() {
     wait(&mut t, "Write 3 files");
     let before = steps(&t);
     click(&mut t, "Write 3 files");
-    assert!(there(&mut t, "Empty letters: "));
+    assert!(t.frames.texts().iter().any(|run| run.text.starts_with("Empty letters: ")));
     assert!(files(&dir).is_empty(), "nothing is written before the answer");
     click(&mut t, "Leave them out");
     wait(&mut t, "Files: Files written: 3");

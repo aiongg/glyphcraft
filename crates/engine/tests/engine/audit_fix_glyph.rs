@@ -250,7 +250,7 @@ fn audit_fix_layer_steps_snap_align_and_clean_up() {
     fix_one(&mut s, "check.outlines.almostOrthogonalHandle", Some("O"), "selection.setPosition");
     assert_eq!(coords(&s, "O")[1].1, 0.0, "the handle is horizontal");
 
-    // A smooth node whose handles turn by 2.9°.
+    // A smooth node whose handles turn by 2.9°. The level one stays, so the node stays the top.
     run(
         &mut s,
         "path.addPath",
@@ -260,6 +260,7 @@ fn audit_fix_layer_steps_snap_align_and_clean_up() {
         ]}),
     );
     fix_one(&mut s, "check.outlines.kinkedSmoothNode", Some("S"), "selection.setPosition");
+    assert_eq!((coords(&s, "S")[2].1, coords(&s, "S")[4]), (100.0, (140.0, 100.0)));
 
     // Two anchors named top: the first stays where it was.
     s.edit("anchors", |font| {

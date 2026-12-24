@@ -8,6 +8,7 @@ use glyphcraft_engine::work::{self, Token};
 use glyphcraft_engine::{Session, guard};
 use serde_json::Value;
 
+use crate::app::GlyphCraftApp;
 use crate::places::PlaceCx;
 
 /// How long the font stands still before a changed question is asked again, in seconds.
@@ -121,7 +122,13 @@ impl<R: Send + 'static> Running<R> {
     /// Starts `job` on the font as it is now. `None` without a font.
     pub fn start(cx: &mut PlaceCx<'_>, name: &str, job: impl FnOnce(&mut Session, &Desk) -> R + Send + 'static) -> Option<Running<R>> {
         let app = cx.old_window();
-        let away = app.session.detached().ok()?;
+        let doc = app.session.active()?.id;
+        Running::on(app, doc, name, job)
+    }
+
+    /// Starts `job` on the font of the open document `doc`, which need not be the one that shows.
+    pub fn on(app: &GlyphCraftApp, doc: u64, name: &str, job: impl FnOnce(&mut Session, &Desk) -> R + Send + 'static) -> Option<Running<R>> {
+        let away = app.session.detached_from(doc).ok()?;
         let shared = Shared { progress: Progress::default(), token: Token::new(), stopped: false };
         let desk = Desk { shared: Arc::new(Mutex::new(shared)), wake: app.window.clone() };
         let landing = Arc::new(Mutex::new(None));
@@ -136,6 +143,15 @@ impl<R: Send + 'static> Running<R> {
         };
         app.host.jobs().spawn(name, Box::new(run));
         Some(Running { desk, landing })
+    }
+
+    /// Work that ends once the second part is called with what it made.
+    #[cfg(test)]
+    pub fn held() -> (Running<R>, impl FnOnce(R)) {
+        let landing = Arc::new(Mutex::new(None));
+        let there = Arc::clone(&landing);
+        let land = move |made: R| *there.lock().unwrap_or_else(PoisonError::into_inner) = Some(Ok(made));
+        (Running { desk: Desk::alone(), landing }, land)
     }
 
     /// What it made, once it ended.
