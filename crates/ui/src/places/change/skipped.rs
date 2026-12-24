@@ -117,11 +117,7 @@ fn has_paths(layer: &Layer) -> bool {
 
 /// What a command that works on outlines has nothing to do with in `layer`.
 pub fn without_paths(layer: &Layer) -> Option<Why> {
-    if has_paths(layer) {
-        None
-    } else {
-        Some(if layer.shapes.is_empty() { Why::Empty } else { Why::Components })
-    }
+    if has_paths(layer) { None } else { Some(if layer.shapes.is_empty() { Why::Empty } else { Why::Components }) }
 }
 
 /// Why `command` left the drawing `layer` of `glyph`: what the font shows, else what the command said.

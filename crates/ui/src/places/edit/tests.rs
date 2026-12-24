@@ -1772,6 +1772,7 @@ fn the_numbers_of_two_stems_never_cover_each_other_or_a_small_letter() {
         s.execute("glyph.setUnicodes", &json!({"glyphs": ["i"], "unicodes": ["0069"]})).unwrap();
         let mut t = edit_of(s);
         go(&mut t, json!({"place": "edit", "glyph": "i"}));
+        press(&mut t, "Show Stems");
         t.frames(6);
         assert_eq!(held(&t), "i");
         [found(&mut t, "First stem"), found(&mut t, "Last stem")]

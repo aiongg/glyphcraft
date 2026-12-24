@@ -9,7 +9,7 @@ use super::super::Canvas;
 use super::super::bar::{self, Pull};
 use super::{Held, Space, SpaceToolWords, Typing, What, fill, held, side_of};
 use crate::places::PlaceCx;
-use crate::places::kit::panel::{Button, IconButton, Number, Text};
+use crate::places::kit::panel::{IconButton, Number, Text};
 use crate::places::kit::{self, Icon, Typed, number, press, say};
 use crate::places::shared::line::Side;
 use crate::places::shared::turned;
@@ -66,11 +66,6 @@ pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
         if let Some(height) = turn.and_then(|turn| turned::value(ui, cx.slot.with("space bar height"), now, turn)) {
             canvas.height.set(height, &view);
         }
-    }
-    bar::line(ui);
-    tool.words.picker(ui, cx);
-    if bar::button(ui, Button::new(words.words.as_str()).off(one.is_none())) {
-        tool.words_line(canvas, cx, &words);
     }
 }
 
