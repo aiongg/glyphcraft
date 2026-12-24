@@ -142,7 +142,7 @@ pub(crate) fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             if let Ok(What::New { name, code } | What::There { name, code }) = &what {
                 // Pale while the font does not have it.
                 let color = if matches!(what, Ok(What::There { .. })) { ui.visuals().text_color() } else { look.quiet.gamma_multiply(0.5) };
-                if let (What::There { name, .. }, Some(view)) = (&what, &view) {
+                if let (Ok(What::There { name, .. }), Some(view)) = (&what, &view) {
                     // The font's own drawing.
                     let room = Rect::from_min_size(line.min, vec2(LINE, LINE));
                     let at = Cell { room, base: room.center().y + SHOWN * 0.35, scale: SHOWN / (view.em() as f32).max(1.0) };

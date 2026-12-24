@@ -606,19 +606,19 @@ impl Places {
         self.window.second.as_ref().is_none_or(|s| s.linked)
     }
 
-    /// Shows `place` in a slot, at a thing.
     /// Shows the glyph that New Glyph made or found: in Edit in a line of its own, else chosen in Glyphs.
     pub fn show_new(&mut self, app: &mut GlyphCraftApp, name: &Arc<str>) {
         self.read(app);
         let second = self.on_second && self.second.is_some();
         let edit = super::edit::DEF.id;
-        if super::PLACES.get(self.active().place).is_some_and(|def| def.id == edit) {
+        if self.active().place == edit {
             self.go(app, second, edit, &serde_json::json!({ "glyph": &**name, "line": super::edit::NEW_LINE }));
         } else {
             self.go(app, second, super::glyphs::DEF.id, &serde_json::json!({ "glyph": &**name }));
         }
     }
 
+    /// Shows `place` in a slot, at a thing.
     pub fn go(&mut self, app: &mut GlyphCraftApp, second: bool, place: &'static str, at: &Value) {
         if self.doc.is_none() {
             // Everything but Start waits for a font.

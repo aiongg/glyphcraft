@@ -158,7 +158,9 @@ fn dialog_lacks_key() -> Id {
 pub fn in_dialog_room<R>(ui: &mut Ui, high: Option<f32>, add: impl FnOnce(&mut Ui) -> R) -> (R, f32) {
     let room = high.filter(|high| high.is_finite()).map(|high| (high - part::dialog_foot()).max(part::DIALOG_LEAST));
     ui.data_mut(|d| match room {
-        Some(room) => d.insert_temp(dialog_room_key(), room),
+        Some(room) => {
+            d.insert_temp(dialog_room_key(), room);
+        }
         None => d.remove::<f32>(dialog_room_key()),
     });
     let out = add(ui);
