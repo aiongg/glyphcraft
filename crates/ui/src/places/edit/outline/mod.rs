@@ -2,6 +2,7 @@
 //! (`docs/ui-canvas.md` › Drawing). The canvas, its tools and the pane are those of [`Draw`]; this lends them the view of
 //! the text.
 
+mod keys;
 mod more;
 mod options;
 
@@ -448,7 +449,13 @@ impl Tool for Outline {
     }
 
     fn keys(&self, ui: &Ui, _: &Canvas, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        if self.ready { self.draw.keys(ui, cx) } else { Vec::new() }
+        if !self.ready {
+            return Vec::new();
+        }
+        // Under PostScript hints the canvas selects.
+        let selects = self.button == Some("hint") && self.hints == Hints::PostScript;
+        let button = self.button.filter(|_| !selects).unwrap_or("select");
+        self.draw.keys(ui, keys::of(ui, button, cx.app.tools.toolbox.open()), cx)
     }
 
     fn key(&mut self, ui: &Ui, press: Press, _: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {

@@ -1878,7 +1878,7 @@ impl Place for Edit {
         let escape = if self.leads_back(cx) {
             // The window says so.
             None
-        } else if self.on != 0 || cx.way_back().is_some() {
+        } else if self.on != 0 || self.button != "select" || cx.way_back().is_some() {
             Some(&words.select)
         } else if self.canvas.stack.strip().is_some() && cx.app.tools.selection.is_empty() {
             Some(&words.close)

@@ -416,25 +416,30 @@ impl Draw {
         self.thick.of(&view.get(letter), view.em()).map(|t| kit::number(t.round())).unwrap_or_default()
     }
 
-    pub fn keys(&self, ui: &Ui, cx: &PlaceCx<'_>) -> Vec<Hint> {
+    /// The keys for the line at the bottom: `held` are those of the tool that is on, `None` for Select.
+    pub fn keys(&self, ui: &Ui, held: Option<Vec<Hint>>, cx: &PlaceCx<'_>) -> Vec<Hint> {
         let words = Env::of(ui).words::<DrawWords>();
         if self.types {
             return vec![Hint::new(words.key_type.as_str(), words.key_type_does.as_str()), Hint::new("Esc", words.key_draw.as_str())];
         }
-        let [_, shift, command] = ToolSettings::default().with_font(&cx.view.doc.font).increments;
-        let hand = Hint::new(Env::of(ui).words::<pan::PanWords>().drag.as_str(), words.hand.as_str());
-        vec![
-            Hint::new("\u{2190} \u{2192} \u{2191} \u{2193}", words.key_nudge.as_str()),
-            Hint::new("Shift", kit::number(shift)),
-            Hint::new(kit::controls::shortcut(ui.ctx(), "Ctrl"), kit::number(command)),
-            Hint::new("Tab", words.key_next.as_str()),
+        let mut keys = held.unwrap_or_else(|| {
+            let [_, shift, command] = ToolSettings::default().with_font(&cx.view.doc.font).increments;
+            vec![
+                Hint::new("\u{2190} \u{2192} \u{2191} \u{2193}", words.key_nudge.as_str()),
+                Hint::new("Shift", kit::number(shift)),
+                Hint::new(kit::controls::shortcut(ui.ctx(), "Ctrl"), kit::number(command)),
+                Hint::new("Tab", words.key_next.as_str()),
+            ]
+        });
+        keys.extend([
             Hint::new("M B W U", words.key_behind.as_str()),
             Hint::new(words.key_more_keys.as_str(), words.key_more.as_str()),
             Hint::new("Space", words.key_clean.as_str()),
-            hand,
+            Hint::new(Env::of(ui).words::<pan::PanWords>().drag.as_str(), words.hand.as_str()),
             Hint::new("S", words.key_space.as_str()),
             Hint::new("K", words.key_kern.as_str()),
-        ]
+        ]);
+        keys
     }
 
     /// The canvas takes its keys first: arrows, Tab, Space, Enter, Escape and the deletes. The letters come here.

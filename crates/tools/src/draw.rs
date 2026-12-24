@@ -917,6 +917,10 @@ impl Tool for DrawTool {
         !matches!(self.gesture, Gesture::Idle)
     }
 
+    fn open(&self) -> bool {
+        self.drawing.is_some()
+    }
+
     fn overlays(&self) -> Vec<Overlay> {
         match &self.gesture {
             Gesture::Placing(p) => p.h.overlays(true),

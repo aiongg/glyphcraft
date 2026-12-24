@@ -11,8 +11,10 @@ use serde_json::{Value, json};
 
 use super::eye::Eye;
 use super::texts::{At, Own, RECORD, Stack, Text, follow, followed, joined};
+use crate::places::kit::controls::shortcut;
 use crate::places::shared::rulers;
 use crate::places::testing::{chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, sides, steps, swipe, window};
+use crate::places::tokens::size;
 use crate::testing::{SCREEN, TestApp};
 
 fn items(text: &str) -> Vec<Item> {
@@ -1962,5 +1964,89 @@ fn a_letter_that_is_not_drawn_is_told_of_in_the_text() {
         let there = crate::places::testing::written(&t, paper);
         let wanted = told.unwrap_or("U+0020");
         assert_eq!(there.iter().any(|run| run == wanted), told.is_some(), "{name}: {there:?}");
+    }
+}
+
+/// The keys in the line at the bottom, each with what it does, but for Ctrl 0, which is there with every tool.
+fn key_line(t: &TestApp) -> Vec<(String, String)> {
+    let screen = t.frames.ctx.content_rect();
+    let line = Rect::from_min_max(pos2(screen.left(), screen.bottom() - size::keys()), screen.max);
+    let mut runs: Vec<(f32, String)> =
+        t.frames.texts().iter().filter(|run| line.contains(run.rect.center())).map(|run| (run.rect.left(), run.text.clone())).collect();
+    runs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let pairs = runs.chunks_exact(2).map(|pair| (pair[0].1.clone(), pair[1].1.clone()));
+    let zoom = shortcut(&t.frames.ctx, "Ctrl 0");
+    pairs.filter(|(keys, _)| *keys != zoom).collect()
+}
+
+/// Every drawing tool has its own held keys in the line at the bottom, those of Select stand there for Select alone, and
+/// Escape puts each tool down.
+#[test]
+fn the_line_with_the_keys_has_those_of_the_tool() {
+    let own: &[(&str, &[(&str, &str)])] = &[
+        ("lasso", &[("Shift", "add or remove"), ("Alt", "nodes only")]),
+        ("scale", &[("Shift", "in proportion")]),
+        ("rotate", &[("Shift", "steps of 90°")]),
+        ("pen", &[("Shift", "in line, 45°"), ("Alt", "one handle"), ("Ctrl", "handle length"), ("Drag + Space", "move the node")]),
+        ("rapid", &[("Alt", "corner"), ("Ctrl Alt", "line to curve")]),
+        ("spiro", &[("Shift", "looser curve"), ("Alt", "corner"), ("Ctrl", "curve, then line"), ("Ctrl Shift", "line, then curve")]),
+        ("pencil", &[]),
+        ("thickness", &[("Alt", "both sides"), ("Shift", "whole path"), ("Shift Alt", "to one side")]),
+        ("pixel", &[]),
+        ("shapes", &[("Shift", "square"), ("Alt", "from the center"), ("Ctrl", "no snapping")]),
+        ("oval", &[("Shift", "circle"), ("Alt", "from the center"), ("Ctrl", "no snapping")]),
+        ("knife", &[("Alt", "every weight")]),
+        ("eraser", &[("Alt", "remove a segment")]),
+        ("measure", &[("Shift", "horizontal, vertical"), ("Ctrl", "Select")]),
+        ("note", &[("Shift", "add or remove")]),
+        ("interpolate", &[("Shift", "add or remove")]),
+    ];
+    let mut t = edit_of(with_text("n", 200.0));
+    // Wide enough for all of them.
+    t.frames.window(vec2(2600.0, 900.0));
+    for button in super::outline::DEF.buttons {
+        go(&mut t, json!({"place": "edit", "tool": button.id}));
+        t.frames(4);
+        let line = key_line(&t);
+        let nudges = line.iter().any(|(_, does)| does == "nudge");
+        assert_eq!(nudges, button.id == "select", "{}: {line:?}", button.id);
+        let Some((_, own)) = own.iter().find(|(id, _)| *id == button.id) else {
+            assert!(["select", "hint"].contains(&button.id), "{} has no keys here", button.id);
+            continue;
+        };
+        // The Control key of a Mac is no Cmd.
+        let written = |keys: &str, does: &str| if does == "no snapping" { keys.to_string() } else { shortcut(&t.frames.ctx, keys) };
+        let own: Vec<(String, String)> = own.iter().map(|(keys, does)| (written(keys, does), does.to_string())).collect();
+        assert_eq!(line[..own.len()], own, "{}: {line:?}", button.id);
+        assert_eq!(line[own.len()].0, "M B W U", "{}: {line:?}", button.id);
+        assert!(line.contains(&("Esc".into(), "Select".into())), "{}: {line:?}", button.id);
+    }
+}
+
+/// While something stands on the canvas that Escape ends, the line says so, and Escape does it before it puts the tool down.
+#[test]
+fn escape_does_what_the_line_with_the_keys_says() {
+    for (tool, ends) in [("pen", "end the path"), ("rapid", "end the path"), ("spiro", "end the path"), ("measure", "remove the line")] {
+        let mut t = edit_of(with_text("n", 200.0));
+        t.frames.window(vec2(2600.0, 900.0));
+        go(&mut t, json!({"place": "edit", "tool": tool}));
+        t.frames(4);
+        let escape = |t: &TestApp| key_line(t).into_iter().find(|(keys, _)| keys == "Esc").map(|(_, does)| does);
+        assert_eq!(escape(&t).as_deref(), Some("Select"), "{tool}");
+        let (from, to) = (on_screen(&t, 650.0, 100.0), on_screen(&t, 900.0, 400.0));
+        if tool == "measure" {
+            drag(&mut t, egui::PointerButton::Primary, from, to);
+        } else {
+            click(&mut t, from);
+            click(&mut t, to);
+        }
+        let on = t.app.view.tool;
+        assert_eq!(escape(&t).as_deref(), Some(ends), "{tool}: {:?}", key_line(&t));
+        key(&mut t, "Escape", json!({}));
+        t.frames(2);
+        assert_eq!((t.app.view.tool, escape(&t).as_deref()), (on, Some("Select")), "{tool}");
+        key(&mut t, "Escape", json!({}));
+        t.frames(2);
+        assert!(key_line(&t).iter().any(|(_, does)| does == "nudge"), "{tool}: {:?}", key_line(&t));
     }
 }
