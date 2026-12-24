@@ -50,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Glyph",
             [],
             None,
-            "{glyph: name, newName: string, updateInfo?: bool (default true), updateFeatureCode?: bool (default false), dryRun?: bool (default false)} renames a glyph and every reference the font holds by name: components (corner, cap, segment and brush components too), metrics keys, kerning pairs, groups, the glyphOrder parameter, power guide links, math variants and the CID map. With updateInfo, a production, alternative or code-point name becomes the glyph data's nice name unless the font uses custom naming or the glyph has that name already, and when the base name (before the first dot) changes, the Unicode values become the glyph data's for the new name; a name the glyph data does not know keeps them. The glyph then moves to the place the default sort order gives it. With updateFeatureCode the glyph names in the hand-written prefixes, classes and features follow as well, disabled entries included: rules, class members, ranges (written out when their new ends no longer stand for the same glyphs) and ${glyph:…} tokens. Comments, quoted text, predicate tokens, included files and automatic entries (Update writes those) stay; stillUsed lists the entries that still name the glyph. Without it no feature code changes. Refused when the name is taken, breaks the naming rules, a locked glyph uses the glyph as a component, or an entry to rewrite is or would be over 4 MB. With dryRun the font stays as it is, and the reply is the one the real rename gives, so a dialog can list the uses the rename would update and those it leaves (`updated`, `stillUsed`) first → {glyph: the new name, typed: `newName` as given, unicodes: [hex], updated: [{name, place}], stillUsed: [{name, place}]}",
+            "{glyph: name, newName: string, updateInfo?: bool (default true), updateFeatureCode?: bool (default false), dryRun?: bool (default false)} renames a glyph and every reference the font holds by name: components (corner, cap, segment and brush components too), metrics keys, kerning pairs, groups, the glyphOrder parameter, power guide links, math variants and the CID map. With updateInfo, a production, alternative or code-point name becomes the glyph data's nice name unless the font uses custom naming or the glyph has that name already, and when the base name (before the first dot) changes, the Unicode values become the glyph data's for the new name; another name of the same letter, and a name the glyph data does not know, keep them. The glyph then moves to the place the default sort order gives it. With updateFeatureCode the glyph names in the hand-written prefixes, classes and features follow as well, disabled entries included: rules, class members, ranges (written out when their new ends no longer stand for the same glyphs) and ${glyph:…} tokens. Comments, quoted text, predicate tokens, included files and automatic entries (Update writes those) stay; stillUsed lists the entries that still name the glyph. Without it no feature code changes. Refused when the name is taken, breaks the naming rules, a locked glyph uses the glyph as a component, or an entry to rewrite is or would be over 4 MB. With dryRun the font stays as it is, and the reply is the one the real rename gives, so a dialog can list the uses the rename would update and those it leaves (`updated`, `stillUsed`) first → {glyph: the new name, typed: `newName` as given, unicodes: [hex], updated: [{name, place}], stillUsed: [{name, place}]}",
             has_doc,
             rename
         ),
@@ -363,10 +363,17 @@ fn data_unicodes(data: &GlyphData, name: &str, stored: &[u32]) -> Vec<u32> {
     info.unicode.map(|u| vec![u.value]).unwrap_or_default()
 }
 
-/// The code points a glyph has after a rename: the data's for the new name when the base name
-/// changed (`glyphName.renameUpdatesInfo`), else the stored ones.
+/// Whether both are names of one letter, whatever their suffixes: `Zhe-cy`, `uni0416` and `afii10024.sc`.
+fn same_letter(data: &GlyphData, a: &str, b: &str) -> bool {
+    let (a, b) = (base_name(a), base_name(b));
+    a == b || data.canonical_name(a).is_some_and(|usual| data.canonical_name(b) == Some(usual))
+}
+
+/// The code points a glyph has after a rename: those it has while it stays the same letter, else the
+/// data's for the new name (`glyphName.renameUpdatesInfo`). The data gives none for an alternative name.
 fn renamed_unicodes(data: &GlyphData, old: &str, new: &str, stored: &[u32]) -> Vec<u32> {
-    if base_name(old) == base_name(new) { stored.to_vec() } else { data_unicodes(data, new, stored) }
+    let keeps = base_name(old) == base_name(new) || (!stored.is_empty() && same_letter(data, old, new));
+    if keeps { stored.to_vec() } else { data_unicodes(data, new, stored) }
 }
 
 /// Renames inside an edit: the names and references, those in the feature code of `scope`
