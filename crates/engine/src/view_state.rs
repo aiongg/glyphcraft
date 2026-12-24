@@ -426,6 +426,8 @@ pub struct PaletteSettings {
     pub reference_point: String,
     /// Editing the Info box width or height scales both.
     pub size_locked: bool,
+    /// Editing the width or height of a placed image sets both.
+    pub image_size_locked: bool,
     pub transform: TransformSettings,
     /// The Fit Curve range set in a document whose font has no parameter for it.
     pub fit_curve_range: Option<(u64, [f64; 2])>,
@@ -433,13 +435,19 @@ pub struct PaletteSettings {
 
 impl Default for PaletteSettings {
     fn default() -> Self {
-        PaletteSettings { reference_point: "bottomLeft".into(), size_locked: false, transform: TransformSettings::default(), fit_curve_range: None }
+        PaletteSettings {
+            reference_point: "bottomLeft".into(),
+            size_locked: false,
+            image_size_locked: true,
+            transform: TransformSettings::default(),
+            fit_curve_range: None,
+        }
     }
 }
 
 impl PaletteSettings {
     pub(crate) fn info_box_json(&self) -> Value {
-        json!({"referencePoint": self.reference_point, "sizeLocked": self.size_locked})
+        json!({"referencePoint": self.reference_point, "sizeLocked": self.size_locked, "imageSizeLocked": self.image_size_locked})
     }
 }
 

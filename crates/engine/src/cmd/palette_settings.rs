@@ -25,7 +25,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Info Box Reference Point",
             [],
             None,
-            "{point: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\"} the point of the selection's box that the Info box X and Y report and edit → {referencePoint, sizeLocked}",
+            "{point: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\"} the point of the selection's box that the Info box X and Y report and edit → {referencePoint, sizeLocked, imageSizeLocked}",
             always,
             set_reference_point
         ),
@@ -34,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Lock Info Box Proportions",
             [],
             None,
-            "{locked?: bool (omitted: toggle)} locked: editing the Info box width or height scales both → {referencePoint, sizeLocked}",
+            "{locked?: bool (omitted: toggle), image?: bool (default false)} locked: editing the Info box width or height scales both; image: the lock of a placed image's width and height, which starts closed → {referencePoint, sizeLocked, imageSizeLocked}",
             always,
             set_size_lock
         ),
@@ -94,7 +94,10 @@ fn set_reference_point(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn set_size_lock(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("infoBox.setSizeLock", v)?;
-    s.tool_state.palette.size_locked = p.bool_or("locked", !s.tool_state.palette.size_locked)?;
+    let image = p.bool_or("image", false)?;
+    let palette = &mut s.tool_state.palette;
+    let lock = if image { &mut palette.image_size_locked } else { &mut palette.size_locked };
+    *lock = p.bool_or("locked", !*lock)?;
     Ok(s.tool_state.palette.info_box_json())
 }
 
