@@ -473,6 +473,23 @@ guesses = [
 notes = "A locked glyph is skipped and listed in `skipped`."
 
 [[command]]
+id = "layers.addDrawingLayer"
+label = "New Layer"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, master?: id, name: string} → {glyph, layer: id, name}"
+area = "layers"
+milestone = "M3"
+summary = "Adds an empty layer under the master to draw on. It is a backup layer marked in its user data, so every source format keeps it and no export writes it."
+ref = "Palette › Layers"
+status = "inferred"
+own = true
+guesses = [
+  "A layer to draw on is kept as a backup layer with a mark of our own in its user data; the reference app has no layer of this kind to compare with.",
+]
+
+[[command]]
 id = "layers.addBackupLayer"
 label = "New Backup Layer"
 menu = []
