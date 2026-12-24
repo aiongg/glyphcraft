@@ -599,10 +599,13 @@ pub enum Reserved {
     Shortcuts,
     /// The commands each script module may run, `[{module, sha256, commands}]` (`script.allowCommands`).
     ScriptCommands,
+    /// Whether the window's own theme is the one chosen for light and for dark, `{light?: {over}, dark?: {over}}`, where
+    /// `over` is the theme of the family it was chosen over, or null (`app.appearance`).
+    OwnTheme,
 }
 
 impl Reserved {
-    pub const ALL: [Reserved; 13] = [
+    pub const ALL: [Reserved; 14] = [
         Reserved::Filters,
         Reserved::VisibleScripts,
         Reserved::RecentDocuments,
@@ -616,6 +619,7 @@ impl Reserved {
         Reserved::ExportSettings,
         Reserved::Shortcuts,
         Reserved::ScriptCommands,
+        Reserved::OwnTheme,
     ];
 
     pub fn id(self) -> &'static str {
@@ -633,6 +637,7 @@ impl Reserved {
             Reserved::ExportSettings => "export.keptSettings",
             Reserved::Shortcuts => "shortcuts.custom",
             Reserved::ScriptCommands => "script.allowedCommands",
+            Reserved::OwnTheme => "appearance.ownTheme",
         }
     }
 
@@ -652,6 +657,7 @@ impl Reserved {
             Reserved::ExportSettings => "file.exportStatic and file.exportVariable when they succeed",
             Reserved::Shortcuts => "settings.setShortcut, settings.removeShortcut and settings.resetShortcut",
             Reserved::ScriptCommands => "script.allowCommands",
+            Reserved::OwnTheme => "app.appearance and the theme in Settings",
         }
     }
 
