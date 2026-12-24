@@ -174,6 +174,18 @@ pub fn enter(t: &mut TestApp, field: &str, text: &str) {
     t.frames(3);
 }
 
+/// Presses the start of the field `name`, which has no keyboard yet, and types `~`; what the field has then.
+pub fn typed_at_the_start(t: &mut TestApp, name: &str) -> String {
+    let field = rect(t, name);
+    t.ok("ui.click", json!({"x": field.left() + 3.0, "y": field.top() + 12.0}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": "~"}));
+    t.frames(2);
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let shown = all["elements"].as_array().unwrap().iter().find(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)));
+    shown.unwrap()["value"].as_str().unwrap_or_default().to_string()
+}
+
 /// What the window says over its bottom line.
 pub fn said(t: &mut TestApp) -> Value {
     t.ok("ui.inspect", json!({}))["places"]["said"].clone()

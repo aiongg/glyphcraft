@@ -29,9 +29,11 @@ use super::texts::{Offer, spell};
 use super::typing::wrap;
 use super::{Canvas, Edit, item};
 use crate::places::kit::{self, Chip, Icon};
+use crate::places::proof::texts::story_in;
 use crate::places::shared::doc::{Doc, MAX_TEXT};
 use crate::places::shared::mine::{self, Shelf, Texts};
 use crate::places::shared::order::Order;
+use crate::places::shared::scripts::main_of;
 use crate::places::shared::words::{PICKER, Words};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, inset};
@@ -423,6 +425,13 @@ impl Panel {
             !items.is_empty() && lacking * 2 <= items.len()
         };
         let mut found = Vec::new();
+        // The sample strings are Latin, Greek and Cyrillic: a font for another script has texts in its own first.
+        if let Some((script, story)) = main_of(&doc.font).filter(|script| *script != "Latin").and_then(|s| Some((s, story_in(s)?))) {
+            let texts: Vec<String> = story.split("\n\n").map(|text| text.replace('\n', " ")).filter(&sets).collect();
+            if !texts.is_empty() {
+                found.push(Group { name: script.to_string(), texts });
+            }
+        }
         for group in groups(settings) {
             let texts: Vec<String> = group.strings.iter().map(|text| as_text(text)).filter(&sets).collect();
             if !texts.is_empty() {

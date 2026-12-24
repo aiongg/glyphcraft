@@ -186,6 +186,25 @@ fn letters_that_are_not_drawn_are_in_the_first_text_only_while_none_is() {
     assert!(begin("", &small).chars().count() >= 7);
 }
 
+/// A font with a few drawn letters is looked at in words of them, and in rows of them where they make few words.
+#[test]
+fn what_is_shown_of_a_font_is_drawn() {
+    let codes = |text: &str| text.chars().map(u32::from).collect::<Vec<u32>>();
+    let small: String = ('a'..='z').collect();
+    let look = |drawn: &str, empty: &str| {
+        let mut s = font_of(&codes(drawn), &codes(empty));
+        let doc = Doc::read(&mut s, None).unwrap();
+        Words::default().to_look_at(s.settings(), &doc, None)
+    };
+    for drawn in ["on", "aehno", "adehilnorst"] {
+        let seen = look(drawn, &small.replace(|c: char| drawn.contains(c), ""));
+        assert!(!seen.words.is_empty() && seen.words.iter().flat_map(|w| w.chars()).all(|c| drawn.contains(c)), "{drawn}: {:?}", seen.words);
+    }
+    assert!(look("adehilnorst", "").words.iter().take(12).all(|w| !languages_of(w).is_empty()), "words where there are enough");
+    assert_eq!(look("", "no").letters.len(), 2, "while nothing is drawn every letter counts");
+    assert!(look("1!", "").words.is_empty());
+}
+
 #[test]
 fn the_first_word_stays_while_its_letters_are_drawn() {
     let codes = |text: &str| text.chars().map(u32::from).collect::<Vec<u32>>();

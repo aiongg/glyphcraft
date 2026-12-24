@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use crate::dialogs::print::Style;
-use crate::places::testing::{chord, element, found, go, keep, kept, key, masters, pinch, press, rect, started, steps, swipe};
+use crate::places::testing::{chord, element, found, go, keep, kept, key, masters, pinch, press, rect, started, steps, swipe, typed_at_the_start};
 use crate::testing::TestApp;
 
 /// The place that shows, and its letter.
@@ -25,6 +25,15 @@ fn lines(t: &mut TestApp, text: &str) -> Vec<String> {
     let all = t.ok("ui.elements", json!({"role": "label", "limit": 2000}));
     let found = all["elements"].as_array().unwrap().iter().filter(|e| e["value"].as_str().is_some_and(|v| v.trim_end() == text));
     found.map(|e| e["id"].as_str().unwrap().to_string()).collect()
+}
+
+/// The first press in the text puts the caret where it is, not after the text.
+#[test]
+fn the_first_press_in_the_text_puts_the_caret_there() {
+    let mut t = started();
+    go(&mut t, json!({"place": "proof"}));
+    let text = typed_at_the_start(&mut t, "Text of the page");
+    assert!(text.chars().count() > 5 && text.starts_with('~'), "{text}");
 }
 
 /// Job 160: read, see a letter that sticks out, change it, read on.

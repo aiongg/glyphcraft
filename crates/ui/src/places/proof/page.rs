@@ -242,7 +242,7 @@ impl Proof {
     /// The paragraphs of the page that shows.
     pub(super) fn blocks(&mut self, cx: &PlaceCx<'_>) -> Rc<Vec<Block>> {
         let text = self.text(cx);
-        let words = self.words.text(cx);
+        let words = self.words.drawn(cx);
         if let Some(made) = &self.made
             && made.page == self.page
             && made.text == text

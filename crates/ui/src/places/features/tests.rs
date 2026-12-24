@@ -6,7 +6,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Snippet;
 use serde_json::{Value, json};
 
-use crate::places::testing::{drag, element, enter, font, go, key, masters, press, rect, started, steps};
+use crate::places::testing::{drag, element, enter, font, go, key, masters, press, rect, started, steps, typed_at_the_start};
 use crate::testing::TestApp;
 
 /// The field of the line, and those of a rule.
@@ -113,6 +113,16 @@ fn code_one_writes_shows_what_it_changes_in_the_line() {
     assert_eq!(t.app.session.font().unwrap().features.features[0].code, "sub n by o;");
     assert!(comes(&mut t, "Without Stylistic Set 1"));
     assert!(comes(&mut t, "With Stylistic Set 1: one letter changes"));
+}
+
+/// The first press in the code puts the caret where it is, not after the last line.
+#[test]
+fn the_first_press_in_the_code_puts_the_caret_there() {
+    let mut t = feature("ss01", "sub n by o;\nsub h by o;");
+    let button = exact(&mut t, "Code");
+    t.ok("ui.click", json!({"element": button}));
+    t.frames(3);
+    assert_eq!(typed_at_the_start(&mut t, "Feature Code"), "~sub n by o;\nsub h by o;");
 }
 
 #[test]

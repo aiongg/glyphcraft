@@ -5,7 +5,7 @@
 id = "places.edit.textPanel"
 area = "ui-chrome"
 milestone = "M5"
-summary = "The panel Text looks for a text and offers it in the strip of the canvas: what is typed in its field, words of the chosen list with the held letter and others to read, the sample strings of the settings, and texts the person kept. The rows are drawn in the font at the held weight, joined and in their direction. The held letter stands for the placeholder of a sample and stays held."
+summary = "The panel Text looks for a text and offers it in the strip of the canvas: what is typed in its field, words of the chosen list with the held letter and others to read, the sample strings of the settings, in a font for a script other than Latin after paragraphs in that script, and texts the person kept. The rows are drawn in the font at the held weight, joined and in their direction. The held letter stands for the placeholder of a sample and stays held."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 guesses = ["A sample string is left out while the font lacks more than half of its characters."]

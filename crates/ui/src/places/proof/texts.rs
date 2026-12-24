@@ -4,7 +4,8 @@ use super::Page;
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Kind;
-use crate::places::shared::words::Words;
+use crate::places::shared::scripts::script_of;
+use crate::places::shared::words::{Drawn, Words};
 
 /// Most characters a page takes.
 pub const MAX_TEXT: usize = 20_000;
@@ -13,9 +14,10 @@ const MAX_LETTERS: usize = 120;
 const WORDS_EACH: usize = 5;
 /// Most characters of a page made of the font's own characters.
 const OWN: usize = 400;
-/// A font that sets fewer words than this has a page of its characters; most words of a page made of them.
-const WORDS_FROM: usize = 12;
+/// Most words of a page made of them.
 const WORDS_MOST: usize = 160;
+/// How many of the letters of a page's own text have to be drawn: so many of so many.
+const MOST: (usize, usize) = (5, 6);
 
 const STORY: &str = "Weather\nfrom Väderö\n\n\
     Yvonne Tall kept the tower for forty years and wrote down the wind every third hour.\n\n\
@@ -71,70 +73,73 @@ const CAPITALS: &str = "AVONMOUTH\nTYNE 1747\n\n\
     No. 1747, 11 × 14 in, $7.50. Call 071 174 7411. £1,100 or €1,240 for 17 days; 41½ m, 70% paid.\n\n\
     AVAILABLE FROM P. T. WAHL, L. YTTER & Y. AVERY, TÖNNING.";
 
-/// The scripts a story is written in, with the code points of their letters.
-const STORIES: [(&str, &[std::ops::RangeInclusive<u32>]); 5] = [
-    (STORY, &[0x41..=0x24F, 0x1E00..=0x1EFF]),
-    (GREEK, &[0x370..=0x3FF, 0x1F00..=0x1FFF]),
-    (CYRILLIC, &[0x400..=0x52F]),
-    (HEBREW, &[0x590..=0x5FF]),
-    (ARABIC, &[0x600..=0x6FF, 0x750..=0x77F]),
-];
+const HINDI: &str = "मौसम\nद्वीप पर\n\n\
+    मीरा ने चालीस साल तक प्रकाशस्तंभ की देखभाल की और हर तीन घंटे में हवा का हाल लिखा।\n\n\
+    “दो जहाज़ बंदरगाह के बाहर रुके रहे,” उसने ११ मार्च को लिखा। सात बजे तक लहरों की चोटियाँ सफ़ेद हो गईं और चट्टानों के ऊपर से \
+    दूर की घंटी सुनाई देने लगी। कोहरा पश्चिम से आया, बहुत नीचे, और उसने आँगन, कुआँ और झंडे का खंभा ढक लिया, इसी क्रम में।\n\n\
+    शांत सप्ताह का अपना पन्ना है: मंगलवार, हवा नहीं। बुधवार, हवा नहीं। गुरुवार, छत पर एक चिड़िया और वर्षामापी के पास सोई हुई बिल्ली।\n\n\
+    हवा १७ नॉट, तापमान ४ डिग्री, लहरें ढाई मीटर। समय ७:४०।";
 
-/// The text a page has at first, for this font. `words` are the ones it can set.
-pub fn first(doc: &Doc, page: Page, words: &[String]) -> String {
-    let text = match page {
-        Page::Story => story(doc).to_string(),
-        Page::Languages => LANGUAGES.into(),
-        Page::Capitals => CAPITALS.into(),
-        Page::Sizes => story(doc).split("\n\n").next().unwrap_or_default().replace('\n', " "),
+/// The scripts a story is written in.
+const STORIES: [(&str, &str); 6] =
+    [("Latin", STORY), ("Greek", GREEK), ("Cyrillic", CYRILLIC), ("Hebrew", HEBREW), ("Arabic", ARABIC), ("Devanagari", HINDI)];
+
+/// The story in `script`, if there is one.
+pub fn story_in(script: &str) -> Option<&'static str> {
+    STORIES.iter().find(|(s, _)| *s == script).map(|(_, text)| *text)
+}
+
+/// The text a page has at first, for what is `drawn` of the font: where that shows too few letters of the page's own text,
+/// words of the letters that are drawn.
+pub fn first(doc: &Doc, page: Page, drawn: &Drawn) -> String {
+    let story = || drawn.main.and_then(story_in).unwrap_or_default();
+    let (text, most) = match page {
+        Page::Story => (story().to_string(), MOST),
+        // Its letters are there to see which of them the font has.
+        Page::Languages => (LANGUAGES.into(), (2, 3)),
+        Page::Capitals => (CAPITALS.into(), MOST),
+        Page::Sizes => (story().split("\n\n").next().unwrap_or_default().replace('\n', " "), MOST),
         Page::Letters | Page::Own => return String::new(),
     };
-    if sets_most(doc, &text) { text } else { own(doc, words) }
+    if shows(drawn, &text, most) { text } else { own(doc, drawn) }
 }
 
-/// The story in the script most of the font's letters belong to.
-fn story(doc: &Doc) -> &'static str {
-    let mut most = (0usize, STORY);
-    for (text, ranges) in STORIES {
-        let codes = doc.order.entries.iter().filter_map(|e| e.code);
-        let count = codes.filter(|c| ranges.iter().any(|r| r.contains(c)) && char::from_u32(*c).is_some_and(char::is_alphabetic)).count();
-        if count > most.0 {
-            most = (count, text);
-        }
-    }
-    most.1
-}
-
-/// Whether the font has at least two of three letters of `text`.
-fn sets_most(doc: &Doc, text: &str) -> bool {
+/// Whether so many of the letters of `text` are drawn.
+fn shows(drawn: &Drawn, text: &str, (part, of): (usize, usize)) -> bool {
     let letters = || text.chars().filter(|c| c.is_alphanumeric());
-    let has = letters().filter(|c| doc.letter(*c).is_some()).count();
-    has * 3 >= letters().count() * 2
+    let all = letters().count();
+    let there = letters().filter(|c| drawn.letters.contains(c)).count();
+    all > 0 && there * of >= all * part
 }
 
-/// A page of what the font has: words of its letters, else the letters themselves.
-fn own(doc: &Doc, words: &[String]) -> String {
-    if words.len() >= WORDS_FROM {
-        let few = |count: usize| words.iter().take(count).map(String::as_str).collect::<Vec<_>>().join(" ");
+/// A page of what is drawn: words of the letters, else the letters themselves.
+fn own(doc: &Doc, drawn: &Drawn) -> String {
+    if !drawn.words.is_empty() {
+        let few = |count: usize| drawn.words.iter().take(count).map(String::as_str).collect::<Vec<_>>().join(" ");
         return format!("{}\n\n{}", few(2), few(WORDS_MOST));
     }
     let marks = |k: Kind| matches!(k, Kind::Mark | Kind::Other);
     let codes = doc.order.entries.iter().filter(|e| !marks(e.kind)).filter_map(|e| e.code).filter_map(char::from_u32);
-    let all: Vec<char> = codes.filter(|c| !c.is_whitespace() && !c.is_control()).take(OWN).collect();
+    let all: Vec<char> = codes.filter(|c| drawn.letters.contains(c) && !c.is_whitespace() && !c.is_control()).take(OWN).collect();
     let head: String = all.iter().take(6).collect();
     if all.len() <= 6 { head } else { format!("{head}\n\n{}", all.iter().collect::<String>()) }
 }
 
-/// Every letter of the alphabet and every figure with words it stands in: the letter, and the line beside it.
+/// Every drawn letter of the alphabet and every figure with words it stands in, those of the main script first: the letter,
+/// and the line beside it. A letter that no word of drawn letters holds stands beside itself.
 pub fn letters(cx: &PlaceCx<'_>, words: &mut Words) -> Vec<(String, String)> {
+    let drawn = words.drawn(cx);
     let plain = cx.view.doc.order.entries.iter().filter(|e| matches!(e.kind, Kind::Upper | Kind::Lower | Kind::Letter | Kind::Figure));
+    let mut plain: Vec<char> = plain.filter_map(|e| char::from_u32(e.code?)).filter(|c| drawn.letters.contains(c)).collect();
+    plain.sort_by_key(|c| script_of(*c) != drawn.main);
     plain
-        .filter_map(|e| char::from_u32(e.code?))
+        .into_iter()
         .take(MAX_LETTERS)
         .map(|c| {
             let list = words.holding(cx, &c.to_string());
-            (c.to_string(), list.iter().take(WORDS_EACH).map(String::as_str).collect::<Vec<_>>().join("  "))
+            let shown = list.iter().filter(|word| word.chars().all(|c| drawn.letters.contains(&c)));
+            let line = shown.take(WORDS_EACH).map(String::as_str).collect::<Vec<_>>().join("  ");
+            (c.to_string(), if line.is_empty() { c.to_string().repeat(3) } else { line })
         })
-        .filter(|(_, line)| !line.is_empty())
         .collect()
 }

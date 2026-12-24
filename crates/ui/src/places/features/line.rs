@@ -102,10 +102,11 @@ impl FeaturesPlace {
         if !self.text.trim().is_empty() {
             return self.text.clone();
         }
-        if USUAL.chars().all(|c| c == ' ' || cx.view.doc.letter(c).is_some()) {
+        let drawn = self.words.drawn(cx);
+        if USUAL.chars().all(|c| c == ' ' || drawn.letters.contains(&c)) {
             return USUAL.into();
         }
-        texts::first(&cx.view.doc, Page::Sizes, &self.words.text(cx)).lines().next().unwrap_or_default().to_string()
+        texts::first(&cx.view.doc, Page::Sizes, &drawn).lines().next().unwrap_or_default().to_string()
     }
 
     /// The text of the line: with nothing typed it begins with letters the feature changes.

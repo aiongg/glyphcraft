@@ -425,7 +425,7 @@ fn feature(text: &str) -> Option<FeatureSetting> {
 }
 
 /// The lines as the engine shapes them, one ask for each weight and set of features; `None` for one that is not shaped.
-/// The second value is `false` while something is still being made.
+/// The second value is `false` while something is still being made: until then a line stands as the last font shaped it.
 fn shape(rows: &[Row<'_>], cx: &mut PlaceCx<'_>) -> (Vec<Option<StringLine>>, bool) {
     let mut out: Vec<Option<StringLine>> = rows.iter().map(|_| None).collect();
     let weights = Rc::clone(&cx.view.doc.weights);
@@ -451,7 +451,14 @@ fn shape(rows: &[Row<'_>], cx: &mut PlaceCx<'_>) -> (Vec<Option<StringLine>>, bo
                     }
                 }
             }
-            Ok(LinesNow::Building) => whole = false,
+            Ok(LinesNow::Building) => {
+                whole = false;
+                for (i, line) in same.iter().zip(cx.lines_before(&ask)) {
+                    if let Some(slot) = out.get_mut(*i) {
+                        *slot = line;
+                    }
+                }
+            }
             Ok(LinesNow::Ready(_)) | Err(_) => {}
         }
     }

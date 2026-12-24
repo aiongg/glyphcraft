@@ -25,6 +25,11 @@ const PLAIN: [Plain; 7] = [
     ("Thai", ['บ', 'อ'], ['บ', 'อ']),
 ];
 
+/// The scripts whose letters fonts for other scripts have as well, and how many letters of another one make it the main one
+/// beside them.
+const ALONG: [&str; 3] = ["Latin", "Greek", "Cyrillic"];
+const ALPHABET: usize = 20;
+
 fn data() -> Option<&'static GlyphData> {
     static DATA: OnceLock<Option<GlyphData>> = OnceLock::new();
     DATA.get_or_init(|| GlyphData::new().ok()).as_ref()
@@ -58,7 +63,8 @@ pub fn is_drawn(glyph: &Glyph) -> bool {
 
 /// The script most letters of `font` belong to, the first of them where two have as many. Drawn letters count, or all of
 /// them while none is drawn. Accented letters do not count, and a letter in two cases counts once: otherwise the Latin
-/// letters beside another alphabet would outnumber it.
+/// letters beside another alphabet would outnumber it. Fonts for other scripts often have all of Latin, and Greek and
+/// Cyrillic too: where one other script has an alphabet, it is the main one however few its letters are.
 pub fn main_of(font: &Font) -> Option<&'static str> {
     let most = |every: bool| {
         let mut scripts: Vec<(&'static str, HashSet<char>)> = Vec::new();
@@ -75,7 +81,9 @@ pub fn main_of(font: &Font) -> Option<&'static str> {
             }
         }
         scripts.sort_by_key(|(_, letters)| std::cmp::Reverse(letters.len()));
-        scripts.first().map(|(script, _)| *script)
+        let mut others = scripts.iter().filter(|(script, letters)| !ALONG.contains(script) && letters.len() >= ALPHABET);
+        let only = others.next().filter(|_| others.next().is_none());
+        only.or_else(|| scripts.first()).map(|(script, _)| *script)
     };
     most(false).or_else(|| most(true))
 }
@@ -210,7 +218,20 @@ mod tests {
 
     #[test]
     fn one_plain_letter_stands_for_the_font() {
-        for (drawn, plain) in [("abcnoH", 'n'), ("ABHO", 'H'), ("абвно", 'н'), ("กขบอ", 'บ'), ("ა", 'ა')] {
+        // More Latin letters than any other alphabet here has, and Cyrillic.
+        let along = "abcdefghijklmnopqrstuvwxyzæøßðþłđıŋœабвгдежзиклмнопрстуфхцчшщъыьэюя";
+        let (hebrew, arabic) = ("אבגדהוזחטיךכלםמןנסעףפץצקרשת", "ابتثجحخدذرزسشصضطظعغفقكلمنهوي");
+        let (one, two) = (format!("{along}{hebrew}"), format!("{along}{hebrew}{arabic}"));
+        for (drawn, plain) in [
+            ("abcnoH", 'n'),
+            ("ABHO", 'H'),
+            ("абвно", 'н'),
+            ("กขบอ", 'บ'),
+            ("ა", 'ა'),
+            (one.as_str(), 'ח'),
+            (two.as_str(), 'n'),
+            ("abcdefhחסרקם", 'a'),
+        ] {
             let doc = doc(drawn, "");
             assert_eq!(plain_letter(&doc).as_ref(), doc.letter(plain), "{drawn}");
         }
