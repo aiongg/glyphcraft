@@ -455,9 +455,11 @@ same order as the groups above. A letter whose name feature code cannot hold cou
 others, since the generated kerning and marks need no name. The scripts are a table taken from
 harfrust's shapers (`crates/features/src/auto/script_names.rs`).
 
-A kerned script needs its tag when the font attaches glyphs: the generated kerning makes a `GPOS`
-record for each script it kerns, the generated marks go only to the scripts the code lists, and a
-shaper reads the one record of the text's script (`docs/spec/40-compile.md`). So a font with marks
+A kerned script gets its tag when the font attaches glyphs: the generated kerning makes a `GPOS`
+record for each script it kerns, and a shaper reads the one record of the text's script. GlyphCraft's
+compiler puts the marks into that record whether the script is listed or not; other compilers put
+them only into the scripts the code lists (`docs/spec/40-compile.md`), and the code may be compiled
+with one of those. So a font with marks
 or cursive attachment, from anchors or from a `mark`, `mkmk`, `abvm`, `blwm` or `curs` feature
 written by hand, gets the group of every script its kerning makes a record for, in the same order as
 the groups above: `latn` for a Latin font with pairs and combining marks. A script with two tags has
@@ -468,7 +470,8 @@ such groups. A script no encoded glyph belongs to alone comes last, in tag order
 without attachment, the prefix stays as in the reference's stored output. This is a guess in the row.
 
 Code written by hand is left as it is; `check.layout.scriptWithoutLanguageSystem` reports a font that
-loses marks or kerning by it. Release in the window with places writes its files from a copy of the
+loses marks or kerning by it: one with Hebrew letters that has no `hebr` record, or one whose code
+writes rules for a script without listing it. Release in the window with places writes its files from a copy of the
 font, to which it gives the automatic prefix when the code lists no language systems.
 
 Update's merge rules: manual entries stay as they are; an automatic entry takes its regenerated

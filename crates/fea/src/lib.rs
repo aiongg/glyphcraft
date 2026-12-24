@@ -32,7 +32,9 @@
 //!   compile returns no tables.
 //! - Generated lookups go to fea-rs's feature writer interface: at the `# Automatic Code` marker
 //!   of their feature when the code has one, else after the hand-written lookups, as fontc
-//!   places them ([`GeneratedLookups::append`] forces the second).
+//!   places them ([`GeneratedLookups::append`] forces the second). A script that the generated
+//!   kerning alone gives a `GPOS` record gets the features of the record it hides
+//!   (`kerned_scripts.rs`).
 //! - `GDEF` comes from the code's `table GDEF` block when it has one ([`Compiled::gdef_from_code`]),
 //!   else from the generated glyph classes and carets, as fontc does.
 //! - Name ids of 256 and above that the code declares move to start at
@@ -81,6 +83,7 @@ mod generated;
 mod glyphs;
 #[cfg(test)]
 mod hotconv_tests;
+mod kerned_scripts;
 mod lift;
 mod limits;
 mod output;
