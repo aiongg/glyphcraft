@@ -41,6 +41,7 @@ use serde_json::{Value, json};
 use self::behind::Behind;
 use self::numbers::{Edited, Typing};
 use self::word::{Around, Word};
+use super::edit::layers::{self, Layers};
 use super::kit::{self, Hint};
 use super::shared::letters::Letters;
 use super::shared::pan::{self, Move};
@@ -206,6 +207,8 @@ pub struct Draw {
     /// The thickness of the strokes shows.
     stems: bool,
     behind: Behind,
+    /// The canvas of Edit: the Layers panel has the versions, the letters behind and the picture.
+    in_edit: bool,
     /// A number on the paper is a field; `true` until it has the keyboard.
     entry: Option<(Typing, bool)>,
     /// The pointer is on something that stands on the paper.
@@ -235,6 +238,7 @@ impl Default for Draw {
             canvas: None,
             stems: true,
             behind: Behind::default(),
+            in_edit: false,
             entry: None,
             over: false,
             guide: None,
@@ -337,7 +341,8 @@ impl Draw {
 impl Draw {
     /// The canvas of today with its tools, and over it the numbers, the stems and the rulers. `lent`: it stands inside a
     /// text of Edit, which has painted the ground, the other letters and the height lines.
-    pub fn drawing(&mut self, ui: &mut Ui, paper: Id, cx: &mut PlaceCx<'_>, lent: bool) {
+    pub fn drawing(&mut self, ui: &mut Ui, paper: Id, cx: &mut PlaceCx<'_>, edit: Option<&mut Layers>) {
+        let lent = edit.is_some();
         let look = Look::of(ui);
         self.over = false;
         let room = ui.max_rect();
@@ -349,7 +354,19 @@ impl Draw {
         self.clean = here && active && !self.types && ui.input(|i| i.key_down(Key::Space));
         let ink = cx.ink;
         let things = if self.clean || self.types { Vec::new() } else { self.behind.things(cx, look) };
-        let under = |painter: &Painter, camera: &Camera| behind::paint(&things, ink, painter, camera);
+        // In Edit the Layers panel says what else stands behind, and what of the letter shows.
+        let mut shows = (true, true);
+        let mut chosen = Vec::new();
+        if let Some(layers) = edit {
+            shows = (layers.picture_shows(), layers.sketch_shows());
+            if !(self.clean || self.types) {
+                chosen = layers.behind(cx, look);
+            }
+        }
+        let under = |painter: &Painter, camera: &Camera| {
+            behind::paint(&things, ink, painter, camera);
+            layers::paint(&chosen, ink, painter, camera);
+        };
         let GlyphCraftApp { view, models, sent, active_tool, tools, overlays, .. } = cx.old_window();
         let mut tokens = look::tokens(&models.canvas_tokens, look);
         if lent {
@@ -360,7 +377,8 @@ impl Draw {
         let mut display = canvas::text::display(view);
         display.metrics &= !lent;
         display.metrics_names = display.metrics;
-        display.image &= self.behind.picture;
+        display.image &= self.behind.picture && shows.0;
+        display.background &= shows.1;
         if self.clean {
             display = canvas::Display { nodes: false, metrics: false, metrics_names: false, anchors: false, guides: false, info: false, ..display };
         }
@@ -403,6 +421,7 @@ impl Draw {
     pub fn lent() -> Draw {
         let mut draw = Draw::default();
         draw.word.around = Around::Nothing;
+        draw.in_edit = true;
         draw
     }
 
@@ -480,7 +499,7 @@ impl Place for Draw {
                 ui.ctx().request_repaint();
             }
         }
-        self.drawing(ui, paper.id, cx, false);
+        self.drawing(ui, paper.id, cx, None);
         if !self.over
             && let Some(item) = sight::neighbour(ui, room, cx.old_window())
         {

@@ -204,11 +204,15 @@ impl Draw {
         self.lines(ui, cx, glyph, layer, &words);
         self.parts(ui, cx, glyph, layer, &words);
         self.anchors(ui, cx, layer, &words);
-        self.versions(ui, cx, glyph, &words);
-        self.related(ui, cx, &words);
+        if !self.in_edit {
+            self.versions(ui, cx, glyph, &words);
+            self.related(ui, cx, &words);
+        }
         self.changes_with(ui, cx, &words);
         self.clean_up(ui, cx, glyph, layer, &words);
-        self.picture(ui, cx, layer, &words);
+        if !self.in_edit {
+            self.picture(ui, cx, layer, &words);
+        }
         cx.section(ui, "transform", words.transform.as_str(), None, false, |ui, cx| {
             ui.spacing_mut().item_spacing = vec2(gap::S, gap::S);
             let GlyphCraftApp { models, sent, .. } = cx.old_window();

@@ -198,7 +198,7 @@ impl Layers {
             ui.add_space(gap::XS);
             note(ui, words.one_letter.as_str());
         }
-        if glyph.layer(&shown).is_some_and(is_special) && !sketching {
+        if glyph.layers.iter().any(|l| l.id == shown && is_special(l)) && !sketching {
             if wide(ui, words.remove_drawing.as_str()) {
                 cx.run("layers.delete", json!({ "glyphs": [&*held], "layers": [&shown] }));
             }
