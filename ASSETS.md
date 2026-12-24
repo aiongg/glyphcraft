@@ -69,6 +69,11 @@ traced from or redrawn after an icon of a reference app. Letters in icons are ou
 | `assets/icons/chevron-up.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/close.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/copy.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/corner-loop.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/corner-open.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/corner-round.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/corner-sharp.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/corner-trap.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/corner.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/dark.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/error.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
@@ -89,6 +94,9 @@ traced from or redrawn after an icon of a reference app. Letters in icons are ou
 | `assets/icons/marks.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
 | `assets/icons/minus.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/more.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
+| `assets/icons/node-corner.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/node-smooth.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/node-start.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/note-arrow.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/note-circle.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/note-select.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
@@ -106,6 +114,8 @@ traced from or redrawn after an icon of a reference app. Letters in icons are ou
 | `assets/icons/panes.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/part.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
 | `assets/icons/part-add.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
+| `assets/icons/path-join.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/path-open.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/pdir-ltr.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
 | `assets/icons/pdir-rtl.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged; its letters are Inter 4.001 outlines (OFL-1.1) | MIT OR Apache-2.0 |
 | `assets/icons/pf-add.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
@@ -119,6 +129,8 @@ traced from or redrawn after an icon of a reference app. Letters in icons are ou
 | `assets/icons/rotate-clockwise.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
 | `assets/icons/save.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/search.svg` | Interface icon | DesignCraft contributors | DesignCraft commit 7676a8180a, unchanged | MIT OR Apache-2.0 |
+| `assets/icons/segment-curve.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
+| `assets/icons/segment-line.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/settings.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/setup.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |
 | `assets/icons/shapes.svg` | Interface icon | GlyphCraft contributors | original, written as SVG for GlyphCraft | MIT OR Apache-2.0 |

@@ -80,6 +80,28 @@ pub enum Icon {
     Anchor,
     /// A letter with its mark.
     Marks,
+    /// A point where the outline turns.
+    NodeCorner,
+    /// A point the outline runs through smoothly.
+    NodeSmooth,
+    /// The point a path begins at.
+    NodeStart,
+    /// A straight piece of outline.
+    Straight,
+    /// A curved piece of outline.
+    Curved,
+    JoinPaths,
+    OpenPath,
+    /// The kinds of corners.
+    Sharp,
+    Round,
+    Trap,
+    OpenCorner,
+    Loop,
+    Across,
+    UpDown,
+    /// Back to how it was drawn.
+    Reset,
     Language,
 }
 
@@ -146,6 +168,21 @@ impl Icon {
             Icon::Broken => "link-broken",
             Icon::Anchor => "anchor",
             Icon::Marks => "marks",
+            Icon::NodeCorner => "node-corner",
+            Icon::NodeSmooth => "node-smooth",
+            Icon::NodeStart => "node-start",
+            Icon::Straight => "segment-line",
+            Icon::Curved => "segment-curve",
+            Icon::JoinPaths => "path-join",
+            Icon::OpenPath => "path-open",
+            Icon::Sharp => "corner-sharp",
+            Icon::Round => "corner-round",
+            Icon::Trap => "corner-trap",
+            Icon::OpenCorner => "corner-open",
+            Icon::Loop => "corner-loop",
+            Icon::Across => "arrows-across",
+            Icon::UpDown => "arrows-down",
+            Icon::Reset => "refresh",
             Icon::Language => "language",
         }
     }
@@ -226,6 +263,21 @@ mod tests {
             Icon::Broken,
             Icon::Anchor,
             Icon::Marks,
+            Icon::NodeCorner,
+            Icon::NodeSmooth,
+            Icon::NodeStart,
+            Icon::Straight,
+            Icon::Curved,
+            Icon::JoinPaths,
+            Icon::OpenPath,
+            Icon::Sharp,
+            Icon::Round,
+            Icon::Trap,
+            Icon::OpenCorner,
+            Icon::Loop,
+            Icon::Across,
+            Icon::UpDown,
+            Icon::Reset,
             Icon::Language,
         ];
         assert_eq!(all.len(), Icon::Language as usize + 1);
