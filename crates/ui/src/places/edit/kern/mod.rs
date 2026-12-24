@@ -31,6 +31,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::behavior::kurbo::Rect as Area;
+use craft::keymap::Chord;
 use craft::ui::runtime::env::Env;
 use egui::{CursorIcon, Key, Painter, Ui};
 use glyphcraft_engine::DocState;
@@ -784,6 +785,10 @@ impl Tool for Kern {
             _ => return false,
         }
         true
+    }
+
+    fn claims(&self) -> &'static [Chord] {
+        chosen::EVERYWHERE
     }
 
     fn panel_key(&mut self, ui: &Ui, press: Press, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {

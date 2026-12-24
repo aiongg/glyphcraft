@@ -326,8 +326,10 @@ impl Kern {
             let area = Rect::from_min_max(pos2(left, top), pos2(left + half, f32::INFINITY));
             let mut column =
                 ui.new_child(UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::Min)).id_salt(("kern group", side == Side::Left)));
-            if let Some(name) = self.group(&mut column, cx, t, side, words) {
-                picked = Some((side, name));
+            match self.group(&mut column, cx, t, side, words) {
+                Some((name, true)) => self.take_out(side, name, cx),
+                Some((name, false)) => picked = Some((side, name)),
+                None => {}
             }
             foot = foot.max(column.min_rect().bottom());
         }
@@ -346,8 +348,8 @@ impl Kern {
     }
 
     /// The letters of one group, those with a value of their own marked, and the button that changes the group. Returns the
-    /// letter that was pressed.
-    fn group(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, t: &Target, side: Side, words: &KernToolWords) -> Option<std::sync::Arc<str>> {
+    /// letter that was pressed, and whether it is to go out of the group.
+    fn group(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, t: &Target, side: Side, words: &KernToolWords) -> Option<(std::sync::Arc<str>, bool)> {
         let look = Look::of(ui);
         let own = values::letter(&t.pair, side);
         let reach = self.reach(t);
@@ -373,13 +375,15 @@ impl Kern {
                     _ if broken => format!("{shown} {}", signed(value(&t.view, &with(&t.pair, side, name)))),
                     _ => name.to_string(),
                 };
-                Chip { name: std::sync::Arc::clone(name), held: name == own, broken, gone, tip, ..Chip::default() }
+                // While the group is changed a press alone does it.
+                let out = if editing.is_none() && all.len() > 1 { fill(words.take_out.as_str(), "letters", &shown) } else { String::new() };
+                Chip { name: std::sync::Arc::clone(name), held: name == own, broken, gone, tip, out, ..Chip::default() }
             })
             .collect();
         let (more, open) = (all.len().saturating_sub(chips.len()), editing.is_some());
         let (mut change, mut fold) = (false, false);
         let unfolded = self.unfolded;
-        let picked = kit::chips(ui, "letters", &t.view, cx.ink, &chips, LETTER, |ui| {
+        let picked = kit::chips_out(ui, "letters", &t.view, cx.ink, &chips, LETTER, |ui| {
             if folds || more > 0 {
                 let text = if more > 0 { format!("… {more}") } else { "‹".to_string() };
                 let wide = kit::lay(ui.painter(), &text, font(size::CAPTION), look.quiet).size().x + gap::S;
