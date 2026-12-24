@@ -44,7 +44,7 @@ fn press(t: &mut TestApp, name: &str) {
 
 /// Types into the field `name` of the right pane: the list on the left has letters called X and Y.
 fn enter_in_pane(t: &mut TestApp, name: &str, text: &str) {
-    let all = t.ok("ui.elements", json!({"limit": 5000}));
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
     let left = |e: &Value| e["rect"][0].as_f64().unwrap_or(f64::MIN);
     let named = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name);
     let field = named.max_by(|a, b| left(a).total_cmp(&left(b))).unwrap()["id"].clone();
