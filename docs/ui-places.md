@@ -179,6 +179,12 @@ the ranking by speakers are the owner's decision; keep them.
   Changed since have no property of the engine and are kept as rules in its rule language.
 - **Sets together** (`Showing::also`): sets of one group of the left pane add up, groups narrow each other (`Set::group`).
 - **What looks at every letter** (sets that fill themselves, letters out of step) waits while a button of the pointer is down.
+- **Typing over the grid** finds a letter or a sign: `Press::text` is what a key typed, and `Place::typed` gets a character that
+  came without a key the window knows. Figures are the weights; `+ / , .` keep their own work.
+- **A search field owns what is typed for it.** `kit::find` takes the typing that comes in the pass of the press on it or of
+  the `/` that asks for it, before it holds the keyboard. Use it for every field of that kind.
+- **Search** (`Order::search`) knows the Unicode names (`alef`, `ka`). One character brings its forms, what is made of it and,
+  among letters without case, what stands on the same part.
 
 ### Sets of letters
 

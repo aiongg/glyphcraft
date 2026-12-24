@@ -644,7 +644,7 @@ impl Place for Draw {
 pub fn escape(app: &mut GlyphCraftApp) -> Result<(), String> {
     let (mut second, mut hints) = (false, false);
     if let Some(mut places) = app.places.take() {
-        let press = Press { key: Key::Escape, mods: Modifiers::NONE, repeat: false };
+        let press = Press { key: Key::Escape, mods: Modifiers::NONE, repeat: false, text: None };
         let closed = super::frame::panels::key(&mut places, app, press);
         second = places.on_second && places.second.is_some();
         let slot = places.active();

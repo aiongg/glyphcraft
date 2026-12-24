@@ -67,6 +67,16 @@ struct Progress {
     count: usize,
 }
 
+/// A combination as a word shows it.
+pub struct Lead {
+    pub line: LineText,
+    /// The glyph its letter shows as: a joined form, or the letter without its dots.
+    pub glyph: Arc<str>,
+    pub word: String,
+    /// The character of the word it stands at.
+    pub item: usize,
+}
+
 /// The state of the sheet.
 pub struct Sheet {
     pub ask: Ask,
@@ -85,6 +95,8 @@ pub struct Sheet {
     pub held: Vec<Sign>,
     /// The glyph the window held last, to notice when it changes from outside.
     glyph: Option<Arc<str>>,
+    /// The held combination in a word.
+    pub lead: Option<Lead>,
     reveal: bool,
     pub shapes: Shapes,
     /// What the cells in view look like, for one state of the font at one weight.
@@ -111,6 +123,7 @@ impl Default for Sheet {
             at: (0, 0),
             held: Vec::new(),
             glyph: None,
+            lead: None,
             reveal: true,
             shapes: Shapes::default(),
             laid: HashMap::new(),
@@ -170,7 +183,9 @@ impl Sheet {
         let is = |name: &Arc<str>| **name == *glyph;
         let shape = self.shapes.get(&self.line());
         let within = shape.is_some_and(|s| s.names().any(|n| is(n) || known.parts(n).is_some_and(|p| p.iter().any(is))));
-        within || self.held.iter().filter_map(|s| s.glyph.as_ref()).any(is)
+        // The form another place was opened at, also after the font changed there.
+        let lead = self.lead.as_ref().is_some_and(|l| is(&l.glyph) && l.line == self.line());
+        within || lead || self.held.iter().filter_map(|s| s.glyph.as_ref()).any(is)
     }
 
     /// Whether what is held has no mark yet.

@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align, Align2, Color32, Layout, Rect, Response, ScrollArea, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{Align, Align2, Color32, Key, Layout, Rect, Response, ScrollArea, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::language_list::folded;
 
 use super::add::Adding;
@@ -142,11 +142,15 @@ impl Glyphs {
         if turn {
             self.turn_rules(ui);
         }
+        let enter = ui.input(|i| i.key_pressed(Key::Enter));
         let typed = kit::find(ui, field, cx.slot.with("find"), kinds.find.as_str(), &mut self.show.find, self.focus_find);
         self.focus_find &= !typed.has_focus;
         if typed.entered.is_some() {
             self.adding = None;
             ui.ctx().request_repaint();
+        }
+        if enter && typed.has_focus {
+            self.open_first(cx);
         }
         ui.allocate_space(vec2(width, gap::M + 30.0 + gap::S));
         kit::bare_scroll(ui);
@@ -160,6 +164,16 @@ impl Glyphs {
             self.languages(ui, cx, &words);
             ui.add_space(gap::L);
         });
+    }
+
+    /// Opens the letter that fits best what the field says.
+    fn open_first(&mut self, cx: &mut PlaceCx<'_>) {
+        let order = Rc::clone(&cx.view.doc.order);
+        let first = order.search(&self.show.find, 1).first().and_then(|at| order.entries.get(*at)).map(|entry| Arc::clone(&entry.name));
+        if let Some(name) = first {
+            self.choose_one(&name, cx);
+            self.open_chosen(cx);
+        }
     }
 
     /// Whether the grid shows `set`.

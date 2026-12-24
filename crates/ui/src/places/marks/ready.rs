@@ -63,6 +63,17 @@ pub fn general(code: u32) -> bool {
     matches!(code, 0x300..=0x36F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F)
 }
 
+/// The characters of old encodings that show an Arabic mark by itself or on a bar.
+pub fn pictures_marks(code: u32) -> bool {
+    matches!(code, 0xFC5E..=0xFC63 | 0xFCF2..=0xFCF4 | 0xFE70..=0xFE7F)
+}
+
+/// The characters of old encodings for the joined forms and ligatures of Arabic letters. One types the letters; a font may
+/// still have its forms under these codes.
+pub fn old_form(code: u32) -> bool {
+    matches!(code, 0xFB50..=0xFDFF | 0xFE80..=0xFEFC)
+}
+
 /// Whether Unicode has letters of `script` with such marks.
 pub fn takes_general(data: &GlyphData, script: &str) -> bool {
     let of = |parts: &[u32]| parts.first().is_some_and(|c| data.script_for_code_point(*c) == Some(script));
