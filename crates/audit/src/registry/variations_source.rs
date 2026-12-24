@@ -42,6 +42,13 @@ const FIX_START: Option<FixSpec> = Some(FixSpec {
     description: "Reverse the path when the result says so, then make the proposed node its first node.",
 });
 
+const FIX_MATCH: Option<FixSpec> = Some(FixSpec {
+    id: "matchMasters",
+    command: Some("glyph.matchMasters"),
+    safe: true,
+    description: "Put the shapes and first nodes of every master in the order of the one the glyph starts from. No node is added or moved; offered where the outlines match then.",
+});
+
 /// The source-scope variation checks, in the order of the inventory.
 pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
@@ -80,6 +87,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
         id: "check.variations.nodeCount",
         label: "Node count differs between masters",
         description: "Matching paths have a different number of nodes in two masters.",
+        fix: FIX_MATCH,
         codes: &["node-count"],
         run: Runner::Source(compat::node_count),
         ..BASE
@@ -88,6 +96,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
         id: "check.variations.nodeTypeMismatch",
         label: "Node type differs between masters",
         description: "Matching paths have as many nodes, but a node is a line, curve or off-curve node in one master and another kind in the other.",
+        fix: FIX_MATCH,
         codes: &["node-type"],
         run: Runner::Source(compat::node_type),
         ..BASE
@@ -158,7 +167,8 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.variations.componentMismatch",
         label: "Components differ between masters",
-        description: "A glyph has a different number of components, other base glyphs or another component order in two masters.",
+        description: "A glyph has a different number of components, other base glyphs or another order of its components, among themselves or among the paths, in two masters.",
+        fix: FIX_MATCH,
         codes: &["component-mismatch"],
         run: Runner::Source(compat::component_mismatch),
         ..BASE

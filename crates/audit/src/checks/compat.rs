@@ -300,6 +300,40 @@ fn participants<'a>(font: &'a Font, glyph: &'a Glyph, tree: &Tree, space: &Space
     parts
 }
 
+/// The layer each layer of a glyph has to match: the one its tree of masters starts from ([`master_graph`]), or the
+/// nearest to that the glyph has.
+pub struct Leaders<'f> {
+    font: &'f Font,
+    space: Space,
+    tree: Tree,
+}
+
+impl<'f> Leaders<'f> {
+    /// `None` for a font with one master, or with more than the tests take.
+    pub fn new(font: &'f Font) -> Option<Leaders<'f>> {
+        if font.masters.len() < 2 || font.masters.len() > MAX_COMPAT_MASTERS {
+            return None;
+        }
+        let space = Space::new(font);
+        let tree = master_tree(font, &space);
+        Some(Leaders { font, space, tree })
+    }
+
+    /// The master and intermediate layers of `glyph` that follow another, each with the layer it follows.
+    pub fn of<'a>(&'a self, glyph: &'a Glyph) -> Vec<(&'a Layer, &'a Layer)> {
+        let parts = participants(self.font, glyph, &self.tree, &self.space);
+        // A part stands after the one it is compared with.
+        let mut leads: Vec<&'a Layer> = Vec::with_capacity(parts.len());
+        let mut out = Vec::new();
+        for part in &parts {
+            let lead = part.parent.and_then(|p| leads.get(p)).copied();
+            out.extend(lead.map(|lead| (part.layer, lead)));
+            leads.push(lead.unwrap_or(part.layer));
+        }
+        out
+    }
+}
+
 /// How a layer is named in messages: the master's name for a master layer, else the layer's.
 fn label(font: &Font, layer: &Layer) -> String {
     if layer.is_master_layer()
@@ -418,6 +452,16 @@ fn compare_structure(glyph: &Glyph, a: &Layer, b: &Layer, out: &mut Vec<CompatIs
             format!("{} components against {}", ca.len(), cb.len())
         };
         out.push(issue(glyph, ids, CompatKind::ComponentMismatch, None, None, detail));
+    } else if pa.len() == pb.len() {
+        // The same paths and the same components can still take turns another way.
+        let turns = |l: &'_ Layer| -> Vec<bool> {
+            let shapes = l.shapes.iter().filter(|s| matches!(s, Shape::Path(_) | Shape::Component(_)));
+            shapes.map(|s| matches!(s, Shape::Component(_))).collect()
+        };
+        if turns(a) != turns(b) {
+            let detail = "paths and components stand in another order".to_string();
+            out.push(issue(glyph, ids, CompatKind::ComponentMismatch, None, None, detail));
+        }
     }
     let anchors = |l: &'_ Layer| -> Vec<String> {
         let mut names: Vec<String> = l.anchors.iter().map(|x| x.name.clone()).collect();
@@ -489,7 +533,8 @@ fn report_issues(ctx: &SourceCtx<'_>, sink: &mut Sink, kind: CompatKind, code: &
                 place.points = vec![[s, n]];
             }
         }
-        sink.push(Hit::new(code, message).place(place));
+        let hit = Hit::new(code, message).place(place);
+        sink.push(if report.matchable.contains(&i.glyph) { hit } else { hit.without_fix() });
     }
 }
 
