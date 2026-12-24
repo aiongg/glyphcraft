@@ -1,4 +1,4 @@
-//! The panel Checks (card C1): errors and repairs. What it shows is [`crate::places::edit::checks`], which Release shows too.
+//! The panel Checks (card C1): errors and repairs. What it shows is [`crate::places::edit::checks`].
 
 use craft::ui::runtime::env::Env;
 use egui::Ui;

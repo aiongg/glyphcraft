@@ -156,7 +156,7 @@ impl Default for Draw {
             clean: false,
             types: false,
             canvas: None,
-            stems: true,
+            stems: false,
             entry: None,
             tabbed: None,
             over: false,
