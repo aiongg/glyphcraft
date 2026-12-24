@@ -12,8 +12,9 @@
 
 use std::collections::HashMap;
 
+use glyphcraft_compile::PassedAnchors;
 use glyphcraft_components::marks::{attaching_marks, listed_marks};
-use glyphcraft_components::propagate::effective_anchors_with;
+use glyphcraft_components::propagate::{AnchorSource, EffectiveAnchor, effective_anchors_with};
 use glyphcraft_features::marks::contextual::{CONTEXT_KEY, MAX_CONTEXT_BYTES, anchor_context};
 use glyphcraft_model::Font;
 use glyphcraft_model::glyphdata::GlyphData;
@@ -120,11 +121,14 @@ fn mark_cloud(s: &mut Session, v: &Value) -> Result<Value> {
     let mut parts = Vec::new();
     let mut room = MAX_CLOUD_PLACEMENTS;
     let mut truncated = false;
+    let passed = PassedAnchors::of(font, &master);
     'items: for (item, glyph, layer) in &items {
         let Ok(anchors) = effective_anchors_with(font, Some(&*data), glyph, layer) else { continue };
+        let all = passed.reach(glyph);
         let mut listed: Option<Option<Vec<String>>> = None;
         for name in &names {
-            let Some(a) = anchors.iter().find(|a| a.name == *name).filter(|a| a.x.is_finite() && a.y.is_finite()) else { continue };
+            let here = |a: &&EffectiveAnchor| a.name == *name && (all || a.source == AnchorSource::Own);
+            let Some(a) = anchors.iter().find(here).filter(|a| a.x.is_finite() && a.y.is_finite()) else { continue };
             let list = listed.get_or_insert_with(|| listed_marks(&data, glyph)).clone();
             let marks =
                 shapes.entry((list, name.clone())).or_insert_with_key(|(list, name)| cloud_marks(font, &data, list.as_deref(), name, &master));

@@ -39,7 +39,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Zoom to Active Layer",
         &["View"],
         Some("Cmd+0"),
-        "{} fit the descender-to-ascender span of the edited glyph in the window; in the window with places, back to the usual view of the place that has the keys",
+        "{} fit the descender-to-ascender span of the edited glyph in the window; in the window with places, back to the usual view of the place that has the keys; in Edit the held letter, and all texts when it fills the canvas already",
     ),
     window(
         "view.zoomToActualSize",
@@ -790,7 +790,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "File Question",
         &[],
         None,
-        "{answer?: \"proceed\" | \"cancel\", faces?: [number], smartComponents?: \"components\" | \"outlines\"} the question a person's Save, Save As, Export UFO or File › Open… of a font collection asked before running. With answer, answers it as its buttons do: proceed saves although the format leaves data out (smartComponents draws smart components as outlines in a UFO, or keeps them), or opens the collection members faces lists, by index; cancel does nothing. Refused when no question is open. ui.inspect reports it as fileQuestion: {open, kind: \"losses\" | \"collection\" | null, command, document?, format?, losses?: [{what, entries, details}], smartComponents?: number, file?, members?: [{index, family, style, postscriptName, glyphs}], waiting: number}",
+        "{answer?: \"proceed\" | \"fontOnly\" | \"cancel\", faces?: [number], smartComponents?: \"components\" | \"outlines\"} the question a person's Save, Save As, Export UFO or File › Open… of a font collection asked before running. With answer, answers it as its buttons do: proceed saves although the format leaves data out (smartComponents draws smart components as outlines in a UFO, or keeps them), opens the collection members faces lists, by index, or writes the included files and then the font; fontOnly saves the font and leaves the included files unsaved; cancel does nothing. Refused when no question is open. ui.inspect reports it as fileQuestion: {open, kind: \"losses\" | \"collection\" | \"includes\" | null, command, document?, format?, losses?: [{what, entries, details}], smartComponents?: number, file?, members?: [{index, family, style, postscriptName, glyphs}], includes?: [{include, conflict, taken?}], waiting: number}",
     ),
     window(
         "file.openReport",

@@ -28,7 +28,10 @@
 //!    cedilla, gcommaaccent takes commaturnedabovecomb, and dcaron, lcaron, Lcaron and tcaron
 //!    prefer caroncomb.alt.
 //! 5. i and j followed by a mark above (combining class 230) become idotless and jdotless.
-//! 6. Each part is resolved against the font. A base of a decomposition takes the suffix
+//! 6. Each part is resolved against the font (`part_in`): by its character, then by its usual
+//!    names, so a font that calls U+0307 `uni0307` gives that glyph for dotaccentcomb and
+//!    `uni0307.case` for dotaccentcomb.case. A name a person wrote (a glyph data file, a ligature's
+//!    name, a recipe) is that glyph when the font has it. A base of a decomposition takes the suffix
 //!    (`agrave.sc` needs `a.sc`); a part of a ligature takes it when the font has that glyph. A
 //!    mark tries, in order: the suffixed mark, the `.case` mark for an uppercase composite, the
 //!    `.i` and `.narrow` marks on a dotless i or j, the plain mark. Two marks in a row become
@@ -36,7 +39,7 @@
 
 use std::collections::HashSet;
 
-use glyphcraft_glyphdata::{Case, Category, GlyphData, MAX_DECOMPOSITION_DEPTH};
+use glyphcraft_glyphdata::{Case, Category, GlyphData, MAX_DECOMPOSITION_DEPTH, code_point_name};
 use glyphcraft_model::{Component, Font, Glyph, Layer, MAX_NAME_LEN, Shape};
 
 use crate::{ComponentsError, MAX_COMPONENT_DEPTH, MAX_RECIPE_PARTS, align};
@@ -68,6 +71,8 @@ enum Kind {
 struct Slot {
     names: Vec<String>,
     mark: bool,
+    /// A person wrote the names (a glyph data file, a ligature's name).
+    written: bool,
 }
 
 /// The glyph names `name` is composed of, base first; see the module doc.
@@ -106,6 +111,7 @@ fn parts_of(font: &Font, data: &GlyphData, name: &str, lenient: bool) -> Result<
     }
     check_name(name)?;
     if let Some(parts) = custom_decomposition(data, name)? {
+        let parts: Vec<String> = parts.into_iter().map(|p| written_part_in(font, data, &p, name).unwrap_or(p)).collect();
         let missing: Vec<String> = dedup(parts.iter().filter(|p| font.glyph(p).is_none()).cloned().collect());
         if !lenient && !missing.is_empty() {
             return Err(ComponentsError::MissingParts { glyph: name.to_string(), missing });
@@ -315,6 +321,40 @@ pub(crate) fn is_mark(font: &Font, data: &GlyphData, name: &str) -> bool {
     category_of(font, data, name) == Some(Category::Mark)
 }
 
+/// The names a glyph of `font` may have that stands for `name` in the composite `composite`, `name` being one the glyph
+/// database gives, with or without suffixes: the name of the glyph with the character, then the database's name, the
+/// name by the code point and the production name, each with `name`'s suffix.
+fn names_in(font: &Font, data: &GlyphData, name: &str, composite: &str) -> Vec<String> {
+    let (base, suffix) = data.split_suffix(name);
+    let info = data.lookup(base, &[]);
+    let mut names = vec![base.to_string()];
+    let code = info.unicode.map(|u| u.value);
+    names.extend(code.map(code_point_name));
+    names.push(info.production_name.value);
+    // A glyph that is no mark would stand beside the letter instead of on it.
+    let mark = info.category.is_some_and(|c| c.value == Category::Mark);
+    let own = code.and_then(|code| {
+        let stands = |g: &Glyph| g.unicodes.contains(&code) && g.name != composite && (!mark || is_mark(font, data, &g.name));
+        let named = names.iter().find(|n| font.glyph(n).is_some_and(|g| stands(g))).cloned();
+        named.or_else(|| font.glyphs.iter().find(|g| stands(g)).map(|g| g.name.clone()))
+    });
+    let mut out: Vec<String> = own.into_iter().chain(names).map(|n| suffixed(&n, suffix)).collect();
+    // A name the database splits otherwise than the font means it.
+    out.push(name.to_string());
+    dedup(out)
+}
+
+/// The glyph of `font` that stands for `name`, a name the glyph database gives, in the composite `composite`: the one
+/// with the character, else one with a usual name of it.
+fn part_in(font: &Font, data: &GlyphData, name: &str, composite: &str) -> Option<String> {
+    names_in(font, data, name, composite).into_iter().find(|n| font.glyph(n).is_some())
+}
+
+/// [`part_in`] for a name a person wrote: the glyph of that very name comes first.
+pub fn written_part_in(font: &Font, data: &GlyphData, name: &str, composite: &str) -> Option<String> {
+    if font.glyph(name).is_some() { Some(name.to_string()) } else { part_in(font, data, name, composite) }
+}
+
 /// The code point the glyph database gives a mark's name without its suffix.
 fn mark_code_point(data: &GlyphData, name: &str) -> Option<u32> {
     let (base, _) = data.split_suffix(name);
@@ -323,11 +363,12 @@ fn mark_code_point(data: &GlyphData, name: &str) -> Option<u32> {
 
 /// The parts before resolution, or `None` when no rule decomposes the name.
 fn raw_slots(font: &Font, data: &GlyphData, name: &str, base: &str, suffix: Option<&str>) -> Result<Option<(Kind, Vec<Slot>)>, ComponentsError> {
-    let plain = |names: Vec<String>| -> Vec<Slot> { names.into_iter().map(|n| Slot { names: vec![n], mark: false }).collect() };
+    let slots =
+        |names: Vec<String>, written: bool| -> Vec<Slot> { names.into_iter().map(|n| Slot { names: vec![n], mark: false, written }).collect() };
     if suffix.is_some()
         && let Some(parts) = custom_decomposition(data, base)?
     {
-        return Ok(Some((Kind::Decomposition, plain(parts))));
+        return Ok(Some((Kind::Decomposition, slots(parts, true))));
     }
     if let Some(dotless) = match base {
         "i" => Some("idotless"),
@@ -336,18 +377,18 @@ fn raw_slots(font: &Font, data: &GlyphData, name: &str, base: &str, suffix: Opti
     } {
         // A suffixed i or j (a small capital, say) has no dot to take off unless the font has
         // the suffixed dotless letter.
-        if suffix.is_none() || font.glyph(&suffixed(dotless, suffix)).is_some() {
-            return Ok(Some((Kind::Decomposition, plain(vec![dotless.to_string(), "dotaccentcomb".to_string()]))));
+        if suffix.is_none() || part_in(font, data, &suffixed(dotless, suffix), name).is_some() {
+            return Ok(Some((Kind::Decomposition, slots(vec![dotless.to_string(), "dotaccentcomb".to_string()], false))));
         }
         return Ok(None);
     }
     let own: Vec<u32> = if suffix.is_none() { font.glyph(name).map(|g| g.unicodes.clone()).unwrap_or_default() } else { Vec::new() };
     if let Some(cp) = data.lookup(base, &own).unicode.map(|u| u.value)
-        && let Some(cps) = expand(font, data, cp, suffix, 0)
+        && let Some(cps) = expand(font, data, cp, (name, suffix), 0)
     {
-        let mut slots = plain(cps.iter().map(|c| data.nice_name(*c)).collect());
-        exceptions(base, &mut slots);
-        return Ok(Some((Kind::Decomposition, slots)));
+        let mut parts = slots(cps.iter().map(|c| data.nice_name(*c)).collect(), false);
+        exceptions(base, &mut parts);
+        return Ok(Some((Kind::Decomposition, parts)));
     }
     if base.contains('_')
         && !base.starts_with('_')
@@ -361,23 +402,24 @@ fn raw_slots(font: &Font, data: &GlyphData, name: &str, base: &str, suffix: Opti
         for p in &parts {
             check_name(p)?;
         }
-        return Ok(Some((Kind::Ligature, plain(parts))));
+        return Ok(Some((Kind::Ligature, slots(parts, true))));
     }
     Ok(None)
 }
 
 /// The full canonical decomposition of `cp`, keeping a first code point that carries a horn
-/// whole when the font has its glyph.
-fn expand(font: &Font, data: &GlyphData, cp: u32, suffix: Option<&str>, depth: usize) -> Option<Vec<u32>> {
+/// whole when the font has its glyph. `composite` is the name being composed and its suffix.
+fn expand(font: &Font, data: &GlyphData, cp: u32, composite: (&str, Option<&str>), depth: usize) -> Option<Vec<u32>> {
     let d = data.canonical_decomposition(cp)?;
     let (first, rest) = d.split_first()?;
     let mut out = match data.canonical_decomposition(*first) {
         Some(inner) => {
             let horn = inner.iter().skip(1).any(|m| data.canonical_combining_class(*m) == CCC_ATTACHED_ABOVE_RIGHT);
-            if (horn && font.glyph(&suffixed(&data.nice_name(*first), suffix)).is_some()) || depth + 1 >= MAX_DECOMPOSITION_DEPTH {
+            let whole = || part_in(font, data, &suffixed(&data.nice_name(*first), composite.1), composite.0).is_some();
+            if (horn && whole()) || depth + 1 >= MAX_DECOMPOSITION_DEPTH {
                 vec![*first]
             } else {
-                expand(font, data, *first, suffix, depth + 1).unwrap_or_else(|| vec![*first])
+                expand(font, data, *first, composite, depth + 1).unwrap_or_else(|| vec![*first])
             }
         }
         None => vec![*first],
@@ -453,7 +495,10 @@ fn resolve(
         }
         dedup(out)
     };
-    let pick = |candidates: &[String]| candidates.iter().find(|c| font.glyph(c).is_some()).cloned();
+    let pick = |candidates: &[String], written: bool| {
+        let find = if written { written_part_in } else { part_in };
+        candidates.iter().find_map(|c| find(font, data, c, name))
+    };
 
     let mut parts = Vec::with_capacity(slots.len());
     let mut missing = Vec::new();
@@ -463,8 +508,10 @@ fn resolve(
             && slot.mark
             && let Some(next) = slots.get(i + 1).filter(|s| s.mark)
         {
-            let joined: Vec<String> = slot.names.iter().flat_map(|a| next.names.iter().map(move |b| format!("{a}_{b}"))).collect();
-            if let Some(found) = pick(&mark_candidates(&joined)) {
+            let called = |s: &Slot| -> Vec<String> { dedup(s.names.iter().flat_map(|n| names_in(font, data, n, name)).collect()) };
+            let (first, second) = (called(slot), called(next));
+            let joined: Vec<String> = first.iter().flat_map(|a| second.iter().map(move |b| format!("{a}_{b}"))).collect();
+            if let Some(found) = pick(&mark_candidates(&joined), true) {
                 parts.push(found);
                 i += 2;
                 continue;
@@ -491,7 +538,7 @@ fn resolve(
             let report = c.first().cloned().unwrap_or_default();
             (dedup(c), report)
         };
-        match pick(&candidates) {
+        match pick(&candidates, slot.written) {
             Some(found) => parts.push(found),
             // A mark's first name is the preferred one (caroncomb.alt); its last is what to report.
             None if lenient => parts.push(if slot.mark { slot.names.first().cloned().unwrap_or(report) } else { report }),

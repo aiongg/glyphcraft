@@ -73,7 +73,7 @@ pub use contour_order::{MAX_ORDER_WORK, OrderContour, OrderRule, contour_order};
 pub use corner::{MAX_RECONNECT_NODES, Opened, Reconnection, open_corners, reconnect_nodes, reconnect_nodes_paired, reconnect_pairs};
 pub use cursivy::{CursivyOptions, cursivy};
 pub use cut::{Cuts, cut_at, cut_with_line, find_cuts};
-pub use direction::{Directed, MAX_NESTING_CONTOURS, correct_direction, shape_order};
+pub use direction::{Directed, MAX_NESTING_CONTOURS, correct_direction, shape_order, turned_inside};
 pub use extremes::{
     ExtremesOptions, MAX_EXTREME_SHIFT, MIN_EXTREME_SEGMENT, NEAR_EXTREME_DEGREES, NEAR_EXTREME_DISTANCE, NEAR_EXTREME_SHARE, SHORT_EXTREME_SEGMENT,
     SHORT_EXTREME_SHARE, add_extremes,

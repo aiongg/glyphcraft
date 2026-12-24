@@ -54,7 +54,7 @@ pub enum LivePlace {
     Location(Vec<f64>),
 }
 
-/// The files the feature code includes, as they are on disk.
+/// The files the feature code includes, as they are on disk or changed in the document.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Included {
     /// Tells two states of the files apart.

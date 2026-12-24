@@ -252,13 +252,18 @@ fn warn(out: &mut Value, warnings: Vec<String>) {
 /// Fills the recipe's target in `next` with the recipe's parts as components, aligned
 /// (`addGlyphs.recipe`). The target is already in `next`: a new, empty glyph, or the glyph of
 /// `font` it replaces, which becomes a fresh glyph with the same code points. Every part must be
-/// a glyph of `font` or one of `ready`. On failure the reason is returned, and a replaced glyph
+/// a glyph of `font`, by the name written or by what it stands for ([`compose::written_part_in`]), or
+/// one of `ready`. On failure the reason is returned, and a replaced glyph
 /// may be left fresh in `next` (the caller puts the original back).
 fn build_recipe(next: &mut Font, font: &Font, data: &GlyphData, r: &Recipe, ready: &HashSet<String>) -> std::result::Result<(), String> {
     let mut missing: Vec<&str> = Vec::new();
+    let mut parts: Vec<String> = Vec::with_capacity(r.parts.len());
     for part in &r.parts {
-        if font.glyph(part).is_none() && !ready.contains(part) && !missing.contains(&part.as_str()) {
-            missing.push(part);
+        let found = if ready.contains(part) { Some(part.clone()) } else { compose::written_part_in(font, data, part, &r.target) };
+        match found {
+            Some(name) => parts.push(name),
+            None if !missing.contains(&part.as_str()) => missing.push(part),
+            None => {}
         }
     }
     if !missing.is_empty() {
@@ -268,7 +273,7 @@ fn build_recipe(next: &mut Font, font: &Font, data: &GlyphData, r: &Recipe, read
         let mut slot = next.glyph_mut(&r.target).map_err(|e| e.to_string())?;
         *slot = fresh_glyph(font, data, &r.target, &original.unicodes);
     }
-    let glyph = compose::composite_glyph(next, data, &r.target, &r.parts).map_err(|e| e.to_string())?;
+    let glyph = compose::composite_glyph(next, data, &r.target, &parts).map_err(|e| e.to_string())?;
     let mut slot = next.glyph_mut(&r.target).map_err(|e| e.to_string())?;
     *slot = glyph;
     Ok(())

@@ -59,7 +59,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Search Feature Tags",
             [],
             None,
-            "{query?: string (matched against the tag and the name, ignoring case; default: every feature)} the registered feature tags, as the Add Feature picker lists them → {features: [{tag, name, url: the specification's section, inFont: bool, canGenerate: bool (Update could write its code for this font)}]}",
+            "{query?: string (matched against the tag and the name, ignoring case; default: every feature)} the registered feature tags, as the Add Feature picker lists them: the one named in full first, then those that begin with the query → {features: [{tag, name, url: the specification's section, inFont: bool, canGenerate: bool (Update could write its code for this font)}]}",
             has_doc,
             list_available
         ),

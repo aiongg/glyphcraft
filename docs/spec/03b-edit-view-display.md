@@ -65,7 +65,7 @@ tab text and start editing it). Offset edits do nothing while the component is a
 - The selection part sits at the foot of the canvas, centred, and shows only while something
   is selected; the glyph part is M5.
 - The reference point starts at bottom left. The lock between width and height
-  (`infoBox.setSizeLock`) starts open.
+  (`infoBox.setSizeLock`) starts open; that of a placed image is a lock of its own and starts closed.
 - Width and height edits run `selection.setBoxSize`, which scales about the reference point with
   `transform.scale`; with the lock closed the other side follows. A handle's dX, dY and length run
   `selection.setHandleVector`, which places the handle relative to its node through
@@ -475,6 +475,8 @@ gives no sizes):
   Selection.
 - A note's position is the top-left corner of its box; its handle is the box's top-right
   corner. The text wraps to the box width; the box grows with the text.
+- While a note is typed, Enter begins a line. Escape, Cmd+Enter and a click elsewhere end it and keep the text; that
+  click begins no other note. A note without text goes.
 - An arrow's position is its tip. Its angle runs counter-clockwise from the x axis and points
   from the tip to the tail; the tail is its handle. An arrow is 48 points long on screen at
   every zoom.

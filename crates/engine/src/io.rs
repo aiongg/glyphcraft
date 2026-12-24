@@ -886,14 +886,23 @@ pub(crate) fn keep_sequences(font: &mut Font, format: SaveFormat) {
     }
 }
 
+/// Keeps the anchors composites get from their components when a document of another format becomes a UFO or a
+/// designspace, which pass them on only where their filter list says so ([`glyphcraft_compile::keep_passed_anchors`]).
+/// The caller then makes `font` one of `format`. Whether anything changed.
+pub(crate) fn keep_anchors(font: &mut Font, format: SaveFormat) -> bool {
+    format != SaveFormat::Native && glyphcraft_compile::keep_passed_anchors(font, format.is_ufo())
+}
+
 /// `font` with its files where a save in `format` looks for them ([`place_files`]) and its
-/// advances kept ([`keep_advances`]), and the losses of that; `None` when nothing changes.
+/// advances and the anchors of its composites kept ([`keep_advances`], [`keep_anchors`]), and the
+/// losses of that; `None` when nothing changes.
 fn placed(font: &Font, format: SaveFormat) -> Option<(Font, Vec<Value>)> {
     if format == SaveFormat::Native || font.source.format == format.source() {
         return None;
     }
     let mut font = font.clone();
-    if !keep_advances(&mut font, format) && font.files.is_empty() {
+    let anchors = keep_anchors(&mut font, format);
+    if !keep_advances(&mut font, format) && !anchors && font.files.is_empty() {
         return None;
     }
     let (losses, _) = place_files(&mut font, format, None);
@@ -1551,6 +1560,7 @@ fn ufo_strike_losses(font: &Font) -> Option<Value> {
 pub fn export_ufos(font: &Font, masters: &[String], destination: &Path, images: Option<ImageFiles<'_>>) -> Result<Exported> {
     let mut font = crate::stated_placement::as_stated(font).unwrap_or_else(|| font.clone());
     font.source.ufo_version = Some(3);
+    keep_anchors(&mut font, SaveFormat::Ufo);
     if let Some(converted) = ufo_images_as_png(&font, FilesFrom::PerMaster) {
         font = converted;
     }

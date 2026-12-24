@@ -8,6 +8,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::event::{Key, KeyEvent};
+use crate::free_parts::Freed;
 use crate::output::{Action, Invocation};
 use crate::select::{MoveMode, move_params};
 use crate::tool::Context;
@@ -43,7 +44,7 @@ pub const KEYMAP: &[KeyBinding] = &[
         keys: "Left, Right, Up, Down",
         when: "editView",
         command: "selection.move",
-        note: "the font's increments: plain, Shift, Cmd; Alt moves only the selected points, Ctrl+Alt nudges",
+        note: "the font's increments: plain, Shift, Cmd; Alt moves only the selected points, Ctrl+Alt nudges; a component that automatic alignment sets beside others is taken out of it first, in the same step",
     },
     KeyBinding {
         keys: "Left, Right, Up, Down",
@@ -126,8 +127,9 @@ fn run(id: &str, params: Map<String, Value>) -> Action {
 }
 
 /// The Edit View key `ev` as a command to run, or `None` when the key has no binding here or
-/// the selection gives it nothing to act on. Tool letters and `Space` are the toolbox's.
-pub fn edit_view_key(cx: &Context<'_>, ev: &KeyEvent) -> Option<Action> {
+/// the selection gives it nothing to act on. Tool letters and `Space` are the toolbox's. `every`: an arrow frees a
+/// component from its alignment on every matching layer ([`crate::free_parts`]).
+pub fn edit_view_key(cx: &Context<'_>, ev: &KeyEvent, every: bool) -> Option<Action> {
     let arrow = matches!(ev.key, Key::Left | Key::Right | Key::Up | Key::Down);
     if !ev.pressed || (ev.mods.cmd && !arrow) {
         return None;
@@ -170,7 +172,14 @@ pub fn edit_view_key(cx: &Context<'_>, ev: &KeyEvent) -> Option<Action> {
             } else {
                 MoveMode::Normal
             };
-            Some(Action::Run { invocation: Invocation::new("selection.move", move_params(scene, sel, dx, dy, mode, false)) })
+            let freed = if step == 0.0 { None } else { Freed::of(scene, sel, every) };
+            let moves = freed.as_ref().map_or(sel, |freed| &freed.moves);
+            let moved = Invocation::new("selection.move", move_params(scene, moves, dx, dy, mode, false));
+            let invocation = match &freed {
+                Some(freed) => freed.before(moved),
+                None => moved,
+            };
+            Some(Action::Run { invocation })
         }
         Key::Return if !m.ctrl => {
             let points = sel.on_curve_points(scene);
