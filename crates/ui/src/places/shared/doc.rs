@@ -41,6 +41,8 @@ pub struct Doc {
     pub names: Rc<Vec<String>>,
     /// The axis the row runs along, by its place among the font's axes.
     pub along: Option<usize>,
+    /// The place in `weights` of one that is there only while it is held, between the styles and the drawings.
+    pub passing: Option<usize>,
     /// The other axes there are drawings along, with the place of the row on each.
     pub scales: Rc<Vec<Scale>>,
     beside: Beside,
@@ -93,12 +95,12 @@ impl Doc {
                 && Arc::ptr_eq(&o.font.axes, &font.axes)
                 && Arc::ptr_eq(&o.font.instances, &font.instances)
         });
-        let (weights, start, names, along, scales) = match same_weights {
-            Some(o) => (Rc::clone(&o.weights), o.start, Rc::clone(&o.names), o.along, Rc::clone(&o.scales)),
+        let (weights, start, names, (along, passing), scales) = match same_weights {
+            Some(o) => (Rc::clone(&o.weights), o.start, Rc::clone(&o.names), (o.along, o.passing), Rc::clone(&o.scales)),
             None => {
                 let space = (!font.axes.is_empty()).then(|| session.designspace().ok()).flatten();
                 let row = weights::of(&font, space.as_deref(), beside);
-                (Rc::new(row.weights), row.start, Rc::new(row.names), row.along, Rc::new(row.scales))
+                (Rc::new(row.weights), row.start, Rc::new(row.names), (row.along, row.passing), Rc::new(row.scales))
             }
         };
         let kerning = session.kern_index().ok();
@@ -115,6 +117,7 @@ impl Doc {
             start,
             names,
             along,
+            passing,
             scales,
             beside: beside.clone(),
             order,
@@ -142,6 +145,7 @@ impl Doc {
             start: 0,
             names: Rc::default(),
             along: None,
+            passing: None,
             scales: Rc::default(),
             beside: Beside::default(),
             order: Rc::default(),

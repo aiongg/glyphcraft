@@ -12,9 +12,9 @@
 //! | [`pane_switches`] | the panes on and off, from the bar, the keys and the View menu |
 //! | [`slot`] | one place with its options row, panes and row of weights |
 //! | [`notes`] | what the places noted about the fonts, on its way into them |
-//! | [`weights_row`] | the row of weights and the axis under it |
+//! | [`weights_row`] | the strip of the axes: the held letter at the weights and at the drawings of every further axis |
 //! | [`blend`] | the sign at a weight whose drawing does not blend |
-//! | [`scales`] | the scales of the further axes beside that row |
+//! | [`scales`] | the head and the track of an axis |
 //! | [`search`] | going to a place, a letter or a command by typing |
 //! | [`panels`] | today's panels, over the window or inside a place |
 //!
@@ -86,7 +86,11 @@ craft::ui::words! {
         panes: "glyphcraftFrame.panes" = "Panes on or off";
         search: "glyphcraftFrame.search" = "Search";
         weights: "glyphcraftFrame.weights" = "Weights";
+        /// The weights of a font that has no axes.
         axis: "glyphcraftFrame.axis" = "Weight";
+        open_axis: "glyphcraftFrame.openAxis" = "Open Axis";
+        reset: "glyphcraftFrame.reset" = "Reset";
+        add_style: "glyphcraftFrame.addStyle" = "Add Style…";
         width_left: "glyphcraftFrame.widthLeft" = "Width of the left pane";
         width_right: "glyphcraftFrame.widthRight" = "Width of the right pane";
         width_second: "glyphcraftFrame.widthSecond" = "Room of the second place";
@@ -406,16 +410,24 @@ impl Places {
         Ok(())
     }
 
-    /// Has the row of weights stand at `location`, a place on every axis in design units, and holds the weight there. The
-    /// other axes are the same for both slots.
+    /// Has the row of weights stand at `location`, a place on every axis in design units, and holds the weight there. One
+    /// between the others is in the row while it is held. The other axes are the same for both slots.
     pub fn stand(&mut self, app: &mut GlyphCraftApp, second: bool, location: &[f64]) {
         let Some(doc) = &self.doc else { return };
         let Some(along) = doc.along.filter(|_| location.iter().all(|v| v.is_finite())) else { return };
-        let beside = doc.beside(location);
+        let Some(tag) = doc.font.axes.get(along).map(|axis| axis.tag.clone()) else { return };
+        let mut beside = doc.beside(location);
         let v = axes::design_value(location, along);
         self.settle(app);
+        if let Some(passing) = self.beside.get(&tag) {
+            beside.insert(tag.clone(), *passing);
+        }
         if beside != self.beside {
             self.beside = beside;
+            self.read(app);
+        }
+        if self.doc.as_ref().is_some_and(|doc| weights::between(&doc.weights, v, along)) {
+            self.beside.insert(tag, v);
             self.read(app);
         }
         let weight = self.doc.as_ref().and_then(|doc| nearest_along(&doc.weights, v, along));
@@ -855,6 +867,16 @@ impl Places {
         (0..font.axes.len()).any(elsewhere).then(|| weights::beside(font, old.along, &now.location))
     }
 
+    /// Takes the weight in passing ([`Doc::passing`]) out of the row once neither slot holds it.
+    fn pass(&mut self) {
+        let Some(doc) = &self.doc else { return };
+        let Some(axis) = doc.along.and_then(|along| doc.font.axes.get(along)) else { return };
+        let holds = |slot: &Slot| Some(slot.focus.weight) == doc.passing;
+        if !holds(&self.first) && !self.second.as_ref().is_some_and(holds) {
+            self.beside.remove(&axis.tag);
+        }
+    }
+
     /// Reads the font again when it changed, and keeps the held letter and weight inside it.
     pub fn read(&mut self, app: &mut GlyphCraftApp) {
         if self.doc.as_ref().map(|d| d.id) != app.session.active().map(|d| d.id) {
@@ -905,6 +927,7 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     // Before a place reads the font.
     places.give_left(app);
     let repaired = timing::time("repairs", || places.repairs.poll(app, ui));
+    places.pass();
     timing::time("read", || places.read(app));
     timing::time("renew", || places.store.renew(&mut app.session));
     // What a place says of a command it asked for stands in the place of the command's own notice; a failure is said as the
