@@ -6,9 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4667 guesses on 2166 rows (928 of them live commands).**
-**4668 guesses on 2166 rows (928 of them live commands).**
-**4669 guesses on 2166 rows (928 of them live commands).**
+**4670 guesses on 2167 rows (928 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -214,7 +212,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `anchor.remove` | M6 | inferred | yes | The anchor's context menu holds Edit Anchor Name and Remove Anchor; a secondary click on an anchor in the reference app settles it. |
 | `glyph.setAnchors` | M6 | handbook | yes | Set Anchors adds only the default anchors the layer lacks and leaves existing anchors where they are; Set Anchors on a glyph with a moved anchor in the reference app settles it. |
 | `glyph.setAnchors` | M6 | handbook | yes | On a layer with components, a default anchor that propagation already gives the layer is added where propagation puts it, unless a component is turned by other than half a turn, when it is placed from the outline as it stands; Set Anchors on a composite whose base has a moved anchor in the reference app settles it. |
-| `glyph.setAnchors` | M6 | handbook | yes | The default anchors come from our table in `components::default_anchors` (M6.3): letters get top (cap height for uppercase; x-height for lowercase, or the ascender when the outline rises above the middle between the two; the outline's top without a case) and bottom (baseline), centred on the outline and slanted by the italic angle, plus ogonek for A E I O U a e i idotless o u, center for D H L O T d h l o t and topright for L O U d l o t u; marks above get _top at the x-height (cap height for .case and for a mark drawn wholly above the cap height) and top on the outline's top, marks above right _topright at the outline's left at the same height, marks below _bottom on the baseline and bottom on the outline's bottom, ogonekcomb _ogonek, horncomb and caroncomb.alt _topright; Han, Hangul, Kana, Yi and Bopomofo letters get none; the anchors stored in corpus sources saved by the reference app measure the table (M6 plan § 5). |
+| `glyph.setAnchors` | M6 | handbook | yes | The default anchors come from our table in `components::default_anchors` (M6.3): letters get top (cap height for uppercase; x-height for lowercase, or the ascender when the outline rises above the middle between the two; the outline's top without a case) and bottom (baseline), centred on the outline and slanted by the italic angle, plus ogonek for A E I O U a e i idotless o u, center for D H L O T d h l o t and topright for L O U d l o t u; marks above get _top at the x-height (cap height for .case and for a mark drawn wholly above the cap height; the next lower line, down to the baseline or the outline's bottom below it, for a mark that lies wholly under its line) and top on the outline's top, marks above right _topright at the outline's left at the same height, marks below _bottom on the baseline and bottom on the outline's bottom, ogonekcomb _ogonek, horncomb and caroncomb.alt _topright; Han, Hangul, Kana, Yi and Bopomofo letters get none; the anchors stored in corpus sources saved by the reference app measure the table (M6 plan § 5). |
 | `glyph.setAnchors` | M6 | handbook | yes | A ligature named after its parts gets caret_1 to caret_(n-1) on the baseline, dividing the advance width equally; Set Anchors on f_f_l in the reference app settles it. |
 | `glyph.resetAnchors` | M6 | handbook | yes | Reset Anchors keeps locked anchors, since a lock refuses every other change to an anchor; resetting a glyph with a locked anchor in the reference app settles it. |
 | `glyph.resetAnchorsForAllMasters` | M6 | handbook | yes | The shortcut is Cmd+Alt+Shift+U, Reset Anchors with Option added as for the other Option variants; the Glyph menu of the reference app with Option held settles it. |
@@ -1746,7 +1744,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `components.doubleClickOpensBase` (behavior) | M6 | handbook | – | The base glyph goes into the tab text to the left of the composite, as the Info box section of the Measuring page says; the Components page says only next to it. Double-clicking a component in the reference app settles it. |
 | `components.lockedCannotMove` (behavior) | M6 | handbook | – | A lock blocks Info box position edits and the Palette's transformations as well as moves, and leaves the component's other settings editable; a locked component in the reference app settles it. |
 | `components.lockedCannotMove` (behavior) | M6 | handbook | – | Arrow keys with only locked or automatically aligned components selected change nothing and show a message naming them; pressing an arrow key on a locked component in the reference app settles whether it is silent instead. |
-| `components.placeholderEmptyBase` (behavior) | M6 | handbook | – | A placeholder is a crossed box the width of the base glyph's advance and half an em tall, labelled with the problem; seeing the three placeholders in the reference app settles their look. |
+| `components.placeholderEmptyBase` (behavior) | M6 | handbook | – | A placeholder is a crossed box the width of the base glyph's advance and half an em tall, labelled with the problem, or holds the character of a base glyph that is not drawn yet; seeing the three placeholders in the reference app settles their look. |
 | `components.placeholderCircularReference` (behavior) | M6 | handbook | – | Anchor propagation reports a glyph on or above a component cycle as an error, where glyphsLib gives glyphs on the cycle their own anchors and glyphs above it none; a cycle in the reference app settles what it shows. |
 | `components.nodesInsideComponentsSnap` (behavior) | M6 | handbook | – | The nodes inside components near the dragged point show for as long as any drag of a pointer tool lasts, and not while the pointer only hovers; dragging a node next to a component in the reference app settles it. |
 | `components.topBottomAnchorsPropagate` (behavior) | M6 | handbook | – | The editor and the compiler propagate anchors exactly as fontc does, every name included, since its algorithm gives top and bottom as the handbook says and also the other names both reference compilers export; a composite that inherits an ogonek or a cedilla anchor in the reference app settles it. |
@@ -3180,6 +3178,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | Row | Milestone | Status | Live | Guess |
 |---|---|---|---|---|
 | `places.marks.sheet` (behavior) | M5 | inferred | – | A mark that a language lists by itself goes on every letter of it; one that stands only in a listed sequence goes on that letter. |
+| `places.marks.dots` (behavior) | M5 | inferred | – | The generated ccmp stands after one written by hand, which goes first. |
 
 ## `20-cli.toml`
 
