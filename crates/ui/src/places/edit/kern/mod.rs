@@ -171,7 +171,7 @@ craft::ui::words! {
         previous: "glyphcraftEditKern.previousPair" = "Previous Pair";
         following: "glyphcraftEditKern.nextPair" = "Next Pair";
         pair: "glyphcraftEditKern.pair" = "Pair";
-        no_pair: "glyphcraftEditKern.noPair" = "No such pair";
+        no_such_pair: "glyphcraftEditKern.noSuchPair" = "No such pair";
         kerning: "glyphcraftEditKern.kerning" = "Kerning";
         numbers: "glyphcraftEditKern.numbers" = "Show Numbers";
         kern_all: "glyphcraftEditKern.kernAutomatically" = "Kern Automatically\u{2026}";

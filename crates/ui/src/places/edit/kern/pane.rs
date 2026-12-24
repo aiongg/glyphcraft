@@ -105,7 +105,7 @@ impl Kern {
         if let Some(text) = Text::new(words.pair.as_str(), Some(&now)).show(ui, rect) {
             match within(&Reading::of(&cx.view, text.trim())).first() {
                 Some(pair) => self.go_to(pair, canvas, cx),
-                None => cx.say(words.no_pair.as_str()),
+                None => cx.say(words.no_such_pair.as_str()),
             }
         }
         let fixed = target.as_ref().is_none_or(|t| reads(&t.view, &t.pair).is_none() || locked(&t.view).is_some());

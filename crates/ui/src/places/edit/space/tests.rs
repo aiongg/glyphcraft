@@ -775,7 +775,9 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     assert_eq!(held(&t), "o");
     assert_eq!(text(&mut t), typed);
     key(&mut t, "ArrowUp", json!({}));
-    into(&mut t, "Glyph after");
+    let after = element(&mut t, "Glyph after");
+    t.ok("ui.click", json!({"element": after}));
+    t.frames(3);
     key(&mut t, "Backspace", json!({}));
     key(&mut t, "Return", json!({}));
     t.frames(4);
