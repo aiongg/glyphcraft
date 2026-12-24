@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::rows::{self, Act, Picture, Row};
 use super::{Layers, PaneWords, wide};
+use crate::canvas::tokens::parse_color;
 use crate::places::kit::{self, Icon};
 use crate::places::tokens::gap;
 use crate::places::{PlaceCx, inset};
@@ -33,13 +34,6 @@ pub struct Color {
     choosing: Option<String>,
 }
 
-/// `#RRGGBB` or `#RRGGBBAA`.
-fn hex(text: &str) -> Option<Color32> {
-    let digits = text.strip_prefix('#')?;
-    let at = |i: usize| digits.get(i..i + 2).and_then(|s| u8::from_str_radix(s, 16).ok());
-    Some(Color32::from_rgba_unmultiplied(at(0)?, at(2)?, at(4)?, at(6).unwrap_or(255)))
-}
-
 impl Layers {
     fn read_colors(&mut self, cx: &mut PlaceCx<'_>, glyph: &Arc<Glyph>, master: &str) -> (Vec<One>, Vec<Color32>) {
         let font = Arc::clone(&cx.view.doc.font);
@@ -60,7 +54,7 @@ impl Layers {
         if !self.color.palette.as_ref().is_some_and(|(f, m, _)| Arc::ptr_eq(f, &font) && m == master) {
             let reply = cx.query("colorPalette.list", &json!({ "master": master })).unwrap_or_default();
             let list = reply.pointer("/palettes/0").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-            let colors = list.iter().take(COLORS).filter_map(|c| hex(c.as_str()?)).collect();
+            let colors = list.iter().take(COLORS).filter_map(|c| parse_color(c.as_str()?)).collect();
             self.color.palette = Some((font, master.to_string(), colors));
         }
         let layers = self.color.layers.as_ref().map(|(_, _, l)| l.clone()).unwrap_or_default();
