@@ -1017,7 +1017,7 @@ impl Test {
                 let passed = layer.and_then(|_| env.anchors_of(&g.name));
                 let anchor = |n: &str| match passed {
                     Some(list) => list.iter().find(|(name, ..)| name == n).map(|&(_, x, y)| (x, y)),
-                    None => layer.and_then(|l| l.anchors.iter().find(|a| a.name == n)).map(|a| (a.x, a.y)),
+                    None => layer.and_then(|l| l.anchors.iter().rfind(|a| a.name == n)).map(|a| (a.x, a.y)),
                 };
                 let anchor_count = passed.map_or_else(|| layer.map_or(0, |l| l.anchors.len()), <[_]>::len);
                 let bound = |i: usize| Val::Num(s.bounds(env).and_then(|b| b.get(i).copied()));

@@ -501,11 +501,11 @@ fn blend_component(a: &Component, b: &Component, blend: &mut Blend) -> Transform
     }
 }
 
-/// The first anchor of each name, in order.
+/// The anchor of each name, the last where there are two, as an export reads them.
 fn anchors_by_name(layer: &Layer) -> HashMap<&str, &Anchor> {
     let mut out = HashMap::with_capacity(layer.anchors.len());
     for a in &layer.anchors {
-        out.entry(a.name.as_str()).or_insert(a);
+        out.insert(a.name.as_str(), a);
     }
     out
 }
@@ -561,7 +561,7 @@ fn interpolate_layer(a: &Layer, b: &Layer, t: f64) -> std::result::Result<Layer,
         }
     }
     let mut seen: HashSet<String> = HashSet::new();
-    for anchor in out.anchors.iter_mut() {
+    for anchor in out.anchors.iter_mut().rev() {
         if !seen.insert(anchor.name.clone()) {
             continue;
         }

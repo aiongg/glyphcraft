@@ -64,8 +64,8 @@ use glyphcraft_geom::variation::{VariationError, VariationModel};
 use glyphcraft_model::param_names::{STYLE_FLAGS, by_name, catalogue_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{
-    Family, Font, Glyph, GlyphTable, HINT_LISTS, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params, Path,
-    Shape, Transform, blue_values, hint_list, replaces_as_written, ufo_classes, ufo_kept,
+    Anchor, Family, Font, Glyph, GlyphTable, HINT_LISTS, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params,
+    Path, Shape, Transform, blue_values, hint_list, replaces_as_written, ufo_classes, ufo_kept,
 };
 
 use crate::InterpError;
@@ -690,11 +690,16 @@ fn build_instance(
     let built = parallel::map(all, ModelCache::new, build).map_err(|failure| parallel_error(all, failure))?;
     let mut glyphs = Vec::with_capacity(built.len());
     let mut stand_ins = Vec::new();
-    // Glyphs whose strokes the report names, one list per kind of [`stroke::Issues`].
-    let (mut differ, mut expressions, mut vanished) = (Vec::new(), Vec::new(), Vec::new());
+    // Glyphs the report names, one list per kind of [`stroke::Issues`].
+    let (mut differ, mut expressions, mut vanished, mut doubled) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (g, mut made) in all.iter().zip(built) {
         notes.append(&mut made.notes);
-        for (found, names) in [(made.issues.differ, &mut differ), (made.issues.expression, &mut expressions), (made.issues.vanished, &mut vanished)] {
+        for (found, names) in [
+            (made.issues.differ, &mut differ),
+            (made.issues.expression, &mut expressions),
+            (made.issues.vanished, &mut vanished),
+            (made.issues.doubled_anchors, &mut doubled),
+        ] {
             if found {
                 names.push(g.name.as_str());
             }
@@ -709,6 +714,7 @@ fn build_instance(
         ),
         (expressions, "a stroke value is an expression, so the heaviest master's is kept"),
         (vanished, "a stroke's width comes out as 0, so its path has no stroke"),
+        (doubled, "a master has two anchors of one name, and the last of each counts"),
     ] {
         if !names.is_empty() {
             let more = names.len().saturating_sub(MAX_NAMED_GLYPHS);
@@ -1335,11 +1341,19 @@ fn numbers(layer: &Layer, plan: &Plan, out: &mut Vec<(f64, bool)>) -> Result<(),
         }
     }
     for name in &plan.anchors {
-        if let Some(a) = layer.anchors.iter().find(|a| &a.name == name) {
+        if let Some(a) = layer.anchors.iter().rfind(|a| &a.name == name) {
             out.extend([(a.x, false), (a.y, true)]);
         }
     }
     Ok(())
+}
+
+/// Whether each anchor is the last of its name.
+fn last_of_name(anchors: &[Anchor]) -> Vec<bool> {
+    let mut seen = HashSet::new();
+    let mut lasts: Vec<bool> = anchors.iter().rev().map(|a| seen.insert(a.name.as_str())).collect();
+    lasts.reverse();
+    lasts
 }
 
 /// `v` rounded half up, as fontTools' `otRound`.
@@ -1444,14 +1458,17 @@ fn combine(layers: &[&Layer], weights: &Weights, round: bool, issues: &mut strok
             _ => {}
         }
     }
-    let mut seen = HashSet::new();
+    // Of two anchors of one name the last counts, as in the mark writer: the numbers are its, and the result has no
+    // other.
+    issues.doubled_anchors |= layers.iter().any(|l| last_of_name(&l.anchors).contains(&false));
+    let mut lasts = last_of_name(&out.anchors).into_iter();
+    out.anchors.retain(|_| lasts.next().unwrap_or(true));
     for name in &plan.anchors {
         let (x, y) = (r(next()), r(next()));
-        if let Some(a) = out.anchors.iter_mut().find(|a| &a.name == name && !seen.contains(name)) {
+        if let Some(a) = out.anchors.iter_mut().find(|a| &a.name == name) {
             a.x = x;
             a.y = y;
         }
-        seen.insert(name.clone());
     }
     stroke::blend(layers, &weights.x, &weights.y, &mut out, issues);
     combine_extras(layers, weights, round, &mut out);
@@ -2441,6 +2458,25 @@ mod tests {
         assert_eq!((ds.origin().unwrap().id.as_str(), declared), ("black", None));
         let (_, notes) = instance_font_with_notes(&diagonal, 0, &options).unwrap();
         assert!(!notes.iter().any(|n| n.contains("is interpolated from")), "{notes:?}");
+    }
+
+    #[test]
+    fn of_two_anchors_of_one_name_an_instance_has_the_last_ones_place_alone() {
+        let mut font = two(&[400.0, 700.0], Vec::new());
+        {
+            let mut n = font.glyph_mut("n").unwrap();
+            let placed = |list: &[(&str, f64, f64)]| list.iter().map(|(name, x, y)| Anchor::new(*name, *x, *y)).collect();
+            n.layers[0].anchors = placed(&[("top", 10.0, 0.0), ("bottom", 50.0, 0.0), ("top", 100.0, 700.0)]);
+            n.layers[1].anchors = placed(&[("top", 900.0, 0.0), ("top", 300.0, 860.0), ("bottom", 90.0, 0.0)]);
+        }
+        // The heaviest source is Thin in the first instance and Black in the second.
+        for (at, want) in [(0, [("bottom", 65.0, 0.0), ("top", 175.0, 760.0)]), (1, [("bottom", 80.0, 0.0), ("top", 250.0, 820.0)])] {
+            let (out, notes) = instance_font_with_notes(&font, at, &InterpOptions::default()).unwrap();
+            let mut got: Vec<_> = out.glyph("n").unwrap().layers[0].anchors.iter().map(|a| (a.name.as_str(), a.x, a.y)).collect();
+            got.sort_by(|a, b| a.0.cmp(b.0));
+            assert_eq!(got, want, "instance {at}");
+            assert!(notes.iter().any(|n| n.contains("two anchors of one name") && n.contains("`n`")), "{notes:?}");
+        }
     }
 
     #[test]

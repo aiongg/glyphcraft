@@ -621,7 +621,7 @@ fn links(font: &Font, placed: &[Placed], layers: &[&Layer]) -> (Vec<Link>, bool)
                 return (out, false);
             }
             let found: Vec<Option<Point>> =
-                members.iter().map(|(_, l)| l.anchors.iter().find(|a| a.name == name).map(|a| Point::new(a.x, a.y))).collect();
+                members.iter().map(|(_, l)| l.anchors.iter().rfind(|a| a.name == name).map(|a| Point::new(a.x, a.y))).collect();
             let disagree = found.iter().any(Option::is_none);
             let lacking: Vec<&str> = titles.iter().zip(&found).filter(|(_, at)| at.is_none()).map(|(t, _)| t.as_str()).collect();
             let note = if lacking.is_empty() { String::new() } else { format!("no anchor `{name}` on {}", lacking.join(", ")) };

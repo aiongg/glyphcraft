@@ -11,7 +11,7 @@ use glyphcraft_model::{Dimension, Family, Layer, Node, Path, Shape, ShapeAttrs};
 /// (`glyphcraft_pathops::MAX_PEN_RATIO`, a layer above this crate).
 const MAX_PEN_RATIO: f64 = 100.0;
 
-/// What an instance's report says about one glyph's strokes.
+/// What an instance's report says about one glyph's strokes and anchors.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Issues {
     /// The masters disagree on having a stroke, or on a join, cap, fill or mask.
@@ -20,6 +20,8 @@ pub(crate) struct Issues {
     pub expression: bool,
     /// Extrapolation took a stroke's width to nothing.
     pub vanished: bool,
+    /// A master has two anchors of one name.
+    pub doubled_anchors: bool,
 }
 
 /// One master's path with the master's horizontal and vertical weight.

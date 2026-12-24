@@ -182,7 +182,7 @@ fn set_context(s: &mut Session, v: &Value) -> Result<Value> {
                     .parts_mut(t.side)
                     .anchors
                     .iter_mut()
-                    .find(|a| a.name == name)
+                    .rfind(|a| a.name == name)
                     .ok_or_else(|| p.bad(format!("the layer has no anchor `{name}`")))?;
                 let data = &mut a.info.user_data.0;
                 if context.is_empty() {

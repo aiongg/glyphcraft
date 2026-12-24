@@ -109,7 +109,7 @@ fn set_expressions(s: &mut Session, v: &Value) -> Result<Value> {
     let glyph = t.glyph.clone();
     let (position, failures) = s.edit("Set Anchor Expressions", |font| {
         t.edit_layer(font, |l| {
-            let a = l.anchors.iter_mut().find(|a| a.name == name).ok_or_else(|| p.bad(format!("the layer has no anchor `{name}`")))?;
+            let a = l.anchors.iter_mut().rfind(|a| a.name == name).ok_or_else(|| p.bad(format!("the layer has no anchor `{name}`")))?;
             set_anchor_expressions(a, &wanted);
             Ok(())
         })?;
@@ -124,7 +124,7 @@ fn set_expressions(s: &mut Session, v: &Value) -> Result<Value> {
         if let Some(anchors) = moved {
             l.anchors = anchors;
         }
-        let a = l.anchors.iter().find(|a| a.name == name).ok_or_else(|| p.bad(format!("the layer has no anchor `{name}`")))?;
+        let a = l.anchors.iter().rfind(|a| a.name == name).ok_or_else(|| p.bad(format!("the layer has no anchor `{name}`")))?;
         Ok(((a.x, a.y), failures))
     })?;
     t.anchors = vec![name.clone()];

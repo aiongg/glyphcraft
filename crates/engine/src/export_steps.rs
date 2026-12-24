@@ -1062,7 +1062,7 @@ fn bake_origin_where(font: &mut Font, baked: impl Fn(&Layer) -> bool) {
     let mut with_origin: Vec<(usize, usize, f64, f64)> = Vec::new();
     for (i, g) in font.glyphs.iter().enumerate() {
         for (at, layer) in g.layers.iter().enumerate().filter(|(_, l)| baked(l)) {
-            if let Some(a) = layer.anchors.iter().find(|a| a.name == glyphcraft_model::ORIGIN_ANCHOR)
+            if let Some(a) = layer.anchors.iter().rfind(|a| a.name == glyphcraft_model::ORIGIN_ANCHOR)
                 && a.x.is_finite()
                 && a.y.is_finite()
                 && (a.x != 0.0 || a.y != 0.0)

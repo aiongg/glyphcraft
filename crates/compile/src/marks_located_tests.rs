@@ -142,6 +142,20 @@ fn an_anchor_follows_the_intermediate_layer_of_its_own_glyph() {
 }
 
 #[test]
+fn of_two_anchors_of_one_name_the_last_counts_at_every_place_and_the_warning_names_each_glyph_once() {
+    let mut f = font();
+    for name in ["e", "o"] {
+        edit(&mut f, name, |g| g.layers.iter_mut().for_each(|l| l.anchors.insert(0, Anchor::new("top", 7.0, 7.0))));
+    }
+    let v = build(&f);
+    assert_eq!(along(&v, "e", "acutecomb"), [(200.0, 500.0), (260.0, 560.0), (300.0, 540.0)]);
+    assert_eq!(along(&v, "eogonek", "acutecomb"), [(200.0, 500.0), (265.0, 560.0), (310.0, 540.0)]);
+    let said: Vec<_> = v.compiled.warnings.iter().filter(|w| w.contains("more than once in one drawing")).collect();
+    let [said] = said.as_slice() else { panic!("{:?}", v.compiled.warnings) };
+    assert!(said.ends_with(": `top` of `e` in Light, an intermediate layer, Bold; `top` of `o` in Light, Bold"), "{said}");
+}
+
+#[test]
 fn a_composite_passes_on_the_anchors_of_its_bases_intermediate_layer() {
     let v = build(&font());
     // `e`'s layer, moved by half of what the composite moves it: (260 + 5, 560).

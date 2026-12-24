@@ -528,7 +528,7 @@ fn quick_measure(s: &mut Session, v: &Value) -> Result<Value> {
         if at.is_some() {
             return Err(p.bad("`at` is not used with `anchor`: the anchor is the point measured from"));
         }
-        let a = r.parts.anchors.iter().find(|a| a.name == name).ok_or_else(|| p.bad(format!("the layer has no anchor `{name}`")))?;
+        let a = r.parts.anchors.iter().rfind(|a| a.name == name).ok_or_else(|| p.bad(format!("the layer has no anchor `{name}`")))?;
         return anchor_measure(a, r.parts.width, &metrics()).map_err(|e| p.bad(e));
     }
     let at = at.ok_or_else(|| p.bad("`at` is required"))?;

@@ -385,11 +385,8 @@ pub fn interpolate_anchors<'a, 's>(
     }
     let mut coordinates = Vec::with_capacity(poles.len());
     for (l, list) in poles.iter().zip(&lists) {
-        // The first anchor of a name, as in the default layer's own order.
-        let mut by_name: HashMap<&str, (f64, f64)> = HashMap::with_capacity(list.len());
-        for b in *list {
-            by_name.entry(b.name.as_str()).or_insert((b.x, b.y));
-        }
+        // Of two anchors of one name the last counts, as in an export.
+        let by_name: HashMap<&str, (f64, f64)> = list.iter().map(|b| (b.name.as_str(), (b.x, b.y))).collect();
         let mut row = Vec::with_capacity(default.len() * 2);
         for a in default {
             let &(x, y) = by_name.get(a.name.as_str()).ok_or_else(|| format!("the pole layer `{}` has no anchor `{}`", layer_label(l), a.name))?;

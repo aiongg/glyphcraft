@@ -16,7 +16,8 @@
 //!
 //! Contract:
 //! - [`effective_anchors`] gives a layer's anchors after propagation, in the composite's
-//!   coordinates. A layer without components keeps its own anchors exactly as stored.
+//!   coordinates. A layer without components keeps its own anchors as stored; of two anchors of one
+//!   name on a layer only the last counts, here and in every rule below.
 //! - Order: the order of first insertion into one list, keyed by name. Components are read in
 //!   order, then the layer's own anchors; a later anchor of a name replaces the earlier one in
 //!   its place, and an anchor removed and added again goes to the end.
@@ -533,7 +534,7 @@ impl<'a> Run<'a> {
         if layer.anchors.len() > MAX_LAYER_ANCHORS {
             return Err(ComponentsError::LimitExceeded { what: "anchors on one layer", limit: MAX_LAYER_ANCHORS });
         }
-        let own = || layer.anchors.iter().map(|a| own_anchor(a.name.clone(), a.x, a.y)).collect::<Vec<_>>();
+        let own = || own_anchors(layer);
         let comps: Vec<(usize, &'a Component)> =
             layer.shapes.iter().enumerate().filter_map(|(i, s)| if let Shape::Component(c) = s { Some((i, c)) } else { None }).collect();
         if comps.len() > MAX_LAYER_COMPONENTS {
@@ -704,12 +705,7 @@ impl<'a> Run<'a> {
         let kind = self.kind(g);
         let has_components = layer.shapes.iter().any(|s| matches!(s, Shape::Component(_)));
         let counted = if !has_components {
-            if kind.mark {
-                (0, 0)
-            } else {
-                let own: Vec<EffectiveAnchor> = layer.anchors.iter().map(|a| own_anchor(a.name.clone(), a.x, a.y)).collect();
-                (anchor_base_count(&own, kind.ligature), 0)
-            }
+            if kind.mark { (0, 0) } else { (anchor_base_count(&own_anchors(layer), kind.ligature), 0) }
         } else if kind.mark && !layer.anchors.is_empty() {
             (0, 0)
         } else {
@@ -884,17 +880,30 @@ pub(crate) fn weigh_anchors(sources: &LocationSources<'_>, lists: &[Arc<[Effecti
     (placed.len() == first.len() && placed.iter().all(|a| in_range(a.x) && in_range(a.y))).then_some(placed)
 }
 
-/// A layer's anchors as stored.
+/// A layer's own anchors. A name that stands twice keeps its first place and its last position, as the mark
+/// writer reads it.
 fn own_anchors(layer: &Layer) -> Vec<EffectiveAnchor> {
-    layer.anchors.iter().map(|a| own_anchor(a.name.clone(), a.x, a.y)).collect()
+    let mut out: Vec<EffectiveAnchor> = Vec::with_capacity(layer.anchors.len());
+    let mut at: HashMap<&str, usize> = HashMap::with_capacity(layer.anchors.len());
+    for a in &layer.anchors {
+        let anchor = own_anchor(a.name.clone(), a.x, a.y);
+        match at.get(a.name.as_str()).and_then(|k| out.get_mut(*k)) {
+            Some(slot) => *slot = anchor,
+            None => {
+                at.insert(a.name.as_str(), out.len());
+                out.push(anchor);
+            }
+        }
+    }
+    out
 }
 
 fn own_anchor(name: String, x: f64, y: f64) -> EffectiveAnchor {
     EffectiveAnchor { name, x, y, source: AnchorSource::Own }
 }
 
-/// `anchors` with the first `*origin` anchor's position subtracted from the others, and every
-/// `*origin` anchor dropped.
+/// `anchors` with the `*origin` anchor's position subtracted from the others, and that
+/// anchor dropped.
 fn origin_adjusted(anchors: Vec<EffectiveAnchor>) -> Vec<EffectiveAnchor> {
     let Some((ox, oy)) = anchors.iter().find(|a| a.name == "*origin").map(|a| (a.x, a.y)) else { return anchors };
     anchors

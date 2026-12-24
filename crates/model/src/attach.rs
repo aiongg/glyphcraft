@@ -940,7 +940,7 @@ struct CapGlyph {
 impl CapGlyph {
     fn new(glyph: &Glyph, master: &str) -> Result<Self, String> {
         let layer = glyph.layer(master).ok_or_else(|| format!("the cap glyph has no layer for master `{master}`"))?;
-        let anchor = |name: &str| layer.anchors.iter().find(|a| a.name == name).map(|a| Point::new(a.x, a.y));
+        let anchor = |name: &str| layer.anchors.iter().rfind(|a| a.name == name).map(|a| Point::new(a.x, a.y));
         let mut paths = layer.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p.clone()) } else { None });
         let path = paths.next().ok_or("the cap glyph has no paths")?;
         if path.closed {
@@ -1216,7 +1216,7 @@ impl StrokeGlyph {
     fn new(glyph: &Glyph, master: &str, brush: bool) -> Result<Self, String> {
         let noun = if brush { "brush" } else { "segment" };
         let layer = glyph.layer(master).ok_or_else(|| format!("the {noun} glyph has no layer for master `{master}`"))?;
-        let anchor = |name: &str| layer.anchors.iter().find(|a| a.name == name).map(|a| Point::new(a.x, a.y));
+        let anchor = |name: &str| layer.anchors.iter().rfind(|a| a.name == name).map(|a| Point::new(a.x, a.y));
         let paths: Vec<&Path> = layer.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None }).collect();
         // A brush is its first closed path; a segment component its first path.
         let drawn = if brush { paths.iter().find(|p| p.closed).or_else(|| paths.first()) } else { paths.first() };

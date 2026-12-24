@@ -277,7 +277,7 @@ impl Resolver<'_, '_> {
         }
         if let Some(anchor) = path.strip_prefix("anchors.") {
             let (name, axis) = anchor.rsplit_once('.')?;
-            let a = g.layer(&master)?.anchors.iter().find(|a| a.name == name)?;
+            let a = g.layer(&master)?.anchors.iter().rfind(|a| a.name == name)?;
             return match axis {
                 "x" => number(a.x),
                 "y" => number(a.y),
