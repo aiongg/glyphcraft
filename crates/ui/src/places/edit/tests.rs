@@ -13,7 +13,7 @@ use super::eye::Eye;
 use super::texts::{At, Own, RECORD, Stack, Text, follow, followed, joined};
 use crate::places::shared::rulers;
 use crate::places::testing::{chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, sides, steps, swipe, window};
-use crate::testing::TestApp;
+use crate::testing::{SCREEN, TestApp};
 
 fn items(text: &str) -> Vec<Item> {
     text.chars().map(|c| if c == '\n' { Item::LineBreak } else { Item::Missing(c) }).collect()
@@ -285,9 +285,14 @@ fn open_another(t: &mut TestApp) {
     t.frames(4);
 }
 
-/// Types `text` in Edit on a side of the window.
+/// Types `text` in Edit on a side of the window. The second side has the keys once one pressed there.
 fn type_on(t: &mut TestApp, second: bool, text: &str) {
-    t.app.places.as_mut().unwrap().on_second = second;
+    if second {
+        t.ok("ui.click", json!({"x": SCREEN[0] * 0.9, "y": SCREEN[1] * 0.88}));
+        t.frames(3);
+        assert!(t.app.places.as_ref().unwrap().on_second);
+        key(t, "Escape", json!({}));
+    }
     key(t, "t", json!({}));
     t.ok("ui.text", json!({ "text": text }));
     t.frames(3);
@@ -304,9 +309,18 @@ fn noted_in(t: &TestApp) -> Vec<Option<Vec<String>>> {
 /// typed in and in no other.
 #[test]
 fn a_typed_text_reaches_its_font_by_every_way_out() {
+    typed_and_left(false, "one");
+}
+
+#[test]
+fn a_typed_text_reaches_its_font_by_every_way_out_with_another_font_open() {
+    typed_and_left(true, "two");
+}
+
+fn typed_and_left(two: bool, tag: &str) {
     use craft::ui::shell::app::ShellApp as _;
 
-    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-edit-ways-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-edit-ways-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     type Way = fn(&mut TestApp, second: bool, dir: &std::path::Path);
     let save: Way = |t, _, _| run(t, "file.save", json!({"strict": false}));
@@ -349,7 +363,7 @@ fn a_typed_text_reaches_its_font_by_every_way_out() {
         }),
     ];
     for (way, leave) in ways {
-        for (two, second) in [(false, false), (false, true), (true, false), (true, true)] {
+        for second in [false, true] {
             let mut t = typed_in(&dir, two, second);
             let steps = t.app.session.documents()[0].history.undo.len();
             leave(&mut t, second, &dir);
