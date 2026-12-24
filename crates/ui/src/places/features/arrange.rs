@@ -235,7 +235,7 @@ impl FeaturesPlace {
         for kind in KINDS.into_iter().filter(|k| self.pane.open(k.name())) {
             for group in model.groups.iter().filter(|g| g.kind == kind) {
                 for (index, row) in group.entries.iter().enumerate() {
-                    if !self.pane.searching() || self.pane.finds(&[row.name.as_str(), name_of(cx, kind, row, index, words).as_str()]) {
+                    if self.finds_entry(kind, row, index, cx, words) {
                         out.push(Row::Entry(EntryKey { kind, name: row.name.clone(), index }));
                     }
                 }
@@ -246,6 +246,11 @@ impl FeaturesPlace {
             }
         }
         out
+    }
+
+    /// Whether the search leaves an entry: by its tag or name, its usual name, and the name it has in this font.
+    pub(super) fn finds_entry(&self, kind: EntryKind, row: &EntryRow, index: usize, cx: &PlaceCx<'_>, words: &FeaturesWords) -> bool {
+        !self.pane.searching() || self.pane.finds(&[row.name.as_str(), row.title.as_str(), name_of(cx, kind, row, index, words).as_str()])
     }
 
     /// The chosen entries; none while a feature is chosen that is no entry.

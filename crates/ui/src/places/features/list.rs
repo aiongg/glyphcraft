@@ -110,9 +110,8 @@ impl FeaturesPlace {
         for (kind, title, plus) in heads {
             let feature = kind == EntryKind::Feature;
             let entries = model.groups.iter().find(|g| g.kind == kind).map(|g| g.entries.as_slice()).unwrap_or_default();
-            let finds =
-                |index: usize, row: &EntryRow| !searching || self.pane.finds(&[row.name.as_str(), name_of(cx, kind, row, index, words).as_str()]);
-            let shown: Vec<usize> = entries.iter().enumerate().filter(|(i, row)| finds(*i, row)).map(|(i, _)| i).collect();
+            let shown: Vec<usize> =
+                entries.iter().enumerate().filter(|(i, row)| self.finds_entry(kind, row, *i, cx, words)).map(|(i, _)| i).collect();
             let filed = if feature { self.files.list.len() } else { 0 };
             let some_filed = feature && self.files.list.iter().any(|f| self.pane.finds(&[f.tag.as_str(), effects::name(&f.tag)]));
             if searching && shown.is_empty() && !some_filed {
