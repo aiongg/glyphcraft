@@ -295,9 +295,14 @@ fn a_compiled_font_keeps_its_composites_as_drawn() {
         run(&mut source, "file.exportStatic", json!({ "destination": ttf }));
         let mut s = Session::new();
         let r = run(&mut s, "file.open", json!({ "path": ttf }));
-        assert_eq!(r["unaligned"], json!(if anchors { 2 } else { 1 }), "anchors {anchors}: {r}");
+        assert_eq!(r["unaligned"], json!(2), "anchors {anchors}: {r}");
+        // The raised dot, under the glyph's nice name, attaches to `minus` only by the anchors.
+        let (width, alignment) = if anchors { (520.0, Alignment::Horizontal) } else { (500.0, Alignment::Disabled) };
+        let dot = [(0.0, 0.0, alignment), (250.0, 40.0, alignment)];
+        assert_eq!(placed(&s, "dotminus"), (500.0, dot.to_vec()), "anchors {anchors}");
         assert_eq!(placed(&s, "equal"), (500.0, STACKED.to_vec()), "anchors {anchors}");
         run(&mut s, "spacing.setWidth", json!({ "glyphs": ["minus"], "value": 520 }));
         assert_eq!(placed(&s, "equal"), (500.0, STACKED.to_vec()), "anchors {anchors}");
+        assert_eq!(placed(&s, "dotminus"), (width, dot.to_vec()), "anchors {anchors}");
     }
 }
