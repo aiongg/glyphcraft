@@ -3208,6 +3208,7 @@ milestone = "M13"
 summary = "Toggles the rulers at the top and the left of the canvas. They count in font units from the origin of the held glyph, and a guide is dragged out of them. Off at the start."
 ref = "Our design"
 status = "inferred"
+guesses = ["The rulers count from the origin of the held glyph and are off at the start."]
 
 [[behavior]]
 id = "guides.localVersusGlobal"

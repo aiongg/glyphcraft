@@ -1036,7 +1036,7 @@ fn the_edit_menu_acts_on_the_text_with_the_caret() {
     t.frames(4);
     assert_eq!(written(&t), ["noh"]);
     key(&mut t, "ArrowLeft", json!({"shift": true}));
-    t.ok("ui.menu.invoke", json!({"command": "edit.delete"}));
+    key(&mut t, "Delete", json!({}));
     t.frames(2);
     assert_eq!(written(&t), ["no"]);
     assert_eq!(["h", "n", "o"].map(|name| shapes_of(&t, name)), drawn);

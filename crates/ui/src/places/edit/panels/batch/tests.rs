@@ -152,7 +152,12 @@ fn copies_get_the_suffix_and_one_that_is_there_stays() {
     let mut t = panel();
     let (n, before) = (width(&t, "n", 0), steps(&t));
     press(&mut t, "New glyphs");
-    enter(&mut t, "Suffix", "ss01");
+    // The arrow of the list beside the field has the same name.
+    let all = t.ok("ui.elements", json!({"role": "textInput", "prefix": "Suffix"}));
+    click(&mut t, all["elements"][0]["id"].as_str().unwrap());
+    t.ok("ui.text", json!({"text": "ss01"}));
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(4);
     run(&mut t, "Add 2 Glyphs");
     let font = t.app.session.font().unwrap().clone();
     assert!(font.glyph("n.ss01").is_some() && font.glyph("o.ss01").is_some());
