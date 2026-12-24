@@ -260,6 +260,7 @@ fn to_window(app: &mut GlyphCraftApp, name: &str, mods: Modifiers, press: bool, 
     }
     let steps = usize::from(press) + usize::from(release);
     app.control.queued += steps;
+    app.control.queued_in = Some(viewport);
     Some(steps)
 }
 
@@ -286,6 +287,7 @@ fn field_key(app: &mut GlyphCraftApp, name: &str, mods: Modifiers, press: bool, 
         steps += 1;
     }
     app.control.queued += steps;
+    app.control.queued_in = Some(viewport);
     Ok(json!({"queued": steps, "handled": steps > 0, "field": true}))
 }
 

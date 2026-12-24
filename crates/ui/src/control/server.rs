@@ -404,11 +404,17 @@ pub fn after_ui(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     let finished = server.channel.captures.issue(&host, motion::now(), None);
     screenshot::finish(finished);
     if !server.after_input.is_empty() {
+        // Escape closes a dialog's window on the press: the release would wait for a pass of that window forever.
+        let closed = app.control.queued_in.is_some_and(|window| window != egui::ViewportId::ROOT && !host.is_open(window));
         if host.take_injected_withdrawn() {
             for (to, _) in server.after_input.drain(..) {
                 let _ = to.send(json!({"ok": false, "error": INPUT_CANCELLED}));
             }
-        } else if host.injected_idle_at_pass_end() {
+        } else if closed || host.injected_idle_at_pass_end() {
+            if closed {
+                app.control.queued_in = None;
+                host.cancel_injected();
+            }
             for (to, value) in server.after_input.drain(..) {
                 let _ = to.send(value);
             }

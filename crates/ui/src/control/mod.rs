@@ -102,6 +102,8 @@ pub struct Control {
     window: Option<WindowHost>,
     /// Window input steps queued by the request being answered.
     queued: usize,
+    /// The window the last window input went to.
+    queued_in: Option<egui::ViewportId>,
     /// A `ui.set` whose next round runs once frames have been drawn.
     stage: Option<elements::Stage>,
     /// Where the window input requests queued stands; while it is not idle, `drain` runs confined.

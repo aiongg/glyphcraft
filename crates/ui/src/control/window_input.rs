@@ -54,6 +54,7 @@ pub(super) fn window(app: &GlyphCraftApp, method: &str) -> Result<WindowHost, St
 /// The reply of a request that queued `steps` window input steps in `viewport`.
 pub(super) fn queued(app: &mut GlyphCraftApp, steps: usize, viewport: ViewportId) -> Value {
     app.control.queued += steps;
+    app.control.queued_in = Some(viewport);
     json!({ "queued": steps, "window": window_name(viewport) })
 }
 
