@@ -12,7 +12,7 @@ use crate::places::kit::panel::{self, Button, HeadIcon, IconButton, MenuRow, Row
 use crate::places::kit::{self, Icon};
 use crate::places::tokens::part;
 use crate::places::weights::family;
-use crate::places::{PlaceCx, compare, edit};
+use crate::places::{PlaceCx, edit};
 
 /// The rows of styles that show without scrolling in the list.
 const ROWS: f32 = 24.0;
@@ -39,7 +39,7 @@ impl Files {
             Some("profiles") => cx.fire(CommandRef::new("file.exportWithProfiles")),
             Some("settings") => cx.fire(CommandRef::new("file.export")),
             Some("remove") => cx.ask(REMOVED, "file.removeTestInstalls", json!({})),
-            Some("compare") => cx.go(compare::DEF.id, json!({})),
+            Some("compare") => cx.fire(edit::panels::compare::command()),
             _ => {}
         }
         if errors > 0 {

@@ -11,7 +11,6 @@ use craft::ui::text::TextField;
 use craft_ext::ui::text::ClickCaret;
 use egui::{Align, Align2, Color32, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
-use serde_json::json;
 
 use super::effects::{self, Sample};
 use super::{COLUMNS, Format, LEAD, OWN, POINTS, Page, Paper, Proof, ProofWords, To, Wording, language, page, styles, texts};
@@ -103,7 +102,7 @@ impl Proof {
             let id = ui.scope_id().with("proof.tabs");
             let (_, picked) = panel::tabs(ui, id, &[words.title.as_str()], 0, (words.menu.as_str(), rows.as_slice()));
             match picked {
-                Some("compare") => cx.go(crate::places::compare::DEF.id, json!({})),
+                Some("compare") => cx.fire(crate::places::edit::panels::compare::command()),
                 Some("previous") => self.next_page(-1),
                 Some("next") => self.next_page(1),
                 Some(picked) => self.to = To::ALL.into_iter().find(|to| to.id() == picked).unwrap_or(self.to),

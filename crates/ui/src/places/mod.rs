@@ -61,7 +61,7 @@ use shared::store::View;
 
 /// The places, in the order of the bar.
 pub const PLACES: &[PlaceDef] =
-    &[start::DEF, glyphs::DEF, edit::DEF, marks::DEF, features::DEF, weights::DEF, compare::DEF, proof::DEF, release::DEF];
+    &[start::DEF, glyphs::DEF, edit::DEF, marks::DEF, features::DEF, weights::DEF, proof::DEF, release::DEF];
 
 /// What the window knows of a place before it is made.
 pub struct PlaceDef {
