@@ -6,7 +6,7 @@ use glyphcraft_model::{Layer, Path, Shape};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
-use crate::places::testing::{go, key, masters, started, steps};
+use crate::places::testing::{go, key, masters, reveal, started, steps};
 use crate::testing::TestApp;
 
 /// Edit at n, a box from (50, 0) to (450, 500) in both weights, in a window high enough for the whole of Properties.
@@ -56,13 +56,15 @@ fn both(t: &mut TestApp, id: &str, params: Value) {
     t.frames(4);
 }
 
-/// The highest control named `name` in the pane at the right; `field` asks for one to type in.
+/// The highest control named `name` in the pane at the right, scrolled to where it shows; `field` asks for one to type in.
 fn control(t: &mut TestApp, name: &str, field: bool) -> Value {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let at = |e: &Value, side: usize| e["rect"][side].as_f64().unwrap_or(f64::MIN);
     let fits = |e: &&Value| e["label"] == name && at(e, 0) > 1100.0 && (e["role"] == "textInput") == field;
     let found = all["elements"].as_array().unwrap().iter().filter(fits).min_by(|a, b| at(a, 1).total_cmp(&at(b, 1)));
-    found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].clone()
+    let id = found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].clone();
+    reveal(t, &id);
+    id
 }
 
 fn tap(t: &mut TestApp, name: &str) {
