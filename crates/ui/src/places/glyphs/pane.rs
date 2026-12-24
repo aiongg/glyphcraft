@@ -522,7 +522,7 @@ impl Glyphs {
                 cx.run("glyph.setExport", json!({ "glyphs": [&**name], "export": !glyph.export }));
             }
             ui.add_space(gap::XS);
-            let rect = ui.allocate_space(vec2(ui.available_width(), 30.0)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::row(30.0))).1;
             let text = glyph.info.note.replace(['\n', '\r'], " ");
             let hint = words.note.as_str();
             let entered = self.pane.field(ui, rect, cx.slot.with("note"), (hint, hint), &text, &[Arc::clone(name)]);
@@ -674,7 +674,7 @@ impl Glyphs {
 
 /// The switch that puts a letter into the finished files; its words stand in line with the rows above.
 fn in_files(ui: &mut Ui, words: &GlyphsWords, on: bool) -> bool {
-    let rect = ui.allocate_space(vec2(ui.available_width(), 32.0)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::row(32.0))).1;
     let rect = rect.expand2(vec2(gap::S, 0.0));
     kit::part(ui, rect, "in files", Layout::top_down(Align::Min), |ui| kit::switch(ui, words.in_files.as_str(), on))
 }

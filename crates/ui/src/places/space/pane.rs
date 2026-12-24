@@ -54,7 +54,7 @@ impl Space {
         let now = cx.view.doc.font.glyph(&held).and_then(|g| mark_of(g.info.color.as_ref()));
         let mut set = None;
         inset(ui, gap::L, |ui| {
-            let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
             let dots = Rect::from_min_max(pos2(rect.right() - 80.0, rect.top()), rect.max);
             let code = entry.and_then(|e| e.code).map(|c| format!("U+{c:04X}")).unwrap_or_default();
             let code_wide = kit::lay(ui.painter(), &code, font(size::SMALL), look.quiet).size().x;
@@ -189,7 +189,7 @@ impl Space {
                 .enumerate()
                 .map(|(i, (name, _))| Choice::new(i, format!("{}  {}", words.release.as_str(), cx.view.doc.show(name))))
                 .collect();
-            let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
             let response = press(ui, rect, ui.scope_id().with(("release", title)), words.release.as_str(), true);
             let colour = if response.hovered() { look.hold } else { look.quiet };
             say(ui, rect.left_center(), Align2::LEFT_CENTER, words.release.as_str(), font(size::SMALL), colour);

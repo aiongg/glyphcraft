@@ -251,7 +251,7 @@ impl Change {
                     Some(after) => format!("{} \u{2192} {}", number(before.round()), number(after.round())),
                     None => number(before.round()),
                 };
-                let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+                let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
                 say(ui, rect.left_center(), Align2::LEFT_CENTER, title, font(size::TEXT), look.quiet);
                 say(ui, rect.right_center(), Align2::RIGHT_CENTER, &text, font(size::TEXT), look.text);
             }

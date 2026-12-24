@@ -239,7 +239,7 @@ impl Weights {
                 if doc.font.masters.len() == 1 {
                     ui.add_space(gap::XL);
                     inset(ui, gap::XL, |ui| {
-                        let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+                        let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
                         kit::text::lay_line(ui, rect.left_center(), words.one_weight.as_str(), font(size::TEXT), look.text, rect.width());
                         ui.add_space(gap::S);
                         ui.horizontal(|ui| {

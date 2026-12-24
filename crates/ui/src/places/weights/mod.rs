@@ -381,7 +381,7 @@ impl Weights {
         let look = Look::of(ui);
         let text = if count == 1 { words.repair_one.as_str().to_string() } else { fill(words.repair_many.as_str(), "count", &count.to_string()) };
         let wide = kit::lay(ui.painter(), &text, bold(size::SMALL), look.warn).size().x;
-        let rect = ui.allocate_space(vec2(wide + 2.0 * gap::M, 26.0)).1;
+        let rect = ui.allocate_space(vec2(wide + 2.0 * gap::M, size::line(26.0))).1;
         let response = press(ui, rect, cx.slot.with("letters to repair"), &text, true);
         ui.painter().rect_filled(rect, rect.height() / 2.0, look.warn.gamma_multiply(if response.hovered() { 0.28 } else { 0.16 }));
         say(ui, rect.center(), Align2::CENTER_CENTER, &text, bold(size::SMALL), look.warn);

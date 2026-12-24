@@ -142,7 +142,7 @@ impl Proof {
         let weight = cx.focus.weight;
         let setting = self.shapers.of(cx, weight);
         let quiet = |ui: &mut Ui, words: &str| {
-            let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
             lay_line(ui, rect.left_center(), words, font(size::TEXT), look.quiet, rect.width());
         };
         let Some(shaper) = setting.shaper() else {

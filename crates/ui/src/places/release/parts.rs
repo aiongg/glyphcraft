@@ -196,7 +196,7 @@ pub fn bar(ui: &mut Ui, name: &str, part: f32) {
 /// Words on the line of a row, with quiet words at its end.
 pub fn line(ui: &mut Ui, words: &str, end: &str) {
     let look = Look::of(ui);
-    let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
     let end = say(ui, rect.right_center(), Align2::RIGHT_CENTER, end, font(size::SMALL), look.quiet);
     kit::lay_line(ui, rect.left_center(), words, font(size::TEXT), look.text, end.left() - rect.left() - gap::S);
 }
