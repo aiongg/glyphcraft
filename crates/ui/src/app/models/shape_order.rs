@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use craft::behavior::dock::PanelState;
 use craft::ui::contract::{PlainData, Tracked};
 use glyphcraft_engine::interp::labels::{brace_label, bracket_label};
 use glyphcraft_engine::model::{Font, Glyph, Layer, Shape};
@@ -89,7 +88,7 @@ pub fn shown_glyph<'f>(font: &'f Font, view: &ViewState) -> Option<&'f Glyph> {
 }
 
 pub fn project(model: &mut Tracked<ShapeOrderModel>, cx: &mut ProjectCx<'_>) {
-    if cx.view.workspace.layout().panel_state(&PanelId::ShapeOrder) == PanelState::Hidden {
+    if !cx.view.panel_shows(PanelId::ShapeOrder) {
         return;
     }
     let value = cx.session.font().ok().map(|font| shape_order(font, cx.view)).unwrap_or_default();

@@ -16,7 +16,7 @@ const ITALIC_ANGLE: &str = "metric:italic angle";
 const MAX_ROWS: usize = 100_000;
 
 fn shows(cx: &ProjectCx<'_>, panel: PanelId) -> bool {
-    cx.view.workspace.layout().panel_state(&panel) != craft::behavior::dock::PanelState::Hidden
+    cx.view.panel_shows(panel)
 }
 
 fn clip(s: String) -> String {

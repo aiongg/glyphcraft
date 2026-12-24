@@ -263,7 +263,7 @@ impl Default for FontAuditView {
 
 /// Whether the Font Audit panel shows.
 pub fn shows(app: &GlyphCraftApp) -> bool {
-    app.view.workspace.layout().panel_state(&PanelId::FontAudit) != craft::behavior::dock::PanelState::Hidden
+    app.view.panel_shows(PanelId::FontAudit)
 }
 
 /// Once a frame, before the drain: a run in steps goes on by one step while the panel shows, and asks for the next

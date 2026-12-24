@@ -91,6 +91,7 @@ pub fn run(options: Options) -> Result<(), String> {
     let icon = options.icon.clone();
     let ran = craft_ext::ui::shell::app::run(spec, icon, move |ctx, adapter| {
         let mut app = open_window(ctx, options);
+        app::native_menu::install(&mut app, ctx);
         app.graphics = adapter.map(|adapter| dialogs::about::Graphics { backend: adapter.backend, adapter: adapter.name });
         app
     })

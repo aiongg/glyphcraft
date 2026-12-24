@@ -5,7 +5,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use craft::behavior::dock::PanelState;
 use craft::ui::contract::{PlainData, Tracked};
 use glyphcraft_engine::model::{Font, metric};
 use glyphcraft_engine::prelude::*;
@@ -251,7 +250,7 @@ fn add_art<'a>(art: &mut BTreeMap<String, Arc<CellArt>>, font: &Font, master: &s
 }
 
 fn shows(cx: &ProjectCx<'_>, panel: PanelId) -> bool {
-    cx.view.workspace.layout().panel_state(&panel) != PanelState::Hidden
+    cx.view.panel_shows(panel)
 }
 
 /// Lists the pairs again while the preview shows and the document or its options moved.

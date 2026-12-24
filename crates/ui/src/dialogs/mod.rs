@@ -273,7 +273,7 @@ fn filter_entry(command: &str) -> Option<Value> {
 }
 
 #[cfg(test)]
-mod closing_tests;
+pub(crate) mod closing_tests;
 #[cfg(test)]
 mod tests;
 

@@ -84,7 +84,7 @@ fn answers(ui: &Ui, places: &Places, app: &GlyphCraftApp, words: &SearchWords) -
     let raw = places.search.text.trim();
     let text = raw.to_lowercase();
     let mut out: Vec<(u8, Answer)> = Vec::new();
-    for d in super::super::PLACES {
+    for d in super::super::PLACES.iter().filter(|d| places.doc.is_some() || d.id == super::super::start::DEF.id) {
         let title = (d.title)(ui);
         if let Some(r) = rank(&title, &text) {
             out.push((r, Answer { words: title, end: words.place.as_str().into(), goal: Goal::Place(d.id) }));

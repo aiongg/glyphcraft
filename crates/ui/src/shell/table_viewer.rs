@@ -216,7 +216,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 
 /// Whether the Table Viewer shows.
 pub fn shows(app: &GlyphCraftApp) -> bool {
-    app.view.workspace.layout().panel_state(&PanelId::TableViewer) != craft::behavior::dock::PanelState::Hidden
+    app.view.panel_shows(PanelId::TableViewer)
 }
 
 // ---------- the command ----------

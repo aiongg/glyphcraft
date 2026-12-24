@@ -1,7 +1,6 @@
 //! Palette › Dimensions' view model: the notepad of the master the canvas shows, one field per key of the shown
 //! glyph's script, as `dimensions.getValues` reports them.
 
-use craft::behavior::dock::PanelState;
 use craft::ui::contract::{PlainData, Tracked};
 use serde_json::{Map, Value, json};
 
@@ -30,7 +29,7 @@ pub struct DimensionsModel {
 }
 
 pub fn project(model: &mut Tracked<DimensionsModel>, cx: &mut ProjectCx<'_>) {
-    if cx.view.workspace.layout().panel_state(&PanelId::Dimensions) == PanelState::Hidden {
+    if !cx.view.panel_shows(PanelId::Dimensions) {
         return;
     }
     let master = cx.session.font().ok().and_then(|font| crate::shell::masters::panel_master(font, cx.view).map(|m| m.id.clone()));

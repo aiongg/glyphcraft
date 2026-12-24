@@ -295,6 +295,12 @@ pub fn default_workspace() -> Workspace<PanelId> {
     Workspace::new(Layout::new(Some(root), Vec::new()))
 }
 
+/// The layout of the window with places: no dock around the document area. A panel that is opened in it stands over the
+/// window (`places::frame::panels`).
+pub fn bare_workspace() -> Workspace<PanelId> {
+    Workspace::new(Layout::new(Some(Node::tabs(vec![PanelId::Document], 0)), Vec::new()))
+}
+
 /// The largest size a panel opened as a window starts at, in points.
 const WINDOW_SIZE: egui::Vec2 = egui::vec2(820.0, 600.0);
 
@@ -360,15 +366,20 @@ fn dock_specs<'a>(held: &'a mut Option<Tracked<DockSpecs>>, words: &Arc<PanelWor
     held.get_or_insert_with(|| Tracked::new(DockSpecs { words: Arc::clone(words) }))
 }
 
-/// What the dock reads for each panel.
-struct Panels<'a> {
+/// What the panels read and write; the document area aside.
+struct Parts<'a> {
     models: &'a Models,
-    canvas: canvas::CanvasProps<'a>,
     /// The Space Center preview's view and drag tool.
     space_preview: &'a mut crate::shell::space_center::drag::SpacePreview,
     /// The Bitmap Glyph Editor's pixel canvas: its view and pointer tool.
     bitmap_canvas: &'a mut crate::shell::bitmap_editor::BitmapCanvas,
     sent: &'a mut Vec<Msg>,
+}
+
+/// What the dock reads for each panel.
+struct Panels<'a> {
+    parts: Parts<'a>,
+    canvas: canvas::CanvasProps<'a>,
     /// The Preview Area's height while it shows under the edit view.
     preview_area: Option<f32>,
 }
@@ -385,7 +396,7 @@ const RETURN_TO_CANVAS: &[PanelId] = &[
     PanelId::Stroke,
 ];
 
-impl Panels<'_> {
+impl Parts<'_> {
     fn show(&mut self, panel: &PanelId, ui: &mut Ui) {
         match panel {
             PanelId::GlyphMetrics => {
@@ -504,10 +515,9 @@ impl Panels<'_> {
             PanelId::Document => {}
         }
     }
-}
 
-impl DockPanels<PanelId> for Panels<'_> {
-    fn body(&mut self, panel: &PanelId, ui: &mut Ui, _: &mut BodyCx<'_>) {
+    /// Shows `panel` over the whole of `ui`.
+    fn body(&mut self, panel: &PanelId, ui: &mut Ui) {
         if !RETURN_TO_CANVAS.contains(panel) || ui.ctx().viewport_id() != ViewportId::ROOT {
             self.show(panel, ui);
             return;
@@ -522,6 +532,18 @@ impl DockPanels<PanelId> for Panels<'_> {
             focus::release_keyboard(&ctx);
         }
     }
+}
+
+/// Shows `panel` over the whole of `ui`, outside the dock. The document area shows nothing here.
+pub fn show_panel(ui: &mut Ui, app: &mut GlyphCraftApp, panel: PanelId) {
+    let GlyphCraftApp { models, sent, space_preview, bitmap_canvas, .. } = app;
+    Parts { models, space_preview, bitmap_canvas, sent }.body(&panel, ui);
+}
+
+impl DockPanels<PanelId> for Panels<'_> {
+    fn body(&mut self, panel: &PanelId, ui: &mut Ui, _: &mut BodyCx<'_>) {
+        self.parts.body(panel, ui);
+    }
 
     fn group_view(&mut self, panels: &[PanelId], _: usize, ui: &mut Ui, at: GroupAt, _: &mut BodyCx<'_>) -> Option<f32> {
         if !panels.contains(&PanelId::Document) {
@@ -529,14 +551,14 @@ impl DockPanels<PanelId> for Panels<'_> {
         }
         match at {
             GroupAt::Show(rect) => {
-                let models = self.models;
+                let models = self.parts.models;
                 let font_view = models.tabs.active.is_none();
                 let (mut strip_sent, mut area_sent) = (Vec::new(), Vec::new());
                 let strip = |ui: &mut Ui, _: &mut BodyCx<'_>| {
                     panels::tab_strip::show(ui, panels::tab_strip::Props { model: &models.tabs, sent: &mut strip_sent });
                 };
                 let preview_area = self.preview_area.filter(|_| !font_view);
-                let (canvas, sent) = (&mut self.canvas, &mut *self.sent);
+                let (canvas, sent) = (&mut self.canvas, &mut *self.parts.sent);
                 // Always use Light Mode keeps a view's content light under a dark window (`app::appearance`).
                 let scope = if font_view { models.appearance.font_view_scope() } else { models.appearance.edit_view_scope() };
                 let mut body = |ui: &mut Ui, _: &mut BodyCx<'_>| {
@@ -572,8 +594,8 @@ impl DockPanels<PanelId> for Panels<'_> {
                     }
                     None => body(ui, cx),
                 });
-                self.sent.extend(strip_sent);
-                self.sent.extend(area_sent);
+                self.parts.sent.extend(strip_sent);
+                self.parts.sent.extend(area_sent);
                 Some(rect.height())
             }
             // The protected document group never sits in a flyout, which is what measures.
@@ -599,7 +621,7 @@ pub fn show(ui: &mut Ui, app: &mut GlyphCraftApp) {
     let preview_area = preview_area_height(view);
     let display = canvas::text::display(view);
     let mut panels = Panels {
-        models,
+        parts: Parts { models, space_preview, bitmap_canvas, sent },
         canvas: canvas::CanvasProps {
             view: &mut view.canvas,
             model: &models.canvas,
@@ -616,9 +638,6 @@ pub fn show(ui: &mut Ui, app: &mut GlyphCraftApp) {
             hinting,
             bars: true,
         },
-        space_preview,
-        bitmap_canvas,
-        sent,
         preview_area,
     };
     let out = DockArea::new(label, Bind::given(given), specs, &mut panels, DockConfig::default().native_windows(cfg!(not(target_arch = "wasm32"))))

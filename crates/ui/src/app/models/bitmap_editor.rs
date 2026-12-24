@@ -7,7 +7,6 @@
 use std::hash::{Hash as _, Hasher as _};
 use std::sync::Arc;
 
-use craft::behavior::dock::PanelState;
 use craft::ui::contract::{PlainData, Tracked};
 use glyphcraft_engine::model::Font;
 use glyphcraft_engine::model::strike::{BitmapStrike, StrikeGlyph, max_level};
@@ -72,7 +71,7 @@ pub fn draw_level(view: &ViewState, strike: &BitmapStrike) -> u8 {
 }
 
 pub fn project(model: &mut Tracked<BitmapEditorModel>, cx: &mut ProjectCx<'_>) {
-    if cx.view.workspace.layout().panel_state(&PanelId::BitmapEditor) == PanelState::Hidden {
+    if !cx.view.panel_shows(PanelId::BitmapEditor) {
         return;
     }
     let value = cx.session.font().ok().map(|font| editor(font, cx.view)).unwrap_or_default();
