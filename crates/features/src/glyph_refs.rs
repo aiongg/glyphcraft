@@ -17,7 +17,8 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use glyphcraft_model::{Font, Snippet};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, Snippet, is_ufo_family};
 
 use crate::tokens::{TokenName, token_names};
 use crate::{MAX_ENTRIES, MAX_ENTRY_BYTES};
@@ -308,60 +309,90 @@ pub struct Undefined {
     pub name: String,
     /// `prefix`, `class` or `feature`.
     pub kind: &'static str,
-    /// The entry's name.
+    /// The entry's name, and its place in its group.
     pub entry: String,
+    pub index: usize,
+    /// Where the entry first names it, in bytes of its code.
+    pub span: Range<usize>,
     /// The line of the entry's code, from 1: where the entry first names it.
     pub line: usize,
     /// The source has the glyph, but it does not export.
     pub not_exported: bool,
+    /// The entry holds automatic code, which an export writes anew.
+    pub automatic: bool,
 }
 
-/// The enabled entries of the source's feature code, with their kind and form.
-fn entries(font: &Font) -> impl Iterator<Item = (&'static str, Form, &Snippet)> {
+/// The production names of the exported glyphs, by which the code may name them too, as the compiler takes them
+/// (`Resolved::apply_glyph_data`): a UFO has only those it states.
+fn production_names(font: &Font, data: &GlyphData) -> HashSet<String> {
+    let known = !is_ufo_family(font.source.format);
+    let of = |g: &glyphcraft_model::Glyph| match g.info.production.as_deref().filter(|p| !p.is_empty()) {
+        Some(stated) => Some(stated.to_string()),
+        None => known.then(|| data.production_name(&g.name, &g.unicodes)),
+    };
+    font.glyphs.iter().filter(|g| g.export).filter_map(of).collect()
+}
+
+/// The entries of the source's feature code, with their kind, form and place in their group.
+fn entries(font: &Font) -> impl Iterator<Item = (&'static str, Form, usize, &Snippet)> {
     let f = &font.features;
-    let prefixes = f.prefixes.iter().map(|s| ("prefix", Form::Statements, s));
-    let classes = f.classes.iter().map(|s| ("class", Form::Members, s));
-    let features = f.features.iter().map(|s| ("feature", Form::Statements, s));
+    let prefixes = f.prefixes.iter().enumerate().map(|(i, s)| ("prefix", Form::Statements, i, s));
+    let classes = f.classes.iter().enumerate().map(|(i, s)| ("class", Form::Members, i, s));
+    let features = f.features.iter().enumerate().map(|(i, s)| ("feature", Form::Statements, i, s));
     prefixes.chain(classes).chain(features)
 }
 
-/// The glyphs the enabled feature code names that the font lacks or does not export, once for
-/// each name and entry, at most [`MAX_UNDEFINED`]. `.notdef` is never one: the compiler adds it.
+/// The glyphs the enabled feature code names that the compiler refuses, because the font lacks or does not export them,
+/// once for each name and entry, at most [`MAX_UNDEFINED`]. The rest it takes: `.notdef`, which it adds; a glyph's
+/// production name; and the members of a range the font does not have, which it leaves out.
 /// `Err` says why part of the code was not read.
-pub fn undefined_glyphs(font: &Font) -> Result<Vec<Undefined>, String> {
+pub fn undefined_glyphs(font: &Font, data: &GlyphData) -> Result<Vec<Undefined>, String> {
     let export: HashMap<&str, bool> = font.glyphs.iter().map(|g| (g.name.as_str(), g.export)).collect();
     let known = |n: &str| export.contains_key(n);
+    let production = std::cell::OnceCell::new();
     let mut budget = MAX_RANGE_NAMES;
     let mut out: Vec<Undefined> = Vec::new();
-    for (index, (kind, form, s)) in entries(font).enumerate() {
+    for (count, (kind, form, index, s)) in entries(font).enumerate() {
         if s.disabled {
             continue;
         }
-        if index >= MAX_ENTRIES || s.code.len() > MAX_ENTRY_BYTES {
+        if count >= MAX_ENTRIES || s.code.len() > MAX_ENTRY_BYTES {
             return Err(format!("the feature code is too large to read ({kind} `{}`)", s.name));
         }
         let mut seen: HashSet<String> = HashSet::new();
         let (mut at, mut line) = (0, 1);
         for m in mentions(&s.code, form, &known) {
-            let (names, start) = match m {
-                Mention::Name { name, span } => (vec![name], span.start),
+            let (names, span) = match m {
+                Mention::Name { name, span } => (vec![name], span),
                 Mention::Range { first, last, span, .. } => match expand(&first, &last, &mut budget) {
-                    Expanded::Names(names) => (names, span.start),
-                    Expanded::NoRange => (vec![first, last], span.start),
+                    Expanded::Names(_) => continue,
+                    Expanded::NoRange => (vec![first, last], span),
                     Expanded::OverBudget => return Err(format!("the ranges of the feature code hold more than {MAX_RANGE_NAMES} names")),
                 },
             };
-            line += s.code.get(at..start).map_or(0, |c| c.matches('\n').count());
-            at = start;
+            line += s.code.get(at..span.start).map_or(0, |c| c.matches('\n').count());
+            at = span.start;
             for name in names {
                 let found = export.get(name.as_str()).copied();
                 if found == Some(true) || name == ".notdef" || !seen.insert(name.clone()) {
                     continue;
                 }
+                if production.get_or_init(|| production_names(font, data)).contains(&name) {
+                    continue;
+                }
                 if out.len() >= MAX_UNDEFINED {
                     return Ok(out);
                 }
-                out.push(Undefined { name, kind, entry: s.name.clone(), line, not_exported: found.is_some() });
+                out.push(Undefined {
+                    name,
+                    kind,
+                    entry: s.name.clone(),
+                    index,
+                    span: span.clone(),
+                    line,
+                    not_exported: found.is_some(),
+                    automatic: s.automatic,
+                });
             }
         }
     }
