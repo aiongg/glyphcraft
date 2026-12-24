@@ -448,13 +448,6 @@ fn own_sets(filters: &[Filter], given: &[Filter], path: &[String], depth: usize,
     }
 }
 
-/// The person's own lists of letters on this computer. Every font sees them. A set that fills itself needs a font.
-pub fn on_computer(session: &Session) -> Vec<OwnSet> {
-    let mut lists = all_on_computer(session);
-    lists.retain(|o| o.rules.is_none());
-    lists
-}
-
 /// The person's own sets on this computer. One that fills itself comes without its letters.
 fn all_on_computer(session: &Session) -> Vec<OwnSet> {
     let stored = session.settings().reserved::<Vec<Filter>>(Reserved::Filters).ok().flatten().unwrap_or_default();
@@ -938,6 +931,19 @@ impl Known {
             }
         }
         out
+    }
+
+    /// What comes out when `wishes` are added: each with its joined forms, and with the marks it is built from when the font
+    /// lacks only these.
+    pub fn plan_of(&mut self, cx: &PlaceCx<'_>, wishes: Vec<Rc<Wish>>) -> Plan {
+        let mut names: HashSet<Arc<str>> = HashSet::new();
+        let mut all: Vec<Rc<Wish>> = Vec::with_capacity(wishes.len());
+        for wish in wishes {
+            let marks: Option<Vec<Rc<Wish>>> =
+                wish.away.iter().map(|part| self.wish_named(cx, part).filter(|part| part.kind == Kind::Mark)).collect();
+            all.extend(marks.unwrap_or_default().into_iter().chain([wish]).filter(|wish| names.insert(Arc::clone(&wish.name))));
+        }
+        Plan::of(self.with_forms(cx, all))
     }
 
     /// The letter for a code point the font lacks.

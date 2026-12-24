@@ -16,14 +16,15 @@ use glyphcraft_textlayout::strings::{Shown, StringGlyph, StringLine};
 
 use super::super::texts::spell;
 use crate::places::PlaceCx;
-use crate::places::kit::press_on;
+use crate::places::kit::panel::IconButton;
 use crate::places::kit::text::say_on;
+use crate::places::kit::{Icon, press_on};
 use crate::places::shared::cell;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Flow;
 use crate::places::shared::store::View;
 use crate::places::shared::weights::Weight;
-use crate::places::tokens::{Look, font, gap, size};
+use crate::places::tokens::{Look, font, part, size};
 use crate::shell::line_work::LinesNow;
 
 /// The height of a row, and the size of its letters in points per em.
@@ -52,8 +53,8 @@ pub struct Dress<'a> {
     pub marked: bool,
     /// The text that is on the canvas now.
     pub on: Option<&'a str>,
-    /// The points a row leaves free at its end.
-    pub free: f32,
+    /// The name of the button at the end of the row under the pointer.
+    pub add: &'a str,
 }
 
 /// What the lines were made for.
@@ -76,8 +77,7 @@ pub struct Lines {
 }
 
 impl Lines {
-    /// Shows `texts`, a row for each, over the width of `ui`. `id` differs for each list of a section. Returns the row that
-    /// was pressed.
+    /// Shows `texts`, a row for each, over the width of `ui`. `id` differs for each list. Returns the row that was pressed.
     pub fn show(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, id: usize, texts: &[String], dress: Dress<'_>) -> Option<usize> {
         let look = Look::of(ui);
         let high = height();
@@ -99,13 +99,13 @@ impl Lines {
         let data = cx.old_window().session.glyph_data().ok();
         let mut pressed = None;
         for (at, spelled, items) in &seen {
-            let row = Rect::from_min_size(pos2(room.left(), room.top() + high * *at as f32), vec2(room.width() - dress.free, high));
-            let area = row.expand2(vec2(gap::S, 0.0));
-            let area = if dress.free > 0.0 { Rect::from_min_max(area.min, row.max) } else { area };
+            let area = Rect::from_min_size(pos2(room.left(), room.top() + high * *at as f32), vec2(room.width(), high));
+            let row = area.shrink2(vec2(part::SIDE, 0.0));
             let on = dress.on.is_some_and(|on| texts.get(*at).is_some_and(|text| text == on));
             let response = press_on(ui, area, ui.scope_id().with(("text", id, *at)), spelled.trim_end(), true, on);
-            if on || response.hovered() {
-                ui.painter().rect_filled(area, look.radius, if on { look.soft } else { look.hover });
+            let over = response.contains_pointer();
+            if on || over {
+                ui.painter().rect_filled(area, 0.0, if on { look.soft } else { look.hover });
             }
             crate::places::kit::controls::focus_ring(ui, &response, area, look);
             let line = self.kept.get(spelled).or_else(|| self.before.get(spelled)).cloned().unwrap_or_else(|| Rc::new(plain(&cx.view, items)));
@@ -145,7 +145,14 @@ impl Lines {
                     }
                 }
             }
-            if response.clicked() {
+            let mut added = false;
+            if over {
+                let side = part::slot();
+                let end = Rect::from_center_size(pos2(area.right() - part::S - side / 2.0, area.center().y), vec2(side, side));
+                ui.painter().rect_filled(end, 0.0, if on { look.soft } else { look.hover });
+                added = ui.push_id(("add text", id, *at), |ui| IconButton::new(Icon::LineAdd, dress.add).show(ui, end).clicked()).inner;
+            }
+            if added || response.clicked() {
                 pressed = Some(*at);
             }
         }

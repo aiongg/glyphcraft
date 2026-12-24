@@ -2169,7 +2169,8 @@ fn the_arrows_move_by_the_steps_the_font_sets() {
     assert_eq!(sides(&t, "n", 0).0, before + 225.0);
 }
 
-/// A character the font lacks has a button under it and one in Properties, and a line that lacks several one for all.
+/// A character the font lacks has a button under it, and one in Properties while it is held, and a line that lacks several
+/// one for all.
 /// A press adds the letters in one step, with the marks they are built from, and the text shows them; nothing is added
 /// before.
 #[test]
@@ -2184,14 +2185,14 @@ fn letters_the_font_lacks_are_added_from_the_text() {
     // What is written, whether the font has the accent, what is pressed and whether in Properties, and what comes in.
     for (text, accent, name, pane, added) in [
         ("n\u{f3}h", true, "Add \u{f3}", false, &["oacute"][..]),
-        ("n\u{f3}h", true, "Add \u{f3}", true, &["oacute"]),
+        ("n\u{f3}h", true, "Add Glyph", true, &["oacute"]),
+        ("n\u{f3}h", false, "Add Glyph", true, &["acutecomb", "oacute"]),
         ("n\u{f3}h", false, "Add \u{f3}", false, &["acutecomb", "oacute"]),
-        ("n\u{fe}h", false, "Add \u{fe}", true, &["thorn"]),
+        ("n\u{fe}h", false, "Add Glyph", true, &["thorn"]),
         ("no\u{301}h", false, "Add U+0301", false, &["acutecomb"]),
         ("n\u{fe}o\u{fe}", false, "Add \u{fe}", false, &["thorn"]),
         ("n\u{fe}\u{14b}h", false, "Add \u{fe}", false, &["thorn"]),
         ("n\u{fe}\u{14b}h", false, "Add all 2", false, &["eng", "thorn"]),
-        ("n\u{fe}\u{14b}h", false, "Add all 2", true, &["eng", "thorn"]),
     ] {
         let mut s = font();
         if accent {
@@ -2201,6 +2202,11 @@ fn letters_the_font_lacks_are_added_from_the_text() {
         t.frames.screen(vec2(1440.0, 900.0));
         t.frames(6);
         let names = |t: &TestApp| t.app.session.font().unwrap().glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
+        if pane {
+            // n is 480 wide, and what the font lacks stands behind it.
+            let sign = on_screen(&t, 680.0, 200.0);
+            click(&mut t, sign);
+        }
         let (before, made) = (names(&t), steps(&t));
         let id = button(&mut t, name, pane).unwrap_or_else(|| panic!("no `{name}` for {text}, in Properties: {pane}"));
         assert_eq!((names(&t).len(), steps(&t)), (before.len(), made), "{text}: nothing without a press");

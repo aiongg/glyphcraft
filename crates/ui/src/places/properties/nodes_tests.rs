@@ -241,3 +241,46 @@ fn a_curvature_goes_to_the_curves_at_the_node_in_one_master_or_in_all() {
     assert_eq!([0, 1].map(|master| curve(&t, master)[handle].0), [curve(&t, 0)[handle].0; 2]);
     assert_ne!(curve(&t, 1), was[1]);
 }
+
+/// Beside a line the handle of a smooth node keeps to the line until the lock is opened.
+#[test]
+fn a_locked_handle_takes_a_length_and_an_unlocked_one_an_angle() {
+    let mut t = edit();
+    hold_at(&mut t, 450.0, 0.0);
+    tap(&mut t, "Add Handle");
+    tap(&mut t, "Smooth node");
+    let node = path(&t, 0).nodes.iter().position(|n| (n.x, n.y) == (450.0, 0.0)).unwrap();
+    let handle = path(&t, 0).segments().iter().find(|seg| seg.end == node).unwrap().handles[1];
+    hold(&mut t, [Item::Point(0, handle)]);
+    enter(&mut t, "Handle length", "100");
+    assert_eq!(drawn(&t, 0)[handle], (450.0, -100.0));
+
+    tap(&mut t, "Lock handle angle");
+    assert!(!path(&t, 0).nodes[node].smooth);
+    assert_eq!(t.app.tools.selection, Selection::from_items([Item::Point(0, handle)]));
+    enter(&mut t, "Handle angle", "180");
+    assert_eq!(drawn(&t, 0)[handle], (350.0, 0.0));
+}
+
+/// Only the masters that are checked take what is changed, and the head says how many they are.
+#[test]
+fn a_node_in_all_masters_goes_to_the_ones_that_are_checked() {
+    let mut t = edit();
+    every_master(&mut t, true);
+    hold_at(&mut t, 450.0, 0.0);
+    let Item::Point(_, node) = point(&t, 450.0, 0.0) else { panic!() };
+    let says = |t: &TestApp, words: &str| t.frames.texts().iter().any(|run| run.text == words);
+    assert!(says(&t, "All masters"));
+    let was = drawn(&t, 1);
+    tap(&mut t, "Bold");
+    assert!(says(&t, "1 of 2 masters"));
+    enter(&mut t, "Horizontal position", "430");
+    assert_eq!((drawn(&t, 0)[node].0, &drawn(&t, 1)), (430.0, &was));
+
+    // Values that differ show a dash, and a number that is typed goes to all.
+    tap(&mut t, "Bold");
+    let before = steps(&t);
+    enter(&mut t, "Horizontal position", "440");
+    assert_eq!([0, 1].map(|master| drawn(&t, master)[node].0), [440.0; 2]);
+    assert_eq!(steps(&t), before + 1);
+}

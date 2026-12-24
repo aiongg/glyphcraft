@@ -1,77 +1,69 @@
-//! The sides on the canvas: every letter shows both, the held one its room and numbers at all its places. And the line that
-//! measures at a height.
+//! The sides on the canvas: in the line in use every letter shows both with the room there, the held one the chosen side as a
+//! field. And the line that measures at a height.
+
+use std::sync::Arc;
 
 use craft::behavior::kurbo::Point;
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Color32, CursorIcon, Galley, Painter, Rangef, Rect, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Color32, CursorIcon, Galley, Painter, Rangef, Rect, Stroke, Ui, Vec2, pos2, vec2};
 
 use super::super::Canvas;
-use super::super::lay::Gap;
+use super::super::lay::{Gap, Letter, Line};
 use super::sides;
 use super::{Space, SpaceToolWords, Typing, fill, held, pane, side_of};
 use crate::places::PlaceCx;
 use crate::places::kit::text::say_on;
 use crate::places::kit::{self, Icon, lay, number, press};
-use crate::places::shared::line::Side;
-use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::shared::line::{Side, Stage};
+use crate::places::tokens::{Look, bold, font, size};
 
 /// The dashes of a joined side, and the space between them, in points.
 const DASH: (f32, f32) = (4.0, 3.0);
 
-/// The small numbers under a letter: how far from the end of its sides, and how far apart the rows are where they do not
-/// fit in one.
-const LOW: f32 = 8.0;
-const ROW: f32 = 11.0;
-/// The least room between numbers beside each other, and the narrowest letter that has any.
+/// The numbers under a line, in points: the middle of their first row under it, how far apart rows are, how far a number is
+/// from the side it belongs to, and the least room between two of one letter.
+const LOW: f32 = 10.0;
+const ROW: f32 = 12.0;
+const INSIDE: f32 = 4.0;
 const APART: f32 = 5.0;
+/// The narrowest letter that has numbers. The held one has them always.
 const LEAST: f32 = 14.0;
+/// What a press takes around a number.
+const AROUND: Vec2 = vec2(3.0, 2.0);
 
-/// Half the least width of the band that shows which side a press would take, in points.
+/// How much of its color the field of the chosen side has.
+const FIELD: f32 = 0.18;
+/// The least width of that field, and half that of the band that shows which side a press would take, in points.
+const THIN: f32 = 1.5;
 const GHOST: f32 = 3.0;
 
-/// Small numbers under a letter: its rooms at the ends of `across`, and with `width` its width between them. Where that does not
-/// fit in one row the width stands over the rooms, and in a narrow letter the left room over the right one. `foot` is the
-/// middle of the lowest row, or with `down` that of the highest. Gives where the left room, the right one and the width stand.
-fn small(
-    painter: &Painter,
-    colour: Color32,
-    across: Rangef,
-    foot: f32,
-    down: bool,
-    rooms: [f64; 2],
-    width: Option<(f64, Color32)>,
-) -> [Option<Rect>; 3] {
-    if across.span() < LEAST {
-        return [None; 3];
+/// Where the numbers of both sides of a letter stand, and in how many rows: beside each other, each at its side. In a narrow
+/// letter the left one stands over the right one. `across` goes from side to side, `first` is the middle of the upper row.
+pub(super) fn places([left, right]: [Vec2; 2], across: Rangef, first: f32) -> ([Rect; 2], f32) {
+    let (from, to) = (across.min + INSIDE, across.max - INSIDE);
+    if from + left.x + APART <= to - right.x {
+        let at = |x: f32, size: Vec2| Rect::from_min_size(pos2(x, first - size.y / 2.0), size);
+        return ([at(from, left), at(to - right.x, right)], 1.0);
     }
-    let put = |value: f64, colour: Color32| lay(painter, &number(value.round()), font(size::CAPTION), colour);
-    let [left, right] = rooms.map(|room| put(room, colour));
-    let width = width.map(|(width, colour)| put(width, colour));
-    let (from, to, middle) = (across.min + 2.0, across.max - 2.0, across.center());
-    let beside = from + left.size().x + APART <= to - right.size().x;
-    let half = width.as_ref().map_or(0.0, |width| width.size().x / 2.0) + APART;
-    let between = beside && middle - half >= from + left.size().x && middle + half <= to - right.size().x;
-    // The rows count from the lowest one up, with `down` from the highest one down.
-    let row = |row: f32| if down { foot + ROW * row } else { foot - ROW * row };
-    let centred = |galley: &Galley| middle - galley.size().x / 2.0;
-    let (first, second): (f32, f32) = match (beside, down) {
-        (true, _) => (0.0, 0.0),
-        (false, true) => (0.0, 1.0),
-        (false, false) => (1.0, 0.0),
-    };
-    let lefts = pos2(if beside { from } else { centred(&left) }, row(first));
-    let rights = pos2(if beside { to - right.size().x } else { centred(&right) }, row(second));
-    let over = if between { 0.0 } else { first.max(second) + 1.0 };
-    let middles = width.map(|width| (pos2(centred(&width), row(over)), width));
-    [Some((lefts, left)), Some((rights, right)), middles].map(|one| {
-        let (at, galley) = one?;
-        let rect = Rect::from_min_size(pos2(at.x, at.y - galley.size().y / 2.0), galley.size());
-        painter.galley(rect.min, galley, colour);
-        Some(rect)
-    })
+    let at = |row: f32, size: Vec2| Rect::from_center_size(pos2(across.center(), first + ROW * row), size);
+    ([at(0.0, left), at(1.0, right)], 2.0)
 }
 
-/// A small number on the canvas: a press on it takes its letter and types into it.
+/// Writes the rooms of a letter under it. Gives where they stand and in how many rows, `None` in a letter too narrow for them.
+fn small(painter: &Painter, colour: Color32, across: Rangef, first: f32, rooms: [f64; 2]) -> Option<([Rect; 2], f32)> {
+    if across.span() < LEAST {
+        return None;
+    }
+    let galleys = rooms.map(|room| lay(painter, &number(room.round()), font(size::CAPTION), colour));
+    let [left, right] = &galleys;
+    let (rects, rows) = places([left.size(), right.size()], across, first);
+    for (rect, galley) in rects.into_iter().zip(galleys) {
+        painter.galley(rect.min, galley, colour);
+    }
+    Some((rects, rows))
+}
+
+/// A number on the canvas under a letter that is not held: a press on it takes its letter and types into it.
 pub(super) struct Low {
     /// The line and the letter in it.
     pub at: (usize, usize),
@@ -79,7 +71,7 @@ pub(super) struct Low {
     pub rect: Rect,
 }
 
-/// The room of each letter of a line for its small numbers: the letters from end to end, but two that kerning pushes into
+/// The room of each letter of a line for its numbers: the letters from end to end, but two that kerning pushes into
 /// each other share what they have in common.
 pub(super) fn shares(ends: impl Iterator<Item = (f64, f64)>, gaps: &[Gap]) -> Vec<(f64, f64)> {
     let mut all: Vec<(f64, f64)> = ends.collect();
@@ -95,129 +87,137 @@ pub(super) fn shares(ends: impl Iterator<Item = (f64, f64)>, gaps: &[Gap]) -> Ve
     all
 }
 
-/// What `taken` leaves of `across` in the rows between two heights.
-pub(super) fn beside(across: Rangef, rows: Rangef, taken: &[Rect]) -> Rangef {
-    let over = |rect: &&Rect| rect.top() < rows.max && rect.bottom() > rows.min;
-    taken.iter().filter(over).fold(across, |free, rect| {
-        if rect.right() <= free.min || rect.left() >= free.max {
-            free
-        } else if rect.center().x < free.center() {
-            Rangef::new(rect.right(), free.max)
-        } else {
-            Rangef::new(free.min, rect.left())
+/// [`shares`] of the letters of a line.
+fn shares_of(line: &Line) -> Vec<(f64, f64)> {
+    shares(line.letters.iter().map(|letter| (letter.x, letter.x + letter.drawn.width)), &line.gaps)
+}
+
+/// A letter whose sides are painted.
+struct Sided<'a> {
+    /// The line, and the letter in it.
+    at: (usize, usize),
+    line: &'a Line,
+    letter: &'a Letter,
+    stage: Stage,
+    /// From the top of the line to its foot.
+    high: Rangef,
+}
+
+/// Paints both sides of a letter: a line each, and of the held one the room of the chosen side.
+fn sides_of(one: &Sided<'_>, held: bool, tool: &Space, painter: &Painter, look: &Look) {
+    let (letter, view) = (one.letter, &one.line.view);
+    let weight = view.weight();
+    for (side, x) in [(Side::Left, letter.x), (Side::Right, letter.x + letter.drawn.width)] {
+        let edge = one.stage.x(x);
+        let room = side_of(&letter.drawn, side);
+        let inner = edge + (if side == Side::Left { room } else { -room }) as f32 * one.stage.scale;
+        let (low, high) = (edge.min(inner), edge.max(inner));
+        let joins = weight.is_some_and(|w| sides::joined(&view.doc.font, w, &letter.name, letter.to_left, side));
+        if held && tool.side == side && letter.drawn.bounds.is_some() {
+            let field = Rect::from_x_y_ranges(low..=high.max(low + THIN), one.high);
+            painter.rect_filled(field, 0.0, look.hold.gamma_multiply(FIELD));
         }
-    })
+        let ghost = !held && tool.ghost == Some((one.at.0, one.at.1, side));
+        if ghost {
+            let band = Rect::from_x_y_ranges(low.min(edge - GHOST)..=high.max(edge + GHOST), one.high);
+            painter.rect_filled(band, 0.0, look.side_rest);
+            if !joins && !tool.numbers {
+                let (x, anchor) = if side == Side::Left { (edge + INSIDE, Align2::LEFT_CENTER) } else { (edge - INSIDE, Align2::RIGHT_CENTER) };
+                say_on(painter, pos2(x, one.high.max + LOW), anchor, &number(room.round()), font(size::CAPTION), look.quiet);
+            }
+        }
+        let colour = match (held, ghost) {
+            (true, _) => look.hold,
+            (_, true) => look.quiet,
+            _ => look.side,
+        };
+        let ends = [pos2(edge, one.high.min), pos2(edge, one.high.max)];
+        if joins {
+            painter.extend(egui::Shape::dashed_line(&ends, Stroke::new(1.0, colour), DASH.0, DASH.1));
+        } else {
+            painter.line_segment(ends, Stroke::new(1.0, colour));
+        }
+    }
 }
 
 pub(super) fn edges(tool: &Space, painter: &Painter, look: &Look, canvas: &Canvas) {
-    let held = canvas.held().map(|(_, letter)| letter.name.clone()).filter(|name| !name.is_empty());
+    let used = canvas.in_use();
     let spot = canvas.held_spot().and_then(|spot| canvas.laid.find(spot));
     let across = canvas.eye.paper.x_range();
     let seen = canvas.laid.seen(&canvas.eye);
     let mut low = Vec::new();
-    for (l, line) in canvas.laid.lines.iter().enumerate().skip(seen.start).take(seen.len()) {
+    let lines = canvas.laid.lines.iter().enumerate().skip(seen.start).take(seen.len());
+    for (l, line) in lines.filter(|(_, line)| Some(line.text) == used) {
         let stage = canvas.eye.stage(line, 0.0);
         let y = |y: f64| canvas.eye.to_screen(Point::new(line.left, y)).y;
-        let (top, bottom) = (y(line.top) + 2.0, y(line.bottom) - 2.0);
-        let weight = line.view.weight();
-        let level = tool.level.on.then(|| stage.point(0.0, tool.level.height(&line.view)).y);
+        let high = Rangef::new(y(line.top), y(line.bottom));
+        let level = canvas.height.on.then(|| stage.point(0.0, canvas.height.of(&line.view)).y);
         if let Some(level) = level {
             painter.hline(across, level, Stroke::new(1.0, look.good));
         }
-        let ends = line.letters.iter().map(|letter| (letter.x, letter.x + letter.drawn.width));
-        let shares = if tool.numbers || level.is_some() { shares(ends, &line.gaps) } else { Vec::new() };
+        let shares = if tool.numbers || level.is_some() { shares_of(line) } else { Vec::new() };
+        let mut held = None;
         for (i, letter) in line.letters.iter().enumerate().filter(|(_, l)| l.stands() && l.missing.is_none() && !l.is_around()) {
             let (from, to) = (stage.x(letter.x), stage.x(letter.x + letter.drawn.width));
             if to < across.min || from > across.max {
                 continue;
             }
-            let ours = held.as_ref() == Some(&letter.name);
+            let ours = spot == Some((l, i));
             let own = shares.get(i).map_or(Rangef::new(from, to), |(from, to)| Rangef::new(stage.x(*from), stage.x(*to)));
-            // The held letter has large ones, which the small ones of its neighbours give way to.
-            if tool.numbers && spot != Some((l, i)) {
-                let own = beside(own, Rangef::new(bottom - LOW - ROW * 2.5, bottom), &tool.taken);
-                if letter.drawn.bounds.is_none() {
-                    let galley = lay(painter, &number(letter.drawn.width.round()), font(size::CAPTION), look.text);
-                    if own.span() > 0.0 {
-                        let rect = Align2::CENTER_CENTER.anchor_size(pos2(own.center(), bottom - LOW), galley.size());
-                        painter.galley(rect.min, galley, look.text);
-                        low.push(Low { at: (l, i), what: Typing::Width, rect });
+            let mut first = high.max + LOW;
+            // The numbers of the held letter are fields ([`numbers`]).
+            if tool.numbers && !ours {
+                if letter.drawn.bounds.is_some() {
+                    if let Some((rects, rows)) = small(painter, look.quiet, own, first, [letter.drawn.left(), letter.drawn.right()]) {
+                        let whats = [Typing::Side(Side::Left), Typing::Side(Side::Right)];
+                        low.extend(whats.into_iter().zip(rects).map(|(what, rect)| Low { at: (l, i), what, rect: rect.expand2(AROUND) }));
+                        first += ROW * rows;
                     }
-                } else {
-                    let rooms = [letter.drawn.left(), letter.drawn.right()];
-                    let rects = small(painter, look.quiet, own, bottom - LOW, false, rooms, Some((letter.drawn.width, look.text)));
-                    let whats = [Typing::Side(Side::Left), Typing::Side(Side::Right), Typing::Width];
-                    low.extend(whats.into_iter().zip(rects).filter_map(|(what, rect)| Some(Low { at: (l, i), what, rect: rect? })));
+                } else if own.span() >= LEAST {
+                    let width = number(letter.drawn.width.round());
+                    let rect = say_on(painter, pos2(own.center(), first), Align2::CENTER_CENTER, &width, font(size::CAPTION), look.quiet);
+                    low.push(Low { at: (l, i), what: Typing::Width, rect: rect.expand2(AROUND) });
                 }
             }
             if let Some(level) = level
-                && let Some(rooms) = tool.level.rooms(&line.view, letter)
+                && let Some(rooms) = tool.level.rooms(&canvas.height, &line.view, letter)
             {
                 for (edge, ink) in [(from, rooms.first), (to, rooms.last)] {
                     let ink = stage.x(letter.x + ink);
                     painter.hline(edge.min(ink)..=edge.max(ink), level, Stroke::new(3.0, look.good));
                 }
-                if spot != Some((l, i)) {
-                    let own = beside(own, Rangef::new(bottom, bottom + LOW + ROW * 1.5), &tool.taken);
-                    let rects = small(painter, look.good, own, bottom + LOW, true, [rooms.left, rooms.right], None);
+                if !ours && let Some((rects, _)) = small(painter, look.good, own, first, [rooms.left, rooms.right]) {
                     let whats = [Side::Left, Side::Right].map(Typing::Level);
-                    low.extend(whats.into_iter().zip(rects).filter_map(|(what, rect)| Some(Low { at: (l, i), what, rect: rect? })));
+                    low.extend(whats.into_iter().zip(rects).map(|(what, rect)| Low { at: (l, i), what, rect: rect.expand2(AROUND) }));
                 }
             }
             for (side, edge) in [(Side::Left, from + 4.0), (Side::Right, to - 4.0)] {
                 if tool.off(&letter.name, &line.view, side).is_some() {
-                    painter.circle_filled(pos2(edge, top - 6.0), 2.5, look.warn);
+                    painter.circle_filled(pos2(edge, high.min - 4.0), 2.5, look.warn);
                 }
             }
-            for (side, edge) in [(Side::Left, from), (Side::Right, to)] {
-                let on = ours && tool.side == side;
-                let ghost = !ours && tool.ghost == Some((l, i, side));
-                if ours {
-                    let room = side_of(&letter.drawn, side) as f32 * stage.scale;
-                    let inner = if side == Side::Left { edge + room } else { edge - room };
-                    let band = Rect::from_x_y_ranges(edge.min(inner)..=edge.max(inner).max(edge.min(inner) + 1.5), top..=bottom);
-                    painter.rect_filled(band, 0.0, if on { look.side } else { look.side_rest });
-                }
-                let joins = weight.is_some_and(|w| sides::joined(&line.view.doc.font, w, &letter.name, letter.to_left, side));
-                if ghost {
-                    let room = side_of(&letter.drawn, side);
-                    let inward = (if side == Side::Left { room } else { -room }) as f32 * stage.scale;
-                    let (low, high) = (edge.min(edge + inward).min(edge - GHOST), edge.max(edge + inward).max(edge + GHOST));
-                    painter.rect_filled(Rect::from_x_y_ranges(low..=high, top..=bottom), 0.0, look.side_rest);
-                    if !joins {
-                        let (x, anchor) = if side == Side::Left { (edge + 4.0, Align2::LEFT_CENTER) } else { (edge - 4.0, Align2::RIGHT_CENTER) };
-                        say_on(painter, pos2(x, bottom - 14.0), anchor, &number(room.round()), font(size::SMALL), look.quiet);
-                    }
-                }
-                let stroke = match (on, ours || ghost) {
-                    (true, _) => Stroke::new(2.0, look.hold),
-                    (false, true) => Stroke::new(1.0, look.quiet),
-                    _ => Stroke::new(1.0, look.hair),
-                };
-                let ends = [pos2(edge, top), pos2(edge, bottom)];
-                if joins {
-                    painter.extend(egui::Shape::dashed_line(&ends, stroke, DASH.0, DASH.1));
-                } else {
-                    painter.line_segment(ends, stroke);
-                }
+            let one = Sided { at: (l, i), line, letter, stage, high };
+            if ours {
+                held = Some(one);
+            } else {
+                sides_of(&one, false, tool, painter, look);
             }
+        }
+        // Where two letters meet the side of the held one shows.
+        if let Some(one) = held {
+            sides_of(&one, true, tool, painter, look);
         }
     }
     tool.low.replace(low);
 }
 
-/// The height of a number of the held letter, and what the letter has to leave free for it.
+/// What a letter has to have for the signs under both its sides, and how high they are.
+const SIGNS: f32 = 90.0;
 const HIGH: f32 = 24.0;
-const FREE: f32 = 26.0;
 
-/// The width of a number of the held letter, in the wider of its two faces.
-fn wide(ui: &Ui, text: &str) -> f32 {
-    lay(ui.painter(), text, bold(size::ON_PAPER), Look::of(ui).ink).size().x
-}
-
-/// The numbers of the held letter under its sides and its width over it, each one a field once it is pressed. Where the
-/// letter itself reaches into their room they stand outside of the line. Under them: the sign at a side that no longer
-/// follows, and the rooms at the line that measures.
+/// The numbers of the held letter, each one a field once it is pressed: the rooms of its sides, or the width of a letter in
+/// which nothing is drawn, and under them the rooms at the line that measures. Below stand the signs at sides that no longer
+/// follow.
 pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
     let Some(one) = held(canvas) else { return };
     if !one.stands || one.missing {
@@ -225,99 +225,81 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
     }
     let Some((line, letter)) = canvas.held() else { return };
     let stage = canvas.eye.stage(line, 0.0);
-    let y = |y: f64| canvas.eye.to_screen(Point::new(line.left, y)).y;
-    let (top, bottom) = (y(line.top), y(line.bottom));
-    let (left, right) = (stage.x(letter.x), stage.x(letter.x + letter.drawn.width));
-    let ink = |y: f64| stage.point(0.0, y + letter.y).y;
-    let (ink_top, ink_foot) = letter.drawn.bounds.map_or((bottom, top), |b| (ink(b.y1), ink(b.y0)));
+    let bottom = canvas.eye.to_screen(Point::new(line.left, line.bottom)).y;
+    let at = canvas.held_spot().and_then(|spot| canvas.laid.find(spot)).map(|(_, i)| i);
+    let ends = at.and_then(|i| shares_of(line).get(i).copied()).unwrap_or((letter.x, letter.x + letter.drawn.width));
+    let own = widened(Rangef::new(stage.x(ends.0), stage.x(ends.1)), LEAST);
     let look = Look::of(ui);
     let words = Env::of(ui).words::<SpaceToolWords>();
     let links = tool.links(cx);
     let kind = tool.kind(&one, cx);
     let shown = cx.view.doc.show(&one.name);
-    let middle = (left + right) / 2.0;
-    // Narrow letters have no room for both numbers inside.
-    let need = |side: Side| {
-        let joined = Space::joined(&one, cx, side);
-        let text = if joined { words.joined.as_str().to_string() } else { Space::reads(cx, &links, &one, side) };
-        let has = Space::has(&links, &one, side).filter(|_| !joined).map_or(0.0, |has| gap::S + wide(ui, &has));
-        wide(ui, &text) + has + 14.0
+    let rooms = canvas.height.on.then(|| tool.level.rooms(&canvas.height, &one.view, letter)).flatten();
+    let height = number(canvas.height.of(&one.view));
+
+    let chosen = |what: Typing| what == Typing::Width || what == Typing::Side(tool.side);
+    let colour = |what: Typing| match what {
+        _ if chosen(what) => look.hold,
+        Typing::Level(_) => look.good,
+        _ => look.quiet,
     };
-    let both = (need(Side::Left) + need(Side::Right) + gap::S).max(90.0);
-    let (at_left, at_right) = if right - left > both { (left, right) } else { (middle - both / 2.0, middle + both / 2.0) };
-    let sides_at = if ink_foot > bottom - FREE { bottom + 2.0 } else { bottom - FREE };
-    let width_at = if ink_top < top + FREE { top - FREE } else { top + 2.0 };
-    let mut foot = bottom.max(sides_at + HIGH) + 2.0;
-    let (mut agreed, mut tabbed) = (None, None);
-    let off = [Side::Left, Side::Right].map(|side| (side, tool.off(&one.name, &one.view, side)));
-    for (side, to) in off.into_iter().filter_map(|(side, to)| Some((side, to?))) {
-        let room = pane::set_to_size(ui, to);
-        let x = if side == Side::Left { at_left } else { at_right - room.x };
-        let id = cx.slot.with(("edit space set to", side == Side::Left));
-        let rect = Rect::from_min_size(pos2(x, foot), room);
-        tool.taken.push(rect);
-        if pane::set_to(ui, rect, id, to, &words) {
-            agreed = Some(side);
+    let text = |what: Typing| {
+        let value = match what {
+            Typing::Side(side) => side_of(&one.drawn, side),
+            Typing::Width => one.drawn.width,
+            Typing::Level(side) => rooms.map_or(0.0, |rooms| rooms.at(side)),
+        };
+        let face = if chosen(what) { bold(size::CAPTION) } else { font(size::CAPTION) };
+        lay(ui.painter(), &number(value.round()), face, colour(what))
+    };
+    let mut stand: Vec<(Typing, Arc<Galley>, Rect)> = Vec::new();
+    let mut first = bottom + LOW;
+    if one.drawn.bounds.is_none() {
+        let galley = text(Typing::Width);
+        let rect = Rect::from_center_size(pos2(own.center(), first), galley.size());
+        stand.push((Typing::Width, galley, rect));
+        first += ROW;
+    } else {
+        let level = rooms.map(|_| [Side::Left, Side::Right].map(Typing::Level));
+        for whats in [Some([Side::Left, Side::Right].map(Typing::Side)), level].into_iter().flatten() {
+            let galleys = whats.map(&text);
+            let [left, right] = &galleys;
+            let (rects, rows) = places([left.size(), right.size()], own, first);
+            stand.extend(whats.into_iter().zip(galleys).zip(rects).map(|((what, galley), rect)| (what, galley, rect)));
+            first += ROW * rows;
         }
     }
-    if off.iter().any(|(_, to)| to.is_some()) {
-        foot += HIGH;
-    }
-    let rooms = tool.level.on.then(|| tool.level.rooms(&one.view, letter)).flatten();
-    let height = number(tool.level.height(&one.view));
-    let mut whats = vec![Typing::Side(Side::Left), Typing::Side(Side::Right), Typing::Width];
-    if rooms.is_some() {
-        whats.extend([Typing::Level(Side::Left), Typing::Level(Side::Right)]);
-    }
-    for what in whats {
-        let (text, name) = match what {
-            Typing::Side(side) if Space::joined(&one, cx, side) => {
-                let of = if side == Side::Left { words.left_of.as_str() } else { words.right_of.as_str() };
-                (words.joined.as_str().to_string(), fill(of, "letter", &shown))
-            }
-            Typing::Side(side) => {
-                let of = if side == Side::Left { words.left_of.as_str() } else { words.right_of.as_str() };
-                (Space::reads(cx, &links, &one, side), fill(of, "letter", &shown))
-            }
-            Typing::Width => (Space::reads_width(cx, &links, &one), fill(words.width_of.as_str(), "letter", &shown)),
+    let colours: Vec<Color32> = stand.iter().map(|(what, ..)| colour(*what)).collect();
+
+    // The field that is typed into is larger than its number and covers those beside it.
+    let open = tool.typing.and_then(|(typing, _)| stand.iter().find(|(what, ..)| *what == typing)).map(|(what, _, rect)| (*what, rect.min));
+    let field = open.map(|(what, at)| (what, Rect::from_min_size(at, vec2(84.0, 26.0))));
+    let foot = field.map_or(0.0, |(_, field)| field.bottom()).max(first - ROW / 2.0) + 2.0;
+    let mut tabbed = None;
+    for ((what, galley, rect), colour) in stand.into_iter().zip(colours) {
+        if field.is_some_and(|(typing, field)| typing != what && field.intersects(rect)) {
+            continue;
+        }
+        let name = match what {
+            Typing::Side(Side::Left) => fill(words.left_of.as_str(), "letter", &shown),
+            Typing::Side(Side::Right) => fill(words.right_of.as_str(), "letter", &shown),
+            Typing::Width => fill(words.width_of.as_str(), "letter", &shown),
             Typing::Level(side) => {
                 let of = if side == Side::Left { words.left_at.as_str() } else { words.right_at.as_str() };
-                let room = rooms.map_or(0.0, |rooms| rooms.at(side));
-                (number(room.round()), fill(&fill(of, "height", &height), "letter", &shown))
+                fill(&fill(of, "height", &height), "letter", &shown)
             }
         };
-        let on = what == Typing::Side(tool.side);
-        let face = if on { bold(size::ON_PAPER) } else { font(size::ON_PAPER) };
-        let colour = match what {
-            _ if on => look.on_hold,
-            Typing::Level(_) => look.good,
-            _ => look.ink,
+        // What one types into: a side that follows another says which one.
+        let reads = match what {
+            Typing::Side(side) if Space::joined(&one, cx, side) => words.joined.as_str().to_string(),
+            Typing::Side(side) => Space::reads(cx, &links, &one, side),
+            Typing::Width => Space::reads_width(cx, &links, &one),
+            Typing::Level(side) => number(rooms.map_or(0.0, |rooms| rooms.at(side)).round()),
         };
-        let galley = lay(ui.painter(), &text, face, colour);
-        // Beside the letter it follows stands the room it has.
-        let has = match what {
-            Typing::Side(side) if !Space::joined(&one, cx, side) => Space::has(&links, &one, side),
-            Typing::Width => Space::has_wide(&links, &one),
-            _ => None,
-        };
-        let has = has.map(|has| lay(ui.painter(), &has, font(size::ON_PAPER), if on { look.on_hold } else { look.quiet }));
-        let more = has.as_ref().map_or(0.0, |has| gap::S + has.size().x);
-        let wide = galley.size().x + more + 14.0;
-        let at = match what {
-            Typing::Side(Side::Left) => pos2(at_left, sides_at),
-            Typing::Side(Side::Right) => pos2(at_right - wide, sides_at),
-            Typing::Width => pos2(middle - wide / 2.0, width_at),
-            Typing::Level(Side::Left) => pos2(at_left, foot),
-            Typing::Level(Side::Right) => pos2(at_right - wide, foot),
-        };
-        let rect = Rect::from_min_size(at, vec2(wide, HIGH));
-        kit::text::take_room(ui.ctx(), cx.slot, rect);
-        tool.taken.push(rect);
-        if let Some((typing, fresh)) = tool.typing
-            && typing == what
-        {
-            let field = Rect::from_min_size(rect.min, vec2(rect.width().max(84.0), 26.0));
-            let typed = kit::typed_number(ui, field, cx.slot.with(("edit space typing", &name)), &name, &text, "", fresh);
+        if let Some((_, field)) = field.filter(|(typing, _)| *typing == what) {
+            let fresh = tool.typing.is_some_and(|(_, fresh)| fresh);
+            kit::text::take_room(ui.ctx(), cx.slot, field);
+            let typed = kit::typed_number(ui, field, cx.slot.with(("edit space typing", &name)), &name, &reads, "", fresh);
             if fresh {
                 tool.typing = Some((what, !typed.has_focus));
             } else if !typed.has_focus {
@@ -332,24 +314,17 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             tool.typed_value(what, &typed, canvas, cx, &words);
             continue;
         }
+        let around = rect.expand2(AROUND);
+        kit::text::take_room(ui.ctx(), cx.slot, around);
         let can = match what {
             Typing::Side(side) | Typing::Level(side) => kind.takes(side),
             Typing::Width => kind.has_width(),
         };
-        let response = press(ui, rect, cx.slot.with(("edit space number", &name)), &format!("{name} {text}"), can).on_hover_cursor(CursorIcon::Text);
-        if on {
-            ui.painter().rect_filled(rect, look.radius_chip, look.hold);
-        } else if response.hovered() {
-            ui.painter().rect_stroke(rect, look.radius_chip, look.control_edge(true), egui::StrokeKind::Inside);
-        }
-        let start = |high: f32, along: f32| pos2(rect.left() + 7.0 + along, rect.center().y - high / 2.0);
-        if let Some(has) = has {
-            ui.painter().galley(start(has.size().y, galley.size().x + gap::S), has, look.quiet);
-        }
-        ui.painter().galley(start(galley.size().y, 0.0), galley, look.ink);
-        if what == Typing::Width && tool.drag.is_some_and(|drag| drag.every) {
-            kit::mark(ui, pos2(rect.right() + gap::XS, rect.center().y), Icon::Weights, words.every_weight.as_str(), look.hold);
-        }
+        let follows = reads != galley.text();
+        let response =
+            press(ui, around, cx.slot.with(("edit space number", &name)), &format!("{name} {reads}"), can).on_hover_cursor(CursorIcon::Text);
+        let response = if follows { response.on_hover_text(reads.as_str()) } else { response };
+        ui.painter().galley(rect.min, galley, colour);
         // The name of a number that cannot change stands there all the same.
         if response.clicked() && can {
             tool.finish(cx);
@@ -357,6 +332,21 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
                 tool.side = side;
             }
             tool.typing = Some((what, true));
+        }
+    }
+    if tool.drag.is_some_and(|drag| drag.every) {
+        kit::mark(ui, pos2(own.min + INSIDE, foot + HIGH / 2.0), Icon::Weights, words.every_weight.as_str(), look.hold);
+    }
+    let under = widened(own, SIGNS);
+    let mut agreed = None;
+    for side in [Side::Left, Side::Right] {
+        let Some(to) = tool.off(&one.name, &one.view, side) else { continue };
+        let room = pane::set_to_size(ui, to);
+        let x = if side == Side::Left { under.min } else { under.max - room.x };
+        let rect = Rect::from_min_size(pos2(x, foot), room);
+        kit::text::take_room(ui.ctx(), cx.slot, rect);
+        if pane::set_to(ui, rect, cx.slot.with(("edit space set to", side == Side::Left)), to, &words) {
+            agreed = Some(side);
         }
     }
     if let Some(side) = agreed {
@@ -369,4 +359,10 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             kit::end_typing(ui.ctx());
         }
     }
+}
+
+/// `across`, or where it is less than `least` that much around its middle.
+fn widened(across: Rangef, least: f32) -> Rangef {
+    let half = across.span().max(least) / 2.0;
+    Rangef::new(across.center() - half, across.center() + half)
 }

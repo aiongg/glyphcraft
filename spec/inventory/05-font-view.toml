@@ -610,6 +610,20 @@ ref = "Font View › Glyph Properties › Unicode"
 status = "handbook"
 
 [[command]]
+id = "glyph.swapUnicodes"
+label = "Swap Unicode Values"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, unicodes: [hex]}"
+area = "font-view"
+milestone = "M13"
+summary = "Gives a glyph code points that other glyphs have, and the first of those the ones the glyph gives up, as one undo step. Properties offers it when a Unicode value is entered that another glyph has."
+ref = "Our design"
+status = "inferred"
+own = true
+
+[[command]]
 id = "glyph.setProductionName"
 label = "Set Production Name"
 menu = []

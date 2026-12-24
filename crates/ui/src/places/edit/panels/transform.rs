@@ -1,17 +1,475 @@
-//! The panel Transform (card T1): Transform, Align, Pathfinder.
+//! The panel Transform with its three tabs (cards T1 to T3): place, size and turns; order; one shape of several.
+//!
+//! Everything goes to what is selected, and without a selection to the whole drawing ([`arrange`]).
 
+use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::Env;
+use egui::{Rect, Response, Ui, Vec2, pos2, vec2};
+use glyphcraft_model::{LayerSide, Path, Shape};
+use serde_json::{Value, json};
+
+use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
+use crate::places::PlaceCx;
+use crate::places::kit::Icon;
+use crate::places::kit::panel::{
+    Button, IconButton, MenuRow, Number, Section, Segment, Turn, body, buttons, one, pair, popover, row, segments, shut, tabs,
+};
+use crate::places::properties::arrange::{self, ArrangeWords, To, reach, with};
+use crate::places::properties::hand::{Hand, batch, step};
+use crate::places::tokens::part;
 use crate::shell::dock::PanelId;
+use crate::shell::palette::TransformSettings;
 
-pub const DEF: PanelDef = PanelDef::new(
-    "edit.transform",
-    |w| &w.edit_transform,
-    |w| &w.edit_transform_for,
-    "transform",
-    Stands::Dock,
-    Body::Old(&[PanelId::Transformations, PanelId::FitCurve]),
-);
+pub const DEF: PanelDef =
+    PanelDef::new("edit.transform", |w| &w.edit_transform, |w| &w.edit_transform_for, "transform", Stands::Dock, Body::Own(show))
+        .replaces(&[PanelId::Transformations, PanelId::FitCurve])
+        .menu(rows, picked);
+
+craft::ui::words! {
+    /// The words of the panel Transform.
+    pub struct TransformPanelWords {
+        /// The tabs.
+        transform: "glyphcraftTransformPanel.transform" = "Transform";
+        align: "glyphcraftTransformPanel.align" = "Align";
+        pathfinder: "glyphcraftTransformPanel.pathfinder" = "Pathfinder";
+        rotate: "glyphcraftTransformPanel.rotate" = "Rotate";
+        scale: "glyphcraftTransformPanel.scale" = "Scale";
+        slant: "glyphcraftTransformPanel.slant" = "Slant";
+        reflect: "glyphcraftTransformPanel.reflect" = "Reflect";
+        angle: "glyphcraftTransformPanel.angle" = "Angle";
+        rotate_left: "glyphcraftTransformPanel.rotateLeft" = "Rotate Counterclockwise";
+        rotate_right: "glyphcraftTransformPanel.rotateRight" = "Rotate Clockwise";
+        scale_down: "glyphcraftTransformPanel.scaleDown" = "Scale Down";
+        scale_up: "glyphcraftTransformPanel.scaleUp" = "Scale Up";
+        slant_left: "glyphcraftTransformPanel.slantLeft" = "Slant Left";
+        slant_right: "glyphcraftTransformPanel.slantRight" = "Slant Right";
+        flip_across: "glyphcraftTransformPanel.flipAcross" = "Flip Horizontal";
+        flip_down: "glyphcraftTransformPanel.flipDown" = "Flip Vertical";
+        /// Rows of the menu.
+        again: "glyphcraftTransformPanel.again" = "Transform Again";
+        each: "glyphcraftTransformPanel.each" = "Transform Each…";
+        exact: "glyphcraftTransformPanel.exact" = "Transformations…";
+        reset_values: "glyphcraftTransformPanel.resetValues" = "Reset Values";
+        distribute: "glyphcraftTransformPanel.distribute" = "Distribute";
+        distribute_across: "glyphcraftTransformPanel.distributeAcross" = "Distribute Horizontally";
+        distribute_down: "glyphcraftTransformPanel.distributeDown" = "Distribute Vertically";
+        distance: "glyphcraftTransformPanel.distance" = "Distance";
+        reset: "glyphcraftTransformPanel.reset" = "Reset";
+        align_to: "glyphcraftTransformPanel.alignTo" = "Align to";
+        selection: "glyphcraftTransformPanel.selection" = "Selection";
+        glyph: "glyphcraftTransformPanel.glyph" = "Glyph";
+        heights: "glyphcraftTransformPanel.heights" = "Heights";
+        to_extremes: "glyphcraftTransformPanel.toExtremes" = "Align Nodes to Extremes";
+        match_sizes: "glyphcraftTransformPanel.matchSizes" = "Match Sizes";
+        width: "glyphcraftTransformPanel.width" = "Width";
+        height: "glyphcraftTransformPanel.height" = "Height";
+        combine: "glyphcraftTransformPanel.combine" = "Combine";
+        remove_overlap: "glyphcraftTransformPanel.removeOverlap" = "Remove Overlap";
+        offset: "glyphcraftTransformPanel.offset" = "Offset";
+        offset_path: "glyphcraftTransformPanel.offsetPath" = "Offset Path";
+        clean_up: "glyphcraftTransformPanel.cleanUp" = "Clean up";
+        extremes: "glyphcraftTransformPanel.extremes" = "Add Extremes";
+        simplify_path: "glyphcraftTransformPanel.simplifyPath" = "Simplify Path…";
+        /// In the popover of that button: how far the outline may change, and the button that does it.
+        tolerance: "glyphcraftTransformPanel.tolerance" = "Tolerance";
+        simplify: "glyphcraftTransformPanel.simplify" = "Simplify";
+        harmonize: "glyphcraftTransformPanel.harmonize" = "Harmonize Curves";
+        correct: "glyphcraftTransformPanel.correct" = "Correct Path Direction";
+        quadratic: "glyphcraftTransformPanel.quadratic" = "Convert to Quadratic";
+        cubic: "glyphcraftTransformPanel.cubic" = "Convert to Cubic";
+        reverse: "glyphcraftTransformPanel.reverse" = "Reverse Path Direction";
+        join: "glyphcraftTransformPanel.join" = "Join Paths";
+    }
+}
+
+/// The common values of the three fields.
+const ANGLES: [f64; 5] = [15.0, 30.0, 45.0, 90.0, 180.0];
+const SCALES: [f64; 5] = [1.0, 5.0, 10.0, 25.0, 50.0];
+const SLANTS: [f64; 5] = [6.0, 8.0, 10.0, 12.0, 15.0];
+/// The largest distance and the largest offset, in units.
+const FAR: f64 = 10_000.0;
+/// The largest tolerance of Simplify, in units.
+const LOOSE: f64 = 100.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Tab {
+    #[default]
+    Transform,
+    Align,
+    Pathfinder,
+}
+
+const TABS: [Tab; 3] = [Tab::Transform, Tab::Align, Tab::Pathfinder];
 
 /// What the panel keeps from pass to pass.
-#[derive(Default)]
-pub struct State {}
+#[derive(Debug)]
+pub struct State {
+    tab: Tab,
+    /// The last turn that was made here, for Transform Again.
+    last: Option<(&'static str, Value)>,
+    to: To,
+    /// The distance Distribute gives; without one it makes the distances equal.
+    distance: Option<f64>,
+    offset: f64,
+    tolerance: f64,
+    /// What the menu can do with what is selected.
+    can: Can,
+}
+
+impl Default for State {
+    fn default() -> State {
+        State { tab: Tab::default(), last: None, to: To::default(), distance: None, offset: 20.0, tolerance: 1.0, can: Can::default() }
+    }
+}
+
+/// What there is for the rows of the menu.
+#[derive(Clone, Copy, Debug, Default)]
+struct Can {
+    /// Something is drawn.
+    turn: bool,
+    paths: bool,
+    /// Two open ends are selected.
+    join: bool,
+}
+
+impl Can {
+    fn of(hand: Option<&Hand>) -> Can {
+        let Some(hand) = hand else { return Can::default() };
+        Can { turn: arrange::things(hand) > 0, paths: !paths(hand).is_empty(), join: two_ends(hand) }
+    }
+}
+
+/// The paths that are selected, else all.
+fn paths(hand: &Hand) -> Vec<usize> {
+    arrange::paths(hand).unwrap_or_else(|| {
+        let Some(layer) = hand.layer() else { return Vec::new() };
+        let all = layer.parts(hand.side).shapes.iter().enumerate();
+        all.filter(|(_, shape)| matches!(shape, Shape::Path(_))).map(|(nth, _)| nth).collect()
+    })
+}
+
+/// Whether the two nodes that are selected, and nothing else, are ends of open paths.
+fn two_ends(hand: &Hand) -> bool {
+    let is_end = |path: &Path, node: usize| {
+        let on = |nth: Option<usize>| nth == Some(node);
+        !path.closed && (on(path.nodes.iter().position(|n| n.on_curve())) || on(path.nodes.iter().rposition(|n| n.on_curve())))
+    };
+    let selection = &hand.selection;
+    selection.points.len() == 2
+        && selection.shapes.is_empty()
+        && selection.points.iter().all(|(shape, node)| hand.path(*shape).is_some_and(|path| is_end(path, *node)))
+}
+
+fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    let hand = Hand::of(Some(&edit.canvas), cx);
+    let hand = hand.as_ref();
+    let state = &mut edit.panels.transform;
+    state.can = Can::of(hand);
+    let words = Env::of(ui).words::<TransformPanelWords>();
+    ui.spacing_mut().item_spacing = Vec2::ZERO;
+    let names = [words.transform.as_str(), words.align.as_str(), words.pathfinder.as_str()];
+    let front = TABS.iter().position(|tab| *tab == state.tab).unwrap_or(0);
+    let id = ui.scope_id().with("transform.tabs");
+    if let Some(tab) = tabs(ui, id, &names, front, ("", &[])).0.and_then(|nth| TABS.get(nth).copied()) {
+        state.tab = tab;
+    }
+    match state.tab {
+        Tab::Transform => body(ui, "transform.transform", |ui| state.turns(ui, hand, cx, &words)),
+        Tab::Align => body(ui, "transform.align", |ui| state.order(ui, hand, cx, &words)),
+        Tab::Pathfinder => body(ui, "transform.pathfinder", |ui| state.shapes(ui, hand, cx, &words)),
+    }
+}
+
+/// A row with words, a field, and two icons at the end. Gives the turn of the field and the place of the icon that was
+/// pressed.
+fn turn_row(ui: &mut Ui, words: &str, field: Option<Number<'_>>, icons: [(Icon, &str); 2], off: bool) -> (Option<Turn<f64>>, Option<usize>) {
+    let rect = row(ui, words);
+    let side = part::icon();
+    let high = vec2(side, side);
+    let second = Rect::from_center_size(pos2(rect.right() + part::OUT - side / 2.0, rect.center().y), high);
+    let first = second.translate(vec2(-side - part::XS, 0.0));
+    let room = Rect::from_min_max(rect.min, pos2((first.left() - part::M).max(rect.left()), rect.bottom()));
+    let turn = field.and_then(|field| field.show(ui, room));
+    let mut pressed = None;
+    for (nth, (at, (icon, name))) in [first, second].into_iter().zip(icons).enumerate() {
+        if IconButton::new(icon, name).off(off).show(ui, at).clicked() {
+            pressed = Some(nth);
+        }
+    }
+    (turn, pressed)
+}
+
+/// The value a field stands at after `turn`, once it is let go: while it is dragged the field shows it itself.
+fn settled(turn: Option<Turn<f64>>) -> Option<f64> {
+    match turn {
+        Some(Turn::Done(to) | Turn::Put(to)) => Some(to),
+        _ => None,
+    }
+}
+
+/// The turn `id` with `extra` of what `hand` has selected, about the reference point.
+fn turned(hand: &Hand, cx: &mut PlaceCx<'_>, id: &str, extra: &Value) -> CommandRef {
+    // Corners that are put on a path flip where they stand.
+    let corners = cx.old_window().models.palette.transform.corners.clone();
+    if let Some(corners) = corners.filter(|_| id.starts_with("transform.mirror")) {
+        return CommandRef::with_params(id, corners.with(json!({})));
+    }
+    let point = cx.old_window().view.palette.reference_point.clone();
+    let address = with(&reach(hand, cx, true), extra);
+    CommandRef::with_params(id, with(&address, &json!({ "origin": { "mode": "box", "boxPoint": point } })))
+}
+
+impl State {
+    /// The tab Transform.
+    fn turns(&mut self, ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>, words: &TransformPanelWords) {
+        ui.add_space(part::L);
+        Section::bare(ui, "transform.place", |ui| arrange::position(ui, hand, cx));
+        let kept = cx.old_window().view.palette.transform.clone();
+        let (rotate, slant, scale) = (kept.rotate_angle, kept.slant_angle, kept.scale_percent().0 - 100.0);
+        let off = !self.can.turn;
+        let mut set: Option<Value> = None;
+        let mut act: Option<(&'static str, Value)> = None;
+        Section::bare(ui, "transform.turns", |ui| {
+            // Two of the fields are called Angle.
+            ui.push_id("rotate", |ui| {
+                let field = Number::new(words.angle.as_str(), Some(rotate)).icon(Icon::Angle).unit("°").common(&ANGLES).range(0.0..=360.0);
+                let icons = [(Icon::RotateCcw, words.rotate_left.as_str()), (Icon::RotateCw, words.rotate_right.as_str())];
+                let (turn, pressed) = turn_row(ui, words.rotate.as_str(), Some(field), icons, off);
+                set = settled(turn).map(|to| json!({ "rotate": to })).or(set.take());
+                let ids = ["transform.rotateCounterclockwise", "transform.rotateClockwise"];
+                act = pressed.and_then(|nth| ids.get(nth)).map(|id| (*id, json!({ "angle": rotate }))).or(act.take());
+            });
+            let field = Number::new(words.scale.as_str(), Some(scale)).icon(Icon::Scale).unit("%").common(&SCALES).range(0.1..=1_000.0);
+            let icons = [(Icon::ScaleDown, words.scale_down.as_str()), (Icon::ScaleUp, words.scale_up.as_str())];
+            let (turn, pressed) = turn_row(ui, words.scale.as_str(), Some(field), icons, off);
+            set = settled(turn).map(|to| json!({ "scaleX": 100.0 + to, "scaleY": 100.0 + to })).or(set.take());
+            // Down takes back what up did.
+            let ids = ["transform.reverseScale", "transform.scale"];
+            act = pressed.and_then(|nth| ids.get(nth)).map(|id| (*id, json!({ "x": 100.0 + scale, "y": 100.0 + scale }))).or(act.take());
+            ui.push_id("slant", |ui| {
+                let field = Number::new(words.angle.as_str(), Some(slant)).icon(Icon::Slant).unit("°").common(&SLANTS).range(0.0..=89.0);
+                let icons = [(Icon::SlantLeft, words.slant_left.as_str()), (Icon::SlantRight, words.slant_right.as_str())];
+                let (turn, pressed) = turn_row(ui, words.slant.as_str(), Some(field), icons, off);
+                set = settled(turn).map(|to| json!({ "slant": to })).or(set.take());
+                let ids = ["transform.slantLeft", "transform.slantRight"];
+                act = pressed.and_then(|nth| ids.get(nth)).map(|id| (*id, json!({ "angle": slant }))).or(act.take());
+            });
+            let icons = [(Icon::MirrorAcross, words.flip_across.as_str()), (Icon::MirrorDown, words.flip_down.as_str())];
+            let (_, pressed) = turn_row(ui, words.reflect.as_str(), None, icons, off);
+            let ids = ["transform.mirrorHorizontal", "transform.mirrorVertical"];
+            act = pressed.and_then(|nth| ids.get(nth)).map(|id| (*id, json!({}))).or(act.take());
+        });
+        if let Some(values) = set {
+            cx.run("transform.setSettings", values);
+        }
+        if let (Some((id, extra)), Some(hand)) = (act, hand) {
+            let command = turned(hand, cx, id, &extra);
+            cx.edit(command);
+            self.last = Some((id, extra));
+        }
+    }
+
+    /// The tab Align.
+    fn order(&mut self, ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>, words: &TransformPanelWords) {
+        let shared = Env::of(ui).words::<ArrangeWords>();
+        let to = self.to;
+        Section::new("transform.align", shared.align.as_str()).show(ui, cx, |ui, cx| arrange::align(ui, hand, cx, to));
+        Section::new("transform.distribute", words.distribute.as_str()).show(ui, cx, |ui, cx| {
+            let least = if self.distance.is_some() { 2 } else { 3 };
+            let off = hand.map_or(0, arrange::things) < least;
+            let across = (Icon::DistributeH, words.distribute_across.as_str(), off);
+            let pressed = arrange::icons(ui, &[Some(across), Some((Icon::DistributeV, words.distribute_down.as_str(), off))]);
+            let ([field, _], slot) = pair(ui);
+            let number = Number::new(words.distance.as_str(), self.distance).icon(Icon::Across).range(-FAR..=FAR);
+            if let Some(to) = settled(number.show(ui, field)) {
+                self.distance = Some(to);
+            }
+            if IconButton::new(Icon::Reset, words.reset.as_str()).off(self.distance.is_none()).show(ui, slot).clicked() {
+                self.distance = None;
+            }
+            if let (Some(nth), Some(hand)) = (pressed, hand) {
+                let mut extra = json!({ "axis": if nth == 0 { "horizontal" } else { "vertical" } });
+                if let (Some(distance), Some(extra)) = (self.distance, extra.as_object_mut()) {
+                    extra.insert("gap".into(), json!(distance));
+                }
+                let address = reach(hand, cx, false);
+                cx.run("transform.distribute", with(&address, &extra));
+            }
+        });
+        Section::new("transform.alignTo", words.align_to.as_str()).show(ui, cx, |ui, _| {
+            let rect = one(ui);
+            let all = [
+                Segment::words(To::Selection, words.selection.as_str()),
+                Segment::words(To::Glyph, words.glyph.as_str()),
+                Segment::words(To::Heights, words.heights.as_str()),
+            ];
+            if let Some(to) = segments(ui, rect, Some(self.to), &all) {
+                self.to = to;
+            }
+        });
+    }
+
+    /// The tab Pathfinder.
+    fn shapes(&mut self, ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>, words: &TransformPanelWords) {
+        let off = !self.can.paths;
+        // The address of the paths that are selected; without one that of the drawing.
+        let chosen = hand.map(|hand| match arrange::paths(hand) {
+            Some(paths) => hand.own(&json!({ "shapes": paths })),
+            None => hand.own(&json!({})),
+        });
+        Section::new("transform.combine", words.combine.as_str()).show(ui, cx, |ui, cx| {
+            arrange::pathfinder(ui, hand, cx);
+            let rect = one(ui);
+            if Button::new(words.remove_overlap.as_str()).key("Ctrl Shift O").off(off).show(ui, rect).clicked()
+                && let Some(chosen) = &chosen
+            {
+                cx.run("path.removeOverlap", chosen.clone());
+            }
+        });
+        Section::new("transform.offset", words.offset.as_str()).show(ui, cx, |ui, cx| {
+            let ([field, button], _) = pair(ui);
+            let number = Number::new(words.offset.as_str(), Some(self.offset)).icon(Icon::StrokeWidth).range(-FAR..=FAR);
+            if let Some(to) = settled(number.show(ui, field)) {
+                self.offset = to;
+            }
+            // The command has no word for the background.
+            let off = off || self.offset == 0.0 || hand.is_none_or(|hand| hand.side == LayerSide::Background);
+            if Button::new(words.offset_path.as_str()).off(off).show(ui, button).clicked()
+                && let (Some(chosen), Some(hand)) = (&chosen, hand)
+            {
+                // Without the switch each master may get the nodes its own shape needs.
+                cx.run("filter.offsetCurve", with(chosen, &json!({ "horizontal": self.offset, "keepCompatible": hand.all_masters })));
+            }
+        });
+        Section::new("transform.cleanUp", words.clean_up.as_str()).show(ui, cx, |ui, cx| {
+            let simplify = Button::new(words.simplify_path.as_str()).off(off);
+            let (extremes, opener) = beside(ui, Button::new(words.extremes.as_str()).off(off), simplify);
+            let tolerance = &mut self.tolerance;
+            let go = popover(ui, &opener, words.simplify_path.as_str(), part::POPOVER, |ui| {
+                let rect = row(ui, words.tolerance.as_str());
+                if let Some(to) = settled(Number::new(words.tolerance.as_str(), Some(*tolerance)).range(0.0..=LOOSE).show(ui, rect)) {
+                    *tolerance = to;
+                }
+                let rect = one(ui);
+                Button::new(words.simplify.as_str()).main().show(ui, rect).clicked()
+            });
+            let rest = [Button::new(words.harmonize.as_str()).off(off), Button::new(words.correct.as_str()).key("Ctrl Shift R").off(off)];
+            let rest = buttons(ui, &rest);
+            let (Some(chosen), Some(hand)) = (&chosen, hand) else { return };
+            if extremes.clicked() {
+                cx.run("path.addExtremes", chosen.clone());
+            }
+            if go == Some(true) {
+                shut(ui, &opener);
+                cx.run("path.tidyUpPaths", with(chosen, &json!({ "straighten": self.tolerance })));
+            }
+            match rest {
+                Some(0) => {
+                    if let Some(address) = smooth_nodes(hand) {
+                        cx.run("path.harmonizeNodes", address);
+                    }
+                }
+                Some(1) => cx.run("path.correctPathDirection", hand.own(&json!({}))),
+                _ => {}
+            }
+        });
+    }
+}
+
+/// The address of the smooth nodes of the paths that are selected; without one that of the drawing, whose smooth nodes the
+/// command finds itself. `None` when those paths have no smooth node.
+fn smooth_nodes(hand: &Hand) -> Option<Value> {
+    let Some(paths) = arrange::paths(hand) else { return Some(hand.own(&json!({}))) };
+    let nodes = |shape: usize| {
+        let path = hand.path(shape).into_iter();
+        path.flat_map(move |path| path.nodes.iter().enumerate().filter(|(_, node)| node.smooth).map(move |(nth, _)| [shape, nth]))
+    };
+    let points: Vec<[usize; 2]> = paths.into_iter().flat_map(nodes).collect();
+    (!points.is_empty()).then(|| hand.own(&json!({ "points": points })))
+}
+
+/// Two buttons side by side over the whole width, or one under the other where their words need it.
+fn beside(ui: &mut Ui, first: Button<'_>, second: Button<'_>) -> (Response, Response) {
+    let rect = one(ui);
+    let (wide, room) = (first.width(ui), rect.width() - part::S);
+    let more = room - wide - second.width(ui);
+    if more < 0.0 {
+        let first = first.show(ui, rect);
+        let rect = one(ui);
+        return (first, second.show(ui, rect));
+    }
+    let split = rect.left() + wide + more / 2.0;
+    let left = Rect::from_min_max(rect.min, pos2(split, rect.bottom()));
+    let right = Rect::from_min_max(pos2(split + part::S, rect.top()), rect.max);
+    (first.show(ui, left), second.show(ui, right))
+}
+
+fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {
+    let words = Env::of(ui).words::<TransformPanelWords>();
+    let State { tab, last, can, .. } = &edit.panels.transform;
+    let row = |id: &'static str, name: &str, on: bool| MenuRow::new(id, name).off(!on);
+    match tab {
+        Tab::Transform => vec![
+            row("again", words.again.as_str(), can.turn && last.is_some()),
+            // Nothing in the engine turns each thing about itself.
+            row("each", words.each.as_str(), false),
+            row("exact", words.exact.as_str(), can.turn),
+            row("reset", words.reset_values.as_str(), true),
+        ],
+        Tab::Align => vec![
+            row("extremes", words.to_extremes.as_str(), false),
+            MenuRow::Line,
+            MenuRow::Head(words.match_sizes.as_str().to_string()),
+            row("width", words.width.as_str(), can.paths),
+            row("height", words.height.as_str(), can.paths),
+        ],
+        Tab::Pathfinder => vec![
+            row("quadratic", words.quadratic.as_str(), can.paths),
+            row("cubic", words.cubic.as_str(), can.paths),
+            MenuRow::Line,
+            row("reverse", words.reverse.as_str(), can.paths),
+            row("join", words.join.as_str(), can.join),
+        ],
+    }
+}
+
+fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
+    match id {
+        "exact" => return cx.fire(CommandRef::new("path.transformations")),
+        "reset" => {
+            let usual = TransformSettings::default();
+            let [x, y] = usual.scale;
+            return cx.run("transform.setSettings", json!({ "scaleX": x, "scaleY": y, "rotate": usual.rotate_angle, "slant": usual.slant_angle }));
+        }
+        _ => {}
+    }
+    let Some(hand) = Hand::of(Some(&edit.canvas), cx) else { return };
+    let every = hand.all_masters && hand.side == LayerSide::Foreground && hand.layer().is_some_and(|layer| layer.is_master_layer());
+    match id {
+        "again" => {
+            if let Some((id, extra)) = &edit.panels.transform.last {
+                let command = turned(&hand, cx, id, extra);
+                cx.edit(command);
+            }
+        }
+        "width" | "height" => cx.run("path.scaleToSameSize", hand.own(&json!({ "shapes": paths(&hand), "dimension": id }))),
+        "quadratic" | "cubic" => {
+            let command = if id == "quadratic" { "path.convertToQuadratic" } else { "path.convertToCubic" };
+            if every {
+                // Converted together the masters keep the same nodes. A batch names its glyph itself.
+                let whole = json!({ "glyph": hand.glyph, "allMasters": true });
+                let label = if id == "quadratic" { "Convert to Quadratic" } else { "Convert to Cubic" };
+                cx.edit(batch(label, vec![step(command, whole)]));
+            } else {
+                cx.run(command, hand.own(&json!({})));
+            }
+        }
+        "reverse" => cx.run("path.reverseContours", hand.own(&json!({ "shapes": paths(&hand) }))),
+        "join" => {
+            let command = if every { "path.connectNodesInAllMasters" } else { "path.connectNodes" };
+            cx.run(command, hand.own(&json!({ "points": hand.selection.points })));
+        }
+        _ => {}
+    }
+}

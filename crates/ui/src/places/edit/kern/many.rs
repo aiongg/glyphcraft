@@ -2,12 +2,10 @@
 //! Everything goes to the weight one holds, but for Delete in all weights.
 
 use std::rc::Rc;
-use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Key, Ui};
-use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::Direction;
 use serde_json::{Value, json};
 
@@ -16,7 +14,7 @@ use super::super::tool::Tool;
 use super::pairs::Which;
 use super::reading;
 use super::values::{self, Held, Pair};
-use super::{Kern, KernToolWords, fill, locked, tell_between, value};
+use super::{Kern, KernToolWords, fill, locked, tell_between};
 use crate::places::shared::store::View;
 use crate::places::{PlaceCx, Press};
 
@@ -31,9 +29,6 @@ pub struct Many {
     /// When the last press came, in seconds.
     pub at: f64,
 }
-
-/// What the value of several pairs was found for: the pairs, the font and the weight; `None` when they differ.
-pub type Common = (Rc<Vec<Pair>>, Arc<Font>, usize, Option<f64>);
 
 /// What was typed for the value of several pairs.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,29 +57,14 @@ fn read(text: &str) -> Option<Typed> {
     number(text.strip_prefix('=').unwrap_or(&text)).map(Typed::To)
 }
 
-fn label(count: usize, words: &KernToolWords) -> String {
+pub(super) fn label(count: usize, words: &KernToolWords) -> String {
     fill(words.kern_many.as_str(), "count", &count.to_string())
 }
 
 impl Kern {
-    /// The value all of `rows` have; `None` when they differ.
-    pub(super) fn common_value(&mut self, view: &View, rows: &Rc<Vec<Pair>>) -> Option<f64> {
-        if let Some((of, font, weight, common)) = &self.list.common
-            && Rc::ptr_eq(of, rows)
-            && Arc::ptr_eq(font, &view.doc.font)
-            && *weight == view.weight
-        {
-            return *common;
-        }
-        let first = rows.first().map(|p| value(view, p));
-        let common = first.filter(|v| rows.iter().all(|p| (value(view, p) - v).abs() < 0.01));
-        self.list.common = Some((Rc::clone(rows), Arc::clone(&view.doc.font), view.weight, common));
-        common
-    }
-
-    /// Whether the kerning of the held weight can be changed; says whose it is when it cannot.
-    fn open_here(cx: &mut PlaceCx<'_>, words: &KernToolWords) -> bool {
-        let from = locked(&cx.view);
+    /// Whether the kerning at the weight of `view` can be changed; says whose it is when it cannot.
+    pub(super) fn open_here(view: &View, cx: &mut PlaceCx<'_>, words: &KernToolWords) -> bool {
+        let from = locked(view);
         if let Some(from) = &from {
             cx.say(fill(words.locked.as_str(), "weight", from));
         }
@@ -123,7 +103,7 @@ impl Kern {
             cx.say(words.unknown_number.as_str());
             return;
         };
-        if !Self::open_here(cx, words) {
+        if !Self::open_here(&cx.view.clone(), cx, words) {
             return;
         }
         let to = |h: &Held| match typed {
@@ -142,7 +122,7 @@ impl Kern {
 
     fn clear_many(&mut self, rows: &[Pair], cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         self.finish(cx);
-        if Self::open_here(cx, words)
+        if Self::open_here(&cx.view.clone(), cx, words)
             && let Some(command) = values::clear_all(&values::hold_all(&cx.view, rows), &label(rows.len(), words))
         {
             tell_between(&cx.view.clone(), cx, words);
@@ -156,7 +136,7 @@ impl Kern {
         self.finish(cx);
         let masters: Vec<String> = if everywhere {
             values::own_masters(&cx.view)
-        } else if Self::open_here(cx, words) {
+        } else if Self::open_here(&cx.view.clone(), cx, words) {
             cx.view.weight().map(|w| w.sources().map(str::to_string).collect()).unwrap_or_default()
         } else {
             return;
@@ -197,7 +177,7 @@ impl Kern {
     pub(super) fn paste_rows(&mut self, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         self.finish(cx);
         let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string);
-        if let Some(master) = master.filter(|_| Self::open_here(cx, words)) {
+        if let Some(master) = master.filter(|_| Self::open_here(&cx.view.clone(), cx, words)) {
             cx.fire(CommandRef::with_params("dialog.pasteKerningConflict", json!({ "master": master })));
         }
     }
@@ -247,7 +227,7 @@ impl Kern {
                 if held {
                     return self.key(ui, press, canvas, cx);
                 }
-                if !rows.is_empty() && Self::open_here(cx, &words) {
+                if !rows.is_empty() && Self::open_here(&cx.view.clone(), cx, &words) {
                     let way = if press.key == Key::ArrowRight { 1.0 } else { -1.0 };
                     self.move_many(way * Self::step(press), &rows, cx, &words);
                 }
@@ -258,7 +238,7 @@ impl Kern {
             Key::Num0 => self.clear_many(&rows, cx, &words),
             Key::Equals | Key::Enter => {
                 self.finish(cx);
-                self.list.typing = (!rows.is_empty()).then_some(true);
+                self.list.typing = !rows.is_empty();
             }
             Key::Escape if self.changing() => self.cancel(cx),
             Key::Escape if self.list.chosen.several() => {

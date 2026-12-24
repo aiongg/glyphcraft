@@ -65,7 +65,7 @@ pub fn users_of(font: &Font, parts: &[&str]) -> Vec<Arc<str>> {
 }
 
 /// The letters like `name`, itself first.
-fn like(cx: &PlaceCx<'_>, name: &Arc<str>, how: Like) -> Vec<Arc<str>> {
+pub fn like(cx: &PlaceCx<'_>, name: &Arc<str>, how: Like) -> Vec<Arc<str>> {
     let doc = &cx.view.doc;
     let font = &doc.font;
     let entry = doc.order.entry(name);
@@ -251,7 +251,7 @@ impl Glyphs {
             Do::Kern => cx.go(crate::places::edit::DEF.id, with("kern")),
             Do::Mark(mark) => self.set_mark(mark, cx),
             Do::Export(on) => self.set_export(on, cx),
-            Do::Rename => self.rename(names),
+            Do::Rename => self.rename(names, cx),
             Do::Set => self.make_set(words.make_set.as_str(), cx),
             Do::Change => self.change(cx),
             Do::Like(how) => {

@@ -104,6 +104,7 @@ pub mod glyph_selector;
 mod glyph_set;
 pub mod glyph_sources;
 mod glyph_sources_query;
+mod glyph_unicode_swap;
 pub mod guide;
 mod help;
 mod hint_describe;
@@ -134,6 +135,7 @@ mod kern_carry;
 mod kerning;
 mod kerning_batch_plan;
 mod kerning_context;
+mod kerning_group_edits;
 mod kerning_groups;
 mod kerning_maintain;
 mod kerning_views;
@@ -567,6 +569,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     decompose::specs,
     glyph_set::specs,
     glyph_alternate::specs,
+    glyph_unicode_swap::specs,
     path::specs,
     spacing::specs,
     vertical_metrics::specs,
@@ -580,6 +583,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     kerning_context::specs,
     kerning_groups::specs,
     kerning_maintain::specs,
+    kerning_group_edits::specs,
     kerning_window::specs,
     kerning_batch_plan::specs,
     kerning_views::specs,

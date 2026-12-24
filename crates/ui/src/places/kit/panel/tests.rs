@@ -145,3 +145,18 @@ fn a_row_keeps_the_margins_in_a_section_and_outside_of_one() {
     assert!((left("Outside") - from).abs() < 0.5 && (left("Above") - from).abs() < 0.5, "{from}");
     assert!(from >= part::SIDE, "{from}");
 }
+
+#[test]
+fn a_live_text_takes_the_keyboard_and_gives_what_is_typed_before_enter() {
+    let (mut text, mut held) = ("old".to_string(), false);
+    let (mut fixture, given) = shown(move |ui| {
+        let rect = one(ui);
+        let typed = Text::new("Sample", None).placeholder("Sample").icon(Icon::Type).take(!held).live(ui, rect, &mut text);
+        held |= typed.has_focus;
+        typed.entered
+    });
+    fixture.type_text("ab").settle();
+    assert_eq!(given.borrow().last().map(String::as_str), Some("ab"), "it takes the place of what stood there");
+    fixture.key(Key::Escape, Modifiers::NONE).settle();
+    assert_eq!(given.borrow().last().map(String::as_str), Some("old"));
+}

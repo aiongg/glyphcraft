@@ -231,6 +231,7 @@ mod interpolation;
 mod kerning_audit;
 mod kerning_batch_plan;
 mod kerning_context;
+mod kerning_group_edits;
 mod kerning_groups;
 mod kerning_maintain;
 mod kerning_pairs;

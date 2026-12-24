@@ -51,11 +51,18 @@ pub fn button(ui: &mut Ui, cx: &mut PlaceCx<'_>, letters: &[Arc<str>], wide: boo
     if !kit::button(ui, &name(ui, letters.len()), wide, ready).on_hover_text(words.tip.as_str()).clicked() {
         return false;
     }
-    let call = call(letters);
-    if recorded(cx) {
-        cx.run("audit.fix", call);
-    } else {
-        cx.repair(Pressed { label: words.step.as_str().to_string(), calls: vec![call], ready: None });
-    }
+    repair(cx, words.step.as_str(), vec![call(letters)]);
     true
+}
+
+/// Runs `calls` of `audit.fix` as the one undo step `label`: beside the window, or at once where a macro takes them down.
+pub fn repair(cx: &mut PlaceCx<'_>, label: &str, calls: Vec<Value>) {
+    if !recorded(cx) {
+        cx.repair(Pressed { label: label.to_string(), calls, ready: None });
+    } else if let [call] = calls.as_slice() {
+        cx.run("audit.fix", call.clone());
+    } else {
+        let steps: Vec<Value> = calls.iter().map(|call| json!({ "command": "audit.fix", "params": call })).collect();
+        cx.run("command.batch", json!({ "label": label, "steps": steps }));
+    }
 }

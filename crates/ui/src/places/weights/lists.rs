@@ -559,7 +559,12 @@ impl Weights {
         match self.lists.tab {
             Tab::Masters => {
                 let mut rows: Vec<MenuRow> = choices(false).collect();
+                let between = add::choices(doc, held, shared).into_iter().find(|((which, _), _)| *which == Which::Between);
+                rows.extend(between.map(|(_, text)| MenuRow::new("between.master", text)));
                 rows.extend(calculated(cx, listing).map(|row| MenuRow::new("here", fill(words.here.as_str(), "name", &row.weight.name))));
+                let family = self.family(cx);
+                let bare = bare_place(cx, &family, shared);
+                rows.extend(bare.map(|(name, _)| MenuRow::new("here.master", fill(words.here.as_str(), "name", &name))));
                 rows.extend([MenuRow::Line, MenuRow::new("font", words.from_font.as_str())]);
                 let left = vec![
                     HeadIcon::new("add", Icon::Plus, words.add_master.as_str()).rows(rows),
@@ -607,6 +612,21 @@ impl Weights {
                     cx.run("font.instance.toMaster", json!({ "instance": { "index": i } }));
                 }
             }
+            "here.master" => {
+                let family = self.family(cx);
+                if let Some((name, command)) = bare_place(cx, &family, shared) {
+                    self.expect_master(&doc);
+                    cx.edit(add::drawn(&command, &name));
+                }
+            }
+            "between.master" => match add::ready(&cx.view, (Which::Between, Sides::Give), cx.focus.weight, &self.stems, shared) {
+                Some(Ok((plan, command))) => {
+                    self.expect_master(&doc);
+                    cx.edit(add::drawn(&command, &plan.name));
+                }
+                Some(Err(why)) => cx.say(why),
+                None => {}
+            },
             "font" => {
                 self.expect_master(&doc);
                 cx.run("dialog.open", json!({ "dialog": "fontInfo.addOtherFont", "params": {} }));
@@ -727,6 +747,13 @@ fn master_goes(doc: &Doc, id: &str) -> bool {
 fn calculated<'l>(cx: &PlaceCx<'_>, listing: &'l Listing) -> Option<&'l Listed> {
     let held = cx.view.weight().filter(|w| w.drawn.is_none() && !w.location.is_empty())?;
     listing.styles.iter().find(|row| family::same(&row.weight.location, &held.location))
+}
+
+/// The name for a style where one looks and the command that adds it, at a place between the masters without a style.
+fn bare_place(cx: &PlaceCx<'_>, family: &Family, shared: &WeightsWords) -> Option<(String, CommandRef)> {
+    let doc = &cx.view.doc;
+    cx.view.weight().filter(|w| w.drawn.is_none() && !w.location.is_empty())?;
+    add::here(doc, family, cx.focus.weight, shared).filter(|(name, _)| !names::taken(&doc.font, name))
 }
 
 /// Whether the font has calculated styles between masters, which can be spread.

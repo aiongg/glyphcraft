@@ -107,7 +107,8 @@ spacing. At the left are a search over every field and the pages; a sign stands 
 - **One row of weights.** Change the weight with `cx.hold_weight`. The strip at the bottom (`frame/weights_row.rs`, its
   axes in `frame/scales.rs`) shows every axis the font has drawings along in the same way: a head with name, number and
   reset, the held letter at every stop, a track. As many axes as fit stand open, the rest with head and track only; a press
-  on a head opens its axis and closes the one unused longest. The stops of the row's own axis are the weights in
+  on a head opens its axis and closes the one unused longest. Animate Axes leads the axis used last to both ends and back,
+  and every text and place that follows the held weight goes along. The stops of the row's own axis are the weights in
   `doc.weights`; those of a further axis are the places where something is drawn. A further axis moves the row for the
   whole window: `doc.weights`, `doc.start` and every text go along, and the held weight stays as heavy. Don't make such a
   control in a place. A place on the axes that is no weight of the row is held with `cx.hold_at(location)`, a drawing with
@@ -137,7 +138,8 @@ spacing. At the left are a search over every field and the pages; a sign stands 
 
 - **Made by a person, kept in the font** (a set, a text): an undo step, saved with the font in every source format. Use
   `shared/mine.rs` for texts, the filter commands with a path under `fontFilters` for sets of letters, `font.record.set`
-  for anything else. Offer the choice "Kept in this font / Kept on this computer" where it is made.
+  for anything else. Offer the choice "Kept in this font / Kept on this computer" where it is made, for a set of
+  letters where it shows.
 - **Noted by a place** (looked at): `notes`. No undo step, and it does not mark the font as changed. Give nothing when
   the person did nothing: opening and saving a font must leave no trace of the window in it.
   The window puts the notes of every place into every open font (`frame/notes.rs`) before a command that can write a font
@@ -291,8 +293,6 @@ the ranking by speakers are the owner's decision; keep them.
   kinds for the dialog.
 - **`f_i` and `f_l`** typed in Add Glyphs propose `fi` and `fl` first, built from the same letters: only under
   those names the generated `liga` takes them. The joined name stands beside, left out until one presses it.
-- **In Start** a language also brings its marks, figures, punctuation and the space (`ready_letters::of_language`), so its
-  number is larger there than in Glyphs, which counts letters.
 
 ## Who owns what
 

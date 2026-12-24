@@ -1,0 +1,286 @@
+//! `kerning.deleteGroup`, `kerning.joinGroups` and `kerning.newGroup`: the exported font kerns the
+//! same before and after wherever the kerning is kept, at every master.
+// Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::sync::Arc;
+
+use glyphcraft_compile::Options;
+use glyphcraft_compile::var::{VariableOptions, compile_variable};
+use glyphcraft_engine::Session;
+use glyphcraft_model::plist::{Array, Dict, Value as Plist};
+use glyphcraft_model::{Axis, Family, Layer, Master};
+use glyphcraft_shaping::{Direction as Run, ShapeRequest, ShapingFont, Tag, shape};
+use glyphcraft_spacing::kerning::{Direction, KernIndex};
+use serde_json::{Value, json};
+
+const LETTERS: [char; 9] = ['O', 'D', 'Q', 'C', 'G', 'V', 'W', 'Y', 'T'];
+const LIGHT: [(&str, &str, i32); 11] = [
+    ("@O", "@V", -50),
+    ("@O", "W", -41),
+    ("D", "@V", -32),
+    ("Q", "V", -23),
+    ("@C", "@V", -20),
+    ("G", "W", -3),
+    ("@C", "T", 9),
+    ("@O", "Y", -7),
+    ("T", "@O", -15),
+    ("V", "O", -12),
+    ("W", "@O", -9),
+];
+const BOLD: [(&str, &str, i32); 8] =
+    [("@O", "@V", -60), ("@O", "W", -44), ("D", "@V", -30), ("@C", "@V", -35), ("G", "W", -4), ("@C", "Y", -12), ("@O", "Y", -7), ("T", "@O", -18)];
+
+fn run(s: &mut Session, id: &str, p: Value) -> Value {
+    s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
+}
+
+/// A refused command, which leaves the font as it was; gives the message.
+fn refused(s: &mut Session, id: &str, p: Value) -> String {
+    let before = Arc::clone(&s.doc().unwrap().font);
+    let message = s.execute(id, &p).expect_err(id).to_string();
+    assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font), "{id} {p}: a refused command changed the font");
+    message
+}
+
+/// A light and a bold master with the right groups O (O D Q) and C (C G), the left groups V (V W)
+/// and O (O C Q), and pairs of every kind, not the same ones in both masters.
+fn font() -> Session {
+    let mut s = Session::with_document();
+    s.edit("masters", |font| {
+        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        let masters = Arc::make_mut(&mut font.masters);
+        masters[0].location = vec![100.0];
+        let light = masters[0].id.clone();
+        let bold = Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..masters[0].clone() };
+        masters.push(bold);
+        for at in 0..font.glyphs.len() {
+            let mut glyph = font.glyphs.get_mut_at(at).unwrap();
+            let layer = glyph.layer_mut(&light).unwrap().clone();
+            glyph.layers.push(Layer { id: "bold".into(), master: "bold".into(), ..layer });
+        }
+        Ok(())
+    })
+    .unwrap();
+    for (id, group, glyphs) in [
+        ("kerning.setRightGroup", "O", json!(["O", "D", "Q"])),
+        ("kerning.setRightGroup", "C", json!(["C", "G"])),
+        ("kerning.setLeftGroup", "V", json!(["V", "W"])),
+        ("kerning.setLeftGroup", "O", json!(["O", "C", "Q"])),
+    ] {
+        run(&mut s, id, json!({"glyphs": glyphs, "group": group}));
+    }
+    for (master, pairs) in [("m01", LIGHT.as_slice()), ("bold", BOLD.as_slice())] {
+        for (left, right, value) in pairs {
+            run(&mut s, "kerning.setPair", json!({"left": left, "right": right, "value": value, "master": master}));
+        }
+    }
+    s
+}
+
+/// The advance of the first of every two letters in the variable font the export compiles, in the
+/// light and in the bold master.
+fn exported(s: &Session) -> Vec<(String, i32, i32)> {
+    let font = Arc::clone(&s.doc().unwrap().font);
+    let var = compile_variable(&font, None, &Options::default(), &VariableOptions::default()).unwrap();
+    let shaper = ShapingFont::new(Arc::from(var.compiled.bytes.as_slice()), &[]).unwrap();
+    let [light, bold] = [100.0, 900.0].map(|wght| shaper.at_location(&[(Tag::new(b"wght"), wght)]));
+    let advance = |font: &ShapingFont, text: &str| {
+        let req = ShapeRequest { script: Some(Tag::new(b"Latn")), direction: Run::LeftToRight, ..ShapeRequest::new(text) };
+        shape(font, &req).unwrap()[0].x_advance
+    };
+    LETTERS
+        .into_iter()
+        .flat_map(|a| LETTERS.map(|b| format!("{a}{b}")))
+        .map(|text| (text.clone(), advance(&light, &text), advance(&bold, &text)))
+        .collect()
+}
+
+/// The kerning of every two letters in every direction, in the light and in the bold master.
+fn kerning(s: &Session) -> Vec<(Direction, String, f64, f64)> {
+    let index = KernIndex::new(s.font().unwrap());
+    let value =
+        |direction, master: &str, a: char, b: char| index.lookup(direction, master, &a.to_string(), &b.to_string()).unwrap().map_or(0.0, |p| p.value);
+    let pairs = LETTERS.into_iter().flat_map(|a| LETTERS.map(|b| (a, b)));
+    let pairs: Vec<(char, char)> = pairs.collect();
+    [Direction::Ltr, Direction::Rtl]
+        .into_iter()
+        .flat_map(|d| pairs.iter().map(move |(a, b)| (d, *a, *b)))
+        .map(|(d, a, b)| (d, format!("{a}{b}"), value(d, "m01", a, b), value(d, "bold", a, b)))
+        .collect()
+}
+
+fn of(s: &Session, pair: &str) -> (f64, f64) {
+    kerning(s).into_iter().find(|(d, p, ..)| *d == Direction::Ltr && p == pair).map(|(_, _, light, bold)| (light, bold)).unwrap()
+}
+
+/// The changes that keep the kerning of every glyph.
+fn keeping() -> Vec<(&'static str, Value)> {
+    vec![
+        ("kerning.deleteGroup", json!({"side": "right", "group": "O"})),
+        ("kerning.deleteGroup", json!({"side": "left", "group": "V"})),
+        ("kerning.joinGroups", json!({"side": "right", "into": "O", "from": "C"})),
+        ("kerning.joinGroups", json!({"side": "right", "into": "C", "from": "O", "values": "from"})),
+        ("kerning.joinGroups", json!({"side": "left", "into": "V", "from": "O", "partners": [{"partner": "@O", "values": "from"}]})),
+        ("kerning.newGroup", json!({"side": "right", "glyphs": ["D", "Q"]})),
+        ("kerning.newGroup", json!({"side": "left", "glyphs": ["W", "V"]})),
+    ]
+}
+
+#[test]
+fn the_exported_font_kerns_the_same_where_the_kerning_is_kept() {
+    let mut s = font();
+    let before = exported(&s);
+    // The font has the kerning at both ends of the axis, exceptions included.
+    let base = |text: &str| {
+        before.iter().find(|(t, ..)| t.starts_with(text.chars().next().unwrap()) && t.ends_with('D')).map(|(_, light, _)| *light).unwrap()
+    };
+    for (text, light, bold) in [("OV", -50, -60), ("OW", -41, -44), ("DW", -32, -30), ("QV", -23, -60), ("CY", 0, -12)] {
+        let (_, l, b) = before.iter().find(|(t, ..)| t == text).unwrap();
+        assert_eq!((l - base(text), b - base(text)), (light, bold), "{text}");
+    }
+    for (id, params) in keeping() {
+        let steps = s.doc().unwrap().history.undo.len();
+        run(&mut s, id, params.clone());
+        assert_eq!(s.doc().unwrap().history.undo.len(), steps + 1, "{id} {params}");
+        assert_eq!(exported(&s), before, "{id} {params}");
+        run(&mut s, "edit.undo", json!({}));
+    }
+}
+
+#[test]
+fn right_to_left_pairs_keep_their_values_too() {
+    let mut s = font();
+    // A first glyph in right-to-left text faces the pair with its left side.
+    for (left, right, value) in [("@V", "@O", -21), ("W", "@O", -8), ("@V", "D", 4), ("@O", "Y", -6)] {
+        run(&mut s, "kerning.setPair", json!({"left": left, "right": right, "value": value, "direction": "rtl"}));
+    }
+    let before = kerning(&s);
+    for (id, params) in keeping() {
+        run(&mut s, id, params.clone());
+        assert_eq!(kerning(&s), before, "{id} {params}");
+        run(&mut s, "edit.undo", json!({}));
+    }
+}
+
+/// The bold UFO has Q in the group C, and the light one in O.
+#[test]
+fn a_master_with_groups_of_its_own_keeps_its_kerning() {
+    let mut s = font();
+    let list = |names: &[&str]| Plist::Array(Array { items: names.iter().map(|n| Plist::String((*n).into())).collect(), ..Default::default() });
+    s.edit("groups of the files", |font| {
+        for (i, (o, c)) in
+            [(["O", "D", "Q"].as_slice(), ["C", "G"].as_slice()), (["O", "D"].as_slice(), ["C", "G", "Q"].as_slice())].iter().enumerate()
+        {
+            let mut groups = Dict::new();
+            groups.insert("public.kern1.O", list(o));
+            groups.insert("public.kern1.C", list(c));
+            groups.insert("public.kern2.V", list(&["V", "W"]));
+            groups.insert("public.kern2.O", list(&["O", "C", "Q"]));
+            Arc::make_mut(&mut font.masters)[i].extra.push(Family::Ufo, "groups.plist", Plist::Dict(groups));
+        }
+        Ok(())
+    })
+    .unwrap();
+    let before = exported(&s);
+    let bold = |text: &str| before.iter().find(|(t, ..)| t == text).unwrap().2;
+    assert_eq!(bold("QV") - bold("QD"), -35, "Q has the kerning of C in the bold master");
+    for (id, params) in keeping() {
+        run(&mut s, id, params.clone());
+        assert_eq!(exported(&s), before, "{id} {params}");
+        run(&mut s, "edit.undo", json!({}));
+    }
+}
+
+#[test]
+fn deleting_a_group_counts_its_pairs_before_and_after() {
+    let mut s = font();
+    let expected = json!({"side": "left", "group": "V", "glyphs": ["V", "W"], "masters": [
+        {"master": "m01", "direction": "ltr", "pairs": 3, "written": 5, "exceptions": 3},
+        {"master": "bold", "direction": "ltr", "pairs": 3, "written": 5, "exceptions": 2},
+    ]});
+    let asked = run(&mut s, "kerning.deleteGroup", json!({"side": "left", "group": "V", "apply": false}));
+    assert_eq!(asked, expected);
+    assert_eq!(run(&mut s, "kerning.deleteGroup", json!({"side": "left", "group": "@V"})), expected);
+    assert!(s.font().unwrap().glyph("V").unwrap().kern_groups.left.is_none());
+    run(&mut s, "edit.undo", json!({}));
+
+    // Without the kerning only the glyphs' own pairs stay.
+    let out = run(&mut s, "kerning.deleteGroup", json!({"side": "left", "group": "V", "keepKerning": false}));
+    assert_eq!(out["masters"][0], json!({"master": "m01", "direction": "ltr", "pairs": 3, "written": 0, "exceptions": 3}));
+    assert_eq!([of(&s, "OV"), of(&s, "OW"), of(&s, "QV"), of(&s, "CV")], [(0.0, 0.0), (-41.0, -44.0), (-23.0, 0.0), (0.0, 0.0)]);
+
+    // A group that only pairs name goes with them.
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "kerning.setLeftGroup", json!({"glyphs": ["V", "W"], "group": null}));
+    let out = run(&mut s, "kerning.deleteGroup", json!({"side": "left", "group": "V"}));
+    assert_eq!((&out["glyphs"], &out["masters"][0]["pairs"], &out["masters"][0]["written"]), (&json!([]), &json!(3), &json!(0)));
+    assert!(refused(&mut s, "kerning.deleteGroup", json!({"side": "left", "group": "V"})).contains("uses the left group `V`"));
+    assert!(refused(&mut s, "kerning.deleteGroup", json!({"side": "first", "group": "O"})).contains("`side`"));
+}
+
+#[test]
+fn joining_lists_the_values_that_differ_and_takes_the_chosen_ones() {
+    let mut s = font();
+    let row = |partner: &str, masters: Value| json!({"partner": partner, "direction": "ltr", "masters": masters});
+    let at = |master: &str, into: f64, from: f64, value: f64| json!({"master": master, "into": into, "from": from, "value": value});
+    let out = run(&mut s, "kerning.joinGroups", json!({"side": "right", "into": "O", "from": "C", "apply": false}));
+    assert_eq!(out["glyphs"], json!(["C", "G"]));
+    assert_eq!(
+        out["differences"],
+        json!([
+            row("@V", json!([at("m01", -50.0, -20.0, -50.0), at("bold", -60.0, -35.0, -60.0)])),
+            row("W", json!([at("m01", -41.0, -20.0, -41.0), at("bold", -44.0, -35.0, -44.0)])),
+            row("Y", json!([at("m01", -7.0, 0.0, -7.0), at("bold", -7.0, -12.0, -7.0)])),
+            row("T", json!([at("m01", 0.0, 9.0, 0.0)])),
+        ])
+    );
+    assert_eq!(out["exceptions"], json!([{"master": "m01", "direction": "ltr", "count": 6}, {"master": "bold", "direction": "ltr", "count": 4}]));
+
+    let choice = json!([{"partner": "@V", "values": "from"}, {"partner": "T", "values": "from", "direction": "ltr"}]);
+    let out = run(&mut s, "kerning.joinGroups", json!({"side": "right", "into": "O", "from": "C", "partners": choice, "keepOthers": false}));
+    assert_eq!(out["exceptions"], json!([]));
+    let glyphs = &s.font().unwrap().glyphs;
+    assert!(["O", "D", "Q", "C", "G"].iter().all(|g| glyphs.get(g).unwrap().kern_groups.right.as_deref() == Some("O")));
+    for glyph in ["O", "C"] {
+        let with = |other: &str| of(&s, &format!("{glyph}{other}"));
+        assert_eq!([with("V"), with("W"), with("Y"), with("T")], [(-20.0, -35.0), (-41.0, -44.0), (-7.0, -7.0), (9.0, 0.0)], "{glyph}");
+    }
+    assert_eq!([of(&s, "DV"), of(&s, "GW")], [(-32.0, -30.0), (-3.0, -4.0)], "a glyph's own pairs stay");
+
+    let mut s = font();
+    let mut fails = |params: Value| refused(&mut s, "kerning.joinGroups", params);
+    assert!(fails(json!({"side": "right", "into": "O", "from": "O"})).contains("same group"));
+    assert!(fails(json!({"side": "right", "into": "O", "from": "V"})).contains("uses the right group `V`"));
+    assert!(fails(json!({"side": "right", "into": "O", "from": "C", "values": "both"})).contains("`values`"));
+    let unknown = json!([{"partner": "A", "values": "from"}]);
+    assert!(fails(json!({"side": "right", "into": "O", "from": "C", "partners": unknown})).contains("no pair with"));
+}
+
+#[test]
+fn a_new_group_copies_pairs_and_an_emptied_one_goes() {
+    let mut s = font();
+    let out = run(&mut s, "kerning.newGroup", json!({"side": "right", "glyphs": ["D", "Q"]}));
+    assert_eq!(
+        out,
+        json!({"side": "right", "group": "D", "glyphs": ["D", "Q"], "pairsOf": "O", "emptied": [], "masters": [
+            {"master": "m01", "direction": "ltr", "pairs": 3, "exceptions": 0},
+            {"master": "bold", "direction": "ltr", "pairs": 3, "exceptions": 0},
+        ]})
+    );
+    // The new group is kerned by itself from now on.
+    run(&mut s, "kerning.setPair", json!({"left": "@D", "right": "Y", "value": 30}));
+    assert_eq!([of(&s, "OY"), of(&s, "QY")], [(-7.0, -7.0), (30.0, -7.0)]);
+
+    // Glyphs of two groups get no pairs unless a group is named; the name D is taken.
+    let out = run(&mut s, "kerning.newGroup", json!({"side": "right", "glyphs": ["D", "C", "G"], "apply": false}));
+    assert_eq!((&out["group"], &out["pairsOf"], &out["emptied"]), (&json!("D.2"), &Value::Null, &json!(["C"])));
+    run(&mut s, "kerning.newGroup", json!({"side": "right", "glyphs": ["C", "G", "T"], "group": "round", "pairsOf": "O"}));
+    assert_eq!([of(&s, "CV"), of(&s, "TV"), of(&s, "GW")], [(-50.0, -60.0), (-50.0, -60.0), (-3.0, -4.0)]);
+    let kerning = &s.font().unwrap().kerning.ltr;
+    assert!(!kerning.0.iter().flat_map(|m| &m.firsts).any(|f| f.first == "@MMK_L_C"), "the pairs of the group C went with it");
+
+    assert!(refused(&mut s, "kerning.newGroup", json!({"side": "right", "glyphs": ["O"], "group": "round"})).contains("exists already"));
+    assert!(refused(&mut s, "kerning.newGroup", json!({"side": "right", "glyphs": []})).contains("empty"));
+    assert!(refused(&mut s, "kerning.newGroup", json!({"side": "right", "glyphs": ["O"], "pairsOf": "none"})).contains("`pairsOf`"));
+}

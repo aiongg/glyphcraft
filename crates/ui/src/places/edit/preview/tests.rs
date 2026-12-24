@@ -9,7 +9,7 @@ use super::picture::Sheet;
 use crate::places::edit::lay::{Laid, Letter, Line};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::store::{Drawn, View};
-use crate::places::testing::{chord, enter, go, key, press, window};
+use crate::places::testing::{chord, go, key, press, window};
 use crate::testing::TestApp;
 
 /// Edit with "hoho" typed on its canvas, and the panel open.
@@ -33,27 +33,23 @@ fn shows(t: &mut TestApp) -> String {
     picture.unwrap_or_else(|| panic!("no picture in {all}"))["value"].as_str().unwrap().to_string()
 }
 
-/// The preview has the words and the weight of the canvas and changes with them, until it gets words of its own. None of
-/// it is a change of the font or of the canvas.
+/// The preview has the words and the style of the line in use and changes with them, until one chooses otherwise. None of it
+/// is a change of the font or of the canvas.
 #[test]
-fn the_preview_follows_the_canvas_until_it_has_words_of_its_own() {
+fn the_preview_follows_the_line_until_one_chooses_otherwise() {
     let mut t = open();
     let revision = t.app.session.active().unwrap().revision;
     let before = shows(&mut t);
     let words = before.split(" · ").next().unwrap().to_string();
     assert!(words.contains("hoho"), "{before}");
     key(&mut t, "3", json!({}));
-    assert_eq!(shows(&mut t), format!("{words} · Bold · 24"));
-    enter(&mut t, "Preview size", "16");
-    assert_eq!(shows(&mut t), format!("{words} · Bold · 16"));
-    for switch in ["Upside down", "Inverted", "Blurred", "As pixels"] {
+    assert_eq!(shows(&mut t), format!("{words} · Bold · 48"));
+    for switch in ["Turn Upside Down", "Invert", "Blur", "Show Pixels"] {
         press(&mut t, switch);
     }
-    press(&mut t, "Own");
-    enter(&mut t, "Words to preview", "nn on");
-    assert_eq!(shows(&mut t), "nn on · Bold · 16");
-    press(&mut t, "Canvas");
-    assert_eq!(shows(&mut t), format!("{words} · Bold · 16"));
+    press(&mut t, "Preview style");
+    press(&mut t, "All Styles");
+    assert_eq!(shows(&mut t).matches("hoho").count(), t.app.session.font().unwrap().masters.len(), "the line once for each style");
     assert_eq!(t.app.session.active().unwrap().revision, revision);
 }
 

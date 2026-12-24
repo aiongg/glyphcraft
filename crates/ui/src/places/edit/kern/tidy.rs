@@ -5,7 +5,6 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::contract::Entry as Choice;
 use egui::Ui;
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::pairs::stored_pairs;
@@ -13,14 +12,14 @@ use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, Side as Stored
 use glyphcraft_spacing::metrics_source;
 use serde_json::{Value, json};
 
-use super::pane::wrapped;
 use super::reading::reads;
 use super::values::{self, Pair};
 use super::{Kern, KernToolWords, fill};
+use crate::places::PlaceCx;
+use crate::places::kit::panel::{self, Button, Choice, List};
 use crate::places::kit::{self, Icon};
 use crate::places::shared::store::View;
-use crate::places::tokens::{Look, font, gap, size};
-use crate::places::{PlaceCx, inset};
+use crate::places::tokens::Look;
 
 /// Most combinations of letters looked at to find the pairs their groups cover.
 const COMPARED: usize = 2_000_000;
@@ -228,23 +227,14 @@ impl Kern {
     /// The part over the list, while one is open.
     pub(super) fn part(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         let Some(mut part) = self.list.part.take() else { return };
-        let mut open = true;
-        inset(ui, gap::S, |ui| {
-            ui.add_space(gap::S);
-            let done = match &mut part {
-                Part::Take(take) => self.take_part(ui, cx, take, words),
-                Part::Clean(clean) => self.clean_part(ui, cx, clean, words),
-            };
-            ui.add_space(gap::XS);
-            open = !(kit::button(ui, words.cancel.as_str(), true, true).clicked() || done);
-            ui.add_space(gap::S);
-        });
-        ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Look::of(ui).rule());
-        ui.add_space(1.0);
-        if open {
-            self.list.part = Some(part);
-        } else {
+        let done = match &mut part {
+            Part::Take(take) => self.take_part(ui, cx, take, words),
+            Part::Clean(clean) => self.clean_part(ui, cx, clean, words),
+        };
+        if done {
             self.list.keys.take();
+        } else {
+            self.list.part = Some(part);
         }
     }
 
@@ -256,18 +246,19 @@ impl Kern {
         let weight = cx.view.doc.font.master(&into).map(|m| m.name.clone()).unwrap_or_default();
         let from = drawings(cx, &into);
         let choices: Vec<Choice<usize>> = from.iter().enumerate().map(|(i, f)| Choice::new(i, f.name.clone())).collect();
-        if let Some(picked) = kit::pick(ui, words.take_from.as_str(), &take.from, &choices, ui.available_width()) {
+        let line = panel::one(ui);
+        if let Some(picked) = List::new(words.take_from.as_str(), Some(&take.from), &choices).off(choices.is_empty()).show(ui, line) {
             take.from = picked;
         }
         let Some(from) = from.get(take.from).or(from.first()) else {
-            wrapped(ui, words.take_none.as_str(), font(size::SMALL), look.quiet);
-            return false;
+            panel::empty(ui, words.take_none.as_str());
+            return panel::buttons(ui, &[Button::new(words.cancel.as_str())]).is_some();
         };
-        let rows = self.list.shown.clone().map(|list| self.list.chosen.rows(&list)).filter(|rows| rows.len() > 1 && !self.idle_shows());
+        let rows = Some(self.chosen_pairs()).filter(|rows| rows.len() > 1);
         if let Some(rows) = &rows
-            && kit::switch(ui, &fill(words.take_chosen.as_str(), "count", &rows.len().to_string()), take.chosen)
+            && let Some(on) = panel::switch(ui, &fill(words.take_chosen.as_str(), "count", &rows.len().to_string()), Some(take.chosen), false)
         {
-            take.chosen = !take.chosen;
+            take.chosen = on;
         }
         let rows = rows.filter(|_| take.chosen);
         let same = |p: &Plan| {
@@ -283,25 +274,28 @@ impl Kern {
             take.plan = Some(plan(&cx.view, from, &into, rows.as_ref()));
         }
         let Some(plan) = &take.plan else { return false };
+        let locked = super::locked(&cx.view);
         ui.horizontal_wrapped(|ui| {
             kit::sign(ui, Icon::Kerning, &plan.changes.to_string(), words.kerns.as_str(), look.text);
             if plan.lacking > 0 {
                 kit::sign(ui, Icon::Warning, &plan.lacking.to_string(), words.take_lacking.as_str(), look.warn);
             }
+            if let Some(whose) = &locked {
+                kit::sign(ui, Icon::Lock, whose, &fill(words.locked.as_str(), "weight", whose), look.quiet);
+            }
         });
-        ui.add_space(gap::XS);
-        let locked = super::locked(&cx.view);
-        if let Some(whose) = &locked {
-            kit::sign(ui, Icon::Lock, whose, &fill(words.locked.as_str(), "weight", whose), look.quiet);
-        }
         let ready = plan.changes > 0 && locked.is_none();
-        if !kit::button(ui, &fill(words.take_into.as_str(), "weight", &weight), true, ready).clicked() {
-            return false;
+        let into = fill(words.take_into.as_str(), "weight", &weight);
+        match panel::buttons(ui, &[Button::new(words.cancel.as_str()), Button::new(&into).main().off(!ready)]) {
+            Some(0) => true,
+            Some(_) => {
+                let steps = plan.steps.clone();
+                self.finish(cx);
+                cx.edit(values::batch(words.take_label.as_str(), steps));
+                true
+            }
+            None => false,
         }
-        let steps = plan.steps.clone();
-        self.finish(cx);
-        cx.edit(values::batch(words.take_label.as_str(), steps));
-        true
     }
 
     /// Returns whether it is done.
@@ -318,15 +312,18 @@ impl Kern {
             }
         };
         let more = if covered.more { "+" } else { "" };
-        if kit::switch(ui, &format!("{}: {idle}", words.idle.as_str()), clean.idle) {
-            clean.idle = !clean.idle;
+        if let Some(on) = panel::check(ui, &format!("{}: {idle}", words.idle.as_str()), Some(clean.idle), false) {
+            clean.idle = on;
         }
-        if kit::switch(ui, &format!("{}: {}{more}", words.covered.as_str(), covered.count), clean.covered) {
-            clean.covered = !clean.covered;
+        if let Some(on) = panel::check(ui, &format!("{}: {}{more}", words.covered.as_str(), covered.count), Some(clean.covered), false) {
+            clean.covered = on;
         }
         let count = if clean.idle { idle } else { 0 } + if clean.covered { covered.count } else { 0 };
-        if !kit::button(ui, &fill(words.clean_up.as_str(), "count", &count.to_string()), true, count > 0).clicked() {
-            return false;
+        let go = fill(words.clean_up.as_str(), "count", &count.to_string());
+        match panel::buttons(ui, &[Button::new(words.cancel.as_str()), Button::new(&go).main().off(count == 0)]) {
+            Some(0) => return true,
+            Some(_) => {}
+            None => return false,
         }
         self.finish(cx);
         let mut steps = Vec::new();

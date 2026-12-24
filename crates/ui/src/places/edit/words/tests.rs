@@ -4,11 +4,11 @@
 use egui::vec2;
 use serde_json::{Value, json};
 
-use super::{joined, unfinished};
-use crate::places::testing::{chord, enter, go, keep, kept, press, started};
+use super::unfinished;
+use crate::places::testing::{chord, element, enter, go, kept, press, started};
 use crate::testing::TestApp;
 
-const FIELD: &str = "Text or /name";
+const FIELD: &str = "Text or /glyph name";
 
 /// Edit at `glyph` with the panel open, in a window high enough for all of it.
 fn panel(glyph: &str) -> TestApp {
@@ -48,7 +48,7 @@ fn press_only(t: &mut TestApp, name: &str) {
     t.frames(4);
 }
 
-/// Enter offers what the field has, and the beginning of a name takes the first letter called so.
+/// Enter adds a line with what the field has, and the beginning of a name takes the first letter called so.
 #[test]
 fn a_text_and_a_name_from_the_field_go_to_the_canvas() {
     let mut t = panel("n");
@@ -64,31 +64,44 @@ fn a_text_and_a_name_from_the_field_go_to_the_canvas() {
 #[test]
 fn a_sample_shows_the_held_letter() {
     let mut t = panel("h");
+    press_only(&mut t, "Texts");
+    press_only(&mut t, "Sample texts");
     press(&mut t, "nnhnn oohoo");
     assert_eq!(&*t.app.places.as_ref().unwrap().first.focus.glyph, "h");
     assert!(texts(&mut t).contains("nnhnn oohoo"));
 }
 
-/// A text is kept on the computer, or in the font, where it is an undo step.
+/// A text is kept on this computer. One the font has stands with it, and deleting that is an undo step.
 #[test]
-fn a_text_is_kept_on_the_computer_or_in_the_font() {
+fn a_text_is_kept_and_deleted() {
     let mut t = panel("n");
-    enter(&mut t, FIELD, "hoho");
-    press_only(&mut t, "Keep this text");
+    t.ok("engine.execute", json!({"command": "font.record.set", "params": {"name": super::RECORD, "value": {"1": "nono"}}}));
+    let id = element(&mut t, FIELD);
+    t.ok("ui.click", json!({"element": id}));
+    t.ok("ui.text", json!({"text": "hoho"}));
+    t.frames(3);
+    press_only(&mut t, "Add to My Texts");
     assert_eq!(state(&mut t)["textPanel"]["own"], json!(["hoho"]));
+    press_only(&mut t, "nono");
+    assert!(texts(&mut t).contains("nono"), "a press adds a line");
+    press_only(&mut t, "Delete Text");
     assert_eq!(kept(&t, super::RECORD), Value::Null);
-
-    keep(&mut t, "Kept in this font");
-    enter(&mut t, FIELD, "nono");
-    press_only(&mut t, "Keep this text");
-    assert_eq!(kept(&t, super::RECORD), json!({"1": "nono"}));
     chord(&mut t, "z");
-    assert_eq!(kept(&t, super::RECORD), Value::Null);
+    assert_eq!(kept(&t, super::RECORD), json!({"1": "nono"}));
+}
+
+/// Every line of a file is a text, but for those that are there.
+#[test]
+fn a_file_brings_a_text_for_each_line() {
+    let mut t = panel("n");
+    let path = std::env::temp_dir().join(format!("glyphcraft-texts-{}.txt", std::process::id()));
+    std::fs::write(&path, "hoho\n\n nono \r\nhoho\n").unwrap();
+    go(&mut t, json!({"place": "edit", "importTexts": path.to_string_lossy()}));
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(state(&mut t)["textPanel"]["own"], json!(["hoho", "nono"]));
 }
 
 #[test]
-fn a_name_is_open_until_its_space_and_words_share_a_row() {
+fn a_name_is_open_until_its_space() {
     assert_eq!(["ab", "a/", "a/b.s", "/a b", "/a /c"].map(unfinished), [None, Some(""), Some("b.s"), None, Some("c")]);
-    let words: Vec<String> = ["ten letter", "and ten more", "next"].map(String::from).to_vec();
-    assert_eq!(joined(&words), ["ten letter and ten more", "next"]);
 }
