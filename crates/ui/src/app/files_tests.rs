@@ -7,6 +7,7 @@ use std::sync::Arc;
 use craft::host::{Host, Picked, ScriptedFiles};
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
+use glyphcraft_engine::file_access::AutomationRoots;
 use glyphcraft_engine::plugins::fixtures;
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
@@ -167,6 +168,10 @@ fn two_open_windows_each_keep_their_font() {
         }
         files.answer(saved(&asked)).unwrap();
         app.drain();
+        if together {
+            assert!(app.picks.waiting(), "one answer at a time");
+            app.drain();
+        }
         assert_eq!([family(&asked), family(&other)], ["Asked", "Other"], "{}", app.status);
         let paths: Vec<_> = app.session.documents().iter().map(|d| d.path.clone().unwrap()).collect();
         assert_eq!(paths, [other, asked]);
@@ -197,6 +202,66 @@ fn the_font_of_a_save_that_waits_is_in_front() {
     t.frames(10);
     assert!(!t.app.held.waits() && to.exists(), "{}", t.app.status);
     assert_eq!(active(&t.app), asked);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Two answers are there at once. What is pressed while the save of the first font waits is for that font, which shows.
+#[test]
+fn what_is_pressed_while_one_of_two_saves_waits_is_for_its_font() {
+    let dir = temp("both");
+    let mut t = started();
+    let files = Arc::new(ScriptedFiles::held());
+    t.app.host = Arc::new(Host::builder(APP).files(files.clone()).build());
+    let first = active(&t.app);
+    t.app.sent.push(Msg::run("file.saveAs", json!({})));
+    t.frames(2);
+    run(&mut t.app, "file.new", json!({}));
+    let second = active(&t.app);
+    t.app.sent.push(Msg::run("file.saveAs", json!({})));
+    t.frames(2);
+    assert_eq!(files.open(), 2, "{}", t.app.status);
+    // The newest window is answered first.
+    for name in ["Second", "First"] {
+        files.answer(Picked::Saved { path: dir.join(format!("{name}.glyphcraft")), file_type: None }).unwrap();
+    }
+    t.frame();
+    assert!(t.app.held.waits(), "{}", t.app.status);
+    assert_eq!(active(&t.app), first);
+    t.app.sent.push(Msg::run("glyph.newGlyph", json!({"name": "pressed"})));
+    t.frames(20);
+    let has = |id: u64| t.app.session.documents().iter().find(|d| d.id == id).unwrap().font.glyph("pressed").is_some();
+    assert_eq!([has(first), has(second)], [true, false], "{}", t.app.status);
+    assert!(["First", "Second"].iter().all(|name| dir.join(format!("{name}.glyphcraft")).exists()), "{}", t.app.status);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A save of the person's goes where the person said, also when a request arrives while it waits, or before the window
+/// took the answer of the file window.
+#[test]
+fn a_request_does_not_confine_a_save_of_the_person() {
+    let dir = temp("person");
+    let root = dir.join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    for answered in [false, true] {
+        let to = dir.join(format!("{answered}.glyphcraft"));
+        let mut t = started();
+        let files = Arc::new(ScriptedFiles::held());
+        t.app.host = Arc::new(Host::builder(APP).files(files.clone()).build());
+        if answered {
+            t.app.sent.push(Msg::run("file.saveAs", json!({})));
+            t.frames(2);
+            files.answer(Picked::Saved { path: to.clone(), file_type: None }).unwrap();
+        } else {
+            t.app.sent.push(Msg::run("file.saveAs", json!({ "path": to })));
+            t.frame();
+            assert!(t.app.held.waits() && !to.exists(), "{}", t.app.status);
+        }
+        t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+        t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "asked"}}));
+        t.ok("ui.move", json!({"x": 5, "y": 5}));
+        t.frames(12);
+        assert!(to.exists(), "answered: {answered}: {}", t.app.status);
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

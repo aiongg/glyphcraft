@@ -462,7 +462,7 @@ impl Places {
     /// taken only where there is none yet, or joined.
     pub fn arrange(&mut self, mut window: Arrangement) {
         self.note_work();
-        self.kept.borrow_mut().work.take_over(work::lift(&mut window));
+        self.kept.borrow_mut().work.take_over(work::inside_roots(work::lift(&mut window)));
         let focus = self.first.focus.clone();
         let n = self.slots_made;
         self.slots_made += 2;

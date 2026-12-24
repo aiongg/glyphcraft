@@ -359,12 +359,12 @@ impl Picks {
         !self.waiting.is_empty()
     }
 
-    /// What the pickers that answered with a path post; cancelled pickers are dropped. A picker that could not be shown
+    /// What the first picker that answered with a path posts; cancelled pickers are dropped. A picker that could not be shown
     /// ends with a message in `failed`. Until the app is `settled`, answers about a font or a project wait.
     pub fn poll(&mut self, host: &Host, settled: bool, failed: &mut Vec<String>) -> Vec<Msg> {
         let mut ready = Vec::new();
         self.waiting.retain(|Waiting { id, about, then }| {
-            if about.is_some() && !settled {
+            if !ready.is_empty() || (about.is_some() && !settled) {
                 return true;
             }
             let Some(answer) = host.files().take_answer(*id) else { return true };
