@@ -92,7 +92,7 @@ pub fn write_interpolation_report(report: &InterpolationReport, format: ProofFor
     let doc = layout(report, on_page);
     let pages = report.glyphs.len();
     match format {
-        ProofFormat::Pdf => Ok(Proof { files: vec![crate::pdf::write(&doc, None, None)?], pages }),
+        ProofFormat::Pdf => Ok(Proof { files: vec![crate::pdf::write(&doc, None, None, None)?], pages }),
         ProofFormat::Svg => Ok(Proof { files: crate::svg::write(&doc), pages }),
         ProofFormat::Html => Ok(Proof { files: vec![html(report, &doc)], pages }),
     }

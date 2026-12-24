@@ -9,6 +9,7 @@
 //! - `svg`: one SVG document per page; glyphs as paths, waterfall text in the embedded font.
 //! - `pdf`: one PDF document with every page (through `pdf-writer`); glyphs as paths, waterfall
 //!   text as outlines placed by `cmap`, advances and pair kerning (`kern`).
+//! - `color`: the letters of a PDF in the colors the caller gives ([`proof_in_color`]).
 //! - `layouts`: the proof sheets ported from the reference proof script: the drawing settings
 //!   ([`SETTINGS`]), glyph tiles with em boxes, hints, zones and point labels
 //!   (`boxes`, `hints`, `digi`), the font-set comparison and the palette linked to outline pages;
@@ -31,6 +32,7 @@
 //! segments, sizes, waterfall text and lines are capped in the modules.
 #![forbid(unsafe_code)]
 
+mod color;
 mod font;
 mod helvetica;
 mod html;
@@ -45,6 +47,7 @@ mod svg;
 mod text;
 mod vector;
 
+pub use color::{ColorDrawing, ColorFill, ColorPicture, Colors};
 pub use interp_report::{InterpolationReport, MAX_REPORT_DRAWINGS, MAX_REPORT_PROBLEMS, ReportDrawing, ReportGlyph, write_interpolation_report};
 pub use layouts::{ELEMENTS, MAX_SET_FONTS, Metrics, SETTINGS, Setting, SettingValue};
 pub use page::grid_size_for;
@@ -298,6 +301,19 @@ pub fn proof(bytes: &[u8], face: u32, options: &ProofOptions) -> Result<Proof, P
 /// Makes the proof of a font set: the [`Sheet::Compare`] sheet shows every font of `fonts`, the
 /// other sheets and the HTML specimen show the first.
 pub fn proof_set(fonts: &[&[u8]], face: u32, options: &ProofOptions) -> Result<Proof, ProofError> {
+    make(fonts, face, options, None)
+}
+
+/// [`proof`] as a PDF whose filled glyphs have the colors `colors` gives; the runs with a font of their own
+/// ([`TextRun::font`]) stay black, and so do the outline pages. The other formats are refused.
+pub fn proof_in_color(bytes: &[u8], face: u32, options: &ProofOptions, colors: &mut dyn Colors) -> Result<Proof, ProofError> {
+    if options.format != ProofFormat::Pdf {
+        return Err(ProofError::BadOptions("only a PDF proof shows glyphs in color".into()));
+    }
+    make(&[bytes], face, options, Some(colors))
+}
+
+fn make(fonts: &[&[u8]], face: u32, options: &ProofOptions, colors: Option<&mut dyn Colors>) -> Result<Proof, ProofError> {
     if fonts.is_empty() || fonts.len() > MAX_SET_FONTS {
         return Err(ProofError::BadOptions(format!("a proof takes from 1 to {MAX_SET_FONTS} fonts")));
     }
@@ -340,7 +356,7 @@ pub fn proof_set(fonts: &[&[u8]], face: u32, options: &ProofOptions) -> Result<P
         // The PDF draws waterfall text as outlines, so it embeds no font.
         ProofFormat::Pdf => {
             let doc = page::layout(&faces, &gids, options, None)?;
-            Ok(Proof { pages: doc.pages.len(), files: vec![pdf::write(&doc, Some(face), Some(&shape::Shaper::new(face, options, false)))?] })
+            Ok(Proof { pages: doc.pages.len(), files: vec![pdf::write(&doc, Some(face), Some(&shape::Shaper::new(face, options, false)), colors)?] })
         }
     }
 }
