@@ -748,6 +748,8 @@ struct Left {
     /// They are somebody's ([`Stack::made`]).
     made: bool,
     eye: Eye,
+    /// The letter one held, with the number of its text among the person's.
+    held: Option<(usize, Spot)>,
 }
 
 /// The room of a letter on the canvas: its advance, as high as its line.
@@ -869,6 +871,7 @@ impl Edit {
         if self.font == Some(doc.id) {
             return;
         }
+        let told = self.canvas.told.take().map(|(glyph, _)| glyph);
         if let Some(before) = self.font {
             let stack = &self.canvas.stack;
             let (texts, made, changed) = (stack.saved(), stack.made(), stack.noted().is_some());
@@ -879,7 +882,8 @@ impl Edit {
             self.left.retain(|left| left.font != before && open.contains(&left.font));
             if open.contains(&before) {
                 let eye = self.canvas.before.unwrap_or(self.canvas.eye);
-                self.left.push(Left { font: before, texts, changed, made, eye });
+                let held = self.canvas.held.and_then(|spot| Some((stack.mine().iter().position(|text| text.id == spot.text)?, spot)));
+                self.left.push(Left { font: before, texts, changed, made, eye, held });
             }
         }
         self.font = Some(doc.id);
@@ -914,7 +918,15 @@ impl Edit {
         self.canvas.lay(cx);
         let first = self.canvas.laid.lines.iter().find_map(|line| line.spot(line.letters.iter().position(Letter::stands)?));
         let glyph = Arc::clone(&cx.focus.glyph);
-        if !self.canvas.go(&glyph, cx)
+        // The letter held in the font one comes from is no wish for this one: the one held here before comes back.
+        let asked = told.as_ref().is_some_and(|told| *told != glyph && doc.font.glyph(told).is_some());
+        let again = left.as_ref().and_then(|left| left.held).filter(|_| !asked).and_then(|(text, spot)| {
+            let spot = Spot { text: self.canvas.stack.mine().get(text)?.id, ..spot };
+            self.canvas.laid.find(spot).map(|_| spot)
+        });
+        if let Some(spot) = again {
+            self.canvas.hold(spot, cx);
+        } else if !self.canvas.go(&glyph, cx)
             && let Some(first) = first
         {
             self.canvas.hold(first, cx);

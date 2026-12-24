@@ -278,7 +278,7 @@ fn a_panel_moves_to_the_other_side() {
     t.frames(3);
     assert_eq!(in_front_of(&t.app.view.workspace, panels::LETTERS), Some(panels::PROPERTIES));
     assert_eq!(state(&t, panels::LAYERS), PanelState::Front);
-    assert!(found(&mut t, "Keep a version").is_some());
+    assert!(found(&mut t, "Keep version").is_some());
 }
 
 /// The dock at the smallest usual window: every panel of the start shows, and the canvas keeps its least width.

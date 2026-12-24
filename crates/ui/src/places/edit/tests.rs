@@ -249,7 +249,18 @@ fn a_font_shows_as_it_was_left() {
     t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": 0}}));
     t.frames(6);
     let after = stands(&t);
+    assert_eq!(held(&t), "n", "not the letter held in the other font");
     assert!((before.0 - after.0).abs() < 0.01 && (before.1 - after.1).abs() < 0.01, "{before:?} {after:?}");
+
+    // A letter one asks for goes before the one held last.
+    t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": 1}}));
+    t.frames(6);
+    go(&mut t, json!({"place": "glyphs"}));
+    t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": 0}}));
+    t.frames(4);
+    go(&mut t, json!({"place": "edit", "glyph": "h"}));
+    t.frames(6);
+    assert_eq!(held(&t), "h");
 }
 
 /// Letters of another script do not follow into a font that lacks them.
