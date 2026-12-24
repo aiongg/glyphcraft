@@ -153,7 +153,7 @@ fn look(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pair], weigh
         Some(_) => None,
         None => {
             let names: Vec<String> = to.iter().map(|n| n.to_string()).collect();
-            session.location_view(&weight.location, &names).ok()
+            session.location_drawings(&weight.location, &names).ok()
         }
     };
     let mut out = Found::new();
