@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 
 use glyphcraft_components::align::{AlignMode, component_alignment};
+use glyphcraft_components::default_anchors::EMPTY_MARK;
 use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, shown_metrics};
@@ -405,15 +406,39 @@ impl<'a> Scene<'a> {
     }
 }
 
+/// The lower left corner of a box with sides of `side` where the mark on `layer` will be drawn: on the anchor it attaches
+/// by, under it for one below, and beside it for one at a side. `None` for a layer with something on it and for no mark.
+fn empty_mark(layer: &Layer, side: f64) -> Option<(f64, f64)> {
+    let anchor = layer.anchors.iter().find(|a| a.name.len() > 1 && a.name.starts_with('_') && a.x.is_finite() && a.y.is_finite())?;
+    if !layer.shapes.is_empty() {
+        return None;
+    }
+    let (across, up) = match anchor.name.as_str() {
+        "_topright" => (0.0, 0.0),
+        "_topleft" => (-1.0, 0.0),
+        "_center" => (-0.5, -0.5),
+        "_ogonek" => (-0.5, -1.0),
+        name if name.starts_with("_bottom") => (-0.5, -1.0),
+        _ => (-0.5, 0.0),
+    };
+    Some((anchor.x + across * side, anchor.y + up * side))
+}
+
 /// The box that stands for `component` of a layer of `master` when its base glyph gives no outline (empty, missing or
 /// circular): as wide as the base glyph's advance (half an em without one) and half an em tall, placed by the
-/// component's transform. Bottom left, bottom right, top right, top left.
+/// component's transform. For an empty mark it is a small one at the anchor the mark attaches by, where it will stand.
+/// Bottom left, bottom right, top right, top left.
 pub fn placeholder_box(font: &Font, component: &Component, master: &str) -> [Point; 4] {
     let em = f64::from(font.units_per_em);
-    let advance = font.glyph(&component.glyph).and_then(|g| g.layer(master)).map_or(0.0, |l| l.width);
+    let layer = font.glyph(&component.glyph).and_then(|g| g.layer(master));
+    let affine = component.affine();
+    if let Some((x, y)) = layer.and_then(|l| empty_mark(l, em * EMPTY_MARK)) {
+        let side = em * EMPTY_MARK;
+        return [Point::new(x, y), Point::new(x + side, y), Point::new(x + side, y + side), Point::new(x, y + side)].map(|p| affine * p);
+    }
+    let advance = layer.map_or(0.0, |l| l.width);
     let w = if advance.is_finite() && advance > 0.0 { advance } else { em / 2.0 };
     let h = em / 2.0;
-    let affine = component.affine();
     [Point::new(0.0, 0.0), Point::new(w, 0.0), Point::new(w, h), Point::new(0.0, h)].map(|p| affine * p)
 }
 

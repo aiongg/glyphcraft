@@ -35,7 +35,8 @@
 //!
 //! The line a mark was drawn over is the cap height for a `.case` mark and for one drawn wholly above the cap height, else
 //! the x-height. A mark above that lies wholly under that line was drawn over a lower one: the x-height, or the baseline,
-//! or its own lower edge where it reaches below that; so its `_top` is never above it. Anchors centred on the outline, whatever the advance, follow the italic angle about its middle height.
+//! or its own lower edge where it reaches below that; so its `_top` is never above it. On an empty layer the `top` and
+//! `bottom` of a mark stand [`EMPTY_MARK`] from its attaching anchor. Anchors centred on the outline, whatever the advance, follow the italic angle about its middle height.
 
 use glyphcraft_geom::{BezPath, Rect, Shape as _};
 use glyphcraft_glyphdata::{Case, Category, Direction, GlyphData, SubCategory};
@@ -55,6 +56,8 @@ const ABOVE_RIGHT: u8 = 232;
 const BELOW: &[u8] = &[202, 218, 220, 222, 233, 240];
 const OGONEK: u32 = 0x0328;
 const HORN: u32 = 0x031B;
+/// How high a mark without a drawing counts, in parts of the em: the mark after it on the same side stands so far from it.
+pub const EMPTY_MARK: f64 = 0.2;
 /// Steepest italic angle used to slant anchors, in degrees; beyond it the angle is ignored.
 const MAX_ITALIC_ANGLE: f64 = 80.0;
 /// How far, in font units, a mark may reach below the cap height and still count as drawn above it.
@@ -271,6 +274,7 @@ struct Placer {
     role: Role,
     bounds: Option<Rect>,
     width: f64,
+    em: f64,
     x_height: f64,
     cap_height: f64,
     ascender: f64,
@@ -313,6 +317,7 @@ impl Placer {
             role: role(font, data, &glyph.name),
             bounds,
             width: if layer.width.is_finite() { layer.width } else { 0.0 },
+            em: upm,
             x_height: metric(metric::X_HEIGHT, upm * 0.5),
             cap_height: metric(metric::CAP_HEIGHT, upm * 0.7),
             ascender: metric(metric::ASCENDER, upm * 0.8),
@@ -410,10 +415,10 @@ impl Placer {
             ("entry" | "#entry", _) => (if self.rtl { self.width } else { 0.0 }, 0.0),
             ("exit" | "#exit", _) => (if self.rtl { 0.0 } else { self.width }, 0.0),
             ("_top", _) => centred(self.top_line()),
-            ("top", _) if self.is_mark() => centred(r.y1),
+            ("top", _) if self.is_mark() => centred(self.bounds.map_or(self.top_line() + EMPTY_MARK * self.em, |b| b.y1)),
             ("top", _) => centred(self.letter_top()),
             ("_bottom", _) => centred(0.0),
-            ("bottom", _) if self.is_mark() => centred(r.y0),
+            ("bottom", _) if self.is_mark() => centred(self.bounds.map_or(-EMPTY_MARK * self.em, |b| b.y0)),
             ("bottom", _) => centred(self.letter_bottom()),
             ("ogonek" | "_ogonek", _) => (self.slant(r.x1, 0.0), 0.0),
             ("_center", _) => centred(self.mark_line() / 2.0),
