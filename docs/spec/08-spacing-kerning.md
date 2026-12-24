@@ -231,6 +231,9 @@ ending alignment; meant for composites whose marks reach outside the glyph box.
   a multi-glyph selection in Edit View (`kerning.groupsEditedForManyGlyphs`). Commands:
   `kerning.setLeftGroup`, `kerning.setRightGroup`, `kerning.setTopGroup`,
   `kerning.setBottomGroup`; query `kerning.listGroups`.
+- A glyph that comes into a group, by whatever command, keeps what a pair of its own gave it, 0 too,
+  as an exception, in every master; where it had no such pair it takes the value of the group. (Our
+  choice.) An import that brings pairs along with the groups takes those of the file.
 - Renaming is done in the Kerning window (`kerning.renameGroup`, section 3.8).
 - View › Show More › Show Group Members (`view.showGroupMembers`): draws fellow members in the background
   for the current glyph and the glyph before it only, each with the group that faces the pair

@@ -18,6 +18,7 @@ use glyphcraft_spacing::{self as spacing, Entry, Field, SIDEBEARING_RANGE, Scope
 use serde_json::{Map, Value, json};
 
 use super::common::LOCKED;
+use super::kerning_group_edits::keep_own_values;
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -474,7 +475,12 @@ fn import_metrics(s: &mut Session, v: &Value) -> Result<Value> {
         out.insert("master".into(), json!(master));
         out.insert("source".into(), json!(source.name()));
         if groups {
+            let before = font.clone();
             out.insert("groups".into(), import_groups(font, &source, scope.as_ref())?);
+            // Pairs that come along were made for these groups.
+            if !kerning {
+                GroupSide::ALL.into_iter().try_for_each(|side| keep_own_values(&p, font, &before, side))?;
+            }
         }
         if kerning {
             out.insert("kerning".into(), import_kerning(font, &master, &plan));
@@ -1034,7 +1040,12 @@ fn import_kerning_features(s: &mut Session, v: &Value) -> Result<Value> {
         out.insert("master".into(), json!(master));
         out.insert("format".into(), json!("fea-kern"));
         if groups {
+            let before = font.clone();
             out.insert("groups".into(), import_feature_groups(font, &doc.groups)?);
+            // Pairs that come along were made for these groups.
+            if plan.is_empty() {
+                GroupSide::ALL.into_iter().try_for_each(|side| keep_own_values(&p, font, &before, side))?;
+            }
         }
         out.insert("kerning".into(), import_kerning(font, &master, &plan));
         out.insert("skipped".into(), json!(doc.skipped));
