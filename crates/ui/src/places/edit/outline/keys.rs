@@ -14,6 +14,8 @@ craft::ui::words! {
         add: "glyphcraftToolKeys.add" = "add or remove";
         nodes_only: "glyphcraftToolKeys.nodesOnly" = "nodes only";
         in_proportion: "glyphcraftToolKeys.inProportion" = "in proportion";
+        /// Convert Node: a handle that is pulled out.
+        eighth_turns: "glyphcraftToolKeys.eighthTurns" = "steps of 45°";
         quarter_turns: "glyphcraftToolKeys.quarterTurns" = "steps of 90°";
         /// The Pen: the node in line with the last one or at 45°, only the handle ahead, that handle without its angle, and
         /// the node with its handles.
@@ -29,8 +31,8 @@ craft::ui::words! {
         looser: "glyphcraftToolKeys.looser" = "looser curve";
         curve_line: "glyphcraftToolKeys.curveLine" = "curve, then line";
         line_curve: "glyphcraftToolKeys.lineCurve" = "line, then curve";
-        /// Thickness: both edges at a node, the whole path, and the path to one side of its nodes.
-        both_sides: "glyphcraftToolKeys.bothSides" = "both sides";
+        /// Thickness: the edge under the pointer alone, the whole path, and the path to one side of its nodes.
+        one_side: "glyphcraftToolKeys.oneSide" = "one side";
         whole_path: "glyphcraftToolKeys.wholePath" = "whole path";
         to_a_side: "glyphcraftToolKeys.toASide" = "to one side";
         square: "glyphcraftToolKeys.square" = "square";
@@ -60,6 +62,7 @@ pub fn of(ui: &Ui, button: &str, open: bool) -> Option<Vec<Hint>> {
         "lasso" => (vec![hint("Shift", words.add.as_str()), hint("Alt", words.nodes_only.as_str())], vec![]),
         "scale" => (vec![hint("Shift", words.in_proportion.as_str())], vec![]),
         "rotate" => (vec![hint("Shift", words.quarter_turns.as_str())], vec![]),
+        "convert" => (vec![hint("Shift", words.eighth_turns.as_str())], vec![]),
         "pen" => (
             vec![
                 hint("Shift", words.in_line.as_str()),
@@ -91,7 +94,7 @@ pub fn of(ui: &Ui, button: &str, open: bool) -> Option<Vec<Hint>> {
             ],
         ),
         "thickness" => (
-            vec![hint("Alt", words.both_sides.as_str()), hint("Shift", words.whole_path.as_str()), hint("Shift Alt", words.to_a_side.as_str())],
+            vec![hint("Alt", words.one_side.as_str()), hint("Shift", words.whole_path.as_str()), hint("Shift Alt", words.to_a_side.as_str())],
             vec![Hint::new("Esc", words.deselect.as_str())],
         ),
         "shapes" | "oval" => {
@@ -105,7 +108,7 @@ pub fn of(ui: &Ui, button: &str, open: bool) -> Option<Vec<Hint>> {
         "measure" => {
             (vec![hint("Shift", words.straight.as_str()), hint("Ctrl", words.select.as_str())], vec![Hint::new("Esc", words.remove_line.as_str())])
         }
-        // The Hint tool, but for PostScript hints, whose keys are those of Select.
+        // Hint for TrueType. PostScript hints take the arrows, as the nodes do under Select.
         "note" | "hint" => (vec![hint("Shift", words.add.as_str())], vec![]),
         "interpolate" => (vec![hint("Shift", words.add.as_str())], vec![Hint::new("Esc", words.deselect.as_str())]),
         // Neither reads a held key.

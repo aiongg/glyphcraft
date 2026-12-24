@@ -14,7 +14,7 @@ use super::texts::{At, Own, RECORD, Stack, Text, follow, followed, joined};
 use crate::places::kit::controls::shortcut;
 use crate::places::shared::rulers;
 use crate::places::testing::{chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, sides, steps, swipe, window};
-use crate::places::tokens::size;
+use crate::places::tokens::{DARK, LIGHT, size};
 use crate::testing::{SCREEN, TestApp};
 
 fn items(text: &str) -> Vec<Item> {
@@ -1510,6 +1510,32 @@ fn seldom_used_tools_are_on_the_rail_and_in_the_search() {
     assert_eq!(tool(&t), "spiro");
 }
 
+/// An anchor that is not selected must not look as if it were: only a selected one has the color of what one holds.
+#[test]
+fn only_a_selected_anchor_has_the_color_of_the_selection() {
+    let mut s = with_text("n", 200.0);
+    let glyph = s.font().unwrap().glyph("n").unwrap().clone();
+    for (name, x) in [("bottom", 100.0), ("top", 300.0)] {
+        for layer in glyph.layers.iter().filter(|l| !l.anchors.iter().any(|a| a.name == name)) {
+            s.execute("anchor.add", &json!({"glyph": "n", "layer": layer.id, "name": name, "x": x, "y": 450})).unwrap();
+        }
+    }
+    let mut t = edit_of(s);
+    assert!(draws(&mut t));
+    t.app.tools.selection.anchors.insert("top".into());
+    t.frames(2);
+    t.frames.record_paint();
+    t.frame();
+    let mut paint = t.frames.take_paint().unwrap();
+    paint.textures_delta.clear();
+    let has = |name: &str, color: egui::Color32| {
+        paint.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(run) if run.galley.text() == name && run.fallback_color == color))
+    };
+    let look = if t.frames.ctx.global_style().visuals.dark_mode { &DARK } else { &LIGHT };
+    assert!(has("top", look.hold), "the selected one");
+    assert!(has("bottom", look.quiet) && !has("bottom", look.hold), "the other one");
+}
+
 /// The canvas that draws the held letter covers the paper: the others are painted on it, once.
 #[test]
 fn the_other_letters_show_while_one_is_drawn() {
@@ -2235,11 +2261,12 @@ fn the_line_with_the_keys_has_those_of_the_tool() {
         ("lasso", &[("Shift", "add or remove"), ("Alt", "nodes only")]),
         ("scale", &[("Shift", "in proportion")]),
         ("rotate", &[("Shift", "steps of 90°")]),
+        ("convert", &[("Shift", "steps of 45°")]),
         ("pen", &[("Shift", "in line, 45°"), ("Alt", "one handle"), ("Ctrl", "handle length"), ("Drag + Space", "move the node")]),
         ("rapid", &[("Alt", "corner"), ("Ctrl Alt", "line to curve")]),
         ("spiro", &[("Shift", "looser curve"), ("Alt", "corner"), ("Ctrl", "curve, then line"), ("Ctrl Shift", "line, then curve")]),
         ("pencil", &[]),
-        ("thickness", &[("Alt", "both sides"), ("Shift", "whole path"), ("Shift Alt", "to one side")]),
+        ("thickness", &[("Alt", "one side"), ("Shift", "whole path"), ("Shift Alt", "to one side")]),
         ("pixel", &[]),
         ("shapes", &[("Shift", "square"), ("Alt", "from the center"), ("Ctrl", "no snapping")]),
         ("oval", &[("Shift", "circle"), ("Alt", "from the center"), ("Ctrl", "no snapping")]),
@@ -2273,6 +2300,19 @@ fn the_line_with_the_keys_has_those_of_the_tool() {
         assert_eq!(line[..own.len()], own, "{}: {line:?}", button.id);
         assert_eq!(line[own.len()].0, "M B W U", "{}: {line:?}", button.id);
         assert!(line.contains(&("Esc".into(), "Select".into())), "{}: {line:?}", button.id);
+    }
+}
+
+/// Zoom says how one gets away again; the hand has no keys of its own.
+#[test]
+fn the_line_with_the_keys_has_the_one_of_zoom() {
+    let mut t = edit_of(with_text("n", 200.0));
+    t.frames.window(vec2(2600.0, 900.0));
+    for (tool, says) in [("zoom", true), ("hand", false)] {
+        go(&mut t, json!({"place": "edit", "tool": tool}));
+        t.frames(4);
+        let alt = (shortcut(&t.frames.ctx, "Alt"), "zoom out".to_string());
+        assert_eq!(key_line(&t).contains(&alt), says, "{tool}: {:?}", key_line(&t));
     }
 }
 

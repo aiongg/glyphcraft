@@ -9,7 +9,7 @@
 //! | [`agree`] | the sides that no longer have the room of what they follow |
 //! | [`level`] | the line that measures the room of letters at a height |
 //! | [`paint`] | the sides and numbers on the canvas |
-//! | [`pane`] | the options row and the page of the right pane |
+//! | [`pane`] | the options bar and the page of the right pane |
 
 mod agree;
 pub mod alike;

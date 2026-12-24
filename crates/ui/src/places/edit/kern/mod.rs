@@ -3,7 +3,7 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`paint`] | the bands of the gaps, the marks, the value at the held gap |
-//! | [`pane`] | the options row and the pair in the panel Properties |
+//! | [`pane`] | the options bar and the pair in the panel Properties |
 //! | [`reach`] | how many letters the value of the held pair goes to |
 //! | [`members`] | changing a group, and what that does to the kerning |
 //! | [`groups_page`] | every group with the groups it is kerned with |
