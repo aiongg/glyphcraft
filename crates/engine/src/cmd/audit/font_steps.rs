@@ -4,7 +4,7 @@
 //! read compiled fonts, and builds its calls from what they report now. A step is all or
 //! nothing: when one of its calls fails, the document goes back to how it was before the step.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
 use glyphcraft_audit::data::tags;
 use glyphcraft_features::auto::{self, AutoContext};
@@ -139,7 +139,8 @@ pub(super) fn run_steps(s: &mut Session, run: &Run, steps: &Selected, order: &[&
         let mut failed = None;
         // A step that runs once a master meets the same locked glyphs each time.
         let mut left_out: BTreeSet<String> = BTreeSet::new();
-        for (command, params) in calls {
+        let mut calls = VecDeque::from(calls);
+        while let Some((command, params)) = calls.pop_front() {
             let start = s.doc()?.font.clone();
             match s.execute(command, &params) {
                 Ok(reply) => {
@@ -148,6 +149,9 @@ pub(super) fn run_steps(s: &mut Session, run: &Run, steps: &Selected, order: &[&
                         if left_out.insert(glyph.to_string()) {
                             report.skip(Some(glyph), None, None, Some(fix), super::super::common::LOCKED);
                         }
+                    }
+                    if command == "glyph.addGlyphs" {
+                        calls.extend(space_widths(s.font()?, &reply));
                     }
                     // A call that found only locked glyphs did nothing.
                     if locked.is_empty() || !Arc::ptr_eq(&s.doc()?.font, &start) {
@@ -170,6 +174,27 @@ pub(super) fn run_steps(s: &mut Session, run: &Run, steps: &Selected, order: &[&
         }
     }
     Ok(())
+}
+
+/// The calls that give a space or no-break space `added` by `glyph.addGlyphs` the width of the other one: another width
+/// is a fault of its own (`check.metrics.whitespaceWidths`).
+fn space_widths(font: &Font, added: &Value) -> Vec<(&'static str, Value)> {
+    let added: Vec<&str> = added.get("added").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    let mapped = |code: u32| font.glyphs.iter().find(|g| g.unicodes.contains(&code));
+    let mut calls = Vec::new();
+    for (code, other) in [(0x20, 0xA0), (0xA0, 0x20)] {
+        let (Some(new), Some(there)) = (mapped(code), mapped(other)) else { continue };
+        if !added.contains(&new.name.as_str()) || added.contains(&there.name.as_str()) {
+            continue;
+        }
+        for master in font.masters.iter() {
+            let (Some(empty), Some(layer)) = (new.layer(&master.id), there.layer(&master.id)) else { continue };
+            if empty.width != layer.width {
+                calls.push(("spacing.setWidth", json!({"glyphs": [new.name], "layer": master.id, "value": layer.width})));
+            }
+        }
+    }
+    calls
 }
 
 /// The glyphs `findings` name that the font has, in font order; the others are listed in

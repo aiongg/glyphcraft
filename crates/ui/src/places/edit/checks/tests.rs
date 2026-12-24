@@ -113,9 +113,22 @@ fn a_fault_shows_with_its_letters_leads_there_and_is_repaired_in_one_step() {
     assert_eq!(&*focus(&t), "o", "a press on the picture holds its letter");
     let before = steps(&t);
     press(&mut t, &format!("Fix, {FAULT}"));
-    assert!(closed(&t, "n") && closed(&t, "o"));
+    assert!(wait(&mut t, |t| closed(t, "n") && closed(t, "o")));
     assert_eq!(steps(&t), before + 1);
     assert!(wait(&mut t, |t| found(t, FAULT).is_none()), "what is repaired leaves the list");
+}
+
+/// The repair is made on a copy: a width set before it is there is not lost.
+#[test]
+fn a_repair_and_an_edit_meanwhile_both_stay() {
+    let mut t = faulty(&["n"], "h");
+    open(&mut t);
+    assert!(wait(&mut t, |t| found(t, &format!("{FAULT}: 2")).is_some()));
+    press(&mut t, &format!("Fix, {FAULT}"));
+    t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["o"], "value": 777}}));
+    assert!(wait(&mut t, |t| closed(t, "n")));
+    let font = t.app.session.font().unwrap();
+    assert!(font.glyph("o").unwrap().layers.iter().any(|layer| layer.width == 777.0));
 }
 
 /// An o whose hole is drawn the same way round as the shape around it, in both weights.
