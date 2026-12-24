@@ -187,7 +187,7 @@ impl Weights {
             return;
         }
         let at = pos2(cell.rect.center().x, cell.rect.bottom() - FOOT - 6.0);
-        let room = Rect::from_center_size(at, vec2((cell.rect.width() - 24.0).min(200.0), size::CONTROL + 2.0));
+        let room = Rect::from_center_size(at, vec2((cell.rect.width() - 24.0).min(200.0), size::control() + 2.0));
         let pressed = kit::part(ui, room, ("draw here", column.key()), Layout::top_down(Align::Center), |ui| {
             kit::button(ui, words.draw_here.as_str(), true, true).clicked()
         });

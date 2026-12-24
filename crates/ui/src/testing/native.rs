@@ -37,6 +37,8 @@ pub struct Window {
     pub tree: Option<AccessTree>,
     /// The events its next pass gets.
     events: Vec<Event>,
+    /// The system was told to close it: its next pass hears of it.
+    closing: bool,
     /// Whether it ran a pass in the running frame; a window that ran none has closed.
     ran: bool,
 }
@@ -75,6 +77,7 @@ fn viewports() -> egui::ViewportIdMap<ViewportInfo> {
                 outer_rect: Some(window.place),
                 focused: Some(focused == Some(window.id)),
                 native_pixels_per_point: Some(1.0),
+                events: if window.closing { vec![egui::ViewportEvent::Close] } else { Vec::new() },
                 ..ViewportInfo::default()
             };
             all.insert(window.id, info);
@@ -89,6 +92,11 @@ fn keep_commands(output: &egui::FullOutput) {
         for (id, viewport) in &output.viewport_output {
             if viewport.commands.iter().any(|command| matches!(command, ViewportCommand::Focus)) {
                 system.focused = (*id != ViewportId::ROOT).then_some(*id);
+            }
+            if viewport.commands.iter().any(|command| matches!(command, ViewportCommand::Close))
+                && let Some(window) = system.windows.iter_mut().find(|window| window.id == *id)
+            {
+                window.closing = true;
             }
             system.commands.extend(viewport.commands.iter().map(|command| (*id, command.clone())));
         }
@@ -106,7 +114,8 @@ fn render_window(ctx: &Context, viewport: egui::ImmediateViewport<'_>) {
             Some(index) => index,
             None => {
                 let place = Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0));
-                let window = Window { id, place, level: None, cursor: CursorIcon::Default, tree: None, events: Vec::new(), ran: false };
+                let window =
+                    Window { id, place, level: None, cursor: CursorIcon::Default, tree: None, events: Vec::new(), closing: false, ran: false };
                 system.windows.push(window);
                 system.windows.len() - 1
             }
@@ -133,6 +142,11 @@ fn render_window(ctx: &Context, viewport: egui::ImmediateViewport<'_>) {
         events,
         ..egui::RawInput::default()
     };
+    SYSTEM.with(|system| {
+        if let Some(window) = system.borrow_mut().windows.iter_mut().find(|window| window.id == id) {
+            window.closing = false;
+        }
+    });
     let mut show = viewport.viewport_ui_cb;
     let mut output = ctx.run_ui(input, |ui| show(ui));
     output.textures_delta.clear();
@@ -171,12 +185,20 @@ impl NativeApp {
         native
     }
 
+    /// As [`Self::new`], in the window with places.
+    pub fn places() -> NativeApp {
+        let mut native = NativeApp::new();
+        native.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
+        native.frames(3);
+        native
+    }
+
     /// One frame as the desktop app runs it: `logic`, the main window's pass (the other windows' passes run inside
     /// it), and the commands the frame fired into `output`.
     pub fn frame(&mut self) {
         let ctx = self.ctx.clone();
         self.app.logic(&ctx);
-        let mut input = self.app.frame_input().commands(self.app.catalog.input());
+        let mut input = self.app.frame_input();
         input.root.sizes = crate::places::theme::sizes(false);
         input.root.tooltips = true;
         set_input(&ctx, input);
@@ -233,6 +255,31 @@ impl NativeApp {
     /// The window that has the keyboard focus.
     pub fn focused(&self) -> ViewportId {
         SYSTEM.with(|system| system.borrow().focused).unwrap_or(ViewportId::ROOT)
+    }
+
+    /// Gives the keyboard to the window `id`, as a click on its title does.
+    pub fn focus(&mut self, id: ViewportId) {
+        SYSTEM.with(|system| system.borrow_mut().focused = (id != ViewportId::ROOT).then_some(id));
+        self.frames(2);
+    }
+
+    /// Presses and lets go of `key` in the OS window `id`, which gets the keyboard for it.
+    pub fn press(&mut self, id: ViewportId, key: egui::Key, modifiers: egui::Modifiers) {
+        self.focus(id);
+        for pressed in [true, false] {
+            self.window_frame(id, vec![Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers }]);
+        }
+        self.frames(3);
+    }
+
+    /// Moves and sizes the OS window `id`, as a person does by its frame.
+    pub fn put(&mut self, id: ViewportId, place: Rect) {
+        SYSTEM.with(|system| {
+            if let Some(window) = system.borrow_mut().windows.iter_mut().find(|window| window.id == id) {
+                window.place = place;
+            }
+        });
+        self.frames(3);
     }
 
     /// Where the OS window `id` is on the desktop, whose origin is the main window's top left.

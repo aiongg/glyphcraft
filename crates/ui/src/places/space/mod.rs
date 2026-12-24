@@ -29,7 +29,7 @@ use super::shared::line::Side;
 use super::shared::mine::{CHOICE, Shelf, Texts};
 use super::shared::store::View;
 use super::shared::words::{PICKER, Words, typed};
-use super::tokens::gap;
+use super::tokens::{gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press};
 
 craft::ui::words! {
@@ -399,13 +399,13 @@ impl Place for Space {
         }
         if self.text == Text::Own {
             let width = (ui.available_width() - 200.0 - PICKER - CHOICE).clamp(80.0, 320.0);
-            let rect = egui::Rect::from_center_size(ui.max_rect().center(), egui::vec2(0.0, 28.0));
-            let rect = egui::Rect::from_min_size(egui::pos2(ui.cursor().left(), rect.top()), egui::vec2(width, 28.0));
+            let rect = egui::Rect::from_center_size(ui.max_rect().center(), egui::vec2(0.0, size::control()));
+            let rect = egui::Rect::from_min_size(egui::pos2(ui.cursor().left(), rect.top()), egui::vec2(width, size::control()));
             let font = Arc::clone(&cx.view.doc.font);
             let before = self.my_text(cx);
             let mut own = before.clone();
             let field = kit::find(ui, rect, cx.slot.with("own text"), words.text.as_str(), &mut own, false);
-            ui.allocate_space(egui::vec2(width, 28.0));
+            ui.allocate_space(egui::vec2(width, size::control()));
             if own == before {
                 if !field.has_focus {
                     self.texts.rest(cx);

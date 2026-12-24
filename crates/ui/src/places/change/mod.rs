@@ -661,7 +661,7 @@ impl Change {
             self.out.clear();
         }
         if self.group == Some(Group::Typed) {
-            let rect = ui.allocate_space(vec2(190.0, size::CONTROL)).1;
+            let rect = ui.allocate_space(vec2(190.0, size::control())).1;
             let id = cx.slot.with(("change", "typed"));
             let _ = kit::find(ui, rect, id, words.type_here.as_str(), &mut self.typed, false);
         }
@@ -676,7 +676,7 @@ impl Change {
             }
             let text = fill(words.working.as_str(), "percent", &format!("{percent:.0}"));
             let wide = kit::lay(ui.painter(), &text, font(size::TEXT), Look::of(ui).quiet).size().x;
-            let rect = ui.allocate_space(vec2(wide, size::CONTROL)).1;
+            let rect = ui.allocate_space(vec2(wide, size::control())).1;
             kit::say(ui, rect.left_center(), egui::Align2::LEFT_CENTER, &text, font(size::TEXT), Look::of(ui).quiet);
             return;
         }

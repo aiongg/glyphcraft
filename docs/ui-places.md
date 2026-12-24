@@ -61,8 +61,8 @@ it starts and stays in the place (`frame/pane_switches.rs`).
   the whole of `ui`, so give it a room of its own with `kit::part`. It fills one pass after it first shows and needs no
   `uses_old_models`. In the right pane, which scrolls as a whole, it takes the height it has as a window. A dialog opens
   with `cx.fire(command)`. A view model asks `ViewState::panel_shows` whether its panel shows, never the layout.
-- **A panel nobody built into a place** opens over the window from its command (the font menu, Search, `cx.fire`) and
-  closes by its cross or Escape. While your place lends the same panel room, the command opens no second one.
+- **A panel nobody built into a place** opens in a window of its own from its command (the font menu, Search, `cx.fire`)
+  and closes by its cross, Escape or Close. While your place lends the same panel room, the command opens no second one.
 - **If the engine lacks something, leave the control out** and note it.
 
 ## What stays, and where
@@ -82,7 +82,7 @@ Add to them rather than making a second one.
 
 | Piece | Use |
 |---|---|
-| `tokens.rs` | `Look::of(ui)` for the colours and corners of the theme that shows, `gap`, `size`, `font`, `bold`. No literal colour elsewhere: a test fails on one |
+| `tokens.rs` | `Look::of(ui)` for the colours and corners of the theme that shows, `gap`, `size`, `font`, `bold`. What follows the interface size of the settings is a function: `size::control()`, `size::icon()`, `size::row(32.0)` for a row 32 high in Compact. No literal colour elsewhere: a test fails on one |
 | `theme.rs`, `looks.rs` | GlyphCraft's own theme, whose values are `LIGHT` and `DARK`; how any other theme becomes a `Look`. A new colour needs a field, its two values and its line in `looks.rs` |
 | `kit/` | buttons, segments, lists, slider, fields, chips, words. The name you give a control is how tests and agents find it |
 | `shared/line.rs` | a line of letters with kerning, given as they stand from left to right: draw it, and ask which letter or side a point is on. It does not shape |
@@ -117,9 +117,9 @@ are the one exception, decided by the owner; keep it.
 - Your folder `places/<id>/`, with its tests, and your rows in a file of your own, `spec/inventory/19-places-<id>.toml`.
 - **Icons** are SVG files in `assets/icons/`, on a grid of 16 units with a stroke of 1, listed in
   `crates/ui/src/icons/set.rs`, each with its row in `ASSETS.md`. A place names one by what it says (`kit::Icon`), a
-  control of craft takes `icons::button("plus")` or `icons::id("lock")`. An icon shows at 16 points in every place:
-  centre lines of straight strokes on .5 and edges of fills on whole units keep it sharp. A sign has one meaning; draw a
-  new one rather than use one that says something else.
+  control of craft takes `icons::button("plus")` or `icons::id("lock")`. An icon shows at `size::icon()` in every place,
+  16 points in Compact and 18 in Comfortable: centre lines of straight strokes on .5 and edges of fills on whole units
+  keep it sharp. A sign has one meaning; draw a new one rather than use one that says something else.
 - `places/mod.rs`, `tokens.rs`, `kit/`, `shared/` and `frame/` belong to everybody. A small addition (an icon, a method, a
   control) goes there in a commit of its own, without changing what is there. A change to what is there goes through
   the coordinator.

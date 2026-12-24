@@ -680,7 +680,7 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let look = Look::of(ui);
     let whole = ui.max_rect();
     ui.painter().rect_filled(whole, 0.0, look.pane);
-    let (mut rest, line) = split_bottom(whole, size::KEYS);
+    let (mut rest, line) = split_bottom(whole, size::keys());
     if let Some(notice) = crate::app::open_report::notice(app) {
         let (row, below) = split_top(rest, NOTICE);
         rest = below;
@@ -766,7 +766,7 @@ const EDITING: [Key; 11] = [
 /// The keys that nothing took: the place's first, then the window's.
 fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let ctx = ui.ctx().clone();
-    if places.search.open || ctx.memory(|m| m.top_modal_layer().is_some()) {
+    if places.search.open || crate::dialogs::windows::modal_open(&ctx) {
         return;
     }
     let second = places.on_second && places.second.is_some();
@@ -880,7 +880,7 @@ fn said(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftApp) 
     let pressed = area.show(ui.ctx(), |ui| {
         let room = (whole.width() - 2.0 * gap::XL).min(720.0);
         let galley = ui.painter().layout(words.clone(), font(size::TEXT), look.paper, room - 32.0);
-        let foot = whole.bottom() - size::KEYS - gap::XL;
+        let foot = whole.bottom() - size::keys() - gap::XL;
         let wide = galley.size() + vec2(32.0, 16.0);
         let rect = Rect::from_min_size(pos2(whole.center().x - wide.x / 2.0, foot - wide.y), wide);
         ui.painter().rect_filled(rect, look.radius_menu, look.text);

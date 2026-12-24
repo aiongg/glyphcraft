@@ -719,7 +719,7 @@ impl Place for Glyphs {
             return;
         }
         self.learn(cx);
-        let dialog = ui.ctx().memory(|m| m.top_modal_layer().is_some());
+        let dialog = crate::dialogs::windows::modal_open(ui.ctx());
         if std::mem::replace(&mut self.dialog, dialog) && !dialog {
             self.own_due = OWN_DUE;
         }

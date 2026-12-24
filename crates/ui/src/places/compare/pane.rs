@@ -36,7 +36,7 @@ pub(super) fn name_of(with: &With, filed: bool, words: &CompareWords) -> String 
 
 fn small_title(ui: &mut Ui, text: &str) {
     let look = Look::of(ui);
-    let rect = ui.allocate_space(vec2(ui.available_width(), 26.0)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::line(26.0))).1;
     say(ui, rect.left_center(), Align2::LEFT_CENTER, text, bold(size::TEXT), look.text);
 }
 
@@ -129,7 +129,7 @@ impl Compare {
 
         inset(ui, gap::L, |ui| {
             ui.add_space(gap::M);
-            let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
             let name = say(ui, rect.left_center(), Align2::LEFT_CENTER, &letter.name, bold(size::TITLE), look.text);
             let shown = cx.view.doc.show(&letter.name);
             if letter.here && *shown != *letter.name {
@@ -260,7 +260,7 @@ fn chips(names: impl Iterator<Item = Arc<str>>) -> Vec<Chip> {
 /// A row of the measures: its name, the value then and now. `off` says that they differ.
 fn row(ui: &mut Ui, title: &str, then: &str, now: &str, off: bool) {
     let look = Look::of(ui);
-    let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
     let y = rect.center().y;
     let column = (rect.width() * 0.32).min(84.0);
     kit::lay_line(ui, pos2(rect.left(), y), title, font(size::TEXT), look.quiet, rect.width() - 2.0 * column);

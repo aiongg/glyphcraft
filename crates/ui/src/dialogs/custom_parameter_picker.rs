@@ -21,6 +21,7 @@ use egui::Ui;
 use glyphcraft_engine::fontinfo::Scope;
 use serde_json::{Value, json};
 
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::{InfoDialog, Target};
 
@@ -145,9 +146,11 @@ impl StackDialog for ParameterPicker {
         let words = Env::of(ui).words::<ParameterPickerWords>();
         let ParameterPicker { query, choices, selection, error, open, .. } = self;
         let list: &[ParamChoice] = choices;
-        let shown = FormDialog::new(words.title.clone(), Bind::bound(selection)).opened(Bind::bound(open)).ok_label(words.add.clone()).show(
-            ui,
-            |ui, _, selection| {
+        let shown = FormDialog::new(words.title.clone(), Bind::bound(selection))
+            .shaped(windows::form(ui, "customParameterPicker"))
+            .opened(Bind::bound(open))
+            .ok_label(words.add.clone())
+            .show(ui, |ui, _, selection| {
                 let _ = TextField::search(words.search.clone(), Bind::bound(&mut *query)).limit(MAX_QUERY_CHARS).show(ui);
                 if let Some(error) = error.as_deref() {
                     Text::new(error.to_string()).show(ui);
@@ -171,8 +174,7 @@ impl StackDialog for ParameterPicker {
                     Text::new(described.summary.clone()).shade(Shade::Muted).show(ui);
                 }
                 !selection.items.is_empty()
-            },
-        );
+            });
         match (shown.accepted, shown.closed) {
             (Some(selection), _) => Some(DialogResult::Ok((self.target.clone(), self.project, self.picked(&selection)))),
             (None, Some(_)) => Some(DialogResult::Cancel),

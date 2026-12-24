@@ -1,0 +1,218 @@
+//! Dialogs and panels in windows of the operating system, which leave the app's own window.
+//!
+//! | What | Function | On first opening | Between openings |
+//! |---|---|---|---|
+//! | a form or another dialog that is answered first | [`form`], [`dialog`] | over the middle of the main window, at the size of its content | its place |
+//! | a question with a few buttons | [`question`] | as a form, at a fixed size | nothing: it comes up over the font each time |
+//! | a dialog one works beside | [`tool`] | over the main window | its place and size |
+//! | a panel of the window with places | [`panel`] | where the caller says | its place and size |
+//!
+//! In a browser, in full screen and in a maximised window under Wayland [`WindowHost::opens_windows`] says no: each
+//! function then gives the dialog back as it was, and it stands inside the main window.
+//!
+//! Tool windows and panels stand above the main window while the app is active, and the font can be worked on beside
+//! them. Their undo and the other shortcuts of the app reach the font as from the main window. Close and Close Tab are
+//! the exception: they close the window that has the keyboard ([`closes_window`]).
+//!
+//! Places are kept where the main window's is (`window.json`, handed over by [`keep_places`]).
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use craft::behavior::placement::Placement;
+use craft::ui::contract::{BodyCx, SaveKey};
+use craft::ui::dialog::Dialog;
+use craft::ui::runtime::commands::{CommandRef, FireSource};
+use craft::ui::runtime::env::WindowKey;
+use craft::ui::runtime::keys;
+use craft::ui::runtime::windows::{WindowAction, WindowHost};
+use craft::ui::shell::WindowDialogs;
+use craft::window::restore::Store;
+use egui::{Context, Id, Key, Modifiers, Rect, Ui, Vec2, ViewportId, vec2};
+
+use crate::app::GlyphCraftApp;
+
+/// The command that closes the font, and with a dialog or a panel in front that window.
+pub const CLOSE: &str = "file.close";
+const CLOSE_TAB: &str = "view.closeTab";
+
+/// The least a panel's window may be made, in points.
+const PANEL_MIN: Vec2 = vec2(200.0, 140.0);
+/// Where a tool window's corner stands in the main window at first, as shares of its width and height.
+const TOOL_CORNER: Vec2 = vec2(0.24, 0.16);
+
+type Places = Arc<Mutex<Store>>;
+
+/// Keeps the windows' places in `store`, the one the main window's is in. Call it once, as the window is made.
+pub fn keep_places(ctx: &Context, store: Places) {
+    ctx.data_mut(|data| data.insert_temp(Id::unique("glyphcraft.windowPlaces"), store));
+}
+
+fn places(ctx: &Context) -> Option<Places> {
+    ctx.data(|data| data.get_temp(Id::unique("glyphcraft.windowPlaces")))
+}
+
+/// Whether a dialog shown in `ui` gets a window of its own.
+fn opens(ui: &Ui) -> bool {
+    WindowHost::of(ui.ctx()).opens_windows()
+}
+
+/// What [`dialog`] does, for the forms that take it with `shaped`.
+pub fn form<'a>(ui: &Ui, name: &str) -> Box<dyn FnOnce(Dialog<'a>) -> Dialog<'a> + 'a> {
+    if !opens(ui) {
+        return Box::new(|dialog| dialog);
+    }
+    let key = prepare(ui.ctx(), name, None, false);
+    Box::new(move |dialog| dialog.resizable(true).remember(key).viewport())
+}
+
+/// `dialog`, which is answered before the work goes on, in a window of its own that one can enlarge. `name` is what
+/// its place is kept under.
+pub fn dialog<'a>(ui: &Ui, name: &str, dialog: Dialog<'a>) -> Dialog<'a> {
+    form(ui, name)(dialog)
+}
+
+/// A short question in a window of its own.
+pub fn question<'a>(ui: &Ui) -> Box<dyn FnOnce(Dialog<'a>) -> Dialog<'a> + 'a> {
+    let own = opens(ui);
+    Box::new(move |dialog| if own { dialog.viewport() } else { dialog })
+}
+
+/// The modeless `dialog` in a window of its own that stands above the main one.
+pub fn tool<'a>(ui: &Ui, name: &str, dialog: Dialog<'a>) -> Dialog<'a> {
+    if !opens(ui) {
+        return dialog;
+    }
+    let main = ui.ctx().content_rect();
+    // Its content gives the size, which is not known yet; only the corner counts.
+    let first = Rect::from_min_size(main.min + main.size() * TOOL_CORNER, Vec2::splat(1.0));
+    let key = prepare(ui.ctx(), name, Some(first), true);
+    dialog.resizable(true).remember(key).viewport()
+}
+
+/// The modeless `dialog` of a panel in a window of its own, at first at `first`, in points of the main window.
+pub fn panel<'a>(ui: &Ui, name: &str, dialog: Dialog<'a>, first: Rect) -> Dialog<'a> {
+    if !opens(ui) {
+        return dialog;
+    }
+    let key = prepare(ui.ctx(), name, Some(first), true);
+    dialog.resizable(true).overlay(|overlay| overlay.size(first.size()).min_size(PANEL_MIN)).remember(key).viewport()
+}
+
+/// The key the place of the window `name` is kept under, for a craft window that opens by itself; `None` where it stays
+/// inside the main window.
+pub fn place_key(ui: &Ui, name: &str) -> Option<SaveKey> {
+    opens(ui).then(|| prepare(ui.ctx(), name, None, true))
+}
+
+/// The key of the window `name`. As the window opens, what is kept under it is made ready: `first` stands in for a
+/// place nothing is known of, and a window that takes its size from its content each time forgets the last one.
+fn prepare(ctx: &Context, name: &str, first: Option<Rect>, keeps_size: bool) -> SaveKey {
+    let key = SaveKey::named(format!("glyphcraft.{name}"));
+    if !is_opening(ctx, name) {
+        return key;
+    }
+    let Some(store) = places(ctx) else { return key };
+    let first = first.and_then(|rect| placement(ctx, rect));
+    let mut store = store.lock().unwrap_or_else(PoisonError::into_inner);
+    let ready = match store.get(key.as_str()) {
+        // craft never opens a window smaller than its content.
+        Some(mut kept) if !keeps_size => {
+            kept.normal.size = [1.0; 2];
+            kept.maximized = false;
+            Some(kept)
+        }
+        Some(_) => None,
+        None => first,
+    };
+    if let Some(ready) = ready {
+        store.set(key.as_str(), &ready);
+    }
+    key
+}
+
+/// Whether the window `name` did not show in the frame before this one.
+fn is_opening(ctx: &Context, name: &str) -> bool {
+    let frame = ctx.cumulative_frame_nr();
+    let id = Id::unique(("glyphcraft.windowShown", name));
+    ctx.data_mut(|data| {
+        let last = data.get_temp::<u64>(id);
+        data.insert_temp(id, frame);
+        last.is_none_or(|last| last.saturating_add(1) < frame)
+    })
+}
+
+/// `rect`, in points of the main window, as the record of a window on the desktop. `None` where the platform does not say
+/// where the main window is.
+fn placement(ctx: &Context, rect: Rect) -> Option<Placement> {
+    let host = WindowHost::of(ctx);
+    if !host.positions_reported() {
+        return None;
+    }
+    let main = host.facts(ViewportId::ROOT)?;
+    // Points are at the zoom of the interface, the record's at zoom 1.
+    let zoom = ctx.zoom_factor().max(f32::EPSILON);
+    let scale = main.scale?;
+    let at = (main.inner.min + rect.min.to_vec2()) * zoom;
+    let mut place = Placement::new((rect.size() * zoom).into(), scale);
+    place.zoom = zoom;
+    place.normal.pos = at.into();
+    place.position_px = Some([(at.x * scale).round() as i32, (at.y * scale).round() as i32]);
+    place.monitor = host.monitor_of(ViewportId::ROOT).map(|monitor| monitor.key);
+    Some(place)
+}
+
+/// Whether the body of `ui` runs in a window of its own.
+pub fn is_apart(ui: &Ui) -> bool {
+    ui.ctx().viewport_id() != ViewportId::ROOT
+}
+
+/// Closes the window of a modeless dialog on an Escape nothing in it took. Call it after the body. craft closes only
+/// dialogs with buttons by Escape.
+pub fn close_on_escape(ui: &Ui, cx: &mut BodyCx<'_>) {
+    if !is_apart(ui) || ui.is_sizing_pass() {
+        return;
+    }
+    let escape =
+        |event: &egui::Event| matches!(event, egui::Event::Key { key: Key::Escape, pressed: true, modifiers, .. } if *modifiers == Modifiers::NONE);
+    if keys::unclaimed_events(ui.ctx()).iter().any(escape) {
+        cx.request_close();
+    }
+}
+
+/// Close or Close Tab was chosen or pressed. It is for the window that has the keyboard, when that is not the main one.
+/// While a dialog inside the main window waits for an answer it does nothing. `true` when the font stays open.
+pub fn closes_window(app: &GlyphCraftApp, command: &CommandRef, source: FireSource) -> bool {
+    if command.id != CLOSE && command.id != CLOSE_TAB {
+        return false;
+    }
+    if let Some(ctx) = app.window.as_ref().filter(|_| matches!(source, FireSource::Key | FireSource::Menu)) {
+        let host = WindowHost::of(ctx);
+        let window = host.key_window();
+        if window != ViewportId::ROOT {
+            host.act(window, WindowAction::Close);
+            return true;
+        }
+    }
+    app.dialogs.modal
+}
+
+/// After the main window's pass: notes whether a dialog waits for an answer, in whichever window it stands.
+pub fn note_modal(ctx: &Context) -> bool {
+    let waits = inside(ctx) || WindowDialogs::of(ctx, &WindowKey::main()).with(|host| host.shows_modal());
+    ctx.data_mut(|data| data.insert_temp(Id::unique("glyphcraft.dialogWaits"), waits));
+    waits
+}
+
+/// Whether a dialog waits for an answer, in whichever window it stands: the keys and the pointer are not the font's.
+pub fn modal_open(ctx: &Context) -> bool {
+    inside(ctx) || ctx.data(|data| data.get_temp(Id::unique("glyphcraft.dialogWaits"))).unwrap_or(false)
+}
+
+fn inside(ctx: &Context) -> bool {
+    ctx.memory(|memory| memory.top_modal_layer().is_some())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+#[path = "windows_tests.rs"]
+mod tests;

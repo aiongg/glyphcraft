@@ -30,6 +30,7 @@ use glyphcraft_geom::{Affine, BezPath};
 use glyphcraft_render::{Style, render_path};
 use serde_json::{Map, Value, json};
 
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 
@@ -418,6 +419,7 @@ impl StackDialog for OverlayDialog {
         let can_run = !settings.sources.is_empty();
         let mut shown_value = false;
         let shown = FormDialog::new(words.title.clone(), Bind::bound(&mut shown_value))
+            .shaped(windows::form(ui, "overlayFonts"))
             .opened(Bind::bound(open))
             .ok_label(words.overlay.clone())
             .ok_enabled(can_run)

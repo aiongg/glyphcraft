@@ -17,6 +17,7 @@ use craft::ui::runtime::env::Env;
 use egui::Ui;
 
 use super::report_list::{self, Line};
+use super::windows;
 use crate::app::export_results::{ExportResults, Group, Target, reveal_msg};
 use crate::app::{GlyphCraftApp, Msg};
 
@@ -80,17 +81,21 @@ impl StackDialog for ExportResultsDialog {
         self.id
     }
 
+    fn modeless(&self) -> bool {
+        true
+    }
+
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
         let words = Env::of(ui).words::<ExportResultsWords>();
         let ExportResultsDialog { results, selected, outbox, open, .. } = self;
-        let shown = Dialog::new(words.title.clone())
-            .opened(Bind::bound(open))
-            .modeless()
-            .resizable(true)
-            .show(ui, |ui, _| view(ui, results, selected, outbox));
+        let dialog = Dialog::new(words.title.clone()).opened(Bind::bound(open)).modeless().resizable(true);
+        let shown = windows::tool(ui, "exportResults", dialog).show(ui, |ui, cx| {
+            view(ui, results, selected, outbox);
+            windows::close_on_escape(ui, cx);
+        });
         shown.output.closed.map(|_| DialogResult::Ok(()))
     }
 }

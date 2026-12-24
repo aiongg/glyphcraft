@@ -18,6 +18,7 @@ use craft::ui::text::TextField;
 use egui::Ui;
 use serde_json::{Value, json};
 
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::InfoDialog;
 
@@ -147,9 +148,11 @@ impl StackDialog for FeaturePicker {
         let words = Env::of(ui).words::<FeaturePickerWords>();
         let list_id = ui.make_persistent_id("glyphcraftFeaturePicker.list");
         let FeaturePicker { query, listed, choices, error, selection, activated, open, .. } = self;
-        let shown = FormDialog::new(words.title.clone(), Bind::bound(selection)).opened(Bind::bound(open)).ok_label(words.add.clone()).show(
-            ui,
-            |ui, _, selection| {
+        let shown = FormDialog::new(words.title.clone(), Bind::bound(selection))
+            .shaped(windows::form(ui, "featurePicker"))
+            .opened(Bind::bound(open))
+            .ok_label(words.add.clone())
+            .show(ui, |ui, _, selection| {
                 TextField::search(words.search.clone(), Bind::bound(query)).limit(MAX_QUERY_CHARS).drives(list_id).show(ui);
                 match (listed.as_ref(), error.as_deref()) {
                     (_, Some(error)) => {
@@ -188,8 +191,7 @@ impl StackDialog for FeaturePicker {
                     }
                 }
                 selection.lead.or_else(|| selection.items.first().copied()).and_then(|at| choices.get(at)).is_some_and(|c| !c.in_font)
-            },
-        );
+            });
         if let Some(command) = self.activated.take().and_then(|at| self.command(at)) {
             return Some(DialogResult::Ok(command));
         }

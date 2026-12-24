@@ -100,7 +100,7 @@ impl Weights {
         let now = cx.view.doc.font.glyph(&held).and_then(|g| mark_of(g.info.color.as_ref()));
         let mut set = None;
         inset(ui, gap::L, |ui| {
-            let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+            let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
             let dots = Rect::from_min_max(pos2(rect.right() - 80.0, rect.top()), rect.max);
             let code = entry.and_then(|e| e.code).map(|c| format!("U+{c:04X}")).unwrap_or_default();
             let code_wide = kit::lay(ui.painter(), &code, font(size::SMALL), look.quiet).size().x;
@@ -273,7 +273,7 @@ impl Weights {
                 ui.painter().galley(Align2::RIGHT_CENTER.anchor_size(pos2(right(head, i), head.center().y), galley.size()).min, galley, look.quiet);
             }
             for name in &letters {
-                let rect = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
+                let rect = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
                 ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
                 let response = press(ui, rect, ui.scope_id().with(("thickness", name)), name, true);
                 if response.hovered() {
@@ -336,6 +336,6 @@ impl Weights {
 /// The title of a part of the pane that does not fold.
 fn heading(ui: &mut Ui, words: &str) {
     let look = Look::of(ui);
-    let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
     say(ui, pos2(rect.left(), rect.top() + 9.0), Align2::LEFT_CENTER, words, bold(size::TEXT), look.text);
 }

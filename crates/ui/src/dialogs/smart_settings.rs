@@ -26,6 +26,7 @@ use egui::Ui;
 use glyphcraft_engine::model::{Font, Glyph, Layer, LayerSide, MAX_PART_PROPERTIES};
 use serde_json::json;
 
+use super::windows;
 use crate::app::models::Stamp;
 use crate::app::models::components::{SmartModel, smart_model};
 use crate::app::{GlyphCraftApp, Msg};
@@ -164,26 +165,31 @@ impl StackDialog for SmartGlyphDialog {
         let SmartGlyphDialog { view, data, outbox, picked, open, .. } = self;
         let mut held = true;
         let title = format!("{} — {}", words.glyph_title.as_str(), view.glyph);
-        let out = FormDialog::new(title, Bind::bound(&mut held)).opened(Bind::bound(open)).ok_label(words.close.clone()).show(ui, |ui, _, _| {
-            if !data.exists {
-                Text::new(words.missing.clone()).shade(Shade::Muted).show(ui);
-                return true;
-            }
-            let tabs = [Entry::new(SettingsTab::Properties, words.properties.clone()), Entry::new(SettingsTab::Layers, words.layers.clone())];
-            if let Some(tab) = Segmented::new(words.tab.clone(), Bind::given(view.tab), &tabs).show(ui).events.committed().filter(|t| **t != view.tab)
-            {
-                *picked = Some(SmartGlyphView { tab: *tab, ..view.clone() });
-            }
-            match view.tab {
-                SettingsTab::Properties => properties_tab(ui, &words, &view.glyph, data, outbox),
-                SettingsTab::Layers => {
-                    if let Some(layer) = layers_tab(ui, &words, view, data, outbox) {
-                        *picked = Some(SmartGlyphView { layer: Some(layer), ..view.clone() });
+        let out = FormDialog::new(title, Bind::bound(&mut held))
+            .shaped(windows::form(ui, "smartGlyph"))
+            .opened(Bind::bound(open))
+            .ok_label(words.close.clone())
+            .show(ui, |ui, _, _| {
+                if !data.exists {
+                    Text::new(words.missing.clone()).shade(Shade::Muted).show(ui);
+                    return true;
+                }
+                let tabs = [Entry::new(SettingsTab::Properties, words.properties.clone()), Entry::new(SettingsTab::Layers, words.layers.clone())];
+                if let Some(tab) =
+                    Segmented::new(words.tab.clone(), Bind::given(view.tab), &tabs).show(ui).events.committed().filter(|t| **t != view.tab)
+                {
+                    *picked = Some(SmartGlyphView { tab: *tab, ..view.clone() });
+                }
+                match view.tab {
+                    SettingsTab::Properties => properties_tab(ui, &words, &view.glyph, data, outbox),
+                    SettingsTab::Layers => {
+                        if let Some(layer) = layers_tab(ui, &words, view, data, outbox) {
+                            *picked = Some(SmartGlyphView { layer: Some(layer), ..view.clone() });
+                        }
                     }
                 }
-            }
-            true
-        });
+                true
+            });
         match (out.accepted, out.closed) {
             (Some(_), _) => Some(DialogResult::Ok(())),
             (None, Some(_)) => Some(DialogResult::Cancel),
@@ -267,6 +273,7 @@ impl StackDialog for SmartComponentDialog {
         let SmartComponentDialog { model, outbox, open, .. } = self;
         let mut held = true;
         let out = FormDialog::new(words.component_title.clone(), Bind::bound(&mut held))
+            .shaped(windows::form(ui, "smartComponent"))
             .opened(Bind::bound(open))
             .ok_label(words.close.clone())
             .show(ui, |ui, _, _| {

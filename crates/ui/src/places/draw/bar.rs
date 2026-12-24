@@ -279,7 +279,7 @@ impl Draw {
         let held = Arc::clone(&cx.focus.glyph);
         let now = reads(cx.old_window(), &doc);
         if let Some(fresh) = self.typing {
-            let rect = ui.allocate_space(vec2(WORD, size::CONTROL)).1;
+            let rect = ui.allocate_space(vec2(WORD, size::control())).1;
             let typed = kit::typed(ui, rect, cx.slot.with("word"), words.word.as_str(), &now, words.type_word.as_str(), fresh);
             if fresh {
                 self.typing = Some(!typed.has_focus);
@@ -324,6 +324,6 @@ impl Draw {
 
 /// The line between two groups of buttons.
 fn parting(ui: &mut Ui, look: &Look) {
-    let rect = ui.allocate_space(vec2(2.0 * gap::M + 1.0, size::CONTROL)).1;
+    let rect = ui.allocate_space(vec2(2.0 * gap::M + 1.0, size::control())).1;
     ui.painter().vline(rect.center().x, rect.y_range(), look.rule());
 }

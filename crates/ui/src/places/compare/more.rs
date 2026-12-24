@@ -57,7 +57,7 @@ impl Compare {
                             }
                         }
                     }
-                    let rect = ui.allocate_space(vec2(ui.available_width(), ROW)).1;
+                    let rect = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
                     if !ui.is_rect_visible(rect) {
                         continue;
                     }
@@ -73,7 +73,7 @@ impl Compare {
                     }
                 }
                 ui.add_space(gap::XL);
-                let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL + 2.0)).1;
+                let rect = ui.allocate_space(vec2(ui.available_width(), size::control() + 2.0)).1;
                 let inside = Rect::from_min_max(pos2(rect.left() + gap::XL, rect.top()), rect.max);
                 kit::part(ui, inside, "compare.lead", Layout::left_to_right(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = gap::S;

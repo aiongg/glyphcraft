@@ -55,6 +55,7 @@ use glyphcraft_model::Font;
 use glyphcraft_model::axes::{AXIS_MAPPINGS, mapping};
 use serde_json::{Map, Value, json};
 
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 
@@ -475,10 +476,11 @@ impl StackDialog for AxisMappingsDialog {
             None => words.title.clone(),
         };
         let AxisMappingsDialog { model, outbox, open, held, drag, .. } = self;
-        let shown = FormDialog::new(title, Bind::bound(held)).opened(Bind::bound(open)).show(ui, |ui, _, _| {
-            view(ui, model, drag, outbox);
-            true
-        });
+        let shown =
+            FormDialog::new(title, Bind::bound(held)).shaped(windows::form(ui, "axisMappings")).opened(Bind::bound(open)).show(ui, |ui, _, _| {
+                view(ui, model, drag, outbox);
+                true
+            });
         if shown.accepted.is_some() {
             return Some(DialogResult::Ok((std::mem::take(outbox), Some(true))));
         }

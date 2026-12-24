@@ -185,7 +185,7 @@ fn show(font: &Yours, cx: &mut PlaceCx<'_>) {
 /// The one button of the page that is filled with the accent.
 fn main_button(ui: &mut Ui, words: &str) -> Response {
     let look = Look::of(ui);
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::CONTROL + gap::M)).1;
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::control() + gap::M)).1;
     let response = kit::press(ui, rect, ui.scope_id().with(("main", words)), words, true);
     ui.painter().rect_filled(rect, look.radius, look.hold);
     kit::controls::focus_ring(ui, &response, rect, look);
@@ -314,7 +314,7 @@ impl Place for Start {
             note(ui, words.new_note.as_str());
             ui.add_space(gap::XL);
             let look = Look::of(ui);
-            let head = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+            let head = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
             say(ui, head.left_center(), Align2::LEFT_CENTER, words.begin.as_str(), bold(size::TEXT), look.text);
             for (name, command) in [(&words.sets, NEW_FROM_GLYPH_SETS), (&words.open, "file.open"), (&words.folder, "file.openFolder")] {
                 if kit::row(ui, None, name.as_str(), "", false).clicked() {

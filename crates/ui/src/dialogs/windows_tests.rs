@@ -1,0 +1,123 @@
+//! Dialogs and panels in windows of the operating system, over the stand-in for the window system.
+
+use std::sync::{Arc, Mutex};
+
+use craft::window::restore::Store;
+use egui::{Key, Modifiers, Vec2, ViewportId, WindowLevel, vec2};
+use serde_json::{Value, json};
+
+use crate::testing::native::NativeApp;
+
+const COMMAND: Modifiers =
+    Modifiers { alt: false, ctrl: !cfg!(target_os = "macos"), shift: false, mac_cmd: cfg!(target_os = "macos"), command: true };
+
+/// Runs `command`, a form's as its menu row does, and returns the one window it opened.
+fn opened(t: &mut NativeApp, command: &str, params: Value) -> ViewportId {
+    let before = t.windows();
+    let method = if command.starts_with("glyph.") { "ui.menu.invoke" } else { "engine.execute" };
+    t.ok(method, json!({"command": command, "params": params}));
+    t.frames(4);
+    let new: Vec<ViewportId> = t.windows().into_iter().filter(|id| !before.contains(id)).collect();
+    assert_eq!(new.len(), 1, "{command} opens one window");
+    new[0]
+}
+
+fn names(t: &NativeApp, id: ViewportId, name: &str) -> bool {
+    t.window(id, |window| window.tree.as_ref().is_some_and(|tree| tree.keys().into_iter().any(|key| tree.name_of(key) == Some(name))))
+}
+
+fn fonts(t: &NativeApp) -> usize {
+    t.app.session.documents().len()
+}
+
+/// Settings opens in a window of its own; Keyboard Shortcuts opens inside it and not under it; Close closes Settings and
+/// not the font.
+#[test]
+fn settings_is_a_window_and_holds_keyboard_shortcuts() {
+    let mut t = NativeApp::places();
+    let settings = opened(&mut t, "app.settings", json!({}));
+    assert!(t.app.dialogs.modal, "the font waits, though the dialog is in another window");
+    t.ok("engine.execute", json!({"command": "settings.editShortcuts", "params": {}}));
+    t.frames(4);
+    assert_eq!(t.windows(), vec![settings]);
+    assert!(names(&t, settings, "Keyboard Shortcuts"));
+    t.ok("engine.execute", json!({"command": "settings.editShortcuts", "params": {"open": false}}));
+    t.frames(4);
+    assert!(!t.app.view.settings.shortcuts.open);
+    assert_eq!(t.windows(), vec![settings], "Settings stays");
+    t.press(settings, Key::W, COMMAND);
+    assert!(t.windows().is_empty() && !t.app.view.settings.open);
+    assert!(!t.app.dialogs.modal);
+    assert_eq!(fonts(&t), 1);
+}
+
+/// A form has a window in both windows of the app; Escape and Close leave it, and the font stays open.
+#[test]
+fn a_form_is_a_window_that_escape_and_close_leave() {
+    let windows: [fn() -> NativeApp; 2] = [NativeApp::new, NativeApp::places];
+    for window in windows {
+        let mut t = window();
+        for (key, modifiers) in [(Key::Escape, Modifiers::NONE), (Key::W, COMMAND)] {
+            let form = opened(&mut t, "glyph.addGlyphs", json!({}));
+            assert!(t.app.dialogs.modal);
+            t.press(form, key, modifiers);
+            assert!(t.windows().is_empty(), "{key:?}");
+            assert_eq!(t.ok("ui.dialog.inspect", json!({}))["open"], false);
+            assert_eq!(fonts(&t), 1);
+        }
+    }
+}
+
+/// Close pressed in the main window while a form waits in its own does not close the font behind it.
+#[test]
+fn close_leaves_the_font_open_while_a_form_waits() {
+    let mut t = NativeApp::new();
+    opened(&mut t, "glyph.addGlyphs", json!({}));
+    t.focus(ViewportId::ROOT);
+    t.ok("ui.key", json!({"key": "W", "cmd": true}));
+    t.frames(4);
+    assert_eq!((t.windows().len(), fonts(&t)), (1, 1));
+}
+
+/// A panel of the window with places is a window above the main one; the font is worked on beside it. Undo in it is the
+/// font's, Escape and Close are its own.
+#[test]
+fn a_panel_is_a_window_beside_the_font() {
+    let mut t = NativeApp::places();
+    let glyphs = |t: &NativeApp| t.app.session.font().unwrap().glyphs.len();
+    let before = glyphs(&t);
+    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "A.alt"}}));
+    let panel = opened(&mut t, "window.glyphInfo", json!({}));
+    assert_eq!(t.window(panel, |w| w.level), Some(WindowLevel::AlwaysOnTop));
+    assert!(!t.app.dialogs.modal, "nothing waits for it");
+    assert_eq!(glyphs(&t), before + 1);
+    t.press(panel, Key::Z, COMMAND);
+    assert_eq!(glyphs(&t), before, "Undo reaches the font");
+    t.press(panel, Key::Escape, Modifiers::NONE);
+    assert!(t.windows().is_empty(), "Escape closes it");
+    let panel = opened(&mut t, "window.glyphInfo", json!({}));
+    t.press(panel, Key::W, COMMAND);
+    assert!(t.windows().is_empty(), "Close closes it");
+    assert_eq!(fonts(&t), 1);
+}
+
+/// A panel comes back where it was left and as large as it was; a form where it was left, as large as its content is.
+#[test]
+fn windows_come_back_where_they_were_left() {
+    let mut t = NativeApp::places();
+    super::keep_places(&t.ctx, Arc::new(Mutex::new(Store::in_memory())));
+    for (command, keeps_size) in [("window.glyphInfo", true), ("glyph.addGlyphs", false)] {
+        let window = opened(&mut t, command, json!({}));
+        let first = t.place(window);
+        assert!(first.min.x > 0.0 && first.min.y > 0.0, "{command} opens over the main window: {first}");
+        let moved = egui::Rect::from_min_size(first.min + Vec2::splat(30.0), first.size() + vec2(120.0, 90.0));
+        t.put(window, moved);
+        t.press(window, Key::Escape, Modifiers::NONE);
+        assert!(t.windows().is_empty());
+        let window = opened(&mut t, command, json!({}));
+        let again = t.place(window);
+        let size = if keeps_size { moved.size() } else { first.size() };
+        assert!(again.min.distance(moved.min) < 1.0 && (again.size() - size).length() < 2.0, "{command}: {again} after {moved}");
+        t.press(window, Key::Escape, Modifiers::NONE);
+    }
+}

@@ -27,6 +27,7 @@ use glyphcraft_engine::hinting::ps_hints;
 use glyphcraft_engine::model::Font;
 use serde_json::{Value, json};
 
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::hinting::ReviewState;
 use crate::canvas::hinting::commands::{hints_of, layer, neighbour};
@@ -184,10 +185,9 @@ impl StackDialog for ReviewDialog {
         let Some(review) = self.review.clone() else { return Some(DialogResult::Cancel) };
         let words = Env::of(ui).words::<ReviewWords>();
         let mut sent = Vec::new();
-        let shown = Dialog::new(words.title.clone())
-            .opened(Bind::bound(&mut self.open))
-            .buttons([FooterButton::new(words.done.clone(), DialogRole::Accept)])
-            .show(ui, |ui, _| view(ui, &review, &mut sent));
+        let dialog =
+            Dialog::new(words.title.clone()).opened(Bind::bound(&mut self.open)).buttons([FooterButton::new(words.done.clone(), DialogRole::Accept)]);
+        let shown = windows::dialog(ui, "reviewHints", dialog).show(ui, |ui, _| view(ui, &review, &mut sent));
         self.outbox.extend(sent);
         shown.output.closed.map(|_| DialogResult::Ok(()))
     }

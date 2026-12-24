@@ -14,6 +14,7 @@ use egui::Ui;
 use serde_json::{Value, json};
 
 use super::report_list::{self, Line};
+use super::windows;
 use crate::app::file_questions::{LossQuestion, Question};
 use crate::app::{GlyphCraftApp, Msg};
 
@@ -79,23 +80,30 @@ impl StackDialog for LossDialog {
         let question = &*question;
         let message = format!("{} {} {}", question.title, words.cannot_hold.as_str(), question.format);
         let ok = if question.export() { words.export.clone() } else { words.save.clone() };
-        let shown = FormDialog::new(words.title.clone(), Bind::bound(outlines)).opened(Bind::bound(open)).ok_label(ok).show(ui, |ui, _, outlines| {
-            Text::new(message.clone()).show(ui);
-            let columns = vec![
-                ColumnSpec::new(WHAT, words.what.clone(), ColumnWidth::Content),
-                ColumnSpec::new(COUNT, words.count.clone(), ColumnWidth::Content).numeric(),
-                ColumnSpec::new(PLACE, words.place.clone(), ColumnWidth::Content),
-            ];
-            let lines: Vec<Line> =
-                question.losses.iter().map(|l| Line::new(l.what.clone()).cell(COUNT, l.entries.to_string()).cell(PLACE, l.details.clone())).collect();
-            let _ = report_list::show(ui, words.list.clone(), columns, &lines, None);
-            if question.smart > 0 {
-                let label = format!("{} ({})", words.outlines.as_str(), question.smart);
-                let _ = Checkbox::new(Bind::bound(outlines)).label(label).show(ui);
-            }
-            Text::new(words.kept.clone()).shade(Shade::Muted).show(ui);
-            true
-        });
+        let shown = FormDialog::new(words.title.clone(), Bind::bound(outlines))
+            .shaped(windows::question(ui))
+            .opened(Bind::bound(open))
+            .ok_label(ok)
+            .show(ui, |ui, _, outlines| {
+                Text::new(message.clone()).show(ui);
+                let columns = vec![
+                    ColumnSpec::new(WHAT, words.what.clone(), ColumnWidth::Content),
+                    ColumnSpec::new(COUNT, words.count.clone(), ColumnWidth::Content).numeric(),
+                    ColumnSpec::new(PLACE, words.place.clone(), ColumnWidth::Content),
+                ];
+                let lines: Vec<Line> = question
+                    .losses
+                    .iter()
+                    .map(|l| Line::new(l.what.clone()).cell(COUNT, l.entries.to_string()).cell(PLACE, l.details.clone()))
+                    .collect();
+                let _ = report_list::show(ui, words.list.clone(), columns, &lines, None);
+                if question.smart > 0 {
+                    let label = format!("{} ({})", words.outlines.as_str(), question.smart);
+                    let _ = Checkbox::new(Bind::bound(outlines)).label(label).show(ui);
+                }
+                Text::new(words.kept.clone()).shade(Shade::Muted).show(ui);
+                true
+            });
         match (shown.accepted, shown.closed) {
             (Some(outlines), _) => {
                 let mut answer = json!({ "answer": "proceed" });

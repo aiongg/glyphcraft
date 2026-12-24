@@ -1,4 +1,4 @@
-//! `ui.screenshot {path?}`: the window captured as PNG through the screenshot queue of `craft::automation`,
+//! `ui.screenshot {path?, window?}`: a window captured as PNG through the screenshot queue of `craft::automation`,
 //! written to `path` or returned as base64 `png`; `{width, height, pixelsPerPoint, path? | png?}`.
 
 use std::sync::mpsc::Sender;

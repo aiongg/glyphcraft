@@ -49,7 +49,7 @@ use super::proof::set::Shapers;
 use super::shared::order::{Flow, Order};
 use super::shared::scripts;
 use super::shared::words::Words;
-use super::tokens::{Look, size};
+use super::tokens::{Look, gap, size};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
 use crate::app::models::font_features::{self, EntryRow, FeaturesModel};
 use crate::app::models::{ProjectCx, Stamp};
@@ -296,12 +296,13 @@ impl Place for FeaturesPlace {
     fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<FeaturesWords>();
         let width = (ui.available_width() - 200.0).clamp(80.0, 420.0);
-        let rect = egui::Rect::from_min_size(pos2(ui.cursor().left(), ui.max_rect().center().y - 14.0), vec2(width, 28.0));
+        let rect =
+            egui::Rect::from_min_size(pos2(ui.cursor().left(), ui.max_rect().center().y - size::control() / 2.0), vec2(width, size::control()));
         let typed = kit::find(ui, rect, cx.slot.with("features text"), words.text.as_str(), &mut self.text, self.wish > 0);
         if typed.has_focus {
             self.wish = 0;
         }
-        ui.allocate_space(vec2(width, 28.0));
+        ui.allocate_space(vec2(width, size::control()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let track = if ui.available_width() < 170.0 { 72.0 } else { 120.0 };
             kit::size_slider(ui, words.size.as_str(), &mut self.size, SIZES, track);
@@ -429,7 +430,7 @@ impl Place for FeaturesPlace {
 }
 
 /// The margin of the paper.
-const SIDE: f32 = size::ICON + 4.0;
+const SIDE: f32 = gap::XL;
 
 #[cfg(test)]
 mod tests;

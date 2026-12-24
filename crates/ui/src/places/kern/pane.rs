@@ -152,7 +152,7 @@ fn only_button(ui: &mut Ui, text: &str, key: &str, tip: &str, on: bool) -> bool 
     let words = lay(ui.painter(), text, font(size::SMALL), colour);
     let cap = lay(ui.painter(), key, font(size::CAPTION), look.quiet);
     let width = words.size().x + cap.size().x + 3.0 * gap::S + 10.0;
-    let rect = ui.allocate_space(vec2(width, 26.0)).1;
+    let rect = ui.allocate_space(vec2(width, size::line(26.0))).1;
     let response = press_on(ui, rect, ui.scope_id().with(("only", key)), text, true, on);
     let fill = if on {
         look.soft

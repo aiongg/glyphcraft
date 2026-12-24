@@ -14,6 +14,7 @@ use egui::Ui;
 use serde_json::{Value, json};
 
 use super::os2_bits::{numbers, stored_value};
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::{InfoDialog, Target};
 
@@ -180,25 +181,28 @@ impl StackDialog for PanoseDialog {
             &w.x_height,
         ];
         let PanoseDialog { digits, open, .. } = self;
-        let shown = FormDialog::new(w.title.clone(), Bind::bound(digits)).opened(Bind::bound(open)).show(ui, |ui, _, digits| {
-            let kind = digits.first().copied().unwrap_or(0);
-            for at in 0..DIGITS {
-                let label: Label = match categories.get(at) {
-                    Some(name) if at == 0 || kind == LATIN_TEXT => (*name).clone(),
-                    _ => format!("{} {}", w.digit.as_str(), at.saturating_add(1)).into(),
-                };
-                let list = entries(at, kind);
-                let current = digits.get(at).copied().unwrap_or(0);
-                Field::new(label.clone()).id_salt(("panose", at)).show(ui, |ui, _| {
-                    if let Some(picked) = Select::new(label.clone(), Bind::given(current), &list).show(ui).events.committed()
-                        && let Some(slot) = digits.get_mut(at)
-                    {
-                        *slot = *picked;
-                    }
-                });
-            }
-            true
-        });
+        let shown = FormDialog::new(w.title.clone(), Bind::bound(digits)).shaped(windows::form(ui, "panose")).opened(Bind::bound(open)).show(
+            ui,
+            |ui, _, digits| {
+                let kind = digits.first().copied().unwrap_or(0);
+                for at in 0..DIGITS {
+                    let label: Label = match categories.get(at) {
+                        Some(name) if at == 0 || kind == LATIN_TEXT => (*name).clone(),
+                        _ => format!("{} {}", w.digit.as_str(), at.saturating_add(1)).into(),
+                    };
+                    let list = entries(at, kind);
+                    let current = digits.get(at).copied().unwrap_or(0);
+                    Field::new(label.clone()).id_salt(("panose", at)).show(ui, |ui, _| {
+                        if let Some(picked) = Select::new(label.clone(), Bind::given(current), &list).show(ui).events.committed()
+                            && let Some(slot) = digits.get_mut(at)
+                        {
+                            *slot = *picked;
+                        }
+                    });
+                }
+                true
+            },
+        );
         match (shown.accepted, shown.closed) {
             (Some(digits), _) => Some(DialogResult::Ok((self.target.clone(), self.index, digits))),
             (None, Some(_)) => Some(DialogResult::Cancel),

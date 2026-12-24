@@ -35,6 +35,7 @@ use craft::ui::text::{NumberField, TextField};
 use egui::Ui;
 use serde_json::{Value, json};
 
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::widgets::{self, NumberEdit};
 use crate::shell::font_audit::profile::{self, MAX_ENTRIES, MAX_TEXT, ProfileDraft, base_of, thresholds_of};
@@ -375,6 +376,7 @@ impl StackDialog for ProfileDialog {
         let ProfileDialog { draft, open, .. } = self;
         let mut value = false;
         let shown = FormDialog::new(words.title.clone(), Bind::bound(&mut value))
+            .shaped(windows::form(ui, "auditProfile"))
             .opened(Bind::bound(open))
             .ok_label(words.save.clone())
             .ok_enabled(!read_only)

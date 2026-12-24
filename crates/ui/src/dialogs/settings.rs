@@ -51,6 +51,8 @@ use super::languages::{self, LanguagesModel};
 use super::settings_appearance::{self, AppearanceModel};
 use super::settings_look::LookGroup;
 use super::settings_rows::{self, Values, group, note, set};
+use super::settings_shortcuts::ShortcutsEditor;
+use super::windows;
 use super::word_lists::{self, WordListsModel};
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::extension_manager::{self, IndexesModel};
@@ -200,6 +202,7 @@ struct Pages<'a> {
     look: &'a mut LookGroup,
     new_index: &'a mut String,
     sent: &'a mut Vec<Msg>,
+    shortcuts: &'a mut Option<ShortcutsEditor>,
 }
 
 impl PreferencesModel for Pages<'_> {
@@ -232,6 +235,17 @@ impl PreferencesModel for Pages<'_> {
 
     fn reset_page(&mut self, page: &str) {
         reset(page, self.sent);
+    }
+
+    /// Keyboard Shortcuts, over the sections in the same window.
+    fn nested(&mut self, ui: &mut Ui) {
+        if let Some(shortcuts) = self.shortcuts.as_mut() {
+            shortcuts.pass(ui);
+        }
+    }
+
+    fn nested_open(&self) -> bool {
+        self.shortcuts.is_some()
     }
 }
 
@@ -372,6 +386,8 @@ pub struct SettingsDialog {
     new_index: String,
     /// The Appearance section's theme group.
     look: LookGroup,
+    /// Keyboard Shortcuts, while it is open: a dialog of the main window would lie under this one's.
+    pub shortcuts: Option<ShortcutsEditor>,
 }
 
 impl SettingsDialog {
@@ -384,6 +400,7 @@ impl SettingsDialog {
             state: PreferencesState::default(),
             new_index: String::new(),
             look: LookGroup::default(),
+            shortcuts: None,
         }
     }
 }
@@ -402,18 +419,20 @@ impl StackDialog for SettingsDialog {
         }
         let words = Env::of(ui).words::<SettingsWords>();
         let title = if cfg!(target_os = "macos") { &words.title } else { &words.title_pc };
-        let SettingsDialog { model, outbox, state, new_index, look, .. } = self;
+        let SettingsDialog { model, outbox, state, new_index, look, shortcuts, .. } = self;
         let section = model.section.clone();
         state.selected.clone_from(&section);
-        let mut pages = Pages { model, look, new_index, sent: outbox };
-        let shown = PreferencesWindow::new(Bind::bound(state))
+        let mut pages = Pages { model, look, new_index, sent: outbox, shortcuts };
+        let mut window = PreferencesWindow::new(Bind::bound(state))
             .title(title.clone())
             .mode(PreferencesMode::LiveCancel)
             .size(SIZE)
             // The window behind shows the theme and the colours as they are picked, so nothing dims it.
-            .backdrop(Backdrop::None)
-            .embedded()
-            .show(ui, &mut pages);
+            .backdrop(Backdrop::None);
+        if let Some(key) = windows::place_key(ui, "settings") {
+            window = window.remember(key);
+        }
+        let shown = window.show(ui, &mut pages);
         // A click in the list picks a section; a search that hides the picked one shows the first it lists.
         let picked = if self.state.selected == section { shown.page } else { Some(self.state.selected.clone()) };
         if let Some(picked) = picked.filter(|picked| *picked != section) {

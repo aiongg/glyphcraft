@@ -26,6 +26,7 @@ use glyphcraft_engine::model::Font;
 use serde_json::{Value, json};
 
 use crate::app::Msg;
+use crate::dialogs::windows;
 
 /// Rows of the text area.
 const EDIT_ROWS: usize = 18;
@@ -238,6 +239,10 @@ impl StackDialog for InstructionsDialog {
         dialog_id("glyphcraftTtInstructions")
     }
 
+    fn modeless(&self) -> bool {
+        true
+    }
+
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
         if self.closing {
             return Some(DialogResult::Cancel);
@@ -251,8 +256,10 @@ impl StackDialog for InstructionsDialog {
         };
         let InstructionsDialog { program, draft, error, open, .. } = self;
         let mut press = None;
-        let shown = Dialog::new(title).opened(Bind::bound(open)).modeless().resizable(true).show(ui, |ui, _| {
+        let dialog = Dialog::new(title).opened(Bind::bound(open)).modeless().resizable(true);
+        let shown = windows::tool(ui, "ttInstructions", dialog).show(ui, |ui, cx| {
             press = view(ui, program, draft, error.as_deref());
+            windows::close_on_escape(ui, cx);
         });
         if let Some(press) = press {
             self.press(press);

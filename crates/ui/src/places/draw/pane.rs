@@ -122,7 +122,7 @@ fn field(ui: &mut Ui, cx: &mut PlaceCx<'_>, rect: Rect, name: &str, now: Option<
 
 /// A row with its name at the left. Returns the room at its right, for what is there.
 fn named_row(ui: &mut Ui, name: &str) -> Rect {
-    let row = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+    let row = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
     ui.add_space(gap::XS);
     say(ui, row.left_center(), Align2::LEFT_CENTER, name, font(size::TEXT), Look::of(ui).text);
     Rect::from_min_max(pos2(row.right() - 104.0, row.top()), row.max)
@@ -292,7 +292,7 @@ impl Draw {
             let mut act: Option<CommandRef> = None;
             if let Some(targets) = &targets {
                 let half = (ui.available_width() - gap::M) / 2.0;
-                let row = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+                let row = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
                 let cell = |row: Rect, i: usize| {
                     let left = row.left() + if i == 0 { 0.0 } else { half + gap::M };
                     Rect::from_min_size(pos2(left, row.top()), vec2(half, row.height()))
@@ -309,7 +309,7 @@ impl Draw {
                 }
                 if let Some((w, h)) = size_of {
                     ui.add_space(gap::XS);
-                    let row = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+                    let row = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
                     for (i, (name, key, now)) in [("W", "width", w), ("H", "height", h)].into_iter().enumerate() {
                         // A box without this side cannot be given one.
                         let Some(to) = field(ui, cx, cell(row, i), name, now, words) else { continue };
@@ -324,7 +324,7 @@ impl Draw {
             }
             ui.add_space(gap::S);
             let whole = cx.old_window().models.palette.transform.targets.clone();
-            let row = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+            let row = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
             kit::part(ui, row, "turns", Layout::left_to_right(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let on = whole.is_some();
@@ -435,7 +435,7 @@ impl Draw {
         let mut act: Option<CommandRef> = None;
         cx.section(ui, "lines", words.lines.as_str(), None, false, |ui, cx| {
             if stroke.stroked {
-                let row = ui.allocate_space(vec2(ui.available_width(), size::CONTROL)).1;
+                let row = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
                 say(ui, row.left_center(), Align2::LEFT_CENTER, words.thickness.as_str(), font(size::TEXT), Look::of(ui).text);
                 let room = Rect::from_min_max(pos2(row.right() - 104.0, row.top()), row.max);
                 let now = stroke.width.map(number).unwrap_or_default();
@@ -620,7 +620,7 @@ impl Draw {
                 if response.hovered() {
                     ui.painter().rect_filled(rect, size::RADIUS_CHIP, look.hover);
                 }
-                icon::paint(ui.painter(), rect.translate(vec2(0.0, -7.0)), Icon::Plus, size::ICON_SMALL, look.quiet);
+                icon::paint(ui.painter(), rect.translate(vec2(0.0, -7.0)), Icon::Plus, size::icon(), look.quiet);
                 say(ui, pos2(rect.center().x, rect.bottom() - 3.0), Align2::CENTER_BOTTOM, words.keep.as_str(), font(size::CAPTION), look.quiet);
                 keep = response.on_hover_text(words.keep_tip.as_str()).clicked();
             });

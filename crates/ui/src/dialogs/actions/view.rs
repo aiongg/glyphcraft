@@ -44,6 +44,7 @@ use super::{ActionsState, GlyphScope, ID, LayerScope, MAX_JSON_BYTES, MAX_SEARCH
 use crate::app::Msg;
 use crate::app::models::font_view::CellArt;
 use crate::dialogs::fields::Field;
+use crate::dialogs::windows;
 use crate::panels::font_view::cells;
 
 craft::ui::words! {
@@ -223,14 +224,21 @@ impl StackDialog for ActionsDialog {
         dialog_id("glyphcraftActions")
     }
 
+    fn modeless(&self) -> bool {
+        true
+    }
+
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
         let words = Env::of(ui).words::<ActionsWords>();
         let ActionsDialog { model, local, outbox, open, .. } = self;
-        let shown =
-            Dialog::new(words.title.clone()).opened(Bind::bound(open)).modeless().resizable(true).show(ui, |ui, _| view(ui, model, local, outbox));
+        let dialog = Dialog::new(words.title.clone()).opened(Bind::bound(open)).modeless().resizable(true);
+        let shown = windows::tool(ui, "actions", dialog).show(ui, |ui, cx| {
+            view(ui, model, local, outbox);
+            windows::close_on_escape(ui, cx);
+        });
         shown.output.closed.map(|_| DialogResult::Ok(()))
     }
 }

@@ -24,6 +24,7 @@ use serde_json::{Map, Value};
 
 use super::fields::Field;
 use super::form::{self, OpenDialog};
+use super::windows;
 use crate::app::GlyphCraftApp;
 use crate::icons;
 
@@ -55,6 +56,8 @@ pub enum Event {
 /// What the dialog shows: a copy of the app's [`OpenDialog`], taken when its revision moves.
 #[derive(Clone, Debug)]
 pub struct FormView {
+    /// The dialog's id, which its place on the screen is kept under.
+    pub id: String,
     pub serial: u64,
     pub revision: u64,
     pub title: String,
@@ -81,6 +84,7 @@ impl FormView {
     pub fn of(d: &OpenDialog) -> Self {
         let third = d.third();
         FormView {
+            id: d.id.clone(),
             serial: d.serial,
             revision: d.revision,
             title: d.title.clone(),
@@ -215,6 +219,7 @@ pub fn view(ui: &mut Ui, v: &FormView, rows: &mut DialogFields) -> Shown {
     let actions: Vec<Entry<String>> = v.actions.iter().map(|(id, label)| Entry::new(id.clone(), Label::from(label.clone()))).collect();
     let title = Label::from(v.title.clone());
     let mut dialog = FormDialog::new(title.clone(), Bind::bound(&mut *rows)).accept_stays_open(true).alt_resets(false).ok_enabled(v.can_confirm);
+    dialog = dialog.shaped(windows::form(ui, &format!("spec.{}", v.id)));
     if v.fields.iter().any(|f| f.blocks_ok) {
         // Nothing in the body and no OK takes the keyboard, and craft's Escape needs something in the dialog that has it.
         dialog = dialog.initial_focus(Initial::First);

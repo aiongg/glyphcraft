@@ -157,7 +157,7 @@ impl Glyphs {
         let words = Env::of(ui).words::<GlyphsWords>();
         kit::part(ui, rect, "languages", egui::Layout::top_down(egui::Align::Min), |ui| {
             kit::bare_scroll(ui);
-            ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, ROW, named.len(), |ui, range| {
+            ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, size::row(ROW), named.len(), |ui, range| {
                 for cover in named.get(range).unwrap_or_default().iter().filter_map(|i| every.get(*i)) {
                     let end = match cover.lack.len() {
                         0 => cover.all.len().to_string(),

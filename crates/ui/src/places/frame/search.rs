@@ -147,7 +147,7 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         .backdrop_color(Look::of(ui).veil)
         .show(ui.ctx(), |ui| {
             let look = Look::of(ui);
-            let sheet = ui.allocate_space(vec2(460.0, 54.0 + shown as f32 * ROW + gap::S)).1;
+            let sheet = ui.allocate_space(vec2(460.0, 54.0 + shown as f32 * size::row(ROW) + gap::S)).1;
             sheet_ground(ui, sheet);
             let field = Rect::from_min_size(sheet.min + vec2(gap::S, gap::S), vec2(sheet.width() - 2.0 * gap::S, 34.0));
             let mut text = std::mem::take(&mut places.search.text);
@@ -175,10 +175,20 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             close |= escape;
             let first = places.search.at.saturating_sub(ROWS - 1);
             if list.is_empty() {
-                say(ui, sheet.min + vec2(18.0, 54.0 + ROW / 2.0), Align2::LEFT_CENTER, words.nothing.as_str(), font(size::SMALL), look.quiet);
+                say(
+                    ui,
+                    sheet.min + vec2(18.0, 54.0 + size::row(ROW) / 2.0),
+                    Align2::LEFT_CENTER,
+                    words.nothing.as_str(),
+                    font(size::SMALL),
+                    look.quiet,
+                );
             }
             for (n, (i, answer)) in list.iter().enumerate().skip(first).take(ROWS).enumerate() {
-                let rect = Rect::from_min_size(sheet.min + vec2(gap::S, 50.0 + n as f32 * ROW), vec2(sheet.width() - 2.0 * gap::S, ROW));
+                let rect = Rect::from_min_size(
+                    sheet.min + vec2(gap::S, 50.0 + n as f32 * size::row(ROW)),
+                    vec2(sheet.width() - 2.0 * gap::S, size::row(ROW)),
+                );
                 let response = ui.interact(rect, ui.scope_id().with(("answer", i)), Sense::click());
                 let on = i == places.search.at;
                 response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &answer.words));

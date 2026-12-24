@@ -308,12 +308,12 @@ pub fn page(ui: &mut Ui, cx: &mut PlaceCx<'_>, measured: &mut Measured) {
 fn numbers(ui: &mut Ui, cx: &mut PlaceCx<'_>, list: &mut [(&str, &mut f64)], words: &LinesWords) -> bool {
     const WIDE: f32 = 132.0;
     let look = Look::of(ui);
-    let row = ui.allocate_space(vec2(ui.available_width(), 20.0 + size::CONTROL)).1;
+    let row = ui.allocate_space(vec2(ui.available_width(), 20.0 + size::control())).1;
     let mut entered = false;
     for (nth, (name, value)) in list.iter_mut().enumerate() {
         let x = row.left() + nth as f32 * (WIDE + gap::L);
         say(ui, pos2(x, row.top() + 8.0), Align2::LEFT_CENTER, name, bold(size::TEXT), look.text);
-        let rect = Rect::from_min_size(pos2(x, row.top() + 20.0), vec2(WIDE, size::CONTROL));
+        let rect = Rect::from_min_size(pos2(x, row.top() + 20.0), vec2(WIDE, size::control()));
         let text = number(**value);
         if let Some(text) = kit::typed(ui, rect, cx.slot.with(("release.line", *name)), name, &text, "", false).entered {
             match distance(&text) {
