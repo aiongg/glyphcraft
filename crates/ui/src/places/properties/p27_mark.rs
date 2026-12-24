@@ -9,11 +9,11 @@ use egui::{Rect, Ui};
 use super::{Of, Thing};
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{self, Button, HeadIcon, Kind, Number, Section, Strip, StripPick, Turn};
-use crate::places::marks::MarksWords;
 use crate::places::marks::cells;
 use crate::places::marks::edit::{self, Grab};
 use crate::places::marks::known::{Keeper, Known, live};
 use crate::places::marks::ready::whole;
+use crate::places::marks::{MarksWords, every_master};
 use crate::places::shared::cell;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::Look;
@@ -79,7 +79,7 @@ impl Form {
         let label = words.edit_glyph.as_str().replace("{glyph}", &base);
         Section::bare(ui, "p27.edit", |ui| {
             let room = panel::one(ui);
-            if Button::new(&label).show(ui, room).clicked() {
+            if Button::new(&label).key("Enter").show(ui, room).clicked() {
                 cx.open_in_edit(Seen::letter(&base));
             }
         });
@@ -115,7 +115,8 @@ impl Form {
             for (turn, was, across) in turns {
                 let Some(turn) = turn else { continue };
                 if matches!(turn, Turn::Begin | Turn::Put(_)) {
-                    *grab = Grab::of(known, &cx.view.doc.font, weight, glyph, spot);
+                    let every = every_master(cx);
+                    *grab = Grab::of(known, &cx.view.doc.font, weight, glyph, spot, every);
                 }
                 let Some(held) = grab.as_ref() else { continue };
                 let from = if across { held.x } else { held.y };

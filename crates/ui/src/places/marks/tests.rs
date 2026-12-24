@@ -134,3 +134,14 @@ fn an_anchor_missing_in_another_weight_shows_among_the_missing_ones() {
     assert!(found(&mut t, "acutecomb on n").is_some());
     assert!(found(&mut t, "acutecomb on o").is_none());
 }
+
+#[test]
+fn with_edit_all_masters_an_anchor_moves_in_every_master() {
+    let mut t = started();
+    press(&mut t, "acutecomb on o");
+    key(&mut t, "E", json!({"cmd": true, "shift": true}));
+    key(&mut t, "ArrowUp", json!({"shift": true}));
+    for master in [0, 1] {
+        assert_eq!(at(&t, "o", "top", master), Some((250.0, 510.0)), "master {master}");
+    }
+}

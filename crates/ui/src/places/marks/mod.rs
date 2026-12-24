@@ -33,6 +33,7 @@ use self::cells::{By, Cell, Head, Lacking};
 use self::edit::Grab;
 use self::known::{Keeper, Known, compose_by, live};
 use self::ready::{MissingMark, Unbuilt};
+use super::edit::drawing::{change_every, several};
 use super::kit::panel::{self, IconButton, Number, Segment, Slider, Turn};
 use super::kit::{Hint, Icon};
 use super::properties::{Of, Properties, Thing};
@@ -63,6 +64,7 @@ craft::ui::words! {
         all: "glyphcraftMarks.all" = "All";
         show_anchors: "glyphcraftMarks.showAnchors" = "Show anchors";
         all_masters: "glyphcraftMarks.allMasters" = "Show All Masters";
+        every_master: "glyphcraftMarks.everyMaster" = "Edit All Masters";
         size: "glyphcraftMarks.size" = "Glyph size";
         reset: "glyphcraftMarks.reset" = "Reset";
         uppercase: "glyphcraftMarks.uppercase" = "Uppercase";
@@ -74,6 +76,9 @@ craft::ui::words! {
         /// The anchor `{place}` of `{letter}`.
         anchor_on: "glyphcraftMarks.anchorOn" = "Anchor {place} on {letter}";
         give_one: "glyphcraftMarks.giveOne" = "Add Anchor";
+        move_anchor: "glyphcraftMarks.moveAnchor" = "Move Anchor";
+        edit_cell: "glyphcraftMarks.editCell" = "Edit Glyph";
+        add_case: "glyphcraftMarks.addCase" = "Add Form for Capitals";
         remove_anchor: "glyphcraftMarks.removeAnchor" = "Remove Anchor";
         nothing_missing: "glyphcraftMarks.nothingMissing" = "Nothing missing";
         no_font_marks: "glyphcraftMarks.noFontMarks" = "No marks";
@@ -105,8 +110,8 @@ const MOVE_ANCHOR: &str = "Move Anchor";
 const SIZES: std::ops::RangeInclusive<f32> = 24.0..=240.0;
 const SIZE: f32 = 72.0;
 const COMMON: [f64; 5] = [36.0, 48.0, 72.0, 96.0, 144.0];
-/// The key of Set Default Anchors, which here goes to all glyphs and not to the held one.
-const CLAIMS: &[Chord] = &[Chord::new(Mods::CMD, CKey::U)];
+/// The keys read here: Set Default Anchors goes to all glyphs and not to the held one, and Edit All Masters.
+const CLAIMS: &[Chord] = &[Chord::new(Mods::CMD, CKey::U), Chord::new(Mods { shift: true, ..Mods::CMD }, CKey::E)];
 /// How far an arrow moves an anchor with Shift.
 const FAR: f64 = 10.0;
 
@@ -124,6 +129,11 @@ fn stem(name: &str) -> &str {
 fn for_marks(name: &str) -> bool {
     let plain = name.trim_start_matches('_');
     !(plain.is_empty() || name.starts_with(['*', '#']) || ["caret", "vcaret", "entry", "exit", "origin"].iter().any(|n| plain.starts_with(n)))
+}
+
+/// Edit All Masters, the switch of Edit: a change goes to every master.
+pub fn every_master(cx: &mut PlaceCx<'_>) -> bool {
+    several(cx) && cx.old_window().view.display.match_when_editing
 }
 
 /// The marks one is about to add.
@@ -184,6 +194,8 @@ pub struct Marks {
     adding: Option<Adding>,
     unbuilt: Option<(Rc<Known>, Rc<Vec<Unbuilt>>)>,
     dots: Option<(Rc<Known>, bool)>,
+    /// The new form of a mark opens in Edit once the font has it.
+    open_next: Option<Arc<str>>,
     /// So many glyphs were built: to be said in the next pass.
     built: Option<usize>,
 }
@@ -213,6 +225,7 @@ impl Default for Marks {
             adding: None,
             unbuilt: None,
             dots: None,
+            open_next: None,
             built: None,
         }
     }
@@ -338,13 +351,15 @@ impl Marks {
     }
 
     /// The anchor of the selected cell, to be moved.
-    fn grab(&mut self, cx: &PlaceCx<'_>) -> Option<(Arc<str>, Grab)> {
+    fn grab(&mut self, cx: &mut PlaceCx<'_>) -> Option<(Arc<str>, Grab)> {
         let (base, mark) = self.held_cell(cx)?;
         let known = self.known(cx)?;
         let weight = cx.view.weight()?;
         let names = [Arc::clone(&base), mark];
         let on = known.compose(weight, &names)?.into_iter().nth(1)?.on?;
-        Grab::of(&known, &cx.view.doc.font, weight, &base, &on.at).map(|grab| (base, grab))
+        let every = every_master(cx);
+        let weight = cx.view.weight()?;
+        Grab::of(&known, &cx.view.doc.font, weight, &base, &on.at, every).map(|grab| (base, grab))
     }
 }
 
@@ -368,6 +383,11 @@ impl Place for Marks {
         if IconButton::new(Icon::Bolder, words.all_masters.as_str()).on(self.all_masters).off(one).next(ui, 28.0).clicked() {
             self.all_masters = !self.all_masters;
             self.reveal = true;
+        }
+        let many = several(cx);
+        let every = every_master(cx);
+        if IconButton::new(Icon::AllMasters, words.every_master.as_str()).key("Ctrl Shift E").on(every).off(!many).next(ui, 28.0).clicked() {
+            change_every(cx);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let width = ui.available_width().min(250.0);
@@ -395,6 +415,9 @@ impl Place for Marks {
         let words = Env::of(ui).words::<MarksWords>();
         if let Some(count) = self.built.take() {
             cx.say(if count == 0 { words.built_none.as_str().to_string() } else { fill(words.built.as_str(), "count", &count.to_string()) });
+        }
+        if let Some(name) = self.open_next.take() {
+            cx.open_in_edit(Seen::letter(&name));
         }
         self.page(ui, canvas, cx, &words);
     }
@@ -431,6 +454,10 @@ impl Place for Marks {
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         if press.mods.command || press.mods.ctrl {
+            if press.key == Key::E && press.mods.shift && !press.mods.alt && !press.repeat && several(cx) {
+                change_every(cx);
+                return true;
+            }
             let anchors = press.key == Key::U && !press.mods.shift && !press.mods.alt;
             if anchors && let Some(known) = self.known(cx) {
                 self.set_anchors(&known, cx);
@@ -516,6 +543,11 @@ impl Place for Marks {
     }
 
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut PlaceCx<'_>) {
+        if tag == "case"
+            && let Ok(reply) = out
+        {
+            self.open_next = reply.pointer("/glyphs/0").and_then(Value::as_str).map(Arc::from);
+        }
         if tag == "built"
             && let Ok(reply) = out
         {
