@@ -1,7 +1,10 @@
-//! A palette for dark backgrounds (M13.65), derived from a light one in OKLab: lightness
-//! inverted (`L' = 1 - L`), hue and alpha kept. A colour the inverted lightness puts outside
-//! sRGB keeps its hue and loses chroma until it fits, rather than having its channels clipped,
-//! which would shift the hue.
+//! A palette for dark backgrounds (M13.65), derived from a light one: every colour has at least the
+//! contrast against dark paper that it had against white. A colour that has it stays as it is; a
+//! darker one gets the least OKLab lightness that gives it, hue and alpha kept. So no colour gets
+//! darker, and black becomes white. A colour the new lightness puts outside sRGB keeps its hue and
+//! loses chroma until it fits, rather than having its channels clipped, which would shift the hue.
+//!
+//! Contrast is WCAG 2's ratio of relative luminances. It is taken of the opaque colour.
 //!
 //! Rows: `color.generateDarkPalette`.
 //!
@@ -16,33 +19,72 @@ const CHROMA_STEPS: usize = 20;
 /// How far outside 0–1 a linear channel may fall and still count as inside sRGB (rounding).
 const GAMUT_SLACK: f64 = 1e-6;
 
+/// The dark paper colours are made for.
+pub const DARK_PAPER: Rgba = Rgba::new(0x17, 0x19, 0x1b, 0xff);
+const WHITE: Rgba = Rgba::new(0xff, 0xff, 0xff, 0xff);
+/// Steps of the lightness search; each halves the interval.
+const LIGHTNESS_STEPS: usize = 20;
+
 /// The dark-background counterpart of every colour of `colours`, row for row.
 pub fn dark_palette(colours: &[Rgba]) -> Vec<Rgba> {
     colours.iter().map(|c| dark_colour(*c)).collect()
 }
 
-/// `colour` with its OKLab lightness inverted, its hue and alpha kept.
+/// `colour`, as much lighter as it takes to stand out from [`DARK_PAPER`] as it did from white; as
+/// light as white where that is not enough.
 pub fn dark_colour(colour: Rgba) -> Rgba {
-    let [l, a, b] = oklab([colour.r, colour.g, colour.b].map(|c| to_linear(f64::from(c) / 255.0)));
-    let target = 1.0 - l;
-    let linear = match in_gamut(linear_srgb([target, a, b])) {
+    let wanted = contrast(colour, WHITE);
+    if contrast(colour, DARK_PAPER) >= wanted {
+        return colour;
+    }
+    let [l, a, b] = oklab(linear(colour));
+    let at = |lightness: f64| of_oklab([lightness, a, b], colour.a);
+    let (mut lo, mut hi) = (l, 1.0_f64);
+    for _ in 0..LIGHTNESS_STEPS {
+        let mid = (lo + hi) / 2.0;
+        if contrast(at(mid), DARK_PAPER) >= wanted {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    at(hi)
+}
+
+/// How much `a` stands out from `b`, from 1 to 21.
+pub fn contrast(a: Rgba, b: Rgba) -> f64 {
+    let luminance = |c: Rgba| {
+        let [r, g, b] = linear(c);
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+fn linear(c: Rgba) -> [f64; 3] {
+    [c.r, c.g, c.b].map(|v| to_linear(f64::from(v) / 255.0))
+}
+
+/// The colour at an OKLab place, with as much of its chroma as sRGB holds.
+fn of_oklab([l, a, b]: [f64; 3], alpha: u8) -> Rgba {
+    let linear = match in_gamut(linear_srgb([l, a, b])) {
         Some(rgb) => rgb,
         None => {
             // The grey of the same lightness always fits, so the search has a lower bound.
             let (mut lo, mut hi) = (0.0_f64, 1.0_f64);
             for _ in 0..CHROMA_STEPS {
                 let mid = (lo + hi) / 2.0;
-                if in_gamut(linear_srgb([target, a * mid, b * mid])).is_some() {
+                if in_gamut(linear_srgb([l, a * mid, b * mid])).is_some() {
                     lo = mid;
                 } else {
                     hi = mid;
                 }
             }
-            linear_srgb([target, a * lo, b * lo])
+            linear_srgb([l, a * lo, b * lo])
         }
     };
     let [r, g, b] = linear.map(|c| byte(from_linear(c.clamp(0.0, 1.0))));
-    Rgba::new(r, g, b, colour.a)
+    Rgba::new(r, g, b, alpha)
 }
 
 fn to_linear(c: f64) -> f64 {
@@ -93,33 +135,28 @@ mod tests {
     use super::*;
 
     fn hue(c: Rgba) -> f64 {
-        let [_, a, b] = oklab([c.r, c.g, c.b].map(|v| to_linear(f64::from(v) / 255.0)));
+        let [_, a, b] = oklab(linear(c));
         b.atan2(a)
     }
 
-    fn lightness(c: Rgba) -> f64 {
-        oklab([c.r, c.g, c.b].map(|v| to_linear(f64::from(v) / 255.0)))[0]
-    }
-
     #[test]
-    fn dark_colours_invert_lightness_and_keep_hue_and_alpha() {
-        assert_eq!(dark_colour(Rgba::new(255, 255, 255, 200)), Rgba::new(0, 0, 0, 200));
-        assert_eq!(dark_colour(Rgba::new(0, 0, 0, 255)), Rgba::new(255, 255, 255, 255));
-        let grey = dark_colour(Rgba::new(60, 60, 60, 255));
-        assert!(grey.r == grey.g && grey.g == grey.b, "a grey stays grey: {grey:?}");
-        assert!(grey.r > 128, "a dark grey becomes a light one: {grey:?}");
-
-        // A dark saturated blue becomes a light blue; pure red, whose inverse lies outside sRGB,
-        // keeps its hue and loses chroma.
-        for c in [Rgba::new(20, 30, 120, 255), Rgba::new(255, 0, 0, 128)] {
+    fn dark_colours_stand_out_as_they_did_on_white_and_none_gets_darker() {
+        let rgb = |r, g, b| Rgba::new(r, g, b, 255);
+        // The yellow of a smiley, white and a light grey stand out from dark paper by themselves.
+        for c in [rgb(0xe5, 0xa5, 0x0a), rgb(255, 255, 255), Rgba::new(200, 200, 200, 90)] {
+            assert_eq!(dark_colour(c), c);
+        }
+        assert_eq!(dark_colour(Rgba::new(0, 0, 0, 200)), Rgba::new(255, 255, 255, 200));
+        // Dark and saturated ones, some of which lie outside sRGB at their new lightness.
+        for c in [rgb(20, 30, 120), rgb(0, 0, 255), rgb(120, 0, 0), rgb(0, 90, 40), rgb(90, 90, 90), Rgba::new(70, 0, 110, 128)] {
             let d = dark_colour(c);
             assert_eq!(d.a, c.a);
-            assert!((lightness(d) - (1.0 - lightness(c))).abs() < 0.01, "{c:?} → {d:?}");
-            assert!((hue(d) - hue(c)).abs() < 0.05, "{c:?} → {d:?}: hue {} against {}", hue(d), hue(c));
+            assert!(oklab(linear(d))[0] > oklab(linear(c))[0], "{c:?} → {d:?}");
+            let most = contrast(WHITE, DARK_PAPER);
+            assert!(contrast(d, DARK_PAPER) >= contrast(c, WHITE).min(most) - 0.05, "{c:?} → {d:?}");
+            if c.r != c.g {
+                assert!((hue(d) - hue(c)).abs() < 0.1, "{c:?} → {d:?}: hue {} against {}", hue(d), hue(c));
+            }
         }
-        // A colour of low chroma comes back when inverted twice.
-        let soft = Rgba::new(150, 120, 100, 255);
-        let back = dark_colour(dark_colour(soft));
-        assert!([back.r.abs_diff(soft.r), back.g.abs_diff(soft.g), back.b.abs_diff(soft.b)].iter().all(|d| *d <= 2), "{back:?}");
     }
 }
