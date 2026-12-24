@@ -1,9 +1,8 @@
 //! Glyphs whose drawings join, shape by shape and node by node, and are ruined in between all the
 //! same (`glyphcraft_geom::astray`): a path that runs the other way round than its counterpart, or
 //! begins elsewhere and folds. [`crate::compat`] calls such drawings compatible, and an
-//! interpolated layer shows the damage. An export refuses the first kind and warns of the second,
-//! which fonts that are in use have too, and of a thin path that is turned over, which can be a
-//! counter that closes past itself.
+//! interpolated layer shows the damage. An export warns of both, and of a thin path that is turned
+//! over, which can be a counter that closes past itself.
 //!
 //! Paths are compared as they are stored. A glyph with higher-order interpolation curves is not
 //! looked at: its nodes do not go straight from one drawing to the next.
@@ -15,7 +14,7 @@ use glyphcraft_geom::astray::{astray, judged};
 use glyphcraft_geom::segment::NodePoint;
 use glyphcraft_model::{Font, Layer, Shape};
 
-use crate::compat::{MasterPairs, Mismatch, MismatchKind, layer_groups, outline_shapes};
+use crate::compat::{MasterPairs, layer_groups, outline_shapes};
 use crate::hoi;
 use crate::labels::layer_title;
 use crate::sources::GlyphSources;
@@ -40,28 +39,14 @@ pub struct AstrayPath {
     pub how: Astray,
 }
 
-impl AstrayPath {
-    /// The path as a difference between the two layers; `None` unless it runs the
-    /// other way round.
-    pub fn mismatch(&self) -> Option<Mismatch> {
-        (self.how == Astray::Opposite).then(|| Mismatch {
-            glyph: self.glyph.clone(),
-            layer_a: self.layer_a.clone(),
-            layer_b: self.layer_b.clone(),
-            names: self.names.clone(),
-            kind: MismatchKind::Direction { shape: self.shape },
-        })
-    }
-}
-
-/// As a person reads it: `shape 2 begins at another point in Light than in Bold`.
+/// As a person reads it: `shape 2 begins at another node in Light than in Bold`.
 impl fmt::Display for AstrayPath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let [a, b] = &self.names;
         let how = match self.how {
             Astray::Flipped => return write!(f, "shape {} is turned over in {b} against {a}", self.shape + 1),
             Astray::Opposite => "runs the other way round",
-            Astray::Elsewhere => "begins at another point",
+            Astray::Elsewhere => "begins at another node",
         };
         write!(f, "shape {} {how} in {b} than in {a}", self.shape + 1)
     }
@@ -78,11 +63,6 @@ fn path_of<'f>(font: &Font, layer: &'f Layer, shape: &Shape) -> Option<Judged<'f
     let Shape::Path(path) = shape else { return None };
     let nodes = path.node_points();
     (path.closed && judged(&nodes, f64::from(font.units_per_em))).then_some(Judged { layer, nodes })
-}
-
-/// The paths of `b` that go astray against `a`, two layers of `glyph`.
-pub fn between(font: &Font, glyph: &str, a: &Layer, b: &Layer) -> Vec<AstrayPath> {
-    among(font, glyph, &[a, b])
 }
 
 /// The paths of `layers` that go astray against another of them. Each layer is compared with the
@@ -102,9 +82,9 @@ pub(crate) fn among(font: &Font, glyph: &str, layers: &[&Layer]) -> Vec<AstrayPa
                 pairs.extend(astray(&a.nodes, &b.nodes, f64::from(font.units_per_em)).map(|how| ([i, j], how)));
             }
         }
-        // What stops an export counts first.
-        for stops in [true, false] {
-            let counts = |how: Astray| (how == Astray::Opposite) == stops;
+        // Those that run the other way round count first.
+        for opposite in [true, false] {
+            let counts = |how: Astray| (how == Astray::Opposite) == opposite;
             loop {
                 let mut met = vec![0usize; paths.len()];
                 for ([i, j], _) in pairs.iter().filter(|(_, how)| counts(*how)) {
@@ -248,10 +228,9 @@ mod tests {
     fn a_path_says_what_is_wrong_with_it() {
         let told = |stored| {
             let paths = astray_paths(&font(stored), 1, &InterpOptions::default()).unwrap();
-            (paths[0].to_string(), paths[0].mismatch().map(|m| m.to_string()))
+            paths[0].to_string()
         };
-        let differ = "light and regular differ: shape 2 runs the other way round".to_string();
-        assert_eq!(told([Same, Back, Same]), ("shape 2 runs the other way round in regular than in light".into(), Some(differ)));
-        assert_eq!(told([Same, Elsewhere, Same]), ("shape 2 begins at another point in regular than in light".into(), None));
+        assert_eq!(told([Same, Back, Same]), "shape 2 runs the other way round in regular than in light");
+        assert_eq!(told([Same, Elsewhere, Same]), "shape 2 begins at another node in regular than in light");
     }
 }

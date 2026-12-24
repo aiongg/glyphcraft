@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::Instance;
+use glyphcraft_engine::model::{Instance, Path as ModelPath, Shape};
 use serde_json::{Value, json};
 
 use crate::export::TWO_MASTERS;
@@ -97,55 +97,70 @@ fn an_incompatible_instance_stops_a_static_export() {
 }
 
 /// A path that runs the other way round in one master joins node by node and turns inside out in
-/// between, so every export that blends it is refused, as Checks says; the masters themselves
-/// export. Turning it round settles it, and so does a person who means it.
+/// between. Every export that blends it writes its files and warns of it before all else, and so does
+/// the check; a person who means it, or turns it round, hears nothing.
 #[test]
-fn a_path_that_runs_the_other_way_round_stops_what_blends_it() {
+fn a_path_that_runs_the_other_way_round_is_the_first_warning_of_an_export() {
     const CHECK: &str = "check.variations.wrongStartPoint";
     let dir = temp("opposite");
     let mut s = two_masters(&dir, false);
-    let out = dir.join("out");
-    let good = s.font().unwrap().glyph("A").unwrap().layers.clone();
     let turn = json!({ "glyph": "A", "layer": "m02", "shapes": [0] });
+    let good = s.font().unwrap().glyph("A").unwrap().layers.clone();
     run(&mut s, "path.reverseContours", turn.clone());
+    let told = |v: &Value| v["warnings"].as_array().unwrap().iter().filter(|w| w.as_str().unwrap().contains("turns inside out")).count();
     let exports = [
-        ("file.exportStatic", json!({ "destination": out })),
-        ("file.exportVariable", json!({ "destination": out })),
-        ("file.exportAll", json!({ "destination": out })),
-        ("font.compile", json!({ "formats": ["ttf"], "destination": out })),
-        ("font.compile", json!({ "formats": ["variable"], "instances": false, "destination": out })),
-        ("font.compile", json!({ "formats": ["ttf-interpolatable"], "destination": out })),
-        ("font.compilePlan", json!({ "formats": ["ttf"] })),
+        ("file.exportStatic", json!({})),
+        ("file.exportVariable", json!({})),
+        ("font.compile", json!({ "formats": ["ttf"] })),
+        ("font.compile", json!({ "formats": ["variable"], "instances": false })),
+        ("font.compile", json!({ "formats": ["ttf-interpolatable"] })),
+        ("file.exportCheck", json!({ "tab": "otf" })),
+        ("file.exportCheck", json!({ "tab": "variable" })),
     ];
-    for (command, params) in &exports {
-        let error = s.execute(command, params).unwrap_err().to_string();
-        assert!(error.contains('A'), "{command} {params}: {error}");
-        assert!(!out.exists(), "{command} {params} wrote something");
+    for (i, (command, params)) in exports.iter().enumerate() {
+        let mut params = params.clone();
+        if *command != "file.exportCheck" {
+            params["destination"] = json!(dir.join(i.to_string()));
+            params["timestamp"] = json!(0);
+        }
+        let out = run(&mut s, command, params.clone());
+        assert_eq!(told(&out), 1, "{command} {params}: {out}");
+        let first = out["warnings"][0].as_str().unwrap();
+        assert!(first.starts_with("glyph `A` turns inside out between its drawings: shape 1 runs the other way round"), "{command}: {out}");
+        assert!(out.get("ok").is_none_or(|ok| ok == &json!(true)), "{command} {params}: {out}");
     }
-    for tab in ["otf", "variable"] {
-        let check = run(&mut s, "file.exportCheck", json!({ "tab": tab }));
-        assert_eq!((kinds(&check["errors"]), &check["errors"][0]["glyph"]), (vec!["incompatible"], &json!("A")), "{check}");
-        assert!(check["errors"][0]["message"].as_str().unwrap().contains("runs the other way round"), "{check}");
-    }
-    let some = run(&mut s, "file.exportStatic", json!({ "strict": false, "destination": out, "timestamp": 0 }));
-    assert_eq!((&some["skipped"][0]["instance"], &some["skipped"][0]["glyphs"][0]["glyph"]), (&json!("Medium"), &json!("A")), "{some}");
-    assert!(out.join("TestSans-Regular.ttf").exists() && !out.join("TestSans-Medium.ttf").exists());
-
-    let told = run(&mut s, "interpolation.checkCompatibility", json!({ "startPoints": true }));
-    assert_eq!((&told["opposite"], &told["incompatible"]), (&json!(["A"]), &json!([])), "{told}");
-    assert_eq!(told["glyphs"][0]["starts"][0]["stops"], json!(true), "{told}");
-    // Told without the start points too, for a path they are not looked for in.
-    let told = run(&mut s, "interpolation.checkCompatibility", json!({}));
-    assert_eq!(told["glyphs"][0]["opposite"][0]["kind"], json!("direction"), "{told}");
-    let audit = run(&mut s, "audit.run", json!({ "checks": [CHECK] }));
-    assert_eq!((&audit["results"][0]["severity"], &audit["results"][0]["location"]["glyph"]), (&json!("fail"), &json!("A")), "{audit}");
     run(&mut s, "audit.fix", json!({ "checks": [CHECK], "glyphs": ["A"], "safeOnly": false, "keepOriginal": "none" }));
     assert_eq!(s.font().unwrap().glyph("A").unwrap().layers, good);
-    assert_eq!(run(&mut s, "file.exportCheck", json!({}))["ok"], json!(true));
+    assert_eq!(told(&run(&mut s, "file.exportCheck", json!({}))), 0);
 
     run(&mut s, "path.reverseContours", turn);
     run(&mut s, "audit.ignoreIssue", json!({ "check": CHECK, "glyph": "A" }));
     for tab in ["otf", "variable"] {
+        assert_eq!(told(&run(&mut s, "file.exportCheck", json!({ "tab": tab }))), 0, "{tab}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A small counter that closes past itself in the heavy master looks like one that runs the other way
+/// round. The font is right, and its files are written.
+#[test]
+fn a_counter_that_closes_past_itself_stops_no_export() {
+    let dir = temp("closed-counter");
+    let mut s = two_masters(&dir, false);
+    s.edit("Add", |font| {
+        let mut glyph = font.glyph_mut("A").unwrap();
+        for (layer, (w, h)) in glyph.layers.iter_mut().zip([(50.0, 40.0), (-20.0, 38.0)]) {
+            let mut path = ModelPath::rect(0.0, 0.0, 50.0, 40.0);
+            for (node, (x, y)) in path.nodes.iter_mut().zip([(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)]) {
+                (node.x, node.y) = (x, y);
+            }
+            layer.shapes.push(Shape::Path(path));
+        }
+        Ok(())
+    })
+    .unwrap();
+    for (command, tab) in [("file.exportStatic", "otf"), ("file.exportVariable", "variable")] {
+        run(&mut s, command, json!({ "destination": dir.join(tab), "timestamp": 0 }));
         assert_eq!(run(&mut s, "file.exportCheck", json!({ "tab": tab }))["ok"], json!(true), "{tab}");
     }
     let _ = std::fs::remove_dir_all(&dir);

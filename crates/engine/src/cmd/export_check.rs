@@ -48,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Check Export",
         [],
         None,
-        "{document?: title or path, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf; with strict, its default, an instance that cannot be interpolated is an error, and with strict false it is listed in skipped) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that are not compatible or have a path that runs the other way round in one of them, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. At most 64 fonts are checked; a warning says when there are more. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of an export of several documents)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text] (also each custom parameter that has no effect in this kind of export or is not supported), files: how many font files it would write for the fonts checked (otf)}",
+        "{document?: title or path, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf; with strict, its default, an instance that cannot be interpolated is an error, and with strict false it is listed in skipped) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that are not compatible, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. At most 64 fonts are checked; a warning says when there are more. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of an export of several documents)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text] (also each custom parameter that has no effect in this kind of export or is not supported), files: how many font files it would write for the fonts checked (otf)}",
         has_doc,
         export_check
     )]
@@ -200,12 +200,9 @@ fn incompatible(found: &mut Problems, instance: Option<&str>, glyph: &str, misma
 }
 
 /// The glyphs that keep `job` from being interpolated, for its entry in `skipped`: those that
-/// cannot be interpolated or have a path that runs the other way round, and that the export with
-/// `options` needs. `font` is the job's source.
+/// cannot be interpolated and that the export with `options` needs. `font` is the job's source.
 pub(super) fn skipped_glyphs(font: &Font, job: &Job, options: &Options) -> Vec<Value> {
-    let mut list = glyphcraft_compile::left_out::incompatible_at(font, &job.target, options).unwrap_or_default();
-    let prepared = glyphcraft_compile::prepare_source(font, &mut Vec::new());
-    list.extend(crate::astray::Found::at(font, &prepared, &job.target, options).stops());
+    let list = glyphcraft_compile::left_out::incompatible_at(font, &job.target, options).unwrap_or_default();
     list.iter()
         .take(MAX_SKIPPED_GLYPHS)
         .map(|(glyph, mismatches)| {
@@ -401,9 +398,7 @@ impl Subject<'_> {
                         Ok(list) => list.iter().for_each(|(glyph, mismatches)| incompatible(found, label, glyph, mismatches)),
                         Err(e) => found.add("font", e.to_string(), label, Value::Null),
                     }
-                    let astray = crate::astray::Found::variable(font, setting);
-                    astray.stops().iter().for_each(|(glyph, mismatches)| incompatible(found, label, glyph, mismatches));
-                    astray.tell(&mut folds);
+                    folds.add_variable(font, setting);
                 }
                 folds.before(&mut warnings);
                 codepoints(font, found);

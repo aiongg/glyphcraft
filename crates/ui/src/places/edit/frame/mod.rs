@@ -183,7 +183,7 @@ impl Dock {
     }
 
     /// Whether `panel` is open, for the menu's check marks. One of a column of icons is while it shows beside them.
-    fn is_open(&self, panel: PanelId) -> bool {
+    pub(in crate::places) fn is_open(&self, panel: PanelId) -> bool {
         let layout = self.workspace().layout();
         self.on
             && if panel == panels::WEIGHTS {
