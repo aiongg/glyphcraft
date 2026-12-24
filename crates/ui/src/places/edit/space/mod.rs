@@ -20,13 +20,14 @@ mod paint;
 mod pane;
 pub mod sides;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::behavior::kurbo::Rect as Area;
 use craft::ui::runtime::env::Env;
-use egui::{CursorIcon, Key, Ui};
+use egui::{CursorIcon, Key, Pos2, Rect, Ui};
 use glyphcraft_model::Font;
 use glyphcraft_spacing::Field;
 use glyphcraft_textlayout::Item;
@@ -36,6 +37,7 @@ use self::agree::Off;
 use self::between::Between;
 use self::compare::Compare;
 use self::level::Level;
+use self::paint::Low;
 use self::sides::{Base, Kind};
 use super::lay::{Letter, Line};
 use super::texts::Offer;
@@ -313,6 +315,11 @@ struct Space {
     words: Words,
     /// Small numbers stand under all letters: the room at both sides and the width.
     numbers: bool,
+    /// Where the small numbers stand, and the large ones of the held letter, each as it was painted last.
+    low: RefCell<Vec<Low>>,
+    taken: Vec<Rect>,
+    /// The small number the last press was on, and the one the press before it was on.
+    on_number: [Option<Typing>; 2],
     between: Between,
     off: Off,
     level: Level,
@@ -332,6 +339,9 @@ impl Default for Space {
             compare: Compare::default(),
             words: Words::default(),
             numbers: false,
+            low: RefCell::default(),
+            taken: Vec::new(),
+            on_number: [None; 2],
             between: Between::default(),
             off: Off::default(),
             level: Level::default(),
@@ -471,6 +481,23 @@ impl Space {
             self.side = side;
         }
         self.press_by(side, to - now, canvas, cx, words);
+    }
+
+    /// The letter and the small number at a place on the screen.
+    fn low_at(&self, at: Pos2) -> Option<((usize, usize), Typing)> {
+        self.low.borrow().iter().find(|low| low.rect.contains(at)).map(|low| (low.at, low.what))
+    }
+
+    /// Types into a number of the held letter, if it can change.
+    fn type_into(&mut self, what: Typing, canvas: &Canvas, cx: &PlaceCx<'_>) {
+        let Some(held) = held(canvas) else { return };
+        let can = match what {
+            Typing::Side(side) | Typing::Level(side) => self.kind(&held, cx).moves(side),
+            Typing::Width => self.has_width(&held, cx),
+        };
+        if can {
+            self.typing = Some((what, true));
+        }
     }
 
     /// Whether the width of the held letter can be given: it is the sum of the letter and its sides.
@@ -787,11 +814,23 @@ impl Tool for Space {
                 self.finish(cx);
                 self.typing = None;
                 self.level.drag = self.level.under(pointer.at, canvas);
+                let low = if self.level.drag.is_none() { self.low_at(pointer.at) } else { None };
+                let [last, _] = self.on_number;
+                self.on_number = [low.map(|(_, what)| what), last];
                 if self.level.drag.is_some() {
                     return;
                 }
-                let Some((at, letter, side)) = side_under(pointer, canvas) else { return };
                 let laid = Rc::clone(&canvas.laid);
+                if let Some(((line, letter), what)) = low {
+                    if let Typing::Side(side) | Typing::Level(side) = what {
+                        self.side = side;
+                    }
+                    if let Some(spot) = laid.lines.get(line).and_then(|line| line.spot(letter)) {
+                        canvas.hold(spot, cx);
+                    }
+                    return;
+                }
+                let Some((at, letter, side)) = side_under(pointer, canvas) else { return };
                 let Some(line) = laid.lines.get(at) else { return };
                 let Some(spot) = line.spot(letter) else { return };
                 self.side = side;
@@ -822,6 +861,13 @@ impl Tool for Space {
                 if self.drag.is_some() {
                     self.finish(cx);
                 }
+                // The first click of a double one took the letter, whose small numbers are gone since.
+                let [last, before] = self.on_number;
+                match pointer.phase {
+                    Phase::Click => last.into_iter().for_each(|what| self.type_into(what, canvas, cx)),
+                    Phase::Double => last.or(before).into_iter().for_each(|what| self.type_into(what, canvas, cx)),
+                    _ => self.on_number = [None; 2],
+                }
             }
             Phase::Hover if self.level.under(pointer.at, canvas).is_some() => {}
             Phase::Hover => self.ghost = side_under(pointer, canvas).filter(|at| moves(canvas, *at, true)),
@@ -831,6 +877,9 @@ impl Tool for Space {
     fn cursor(&self, pointer: &Pointer, canvas: &Canvas) -> CursorIcon {
         if self.level.drag.is_some() || (self.drag.is_none() && self.level.under(pointer.at, canvas).is_some()) {
             return CursorIcon::ResizeVertical;
+        }
+        if self.drag.is_none() && self.low_at(pointer.at).is_some() {
+            return CursorIcon::Text;
         }
         let over = || side_under(pointer, canvas).is_some_and(|at| moves(canvas, at, pointer.mods.alt));
         let drawing = self.drag.map_or_else(|| on_drawing(pointer, canvas, pointer.mods.alt), |drag| drag.what == What::Drawing);
@@ -889,7 +938,12 @@ impl Tool for Space {
     }
 
     fn over(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        let before = std::mem::take(&mut self.taken);
         paint::numbers(self, ui, canvas, cx);
+        // The small numbers around it are painted before these.
+        if (self.numbers || self.level.on) && self.taken != before {
+            ui.ctx().request_repaint();
+        }
     }
 
     fn options(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
