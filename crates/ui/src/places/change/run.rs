@@ -10,6 +10,7 @@ use glyphcraft_model::{Font, Glyph, Shape};
 use serde_json::{Value, json};
 
 use super::recipe::{Make, Pair, Recipe};
+use super::skipped::{Made, Notes, Why, on_outlines};
 use super::steps::{Command, Stems, commands};
 use crate::places::release::work::Desk;
 use crate::places::shared::store::Drawn;
@@ -38,18 +39,29 @@ pub fn sample(pairs: &[Pair]) -> Vec<Arc<str>> {
     pairs.iter().step_by(pairs.len().div_ceil(SAMPLE).max(1)).map(|p| Arc::clone(&p.from)).collect()
 }
 
-/// Runs commands on a copy of the font and keeps what ran.
+/// Runs commands on a copy of the font and keeps what ran and what was skipped.
 struct Runner<'a> {
     session: &'a mut Session,
     desk: &'a Desk,
+    masters: &'a [String],
     ran: Vec<Command>,
+    notes: Notes,
 }
 
 impl Runner<'_> {
-    fn run(&mut self, id: &'static str, params: Value) -> Result<Value, String> {
+    fn run(&mut self, id: &'static str, params: Value) -> Result<(), String> {
+        self.make(id, params, None)
+    }
+
+    /// [`Runner::run`] for a command that makes the glyphs `made`.
+    fn make(&mut self, id: &'static str, params: Value, made: Option<&Made<'_>>) -> Result<(), String> {
         let out = self.desk.run(self.session, id, &params)?;
+        if out.get("skipped").and_then(Value::as_array).is_some_and(|list| !list.is_empty()) {
+            let font = self.font()?;
+            self.notes.take(id, &out, &font, self.masters, made);
+        }
         self.ran.push((id, params));
-        Ok(out)
+        Ok(())
     }
 
     fn font(&self) -> Result<Arc<Font>, String> {
@@ -95,6 +107,44 @@ fn sources<'p>(pairs: impl Iterator<Item = &'p Pair>) -> Vec<String> {
     pairs.map(|p| p.from.to_string()).collect()
 }
 
+/// The letters `pairs` make, by the ones they begin from.
+fn made<'p>(pairs: impl Iterator<Item = &'p Pair>) -> Made<'p> {
+    let mut out = Made::new();
+    for pair in pairs {
+        out.entry(&*pair.from).or_default().push(&*pair.to);
+    }
+    out
+}
+
+/// The strings `params` has under `key`.
+fn strings(params: &Value, key: &str) -> Vec<String> {
+    let list = params.get(key).and_then(Value::as_array).into_iter().flatten();
+    list.filter_map(|v| v.as_str().map(str::to_string)).collect()
+}
+
+/// `command` for the glyphs that have the drawings it is about, a command for each drawing where they differ: a glyph without
+/// one would have it refused for all of them.
+fn drawn(font: &Font, (id, params): Command) -> Vec<Command> {
+    let glyphs = strings(&params, "glyphs");
+    let mut layers = strings(&params, "layers");
+    layers.extend(params.get("layer").and_then(Value::as_str).map(str::to_string));
+    let has = |glyph: &str, layer: &str| font.glyph(glyph).is_some_and(|g| g.layer(layer).is_some());
+    if layers.iter().all(|layer| glyphs.iter().all(|glyph| has(glyph, layer))) {
+        return vec![(id, params)];
+    }
+    let one = |layer: &String| {
+        let own: Vec<&String> = glyphs.iter().filter(|glyph| has(glyph, layer)).collect();
+        let mut params = params.clone();
+        let map = params.as_object_mut().filter(|_| !own.is_empty())?;
+        map.insert("glyphs".into(), json!(own));
+        if map.contains_key("layers") {
+            map.insert("layers".into(), json!([layer]));
+        }
+        Some((id, params))
+    };
+    layers.iter().filter_map(one).collect()
+}
+
 /// Makes the letters a change makes, before its steps.
 fn make(runner: &mut Runner<'_>, order: &Order, pairs: &[Pair]) -> Result<(), String> {
     match &order.recipe.make {
@@ -106,9 +156,13 @@ fn make(runner: &mut Runner<'_>, order: &Order, pairs: &[Pair]) -> Result<(), St
             // The command reads the whole font for every part, so here they change together, and the commands are kept.
             let copies: HashMap<&str, &str> = pairs.iter().map(|p| (&*p.from, &*p.to)).collect();
             let mut ran: Vec<Command> = Vec::new();
+            let mut locked: Vec<&str> = Vec::new();
             let change = |font: &mut Font| -> glyphcraft_engine::Result<()> {
                 for pair in pairs {
-                    if !font.glyph(&pair.to).is_some_and(|g| parts(g).any(|p| copies.contains_key(p))) {
+                    let Some(copy) = font.glyph(&pair.to).filter(|g| parts(g).any(|p| copies.contains_key(p))) else { continue };
+                    // The copy of a locked letter is locked.
+                    if copy.info.locked {
+                        locked.push(&pair.to);
                         continue;
                     }
                     let mut glyph = font.glyph_mut(&pair.to)?;
@@ -128,18 +182,24 @@ fn make(runner: &mut Runner<'_>, order: &Order, pairs: &[Pair]) -> Result<(), St
             };
             runner.session.edit("Change Component Glyph", change).map_err(|e| e.to_string())?;
             runner.ran.append(&mut ran);
+            for name in locked {
+                for master in runner.masters {
+                    runner.notes.add(name, master, Why::Locked);
+                }
+            }
         }
         Make::SmallCaps { ending, height, symbols } => {
             let mut params = json!({ "glyphs": sources(pairs.iter()), "suffix": ending, "includeSymbols": symbols });
             if let (Some(height), Some(map)) = (height, params.as_object_mut()) {
                 map.insert("height".into(), json!(height));
             }
-            runner.run("glyph.addSmallCaps", params)?;
+            runner.make("glyph.addSmallCaps", params, Some(&made(pairs.iter())))?;
         }
         Make::Small { size, stems, sets } => {
             let em = f64::from(runner.font()?.units_per_em);
             for set in sets.iter().filter(|s| s.on) {
-                let from = sources(pairs.iter().filter(|p| p.to.strip_prefix(&*p.from) == Some(set.ending.as_str())));
+                let own: Vec<&Pair> = pairs.iter().filter(|p| p.to.strip_prefix(&*p.from) == Some(set.ending.as_str())).collect();
+                let from = sources(own.iter().copied());
                 if from.is_empty() {
                     continue;
                 }
@@ -147,16 +207,16 @@ fn make(runner: &mut Runner<'_>, order: &Order, pairs: &[Pair]) -> Result<(), St
                     "glyphs": from, "suffix": set.ending, "feature": set.feature,
                     "scale": size / 100.0, "stemScale": stems / 100.0, "shiftY": (set.up * em / 1000.0).round(),
                 });
-                runner.run("glyph.addSubSuperscripts", params)?;
+                runner.make("glyph.addSubSuperscripts", params, Some(&made(own.iter().copied())))?;
             }
         }
     }
     Ok(())
 }
 
-/// Does the change to `pairs` in `session` and gives the commands that did it.
-pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pair]) -> Result<Vec<Command>, String> {
-    let mut runner = Runner { session, desk, ran: Vec::new() };
+/// Does the change to `pairs` in `session` and gives the commands that did it, and what they skipped.
+pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pair]) -> Result<(Vec<Command>, Notes), String> {
+    let mut runner = Runner { session, desk, masters: &order.masters, ran: Vec::new(), notes: Notes::default() };
     let before = runner.font()?;
     let steps = &order.recipe.steps;
     let count = steps.len() + 1;
@@ -171,7 +231,12 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
             stems = stems_of(&font, &order.masters, &made);
         }
     }
-    let to: Vec<String> = pairs.iter().map(|p| p.to.to_string()).collect();
+    // What could not be made has no steps.
+    let there = runner.font()?;
+    let to: Vec<String> = pairs.iter().filter(|p| there.glyph(&p.to).is_some()).map(|p| p.to.to_string()).collect();
+    if to.is_empty() {
+        return Ok((runner.ran, runner.notes));
+    }
     if steps.iter().any(super::steps::Step::needs_outlines) {
         // Built from letters that stay as they are: it becomes a drawing of its own, or the filters pass it by.
         let changing: HashSet<&str> = to.iter().map(String::as_str).collect();
@@ -185,14 +250,22 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
     for (i, step) in steps.iter().enumerate() {
         desk.begin(i + 1, count);
         let font = runner.font()?;
-        for (id, params) in commands(step, &font, &to, &mut stems) {
+        for (master, stem) in &stems {
+            for name in &to {
+                let Some(glyph) = font.glyph(name).filter(|g| !g.info.locked) else { continue };
+                if let Some(why) = glyph.layer(master).and_then(|layer| step.leaves(&font, layer, *stem)) {
+                    runner.notes.add(name, master, why);
+                }
+            }
+        }
+        for (id, params) in commands(step, &font, &to, &mut stems).into_iter().flat_map(|command| drawn(&font, command)) {
             // A letter made of parts is moved together with its parts, so only what works on outlines goes piece by piece.
-            let outlines = id.starts_with("filter.") || matches!(id, "path.removeOverlap" | "path.addExtremes");
-            if !outlines || to.len() <= AT_ONCE {
+            let glyphs = if on_outlines(id) { strings(&params, "glyphs") } else { Vec::new() };
+            if glyphs.len() <= AT_ONCE {
                 runner.run(id, params)?;
                 continue;
             }
-            for piece in to.chunks(AT_ONCE) {
+            for piece in glyphs.chunks(AT_ONCE) {
                 let mut params = params.clone();
                 if let Some(map) = params.as_object_mut() {
                     map.insert("glyphs".into(), json!(piece));
@@ -204,7 +277,7 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
     if steps.iter().any(super::steps::Step::scales_widths) {
         whole_numbers(&mut runner, order, &to)?;
     }
-    Ok(runner.ran)
+    Ok((runner.ran, runner.notes))
 }
 
 /// Puts points and widths on whole numbers after a scaling.
