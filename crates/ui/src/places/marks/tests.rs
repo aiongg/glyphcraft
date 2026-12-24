@@ -895,5 +895,133 @@ fn a_table_counts_the_combinations_without_a_mark_place() {
     let mut places = t.app.places.take().unwrap();
     let count = places.with(&mut t.app, false, |_, cx| sheet.lacking(&grid, &known, cx)).flatten();
     t.app.places = Some(places);
-    assert_eq!(count, Some(2), "o and h; n has the place and ŋ is not in the font");
+    assert_eq!(count, Some((2, 0)), "o and h; n has the place and ŋ is not in the font");
+}
+
+/// The features of a font by hand: the dot goes under the marks `marks`.
+fn takes_dots(marks: &str) -> String {
+    format!("lookup ccmp_DFLT_1 {{\n\t@CombiningTopAccents = [{marks}];\n\tsub i' @CombiningTopAccents by idotless;\n}} ccmp_DFLT_1; # mine\n")
+}
+
+/// The window with an i, drawn with its dot, and two marks above that sit on it, one of them with a name of the font's own.
+fn with_i() -> TestApp {
+    let mut t = window();
+    letter(&mut t, "i", "top");
+    for layer in masters(&t.app.session) {
+        run(&mut t, "path.addRectangle", json!({"glyph": "i", "layer": layer, "x": 150, "y": 560, "width": 100, "height": 90}));
+    }
+    mark(&mut t, "acutecomb", "_top", 100.0, 600.0);
+    run(&mut t, "glyph.newGlyph", json!({"name": "tick", "unicodes": ["030D"]}));
+    for layer in masters(&t.app.session) {
+        run(&mut t, "path.addRectangle", json!({"glyph": "tick", "layer": layer, "x": 60, "y": 640, "width": 80, "height": 80}));
+    }
+    give(&mut t, "tick", "_top", 100.0, 600.0);
+    t
+}
+
+/// Whatever the font's code does, a dot that stays under a mark is shown and one press takes it off, as one undo step that
+/// leaves the code written by hand as it is. Where the letter has nothing to become, the next step is another one.
+#[test]
+fn a_dot_that_stays_under_a_mark_is_shown_and_taken_off() {
+    const TAKE: &str = "Take the dots off";
+    type Code = fn(&mut TestApp);
+    let none: Code = |_| {};
+    let listed: Code = |t| run(t, "font.features.addFeature", json!({"tag": "ccmp", "code": takes_dots("acutecomb")}));
+    let shared: Code = |t| {
+        let code = format!("feature ccmp {{\n{}}} ccmp;", takes_dots("acutecomb"));
+        run(t, "font.features.addPrefix", json!({"name": "Mine", "code": code}));
+    };
+    let complete: Code = |t| run(t, "font.features.addFeature", json!({"tag": "ccmp", "code": takes_dots("acutecomb tick")}));
+    let generated: Code = |t| run(t, "font.features.addFeature", json!({"tag": "ccmp", "automatic": true}));
+    let older: Code = |t| {
+        run(t, "font.features.addFeature", json!({"tag": "ccmp", "automatic": true}));
+        let older = |font: &mut glyphcraft_model::Font| {
+            for entry in &mut std::sync::Arc::make_mut(&mut font.features).features {
+                entry.code = entry.code.replace(" tick", "");
+            }
+            Ok(())
+        };
+        t.app.session.edit("an older state", older).unwrap();
+    };
+    let drawn: Code = |t| letter(t, "idotless", "top");
+    let empty: Code = |t| run(t, "glyph.addGlyphs", json!({"text": "idotless"}));
+    // The case, the letter without the dot, the code, whether the dot of i stays under the acute, and the button for the tick.
+    for (case, dotless, code, acute, button) in [
+        ("no code", drawn, none, true, Some(TAKE)),
+        ("a list that lacks the mark", drawn, listed, false, Some(TAKE)),
+        ("the same as shared code", drawn, shared, false, Some(TAKE)),
+        ("a list with every mark", drawn, complete, false, None),
+        ("the generated feature", drawn, generated, false, None),
+        ("an older one", drawn, older, false, Some(TAKE)),
+        ("no letter without a dot", none, none, true, Some("Go to Glyphs")),
+        ("one that is empty", empty, none, true, Some("Draw it")),
+    ] {
+        let mut t = with_i();
+        dotless(&mut t);
+        code(&mut t);
+        go(&mut t, json!({"place": "marks", "page": "combinations", "glyph": "i"}));
+        t.frames(4);
+        assert_eq!(found(&mut t, "i\u{301}, keeps its dot").is_some(), acute, "{case}");
+        assert_eq!(found(&mut t, "i\u{30D}, keeps its dot").is_some(), button.is_some(), "{case}");
+        press(&mut t, "i\u{30D}");
+        for name in [TAKE, "Go to Glyphs", "Go to Features", "Add mark place"] {
+            assert_eq!(found(&mut t, name).is_some(), button == Some(name), "{case}: {name}");
+        }
+        let Some(button) = button else { continue };
+        element(&mut t, button);
+        if button != TAKE {
+            continue;
+        }
+        let by_hand = |t: &TestApp| {
+            let features = std::sync::Arc::clone(&t.app.session.font().unwrap().features);
+            features.prefixes.iter().chain(&features.features).filter(|e| !e.automatic).cloned().collect::<Vec<_>>()
+        };
+        let (own, before) = (by_hand(&t), steps(&t));
+        press(&mut t, TAKE);
+        t.frames(4);
+        assert_eq!((steps(&t), by_hand(&t)), (before + 1, own), "{case}");
+        for name in ["keeps its dot", "i\u{30D}, keeps its dot", TAKE] {
+            assert!(found(&mut t, name).is_none(), "{case}: {name}");
+        }
+        let mut places = t.app.places.take().unwrap();
+        let lead = places.with(&mut t.app, false, |place, _| place.leads()).unwrap();
+        t.app.places = Some(places);
+        assert_eq!(lead["glyph"], "idotless", "{case}");
+    }
+}
+
+/// In the sheet of a language the letters that keep their dot are counted apart from the marks without a place, and an i
+/// drawn without a dot is none.
+#[test]
+fn a_table_counts_the_letters_that_keep_their_dot() {
+    use super::grid::{Ask, Grid};
+    use super::sheet::Sheet;
+    use glyphcraft_model::glyphdata::sets::Language;
+    use std::rc::Rc;
+    for (dot, expected) in [(true, (1, 1)), (false, (1, 0))] {
+        let mut t = if dot {
+            with_i()
+        } else {
+            let mut t = window();
+            letter(&mut t, "i", "top");
+            mark(&mut t, "acutecomb", "_top", 100.0, 600.0);
+            t
+        };
+        let (doc, known) = known(&t);
+        let known = Rc::new(known);
+        let free = Language {
+            id: "x".into(),
+            name: "X".into(),
+            script: "latin".into(),
+            characters: "in".chars().map(u32::from).collect(),
+            free_marks: vec![0x301],
+            ..Language::default()
+        };
+        let grid = Rc::new(Grid::of(&known, &doc, &Ask::default(), Some(&free)));
+        let mut sheet = Sheet::default();
+        let mut places = t.app.places.take().unwrap();
+        let count = places.with(&mut t.app, false, |_, cx| sheet.lacking(&grid, &known, cx)).flatten();
+        t.app.places = Some(places);
+        assert_eq!(count, Some(expected));
+    }
 }

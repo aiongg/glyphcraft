@@ -332,7 +332,8 @@ and never appear in the Features tab (`fontInfo.features.implicit`). Rows: `auto
   exported with zero advance (`implicit.markZeroWidth`). ccmp is generated alongside when dotless
   forms exist (`anchors.ccmpAlongsideMark`), and unlike mark it is listed in the tab. GlyphCraft's takes
   the dot off every soft-dotted letter the font has a form without a dot for, found by character
-  (`autoFeature.ccmp`).
+  (`autoFeature.ccmp`), and gives its lookups and classes names that code written by hand does not use.
+  `font.features.takeDotsOff` adds it after a ccmp written by hand, whose list may lack a mark.
 - GDEF: ligature carets come from `caret_*` anchors (Edit View chapter); glyph classes are expected
   to come from glyph categories (inferred). The user writes no GDEF block.
 - With fea-rs, implicit features are supplied through its feature-provider hook, which inserts

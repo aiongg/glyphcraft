@@ -11,6 +11,7 @@
 //! | [`grip`] | the hand on a mark and the numbers beside it |
 //! | [`badge`] | states in short: an icon with a number |
 //! | [`gaps`] | the letters without an anchor their kin have, and the letters with marks that can be built |
+//! | [`dots`] | letters that keep their dot under a mark above |
 //! | [`edit`] | the commands that move, give and take an anchor |
 //! | [`ready`] | letters with marks that have a code of their own and that the font could have |
 //! | [`table`] | the marks themselves, each with its forms |
@@ -21,6 +22,7 @@
 
 pub mod badge;
 pub mod combination;
+pub mod dots;
 pub mod edit;
 pub mod gaps;
 pub mod grid;
@@ -83,6 +85,11 @@ craft::ui::words! {
         /// `{count}` combinations of the table have a mark without a place.
         no_places: "glyphcraftMarks.noPlaces" = "{count} lack a place";
         no_places_one: "glyphcraftMarks.noPlacesOne" = "1 lacks a place";
+        /// `{count}` combinations of the table show the dot of i or j under a mark above.
+        dots: "glyphcraftMarks.dots" = "{count} keep their dot";
+        dots_one: "glyphcraftMarks.dotsOne" = "1 keeps its dot";
+        keeps_dot: "glyphcraftMarks.keepsDot" = "keeps its dot";
+        take_dots: "glyphcraftMarks.takeDots" = "Take the dots off";
         /// The last row of a search: `{count}` more languages have the sought name.
         no_marks_in: "glyphcraftMarks.noMarksIn" = "+{count} without marks";
         looked: "glyphcraftMarks.looked" = "{seen} / {count}";
