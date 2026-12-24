@@ -219,10 +219,11 @@ mod tests {
     #[test]
     fn a_drag_counts_from_where_it_began() {
         let ctx = egui::Context::default();
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             let turns = [(50.0, Turn::Begin), (50.0, Turn::To(53.0)), (53.0, Turn::To(48.0)), (48.0, Turn::Done(47.0)), (47.0, Turn::Put(60.0))];
             let pulls: Vec<Option<Pull>> = turns.into_iter().map(|(now, turn)| pull(ui, "side", now, turn)).collect();
             assert_eq!(pulls, [None, Some(Pull::By(3.0)), Some(Pull::By(-2.0)), Some(Pull::End(-3.0)), Some(Pull::To(60.0))]);
         });
+        output.textures_delta.clear();
     }
 }

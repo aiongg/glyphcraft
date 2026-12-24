@@ -318,6 +318,11 @@ What a drawing tool reads from the bar is a field of `ToolOptions` (`tools/src/o
 `tool.options` without an undo step.
 Rapid Pen and Spiro Pen have the kinds of node first: a held key gives its own kind, and the bar shows it meanwhile.
 
+**With little room**, the em between 120 and 240 points high on the screen, nodes and anchors are smaller (`look::small`),
+only the handles of selected nodes show, and the name of an anchor only under the pointer or when it is selected.
+`hidden_handles` (`tools/src/apart.rs`) decides for the painter and for the tools (`Scene::hidden_handles`): what does not
+show can't be hit, and a marquee takes a hidden handle only with its node.
+
 **Held keys** are named nowhere on the canvas. A key a tool reads gets a row in `places/held_keys.rs`, which the Keyboard
 Shortcuts dialog lists under the name of the tool.
 The plain keys of a screen (`Place::key`) stand in the same file, in a group with the name of the screen.

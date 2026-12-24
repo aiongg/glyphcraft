@@ -412,7 +412,6 @@ mod tests {
             let mut t = TestApp::new();
             t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
             t.frames(2);
-            t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "n"}}));
             t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit", "glyph": "n", "tool": tool}}));
             t.frames(4);
             if settings {

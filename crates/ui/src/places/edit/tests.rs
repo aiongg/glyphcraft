@@ -1423,7 +1423,7 @@ fn every_drawing_tool_is_chosen_by_its_key() {
         ("e", false, "knife"),
         ("e", true, "erase"),
         ("a", false, "annotationText"),
-        ("i", false, "select"),
+        ("i", false, "hint"),
         ("i", true, "higherOrderInterpolation"),
         ("r", false, "measurement"),
         ("v", false, "select"),

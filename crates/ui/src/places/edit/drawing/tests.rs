@@ -17,8 +17,13 @@ use crate::places::testing::{chord, drag_with_space, element, enter, font, found
 use crate::testing::TestApp;
 
 /// The window over `session` in Edit, with the letter `glyph` alone on the paper, open for drawing.
-fn open(mut session: Session, glyph: &str) -> TestApp {
-    let texts = json!({"texts": [{"text": glyph, "size": 500.0}]});
+fn open(session: Session, glyph: &str) -> TestApp {
+    sized(session, glyph, 500.0)
+}
+
+/// The same, the em `size` points high.
+fn sized(mut session: Session, glyph: &str, size: f64) -> TestApp {
+    let texts = json!({"texts": [{"text": glyph, "size": size}]});
     session.execute("font.record.note", &json!({"name": RECORD, "value": texts})).unwrap();
     let mut t = TestApp::with(session);
     t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
@@ -496,6 +501,27 @@ fn enter_in_a_number_gives_the_keyboard_to_the_paper_and_tab_to_the_next_number(
 }
 
 /// n at a master.
+/// With little room only the handles of a selected node are there to be taken; with more all of them.
+#[test]
+fn a_small_letter_has_only_the_handles_of_its_selected_node() {
+    for (size, all) in [(180.0, false), (500.0, true)] {
+        let mut s = font();
+        for master in masters(&s) {
+            let ring = json!({"glyph": "l", "layer": master, "x": 100, "y": 0, "width": 300, "height": 500});
+            s.execute("path.addEllipse", &ring).unwrap();
+        }
+        let mut t = sized(s, "l", size);
+        let left_out = |t: &TestApp| crate::app::context_menu::scene_of(&t.app).unwrap().0.hidden_handles.len();
+        hold(&mut t, []);
+        assert_eq!(left_out(&t), if all { 0 } else { 8 }, "{size}: nothing selected");
+        let glyph = &t.app.models.canvas.glyph.as_ref().unwrap().layer;
+        let Shape::Path(ring) = &glyph.shapes[0] else { panic!("a path") };
+        let node = ring.nodes.iter().position(|n| n.on_curve()).unwrap();
+        hold(&mut t, [Item::Point(0, node)]);
+        assert_eq!(left_out(&t), if all { 0 } else { 6 }, "{size}: one node selected");
+    }
+}
+
 fn layer(t: &TestApp, master: usize) -> &Layer {
     let font = t.app.session.font().unwrap();
     font.glyph("n").unwrap().layer(&font.masters[master].id).unwrap()

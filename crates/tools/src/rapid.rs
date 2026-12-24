@@ -674,23 +674,23 @@ mod tests {
         assert_eq!(kinds, [RapidMode::Tangent, RapidMode::Corner, RapidMode::Tangent]);
     }
 
-    /// The dashed line leads to the pointer in the form of the node a click would add, and follows a key at once.
+    /// The dashed line is the segment a click would add: a curve from a curve node, a line from a corner, as the last node of
+    /// an open contour acts as a corner whatever its kind.
     #[test]
-    fn the_line_to_the_pointer_has_the_form_of_the_next_node() {
+    fn the_line_to_the_pointer_is_the_segment_a_click_adds() {
         let layer = layer();
         let (scene, selection) = (Scene::new("A", "m01", &layer), Selection::new());
         let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings: ToolSettings::default() };
         let mut tool = RapidTool::default();
         click(&mut tool, &layer, 300.0, 0.0, Modifiers::ALT);
-        click(&mut tool, &layer, 400.0, 100.0, Modifiers::ALT);
+        click(&mut tool, &layer, 400.0, 100.0, Modifiers::NONE);
         let next = |tool: &RapidTool| tool.overlays().iter().filter(|o| matches!(o, Overlay::Line { kind: OverlayKind::DrawNext, .. })).count();
         assert_eq!(next(&tool), 0, "the pointer rests on the last node");
         tool.pointer(&cx, &PointerEvent::new(PointerKind::Move, 500.0, 0.0, Modifiers::NONE));
         assert!(next(&tool) > 1, "a curve");
-        tool.modifiers(&cx, Modifiers::ALT);
+        click(&mut tool, &layer, 500.0, 0.0, Modifiers::ALT);
+        tool.pointer(&cx, &PointerEvent::new(PointerKind::Move, 600.0, 100.0, Modifiers::ALT));
         assert_eq!(next(&tool), 1, "a line between two corners");
-        tool.modifiers(&cx, Modifiers::NONE);
-        assert!(next(&tool) > 1, "the chosen kind again");
         key(&mut tool, &layer, Key::Return);
         assert_eq!(next(&tool), 0);
     }
