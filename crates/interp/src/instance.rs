@@ -449,7 +449,7 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
     if declared.is_some() {
         notes.push(format!(
             "no master differs from the origin `{}` on some axis alone, so instance `{label}` is interpolated from `{}`",
-            origin.label, anchor.label
+            font.master_label(origin), anchor.label
         ));
     }
     let manual: Option<HashMap<&str, f64>> = (inst.manual_interpolation && !inst.interpolation.is_empty())
