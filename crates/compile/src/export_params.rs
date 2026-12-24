@@ -816,7 +816,7 @@ enum Part<'a> {
 
 fn parts(layer: &Layer) -> Vec<Part<'_>> {
     let shapes = layer.shapes.iter().filter(|s| !matches!(s, Shape::Image(_))).map(|s| match s {
-        Shape::Path(p) => Part::Path(p.closed, p.nodes.iter().map(|n| n.kind).collect()),
+        Shape::Path(p) => Part::Path(p.closed, p.from_start().map(|n| n.kind).collect()),
         Shape::Component(c) => Part::Component(&c.glyph),
         _ => Part::Other,
     });
@@ -824,8 +824,8 @@ fn parts(layer: &Layer) -> Vec<Part<'_>> {
 }
 
 /// Whether the master layers have the same shapes in the same order (each path the same node
-/// kinds, each component the same base) and the same anchors: the core of the compatibility
-/// check (`glyphcraft_interp::compat`), without its scope of masters.
+/// kinds from its start node on, each component the same base) and the same anchors: the core of
+/// the compatibility check (`glyphcraft_interp::compat`), without its scope of masters.
 fn compatible<'a>(mut layers: impl Iterator<Item = &'a Layer>) -> bool {
     let Some(first) = layers.next() else { return true };
     let first = parts(first);

@@ -697,17 +697,35 @@ pub fn hint_origin(hint: &Hint) -> Option<(&'static str, &str, usize, usize)> {
 /// [`insert_all`] for the layers of `glyph` (number `gi`) that interpolate with one another.
 fn fit_group(font: &Font, glyph: &Glyph, gi: usize, group: &[usize], changes: &mut Vec<(usize, usize, Vec<Shape>)>, report: &mut AttachOutlines) {
     let label = |l: &Layer| l.info.name.clone().unwrap_or_else(|| l.id.clone());
-    let shared = |h: &Hint| {
+    // Per layer and shape, a closed path's node count and start node.
+    let closed: BTreeMap<usize, Vec<Option<(usize, usize)>>> = group
+        .iter()
+        .filter_map(|&li| {
+            let of = |s: &Shape| if let Shape::Path(p) = s { p.closed.then(|| (p.nodes.len(), p.start())) } else { None };
+            Some((li, glyph.layers.get(li)?.shapes.iter().map(of).collect()))
+        })
+        .collect();
+    // What a hint of layer `li` holds and where: on a closed path the place counted from the start
+    // node, which is the same on every layer, wherever each lists that node.
+    let shared = |li: usize, h: &Hint| {
         let (kind, name) = used_glyph(h)?;
-        let origin = h.value.as_dict()?.get("origin").and_then(numbers)?;
+        let mut origin = h.value.as_dict()?.get("origin").and_then(numbers)?;
+        for pair in origin.chunks_mut(2) {
+            if let [shape, node] = pair
+                && let Some(Some((len, start))) = closed.get(&li).and_then(|shapes| shapes.get(*shape as usize))
+                && (0.0..*len as f64).contains(&*node)
+            {
+                *node = ((*node as usize + len - start) % len) as f64;
+            }
+        }
         Some((kind, name.to_string(), format!("{origin:?}")))
     };
     let place = |key: &Shared| (key.0, key.2.clone());
     // Where a layer holds several of a kind, the glyph's name tells which of them is left out.
     let mut crowded = BTreeSet::new();
-    for layer in group.iter().filter_map(|&li| glyph.layers.get(li)) {
+    for (li, layer) in group.iter().filter_map(|&li| Some((li, glyph.layers.get(li)?))) {
         let mut seen = BTreeSet::new();
-        for key in layer.info.hints.iter().filter_map(shared) {
+        for key in layer.info.hints.iter().filter_map(|h| shared(li, h)) {
             if !seen.insert(place(&key)) {
                 crowded.insert(place(&key));
             }
@@ -718,17 +736,19 @@ fn fit_group(font: &Font, glyph: &Glyph, gi: usize, group: &[usize], changes: &m
     // A glyph that does not exist draws nothing. What another layer holds in its place, a glyph this
     // layer does not hold there, goes with it.
     let mut existing: BTreeMap<(&'static str, String), BTreeSet<Shared>> = BTreeMap::new();
-    for key in group.iter().filter_map(|&li| glyph.layers.get(li)).flat_map(|l| &l.info.hints).filter_map(shared) {
-        if font.glyph(&key.1).is_some() {
-            existing.entry(place(&key)).or_default().insert(key);
+    for (li, layer) in group.iter().filter_map(|&li| Some((li, glyph.layers.get(li)?))) {
+        for key in layer.info.hints.iter().filter_map(|h| shared(li, h)) {
+            if font.glyph(&key.1).is_some() {
+                existing.entry(place(&key)).or_default().insert(key);
+            }
         }
     }
-    for layer in group.iter().filter_map(|&li| glyph.layers.get(li)) {
-        let held: BTreeSet<Shared> = layer.info.hints.iter().filter_map(shared).collect();
+    for (li, layer) in group.iter().filter_map(|&li| Some((li, glyph.layers.get(li)?))) {
+        let held: BTreeSet<Shared> = layer.info.hints.iter().filter_map(|h| shared(li, h)).collect();
         // Whether each place of a missing glyph has a counterpart, so that a place is searched once.
         let mut places: BTreeMap<(&'static str, String), bool> = BTreeMap::new();
         for (i, hint) in layer.info.hints.iter().enumerate() {
-            let Some(key) = shared(hint).filter(|key| font.glyph(&key.1).is_none()) else { continue };
+            let Some(key) = shared(li, hint).filter(|key| font.glyph(&key.1).is_none()) else { continue };
             let counterpart = *places.entry(place(&key)).or_insert_with_key(|at| {
                 let others: Vec<&Shared> = existing.get(at).into_iter().flatten().filter(|k| !held.contains(*k)).collect();
                 left_out.extend(others.iter().map(|k| (*k).clone()));
@@ -757,7 +777,7 @@ fn fit_group(font: &Font, glyph: &Glyph, gi: usize, group: &[usize], changes: &m
         for &li in group {
             let Some(layer) = glyph.layers.get(li) else { continue };
             // The layer without what is left out, and where each of its hints sits in the layer.
-            let stays = |h: &Hint| shared(h).is_none_or(|key| !left_out.contains(&key) && !bare.contains(&place(&key)));
+            let stays = |h: &Hint| shared(li, h).is_none_or(|key| !left_out.contains(&key) && !bare.contains(&place(&key)));
             let (positions, hints): (Vec<usize>, Vec<&Hint>) = layer.info.hints.iter().enumerate().filter(|(_, h)| stays(h)).unzip();
             let mut trimmed = layer.clone();
             trimmed.info.hints = hints.into_iter().cloned().collect();
@@ -771,7 +791,7 @@ fn fit_group(font: &Font, glyph: &Glyph, gi: usize, group: &[usize], changes: &m
                         }
                     }
                     for f in fit.failed {
-                        left_out.extend(trimmed.info.hints.get(f.hint).and_then(shared));
+                        left_out.extend(trimmed.info.hints.get(f.hint).and_then(|h| shared(li, h)));
                         let f = Unfitted { hint: positions.get(f.hint).copied().unwrap_or(f.hint), ..f };
                         found.push(format!(
                             "glyph `{}` layer `{}`: {f}; it is left out of every layer that interpolates with this one",

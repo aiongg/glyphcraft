@@ -428,7 +428,8 @@ fn compare_structure(glyph: &Glyph, a: &Layer, b: &Layer, out: &mut Vec<CompatIs
                 out.push(issue(glyph, ids, CompatKind::NodeCount, Some(k), None, format!("{} nodes against {}", x.nodes.len(), y.nodes.len())));
                 continue;
             }
-            for (i, (m, n)) in x.nodes.iter().zip(&y.nodes).enumerate() {
+            // From the start nodes on, wherever the lists have them; `i` is the node's index in `a`.
+            for (i, (m, n)) in x.indices_from_start().zip(x.from_start().zip(y.from_start())) {
                 if m.kind != n.kind {
                     out.push(issue(
                         glyph,

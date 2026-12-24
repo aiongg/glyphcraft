@@ -460,7 +460,7 @@ fn blend_shapes(fg: &[Shape], bg: &[Shape], t: f64, step: f64) -> std::result::R
                     return Err(format!("path {i} has {} nodes in the foreground and {} in the background", pa.nodes.len(), pb.nodes.len()));
                 }
                 let mut path = pa.clone();
-                for (j, (n, m)) in path.nodes.iter_mut().zip(&pb.nodes).enumerate() {
+                for (j, (n, m)) in pa.indices_from_start().zip(path.from_start_mut().zip(pb.from_start())) {
                     if n.kind != m.kind {
                         return Err(format!("node {j} of path {i} has a different type in the background"));
                     }

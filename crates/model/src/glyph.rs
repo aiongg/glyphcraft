@@ -421,6 +421,65 @@ impl Path {
         Self { closed, nodes, info: PathInfoBox::default(), extra: Extra::new() }
     }
 
+    /// The index of the node the path starts at. A closed path starts at its first on-curve node,
+    /// whatever its list begins with: off-curve nodes listed before that one belong to the last
+    /// segment, as fontTools' `PointToSegmentPen` reads them. 0 for an open path and for one without
+    /// on-curve nodes, whose lists are taken as they are.
+    pub fn start(&self) -> usize {
+        if self.closed { self.nodes.iter().position(Node::on_curve).unwrap_or(0) } else { 0 }
+    }
+
+    /// The nodes from the start node ([`Path::start`]) round. Nodes of matching paths on two layers
+    /// correspond by their place in this order; an index into `nodes` names a node of one path only.
+    pub fn from_start(&self) -> impl Iterator<Item = &Node> + Clone {
+        let (before, rest) = self.nodes.split_at(self.start().min(self.nodes.len()));
+        rest.iter().chain(before)
+    }
+
+    /// [`Path::from_start`], to change the nodes.
+    pub fn from_start_mut(&mut self) -> impl Iterator<Item = &mut Node> {
+        let start = self.start().min(self.nodes.len());
+        let (before, rest) = self.nodes.split_at_mut(start);
+        rest.iter_mut().chain(before)
+    }
+
+    /// The indices of the nodes in the order of [`Path::from_start`].
+    pub fn indices_from_start(&self) -> impl Iterator<Item = usize> + Clone + use<> {
+        let start = self.start();
+        (start..self.nodes.len()).chain(0..start)
+    }
+
+    /// The index in `other` of the node that corresponds to node `node` of this path: the one as far
+    /// from the start. `None` when either path has no such node.
+    pub fn counterpart(&self, node: usize, other: &Path) -> Option<usize> {
+        let (len, there) = (self.nodes.len(), other.nodes.len());
+        if node >= len {
+            return None;
+        }
+        let place = (node + len - self.start()) % len;
+        (place < there).then(|| (place + other.start()) % there)
+    }
+
+    /// Whether the two paths have the same nodes but for their positions: both open or both closed,
+    /// with as many nodes and, from the start on, the same kinds.
+    pub fn same_structure(&self, other: &Path) -> bool {
+        self.closed == other.closed
+            && self.nodes.len() == other.nodes.len()
+            && self.from_start().zip(other.from_start()).all(|(a, b)| a.kind == b.kind)
+    }
+
+    /// Lists the nodes with the start node at the same index as in `other`, so that corresponding
+    /// nodes have the same index; the contour stays the same. Does nothing and returns `false` when
+    /// that is so already or the paths do not have the same number of nodes.
+    pub fn list_like(&mut self, other: &Path) -> bool {
+        let (from, to, len) = (self.start(), other.start(), self.nodes.len());
+        if from == to || !self.closed || !other.closed || other.nodes.len() != len {
+            return false;
+        }
+        self.nodes.rotate_left((from + len - to) % len);
+        true
+    }
+
     /// Reverses a path's direction. A closed path keeps its start node, the first on-curve node, as
     /// glyphsLib's `GSPath.reverse` does (the `.glyphs` format lists that node last), and the node
     /// list then begins with it; each on-curve node takes the kind of the segment that now ends at

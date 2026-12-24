@@ -8,7 +8,8 @@
 //!   reaches only those of the matching layers, and a command that adds or takes away nodes reaches them all, so that
 //!   the layers stay compatible.
 //! - A layer takes part when it is a master, intermediate or alternate layer and the edited side of
-//!   it has the edited layer's shapes and node types ([`super::signature`]). With `matchLayers`, a
+//!   it has the edited layer's shapes and node types ([`super::signature`]), in the same order of the
+//!   lists, since the edit names nodes by their index. With `matchLayers`, a
 //!   backup layer and the background match nothing; an "in All Masters" command edits the side its
 //!   targets name, and takes its addresses from any layer.
 //! - A master or intermediate layer that does not match is left alone and named in the result. An
@@ -62,8 +63,14 @@ pub(in crate::cmd) struct Plan {
 /// Why a layer whose edited side is `parts` does not take the edits of a layer with the shapes `sig` that name
 /// `anchors`; `None` when it does.
 fn difference(parts: LayerParts, sig: &[Sig], anchors: &[String]) -> Option<String> {
-    if signature(parts) != sig {
-        return Some("its shapes or node types differ from the edited layer's".into());
+    let own = signature(parts);
+    if own != sig {
+        let same = own.len() == sig.len() && own.iter().zip(sig).all(|(a, b)| a.same_from_start(b));
+        return Some(if same {
+            "one of the two lists a path from a handle on; Make Node First on that path's start node puts it right".into()
+        } else {
+            "its shapes or node types differ from the edited layer's".into()
+        });
     }
     anchors.iter().find(|a| parts.anchor(a).is_none()).map(|name| format!("it has no anchor `{name}`"))
 }

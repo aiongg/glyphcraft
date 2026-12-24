@@ -539,7 +539,8 @@ segment with the Draw tool and `Alt` at the end of a Knife drag run it directly.
 
 - The layers are the master, intermediate and alternate layers whose shapes and node types (on the
   edited side) equal the edited layer's; a layer is compatible when it has the same paths with the
-  same node types, and the same components. Backup layers take no part.
+  same node types in the same order of the node lists, and the same components. Backup layers take no
+  part.
 - The addresses are the edited layer's. One undo step holds the whole edit.
 - A master or intermediate layer that differs is left alone and named in the status line; one
   without any shape is left alone silently.

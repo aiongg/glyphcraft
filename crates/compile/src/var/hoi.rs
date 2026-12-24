@@ -439,13 +439,13 @@ fn curved_spans<'a, 'l>(
     Ok(out)
 }
 
-/// The nodes (shape and node index) that keep a curve on some layer of `layers`.
+/// The nodes (shape index and place from the path's start node) that keep a curve on some layer of `layers`.
 fn curved_nodes<'l>(layers: impl Iterator<Item = &'l Layer>) -> Vec<(usize, usize)> {
     let mut out: BTreeSet<(usize, usize)> = BTreeSet::new();
     for layer in layers {
         for (k, shape) in layer.shapes.iter().enumerate() {
             if let Shape::Path(p) = shape {
-                out.extend(p.nodes.iter().enumerate().filter(|(_, n)| !n.info.hoi.is_empty()).map(|(i, _)| (k, i)));
+                out.extend(p.from_start().enumerate().filter(|(_, n)| !n.info.hoi.is_empty()).map(|(i, _)| (k, i)));
             }
         }
     }
@@ -454,14 +454,19 @@ fn curved_nodes<'l>(layers: impl Iterator<Item = &'l Layer>) -> Vec<(usize, usiz
 
 /// The x and y of each of `nodes` on `layer`, 0 for one it does not have.
 fn coordinates(layer: &Layer, nodes: &[(usize, usize)]) -> Vec<f64> {
+    // The nodes of the shape last asked for, from its start node on.
+    let mut path: (Option<usize>, Vec<[f64; 2]>) = (None, Vec::new());
     nodes
         .iter()
         .flat_map(|&(k, i)| {
-            let node = match layer.shapes.get(k) {
-                Some(Shape::Path(p)) => p.nodes.get(i).map(|n| [n.x, n.y]),
-                _ => None,
-            };
-            node.unwrap_or_default()
+            if path.0 != Some(k) {
+                let places = match layer.shapes.get(k) {
+                    Some(Shape::Path(p)) => p.from_start().map(|n| [n.x, n.y]).collect(),
+                    _ => Vec::new(),
+                };
+                path = (Some(k), places);
+            }
+            path.1.get(i).copied().unwrap_or_default()
         })
         .collect()
 }

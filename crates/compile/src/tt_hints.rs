@@ -35,6 +35,7 @@
 //! that differ from the hint master's are left out, with one warning naming the glyphs. A
 //! static instance at an intermediate layer's location takes that layer's instructions.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -46,7 +47,7 @@ use glyphcraft_hinting::settings::{
 };
 use glyphcraft_hinting::tt::{TtSource, delta_column_key, has_tt_instructions, join_hints, same_nodes, tt_source};
 use glyphcraft_hinting::{
-    AutoGlyph, FontPrograms, GlyphContext, GlyphOutline, HintSettings, TtAutohintOptions, autohint_glyph, glyph_program, tt_instructions,
+    AutoGlyph, FontPrograms, GlyphContext, GlyphOutline, HintSettings, TtAutohintOptions, autohint_glyph, glyph_program, listed_like, tt_instructions,
 };
 use glyphcraft_model::axes::same_discrete_values;
 use glyphcraft_model::pinned::intermediate_location;
@@ -125,7 +126,7 @@ pub fn intermediate_instructions_differ(layer: &Layer, main: Option<&Layer>) -> 
         tt_instructions(l).map(|list| list.into_iter().map(|(_, t)| glyphcraft_hinting::TtInstruction { source: None, ..t }).collect::<Vec<_>>())
     };
     match typed(layer) {
-        Ok(own) => !own.is_empty() && main.and_then(|m| typed(m).ok()).as_ref() != Some(&own),
+        Ok(own) => !own.is_empty() && main.and_then(|m| typed(&listed_like(m, layer)).ok()).as_ref() != Some(&own),
         Err(_) => true,
     }
 }
@@ -496,7 +497,12 @@ fn hinting_with(
             from.layer()
         };
         let Some(layer) = layer else { continue };
-        match tt_instructions(layer) {
+        // The points are found on the layer being built, so its nodes are the ones to name.
+        let layer = match glyph.layer(&settings.master) {
+            Some(built) => listed_like(layer, built),
+            None => Cow::Borrowed(layer),
+        };
+        match tt_instructions(&layer) {
             Ok(list) if !list.is_empty() => instructed.push((gid, list.into_iter().map(|(_, t)| t).collect::<Vec<_>>())),
             Ok(_) => {}
             Err(e) => unreadable.push(format!("{} ({e})", g.name)),
@@ -1408,7 +1414,7 @@ fn take_hints_of(font: &Font, hint_master: &str, main: &str, own: &HashSet<Strin
         };
 
         let instructions: Vec<Hint> = match tt_source(glyph, hint_master, main, layer) {
-            TtSource::Layer(l) if same_nodes(l, layer) => l.info.hints.clone(),
+            TtSource::Layer(l) if same_nodes(l, layer) => listed_like(l, layer).info.hints.clone(),
             TtSource::Layer(_) => {
                 if !special(has_tt_instructions) {
                     kept_tt.push(built.name.clone());
@@ -1425,7 +1431,7 @@ fn take_hints_of(font: &Font, hint_master: &str, main: &str, own: &HashSet<Strin
         let mut others = other(&layer.info.hints);
         if let Some(source) = glyph.layer(main).map(|l| (other(&l.info.hints), l)).filter(|(hints, _)| !hints.is_empty() && *hints != others) {
             if path_lengths(source.1) == path_lengths(layer) {
-                others = source.0;
+                others = other(&listed_like(source.1, layer).info.hints);
             } else if !special(|l| !join_hints(&l.info.hints, &[]).is_empty()) {
                 kept_ps.push(built.name.clone());
             }
@@ -1481,7 +1487,8 @@ fn take_main_hints(font: &Font, main: &str, own: &HashSet<String>, out: &mut Fon
         let Some(mut g) = out.glyphs.get_mut_at(i) else { continue };
         for layer in g.layers.iter_mut().filter(|l| l.is_master_layer()) {
             if layer.info.hints != source.info.hints && shape(layer) == shape(source) {
-                layer.info.hints.clone_from(&source.info.hints);
+                let hints = listed_like(source, layer).info.hints.clone();
+                layer.info.hints = hints;
             }
         }
     }

@@ -186,11 +186,12 @@ fn repair_group(layers: &[(usize, &Layer)]) -> Vec<(usize, usize, Path, usize)> 
 }
 
 /// The curve that segment `k` is in every path where it is not a line; `None` when the paths have
-/// different curves, or no curve.
+/// different curves, or no curve. Where the lists begin makes no difference: the off-curve nodes of
+/// a closed path's last curve may stand before its start node, at the end of the list or both.
 fn common_curve(drawn: &[Vec<Segment>], k: usize) -> Option<Segment> {
     let mut curves = drawn.iter().filter_map(|d| d.get(k)).filter(|s| **s != Segment::LINE);
     let first = *curves.next()?;
-    (first.is_curve() && curves.all(|s| *s == first)).then_some(first)
+    (first.is_curve() && curves.all(|s| s.kind == first.kind && s.off_curves() == first.off_curves())).then_some(first)
 }
 
 /// `path` with the line that ends at its `k`th on-curve node drawn as `curves[k]`.

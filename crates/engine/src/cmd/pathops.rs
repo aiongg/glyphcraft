@@ -1351,14 +1351,15 @@ fn cubic_path(path: &Path) -> Option<(Path, usize)> {
 /// Do `paths` have the same node kinds in the same order (so they convert together)?
 fn compatible(paths: &[&Path]) -> bool {
     paths.windows(2).all(|w| match w {
-        [a, b] => a.closed == b.closed && a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(x, y)| x.kind == y.kind),
+        [a, b] => a.same_structure(b),
         _ => true,
     })
 }
 
 /// The cubic segments of compatible `paths` as quadratic splines within `tolerance`, converted
 /// together so the paths stay compatible; new off-curve points rounded to `step`. Returns the
-/// new paths and how many segments of each changed; `None` when there is nothing to convert.
+/// new paths and how many segments of each changed; `None` when there is nothing to convert. The
+/// lists begin at the same node.
 fn quadratic_paths(paths: &[&Path], tolerance: f64, step: f64, mixed: bool) -> Option<(Vec<Path>, usize)> {
     let first = paths.first()?;
     let groups = groups(first)?;
@@ -1493,8 +1494,13 @@ fn convert_layers(layers: &mut [&mut Layer], quadratic: bool, tolerance: f64, st
         .collect();
     let mut count = 0;
     for i in 0..drawn.first().map_or(0, Vec::len) {
-        let paths: Vec<&Path> = drawn.iter().filter_map(|list| list.get(i).map(|p| &**p)).collect();
-        let Some((new, n)) = quadratic_paths(&paths, tolerance, step, mixed) else { continue };
+        let mut paths: Vec<Path> = drawn.iter().filter_map(|list| list.get(i).map(|p| Path::clone(p))).collect();
+        if let Some((first, others)) = paths.split_first_mut() {
+            others.iter_mut().for_each(|p| {
+                p.list_like(first);
+            });
+        }
+        let Some((new, n)) = quadratic_paths(&paths.iter().collect::<Vec<&Path>>(), tolerance, step, mixed) else { continue };
         for (list, path) in drawn.iter_mut().zip(new) {
             if let Some(old) = list.get_mut(i) {
                 **old = path;

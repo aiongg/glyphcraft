@@ -198,7 +198,7 @@ fn node_paths(lower: &Layer, upper: &Layer, axis: &str, toward: Toward, out: &mu
         }
         // One centre for the whole path: `node_span` would find it again for each node.
         let Some(auto_center) = auto_center(a, b) else { continue };
-        for (node, (n, m)) in a.nodes.iter().zip(&b.nodes).enumerate() {
+        for (node, (n, m)) in a.indices_from_start().zip(a.from_start().zip(b.from_start())) {
             if left == 0 {
                 return;
             }

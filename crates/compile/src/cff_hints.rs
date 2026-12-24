@@ -680,6 +680,8 @@ pub fn intermediate_manual_hints(
 
 /// The PostScript hints of `source` with their node references read on `built`.
 fn hints_on_layer(name: &str, source: &Layer, built: &Layer, path: &[PathOp], warnings: &mut Vec<String>) -> Option<CharstringHints> {
+    let listed = glyphcraft_hinting::listed_like(source, built);
+    let source: &Layer = &listed;
     let hints = match ps_hints(source) {
         Ok(h) => h,
         Err(e) => {

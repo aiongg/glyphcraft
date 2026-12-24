@@ -174,6 +174,90 @@ fn two_masters_vary_outlines_and_advances() {
     assert!(v.compiled.warnings.iter().all(|w| !w.contains("`e`")), "{:?}", v.compiled.warnings);
 }
 
+/// `a` in Thin (100), Regular (400) and Black (900), a path 100, 220 and 300 wide drawn by `nodes`, whose list is turned so
+/// that it begins `turns` nodes before the first one; and the instance Half at 650.
+fn listed(closed: bool, nodes: &dyn Fn(f64) -> Vec<Node>, turns: [usize; 3]) -> Font {
+    let mut f = two_masters();
+    Arc::make_mut(&mut f.masters).insert(1, Master { id: "regular".into(), name: "Regular".into(), location: vec![400.0], ..Master::default() });
+    Arc::make_mut(&mut f.instances).push(Instance { name: "Half".into(), location: vec![650.0], ..Instance::default() });
+    let drawn = |(master, (width, turn)): (&str, (f64, usize))| {
+        let mut list = nodes(width);
+        list.rotate_right(turn);
+        layer(master, width + 200.0, vec![Shape::Path(Path::new(closed, list))])
+    };
+    let layers = ["thin", "regular", "black"].into_iter().zip([100.0, 220.0, 300.0].into_iter().zip(turns)).map(drawn).collect();
+    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(glyph("a", 0x61, layers))]);
+    f
+}
+
+fn blends(f: &Font) -> bool {
+    let space = glyphcraft_interp::Designspace::new(f).unwrap();
+    let sources = glyphcraft_interp::GlyphSources::of(f, &space, "a").unwrap();
+    glyphcraft_interp::compat::check_glyph(f, &sources, &glyphcraft_interp::compat::scope(f, &space)).ok
+}
+
+/// The nodes of `a` in the instance Half, from the path's start node on.
+fn halfway(f: &Font) -> Vec<(f64, f64, NodeKind)> {
+    let instance = glyphcraft_interp::instance::instance_font(f, 0, &glyphcraft_interp::InterpOptions::default()).unwrap();
+    let Shape::Path(p) = &instance.glyph("a").unwrap().layers[0].shapes[0] else { panic!("a path") };
+    p.from_start().map(|n| ((n.x * 1e6).round() / 1e6, (n.y * 1e6).round() / 1e6, n.kind)).collect()
+}
+
+fn table(bytes: &[u8], tag: &[u8; 4]) -> Vec<u8> {
+    FontRef::new(bytes).unwrap().table_data(Tag::new(tag)).unwrap().as_bytes().to_vec()
+}
+
+/// A UFO may list the off-curve points of a contour's last segment at the end or, in part or whole, before the first
+/// on-curve point. The contour is the same, so nothing that blends masters may tell the lists apart.
+#[test]
+fn a_contour_blends_from_its_first_on_curve_point_wherever_the_lists_begin() {
+    // The two handles at the end belong to the segment that ends at the first node.
+    let hook = |kind: NodeKind| {
+        move |w: f64| {
+            let n = |x: f64, y: f64, kind| Node::new(x, y, kind);
+            let handles = [n(-w / 2.0, 500.0, NodeKind::OffCurve), n(-w / 4.0, 200.0, NodeKind::OffCurve)];
+            let corners = [n(0.0, 0.0, kind), n(w, 0.0, NodeKind::Line), n(w, 700.0, NodeKind::Line), n(0.0, 700.0, NodeKind::Line)];
+            corners.into_iter().chain(handles).collect::<Vec<Node>>()
+        }
+    };
+    for kind in [NodeKind::Curve, NodeKind::QCurve] {
+        let nodes = hook(kind);
+        let plain = listed(true, &nodes, [0; 3]);
+        let target = glyphcraft_model::Target::Instance(0);
+        let instance = |f: &Font| table(&crate::compile(f, &target, Flavour::TrueType, &Options::default()).unwrap().bytes, b"glyf");
+        assert!(blends(&plain));
+        assert_eq!(halfway(&plain)[1], (260.0, 0.0, NodeKind::Line));
+        assert_eq!(at(&build(&plain, None), "a", &[("wght", 900.0)]).0.2, 300.0);
+        for turns in [[0, 1, 2], [1, 2, 0], [2, 0, 1], [2, 2, 2], [0, 0, 1]] {
+            let turned = listed(true, &nodes, turns);
+            let what = format!("{kind:?} {turns:?}");
+            assert!(blends(&turned), "{what}");
+            assert_eq!(halfway(&turned), halfway(&plain), "{what}");
+            assert_eq!(instance(&turned), instance(&plain), "{what}");
+            let (a, b) = (build(&turned, None).compiled.bytes, build(&plain, None).compiled.bytes);
+            assert_eq!((table(&a, b"glyf"), table(&a, b"gvar")), (table(&b, b"glyf"), table(&b, b"gvar")), "{what}");
+            let (a, b) = (build_cff2(&turned, None).compiled.bytes, build_cff2(&plain, None).compiled.bytes);
+            assert_eq!(table(&a, b"CFF2"), table(&b, b"CFF2"), "{what}");
+        }
+    }
+
+    // A contour of off-curve points alone has no point to begin at: its lists are taken as they are.
+    let ring = |w: f64| [(0.0, 0.0), (w, 0.0), (w, 700.0), (0.0, 700.0)].map(|(x, y)| Node::new(x, y, NodeKind::OffCurve)).to_vec();
+    assert_eq!(halfway(&listed(true, &ring, [0; 3]))[0], (0.0, 0.0, NodeKind::OffCurve));
+    let turned = listed(true, &ring, [0, 1, 0]);
+    assert!(blends(&turned));
+    assert_eq!(halfway(&turned)[0], (0.0, 350.0, NodeKind::OffCurve), "between (0, 700) and (0, 0)");
+
+    // An open path begins where its list begins.
+    let open = |w: f64| {
+        let n = |x: f64, y: f64, kind| Node::new(x, y, kind);
+        let handles = [n(0.0, 300.0, NodeKind::OffCurve), n(w, 500.0, NodeKind::OffCurve)];
+        [n(w, 700.0, NodeKind::Curve), n(w, 0.0, NodeKind::Line), n(0.0, 0.0, NodeKind::Line)].into_iter().chain(handles).collect::<Vec<Node>>()
+    };
+    assert!(blends(&listed(false, &open, [2; 3])));
+    assert!(!blends(&listed(false, &open, [0, 2, 0])));
+}
+
 #[test]
 fn an_intermediate_layer_is_a_source_of_its_own_glyph_only() {
     let v = build(&two_masters(), None);
