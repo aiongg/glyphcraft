@@ -1,6 +1,8 @@
 //! What the faults are called that a person meets most: what one sees in a text, and what to do. The engine's own words,
 //! which name the tables of the file, stand behind them in the tooltip.
 
+use super::found::Kind;
+
 craft::ui::words! {
     /// The words of the common faults: a name and, with `_do`, what one sees and what to do.
     pub struct PlainWords {
@@ -15,7 +17,11 @@ craft::ui::words! {
         count: "glyphcraftFaults.count" = "Unusual number of shapes";
         count_do: "glyphcraftFaults.countDo" = "This letter usually has more or fewer shapes. Look whether a hole, a dot or an accent is missing.";
         spaces: "glyphcraftFaults.spaces" = "No space";
-        spaces_do: "glyphcraftFaults.spacesDo" = "The space, or the one that keeps two words on one line, is missing: a box shows in its place. Fix adds it.";
+        spaces_do: "glyphcraftFaults.spacesDo" = "The space is missing: a box shows between the words. Fix adds it.";
+        no_break: "glyphcraftFaults.noBreak" = "No no-break space";
+        no_break_do: "glyphcraftFaults.noBreakDo" = "The space that keeps two words on one line is missing: a box shows in its place. The ordinary space is there. Fix adds it.";
+        no_spaces: "glyphcraftFaults.noSpaces" = "No space and no no-break space";
+        no_spaces_do: "glyphcraftFaults.noSpacesDo" = "The space, and the one that keeps two words on one line, are missing: a box shows in their place. Fix adds both.";
         space_widths: "glyphcraftFaults.spaceWidths" = "Spaces of different widths";
         space_widths_do: "glyphcraftFaults.spaceWidthsDo" = "The space that keeps two words on one line is not as wide as the ordinary one, so gaps in a text differ.";
         space_ink: "glyphcraftFaults.spaceInk" = "A drawing in a space";
@@ -37,9 +43,9 @@ craft::ui::words! {
         shapes_differ: "glyphcraftFaults.shapesDiffer" = "Not the same shapes in every weight";
         shapes_differ_do: "glyphcraftFaults.shapesDifferDo" = "A weight has more or fewer shapes than another, so the weights between them can't be made. Draw the missing one.";
         points_differ: "glyphcraftFaults.pointsDiffer" = "Not the same points in every weight";
-        points_differ_do: "glyphcraftFaults.pointsDifferDo" = "The points of a shape differ from weight to weight, so the weights between them can't be made. Add or remove points until they match.";
+        points_differ_do: "glyphcraftFaults.pointsDifferDo" = "The points of a shape differ from weight to weight, so the weights between them can't be made. Where only their order differs, Fix puts it right. Else add or remove points until they match.";
         parts_differ: "glyphcraftFaults.partsDiffer" = "Not the same parts in every weight";
-        parts_differ_do: "glyphcraftFaults.partsDifferDo" = "The letter is put together from other parts in another weight, so the weights between them can't be made. Use the same parts, in the same order.";
+        parts_differ_do: "glyphcraftFaults.partsDifferDo" = "The letter is put together from other parts in another weight, so the weights between them can't be made. Where only their order differs, Fix puts it right. Else use the same parts in all weights.";
         no_part: "glyphcraftFaults.noPart" = "Missing parts";
         no_part_do: "glyphcraftFaults.noPartDo" = "The letter uses a part the font does not have. Add that glyph, or take the part out.";
         empty_part: "glyphcraftFaults.emptyPart" = "Parts without a drawing";
@@ -58,9 +64,12 @@ craft::ui::words! {
 }
 
 impl PlainWords {
-    /// What the faults of `check` are called, and what one sees and does. `None`: the engine's words have to do.
-    pub fn of(&self, check: &str) -> Option<[&str; 2]> {
-        let [name, what] = match check.strip_prefix("check.").unwrap_or(check) {
+    /// What the faults of `kind` are called, and what one sees and does. `None`: the engine's words have to do.
+    pub fn of(&self, kind: &Kind) -> Option<[&str; 2]> {
+        let lacks = |code: u32| kind.characters.contains(&code);
+        let [name, what] = match kind.check.strip_prefix("check.").unwrap_or(&kind.check) {
+            "glyphset.whitespaceGlyphs" if lacks(0xA0) && lacks(0x20) => [&self.no_spaces, &self.no_spaces_do],
+            "glyphset.whitespaceGlyphs" if lacks(0xA0) => [&self.no_break, &self.no_break_do],
             "outlines.pathDirection" => [&self.direction, &self.direction_do],
             "outlines.openPath" | "variations.openPathInMaster" => [&self.open, &self.open_do],
             "outlines.invalidSegmentStructure" => [&self.broken, &self.broken_do],

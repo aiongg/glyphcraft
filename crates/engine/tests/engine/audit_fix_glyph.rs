@@ -420,6 +420,99 @@ fn audit_fix_reverses_a_path_that_runs_the_other_way_in_a_master() {
     assert_eq!(g.layers[0], before, "the reference master is left as it was");
 }
 
+/// A font with three weights and a glyph `xx` that has `shapes` in them, the default one first.
+fn three_weights(shapes: [Vec<Shape>; 3]) -> Session {
+    use glyphcraft_engine::model::{Axis, Master};
+    use std::sync::Arc;
+    let mut s = Session::with_document();
+    s.edit("setup", |font| {
+        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        let masters = Arc::make_mut(&mut font.masters);
+        masters.truncate(1);
+        masters[0].location = vec![400.0];
+        masters.push(Master { id: "m02".into(), name: "Medium".into(), location: vec![550.0], ..Default::default() });
+        masters.push(Master { id: "m03".into(), name: "Bold".into(), location: vec![700.0], ..Default::default() });
+        let ids: Vec<String> = masters.iter().map(|m| m.id.clone()).collect();
+        let mut g = Glyph::new("xx");
+        g.layers = ids.iter().zip(shapes).map(|(id, shapes)| Layer { shapes, ..Layer::new(id, 600.0) }).collect();
+        font.glyphs.push(g);
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+/// A square and a pentagon, a little larger with `grow`.
+fn square_and_pentagon(grow: f64) -> [Shape; 2] {
+    use glyphcraft_engine::model::{Node, NodeKind, Path};
+    let corners = [(200.0, 0.0), (400.0 + grow, 0.0), (450.0 + grow, 200.0), (300.0, 350.0 + grow), (150.0, 200.0)];
+    let pentagon = Path::new(true, corners.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
+    [Shape::Path(Path::rect(0.0, 0.0, 100.0 + grow, 100.0 + grow)), Shape::Path(pentagon)]
+}
+
+fn shapes_of(s: &Session, glyph: &str) -> Vec<Vec<Shape>> {
+    s.font().unwrap().glyph(glyph).unwrap().layers.iter().filter(|l| l.is_master_layer()).map(|l| l.shapes.clone()).collect()
+}
+
+fn matchable(s: &mut Session) -> Value {
+    run(s, "interpolation.checkCompatibility", json!({"glyphs": ["xx"], "enforceAll": true}))["matchable"].clone()
+}
+
+/// The checks whose faults `glyph.matchMasters` repairs.
+const UNMATCHED: [&str; 3] = ["check.variations.nodeCount", "check.variations.nodeTypeMismatch", "check.variations.componentMismatch"];
+
+/// Only the first two weights differ, by the result. The third agrees with the second, so it has to come along.
+#[test]
+fn audit_fix_matches_every_weight_of_a_glyph_whose_shapes_stand_in_another_order() {
+    let swapped = |grow: f64| {
+        let [square, pentagon] = square_and_pentagon(grow);
+        vec![pentagon, square]
+    };
+    let mut s = three_weights([square_and_pentagon(0.0).into(), swapped(10.0), swapped(20.0)]);
+    let before = shapes_of(&s, "xx");
+    assert_eq!(matchable(&mut s), json!(["xx"]));
+    let r = fix_one(&mut s, "check.variations.nodeCount", Some("xx"), "glyph.matchMasters");
+    assert_eq!(r["applied"].as_array().unwrap().len(), 2, "{r}");
+    let good = [0.0, 10.0, 20.0].map(|grow| Vec::from(square_and_pentagon(grow)));
+    assert_eq!(shapes_of(&s, "xx"), good.to_vec());
+    assert_eq!(matchable(&mut s), json!([]), "nothing is left to repair");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(shapes_of(&s, "xx"), before);
+}
+
+#[test]
+fn audit_fix_matches_parts_that_stand_elsewhere_among_the_paths() {
+    let [square, _] = square_and_pentagon(0.0);
+    let part = || Shape::Component(Component::new("A", 0.0, 0.0));
+    let straight = || vec![square.clone(), part()];
+    let mut s = three_weights([straight(), vec![part(), square.clone()], straight()]);
+    assert_eq!(matchable(&mut s), json!(["xx"]));
+    // The safe repairs take it too: nothing is drawn anew.
+    let r = run(&mut s, "audit.fix", json!({"checks": UNMATCHED, "glyphs": ["xx"], "keepOriginal": "none"}));
+    assert_eq!(r["applied"].as_array().unwrap().len(), 1, "{r}");
+    assert_eq!(shapes_of(&s, "xx"), vec![straight(), straight(), straight()]);
+}
+
+/// No order makes them match, so no repair is offered and none is made.
+#[test]
+fn a_glyph_with_a_node_less_in_one_weight_has_no_fix() {
+    let [square, pentagon] = square_and_pentagon(0.0);
+    let mut short = pentagon.clone();
+    let Shape::Path(path) = &mut short else { panic!("a path") };
+    path.nodes.pop();
+    let good = || vec![square.clone(), pentagon.clone()];
+    let mut s = three_weights([good(), vec![square.clone(), short], vec![pentagon.clone(), square.clone()]]);
+    let before = shapes_of(&s, "xx");
+    assert_eq!(matchable(&mut s), json!([]));
+    let select = json!({"checks": UNMATCHED, "glyphs": ["xx"]});
+    let doc = run(&mut s, "audit.run", select.clone());
+    let results = doc["results"].as_array().unwrap();
+    assert!(!results.is_empty() && results.iter().all(|r| r["fix"]["available"] == json!(false)), "{doc}");
+    let r = run(&mut s, "audit.fix", select);
+    assert_eq!(r["applied"], json!([]), "{r}");
+    assert_eq!(shapes_of(&s, "xx"), before);
+}
+
 /// A frame crossed by a bar, its counter, and two crossing strokes inside the counter: the strokes
 /// stay, though the counter overlaps nothing and no result names it.
 #[test]

@@ -2437,14 +2437,14 @@ label = "Match Masters"
 menu = ["Glyph"]
 shortcut = ""
 kind = "engine"
-params = "{glyphs: [names] | glyph: name, reference?: id, masters?: [id], strong?: bool} → {glyphs, skipped}"
+params = "{glyphs: [names] | glyph: name, reference?: id, masters?: [id], layers?: [id], strong?: bool} → {glyphs, skipped}"
 area = "interpolation"
 milestone = "M9"
 summary = "Tries to make the masters of each glyph compatible automatically by reordering contours, moving start points and fixing direction. Strong mode forces both the ordering pass and the geometry comparison even when the font's auto-match settings disable them."
 ref = "FontLab 8 What's new › Families & variation › Variation (Match masters weak/strong; Improved Match Masters)"
 status = "docs"
 origin = "fontlab"
-notes = "Built in M9.34 (documented, not yet observed). Every master, intermediate and alternate layer follows a reference layer (the first master's unless `reference` names another): paths of equal structure pair up greedily by centroid and area in the layer's node box scaled to a unit square, each takes the reference path's direction and the start node whose nodes lie nearest the reference's, components pair up by base glyph and nearest offset, and the shapes take the reference's order. A layer it cannot match is named in `skipped` and left as it was. The font has no auto-match settings, so `strong` decides whether already compatible layers are matched too."
+notes = "Built in M9.34 (documented, not yet observed). Every master, intermediate and alternate layer follows a reference layer (the first master's unless `reference` names another): paths of equal structure pair up greedily by centroid and area in the layer's node box scaled to a unit square, each takes the reference path's direction and the start node whose nodes lie nearest the reference's, components pair up by base glyph and nearest offset, and the shapes take the reference's order. A layer it cannot match is named in `skipped` and left as it was. The font has no auto-match settings, so `strong` decides whether already compatible layers are matched too. audit.fix (`matchMasters`) runs it on the glyphs whose outlines match after it."
 guesses = [
   "Match Masters never adds or removes nodes: a layer whose paths differ in node structure from the reference's is reported and left alone; settled by watching the reference app on a glyph with a missing node.",
   "Without `strong`, a layer already compatible with the reference is left alone; `strong` matches it too (start nodes and orders that interpolate but do not correspond). Settled by running both modes in the reference app on a glyph whose master starts at a different corner.",
