@@ -614,7 +614,7 @@ fn caption_of(view: &View, name: &str, caption: Caption) -> Vec<String> {
         lines.push(name.to_string());
     }
     if caption.code {
-        let code = view.doc.font.glyph(name).and_then(|g| g.unicodes.first().copied());
+        let code = view.doc.font.glyph(name).and_then(|g| crate::places::properties::p02_glyph::shown_code(&g.unicodes));
         lines.push(code.map_or_else(|| "–".to_string(), |c| format!("{c:04X}")));
     }
     if caption.width {
@@ -650,6 +650,11 @@ fn letter(
             Item::Lacks(wish) => format!("{}, {}", wish.name, words.lacks.as_str()),
         };
         WidgetInfo::selected(Role::Button, true, on, name)
+    });
+    // The name whole: the caption under a narrow cell is cut.
+    let response = response.on_hover_text(match item {
+        Item::Has(name) => &**name,
+        Item::Lacks(wish) => &*wish.name,
     });
     let ground = Rect::from_min_max(rect.min + vec2(1.0, 0.0), rect.max - vec2(1.0, 2.0));
     if on || response.hovered() {

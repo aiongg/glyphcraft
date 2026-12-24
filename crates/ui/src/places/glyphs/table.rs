@@ -24,7 +24,7 @@ use super::pane::{DIRECTIONS, KindOf};
 use super::{Glyphs, GlyphsWords, fill};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon, icon, number, press, say};
-use crate::places::properties::p02_glyph::{facts::Taken, hex};
+use crate::places::properties::p02_glyph::{facts::Taken, hex, shown_codes};
 use crate::places::shared::cell::{Cell, pale, stand, stands};
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::line::Side;
@@ -297,7 +297,7 @@ fn text(col: Col, glyph: &Glyph, props: Option<&GlyphProps>, words: &GlyphsWords
     let info = &glyph.info;
     match col {
         Col::Name => glyph.name.clone(),
-        Col::Code => hex(&glyph.unicodes),
+        Col::Code => hex(&shown_codes(&glyph.unicodes)),
         Col::LeftGroup => text_of(glyph.kern_groups.left.as_ref()),
         Col::RightGroup => text_of(glyph.kern_groups.right.as_ref()),
         Col::TopGroup => text_of(glyph.kern_groups.top.as_ref()),
@@ -580,6 +580,9 @@ impl Table {
                         small(&inside, cx, &shown, place, look.ink);
                         response.clone().on_hover_text(&shown);
                     } else {
+                        if col == Col::Name {
+                            response.clone().on_hover_text(&shown);
+                        }
                         write_in(ui, cell, &shown, font(size::TEXT), colour, col.number());
                     }
                 }
