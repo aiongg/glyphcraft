@@ -7,6 +7,7 @@ use craft::ui::testing::Fixture;
 use egui::{Key, Modifiers, Rect, pos2, vec2};
 
 use super::*;
+use crate::places::kit::Icon;
 
 /// A window that shows `show`, and what it gave in each pass.
 fn shown<T: 'static>(mut show: impl FnMut(&mut Ui) -> Option<T> + 'static) -> (Fixture, Rc<RefCell<Vec<T>>>) {

@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::places::PlaceCx;
 use crate::places::edit::Canvas;
-use crate::places::shared::store::Doc;
+use crate::places::shared::doc::Doc;
 use crate::shell::{every_weight, masters};
 
 /// The held drawing and its selection. It owns what it needs, so that a form can run commands while it reads.

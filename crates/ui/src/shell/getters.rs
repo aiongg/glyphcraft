@@ -83,6 +83,7 @@ fn display(app: &GlyphCraftApp) -> Map<String, Value> {
         ("info", d.info),
         ("background", d.background),
         ("guides", d.guides),
+        ("rulers", d.rulers),
         ("boundingBox", d.bounding_box),
         ("annotations", d.annotations),
         ("fillPreview", d.fill_preview),
