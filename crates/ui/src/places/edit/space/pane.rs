@@ -9,7 +9,7 @@ use egui::{Align2, Rect, Ui, pos2, vec2};
 use super::super::Canvas;
 use super::sides::Kind;
 use super::{Held, Space, SpaceToolWords, fill, held, side_of};
-use crate::places::kit::{self, Chip, number, press, say};
+use crate::places::kit::{self, Chip, Icon, number, press, say};
 use crate::places::shared::line::Side;
 use crate::places::shared::words::PICKER;
 use crate::places::tokens::{Look, bold, font, gap, size};
@@ -52,13 +52,8 @@ pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
         }
         let (kin, free) = tool.same(&one, cx);
         if kin.len() + free.len() > 1 {
-            let on = free.is_empty();
-            let wide = kit::lay(ui.painter(), words.together.as_str(), font(size::TEXT), Look::of(ui).text).size().x + 60.0;
-            let rect = ui.allocate_space(vec2(wide, 32.0)).1;
-            let pressed =
-                kit::part(ui, rect, "together", egui::Layout::top_down(egui::Align::Min), |ui| kit::switch(ui, words.together.as_str(), on));
-            if pressed {
-                tool.together(!on, canvas, cx, &words);
+            if together(ui, cx, kin.len(), free.len(), "row", &words) {
+                tool.together(!free.is_empty(), canvas, cx, &words);
             }
             ui.add_space(gap::M);
         }
@@ -71,42 +66,82 @@ pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
     }
 }
 
-fn note(ui: &mut Ui, text: &str) {
+/// Signs for what is special about the held letter. Returns the letter its space comes from when that was pressed.
+fn notes(side: Side, ui: &mut Ui, one: &Held, kind: &Kind, cx: &PlaceCx<'_>, words: &SpaceToolWords) -> Option<Arc<str>> {
     let look = Look::of(ui);
+    let mut picked = None;
+    let sign = match kind {
+        Kind::Mark => Some((Icon::Lock, words.mark.as_str(), words.mark_tip.as_str())),
+        Kind::Empty => Some((Icon::Sides, words.empty.as_str(), words.empty_tip.as_str())),
+        Kind::Missing => Some((Icon::Warning, words.missing.as_str(), words.missing.as_str())),
+        Kind::Mono => Some((Icon::OneWidth, words.mono.as_str(), words.mono_tip.as_str())),
+        Kind::Free | Kind::Aligned(_) => None,
+    };
     inset(ui, gap::L, |ui| {
         ui.add_space(gap::S);
-        ui.add(egui::Label::new(egui::RichText::new(text).font(font(size::SMALL)).color(look.quiet)).wrap());
+        if let Some((icon, text, tip)) = sign {
+            kit::sign(ui, icon, text, tip, look.quiet);
+        }
+        if let Kind::Aligned(base) = kind {
+            let name: Arc<str> = base.as_str().into();
+            let tip = fill(words.aligned.as_str(), "base", &cx.view.doc.show(base));
+            ui.horizontal(|ui| {
+                kit::sign(ui, Icon::Lock, "", &tip, look.quiet);
+                if cx.view.doc.font.glyph(base).is_some() {
+                    let base = Chip { name: Arc::clone(&name), tip: cx.view.doc.show(base), ..Chip::default() };
+                    picked = kit::chip(ui, &one.view, cx.ink, &base, LETTER).clicked().then_some(name);
+                }
+            });
+        }
+        // A change between two drawings moves both.
+        if let Some(weight) = one.view.weight().filter(|w| w.drawn.is_none() && kind.moves(side)) {
+            let font = &cx.view.doc.font;
+            let names: Vec<&str> = weight.sources().filter_map(|id| font.master(id).ok().map(|m| m.name.as_str())).collect();
+            kit::sign(ui, Icon::Bolder, &names.join(", "), words.calculated.as_str(), look.quiet);
+        }
     });
+    picked
 }
 
-/// What is special about the held letter, in plain words.
-fn notes(tool: &mut Space, ui: &mut Ui, one: &Held, kind: &Kind, cx: &PlaceCx<'_>, words: &SpaceToolWords) {
-    let shown = cx.view.doc.show(&one.name);
-    match kind {
-        Kind::Mark => note(ui, words.mark.as_str()),
-        Kind::Aligned(base) => note(ui, &fill(&fill(words.aligned.as_str(), "letter", &shown), "base", &cx.view.doc.show(base))),
-        Kind::Empty => note(ui, words.empty.as_str()),
-        Kind::Missing => note(ui, words.missing.as_str()),
-        Kind::Mono => note(ui, words.mono.as_str()),
-        Kind::Free => {}
-    }
-    if [Side::Left, Side::Right].into_iter().any(|side| Space::joined(one, cx, side)) {
-        note(ui, words.joined_note.as_str());
-    }
-    if let Some(weight) = one.view.weight().filter(|w| w.drawn.is_none() && kind.moves(tool.side)) {
-        let font = &cx.view.doc.font;
-        let names: Vec<&str> = weight.sources().filter_map(|id| font.master(id).ok().map(|m| m.name.as_str())).collect();
-        note(ui, &fill(words.calculated.as_str(), "weights", &names.join(", ")));
-    }
+/// The sign of how many of the letters with the same side move together. Returns whether it was pressed, which links all
+/// of them or lets them go.
+fn together(ui: &mut Ui, cx: &PlaceCx<'_>, kin: usize, free: usize, at: &str, words: &SpaceToolWords) -> bool {
+    let text = if free == 0 { kin.to_string() } else { format!("{kin} / {}", kin + free) };
+    let name = if free == 0 { words.alone.as_str() } else { words.together.as_str() };
+    let room = vec2(kit::badge_size(ui, &text).x, size::control());
+    let rect = ui.allocate_space(room).1;
+    kit::badge(ui, rect.center(), cx.slot.with(("edit space together", at)), kin <= 1, &text, name, "", true).clicked()
+}
+
+/// What a press beside a side that follows another asks for.
+enum Followed {
+    Stop,
+    Show,
+}
+
+/// The link and the letter that the side of the held letter follows.
+fn follows(ui: &mut Ui, cx: &PlaceCx<'_>, one: &Held, side: Side, to: &Arc<str>, words: &SpaceToolWords) -> Option<Followed> {
+    let mut out = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap::XS;
+        let chip = Chip { name: Arc::clone(to), tip: cx.view.doc.show(to), ..Chip::default() };
+        let wide = kit::badge_size(ui, "").x;
+        let rect = ui.allocate_space(vec2(wide, LETTER)).1;
+        let id = cx.slot.with(("edit space follows", side == Side::Left));
+        if kit::badge(ui, rect.center(), id, false, "", words.stop.as_str(), "", true).clicked() {
+            out = Some(Followed::Stop);
+        }
+        if ui.push_id(side == Side::Left, |ui| kit::chip(ui, &one.view, cx.ink, &chip, LETTER).clicked()).inner {
+            out = Some(Followed::Show);
+        }
+    });
+    out
 }
 
 pub(super) fn page(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
     let words = Env::of(ui).words::<SpaceToolWords>();
     let look = Look::of(ui);
-    let Some(one) = held(canvas) else {
-        note(ui, words.nothing.as_str());
-        return;
-    };
+    let Some(one) = held(canvas) else { return };
     let kind = tool.kind(&one, cx);
     let shown = cx.view.doc.show(&one.name);
     let weight = one.view.weight().map(|w| w.name.clone()).unwrap_or_default();
@@ -116,14 +151,18 @@ pub(super) fn page(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut 
         kit::lay_line(ui, rect.left_center(), &shown, bold(size::TITLE), look.text, rect.width());
         text_in(ui, &weight, look.quiet);
     });
-    notes(tool, ui, &one, &kind, cx, &words);
+    if let Some(name) = notes(tool.side, ui, &one, &kind, cx, &words) {
+        tool.line(&name, canvas, cx);
+        return;
+    }
     if !one.stands || one.missing {
         return;
     }
     let links = tool.links(cx);
     for side in [Side::Left, Side::Right] {
         let title = if side == Side::Left { words.left.as_str() } else { words.right.as_str() };
-        let mut entered = None;
+        let to = links.of(&one.name, side).map(|link| Arc::clone(&link.to.0));
+        let (mut entered, mut asked) = (None, None);
         inset(ui, gap::L, |ui| {
             ui.add_space(gap::S);
             // In a narrow pane the field stands under its title.
@@ -146,9 +185,21 @@ pub(super) fn page(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut 
             let text = Space::reads(cx, &links, &one, side);
             entered = kit::typed(ui, field, cx.slot.with(("edit space value", title)), &name, &text, "", false).entered;
             if Space::joined(&one, cx, side) {
-                text_in(ui, words.joined.as_str(), look.quiet);
+                text_in(ui, words.joined.as_str(), look.quiet).on_hover_text(words.joined_tip.as_str());
+            }
+            if let Some(to) = &to {
+                ui.add_space(gap::XS);
+                asked = follows(ui, cx, &one, side, to, &words);
             }
         });
+        match (asked, to) {
+            (Some(Followed::Stop), _) => tool.release(&[(Arc::clone(&one.name), side)], cx, &words),
+            (Some(Followed::Show), Some(to)) => {
+                tool.line(&to, canvas, cx);
+                return;
+            }
+            _ => {}
+        }
         if let Some(text) = entered {
             tool.enter(side, &text, canvas, cx, &words);
         }
@@ -171,50 +222,31 @@ pub(super) fn page(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut 
 }
 
 /// Words that wrap, so that nothing is cut in a narrow pane.
-fn text_in(ui: &mut Ui, text: &str, colour: egui::Color32) {
-    ui.add(egui::Label::new(egui::RichText::new(text).font(font(size::TEXT)).color(colour)).wrap());
+fn text_in(ui: &mut Ui, text: &str, colour: egui::Color32) -> egui::Response {
+    ui.add(egui::Label::new(egui::RichText::new(text).font(font(size::TEXT)).color(colour)).wrap())
 }
 
-/// The switch "Change them together", its words wrapped where the pane is narrow.
-fn together(ui: &mut Ui, words: &str, on: bool) -> bool {
-    if ui.available_width() >= NARROW {
-        return kit::switch(ui, words, on);
-    }
-    let look = Look::of(ui);
-    let room = (ui.available_width() - 34.0).max(1.0);
-    let galley = ui.painter().layout(words.to_string(), font(size::TEXT), look.text, room);
-    let rect = ui.allocate_space(vec2(ui.available_width(), galley.size().y.max(16.0) + gap::S)).1;
-    let response = kit::press_on(ui, rect, ui.scope_id().with(("switch", words)), words, true, on);
-    ui.painter().galley(pos2(rect.left(), rect.center().y - galley.size().y / 2.0), galley, look.text);
-    let track = Rect::from_center_size(pos2(rect.right() - 13.0, rect.center().y), vec2(26.0, 16.0));
-    ui.painter().rect_filled(track, 8.0, if on { look.hold } else { look.track });
-    let knob = pos2(if on { track.right() - 8.0 } else { track.left() + 8.0 }, track.center().y);
-    ui.painter().circle_filled(knob, 6.0, look.paper);
-    response.clicked()
-}
-
-/// The letters with the same side as the held one, and the switch.
+/// The letters with the same side as the held one, those that do not move with it marked, and the sign that links them.
 fn same(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, one: &Held, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
     let (kin, free) = tool.same(one, cx);
     if kin.len() + free.len() <= 1 {
         return;
     }
     let side = tool.side;
-    let links = tool.links(cx);
-    let root = cx.view.doc.show(&links.root(&one.name, side).0);
-    let head = fill(if side == Side::Left { words.same_left.as_str() } else { words.same_right.as_str() }, "letter", &root);
-    let chip = |name: &Arc<str>, side: Side, loose: bool| Chip {
+    let head = if side == Side::Left { words.same_left.as_str() } else { words.same_right.as_str() };
+    let chip = |name: &Arc<str>, side: Side, broken: bool| Chip {
         name: Arc::clone(name),
         under: number(side_of(&one.view.get(name), side).round()),
         held: *name == one.name,
-        loose,
+        broken,
         ..Chip::default()
     };
     let mut list: Vec<Chip> = kin.iter().take(LINKED).map(|(name, side)| chip(name, *side, false)).collect();
     list.extend(free.iter().map(|name| chip(name, side, true)));
-    cx.section(ui, "edit.space.same", &head, None, false, |ui, cx| {
+    cx.section(ui, "edit.space.same", head, None, false, |ui, cx| {
         let picked = kit::chips(ui, "same side", &one.view, cx.ink, &list, LETTER, |_| ());
-        if ui.push_id("page", |ui| together(ui, words.together.as_str(), free.is_empty())).inner {
+        ui.add_space(gap::XS);
+        if together(ui, cx, kin.len(), free.len(), "page", words) {
             tool.together(!free.is_empty(), canvas, cx, words);
         }
         if let Some(name) = picked {
@@ -223,31 +255,22 @@ fn same(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, one: &Held, cx: &mut
     });
 }
 
-/// What the held letter follows, what follows it, and a field for more followers.
+/// The letters that follow the held one, and a field for more.
 fn followers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, one: &Held, kind: &Kind, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
     let links = tool.links(cx);
-    let mut behind = Vec::new();
-    let mut follows = Vec::new();
-    for side in [Side::Left, Side::Right] {
-        behind.extend(links.following(&one.name, side));
-        if let Some(link) = links.of(&one.name, side) {
-            follows.push((side, Arc::clone(&link.to.0)));
+    let mut behind: Vec<Arc<str>> = Vec::new();
+    for (name, _) in [Side::Left, Side::Right].into_iter().flat_map(|side| links.following(&one.name, side)) {
+        // A letter that follows with both sides is one letter.
+        if !behind.contains(&name) {
+            behind.push(name);
         }
     }
-    if behind.is_empty() && follows.is_empty() && *kind != Kind::Free {
+    if behind.is_empty() && *kind != Kind::Free {
         return;
     }
-    cx.section(ui, "edit.space.followers", words.follow_head.as_str(), None, false, |ui, cx| {
-        for (side, to) in &follows {
-            let text = if *side == Side::Left { words.follows_left.as_str() } else { words.follows_right.as_str() };
-            let colour = Look::of(ui).text;
-            text_in(ui, &fill(text, "letter", &cx.view.doc.show(to)), colour);
-            if ui.push_id(*side == Side::Left, |ui| kit::button(ui, words.stop.as_str(), true, true).clicked()).inner {
-                tool.release(&[(Arc::clone(&one.name), *side)], cx, words);
-            }
-            ui.add_space(gap::S);
-        }
-        let list: Vec<Chip> = behind.iter().take(LINKED).map(|(name, _)| Chip { name: Arc::clone(name), ..Chip::default() }).collect();
+    let count = (!behind.is_empty()).then_some(behind.len());
+    cx.section(ui, "edit.space.followers", words.followers.as_str(), count, false, |ui, cx| {
+        let list: Vec<Chip> = behind.iter().take(LINKED).map(|name| Chip { name: Arc::clone(name), ..Chip::default() }).collect();
         if let Some(name) = kit::chips(ui, "followers", &one.view, cx.ink, &list, LETTER, |_| ()) {
             tool.line(&name, canvas, cx);
         }
