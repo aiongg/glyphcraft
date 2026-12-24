@@ -793,6 +793,13 @@ impl Font {
         if angle.is_some_and(|v| v.pos != 0.0) { "Italic" } else { "Regular" }
     }
 
+    /// What a message calls `master`, one of the font's: its name, else its id. In a designspace
+    /// the id is the name the file gives the source, also where the UFO has no style name.
+    pub fn master_label<'a>(&self, master: &'a Master) -> &'a str {
+        let name = self.master_name(master);
+        if name.is_empty() { &master.id } else { name }
+    }
+
     /// A new family with one Regular master and the starting glyph set: `.notdef`, `space` and
     /// the basic Latin letters (empty, encoded, ready to draw).
     pub fn new(family_name: impl Into<String>) -> Self {

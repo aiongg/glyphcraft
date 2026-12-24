@@ -203,7 +203,7 @@ fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Optio
     // The fonts the sources are drawn from: every master's first, then each location's own.
     let mut drawn_from = vec![prepared.clone()];
     let mut stroked: Vec<strokes::Drawn> =
-        designspace.masters().iter().map(|m| strokes::Drawn { font: 0, master: m.id.clone(), label: m.name.clone() }).collect();
+        designspace.masters().iter().map(|m| strokes::Drawn { font: 0, master: m.id.clone(), label: m.label.clone() }).collect();
     let mut intermediates: Vec<(MasterSource, Location)> = Vec::new();
     for place in places(&designspace, ordered)? {
         crate::check_stop()?;
