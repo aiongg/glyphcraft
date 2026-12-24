@@ -47,9 +47,14 @@ pub fn texture_scale(scale: f64, bounds: glyphcraft_geom::Rect) -> Option<(f64, 
 /// Center upside down) turns the drawing with it.
 /// `plain` is the text colour, the fill of vector art past its work budget.
 pub fn draw(painter: &Painter, art: &ColorArt, to_screen: Affine, plain: [f32; 4]) {
+    draw_tinted(painter, art, to_screen, plain, UNTINTED);
+}
+
+/// [`draw`] with every colour times `tint` ([`super::swatch::faint`]).
+pub fn draw_tinted(painter: &Painter, art: &ColorArt, to_screen: Affine, plain: [f32; 4], tint: Color32) {
     match &art.content {
-        Content::Items(items) => draw_items(painter, art.key, items, to_screen, plain),
-        Content::Bitmap { bitmap, place } => draw_bitmap(painter, bitmap, to_screen * *place),
+        Content::Items(items) => draw_items(painter, art.key, items, to_screen, plain, tint),
+        Content::Bitmap { bitmap, place } => draw_bitmap(painter, bitmap, to_screen * *place, tint),
     }
 }
 
@@ -62,7 +67,7 @@ fn screen(to_screen: Affine, p: Point) -> Pos2 {
     pos2(q.x as f32, q.y as f32)
 }
 
-fn draw_items(painter: &Painter, key: u64, items: &[Item], to_screen: Affine, plain: [f32; 4]) {
+fn draw_items(painter: &Painter, key: u64, items: &[Item], to_screen: Affine, plain: [f32; 4], tint: Color32) {
     let Some(b) = artwork::bounds(items) else { return };
     if !(b.width() > 0.0 && b.height() > 0.0) {
         return;
@@ -80,7 +85,7 @@ fn draw_items(painter: &Painter, key: u64, items: &[Item], to_screen: Affine, pl
         ColorImage::from_rgba_premultiplied([width as usize, height as usize], &pixels)
     };
     let texture = TextureCache::texture_with(painter.ctx(), ("glyphcraftColor", key, scale.to_bits()), TextureOptions::LINEAR, image);
-    painter.add(textured_quad(texture, corners, UNTINTED));
+    painter.add(textured_quad(texture, corners, tint));
 }
 
 /// A texture, its colours times `tint`, on the quad `corners` (the texture's top left, top right, bottom right and
@@ -98,7 +103,7 @@ pub fn textured_quad(texture: egui::TextureId, corners: [Pos2; 4], tint: Color32
 
 /// An iColor image as a textured quad: `to_screen` maps the image's pixels (y up from its bottom left) to screen
 /// points, so a rotated or slanted placement draws as placed.
-fn draw_bitmap(painter: &Painter, bitmap: &Bitmap, to_screen: Affine) {
+fn draw_bitmap(painter: &Painter, bitmap: &Bitmap, to_screen: Affine, tint: Color32) {
     let image = &bitmap.image;
     let (w, h) = (f64::from(image.width), f64::from(image.height));
     let corners = [Point::new(0.0, h), Point::new(w, h), Point::new(w, 0.0), Point::new(0.0, 0.0)].map(|p| screen(to_screen, p));
@@ -108,11 +113,14 @@ fn draw_bitmap(painter: &Painter, bitmap: &Bitmap, to_screen: Affine) {
     let size = [image.width as usize, image.height as usize];
     let key = ("glyphcraftColorBitmap", std::sync::Arc::as_ptr(image) as usize, image.width, image.height);
     let texture = TextureCache::texture_with(painter.ctx(), key, TextureOptions::LINEAR, || ColorImage::from_rgba_unmultiplied(size, &image.pixels));
-    painter.add(textured_quad(texture, corners, UNTINTED));
+    painter.add(textured_quad(texture, corners, tint));
 }
 
 /// The edited glyph's colour picture, under its outline.
 pub fn paint(cx: &PaintCx<'_>) {
+    if !cx.display.color {
+        return;
+    }
     let Some(picture) = cx.model.color.as_ref() else { return };
     draw(cx.painter, &picture.art, cx.camera.affine(), picture.text);
 }

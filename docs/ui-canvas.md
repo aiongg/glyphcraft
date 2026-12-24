@@ -20,6 +20,24 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
   from 70 points on, on the first line and the held one.
 - **A tool changes neither text nor view** when it is chosen.
 
+### Colors
+
+`edit/color/` has everything about colors.
+
+- **One draws on the black drawing or on one color layer** (`Here::shown`, the layer the window's canvas shows). The options
+  row and Properties say which, with its color. Another letter or weight ends it.
+- **The other colors stay around it**: in full while one draws on a color layer, pale under the black drawing. The eye in
+  Layers takes a layer out of this picture only; the font keeps it.
+- **A color layer stands in every weight.** Adding, removing, moving and recoloring go to the layers at the same place in
+  every weight that has the same ones (`Here::kin`). `gaps` finds the weights that lack some: Layers names them, with a
+  press that adds them, and the row of weights writes them in the warning color.
+- **A palette color is changed where it is used**, for everything painted in it. The chain counts the layers of the held
+  weight that are; a press on it makes a color of its own.
+- **One palette shows**, on the held letter and in the texts. Until one is chosen it is the first one for dark backgrounds
+  in a dark theme, else the first.
+- **Letters show their colors** at weights somebody drew. Between two drawings they are black. A text can be black
+  throughout (`Text::black`).
+
 ### Texts are noted, not made
 
 Typing, a size or a weight chosen to look at something must not mark a font as changed, nor stand between two undo steps

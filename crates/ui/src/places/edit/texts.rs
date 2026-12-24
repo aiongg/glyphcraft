@@ -104,6 +104,8 @@ pub struct Text {
     pub lead: f32,
     /// The height lines show.
     pub heights: bool,
+    /// Letters that have colors are black all the same.
+    pub black: bool,
     /// Features beyond the defaults or turned off, as `textPreview.layout` takes them: `ss01`, `-liga`, `aalt=2`.
     pub features: Vec<String>,
     /// From right to left; `None`: each line as its first letter is read.
@@ -120,6 +122,7 @@ impl Text {
             size: size.clamp(*SIZES.start(), *SIZES.end()),
             lead: 1.0,
             heights: true,
+            black: false,
             features: Vec::new(),
             rtl: None,
         };
@@ -180,7 +183,7 @@ impl Text {
     pub fn saved(&self) -> Value {
         let mut out = json!({
             "text": spell(self.items.items()), "weight": self.at.write(), "size": self.size, "lead": self.lead,
-            "heights": self.heights, "features": self.features, "rtl": self.rtl,
+            "heights": self.heights, "black": self.black, "features": self.features, "rtl": self.rtl,
         });
         let lines: Map<String, Value> = self
             .own
@@ -202,6 +205,7 @@ impl Text {
         let mut text = Text::new(items, value.get("weight").and_then(At::read).unwrap_or_default(), number("size", &SIZES, 120.0));
         text.lead = number("lead", &LEADS, 1.0);
         text.heights = value.get("heights").and_then(Value::as_bool).unwrap_or(true);
+        text.black = value.get("black").and_then(Value::as_bool).unwrap_or(false);
         text.features = features(value.get("features")).unwrap_or_default();
         text.rtl = value.get("rtl").and_then(Value::as_bool);
         let rows = text.rows().len();

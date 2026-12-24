@@ -8,6 +8,7 @@ use craft::ui::runtime::env::Env;
 use egui::{Key, Order, Ui};
 use serde_json::{Value, json};
 
+use super::color::gaps;
 use super::hit::Hit;
 use super::texts::Spot;
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
@@ -16,7 +17,8 @@ use crate::app::catalog::SELECT_TOOL;
 use crate::places::draw::{Draw, select_tool, selects};
 use crate::places::kit::{Hint, Icon};
 use crate::places::shared::store::View;
-use crate::places::{Place, PlaceCx, Press};
+use crate::places::tokens::{Look, gap};
+use crate::places::{Place, PlaceCx, Press, inset};
 use crate::shell::view::ZOOM_RANGE;
 
 pub const DEF: ToolDef = ToolDef {
@@ -156,6 +158,7 @@ impl Tool for Outline {
         let Some(top) = cx.old_window().models.canvas.glyph.as_ref().map(|g| g.ascender) else { return };
         let lent = canvas.eye.lend(line, letter, top);
         cx.old_window().view.canvas = lent;
+        canvas.layers.color.black = canvas.text().is_some_and(|text| text.black);
         self.draw.drawing(ui, paper_id, cx, Some(&mut canvas.layers));
         let after = cx.old_window().view.canvas;
         if after.zoom != lent.zoom || after.center != lent.center {
@@ -178,14 +181,22 @@ impl Tool for Outline {
         }
     }
 
-    fn options(&mut self, ui: &mut Ui, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    fn options(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if self.ready {
+            canvas.layers.color.drawn_on(ui, "options", cx);
             self.draw.peeks(ui, cx);
         }
     }
 
     fn right(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if canvas.held().is_some() {
+            if canvas.layers.color.here(cx, Look::of(ui)).is_some_and(|here| !here.layers().is_empty()) {
+                inset(ui, gap::L, |ui| {
+                    ui.add_space(gap::S);
+                    ui.horizontal(|ui| canvas.layers.color.drawn_on(ui, "pane", cx));
+                });
+            }
+            canvas.layers.color.fill(ui, cx);
             Place::right(&mut self.draw, ui, cx);
         }
     }
@@ -201,6 +212,14 @@ impl Tool for Outline {
     fn weight_note(&self, view: &View, canvas: &Canvas) -> String {
         let held: Option<Arc<str>> = canvas.held().map(|(_, letter)| Arc::clone(&letter.name));
         held.map(|name| self.draw.thickness(view, &name)).unwrap_or_default()
+    }
+
+    /// The weight lacks color layers another one has.
+    fn weight_off(&self, view: &View, canvas: &Canvas) -> bool {
+        let font = &view.doc.font;
+        let glyph = canvas.held().and_then(|(_, letter)| font.glyph(&letter.name));
+        let master = view.weight().and_then(|w| w.drawn.as_ref());
+        glyph.zip(master).is_some_and(|(glyph, master)| gaps(font, glyph).iter().any(|gap| gap.master == *master))
     }
 
     fn settle(&mut self) {

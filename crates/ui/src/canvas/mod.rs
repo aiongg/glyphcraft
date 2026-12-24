@@ -75,6 +75,8 @@ pub struct Display {
     pub keep_layer_selection_in_sync: bool,
     /// Edit › Match When Editing: structural edits go to every compatible layer (`shell::compatibility::with_matching`).
     pub match_when_editing: bool,
+    /// The edited glyph's own color picture (`canvas::color`); off where the host paints the colors.
+    pub color: bool,
 }
 
 impl Default for Display {
@@ -98,6 +100,7 @@ impl Default for Display {
             image: true,
             keep_layer_selection_in_sync: false,
             match_when_editing: false,
+            color: true,
         }
     }
 }

@@ -91,7 +91,8 @@ fn key(weight: &Weight) -> At {
     }
 }
 
-fn parts(font: &Font, glyph: &Arc<Glyph>, depth: usize, out: &mut Vec<Arc<Glyph>>) {
+/// `glyph` and every glyph it is made of, in any of its layers, into `out`; `depth` is 0 for the glyph itself.
+pub fn parts(font: &Font, glyph: &Arc<Glyph>, depth: usize, out: &mut Vec<Arc<Glyph>>) {
     if depth > DEPTH || out.iter().any(|g| Arc::ptr_eq(g, glyph)) {
         return;
     }
