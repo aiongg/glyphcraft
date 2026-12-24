@@ -24,6 +24,7 @@ use glyphcraft_audit::{AuditServices, CompatibilityReport, SourceMap, Unavailabl
 use glyphcraft_compile::Flavour;
 use glyphcraft_compile::var::VariableOptions;
 use glyphcraft_components::{AnchorCache, align, default_anchors, propagate};
+use glyphcraft_features::auto::{AutoContext, refresh};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, Target};
 use glyphcraft_tables::outlines::{OutlineAction, OutlineOptions};
@@ -130,10 +131,29 @@ impl AuditServices for EngineServices {
     }
 
     fn undefined_feature_glyphs(&self, font: &Font) -> std::result::Result<Vec<UndefinedFeatureGlyph>, Unavailable> {
-        let found = glyphcraft_features::glyph_refs::undefined_glyphs(font).map_err(Unavailable::new)?;
+        let data = self.glyph_data()?;
+        let read = |font: &Font| glyphcraft_features::glyph_refs::undefined_glyphs(font, &data).map_err(Unavailable::new);
+        let mut found = read(font)?;
+        // What stands in automatic code counts as the export writes it.
+        if found.iter().any(|u| u.automatic)
+            && glyphcraft_compile::layout::updates_features(&font.info.params)
+            && !glyphcraft_model::is_ufo_family(font.source.format)
+            && let Ok(cx) = AutoContext::from_font(font, &data, None)
+            && let Ok(report) = refresh(&font.features, &cx)
+        {
+            found = read(&Font { features: Arc::new(report.features), ..font.clone() })?;
+        }
         Ok(found
             .into_iter()
-            .map(|u| UndefinedFeatureGlyph { glyph: u.name, kind: u.kind, entry: u.entry, line: u.line, not_exported: u.not_exported })
+            .map(|u| UndefinedFeatureGlyph {
+                glyph: u.name,
+                kind: u.kind,
+                entry: u.entry,
+                index: u.index,
+                line: u.line,
+                span: u.span,
+                not_exported: u.not_exported,
+            })
             .collect())
     }
 

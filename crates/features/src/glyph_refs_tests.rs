@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font, Snippet};
 
 use super::*;
@@ -49,32 +50,33 @@ fn entry(name: &str, code: &str) -> Snippet {
 
 #[test]
 fn undefined_glyphs_are_listed_once_per_entry_with_their_line() {
+    let data = GlyphData::new().unwrap();
     let mut font = Font::new("T");
     font.glyph_mut("B").unwrap().export = false;
     font.features = std::sync::Arc::new(Features {
         prefixes: vec![entry("P", "languagesystem DFLT dflt;\ninclude(other.fea);\nsub .notdef by A;")],
         classes: vec![entry("Cl", "A nope\nB")],
         features: vec![
-            entry("liga", "# nope\nsub [A-C] by A;\nsub nope nope by liga;\n"),
+            entry("liga", "# nope\nsub [A-C] by A;\nsub nope nope by liga;\nsub B by A;\n"),
             Snippet { disabled: true, ..entry("calt", "sub gone by A;") },
         ],
     });
     let found: Vec<(String, &str, String, usize, bool)> =
-        undefined_glyphs(&font).unwrap().into_iter().map(|u| (u.name, u.kind, u.entry, u.line, u.not_exported)).collect();
+        undefined_glyphs(&font, &data).unwrap().into_iter().map(|u| (u.name, u.kind, u.entry, u.line, u.not_exported)).collect();
     let row = |n: &str, k: &'static str, e: &str, l, x| (n.to_string(), k, e.to_string(), l, x);
     assert_eq!(
         found,
         [
             row("nope", "class", "Cl", 1, false),
             row("B", "class", "Cl", 2, true),
-            row("B", "feature", "liga", 2, true),
             row("nope", "feature", "liga", 3, false),
             row("liga", "feature", "liga", 3, false),
+            row("B", "feature", "liga", 4, true),
         ]
     );
 
     font.features = std::sync::Arc::new(Features { features: vec![entry("big", &" ".repeat(MAX_ENTRY_BYTES + 1))], ..Features::default() });
-    assert!(undefined_glyphs(&font).unwrap_err().contains("big"));
+    assert!(undefined_glyphs(&font, &data).unwrap_err().contains("big"));
 }
 
 fn rewrite(code: &str, form: Form, font: &[&str], renames: &[(&str, &str)]) -> Rewritten {
@@ -117,7 +119,7 @@ fn ranges_past_the_budget_and_overlong_words_are_not_passed_over() {
     // budget is spent.
     let ranges = "g000-g999 ".repeat(MAX_RANGE_NAMES / 1_000 + 1);
     font.features = std::sync::Arc::new(Features { classes: vec![entry("Big", &ranges)], ..Features::default() });
-    assert!(undefined_glyphs(&font).unwrap_err().contains("names"));
+    assert!(undefined_glyphs(&font, &GlyphData::new().unwrap()).unwrap_err().contains("names"));
 
     let long = "a-".repeat(MAX_RANGE_WORD);
     assert_eq!(names_of(&long, Form::Members, &["a"]), std::slice::from_ref(&long), "read as one name, not split");
