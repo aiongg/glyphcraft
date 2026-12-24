@@ -577,6 +577,12 @@ impl Places {
         slot.made.get(slot.place).is_some_and(|made| made.undoes())
     }
 
+    /// Whether it has something of its own to do again.
+    fn redoes(&self) -> bool {
+        let slot = self.active();
+        slot.made.get(slot.place).is_some_and(|made| made.redoes())
+    }
+
     /// Whether both slots show.
     fn two(&self) -> bool {
         self.second.is_some() && !self.window.bare && self.doc.is_some()
@@ -1240,6 +1246,10 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
     let open = app.session.interaction().is_some() || places.undoes();
     if press.mods.command && press.key == Key::Z && !press.mods.shift && !press.mods.alt && open {
         fire(places, app, CommandRef::new("edit.undo"));
+        return;
+    }
+    if press.mods.command && press.key == Key::Z && press.mods.shift && !press.mods.alt && places.redoes() {
+        fire(places, app, CommandRef::new("edit.redo"));
         return;
     }
     if !bare || press.repeat || drags {

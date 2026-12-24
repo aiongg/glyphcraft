@@ -279,6 +279,11 @@ pub trait Place {
         false
     }
 
+    /// The same of Redo.
+    fn redoes(&self) -> bool {
+        false
+    }
+
     /// The window ended the change this place had open: it is an undo step now. Forget the drag or the run of presses
     /// behind it; a drag that goes on with the button held must not begin again.
     fn settle(&mut self) {}

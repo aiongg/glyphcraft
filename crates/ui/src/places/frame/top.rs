@@ -152,7 +152,7 @@ fn trailing(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         if kit::icon_button(ui, Icon::Undo, words.undo.as_str(), "Ctrl Z", None, can_undo || changing).clicked() {
             fire(places, app, CommandRef::new("edit.undo"));
         }
-        if kit::icon_button(ui, Icon::Redo, words.redo.as_str(), "Ctrl Shift Z", None, can_redo).clicked() {
+        if kit::icon_button(ui, Icon::Redo, words.redo.as_str(), "Ctrl Shift Z", None, can_redo || places.redoes()).clicked() {
             fire(places, app, CommandRef::new("edit.redo"));
         }
         if kit::icon_button(ui, Icon::Panes, words.panes.as_str(), "\\", None, true).clicked() {

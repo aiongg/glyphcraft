@@ -5,7 +5,7 @@ use serde_json::json;
 
 use crate::dialogs::print::{PageLayout, Paper, Style};
 use crate::places::testing::{
-    choose, chord, element, found, go, keep, kept, key, masters, pinch, press, rect, started, steps, swipe, typed_at_the_start,
+    choose, chord, element, found, go, keep, kept, key, masters, pinch, press, rect, sides, started, steps, swipe, typed_at_the_start,
 };
 use crate::testing::TestApp;
 
@@ -446,6 +446,100 @@ fn remove_text_takes_what_shows_and_undo_brings_it_back() {
         t.frames(4);
         assert_eq!(kept_now(&t), before, "{font:?} {own:?}");
         assert_eq!(lines(&mut t, shown).len(), 1, "{font:?} {own:?}");
+    }
+}
+
+/// What went with Remove Text comes back with Undo and goes again with Redo, in turn with the steps of the font, whatever is
+/// typed or done in between.
+#[test]
+fn a_removed_text_follows_undo_and_redo() {
+    // What is done, then the text of the font, the one of this computer, and whether the width of n is another one.
+    type Then = (&'static str, Option<&'static str>, Option<&'static str>, bool);
+    let (ooo, hon, noh) = (Some("ooo"), Some("hon"), Some("noh"));
+    let cases: [(Option<&str>, Option<&str>, &[Then]); 8] = [
+        (ooo, ooo, &[("Remove Text", None, None, false), ("Undo", ooo, ooo, false), ("Redo", None, None, false), ("Undo", ooo, ooo, false)]),
+        (ooo, hon, &[("Remove Text", None, hon, false), ("Undo", ooo, hon, false), ("Redo", None, hon, false)]),
+        (None, hon, &[("Remove Text", None, None, false), ("Undo", None, hon, false), ("Redo", None, None, false), ("Undo", None, hon, false)]),
+        (None, hon, &[("Remove Text", None, None, false), ("type", None, noh, false), ("Undo", None, hon, false), ("Redo", None, noh, false)]),
+        (ooo, ooo, &[("Remove Text", None, None, false), ("type", None, noh, false), ("Undo", ooo, ooo, false), ("Redo", None, noh, false)]),
+        (
+            None,
+            hon,
+            &[
+                ("Remove Text", None, None, false),
+                ("widen", None, None, true),
+                ("Undo", None, None, false),
+                ("Undo", None, hon, false),
+                ("Redo", None, None, false),
+                ("Redo", None, None, true),
+            ],
+        ),
+        // A step older than the text goes elsewhere, and another one is made.
+        (
+            None,
+            hon,
+            &[
+                ("Remove Text", None, None, false),
+                ("undo elsewhere", None, None, false),
+                ("widen", None, None, true),
+                ("Undo", None, None, false),
+                ("Undo", None, hon, false),
+            ],
+        ),
+        // The history keeps the last step only, so it is as long after another one.
+        (
+            None,
+            hon,
+            &[
+                ("trim", None, None, false),
+                ("Remove Text", None, None, false),
+                ("widen", None, None, true),
+                ("Undo", None, None, false),
+                ("Undo", None, hon, false),
+            ],
+        ),
+    ];
+    let texts = |text: Option<&str>| text.map_or(json!({}), |text| json!({"own": text}));
+    for (font, own, acts) in cases {
+        let mut t = started();
+        if font.is_some() {
+            t.ok("engine.execute", json!({"command": "font.record.set", "params": {"name": "proof.texts", "value": texts(font)}}));
+        }
+        go(&mut t, json!({"place": "proof"}));
+        t.app.places.as_mut().unwrap().first.made.get_mut("proof").unwrap().take_work("proof.texts", &texts(own));
+        restore(&mut t, json!({"text": "own"}));
+        let width = sides(&t, "n", 0).1;
+        let widen = |t: &mut TestApp, to: f64| {
+            t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["n"], "value": to}}));
+            t.frames(4);
+        };
+        let mut done = Vec::new();
+        for (act, in_font, on_computer, wider) in acts {
+            done.push(*act);
+            match *act {
+                "type" => write(&mut t, "noh"),
+                "widen" => widen(&mut t, width + 100.0),
+                "undo elsewhere" => {
+                    t.ok("engine.execute", json!({"command": "edit.undo"}));
+                    t.frames(4);
+                }
+                "trim" => {
+                    t.app.session.set_undo_budget_for_tests(0);
+                    t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["o"], "value": 700}}));
+                    t.frames(4);
+                    assert_eq!(steps(&t), 1);
+                    continue;
+                }
+                button => press(&mut t, button),
+            }
+            let work = t.app.places.as_ref().unwrap().first.made["proof"].work().remove(0).1;
+            let now = (kept(&t, "proof.texts"), work, sides(&t, "n", 0).1 != width);
+            let font_has = in_font.map_or(json!(null), |text| texts(Some(text)));
+            assert_eq!(now, (font_has, texts(*on_computer), *wider), "{font:?} {own:?} {done:?}");
+            if let Some(shown) = in_font.or(*on_computer) {
+                assert_eq!(lines(&mut t, shown).len(), 1, "{font:?} {own:?} {done:?}");
+            }
+        }
     }
 }
 

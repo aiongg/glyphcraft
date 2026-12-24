@@ -32,6 +32,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Key, Response, Ui};
+use glyphcraft_engine::HistoryEntry;
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
@@ -177,24 +178,84 @@ const KEPT: [&str; 5] = [OWN, "story", "languages", "capitals", "sizes"];
 /// Most removed texts that Undo brings back.
 const MOST_REMOVED: usize = 20;
 
-/// A text Remove Text took from this computer. It comes back as long as no other one is written in its place.
+/// A text Remove Text took from this computer. Undo puts it back and Redo takes it again, whatever was typed or done since.
+/// What was typed in its place meanwhile changes places with it, so neither is lost.
 struct Removed {
     key: &'static str,
     text: String,
-    by: Undoes,
+    /// What this computer has under `key` while the text is gone, once the text is back.
+    other: Option<String>,
+    gone: bool,
+    by: By,
 }
 
-/// What brings a removed text back.
-enum Undoes {
-    /// Undo in Proof, while this font shows and has so many undo steps ([`step`]).
-    Proof((u64, usize)),
-    /// The undo step of the font `id`, which had the same text. `gone` once the font is without it.
-    Font { id: u64, gone: bool },
+/// What takes a removed text away and brings it back.
+enum By {
+    /// Undo and Redo in Proof, in turn with the steps of the font: the text went, or came back, at this point.
+    Proof(Point),
+    /// The step of the font `doc` that took the same text out of it. `None` until the step is made, after the one called
+    /// `before`. A step keeps the very same name through Undo, Redo, saving and the trimming of the history.
+    Font { doc: u64, before: Option<Arc<str>>, step: Option<Arc<str>> },
 }
 
-/// The font that shows and how many undo steps it has.
-fn step(cx: &mut PlaceCx<'_>) -> (u64, usize) {
-    cx.old_window().session.active().map_or((0, 0), |doc| (doc.id, doc.history.undo.len()))
+/// Where the history of the font that shows stands.
+#[derive(Default)]
+struct Point {
+    doc: u64,
+    /// Rises with every change, in whatever font.
+    revision: u64,
+    /// The name of the step Undo takes back, and the revision it was made at; the revision at which the one was undone that
+    /// Redo makes again.
+    undo: Option<(Arc<str>, u64)>,
+    redo: Option<u64>,
+}
+
+impl Point {
+    fn now(cx: &mut PlaceCx<'_>) -> Point {
+        let Some(doc) = cx.old_window().session.active() else { return Point::default() };
+        let undo = doc.history.undo.last().map(|step| (Arc::clone(&step.label), step.revision));
+        Point { doc: doc.id, revision: doc.revision, undo, redo: doc.history.redo.last().map(|step| step.revision) }
+    }
+
+    fn last(&self) -> Option<&Arc<str>> {
+        self.undo.as_ref().map(|(name, _)| name)
+    }
+
+    /// Whether the font has the same steps behind it as at `other`.
+    fn follows_the_same(&self, other: &Point) -> bool {
+        self.doc == other.doc && same_step(self.last(), other.last())
+    }
+}
+
+fn same_step(a: Option<&Arc<str>>, b: Option<&Arc<str>>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+impl Removed {
+    /// Undo: the text stands on this computer again.
+    fn put_back(&mut self, own: &mut BTreeMap<String, String>) {
+        self.other = own.insert(self.key.to_string(), self.text.clone());
+        self.gone = false;
+    }
+
+    /// Redo: it goes again, unless another one was typed over it since.
+    fn take(&mut self, own: &mut BTreeMap<String, String>) {
+        if self.stands(own) {
+            match self.other.take() {
+                Some(other) => own.insert(self.key.to_string(), other),
+                None => own.remove(self.key),
+            };
+        }
+        self.gone = true;
+    }
+
+    fn stands(&self, own: &BTreeMap<String, String>) -> bool {
+        own.get(self.key) == Some(&self.text)
+    }
 }
 
 /// What the paragraphs of a page were made of.
@@ -239,8 +300,9 @@ pub struct Proof {
     kept: Texts,
     /// The texts taken from this computer, the last one at the end.
     removed: Vec<Removed>,
-    /// Undo brings one of them back now, whatever the font has to undo.
+    /// Whether Undo and Redo are about one of them now, whatever the font has to undo or to redo.
     undoes: bool,
+    redoes: bool,
     /// The list the words come from.
     words: Words,
     samples: Option<Samples>,
@@ -285,6 +347,7 @@ impl Default for Proof {
             kept: Texts::new("proof.texts", texts::MAX_TEXT),
             removed: Vec::new(),
             undoes: false,
+            redoes: false,
             words: Words::default(),
             samples: None,
             zoom: 1.0,
@@ -370,8 +433,11 @@ impl Proof {
         let in_font = self.kept.shelf(&cx.view.doc.font, key) == Shelf::Font;
         let own = if !in_font || self.own.get(key).is_some_and(|own| own == shown) { self.own.remove(key) } else { None };
         if let Some(text) = own {
-            let by = if in_font { Undoes::Font { id: step(cx).0, gone: false } } else { Undoes::Proof(step(cx)) };
-            self.removed.push(Removed { key, text, by });
+            let now = Point::now(cx);
+            let by = if in_font { By::Font { doc: now.doc, before: now.last().cloned(), step: None } } else { By::Proof(now) };
+            // As with every new step, Redo has nothing left of what was undone before it.
+            self.removed.retain(|one| one.gone || matches!(one.by, By::Font { .. }));
+            self.removed.push(Removed { key, text, other: None, gone: true, by });
             if self.removed.len() > MOST_REMOVED {
                 self.removed.remove(0);
             }
@@ -389,36 +455,51 @@ impl Proof {
         self.mark = None;
     }
 
-    /// The removed text Undo brings back now, by its place among them.
-    fn next_back(&self, now: (u64, usize)) -> Option<usize> {
-        self.removed.iter().rposition(|removed| matches!(removed.by, Undoes::Proof(at) if at == now))
+    /// The removed text Undo brings back now, by its place among them: the last one, once no step of the font is younger.
+    fn next_back(&self, now: &Point) -> Option<usize> {
+        let at = self.removed.iter().rposition(|one| one.gone && matches!(one.by, By::Proof(_)))?;
+        let By::Proof(went) = &self.removed.get(at)?.by else { return None };
+        now.undo.as_ref().is_none_or(|(_, made)| *made < went.revision).then_some(at)
     }
 
-    /// Keeps up with what became of the removed texts: one that is back in the font is back on this computer too, and one with
-    /// another text in its place is given up.
+    /// The one Redo takes away again now: the one that came back last, while the font has the steps it had then and nothing
+    /// was undone after it.
+    fn next_gone(&self, now: &Point) -> Option<usize> {
+        let back = self.removed.iter().enumerate().filter_map(|(at, one)| match &one.by {
+            By::Proof(came) if !one.gone && one.stands(&self.own) => Some((at, came)),
+            _ => None,
+        });
+        let next = back.filter(|(_, came)| came.follows_the_same(now) && now.redo.is_none_or(|undone| undone < came.revision));
+        next.min_by_key(|(_, came)| std::cmp::Reverse(came.revision)).map(|(at, _)| at)
+    }
+
+    /// Keeps up with the font's steps: a text that went out of the font and this computer at once is back here while the
+    /// font has it back, and gone while the font's is.
     fn follow_removed(&mut self, cx: &mut PlaceCx<'_>) {
-        if self.removed.is_empty() {
-            self.undoes = false;
-            return;
-        }
-        let (font, now) = (Arc::clone(&cx.view.doc.font), step(cx));
-        for mut removed in std::mem::take(&mut self.removed) {
-            if self.own.contains_key(removed.key) {
-                continue;
-            }
-            if let Undoes::Font { id, gone } = &mut removed.by
-                && *id == now.0
-            {
-                let there = self.kept.get(&font, removed.key).is_some_and(|text| text == removed.text);
-                if there && *gone {
-                    self.own.insert(removed.key.to_string(), removed.text);
+        let now = Point::now(cx);
+        let Proof { removed, own, kept, mine, .. } = self;
+        if let Some(doc) = cx.old_window().session.active().filter(|_| !removed.is_empty()) {
+            for one in removed.iter_mut() {
+                let By::Font { doc: of, before, step } = &mut one.by else { continue };
+                if *of != doc.id {
                     continue;
                 }
-                *gone |= !there;
+                if step.is_none() && !same_step(now.last(), before.as_ref()) && kept.get(&doc.font, one.key).is_none() {
+                    *step = now.last().cloned();
+                }
+                let Some(step) = step else { continue };
+                let among = |steps: &[HistoryEntry]| steps.iter().rev().any(|entry| Arc::ptr_eq(&entry.label, step));
+                let undone = !among(&doc.history.undo) && among(&doc.history.redo);
+                let made = among(&doc.history.undo);
+                if undone && one.gone {
+                    one.put_back(own);
+                    *mine = Some(one.key);
+                } else if made && !one.gone {
+                    one.take(own);
+                }
             }
-            self.removed.push(removed);
         }
-        self.undoes = self.next_back(now).is_some();
+        (self.undoes, self.redoes) = (self.next_back(&now).is_some(), self.next_gone(&now).is_some());
     }
 
     /// The sample texts, for what is drawn of the font now.
@@ -555,17 +636,26 @@ impl Place for Proof {
 
     fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
         self.follow_removed(cx);
-        let now = step(cx);
-        let Some(at) = self.next_back(now).filter(|_| !redo) else { return false };
-        let removed = self.removed.remove(at);
-        self.own.insert(removed.key.to_string(), removed.text);
-        self.mine = Some(removed.key);
+        let now = Point::now(cx);
+        let Some(at) = (if redo { self.next_gone(&now) } else { self.next_back(&now) }) else { return false };
+        let Some(one) = self.removed.get_mut(at) else { return false };
+        if redo {
+            one.take(&mut self.own);
+        } else {
+            one.put_back(&mut self.own);
+        }
+        one.by = By::Proof(now);
+        self.mine = Some(if self.own.contains_key(one.key) { one.key } else { OWN });
         self.mark = None;
         true
     }
 
     fn undoes(&self) -> bool {
         self.undoes
+    }
+
+    fn redoes(&self) -> bool {
+        self.redoes
     }
 
     fn settle(&mut self) {
