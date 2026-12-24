@@ -84,6 +84,10 @@ pub fn install(app: &mut GlyphCraftApp, ctx: &Context) {
     if let Some(native) = &mut app.native_menu {
         native.set_modal_rules(ModalRules::default().in_dialogs([crate::dialogs::windows::CLOSE]));
         app.window = Some(ctx.clone());
+        if app.places.is_some() {
+            // The window was made for a row of menus of its own.
+            app.dress(true);
+        }
     } else if cfg!(target_os = "macos") {
         log::warn!("the menu bar could not be put up; the menus are drawn in the window");
     }

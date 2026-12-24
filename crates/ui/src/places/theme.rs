@@ -90,12 +90,13 @@ pub fn own() -> Option<&'static Own> {
 }
 
 /// The sizes craft's controls have in the window with places, else craft's own. They stay the same under every theme.
-pub fn sizes(places: bool) -> Arc<AppSizes> {
-    static PLACES: LazyLock<Arc<AppSizes>> = LazyLock::new(|| {
+/// The title bar of the window with places is its row of menus where it draws `menus`, else the row of the places.
+pub fn sizes(places: bool, menus: bool) -> Arc<AppSizes> {
+    fn places_with(menus: bool) -> Arc<AppSizes> {
         let of = |interface: Size| {
             let sizes = Sizes::of(interface);
             serde_json::json!({
-                "size.bar.title": sizes.top,
+                "size.bar.title": if menus { sizes.menus } else { sizes.top },
                 "size.control.md": sizes.control,
                 "size.row.menu": sizes.control,
                 "typography.body.size": size::TEXT + sizes.words,
@@ -103,9 +104,15 @@ pub fn sizes(places: bool) -> Arc<AppSizes> {
         };
         let sizes = serde_json::json!({ "compact": of(Size::Compact), "comfortable": of(Size::Comfortable) });
         Arc::new(AppSizes::parse_or_default(sizes.to_string().as_bytes()))
-    });
+    }
+    static UNDER_MENUS: LazyLock<Arc<AppSizes>> = LazyLock::new(|| places_with(true));
+    static ALONE: LazyLock<Arc<AppSizes>> = LazyLock::new(|| places_with(false));
     static PANELS: LazyLock<Arc<AppSizes>> = LazyLock::new(Arc::default);
-    Arc::clone(if places { &PLACES } else { &PANELS })
+    Arc::clone(match (places, menus) {
+        (true, true) => &UNDER_MENUS,
+        (true, false) => &ALONE,
+        (false, _) => &PANELS,
+    })
 }
 
 #[cfg(test)]
@@ -119,6 +126,8 @@ mod tests {
         let own = own().unwrap();
         assert_eq!(own.def.id.as_str(), ID);
         assert_eq!(own.record.theme, *own.def);
-        assert!(!sizes(true).is_empty(), "every size is one craft knows");
+        for menus in [true, false] {
+            assert!(!sizes(true, menus).is_empty(), "every size is one craft knows");
+        }
     }
 }

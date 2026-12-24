@@ -42,6 +42,8 @@ pub struct TestApp {
     pub hint: Option<String>,
     /// Stands before the window's input as in the desktop app, whose runner adds it before craft's runtime.
     gate: Gate,
+    /// The interface runs from the right, as in Arabic.
+    pub right_to_left: bool,
 }
 
 impl Default for TestApp {
@@ -75,7 +77,7 @@ impl TestApp {
     pub(crate) fn over(mut frames: Frames, app: GlyphCraftApp) -> TestApp {
         frames.screen(egui::vec2(SCREEN[0], SCREEN[1]));
         frames.host(Arc::clone(&app.host));
-        let mut test = TestApp { app, frames, hint: None, gate: Gate::default() };
+        let mut test = TestApp { app, frames, hint: None, gate: Gate::default(), right_to_left: false };
         test.frame();
         test
     }
@@ -104,8 +106,11 @@ impl TestApp {
         self.app.logic(&ctx);
         let mut input = self.app.frame_input();
         // The theme is the app's; the sizes are craft's in both windows, which the positions the tests press count on.
-        input.root.sizes = crate::places::theme::sizes(false);
+        input.root.sizes = crate::places::theme::sizes(false, true);
         input.root.tooltips = true;
+        if self.right_to_left {
+            input.root.direction = craft::i18n::Direction::Rtl;
+        }
         self.frames.root(input.root);
         self.frames.commands(input.commands);
         let (app, hint) = (&mut self.app, &mut self.hint);

@@ -63,10 +63,7 @@ pub mod url;
 pub mod view;
 pub mod window;
 
-use std::borrow::Cow;
-
-use craft::menu::MenuBarUi;
-use craft::ui::contract::{BodyCx, Tracked};
+use craft::ui::contract::BodyCx;
 use craft::ui::runtime::env::{Env, WindowKey};
 use craft::ui::shell::{AppShell, ShellDialogsCx as _, Slot, SlotSize, Title, TitleBar};
 use egui::Ui;
@@ -144,15 +141,9 @@ fn title_bar(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut GlyphCraftApp) {
         }
         None => Title::new("GlyphCraft"),
     };
-    let held = craft_ext::menu::held_alternate_labels(ui, &app.catalog.menu, |command| app.catalog.alternate_label(&command.id));
-    // While a held modifier relabels rows the bar is a value of this pass alone; otherwise the catalog's own.
-    let relabelled = match held {
-        Cow::Owned(bar) => Some(Tracked::new(bar)),
-        Cow::Borrowed(_) => None,
-    };
-    let menu = relabelled.as_ref().unwrap_or(&app.catalog.menu);
     // On the Mac the menus are at the top of the screen.
     let drawn = app.native_menu.is_none();
+    let tree = &*app;
     let documents = crate::app::document_menu::open_documents(&app.session);
     let several = documents.len() > 1;
     let mut button = None;
@@ -162,7 +153,7 @@ fn title_bar(ui: &mut Ui, _: &mut BodyCx<'_>, app: &mut GlyphCraftApp) {
         title,
         |ui, _| {
             if drawn {
-                MenuBarUi::new(menu).show(ui);
+                crate::app::menu_drawn::show(ui, tree, true);
             }
         },
         move |ui, _| {

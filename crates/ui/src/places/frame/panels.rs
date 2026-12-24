@@ -2,7 +2,7 @@
 //!
 //! - A place lends it room inside itself: [`PlaceCx::old_panel`](crate::places::PlaceCx::old_panel), or shows its controls
 //!   among its own ([`PlaceCx::fills`](crate::places::PlaceCx::fills)).
-//! - A command opens it, from the font menu, Search or a shortcut. It then stands over the window as a window of its own,
+//! - A command opens it, from the menu bar, Search or a shortcut. It then stands over the window as a window of its own,
 //!   until its cross, Escape, Close or the command closes it. Where the system has windows it is one of those and can leave
 //!   the app's own (`dialogs::windows`).
 //!
@@ -18,7 +18,7 @@ use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::Initial;
 use egui::{Align2, Key, Modifiers, Order, Rect, Ui, Vec2, pos2, vec2};
 
-use super::Places;
+use super::{Places, menu_bar};
 use crate::app::{GlyphCraftApp, ViewState, names};
 use crate::dialogs::windows;
 use crate::places::Press;
@@ -227,7 +227,7 @@ fn window(ui: &mut Ui, app: &mut GlyphCraftApp, panel: PanelId, nth: usize) -> (
     dialog = dialog.default_body_size(body).initial_focus(Initial::Keep);
     // A palette stands at the side, off the letter it is about.
     let (at, corner) = if body.x < 400.0 {
-        (pos2(screen.right() - 24.0 - step, screen.top() + size::top() + size::options() + 16.0 + step), Align2::RIGHT_TOP)
+        (pos2(screen.right() - 24.0 - step, screen.top() + menu_bar::height(app) + size::top() + size::options() + 16.0 + step), Align2::RIGHT_TOP)
     } else {
         (screen.center() + Vec2::splat(step), Align2::CENTER_CENTER)
     };

@@ -1,11 +1,13 @@
-//! The top bar: the font and its menu, the places, save, undo and redo, the panes and search.
+//! The bars at the top: the menus, and under them the row with the font's name, the places, save, undo and redo, the
+//! panes and search.
 
+use craft::ui::contract::Pad;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use craft::ui::shell::TitleBar;
+use craft::ui::shell::{Frame, TitleBar};
 use egui::{Align, Align2, Id, Layout, Rect, Ui, Vec2, pos2, vec2};
 
-use super::{FrameWords, Places, fire, font_menu};
+use super::{FrameWords, Places, fire, font_menu, menu_bar};
 use crate::app::GlyphCraftApp;
 use crate::places::kit::text::lay_in;
 use crate::places::kit::{self, Icon, icon, press};
@@ -15,23 +17,33 @@ use crate::places::tokens::{Look, bold, font, gap, size};
 const CROWDED: usize = 8;
 
 pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
+    // The two rows touch.
+    ui.spacing_mut().item_spacing.y = 0.0;
+    menu_bar::show(ui, places, app);
+    let mut row = TitleBar::new().edge_pad(Pad::None);
+    // Under the menus the row has none of the window's buttons and is as high as what it holds.
+    let under = menu_bar::drawn(app);
+    let high = if under { size::top() } else { size::control() };
+    if under {
+        row = row.frame(Frame::Native);
+    }
     // Lent to both ends of the bar, which run one after the other.
     let state = std::cell::RefCell::new((places, app));
-    let _ = TitleBar::new().edge_pad(craft::ui::contract::Pad::None).show_fitted(
+    let _ = row.show_fitted(
         ui,
         |ui, cx| {
             let (places, app) = &mut *state.borrow_mut();
-            whole_height(ui, cx.rect, "leading", |ui| leading(ui, places, app));
+            whole_height(ui, cx.rect, high, "leading", |ui| leading(ui, places, app));
         },
         |ui, cx| {
             let (places, app) = &mut *state.borrow_mut();
-            whole_height(ui, cx.rect, "trailing", |ui| trailing(ui, places, app));
+            whole_height(ui, cx.rect, high, "trailing", |ui| trailing(ui, places, app));
         },
     );
 }
 
-/// Lays one end of the bar out over the bar's whole height; craft's region is only as high as a control.
-fn whole_height(ui: &mut Ui, bar: Rect, name: &str, add: impl FnOnce(&mut Ui)) {
+/// Lays one end of the bar out over the bar's whole height, and takes `high` of it from craft's region.
+fn whole_height(ui: &mut Ui, bar: Rect, high: f32, name: &str, add: impl FnOnce(&mut Ui)) {
     let left = ui.cursor().left();
     let room = Rect::from_min_max(pos2(left, bar.top()), pos2(bar.right().max(left), bar.top() + size::top()));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(Layout::left_to_right(Align::Center)).id_salt(name));
@@ -39,7 +51,7 @@ fn whole_height(ui: &mut Ui, bar: Rect, name: &str, add: impl FnOnce(&mut Ui)) {
     child.spacing_mut().item_spacing = Vec2::ZERO;
     add(&mut child);
     let used = child.min_rect().width();
-    ui.allocate_space(vec2(used, size::control()));
+    ui.allocate_space(vec2(used, high));
 }
 
 /// The font's name as a button.
@@ -62,7 +74,7 @@ fn leading(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let width = if narrow { (name.size().x + 32.0).clamp(104.0, 190.0) } else { 204.0 };
     let rect = ui.allocate_space(vec2(width, size::control())).1;
     // The name opens a menu, unless that would hold nothing: then it is plain words, and the bar can be dragged there.
-    let button = font_menu::has_rows(app).then(|| press(ui, rect, font_name(), words.font_menu.as_str(), true));
+    let button = font_menu::has_rows(app).then(|| press(ui, rect, font_name(), words.open_fonts.as_str(), true));
     if let Some(button) = &button {
         if button.hovered() {
             ui.painter().rect_filled(rect, look.radius, look.hover);
@@ -79,11 +91,10 @@ fn leading(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         let arrow = Rect::from_center_size(pos2(end + 12.0, rect.center().y), Vec2::splat(16.0));
         icon::paint(ui.painter(), arrow, Icon::Down, size::icon(), look.quiet);
         let was_open = places.font_menu;
-        font_menu::show(ui, words.font_menu.as_str(), button, &mut places.font_menu, app);
+        font_menu::show(ui, words.open_fonts.as_str(), button, &mut places.font_menu, app);
         if places.font_menu && !was_open {
             // One who opened it with the name's own key stays at the name.
             places.leaves_name = ui.input(|i| i.pointer.any_released());
-            places.menus_open(app);
         }
     } else {
         places.font_menu = false;

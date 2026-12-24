@@ -1,0 +1,144 @@
+//! The menu bar at the top of the window with places.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+use craft::menu::Node;
+use craft::ui::menu::bar;
+use craft::ui::testing::input::key_press;
+use egui::{Event, Key, Modifiers, vec2};
+use serde_json::{Value, json};
+
+use super::tests::{on_a_mac, row_shows};
+use crate::places::testing::{element, go, rect, started, title};
+use crate::testing::TestApp;
+
+/// The titles of all menus, in order.
+fn menus(t: &TestApp) -> Vec<String> {
+    t.app.catalog.menu.menus.iter().map(|menu| menu.title.clone()).collect()
+}
+
+/// What the first row of the menu `at` says.
+fn first_row(t: &TestApp, at: usize) -> String {
+    let label = |node: &Node| match node {
+        Node::Item(item) => Some(item.label.clone()),
+        Node::Submenu { label, .. } => Some(label.clone()),
+        _ => None,
+    };
+    t.app.catalog.menu.menus[at].children.iter().find_map(label).unwrap()
+}
+
+fn click(t: &mut TestApp, id: &str) {
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(6);
+}
+
+/// Presses `key` and lets it go.
+fn tap(t: &mut TestApp, key: Key, modifiers: Modifiers) {
+    t.frame_with(vec![key_press(key, modifiers)]);
+    t.frame_with(vec![Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers }]);
+    t.frames(6);
+}
+
+/// The titles the bar shows, and what stands for the rest: `…`, or `Menu` for all of them.
+fn shown(t: &mut TestApp) -> (Vec<String>, Option<String>) {
+    let all = menus(t);
+    let titles = all.iter().filter(|name| title(t, name).is_some()).cloned().collect();
+    let elements = t.ok("ui.elements", json!({"limit": 1000}));
+    let rest = elements["elements"].as_array().unwrap().iter().find(|e| e["label"] == "…" || e["label"] == "Menu");
+    (titles, rest.map(|e| e["id"].as_str().unwrap().to_string()))
+}
+
+#[test]
+fn every_menu_opens_from_its_title_and_a_row_runs() {
+    let mut t = started();
+    for (at, name) in menus(&t).into_iter().enumerate() {
+        let id = title(&mut t, &name).unwrap_or_else(|| panic!("no title {name}"));
+        click(&mut t, &id);
+        let row = first_row(&t, at);
+        assert!(bar::is_open(&t.frames.ctx) && row_shows(&mut t, &row), "{name}: {row}");
+        tap(&mut t, Key::Escape, Modifiers::NONE);
+        assert!(!bar::is_open(&t.frames.ctx), "{name}");
+    }
+    let left = |t: &TestApp| t.app.places.as_ref().unwrap().pane_shows(true);
+    assert!(left(&t));
+    let view = title(&mut t, "View").unwrap();
+    click(&mut t, &view);
+    let row = element(&mut t, "Left Pane");
+    click(&mut t, &row);
+    assert!(!left(&t) && !bar::is_open(&t.frames.ctx));
+}
+
+/// However a menu was opened, one Escape closes it and the place has the keyboard: a letter goes there and opens no
+/// other menu.
+#[test]
+fn escape_in_a_menu_gives_the_keyboard_to_the_place() {
+    for way in ["pointer", "F10", "Alt"] {
+        let mut t = started();
+        go(&mut t, json!({"place": "glyphs"}));
+        match way {
+            "pointer" => {
+                let file = title(&mut t, "File").unwrap();
+                click(&mut t, &file);
+            }
+            "F10" => {
+                tap(&mut t, Key::F10, Modifiers::NONE);
+                assert!(bar::is_focused(&t.frames.ctx) && !bar::is_open(&t.frames.ctx));
+                tap(&mut t, Key::ArrowDown, Modifiers::NONE);
+            }
+            _ => tap(&mut t, Key::F, Modifiers::ALT),
+        }
+        assert!(bar::is_open(&t.frames.ctx), "{way}");
+        tap(&mut t, Key::Escape, Modifiers::NONE);
+        assert!(!bar::is_open(&t.frames.ctx) && !bar::is_focused(&t.frames.ctx), "{way}");
+        for key in [Key::O, Key::Enter] {
+            tap(&mut t, key, Modifiers::NONE);
+        }
+        let first = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
+        assert_eq!((first["place"].clone(), first["glyph"].clone()), (json!("edit"), json!("o")), "{way}");
+    }
+}
+
+/// The row stands over the places and takes its height from the window; on a Mac there is none.
+#[test]
+fn the_places_stand_under_the_menus_and_alone_on_a_mac() {
+    let mut t = started();
+    let file = |t: &mut TestApp| title(t, "File");
+    assert!(file(&mut t).is_some());
+    let under = rect(&mut t, "Kern").center().y;
+    on_a_mac(&mut t);
+    assert!(file(&mut t).is_none());
+    let alone = rect(&mut t, "Kern").center().y;
+    assert!(under - alone > 20.0, "{under} and {alone}");
+}
+
+/// What does not fit is in "…", in either direction: every menu can be reached at every width.
+#[test]
+fn every_menu_can_be_reached_in_a_narrow_window() {
+    for (width, right_to_left) in [(640.0, false), (1180.0, false), (640.0, true), (1180.0, true)] {
+        let mut t = started();
+        t.right_to_left = right_to_left;
+        t.frames.screen(vec2(width, 760.0));
+        t.frames(4);
+        let all = menus(&t);
+        let (titles, rest) = shown(&mut t);
+        if titles.len() > 1 {
+            let at = |t: &mut TestApp, name: &str| {
+                let id = title(t, name).unwrap();
+                let elements = t.ok("ui.elements", json!({"limit": 1000}));
+                let e: Value = elements["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(id)).unwrap().clone();
+                (e["rect"][0].as_f64().unwrap(), e["rect"][2].as_f64().unwrap())
+            };
+            let (first, second) = (at(&mut t, &titles[0]), at(&mut t, &titles[1]));
+            assert_eq!(first.0 > second.0, right_to_left, "{width}: {first:?} {second:?}");
+            assert!(titles.iter().all(|name| at(&mut t, name).1 <= f64::from(width)), "{width}");
+        }
+        assert_eq!(titles[..], all[..titles.len()], "{width}, right to left: {right_to_left}");
+        if titles.len() == all.len() {
+            assert!(rest.is_none(), "{width}, right to left: {right_to_left}");
+            continue;
+        }
+        click(&mut t, &rest.unwrap());
+        for name in &all[titles.len()..] {
+            assert!(row_shows(&mut t, name), "{width}, right to left: {right_to_left}: no {name}");
+        }
+    }
+}
