@@ -26,6 +26,9 @@ pub enum Msg {
     Tool(ToolInput),
     /// View state that is no command: the current tool, the shown glyph, the dock.
     View(ViewMsg),
+    /// The answer to a question asked about a font or a project: runs with that font in front, or not at all once it
+    /// was closed.
+    For(super::about::About, Box<Msg>),
 }
 
 /// One step of an interaction (`Session::begin`, `preview`, `commit`, `cancel`).
@@ -103,6 +106,7 @@ impl Msg {
         match self {
             Msg::Run(command) | Msg::Shell(command) => Some(&command.id),
             Msg::Ask(question) => Some(&question.command.id),
+            Msg::For(_, inner) => inner.command_id(),
             Msg::View(_) | Msg::Preview(_) | Msg::Change(_) | Msg::Tool(_) => None,
         }
     }

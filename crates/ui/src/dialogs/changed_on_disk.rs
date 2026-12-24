@@ -2,8 +2,8 @@
 //! file since it was read. Review… lists what that program changed (`dialog.externalChanges`), to take in before the next
 //! save; Replace runs the save again with `force: "changed"` and the document it was asked for, which still stops at a
 //! UFO that is not the document's; Save As… asks for another file; Cancel leaves the file and the document as they are.
-//! When another document is active by the time Replace or Save As… is pressed, nothing is saved and the status line says
-//! so.
+//! An answer is about the document asked about, whichever is in front by then. When that one was closed meanwhile,
+//! nothing is saved and the status line says so.
 //!
 //! A file that holds the same as before is not asked about ([`only_touched`]).
 
@@ -18,6 +18,7 @@ use egui::Ui;
 use serde_json::{Map, Value, json};
 
 use super::windows;
+use crate::app::about::About;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::external_changes::COMMAND as REVIEW;
 
@@ -81,7 +82,9 @@ pub fn after_error(app: &mut GlyphCraftApp, command: &str, request: &Value, erro
     let Some(doc) = app.session.active() else { return false };
     let mut params = request.as_object().cloned().unwrap_or_default();
     params.insert("force".into(), json!("changed"));
-    params.entry("document").or_insert(json!(doc.id));
+    if params.get("document").is_none_or(Value::is_null) {
+        params.insert("document".into(), json!(doc.id));
+    }
     app.view.changed_on_disk = Some(Asked { title: doc.title.clone(), params, shown: false });
     true
 }
@@ -141,13 +144,18 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     }
     let Some(answer) = host.take::<ChangedOnDiskDialog>() else { return };
     let (DialogResult::Ok(answer), Some(asked)) = (answer, app.view.changed_on_disk.take()) else { return };
-    let doc = asked.params.get("document").and_then(Value::as_u64);
-    let at = app.session.documents().iter().position(|d| Some(d.id) == doc);
-    match (answer, at) {
-        (Answer::Review, Some(at)) => app.sent.push(Msg::Shell(CommandRef::with_params(REVIEW.id, json!({ "font": at })))),
-        (Answer::Review, None) => app.status = format!("{} is not open any more", asked.title),
-        (Answer::Replace, _) => app.sent.push(Msg::run("file.save", Value::Object(asked.params))),
-        (Answer::SaveAs, _) if app.session.active().map(|d| d.id) == doc => app.sent.push(Msg::run("file.saveAs", json!({}))),
-        (Answer::SaveAs, _) => app.status = format!("{} is not the active document any more: nothing was saved", asked.title),
-    }
+    let Some(id) = asked.params.get("document").and_then(Value::as_u64) else { return };
+    let about = About::Font { id, title: asked.title };
+    let msg = match answer {
+        Answer::Review => {
+            let Some(at) = app.session.documents().iter().position(|d| d.id == id) else {
+                app.status = about.closed();
+                return;
+            };
+            Msg::Shell(CommandRef::with_params(REVIEW.id, json!({ "font": at })))
+        }
+        Answer::Replace => Msg::For(about, Box::new(Msg::run("file.save", Value::Object(asked.params)))),
+        Answer::SaveAs => Msg::For(about, Box::new(Msg::run("file.saveAs", json!({})))),
+    };
+    app.sent.push(msg);
 }

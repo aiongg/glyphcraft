@@ -19,6 +19,7 @@ use std::collections::HashMap;
 use super::fields::{self, Field, Kind, format_value, lock_key};
 use super::spec::{Action, DialogSpec, Fields, Mode, Shaped, Tab, Third};
 use crate::app::GlyphCraftApp;
+use crate::app::about::About;
 use crate::shell::{every_weight, masters};
 use craft::ui::runtime::commands::CommandRef;
 
@@ -82,6 +83,8 @@ pub struct OpenDialog {
     pub shaped: Option<Shaped>,
     /// The tabs, when the dialog is one tab of several.
     pub tabs: Option<Tabs>,
+    /// The font that was in front when it opened: what OK runs on.
+    pub about: Option<About>,
     /// Which dialog this is among those opened; a tab shown keeps it.
     pub serial: u64,
     /// Moves with every change, so the window shows the values the app holds.
@@ -426,6 +429,7 @@ fn open_one(
         actions: spec.actions,
         shaped,
         tabs,
+        about: About::active(&app.session),
         serial,
         revision: 0,
         remember,
@@ -454,6 +458,7 @@ pub fn switch_tab(app: &mut GlyphCraftApp, index: usize) -> Result<Value, String
     if list.get(index).is_none() {
         return Err(format!("the dialog has no tab {index}"));
     }
+    own_font(app)?;
     commit_edit(app)?;
     let d = app.dialogs.open.take().ok_or("no dialog is open")?;
     if d.mode == Mode::Preview && app.session.interaction().is_some() {
@@ -605,12 +610,22 @@ pub fn confirm(app: &mut GlyphCraftApp) -> Result<Value, String> {
     confirm_by(app, false)
 }
 
+/// Puts the font the open dialog is about in front. Once that font was closed, the dialog closes with it.
+fn own_font(app: &mut GlyphCraftApp) -> Result<(), String> {
+    let Some(about) = app.dialogs.open.as_ref().and_then(|d| d.about.clone()) else { return Ok(()) };
+    if !about.is_open(&app.session) {
+        app.dialogs.open = None;
+    }
+    about.show(app)
+}
+
 /// OK: the last preview becomes one undo step, or, in [`Mode::RunOnOk`], the command runs. `person`: the OK button or
 /// `Return` in the window, which may ask for a missing folder.
 fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     if app.dialogs.open.is_none() {
         return Err("no dialog is open".into());
     }
+    own_font(app)?;
     commit_edit(app)?;
     let Some(d) = &app.dialogs.open else { return Err("no dialog is open".into()) };
     if let Some(label) = d.missing_file() {
@@ -759,7 +774,9 @@ pub fn poll_chooser(app: &mut GlyphCraftApp) {
     }
     let result = match crate::app::files::chosen(answer) {
         Picked::Paths(paths) => match paths.first() {
-            Some(path) => set(app, &key, &json!(path.to_string_lossy())).and_then(|_| if then_ok { confirm_by(app, true).map(drop) } else { Ok(()) }),
+            Some(path) => own_font(app)
+                .and_then(|()| set(app, &key, &json!(path.to_string_lossy())))
+                .and_then(|_| if then_ok { confirm_by(app, true).map(drop) } else { Ok(()) }),
             None => Ok(()),
         },
         Picked::Cancelled => Ok(()),
@@ -775,6 +792,7 @@ pub fn poll_chooser(app: &mut GlyphCraftApp) {
 pub fn run_action(app: &mut GlyphCraftApp, id: &str) -> Result<Value, String> {
     let d = app.dialogs.open.as_ref().ok_or("no dialog is open")?;
     let action = *d.actions.iter().find(|a| a.id == id).ok_or_else(|| format!("the dialog has no action `{id}`"))?;
+    own_font(app)?;
     commit_edit(app)?;
     let params = app.dialogs.open.as_ref().map_or(Value::Null, OpenDialog::params);
     let result = app.session.query(action.command, &params).map_err(|e| e.to_string())?;
@@ -799,15 +817,16 @@ pub fn cancel(app: &mut GlyphCraftApp) -> Result<Value, String> {
     Ok(json!({"cancelled": true}))
 }
 
-/// Closes a dialog whose document went away under it: nothing is left to act on.
+/// Closes a dialog whose document went away under it, and says so: nothing is left to act on.
 pub fn close_if_gone(app: &mut GlyphCraftApp) {
     let Some(d) = &app.dialogs.open else { return };
-    let gone = match d.mode {
-        Mode::Preview => app.session.interaction().is_none(),
-        Mode::RunOnOk => app.session.doc().is_err(),
-    };
-    if gone {
+    let closed = d.about.as_ref().filter(|about| !about.is_open(&app.session)).map(About::closed);
+    if closed.is_some() || (d.mode == Mode::Preview && app.session.interaction().is_none()) {
         app.dialogs.open = None;
+    }
+    if let Some(words) = closed {
+        app.status = words;
+        app.status_failed = true;
     }
 }
 

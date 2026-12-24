@@ -15,10 +15,10 @@
 use std::path::Path;
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::file_questions;
 use serde_json::{Map, Value, json};
 
+use super::about::About;
 use super::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::params;
@@ -123,14 +123,27 @@ impl FileQuestions {
         self.last = self.last.saturating_add(1);
         self.waiting.push((self.last, question));
     }
+}
 
-    /// Drops the questions about documents that were closed meanwhile.
-    pub fn prune(&mut self, session: &Session) {
-        self.waiting.retain(|(_, q)| match q {
-            Question::Losses(l) => session.documents().iter().any(|d| d.id == l.doc),
-            Question::Members(_) => true,
-        });
-    }
+/// Drops the questions about documents that were closed meanwhile. The status line says that nothing was written, and
+/// the last such message is returned.
+pub fn prune(app: &mut GlyphCraftApp) -> Option<String> {
+    let session = &app.session;
+    let mut said = None;
+    app.view.file_questions.waiting.retain(|(_, q)| {
+        let Question::Losses(q) = q else { return true };
+        let about = About::Font { id: q.doc, title: q.title.clone() };
+        let open = about.is_open(session);
+        if !open {
+            said = Some((q.command.id.clone(), about.closed()));
+        }
+        open
+    });
+    let (command, words) = said?;
+    app.status = format!("{command}: {words}");
+    app.status_failed = true;
+    app.view_changed();
+    Some(words)
 }
 
 /// The question the person's `command` asks, kept for its answer; `None` runs the command as given.
@@ -249,13 +262,17 @@ fn loss(entry: &Value) -> Loss {
 
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
-    app.view.file_questions.prune(&app.session);
+    let closed = prune(app);
     let proceed = match params::string(p, "answer")? {
         None => return Ok(()),
         Some("proceed") => true,
         Some("cancel") => false,
         Some(other) => return Err(format!("`answer` is proceed or cancel, not `{}`", params::quoted(other))),
     };
+    // The answer was for the question that went, not for the next one.
+    if let Some(closed) = closed {
+        return Err(closed);
+    }
     if app.view.file_questions.waiting.is_empty() {
         return Err("window.fileQuestion: no question is open".into());
     }
