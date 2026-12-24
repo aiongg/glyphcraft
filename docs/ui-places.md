@@ -60,6 +60,7 @@ the pages; a mark stands at a page with something open.
 | `keys`, `key` | the line at the bottom, and what a plain key does here |
 | `open` | going to a thing of this place, from `cx.go("space", json!({"glyph": "n", "side": "left"}))` |
 | `settle` | forgetting your drag: the window made the change you had open an undo step |
+| `hidden` | stopping what works for you on other threads: the slot shows another place now |
 | `answer` | the reply to a command you gave to `cx.ask` |
 | `save`, `restore` | what is kept of this place between runs, on this computer |
 | `notes` | what the place noted about the font by itself, such as the pairs looked at; a save writes it into the font |
