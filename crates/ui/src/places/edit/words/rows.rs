@@ -70,6 +70,8 @@ type Seen = (usize, String, Vec<Item>);
 pub struct Lines {
     of: Option<Of>,
     kept: HashMap<String, Rc<StringLine>>,
+    /// Those that stand in while a font is built, as the last one shaped them.
+    before: HashMap<String, Rc<StringLine>>,
 }
 
 impl Lines {
@@ -104,7 +106,7 @@ impl Lines {
                 ui.painter().rect_filled(area, look.radius, if on { look.soft } else { look.hover });
             }
             crate::places::kit::controls::focus_ring(ui, &response, area, look);
-            let line = self.kept.get(spelled).cloned().unwrap_or_else(|| Rc::new(plain(&cx.view, items)));
+            let line = self.kept.get(spelled).or_else(|| self.before.get(spelled)).cloned().unwrap_or_else(|| Rc::new(plain(&cx.view, items)));
             let left = if line.rtl { row.right() - line.length as f32 * scale } else { row.left() };
             let base = row.center().y + LETTERS * BASE;
             let painter = ui.painter().with_clip_rect(clip.intersect(area));
@@ -135,8 +137,8 @@ impl Lines {
         pressed
     }
 
-    /// Asks for the lines of `seen` that are not there, all at once. While a font is built for them nothing is kept, and the
-    /// next pass asks again.
+    /// Asks for the lines of `seen` that are not there, all at once. While a font is built for them they stand as the last
+    /// one shaped them, and the next pass asks again.
     fn shape(&mut self, cx: &mut PlaceCx<'_>, seen: &[Seen]) {
         let doc = Rc::clone(&cx.view.doc);
         let weight = cx.view.weight;
@@ -145,13 +147,18 @@ impl Lines {
             self.kept.clear();
             self.of = Some(Of { font: Arc::clone(&doc.font), weights: Rc::clone(&doc.weights), weight });
         }
+        self.before.clear();
         let new: Vec<&Seen> = seen.iter().filter(|(_, spelled, _)| !self.kept.contains_key(spelled)).collect();
         let Some(at) = doc.weights.get(weight).filter(|_| !new.is_empty()) else { return };
         let place = at.drawn.clone().map_or_else(|| Place::Location(at.location.clone()), Place::Master);
         let ask = LinesAsk::new(new.iter().map(|(_, _, items)| typed(items)).collect(), place);
         let lines = match cx.lines(&ask) {
             Ok(LinesNow::Ready(lines)) => lines.lines,
-            Ok(LinesNow::Building) => return,
+            Ok(LinesNow::Building) => {
+                let lines = new.iter().zip(cx.lines_before(&ask));
+                self.before = lines.filter_map(|((_, spelled, _), line)| Some((spelled.clone(), Rc::new(line?)))).collect();
+                return;
+            }
             Err(_) => Vec::new(),
         };
         let mut lines = lines.into_iter();
@@ -195,7 +202,7 @@ fn typed(items: &[Item]) -> LineText {
     LineText::Glyphs(items.iter().map(name).collect())
 }
 
-/// The letters side by side, until the font for shaping is there.
+/// The letters side by side, where no font for shaping is there yet.
 fn plain(view: &View, items: &[Item]) -> StringLine {
     let flow = |item: &Item| match item {
         Item::Glyph { name, .. } => view.doc.order.flow(name),

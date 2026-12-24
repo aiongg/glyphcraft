@@ -361,10 +361,19 @@ impl PlaceCx<'_> {
     }
 
     /// Lays out short lines at one place on the axes, shaped as the font is now (`docs/engine-api.md` › Lines of text).
-    /// Never waits for a font to be built: [`LinesNow::Building`] says to draw plain letters and ask again in the next
-    /// pass, which comes by itself.
+    /// Never waits for a font to be built: [`LinesNow::Building`] says to draw what [`PlaceCx::lines_before`] has, else
+    /// plain letters, and to ask again in the next pass, which comes by itself.
     pub fn lines(&mut self, ask: &glyphcraft_engine::cmd::text_preview_lines::LinesAsk) -> Result<LinesNow, String> {
         crate::app::timing::time("shape", || crate::shell::line_work::lines(self.app, ask))
+    }
+
+    /// The lines of `ask` while a font is built for them, as the last one built shapes them, so that joined letters stay
+    /// joined. `None` for a line that font cannot show.
+    pub fn lines_before(
+        &mut self,
+        ask: &glyphcraft_engine::cmd::text_preview_lines::LinesAsk,
+    ) -> Vec<Option<glyphcraft_textlayout::strings::StringLine>> {
+        glyphcraft_engine::cmd::text_preview_lines::lines_before(&mut self.app.session, ask).unwrap_or_default()
     }
 
     /// Fires `command` the way a menu does: it may open its dialog, and it acts on the letter and weight one holds (in
