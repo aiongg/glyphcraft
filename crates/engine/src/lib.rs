@@ -643,6 +643,9 @@ pub struct Session {
     /// Messages about undo steps the running command dropped, for the event log once the command is kept: a command
     /// that fails gets its dropped steps back.
     dropped_steps: Vec<String>,
+    /// The running command, or a step of the batch or macro it runs, named a document or project by its id that was not
+    /// the active one then ([`Session::note_target`]).
+    elsewhere: bool,
     /// Creating a session installs the command tables.
     _tables: TablesInstalled,
 }
@@ -671,6 +674,8 @@ struct Interaction {
     last: Option<(String, Value)>,
     /// The glyphs that preview renamed.
     renames: Arc<[Renamed]>,
+    /// That preview named another document or project than the active one.
+    elsewhere: bool,
 }
 
 /// The state of a running `command.batch` (see [`Session::edit`]).
@@ -922,6 +927,14 @@ impl Session {
         } else {
             self.dropped_steps.push(message);
         }
+    }
+
+    /// Remembers when `params`, of a command that is about to run for a request, name another open document or project
+    /// than the active one: a recorded macro has no word for that ([`extensions::ExtensionState::after_command`]).
+    pub(crate) fn note_target(&mut self, command: &str, params: &Value) {
+        let document = self.active().map(|doc| doc.id);
+        let project = self.active_project().map(|project| project.id);
+        self.elsewhere |= extensions::names_another(command, params, document, project);
     }
 
     /// How many undo steps the active document has; 0 without a document.
@@ -1375,6 +1388,8 @@ impl Session {
         self.renumbered = glyphcraft_hinting::Renumbered::default();
         self.renamed.clear();
         self.dropped_steps.clear();
+        self.elsewhere = false;
+        self.note_target(id, params);
         let (outcome, written) = glyphcraft_format::written::collect(|| guard::catch_panic_in(id, || (spec.run)(self, params)));
         self.depth = 0;
         let result = match outcome {
@@ -1399,7 +1414,10 @@ impl Session {
             Ok(v)
         });
         if record {
-            self.extensions.after_command(id, params, spec.journal, &result, marked);
+            let run = extensions::Ran { command: id, params, marked, journal: spec.journal, elsewhere: self.elsewhere };
+            if let Some(left_out) = self.extensions.after_command(run, &result) {
+                self.events.error(&left_out);
+            }
         }
         if let Ok(reply) = &result {
             cmd::note_export(self, reply, &written.files);
@@ -1493,8 +1511,15 @@ impl Session {
         }
         let doc = self.doc()?;
         let id = doc.id;
-        self.interaction =
-            Some(Interaction { label: label.into(), doc: id, before: doc.font.clone(), revision: doc.revision, last: None, renames: Arc::default() });
+        self.interaction = Some(Interaction {
+            label: label.into(),
+            doc: id,
+            before: doc.font.clone(),
+            revision: doc.revision,
+            last: None,
+            renames: Arc::default(),
+            elsewhere: false,
+        });
         self.events.interaction("begun", label, id, serde_json::Map::new());
         Ok(())
     }
@@ -1559,6 +1584,7 @@ impl Session {
                 if let Some(it) = &mut self.interaction {
                     it.last = Some((id.to_string(), params.clone()));
                     it.renames = renames.unwrap_or_default();
+                    it.elsewhere = self.elsewhere;
                 }
                 let mut fields = serde_json::Map::new();
                 fields.insert("command".into(), json!(id));
@@ -1644,7 +1670,10 @@ impl Session {
         if let Some(entry) = it.last {
             // The interaction counts as one top-level command, its last preview's: the command
             // log and a running macro recording see it once.
-            self.extensions.after_command(&entry.0, &entry.1, true, &Ok(Value::Null), marked);
+            let run = extensions::Ran { command: &entry.0, params: &entry.1, marked, journal: true, elsewhere: it.elsewhere };
+            if let Some(left_out) = self.extensions.after_command(run, &Ok(Value::Null)) {
+                self.events.error(&left_out);
+            }
             self.journal.push(entry);
             if self.journal.len() > JOURNAL_LIMIT {
                 let extra = self.journal.len() - JOURNAL_LIMIT;

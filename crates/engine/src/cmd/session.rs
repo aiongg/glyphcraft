@@ -129,6 +129,7 @@ fn run_steps(s: &mut Session, p: &Params, steps: &[Value], results: &mut Vec<Val
         if let (Some(roots), Some(spec)) = (crate::file_access::current(), super::registry::find(id)) {
             params = crate::file_access::command::check(s, spec, &params, &roots).map_err(|e| p.bad(format!("step {i} (`{id}`) failed: {e}")))?;
         }
+        s.note_target(id, &params);
         // A cancel stays a cancel, so the caller can tell it from a step that failed.
         let value = s.execute(id, &params).map_err(|e| match e {
             crate::EngineError::Cancelled => e,
