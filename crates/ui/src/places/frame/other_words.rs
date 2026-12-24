@@ -48,6 +48,7 @@ const TOOLS: &[(&str, &str)] = &[
 const LEADS: &[(&str, &str)] = &[
     ("tool.space", "space center, spacing window, metrics window, sidebearing, sidebearings, side bearing, side bearings"),
     ("edit.styles.heights", "x-height, cap height, ascender, descender, overshoot, alignment zones, blue zones"),
+    ("edit.layers", "keep version, keep a version, saved version, saved versions, backup layer, new backup layer"),
     ("weights.letter", "brace layer, brace layers, intermediate layer"),
     ("place.weights", "master, masters"),
     ("glyph.makeAlternate", "alternate, alternates"),

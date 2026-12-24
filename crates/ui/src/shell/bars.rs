@@ -4,7 +4,7 @@ use craft::ui::bars::{Bar, BarKind};
 use craft::ui::buttons::Button;
 use craft::ui::contract::tooltip::with_chord;
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _};
-use craft::ui::display::Text;
+use craft::ui::display::{Elide, Text};
 use craft::ui::runtime::commands::{self, CommandRef};
 use craft::ui::runtime::env::Env;
 use egui::Ui;
@@ -89,7 +89,7 @@ pub fn notice(ui: &mut Ui, notice: &crate::app::open_report::DocumentNotice, sen
             }
         })
         .show(ui, |ui, _| {
-            Text::new(text.clone()).show(ui);
+            Text::new(text.clone()).elide(Elide::End).show(ui);
         });
     sent.extend(end_sent);
 }
