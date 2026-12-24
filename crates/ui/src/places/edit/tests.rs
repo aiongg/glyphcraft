@@ -1971,8 +1971,9 @@ fn a_letter_that_is_not_drawn_is_told_of_in_the_text() {
 fn key_line(t: &TestApp) -> Vec<(String, String)> {
     let screen = t.frames.ctx.content_rect();
     let line = Rect::from_min_max(pos2(screen.left(), screen.bottom() - size::keys()), screen.max);
+    // By the clip: a list over the line has rows behind it that nobody sees, and the frame tells of them too.
     let mut runs: Vec<(f32, String)> =
-        t.frames.texts().iter().filter(|run| line.contains(run.rect.center())).map(|run| (run.rect.left(), run.text.clone())).collect();
+        t.frames.texts().iter().filter(|run| line.contains_rect(run.clip)).map(|run| (run.rect.left(), run.text.clone())).collect();
     runs.sort_by(|a, b| a.0.total_cmp(&b.0));
     let pairs = runs.chunks_exact(2).map(|pair| (pair[0].1.clone(), pair[1].1.clone()));
     let zoom = shortcut(&t.frames.ctx, "Ctrl 0");
@@ -2072,7 +2073,7 @@ fn escape_puts_down_every_tool() {
             chord(&mut t, "a");
             go(&mut t, json!({"place": "edit", "tool": button.id, "weight": weight}));
             t.frames(4);
-            let says = escape(&t);
+            let (says, line) = (escape(&t), key_line(&t));
             key(&mut t, "Escape", json!({}));
             t.frames(4);
             let on = t.app.places.as_ref().unwrap().first.made["edit"].held_tool();
@@ -2080,7 +2081,7 @@ fn escape_puts_down_every_tool() {
             // The letter is still held.
             let holds = !drawing || escape(&t).as_deref() == Some("let go");
             if says.as_deref() != Some("Select") || on != "select" || !holds {
-                wrong.push(format!("{case}: said {says:?}, then {on} is on and it says {:?}", escape(&t)));
+                wrong.push(format!("{case}: said {says:?}, then {on} is on and it says {:?}; the line was {line:?}", escape(&t)));
             }
         }
     }
