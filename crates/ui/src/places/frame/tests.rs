@@ -282,6 +282,25 @@ fn the_pane_rows_show_and_hide_one_pane() {
     assert_eq!(row(&mut t, "view.rightPane"), (json!(true), json!(true)));
 }
 
+/// Search leaves out what the menus grey out, as things are when it opens.
+#[test]
+fn search_finds_the_rows_that_can_be_chosen_now() {
+    let mut t = started();
+    let found = |t: &mut TestApp, place: &str| {
+        go(t, json!({"place": place}));
+        key(t, "K", json!({"cmd": true}));
+        t.ok("ui.text", json!({"text": "left pane"}));
+        t.frames(3);
+        let found = row_shows(t, "Left Pane");
+        key(t, "Escape", json!({}));
+        t.frames(3);
+        found
+    };
+    assert!(found(&mut t, "kern"));
+    assert!(!found(&mut t, "proof"), "nothing stands at the left there");
+    assert!(found(&mut t, "kern"));
+}
+
 #[test]
 fn reset_window_puts_the_panes_back_and_stays_in_the_place() {
     let mut t = started();

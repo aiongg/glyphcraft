@@ -17,6 +17,7 @@ pub const METHODS: &[(&str, Method)] = &[("ui.menu.list", list), ("ui.menu.invok
 /// alternate names it in `alternate`, and the alternate follows it as an item of its own with `alternateOf`: what the
 /// row reads and runs while Alt is held.
 fn list(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
+    crate::places::frame::menus_read(app);
     let menus: Vec<Value> = app
         .catalog
         .menu
@@ -119,6 +120,7 @@ fn in_menu(nodes: &[Node], id: &str, depth: usize) -> bool {
 fn invoke(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.menu.invoke";
     let command = command_ref(M, params)?;
+    crate::places::frame::menus_read(app);
     if !app.catalog.menu.menus.iter().any(|menu| in_menu(&menu.children, &command.id, 0)) {
         return Err(format!("{M}: `{}` is not a menu item", command.id));
     }
