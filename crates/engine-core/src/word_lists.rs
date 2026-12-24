@@ -22,18 +22,16 @@ pub const MAX_WORD_CHARS: usize = 64;
 pub const MAX_NAME_CHARS: usize = 64;
 /// The name of a list added without one.
 pub const NEW_LIST: &str = "New List";
-/// The id of the English list, which comes first.
-pub const ENGLISH: &str = "en";
 
-/// The files of the built-in lists: English, then by English name.
+/// The files of the built-in lists, by the English name of the language.
 const FILES: [&str; 31] = [
-    include_str!("../data/words/en.txt"),
     include_str!("../data/words/bg.txt"),
     include_str!("../data/words/ca.txt"),
     include_str!("../data/words/hr.txt"),
     include_str!("../data/words/cs.txt"),
     include_str!("../data/words/da.txt"),
     include_str!("../data/words/nl.txt"),
+    include_str!("../data/words/en.txt"),
     include_str!("../data/words/et.txt"),
     include_str!("../data/words/fi.txt"),
     include_str!("../data/words/fr.txt"),

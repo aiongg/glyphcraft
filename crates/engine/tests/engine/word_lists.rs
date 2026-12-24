@@ -26,7 +26,7 @@ fn find(s: &Session, id: &str) -> WordList {
 fn every_list_holds_the_letters_of_its_language_and_no_others() {
     let languages = &sets::builtin().unwrap().languages;
     assert_eq!(built_in().len(), 31, "a file that cannot be read is missing");
-    assert_eq!(built_in()[0].id, "en");
+    assert!(built_in().is_sorted_by(|a, b| a.name < b.name), "no language stands before the others");
     for list in built_in() {
         assert!((60..=120).contains(&list.words.len()), "{}: {} words", list.name, list.words.len());
         assert_eq!(list.words.iter().collect::<BTreeSet<_>>().len(), list.words.len(), "{}: a word stands twice", list.name);
