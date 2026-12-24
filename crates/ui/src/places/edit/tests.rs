@@ -2055,3 +2055,34 @@ fn escape_does_what_the_line_with_the_keys_says() {
         assert!(key_line(&t).iter().any(|(_, does)| does == "nudge"), "{tool}: {:?}", key_line(&t));
     }
 }
+
+/// Escape puts down every tool of the rail before it lets go of the letter, also with something chosen and at a weight
+/// between two drawings, where nothing can be drawn.
+#[test]
+fn escape_puts_down_every_tool() {
+    let mut t = edit_of(with_text("n", 200.0));
+    t.frames.window(vec2(2600.0, 900.0));
+    let escape = |t: &TestApp| key_line(t).into_iter().find(|(keys, _)| keys == "Esc").map(|(_, does)| does);
+    let mut wrong = Vec::new();
+    for button in super::tool::TOOLS.iter().flat_map(|tool| tool.buttons).filter(|button| button.id != "select") {
+        for weight in [0, 1] {
+            let case = format!("{} at weight {weight}", button.id);
+            go(&mut t, json!({"place": "edit", "tool": "select", "glyph": "n", "weight": 0}));
+            t.frames(4);
+            chord(&mut t, "a");
+            go(&mut t, json!({"place": "edit", "tool": button.id, "weight": weight}));
+            t.frames(4);
+            let says = escape(&t);
+            key(&mut t, "Escape", json!({}));
+            t.frames(4);
+            let on = t.app.places.as_ref().unwrap().first.made["edit"].held_tool();
+            let drawing = super::outline::DEF.buttons.iter().any(|b| b.id == button.id);
+            // The letter is still held.
+            let holds = !drawing || escape(&t).as_deref() == Some("let go");
+            if says.as_deref() != Some("Select") || on != "select" || !holds {
+                wrong.push(format!("{case}: said {says:?}, then {on} is on and it says {:?}", escape(&t)));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
