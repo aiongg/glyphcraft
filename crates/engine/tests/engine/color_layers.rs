@@ -297,3 +297,39 @@ fn a_picture_layer_is_added_with_its_file_and_without_outlines() {
     }
     fails(&mut s, "layer.convertToSvg", json!({"glyph": "E", "layer": "m01", "add": true, "path": "E.png"}), ".svg");
 }
+
+/// With `fit` a file reaches from the baseline to the ascender: an SVG file by its scale, a picture by its pixels to the em.
+#[test]
+fn a_fitted_file_is_as_high_as_the_ascender() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-fit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (svg, png) = (dir.join("a.svg"), dir.join("a.png"));
+    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 20"><rect width="10" height="20"/></svg>"#).unwrap();
+    let pixels = glyphcraft_imagery::Rgba8 { width: 32, height: 64, pixels: vec![255; 32 * 64 * 4] };
+    std::fs::write(&png, glyphcraft_imagery::to_png(&pixels).unwrap()).unwrap();
+
+    let mut s = session();
+    let top = s.font().unwrap().metric_pos(&s.font().unwrap().masters[0], "ascender", 800.0);
+    let near = |a: f64, b: f64, by: f64| assert!((a - b).abs() <= by, "{a} against {b}");
+    let info = |s: &mut Session, id: &str| run(s, "image.getInfo", json!({"glyph": "E", "layer": id}))["image"].clone();
+    let add = |s: &mut Session, command: &str, file: &std::path::Path| {
+        let r = run(s, command, json!({"glyph": "E", "layer": "m01", "add": true, "path": file.to_string_lossy(), "fit": true}));
+        r["layer"].as_str().unwrap().to_string()
+    };
+    let drawing = add(&mut s, "layer.convertToSvg", &svg);
+    let image = info(&mut s, &drawing);
+    assert_eq!((image["x"].as_f64(), image["y"].as_f64()), (Some(0.0), Some(0.0)));
+    near(image["height"].as_f64().unwrap(), top, 0.001);
+    near(image["width"].as_f64().unwrap(), top / 2.0, 0.001);
+    run(&mut s, "image.setTransform", json!({"glyph": "E", "layer": drawing, "width": 100, "height": 200}));
+    near(info(&mut s, &drawing)["height"].as_f64().unwrap(), 200.0, 0.001);
+
+    let picture = add(&mut s, "layer.convertToIColor", &png);
+    let size = (1000.0 * 64.0 / top).round() as u16;
+    assert_eq!(layer(&s, "E", &picture).info.attrs.sbix_size.map(f64::from), Some(f64::from(size)));
+    let image = info(&mut s, &picture);
+    assert_eq!((image["x"].as_f64(), image["y"].as_f64()), (Some(0.0), Some(0.0)));
+    // The size is a whole number of pixels to the em.
+    near(image["height"].as_f64().unwrap(), top, top / f64::from(size));
+    let _ = std::fs::remove_dir_all(dir);
+}
