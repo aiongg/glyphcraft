@@ -887,6 +887,29 @@ fn a_field_for_several_letters_is_empty_where_they_differ_and_sets_all_in_one_st
     assert_eq!((sides(&t, "n", 0).1, sides(&t, "o", 0).1, steps(&t)), (520.0, 520.0, before.2 + 1));
 }
 
+/// The width of a letter is followed in every weight and goes along; a sum that no key holds is a number, which is said.
+#[test]
+fn a_width_follows_that_of_a_letter() {
+    let mut t = glyphs();
+    let type_width = |t: &mut TestApp, letter: &str, text: &str| {
+        key(t, letter, json!({}));
+        let width = called(t, "Width").remove(0);
+        click(t, &width);
+        t.ok("ui.text", json!({"text": text}));
+        key(t, "Return", json!({}));
+        t.frames(3);
+    };
+    let widths = |t: &TestApp, glyph: &str| [0, 1].map(|master| sides(t, glyph, master).1);
+    let before = steps(&t);
+    type_width(&mut t, "n", "=o");
+    assert_eq!((widths(&t, "n"), steps(&t)), (widths(&t, "o"), before + 1));
+    assert_eq!(said(&mut t), "Follows o");
+    type_width(&mut t, "o", "530");
+    assert_eq!((widths(&t, "n"), widths(&t, "o")[0]), (widths(&t, "o"), 530.0));
+    type_width(&mut t, "o", "=(n + 470) / 2");
+    assert_eq!((widths(&t, "o")[0], said(&mut t)), (500.0, json!("Kept as a number: 500")));
+}
+
 #[test]
 fn rules_narrow_the_letters_and_are_kept_as_a_set_that_fills_itself() {
     let mut t = glyphs();

@@ -13,7 +13,8 @@ use super::{Draw, DrawWords};
 use crate::app::GlyphCraftApp;
 use crate::canvas::camera::Camera;
 use crate::places::PlaceCx;
-use crate::places::edit::space::links::{self, Entered, Links};
+use crate::places::edit::space::links::{self, Links};
+use crate::places::edit::space::sides::{self, Base, Taken};
 use crate::places::kit::{self, number, press};
 use crate::places::shared::line::Side;
 use crate::places::tokens::{Look, bold, font, size};
@@ -179,52 +180,61 @@ impl Draw {
         };
         let one = label(Typing::Side(true), left, edited.left, words.left.as_str());
         if let Some(text) = self.on_paper(ui, cx, &one, free) {
-            enter(Side::Left, &text, edited.left, cx, &words);
+            enter(Some(Side::Left), &text, edited.left, cx, &words);
         }
         let one = label(Typing::Width, ((from.x + to.x) / 2.0, Align2::CENTER_CENTER), edited.width, words.width.as_str());
         if let Some(text) = self.on_paper(ui, cx, &one, free) {
-            // A width is given by the room on the right.
-            match super::pane::value(&text) {
-                Some(width) if width >= 0.0 => move_side(Side::Right, width - edited.width, cx, &words),
-                _ => cx.say(words.no_number.as_str()),
-            }
+            enter(None, &text, edited.width, cx, &words);
         }
         let one = label(Typing::Side(false), right, edited.right, words.right.as_str());
         if let Some(text) = self.on_paper(ui, cx, &one, free) {
-            enter(Side::Right, &text, edited.right, cx, &words);
+            enter(Some(Side::Right), &text, edited.right, cx, &words);
         }
         self.after_tab(ui, &[Typing::Side(true), Typing::Width, Typing::Side(false)]);
     }
 }
 
-/// What was typed for a side: a number moves it, `= n` lets it follow a letter.
-fn enter(side: Side, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: &DrawWords) {
+/// What was typed for a side, or for the width with none, which has `now`: a number moves it, `= n` lets it follow a
+/// letter.
+fn enter(side: Option<Side>, text: &str, now: f64, cx: &mut PlaceCx<'_>, words: &DrawWords) {
     let doc = Rc::clone(&cx.view.doc);
+    let Some(weight) = cx.view.weight().cloned() else { return };
+    let held = Arc::clone(&cx.focus.glyph);
     let letter = |n: &str| {
         let one = n.chars().next().filter(|_| n.chars().count() == 1).and_then(|c| doc.letter(c)).cloned();
         one.or_else(|| doc.font.glyph(n).map(|g| g.name.as_str().into()))
     };
-    match links::read(text, side, letter) {
-        None => cx.say(words.no_number.as_str()),
-        Some(Entered::Value(value)) => move_side(side, value - now, cx, words),
-        Some(Entered::More(more)) => {
-            let beyond = cx.view.weight().and_then(|weight| links::offset(&doc.font, weight, &cx.focus.glyph, side));
-            move_side(side, more - beyond.unwrap_or(now), cx, words);
+    let base = Base { font: Arc::clone(&doc.font), links: Rc::new(Links::read(&doc.font)) };
+    let parts = links::base(&doc.font, &weight, &held);
+    let label = words.space_of.as_str().replace("{letter}", &doc.show(&held));
+    let (to, kept) = match sides::take(&base, &weight, &held, side, text, parts.is_none(), letter) {
+        Taken::Number { value, named } => (value, named.then_some(value)),
+        Taken::More(more) => {
+            let beyond = side.and_then(|side| links::offset(&doc.font, &weight, &held, side));
+            (beyond.map_or(more, |beyond| now + more - beyond), None)
         }
-        Some(Entered::Follow(to, extra)) => {
-            let me = (Arc::clone(&cx.focus.glyph), side);
-            if let Some(base) = cx.view.weight().and_then(|weight| links::base(&doc.font, weight, &me.0)) {
-                cx.say(words.aligned.as_str().replace("{base}", &doc.show(&base)));
-                return;
-            }
-            let links = Links::read(&doc.font);
-            if to == me || links.following(&me.0, side).contains(&to) {
-                cx.say(words.loops.as_str());
-                return;
-            }
-            let label = words.space_of.as_str().replace("{letter}", &doc.show(&me.0));
-            cx.edit(links::follow(&doc.font, &links, &[(me, extra)], &to, &label));
+        Taken::Link(key) => {
+            cx.edit(match side {
+                Some(side) => links::hold(&doc.font, &base.links, &[(held, side)], &key, &label),
+                None => links::hold_width(&doc.font, &base.links, &[held], &key, &label),
+            });
+            return;
         }
+        Taken::Loops => return cx.say(words.loops.as_str()),
+        Taken::Cannot => return cx.say(words.aligned.as_str().replace("{base}", &doc.show(&parts.unwrap_or_default()))),
+        Taken::Unknown => return cx.say(words.no_number.as_str()),
+    };
+    if side.is_none() && to < 0.0 {
+        return cx.say(words.no_number.as_str());
+    }
+    if side.is_none() && base.links.width(&held).is_some() {
+        cx.edit(links::set_width(&doc.font, &base.links, &weight, &held, to - now, &label));
+    } else {
+        // A width is given by the room on the right.
+        move_side(side.unwrap_or(Side::Right), to - now, cx, words);
+    }
+    if let Some(value) = kept {
+        cx.say(words.kept.as_str().replace("{value}", &number(value)));
     }
 }
 
@@ -252,7 +262,7 @@ fn move_side(side: Side, delta: f64, cx: &mut PlaceCx<'_>, words: &DrawWords) {
         glyphcraft_spacing::glyph_metric(&doc.font, glyph, glyph.layer(master)?, links::field(side)).ok().flatten()
     };
     let mut all = links::release(&doc.font, &[(Arc::clone(&held), side)], now, &label);
-    let moved = links::shift(&doc.font, &Links::default(), &weight, &held, side, delta, &label);
+    let moved = links::shift(&doc.font, &links.without(&held, side), &weight, &held, side, delta, &label);
     if let (Some(Value::Array(steps)), Some(Value::Array(more))) = (all.params.get_mut("steps"), moved.params.get("steps")) {
         steps.extend(more.iter().cloned());
     }

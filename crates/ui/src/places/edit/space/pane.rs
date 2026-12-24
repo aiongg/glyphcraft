@@ -59,7 +59,7 @@ pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             }
         }
         let name = format!("{} in the options row", words.width.as_str());
-        let typed = labelled(ui, cx, words.width.as_str(), &name, &number(one.drawn.width.round()));
+        let typed = labelled(ui, cx, words.width.as_str(), &name, &Space::reads_width(cx, &links, &one));
         tool.typed_value(Typing::Width, &typed, canvas, cx, &words);
         let (kin, free) = tool.same(&one, cx);
         if kin.len() + free.len() > 1 {
@@ -286,7 +286,10 @@ pub(super) fn page(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut 
         let (head, rect) = halves(ui);
         kit::lay_line(ui, head.left_center(), words.width.as_str(), bold(size::TEXT), look.text, head.width());
         let name = fill(words.value.as_str(), "side", words.width.as_str());
-        let text = number(one.drawn.width.round());
+        let text = Space::reads_width(cx, &links, &one);
+        if let Some(has) = Space::has_wide(&links, &one) {
+            say(ui, head.right_center(), Align2::RIGHT_CENTER, &has, font(size::TEXT), look.quiet);
+        }
         typed = kit::typed_number(ui, rect, cx.slot.with("edit space width"), &name, &text, "", false);
     });
     tool.typed_value(Typing::Width, &typed, canvas, cx, &words);

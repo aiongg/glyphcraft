@@ -347,9 +347,8 @@ fn a_typed_sum_counts_with_the_sides_and_widths_of_letters() {
     let mut t = opened("o");
     enter(&mut t, "Left side value", "= (n + o) / 2");
     assert_eq!(sides(&t, "o", 0).0, 45.0);
+    assert_eq!(said(&mut t), "Kept as a number: 45");
     assert!(found(&mut t, "Stop following").is_none());
-    enter(&mut t, "Width in the options row", "=n");
-    assert_eq!(sides(&t, "o", 0).1, sides(&t, "n", 0).1);
     let s = font();
     let font = s.font().unwrap();
     let ids = masters(&s);
@@ -360,6 +359,61 @@ fn a_typed_sum_counts_with_the_sides_and_widths_of_letters() {
     for wrong in ["n + none", "n / 0", "(n", ""] {
         assert_eq!(sum(wrong), None, "{wrong}");
     }
+}
+
+/// Where a key can hold what is typed it is a link: it goes on with the letter it names until a number takes its place.
+#[test]
+fn a_width_and_a_multiple_of_a_side_follow_a_letter_until_a_number_is_typed() {
+    let mut t = opened("o");
+    let hold = |t: &mut TestApp, glyph: &str| go(t, json!({"place": "edit", "tool": "space", "glyph": glyph}));
+    let widths = |t: &TestApp, glyph: &str| [0, 1].map(|master| sides(t, glyph, master).1);
+    let before = steps(&t);
+    enter(&mut t, "Width in the options row", "=n");
+    assert_eq!((widths(&t, "o"), steps(&t)), (widths(&t, "n"), before + 1), "in every weight");
+    assert!(found(&mut t, "Width of o = n").is_some());
+    hold(&mut t, "n");
+    enter(&mut t, "Right side value", "45");
+    assert_eq!(widths(&t, "n")[0], 495.0);
+    assert_eq!(widths(&t, "o"), widths(&t, "n"), "it goes along");
+    enter(&mut t, "Width in the options row", "=o");
+    assert_eq!(said(&mut t), "It follows this one already");
+    hold(&mut t, "o");
+    enter(&mut t, "Width in the options row", "495");
+    hold(&mut t, "n");
+    enter(&mut t, "Right side value", "30");
+    assert_eq!((widths(&t, "n")[0], widths(&t, "o")[0]), (480.0, 495.0), "the number it had already lets it go");
+
+    hold(&mut t, "o");
+    enter(&mut t, "Left side value", "=n*1.2");
+    assert_eq!(sides(&t, "o", 0).0, 60.0);
+    hold(&mut t, "n");
+    enter(&mut t, "Left side value", "60");
+    assert_eq!(sides(&t, "o", 0).0, 72.0);
+    hold(&mut t, "o");
+    enter(&mut t, "Left side value", "80");
+    hold(&mut t, "n");
+    enter(&mut t, "Left side value", "50");
+    assert_eq!((sides(&t, "n", 0).0, sides(&t, "o", 0).0), (50.0, 80.0));
+}
+
+/// Moving the drawing inside a width that follows another one leaves the width as it is.
+#[test]
+fn a_drawing_moves_inside_a_width_that_follows() {
+    let mut s = font();
+    let ids = masters(&s);
+    for id in &ids {
+        s.execute("spacing.setWidth", &json!({"glyphs": ["o"], "layer": id, "value": "=n"})).unwrap();
+    }
+    let font = s.font().unwrap().clone();
+    let base = rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font) };
+    let command = rules::slide(&base, &Kind::Free, &weight(&ids[0]), "o", 7.0, "Space of o");
+    s.execute(&command.id, &command.params).unwrap();
+    let font = s.font().unwrap();
+    let o = font.glyph("o").unwrap();
+    let layer = o.layer(&ids[0]).unwrap();
+    let left = glyphcraft_spacing::glyph_metric(font, o, layer, Field::Left).unwrap();
+    assert_eq!((left, layer.width), (Some(47.0), 480.0));
+    assert!(links::Links::read(font).width("o").is_some());
 }
 
 /// At a weight of its own, only that drawing changes.

@@ -7,10 +7,10 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_model::{Font, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_spacing::aligned::offset_amount;
 use glyphcraft_spacing::keys::{Body, Op};
-use glyphcraft_spacing::{Field, derives_metrics, effective_key, metrics_source, parse_stored};
+use glyphcraft_spacing::{Field, derives_metrics, effective_key, glyph_metric, metrics_source, parse_stored};
 use serde_json::{Value, json};
 
 use crate::places::shared::line::Side;
@@ -19,7 +19,7 @@ use crate::places::shared::weights::Weight;
 /// A side of a letter.
 pub type Edge = (Arc<str>, Side);
 
-/// What a side follows: another side, and by how much it differs.
+/// What a side follows: another side, and by how much it differs. A width that follows another one has a right side here.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Link {
     pub to: Edge,
@@ -31,10 +31,13 @@ pub struct Link {
 }
 
 /// Every link of a font.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Links {
     links: HashMap<Edge, Link>,
     followers: HashMap<Edge, Vec<Edge>>,
+    /// What the width of a letter follows, and the letters whose width follows that of a letter.
+    widths: HashMap<Arc<str>, Link>,
+    as_wide: HashMap<Arc<str>, Vec<Arc<str>>>,
 }
 
 pub fn field(side: Side) -> Field {
@@ -51,6 +54,28 @@ fn field_name(side: Side) -> &'static str {
     }
 }
 
+/// What the key of a side of `glyph` follows, or the key of its width with no side.
+fn link_of(font: &Font, glyph: &Glyph, layer: &Layer, side: Option<Side>) -> Option<Link> {
+    let field = side.map_or(Field::Width, field);
+    let (scope, text) = effective_key(glyph, layer, field)?;
+    let key = parse_stored(text, scope, field, |n| font.glyph(n).is_some()).ok()?;
+    let Body::Name { name, mirrored, op, .. } = &key.body else { return None };
+    if *name == glyph.name {
+        return None;
+    }
+    let (extra, scaled) = match op {
+        None => (0.0, false),
+        Some(o) if o.op == Op::Add => (o.operand, false),
+        Some(o) if o.op == Op::Sub => (-o.operand, false),
+        Some(_) => (0.0, true),
+    };
+    // A width that is read at one master shows its key, as a multiple does.
+    let scaled = scaled || (side.is_none() && key.master.is_some());
+    let side = side.unwrap_or(Side::Right);
+    let to: Edge = (name.as_str().into(), if *mirrored { side.other() } else { side });
+    Some(Link { to, extra, scaled, key: text.to_string() })
+}
+
 impl Links {
     pub fn read(font: &Font) -> Links {
         let mut out = Links::default();
@@ -58,24 +83,51 @@ impl Links {
             // A letter made of parts has the room of its parts, whatever its keys name.
             let Some(layer) = glyph.layers.first().filter(|layer| !derives_metrics(font, layer)) else { continue };
             for side in [Side::Left, Side::Right] {
-                let Some((scope, text)) = effective_key(glyph, layer, field(side)) else { continue };
-                let Ok(key) = parse_stored(text, scope, field(side), |n| font.glyph(n).is_some()) else { continue };
-                let Body::Name { name, mirrored, op, .. } = &key.body else { continue };
-                if *name == glyph.name {
-                    continue;
-                }
-                let (extra, scaled) = match op {
-                    None => (0.0, false),
-                    Some(o) if o.op == Op::Add => (o.operand, false),
-                    Some(o) if o.op == Op::Sub => (-o.operand, false),
-                    Some(_) => (0.0, true),
-                };
-                let to: Edge = (name.as_str().into(), if *mirrored { side.other() } else { side });
+                let Some(link) = link_of(font, glyph, layer, Some(side)) else { continue };
                 let from: Edge = (glyph.name.as_str().into(), side);
-                out.followers.entry(to.clone()).or_default().push(from.clone());
-                out.links.insert(from, Link { to, extra, scaled, key: text.to_string() });
+                out.followers.entry(link.to.clone()).or_default().push(from.clone());
+                out.links.insert(from, link);
+            }
+            if let Some(link) = link_of(font, glyph, layer, None) {
+                let from: Arc<str> = glyph.name.as_str().into();
+                out.as_wide.entry(Arc::clone(&link.to.0)).or_default().push(Arc::clone(&from));
+                out.widths.insert(from, link);
             }
         }
+        out
+    }
+
+    /// What the width of a letter follows.
+    pub fn width(&self, name: &str) -> Option<&Link> {
+        self.widths.get(name)
+    }
+
+    /// Whether the width of `name` follows that of `to`, by way of others too.
+    fn is_as_wide(&self, name: &str, to: &str) -> bool {
+        let mut at = name;
+        // A chain that comes back to itself is no longer than all links.
+        for _ in 0..self.widths.len() {
+            match self.widths.get(at) {
+                Some(link) if *link.to.0 == *to => return true,
+                Some(link) => at = &link.to.0,
+                None => return false,
+            }
+        }
+        false
+    }
+
+    /// Whether a side of `name`, or its width with no side, would follow itself if it followed `to`.
+    pub fn loops(&self, name: &str, side: Option<Side>, to: &Edge) -> bool {
+        match side {
+            Some(side) => (&*to.0, to.1) == (name, side) || self.following(name, side).contains(to),
+            None => *to.0 == *name || self.is_as_wide(&to.0, name),
+        }
+    }
+
+    /// The links without that of one side.
+    pub fn without(&self, name: &str, side: Side) -> Links {
+        let mut out = self.clone();
+        out.links.remove(&(Arc::from(name), side));
         out
     }
 
@@ -160,19 +212,27 @@ fn set_command(side: Side) -> &'static str {
     }
 }
 
-/// The masters that have a layer of `glyph`.
+/// Whether a master has spacing of its own, and not that of another one.
+fn own(font: &Font, master: &str) -> bool {
+    metrics_source(font, master).is_none_or(|from| from.id == master)
+}
+
+/// The masters that have a layer of `glyph` and spacing of their own.
 fn masters<'f>(font: &'f Font, glyph: &str) -> Vec<&'f str> {
     let glyph = font.glyph(glyph);
-    font.masters.iter().map(|m| m.id.as_str()).filter(|id| glyph.is_some_and(|g| g.layer(id).is_some())).collect()
+    font.masters.iter().map(|m| m.id.as_str()).filter(|id| own(font, id) && glyph.is_some_and(|g| g.layer(id).is_some())).collect()
 }
 
 /// The masters on which a side has a key to bring it in line with: imported fonts have some on single drawings, and a
 /// master with the spacing of another one has none of its own.
 pub fn keyed<'f>(font: &'f Font, name: &str, side: Side) -> Vec<&'f str> {
+    keyed_in(font, name, field(side))
+}
+
+fn keyed_in<'f>(font: &'f Font, name: &str, field: Field) -> Vec<&'f str> {
     let Some(glyph) = font.glyph(name) else { return Vec::new() };
-    let own = |id: &str| metrics_source(font, id).is_none_or(|from| from.id == id);
-    let has = |id: &str| glyph.layer(id).is_some_and(|layer| effective_key(glyph, layer, field(side)).is_some());
-    font.masters.iter().filter(|m| own(&m.id) && has(&m.id)).map(|m| m.id.as_str()).collect()
+    let has = |id: &str| glyph.layer(id).is_some_and(|layer| effective_key(glyph, layer, field).is_some());
+    font.masters.iter().filter(|m| own(font, &m.id) && has(&m.id)).map(|m| m.id.as_str()).collect()
 }
 
 /// Brings `sides` in line with what they follow, on the masters `on`.
@@ -185,20 +245,97 @@ fn update(font: &Font, sides: &[Edge], on: &[&str], steps: &mut Vec<Value>) {
     }
 }
 
+/// Brings the width of a letter in line with what it follows. A locked one stays.
+fn update_width(font: &Font, name: &str, on: &[&str], steps: &mut Vec<Value>) {
+    if font.glyph(name).is_none_or(|glyph| glyph.info.locked) {
+        return;
+    }
+    let has = keyed_in(font, name, Field::Width);
+    for master in on.iter().filter(|m| has.contains(*m)) {
+        steps.push(step("spacing.updateMetricsKey", json!({ "glyph": name, "layer": master, "field": "width" })));
+    }
+}
+
+/// Brings the widths in line that follow those of the letters `moved`, and those of the letters whose sides `behind` went
+/// along. A width that changes gives the right side another room, so the sides that follow that one come next.
+pub fn widths(font: &Font, links: &Links, moved: &[Arc<str>], behind: &[Edge], on: &[&str], steps: &mut Vec<Value>) {
+    if links.widths.is_empty() {
+        return;
+    }
+    let mut seen: HashSet<Arc<str>> = moved.iter().cloned().collect();
+    let mut queue: VecDeque<Arc<str>> = moved.iter().cloned().collect();
+    // A letter whose side changed keeps the width it follows.
+    let along = |sides: &[Edge], seen: &mut HashSet<Arc<str>>, queue: &mut VecDeque<Arc<str>>, steps: &mut Vec<Value>| {
+        for (name, _) in sides {
+            if seen.insert(Arc::clone(name)) {
+                update_width(font, name, on, steps);
+                queue.push_back(Arc::clone(name));
+            }
+        }
+    };
+    along(behind, &mut seen, &mut queue, steps);
+    while let Some(at) = queue.pop_front() {
+        for next in links.as_wide.get(&at).into_iter().flatten() {
+            if !seen.insert(Arc::clone(next)) {
+                continue;
+            }
+            update_width(font, next, on, steps);
+            queue.push_back(Arc::clone(next));
+            let after = links.following(next, Side::Right);
+            update(font, &after, on, steps);
+            along(&after, &mut seen, &mut queue, steps);
+        }
+    }
+}
+
+/// Lets the width of a letter stand on its own, if it follows another one.
+pub fn free_width(font: &Font, links: &Links, name: &str, steps: &mut Vec<Value>) {
+    let Some(glyph) = links.width(name).and_then(|_| font.glyph(name)) else { return };
+    for master in masters(font, name) {
+        if let Some(layer) = glyph.layer(master) {
+            steps.push(step("spacing.setWidth", json!({ "glyphs": [name], "layer": master, "value": layer.width })));
+        }
+    }
+}
+
+/// Lets a side stand on its own with the room it has at each master.
+fn free_side(font: &Font, name: &str, side: Side, steps: &mut Vec<Value>) {
+    let Some(glyph) = font.glyph(name) else { return };
+    for master in masters(font, name) {
+        let now = glyph.layer(master).and_then(|layer| glyph_metric(font, glyph, layer, field(side)).ok().flatten());
+        if let Some(now) = now {
+            steps.push(step(set_command(side), json!({ "glyphs": [name], "layer": master, "value": now })));
+        }
+    }
+}
+
 /// Moves a side by `delta` units at `weight`. A drawn weight changes its master; one between masters changes each master
 /// it is made of by as much, which is what moves it by `delta`. A side that follows another keeps following it with a
-/// new difference, at every weight.
+/// new difference, at every weight; one that is a multiple of another stands on its own from then on, and so does a width
+/// that followed another one.
 pub fn shift(font: &Font, links: &Links, weight: &Weight, name: &str, side: Side, delta: f64, label: &str) -> CommandRef {
     let mut steps = Vec::new();
+    free_width(font, links, name, &mut steps);
+    shift_steps(font, links, weight, name, side, delta, &mut steps);
+    batch(label, steps)
+}
+
+/// The steps of [`shift`] that leave the link of the width: for a side whose other side gives what it takes.
+pub fn shift_steps(font: &Font, links: &Links, weight: &Weight, name: &str, side: Side, delta: f64, steps: &mut Vec<Value>) {
     let behind = links.following(name, side);
+    let me: Arc<str> = name.into();
     if let Some(link) = links.of(name, side).filter(|l| !l.scaled) {
         let key = key(side, &link.to, link.extra + delta);
         let on = masters(font, name);
         for master in &on {
             steps.push(step(set_command(side), json!({ "glyphs": [name], "layer": master, "value": key })));
         }
-        update(font, &behind, &on, &mut steps);
-        return batch(label, steps);
+        update(font, &behind, &on, steps);
+        widths(font, links, &[me], &behind, &on, steps);
+        return;
+    }
+    if links.of(name, side).is_some() {
+        free_side(font, name, side, steps);
     }
     let on: Vec<&str> = weight.sources().collect();
     let command = match (side, delta >= 0.0) {
@@ -210,8 +347,8 @@ pub fn shift(font: &Font, links: &Links, weight: &Weight, name: &str, side: Side
     for master in &on {
         steps.push(step(command, json!({ "glyphs": [name], "layer": master, "amount": delta.abs() })));
     }
-    update(font, &behind, &on, &mut steps);
-    batch(label, steps)
+    update(font, &behind, &on, steps);
+    widths(font, links, &[me], &behind, &on, steps);
 }
 
 /// What a side of a letter made of parts has beyond the room its parts give it, in the drawing `master`; `None` for a letter
@@ -259,7 +396,9 @@ pub fn shift_parts(font: &Font, links: &Links, weight: &Weight, name: &str, side
         let value = format!("{sign}{}{}", if to < 0.0 { "-" } else { "+" }, to.abs());
         steps.push(step(set_command(side), json!({ "glyphs": [name], "layer": master, "value": value })));
     }
-    update(font, &links.following(name, side), &on, &mut steps);
+    let behind = links.following(name, side);
+    update(font, &behind, &on, &mut steps);
+    widths(font, links, &[name.into()], &behind, &on, &mut steps);
     Some(batch(label, steps))
 }
 
@@ -270,20 +409,93 @@ pub fn agree(font: &Font, links: &Links, weight: &Weight, name: &str, side: Side
     let on: Vec<&str> = weight.sources().collect();
     let mut steps = Vec::new();
     update(font, &sides, &on, &mut steps);
+    widths(font, links, &[], &sides, &on, &mut steps);
     batch(label, steps)
 }
 
 /// Lets `sides` follow `to`, each with its difference.
 pub fn follow(font: &Font, links: &Links, sides: &[(Edge, f64)], to: &Edge, label: &str) -> CommandRef {
     let mut steps = Vec::new();
-    for ((name, side), extra) in sides {
-        let on = masters(font, name);
-        for master in &on {
-            steps.push(step(set_command(*side), json!({ "glyphs": [&**name], "layer": master, "value": key(*side, to, *extra) })));
-        }
-        update(font, &links.following(name, *side), &on, &mut steps);
+    for (me, extra) in sides {
+        hold_side(font, links, me, &key(me.1, to, *extra), &mut steps);
     }
     batch(label, steps)
+}
+
+/// Lets `sides` follow what `key` names.
+pub fn hold(font: &Font, links: &Links, sides: &[Edge], key: &str, label: &str) -> CommandRef {
+    let mut steps = Vec::new();
+    for me in sides {
+        hold_side(font, links, me, key, &mut steps);
+    }
+    batch(label, steps)
+}
+
+fn hold_side(font: &Font, links: &Links, me: &Edge, key: &str, steps: &mut Vec<Value>) {
+    let (name, side) = me;
+    // Beside a width that follows another one the left side can follow too: the right side has what is left.
+    if *side == Side::Right {
+        free_width(font, links, name, steps);
+    }
+    let on = masters(font, name);
+    for master in &on {
+        steps.push(step(set_command(*side), json!({ "glyphs": [&**name], "layer": master, "value": key })));
+    }
+    let mut behind = links.following(name, *side);
+    update(font, &behind, &on, steps);
+    if *side == Side::Right {
+        widths(font, links, &[Arc::clone(name)], &behind, &on, steps);
+    } else {
+        behind.insert(0, me.clone());
+        widths(font, links, &[], &behind, &on, steps);
+    }
+}
+
+/// Lets the widths of `names` follow what `key` names. The right side of each has what is left, so it follows no other.
+pub fn hold_width(font: &Font, links: &Links, names: &[Arc<str>], key: &str, label: &str) -> CommandRef {
+    let mut steps = Vec::new();
+    for name in names {
+        if links.of(name, Side::Right).is_some() {
+            free_side(font, name, Side::Right, &mut steps);
+        }
+        let on = masters(font, name);
+        for master in &on {
+            steps.push(step("spacing.setWidth", json!({ "glyphs": [&**name], "layer": master, "value": key })));
+        }
+        width_went(font, links, name, &on, &mut steps);
+    }
+    batch(label, steps)
+}
+
+/// Gives a letter whose width follows another one a width of its own, `delta` units more at `weight` than it has.
+pub fn set_width(font: &Font, links: &Links, weight: &Weight, name: &str, delta: f64, label: &str) -> CommandRef {
+    let mut steps = Vec::new();
+    free_width(font, links, name, &mut steps);
+    if links.of(name, Side::Right).is_some() {
+        free_side(font, name, Side::Right, &mut steps);
+    }
+    let on: Vec<&str> = weight.sources().collect();
+    for master in &on {
+        if let Some(layer) = font.glyph(name).and_then(|glyph| glyph.layer(master)) {
+            let width = tidy(layer.width + delta).max(0.0);
+            steps.push(step("spacing.setWidth", json!({ "glyphs": [name], "layer": master, "value": width })));
+        }
+    }
+    width_went(font, links, name, &on, &mut steps);
+    batch(label, steps)
+}
+
+/// Brings the width of `name` in line after its left side moved: the right side gives what the left one takes.
+pub fn keep_width(font: &Font, links: &Links, name: &str, on: &[&str], steps: &mut Vec<Value>) {
+    update_width(font, name, on, steps);
+    width_went(font, links, name, on, steps);
+}
+
+/// What follows the right side or the width of `name`, which changed at the masters `on`.
+fn width_went(font: &Font, links: &Links, name: &str, on: &[&str], steps: &mut Vec<Value>) {
+    let behind = links.following(name, Side::Right);
+    update(font, &behind, on, steps);
+    widths(font, links, &[name.into()], &behind, on, steps);
 }
 
 /// Lets `sides` stand on their own with the room they have. A number takes a key away, so each master is given its own.
@@ -306,9 +518,27 @@ pub enum Entered {
     /// `=+18`: so much beyond the room of its parts for a letter made of parts, the number itself for any other.
     More(f64),
     Follow(Edge, f64),
+    /// A multiple or a part of another side, with the key that says so.
+    Scaled(Edge, String),
 }
 
-/// Reads a number, a sum such as `50+12`, a difference such as `=+18`, or `= n`, `= n + 10`, `= o right`. `letter` gives the glyph for a character
+impl Entered {
+    /// What `side` is to follow, and the key for it; `None` for a number.
+    pub fn link(&self, side: Side) -> Option<(&Edge, String)> {
+        match self {
+            Entered::Follow(to, extra) => Some((to, key(side, to, *extra))),
+            Entered::Scaled(to, key) => Some((to, key.clone())),
+            Entered::Value(_) | Entered::More(_) => None,
+        }
+    }
+
+    /// Whether it is a letter or a side alone, with nothing to count.
+    pub fn is_bare(&self) -> bool {
+        matches!(self, Entered::Follow(_, extra) if *extra == 0.0)
+    }
+}
+
+/// Reads a number, a sum such as `50+12`, a difference such as `=+18`, or `= n`, `= n + 10`, `= o right`, `= n * 1.2`. `letter` gives the glyph for a character
 /// or a name.
 pub fn read(text: &str, side: Side, letter: impl Fn(&str) -> Option<Arc<str>>) -> Option<Entered> {
     let text = text.trim().replace(['\u{2212}', '–'], "-");
@@ -321,25 +551,43 @@ pub fn read(text: &str, side: Side, letter: impl Fn(&str) -> Option<Arc<str>>) -
     }
     let rest = text.strip_prefix('=').unwrap_or(&text).trim();
     let (rest, mirrored) = rest.strip_prefix('|').map_or((rest, false), |r| (r.trim(), true));
-    // A name may hold a hyphen, so the whole is tried before it is split.
-    let split = rest.char_indices().skip(1).filter(|(_, c)| matches!(c, '+' | '-')).map(|(i, _)| i);
-    let parts = std::iter::once((rest, "")).chain(split.map(|i| rest.split_at(i)));
-    for (name, extra) in parts {
-        let extra = if extra.is_empty() { Some(0.0) } else { sum(extra) };
-        let mut words = name.split_whitespace();
-        let (Some(name), word, None) = (words.next(), words.next(), words.next()) else { continue };
+    let edge = |text: &str| -> Option<Edge> {
+        let mut words = text.split_whitespace();
+        let (Some(name), word, None) = (words.next(), words.next(), words.next()) else { return None };
         let to = match word {
             None if mirrored => side.other(),
             None => side,
             Some("left") => Side::Left,
             Some("right") => Side::Right,
-            Some(_) => continue,
+            Some(_) => return None,
         };
-        if let (Some(extra), Some(glyph)) = (extra, letter(name)) {
-            return Some(Entered::Follow((glyph, to), extra));
+        Some((letter(name)?, to))
+    };
+    if let Some((name, factor)) = rest.rfind(['*', '/']).and_then(|i| rest.split_at_checked(i)) {
+        let (op, factor) = factor.split_at_checked(1)?;
+        let factor = Some(factor.trim()).filter(|f| f.starts_with(|c: char| c.is_ascii_digit() || c == '.')).and_then(sum);
+        // `5 * 2` counts, also where the font has a five.
+        let to = edge(name).filter(|_| sum(name).is_none());
+        let (to, factor) = to.zip(factor.filter(|f| op == "*" || *f != 0.0))?;
+        let key = format!("{}{op}{factor}", key(side, &to, 0.0));
+        return Some(Entered::Scaled(to, key));
+    }
+    // A name may hold a hyphen, so the whole is tried before it is split.
+    let split = rest.char_indices().skip(1).filter(|(_, c)| matches!(c, '+' | '-')).map(|(i, _)| i);
+    let parts = std::iter::once((rest, "")).chain(split.map(|i| rest.split_at(i)));
+    for (name, extra) in parts {
+        let extra = if extra.is_empty() { Some(0.0) } else { sum(extra) };
+        if let (Some(extra), Some(to)) = (extra, edge(name)) {
+            return Some(Entered::Follow(to, extra));
         }
     }
     None
+}
+
+/// Reads what [`read`] does, for a width: a width follows widths, so a side that is named is none.
+pub fn read_width(text: &str, letter: impl Fn(&str) -> Option<Arc<str>>) -> Option<Entered> {
+    let named = |side: Side| read(text, side, &letter).is_some_and(|entered| entered.link(side).is_some_and(|(to, _)| to.1 != side));
+    if named(Side::Left) || named(Side::Right) { None } else { read(text, Side::Right, &letter) }
 }
 
 /// The value of a sum: numbers joined by + and -.
@@ -381,6 +629,19 @@ mod tests {
         assert_eq!(read("=a-cy"), to("a-cy", Side::Left, 0.0), "a hyphen in a name is no minus");
         assert_eq!(read("=+18"), Some(Entered::More(18.0)));
         assert_eq!(read("== \u{2212} 12"), Some(Entered::More(-12.0)));
+        let scaled = |side, key: &str| Some(Entered::Scaled(("n".into(), side), key.into()));
+        assert_eq!(read("= n * 1.20"), scaled(Side::Left, "=n*1.2"));
+        assert_eq!(read("=|n/2"), scaled(Side::Right, "=|n/2"));
+        assert_eq!(read("n right / 2"), scaled(Side::Right, "=|n/2"));
+        for sum in ["=n/0", "=n*-2", "=n+10*2", "=n*2*2", "=(n+o)/2", "=5*2"] {
+            assert_eq!(read(sum), None, "{sum}");
+        }
+        assert_eq!(read_width("= n", known), Some(Entered::Follow(("n".into(), Side::Right), 0.0)));
+        assert_eq!(read_width("= n * 2", known), scaled(Side::Right, "=n*2"));
+        assert_eq!(read_width("520", known), Some(Entered::Value(520.0)));
+        for side in ["= n right", "= n left", "=|n"] {
+            assert_eq!(read_width(side, known), None, "{side}");
+        }
         assert_eq!(read("= z"), None);
         assert_eq!(read("5++"), None);
     }

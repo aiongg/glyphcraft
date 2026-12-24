@@ -9,7 +9,7 @@ use glyphcraft_model::{Font, MAX_COORDINATE, Shape, param_flag};
 use glyphcraft_spacing::{Field, derives_metrics, glyph_metric, metrics_source};
 use serde_json::{Value, json};
 
-use super::links::{self, Edge, Links};
+use super::links::{self, Edge, Entered, Links};
 use crate::places::shared::line::Side;
 use crate::places::shared::scripts::script_of;
 use crate::places::shared::weights::Weight;
@@ -155,15 +155,82 @@ pub fn every(font: &Font, weight: &Weight, name: &str) -> Weight {
 /// Moves the drawing inside its width, to the right by `delta` units: one side gets the room that the other one gives. The
 /// letters that follow either side go along.
 pub fn slide(base: &Base, kind: &Kind, weight: &Weight, name: &str, delta: f64, label: &str) -> CommandRef {
-    let left = shift(base, kind, weight, name, Side::Left, delta, label);
     if *kind == Kind::Mono {
-        return left;
+        return shift(base, kind, weight, name, Side::Left, delta, label);
     }
-    let right = shift(base, kind, weight, name, Side::Right, -delta, label);
-    let steps = |command: &CommandRef| command.params.get("steps").and_then(Value::as_array).cloned().unwrap_or_default();
-    let mut all = steps(&left);
-    all.extend(steps(&right));
-    batch(label, all)
+    let (font, links) = (&*base.font, &*base.links);
+    let [left, right] = [Side::Left, Side::Right].map(|side| target(links, name, side));
+    let mut steps = Vec::new();
+    if links.width(name).is_some() {
+        if *left.0 != *name {
+            links::free_width(font, links, &left.0, &mut steps);
+        }
+        links::shift_steps(font, links, weight, &left.0, left.1, delta, &mut steps);
+        let on: Vec<&str> = weight.sources().collect();
+        links::keep_width(font, links, name, &on, &mut steps);
+        return batch(label, steps);
+    }
+    links::free_width(font, links, &left.0, &mut steps);
+    if right.0 != left.0 {
+        links::free_width(font, links, &right.0, &mut steps);
+    }
+    links::shift_steps(font, links, weight, &left.0, left.1, delta, &mut steps);
+    links::shift_steps(font, links, weight, &right.0, right.1, -delta, &mut steps);
+    batch(label, steps)
+}
+
+/// What a text typed into a number of a letter comes to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Taken {
+    /// `named`: the text names letters, which are not followed.
+    Number { value: f64, named: bool },
+    /// So much beyond the room of its parts, or that number for a letter with room of its own.
+    More(f64),
+    /// The key of what is followed from now on.
+    Link(String),
+    /// It would follow itself.
+    Loops,
+    /// It can follow no other letter.
+    Cannot,
+    /// No number, and no letter of the font.
+    Unknown,
+}
+
+/// What `text` comes to for a side of `name`, or its width with no side, at `weight`. What a key can hold is a link, if the
+/// letter `can` follow another one there; any other sum counts now. `letter` gives the glyph for a character or a name.
+pub fn take(base: &Base, weight: &Weight, name: &str, side: Option<Side>, text: &str, can: bool, letter: impl Fn(&str) -> Option<Arc<str>>) -> Taken {
+    let on = side.unwrap_or(Side::Right);
+    let count = |or: Taken| {
+        let value = sum(&base.font, weight, side.map_or(Field::Width, links::field), text, &letter);
+        value.map_or(or, |value| Taken::Number { value, named: text.contains(char::is_alphabetic) })
+    };
+    let entered = match side {
+        Some(side) => links::read(text, side, &letter),
+        None => links::read_width(text, &letter),
+    };
+    let entered = match entered {
+        None => return count(Taken::Unknown),
+        Some(Entered::Value(value)) => return Taken::Number { value, named: false },
+        Some(Entered::More(more)) => return Taken::More(more),
+        Some(link) => link,
+    };
+    let Some((to, key)) = entered.link(on) else { return Taken::Unknown };
+    // A letter made of parts follows its base already: what is typed is the difference.
+    if let (Entered::Follow(_, extra), Some(_), Some(parts)) = (&entered, side, links::base(&base.font, weight, name))
+        && *parts == *to.0
+        && to.1 == on
+    {
+        return Taken::More(*extra);
+    }
+    if !can {
+        count(Taken::Cannot)
+    } else if !base.links.loops(name, side, to) {
+        Taken::Link(key)
+    } else if entered.is_bare() {
+        Taken::Loops
+    } else {
+        count(Taken::Loops)
+    }
 }
 
 /// What a sum such as `= (n + o) / 2` comes to at `weight`; a letter in it stands for its own `field`. `letter` gives the
@@ -198,14 +265,7 @@ pub fn shift(base: &Base, kind: &Kind, weight: &Weight, name: &str, side: Side, 
             }
             batch(label, steps)
         }
-        Kind::Empty => {
-            let glyph = base.font.glyph(name);
-            let width = |master: &str| glyph.and_then(|g| g.layer(master)).map(|l| (l.width + delta).max(0.0));
-            let step = |master: &str| {
-                width(master).map(|value| json!({ "command": "spacing.setWidth", "params": { "glyphs": [name], "layer": master, "value": value } }))
-            };
-            batch(label, weight.sources().filter_map(step).collect())
-        }
+        Kind::Empty => links::set_width(&base.font, &base.links, weight, name, delta, label),
         Kind::Aligned(_) => {
             let parts = links::shift_parts(&base.font, &base.links, weight, name, side, delta, label);
             parts.unwrap_or_else(|| links::shift(&base.font, &base.links, weight, name, side, delta, label))

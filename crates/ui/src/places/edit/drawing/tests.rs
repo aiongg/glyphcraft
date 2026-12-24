@@ -122,6 +122,11 @@ fn the_numbers_under_the_letter_set_its_sides_and_its_width() {
     enter(&mut t, "Width", "600");
     assert_eq!(sides(&t, "n", 0), (70.0, 600.0));
     assert_eq!(steps(&t), before + 2);
+    enter(&mut t, "Width", "=o");
+    assert_eq!([0, 1].map(|master| sides(&t, "n", master).1), [0, 1].map(|master| sides(&t, "o", master).1), "in every weight");
+    enter(&mut t, "Width", "=(n + H) / 2");
+    assert_eq!(said(&mut t), "Kept as a number: 550");
+    assert_eq!(sides(&t, "n", 0).1, 550.0);
 }
 
 #[test]
