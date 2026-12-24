@@ -7,6 +7,7 @@ use egui::Ui;
 use glyphcraft_model::Path;
 use serde_json::json;
 
+use super::corners::Corners;
 use super::hand::Hand;
 use super::nodes::{self, NodeWords};
 use super::p05_smooth::curvature;
@@ -24,7 +25,9 @@ const MOST: usize = 4_000;
 
 /// What the form keeps from pass to pass.
 #[derive(Default)]
-pub struct Form {}
+pub struct Form {
+    corners: Corners,
+}
 
 /// A node or a segment by its path and its (end) node.
 type At = (usize, usize);
@@ -114,6 +117,7 @@ impl Form {
         if !nodes.is_empty() {
             let locked = hand.glyph().is_none_or(|glyph| glyph.info.locked);
             kinds(ui, &hand, cx, &held, locked || count > MOST);
+            self.corners.show(ui, cx, &hand, &held.on, None);
         }
         place(ui, &hand, cx);
         align(ui, &hand, cx);

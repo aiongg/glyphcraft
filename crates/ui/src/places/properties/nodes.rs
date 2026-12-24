@@ -333,11 +333,14 @@ impl Nodes {
         cx.run("edit.delete", everywhere(hand, json!({ "points": handles.map(|handle| [at.0, *handle]).collect::<Vec<_>>() })));
     }
 
-    /// The length and the angle of the handles before and after the node.
-    pub(super) fn handles(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, hand: &Hand, at: (usize, usize), off: bool) {
+    /// The length and the angle of the handles before and after the node. `shut`: folded until the person opens them.
+    pub(super) fn handles(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, hand: &Hand, at: (usize, usize), (off, shut): (bool, bool)) {
         let words = Env::of(ui).words::<NodeWords>();
         let off = off || is_still(hand, at);
-        Section::new("node.handles", words.handles.as_str()).show(ui, cx, |ui, cx| {
+        let title = words.handles.as_str();
+        // Folded and open by themselves they are two in what the window keeps.
+        let section = if shut { Section::new("node.cornerHandles", title).shut() } else { Section::new("node.handles", title) };
+        section.show(ui, cx, |ui, cx| {
             for out in [false, true] {
                 ui.push_id(("handle", out), |ui| self.row(ui, cx, hand, at, (out, off), &words));
             }

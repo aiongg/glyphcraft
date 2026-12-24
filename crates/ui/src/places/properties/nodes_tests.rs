@@ -2,12 +2,13 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use craft::behavior::kurbo::{Point, Shape as _};
+use craft::ui::runtime::commands::CommandRef;
 use egui::{PointerButton, vec2};
 use glyphcraft_model::{Layer, PaletteEntry, Path, Shape};
 use glyphcraft_tools::{Item, Modifiers, PointerEvent, PointerKind, Selection};
 use serde_json::{Value, json};
 
-use crate::app::Msg;
+use crate::app::{Msg, Preview};
 use crate::canvas::camera::Camera;
 use crate::canvas::tools::ToolInput;
 use crate::places::testing::{drag, found, go, masters, reveal, started, steps};
@@ -140,78 +141,77 @@ fn a_position_that_is_dragged_is_one_step() {
     assert_eq!(steps(&t), before + 1);
 }
 
-/// Sizes are tried until something else is selected, and all of it is one step. Sharp gives the corner back.
+/// Another kind goes to both masters and leaves the corner selected; its size goes to the master in use, to both with Edit All
+/// Masters; Sharp gives the corner back.
 #[test]
-fn a_corner_is_rounded_while_its_size_changes() {
+fn a_corner_is_cut_and_gets_another_size_later() {
     let mut t = edit();
     let (sharp, before) = (drawn(&t, 0), steps(&t));
     hold_at(&mut t, 450.0, 500.0);
     tap(&mut t, "Round corner");
-    enter(&mut t, "Corner size", "30");
-    let small = drawn(&t, 0);
-    assert_ne!(small, sharp);
-    tap(&mut t, "Sharp corner");
-    assert_eq!((drawn(&t, 0), steps(&t)), (sharp, before), "as if nothing had been tried");
-    assert!(selected(&t, 450.0, 500.0));
-
-    tap(&mut t, "Round corner");
+    assert_eq!((counts(&t), steps(&t), t.app.tools.selection.len()), ([7, 7], before + 1, 2), "both masters have it, and it is selected");
     enter(&mut t, "Corner size", "60");
-    assert_ne!(drawn(&t, 0), small);
-    hold_at(&mut t, 50.0, 0.0);
-    assert_eq!((steps(&t), counts(&t)), (before + 1, [7, 7]), "both masters have it");
+    let (large, other) = (drawn(&t, 0), drawn(&t, 1));
+
+    // Let go of, and taken by one of its two nodes.
+    hold(&mut t, []);
+    let arc = path(&t, 0).segments().into_iter().find(|seg| !seg.is_line()).unwrap();
+    hold(&mut t, [Item::Point(0, arc.start)]);
+    enter(&mut t, "Corner size", "30");
+    assert_ne!(drawn(&t, 0), large);
+    assert_eq!(drawn(&t, 1), other, "the master in use alone");
+    every_master(&mut t, true);
+    hold(&mut t, [Item::Point(0, arc.end)]);
+    enter(&mut t, "Corner size", "60");
+    assert_eq!(drawn(&t, 0), large);
+    // Half of the shorter side is 200: more gives no more.
+    enter(&mut t, "Corner size", "900");
+    assert!(drawn(&t, 0).contains(&(250.0, 500.0)) && drawn(&t, 0).contains(&(450.0, 300.0)), "{:?}", drawn(&t, 0));
+    tap(&mut t, "Sharp corner");
+    assert_eq!((counts(&t), drawn(&t, 0)), ([4, 4], sharp));
+    assert!(selected(&t, 450.0, 500.0));
 }
 
-/// Cmd+A in the field of the size selects what stands in it: neither a modifier key nor the pointer over the canvas ends the
-/// corner that is being made, and what is typed goes into the field.
+/// Cmd+A in the field of the size selects what stands in it, and what is typed goes into the field.
 #[test]
-fn a_corner_stays_open_while_its_size_is_selected_and_typed_over() {
+fn a_size_is_selected_and_typed_over() {
     let mut t = edit();
-    let before = steps(&t);
     hold_at(&mut t, 450.0, 500.0);
     tap(&mut t, "Round corner");
     enter(&mut t, "Corner size", "30");
     let wanted = drawn(&t, 0);
-    tap(&mut t, "Sharp corner");
-
-    tap(&mut t, "Round corner");
+    enter(&mut t, "Corner size", "60");
     let id = control(&mut t, "Corner size", true);
     t.ok("ui.click", json!({"element": id}));
     t.frames(4);
-    let over = PointerEvent { kind: PointerKind::Move, pos: Point::new(900.0, 900.0), mods: Modifiers::NONE };
-    for input in [ToolInput::Modifiers(Modifiers { cmd: true, ..Modifiers::NONE }), ToolInput::Pointer(over)] {
-        t.app.sent.push(Msg::Tool(input));
-        t.frames(2);
-    }
     t.ok("ui.key", json!({"key": "A", "cmd": true}));
     t.frames(2);
     t.ok("ui.text", json!({"text": "30"}));
     t.ok("ui.key", json!({"key": "Return"}));
     t.frames(6);
-    assert_eq!((drawn(&t, 0), steps(&t)), (wanted, before), "the corner has the new size and is still being made");
+    assert_eq!(drawn(&t, 0), wanted);
 }
 
-/// A corner that was made and let go of has its size again at either end of its arc.
+/// A change a panel has open stays open while a modifier key is pressed for a field and the pointer goes over the canvas; a
+/// press on the canvas makes it.
 #[test]
-fn a_corner_made_earlier_gets_another_size() {
+fn what_only_passes_by_leaves_an_open_change_open() {
     let mut t = edit();
-    hold_at(&mut t, 450.0, 500.0);
-    tap(&mut t, "Round corner");
-    enter(&mut t, "Corner size", "60");
-    let wanted = [drawn(&t, 0), drawn(&t, 1)];
-    enter(&mut t, "Corner size", "30");
-    hold_at(&mut t, 50.0, 0.0);
-
+    let master = t.app.session.font().unwrap().masters[0].id.clone();
     let before = steps(&t);
-    let arc = path(&t, 0).segments().into_iter().find(|seg| !seg.is_line()).unwrap();
-    hold(&mut t, [Item::Point(0, arc.end)]);
-    enter(&mut t, "Corner size", "60");
-    assert_eq!(([drawn(&t, 0), drawn(&t, 1)], steps(&t)), (wanted, before + 1));
-    // Half of the shorter side is 200: more gives no more.
-    enter(&mut t, "Corner size", "900");
-    assert!(drawn(&t, 0).contains(&(250.0, 500.0)) && drawn(&t, 0).contains(&(450.0, 300.0)), "{:?}", drawn(&t, 0));
-    tap(&mut t, "Sharp corner");
-    assert_eq!(counts(&t), [4, 4]);
-    assert!(selected(&t, 450.0, 500.0));
+    let move_node = CommandRef::with_params("selection.setPosition", json!({"glyph": "n", "layer": master, "points": [[0, 0]], "x": 40}));
+    t.app.sent.push(Msg::Change(Preview::Begin("Move".into())));
+    t.app.sent.push(Msg::Change(Preview::Update(move_node)));
+    t.frames(2);
+    let event = |kind| ToolInput::Pointer(PointerEvent { kind, pos: Point::new(900.0, 900.0), mods: Modifiers::NONE });
+    for input in [ToolInput::Modifiers(Modifiers { cmd: true, ..Modifiers::NONE }), event(PointerKind::Move)] {
+        t.app.sent.push(Msg::Tool(input));
+        t.frames(2);
+        assert!(t.app.session.interaction().is_some() && steps(&t) == before, "{input:?}");
+    }
+    t.app.sent.push(Msg::Tool(event(PointerKind::Down)));
+    t.frames(2);
+    assert_eq!(steps(&t), before + 1);
 }
 
 /// The shapes to begin with come into the font in the step that hangs them.

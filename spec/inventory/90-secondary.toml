@@ -456,6 +456,24 @@ status = "inferred"
 own = true
 
 [[command]]
+id = "path.setCorner"
+label = "Set Corner"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph, layer?, side?, points: [[shape, node]], kind: sharp | round | inkTrap | open | loop, size?: number}"
+area = "path-ops"
+milestone = "M13"
+summary = "Makes a corner sharp, round, open, or one with an ink trap or a loop, of a size. A corner that was cut earlier changes as a whole, by any of its nodes, also after the font was saved and opened."
+ref = "FontLab 8 What's new › Edit & refine › Scissors tool; Ink traps and rounded corners"
+status = "inferred"
+origin = "fontlab"
+notes = "Our own command: the section Corner of Properties runs it. The first node of a cut corner keeps a record in its user data (`com.glyphcraft.corner`)."
+guesses = [
+  "A corner that was cut counts as one while its points stand to each other as they did after the cut; the curves beside it come back exactly when they have not changed since, else as they go on. A rounding or open corner without a record counts when cutting it again gives the same nodes within two units.",
+]
+
+[[command]]
 id = "path.makeInkTrap"
 label = "Make Ink Trap"
 menu = ["Path", "Nodes"]
