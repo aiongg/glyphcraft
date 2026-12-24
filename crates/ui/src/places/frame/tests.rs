@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::places::testing::{element, go, key, masters, said, started, steps, window};
+use crate::places::testing::{element, enter, go, key, masters, said, started, steps, window};
 use crate::places::{Place, PlaceCx};
 use crate::testing::TestApp;
 
@@ -250,4 +250,16 @@ fn the_languages_chosen_for_a_font_outlive_the_window() {
     let mut again = super::Places::of(super::Arrangement::default(), setups);
     again.languages.show(7, Some("/a".into()));
     assert_eq!(again.languages.now(), places.languages.now());
+}
+
+#[test]
+fn enter_in_a_field_ends_the_typing_and_the_next_one_is_the_places() {
+    let mut t = started();
+    let place = |t: &mut TestApp| t.ok("ui.inspect", json!({}))["places"]["first"]["place"].clone();
+    go(&mut t, json!({"place": "change", "ready": "ending", "names": ["n", "o"]}));
+    enter(&mut t, "Name ending", "ss01");
+    assert_eq!(place(&mut t), json!("change"));
+    key(&mut t, "Enter", json!({}));
+    t.frames(3);
+    assert_eq!(place(&mut t), json!("draw"));
 }
