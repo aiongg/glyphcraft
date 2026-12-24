@@ -114,9 +114,19 @@ above the canvas and the row of weights under it. An Edit beside another place h
 | `replaces` | the panels of that window whose place it takes: a command that opens one of them opens this one |
 
 Nothing a panel of that window could do is lost. One whose replacement lacks a part of it is also the content of an entry
-of its own in Window › More; the entry goes once the new panel does all of it. Properties has the controls for strokes, colors,
-smart components, contexts of anchors and kept selections as sections (`edit/outline/more.rs`), each while such a thing is
-selected.
+of its own in Window › More; the entry goes once the new panel does all of it.
+
+**What is held, in Properties** (`edit/held/`). Each kind of thing has its section, only while it is held: points and
+handles, corners, the font's own corners and caps, lines, parts, mark places. `edit/outline/more.rs` adds the attributes
+of paths with colors and the kept selections.
+
+- What a thing *is* goes to every weight: line or curve, the start point, the kind of a corner, the ends of a line, the
+  name of a mark place. *Numbers* are those of the held weight. A sketch, a version and a color layer stand for
+  themselves. Corner or smooth goes to every weight while points move there too.
+- A corner is a change that stays open: another size or kind starts from the outline as it was, Sharp and Escape take it
+  back, and whatever is done elsewhere keeps it. The outline stores the points alone, so a corner made earlier can be made
+  sharp but not given another size.
+- Things that differ show `–`.
 
 **What a panel promises**
 
