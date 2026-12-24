@@ -153,6 +153,8 @@ const SIGN: f32 = 28.0;
 #[derive(Default)]
 pub struct Held {
     cut: Option<corner::Cut>,
+    /// The corner made earlier whose size is changing, as it was, and the size it has now.
+    resized: Option<(corner::Earlier, f64)>,
     sizes: corner::Sizes,
     kin: Option<attach::Kin>,
     /// The field for a position between left, center and right is open.
@@ -399,6 +401,7 @@ impl Held {
     /// Nothing one can take back is open any more.
     pub fn settle(&mut self) {
         self.cut = None;
+        self.resized = None;
     }
 
     /// The sections of what is held in `layer` of `glyph`.

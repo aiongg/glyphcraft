@@ -295,8 +295,30 @@ fn round_ring(ring: &Ring, radius: f64, visual: bool, grid: f64, pick: &impl Fn(
     Ring { closed: ring.closed, nodes }
 }
 
-/// The rounding of node `j`, or `None` when it is not a corner to round.
-fn corner(ring: &Ring, j: usize, radius: f64, visual: bool, pick: &impl Fn(Option<usize>, f64) -> bool) -> Option<Corner> {
+/// The room a corner has for a rounding.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CornerFit {
+    /// The tangent of half the corner's inner angle: the radius of a rounding that starts one unit from the corner.
+    pub slope: f64,
+    /// The largest distance from the corner a rounding starts at: half the shorter of the two segments beside it.
+    pub room: f64,
+}
+
+impl CornerFit {
+    /// The radius of the rounding that starts `distance` units from the corner.
+    pub fn radius(&self, distance: f64) -> f64 {
+        distance * self.slope
+    }
+}
+
+/// The room the node `node` of `contour` has for a rounding; `None` when it is no corner.
+pub fn corner_fit(contour: &Contour, node: usize) -> Option<CornerFit> {
+    let ring = expanded(&Ring::from_contour(contour).ok()?);
+    fit(&ring, ring.nodes.iter().position(|r| r.src == Some(node))?).map(|(fit, _)| fit)
+}
+
+/// The room of node `j`, and the cross product of the directions into and out of it, which tells the side it turns to.
+fn fit(ring: &Ring, j: usize) -> Option<(CornerFit, f64)> {
     if ring.len() < 2 || ring.nodes.get(j)?.node.smooth {
         return None;
     }
@@ -306,13 +328,23 @@ fn corner(ring: &Ring, j: usize, radius: f64, visual: bool, pick: &impl Fn(Optio
     let cross = tin.cross(tout);
     let turn = cross.abs().atan2(tin.dot(tout));
     let min = MIN_TURN_DEGREES.to_radians();
-    if turn < min || turn > PI - min || !pick(ring.nodes.get(j)?.src, cross) {
+    if turn < min || turn > PI - min {
         return None;
     }
-    // Half the corner's inner angle.
-    let half = (PI - turn) / 2.0;
-    let factor = if visual { half.tan().clamp(1.0 / MAX_VISUAL_FACTOR, MAX_VISUAL_FACTOR) } else { 1.0 };
-    let d = (radius * factor / half.tan()).min(incoming.chord() / 2.0).min(outgoing.chord() / 2.0);
+    Some((CornerFit { slope: ((PI - turn) / 2.0).tan(), room: incoming.chord().min(outgoing.chord()) / 2.0 }, cross))
+}
+
+/// The rounding of node `j`, or `None` when it is not a corner to round.
+fn corner(ring: &Ring, j: usize, radius: f64, visual: bool, pick: &impl Fn(Option<usize>, f64) -> bool) -> Option<Corner> {
+    let (fit, cross) = fit(ring, j)?;
+    if !pick(ring.nodes.get(j)?.src, cross) {
+        return None;
+    }
+    let incoming = Bez::of(&ring.seg(j)?)?;
+    let outgoing = Bez::of(&ring.seg(ring.next(j)?)?)?;
+    let (tin, tout) = (ring.tangent_in(j)?, ring.tangent_out(j)?);
+    let factor = if visual { fit.slope.clamp(1.0 / MAX_VISUAL_FACTOR, MAX_VISUAL_FACTOR) } else { 1.0 };
+    let d = (radius * factor / fit.slope).min(fit.room);
     if !(d.is_finite() && d >= MIN_TANGENT) {
         return None;
     }

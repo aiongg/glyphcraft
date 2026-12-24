@@ -749,7 +749,7 @@ impl Tool for SelectTool {
         if self.all_layers {
             // The Edit View keys, which the toolbox would run on the edited layer alone. Sliding is not in this tool.
             let settings = ToolSettings { slide: false, ..cx.settings };
-            if let Some(action) = crate::keymap::edit_view_key(&Context { settings, ..*cx }, ev) {
+            if let Some(action) = crate::keymap::edit_view_key(&Context { settings, ..*cx }, ev, true) {
                 return self.asked(cx, Output::with(action));
             }
         }

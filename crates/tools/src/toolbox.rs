@@ -286,7 +286,7 @@ impl Toolbox {
         if let Some(action) = self.letter(ev) {
             return Output::with(action);
         }
-        edit_view_key(cx, ev).map_or_else(Output::default, Output::with)
+        edit_view_key(cx, ev, false).map_or_else(Output::default, Output::with)
     }
 
     /// The tool letters of [`TOOLS`] (`Shift` steps through the tools sharing a letter), as

@@ -2,15 +2,17 @@
 //!
 //! A kind is tried on the held corners in every weight as a change that stays open: another size or kind starts from the
 //! drawing as it was, and sharp takes it back. The first thing done elsewhere keeps it. The outline stores points and not
-//! how they came about, so a corner made earlier can be made sharp again but not given another size.
+//! how they came about: a corner made earlier can be made sharp again, and has a size while its shape is still that of a
+//! round or an open corner ([`corner_sizes`]).
 
 use std::collections::BTreeSet;
 
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Key, Modifiers, Order, Ui};
 use glyphcraft_engine::cmd::corner_helpers::{default_ink_trap_width, default_loop_size};
+use glyphcraft_engine::cmd::corner_sizes::{self, EarlierCorner};
 use glyphcraft_engine::pathops::find_open_corners;
-use glyphcraft_model::{LayerSide, Path};
+use glyphcraft_model::{Layer, LayerSide, Path};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
@@ -24,8 +26,11 @@ use crate::places::tokens::gap;
 const MOST: usize = 64;
 /// A round corner begins with this part of the em as its radius.
 const RADIUS: f64 = 0.02;
-/// The slider ends at this part of the em; the field takes more.
+/// The slider ends at this part of the em, or where the corner ends if that comes first; the field takes more.
 const FAR: f64 = 0.15;
+/// The sizes of an earlier corner in two weights are the same when they are this close: each is measured on points that
+/// stand on the grid.
+const CLOSE: f64 = 1.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -65,6 +70,21 @@ impl Kind {
             Kind::Loop => ("path.loopCorner", "size"),
         }
     }
+
+    /// The size from which on the corner `node` changes no more, for a kind that has one.
+    fn end(self, path: &Path, node: usize) -> Option<f64> {
+        match self {
+            Kind::Round => corner_sizes::largest_radius(path, node),
+            Kind::Trap => corner_sizes::largest_ink_trap(path, node),
+            Kind::Open | Kind::Loop => None,
+        }
+    }
+}
+
+/// The sizes a corner can have that ends at `end`: those of the slider, and the largest of the field.
+fn sizes(end: Option<f64>, em: f64) -> ((f64, f64), f64) {
+    let most = end.unwrap_or(em).floor().max(1.0);
+    ((1.0, (em * FAR).min(most).max(2.0)), most)
 }
 
 /// The sizes used last in a font.
@@ -108,11 +128,61 @@ pub struct Cut {
     points: Vec<(usize, usize)>,
     kind: Kind,
     size: f64,
+    /// The sizes from which on the corners change no more, the largest of them for each kind that has one.
+    ends: Vec<(Kind, f64)>,
+}
+
+/// A corner made earlier, held in one drawing.
+#[derive(Clone)]
+pub struct Earlier {
+    kind: Kind,
+    shape: usize,
+    /// The ends of its arc or its short side.
+    ends: (usize, usize),
+    corner: EarlierCorner,
+    /// The drawings that have it in the same size.
+    layers: Vec<String>,
+}
+
+impl Earlier {
+    /// The corner of `kind` that goes from `ends.0` to `ends.1` in the drawing that shows.
+    fn of(here: &Here<'_>, kind: Kind, shape: usize, ends: (usize, usize)) -> Option<Earlier> {
+        let measured = |layer: &Layer| {
+            let path = layer.path(shape)?;
+            match kind {
+                Kind::Round => corner_sizes::earlier_round(here.font, path, ends.1),
+                Kind::Open => corner_sizes::earlier_open(here.font, path, ends.0, ends.1),
+                Kind::Trap | Kind::Loop => None,
+            }
+        };
+        let corner = measured(here.layer)?;
+        let same = |other: EarlierCorner| other.node == corner.node && (other.size - corner.size).abs() <= CLOSE;
+        let layers = here.alike(&BTreeSet::from([shape]));
+        let layers = layers.into_iter().filter(|layer| measured(layer).is_some_and(same)).map(|layer| layer.id.clone()).collect();
+        Some(Earlier { kind, shape, ends, corner, layers })
+    }
+
+    /// The corner made sharp and cut again with `size`.
+    fn command(&self, here: &Here<'_>, size: f64) -> CommandRef {
+        let (sharp, was) = match self.kind {
+            Kind::Round => ("path.replaceWithCorner", json!({ "segments": [[self.shape, self.ends.1]] })),
+            _ => ("path.reconnectNodes", json!({ "points": [[self.shape, self.ends.0], [self.shape, self.ends.1]] })),
+        };
+        let (id, name) = self.kind.command();
+        let again = json!({ "points": [[self.shape, self.corner.node]], name: size });
+        let steps = self.layers.iter().flat_map(|layer| [step(sharp, here.on(layer, &was)), step(id, here.on(layer, &again))]).collect();
+        batch(self.kind.name(here.words), steps)
+    }
 }
 
 impl Cut {
     pub fn count(&self) -> usize {
         self.points.len()
+    }
+
+    /// The sizes of the kind that is being made, as [`sizes`] gives them.
+    fn sizes(&self, em: f64) -> ((f64, f64), f64) {
+        sizes(self.ends.iter().find(|(kind, _)| *kind == self.kind).map(|(_, end)| *end), em)
     }
 
     /// The whole change, from the drawing as it was.
@@ -134,6 +204,8 @@ struct Found {
     open: Vec<(usize, usize)>,
     /// The one held curve, when it stands between two smooth points: a round corner, or what can become a corner.
     round: Vec<(usize, usize)>,
+    /// The one corner that is held, when it was made earlier and still has a size.
+    earlier: Option<Earlier>,
 }
 
 impl Found {
@@ -152,7 +224,10 @@ impl Found {
         for seg in points.segs.iter().filter(|s| s.whole) {
             let Some(path) = here.path(seg.shape) else { continue };
             match (node(path, seg.start), node(path, seg.end)) {
-                (Some(true), Some(true)) if !seg.handles.is_empty() && points.one_segment().is_some() => out.round.push((seg.shape, seg.end)),
+                (Some(true), Some(true)) if !seg.handles.is_empty() && points.one_segment().is_some() => {
+                    out.round.push((seg.shape, seg.end));
+                    out.earlier = Earlier::of(here, Kind::Round, seg.shape, (seg.start, seg.end));
+                }
                 (Some(false), Some(false)) if looked.insert(seg.shape) => {
                     let segs = path.segments();
                     let held = |n: usize| points.on.contains(&(seg.shape, n));
@@ -162,6 +237,12 @@ impl Found {
                 }
                 _ => {}
             }
+        }
+        if let [(shape, start), (_, end)] = *out.open.as_slice()
+            && out.sharp.len() == 2
+            && out.round.is_empty()
+        {
+            out.earlier = Earlier::of(here, Kind::Open, shape, (start, end));
         }
         out
     }
@@ -240,14 +321,49 @@ impl Held {
             Some(Some(kind)) => self.make(kind, cx, here, &found),
             None => {}
         }
+        if self.cut.is_none() && picked.is_none() {
+            self.resize(ui, cx, here, found.earlier);
+        }
         let Some(cut) = &mut self.cut else { return };
         ui.add_space(gap::XS);
-        let em = cx.view.em();
-        let slid = slider_row(ui, cx, words.corner_size.as_str(), Some(cut.size), (1.0, (em * FAR).max(2.0)), 1.0, here);
+        let (range, most) = cut.sizes(cx.view.em());
+        let slid = slider_row(ui, cx, words.corner_size.as_str(), Some(cut.size), range, 1.0, here);
         if let Some(size) = slid.to {
-            cut.size = size.clamp(1.0, em.max(1.0));
+            cut.size = size.clamp(1.0, most);
             self.sizes.keep(cut.kind, cut.size);
             cx.preview(cut.command(words));
+        }
+    }
+
+    /// The size of a corner made earlier. Its points keep their numbers, so they stay held.
+    fn resize(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>, found: Option<Earlier>) {
+        if !cx.changing() {
+            self.resized = None;
+        }
+        // While the size changes the drawing shows the new corner; the change starts from the old one.
+        let as_found = |earlier: Earlier| {
+            let size = earlier.corner.size;
+            (earlier, size)
+        };
+        let Some((earlier, now)) = self.resized.clone().or_else(|| found.map(as_found)) else { return };
+        ui.add_space(gap::XS);
+        let (range, most) = sizes(earlier.corner.largest, cx.view.em());
+        let slid = slider_row(ui, cx, here.words.corner_size.as_str(), Some(now), range, 1.0, here);
+        if let Some(size) = slid.to.map(|size| size.clamp(1.0, most)) {
+            let command = earlier.command(here, size);
+            if slid.done && !cx.changing() {
+                cx.edit(command);
+                return;
+            }
+            if !cx.changing() {
+                cx.begin(earlier.kind.name(here.words));
+            }
+            cx.preview(command);
+            self.resized = Some((earlier, size));
+        }
+        if slid.done {
+            cx.commit();
+            self.resized = None;
         }
     }
 
@@ -255,7 +371,8 @@ impl Held {
     fn make(&mut self, kind: Kind, cx: &mut PlaceCx<'_>, here: &Here<'_>, found: &Found) {
         let size = self.sizes.of(kind, cx, here);
         if let Some(cut) = &mut self.cut {
-            (cut.kind, cut.size) = (kind, size);
+            cut.kind = kind;
+            cut.size = size.min(cut.sizes(cx.view.em()).1);
             cx.preview(cut.command(here.words));
             return;
         }
@@ -265,7 +382,13 @@ impl Held {
         let shapes: BTreeSet<usize> = found.sharp.iter().map(|(shape, _)| *shape).collect();
         let layers = here.alike(&shapes).iter().map(|layer| layer.id.clone()).collect();
         let (glyph, layer) = (here.glyph.name.clone(), here.layer.id.clone());
-        let cut = Cut { glyph, layer, layers, points: found.sharp.clone(), kind, size };
+        let of = |kind: Kind| {
+            let ends = found.sharp.iter().filter_map(|(shape, node)| kind.end(here.path(*shape)?, *node));
+            ends.max_by(f64::total_cmp).map(|end| (kind, end))
+        };
+        let ends = KINDS.into_iter().filter_map(of).collect();
+        let mut cut = Cut { glyph, layer, layers, points: found.sharp.clone(), kind, size, ends };
+        cut.size = size.min(cut.sizes(cx.view.em()).1);
         cx.begin(kind.name(here.words));
         cx.preview(cut.command(here.words));
         // The points have other numbers now; they are held again when the change is taken back.

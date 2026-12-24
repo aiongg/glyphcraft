@@ -866,6 +866,22 @@ fn a_component_beside_others_is_freed_by_a_drag() {
     let (_, last) = asked_by_drag(&font, &mut SelectTool::default(), &[], (250.0, 50.0));
     assert!(matches!(last, Some(Action::Cancel)));
 
+    // An arrow does the same in one press, and the mark follows.
+    let pressed = |font: &Font, tool: &str, selected: &[usize]| {
+        let scene = Scene::from_font(font, "A", None).unwrap();
+        let selection = Selection::from_items(selected.iter().map(|i| Item::Shape(*i)));
+        let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings: ToolSettings::default() };
+        let mut tools = Toolbox::new();
+        tools.select(tool).unwrap();
+        runs(&tools.key(&cx, &KeyEvent::press(Key::Right, Modifiers::SHIFT)))[0].clone()
+    };
+    let run = pressed(&font, "select", &[1, 2]);
+    assert_eq!(run.id, "command.batch");
+    let steps = run.params["steps"].as_array().unwrap();
+    assert_eq!((&steps[0]["command"], &steps[0]["params"]["components"]), (&json!("component.disableAutomaticAlignment"), &json!([1])));
+    assert_eq!((&steps[1]["params"]["shapes"], steps[1]["params"]["dx"].as_f64(), steps.len()), (&json!([1]), Some(10.0), 2));
+    assert_eq!(pressed(&font, "select", &[2]).id, "selection.move", "a mark alone is not freed");
+
     // The mark itself stays.
     let scene = Scene::from_font(&font, "A", None).unwrap();
     let selection = Selection::new();
@@ -884,6 +900,9 @@ fn a_component_beside_others_is_freed_by_a_drag() {
     let layers: Vec<&Value> = steps.iter().map(|s| &s["params"]["layer"]).collect();
     assert_eq!(layers, ["m01", "m02", "m01"]);
     assert_eq!(steps[2]["params"]["matchLayers"], json!(true));
+    let run = pressed(&font, crate::all_layers::ID, &[1]);
+    let layers: Vec<&Value> = run.params["steps"].as_array().unwrap().iter().map(|s| &s["params"]["layer"]).collect();
+    assert_eq!(layers, ["m01", "m02", "m01"]);
 }
 
 #[test]
