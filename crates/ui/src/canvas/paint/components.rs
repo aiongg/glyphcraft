@@ -10,8 +10,9 @@
 //! | corner or cap component | a wide, faint band along the outline fitting it put in, `attachment_band` (`corner.highlightAndSelection`); a cap's band leaves out the stem's two sides |
 //! | selected corner component | the band in `attachment_band_selected` |
 //!
-//! Text mode marks nothing selected and fills nothing, and Fill Preview's fill stands in for the light fill. While the
-//! background is edited only its selected components are drawn.
+//! Text mode marks nothing selected and fills nothing. While Fill Preview fills the glyph, its fill stands in for the
+//! light fills, the outlines and the bands; placeholders and selected components stay marked. While the background is
+//! edited only its selected components are drawn.
 //!
 //! The projection resolves outlines per engine revision, so composites follow a base glyph while it is being
 //! edited (`components.liveUpdateFromBaseGlyph`).
@@ -78,7 +79,7 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     let Some(glyph) = cx.glyph() else { return Vec::new() };
     let t = cx.tokens;
     let mut out = Vec::new();
-    let filled = !(cx.edit_background || cx.text.text_mode || (cx.tools.fills && cx.display.fill_preview));
+    let filled = !(cx.edit_background || cx.text.text_mode || cx.filled());
     let mut budget = if filled { MAX_FILLED_ELEMENTS } else { 0 };
     for (mark, _) in marks(cx) {
         let elements = mark.outline.elements().len();
@@ -96,10 +97,11 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
                 out.push(Shape::line_segment([a, c], stroke));
                 out.push(Shape::line_segment([b, d], stroke));
             }
+            None if cx.filled() && !(selected && cx.display.nodes) => {}
             None => out.extend(outline_shapes(cx, &mark.outline, stroke)),
         }
     }
-    if cx.edit_background {
+    if cx.edit_background || cx.filled() {
         return out;
     }
     let selected = &cx.tools.selection.hints;

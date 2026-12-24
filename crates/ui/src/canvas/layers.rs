@@ -41,6 +41,12 @@ impl PaintCx<'_> {
     pub fn glyph(&self) -> Option<&EditedGlyph> {
         self.model.glyph.as_ref()
     }
+
+    /// Whether the edited glyph is filled in full, as the glyphs around it are: Fill Preview is on and the Text, Hand or
+    /// Zoom tool active. It then has no outline, which would make it look bolder than its neighbours.
+    pub fn filled(&self) -> bool {
+        self.display.fill_preview && self.tools.fills
+    }
 }
 
 /// One paint layer.
