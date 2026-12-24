@@ -210,10 +210,12 @@ fn toggling_a_node_type_keeping_the_outline_moves_no_point() {
     assert!(!path(&s, 0).nodes[3].smooth);
     run(&mut s, "path.toggleNodeTypeKeepingOutline", json!({"glyph": "T", "points": [[0, 3]], "to": "corner"}));
     assert!(!path(&s, 0).nodes[3].smooth);
-    // The plain command re-shapes the handles of the node it turns smooth.
+    // The plain command turns the handle beside the line onto that line, which stays.
     let mut plain = session(150.0, 150.0);
     run(&mut plain, "path.toggleNodeType", json!({"glyph": "T", "points": [[0, 3]], "to": "smooth"}));
-    assert_ne!(path(&plain, 0).nodes, after.nodes, "the plain toggle changes the outline where this one does not");
+    let turned = path(&plain, 0);
+    assert_eq!((turned.nodes.len(), turned.nodes[2].x, turned.nodes[2].y), (4, 450.0, 0.0), "150 units on along the line");
+    assert_eq!((turned.nodes[0].kind, turned.nodes[0].x), (before.nodes[0].kind, before.nodes[0].x));
     // An off-curve point alone, or no point, is refused.
     refused(&mut s, "path.toggleNodeTypeKeepingOutline", json!({"glyph": "T", "points": [[0, 1]]}), "on-curve");
     refused(&mut s, "path.toggleNodeTypeKeepingOutline", json!({"glyph": "T"}), "points");

@@ -380,9 +380,9 @@ pub(in crate::cmd) fn keep_tangents(path: &mut Path, old: &[Point], step: f64, s
 }
 
 /// `path.toggleNodeType` on one path: gives each on-curve node of `types` its type there, smooth or
-/// corner. A node turning smooth gets handles on straight sides and its handles lined up,
-/// unless `keep_outline`; `quadratic` as for [`curves_from_lines`]. Returns the new path and the new index of every old node.
-pub(super) fn toggle(path: &Path, types: &BTreeMap<usize, bool>, keep_outline: bool, step: f64, quadratic: bool) -> (Path, Vec<usize>) {
+/// corner. No node is added and a straight side stays straight: at a node turning smooth two
+/// handles are lined up, and a handle beside a line is turned onto it, unless `keep_outline`.
+pub(super) fn toggle(path: &Path, types: &BTreeMap<usize, bool>, keep_outline: bool, step: f64) -> Path {
     let mut out = path.clone();
     let mut smoothed = Vec::new();
     for (&i, &smooth) in types {
@@ -394,28 +394,13 @@ pub(super) fn toggle(path: &Path, types: &BTreeMap<usize, bool>, keep_outline: b
             n.tangent = false;
         }
     }
-    let identity: Vec<usize> = (0..out.nodes.len()).collect();
-    if keep_outline || smoothed.is_empty() {
-        return (out, identity);
-    }
-    let mut ends = BTreeSet::new();
-    for &i in &smoothed {
-        // An open path's end has one side only: there is nothing to line up.
-        let (Some(a), Some(b)) = (prev(&out, i), next(&out, i)) else { continue };
-        if on(&out, a) && out.ends_segment(i) {
-            ends.insert(i);
-        }
-        if on(&out, b) && out.ends_segment(b) {
-            ends.insert(b);
+    if !keep_outline {
+        for i in smoothed {
+            align_handles(&mut out, i, step);
+            straighten_tangent(&mut out, i, step);
         }
     }
-    let (mut out, map) = curves_from_lines(&out, &ends, step, quadratic, false);
-    for &i in &smoothed {
-        if let Some(&k) = map.get(i) {
-            align_handles(&mut out, k, step);
-        }
-    }
-    (out, map)
+    out
 }
 
 /// The nodes that draw `pieces`: off-curve nodes and the on-curve node ending each piece.
