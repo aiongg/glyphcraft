@@ -8,7 +8,13 @@
 //! The middle is used by what is explicit: a press on it, its tools or its options row, and with
 //! [`PlaceCx::uses_middle`](super::PlaceCx::uses_middle) what one types there and the key of a tool; and by the commands of
 //! the person's that select there or paste ([`is_for_canvas`]). No other command makes it the part used last, whatever
-//! it leaves selected.
+//! it leaves selected. A number or a text of Properties that is entered with Enter gives it back to the canvas of Edit too
+//! ([`entered`]).
+//!
+//! The keyboard goes with it: once the middle is used, and when a panel comes out of its icon or a command opens one, which
+//! is no use of that panel yet, the canvas asks for the keyboard ([`canvas_asks`]). A field that is typed in, a menu, a
+//! dialog and a list that keeps its keys are left alone. A canvas that has the keyboard while one works in the place beside
+//! it loses it to the canvas there.
 //!
 //! A pick is the thing itself, not a mark on the part: a part says with [`picks`] which row was pressed in it, by what
 //! names the thing of that row in the font as it is (the id of a master, a glyph, a color with its palette), and with
@@ -29,6 +35,9 @@ use craft::ui::runtime::overlay;
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Context, Event, Id, Key, Order, Pos2, Rect, Ui, ViewportId};
 
+use super::kit;
+use crate::dialogs::windows::modal_open;
+
 /// The name of the middle of a place, and of everything that belongs to it.
 pub const MIDDLE: &str = "middle";
 /// The names of the panes at its sides.
@@ -39,6 +48,9 @@ pub const RIGHT: &str = "right";
 const EDGE: f32 = 4.0;
 /// How many passes a press is remembered once the button is up: the keyboard goes where it leads at the end of a pass.
 const AFTER: u8 = 2;
+/// For how many passes the canvas goes on asking for the keyboard. A menu the command came from closes meanwhile, and a panel
+/// that a command opens takes the keyboard a pass or two after it was asked for.
+const ASKS: u8 = 6;
 
 /// The commands with keys of their own that delete on the canvas, whatever was used last.
 pub const DELETES: [&str; 5] =
@@ -143,15 +155,25 @@ struct Used {
     given: Option<Given>,
     /// Where the button went down on a part beside the middle, and for how many passes it still counts once it is up.
     began: Option<(Pos2, u8)>,
+    /// For how many passes the canvas still asks for the keyboard.
+    asks: u8,
+    /// A panel opens, which may take the keyboard after the canvas got it: the canvas asks to the end.
+    opens: bool,
+    /// The canvases that read keys, each with its slot, of this pass and of the one before.
+    canvases: Vec<(Id, Id)>,
+    canvases_before: Vec<(Id, Id)>,
 }
 
 impl Used {
     fn turn_to(&mut self, last: Option<Part>) {
         (self.last, self.pick) = (last, None);
+        if last.is_some() {
+            self.asks = 0;
+        }
     }
 
     fn pick(&mut self, part: Part, thing: Thing) {
-        self.last = Some(part);
+        self.turn_to(Some(part));
         self.pick = Some(Pick { thing, font: self.font, looks: None, new: true });
     }
 
@@ -183,7 +205,7 @@ pub fn begin(ctx: &Context, now: Begin) -> bool {
     let (pressed, down) = ctx.input(|i| (i.pointer.any_pressed(), i.pointer.any_down()));
     let typed = ctx.input(|i| i.raw.events.iter().any(|event| matches!(event, Event::Text(_))));
     let typed = typed || WindowHost::of(ctx).typing();
-    with(ctx, |used| {
+    let (tells, asks) = with(ctx, |used| {
         let same = used.font.map(|(doc, _)| doc) == now.font.map(|(doc, _)| doc);
         if !used.last.is_some_and(|last| same && used.shown.contains(&last) && (last.slot, last.place) == (now.slot, now.place)) {
             used.turn_to(None);
@@ -203,6 +225,10 @@ pub fn begin(ctx: &Context, now: Begin) -> bool {
             used.shown.clear();
         }
         (used.drawn, used.pressed, used.passed) = (None, false, false);
+        used.canvases_before = std::mem::take(&mut used.canvases);
+        // A press says itself where the keyboard goes.
+        used.asks = if pressed { 0 } else { used.asks.saturating_sub(1) };
+        used.opens &= used.asks > 0;
         used.over_before = std::mem::take(&mut used.over);
         used.began = match used.began {
             Some(_) if pressed => None,
@@ -215,8 +241,12 @@ pub fn begin(ctx: &Context, now: Begin) -> bool {
         // It has the pass after the one it came in to find its trash can.
         let given = used.given.take();
         used.given = given.filter(|given| given.new).map(|given| Given { new: false, ..given });
-        given.is_some_and(|given| !given.new && given.tells)
-    })
+        (given.is_some_and(|given| !given.new && given.tells), used.asks > 0)
+    });
+    if asks {
+        ctx.request_repaint();
+    }
+    tells
 }
 
 /// Whether a button of the pointer went down in this pass in `rect` of the layer of `ui`, not on something over it.
@@ -299,9 +329,53 @@ pub fn goes(ctx: &Context) {
     });
 }
 
-/// The middle of the place that has the keys was used, with a key or a command.
+/// The middle of the place that has the keys was used, with a key or a command. Its canvas asks for the keyboard.
 pub fn middle(ctx: &Context) {
-    with(ctx, |used| used.turn_to(None));
+    with(ctx, |used| {
+        used.turn_to(None);
+        used.asks = ASKS;
+    });
+}
+
+/// A panel opens or closes beside the canvas, by a command or with a press on its icon. That is no use of the panel: while
+/// the middle is what was used last, its canvas asks for the keyboard.
+pub fn opens(ctx: &Context) {
+    with(ctx, |used| (used.asks, used.opens) = (ASKS, true));
+    ctx.request_repaint();
+}
+
+/// `canvas`, which is drawn in `slot`, reads the keys of its place.
+pub fn reads_keys(ctx: &Context, slot: Id, canvas: Id) {
+    with(ctx, |used| {
+        if !used.canvases.contains(&(slot, canvas)) {
+            used.canvases.push((slot, canvas));
+        }
+    });
+}
+
+/// Whether the canvas of `slot`, the slot that has the keys, asks for the keyboard that something else has: the middle was
+/// used since, or it is the canvas of the other slot that has it.
+pub fn canvas_asks(ctx: &Context, slot: Id) -> bool {
+    let Some(focused) = ctx.memory(|m| m.focused()) else { return false };
+    let asks = with(ctx, |used| {
+        let there = used.canvases.iter().chain(&used.canvases_before).find(|(_, canvas)| *canvas == focused).map(|(slot, _)| *slot);
+        if there == Some(slot) {
+            if !used.opens {
+                used.asks = 0;
+            }
+            return false;
+        }
+        there.is_some() || (used.asks > 0 && used.last.is_none())
+    });
+    // What a press leads to has the keyboard at the end of its pass.
+    let held = || ctx.input(|i| i.pointer.any_down() || i.pointer.any_pressed());
+    asks && !held() && !WindowHost::of(ctx).typing() && !kit::keeps_keys(ctx, focused) && !menu_open(ctx) && !modal_open(ctx)
+}
+
+/// Whether Enter ended the typing in a field in this pass, in the window that runs, and not in one of a menu or popover.
+pub fn entered(ctx: &Context) -> bool {
+    let enter = |event: &Event| matches!(event, Event::Key { key: Key::Enter, pressed: true, .. });
+    kit::typing_ended(ctx) && ctx.input(|i| i.raw.events.iter().any(enter)) && !menu_open(ctx)
 }
 
 /// Whether Delete is for the middle of `place` in `slot`.

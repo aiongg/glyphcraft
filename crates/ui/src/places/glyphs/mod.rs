@@ -48,6 +48,7 @@ use self::add::Source;
 use self::data::{Known, Plan, Set, Showing, Sort, Wish};
 use self::grid::{Caption, Grid, Hit, How, SIZES, Style, USUAL, Way};
 use self::table::{Col, Extra, Table};
+use super::frame::one;
 use super::kit::panel::{self, Button, IconButton, List, MenuRow, Number, Segment, Slider, Turn};
 use super::kit::{self, Icon};
 use super::properties::{Of, Properties, Thing};
@@ -1286,7 +1287,8 @@ impl Place for Glyphs {
         self.open.take().is_some()
     }
 
-    fn typed(&mut self, ui: &Ui, typed: char, cx: &mut PlaceCx<'_>) -> bool {
+    fn typed(&mut self, ui: &Ui, text: &str, _: bool, cx: &mut PlaceCx<'_>) -> bool {
+        let Some(typed) = one(text) else { return false };
         let now = ui.input(|i| i.time);
         let run = self.goes_on(now);
         let finds = self.open.is_none() && if run.is_some() { goes_in_name(typed) } else { findable(typed) };

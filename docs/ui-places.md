@@ -139,8 +139,14 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   of Edit, also in a window of its own. A press says which one it is. The options row and the tools are the middle's. The
   menus, the row of weights, the edges one drags, popovers and dialogs are no parts. The middle is used too by a command that
   selects on the canvas or pastes there (`used::SELECTS`, `used::PASTES`), and by no other, whatever it leaves selected; the
-  keys of your place that work on the middle, and a press in a panel that goes on there, say so with `cx.uses_middle`. A part
-  that is no longer drawn is forgotten, and the middle has the key. For the middle it comes to `Place::key`.
+  keys of your place that work on the middle, and a press in a panel that goes on there, say so with `cx.uses_middle`; so does
+  Enter in a field of Properties in Edit. A part that is no longer drawn is forgotten, and the middle has the key. For the
+  middle it comes to `Place::key`.
+  - Once the middle is used its canvas asks for the keyboard (`used::canvas_asks`), and so it does when a panel comes out of its
+    icon by a press or a command: the panel is not used yet. A field that is typed in, a menu, a dialog and a list with
+    `kit::keep_keys` keep it. One who opens the panel with a key on its icon goes on in the panel.
+  - A key from the window of a panel has `Press::handed`: the canvas did not hear it, whatever has the keyboard in the main
+    window. A place that reads keys of its own from the input takes these in `Place::key` and `Place::typed`.
   - In a pane or panel the key deletes only the very thing the person picked there, while the panel shows it as selected. A
     pick is a `used::Thing`: everything that names what the pressed row stands for (the id of a master or a layer, a color
     with its palette; for several rows all of them). Say it with `used::picks(ui.ctx(), thing)` for a press on a row, once or

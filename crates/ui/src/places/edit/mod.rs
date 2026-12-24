@@ -1994,8 +1994,9 @@ impl Place for Edit {
             if here {
                 self.write(ui, cx);
             } else {
-                // Another control has the keyboard: what it leaves of the letters comes with their keys.
-                self.late = true;
+                // Another control has the keyboard: what it leaves of the letters comes with their keys, or to
+                // [`Place::typed`]. What an open menu leaves is for nobody.
+                self.late = !used::menu_open(ui.ctx());
                 if left_by_press(ui) {
                     let _ = focus::request(ui.ctx(), FocusTarget::Id(paper.id));
                 }
@@ -2101,7 +2102,7 @@ impl Place for Edit {
         }
         let types = self.tool_on().is_some_and(|tool| tool.types());
         if types
-            && self.late
+            && (self.late || press.handed)
             && let Some(text) = press.text
         {
             cx.uses_middle(ui.ctx());
@@ -2144,6 +2145,16 @@ impl Place for Edit {
             }
             _ => types && !chord,
         }
+    }
+
+    /// For the caret. What came in the main window while the canvas had the keyboard is written already ([`Edit::write`]).
+    fn typed(&mut self, ui: &Ui, text: &str, handed: bool, cx: &mut PlaceCx<'_>) -> bool {
+        if !(self.late || handed) || self.large_groups().is_some() || !self.takes_text() {
+            return false;
+        }
+        cx.uses_middle(ui.ctx());
+        self.tool(|tool, canvas| tool.typed(text, canvas, cx));
+        true
     }
 
     fn claims(&self) -> &'static [Chord] {
