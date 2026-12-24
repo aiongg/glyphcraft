@@ -573,6 +573,12 @@ fn the_paper_moves_and_zooms_by_hand_and_comes_back() {
     let aside = on_screen(&t, 50.0, 500.0);
     assert!(aside.x > now.x + 5.0 && (aside.y - now.y).abs() < 1.0, "Shift with the wheel goes sideways: {now:?} {aside:?}");
 
+    // The keys of the View menu, which the canvas of the family has commands of its own for.
+    let zoom = t.app.view.canvas.zoom;
+    chord(&mut t, "=");
+    assert!((t.app.view.canvas.zoom / zoom - crate::shell::view::ZOOM_STEP).abs() < 0.01);
+    chord(&mut t, "-");
+    assert!((t.app.view.canvas.zoom / zoom - 1.0).abs() < 0.01);
     chord(&mut t, "0");
     t.frames(4);
     let back = on_screen(&t, 50.0, 500.0);
