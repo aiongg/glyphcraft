@@ -51,6 +51,32 @@ fn a_font_with_one_drawing_can_get_a_second_one_in_weights() {
     assert!(ids(&t).contains(&"weights"));
 }
 
+/// The places stand in the bar for every font: one with letters, one with figures only, one with nothing.
+#[test]
+fn the_bar_has_the_same_places_for_every_font() {
+    let ids = |t: &TestApp| t.app.places.as_ref().unwrap().shown().map(|d| d.id).collect::<Vec<_>>();
+    let mut t = window();
+    let all = ids(&t);
+    for id in ["edit", "draw", "space", "kern", "marks", "weights"] {
+        assert!(all.contains(&id), "{id}: {all:?}");
+    }
+    for keep in [&["zero", "one", "two", "three"][..], &[]] {
+        t.app
+            .session
+            .edit("fewer letters", |font| {
+                font.glyphs.retain(|g| keep.contains(&&*g.name));
+                Ok(())
+            })
+            .unwrap();
+        t.frames(3);
+        assert_eq!(ids(&t), all, "{keep:?}");
+        for id in all.iter().filter(|id| **id != "start") {
+            go(&mut t, json!({"place": id}));
+            t.frames(2);
+        }
+    }
+}
+
 #[test]
 fn an_arrangement_is_kept_under_a_name_and_comes_back() {
     let mut t = window();
@@ -529,6 +555,8 @@ fn search_puts_first_what_a_word_means() {
         ("brace layer", "One letter"),
         ("master", "Weights"),
         ("alternate", "Make an Alternate"),
+        ("svg", "Outlines"),
+        ("Illustrator", "Outlines"),
         ("add component", "Add Part"),
         ("new backup layer", "Keep Version"),
     ] {

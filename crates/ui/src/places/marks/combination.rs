@@ -85,11 +85,16 @@ impl Marks {
         self.in_words(ui, cx, &known, &signs, words);
     }
 
-    /// The mark has nowhere to sit: which anchor is missing on what, and the way to give it. When none is, the features leave
+    /// The mark has nowhere to sit: which anchor is missing on what, and the way to give it, also to all letters of the
+    /// sheet that lack it for this mark. When none is, the features leave
     /// out the two, or the form of the mark that sits on the letter.
-    pub(super) fn no_place(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, known: &Known, loose: Option<(Arc<str>, Arc<str>)>, words: &MarksWords) {
+    pub(super) fn no_place(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, known: &Rc<Known>, loose: Option<(Arc<str>, Arc<str>)>, words: &MarksWords) {
         let lack = loose.as_ref().and_then(|(letter, mark)| known.lack(letter, mark));
-        let (mut give, mut features) = (false, false);
+        let alike = match &lack {
+            Some((glyph, spot)) if !spot.starts_with('_') => Some(self.sheet.alike(spot, known, cx)).filter(|a| a.len() > 1 && a.contains(glyph)),
+            _ => None,
+        };
+        let (mut give, mut all, mut features) = (false, false, false);
         inset(ui, gap::L, |ui| {
             let Some((glyph, spot)) = &lack else {
                 let pair = loose.as_ref().map(|(letter, mark)| {
@@ -103,7 +108,17 @@ impl Marks {
             };
             anchor(ui, cx, Icon::Warning, &words.place(spot), words.sign(known, spot), &self.name(known, glyph, cx));
             give = kit::button(ui, words.give_one.as_str(), true, true).clicked();
+            if let Some(alike) = &alike {
+                all = kit::button(ui, &fill(words.give.as_str(), "count", &alike.len().to_string()), false, true).clicked();
+            }
         });
+        if let Some((alike, (_, spot))) = alike.zip(lack.as_ref()).filter(|_| all) {
+            self.finish(cx);
+            let label = fill(&fill(words.gave.as_str(), "place", &words.place(spot)), "count", &alike.len().to_string());
+            if let Some(command) = edit::give(known, &alike, spot, &label) {
+                cx.edit(command);
+            }
+        }
         if let Some((glyph, spot)) = lack.filter(|_| give) {
             self.give_one(known, glyph, &spot, cx, words);
         }

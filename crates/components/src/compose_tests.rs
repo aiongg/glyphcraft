@@ -314,6 +314,11 @@ fn marks_get_their_attaching_and_stacking_anchors() {
     assert_eq!(anchor_map(&font, "ogonekcomb"), expect(&[("_ogonek", 20.0, 0.0)]));
     assert_eq!(anchor_map(&font, "horncomb"), expect(&[("_topright", -10.0, 500.0)]));
     assert_eq!(anchor_map(&font, "caroncomb.alt"), expect(&[("_topright", -5.0, 790.0)]));
+    // Drawn above the capitals, and off the middle of its advance.
+    draw(&mut font, "dotaccentcomb", 600.0, Some((100.0, 760.0, 200.0, 860.0)), &[]);
+    assert_eq!(anchor_map(&font, "dotaccentcomb"), expect(&[("_top", 150.0, 700.0), ("top", 150.0, 860.0)]));
+    draw(&mut font, "dotaboverightcomb", 0.0, Some((-50.0, 550.0, 50.0, 650.0)), &[]);
+    assert_eq!(anchor_map(&font, "dotaboverightcomb"), expect(&[("_topright", -50.0, 500.0)]));
 }
 
 #[test]

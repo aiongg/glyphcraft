@@ -7,9 +7,10 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, Shape};
+use glyphcraft_spacing::aligned::offset_amount;
 use glyphcraft_spacing::keys::{Body, Op};
-use glyphcraft_spacing::{Field, effective_key, metrics_source, parse_stored};
+use glyphcraft_spacing::{Field, derives_metrics, effective_key, metrics_source, parse_stored};
 use serde_json::{Value, json};
 
 use crate::places::shared::line::Side;
@@ -54,7 +55,8 @@ impl Links {
     pub fn read(font: &Font) -> Links {
         let mut out = Links::default();
         for glyph in font.glyphs.iter() {
-            let Some(layer) = glyph.layers.first() else { continue };
+            // A letter made of parts has the room of its parts, whatever its keys name.
+            let Some(layer) = glyph.layers.first().filter(|layer| !derives_metrics(font, layer)) else { continue };
             for side in [Side::Left, Side::Right] {
                 let Some((scope, text)) = effective_key(glyph, layer, field(side)) else { continue };
                 let Ok(key) = parse_stored(text, scope, field(side), |n| font.glyph(n).is_some()) else { continue };
@@ -210,6 +212,55 @@ pub fn shift(font: &Font, links: &Links, weight: &Weight, name: &str, side: Side
     }
     update(font, &behind, &on, &mut steps);
     batch(label, steps)
+}
+
+/// What a side of a letter made of parts has beyond the room its parts give it, in the drawing `master`; `None` for a letter
+/// that has its own room there.
+fn offset_in(font: &Font, name: &str, master: &str, side: Side) -> Option<f64> {
+    let glyph = font.glyph(name)?;
+    let layer = glyph.layer(master).filter(|layer| derives_metrics(font, layer))?;
+    let own = || {
+        let (scope, text) = effective_key(glyph, layer, field(side))?;
+        let key = parse_stored(text, scope, field(side), |n| font.glyph(n).is_some()).ok()?;
+        offset_amount(&key, field(side))
+    };
+    Some(own().unwrap_or(0.0))
+}
+
+/// What a side of a letter made of parts has beyond the room of its parts at `weight`; `None` where no drawing of it is.
+pub fn offset(font: &Font, weight: &Weight, name: &str, side: Side) -> Option<f64> {
+    let parts = weight.blend.iter().filter(|(_, part)| part.abs() > 1e-4);
+    parts.filter_map(|(master, part)| Some(part * offset_in(font, name, master, side)?)).reduce(|sum, more| sum + more)
+}
+
+/// The letter whose room a letter made of parts has at `weight`: its first part.
+pub fn base(font: &Font, weight: &Weight, name: &str) -> Option<String> {
+    let glyph = font.glyph(name)?;
+    let layer = weight.sources().filter_map(|master| glyph.layer(master)).find(|layer| derives_metrics(font, layer))?;
+    layer.shapes.iter().find_map(|shape| if let Shape::Component(part) = shape { Some(part.glyph.clone()) } else { None })
+}
+
+/// Gives a side of a letter made of parts `delta` units more than it has, beyond the room of its parts, in the drawings of
+/// `weight`: it goes on with its parts and keeps the difference. `None` for a letter that has its own room.
+pub fn shift_parts(font: &Font, links: &Links, weight: &Weight, name: &str, side: Side, delta: f64, label: &str) -> Option<CommandRef> {
+    offset(font, weight, name, side)?;
+    let all = font.glyph(name).is_some_and(|glyph| field(side).key_in(&glyph.info.metrics_keys).is_some());
+    let on: Vec<&str> = weight.sources().collect();
+    let mut steps = Vec::new();
+    for master in &on {
+        let Some(now) = offset_in(font, name, master, side) else {
+            let command = if side == Side::Left { "spacing.increaseLeftSidebearing" } else { "spacing.increaseRightSidebearing" };
+            steps.push(step(command, json!({ "glyphs": [name], "layer": master, "amount": delta })));
+            continue;
+        };
+        let to = tidy(now + delta);
+        // Two signs keep it to this drawing. One with 0 takes it away, where the key of all drawings does not count.
+        let sign = if to == 0.0 && !all { "=" } else { "==" };
+        let value = format!("{sign}{}{}", if to < 0.0 { "-" } else { "+" }, to.abs());
+        steps.push(step(set_command(side), json!({ "glyphs": [name], "layer": master, "value": value })));
+    }
+    update(font, &links.following(name, side), &on, &mut steps);
+    Some(batch(label, steps))
 }
 
 /// Brings a side in line with what it follows, then the sides that follow it, in the drawings of `weight`.

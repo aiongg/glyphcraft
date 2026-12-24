@@ -98,7 +98,7 @@ pub enum Axis {
     Across,
 }
 
-/// The numbers beside a mark. A press on one opens a field.
+/// The numbers beside a mark. A press on one opens a field; Tab enters what was typed and goes on to the other.
 #[derive(Default)]
 pub struct Numbers {
     /// The one that is typed; `true` until its field has the keyboard.
@@ -127,7 +127,7 @@ impl Numbers {
         if from > at.x {
             ui.painter().line_segment([at, pos2(from, at.y)], Stroke::new(1.0, look.pale));
         }
-        let mut entered = None;
+        let (mut entered, mut next) = (None, None);
         for (i, (axis, words, value)) in values.iter().enumerate() {
             let middle = at.y + i as f32 * LINE;
             let name = say(ui, pos2(from + 6.0, middle), Align2::LEFT_CENTER, words, font(size::TEXT), look.quiet);
@@ -147,6 +147,10 @@ impl Numbers {
                     self.typing = None;
                     entered = Some((*axis, text));
                 }
+                if let Some(forward) = typed.left_by_tab {
+                    let on = if forward { 1 } else { values.len().saturating_sub(1) };
+                    next = values.iter().cycle().nth(i + on).map(|(axis, ..)| *axis);
+                }
                 continue;
             }
             let response = press(ui, rect, id, &format!("{words} {text}"), true).on_hover_cursor(CursorIcon::Text);
@@ -157,6 +161,10 @@ impl Numbers {
             if response.clicked() {
                 self.typing = Some((*axis, true));
             }
+        }
+        if let Some(axis) = next {
+            self.typing = Some((axis, true));
+            ui.ctx().request_repaint();
         }
         entered
     }

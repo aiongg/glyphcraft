@@ -89,7 +89,7 @@ fn a_change_from_outside_is_told_in_a_line_and_taken_in() {
         focus(&mut t);
         assert!(!told(&t), "{places}: the same state is told once");
         assert_eq!(width(&t, "o"), 1234.0, "{places}: nothing was taken");
-        change(&path, "o", 140000);
+        change(&path, "o", 14000);
         focus(&mut t);
         assert!(told(&t), "{places}: another state");
         let _ = std::fs::remove_dir_all(&dir);

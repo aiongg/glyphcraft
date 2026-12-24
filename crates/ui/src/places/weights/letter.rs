@@ -204,7 +204,8 @@ impl Weights {
         cx.run("layers.addIntermediate", json!({ "glyph": &*name, "location": location }));
     }
 
-    /// Stem, left, width and right: each one a field once it is pressed, where there is a drawing to change.
+    /// Stem, left, width and right: each one a field once it is pressed, where there is a drawing to change. Tab writes the
+    /// number and goes on to the next one of the same drawing.
     fn numbers(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, cell: &Cell, words: &WeightsWords) {
         let look = Look::of(ui);
         let Cell { column, letter, rect, .. } = cell;
@@ -221,6 +222,7 @@ impl Weights {
         let (across, step) = if rect.width() < NARROW { (2, 32.0) } else { (4, 0.0) };
         let wide = (rect.width() - 28.0) / across as f32;
         let top = rect.bottom() - if across == 2 { 70.0 } else { 46.0 };
+        let mut tabbed = None;
         for (i, (what, label, value, open)) in list.into_iter().enumerate() {
             let at = pos2(rect.left() + 20.0 + (i % across) as f32 * wide, top + (i / across) as f32 * step);
             say(ui, at, Align2::LEFT_CENTER, label, font(size::CAPTION), look.quiet);
@@ -242,6 +244,7 @@ impl Weights {
                 } else if !typed.has_focus {
                     self.typing = None;
                 }
+                tabbed = typed.left_by_tab.map(|forward| (what, forward));
                 if let Some(entered) = typed.entered {
                     self.typing = None;
                     self.enter(cx, column, what, value.unwrap_or_default(), &entered, words);
@@ -264,6 +267,11 @@ impl Weights {
                     cx.hold_weight(row);
                 }
             }
+        }
+        if let Some((from, forward)) = tabbed {
+            let row: Vec<What> = list.iter().filter(|(.., open)| *open).map(|(what, ..)| *what).collect();
+            self.typing = kit::after_tab(&row, from, forward).map(|what| Typing { key: column.key(), what, fresh: true });
+            ui.ctx().request_repaint();
         }
     }
 

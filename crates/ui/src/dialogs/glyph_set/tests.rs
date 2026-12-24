@@ -165,7 +165,7 @@ fn a_paste_far_outside_the_glyph_asks_to_move_it() {
     let asked = inspect(&mut app);
     assert_eq!(asked["dialog"], "dialog.pastedOutlineBounds", "{asked}");
     let given = super::bounds_follow_up(&Value::Null, &result).unwrap();
-    assert_eq!((given["dx"].clone(), given["dy"].clone()), (json!(-5000.0), json!(100.0)), "{result}");
+    assert_eq!((given["dx"].clone(), given["dy"].clone()), (json!(-5000.0), json!(-700.0)), "{result}");
     call(&mut app, "ui.dialog.confirm", json!({}));
     let moved = font(&app);
     let mut expected = square_app();

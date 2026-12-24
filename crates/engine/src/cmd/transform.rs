@@ -18,8 +18,8 @@ use glyphcraft_geom::{Affine, Point, Rect, Shape as _, Vec2, round_point};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{Holder, can_place, edit_placed, placed, placed_x};
 use glyphcraft_model::{
-    Component, Font, Guide, Layer, LayerParts, LayerSide, MAX_COORDINATE, MAX_GLYPHS, Master, Metrics, Node, NodeKind, Shape, Transform, guide_data,
-    metric,
+    Component, Font, Guide, Layer, LayerParts, LayerSide, MAX_COORDINATE, MAX_GLYPHS, Master, Metrics, Node, NodeKind, Path, Shape, Transform,
+    guide_data, metric,
 };
 use glyphcraft_pathops as po;
 use glyphcraft_spacing::{SIDEBEARING_RANGE, WIDTH_RANGE};
@@ -588,14 +588,19 @@ fn handles_of(parts: LayerParts, s: usize, n: usize) -> Vec<(usize, usize)> {
     [prev, next].into_iter().flatten().filter(|&i| i != n && path.nodes.get(i).is_some_and(|x| !x.on_curve())).map(|i| (s, i)).collect()
 }
 
+/// The box of a path's curve, or of its nodes when it has no segment.
+pub(super) fn path_box(path: &Path) -> Option<Rect> {
+    match path.to_bez() {
+        // A path of one node has no segment, and the box of none is one at the origin.
+        Ok(b) if b.segments().next().is_some() => Some(b.bounding_box()),
+        _ => glyphcraft_geom::bounds(path.nodes.iter().map(Node::point)),
+    }
+}
+
 /// The box of one shape: a path's curve, a component's outline, an image's placement point.
 fn shape_box(font: &Font, master: &str, shape: &Shape) -> Option<Rect> {
     match shape {
-        Shape::Path(p) => match p.to_bez() {
-            // A path of one node has no segment, and the box of none is one at the origin.
-            Ok(b) if b.segments().next().is_some() => Some(b.bounding_box()),
-            _ => glyphcraft_geom::bounds(p.nodes.iter().map(Node::point)),
-        },
+        Shape::Path(p) => path_box(p),
         Shape::Component(c) => match font.component_outline(c, master) {
             Ok(b) if !b.elements().is_empty() => Some(b.bounding_box()),
             _ => Some(dot(c.affine() * Point::ZERO)),

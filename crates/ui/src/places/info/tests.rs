@@ -53,6 +53,23 @@ fn heights_and_axes_close_the_window_and_show_in_edit() {
     }
 }
 
+/// What stands with the drawings is found from Font Info too, first and by the words of other apps; the window closes for it.
+#[test]
+fn what_font_info_does_not_hold_is_found_from_its_search() {
+    for (typed, page) in [("x-height", "Heights"), ("cap height", "Heights"), ("axis", "Axes")] {
+        let mut t = open(json!({}));
+        enter(&mut t, "Search all fields", typed);
+        t.frames(3);
+        assert!(!shows(&t), "{typed}");
+        assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
+        assert!(found(&mut t, page).is_some(), "{typed}");
+    }
+    let mut t = open(json!({}));
+    enter(&mut t, "Search all fields", "master");
+    t.frames(3);
+    assert_eq!(t.app.places.as_ref().unwrap().first.place, "weights");
+}
+
 /// Tabs without a page stay with the older panel; the name a check gives a field leads to that field.
 #[test]
 fn the_command_leads_to_a_page_or_to_the_older_panel() {

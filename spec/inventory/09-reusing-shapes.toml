@@ -43,6 +43,7 @@ guesses = [
   "The ends of PostScript hints on the replaced paths become numbers at their places; TrueType instructions and corner components on them are removed and reported, other hints on the replaced shapes (cap components…) are removed with them, and hints without node references stay; running it on a hinted glyph with corner components in the reference app settles it.",
   "A letter without parts takes the letter of the same shape in another script, the Latin one first (o for the Cyrillic and the Greek o), when that one is drawn; running it on an empty Cyrillic o in the reference app settles it.",
   "Create Composite keeps the layer's anchors and the glyph's metrics keys; the reference app settles it.",
+  "A base and a mark without anchors for each other get the default ones of Set Anchors before the composite is built, also with Add Glyphs, unless that would move an accent placed by hand in another glyph; building Adieresis from an A and a dieresiscomb without anchors in the reference app settles it.",
 ]
 
 [[command]]

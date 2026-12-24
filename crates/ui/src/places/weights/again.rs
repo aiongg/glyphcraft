@@ -118,7 +118,9 @@ fn change(doc: &Doc, glyph: &Glyph, from: &str, to: &str) -> Option<Change> {
     let font = &*doc.font;
     let kind = |name: &str| doc.order.entry(name).map(|e| e.kind.plain());
     let own = kind(&glyph.name);
-    let blends = |g: &&Glyph| g.name != glyph.name && g.layer(from).zip(g.layer(to)).is_some_and(|(a, b)| alike(a, b));
+    // The box of `.notdef` is no letter, and no weight changes it.
+    let letter = |g: &&Glyph| g.name != glyph.name && !g.name.starts_with('.');
+    let blends = |g: &&Glyph| letter(g) && g.layer(from).zip(g.layer(to)).is_some_and(|(a, b)| alike(a, b));
     let all: Vec<&Glyph> = font.glyphs.iter().map(|g| &**g).filter(blends).filter(|g| kind(&g.name) != Some(Kind::Mark)).collect();
     let near: Vec<&Glyph> = all.iter().copied().filter(|g| kind(&g.name) == own).collect();
     measured(font, &near, from, to).or_else(|| measured(font, &all, from, to))

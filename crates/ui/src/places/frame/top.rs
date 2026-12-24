@@ -157,9 +157,8 @@ fn nav(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, words: &FrameW
     );
     if let Some(id) = picked {
         let on = !shown.iter().any(|s| s.id == id);
-        // What the font asks for needs no note.
-        let facts = places.doc.as_ref().map(|d| d.facts.clone()).unwrap_or_default();
-        if super::super::def(id).is_some_and(|d| (d.shows)(&facts) == on) {
+        // What the bar does by itself needs no note.
+        if super::super::def(id).is_some_and(|d| d.shows == on) {
             places.window.shown.remove(id);
         } else {
             places.window.shown.insert(id.to_string(), on);

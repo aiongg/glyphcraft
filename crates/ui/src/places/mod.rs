@@ -52,7 +52,6 @@ use crate::app::{GlyphCraftApp, Msg, Preview};
 use crate::shell::line_work::LinesNow;
 use edit::checks::repairs::{Pressed, Repairs};
 use kit::Hint;
-use shared::doc::Facts;
 use shared::ink::Ink;
 use shared::languages::Chosen;
 use shared::line::Cluster;
@@ -86,8 +85,9 @@ pub struct PlaceDef {
     pub key: Option<Key>,
     /// Places with the same group stand on one band in the bar.
     pub group: Option<&'static str>,
-    /// Whether a font shows it, unless the person says otherwise.
-    pub shows: fn(&Facts) -> bool,
+    /// Whether the bar shows it, unless the person says otherwise. No place depends on what the font has: one without
+    /// letters is where the first is drawn, and what is empty says so itself.
+    pub shows: bool,
     pub make: fn() -> Box<dyn Place>,
 }
 
