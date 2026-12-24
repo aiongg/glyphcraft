@@ -19,8 +19,10 @@ use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, inset};
 use crate::shell::font_info_tabs::{EntryKey, EntryKind, select_entries};
 
-/// Most letters shown of a group, and their size.
+/// Most letters shown of a group, how many of a larger one until it is unfolded, and their size. Folded, both groups, their
+/// change and All groups stand in the panel without scrolling.
 const SHOWN: usize = 80;
+const FOLDED: usize = 9;
 const LETTER: f32 = 26.0;
 /// The letters of the pair in the panel and in the options row: the room they stand in and their size.
 const LARGE: (f32, f32) = (56.0, 46.0);
@@ -304,9 +306,14 @@ impl Kern {
         }
     }
 
-    /// The letters of both groups, each group under its letter, and under them the change of one. Returns the pair with a
-    /// letter that was pressed.
+    /// The letters of both groups, each group under its letter; while one is changed, over them what goes in and out, and
+    /// under them the letters without a group. Returns the pair with a letter that was pressed.
     fn columns(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, t: &Target, words: &KernToolWords) -> Option<Pair> {
+        let changed = self.editing.as_ref().map(|e| e.side);
+        if let Some(side) = changed {
+            self.change_group(ui, cx, t, side, words);
+            ui.add_space(gap::S);
+        }
         let (top, across) = (ui.cursor().top(), ui.max_rect().x_range());
         let half = (across.span() / 2.0 - gap::S).max(1.0);
         let mut foot = top;
@@ -322,10 +329,14 @@ impl Kern {
             foot = foot.max(column.min_rect().bottom());
         }
         ui.allocate_space(vec2(ui.available_width(), foot - top));
-        if let Some(side) = self.editing.as_ref().map(|e| e.side) {
-            ui.add_space(gap::S);
-            let pressed = picked.take().filter(|(at, _)| *at == side).map(|(_, name)| name);
-            self.change_group(ui, cx, t, side, pressed, words);
+        if let Some(side) = changed {
+            // A letter of the group that is pressed goes out; pressed again it stays.
+            if let Some((_, name)) = picked.filter(|(at, _)| *at == side) {
+                self.leaves(t, side, name);
+                ui.ctx().request_repaint();
+            }
+            self.loose(ui, cx, t, side, words);
+            return None;
         }
         let (side, name) = picked?;
         (name != *values::letter(&t.pair, side)).then(|| with(&t.pair, side, &name))
@@ -338,11 +349,14 @@ impl Kern {
         let own = values::letter(&t.pair, side);
         let reach = self.reach(t);
         let all = &reach.at(side).all;
+        let editing = self.editing.as_ref().filter(|e| e.side == side);
+        // One letter more takes no more room than the sign for it.
+        let folds = editing.is_none() && all.len() > FOLDED + 1;
+        let most = if folds && !self.unfolded { FOLDED } else { SHOWN };
         // Of a group with more letters than show, those with a value of their own come before the others.
         let first = |on: bool| all.iter().skip(1).filter(move |(_, broken)| *broken == on);
         let ordered: Vec<_> =
-            if all.len() > SHOWN { all.iter().take(1).chain(first(true)).chain(first(false)).take(SHOWN).collect() } else { all.iter().collect() };
-        let editing = self.editing.as_ref().filter(|e| e.side == side);
+            if all.len() > most { all.iter().take(1).chain(first(true)).chain(first(false)).take(most).collect() } else { all.iter().collect() };
         let alone = self.alone(&t.view, &t.pair).has(side);
         let chips: Vec<Chip> = ordered
             .into_iter()
@@ -359,17 +373,31 @@ impl Kern {
             })
             .collect();
         let (more, open) = (all.len().saturating_sub(chips.len()), editing.is_some());
-        let mut change = false;
+        let (mut change, mut fold) = (false, false);
+        let unfolded = self.unfolded;
         let picked = kit::chips(ui, "letters", &t.view, cx.ink, &chips, LETTER, |ui| {
-            if more > 0 {
-                let text = format!("… {more}");
+            if folds || more > 0 {
+                let text = if more > 0 { format!("… {more}") } else { "‹".to_string() };
                 let wide = kit::lay(ui.painter(), &text, font(size::CAPTION), look.quiet).size().x + gap::S;
                 let rect = ui.allocate_space(vec2(wide, LETTER + 2.0)).1;
+                if folds {
+                    let count = all.len().to_string();
+                    let name = if unfolded { words.fewer.as_str().to_string() } else { fill(words.all_letters.as_str(), "count", &count) };
+                    let response = press(ui, rect, ui.scope_id().with("kern unfold"), &name, true);
+                    if response.hovered() {
+                        ui.painter().rect_filled(rect, look.radius_chip, look.hover);
+                    }
+                    kit::controls::focus_ring(ui, &response, rect, look);
+                    fold = response.on_hover_text(name).clicked();
+                }
                 say(ui, rect.center(), Align2::CENTER_CENTER, &text, font(size::CAPTION), look.quiet);
             }
             let name = fill(words.change_group.as_str(), "letter", &call(&t.view, own));
             change = kit::icon_button(ui, Icon::Plus, &name, "", open.then_some(true), true).clicked();
         });
+        if fold {
+            self.unfolded = !unfolded;
+        }
         if change {
             self.finish(cx);
             self.editing = if open { None } else { Some(super::members::Editing::new(side)) };
