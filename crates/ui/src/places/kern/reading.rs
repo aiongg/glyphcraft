@@ -12,6 +12,7 @@
 //! Arabic letters take their joined forms by name (`reh-ar.fina`). A text of one's own is ordered as a line of an
 //! application is, with the marks left out: fonts kern the letters as if there were none.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use glyphcraft_spacing::kerning::{Direction, GroupSide};
