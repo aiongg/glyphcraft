@@ -1249,6 +1249,7 @@ guesses = [
   "The new master is called Regular, takes the first master's axis coordinates and the file format's default metric values scaled to the UPM (ascender 800, cap height 700, x-height 500, descender −200 at 1000 UPM, zones 16 and −16 at 1000 UPM), has no stem values, number values or parameters, and goes to the end of the list; every glyph gets an empty layer for it; adding a master in the reference app settles name, coordinates, values and position.",
   "Each glyph's empty layer for the new master takes the advance width of its layer in the first master (0 without one); the width of a new master's layers in the reference app settles it.",
   "A font with a locked glyph refuses adding, duplicating and removing masters until the glyph is unlocked, since those change the glyph's layers; doing so with a locked glyph in the reference app settles it.",
+  "A new master outside the range a designspace states for an axis widens that range, as font.master.setAxisLocation does. No source describes this.",
 ]
 observe = [
   "In font B (m7-two), choose Add Master on the Masters tab: note the new master's name, icon, coordinates, metric and zone values, and its position in the list.",
@@ -1272,6 +1273,7 @@ guesses = [
   "Only each glyph's master layer comes along, not the other font's special layers of that master; settle with F7 in the reference app.",
   "Glyphs missing in the imported master get an empty layer for it; glyphs only the other font has are not added; axis coordinates come from the other font's master by axis tag, 0 for tags it lacks. Settle by adding a master from a font with different glyphs in the reference app.",
   "Refused while a glyph is locked, since a new master needs a layer in every glyph. No source describes this; locking a glyph and doing so in the reference app would settle it.",
+  "A new master outside the range a designspace states for an axis widens that range, as font.master.setAxisLocation does. No source describes this.",
 ]
 observe = [
   "In F7 (two documents), choose Add Other Font on the Masters tab and pick the second document: note what happens to glyphs only one font has, and the new master's coordinates.",
@@ -1307,6 +1309,7 @@ status = "handbook"
 notes = "Documented, not yet observed. M7 plan § 4: M7.5."
 guesses = [
   "Each copy goes right after its original with a new id and the same name; the original's master layers, their backgrounds, the special layers tied to it and its kerning are copied and tied to the copy; duplicating in the reference app settles position and special layers.",
+  "A new master outside the range a designspace states for an axis widens that range, as font.master.setAxisLocation does. No source describes this.",
 ]
 observe = [
   "In font B (m7-two), choose Duplicate Selected on Bold: note the copy's position and whether the brace layer and the kerning are copied.",
@@ -1400,6 +1403,12 @@ summary = "Places a master in the designspace by giving it one coordinate per fo
 ref = "Font Info › Masters › Axes Coordinates"
 status = "handbook"
 notes = "Documented, not yet observed. The result warns when masters end up sharing a location. A location given as a list is in axis order, null for an axis left alone; Font Info sends that form, so a font with two axes of one tag edits the right one. A tag two axes share is refused in the object form."
+guesses = [
+  "A master put outside the range a designspace states for the axis widens that range to take it in, in the same undo step, whichever command puts it there; the range is in external values, so the coordinate goes through the axis's Axis Mappings, unit by unit beyond their last point. The range never gets smaller, its default stays, and an axis without a stated range gets none. No source describes this.",
+  "A document whose sources lie outside the range it states keeps that range until an edit moves one of them or puts another master or instance outside. No source describes this.",
+  "On an axis whose internal values fall as the external ones rise, the widened end gets a point in Axis Mappings, since beyond its points such a mapping leads back towards itself. No source describes this.",
+  "A discrete axis keeps its list of values when a master is put at a value it does not list; the export then names the value and the list. No source describes this.",
+]
 
 [[parameter]]
 name = "master.name"
@@ -2039,6 +2048,7 @@ status = "handbook"
 notes = "Video \"How To Make an Italic Font The Easy Method | Glyphs 3 For Beginners\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=4AJrNUWGRds; it shows Glyphs 3, not Glyphs 4), 0:24–0:50: the plus button in the Exports tab adds a second instance, which is then named Regular Italic. Not shown: the default name, the rest of the plus menu. Documented: the handbook names the new instance Regular. M7 plan § 4: M7.7."
 guesses = [
   "The new instance has Weight Class 400, Width Class 5, the first master's axis coordinates, Active on, no style linking, and goes to the end of the list; adding an instance in the reference app settles the defaults and the position.",
+  "A new instance outside the range a designspace states for an axis, but within the masters' reach, widens that range, as font.instance.setAxisLocation does. No source describes this.",
 ]
 observe = [
   "In font B (m7-two), choose Add Instance on the Exports tab: note the new instance's name, weight and width class, coordinates and position.",
@@ -2101,6 +2111,7 @@ guesses = [
   "An intermediate layer at the instance's location is removed, the new master layer holding the same design; settle with a brace layer at the instance's location in the reference app.",
   "The new master gets the main design of glyphs with alternate layers and no alternate layers of its own; settle with F1's alternate glyph in the reference app.",
   "Refused while a glyph is locked, since a new master needs a layer in every glyph. No source describes this; locking a glyph and doing so in the reference app would settle it.",
+  "A new master outside the range a designspace states for an axis widens that range, as font.master.setAxisLocation does. No source describes this.",
 ]
 observe = [
   "In F1 (two masters), select the Regular instance and choose Instance as Master: note the new master's name and position, and which instances now use it.",
@@ -2181,6 +2192,9 @@ summary = "Places an instance in the designspace with one coordinate per font ax
 ref = "Font Info › Exports › Axes Coordinates"
 status = "handbook"
 notes = "Documented, not yet observed. The result names each instance placed beyond the masters, which a static export extrapolates: the test is the export's own (outside an axis range, or inside a range an axis mapping widened past the masters), shared with font.instance.placement. At most 10 instances are named, then a count. The location's list form is as in font.master.setAxisLocation."
+guesses = [
+  "An instance put outside the range a designspace states for the axis widens that range as a master does (font.master.setAxisLocation), but only where the masters reach it: beyond every master a variable font has no drawing to go on to, and its outlines would return to the default towards the new end. No source describes this.",
+]
 
 [[command]]
 id = "font.instance.placement"

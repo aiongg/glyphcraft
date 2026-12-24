@@ -13,6 +13,8 @@
 //! `varLib.models.piecewiseLinearMap` (MIT). Where these rules differ from glyphsLib, the
 //! function says so.
 
+use std::sync::Arc;
+
 use glyphcraft_plist::{Num, Value};
 
 use crate::{Axis, AxisRange, Family, Font, Instance, Master, Params, StyleClass};
@@ -27,6 +29,8 @@ pub const AXIS_LOCATION: &str = "Axis Location";
 pub const ORIGIN: &str = "Variable Font Origin";
 /// Most points one axis mapping may have, in a parameter or in an opened font's `avar` map.
 pub const MAX_MAPPING_POINTS: usize = 256;
+/// Coordinates closer than this are one place: a document writes user values with six decimals.
+const SAME_PLACE: f64 = 0.001;
 /// The older name of [`ORIGIN`], which names the master by name.
 pub const ORIGIN_BY_NAME: &str = "Variation Font Origin";
 /// The key of the font's `extra` (designspace family) with the id of the default source the document
@@ -606,8 +610,6 @@ pub fn design_spans(font: &Font) -> Vec<(f64, f64)> {
 /// The stated range `r` of axis `i`, its default moved to the default source ([`default_source`])
 /// where that is not the one the document was read with.
 fn with_default(font: &Font, i: usize, r: AxisRange) -> AxisRange {
-    /// Design coordinates closer than this are the same.
-    const SAME_PLACE: f64 = 0.001;
     let read = font.extra.get(Family::Designspace, DEFAULT_SOURCE).and_then(Value::as_str);
     let Some(m) = default_source(font).filter(|m| Some(m.id.as_str()) != read) else { return r };
     let design = design_value(&m.location, i);
@@ -631,6 +633,139 @@ pub fn range(font: &Font, i: usize) -> AxisRange {
     }
     let m = mapping(font, i);
     AxisRange { minimum: m.minimum(), default: m.default, maximum: m.maximum() }
+}
+
+/// The user value of `design` in the numbers a stated range is in: through the axis's `Axis Mappings`
+/// `map`, or as it is where that has no points. Beyond the points the values go on unit by unit, away
+/// from the map on the side they are on, also where the map falls ([`Mapping::to_user`] turns back
+/// there).
+fn stated_user_value(map: &Mapping, design: f64) -> f64 {
+    let (Some(first), Some(last)) = (map.pairs.first(), map.pairs.last()) else { return design };
+    let falls = last.1 < first.1;
+    let (low, high) = if falls { (last, first) } else { (first, last) };
+    let end = if design < low.1 {
+        low
+    } else if design > high.1 {
+        high
+    } else {
+        return map.to_user(design);
+    };
+    let beyond = design - end.1;
+    if falls { end.0 - beyond } else { end.0 + beyond }
+}
+
+/// The user values on axis `i` of the masters and of the static instances, those instances only that
+/// lie within `reach` (design values) where it is given.
+fn places(font: &Font, i: usize, map: &Mapping, reach: Option<(f64, f64)>) -> Vec<f64> {
+    let within = |v: &f64| reach.is_none_or(|(lo, hi)| (lo - SAME_PLACE..=hi + SAME_PLACE).contains(v));
+    let drawn = font.masters.iter().map(|m| design_value(&m.location, i));
+    let styles = font.instances.iter().filter(|s| s.kind.as_deref() != Some("variable")).map(|s| design_value(&s.location, i)).filter(within);
+    drawn.chain(styles).map(|v| stated_user_value(map, v)).filter(|v| v.is_finite()).collect()
+}
+
+/// The map of axis `i` a stated range goes by: its `Axis Mappings`, without points when it has none.
+fn stated_map(font: &Font, i: usize) -> Mapping {
+    Mapping::new(font.axes.get(i).and_then(|a| mapping_parameter(font, &a.tag)).unwrap_or_default(), 0.0)
+}
+
+/// The range and the new map points axis `i` of `font` needs for what an edit of `before` put outside
+/// its stated range ([`widen_stated_ranges`]); `None` when nothing was.
+fn widened(font: &Font, before: &Font, i: usize) -> Option<(AxisRange, Vec<(f64, f64)>)> {
+    let axis = font.axes.get(i)?;
+    let range = axis.range.filter(|_| axis.values.is_empty())?;
+    // The axis as it was, which may have had another place in the list.
+    let same_axis = |a: &Axis| a.tag == axis.tag && a.name == axis.name;
+    let was = if before.axes.get(i).is_some_and(same_axis) { i } else { before.axes.iter().position(same_axis)? };
+    if before.axes.get(was).and_then(|a| a.range) != Some(range) {
+        return None;
+    }
+    let drawn = font.masters.iter().map(|m| design_value(&m.location, i));
+    let reach = ends(drawn.chain(virtual_locations(font, &axis.name)).filter(|v| v.is_finite()))?;
+    let map = stated_map(font, i);
+    let outside = |v: &f64| *v < range.minimum - SAME_PLACE || *v > range.maximum + SAME_PLACE;
+    let mut now = places(font, i, &map, Some(reach));
+    now.retain(outside);
+    if now.is_empty() {
+        return None;
+    }
+    let mut held = places(before, was, &stated_map(before, was), None);
+    held.retain(outside);
+    now.sort_by(f64::total_cmp);
+    held.sort_by(f64::total_cmp);
+    // Each place outside that was there already accounts for one that is there now.
+    let mut held = held.into_iter().peekable();
+    let mut wider = range;
+    for v in now {
+        while held.next_if(|h| *h < v - SAME_PLACE).is_some() {}
+        if held.next_if(|h| *h <= v + SAME_PLACE).is_none() {
+            wider.minimum = wider.minimum.min(v);
+            wider.maximum = wider.maximum.max(v);
+        }
+    }
+    if wider == range {
+        return None;
+    }
+    // Beyond the points of a falling map a user value leads back towards the map, so a new end needs
+    // a point of its own.
+    let mut points = Vec::new();
+    if let (Some(first), Some(last)) = (map.pairs.first(), map.pairs.last())
+        && last.1 < first.1
+    {
+        if wider.minimum < range.minimum && wider.minimum < first.0 {
+            points.push((wider.minimum, first.1 + (first.0 - wider.minimum)));
+        }
+        if wider.maximum > range.maximum && wider.maximum > last.0 {
+            points.push((wider.maximum, last.1 - (wider.maximum - last.0)));
+        }
+        if map.pairs.len() + points.len() > MAX_MAPPING_POINTS {
+            points.clear();
+        }
+    }
+    Some((wider, points))
+}
+
+/// Adds `points` (`(user, design)`) to the `Axis Mappings` of the axis tagged `tag`, which has some.
+fn add_mapping_points(font: &mut Font, tag: &str, points: &[(f64, f64)]) {
+    let params = &mut Arc::make_mut(&mut font.info).params;
+    let Some(param) = params.0.iter_mut().find(|p| p.name == AXIS_MAPPINGS && !p.disabled) else { return };
+    let mut value = param.value.clone();
+    if let Value::Dict(axes) = &mut value
+        && let Some(Value::Dict(map)) = axes.get_mut(tag)
+    {
+        for (user, design) in points {
+            if let Some(design) = number_value(*design) {
+                map.insert(user.to_string(), design);
+            }
+        }
+    }
+    param.set_value(value);
+}
+
+/// Widens the stated range ([`Axis::range`]) of each axis to what an edit, which made `font` from
+/// `before`, put outside it: a master, or a static instance that lies within the reach of the masters.
+///
+/// What was outside before the edit and still is where it was changes nothing, so a document that
+/// states a narrower range than its sources need keeps it until one of them moves. A range never gets
+/// smaller, its default stays, and an axis without a stated range gets none. Left alone too: an axis
+/// whose range the edit itself changed, and a discrete axis, which has a list of values.
+///
+/// An instance beyond every master widens nothing. A variable font has no drawing to go on to there:
+/// its outlines would return to the default towards the new end.
+pub fn widen_stated_ranges(font: &mut Font, before: &Font) {
+    let unmoved =
+        Arc::ptr_eq(&font.masters, &before.masters) && Arc::ptr_eq(&font.instances, &before.instances) && Arc::ptr_eq(&font.info, &before.info);
+    if unmoved || font.axes.iter().all(|a| a.range.is_none()) {
+        return;
+    }
+    for i in 0..font.axes.len() {
+        let Some((range, points)) = widened(font, before, i) else { continue };
+        let Some(axis) = Arc::make_mut(&mut font.axes).get_mut(i) else { continue };
+        axis.range = Some(range);
+        let tag = axis.tag.clone();
+        if !points.is_empty() {
+            add_mapping_points(font, &tag, &points);
+        }
+    }
 }
 
 /// The integer form of a whole number, for map keys and the like.
@@ -658,7 +793,6 @@ mod tests {
     use super::*;
     use crate::{Axis, Param};
     use glyphcraft_plist::{Dict, Number, Str};
-    use std::sync::Arc;
 
     fn font(axes: &[(&str, &str)], masters: &[(&str, &[f64])]) -> Font {
         let mut f = Font::new("Axes");
@@ -807,6 +941,121 @@ mod tests {
         assert_eq!(origin_without_parameter(&g).unwrap().id, "m1");
         Arc::make_mut(&mut f.masters)[1].name = "Medium".into();
         assert_eq!(origin(&f).unwrap().id, "m0", "no shared style and no Regular: the first");
+    }
+
+    /// Masters at `masters` on a weight axis that states `range`, with the map `map` (user, design).
+    fn stated(range: (f64, f64, f64), map: &[(&str, f64)], masters: &[f64]) -> Font {
+        let locations: Vec<[f64; 1]> = masters.iter().map(|v| [*v]).collect();
+        let named: Vec<(&str, &[f64])> = locations.iter().map(|l| ("Master", l.as_slice())).collect();
+        let mut f = font(&[("Weight", "wght")], &named);
+        Arc::make_mut(&mut f.axes)[0].range = Some(AxisRange { minimum: range.0, default: range.1, maximum: range.2 });
+        if !map.is_empty() {
+            Arc::make_mut(&mut f.info).params.0.push(mappings("wght", map));
+        }
+        f
+    }
+
+    fn ends_of(f: &Font) -> (f64, f64, f64) {
+        let r = f.axes[0].range.unwrap();
+        (r.minimum, r.default, r.maximum)
+    }
+
+    #[test]
+    fn a_master_moved_out_of_a_stated_range_widens_it() {
+        type Case<'a> = (&'a str, &'a [(&'a str, f64)], &'a [f64], &'a [f64], (f64, f64, f64));
+        let rising: &[(&str, f64)] = &[("400", 40.0), ("800", 160.0)];
+        let falling: &[(&str, f64)] = &[("400", 160.0), ("800", 40.0)];
+        let flat: &[(&str, f64)] = &[("400", 40.0), ("700", 160.0), ("800", 160.0)];
+        // The map, the masters before and after, and the range after; it was 400 to 800.
+        let cases: &[Case<'_>] = &[
+            ("above", &[], &[400.0, 800.0], &[400.0, 900.0], (400.0, 400.0, 900.0)),
+            ("below", &[], &[400.0, 800.0], &[300.0, 800.0], (300.0, 400.0, 800.0)),
+            ("within", &[], &[400.0, 800.0], &[400.0, 700.0], (400.0, 400.0, 800.0)),
+            ("a new master", &[], &[400.0, 800.0], &[400.0, 800.0, 900.0], (400.0, 400.0, 900.0)),
+            ("beyond a rising map", rising, &[40.0, 160.0], &[40.0, 180.0], (400.0, 400.0, 820.0)),
+            ("beyond a map that ends flat", flat, &[40.0, 160.0], &[40.0, 180.0], (400.0, 400.0, 820.0)),
+            ("the high design end of a falling map", falling, &[160.0, 40.0], &[180.0, 40.0], (380.0, 400.0, 800.0)),
+            ("the low design end of a falling map", falling, &[160.0, 40.0], &[160.0, 30.0], (400.0, 400.0, 810.0)),
+            ("outside and unmoved", &[], &[400.0, 900.0], &[500.0, 900.0], (400.0, 400.0, 800.0)),
+            ("outside and unmoved, in another order", &[], &[300.0, 900.0], &[900.0, 300.0], (400.0, 400.0, 800.0)),
+            ("outside and moved", &[], &[400.0, 900.0], &[400.0, 950.0], (400.0, 400.0, 950.0)),
+            ("a second one at a place outside", &[], &[400.0, 900.0], &[400.0, 900.0, 900.0], (400.0, 400.0, 900.0)),
+        ];
+        let mut wrong = Vec::new();
+        for (name, map, before, after, want) in cases {
+            let before = stated((400.0, 400.0, 800.0), map, before);
+            let mut f = stated((400.0, 400.0, 800.0), map, after);
+            widen_stated_ranges(&mut f, &before);
+            let got = ends_of(&f);
+            if got != *want {
+                wrong.push(format!("{name}: {got:?} against {want:?}"));
+            }
+            // Every master is where the map leads from its user value.
+            let m = stated_map(&f, 0);
+            for at in after.iter().filter(|_| !map.is_empty()) {
+                let back = piecewise_linear_map(stated_user_value(&m, *at), m.pairs());
+                if (back - at).abs() > 1e-9 {
+                    wrong.push(format!("{name}: {at} is reached at {back}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn only_a_style_the_masters_reach_widens_a_stated_range() {
+        let style = |at: f64| Instance { name: "Style".into(), location: vec![at], ..Default::default() };
+        // A document whose heaviest source lies outside the range it states.
+        let before = stated((400.0, 400.0, 800.0), &[], &[400.0, 1000.0]);
+        for (at, maximum) in [(700.0, 800.0), (900.0, 900.0), (1100.0, 800.0)] {
+            let mut f = before.clone();
+            f.instances = Arc::new(vec![style(at)]);
+            widen_stated_ranges(&mut f, &before);
+            assert_eq!(ends_of(&f), (400.0, 400.0, maximum), "a style at {at}");
+        }
+        // A master where the style lies takes both in.
+        let mut before = stated((400.0, 400.0, 800.0), &[], &[400.0, 800.0]);
+        before.instances = Arc::new(vec![style(900.0)]);
+        let mut f = stated((400.0, 400.0, 800.0), &[], &[400.0, 800.0, 900.0]);
+        f.instances = before.instances.clone();
+        widen_stated_ranges(&mut f, &before);
+        assert_eq!(ends_of(&f), (400.0, 400.0, 900.0));
+        // A variable font setting is no style.
+        let before = stated((400.0, 400.0, 800.0), &[], &[400.0, 1000.0]);
+        let mut f = before.clone();
+        f.instances = Arc::new(vec![Instance { kind: Some("variable".into()), ..style(900.0) }]);
+        widen_stated_ranges(&mut f, &before);
+        assert_eq!(ends_of(&f), (400.0, 400.0, 800.0));
+    }
+
+    #[test]
+    fn axes_without_a_range_of_their_own_to_widen_stay_as_they_are() {
+        let range = |maximum: f64| Some(AxisRange { minimum: 0.0, default: 0.0, maximum });
+        let mut before = font(&[("Weight", "wght"), ("Italic", "ital"), ("Width", "wdth")], &[("Regular", &[0.0, 0.0, 0.0])]);
+        {
+            let axes = Arc::make_mut(&mut before.axes);
+            axes[1].range = range(1.0);
+            axes[1].values = vec![0.0, 1.0];
+            axes[2].range = range(10.0);
+        }
+        // No stated range, a discrete axis, and one that is widened.
+        let mut f = before.clone();
+        Arc::make_mut(&mut f.masters)[0].location = vec![5.0, 5.0, 50.0];
+        widen_stated_ranges(&mut f, &before);
+        assert_eq!(f.axes.iter().map(|a| a.range).collect::<Vec<_>>(), [None, range(1.0), range(50.0)]);
+        // The edit states the range itself.
+        let mut f = before.clone();
+        Arc::make_mut(&mut f.masters)[0].location = vec![0.0, 0.0, 50.0];
+        Arc::make_mut(&mut f.axes)[2].range = range(20.0);
+        widen_stated_ranges(&mut f, &before);
+        assert_eq!(f.axes[2].range, range(20.0));
+        // Another order of the axes moves nothing.
+        Arc::make_mut(&mut before.masters)[0].location = vec![0.0, 0.0, 50.0];
+        let mut f = before.clone();
+        Arc::make_mut(&mut f.axes).swap(1, 2);
+        Arc::make_mut(&mut f.masters)[0].location = vec![0.0, 50.0, 0.0];
+        widen_stated_ranges(&mut f, &before);
+        assert_eq!(f.axes[1].range, range(10.0));
     }
 
     #[test]
