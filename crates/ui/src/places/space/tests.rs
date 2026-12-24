@@ -54,22 +54,23 @@ fn a_typed_number_sets_the_side_and_a_typed_letter_is_followed() {
 #[test]
 fn the_undo_key_takes_back_a_run_of_arrows_open_or_done() {
     let mut t = started();
-    let n = sides(&t, "n", 0);
+    let (n, before) = (sides(&t, "n", 0), steps(&t));
     key(&mut t, "ArrowLeft", json!({}));
+    assert_eq!(sides(&t, "n", 0).0, n.0 + 1.0);
     chord(&mut t, "z");
-    assert_eq!((sides(&t, "n", 0), steps(&t)), (n, 0), "while the run is open");
+    assert_eq!((sides(&t, "n", 0), steps(&t)), (n, before), "while the run is open");
     key(&mut t, "ArrowLeft", json!({}));
     key(&mut t, "Tab", json!({}));
-    assert_eq!(steps(&t), 1);
+    assert_eq!(steps(&t), before + 1);
     chord(&mut t, "z");
-    assert_eq!((sides(&t, "n", 0), steps(&t)), (n, 0), "after it");
+    assert_eq!((sides(&t, "n", 0), steps(&t)), (n, before), "after it");
 }
 
 /// The window commits the drag for a command; the button still held must not move the side again.
 #[test]
 fn a_command_during_a_drag_keeps_what_was_dragged_and_the_drag_ends() {
     let mut t = started();
-    let n = sides(&t, "n", 0).0;
+    let (n, before) = (sides(&t, "n", 0).0, steps(&t));
     let id = element(&mut t, "Left side 50");
     let all = t.ok("ui.elements", json!({"limit": 1000}));
     let rect = all["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(id)).unwrap()["rect"].clone();
@@ -85,11 +86,11 @@ fn a_command_during_a_drag_keeps_what_was_dragged_and_the_drag_ends() {
     let dragged = sides(&t, "n", 0).0;
     assert!(dragged > n, "the drag shows: {n} {dragged}");
     t.ok("engine.execute", json!({"command": "glyph.setColorLabel", "params": {"glyphs": ["o"], "color": 1}}));
-    assert_eq!(steps(&t), 2, "the drag and the command");
+    assert_eq!(steps(&t), before + 2, "the drag and the command");
     for dx in [-32.0, -40.0] {
         t.frame_with(vec![egui::Event::PointerMoved(at(dx))]);
     }
     t.frame_with(vec![button(at(-40.0), false)]);
     t.frames(2);
-    assert_eq!((sides(&t, "n", 0).0, steps(&t)), (dragged, 2));
+    assert_eq!((sides(&t, "n", 0).0, steps(&t)), (dragged, before + 2));
 }

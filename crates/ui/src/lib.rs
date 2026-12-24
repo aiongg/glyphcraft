@@ -77,7 +77,7 @@ pub struct Options {
 
 /// Opens the desktop window where it was last and runs it until it closes.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn run(options: Options) -> Result<(), String> {
+pub fn run(mut options: Options) -> Result<(), String> {
     use std::sync::{Arc, Mutex, PoisonError};
 
     use craft::behavior::placement::Defaults;
@@ -87,7 +87,14 @@ pub fn run(options: Options) -> Result<(), String> {
     const WINDOW: [f32; 2] = [1280.0, 800.0];
     const WINDOW_MIN: [f32; 2] = [640.0, 480.0];
     let placement = Arc::new(Mutex::new(window_store(options.settings_dir.as_deref())));
-    let spec = AppSpec::new("glyphcraft", "GlyphCraft", Defaults::new(WINDOW, WINDOW_MIN)).placement(Arc::clone(&placement));
+    let mut spec = AppSpec::new("glyphcraft", "GlyphCraft", Defaults::new(WINDOW, WINDOW_MIN)).placement(Arc::clone(&placement));
+    // On a Mac the bar of the window with places is the title bar, with the system's buttons over it. This can only be
+    // chosen before the window exists: a window switched later keeps the title bar it has.
+    if cfg!(target_os = "macos") && opens_places(&mut options) {
+        use craft::window::policy::{TitleBarPref, decide_for};
+        let backend = spec.shell_info.backend;
+        spec = spec.frame(decide_for(craft::window::Prefix::new("GLYPHCRAFT"), backend, TitleBarPref::Integrated));
+    }
     let icon = options.icon.clone();
     let ran = craft_ext::ui::shell::app::run(spec, icon, move |ctx, adapter| {
         let mut app = open_window(ctx, options);
@@ -101,6 +108,19 @@ pub fn run(options: Options) -> Result<(), String> {
         log::warn!("the window's place was not saved: {e}");
     }
     ran
+}
+
+/// Whether the window opens with places: by its option, or by the setting in the settings folder.
+#[cfg(not(target_arch = "wasm32"))]
+fn opens_places(options: &mut Options) -> bool {
+    if options.new_window {
+        return true;
+    }
+    let Some(store) = options.user_store.as_mut() else { return false };
+    let mut session = glyphcraft_engine::Session::new();
+    // What it finds wrong is reported when the window's own session reads the folder.
+    let _ = store.load(&mut session);
+    session.settings().get_bool(places::commands::SETTING) == Some(true)
 }
 
 /// Where the window's size, place and maximised state are kept between runs: `window.json` in the settings folder, or
