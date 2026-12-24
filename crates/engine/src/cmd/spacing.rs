@@ -575,8 +575,8 @@ fn layer_id(p: &Params, font: &Font) -> Result<String> {
     if let Some(source) = spacing::metrics_source(font, &layer)
         && source.id != layer
     {
-        let name = font.masters.iter().find(|m| m.id == layer).map_or(layer.as_str(), |m| m.name.as_str());
-        return Err(p.bad(format!("`layer`: master `{name}` takes its widths from master `{}`; edit that master instead", source.name)));
+        let name = font.masters.iter().find(|m| m.id == layer).map_or(layer.as_str(), |m| font.master_label(m));
+        return Err(p.bad(format!("`layer`: master `{name}` takes its widths from master `{}`; edit that master instead", font.master_label(source))));
     }
     Ok(layer)
 }

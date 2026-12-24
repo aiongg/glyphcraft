@@ -241,7 +241,7 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
     let (designspace, _) = Designspace::for_static(font, &inst.location).map_err(|e| interp_error(&p, e))?;
     let location = designspace.instance_location(font, index).map_err(|e| interp_error(&p, e))?;
     if let Some(m) = designspace.masters().iter().find(|m| same_location(&m.location.0, &location.0)) {
-        return Err(p.bad(format!("master `{}` already sits at the location of instance `{name}`", m.name)));
+        return Err(p.bad(format!("master `{}` already sits at the location of instance `{name}`", m.label)));
     }
 
     // Intermediate layers at the instance's location would stand where the new master stands.
@@ -451,10 +451,11 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
         let r = target::parse(master_ref).map_err(|e| p.bad(format!("`sources[{n}].master`: {e}")))?;
         let mi = target::master(&other, &r).map_err(|e| p.bad(format!("`sources[{n}].master`: {e}")))?;
         let m = other.masters.get(mi).ok_or_else(|| p.bad(format!("`sources[{n}].master`: there is no master #{mi}")))?;
+        let label = other.master_label(m);
         if unfiled > 0 {
             warnings.push(format!(
                 "master `{}`: {unfiled} image files of its font are in a compressed or unsaved UFO, so its images of them name no file here; save that font as a .ufo folder or a .designspace first",
-                m.name
+                label
             ));
         }
         let font = s.font()?;
@@ -464,23 +465,23 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
         if other.units_per_em != font.units_per_em {
             warnings.push(format!(
                 "master `{}` comes from a font with {} units per em; this font has {}, and nothing was scaled",
-                m.name, other.units_per_em, font.units_per_em
+                label, other.units_per_em, font.units_per_em
             ));
         }
         let missing = font.glyphs.iter().filter(|g| other.glyph(&g.name).is_none()).count();
         if missing > 0 {
-            warnings.push(format!("master `{}`: {missing} glyphs are missing in its font and got an empty layer", m.name));
+            warnings.push(format!("master `{label}`: {missing} glyphs are missing in its font and got an empty layer"));
         }
         let extra = other.glyphs.iter().filter(|g| font.glyph(&g.name).is_none()).count();
         if extra > 0 {
-            warnings.push(format!("master `{}`: {extra} glyphs only its font has were not added", m.name));
+            warnings.push(format!("master `{label}`: {extra} glyphs only its font has were not added"));
         }
         let kerning = match super::kern_carry::kerning_for(&other, &m.id, &font.glyphs) {
             Some((kerning, flattened)) => {
                 if flattened {
                     warnings.push(format!(
                         "master `{}`: its font has other kerning groups; the kerning of the groups that differ is in pairs of their glyphs now",
-                        m.name
+                        label
                     ));
                 }
                 kerning
@@ -488,7 +489,7 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
             None => {
                 warnings.push(format!(
                     "master `{}`: its font has other kerning groups, with too many glyphs to make pairs of: check the group kerning of the new master",
-                    m.name
+                    label
                 ));
                 Kerning::clone(&other.kerning)
             }

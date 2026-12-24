@@ -814,7 +814,7 @@ pub(crate) fn info_losses_with(font: &Font, carried: Option<ownkeys::Carried>) -
         && !(carried.info && named_origin(font).is_some())
         && let Some(m) = default_source(font).filter(|m| names_origin(font, &m.id))
     {
-        out.push(format!("the default master `{}` (comes back as `{ORIGIN}`)", m.name));
+        out.push(format!("the default master `{}` (comes back as `{ORIGIN}`)", font.master_label(m)));
     }
     let instances: &[Instance] = if carried.instances { &[] } else { font.instances.as_slice() };
     for i in instances {

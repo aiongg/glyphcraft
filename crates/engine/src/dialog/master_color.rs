@@ -112,7 +112,7 @@ fn given(session: &crate::Session, p: &Map<String, Value>) -> Result<Map<String,
     for t in &targets {
         let m = resolve(font, t).ok_or_else(|| format!("there is no master {t}"))?;
         if m.params.get(name).is_none() {
-            return Err(format!("the master `{}` has no `{name}` parameter: add it first", m.name));
+            return Err(format!("the master `{}` has no `{name}` parameter: add it first", font.master_label(m)));
         }
         masters.push(m);
     }

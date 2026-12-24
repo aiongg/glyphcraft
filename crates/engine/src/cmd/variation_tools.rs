@@ -479,7 +479,11 @@ fn replace_with_instance(s: &mut Session, v: &Value) -> Result<Value> {
     let master = font.masters.get(index).ok_or_else(|| p.bad("the font has no masters"))?;
     let master_id = master.id.clone();
     let ds = Designspace::new(font).map_err(|e| p.bad(format!("the font's axes and masters cannot interpolate: {e}")))?;
-    let base = ds.master(&master_id).ok_or_else(|| p.bad(format!("master `{}` takes no part in interpolation", master.name)))?.location.clone();
+    let base = ds
+        .master(&master_id)
+        .ok_or_else(|| p.bad(format!("master `{}` takes no part in interpolation", font.master_label(master))))?
+        .location
+        .clone();
     let given = p.opt_object("location")?.ok_or_else(|| p.bad("`location` is required"))?;
     if given.is_empty() {
         return Err(p.bad("`location` names no axis"));
@@ -517,7 +521,7 @@ fn replace_with_instance(s: &mut Session, v: &Value) -> Result<Value> {
             continue;
         }
         let Some(layer) = glyph.layer(&master_id) else {
-            skip(format!("the glyph has no layer for master `{}`", master.name));
+            skip(format!("the glyph has no layer for master `{}`", font.master_label(master)));
             continue;
         };
         let sources = match GlyphSources::of(font, &ds, name) {
@@ -743,7 +747,7 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
         None => given_start,
     };
     if start == location {
-        return Err(p.bad(format!("master `{}` is already at {location} on `{tag}`: give another location", original.name)));
+        return Err(p.bad(format!("master `{}` is already at {location} on `{tag}`: give another location", font.master_label(original))));
     }
     let (from_id, from_name) = (original.id.clone(), original.name.clone());
     // A new axis has no map yet: its external coordinates are the design coordinates.
