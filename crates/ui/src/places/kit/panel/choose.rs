@@ -1,0 +1,569 @@
+//! What one chooses with: list, text with choices, segments, switch, check, chips, color labels, swatch, reference point.
+
+use craft::ui::contract::{Entry, Trigger};
+use craft::ui::menu::Menu;
+use egui::{Align2, Color32, Id, Layout, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
+
+use super::super::controls::{focus_ring, shortcut};
+use super::super::field::{picked, typed};
+use super::super::icon::{self, Icon};
+use super::super::text::{lay_in, say};
+use super::super::{part as room, press, press_on};
+use super::{MIXED, faded, field_frame, tip};
+use crate::places::tokens::{AS_IT_IS, Look, bold, font, part, size};
+
+/// One of the values of a [`List`].
+#[derive(Clone, Debug)]
+pub struct Choice<T> {
+    value: T,
+    words: String,
+    note: String,
+    key: &'static str,
+    icon: Option<Icon>,
+    off: bool,
+}
+
+impl<T> Choice<T> {
+    pub fn new(value: T, words: impl Into<String>) -> Choice<T> {
+        Choice { value, words: words.into(), note: String::new(), key: "", icon: None, off: false }
+    }
+
+    /// Quiet words after it in the open list.
+    #[must_use]
+    pub fn note(self, note: impl Into<String>) -> Self {
+        Choice { note: note.into(), ..self }
+    }
+
+    #[must_use]
+    pub fn key(self, key: &'static str) -> Self {
+        Choice { key, ..self }
+    }
+
+    #[must_use]
+    pub fn icon(self, icon: Icon) -> Self {
+        Choice { icon: Some(icon), ..self }
+    }
+
+    #[must_use]
+    pub fn off(self, off: bool) -> Self {
+        Choice { off, ..self }
+    }
+}
+
+/// One of several fixed values, behind a chevron.
+#[derive(Clone, Debug)]
+pub struct List<'a, T> {
+    name: &'a str,
+    key: &'a str,
+    now: Option<&'a T>,
+    choices: &'a [Choice<T>],
+    icon: Option<Icon>,
+    off: bool,
+    bad: bool,
+}
+
+impl<'a, T: Clone + PartialEq> List<'a, T> {
+    /// A list called `name` that stands at `now`; `None` while the things selected differ.
+    pub fn new(name: &'a str, now: Option<&'a T>, choices: &'a [Choice<T>]) -> List<'a, T> {
+        List { name, key: "", now, choices, icon: None, off: false, bad: false }
+    }
+
+    #[must_use]
+    pub fn key(self, key: &'a str) -> Self {
+        List { key, ..self }
+    }
+
+    /// A sign at its left.
+    #[must_use]
+    pub fn icon(self, icon: Icon) -> Self {
+        List { icon: Some(icon), ..self }
+    }
+
+    #[must_use]
+    pub fn off(self, off: bool) -> Self {
+        List { off, ..self }
+    }
+
+    #[must_use]
+    pub fn bad(self, bad: bool) -> Self {
+        List { bad, ..self }
+    }
+
+    /// Shows it in `rect`. Gives the value that was picked, when it is another one.
+    pub fn show(self, ui: &mut Ui, rect: Rect) -> Option<T> {
+        let look = Look::of(ui);
+        let chosen = self.now.and_then(|now| self.choices.iter().position(|choice| choice.value == *now));
+        let words = chosen.and_then(|nth| self.choices.get(nth)).map_or(MIXED, |choice| choice.words.as_str());
+        let id = ui.scope_id().with(("panel.list", self.name));
+        let response = press(ui, rect, id, self.name, !self.off);
+        response.widget_info(|| {
+            let mut info = WidgetInfo::labeled(Role::ComboBox, !self.off, self.name);
+            info.current_text_value = Some(words.to_string());
+            info
+        });
+        field_frame(ui, rect, (response.hovered(), response.has_focus(), self.bad, self.off));
+        let mut left = rect.left() + part::INSET;
+        if let Some(icon) = self.icon {
+            sign(ui, rect, icon, faded(look.quiet, self.off));
+            left += part::SIGN + part::S;
+        }
+        let ink = faded(if chosen.is_some() { look.text } else { look.quiet }, self.off);
+        let laid = lay_in(ui.painter(), words, font(part::TEXT), ink, rect.right() - part::CHEVRON_ROOM - left);
+        let cut = laid.elided;
+        ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(left, rect.center().y), laid.size()).min, laid, ink);
+        chevron(ui, rect, faded(look.quiet, self.off));
+        if self.off {
+            tip(ui, response, self.name, self.key);
+            return None;
+        }
+        let entry = |(nth, choice): (usize, &Choice<T>)| {
+            let mut entry = Entry::new(nth, choice.words.clone()).enabled(!choice.off).checked(chosen == Some(nth));
+            if let Some(icon) = choice.icon {
+                entry = entry.icon(icon.spec());
+            }
+            match (choice.key, choice.note.as_str()) {
+                ("", "") => entry,
+                ("", note) => entry.shortcut(note.to_string()),
+                (key, _) => entry.shortcut(shortcut(ui.ctx(), key)),
+            }
+        };
+        let entries: Vec<Entry<usize>> = self.choices.iter().enumerate().map(entry).collect();
+        let nth = picked(Menu::new(self.name.to_string()).opened_by(&response, Trigger::Click).pick(ui, &entries).picked, ui);
+        // A value the list has no room for is told by the tooltip, after the name.
+        let told = if cut { format!("{}: {words}", self.name) } else { self.name.to_string() };
+        tip(ui, response, &told, self.key);
+        nth.filter(|nth| Some(*nth) != chosen).and_then(|nth| self.choices.get(nth)).map(|choice| choice.value.clone())
+    }
+}
+
+/// The sign at the left of the field in `rect`.
+fn sign(ui: &Ui, rect: Rect, icon: Icon, colour: Color32) {
+    let at = Rect::from_center_size(pos2(rect.left() + part::INSET + part::SIGN / 2.0, rect.center().y), Vec2::splat(part::SIGN));
+    icon::paint(ui.painter(), at, icon, part::SIGN, colour);
+}
+
+/// The chevron at the right of the field in `rect`; gives its room.
+fn chevron(ui: &Ui, rect: Rect, colour: Color32) -> Rect {
+    let at = Rect::from_min_max(pos2(rect.right() - part::CHEVRON_ROOM, rect.top()), rect.max);
+    icon::paint(ui.painter(), at, Icon::Down, part::CHEVRON, colour);
+    at
+}
+
+/// A field for text, with common values behind a chevron when it has any.
+#[derive(Clone, Copy, Debug)]
+pub struct Text<'a> {
+    name: &'a str,
+    key: &'a str,
+    text: Option<&'a str>,
+    placeholder: &'a str,
+    choices: &'a [&'a str],
+    icon: Option<Icon>,
+    off: bool,
+    bad: bool,
+}
+
+impl<'a> Text<'a> {
+    /// A field called `name` that holds `text`; `None` while the things selected differ.
+    pub fn new(name: &'a str, text: Option<&'a str>) -> Text<'a> {
+        Text { name, key: "", text, placeholder: "", choices: &[], icon: None, off: false, bad: false }
+    }
+
+    #[must_use]
+    pub fn key(self, key: &'a str) -> Self {
+        Text { key, ..self }
+    }
+
+    /// What stands in it, quiet, while it is empty.
+    #[must_use]
+    pub fn placeholder(self, placeholder: &'a str) -> Self {
+        Text { placeholder, ..self }
+    }
+
+    #[must_use]
+    pub fn choices(self, choices: &'a [&'a str]) -> Self {
+        Text { choices, ..self }
+    }
+
+    #[must_use]
+    pub fn icon(self, icon: Icon) -> Self {
+        Text { icon: Some(icon), ..self }
+    }
+
+    #[must_use]
+    pub fn off(self, off: bool) -> Self {
+        Text { off, ..self }
+    }
+
+    #[must_use]
+    pub fn bad(self, bad: bool) -> Self {
+        Text { bad, ..self }
+    }
+
+    /// Shows it in `rect`. Gives the text once it is entered or picked, when it is another one.
+    pub fn show(self, ui: &mut Ui, rect: Rect) -> Option<String> {
+        let look = Look::of(ui);
+        let id = ui.scope_id().with(("panel.text", self.name));
+        let quiet = faded(look.quiet, self.off);
+        let held = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+        let over = ui.rect_contains_pointer(rect);
+        field_frame(ui, rect, (over, held && !self.off, self.bad, self.off));
+        let mut inner = rect;
+        if let Some(icon) = self.icon {
+            sign(ui, rect, icon, quiet);
+            inner.min.x += part::INSET + part::SIGN;
+        }
+        if !self.choices.is_empty() {
+            inner.max.x = chevron(ui, rect, quiet).left().max(inner.left());
+        }
+        let dash = if self.text.is_none() { MIXED } else { self.placeholder };
+        if self.off {
+            let response = ui.interact(rect, id, Sense::hover());
+            response.widget_info(|| WidgetInfo::labeled(Role::TextInput, false, self.name));
+            let (words, ink) = match self.text.filter(|text| !text.is_empty()) {
+                Some(text) => (text, faded(look.text, true)),
+                None => (dash, quiet),
+            };
+            let left = inner.left() + if self.icon.is_some() { part::S } else { part::INSET };
+            super::super::lay_line(ui, pos2(left, rect.center().y), words, font(part::TEXT), ink, inner.right() - left);
+            ui.data_mut(|d| d.remove::<bool>(id));
+            tip(ui, response, self.name, self.key);
+            return None;
+        }
+        // craft's field with its own frame out of sight, as in `Number`.
+        let clip = inner.shrink(1.0);
+        let out = room(ui, clip, id.with("clip"), Layout::default(), |ui| {
+            typed(ui, clip.expand(2.0), id.with("typed"), self.name, self.text.unwrap_or_default(), dash, false)
+        });
+        if out.has_focus != held {
+            ui.data_mut(|d| d.insert_temp(id, out.has_focus));
+            ui.ctx().request_repaint();
+        }
+        let chosen = self.common(ui, rect, id);
+        chosen.or(out.entered).filter(|text| Some(text.as_str()) != self.text)
+    }
+
+    /// The menu behind the chevron.
+    fn common(&self, ui: &mut Ui, rect: Rect, id: Id) -> Option<String> {
+        if self.choices.is_empty() {
+            return None;
+        }
+        let at = Rect::from_min_max(pos2(rect.right() - part::CHEVRON_ROOM, rect.top()), rect.max).shrink(1.0);
+        let response = press(ui, at, id.with("common"), self.name, true);
+        if response.hovered() {
+            let look = Look::of(ui);
+            ui.painter().rect_filled(at, look.radius_chip, look.hover);
+            icon::paint(ui.painter(), at, Icon::Down, part::CHEVRON, look.quiet);
+        }
+        let entry = |(nth, words): (usize, &&str)| Entry::new(nth, (*words).to_string()).checked(self.text == Some(*words));
+        let entries: Vec<Entry<usize>> = self.choices.iter().enumerate().map(entry).collect();
+        let nth = picked(Menu::new(self.name.to_string()).opened_by(&response, Trigger::Click).pick(ui, &entries).picked, ui)?;
+        self.choices.get(nth).map(|words| (*words).to_string())
+    }
+}
+
+/// One of the choices of [`segments`].
+#[derive(Clone, Copy, Debug)]
+pub struct Segment<'a, T> {
+    value: T,
+    icon: Option<Icon>,
+    name: &'a str,
+    key: &'a str,
+    off: bool,
+}
+
+impl<'a, T> Segment<'a, T> {
+    /// It shows an icon, and `name` is its tooltip.
+    pub fn icon(value: T, icon: Icon, name: &'a str) -> Segment<'a, T> {
+        Segment { value, icon: Some(icon), name, key: "", off: false }
+    }
+
+    pub fn words(value: T, words: &'a str) -> Segment<'a, T> {
+        Segment { value, icon: None, name: words, key: "", off: false }
+    }
+
+    #[must_use]
+    pub fn key(self, key: &'a str) -> Self {
+        Segment { key, ..self }
+    }
+
+    #[must_use]
+    pub fn off(self, off: bool) -> Self {
+        Segment { off, ..self }
+    }
+}
+
+/// How far the segments stand inside their ground, and from each other.
+const SEGMENT_IN: f32 = 2.0;
+const SEGMENT_GAP: f32 = 1.0;
+
+/// Two to five choices beside each other, one of them on; none while the things selected differ. Gives the one that was
+/// pressed.
+pub fn segments<T: Copy + PartialEq>(ui: &mut Ui, rect: Rect, now: Option<T>, all: &[Segment<'_, T>]) -> Option<T> {
+    let look = Look::of(ui);
+    ui.painter().rect_filled(rect, look.radius, look.hover);
+    let inner = rect.shrink(SEGMENT_IN);
+    let count = all.len().max(1) as f32;
+    let wide = ((inner.width() - SEGMENT_GAP * (count - 1.0)) / count).max(0.0);
+    let mut pressed = None;
+    for (nth, one) in all.iter().enumerate() {
+        let left = inner.left() + nth as f32 * (wide + SEGMENT_GAP);
+        let at = Rect::from_min_size(pos2(left, inner.top()), vec2(wide, inner.height()));
+        let on = now == Some(one.value);
+        // The first segment tells the group from another one with the same words in the panel.
+        let id = ui.scope_id().with(("panel.segment", all.first().map(|first| first.name), nth, one.name));
+        let response = press_on(ui, at, id, one.name, !one.off, on);
+        if on {
+            ui.painter().rect(at, part::SWATCH_CORNER, look.paper, Stroke::new(1.0, look.edge), StrokeKind::Outside);
+        }
+        focus_ring(ui, &response, at, look);
+        let lit = !one.off && response.hovered();
+        let mut cut = false;
+        if let Some(icon) = one.icon {
+            icon::paint(ui.painter(), at, icon, size::icon(), faded(if on { look.hold } else { look.icon }, one.off));
+        } else {
+            let ink = faded(if on || lit { look.text } else { look.quiet }, one.off);
+            let laid = lay_in(ui.painter(), one.name, bold(part::TEXT), ink, at.width() - part::XS);
+            cut = laid.elided;
+            ui.painter().galley(Align2::CENTER_CENTER.anchor_size(at.center(), laid.size()).min, laid, ink);
+        }
+        let clicked = response.clicked();
+        if one.icon.is_some() || cut || !one.key.is_empty() {
+            tip(ui, response, one.name, one.key);
+        }
+        if clicked && !on {
+            pressed = Some(one.value);
+        }
+    }
+    pressed
+}
+
+/// A row that turns something on or off at once: `name` at its left, the switch at its right. Gives what it is to be.
+pub fn switch(ui: &mut Ui, name: &str, on: Option<bool>, off: bool) -> Option<bool> {
+    let look = Look::of(ui);
+    let rect = super::one(ui);
+    let lit = on == Some(true);
+    let response = press_on(ui, rect, ui.scope_id().with(("panel.switch", name)), name, !off, lit);
+    let [wide, high] = part::SWITCH;
+    let track = Rect::from_center_size(pos2(rect.right() - wide / 2.0, rect.center().y), vec2(wide, high));
+    ui.painter().rect_filled(track, high / 2.0, faded(if lit { look.hold } else { look.track }, off));
+    focus_ring(ui, &response, track, look);
+    let x = match on {
+        Some(true) => track.right() - high / 2.0,
+        Some(false) => track.left() + high / 2.0,
+        None => track.center().x,
+    };
+    let knob = if lit { look.on_hold } else { AS_IT_IS };
+    ui.painter().circle_filled(pos2(x, track.center().y), part::KNOB, faded(knob, off));
+    let words = Rect::from_min_max(rect.min, pos2(track.left() - part::M, rect.bottom()));
+    named(ui, words, name, response, off).clicked().then_some(!lit)
+}
+
+/// `name` in `rect`, with a tooltip where it is cut.
+fn named(ui: &Ui, rect: Rect, name: &str, response: Response, off: bool) -> Response {
+    let ink = faded(Look::of(ui).text, off);
+    let laid = lay_in(ui.painter(), name, font(part::TEXT), ink, rect.width());
+    let cut = laid.elided;
+    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(rect.left_center(), laid.size()).min, laid, ink);
+    if cut { tip(ui, response, name, "") } else { response }
+}
+
+/// The box of a check in `rect`, which is the room to press. Gives what it is to be.
+pub fn check_at(ui: &mut Ui, rect: Rect, name: &str, on: Option<bool>, off: bool) -> Option<bool> {
+    let response = press_on(ui, rect, ui.scope_id().with(("panel.check", name)), name, !off, on == Some(true));
+    check_box(ui, rect.center(), &response, on, off);
+    let clicked = response.clicked();
+    tip(ui, response, name, "");
+    clicked.then_some(on != Some(true))
+}
+
+fn check_box(ui: &Ui, middle: egui::Pos2, response: &Response, on: Option<bool>, off: bool) {
+    let look = Look::of(ui);
+    let at = Rect::from_center_size(middle, Vec2::splat(part::BOX));
+    let lit = on == Some(true);
+    let (ground, edge) = if lit { (look.hold, look.hold) } else { (look.paper, look.track) };
+    let edge = Stroke::new(1.0, faded(edge, off));
+    ui.painter().rect(at, part::BOX_CORNER, faded(ground, off), edge, StrokeKind::Inside);
+    focus_ring(ui, response, at, look);
+    if lit {
+        icon::paint(ui.painter(), at, Icon::Check, part::L, faded(look.on_hold, off));
+    } else if on.is_none() {
+        say(ui, at.center(), Align2::CENTER_CENTER, MIXED, font(part::TEXT), faded(look.quiet, off));
+    }
+}
+
+/// A row with a check before `name`: whether it takes part. Gives what it is to be.
+pub fn check(ui: &mut Ui, name: &str, on: Option<bool>, off: bool) -> Option<bool> {
+    let rect = ui.allocate_space(vec2(ui.available_width(), part::check())).1;
+    let response = press_on(ui, rect, ui.scope_id().with(("panel.check", name)), name, !off, on == Some(true));
+    check_box(ui, pos2(rect.left() + part::BOX / 2.0, rect.center().y), &response, on, off);
+    let words = Rect::from_min_max(pos2(rect.left() + part::BOX + part::INSET, rect.top()), rect.max);
+    named(ui, words, name, response, off).clicked().then_some(on != Some(true))
+}
+
+/// Where the next chip `wide` points wide goes when chips stand in rows between `left` and `right`.
+fn wrapped(at: &mut egui::Pos2, (left, right): (f32, f32), wide: f32) -> Rect {
+    if at.x > left && at.x + wide > right {
+        *at = pos2(left, at.y + part::chip() + part::XS);
+    }
+    let rect = Rect::from_min_size(*at, vec2(wide, part::chip()));
+    at.x = rect.right() + part::XS;
+    rect
+}
+
+/// Takes the room of the rows of chips that end at `at`.
+fn chips_end(ui: &mut Ui, at: egui::Pos2) {
+    let area = ui.available_rect_before_wrap();
+    ui.allocate_space(vec2(area.width(), at.y + part::chip() - area.top()));
+}
+
+/// Chips that are on or off, such as features and languages, in as many rows as they need. Gives the place of the one that
+/// was pressed.
+pub fn chips(ui: &mut Ui, all: &[(&str, bool)]) -> Option<usize> {
+    let look = Look::of(ui);
+    if all.is_empty() {
+        return None;
+    }
+    let area = ui.available_rect_before_wrap();
+    let (mut at, mut pressed) = (area.min, None);
+    for (nth, (words, on)) in all.iter().enumerate() {
+        let ink = if *on { look.hold } else { look.quiet };
+        // The weight is the same in every state, so that a chip keeps its width.
+        let laid = lay_in(ui.painter(), words, bold(part::TEXT), ink, area.width() - 2.0 * part::M);
+        let rect = wrapped(&mut at, (area.left(), area.right()), laid.size().x.ceil() + 2.0 * part::M);
+        let response = press_on(ui, rect, ui.scope_id().with(("panel.chip", nth, *words)), words, true, *on);
+        let ground = match (*on, response.hovered()) {
+            (true, _) => look.soft,
+            (_, true) => look.hover,
+            _ => Color32::TRANSPARENT,
+        };
+        let edge = if *on { Stroke::NONE } else { Stroke::new(1.0, look.edge) };
+        ui.painter().rect(rect, look.radius_chip, ground, edge, StrokeKind::Inside);
+        focus_ring(ui, &response, rect, look);
+        ui.painter().galley(Align2::CENTER_CENTER.anchor_size(rect.center(), laid.size()).min, laid, ink);
+        if response.clicked() {
+            pressed = Some(nth);
+        }
+    }
+    chips_end(ui, at);
+    pressed
+}
+
+/// What was done with [`tags`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Tag {
+    /// The cross of the tag at this place was pressed.
+    Remove(usize),
+    /// This was typed in the field at the end.
+    Add(String),
+}
+
+/// The side of the cross on a tag, and of its room.
+const CROSS: f32 = 9.0;
+const CROSS_ROOM: f32 = 16.0;
+/// The field after the last tag.
+const TAG_FIELD: f32 = 92.0;
+
+/// Chips with a cross, and a field at the end for one more, called `add`; `remove` is the name of the cross. An empty `add`
+/// leaves the field out.
+pub fn tags(ui: &mut Ui, all: &[String], add: &str, remove: &str) -> Option<Tag> {
+    let look = Look::of(ui);
+    if all.is_empty() && add.is_empty() {
+        return None;
+    }
+    let area = ui.available_rect_before_wrap();
+    let (mut at, mut done) = (area.min, None);
+    for (nth, words) in all.iter().enumerate() {
+        let laid = lay_in(ui.painter(), words, font(part::TEXT), look.text, area.width() - 2.0 * part::M - CROSS_ROOM);
+        let rect = wrapped(&mut at, (area.left(), area.right()), laid.size().x.ceil() + part::M + part::XS + CROSS_ROOM + 3.0);
+        ui.painter().rect_filled(rect, look.radius_chip, look.hover);
+        ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + part::M, rect.center().y), laid.size()).min, laid, look.text);
+        let cross = Rect::from_center_size(pos2(rect.right() - 3.0 - CROSS_ROOM / 2.0, rect.center().y), Vec2::splat(CROSS_ROOM));
+        let response = press(ui, cross, ui.scope_id().with(("panel.tag", nth, words)), &format!("{remove}: {words}"), true);
+        if response.hovered() {
+            ui.painter().rect_filled(cross, part::SWATCH_CORNER, look.track);
+        }
+        focus_ring(ui, &response, cross, look);
+        icon::paint(ui.painter(), cross, Icon::Close, CROSS, look.icon);
+        if tip(ui, response, remove, "").clicked() {
+            done = Some(Tag::Remove(nth));
+        }
+    }
+    if !add.is_empty() {
+        let rect = wrapped(&mut at, (area.left(), area.right()), TAG_FIELD.min(area.width()));
+        let typed = Text::new(add, Some("")).placeholder(add).show(ui, rect);
+        if let Some(words) = typed.map(|words| words.trim().to_string()).filter(|words| !words.is_empty()) {
+            done = Some(Tag::Add(words));
+        }
+    }
+    chips_end(ui, at);
+    done
+}
+
+/// The six color labels in a row, called `names`: none, orange, red, green, blue, purple. `now` is the place of the one that
+/// is set, `None` while the things selected differ. Gives the place of the one that was pressed.
+pub fn labels(ui: &mut Ui, names: &[&str; 6], now: Option<u8>) -> Option<u8> {
+    let look = Look::of(ui);
+    let rect = ui.allocate_space(vec2(ui.available_width(), part::field())).1;
+    let [orange, red, green] = look.marks;
+    let [blue, purple] = look.tints;
+    let fills = [None, Some(orange), Some(red), Some(green), Some(blue), Some(purple)];
+    let mut pressed = None;
+    // The first dot stands on the margin, so its room to press stands out over it.
+    let mut x = rect.left() - (part::LABEL / 2.0 - part::LABEL_DOT);
+    for ((nth, name), fill) in (0_u8..).zip(names).zip(fills) {
+        let at = Rect::from_center_size(pos2(x + part::LABEL / 2.0, rect.center().y), Vec2::splat(part::LABEL));
+        x = at.right() + 2.0;
+        let on = now == Some(nth);
+        let response = press_on(ui, at, ui.scope_id().with(("panel.label", nth)), name, true, on);
+        match fill {
+            Some(fill) => ui.painter().circle_filled(at.center(), part::LABEL_DOT, fill),
+            None => ui.painter().circle_stroke(at.center(), part::LABEL_DOT - 0.75, Stroke::new(1.5, look.track)),
+        };
+        if on {
+            ui.painter().circle_stroke(at.center(), part::LABEL / 2.0 - 1.0, Stroke::new(2.0, look.hold));
+        }
+        focus_ring(ui, &response, at, look);
+        if tip(ui, response, name, "").clicked() && !on {
+            pressed = Some(nth);
+        }
+    }
+    pressed
+}
+
+/// A swatch of `colour` in the middle of `rect`; the response opens its popover or picks it.
+pub fn swatch(ui: &mut Ui, rect: Rect, name: &str, colour: Color32, on: bool) -> Response {
+    let look = Look::of(ui);
+    let at = Rect::from_center_size(rect.center(), Vec2::splat(part::SWATCH));
+    let response = press_on(ui, at, ui.scope_id().with(("panel.swatch", name)), name, true, on);
+    ui.painter().rect(at, part::SWATCH_CORNER, colour, Stroke::new(1.0, look.edge), StrokeKind::Inside);
+    if on {
+        ui.painter().rect_stroke(at.expand(1.0), part::SWATCH_CORNER + 1.0, Stroke::new(2.0, look.hold), StrokeKind::Outside);
+    }
+    focus_ring(ui, &response, at, look);
+    tip(ui, response, name, "")
+}
+
+/// The reference point, 3 × 3 dots: 0 is at the top left, 8 at the bottom right. Gives the dot that was pressed.
+pub fn reference(ui: &mut Ui, rect: Rect, name: &str, now: Option<usize>, off: bool) -> Option<usize> {
+    let look = Look::of(ui);
+    let side = rect.width().min(rect.height());
+    let all = Rect::from_center_size(rect.center(), Vec2::splat(side));
+    ui.painter().rect(all, look.radius_chip, faded(look.paper, off), Stroke::new(1.0, faded(look.edge, off)), StrokeKind::Inside);
+    let inner = all.shrink(part::XS);
+    let third = inner.width() / 3.0;
+    let [small, large] = part::REFERENCE_DOTS;
+    let mut pressed = None;
+    for nth in 0..9_usize {
+        let (row, column) = (nth / 3, nth % 3);
+        let at = Rect::from_min_size(inner.min + vec2(column as f32 * third, row as f32 * third), Vec2::splat(third));
+        let on = now == Some(nth);
+        let response = press_on(ui, at, ui.scope_id().with(("panel.reference", name, nth)), &format!("{name} {}", nth + 1), !off, on);
+        let lit = on || (!off && response.hovered());
+        ui.painter().circle_filled(at.center(), if on { large } else { small }, faded(if lit { look.hold } else { look.between }, off));
+        focus_ring(ui, &response, at, look);
+        if tip(ui, response, name, "").clicked() && !on {
+            pressed = Some(nth);
+        }
+    }
+    pressed
+}

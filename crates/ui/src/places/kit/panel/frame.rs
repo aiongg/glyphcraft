@@ -89,7 +89,7 @@ impl<'a> HeadIcon<'a> {
         HeadIcon { button: self.button.flies(), rows, ..self }
     }
 
-    fn show(self, ui: &mut Ui, rect: Rect) -> Option<&'static str> {
+    pub(super) fn show(self, ui: &mut Ui, rect: Rect) -> Option<&'static str> {
         let response = self.button.show(ui, rect);
         if self.rows.is_empty() {
             return response.clicked().then_some(self.id);
@@ -113,7 +113,7 @@ fn at_end(ui: &mut Ui, line: Rect, icons: Vec<HeadIcon<'_>>) -> (f32, Option<&'s
 /// one. Gives the id of the icon or of the row of its menu that was pressed.
 pub fn foot(ui: &mut Ui, left: Vec<HeadIcon<'_>>, right: Vec<HeadIcon<'_>>) -> Option<&'static str> {
     let line = ui.available_rect_before_wrap();
-    let side = part::icon();
+    let side = part::slot();
     let square = |x: f32| Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side));
     let mut pressed = None;
     let mut x = line.left() + part::S;

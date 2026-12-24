@@ -31,13 +31,13 @@ pub mod rows;
 #[cfg(test)]
 mod tests;
 
-pub use choose::{List, Reference, Segment, Tag, Text, check, check_at, chips, labels, segments, swatch, switch, tags};
+pub use choose::{Choice, List, Segment, Tag, Text, check, check_at, chips, labels, reference, segments, swatch, switch, tags};
 pub use form::{Position, linked, one, pair, position, row, three};
 pub use frame::{HeadIcon, Kind, Section, banner, body, body_and_foot, flow, foot, tabs, what};
 pub use number::{Number, Slider};
-pub use popover::{DialogPress, dialog, dialog_foot, find_list, popover};
-pub use press::{Button, IconButton, MenuRow, buttons, menu};
-pub use rows::{Edge, LayerRow, LayerTurn, Row, Strip, StripPick, drop_zone, empty, over_list};
+pub use popover::{DialogPress, FindPick, dialog, dialog_foot, find_list, popover, shut};
+pub use press::{Button, IconButton, MenuRow, buttons, context_menu, menu};
+pub use rows::{Edge, LayerRow, LayerTurn, Row, RowTurn, Strip, StripPick, drop_zone, empty, list, long_list, over_list};
 
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Color32, Response, Ui};

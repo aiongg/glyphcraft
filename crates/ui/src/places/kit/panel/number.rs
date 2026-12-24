@@ -308,7 +308,8 @@ impl<'a> Number<'a> {
         let left = inner.left() + if signed { part::S } else { part::INSET };
         let mut right = inner.right() - if self.common.is_empty() { part::INSET } else { 0.0 };
         if !self.from.is_empty() {
-            right = say(ui, pos2(right, rect.center().y), Align2::RIGHT_CENTER, self.from, font(part::TEXT), faded(look.hold, self.off)).left() - part::XS;
+            right = say(ui, pos2(right, rect.center().y), Align2::RIGHT_CENTER, self.from, font(part::TEXT), faded(look.hold, self.off)).left()
+                - part::XS;
         }
         let show_unit = !self.unit.is_empty();
         let unit = super::super::text::lay(ui.painter(), self.unit, font(part::TEXT), quiet);
@@ -451,7 +452,8 @@ impl<'a> Slider<'a> {
         if let Some(usual) = self.usual {
             let at = Rect::from_center_size(pos2(rect.right() + part::OUT - part::slot() / 2.0, rect.center().y), vec2(part::slot(), part::slot()));
             let same = self.number.value == Some(usual);
-            let pressed = ui.push_id(("reset", self.number.name), |ui| IconButton::new(Icon::Reset, self.reset).off(same || self.number.off).show(ui, at));
+            let pressed =
+                ui.push_id(("reset", self.number.name), |ui| IconButton::new(Icon::Reset, self.reset).off(same || self.number.off).show(ui, at));
             if pressed.inner.clicked() {
                 turn = Some(Turn::Put(usual));
             }
@@ -504,7 +506,11 @@ impl<'a> Slider<'a> {
                 ui.painter().circle_stroke(knob, part::THUMB + 2.0, egui::Stroke::new(2.0, look.hold));
             }
         }
-        let _ = response.on_hover_text(if number.key.is_empty() { number.name.to_string() } else { format!("{}  {}", number.name, shortcut(ui.ctx(), number.key)) });
+        let _ = response.on_hover_text(if number.key.is_empty() {
+            number.name.to_string()
+        } else {
+            format!("{}  {}", number.name, shortcut(ui.ctx(), number.key))
+        });
         turn
     }
 
