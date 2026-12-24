@@ -13,6 +13,7 @@ use glyphcraft_render::Style;
 use super::super::lay::{Laid, Letter, Line};
 use super::fit::Fit;
 use super::page::UNIT;
+use crate::places::tokens::drawn_picture;
 
 /// How the page is shown.
 pub struct Sheet<'a> {
@@ -95,7 +96,7 @@ impl Sheet<'_> {
         if self.blur > 0.0 {
             blur_pixels(&mut pixels, width, height, blur_radius(self.blur));
         }
-        Some(ColorImage::from_rgba_premultiplied([width, height], &pixels))
+        Some(drawn_picture([width, height], &pixels))
     }
 }
 
