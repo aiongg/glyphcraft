@@ -1361,7 +1361,6 @@ impl Session {
             self.depth -= 1;
             return r;
         }
-        self.docs.iter_mut().for_each(|doc| doc.includes.begin_command());
         // Read before the command runs: it may rename or remove what is chosen.
         let marked = (record && spec.journal).then(|| cmd::macro_chosen::mark(self.font().ok()?, &self.extensions, id, params)).flatten();
         // Snapshot for rollback. It copies pointers and labels, no glyph data, but it does walk
