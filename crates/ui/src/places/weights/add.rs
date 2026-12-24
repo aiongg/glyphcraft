@@ -33,7 +33,7 @@ pub enum Which {
 /// What becomes of the room beside the letters when a second drawing gets thicker or thinner strokes from the first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sides {
-    /// The strokes grow into it, so that a letter with one stem keeps its width.
+    /// The strokes grow into it and into the letter, and every letter stays as wide as it is.
     #[default]
     Give,
     /// It stays, and the letters get wider or narrower.
@@ -275,11 +275,9 @@ fn command(doc: &Doc, plan: &Plan, sides: Sides, stem: Option<f64>, label: &str)
             if mapped.first().zip(mapped.last()).is_some_and(|(first, last)| plan.class < first.0 || plan.class > last.0) {
                 steps.push(step("axisMappings.addPoint", json!({ "axis": "wght", "internal": plan.at, "external": plan.class })));
             }
-            let drawings = of_drawings(font);
-            let index = font.instances.len() + drawings.len();
-            steps.extend(drawings);
+            steps.extend(of_drawings(font));
             steps.push(added);
-            steps.push(step("font.instance.toMaster", json!({ "instance": { "index": index } })));
+            steps.push(step("font.instance.toMaster", json!({ "instance": { "name": plan.name } })));
         }
         How::Second { here, class } => {
             let id = start.drawn.as_ref()?;
@@ -310,7 +308,8 @@ fn command(doc: &Doc, plan: &Plan, sides: Sides, stem: Option<f64>, label: &str)
             let letters = drawn(&|_| true);
             let mut thicker = Vec::new();
             if !letters.is_empty() && amount != 0.0 {
-                thicker.push(step("filter.changeWeight", json!({ "glyphs": letters, "layer": "$master", "amount": amount })));
+                let counters = if sides == Sides::Give { "squish" } else { "auto" };
+                thicker.push(step("filter.changeWeight", json!({ "glyphs": letters, "layer": "$master", "amount": amount, "counters": counters })));
                 // A stroke grows by half on either side. A mark without a width of its own keeps none.
                 let wide = drawn(&|l| l.width > 0.0);
                 if sides == Sides::Stay && !wide.is_empty() {
@@ -322,7 +321,7 @@ fn command(doc: &Doc, plan: &Plan, sides: Sides, stem: Option<f64>, label: &str)
             }
             steps.push(step(
                 "font.addVariation",
-                json!({ "axis": "wght", "from": { "id": id }, "location": plan.at, "name": plan.name, "commands": thicker }),
+                json!({ "axis": "wght", "from": { "id": id }, "location": plan.at, "name": plan.name, "keepWidths": sides == Sides::Give, "commands": thicker }),
             ));
             steps.push(added);
         }

@@ -545,7 +545,7 @@ fn the_first_style_of_a_font_brings_one_for_every_drawing() {
     click(&mut t, "Add a weight");
     click(&mut t, "In between");
     let styles: Vec<_> = t.app.session.font().unwrap().instances.iter().map(|i| (i.name.clone(), i.location[0])).collect();
-    assert_eq!(styles, [("Regular".to_string(), 100.0), ("Bold".to_string(), 900.0), ("Medium".to_string(), 500.0)]);
+    assert_eq!(styles, [("Regular".to_string(), 100.0), ("Medium".to_string(), 500.0), ("Bold".to_string(), 900.0)]);
     assert_eq!(steps(&t), before + 1);
 }
 
@@ -562,7 +562,7 @@ fn a_place_without_a_style_is_made_one() {
     click(&mut t, "Style Narrow Regular");
     click(&mut t, "Make it a style");
     let styles: Vec<_> = t.app.session.font().unwrap().instances.iter().skip(1).map(|i| (i.name.clone(), i.location.clone())).collect();
-    assert_eq!(styles, [("Narrow Bold".to_string(), vec![900.0, 75.0]), ("Narrow Regular".to_string(), vec![100.0, 75.0])]);
+    assert_eq!(styles, [("Narrow Regular".to_string(), vec![100.0, 75.0]), ("Narrow Bold".to_string(), vec![900.0, 75.0])]);
     assert!(!shows(&mut t, "Make it a style"));
     let details = json!(element(&mut t, "Every detail of the styles"));
     reveal(&mut t, &details);

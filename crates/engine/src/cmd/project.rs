@@ -352,8 +352,9 @@ fn add_instance(s: &mut Session, v: &Value) -> Result<Value> {
         "font.instance.add"
     };
     let (instances, added) = on_carrier("project.addInstance", doc, |t| t.execute(command, &Value::Object(forward)))?;
-    let last = instances.len().checked_sub(1).ok_or_else(|| EngineError::Internal("the new instance is missing".into()))?;
-    let list = moved_to(&instances, &[last], at).ok_or_else(|| p.bad("`at` is out of range"))?;
+    let index = added.get("index").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok());
+    let new = index.filter(|n| *n < instances.len()).ok_or_else(|| EngineError::Internal("the new instance is missing".into()))?;
+    let list = moved_to(&instances, &[new], at).ok_or_else(|| p.bad("`at` is out of range"))?;
     let mut data = ProjectData::clone(&doc.data);
     data.instances = Arc::new(list);
     s.update_project(i, data, None)?;
