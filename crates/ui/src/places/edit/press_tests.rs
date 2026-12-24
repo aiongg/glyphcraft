@@ -187,10 +187,11 @@ const CASES: [Case; 6] = [
         name: "a line in Properties",
         open: lines,
         field: |t| in_properties(t, "Size"),
-        typed: "120",
+        // The second line moves only a little, so that the pointer stays on it.
+        typed: "104",
         other: at_second_line,
         values: text_sizes,
-        then: 120.0,
+        then: 104.0,
         held: holds_second_line,
         // The texts have steps of their own.
         steps: 0,

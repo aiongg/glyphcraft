@@ -74,6 +74,8 @@ fn tap(t: &mut TestApp, name: &str) {
 #[test]
 fn a_press_on_the_row_of_the_background_leaves_no_nodes_selected() {
     let mut t = at(LIGHT);
+    // The row shows once something stands behind.
+    put_style_behind(&mut t, "Bold");
     t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]);
     t.frames(2);
     tap(&mut t, "Background");

@@ -230,7 +230,9 @@ fn units_are_scaled_in_a_popover() {
     let before = steps(&t);
     press(&mut t, "Scale Font…");
     assert!(has_keyboard(&mut t, "New units per em"));
-    write(&mut t, "2000");
+    chord(&mut t, "a");
+    t.ok("ui.text", json!({"text": "2000"}));
+    t.frames(2);
     click(&mut t, "button", "Scale");
     let font = t.app.session.font().unwrap();
     let width = font.glyph("n").unwrap().layers[0].width;
