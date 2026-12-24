@@ -1,6 +1,8 @@
 //! Select, Pen, Pencil, shapes and Measure: the held letter open on today's canvas, inside its text (`docs/ui-canvas.md` ›
 //! Drawing). The canvas, its tools and the pane are those of [`Draw`]; this lends them the view of the text.
 
+mod more;
+
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -222,6 +224,7 @@ impl Tool for Outline {
     fn right(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if canvas.held().is_some() {
             Place::right(&mut self.draw, ui, cx);
+            more::show(ui, cx);
         }
     }
 

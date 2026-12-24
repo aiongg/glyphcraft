@@ -81,7 +81,7 @@ pub struct Arrangement {
     pub share: f32,
     /// The panes are off for now (the button in the top bar); each keeps whether it is open.
     pub bare: bool,
-    /// The folded sections, as `place/section`.
+    /// The sections a press folded, and those it opened of the ones that begin folded, as `place/section`.
     pub folded: BTreeSet<String>,
     /// The panels of Edit (`edit::frame::Dock::stored`); `None` as they came.
     #[serde(skip_serializing_if = "Option::is_none")]

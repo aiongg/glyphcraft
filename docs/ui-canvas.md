@@ -81,7 +81,12 @@ above the canvas and the row of weights under it. An Edit beside another place h
 | `stands` | where it opens the first time |
 | `with` | the tool that brings it in front of the panels it shares tabs with |
 | `body` | a function of Edit's own, panels of the window with panels, or a button that opens a place |
-| `replaces` | the panels of that window whose work it does: a command that opens one of them opens this one |
+| `replaces` | the panels of that window whose place it takes: a command that opens one of them opens this one |
+
+Nothing a panel of that window could do is lost. One whose replacement lacks a part of it is also the content of an entry
+of its own in Window › More; the entry goes once the new panel does all of it. Properties has the controls for strokes, colors,
+smart components, contexts of anchors and kept selections as sections (`edit/outline/more.rs`), each while such a thing is
+selected.
 
 **What a panel promises**
 
