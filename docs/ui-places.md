@@ -9,9 +9,8 @@ letters is drawn. Going from one open font to another leaves the place.
 
 The bar has Start, Glyphs, Edit, Marks, Features, Masters (`weights/`), Proof and Export (`release/`), the same for every
 font. A place keeps its id when its name changes, so that commands and kept arrangements stay valid, and Search finds it by
-the old name too (`frame/other_words.rs`). Batch Edit (`change/`) and Compare (`compare/`) are panels of Edit whose work is a
-place without a stop in the bar (`PlaceDef::shows`). The commands of the menus are
-in the menu bar and in Search (Ctrl K).
+the old name too (`frame/other_words.rs`). Batch Edit and Compare are panels of Edit; their ids as places, `change` and
+`compare`, open Edit with the panel (`moved.rs`). The commands of the menus are in the menu bar and in Search (Ctrl K).
 
 The menu bar (`frame/menu_bar.rs`) is a row of its own at the very top, over the row of the places, on Windows, Linux and in
 the browser; on the Mac the menus are at the top of the screen (`app/native_menu.rs`) and the window has no such row. F10
@@ -32,6 +31,8 @@ commands, the panels and tools of Edit, every field and parameter of Font Info, 
 other apps call it (`frame/other_words.rs`: add a phrase there when somebody looked for something in vain) and by what it does
 (`spec/help.toml`, a parameter's summary, a panel's purpose). What can't run now is gray and says why. A new command, panel,
 parameter or setting is found without further work.
+The answers stand under heads by what they are (commands, panels, glyphs, settings): the group with the best answer comes
+first, and Enter takes the best one.
 
 ## Font Info
 
@@ -60,7 +61,7 @@ spacing. At the left are a search over every field and the pages; a sign stands 
 
 ## Build a place
 
-1. Work in `places/<id>/`. Every place of the first cut has that folder with a quiet page: replace what is in it.
+1. Work in `places/<id>/`. `change/` and `compare/` are no places: they hold what the panels Batch Edit and Compare run.
 2. `pub const DEF: PlaceDef` says its id, title, plain key, group in the bar, and which fonts show it.
 3. Implement `Place` (`places/mod.rs` documents each method). Only `middle` is required:
 
@@ -106,7 +107,8 @@ spacing. At the left are a search over every field and the pages; a sign stands 
 - **One row of weights.** Change the weight with `cx.hold_weight`. The strip at the bottom (`frame/weights_row.rs`, its
   axes in `frame/scales.rs`) shows every axis the font has drawings along in the same way: a head with name, number and
   reset, the held letter at every stop, a track. As many axes as fit stand open, the rest with head and track only; a press
-  on a head opens its axis and closes the one unused longest. The stops of the row's own axis are the weights in
+  on a head opens its axis and closes the one unused longest. Animate Axes leads the axis used last to both ends and back,
+  and every text and place that follows the held weight goes along. The stops of the row's own axis are the weights in
   `doc.weights`; those of a further axis are the places where something is drawn. A further axis moves the row for the
   whole window: `doc.weights`, `doc.start` and every text go along, and the held weight stays as heavy. Don't make such a
   control in a place. A place on the axes that is no weight of the row is held with `cx.hold_at(location)`, a drawing with
@@ -152,6 +154,8 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   - A new part needs a row in `PARTS` (`frame/work.rs`): its name `<place>.<thing>`, where `ui.inspect` shows it in the
     state of the place, its limit in bytes and its rule. The limits of all parts are added up when the app is compiled:
     with the arrangements they must fit into the 1 MB of the settings file.
+  - Settings kept as `change.used`, one for each ready change, are not taken over: Batch Edit keeps one recipe,
+    `edit.batch`.
   - A part that is too large costs only itself. Marks drop the oldest, lists of texts leave out what does not fit, and
     of anything else the last value that fitted stays. The window says so once, except for marks.
   - When both sides of the window have the part, the rule says what is kept: marks and texts are joined, lists of
@@ -274,8 +278,8 @@ the ranking by speakers are the owner's decision; keep them.
 - **"Missing"** under Status counts what the followed languages lack. In the grid the missing letters are a group of their own:
   before "Present" when one language or set shows, else after the last group. A plus adds one letter or the whole group.
 - **Spaces and joiners** are letters of the lists (`Kind::Blank` in `shared/order.rs`), with a bracket drawn by
-  `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All glyphs in Batch Edit, the
-  effects of Proof. The lists of letters without a kerning group leave them out too.
+  `shared/cell.rs`. What looks at shapes goes through `Order::letters`, which leaves them out: All glyphs in Batch Edit, which
+  lists them as skipped, and the effects of Proof. The lists of letters without a kerning group leave them out too.
 - **A new letter that joins** brings the forms Unicode's joining type asks for (`engine::joined_letters`): initial, medial and
   final, only a final one for a letter such as reh, none for hamza. It holds for typed letters, languages and lists of one's
   own, in every joining script; a ready-made set names its forms itself. Names are of the kind most letters of that script
@@ -289,8 +293,6 @@ the ranking by speakers are the owner's decision; keep them.
   kinds for the dialog.
 - **`f_i` and `f_l`** typed in Add Glyphs propose `fi` and `fl` first, built from the same letters: only under
   those names the generated `liga` takes them. The joined name stands beside, left out until one presses it.
-- **In Start** a language also brings its marks, figures, punctuation and the space (`ready_letters::of_language`), so its
-  number is larger there than in Glyphs, which counts letters.
 
 ## Who owns what
 

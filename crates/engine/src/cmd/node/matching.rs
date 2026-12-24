@@ -1,9 +1,12 @@
 //! The same edit, by the same addresses, on the other layers of the glyph that interpolate with the
-//! edited one, in the edit's undo step: `matchLayers` of Insert Node, Delete, Make Node First,
+//! edited one, in the edit's undo step: `matchLayers` of Add Node, Delete, Make Node First,
 //! Reverse Contours (M9.35, row `edit.toggleMatchWhenEditing`), Move and Reshape Segment, and the
 //! "in All Masters" commands (M3.52, [`super::masters`]). The Select All Layers tool sends both
 //! forms (`glyphcraft_tools::all_layers`).
 //!
+//! - `matchLayers` is `true`, or a list of master ids: then a move (`selection.`, `transform.`, Reshape Segment)
+//!   reaches only those of the matching layers, and a command that adds or takes away nodes reaches them all, so that
+//!   the layers stay compatible.
 //! - A layer takes part when it is a master, intermediate or alternate layer and the edited side of
 //!   it has the edited layer's shapes and node types ([`super::signature`]). With `matchLayers`, a
 //!   backup layer and the background match nothing; an "in All Masters" command edits the side its
@@ -27,6 +30,11 @@ use crate::{EngineError, Result};
 
 /// How the id of a command that edits every matching layer ends.
 const IN_ALL_MASTERS: &str = "InAllMasters";
+
+/// Whether the command `id` moves what there is, and adds or takes away nothing.
+fn moves(id: &str) -> bool {
+    id.starts_with("selection.") || id.starts_with("transform.") || id == "path.reshapeSegment"
+}
 
 /// Whether `p` belongs to an "in All Masters" command.
 fn all_masters(p: &Params) -> bool {
@@ -100,7 +108,8 @@ impl Plan {
     /// layer.
     pub(in crate::cmd) fn of(font: &Font, p: &Params, t: &Targets) -> Result<Option<Plan>> {
         let all = all_masters(p);
-        if !all && !p.bool_or("matchLayers", false)? {
+        let listed = p.get("matchLayers").and_then(Value::as_array);
+        if !all && listed.is_none() && !p.bool_or("matchLayers", false)? {
             return Ok(None);
         }
         let r = t.resolve(font)?;
@@ -109,7 +118,9 @@ impl Plan {
             return Ok(Some(plan));
         }
         let sig = signature(r.parts);
-        for layer in r.glyph.layers.iter().filter(|l| l.id != plan.source && l.is_source_layer()) {
+        let only = listed.filter(|_| moves(p.command()));
+        let named = |l: &Layer| only.is_none_or(|ids| ids.iter().any(|id| id.as_str() == Some(l.id.as_str())));
+        for layer in r.glyph.layers.iter().filter(|l| l.id != plan.source && l.is_source_layer() && named(l)) {
             let Some(reason) = difference(layer.parts(t.side), &sig, &t.anchors) else {
                 plan.layers.push(layer.id.clone());
                 continue;
