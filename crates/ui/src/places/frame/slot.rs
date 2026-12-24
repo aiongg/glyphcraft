@@ -2,7 +2,7 @@
 
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget, KeepKeys, KeyUse};
-use egui::{Align, CursorIcon, Id, Layout, Pos2, Rect, Sense, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2};
+use egui::{Align, CursorIcon, Id, Layout, Pos2, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
 use super::{FrameWords, Places, split_bottom, split_top, weights_row};
 use crate::app::GlyphCraftApp;
@@ -115,7 +115,7 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
     places.with(app, second, |made, cx| {
         let id = cx.slot.with("canvas");
         let canvas = ui.interact(middle, id, Sense::click_and_drag());
-        canvas.widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, words.paper.as_str()));
+        canvas.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, words.paper.as_str()));
         // The paper holds the keyboard: Tab and the arrows are the place's own while no field has it.
         focus::host_canvas(ui.ctx(), id, KeyUse::CANVAS.with_keep(KeepKeys::Tab));
         let idle = ui.ctx().memory(|m| m.focused().is_none());
@@ -170,9 +170,9 @@ fn set_width(places: &mut Places, second: bool, left: bool, width: f32) {
 }
 
 /// An edge one can drag: where the pointer has it now.
-pub fn grip(ui: &Ui, rect: Rect, id: impl std::hash::Hash, name: &str, cursor: CursorIcon) -> Option<Pos2> {
-    let response = ui.interact(rect, Id::new(("places.grip", id)), Sense::drag()).on_hover_cursor(cursor);
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, name));
+pub fn grip(ui: &Ui, rect: Rect, id: impl std::hash::Hash + std::fmt::Debug, name: &str, cursor: CursorIcon) -> Option<Pos2> {
+    let response = ui.interact(rect, Id::unique(("places.grip", id)), Sense::drag()).on_hover_cursor(cursor);
+    response.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, name));
     if response.hovered() || response.dragged() {
         let look = Look::of(ui);
         let line = Stroke::new(2.0, look.hold);

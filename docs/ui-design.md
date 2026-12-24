@@ -1,65 +1,39 @@
 # UI design
 
-What the interface is meant to look like and how it is built. Details of each panel are in the
-`[[panel]]` rows and the notes they point to; this page is the frame they fit in.
+What the interface is meant to look like and the rules it keeps. How the window is divided and how a
+place is built is in [`ui-places.md`](ui-places.md).
 
 ## Whose look
 
-Two things meet here and both are requirements:
+- **The window is our own design**: places in one frame, each for one kind of work on the font
+  ([`ui-places.md`](ui-places.md)). What a thing is called and what it does follow the primary reference, so its users
+  find their words again; where it stands does not.
+- **It is quiet.** The letters are the darkest thing in the window. Surfaces are flat and close to each other in tone,
+  one accent marks what you hold, and lines separate parts, not controls. Light and dark come from the same tokens.
+- **It is built on the craft framework** the sibling Crafting Apps share: its fields, menus, dialogs, focus and
+  keyboard, and the top bar as the title bar on Windows and Linux.
 
-- **Layout, vocabulary and interaction follow the primary reference**, so its users know where
-  things are: one window per font, tabs along the top with Font View always first, Edit View tabs
-  after it, the tools in a toolbar, an inspector area under the canvas, a sidebar on the right.
-- **Visual language follows the sibling Crafting Apps**: their dark medium theme by default with
-  four brightness levels, flat panels, small radii, the app bar doubling as the title bar on
-  Windows and Linux, a hint line, a command palette. A user with VectorCraft open beside GlyphCraft
-  should see one family of apps.
-
-Nothing is traced or measured from a reference's pixels beyond layout proportions; icons and
-cursors are original or openly licensed, generated in code where possible (`ASSETS.md`).
+Nothing is traced or measured from a reference's pixels; icons and cursors are original or openly
+licensed, generated in code where possible (`ASSETS.md`).
 
 ## The window
 
-```
-┌──────────────────────────────────────────────────────────────────────────────────────────┐
-│ File  Edit  Glyph  Path  Filter  View  Script  Window  Help            (app bar / title) │
-├──────────────────────────────────────────────────────────────────────────────────────────┤
-│ [tools: select draw pencil primitives erase/knife zoom hand text annotate measure …]     │
-├──────────────────────────────────────────────────────────────────────────────────────────┤
-│ [Font]  [ A ]  [ n o ]  [ a b c … ]                                    (tabs)  [sidebar] │
-├───────────────┬──────────────────────────────────────────────────────────┬───────────────┤
-│ Font View:    │                                                          │ Palette       │
-│ categories    │   Font View: glyph grid or list                          │  Dimensions   │
-│ languages     │   — or —                                                 │  Fit Curve    │
-│ filters       │   Edit View: canvas with text line, outlines, nodes      │  Layers       │
-│               │                                                          │  Transform    │
-│               ├──────────────────────────────────────────────────────────┤  …            │
-│               │ info box: glyph, metrics, kerning, selection             │               │
-│ [inspector]   │ preview area                                             │               │
-├───────────────┴──────────────────────────────────────────────────────────┴───────────────┤
-│ status / hint line                       master switcher · zoom · features · instance    │
-└──────────────────────────────────────────────────────────────────────────────────────────┘
-```
-
-Separate windows: Font Info (tabs: Font, Masters, Exports, Features, Other Settings, Notes),
-Kerning, Preview Panel, Text Preview, Glyph Info, Settings, the audit panel, the macro and
-plug-in panels. In the browser these are in-window panels.
-
-**Today** the shell draws the menu bar, the Font View grid, Edit View with outline, nodes and
-metric lines, a Palette stub and the status line.
+[`ui-places.md`](ui-places.md) has the frame, its sizes and the contract of a place. While places are being built, the
+window with panels ([`ui.md`](ui.md)) is what opens by default; it keeps every function and gets no new layout.
 
 ## Rules
 
 - **The UI is thin.** A panel reads the session and acts through `app.run(id, params)`. If a
   control does something no command does, the command is missing: add it first.
-- **State is data.** View state lives in `UiState` (serde), so the control channel can read it and
-  tests can set it. Document state never lives in the UI.
-- **Tokens only.** Colours, radii, sizes and fonts come from `theme::Tokens`. No colour literal in
-  a panel.
+- **State is data.** A place keeps its state in itself, one value per slot; the arrangement of the
+  window is plain data that can be saved, read and set over the control channel. Document state never
+  lives in the UI.
+- **Tokens only.** Colours, radii, sizes and fonts come from the tokens: `places/tokens.rs` in the window with
+  places, craft's theme in panels and dialogs. No colour literal anywhere else.
 - **Menus come from the registry.** A command with a menu path appears in its menu, with its
   shortcut and its enabled state and the reason when it is disabled.
-- **Every control has a stable id** for the control channel (`ui.click {id}`, planned for M3): name
-  widgets after the command or parameter they edit.
+- **Every control has a name** that assistive technology and the control channel find it by
+  (`ui.elements`, `ui.click {element}`).
 - **Edit View colours carry meaning** and are configurable (`[[setting]]` rows under Appearance):
   corner nodes, smooth nodes, handles, components, guides, metric lines, selection. Smooth nodes
   are round and corners square, so the difference never depends on colour alone.
@@ -86,7 +60,5 @@ The primary reference exists only on macOS, so these are ours to define, followi
 
 ## Measuring the look
 
-Once the owner can run the references, the layout is measured the way the siblings do it:
-screenshots of the reference on synthetic fonts, kept in the git-ignored `plan/local/`, compared
-with ours for proportions (bar heights, cell sizes, spacing), never used as assets. The measured
-values go into `Tokens` and the date into `ROADMAP.md`.
+Sizes and distances are the values in `places/tokens.rs`. A picture of the running window at 1440 × 900 and
+1180 × 760, light and dark, is looked at beside the design before a place counts as done.

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Align2, CursorIcon, Rect, Response, Stroke, Ui, pos2, vec2};
-use glyphcraft_model::font::metric as kinds;
+use glyphcraft_model::metric as kinds;
 use serde_json::json;
 
 use super::{How, Space, SpaceWords, Text, Typing, side_of, words};
@@ -126,12 +126,10 @@ impl Space {
                     let edge = stage.x(if side == Side::Left { placed.x } else { placed.end() });
                     let room = side_of(&placed.letter, side) as f32 * scale;
                     let to = if side == Side::Left { edge + room } else { edge - room };
-                    let bar = Rect::from_x_y_ranges(edge.min(to)..=edge.max(to), top..=foot);
-                    if on {
-                        painter.rect_filled(bar, 0.0, look.side);
-                    }
+                    let bar = Rect::from_x_y_ranges(edge.min(to)..=edge.max(to).max(edge.min(to) + 1.5), top..=foot);
+                    painter.rect_filled(bar, 0.0, if on { look.side } else { look.side_rest });
                     let stroke = if on { Stroke::new(2.0, look.hold) } else { Stroke::new(1.0, look.pale) };
-                    painter.vline(edge, top..=if on { foot + 6.0 } else { foot }, stroke);
+                    painter.vline(edge, top..=foot + 6.0, stroke);
                 }
             }
         }
@@ -383,7 +381,7 @@ impl Space {
             let held = row % 2 == 0;
             let mut parts: Vec<(Line, f32)> = Vec::new();
             let mut used = 0.0;
-            let mut put = |names: &[Arc<str>], at_start: bool, parts: &mut Vec<(Line, f32)>, used: &mut f32, room: f32| {
+            let put = |names: &[Arc<str>], at_start: bool, parts: &mut Vec<(Line, f32)>, used: &mut f32, room: f32| {
                 let line = Line::of(&view, names);
                 let wide = line.width as f32 * scale;
                 if *used + wide > room {

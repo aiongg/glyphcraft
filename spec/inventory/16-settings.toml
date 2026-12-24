@@ -328,6 +328,19 @@ observe = [
 ]
 
 [[setting]]
+id = "appearance.newWindow"
+label = "New window design"
+kind = "bool"
+section = "Appearance"
+values = ""
+area = "ui-chrome"
+milestone = "M5"
+summary = "Opens the window with places (Glyphs, Draw, Space) instead of the one with panels, from the next start. Not in the reference."
+ref = "Settings › Appearance"
+status = "inferred"
+notes = "GlyphCraft (UI.20): off by default. `--new-window` on the command line opens it for one start, and the shell command window.newWindow switches the open window and keeps the choice."
+
+[[setting]]
 id = "appearance.alwaysLightModeEditView"
 label = "Always use Light Mode: Edit View"
 kind = "bool"

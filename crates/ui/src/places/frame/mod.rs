@@ -1,5 +1,5 @@
 //! The window around the places: the top bar, the options row, two panes, the row of weights and the line with the
-//! keys (`docs/ui-places.md`, "The frame").
+//! keys (`docs/ui-places.md`).
 //!
 //! | Module | Holds |
 //! |---|---|
@@ -84,7 +84,7 @@ pub struct Slot {
 impl Slot {
     fn new(n: u64, setup: &SlotSetup) -> Slot {
         let place = def(&setup.place).map_or(super::space::DEF.id, |d| d.id);
-        let mut slot = Slot { id: Id::new(("places.slot", n)), place, made: BTreeMap::new(), focus: Focus { glyph: "".into(), weight: 0 } };
+        let mut slot = Slot { id: Id::unique(("places.slot", n)), place, made: BTreeMap::new(), focus: Focus { glyph: "".into(), weight: 0 } };
         for d in super::PLACES {
             if let Some(state) = setup.states.get(d.id) {
                 let mut made = (d.make)();
@@ -153,12 +153,12 @@ const TIMES: usize = 600;
 
 impl Default for Places {
     fn default() -> Self {
-        Places::with(Arrangement::default(), Setups::default())
+        Places::of(Arrangement::default(), Setups::default())
     }
 }
 
 impl Places {
-    pub fn with(window: Arrangement, setups: Setups) -> Places {
+    pub fn of(window: Arrangement, setups: Setups) -> Places {
         let mut places = Places {
             first: Slot::new(0, &window.first),
             second: window.second.as_ref().map(|s| Slot::new(1, s)),
@@ -184,7 +184,7 @@ impl Places {
     pub fn stored(app: &GlyphCraftApp) -> Places {
         let setups = app.kept_places.as_ref().map(Setups::read).unwrap_or_default();
         let window = setups.last.as_ref().map(Arrangement::read).unwrap_or_default();
-        Places::with(window, setups)
+        Places::of(window, setups)
     }
 
     /// What is kept of the window between runs: the setups and the arrangement as it is.
@@ -340,6 +340,7 @@ impl Places {
                     let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
                     self.say(now, words);
                 }
+                Ask::Fire(command) => fire(self, app, command),
                 Ask::Fold { section, folded } => self.window.fold(place, section, folded),
             }
         }
@@ -602,40 +603,32 @@ fn said(ui: &mut Ui, whole: Rect, places: &mut Places) {
     }
     ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((until - now).max(0.02)));
     let look = Look::of(ui);
-    let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::new("places.said")));
+    let painter = ui.ctx().layer_painter(egui::LayerId::unique(egui::Order::Tooltip, Id::unique("places.said")));
     let galley = kit::lay(&painter, words, font(size::TEXT), look.paper);
     let rect = Rect::from_center_size(pos2(whole.center().x, whole.bottom() - 52.0 - 16.0), galley.size() + vec2(32.0, 16.0));
     painter.rect_filled(rect, size::RADIUS_MENU, look.text);
     painter.galley(rect.center() - galley.size() / 2.0, galley, look.paper);
 }
 
-/// Something ran that the places did not ask for (a menu, the control channel, a dialog): the old window's models must
-/// follow once, since dialogs read them.
+/// Something from outside the places is about to run (a menu, a shortcut, the control channel, a dialog). What the
+/// places have under way ends first, in the queue before it, and the old window's models follow once, since dialogs
+/// read them.
 pub fn outside_command(app: &mut GlyphCraftApp) {
-    if let Some(places) = &mut app.places {
-        places.old_models_due = true;
-    }
+    let Some(mut places) = app.places.take() else { return };
+    places.settle(app);
+    places.old_models_due = true;
+    app.places = Some(places);
 }
 
-/// Runs before a message from outside the places changes the font: ends a drag or a run of arrow presses.
-pub fn settle(app: &mut GlyphCraftApp) {
-    if app.session.interaction().is_none() {
-        return;
-    }
-    let Some(mut places) = app.places.take() else { return };
-    let waiting = std::mem::take(&mut app.sent);
-    places.settle(app);
-    let settled = std::mem::replace(&mut app.sent, waiting);
-    app.places = Some(places);
-    for msg in settled {
-        if let Err(error) = app.apply_msg(msg) {
-            app.status = error;
-        }
+/// The key `places` of `ui.inspect`, while the window with places shows.
+pub fn inspect(app: &GlyphCraftApp, state: &mut serde_json::Map<String, Value>) {
+    if let Some(places) = &app.places {
+        state.insert("places".into(), describe(places));
     }
 }
 
 /// What `ui.inspect` reports of the window: what stands where, and how long its passes took.
-pub fn describe(places: &Places) -> Value {
+fn describe(places: &Places) -> Value {
     let slot = |slot: &Slot| json!({ "place": slot.place, "glyph": &*slot.focus.glyph, "weight": slot.focus.weight });
     let mut times: Vec<f32> = places.times.iter().copied().collect();
     times.sort_by(f32::total_cmp);
@@ -652,6 +645,7 @@ pub fn describe(places: &Places) -> Value {
 
 /// Fires `command` the way a click in the window does.
 pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: CommandRef) {
+    // The state is lent out for the pass, so `outside_command` does not see it.
     places.settle(app);
     places.old_models_due = true;
     app.fire(command);

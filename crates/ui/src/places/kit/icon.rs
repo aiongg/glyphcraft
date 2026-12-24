@@ -1,4 +1,4 @@
-//! The icons of the new window: our own drawings on a 20 × 20 grid, one stroke of 1.4 (`docs/ui-places.md`, "Icons").
+//! The icons of the new window: our own drawings on a 20 × 20 grid, one stroke of 1.4 (`docs/ui-places.md`).
 
 use std::collections::HashMap;
 use std::sync::OnceLock;

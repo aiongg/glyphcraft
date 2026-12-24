@@ -1,4 +1,4 @@
-//! Weights: not built yet (`docs/ui-places.md`, "Building a place").
+//! Weights: not built yet (`docs/ui-places.md`, "Build a place").
 
 use craft::ui::runtime::env::Env;
 use egui::Ui;

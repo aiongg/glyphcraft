@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use craft::ui::contract::Entry as Choice;
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Rect, Sense, Ui, WidgetInfo, WidgetType, pos2, vec2};
+use egui::{Align2, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::ColorLabel;
 
 use super::ink::Ink;
@@ -158,7 +158,7 @@ impl Letters {
         let words = Env::of(ui).words::<LetterWords>();
         let width = ui.available_width();
         let top = ui.cursor().min;
-        let id = ui.id();
+        let id = ui.scope_id();
         let field = Rect::from_min_size(top + vec2(gap::M, gap::M), vec2(width - 2.0 * gap::M, 30.0));
         let typed = kit::find(ui, field, id.with("find"), words.find.as_str(), &mut self.find);
         if std::mem::take(&mut self.focus_find)
@@ -308,8 +308,8 @@ impl Letters {
                             let Some(entry) = order.entries.get(cell.entry) else { continue };
                             let rect = Rect::from_min_size(origin + vec2(cell.x, *y), vec2(cell.width, step));
                             let on = entry.name == *held;
-                            let response = ui.interact(rect, ui.id().with(cell.entry), Sense::click());
-                            response.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, on, &*entry.name));
+                            let response = ui.interact(rect, ui.scope_id().with(cell.entry), Sense::click());
+                            response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &*entry.name));
                             if on || response.hovered() {
                                 ui.painter().rect_filled(rect.shrink2(vec2(1.0, 0.5)), size::RADIUS_CHIP, if on { look.soft } else { look.hover });
                             }

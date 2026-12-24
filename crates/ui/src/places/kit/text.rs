@@ -13,14 +13,14 @@ pub fn semibold() -> FontFamily {
 /// `text` laid out on one line, with figures of one width.
 pub fn lay(painter: &Painter, text: &str, font: FontId, colour: Color32) -> Arc<Galley> {
     let mut format = TextFormat::simple(font, colour);
-    format.font_features = egui::text::FontFeatures::new([(b"tnum", 1)]);
+    format.font_features = egui::epaint::text::FontFeatures::new([(b"tnum", 1)]);
     painter.layout_job(LayoutJob::single_section(text.to_string(), format))
 }
 
 /// `text`, cut with … where it is wider than `width`.
 pub fn lay_in(painter: &Painter, text: &str, font: FontId, colour: Color32, width: f32) -> Arc<Galley> {
     let mut format = TextFormat::simple(font, colour);
-    format.font_features = egui::text::FontFeatures::new([(b"tnum", 1)]);
+    format.font_features = egui::epaint::text::FontFeatures::new([(b"tnum", 1)]);
     let mut job = LayoutJob::single_section(text.to_string(), format);
     job.wrap = egui::text::TextWrapping::truncate_at_width(width.max(0.0));
     painter.layout_job(job)

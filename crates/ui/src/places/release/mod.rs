@@ -1,4 +1,4 @@
-//! Release: not built yet (`docs/ui-places.md`, "Building a place").
+//! Release: not built yet (`docs/ui-places.md`, "Build a place").
 
 use craft::ui::runtime::env::Env;
 use egui::Ui;

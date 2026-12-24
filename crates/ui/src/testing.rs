@@ -83,7 +83,7 @@ impl TestApp {
     pub fn frame_with(&mut self, events: Vec<egui::Event>) -> &mut Self {
         let ctx = self.frames.ctx.clone();
         self.app.logic(&ctx);
-        self.frames.commands(self.app.catalog.input());
+        self.frames.commands(self.app.command_input());
         let app = &mut self.app;
         self.frames.frame(events, |ui| app.ui(ui));
         self.app.output(take_output(&ctx));

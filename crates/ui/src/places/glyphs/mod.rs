@@ -1,4 +1,4 @@
-//! Glyphs: today's glyph grid in the new frame, not redesigned (`docs/ui-places.md`, "What is kept of the old window").
+//! Glyphs: today's glyph grid in the new frame, not redesigned (`docs/ui-places.md`).
 
 use std::sync::Arc;
 

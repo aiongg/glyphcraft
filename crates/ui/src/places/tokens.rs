@@ -1,5 +1,4 @@
-//! The one place for the values of the new window's look: colours, distances and sizes (`docs/ui-places.md`,
-//! "Tokens"). Everything under `places/` takes them from here; a literal colour or a distance of its own anywhere else
+//! The one place for the values of the new window's look: colours, distances and sizes (`docs/ui-places.md`). Everything under `places/` takes them from here; a literal colour or a distance of its own anywhere else
 //! is a mistake.
 //!
 //! The colours come in two sets with the same names, light and dark. [`Look::of`] gives the set of the pass.

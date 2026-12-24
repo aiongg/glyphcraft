@@ -138,7 +138,7 @@ impl Space {
         let mut add = false;
         let picked = kit::chips(ui, &cx.view, cx.ink, &list, LETTER, |ui| {
             let rect = ui.allocate_space(vec2(28.0, LETTER + 17.0)).1;
-            let response = press(ui, rect, ui.id().with(("add", title)), words.add.as_str(), true);
+            let response = press(ui, rect, ui.scope_id().with(("add", title)), words.add.as_str(), true);
             if response.hovered() {
                 ui.painter().rect_filled(rect, size::RADIUS_CHIP, look.hover);
             }
@@ -195,7 +195,7 @@ impl Space {
                 .map(|(i, (name, _))| Choice::new(i, format!("{}  {}", words.release.as_str(), cx.view.doc.show(name))))
                 .collect();
             let rect = ui.allocate_space(vec2(ui.available_width(), 24.0)).1;
-            let response = press(ui, rect, ui.id().with(("release", title)), words.release.as_str(), true);
+            let response = press(ui, rect, ui.scope_id().with(("release", title)), words.release.as_str(), true);
             let colour = if response.hovered() { look.hold } else { look.quiet };
             say(ui, rect.left_center(), Align2::LEFT_CENTER, words.release.as_str(), font(size::SMALL), colour);
             if behind.len() == 1 {
@@ -206,7 +206,7 @@ impl Space {
                 }
             } else {
                 let picked = craft::ui::menu::Menu::new(words.release.as_str().to_string())
-                    .opened_by(&response, craft::ui::menu::Trigger::Click)
+                    .opened_by(&response, craft::ui::contract::Trigger::Click)
                     .pick(ui, &choices)
                     .picked;
                 if let Some(edge) = picked.and_then(|i| behind.get(i)) {

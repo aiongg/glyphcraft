@@ -15,7 +15,7 @@ use crate::places::tokens::{Look, bold, font, gap, size};
 pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     // Lent to both ends of the bar, which run one after the other.
     let state = std::cell::RefCell::new((places, app));
-    let _ = TitleBar::new().edge_pad(craft::ui::shell::Pad::None).show_fitted(
+    let _ = TitleBar::new().edge_pad(craft::ui::contract::Pad::None).show_fitted(
         ui,
         |ui, _| {
             let (places, app) = &mut *state.borrow_mut();
@@ -45,7 +45,7 @@ fn leading(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let name = lay_in(ui.painter(), &title, bold(size::TEXT), look.text, 176.0);
     let width = if narrow { (name.size().x + 32.0).clamp(104.0, 190.0) } else { 204.0 };
     let rect = ui.allocate_space(vec2(width, size::CONTROL)).1;
-    let button = press(ui, rect, ui.id().with("font"), words.font_menu.as_str(), true);
+    let button = press(ui, rect, ui.scope_id().with("font"), words.font_menu.as_str(), true);
     if button.hovered() {
         ui.painter().rect_filled(rect, size::RADIUS, look.hover);
     }
@@ -114,7 +114,7 @@ fn nav(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, words: &FrameW
     }
     ui.add_space(2.0);
     let rect = ui.allocate_space(vec2(28.0, size::CONTROL)).1;
-    let more = press(ui, rect, ui.id().with("more"), words.places.as_str(), true);
+    let more = press(ui, rect, ui.scope_id().with("more"), words.places.as_str(), true);
     if more.hovered() {
         ui.painter().rect_filled(rect, size::RADIUS, look.hover);
     }
@@ -124,7 +124,7 @@ fn nav(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, words: &FrameW
         .map(|d| craft::ui::contract::Entry::new(d.id, (d.title)(ui)).checked(shown.iter().any(|s| s.id == d.id)))
         .collect();
     let picked =
-        craft::ui::menu::Menu::new(words.places.as_str().to_string()).opened_by(&more, craft::ui::menu::Trigger::Click).pick(ui, &choices).picked;
+        craft::ui::menu::Menu::new(words.places.as_str().to_string()).opened_by(&more, craft::ui::contract::Trigger::Click).pick(ui, &choices).picked;
     if let Some(id) = picked {
         let on = !shown.iter().any(|s| s.id == id);
         // What the font asks for needs no note.
@@ -178,7 +178,7 @@ fn setup_button(ui: &mut Ui, places: &mut Places, words: &FrameWords) {
     let galley = lay_in(ui.painter(), &name, font(size::TEXT), look.icon, 120.0);
     let rect = ui.allocate_space(vec2(galley.size().x + 54.0, size::CONTROL)).1.translate(vec2(gap::XS, 0.0));
     ui.add_space(gap::XS);
-    let button = press(ui, rect, ui.id().with("setup"), words.setup.as_str(), true);
+    let button = press(ui, rect, ui.scope_id().with("setup"), words.setup.as_str(), true);
     if button.hovered() || places.panel.open {
         ui.painter().rect_filled(rect, size::RADIUS, look.hover);
     }
@@ -204,7 +204,7 @@ fn search_button(ui: &mut Ui, places: &mut Places, words: &FrameWords, wide: f32
         if wide > size::NARROW { 176.0 } else { 30.0 + if named { word.size().x + 8.0 } else { 0.0 } + if with_key { key_wide + 6.0 } else { 0.0 } };
     ui.add_space(if wide > size::NARROW { gap::S } else { 0.0 });
     let rect = ui.allocate_space(vec2(width, size::CONTROL)).1;
-    let button = press(ui, rect, ui.id().with("search"), words.search.as_str(), true);
+    let button = press(ui, rect, ui.scope_id().with("search"), words.search.as_str(), true);
     ui.painter().rect(rect, size::RADIUS, look.pane, look.control_edge(button.hovered()), egui::StrokeKind::Outside);
     icon::paint(
         ui.painter(),

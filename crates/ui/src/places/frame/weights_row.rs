@@ -1,7 +1,7 @@
 //! The row of weights: the held letter at every weight, what the place says of it there, and the axis below.
 
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Id, Rect, Sense, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2};
+use egui::{Align2, Id, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 
 use super::{FrameWords, Places};
 use crate::app::GlyphCraftApp;
@@ -70,10 +70,11 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
         let spread = |i: usize| i.saturating_sub(first) as f32 / (fit.max(2) - 1) as f32;
         ui.painter().line_segment([pos2(line.0, y), pos2(line.1, y)], Stroke::new(3.0, look.track));
         let area = Rect::from_x_y_ranges(line.0 - 8.0..=line.1 + 8.0, y - AXIS / 2.0..=y + AXIS / 2.0);
-        let axis = ui.interact(area, Id::new(("places.axis", cx.slot)), Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+        let axis =
+            ui.interact(area, Id::unique(("places.axis", cx.slot)), Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
         axis.widget_info(|| {
             let mut info = WidgetInfo::slider(true, cx.focus.weight as f64, words.axis.as_str());
-            info.typ = WidgetType::Slider;
+            info.role = Role::Slider;
             info
         });
         for i in first..first + fit {

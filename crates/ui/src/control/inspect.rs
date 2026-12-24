@@ -16,6 +16,7 @@ pub type Inspect = fn(&GlyphCraftApp, &mut Map<String, Value>);
 
 /// Every package's `ui.inspect` keys, one line per package.
 pub const INSPECT: &[Inspect] = &[
+    crate::places::frame::inspect,
     crate::shell::kerning_window::inspect,
     crate::canvas::text::inspect,
     crate::canvas::hoi::inspect,

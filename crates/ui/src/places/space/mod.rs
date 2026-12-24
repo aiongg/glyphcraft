@@ -274,15 +274,13 @@ impl Space {
                     // A number takes the side off what it followed.
                     let edge = (Arc::clone(&name), side);
                     let release = links::release(&doc.font, &[edge], |n, m, s| self.now(cx, n, m, s), &label);
-                    cx.begin(&label);
                     let free = Links::default();
                     let mut all = release;
                     let moved = links::shift(&doc.font, &free, &weight, &name, side, delta, &label);
                     join(&mut all, &moved);
-                    cx.preview(all);
-                    cx.commit();
+                    cx.edit(all);
                 } else if delta.abs() > 1e-6 {
-                    cx.edit(&label, links::shift(&doc.font, &links, &weight, &name, side, delta, &label));
+                    cx.edit(links::shift(&doc.font, &links, &weight, &name, side, delta, &label));
                 }
             }
             Some(Entered::Follow(to, extra)) => {
@@ -291,7 +289,7 @@ impl Space {
                     cx.say(words.loops.as_str());
                     return;
                 }
-                cx.edit(&label, links::follow(&doc.font, &links, &[(me, extra)], &to, &label));
+                cx.edit(links::follow(&doc.font, &links, &[(me, extra)], &to, &label));
             }
         }
     }
@@ -324,7 +322,7 @@ impl Space {
             return;
         }
         let label = fill(words.followed.as_str(), "letter", &cx.view.doc.show(&root.0));
-        cx.edit(&label, links::follow(&cx.view.doc.font, &links, &sides, &root, &label));
+        cx.edit(links::follow(&cx.view.doc.font, &links, &sides, &root, &label));
     }
 
     fn release(&mut self, edge: links::Edge, cx: &mut PlaceCx<'_>, words: &SpaceWords) {
@@ -332,7 +330,7 @@ impl Space {
         let label = fill(words.released.as_str(), "letter", &cx.view.doc.show(&edge.0));
         let font = Arc::clone(&cx.view.doc.font);
         let command = links::release(&font, &[edge], |n, m, s| self.now(cx, n, m, s), &label);
-        cx.edit(&label, command);
+        cx.edit(command);
     }
 
     /// How a side reads in its field: its number, or what it follows.

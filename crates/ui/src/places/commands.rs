@@ -26,7 +26,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Go to Place",
         menu: &[],
         shortcut: None,
-        params: "{place: glyphs | draw | space | kern | marks | features | weights | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, second?: bool (the place beside the first)} shows a place, at a letter",
+        params: "{place: start | glyphs | draw | space | kern | features | weights | proof | release, glyph?: name, side?: left | right, weight?: index in the row of weights, second?: bool (the place beside the first)} shows a place, at a letter",
     },
     UiCommand {
         id: "places.arrange",
@@ -45,7 +45,7 @@ pub fn switch(app: &mut GlyphCraftApp, on: bool) {
     if on {
         app.places = Some(Places::stored(app));
     } else {
-        frame::settle(app);
+        frame::outside_command(app);
         app.kept_places = app.places.take().map(|p| p.stored_value());
     }
     app.dress(on);

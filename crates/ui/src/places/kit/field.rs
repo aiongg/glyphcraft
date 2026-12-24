@@ -1,6 +1,6 @@
 //! Typed text and numbers: craft's text field, laid into the place it is given.
 
-use craft::ui::contract::Bind;
+use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::text::TextField;
 use egui::{Id, Rect, Ui};
 
@@ -27,7 +27,7 @@ pub fn typed(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, placeholde
             .select_on_focus()
             .limit(LIMIT)
             .id_salt(id)
-            .fill_width()
+            .sizing(Sizing::FillWidth)
             .show(ui);
         let entered = out.events.committed().filter(|t| *t != text).cloned();
         Typed { entered, id: Some(out.response.id), has_focus: out.response.has_focus() }
@@ -38,8 +38,12 @@ pub fn typed(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, placeholde
 pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String) -> Typed {
     part(ui, rect, id, egui::Layout::left_to_right(egui::Align::Center), |ui| {
         let before = text.clone();
-        let out =
-            TextField::search(name.to_string(), Bind::bound(&mut *text)).placeholder(name.to_string()).limit(LIMIT).id_salt(id).fill_width().show(ui);
+        let out = TextField::search(name.to_string(), Bind::bound(&mut *text))
+            .placeholder(name.to_string())
+            .limit(LIMIT)
+            .id_salt(id)
+            .sizing(Sizing::FillWidth)
+            .show(ui);
         let entered = (before != *text).then(|| text.clone());
         Typed { entered, id: Some(out.response.id), has_focus: out.response.has_focus() }
     })

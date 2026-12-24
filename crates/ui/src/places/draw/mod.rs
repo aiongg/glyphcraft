@@ -1,5 +1,5 @@
 //! Draw: today's Edit View canvas with its tools, in the new frame. It shows how much of the old window can be kept and
-//! is not redesigned (`docs/ui-places.md`, "What is kept of the old window").
+//! is not redesigned (`docs/ui-places.md`).
 //!
 //! The canvas, the tools and the panels read the app's one [`crate::app::ViewState`], so only one Draw can be live: a
 //! second one shows the same letter.

@@ -4,7 +4,7 @@ use craft::menu::Node;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
-use egui::{Align2, Id, Key, Rect, Sense, Ui, WidgetInfo, WidgetType, pos2, vec2};
+use egui::{Align2, Id, Key, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::Places;
@@ -61,9 +61,7 @@ fn commands(nodes: &[Node], under: &str, out: &mut Vec<(String, String, CommandR
     for node in nodes {
         match node {
             Node::Item(item) if item.enabled => {
-                if let Some(command) = &item.command {
-                    out.push((item.label.clone(), under.to_string(), command.clone()));
-                }
+                out.push((item.label.clone(), under.to_string(), item.command.clone()));
             }
             Node::Submenu { label, children, .. } => commands(children, label, out),
             _ => {}
@@ -133,8 +131,8 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let shown = list.len().clamp(1, ROWS);
     let mut chosen = None;
     let mut close = false;
-    let modal = egui::Modal::new(Id::new("places.search"))
-        .area(egui::Area::new(Id::new("places.search.area")).order(egui::Order::Foreground).fixed_pos(pos2(window.center().x - 230.0, 88.0)))
+    let modal = egui::Modal::new(Id::unique("places.search"))
+        .area(egui::Area::new(Id::unique("places.search.area")).order(egui::Order::Foreground).fixed_pos(pos2(window.center().x - 230.0, 88.0)))
         .frame(egui::Frame::NONE)
         .backdrop_color(Look::of(ui).veil)
         .show(ui.ctx(), |ui| {
@@ -148,7 +146,7 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
                 let mut hit = |key| i.consume_key(egui::Modifiers::NONE, key);
                 (hit(Key::ArrowUp), hit(Key::ArrowDown), hit(Key::Enter), hit(Key::Escape))
             });
-            let typed = kit::find(ui, field, Id::new("places.search.field"), words.field.as_str(), &mut text);
+            let typed = kit::find(ui, field, Id::unique("places.search.field"), words.field.as_str(), &mut text);
             if typed.entered.is_some() {
                 places.search.at = 0;
             }
@@ -172,9 +170,9 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             }
             for (n, (i, answer)) in list.iter().enumerate().skip(first).take(ROWS).enumerate() {
                 let rect = Rect::from_min_size(sheet.min + vec2(gap::S, 50.0 + n as f32 * ROW), vec2(sheet.width() - 2.0 * gap::S, ROW));
-                let response = ui.interact(rect, ui.id().with(("answer", i)), Sense::click());
+                let response = ui.interact(rect, ui.scope_id().with(("answer", i)), Sense::click());
                 let on = i == places.search.at;
-                response.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, on, &answer.words));
+                response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &answer.words));
                 if on || response.hovered() {
                     ui.painter().rect_filled(rect, size::RADIUS, if on { look.soft } else { look.hover });
                 }

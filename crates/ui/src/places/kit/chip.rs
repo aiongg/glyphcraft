@@ -33,7 +33,7 @@ pub fn chip(ui: &mut Ui, view: &View, ink: &Ink, chip: &Chip, letter: f32) -> Re
     let cap = if chip.under.is_empty() { 0.0 } else { 15.0 };
     let rect = ui.allocate_space(vec2((wide + 10.0).max(28.0), letter + cap + 2.0)).1;
     let name = if chip.tip.is_empty() { chip.name.to_string() } else { chip.tip.clone() };
-    let response = press_on(ui, rect, ui.id().with(("chip", &chip.name)), &name, true, chip.held);
+    let response = press_on(ui, rect, ui.scope_id().with(("chip", &chip.name)), &name, true, chip.held);
     if chip.held || response.hovered() {
         ui.painter().rect_filled(rect, size::RADIUS_CHIP, if chip.held { look.soft } else { look.hover });
     }

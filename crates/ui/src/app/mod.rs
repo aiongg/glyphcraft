@@ -492,6 +492,9 @@ impl GlyphCraftApp {
     }
 
     fn run_now_as(&mut self, msg: Msg, ask_files: bool, origin: Origin) -> Result<Value, String> {
+        if msg.command_id().is_some_and(|id| glyphcraft_engine::find_command(id).is_none_or(|spec| spec.journal)) {
+            crate::places::frame::outside_command(self);
+        }
         self.drain();
         let id = msg.command_id().map(str::to_owned);
         let result = self.apply(msg, ask_files, origin);
@@ -723,6 +726,16 @@ impl GlyphCraftApp {
         menu_states::refresh(self);
     }
 
+    /// The commands and keys of a frame.
+    pub(crate) fn command_input(&self) -> craft::ui::runtime::commands::CommandInput {
+        let commands = self.catalog.input();
+        if self.places.as_ref().is_some_and(|places| places.plays_plain_keys()) {
+            // Plain keys are the places' own; the old window's tool keys stay silent.
+            return commands.played_keys(craft::ui::runtime::commands::PlayedKeys::new(|_, _| true));
+        }
+        commands
+    }
+
     /// Gives the window the look of the places, or its own.
     pub(crate) fn dress(&mut self, places: bool) {
         self.root = if places { crate::places::theme::dress(appearance::root()) } else { appearance::root() };
@@ -803,6 +816,7 @@ impl GlyphCraftApp {
     /// A command the person fired (menu item, shortcut): posts what [`Self::fired`] gives, or leaves its failure in
     /// the status line.
     pub(crate) fn fire(&mut self, command: CommandRef) {
+        crate::places::frame::outside_command(self);
         match self.fired(command) {
             Ok(Some(msg)) => self.sent.push(msg),
             Ok(None) => {}
@@ -888,12 +902,7 @@ fn tool_slots() -> Vec<ToolSlot<&'static str>> {
 
 impl ShellApp for GlyphCraftApp {
     fn frame_input(&mut self) -> FrameInput {
-        let mut commands = self.catalog.input();
-        if self.places.as_ref().is_some_and(|places| places.plays_plain_keys()) {
-            // Plain keys are the places' own; the old window's tool keys stay silent.
-            commands = commands.played_keys(craft::ui::runtime::commands::PlayedKeys::new(|_, _| true));
-        }
-        FrameInput::new(self.root.clone().tooltips(self.tooltips.show)).host(Arc::clone(&self.host)).commands(commands)
+        FrameInput::new(self.root.clone().tooltips(self.tooltips.show)).host(Arc::clone(&self.host)).commands(self.command_input())
     }
 
     fn output(&mut self, output: FrameOutput) {

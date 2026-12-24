@@ -21,11 +21,11 @@ pub mod glyphs;
 pub mod kern;
 pub mod kit;
 pub mod later;
-pub mod marks;
 pub mod proof;
 pub mod release;
 pub mod shared;
 pub mod space;
+pub mod start;
 pub mod theme;
 pub mod tokens;
 pub mod weights;
@@ -43,7 +43,7 @@ use shared::ink::Ink;
 use shared::store::View;
 
 /// The places, in the order of the bar.
-pub const PLACES: &[PlaceDef] = &[glyphs::DEF, draw::DEF, space::DEF, kern::DEF, marks::DEF, features::DEF, weights::DEF, proof::DEF, release::DEF];
+pub const PLACES: &[PlaceDef] = &[start::DEF, glyphs::DEF, draw::DEF, space::DEF, kern::DEF, features::DEF, weights::DEF, proof::DEF, release::DEF];
 
 /// What the window knows of a place before it is made.
 pub struct PlaceDef {
@@ -182,6 +182,8 @@ pub enum Ask {
     },
     /// Say something for a moment.
     Say(String),
+    /// Run a command the way a menu does.
+    Fire(CommandRef),
     Fold {
         section: &'static str,
         folded: bool,
@@ -210,12 +212,14 @@ impl PlaceCx<'_> {
         self.app.sent.push(Msg::run(id, params));
     }
 
-    /// Changes the font by `command` as one undo step called `label`. It goes the way a drag does, which is far
-    /// quicker than [`PlaceCx::run`] in a font kept in UFO files: the engine reports what a format loses only for runs.
-    pub fn edit(&mut self, label: &str, command: CommandRef) {
-        self.begin(label);
-        self.preview(command);
-        self.commit();
+    /// Runs `command`, made elsewhere, as one undo step.
+    pub fn edit(&mut self, command: CommandRef) {
+        self.app.sent.push(Msg::Run(command));
+    }
+
+    /// Fires `command` the way a menu does: it takes its targets from the selection and may open its dialog.
+    pub fn fire(&mut self, command: CommandRef) {
+        self.asks.push(Ask::Fire(command));
     }
 
     /// Begins a change that is shown while it is made: any number of [`PlaceCx::preview`], then [`PlaceCx::commit`] or
