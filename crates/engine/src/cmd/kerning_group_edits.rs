@@ -1,0 +1,306 @@
+//! Changes of whole kerning groups that take the pairs along, in every master and direction, as one
+//! undo step: `kerning.deleteGroup`, `kerning.joinGroups` and `kerning.newGroup`. The pairs of one
+//! master are worked out by `glyphcraft_spacing::kerning::group_edits`.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use glyphcraft_interp::kern_groups::own_kern_groups;
+use glyphcraft_model::{Font, Kerning, MasterKerning};
+use glyphcraft_spacing::kerning::group_edits::{self, Join, Regrouping};
+use glyphcraft_spacing::kerning::{
+    Direction, GroupSide, MAX_REGROUPED_PAIRS, Position, Side, check_group_name, facing, group_exists, group_list, members,
+};
+use glyphcraft_spacing::metrics_source;
+use serde_json::{Value, json};
+
+use super::autokern::{group_name, group_slot};
+use super::kern_carry::side_groups;
+use super::*;
+use crate::EngineError;
+use crate::params::{Params, TargetKind};
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![
+        cmd!(
+            "kerning.deleteGroup",
+            "Delete Kerning Group",
+            [],
+            None,
+            "{side: \"left\"|\"right\"|\"top\"|\"bottom\" (the side of the glyphs, as in kerning.listGroups), group: name, keepKerning?: bool (default true), apply?: bool (default true; false changes nothing and gives the same answer)} take every glyph out of the group and delete the group, in every master and direction. With keepKerning each pair of the group becomes pairs of its glyphs, so that every two glyphs keep their kerning; without it the pairs of the group are deleted. Pairs that a glyph has by itself stay in both. A group that only pairs name can be deleted too → {side, group, glyphs: [names that were in it], masters: [{master, direction, pairs: number that named the group, written: number of glyph pairs in their place, exceptions: number of pairs its glyphs have by themselves}] (masters with one of these)}",
+            has_doc,
+            delete_group
+        ),
+        cmd!(
+            "kerning.joinGroups",
+            "Join Kerning Groups",
+            [],
+            None,
+            "{side: \"left\"|\"right\"|\"top\"|\"bottom\" (the side of the glyphs, as in kerning.listGroups), into: name of the group that stays, from: name of the group that goes, values?: \"into\"|\"from\" (default into: whose value counts where the two groups differ), partners?: [{partner: \"A\"|\"@group\", values: \"into\"|\"from\", direction?: \"ltr\"|\"rtl\"|\"vertical\" (default: every direction)}] (the same for single partners, in every master), keepOthers?: bool (default true: the glyphs whose group's value does not count keep it as exceptions; false: they take the value that counts), apply?: bool (default true; false changes nothing and gives the same answer)} put the glyphs of both groups in one, with the pairs of both, in every master and direction. No pair counts as 0. Pairs that a glyph has by itself stay → {side, into, from, glyphs: [names that moved], differences: [{partner: \"A\"|\"@group\", direction, masters: [{master, into: value, from: value, value: the one that counts}]}] (partners whose value differs in some master; a master where neither group has a pair with the partner is left out), exceptions: [{master, direction, count: pairs added for single glyphs}]}",
+            has_doc,
+            join_groups
+        ),
+        cmd!(
+            "kerning.newGroup",
+            "New Kerning Group",
+            [],
+            None,
+            "{side: \"left\"|\"right\"|\"top\"|\"bottom\" (the side of the glyphs, as in kerning.listGroups), glyphs: [names], group?: name (default: the name of the first glyph, with .2, .3… when that is taken; a name that glyphs or pairs use already is refused), pairsOf?: name|null (the group whose pairs the new one gets a copy of; default: the group all the glyphs are in, else none; null: none), apply?: bool (default true; false changes nothing and gives the same answer)} move glyphs to a new kerning group, in every master and direction. Glyphs that come from the group whose pairs are copied keep their kerning; others take it on. Pairs that a glyph has by itself stay. A group that loses its last glyph goes with its pairs → {side, group: name, glyphs: [names], pairsOf: name|null, emptied: [names of the groups that went], masters: [{master, direction, pairs: number of pairs the group has, exceptions: number of pairs added for single glyphs}] (masters with kerning)}",
+            has_doc,
+            new_group
+        )
+        .targets(&[TargetKind::Glyphs]),
+    ]
+}
+
+fn side(p: &Params) -> Result<GroupSide> {
+    let name = p.str("side")?;
+    GroupSide::from_name(name).ok_or_else(|| p.bad(format!("`side` must be \"left\", \"right\", \"top\" or \"bottom\", got \"{name}\"")))
+}
+
+/// The group `key` names, which glyphs or pairs of `font` use.
+fn known<'a>(p: &Params<'a>, key: &str, font: &Font, side: GroupSide) -> Result<&'a str> {
+    let name = p.str(key)?;
+    let name = name.strip_prefix('@').unwrap_or(name);
+    if !group_exists(font, side, name) {
+        return Err(p.bad(format!("`{key}`: no glyph and no pair uses the {} group `{name}`", side.name())));
+    }
+    Ok(name)
+}
+
+fn too_many(p: &Params) -> EngineError {
+    p.bad(format!("the change goes through more than {MAX_REGROUPED_PAIRS} pairs of one master"))
+}
+
+/// Makes the change as one undo step, or on a copy of the font when it is only asked for.
+fn change(s: &mut Session, p: &Params, label: &str, f: impl FnOnce(&mut Font) -> Result<Value>) -> Result<Value> {
+    if p.bool_or("apply", true)? {
+        return s.edit(label, f);
+    }
+    let mut copy = s.font()?.clone();
+    f(&mut copy)
+}
+
+fn put(font: &mut Font, side: GroupSide, glyphs: &[String], group: Option<&str>) -> Result<()> {
+    for name in glyphs {
+        let mut g = font.glyph_mut(name)?;
+        *group_slot(&mut g.kern_groups, side) = group.map(str::to_string);
+    }
+    Ok(())
+}
+
+/// Gives every master's pairs in every direction that `side` faces to `edit`, with the groups that
+/// master read them with in `before` and reads them with now, and stores what it returns. The last
+/// argument tells whether the master shows these pairs: one that is linked to another does not.
+fn each_table(
+    font: &mut Font,
+    before: &Font,
+    side: GroupSide,
+    mut edit: impl FnMut(Direction, &MasterKerning, Regrouping<'_>, bool) -> Result<MasterKerning>,
+) -> Result<()> {
+    let after = font.clone();
+    let glyphs: Vec<&str> = after.glyphs.iter().map(|g| g.name.as_str()).collect();
+    let mut kerning = Kerning::clone(&after.kerning);
+    for direction in Direction::ALL {
+        let Some(position) = [Position::First, Position::Second].into_iter().find(|p| facing(direction, *p) == side) else { continue };
+        let table = direction.table_mut(&mut kerning);
+        for entry in &mut table.0 {
+            crate::work::check()?;
+            let (was, now) = (own_kern_groups(before, &entry.master), own_kern_groups(&after, &entry.master));
+            let (from, to) = (side_groups(before, was.as_ref(), direction), side_groups(&after, now.as_ref(), direction));
+            let regrouping = Regrouping { direction, position, before: &from, after: &to, glyphs: &glyphs };
+            let shown = metrics_source(&after, &entry.master).is_some_and(|m| m.id == entry.master);
+            let edited = edit(direction, entry, regrouping, shown)?;
+            *entry = edited;
+        }
+        table.0.retain(|m| !m.firsts.is_empty());
+    }
+    font.kerning = Arc::new(kerning);
+    Ok(())
+}
+
+fn delete_group(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("kerning.deleteGroup", v)?;
+    let side = side(&p)?;
+    let keep = p.bool_or("keepKerning", true)?;
+    change(s, &p, "Delete Kerning Group", |font| {
+        let group = known(&p, "group", font, side)?;
+        let before = font.clone();
+        let glyphs: Vec<String> = members(font, side, group).into_iter().map(str::to_string).collect();
+        put(font, side, &glyphs, None)?;
+        let mut masters = Vec::new();
+        each_table(font, &before, side, |direction, entry, regrouping, shown| {
+            let d = group_edits::deleted(entry, regrouping, group, keep).ok_or_else(|| too_many(&p))?;
+            if shown && (d.pairs > 0 || d.exceptions > 0) {
+                masters.push(json!({
+                    "master": entry.master, "direction": direction.name(), "pairs": d.pairs, "written": d.written, "exceptions": d.exceptions,
+                }));
+            }
+            Ok(d.kerning)
+        })?;
+        Ok(json!({"side": side.name(), "group": group, "glyphs": glyphs, "masters": masters}))
+    })
+}
+
+/// Whether `key` of `p` says the values of the group that goes; `None` without it.
+fn from_counts(p: &Params, key: &str, value: Option<&Value>) -> Result<Option<bool>> {
+    match value.map(Value::as_str) {
+        None => Ok(None),
+        Some(Some("into")) => Ok(Some(false)),
+        Some(Some("from")) => Ok(Some(true)),
+        Some(_) => Err(p.bad(format!("`{key}` must be \"into\" or \"from\""))),
+    }
+}
+
+/// `partners`: for a partner in a direction, whether the value of the group that goes counts.
+fn choices(p: &Params) -> Result<HashMap<(Direction, Side), bool>> {
+    let mut out = HashMap::new();
+    let list = p.opt_array("partners")?.map(Vec::as_slice).unwrap_or_default();
+    if list.len() > MAX_REGROUPED_PAIRS {
+        return Err(p.bad(format!("`partners` holds {} entries; at most {MAX_REGROUPED_PAIRS} are allowed", list.len())));
+    }
+    for (i, entry) in list.iter().enumerate() {
+        let key = |name: &str| format!("partners[{i}].{name}");
+        let name = entry.get("partner").and_then(Value::as_str).ok_or_else(|| p.bad(format!("`{}` must be a string", key("partner"))))?;
+        // A file can hold a group no command would name.
+        let partner = match name.strip_prefix('@') {
+            Some(group) => Side::Group(group.to_string()),
+            None => Side::Glyph(name.to_string()),
+        };
+        let from = from_counts(p, &key("values"), entry.get("values"))?.ok_or_else(|| p.bad(format!("`{}` is required", key("values"))))?;
+        let directions = match entry.get("direction").filter(|d| !d.is_null()) {
+            None => Direction::ALL.to_vec(),
+            Some(d) => vec![
+                d.as_str()
+                    .and_then(Direction::from_name)
+                    .ok_or_else(|| p.bad(format!("`{}` must be \"ltr\", \"rtl\" or \"vertical\"", key("direction"))))?,
+            ],
+        };
+        for direction in directions {
+            out.insert((direction, partner.clone()), from);
+        }
+    }
+    Ok(out)
+}
+
+/// What the two groups had with one partner in the masters.
+struct PartnerRow {
+    direction: Direction,
+    partner: Side,
+    differs: bool,
+    masters: Vec<Value>,
+}
+
+fn join_groups(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("kerning.joinGroups", v)?;
+    let side = side(&p)?;
+    let from_by_default = from_counts(&p, "values", p.get("values"))?.unwrap_or(false);
+    let choices = choices(&p)?;
+    let keep_others = p.bool_or("keepOthers", true)?;
+    change(s, &p, "Join Kerning Groups", |font| {
+        let (into, from) = (known(&p, "into", font, side)?, known(&p, "from", font, side)?);
+        if into == from {
+            return Err(p.bad("`into` and `from` are the same group"));
+        }
+        let before = font.clone();
+        let glyphs: Vec<String> = members(font, side, from).into_iter().map(str::to_string).collect();
+        // A UFO's masters keep their own lists of the groups, which may hold other glyphs.
+        match side {
+            GroupSide::Right => glyphcraft_io_ufo::ufo::rename_kept_group(font, true, from, into),
+            GroupSide::Left => glyphcraft_io_ufo::ufo::rename_kept_group(font, false, from, into),
+            GroupSide::Top | GroupSide::Bottom => {}
+        }
+        put(font, side, &glyphs, Some(into))?;
+        let mut rows: Vec<PartnerRow> = Vec::new();
+        let mut at: HashMap<(Direction, Side), usize> = HashMap::new();
+        let mut exceptions = Vec::new();
+        each_table(font, &before, side, |direction, entry, regrouping, shown| {
+            let takes_from = |partner: &Side| choices.get(&(direction, partner.clone())).copied().unwrap_or(from_by_default);
+            let join = Join { into, from, takes_from: &takes_from, keep_others };
+            let joined = group_edits::joined(entry, regrouping, &join).ok_or_else(|| too_many(&p))?;
+            if shown {
+                for value in joined.values {
+                    let i = *at.entry((direction, value.partner.clone())).or_insert_with(|| {
+                        rows.push(PartnerRow { direction, partner: value.partner.clone(), differs: false, masters: Vec::new() });
+                        rows.len() - 1
+                    });
+                    if let Some(row) = rows.get_mut(i) {
+                        row.differs |= value.into != value.from;
+                        row.masters.push(json!({"master": entry.master, "into": value.into, "from": value.from, "value": value.value}));
+                    }
+                }
+                if joined.exceptions > 0 {
+                    exceptions.push(json!({"master": entry.master, "direction": direction.name(), "count": joined.exceptions}));
+                }
+            }
+            Ok(joined.kerning)
+        })?;
+        let paired: HashSet<&Side> = rows.iter().map(|r| &r.partner).collect();
+        if let Some((_, partner)) = choices.keys().find(|(_, partner)| !paired.contains(partner)) {
+            return Err(p.bad(format!("`partners`: the two groups have no pair with `{}`", partner.command())));
+        }
+        let differences: Vec<Value> = rows
+            .iter()
+            .filter(|r| r.differs)
+            .map(|r| json!({"partner": r.partner.command(), "direction": r.direction.name(), "masters": r.masters}))
+            .collect();
+        Ok(json!({
+            "side": side.name(), "into": into, "from": from, "glyphs": glyphs, "differences": differences, "exceptions": exceptions,
+        }))
+    })
+}
+
+/// A name for a group that begins with `glyph`: the glyph's, or the first of `.2`, `.3`… that is free.
+fn free_name(p: &Params, font: &Font, side: GroupSide, glyph: &str) -> Result<String> {
+    let base = group_name(glyph);
+    let used: HashSet<&str> = group_list(font, side).into_iter().map(|(name, _)| name).collect();
+    std::iter::once(base.clone())
+        .chain((2..=font.glyphs.len().saturating_add(2)).map(|n| format!("{base}.{n}")))
+        .find(|name| !used.contains(name.as_str()) && !group_exists(font, side, name))
+        .filter(|name| check_group_name(name).is_ok())
+        .ok_or_else(|| p.bad(format!("no usable group name could be made from `{glyph}`; give `group`")))
+}
+
+fn new_group(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("kerning.newGroup", v)?;
+    let side = side(&p)?;
+    change(s, &p, "New Kerning Group", |font| {
+        let glyphs = p.opt_glyphs("glyphs", font)?.ok_or_else(|| p.bad("`glyphs` is required"))?;
+        let Some(first) = glyphs.first() else { return Err(p.bad("`glyphs` is empty")) };
+        let group = match p.opt_str("group")? {
+            None => free_name(&p, font, side, first)?,
+            Some(name) => {
+                let name = name.strip_prefix('@').unwrap_or(name);
+                check_group_name(name).map_err(|e| p.bad(format!("`group`: {e}")))?;
+                if group_exists(font, side, name) {
+                    return Err(p.bad(format!("`group`: the {} group `{name}` exists already", side.name())));
+                }
+                name.to_string()
+            }
+        };
+        let before = font.clone();
+        let of = |glyph: &str| before.glyph(glyph).and_then(|g| side.of(&g.kern_groups));
+        let pairs_of = match v.get("pairsOf") {
+            None => of(first).filter(|group| glyphs.iter().all(|g| of(g) == Some(*group))),
+            Some(Value::Null) => None,
+            Some(_) => Some(known(&p, "pairsOf", font, side)?),
+        };
+        let stay: HashSet<&str> = glyphs.iter().map(String::as_str).filter(|g| pairs_of.is_some() && of(g) == pairs_of).collect();
+        put(font, side, &glyphs, Some(group.as_str()))?;
+        let left: HashSet<&str> = group_list(font, side).into_iter().map(|(name, _)| name).collect();
+        let emptied: Vec<String> =
+            group_list(&before, side).into_iter().map(|(name, _)| name).filter(|name| !left.contains(name)).map(str::to_string).collect();
+        drop(left);
+        let mut masters = Vec::new();
+        each_table(font, &before, side, |direction, entry, regrouping, shown| {
+            let c = group_edits::copied(entry, regrouping, &group, pairs_of, &stay).ok_or_else(|| too_many(&p))?;
+            if shown {
+                masters.push(json!({"master": entry.master, "direction": direction.name(), "pairs": c.pairs, "exceptions": c.exceptions}));
+            }
+            Ok(c.kerning)
+        })?;
+        Ok(json!({
+            "side": side.name(), "group": group, "glyphs": glyphs, "pairsOf": pairs_of, "emptied": emptied, "masters": masters,
+        }))
+    })
+}

@@ -1,4 +1,4 @@
-//! What one can have on the paper with the letter, and changing every weight together, with their keys.
+//! What one can have on the paper with the letter, and changing every weight together.
 
 use std::sync::Arc;
 

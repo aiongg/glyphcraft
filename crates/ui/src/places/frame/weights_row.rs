@@ -377,10 +377,16 @@ fn style_here(doc: &Doc, held: &Weight, words: &WeightsWords) -> Option<CommandR
     Some(CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps })))
 }
 
+/// The command that makes the held place a style, for a button elsewhere; `None` where it is one.
+pub fn new_style(ui: &Ui, cx: &PlaceCx<'_>) -> Option<CommandRef> {
+    let words = Env::of(ui).words::<WeightsWords>();
+    cx.view.weight().and_then(|held| style_here(&cx.view.doc, held, &words))
+}
+
 /// The button at the right end that makes a style of the held weight. Gives the room under it.
 fn add_style(ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>) -> Rect {
-    let (frame, words) = (Env::of(ui).words::<FrameWords>(), Env::of(ui).words::<WeightsWords>());
-    let command = cx.view.weight().and_then(|held| style_here(&cx.view.doc, held, &words));
+    let frame = Env::of(ui).words::<FrameWords>();
+    let command = new_style(ui, cx);
     let inside = Rect::from_min_max(pos2(rect.left(), (rect.top() + TOP).min(rect.bottom())), rect.max);
     let pressed = part(ui, inside, (cx.slot, "axes tools"), egui::Layout::top_down(Align::Center), |ui| {
         icon_button(ui, Icon::Plus, frame.add_style.as_str(), "", None, command.is_some()).clicked()
@@ -467,6 +473,14 @@ mod tests {
     const NAMES: [f32; 7] = [52.0, 26.0, 38.0, 41.0, 48.0, 23.0, 49.0];
 
     #[test]
+    fn an_animated_axis_goes_to_both_ends_and_back_to_where_it_was() {
+        let way: Vec<Option<f64>> = [0.0, 1.0, 2.0, 3.0, 4.0].map(|t| swept(0.5, t)).to_vec();
+        assert_eq!(way, [Some(0.5), Some(1.0), Some(0.5), Some(0.0), None]);
+        assert_eq!((swept(0.0, 2.0), swept(1.0, 2.0)), (Some(1.0), Some(0.0)));
+        assert_eq!((swept(0.25, f64::NAN), swept(0.25, -5.0)), (Some(0.25), Some(0.25)));
+    }
+
+    #[test]
     fn all_stops_show_their_names_or_all_their_numbers() {
         let look = |names: &[f32], inside: f32| {
             let s = Shares::of(names, inside, 11.0);
@@ -477,14 +491,6 @@ mod tests {
         assert_eq!(look(&NAMES, 391.0), (7, false), "one that does not fit turns all into numbers");
         assert_eq!(look(&NAMES, 290.0), (6, false), "fewer show");
         assert_eq!(look(&[], 290.0), (1, true));
-    }
-
-    #[test]
-    fn an_animated_axis_goes_to_both_ends_and_back_to_where_it_was() {
-        let way: Vec<Option<f64>> = [0.0, 1.0, 2.0, 3.0, 4.0].map(|t| swept(0.5, t)).to_vec();
-        assert_eq!(way, [Some(0.5), Some(1.0), Some(0.5), Some(0.0), None]);
-        assert_eq!((swept(0.0, 2.0), swept(1.0, 2.0)), (Some(1.0), Some(0.0)));
-        assert_eq!((swept(0.25, f64::NAN), swept(0.25, -5.0)), (Some(0.25), Some(0.25)));
     }
 
     const SIX: [usize; 6] = [7, 3, 3, 3, 3, 3];

@@ -1,4 +1,4 @@
-//! Every control of Properties and every dialog that changes a letter follows "Change every weight" or says that it does not.
+//! Every control of Properties and every dialog that changes a glyph has its rule for Edit All Masters.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::BTreeSet;
@@ -14,14 +14,28 @@ use crate::testing::TestApp;
 
 /// The code of Properties: what stands between quotes in it names the commands it runs.
 const PROPERTIES: &[&str] = &[
-    include_str!("../places/edit/held/attach.rs"),
-    include_str!("../places/edit/held/corner.rs"),
-    include_str!("../places/edit/held/line.rs"),
-    include_str!("../places/edit/held/mark.rs"),
-    include_str!("../places/edit/held/mod.rs"),
-    include_str!("../places/edit/held/part.rs"),
-    include_str!("../places/edit/held/point.rs"),
     include_str!("../places/edit/drawing/pane.rs"),
+    include_str!("../places/edit/panels/transform.rs"),
+    include_str!("../places/properties/arrange.rs"),
+    include_str!("../places/properties/between.rs"),
+    include_str!("../places/properties/corners.rs"),
+    include_str!("../places/properties/nodes.rs"),
+    include_str!("../places/properties/p01_master.rs"),
+    include_str!("../places/properties/p04_corner.rs"),
+    include_str!("../places/properties/p05_smooth.rs"),
+    include_str!("../places/properties/p06_nodes.rs"),
+    include_str!("../places/properties/p07_handle.rs"),
+    include_str!("../places/properties/p08_path.rs"),
+    include_str!("../places/properties/p09_open_path.rs"),
+    include_str!("../places/properties/p10_paths.rs"),
+    include_str!("../places/properties/p11_component.rs"),
+    include_str!("../places/properties/p12_smart.rs"),
+    include_str!("../places/properties/p13_anchor.rs"),
+    include_str!("../places/properties/p14_guide.rs"),
+    include_str!("../places/properties/p21_every_master.rs"),
+    include_str!("../places/properties/p22_hint.rs"),
+    include_str!("../places/properties/shapes.rs"),
+    include_str!("../places/properties/stroke.rs"),
     include_str!("../panels/info_box_component_state.rs"),
     include_str!("../panels/info_box_guide.rs"),
     include_str!("../panels/info_box_hoi.rs"),

@@ -132,7 +132,7 @@ A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), its button in `
 - **Paint** with `under` (between the height lines and the letters), `behind` (letters behind those of the texts, over what
   `under` painted) and `over` (numbers, handles, fields; ids from `cx.slot`). Only lines of `laid.seen(&eye)`. With Space
   held none of them is called.
-- **Panels.** `options`; `right`, the content of Properties while the tool is on; `left` of Kern, the panel Kerning;
+- **Panels.** `options`; `right`, the content of Properties while the tool is on; `left` and `kern` of Kern, the panel Kerning;
   and what the row of weights says.
 - **Letters between those of the texts**, which are no part of them, come from `canvas.surround` (Space: the letters one
   compares with). Such a letter has no items (`Letter::is_around`) and no `Spot`. To find a letter of the text by its name
@@ -167,13 +167,15 @@ The head of `edit/panels/mod.rs` says how to fill one.
 Nothing a panel of that window could do is lost. One whose replacement lacks a part of it is also the content of an entry
 of its own in Window › More; the entry goes once the new panel does all of it.
 
-**What is held, in Properties** (`edit/held/`). Each kind of thing has its section, only while it is held: points and
-handles, corners, the font's own corners and caps, lines, components, anchors. `edit/outline/more.rs` adds the attributes
-of paths with colors and the kept selections.
+**What is selected, in Properties** (`places/properties/`). Each kind of thing has a form, which `edit/panels/properties.rs`
+chooses: a node, a handle, a path, a component, an anchor, a guide, a hint, and with nothing selected the glyph or the master.
+After the form of anything drawn come the curve of a node between masters (`between.rs`) and the colors (`color.rs`). The
+menu of the panel has the stored selections (`edit/panels/stored.rs`).
 
 - What a thing *is* goes to every weight: line or curve, the start point, the kind of a corner, the ends of a line, the
-  name of an anchor. *Numbers* are those of the held weight. A background, a version and a color layer stand for
-  themselves. Corner or smooth goes to every weight while points move there too.
+  component. *Numbers*, and the name of an anchor, are those of the held weight, or with Edit All Masters on of every
+  weight with the same drawing. A background, a version and a color layer stand for themselves. Corner or smooth goes to
+  every weight while points move there too.
 - A corner is a change that stays open: another size or kind starts from the outline as it was, Sharp and Escape take it
   back, and whatever is done elsewhere keeps it. The outline stores the points alone: a corner made earlier can be made
   sharp, and has a size while cutting it again gives the same points. Such a round or open corner gets another size in
@@ -193,14 +195,22 @@ of paths with colors and the kept selections.
 **Text** (`edit/words/`) offers texts: from its field (`/name` for a letter without a character), words of the word lists,
 the sample strings of the settings, and the person's own, kept in the font as `edit.mine` or on this computer. A press
 keeps the held letter, so the rows stay where they are while one tries several. `Lines` (`words/rows.rs`) draws a list of
-texts in the font and asks only for the rows in view. Lists of pairs from a file and Auto Kern on them are in
-Pairs & Phrases, under Window › More.
+texts in the font and asks only for the rows in view. Auto Kern on a list of pairs from a file and
+lists of phrases are in Pairs & Phrases, under Window › More.
 
-**Kerning Preview** (`edit/kern/sheet.rs`) draws every pair that gets the kerning of the held pair, the closest first and
-those that touch in red, with the number of both over them. Two letters whose groups are kerned well can still collide
-when one has an accent; this is where one sees it. A press holds the pair with Kern on; a right click has what Kerning offers
-for one pair, and the exceptions. It is closed at first; A shows and hides it while Kern is on. Of large groups each pass
-measures some thousand pairs more (`Found::go_on`), and the count of touching ones grows until all are measured.
+**Kerning** (`edit/kern/panel.rs`) has three tabs. Its content is the Kerning tool's, whatever tool is on.
+
+- *Pairs* (`list.rs`): a search, which pairs and their order, and each pair with a field for its value and a check. The
+  check is a mark one sets and takes away; a pair one leaves for another gets it too. A value typed or dragged at one of
+  several chosen pairs goes to all of them.
+- *Groups* (`groups_tab.rs`): the groups of a side. G brings it in front while Kerning is on.
+- *Collisions* (`sheet.rs`) draws the pairs that get the kerning of the held pair, the closest first and those that touch in
+  red. Two letters whose groups are kerned well can still collide when one has an accent; this is where one sees it. A
+  press holds the pair with Kerning on, and Properties makes an exception of it. A brings the tab in front. Of large groups
+  each pass measures some thousand pairs more (`Found::go_on`), and the count grows until all are measured.
+
+**The held pair, in Properties** (`edit/kern/form.rs`, called by `properties/p20_pair.rs`): its value, for each of its
+glyphs whether it is kerned with its group or as an exception, the glyphs of the group, and the exceptions of both groups.
 
 **The workspace one begins with:** the rail and Glyphs at the left, with Kerning behind it; Properties over Layers at the
 right; the axes under the canvas. Between the canvas and Properties stands a column of icons: Transform, Text, Preview,
@@ -217,6 +227,16 @@ held one. The run works on a copy of the font on a thread of its own and lands w
 (`Batch::tend`); a font that changed meanwhile has it run again. Glyphs that come out open, closed up or no longer
 compatible are counted in the message, which opens them. A recipe is kept on this computer, and Save Recipe writes it as
 JSON.
+
+**Compare** (`edit/panels/compare.rs`, the comparison in `places/compare/`) sets the font against itself as it was last
+saved, a version a save kept or the font of another file. Search, the Window menu, the menus of Export and Proof and the
+menu row Compare and Merge Version… lead there. While the panel shows, the fonts are compared on a thread of their own, and
+again when the font stands still after a change. One list has the glyphs that differ, then the pairs, then names, heights,
+styles and rules; a row shows the other font's glyph and the font's own, at the master one holds, and names another master
+when the glyph differs only there. Use Other Version takes the selected rows over as one undo step
+(`document.takeFrom`), and a right click has the same at the held master alone. Overlay Glyphs paints the other font's
+glyphs behind those of the texts that differ. The list has the keyboard after a press on it: ↑ and ↓ go on, T takes over,
+Enter opens what a row is about, and Space, held, shows the other font alone on the canvas.
 
 **Preview** (`edit/preview/`) shows the text of the held letter, or words of its own, through the same `lay` as the canvas,
 in a `Stack` of its own at one size: another size only scales the page, and a new text, font or line break lays it out
@@ -285,8 +305,9 @@ What a drawing tool reads from the bar is a field of `ToolOptions` (`tools/src/o
 `tool.options` without an undo step.
 Rapid Pen and Spiro Pen have the kinds of node first: a held key gives its own kind, and the bar shows it meanwhile.
 
-**Held keys** are named nowhere on the canvas. A key a tool reads gets a row in `edit/held_keys.rs`, which the Keyboard
+**Held keys** are named nowhere on the canvas. A key a tool reads gets a row in `places/held_keys.rs`, which the Keyboard
 Shortcuts dialog lists under the name of the tool.
+The plain keys of a screen (`Place::key`) stand in the same file, in a group with the name of the screen.
 
 **What shows** is switched at the eye in the options bar (`shows.rs`), by the commands of the View menu. The
 list stays open for several switches; a press elsewhere or Escape closes it. `IDLE_ROWS` are

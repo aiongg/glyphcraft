@@ -15,8 +15,6 @@ use crate::places::shared::line::Side;
 pub struct Members {
     /// The letter of the pair first, then its group in the order of the list, each with whether it has a value of its own.
     pub all: Vec<(Arc<str>, bool)>,
-    /// How many take the value of the group, the letter of the pair among them.
-    pub linked: usize,
 }
 
 impl Members {
@@ -39,10 +37,7 @@ impl Reach {
     fn of(t: &Target) -> Reach {
         let side = |side: Side| {
             let own = |name: &Arc<str>| values::alone(&t.view, &with(&t.pair, side, name)).has(side);
-            let all: Vec<(Arc<str>, bool)> = values::members(&t.view, &t.pair, side).into_iter().map(|n| (Arc::clone(&n), own(&n))).collect();
-            // The letter of the pair counts as linked here: the sign of one on its own has no count.
-            let linked = 1 + all.iter().skip(1).filter(|(_, own)| !own).count();
-            Members { all, linked }
+            Members { all: values::members(&t.view, &t.pair, side).into_iter().map(|n| (Arc::clone(&n), own(&n))).collect() }
         };
         let (left, right) = (side(Side::Left), side(Side::Right));
         Reach { font: Arc::clone(&t.view.doc.font), weight: t.view.weight, pair: t.pair.clone(), left, right }

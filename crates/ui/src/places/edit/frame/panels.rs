@@ -14,7 +14,6 @@ use craft::ui::runtime::env::Label;
 use egui::Ui;
 
 use super::super::{Edit, panels as files};
-use super::bodies;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::MenuRow;
 use crate::places::tokens::{part, size};
@@ -78,7 +77,6 @@ pub enum Body {
 pub const TOOLS: PanelId = PanelId::Own("edit.tools");
 pub const LETTERS: PanelId = PanelId::Own("edit.letters");
 pub const PAIRS: PanelId = PanelId::Own("edit.pairs");
-pub const PREVIEW: PanelId = PanelId::Own("edit.kerningPreview");
 pub const PROPERTIES: PanelId = PanelId::Own("edit.properties");
 pub const LAYERS: PanelId = PanelId::Own("edit.layers");
 pub const WEIGHTS: PanelId = PanelId::Own("edit.weights");
@@ -117,7 +115,6 @@ pub const PANELS: &[PanelDef] = &[
     files::scripts::DEF,
     files::bitmaps::DEF,
     files::tables::DEF,
-    PanelDef::new("edit.kerningPreview", |w| &w.edit_kerning_preview, |w| &w.edit_kerning_preview_for, "kerning", Stands::Narrow, Body::Own(bodies::kerning_preview)),
     PanelDef::new("edit.usedIn", |w| &w.edit_used_in, |w| &w.edit_used_in_for, "part", Stands::Narrow, Body::Old(&[PanelId::RelatedGlyphs])),
     PanelDef::new("edit.marks", |w| &w.edit_marks, |w| &w.edit_marks_for, "marks", Stands::Narrow, Body::Opens("marks")),
     PanelDef::new("edit.modules", |w| &w.edit_modules, |w| &w.edit_modules_for, "setup", Stands::More(None), Body::Old(&[PanelId::Modules])),

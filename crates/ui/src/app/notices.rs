@@ -273,7 +273,7 @@ mod tests {
         let reply = json!({"components": [0], "skipped": [{"component": 1, "base": "acutecomb", "reason": "is locked"}]});
         assert_eq!(notice("component.setTransform", &reply).as_deref(), Some("Set Component Transform: skipped acutecomb (is locked)"));
         let reply = json!({"selection": {}, "matched": [], "skipped": [{"glyph": "A", "layer": "m2", "reason": "Bold: paths differ"}]});
-        assert_eq!(notice("path.insertNodeInAllMasters", &reply).as_deref(), Some("Insert Node in All Masters: skipped A (Bold: paths differ)"));
+        assert_eq!(notice("path.insertNodeInAllMasters", &reply).as_deref(), Some("Add Node in All Masters: skipped A (Bold: paths differ)"));
         assert_eq!(notice("color.generateDarkPalette", &json!({"palette": 1, "name": "Dark"})).as_deref(), Some("Added dark palette 1: Dark"));
         assert_eq!(
             notice("glyph.newGlyph", &json!({"name": "a", "warnings": ["UFO drops x", "UFO drops y"]})).as_deref(),

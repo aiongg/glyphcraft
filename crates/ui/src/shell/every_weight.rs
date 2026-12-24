@@ -8,7 +8,7 @@
 //! | `Repeats` | a `command.batch` of the same command on each of those weights |
 //! | `Adds` | a `command.batch` that adds what the command added to each of those weights (`matchAdded`) |
 //! | `Itself` | it goes to every weight in any case |
-//! | `Alone` | it changes the edited weight only, and its control says so ([`says_alone`]) |
+//! | `Alone` | it changes the edited weight only, and its dialog says so ([`says_alone`]) |
 //!
 //! The canvas tools ask for `matchLayers` themselves where they need it (`glyphcraft_tools::all_layers`). Space, Marks and
 //! Weights have choices of their own for how many weights they change, so the switch counts in Edit, and in the
@@ -28,11 +28,9 @@ use crate::app::GlyphCraftApp;
 const BATCH: &str = "command.batch";
 
 craft::ui::words! {
-    /// What a control says that the switch does not reach.
+    /// What a dialog says that the switch does not reach.
     pub struct EveryWeightWords {
         alone: "glyphcraftEveryWeight.alone" = "Changes this weight only";
-        /// Over the numbers of a line, whose kind goes to every weight.
-        numbers_alone: "glyphcraftEveryWeight.numbersAlone" = "Numbers change in this weight only";
         /// Before the weights that did not take a change, each with the reason.
         left_out: "glyphcraftEveryWeight.leftOut" = "Not changed";
     }
@@ -93,6 +91,7 @@ const REPEATED: &[&str] = &[
     "path.removeOverlap",
     "path.replaceWithCorner",
     "path.roundCoordinates",
+    "path.scaleToSameSize",
     "path.setCurveTension",
     "path.setMask",
     "path.setReversePaths",
@@ -156,7 +155,7 @@ pub fn on(app: &GlyphCraftApp) -> bool {
     here && app.view.display.match_when_editing
 }
 
-/// The line beside a control or in a dialog whose command changes the edited weight only while the switch is on.
+/// The line in a dialog whose command changes the edited weight only while the switch is on.
 pub fn says_alone(app: &GlyphCraftApp, id: &str) -> bool {
     on(app) && follows(id) == Some(Follows::Alone)
 }
@@ -314,6 +313,8 @@ type Step = (String, Map<String, Value>);
 fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: &mut Vec<String>) -> Option<Vec<Step>> {
     match follows(id)? {
         Follows::Matches if params.contains_key("matchLayers") => None,
+        // Its weights are chosen, as in a form that lists them.
+        Follows::Repeats if params.get("matchLayers") == Some(&Value::Bool(false)) => None,
         Follows::Matches => {
             let mut params = params.clone();
             params.insert("matchLayers".into(), Value::Bool(true));

@@ -3,14 +3,14 @@
 
 use std::sync::Arc;
 
-use egui::{CursorIcon, Modifiers, PointerButton, Pos2, Rangef, Rect, pos2};
+use egui::{CursorIcon, Modifiers, PointerButton, Pos2, Rangef, Rect, pos2, vec2};
 use glyphcraft_model::{Anchor, Axis, Component, Instance, Shape};
 use glyphcraft_spacing::Field;
 use serde_json::{Value, json};
 
 use super::agree;
 use super::compare::Compare;
-use super::paint::{beside, shares};
+use super::paint::{places, shares};
 use super::sides::{self as rules, Kind};
 use crate::places::edit::lay::Gap;
 use crate::places::edit::space::links;
@@ -89,7 +89,7 @@ fn a_letter_built_on_the_held_one_keeps_its_drawing() {
         (stem.unwrap(), part.unwrap())
     };
     let (n, h, (stem, part)) = (sides(&t, "n", 0), sides(&t, "h", 0), drawing(&t));
-    enter(&mut t, "Left side value", &(n.0 + 40.0).to_string());
+    enter(&mut t, "Left of ", &(n.0 + 40.0).to_string());
     assert_eq!(sides(&t, "h", 0), (h.0 + 40.0, h.1 + 40.0));
     assert_eq!(drawing(&t), (stem + 40.0, part), "the n in it went along with n and h, once");
 }
@@ -97,7 +97,8 @@ fn a_letter_built_on_the_held_one_keeps_its_drawing() {
 #[test]
 fn a_typed_number_moves_the_side() {
     let mut t = opened("o");
-    enter(&mut t, "Left side value", "70");
+    let field = numbers(&mut t, "Left sidebearing").remove(0);
+    type_into(&mut t, &field, "70");
     assert_eq!(sides(&t, "o", 0).0, 70.0);
     enter(&mut t, "Advance width", "600");
     assert_eq!(sides(&t, "o", 0), (70.0, 600.0));
@@ -205,14 +206,14 @@ fn a_letter_made_of_parts_takes_a_typed_number_and_goes_on_with_its_base() {
     let bold = sides(&t, "nmod", 1);
     assert_eq!(sides(&t, "nmod", 0), (50.0, 480.0));
     let typed = [
-        ("Left side value", "55", (55.0, 485.0)),
-        ("Right side value", "40", (55.0, 495.0)),
+        ("Left of ", "55", (55.0, 485.0)),
+        ("Right of ", "40", (55.0, 495.0)),
         ("Advance width", "500", (55.0, 500.0)),
         ("Left sidebearing", "= n + 10", (60.0, 505.0)),
-        ("Left side value", "= n", (50.0, 495.0)),
-        ("Left side value", "=+18", (68.0, 513.0)),
+        ("Left of ", "= n", (50.0, 495.0)),
+        ("Left of ", "=+18", (68.0, 513.0)),
         ("Left sidebearing", "=-12", (38.0, 483.0)),
-        ("Left side value", "60", (60.0, 505.0)),
+        ("Left of ", "60", (60.0, 505.0)),
     ];
     for (after, (field, text, then)) in (steps(&t) + 1..).zip(typed) {
         enter(&mut t, field, text);
@@ -243,7 +244,7 @@ fn a_change_between_the_drawings_names_them() {
         if how == "arrow" {
             key(&mut t, "ArrowLeft", json!({}));
         } else {
-            enter(&mut t, "Left side value", "80");
+            enter(&mut t, "Left of ", "80");
         }
         assert_eq!(said(&mut t), "Changed in Regular, Bold", "{how}");
         run_over(&mut t);
@@ -344,10 +345,9 @@ fn a_drag_with_alt_goes_to_every_weight() {
 #[test]
 fn a_typed_sum_counts_with_the_sides_and_widths_of_letters() {
     let mut t = opened("o");
-    enter(&mut t, "Left side value", "= (n + o) / 2");
+    enter(&mut t, "Left of ", "= (n + o) / 2");
     assert_eq!(sides(&t, "o", 0).0, 45.0);
     assert_eq!(said(&mut t), "Kept as a number: 45");
-    assert!(found(&mut t, "Stop following").is_none());
     let s = font();
     let font = s.font().unwrap();
     let ids = masters(&s);
@@ -369,34 +369,33 @@ fn a_width_and_a_multiple_of_a_side_follow_a_letter_until_a_number_is_typed() {
     let before = steps(&t);
     enter(&mut t, "Advance width", "=n");
     assert_eq!((widths(&t, "o"), steps(&t)), (widths(&t, "n"), before + 1), "in every weight");
-    assert!(found(&mut t, "Width of o = n").is_some());
     hold(&mut t, "n");
-    enter(&mut t, "Right side value", "45");
+    enter(&mut t, "Right of ", "45");
     assert_eq!(widths(&t, "n")[0], 495.0);
     assert_eq!(widths(&t, "o"), widths(&t, "n"), "it goes along");
     enter(&mut t, "Advance width", "=o");
     assert_eq!(said(&mut t), "It follows this one already");
     hold(&mut t, "o");
-    enter(&mut t, "Advance width", "495");
+    enter(&mut t, "Advance width", "496");
     hold(&mut t, "n");
-    enter(&mut t, "Right side value", "30");
-    assert_eq!((widths(&t, "n")[0], widths(&t, "o")[0]), (480.0, 495.0), "the number it had already lets it go");
+    enter(&mut t, "Right of ", "30");
+    assert_eq!((widths(&t, "n")[0], widths(&t, "o")[0]), (480.0, 496.0), "a number lets it go");
 
     hold(&mut t, "o");
-    enter(&mut t, "Left side value", "=n*1.2");
+    enter(&mut t, "Left of ", "=n*1.2");
     assert_eq!(sides(&t, "o", 0).0, 60.0);
     hold(&mut t, "n");
-    enter(&mut t, "Left side value", "60");
+    enter(&mut t, "Left of ", "60");
     assert_eq!(sides(&t, "o", 0).0, 72.0);
     hold(&mut t, "o");
-    enter(&mut t, "Left side value", "80");
+    enter(&mut t, "Left of ", "80");
     hold(&mut t, "n");
-    enter(&mut t, "Left side value", "50");
+    enter(&mut t, "Left of ", "50");
     assert_eq!((sides(&t, "n", 0).0, sides(&t, "o", 0).0), (50.0, 80.0));
 
     hold(&mut t, "o");
-    enter(&mut t, "Left side value", "=n*1.2");
-    enter(&mut t, "Left side value", "60");
+    enter(&mut t, "Left of ", "=n*1.2");
+    enter(&mut t, "Left of ", "60");
     let links = links::Links::read(t.app.session.font().unwrap());
     assert!(links.of("o", Side::Left).is_none(), "the number it came to lets it go as well");
 }
@@ -484,16 +483,15 @@ fn a_side_and_a_width_cannot_follow_each_other() {
     assert!(following(&links) && !following(&links.without("n", Side::Left)));
 }
 
-/// Glyphs added to those that follow a side are asked as well.
+/// What is typed for a side is asked as well.
 #[test]
-fn a_glyph_that_would_follow_itself_is_not_added() {
+fn a_side_that_would_follow_itself_does_not() {
     let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
     t.app.session = keyed(&[(WIDTH, "o", "=n")]);
     t.frames(2);
-    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "o", "side": "right"}));
+    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "n", "side": "right"}));
     let before = steps(&t);
-    scroll_to(&mut t, "Add glyphs", "Properties");
-    enter(&mut t, "Add glyphs", "n");
+    enter(&mut t, "Right of ", "=o");
     assert_eq!((said(&mut t), steps(&t)), (json!("It follows this one already"), before));
 }
 
@@ -526,51 +524,6 @@ fn a_change_goes_to_the_weight_of_the_line() {
     key(&mut t, "ArrowLeft", json!({}));
     run_over(&mut t);
     assert_eq!((sides(&t, "o", 0), sides(&t, "o", 1).0), (light, bold.0 + 1.0));
-}
-
-/// The n has nearly the same left side as the o, and the h follows the n; the sign says what a press does to them.
-#[test]
-fn the_sign_links_the_letters_with_the_same_side_and_lets_them_go() {
-    let mut t = opened("o");
-    press(&mut t, "Tie ");
-    assert_eq!(sides(&t, "n", 0).0, 40.0, "a small difference goes");
-    key(&mut t, "ArrowLeft", json!({}));
-    run_over(&mut t);
-    assert_eq!((sides(&t, "o", 0).0, sides(&t, "n", 0).0, sides(&t, "h", 0).0), (41.0, 41.0, 41.0));
-    press(&mut t, "Untie all 3");
-    assert_eq!(said(&mut t), "Untied: 3");
-    key(&mut t, "ArrowLeft", json!({}));
-    run_over(&mut t);
-    assert_eq!((sides(&t, "o", 0).0, sides(&t, "n", 0).0, sides(&t, "h", 0).0), (42.0, 41.0, 41.0));
-}
-
-/// At a letter that follows, the sign lets that one go and the others stay together.
-#[test]
-fn the_sign_at_a_letter_that_follows_lets_it_alone_go() {
-    let mut t = opened("o");
-    for master in masters(&t.app.session) {
-        t.ok("engine.execute", json!({"command": "spacing.setLeftSidebearing", "params": {"glyphs": ["n", "h"], "layer": master, "value": "=o"}}));
-    }
-    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "h"}));
-    assert!(found(&mut t, "Untie all 3").is_some(), "a button of its own");
-    press(&mut t, "Untie h");
-    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "o"}));
-    let (n, h) = (sides(&t, "n", 0).0, sides(&t, "h", 0).0);
-    key(&mut t, "ArrowLeft", json!({}));
-    run_over(&mut t);
-    assert_eq!((sides(&t, "n", 0).0, sides(&t, "h", 0).0), (n + 1.0, h));
-}
-
-/// A side that follows another shows the link, which lets it go.
-#[test]
-fn a_side_that_follows_is_let_go_at_its_link() {
-    let mut t = opened("h");
-    press(&mut t, "Stop following");
-    let n = sides(&t, "n", 0);
-    key(&mut t, "ArrowLeft", json!({}));
-    run_over(&mut t);
-    assert_eq!(sides(&t, "n", 0), n);
-    assert!(found(&mut t, "Stop following").is_none());
 }
 
 /// The pointer offers to move a side where a drag does, and not at a letter whose sides belong to its part.
@@ -689,7 +642,7 @@ fn up_and_down_move_the_number_in_a_field() {
         t.frames(3);
     };
     let before = steps(&t);
-    into(&mut t, "Left side value");
+    into(&mut t, "Left of ");
     key(&mut t, "ArrowUp", json!({}));
     assert_eq!(sides(&t, "o", 0), (41.0, 491.0));
     key(&mut t, "ArrowUp", json!({"shift": true}));
@@ -705,7 +658,7 @@ fn up_and_down_move_the_number_in_a_field() {
     assert_eq!(sides(&t, "o", 0).1, 501.0, "one more than what was typed");
     let mut t = opened("h");
     let h = sides(&t, "h", 0);
-    into(&mut t, "Left side value");
+    into(&mut t, "Left of ");
     key(&mut t, "ArrowUp", json!({}));
     assert_eq!(sides(&t, "h", 0), h, "a letter to follow is no number");
 }
@@ -713,8 +666,12 @@ fn up_and_down_move_the_number_in_a_field() {
 /// Space over a text "oho" of the font's own, at its h. Space would put a letter it is asked for in a line of its own, so
 /// Select goes to it first.
 fn at_the_h_of_oho(size: u32) -> TestApp {
+    at_the_h(json!([{"text": "oho", "size": size}]))
+}
+
+fn at_the_h(texts: Value) -> TestApp {
     let mut s = font();
-    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "oho", "size": size}]}})).unwrap();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": texts}})).unwrap();
     let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
     t.app.session = s;
     t.frames(2);
@@ -753,12 +710,16 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     t.frames(4);
     let held = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.glyph.to_string();
     let text = |t: &mut TestApp| t.ok("ui.inspect", json!({}))["places"]["window"]["first"]["states"]["edit"]["texts"].clone();
-    // From the first o to the h, by the numbers over their middles.
+    let middle = |t: &mut TestApp, letter: &str| {
+        let [left, right] = ["Left", "Right"].map(|side| rect(t, &format!("{side} of {letter}")));
+        (left.left() + right.right()) / 2.0
+    };
+    // From the first o to the h.
     let apart = |t: &mut TestApp| {
-        let h = rect(t, "Width of h").center().x;
+        let h = middle(t, "h");
         key(t, "ArrowUp", json!({}));
         assert_eq!(held(t), "o", "{}", text(t));
-        let o = rect(t, "Width of o").center().x;
+        let o = middle(t, "o");
         key(t, "ArrowDown", json!({}));
         h - o
     };
@@ -768,7 +729,7 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     // The o is 490 units wide and the h 470: 480 from middle to middle, and one n of 480 more.
     let far = apart(&mut t);
     assert!(near > 10.0 && (far - 2.0 * near).abs() < 1.0, "{near} {far}");
-    let n = pos2(rect(&mut t, "Width of h").center().x - near, rect(&mut t, "Left of h").top() - 30.0);
+    let n = pos2(middle(&mut t, "h") - near, rect(&mut t, "Left of h").top() - 30.0);
     drag(&mut t, PointerButton::Primary, n, pos2(n.x + 1.0, n.y));
     assert_eq!(held(&t), "h", "a press on the n holds nothing");
     key(&mut t, "ArrowDown", json!({}));
@@ -784,20 +745,38 @@ fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     assert!((apart(&mut t) - near).abs() < 1.0);
 }
 
-/// A click on a small number takes its letter and types into that number; so does a double click.
+/// Every letter of the line in use has the rooms at its sides under it, each at its side, and a line that is not in use has
+/// none. No width stands with them.
+#[test]
+fn both_rooms_stand_under_every_letter_of_the_line_in_use() {
+    let mut t = at_the_h(json!([{"text": "oho", "size": 200}, {"text": "oho", "size": 200}]));
+    let (left, right) = (rect(&mut t, "Left of h"), rect(&mut t, "Right of h"));
+    let wide = 1.1 * (right.right() - left.left());
+    let row = Rect::from_x_y_ranges(left.left() - wide..=right.right() + wide, left.y_range());
+    let mut runs: Vec<(f32, String)> =
+        t.frames.texts().iter().filter(|run| row.contains(run.rect.center())).map(|run| (run.rect.left(), run.text.clone())).collect();
+    runs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let shown: Vec<&str> = runs.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(shown, ["40", "30", "50", "30", "40", "30"], "{runs:?}");
+    let under = t.frames.texts().iter().filter(|run| run.text == "50" && (run.rect.center().x - left.center().x).abs() < 3.0).count();
+    assert_eq!(under, 1, "the other line has no numbers");
+    assert!(found(&mut t, "Width of h").is_none());
+}
+
+/// A click on the number of another letter takes that letter and types into the number; so does a double click.
 #[test]
 fn a_small_number_is_typed_into_at_a_click() {
     // They show from the start.
     let mut t = at_the_h_of_oho(300);
     key(&mut t, "ArrowUp", json!({}));
-    let large = rect(&mut t, "Left of o");
-    // The small number begins where the large one does, near the foot of the line.
-    let small = pos2(large.left() + 6.0, large.bottom() - 6.0);
+    let number = rect(&mut t, "Left of o");
+    // It stands there too while another letter is held.
+    let place = pos2(number.left() + 6.0, number.bottom() - 6.0);
     for (count, value) in [(1, 70.0), (2, 55.0)] {
         key(&mut t, "ArrowDown", json!({}));
         assert!(found(&mut t, "Left of h").is_some());
-        assert_eq!(hover(&mut t, small), CursorIcon::Text);
-        t.ok("ui.click", json!({"x": small.x, "y": small.y, "count": count}));
+        assert_eq!(hover(&mut t, place), CursorIcon::Text);
+        t.ok("ui.click", json!({"x": place.x, "y": place.y, "count": count}));
         t.frames(4);
         t.ok("ui.text", json!({"text": value.to_string()}));
         t.ok("ui.key", json!({"key": "Return"}));
@@ -807,18 +786,25 @@ fn a_small_number_is_typed_into_at_a_click() {
     }
 }
 
-/// Small numbers of kerned letters and those beside the large ones have rooms that do not overlap.
+/// The numbers of kerned letters have rooms that do not overlap, and in a narrow letter they stand over each other.
 #[test]
-fn small_numbers_keep_out_of_each_others_way() {
+fn numbers_keep_out_of_each_others_way() {
     let gap = |left, from, to| Gap { left, right: left + 1, from, to, kern: to - from };
     let ends = [(0.0, 500.0), (420.0, 900.0), (930.0, 1400.0)];
     let rooms = shares(ends.into_iter(), &[gap(0, 500.0, 420.0), gap(1, 900.0, 930.0)]);
     assert_eq!(rooms, [(0.0, 460.0), (460.0, 900.0), (930.0, 1400.0)]);
-    let large = |from, to, top| Rect::from_min_max(pos2(from, top), pos2(to, top + 24.0));
-    let rows = Rangef::new(80.0, 100.0);
-    let left = |taken: &[Rect]| beside(Rangef::new(100.0, 200.0), rows, taken);
-    assert_eq!(left(&[large(90.0, 120.0, 78.0), large(190.0, 230.0, 78.0)]), Rangef::new(120.0, 190.0));
-    assert_eq!(left(&[large(90.0, 120.0, 20.0), large(210.0, 240.0, 78.0)]), Rangef::new(100.0, 200.0), "over it and past it");
+    let sizes = [vec2(14.0, 12.0), vec2(20.0, 12.0)];
+    for (wide, rows) in [(100.0, 1.0), (47.0, 1.0), (46.0, 2.0), (14.0, 2.0)] {
+        let across = Rangef::new(200.0, 200.0 + wide);
+        let ([left, right], needed) = places(sizes, across, 50.0);
+        assert_eq!(needed, rows, "{wide}");
+        let apart = if rows == 1.0 {
+            across.min < left.left() && left.right() < right.left() && right.right() < across.max
+        } else {
+            left.bottom() <= right.top()
+        };
+        assert!(apart, "{wide}: {left:?} {right:?}");
+    }
 }
 
 /// The letter held in a place is the choice of a macro being recorded, though the window behind shows another one.
@@ -827,7 +813,7 @@ fn a_side_moved_while_a_macro_is_recorded_is_the_side_of_the_chosen_letter() {
     let mut t = opened("n");
     t.ok("ui.menu.invoke", json!({"command": "script.recordMacro"}));
     go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "o"}));
-    enter(&mut t, "Left side value", "70");
+    enter(&mut t, "Left of ", "70");
     let recording = t.app.session.extensions().recording.clone().unwrap();
     let steps = recording.steps[0].params["steps"].as_array().unwrap();
     assert!(!steps.is_empty() && steps.iter().all(|step| step["params"]["glyphs"] == json!({"$chosen": "glyphs"})), "{:?}", recording.steps);

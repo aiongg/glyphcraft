@@ -27,7 +27,7 @@ fn click(t: &mut TestApp, name: &str) {
 }
 
 #[test]
-fn the_window_opens_at_start_and_a_new_font_leads_to_its_letters() {
+fn the_window_opens_at_start_and_a_new_font_leads_to_its_letters_and_add_glyphs() {
     for way in ["New Font…", "N"] {
         let mut t = empty();
         assert_eq!((place(&mut t), fonts(&t)), (json!("start"), 0));
@@ -39,6 +39,13 @@ fn the_window_opens_at_start_and_a_new_font_leads_to_its_letters() {
         }
         t.frames(4);
         assert_eq!((place(&mut t), fonts(&t)), (json!("glyphs"), 1), "{way}");
+        let has = |t: &TestApp, code: char| t.app.session.font().unwrap().glyphs.iter().any(|g| g.unicodes.contains(&u32::from(code)));
+        assert_eq!((has(&t, 'A'), has(&t, 'ß')), (true, false), "{way}");
+        // The dialog Add Glyphs is open over it, with the keyboard in its field.
+        t.ok("ui.text", json!({"text": "ß"}));
+        t.frames(4);
+        click(&mut t, "Add 1 ");
+        assert!(has(&t, 'ß'), "{way}");
     }
 }
 
@@ -193,61 +200,4 @@ fn a_sample_text_and_its_size_show_in_the_recent_fonts_and_are_kept() {
     click(&mut t, "Reset");
     assert_eq!(rect(&mut t, "Mine.glyphcraft").height(), usual);
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// Types into the field of the page of sets and languages, and takes what it finds first.
-fn take(t: &mut TestApp, name: &str) {
-    t.ok("ui.text", json!({"text": name}));
-    t.frames(3);
-    key(t, "Return", json!({}));
-    t.frames(3);
-}
-
-#[test]
-fn a_font_begins_with_sets_and_languages_and_the_button_counts_each_letter_once() {
-    let mut t = empty();
-    click(&mut t, "Sets and Languages…");
-    for name in ["Čeština", "Deutsch", "Greek Core"] {
-        take(&mut t, name);
-    }
-    // One picked and taken out again leaves nothing.
-    take(&mut t, "Thai");
-    let all = t.ok("ui.elements", json!({"limit": 2000}));
-    let rows = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Thai");
-    let at = rows.max_by(|a, b| a["rect"][0].as_f64().unwrap().total_cmp(&b["rect"][0].as_f64().unwrap())).unwrap()["id"].clone();
-    t.ok("ui.click", json!({"element": at}));
-    t.frames(3);
-    let label = |t: &mut TestApp| {
-        let all = t.ok("ui.elements", json!({"limit": 2000}));
-        let mut labels = all["elements"].as_array().unwrap().iter().filter_map(|e| e["label"].as_str());
-        labels.find_map(|l| l.strip_prefix("New Font  ")?.parse::<usize>().ok()).unwrap()
-    };
-    let count = label(&mut t);
-    click(&mut t, "New Font");
-    t.frames(4);
-    assert_eq!((place(&mut t), fonts(&t)), (json!("glyphs"), 1));
-    let font = t.app.session.font().unwrap();
-    assert_eq!(font.glyphs.iter().filter(|g| !g.name.starts_with('.')).count(), count, "as many as the button said");
-    for (c, times) in [('a', 1), ('ř', 1), ('ß', 1), ('Ω', 1), ('1', 1), (' ', 1), ('ก', 0)] {
-        assert_eq!(font.glyphs.iter().filter(|g| g.unicodes.contains(&u32::from(c))).count(), times, "{c:?}");
-    }
-    let chosen = t.app.places.as_ref().unwrap().languages.now().map(<[String]>::to_vec);
-    assert_eq!(chosen, Some(vec!["latin/cs".to_string(), "latin/de".to_string()]), "Glyphs follows the languages it was made for");
-}
-
-#[test]
-fn escape_leaves_the_page_of_sets_and_languages_and_makes_nothing() {
-    let mut t = empty();
-    click(&mut t, "Sets and Languages…");
-    take(&mut t, "Thai");
-    // The first one leaves the field.
-    key(&mut t, "Escape", json!({}));
-    key(&mut t, "Escape", json!({}));
-    t.frames(3);
-    element(&mut t, "Open…");
-    assert_eq!((place(&mut t), fonts(&t)), (json!("start"), 0));
-    click(&mut t, "New Font…");
-    t.frames(4);
-    let font = t.app.session.font().unwrap();
-    assert!(font.glyphs.iter().all(|g| !g.unicodes.contains(&0xE01)), "what was picked is forgotten");
 }

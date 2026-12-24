@@ -1,5 +1,5 @@
 //! The same edit, by the same addresses, on the other layers of the glyph that interpolate with the
-//! edited one, in the edit's undo step: `matchLayers` of Insert Node, Delete, Make Node First,
+//! edited one, in the edit's undo step: `matchLayers` of Add Node, Delete, Make Node First,
 //! Reverse Contours (M9.35, row `edit.toggleMatchWhenEditing`), Move and Reshape Segment, and the
 //! "in All Masters" commands (M3.52, [`super::masters`]). The Select All Layers tool sends both
 //! forms (`glyphcraft_tools::all_layers`).

@@ -1,19 +1,193 @@
 //! Several nodes, or things of several kinds (card P6, [`Thing::Nodes`](super::Thing::Nodes)).
 
-use egui::Ui;
+use std::collections::{BTreeMap, BTreeSet};
 
-use super::Of;
+use craft::ui::runtime::env::Env;
+use egui::Ui;
+use glyphcraft_model::Path;
+use serde_json::json;
+
+use super::hand::Hand;
+use super::nodes::{self, NodeWords};
+use super::p05_smooth::curvature;
+use super::p08_path::{PathWords, align, numbered, pathfinder, place};
+use super::{Of, arrange};
 use crate::places::PlaceCx;
+use crate::places::kit::Icon;
+use crate::places::kit::panel::{IconButton, Kind, Section, Segment, pair, segments, what};
 
 /// The form shows. Until then the place shows what it did before.
-pub const READY: bool = false;
+pub const READY: bool = true;
+
+/// Most nodes whose kind is looked at in every pass; of more the segments that change it are off.
+const MOST: usize = 4_000;
 
 /// What the form keeps from pass to pass.
 #[derive(Default)]
 pub struct Form {}
 
+/// A node or a segment by its path and its (end) node.
+type At = (usize, usize);
+
+/// The nodes that are selected, and the stretches at them.
+#[derive(Debug, Default, PartialEq)]
+struct Held {
+    on: Vec<At>,
+    /// `None` while they differ.
+    smooth: Option<bool>,
+    /// The lines and the handles of the curves that are meant.
+    lines: Vec<At>,
+    handles: Vec<At>,
+}
+
+impl Held {
+    fn of<'p>(nodes: &BTreeMap<usize, BTreeSet<usize>>, path: impl Fn(usize) -> Option<&'p Path>) -> Held {
+        let mut held = Held::default();
+        let mut kinds = BTreeSet::new();
+        // The stretches: whether both ends or a handle are selected, the end, the handles.
+        let mut found: Vec<(bool, At, Vec<At>)> = Vec::new();
+        for (shape, nodes) in nodes {
+            let Some(path) = path(*shape) else { continue };
+            for nth in nodes {
+                if let Some(node) = path.nodes.get(*nth).filter(|node| node.on_curve()) {
+                    held.on.push((*shape, *nth));
+                    kinds.insert(node.smooth);
+                }
+            }
+            for seg in path.segments() {
+                let (start, end) = (nodes.contains(&seg.start), nodes.contains(&seg.end));
+                let grip = seg.handles.iter().any(|handle| nodes.contains(handle));
+                if start || end || grip {
+                    found.push(((start && end) || grip, (*shape, seg.end), seg.handles.iter().map(|handle| (*shape, *handle)).collect()));
+                }
+            }
+        }
+        held.smooth = if kinds.len() == 1 { kinds.first().copied() } else { None };
+        // Those between the nodes; where there are none, those at them.
+        let any = found.iter().any(|(whole, ..)| *whole);
+        for (_, end, handles) in found.into_iter().filter(|(whole, ..)| *whole || !any) {
+            if handles.is_empty() {
+                held.lines.push(end);
+            } else {
+                held.handles.extend(handles);
+            }
+        }
+        held
+    }
+
+    /// Whether all stretches are curves, or all lines.
+    fn curved(&self) -> Option<bool> {
+        (self.lines.is_empty() != self.handles.is_empty()).then_some(self.lines.is_empty())
+    }
+}
+
+/// The nodes that are selected, by their paths: those of a path that is selected whole too.
+fn selected(hand: &Hand) -> BTreeMap<usize, BTreeSet<usize>> {
+    let mut out: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+    for (shape, node) in &hand.selection.points {
+        out.entry(*shape).or_default().insert(*node);
+    }
+    for shape in &hand.selection.shapes {
+        if let Some(path) = hand.path(*shape) {
+            out.insert(*shape, (0..path.nodes.len()).collect());
+        }
+    }
+    out
+}
+
 impl Form {
     pub fn show(&mut self, ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
-        let _ = (ui, of, cx);
+        let Some(hand) = Hand::of(of.canvas.as_deref(), cx) else { return };
+        let words = Env::of(ui).words::<PathWords>();
+        let nodes = selected(&hand);
+        let count: usize = nodes.values().map(BTreeSet::len).sum();
+        let held = Held::of(&nodes, |shape| hand.path(shape));
+        let mixed = !hand.selection.shapes.is_empty();
+        let (icon, name) = if mixed {
+            (Icon::Shapes, numbered(words.objects.as_str(), arrange::things(&hand)))
+        } else if held.on.is_empty() {
+            (Icon::Handle, numbered(words.handles.as_str(), count))
+        } else {
+            (Icon::Path, numbered(words.nodes.as_str(), held.on.len()))
+        };
+        what(ui, Kind::Icon(icon), &name, "", Vec::new());
+        if !nodes.is_empty() {
+            let locked = hand.glyph().is_none_or(|glyph| glyph.info.locked);
+            kinds(ui, &hand, cx, &held, locked || count > MOST);
+        }
+        place(ui, &hand, cx);
+        align(ui, &hand, cx);
+        if mixed && nodes.len() > 1 {
+            pathfinder(ui, &hand, cx);
+        }
+        curvature(ui, &hand, cx);
+    }
+}
+
+/// Corner or smooth, line or curve. The start node is one node's.
+fn kinds(ui: &mut Ui, hand: &Hand, cx: &mut PlaceCx<'_>, held: &Held, off: bool) {
+    let words = Env::of(ui).words::<NodeWords>();
+    let (none, bare) = (off || held.on.is_empty(), off || (held.lines.is_empty() && held.handles.is_empty()));
+    let (smooth, curve) = Section::bare(ui, "node.kind", |ui| {
+        let ([left, right], slot) = pair(ui);
+        let smooth = segments(
+            ui,
+            left,
+            held.smooth,
+            &[
+                Segment::icon(false, Icon::NodeCorner, words.corner.as_str()).off(none),
+                Segment::icon(true, Icon::NodeSmooth, words.smooth.as_str()).off(none),
+            ],
+        );
+        let curve = segments(
+            ui,
+            right,
+            held.curved(),
+            &[Segment::icon(false, Icon::Straight, words.line.as_str()).off(bare), Segment::icon(true, Icon::Curved, words.curve.as_str()).off(bare)],
+        );
+        let _ = IconButton::new(Icon::NodeStart, words.start.as_str()).off(true).show(ui, slot);
+        (smooth, curve)
+    });
+    if let Some(smooth) = smooth {
+        let to = if smooth { "smooth" } else { "corner" };
+        cx.run("path.toggleNodeType", hand.own(&json!({ "points": held.on, "to": to })));
+    }
+    match curve {
+        Some(true) => {
+            let id = if nodes::every(hand) { "path.convertSegmentToCurveInAllMasters" } else { "path.convertSegmentToCurve" };
+            cx.run(id, hand.own(&json!({ "segments": held.lines })));
+        }
+        Some(false) => cx.run("edit.delete", nodes::everywhere(hand, json!({ "points": held.handles }))),
+        None => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glyphcraft_model::{Node, NodeKind};
+
+    use super::*;
+
+    #[test]
+    fn the_stretches_between_the_nodes_are_meant_else_those_at_them() {
+        let node = |x: f64, kind: NodeKind, smooth: bool| Node { smooth, ..Node::new(x, 0.0, kind) };
+        // A line from 0 to 1, a curve to 4, and a line back.
+        let path = Path::new(
+            true,
+            vec![
+                node(0.0, NodeKind::Line, false),
+                node(1.0, NodeKind::Line, true),
+                node(2.0, NodeKind::OffCurve, false),
+                node(3.0, NodeKind::OffCurve, false),
+                node(4.0, NodeKind::Curve, true),
+            ],
+        );
+        let held = |nodes: &[usize]| Held::of(&BTreeMap::from([(0, nodes.iter().copied().collect())]), |_| Some(&path));
+        let curve = held(&[1, 4]);
+        assert_eq!((curve.smooth, curve.curved()), (Some(true), Some(true)));
+        assert_eq!((curve.lines, curve.handles), (vec![], vec![(0, 2), (0, 3)]));
+        let line = held(&[0, 1]);
+        assert_eq!((line.smooth, line.curved(), line.lines), (None, Some(false), vec![(0, 1)]));
+        assert_eq!(held(&[1]).curved(), None, "a line before it and a curve after it");
     }
 }

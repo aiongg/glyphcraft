@@ -9,7 +9,7 @@
 //! | [`agree`] | the sides that no longer have the room of what they follow |
 //! | [`level`] | the line that measures the room of letters at a height |
 //! | [`paint`] | the sides and numbers on the canvas |
-//! | [`pane`] | the options bar and the page of the right pane |
+//! | [`pane`] | the options bar |
 
 mod agree;
 pub mod alike;
@@ -22,14 +22,13 @@ mod pane;
 pub mod sides;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::behavior::kurbo::Rect as Area;
 use craft::keymap::{Chord, Key as CKey, Mods};
 use craft::ui::runtime::env::Env;
-use egui::{CursorIcon, Key, Pos2, Rect, Ui};
+use egui::{CursorIcon, Key, Pos2, Ui};
 use glyphcraft_engine::shortcuts::Custom;
 use glyphcraft_model::Font;
 use glyphcraft_textlayout::Item;
@@ -37,8 +36,10 @@ use glyphcraft_tools::{Key as ToolKey, Modifiers as ToolMods};
 use serde_json::{Value, json};
 
 use self::agree::Off;
+pub use self::agree::asked;
 use self::between::Between;
 use self::compare::Compare;
+pub use self::level::Height;
 use self::level::Level;
 use self::links::{Entered, Link, Links};
 use self::paint::Low;
@@ -72,50 +73,17 @@ pub const DEF: ToolDef = ToolDef {
 craft::ui::words! {
     /// The words of the Space tool.
     pub struct SpaceToolWords {
-        left: "glyphcraftEditSpace.left" = "Left side";
-        right: "glyphcraftEditSpace.right" = "Right side";
-        width: "glyphcraftEditSpace.width" = "Width";
         left_of: "glyphcraftEditSpace.leftOf" = "Left of {letter}";
         right_of: "glyphcraftEditSpace.rightOf" = "Right of {letter}";
         width_of: "glyphcraftEditSpace.widthOf" = "Width of {letter}";
-        value: "glyphcraftEditSpace.value" = "{side} value";
         joined: "glyphcraftEditSpace.joined" = "joined";
-        /// Over a side that meets the next letter.
-        joined_tip: "glyphcraftEditSpace.joinedTip" = "Alt drags it";
-        /// What a press on the sign of the letters with the same side does. `{count}` letters are to move together, or that many
-        /// more, or none of them any longer, which the window says too.
-        tie: "glyphcraftEditSpace.tie" = "Tie {count}";
-        tie_more: "glyphcraftEditSpace.tieMore" = "Tie {count} more";
-        untie: "glyphcraftEditSpace.untie" = "Untie {letter}";
-        untie_all: "glyphcraftEditSpace.untieAll" = "Untie all {count}";
-        untied: "glyphcraftEditSpace.untied" = "Untied: {count}";
-        same_left: "glyphcraftEditSpace.sameLeft" = "Same left side";
-        same_right: "glyphcraftEditSpace.sameRight" = "Same right side";
-        followers: "glyphcraftEditSpace.followers" = "Followers";
-        stop: "glyphcraftEditSpace.stop" = "Stop following";
-        add: "glyphcraftEditSpace.add" = "Add glyphs";
-        compare: "glyphcraftEditSpace.compare" = "Compare between";
-        compare_first: "glyphcraftEditSpace.compareFirst" = "First glyph to compare with";
-        compare_second: "glyphcraftEditSpace.compareSecond" = "Second glyph to compare with";
-        show_line: "glyphcraftEditSpace.showLine" = "Show the line";
         words: "glyphcraftEditSpace.words" = "Words";
         words_with: "glyphcraftEditSpace.wordsWith" = "Words with {letter}";
-        /// Signs over the sides, for letters that have none of their own to move, and their tooltips.
-        mark: "glyphcraftEditSpace.mark" = "Mark";
-        mark_tip: "glyphcraftEditSpace.markTip" = "Marks have no sides";
+        /// Said of a letter made of parts.
         aligned: "glyphcraftEditSpace.aligned" = "Space comes from {base}";
-        empty: "glyphcraftEditSpace.empty" = "Width only";
-        empty_tip: "glyphcraftEditSpace.emptyTip" = "Nothing is drawn";
-        missing: "glyphcraftEditSpace.missing" = "Not in font";
-        mono: "glyphcraftEditSpace.mono" = "One width";
-        mono_tip: "glyphcraftEditSpace.monoTip" = "Sides move the drawing";
-        /// Beside the names of the weights a change at a weight between them goes to.
-        calculated: "glyphcraftEditSpace.calculated" = "Weights that change";
-        /// Said when such a change begins.
+        /// Said when a change at a weight between drawings begins.
         changed_in: "glyphcraftEditSpace.changedIn" = "Changed in {weights}";
         space_of: "glyphcraftEditSpace.spaceOf" = "Space of {letter}";
-        followed: "glyphcraftEditSpace.followed" = "Follow {letter}";
-        released: "glyphcraftEditSpace.released" = "{letter} on its own";
         unknown: "glyphcraftEditSpace.unknown" = "No such glyph";
         /// The switch of the small numbers under all letters.
         numbers: "glyphcraftEditSpace.numbers" = "Show Numbers";
@@ -180,7 +148,7 @@ fn units(part: f64, em: f64) -> f64 {
     (part * em / 1000.0).round().max(1.0)
 }
 
-fn side_of(letter: &Drawn, side: Side) -> f64 {
+pub fn side_of(letter: &Drawn, side: Side) -> f64 {
     if side == Side::Left { letter.left() } else { letter.right() }
 }
 
@@ -222,9 +190,25 @@ fn spaced(press: Press, cx: &mut PlaceCx<'_>) -> Option<(What, f64)> {
 }
 
 /// The glyph for a character or a name that was typed.
-fn letter_of(doc: &Doc, typed: &str) -> Option<Arc<str>> {
+pub fn letter_of(doc: &Doc, typed: &str) -> Option<Arc<str>> {
     let one = typed.chars().next().filter(|_| typed.chars().count() == 1).and_then(|c| doc.letter(c)).cloned();
     one.or_else(|| doc.font.glyph(typed).map(|g| g.name.as_str().into()))
+}
+
+/// How a link reads in a field for `side`: `= n + 10`.
+pub fn reads_link(doc: &Doc, link: &Link, side: Side) -> String {
+    if link.scaled {
+        return link.key.clone();
+    }
+    let mut out = format!("= {}", doc.show(&link.to.0));
+    if link.to.1 != side {
+        out.push_str(if link.to.1 == Side::Left { " left" } else { " right" });
+    }
+    if link.extra != 0.0 {
+        out.push_str(if link.extra > 0.0 { " + " } else { " \u{2212} " });
+        out.push_str(&number(link.extra.abs()));
+    }
+    out
 }
 
 /// The letters of the text on a line that the font has, in the order one reads.
@@ -235,17 +219,6 @@ fn reading(line: &Line) -> Vec<usize> {
         letters.reverse();
     }
     letters
-}
-
-/// What can be done to the letters with the same side.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tie {
-    /// Those that do not follow yet follow from now on.
-    Together,
-    /// The held letter goes its own way, the others stay together.
-    Alone,
-    /// Each goes its own way. The held letter is the one the others follow.
-    Apart,
 }
 
 /// The held letter as the tool reads it, at the weight of its line.
@@ -377,17 +350,6 @@ enum Typing {
     Level(Side),
 }
 
-/// The letters that look alike, by a letter and one of its sides.
-type BySide = HashMap<(Arc<str>, Side), Rc<Vec<Arc<str>>>>;
-
-/// The letters whose side looks like the held one, kept while nothing but a drag happens.
-#[derive(Default)]
-struct Alike {
-    revision: u64,
-    weight: usize,
-    kept: BySide,
-}
-
 /// The Space tool of one canvas.
 struct Space {
     side: Side,
@@ -399,15 +361,13 @@ struct Space {
     typing: Option<(Typing, bool)>,
     links: Option<(Arc<Font>, Rc<Links>)>,
     mono: Option<(Arc<Font>, bool)>,
-    alike: Alike,
     compare: Compare,
     words: Words,
-    /// Small numbers stand under all letters: the room at both sides and the width.
+    /// Under every letter of the line in use stand the rooms at its sides, not only under the held one.
     numbers: bool,
-    /// Where the small numbers stand, and the large ones of the held letter, each as it was painted last.
+    /// Where the numbers of the letters that are not held stand, as they were painted last.
     low: RefCell<Vec<Low>>,
-    taken: Vec<Rect>,
-    /// The small number the last press was on, and the one the press before it was on.
+    /// The one of these the last press was on, and the one the press before it was on.
     on_number: [Option<Typing>; 2],
     between: Between,
     off: Off,
@@ -424,12 +384,10 @@ impl Default for Space {
             typing: None,
             links: None,
             mono: None,
-            alike: Alike::default(),
             compare: Compare::default(),
             words: Words::default(),
             numbers: true,
             low: RefCell::default(),
-            taken: Vec::new(),
             on_number: [None; 2],
             between: Between::default(),
             off: Off::default(),
@@ -592,7 +550,7 @@ impl Space {
         let (side, now) = match what {
             Typing::Side(side) => (side, side_of(&held.drawn, side)),
             Typing::Level(side) => {
-                let Some(rooms) = self.level.rooms(&held.view, letter) else { return };
+                let Some(rooms) = self.level.rooms(&canvas.height, &held.view, letter) else { return };
                 (side, rooms.at(side))
             }
             Typing::Width if self.has_width(&held, cx) => (Side::Right, held.drawn.width),
@@ -607,7 +565,7 @@ impl Space {
         self.press_by(side, to - now, canvas, cx, words);
     }
 
-    /// The letter and the small number at a place on the screen.
+    /// The letter and the number under it at a place on the screen.
     fn low_at(&self, at: Pos2) -> Option<((usize, usize), Typing)> {
         self.low.borrow().iter().find(|low| low.rect.contains(at)).map(|low| (low.at, low.what))
     }
@@ -629,46 +587,14 @@ impl Space {
         self.kind(held, cx).has_width()
     }
 
-    /// The room of a side at a master.
-    fn room(cx: &PlaceCx<'_>, name: &str, master: &str, side: Side) -> Option<f64> {
-        let font = &cx.view.doc.font;
-        let glyph = font.glyph(name)?;
-        let layer = glyph.layer(master)?;
-        glyphcraft_spacing::glyph_metric(font, glyph, layer, links::field(side)).ok().flatten()
-    }
-
     /// How a side reads in its field: its number, or what it follows.
     fn reads(cx: &PlaceCx<'_>, links: &Links, held: &Held, side: Side) -> String {
-        links.of(&held.name, side).map_or_else(|| number(side_of(&held.drawn, side).round()), |link| Self::follows(cx, link, side))
+        links.of(&held.name, side).map_or_else(|| number(side_of(&held.drawn, side).round()), |link| reads_link(&cx.view.doc, link, side))
     }
 
     /// The same for the width.
     fn reads_width(cx: &PlaceCx<'_>, links: &Links, held: &Held) -> String {
-        links.width(&held.name).map_or_else(|| number(held.drawn.width.round()), |link| Self::follows(cx, link, Side::Right))
-    }
-
-    fn follows(cx: &PlaceCx<'_>, link: &Link, side: Side) -> String {
-        if link.scaled {
-            return link.key.clone();
-        }
-        let mut out = format!("= {}", cx.view.doc.show(&link.to.0));
-        if link.to.1 != side {
-            out.push_str(if link.to.1 == Side::Left { " left" } else { " right" });
-        }
-        if link.extra != 0.0 {
-            out.push_str(if link.extra > 0.0 { " + " } else { " \u{2212} " });
-            out.push_str(&number(link.extra.abs()));
-        }
-        out
-    }
-
-    /// The room that a side which follows another one has: what `reads` leaves out.
-    fn has(links: &Links, held: &Held, side: Side) -> Option<String> {
-        links.of(&held.name, side).map(|_| number(side_of(&held.drawn, side).round()))
-    }
-
-    fn has_wide(links: &Links, held: &Held) -> Option<String> {
-        links.width(&held.name).map(|_| number(held.drawn.width.round()))
+        links.width(&held.name).map_or_else(|| number(held.drawn.width.round()), |link| reads_link(&cx.view.doc, link, Side::Right))
     }
 
     /// What was typed for a side: a number moves it, a letter is followed.
@@ -749,101 +675,6 @@ impl Space {
         Self::tell_kept(kept, cx, words);
     }
 
-    /// The letters whose side looks the same as the held one and does not follow yet.
-    fn alike(&mut self, held: &Held, cx: &PlaceCx<'_>, links: &Links, side: Side) -> Rc<Vec<Arc<str>>> {
-        let now = (cx.view.doc.revision, held.view.weight);
-        // While a side moves its shape stays.
-        if self.change.is_none() && (self.alike.revision, self.alike.weight) != now {
-            self.alike = Alike { revision: now.0, weight: now.1, kept: HashMap::new() };
-        }
-        let found = || Rc::new(alike::alike(&held.view, links, &held.name, side));
-        Rc::clone(self.alike.kept.entry((Arc::clone(&held.name), side)).or_insert_with(found))
-    }
-
-    /// Lets `names` follow the held side. A small difference goes; a large one stays as part of what they follow.
-    fn follow(&mut self, names: &[Arc<str>], side: Side, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
-        self.finish(cx);
-        let Some(held) = held(canvas) else { return };
-        let links = self.links(cx);
-        let root = links.root(&held.name, side);
-        let own = side_of(&held.view.get(&root.0), root.1);
-        let kin = links.kin(&held.name, side);
-        let mono = self.mono(cx);
-        let font = Arc::clone(&cx.view.doc.font);
-        let free = |name: &str| held.view.weight().is_some_and(|w| sides::kind(&font, w, name, true, mono) == Kind::Free);
-        let mut edges: Vec<links::Edge> = names.iter().filter(|n| free(n)).map(|n| (Arc::clone(n), side)).filter(|e| !kin.contains(e)).collect();
-        let some = !edges.is_empty();
-        edges.retain(|(name, side)| !links.loops(name, Some(*side), &root));
-        let sides: Vec<_> = edges
-            .into_iter()
-            .map(|e| {
-                let off = (side_of(&held.view.get(&e.0), side) - own).round();
-                (e, if off.abs() > held.view.em() * 0.012 { off } else { 0.0 })
-            })
-            .collect();
-        if sides.is_empty() {
-            cx.say(if some { words.loops.as_str() } else { words.cannot.as_str() });
-            return;
-        }
-        let label = fill(words.followed.as_str(), "letter", &cx.view.doc.show(&root.0));
-        cx.edit(links::follow(&font, &links, &sides, &root, &label));
-    }
-
-    /// Lets `edges` stand on their own with the room they have.
-    fn release(&mut self, edges: &[links::Edge], cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
-        self.finish(cx);
-        let Some((name, _)) = edges.first() else { return };
-        let label = match edges.len() {
-            1 => fill(words.released.as_str(), "letter", &cx.view.doc.show(name)),
-            // With the one they followed.
-            count => fill(words.untie_all.as_str(), "count", &(count + 1).to_string()),
-        };
-        let font = Arc::clone(&cx.view.doc.font);
-        let command = links::release(&font, edges, |n, m, s| Self::room(cx, n, m, s), &label);
-        cx.edit(command);
-    }
-
-    /// The letters that have the same side as the held one, those that follow first; the second list does not follow
-    /// yet.
-    fn same(&mut self, held: &Held, cx: &PlaceCx<'_>) -> (Vec<links::Edge>, Vec<Arc<str>>) {
-        let links = self.links(cx);
-        let kin = links.kin(&held.name, self.side);
-        let free = if self.kind(held, cx) == Kind::Free {
-            let side = self.side;
-            self.alike(held, cx, &links, side).iter().take(pane::LINKED).cloned().collect()
-        } else {
-            Vec::new()
-        };
-        (kin, free)
-    }
-
-    /// What a press on the sign of the letters with the same side does, for what [`Space::same`] found.
-    fn tie(&self, held: &Held, kin: &[links::Edge], free: &[Arc<str>]) -> Tie {
-        if !free.is_empty() {
-            Tie::Together
-        } else if kin.first().is_some_and(|(name, side)| *name == held.name && *side == self.side) {
-            Tie::Apart
-        } else {
-            Tie::Alone
-        }
-    }
-
-    fn set_tie(&mut self, tie: Tie, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
-        let Some(held) = held(canvas) else { return };
-        let (kin, free) = self.same(&held, cx);
-        let side = self.side;
-        match tie {
-            Tie::Together => self.follow(&free, side, canvas, cx, words),
-            Tie::Alone => self.release(&[(Arc::clone(&held.name), side)], cx, words),
-            Tie::Apart => {
-                self.release(kin.get(1..).unwrap_or_default(), cx, words);
-                if kin.len() > 2 {
-                    cx.say(fill(words.untied.as_str(), "count", &kin.len().to_string()));
-                }
-            }
-        }
-    }
-
     /// Offers the held letter, or `name`, between the two letters one compares with.
     fn line(&mut self, name: &Arc<str>, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         self.finish(cx);
@@ -876,9 +707,9 @@ impl Space {
         canvas.offer(Offer { by: "space", name, text, hold }, cx);
     }
 
-    /// The numbers of a letter that one can type and that are of the kind of `like`, in the order one reads. A side that joins
-    /// its neighbour has none, nor has a letter in which nothing is drawn, but for its width.
-    fn numbers_of(&self, line: &Line, letter: &Letter, like: Typing, mono: bool) -> Vec<Typing> {
+    /// The numbers of a letter that one can type and that stand in the row of `like`, in the order one reads. A side that joins
+    /// its neighbour has none. A letter in which nothing is drawn has its width in place of the sides.
+    fn numbers_of(&self, height: &Height, line: &Line, letter: &Letter, like: Typing, mono: bool) -> Vec<Typing> {
         let Some(weight) = line.view.weight().filter(|_| letter.missing.is_none()) else { return Vec::new() };
         let font = &line.view.doc.font;
         let kind = sides::kind(font, weight, &letter.name, letter.stands(), mono);
@@ -889,9 +720,15 @@ impl Space {
         }
         let free = both.into_iter().filter(|side| drawn && !sides::joined(font, weight, &letter.name, letter.to_left, *side));
         match like {
-            Typing::Width if kind.has_width() => vec![Typing::Width],
-            Typing::Side(_) => free.map(Typing::Side).collect(),
-            Typing::Level(_) if self.level.rooms(&line.view, letter).is_some() => free.map(Typing::Level).collect(),
+            Typing::Side(_) | Typing::Width if letter.drawn.bounds.is_none() => {
+                if kind.has_width() {
+                    vec![Typing::Width]
+                } else {
+                    Vec::new()
+                }
+            }
+            Typing::Side(_) | Typing::Width => free.map(Typing::Side).collect(),
+            Typing::Level(_) if self.level.rooms(height, &line.view, letter).is_some() => free.map(Typing::Level).collect(),
             _ => Vec::new(),
         }
     }
@@ -907,7 +744,7 @@ impl Space {
         let mut all: Vec<((usize, usize), Typing)> = Vec::new();
         for (l, line) in laid.lines.iter().enumerate().filter(|(_, line)| line.text == text) {
             for (i, letter) in reading(line).into_iter().filter_map(|i| Some((i, line.letters.get(i)?))) {
-                all.extend(self.numbers_of(line, letter, from, mono).into_iter().map(|what| ((l, i), what)));
+                all.extend(self.numbers_of(&canvas.height, line, letter, from, mono).into_iter().map(|what| ((l, i), what)));
             }
         }
         let Some(at) = all.iter().position(|one| *one == (now, from)) else { return };
@@ -1040,7 +877,7 @@ impl Tool for Space {
                 if self.drag.is_some() {
                     self.finish(cx);
                 }
-                // The first click of a double one took the letter, whose small numbers are gone since.
+                // The first click of a double one took the letter, whose numbers are fields since.
                 let [last, before] = self.on_number;
                 match pointer.phase {
                     Phase::Click => last.into_iter().for_each(|what| self.type_into(what, canvas, cx)),
@@ -1111,7 +948,8 @@ impl Tool for Space {
             }
             Key::Equals => {
                 self.finish(cx);
-                self.typing = Some((Typing::Side(self.side), true));
+                let empty = canvas.held().is_some_and(|(_, letter)| letter.drawn.bounds.is_none());
+                self.typing = Some((if empty { Typing::Width } else { Typing::Side(self.side) }, true));
             }
             Key::Escape if self.change.is_some() => {
                 self.change = None;
@@ -1132,20 +970,11 @@ impl Tool for Space {
     }
 
     fn over(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        let before = std::mem::take(&mut self.taken);
         paint::numbers(self, ui, canvas, cx);
-        // The small numbers around it are painted before these.
-        if (self.numbers || self.level.on) && self.taken != before {
-            ui.ctx().request_repaint();
-        }
     }
 
     fn options(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         pane::options(self, ui, canvas, cx);
-    }
-
-    fn right(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        pane::page(self, ui, canvas, cx);
     }
 
     fn bring(&mut self, name: &Arc<str>, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
@@ -1171,7 +1000,7 @@ impl Tool for Space {
     }
 
     fn save(&self) -> Value {
-        json!({ "words": self.words.choice(), "showNumbers": self.numbers, "between": self.between.save(), "level": self.level.save() })
+        json!({ "words": self.words.choice(), "showNumbers": self.numbers, "between": self.between.save() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -1180,7 +1009,6 @@ impl Tool for Space {
         }
         self.numbers = state.get("showNumbers").and_then(Value::as_bool).unwrap_or(true);
         self.between.restore(state.get("between"));
-        self.level.restore(state.get("level"));
     }
 
     fn work(&self) -> Vec<(&'static str, Value)> {

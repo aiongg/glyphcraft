@@ -34,7 +34,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
         .context(&["canvas.segment"]),
         cmd!(
             "path.insertNodeInAllMasters",
-            "Insert Node in All Masters",
+            "Add Node in All Masters",
             [],
             None,
             "{glyph: name, layer?: id (whose addresses are given; default the first master's), side?, segment: [shape, node], t?: number strictly between 0 and 1 (default 0.5), near?: [x, y], snap?: \"extremum\" | \"inflection\"} path.insertNode in that layer and, by the same addresses, in every master, intermediate and alternate layer of the glyph with the same shapes and node types, in one undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take, or that would leave one incompatible, is refused. The segment is split at the same t on every layer → {node: [shape, node], selection, matched: [{glyph, layer}], skipped: [{glyph, layer, reason}]}",

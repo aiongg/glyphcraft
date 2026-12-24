@@ -64,12 +64,10 @@ fn names(t: &mut TestApp) {
 #[test]
 fn what_is_typed_into_a_field_at_once_is_the_fields() {
     let none: fn(&mut TestApp) = |_| {};
-    let rows: [Row; 7] = [
+    let rows: [Row; 5] = [
         ("search in a list", json!({"place": "glyphs"}), none, "Find glyph", Some("ev")),
-        ("letters to show", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), none, "Type a pair", None),
-        ("number", json!({"place": "edit", "tool": "space", "glyph": "n"}), none, "Left side value", Some("ev")),
+        ("letters to show", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), none, "Find pair", None),
         ("cell of a table", json!({"place": "weights", "glyph": "n"}), none, "Width Bold", Some("ev")),
-        ("value of a pair", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), none, "Kerning value", Some("ev")),
         ("name", json!({"place": "edit"}), names, "Family name", Some("ev")),
         ("color code", json!({"place": "edit", "glyph": "n"}), color, "Hex color", None),
     ];
@@ -100,13 +98,12 @@ fn what_is_typed_into_a_field_at_once_is_the_fields() {
 #[test]
 fn escape_lets_go_of_a_field_with_nothing_to_put_back() {
     let none: fn(&mut TestApp) = |_| {};
-    let rows: [(&str, Value, fn(&mut TestApp), &str, usize); 7] = [
+    let rows: [(&str, Value, fn(&mut TestApp), &str, usize); 6] = [
         ("search of Glyphs", json!({"place": "glyphs"}), none, "Find glyph", 1),
-        ("search in a list", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), none, "Type a pair", 2),
-        ("number", json!({"place": "edit", "tool": "space", "glyph": "n"}), none, "Left side value", 2),
+        ("search in a list", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), none, "Find pair", 2),
+        ("number", json!({"place": "edit", "tool": "space", "glyph": "n"}), none, "Left sidebearing", 2),
         ("number with steps", json!({"place": "edit", "glyph": "n"}), none, "Left side", 2),
         ("cell of a table", json!({"place": "weights", "glyph": "n"}), none, "Width Bold", 2),
-        ("value of a pair", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), none, "Kerning value", 2),
         ("name", json!({"place": "edit"}), names, "Family name", 2),
     ];
     let mut wrong = Vec::new();

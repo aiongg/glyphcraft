@@ -90,7 +90,7 @@ craft::ui::words! {
 }
 
 /// The longest a handle can be made here, in font units.
-const LONGEST: f64 = 100_000.0;
+pub(super) const LONGEST: f64 = 100_000.0;
 /// How near a node must be to where it was to be the same one, in font units.
 const NEAR: f64 = 0.01;
 /// Passes in which a command may still change the font.
@@ -150,8 +150,12 @@ pub(super) fn is_end(path: &Path, node: usize) -> bool {
 }
 
 /// Whether the angle of the handles of `node` is fixed: a smooth node beside a line.
-pub(super) fn is_bound(path: &Path, node: usize) -> bool {
-    path.nodes.get(node).is_some_and(|n| n.smooth) && beside(path, node).any(|seg| seg.is_line())
+fn is_bound(path: &Path, node: usize) -> bool {
+    path.nodes.get(node).is_some_and(|n| n.smooth) && is_beside_line(path, node)
+}
+
+pub(super) fn is_beside_line(path: &Path, node: usize) -> bool {
+    beside(path, node).any(|seg| seg.is_line())
 }
 
 /// The segments that end or begin at `node`.
@@ -190,14 +194,22 @@ impl Grip {
     }
 }
 
-/// The node to select again once a command has given the nodes other numbers.
+/// How a node is found again.
+enum Mark {
+    /// By where it stands, once a command has given the nodes other numbers.
+    At(Point),
+    /// By its number, once a command has moved it or selected another one.
+    Number(usize),
+}
+
+/// The node or handle to select again after a command.
 struct Again {
     doc: Rc<Doc>,
     glyph: String,
     layer: String,
     side: LayerSide,
     shape: usize,
-    at: Point,
+    mark: Mark,
     left: u8,
 }
 
@@ -226,7 +238,11 @@ impl Nodes {
         let doc = Rc::clone(&cx.view.doc);
         let layer = doc.font.glyph(&again.glyph).and_then(|glyph| glyph.layer(&again.layer));
         let Some(path) = layer.and_then(|layer| layer.parts(again.side).path(again.shape)) else { return };
-        if let Some(node) = path.nodes.iter().position(|n| n.on_curve() && n.point().distance(again.at) < NEAR) {
+        let node = match again.mark {
+            Mark::At(at) => path.nodes.iter().position(|n| n.on_curve() && n.point().distance(at) < NEAR),
+            Mark::Number(node) => (node < path.nodes.len()).then_some(node),
+        };
+        if let Some(node) = node {
             cx.old_window().tools.selection = Selection::from_items([Item::Point(again.shape, node)]);
             ui.ctx().request_repaint();
         }
@@ -234,14 +250,24 @@ impl Nodes {
 
     /// The node `at` stays selected over the command that runs now.
     pub(super) fn keep(&mut self, hand: &Hand, at: (usize, usize)) {
-        let Some(node) = hand.path(at.0).and_then(|path| path.nodes.get(at.1)) else { return };
+        if let Some(node) = hand.path(at.0).and_then(|path| path.nodes.get(at.1)) {
+            self.mark(hand, at.0, Mark::At(node.point()));
+        }
+    }
+
+    /// The node or handle `at` stays selected over the command that runs now, which adds and removes none.
+    pub(super) fn keep_number(&mut self, hand: &Hand, at: (usize, usize)) {
+        self.mark(hand, at.0, Mark::Number(at.1));
+    }
+
+    fn mark(&mut self, hand: &Hand, shape: usize, mark: Mark) {
         self.again = Some(Again {
             doc: Rc::clone(&hand.doc),
             glyph: hand.glyph.clone(),
             layer: hand.layer_id.clone(),
             side: hand.side,
-            shape: at.0,
-            at: node.point(),
+            shape,
+            mark,
             left: PATIENCE,
         });
     }
