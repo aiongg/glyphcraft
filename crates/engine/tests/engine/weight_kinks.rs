@@ -37,7 +37,7 @@ fn bow(foot: [(f64, f64); 2], before: (f64, f64), after: (f64, f64), end: [(f64,
 }
 
 /// Light (100) and Bold (900). The top of each bow lies flat in Light and climbs by 40 degrees in Bold. In `even` it
-/// divides its handles alike in both, in `kinked` nearly so, in `far` not at all.
+/// divides its handles alike in both, in `slight` it turns by 5 degrees in between, in `kinked` by 7, in `far` by 21.
 fn session() -> Session {
     let mut f = Font::new("Kinks");
     f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
@@ -61,6 +61,7 @@ fn session() -> Session {
     };
     f.glyphs = GlyphTable::from_glyphs(vec![
         glyph("even", [(140.0, 300.0), (260.0, 300.0)], [(154.0, 261.0), (246.0, 339.0)]),
+        glyph("slight", [(134.0, 300.0), (254.0, 300.0)], [(160.0, 267.0), (252.0, 343.0)]),
         glyph("kinked", [(130.0, 300.0), (250.0, 300.0)], [(162.0, 268.0), (253.0, 345.0)]),
         glyph("far", [(110.0, 300.0), (230.0, 300.0)], [(177.0, 281.0), (269.0, 358.0)]),
     ]);
