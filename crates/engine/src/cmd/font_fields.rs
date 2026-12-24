@@ -15,6 +15,7 @@ use glyphcraft_model::plist::{Dict, Str, Value as PlistValue};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Font, Localized, Param, Params as ParamList, Properties, Property, PropertyValue, StyleClass};
 use serde_json::{Value, json};
 
+use super::style_links::StyleLinks;
 use super::*;
 use crate::params::{Params, kind};
 
@@ -351,12 +352,18 @@ pub(super) fn localized_value(key: &str, entries: &[Value]) -> std::result::Resu
     rows::property_from_value(key, &PlistValue::Dict(dict), true).map_err(|e| e.to_string())
 }
 
-/// Replaces the property `key` of one target in place, or appends it.
+/// Replaces the property `key` of one target in place, or appends it. The links to a style that is
+/// called by its `styleNames` alone take the new name.
 fn write_property(font: &mut Font, scope: Scope, i: usize, key: &str, value: PropertyValue) -> std::result::Result<(), String> {
+    let names_style = scope == Scope::Instance && key == "styleNames" && font.instances.get(i).is_some_and(|inst| inst.name.is_empty());
+    let links = names_style.then(|| StyleLinks::of(font));
     let props = properties_mut(font, scope, i).ok_or_else(|| format!("there is no {} #{i}", scope.name()))?;
     match props.0.iter_mut().find(|p| p.key == key) {
         Some(p) => p.value = value,
         None => props.0.push(Property { key: key.to_string(), value, extra: Extra::new() }),
+    }
+    if let Some(links) = links {
+        links.follow(font);
     }
     Ok(())
 }
@@ -394,7 +401,9 @@ fn set_builtin(font: &mut Font, scope: Scope, i: usize, key: &str, text: &str, w
             warnings.extend(super::master_refs::rename(font, i, text.trim()));
         }
         (Scope::Instance, "name") => {
+            let links = StyleLinks::of(font);
             Arc::make_mut(&mut font.instances).get_mut(i).ok_or_else(missing)?.name = text.trim().to_string();
+            links.follow(font);
             let font: &Font = font;
             let inst = font.instances.get(i).ok_or_else(missing)?;
             warnings.extend(warn::style_name(font, inst));

@@ -9,7 +9,8 @@
 //!
 //! Every edit validates all its parameters before it changes anything, and several targets get the
 //! same change in one undo step. Warnings come from `glyphcraft_fontinfo::warnings`: the edits
-//! return those of the fields they set, and the queries give every entry's, by field. The weight
+//! return those of the fields they set, and the queries give every entry's, by field. The links of
+//! other styles follow a renamed one and go with a removed one (`style_links`). The weight
 //! and width classes are stored apart from the axis coordinates: no command here derives one from
 //! the other.
 
@@ -21,6 +22,7 @@ use glyphcraft_model::{Font, Instance, PropertyValue, StyleClass};
 use serde_json::{Map, json};
 
 use super::masters::moved_order;
+use super::style_links::StyleLinks;
 use super::*;
 use crate::params::{Params, kind};
 
@@ -55,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Export",
             [],
             None,
-            "{instances: [id|name|index], active?: bool, styleName?: string, weightClass?: 1–1000, widthClass?: 1–9, axes?: {tag: number}, isBold?: bool, isItalic?: bool, linkStyle?: string (empty: no link)} write the given properties of every named entry as one undo step; axes sets the stored coordinates of the named axes only and leaves the classes alone; warnings cover the properties given (style name, style linking, weight class) → {changed: [keys], instances: [index], warnings: [string]}",
+            "{instances: [id|name|index], active?: bool, styleName?: string, weightClass?: 1–1000, widthClass?: 1–9, axes?: {tag: number}, isBold?: bool, isItalic?: bool, linkStyle?: string (empty: no link)} write the given properties of every named entry as one undo step; axes sets the stored coordinates of the named axes only and leaves the classes alone; the links of other styles to a renamed one take its new name, unless another style keeps the old one; warnings cover the properties given (style name, style linking, weight class) → {changed: [keys], instances: [index], warnings: [string]}",
             has_doc,
             set
         ),
@@ -82,7 +84,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Export",
             [],
             None,
-            "{instances: [id|name|index]} delete the named instances or variable font settings as one undo step → {removed: count}",
+            "{instances: [id|name|index]} delete the named instances or variable font settings as one undo step. A style linked to one of them, and to no other that stays, loses its link; it keeps the Bold checkbox only where its own name says Bold → {removed: count, unlinked: [style names]}",
             has_doc,
             remove
         ),
@@ -416,11 +418,15 @@ fn edit_instances(s: &mut Session, p: &Params, key: &str, label: &str, changes: 
     }
     let targets = many_targets(p, s.font()?, key)?;
     let warnings = s.edit(label, |font| {
+        let links = changes.style_name.is_some().then(|| StyleLinks::of(font));
         let axis_count = font.axes.len();
         let instances = std::sync::Arc::make_mut(&mut font.instances);
         for &i in &targets {
             let inst = instances.get_mut(i).ok_or_else(|| p.bad(format!("there is no instance #{i}")))?;
             changes.apply(inst, axis_count);
+        }
+        if let Some(links) = links {
+            links.follow(font);
         }
         let font: &Font = font;
         let mut warnings = Vec::new();
@@ -684,7 +690,8 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
     let mut targets = many_targets(&p, s.font()?, "instances")?;
     targets.sort_unstable();
     let count = targets.len();
-    s.edit("Remove Export", |font| {
+    let unlinked = s.edit("Remove Export", |font| {
+        let unlinked = StyleLinks::of(font).release(font, &targets);
         let instances = std::sync::Arc::make_mut(&mut font.instances);
         for &i in targets.iter().rev() {
             if i >= instances.len() {
@@ -692,9 +699,9 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
             }
             instances.remove(i);
         }
-        Ok(())
+        Ok(unlinked)
     })?;
-    Ok(json!({ "removed": count }))
+    Ok(json!({ "removed": count, "unlinked": unlinked }))
 }
 
 fn reorder(s: &mut Session, v: &Value) -> Result<Value> {

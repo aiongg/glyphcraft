@@ -197,6 +197,7 @@ mod spacing_shared;
 pub mod special_layers;
 mod stamp;
 pub mod stroke;
+mod style_links;
 mod targets;
 mod text;
 mod text_preview;
