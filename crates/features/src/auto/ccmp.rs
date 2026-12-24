@@ -598,7 +598,8 @@ mod tests {
     /// Each soft-dotted letter comes with what the generated code puts for it, or with what the font lacks.
     #[test]
     fn a_soft_dotted_letter_has_a_form_or_lacks_one() {
-        let table: [(&[(&str, &[u32])], &[&str]); 5] = [
+        type Row = (&'static [(&'static str, &'static [u32])], &'static [&'static str]);
+        let table: [Row; 5] = [
             (&[("i", &[0x69]), ("j", &[0x6A]), ("idotless", &[0x131])], &["i > idotless", "j lacks U+0237"]),
             (&[("i", &[0x69, 0x456]), ("n", &[0x6E])], &["i lacks U+0131"]),
             (&[("i", &[0x69, 0x131])], &["i lacks U+0131"]),
