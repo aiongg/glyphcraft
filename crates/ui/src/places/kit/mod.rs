@@ -12,12 +12,14 @@ pub mod chip;
 pub mod controls;
 pub mod field;
 pub mod icon;
+pub mod sign;
 pub mod text;
 
 pub use chip::{Chip, chip, chips};
 pub use controls::{Hint, button, dot, icon_button, key_hint, nav_button, pick, row, segments, size_slider, switch, title};
 pub use field::{Typed, enter_ended, find, typed};
 pub use icon::Icon;
+pub use sign::{badge, badge_size, mark, mark_width, sign};
 pub use text::{lay, lay_line, number, say};
 
 use egui::{Id, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo};

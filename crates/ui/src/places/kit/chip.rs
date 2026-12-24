@@ -2,6 +2,7 @@
 
 use egui::{Align2, Rect, Response, Ui, pos2, vec2};
 
+use super::icon::{self, Icon};
 use super::press_on;
 use super::text::say;
 use crate::places::shared::ink::Ink;
@@ -20,11 +21,17 @@ pub struct Chip {
     pub loose: bool,
     /// What is under it needs a look.
     pub off: bool,
+    /// It could follow others and has a value of its own: a broken link at its corner.
+    pub broken: bool,
+    /// It is about to leave: pale.
+    pub gone: bool,
     pub tip: String,
 }
 
 /// How far an accent on a capital may stand over the chip, in points.
 const OVER: f32 = 5.0;
+/// The side of the sign at the corner of a chip.
+const CORNER: f32 = 12.0;
 
 /// Draws a chip with its letter `letter` points to the em.
 pub fn chip(ui: &mut Ui, view: &View, ink: &Ink, chip: &Chip, letter: f32) -> Response {
@@ -45,8 +52,17 @@ pub fn chip(ui: &mut Ui, view: &View, ink: &Ink, chip: &Chip, letter: f32) -> Re
         let fill = if response.hovered() { look.hover } else { look.paper };
         ui.painter().rect(rect.shrink(0.5), look.radius_chip, fill, look.control_edge(false), egui::StrokeKind::Inside);
     }
+    let colour = match (chip.gone, chip.broken) {
+        (true, _) => look.pale,
+        (false, true) => look.warn,
+        (false, false) => look.ink,
+    };
     let inside = ui.painter().with_clip_rect(ui.clip_rect().intersect(Rect::from_min_max(pos2(rect.min.x, rect.min.y - OVER), rect.max)));
-    ink.letter(&inside, &drawn, pos2(rect.center().x - wide / 2.0, rect.top() + letter * 0.72), scale, look.ink);
+    ink.letter(&inside, &drawn, pos2(rect.center().x - wide / 2.0, rect.top() + letter * 0.72), scale, colour);
+    if chip.broken {
+        let at = Rect::from_center_size(pos2(rect.right() - 4.0, rect.top() + 5.0), egui::Vec2::splat(CORNER));
+        icon::paint(ui.painter(), at, Icon::Unchain, CORNER, look.warn);
+    }
     if !chip.under.is_empty() {
         let (face, colour) = if chip.off { (bold(size::CAPTION), look.warn) } else { (font(size::CAPTION), look.quiet) };
         say(ui, pos2(rect.center().x, rect.bottom() - 3.0), Align2::CENTER_BOTTOM, &chip.under, face, colour);
