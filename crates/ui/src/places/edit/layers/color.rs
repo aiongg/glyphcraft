@@ -7,9 +7,10 @@ use glyphcraft_model::{Font, Glyph};
 use serde_json::{Value, json};
 
 use super::rows::{self, Act, Picture, Row};
-use super::{Layers, PaneWords, note, wide};
+use super::{Layers, PaneWords, wide};
+use crate::places::kit::{self, Icon};
 use crate::places::tokens::gap;
-use crate::places::{PlaceCx, inset, kit};
+use crate::places::{PlaceCx, inset};
 
 /// Most color layers listed and palette colors offered.
 const LAYERS: usize = 64;
@@ -82,7 +83,7 @@ impl Layers {
         };
         if layers.is_empty() && palette.is_empty() {
             inset(ui, gap::L, |ui| {
-                if wide(ui, words.add_color.as_str()) {
+                if wide(ui, Icon::Plus, words.add_color.as_str()) {
                     add(cx);
                 }
             });
@@ -110,9 +111,6 @@ impl Layers {
                     ..Row::default()
                 })
                 .collect();
-            if layers.len() > 1 {
-                note(ui, words.color_order.as_str());
-            }
             let shown = crate::shell::masters::shown_layer(&font, &cx.old_window().view.layers, &glyph).map(|l| l.id.clone());
             for act in rows::list(ui, cx.ink, "colors", words.colors.as_str(), &list, shown.as_deref(), true) {
                 match act {
@@ -152,7 +150,7 @@ impl Layers {
                         }
                     }
                 });
-                if wide(ui, words.text_color.as_str()) {
+                if wide(ui, Icon::Type, words.text_color.as_str()) {
                     picked = Some(json!("*"));
                 }
                 if let Some(index) = picked {
@@ -160,11 +158,11 @@ impl Layers {
                     cx.run("layer.setColorPaletteIndex", json!({ "glyph": &*held, "layer": one.layer, "index": index }));
                 }
             }
-            if wide(ui, words.add_color.as_str()) {
+            if wide(ui, Icon::Plus, words.add_color.as_str()) {
                 add(cx);
             }
             if let Some(on) = shown.filter(|id| layers.iter().any(|o| o.layer == *id))
-                && wide(ui, words.take_color.as_str())
+                && wide(ui, Icon::Close, words.take_color.as_str())
             {
                 cx.run("layers.delete", json!({ "glyphs": [&*held], "layers": [on] }));
             }
