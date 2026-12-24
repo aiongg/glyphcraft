@@ -34,6 +34,7 @@ mod record;
 pub mod regions;
 mod search;
 pub mod sets;
+pub mod signs;
 mod tables;
 mod types;
 pub mod xml;

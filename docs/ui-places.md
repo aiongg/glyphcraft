@@ -134,7 +134,7 @@ Add to them rather than making a second one.
 | `shared/scripts.rs` | the script of a letter by its Unicode property, the main script of a font, and the straight and round letter another one is judged by in its script (`beside` for a glyph, `plain_beside` for text), and the one its stems are measured by (`straight`). No script or language is a special case: ask here instead of naming one |
 | `cx.languages` (`shared/languages.rs`) | the languages the person chose for the font, by their keys; `None` until then |
 | `cx.language_list()` (`shared/language_list.rs`) | the one list of languages: the order, "More languages", the search; see below |
-| `shared/ready_sets.rs` | the ready-made sets of letters: `Ready::sets` with their letters, `rows` for a list with the usual ones first and the others behind "More sets", `share` for "84 / 312". See below |
+| `shared/ready_sets.rs` | the ready-made sets of letters: `Ready::sets` with their letters, `rows` for a list with the usual ones first and the others behind "More sets", `ReadySet::about` for the line that says what a set covers, `share` for "84 / 312". See below |
 | `suggested` in `glyphs/data.rs` | the up to eight languages Glyphs shows until the person chooses. See below |
 | `shared/words.rs` | real words that hold a letter or a pair and that the font can set (`Words::holding`), words to read (`Words::text`), and the choice of the word list (`Words::picker`, for the options row). Automatic takes the languages the person chose for the font, else all it covers, in turn. Keep one `Words` in your struct and save its `choice` |
 | `cx.ink.letter(…)` | fills a letter at any size and keeps the fill |
@@ -184,13 +184,24 @@ the ranking by speakers are the owner's decision; keep them.
 
 - **Ready-made sets** come from the glyph data (`glyphData.glyphSets`), one per script marked as the one to begin with. They
   name joined forms, small capitals and alternates besides the characters. A script without a set has its languages.
-- **Languages** hold characters only. Joined forms and conjuncts are not counted: the lists say "with forms" over the sets
-  and "without forms" over the languages.
+- **Every set says in a line what it covers** (`ReadySet::about`): the number of languages it has every letter of and up to
+  four of them, and whether it has joined forms. A set without a language of its own says that it adds to the others. The
+  engine works this out from the language data (`ready_letters::covers`).
+- **Sets for a region** (Western Europe) are made from the language data when it is read (`glyphdata/src/regions.rs`).
+- **Sets of signs** (Figures, Punctuation, Currency, Arrows and others, `glyphdata/src/signs.rs`) stand after the sets of the
+  scripts, and other words for them find them too. They never stand at the top.
+- **Languages** hold characters only. Joined forms and conjuncts are not counted.
 - **At the top** of a list stand the sets the scripts of the font begin with and those it has half of. No script is a special
   case.
 - **A letter is there** when the font has its character, under any name; one without a character goes by its name or the
   glyph data's name for it (`Known::letters_of_set` in `glyphs/data.rs`).
-- **Drawn** counts letters with something in them, and blanks such as the space once they are there.
+- **A joined form is there** too when the rules of the font give it, whatever it is called (`glyphs/forms.rs`): the letter is
+  shaped as it joins and compared with its parts shaped alone. Only a font made for a joined script is built for this. Parts
+  that are not typed by themselves, such as the dots of a letter, are not asked for in such a font.
+- **Drawn** counts letters with something in them, and blanks such as the space once they are there. Of a set whose script
+  the font is not made for, only the letters of that script count, not the figures and signs it shares with others.
+- **"Missing for languages"** counts what the followed languages lack, and shows once there is such a language.
+- **The number of letters** in Release is that of Glyphs; letters that stay out of the files are named beside it.
 - **Adding** is one `glyph.addGlyphs`: `Plan` in `glyphs/data.rs` puts parts before what is built from them and counts both
   kinds for the button.
 - **In Start** a language also brings its marks, figures, punctuation and the space (`ready_letters::of_language`), so its
