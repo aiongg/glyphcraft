@@ -568,6 +568,8 @@ font.features.addRule
 font.features.setRule
 font.features.moveRule
 font.features.removeRules
+font.features.softDotted
+font.features.takeDotsOff
 font.axes.list
 font.axes.add
 font.axes.set

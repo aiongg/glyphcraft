@@ -73,3 +73,40 @@ milestone = "M5"
 summary = "Tab says that the held combination looks right and goes to the next one not looked at. Its cell gets a dot, which changes when one of its anchors moves in a drawing. The list of languages counts what was looked at. This is kept on the computer with the state of the window, not in the font."
 ref = "docs/ui-places.md"
 status = "inferred"
+
+[[behavior]]
+id = "places.marks.dots"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Where a letter that Unicode calls soft-dotted, such as i, stands with its dot under a mark above, its cell has a ring and the pane says so. This is told from the shaped line and the drawing, so code that takes the dot off in its own way shows nothing, and neither does an i drawn without one. In the sheet of a language the number of such combinations stands at the left. One press takes the dots off all such letters with the generated ccmp feature, after code written by hand, which stays as it is. Where the font lacks the form without a dot the pane names it and leads to Glyphs; one that is empty is opened in Edit; where the generated feature is up to date and the dot is there all the same the pane leads to Features."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["The generated ccmp stands after one written by hand, which goes first."]
+
+[[command]]
+id = "font.features.softDotted"
+label = "Letters That Lose Their Dot"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "features"
+milestone = "M8"
+summary = "Lists the soft-dotted letters of the font with the form each takes before a mark above, or what the font lacks for it, and says whether the generated feature that takes the dots off is missing or out of date."
+ref = "docs/spec/12-feature-code.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "font.features.takeDotsOff"
+label = "Take the Dots Off"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "features"
+milestone = "M8"
+summary = "Brings the generated ccmp feature up to date or adds it, after one written by hand, so that soft-dotted letters lose their dot before every mark above of the font."
+ref = "docs/spec/12-feature-code.md"
+status = "inferred"
+own = true
