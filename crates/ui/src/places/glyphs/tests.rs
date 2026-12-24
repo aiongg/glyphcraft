@@ -762,10 +762,112 @@ fn a_typed_sign_is_found_and_enter_in_the_search_opens_the_first() {
         t.frame_with(events);
         t.frames(3);
         assert_eq!(first(&mut t)["glyph"], json!(name), "{text}");
+        t.frames.advance(1.5);
     }
     enter(&mut t, "Find a letter", "h");
     let now = first(&mut t);
     assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("edit"), json!("h")));
+}
+
+/// `c` as the keyboard sends it: the key with what it types, or what it types alone where the window knows no such key.
+fn typed_sign(c: char) -> Vec<Event> {
+    let (key, mods) = match c {
+        '_' => (Some(Key::Minus), Modifiers::SHIFT),
+        // Option and s on a Mac; the key of 1 on a French keyboard.
+        'ß' => (Some(Key::S), Modifiers::ALT),
+        '&' => (Some(Key::Num1), Modifiers::NONE),
+        _ if c.is_uppercase() => (Key::from_name(&c.to_string()), Modifiers::SHIFT),
+        _ => (Key::from_name(&c.to_uppercase().to_string()), Modifiers::NONE),
+    };
+    let release = |key| Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers: mods };
+    let held = mods.shift.then_some(Key::ShiftLeft).or(mods.alt.then_some(Key::AltLeft));
+    let mut events: Vec<Event> = held.into_iter().chain(key).map(|key| key_press(key, mods)).collect();
+    events.push(Event::Text(c.into()));
+    events.extend(key.into_iter().chain(held).map(release));
+    events
+}
+
+/// One sign jumps to its letter. Signs that follow soon are a name or a word, all of which goes into the search.
+#[test]
+fn one_sign_jumps_and_several_in_a_row_are_searched() {
+    let mut wrong = Vec::new();
+    // What is typed, the seconds before each sign, what the search field has then, and the letter Enter opens.
+    for (text, pause, field, opens) in [
+        ("f_f_k", 0.0, "f_f_k", Some("f_f_k")),
+        ("f_f_k", 0.4, "f_f_k", Some("f_f_k")),
+        ("beh", 0.0, "beh", Some("beh-ar")),
+        ("Re", 0.4, "Re", None),
+        ("no", 1.5, "", Some("o")),
+        ("ß", 0.0, "", Some("germandbls")),
+        ("ب", 0.0, "", Some("beh-ar")),
+        ("بب", 0.4, "بب", None),
+        ("&", 0.0, "", Some("ampersand")),
+        ("nß", 0.4, "nß", None),
+        ("n&", 0.4, "n&", None),
+        ("n2", 0.4, "n2", None),
+    ] {
+        let mut t = glyphs();
+        t.ok("engine.execute", json!({"command": "glyph.addGlyphs", "params": {"text": "f_f_k germandbls beh-ar ampersand", "onExisting": "keep"}}));
+        t.frames(4);
+        let weight = first(&mut t)["weight"].clone();
+        if pause == 0.0 {
+            // A quick hand on a slow screen: all in one frame.
+            t.frame_with(text.chars().flat_map(typed_sign).collect());
+        } else {
+            for c in text.chars() {
+                t.frames.advance(pause);
+                t.frame_with(typed_sign(c));
+            }
+        }
+        t.frames(3);
+        if sought(&mut t) != field {
+            wrong.push(format!("{text} after {pause}: the field has {:?}", sought(&mut t)));
+        }
+        if first(&mut t)["weight"] != weight {
+            wrong.push(format!("{text} after {pause}: another weight"));
+        }
+        let Some(opens) = opens else { continue };
+        key(&mut t, "Enter", json!({}));
+        t.frames(3);
+        let now = first(&mut t);
+        if (&now["place"], &now["glyph"]) != (&json!("edit"), &json!(opens)) {
+            wrong.push(format!("{text} after {pause}: Enter leads to {now}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn escape_empties_the_search_that_typing_began_and_the_next_sign_jumps() {
+    let mut t = glyphs();
+    t.frame_with("no".chars().flat_map(typed_sign).collect());
+    t.frames(3);
+    assert_eq!(sought(&mut t), "no");
+    key(&mut t, "Escape", json!({}));
+    t.frames(3);
+    t.frame_with(typed_sign('h'));
+    t.frames(3);
+    let now = first(&mut t);
+    assert_eq!((sought(&mut t), now["place"].clone(), now["glyph"].clone()), (String::new(), json!("glyphs"), json!("h")));
+}
+
+/// Without the panes there is no field: what is typed narrows the letters, and the field does not take the keyboard when
+/// it comes back.
+#[test]
+fn a_name_typed_without_the_panes_narrows_the_letters() {
+    let mut t = glyphs();
+    t.ok("engine.execute", json!({"command": "glyph.addGlyphs", "params": {"text": "f_f_k", "onExisting": "keep"}}));
+    t.app.places.as_mut().unwrap().show_panes(Some(false));
+    t.frames(4);
+    t.frame_with("f_f_k".chars().flat_map(typed_sign).collect());
+    t.frames(3);
+    assert_eq!(first(&mut t)["glyph"], json!("f_f_k"));
+    t.app.places.as_mut().unwrap().show_panes(Some(true));
+    t.frames.advance(1.5);
+    t.frames(4);
+    t.frame_with(typed_sign('h'));
+    t.frames(3);
+    assert_eq!((sought(&mut t), first(&mut t)["glyph"].clone()), (String::new(), json!("h")));
 }
 
 /// Whatever is built of a letter is found with it, whichever of its parts comes first.
