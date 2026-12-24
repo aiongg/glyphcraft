@@ -71,7 +71,7 @@ pub struct Lines {
 /// Lays out `ask`'s lines in the active document.
 pub fn lines(s: &mut Session, ask: &LinesAsk) -> Result<Lines> {
     let shape = Shape::of(s, ask)?;
-    let made = crate::live_lines::shaper(s, &ask.place, &mut |finder| gids_of(&shape.lines(finder), finder))?;
+    let made = crate::live_lines::shaper(s, &ask.place, &mut |finder| gids_of(&shape.lines(finder, &|_| None), finder))?;
     shape.finish(s, made)
 }
 
@@ -79,10 +79,44 @@ pub fn lines(s: &mut Session, ask: &LinesAsk) -> Result<Lines> {
 /// on another thread, `crate::live_lines::keep_built` gives its result to the session, and the lines are asked again.
 pub fn lines_now(s: &mut Session, ask: &LinesAsk) -> Result<std::result::Result<Lines, Box<Wanted>>> {
     let shape = Shape::of(s, ask)?;
-    match crate::live_lines::shaper_now(s, &ask.place, &mut |finder| gids_of(&shape.lines(finder), finder))? {
+    match crate::live_lines::shaper_now(s, &ask.place, &mut |finder| gids_of(&shape.lines(finder, &|_| None), finder))? {
         Ok(made) => shape.finish(s, made).map(Ok),
         Err(wanted) => Ok(Err(wanted)),
     }
+}
+
+/// The lines of `ask` for the time until [`lines_now`] has them: letters join, combine and kern as in the last font built,
+/// at the widths they have now. `None` for a line with a glyph or a character that the font or that build lacks.
+pub fn lines_before(s: &mut Session, ask: &LinesAsk) -> Result<Vec<Option<StringLine>>> {
+    let shape = Shape::of(s, ask)?;
+    let items = plain_names(&shape.font, &ask.lines);
+    let mut out: Vec<Option<StringLine>> = ask.lines.iter().map(|_| None).collect();
+    for (shaper, held) in crate::live_lines::shapers_before(s, &ask.place) {
+        let there = |name: &Arc<str>| {
+            let in_shaper = held.as_ref().is_none_or(|held| shaper.glyph_id(name).is_some_and(|gid| held.contains(&gid)));
+            in_shaper && shape.font.glyphs.get(name).is_some()
+        };
+        let whole = |line: &StringLine, items: &[Option<Arc<str>>]| {
+            let shows = |g: &StringGlyph| match &g.shown {
+                Shown::Glyph(name) => there(name),
+                Shown::Missing(_) => items.get(g.item).is_none_or(Option::is_none),
+            };
+            line.error.is_none() && line.glyphs.iter().all(shows)
+        };
+        let lines = shape.lines(&shaper, &|_| None);
+        let good: Vec<bool> = lines.iter().zip(&items).zip(&out).map(|((line, items), done)| done.is_none() && whole(line, items)).collect();
+        let shown: Vec<StringLine> = lines.into_iter().zip(&good).filter(|(_, good)| **good).map(|(line, _)| line).collect();
+        if shown.is_empty() {
+            continue;
+        }
+        let dress = Dress::of(s, &ask.place, &[names_of(&shown)])?;
+        let lines = shape.lines(&shaper, &|gid| shaper.glyph_name(gid).and_then(|name| dress.advance(name)));
+        for ((mut line, slot), _) in lines.into_iter().zip(&mut out).zip(good).filter(|(_, good)| *good) {
+            strings::hold(&mut line, &|name| dress.anchors(name));
+            *slot = Some(line);
+        }
+    }
+    Ok(out)
 }
 
 /// An ask within the limits, ready to be shaped.
@@ -149,9 +183,9 @@ impl<'a> Shape<'a> {
         ))
     }
 
-    fn lines(&self, shaper: &PreviewShaper) -> Vec<StringLine> {
-        let look =
-            Look { shaper, language: self.language.as_deref(), features: &self.ask.features, advance: &|_| None, units_per_em: self.units_per_em };
+    /// The lines as `shaper` has them, with the advance of a glyph from `advance` where that gives one.
+    fn lines(&self, shaper: &PreviewShaper, advance: &dyn Fn(u16) -> Option<i32>) -> Vec<StringLine> {
+        let look = Look { shaper, language: self.language.as_deref(), features: &self.ask.features, advance, units_per_em: self.units_per_em };
         self.ask.lines.iter().map(|line| strings::shape_string(&reaches(&self.font, shaper, line), self.ask.rtl, &look)).collect()
     }
 
@@ -167,7 +201,7 @@ impl<'a> Shape<'a> {
                 return Ok(Lines { units_per_em, shaped: false, message: Some(format!("The text is not shaped: {why}")), lines });
             }
         };
-        let mut lines = self.lines(&shaper);
+        let mut lines = self.lines(&shaper, &|_| None);
         let dress = Dress::of(s, &ask.place, &[names_of(&lines)])?;
         for line in &mut lines {
             strings::hold(line, &|name| dress.anchors(name));

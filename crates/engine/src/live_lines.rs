@@ -6,7 +6,8 @@
 //! one of the place itself. An edit a build cannot follow (a new or renamed glyph, a changed feature, a removed
 //! kerning pair) takes a new build. The builds last used stay, so undoing such an edit finds the build before it.
 //!
-//! A window does not wait for a build: [`shaper_now`] gives it back as [`Wanted`], to run on another thread.
+//! A window does not wait for a build: [`shaper_now`] gives it back as [`Wanted`], to run on another thread, and
+//! [`shapers_before`] has what shapes the lines meanwhile.
 
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -133,15 +134,31 @@ pub fn shaper_now(
     let (doc, revision, font) = (doc.id, doc.revision, Arc::clone(&doc.font));
     let included = included(s, (doc, revision), &font, &options);
     let now = Now { doc, revision, font, options, included };
-    let place = match place {
-        Place::Master(id) => LivePlace::Target(Target::Master(id.clone())),
-        Place::Instance(i) => LivePlace::Target(Target::Instance(*i)),
-        Place::Location(at) => LivePlace::Location(at.clone()),
-    };
+    let place = live_place(place);
     Ok(match find(s, &now, &place, shown)? {
         Found::Made(made) => Ok(made),
         Found::Build(first) => Err(Box::new(Wanted { now, place, first })),
     })
+}
+
+fn live_place(place: &Place) -> LivePlace {
+    match place {
+        Place::Master(id) => LivePlace::Target(Target::Master(id.clone())),
+        Place::Instance(i) => LivePlace::Target(Target::Instance(*i)),
+        Place::Location(at) => LivePlace::Location(at.clone()),
+    }
+}
+
+/// The shapers there are for the active document at `place`, whether or not they follow the font as it is now: the last
+/// one made for the place, which holds only the glyphs named beside it, then the last build, of the place if there is one.
+pub(crate) fn shapers_before(s: &Session, place: &Place) -> Vec<(Arc<PreviewShaper>, Option<BTreeSet<u16>>)> {
+    let (Some(doc), Some(slot)) = (s.active().map(|d| d.id), s.slot::<Slot>()) else { return Vec::new() };
+    let place = live_place(place);
+    let made = slot.live.iter().rev().filter(|l| l.doc == doc && l.place == place);
+    let made = made.filter_map(|l| Some((Arc::clone(l.made.as_ref().ok()?), l.gids.clone())));
+    let bases = || slot.bases.iter().rev().filter(move |k| k.doc == doc).map(|k| &k.base);
+    let base = bases().find(|b| *b.live.place() == place).or_else(|| bases().next());
+    made.take(1).chain(base.map(|b| (Arc::clone(&b.full), None))).collect()
 }
 
 impl Wanted {
