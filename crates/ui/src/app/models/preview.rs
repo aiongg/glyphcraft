@@ -29,7 +29,7 @@ use craft::ui::contract::{PlainData, Tracked};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::preview::{MAX_RENDER_GLYPHS, preview_range};
 use glyphcraft_engine::cmd::preview_line::MAX_FEATURES;
-use glyphcraft_engine::cmd::stroke::OpenCorners;
+use glyphcraft_engine::cmd::stroke::{OpenCorners, shown_outline};
 use glyphcraft_engine::interp_cache::view_master_id;
 use glyphcraft_engine::model::Font;
 use glyphcraft_engine::prelude::*;
@@ -287,7 +287,10 @@ fn build(session: &mut Session, view: &ViewState, target: Target, with: &mut Lin
             text.clear_layers();
             let layout = glyphcraft_textlayout::layout(&instance_view, &at, &text, &single).ok()?;
             let corners = OpenCorners::of(&instance_view);
-            let outline = |name: &str, _: Option<&str>| instance_view.outline(name, &at).ok().map(|o| corners.filled(&at, name, &o).unwrap_or(o));
+            let outline = |name: &str, _: Option<&str>| {
+                let outline = shown_outline(&instance_view, instance_view.glyph(name)?, &at).ok()?;
+                Some(corners.filled(&at, name, &outline).unwrap_or(outline))
+            };
             let mut colors = color.view(session, &instance_view, &at, &drawn, with);
             fill_line(&mut model, &text, &layout, edited, is_text, outline, |_, name, _| colors.as_mut()?.art(name, None));
         }
@@ -302,7 +305,7 @@ fn build(session: &mut Session, view: &ViewState, target: Target, with: &mut Lin
             let layout = glyphcraft_textlayout::layout(&there, &at, &text, &single).ok()?;
             let mut colors = color.view(session, &there, &at, &drawn, with);
             let art = |_: usize, name: &str, _: Option<&str>| colors.as_mut()?.art(name, None);
-            fill_line(&mut model, &text, &layout, edited, is_text, |name, _| there.outline(name, &at).ok(), art);
+            fill_line(&mut model, &text, &layout, edited, is_text, |name, _| shown_outline(&there, there.glyph(name)?, &at).ok(), art);
         }
         Drawn::All(list) => {
             let glyph = edited_glyph.clone()?;
@@ -509,7 +512,7 @@ fn all_line(
             && let Some(art) = art(session, &instance_view, &at)
         {
             model.colors.push(PlacedColor { at: [x, 0.0], art });
-        } else if let Ok(outline) = instance_view.outline(glyph, &at) {
+        } else if let Some(outline) = instance_view.glyph(glyph).and_then(|g| shown_outline(&instance_view, g, &at).ok()) {
             let corners = drawn.as_ref().map_or_else(|| OpenCorners::of(&instance_view), |c| c.sharing(&instance_view));
             let mut outline = corners.filled(&at, glyph, &outline).unwrap_or(outline);
             drawn = Some(corners);

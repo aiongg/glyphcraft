@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use craft::behavior::kurbo::{BezPath, Rect, Shape as _};
 use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_model::{Font, Glyph, Shape};
 
@@ -51,7 +52,7 @@ impl Drawn {
     /// `glyph` as `master` draws it, for a font no place shows: nothing keeps it.
     pub fn of(font: &Font, glyph: &Glyph, master: &str) -> Drawn {
         let width = glyph.layer(master).map_or(0.0, |l| l.width);
-        Drawn::new(font.outline_of(glyph, master).unwrap_or_default(), width)
+        Drawn::new(shown_outline(font, glyph, master).unwrap_or_default(), width)
     }
 
     /// The room left of the outline.
@@ -168,7 +169,7 @@ impl Store {
             let master = view.masters.first()?;
             let there = view.glyph(name)?;
             let width = there.layer(&master.id)?.width;
-            Some(Drawn::new(view.outline_of(there, &master.id).unwrap_or_default(), width))
+            Some(Drawn::new(shown_outline(view, there, &master.id).unwrap_or_default(), width))
         });
         let mut made_of = Vec::new();
         parts(font, glyph, 0, &mut made_of);
@@ -201,7 +202,7 @@ impl Store {
             kept.clear();
         }
         let width = glyph.layer(master).map_or(0.0, |l| l.width);
-        let drawn = Rc::new(Drawn::new(font.outline_of(glyph, master).unwrap_or_default(), width));
+        let drawn = Rc::new(Drawn::new(shown_outline(font, glyph, master).unwrap_or_default(), width));
         let mut made_of = Vec::new();
         parts(font, glyph, 0, &mut made_of);
         kept.insert(at, Kept { drawn: Rc::clone(&drawn), made_of, masters: masters_of(font) });

@@ -30,6 +30,7 @@ use std::sync::Arc;
 
 use craft::host::Host;
 use craft::ui::contract::{PlainData, Tracked};
+use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::prelude::*;
 use glyphcraft_geom::BezPath;
 use glyphcraft_model::Font;
@@ -820,7 +821,7 @@ fn page(input: &PageInput<'_>, outlines: &mut Arc<Outlines>, key: u64, scale: f6
             set.paths.clear();
         }
         for name in missing {
-            let path = input.font.glyph(name).and_then(|g| input.font.outline_of(g, input.master).ok()).unwrap_or_default();
+            let path = input.font.glyph(name).and_then(|g| shown_outline(input.font, g, input.master).ok()).unwrap_or_default();
             set.paths.insert(name.clone(), path);
         }
         set.id = set.id.wrapping_add(1);

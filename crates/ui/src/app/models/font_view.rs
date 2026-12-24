@@ -15,6 +15,7 @@ use std::sync::Arc;
 use craft::behavior::kurbo::{BezPath, PathEl, Point, Shape as _};
 use craft::ui::contract::{PlainData, Tracked};
 use glyphcraft_engine::cmd::status;
+use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::strike::BitmapStrike;
 use glyphcraft_engine::model::{ColorLabel, Font, Glyph, GlyphProps, Prop, PropSource, Shape, glyph_order, glyph_props, keeps_alternates, metric};
@@ -673,7 +674,7 @@ fn art(
         return (Arc::clone(art), *reach);
     }
     let width = glyph.layer(master).map_or(0.0, |l| l.width) as f32;
-    let contours = font.outline_of(glyph, master).map(|p| flatten(&p)).unwrap_or_default();
+    let contours = shown_outline(font, glyph, master).map(|p| flatten(&p)).unwrap_or_default();
     let reach = vertical_reach(&contours);
     let color = color::cell_color(font, glyph, mode, src);
     let art = Arc::new(CellArt { width: if width.is_finite() { width } else { 0.0 }, contours, color });

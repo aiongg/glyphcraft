@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use craft::ui::contract::{PlainData, Tracked};
 use glyphcraft_engine::Session;
-use glyphcraft_engine::cmd::stroke::OpenCorners;
+use glyphcraft_engine::cmd::stroke::{OpenCorners, shown_outline};
 use glyphcraft_engine::compile::preview::PreviewFont;
 use glyphcraft_engine::model::{Font, Glyph, Layer};
 use glyphcraft_engine::prelude::*;
@@ -404,7 +404,7 @@ pub fn item_outline(
     let glyph = font.glyph(name)?;
     let (outline, master) = match item_layer(font, view, glyph, own) {
         Some(layer) if layer.id != master => (super::space_center::layer_outline(font, glyph, layer, &layer.master), layer.master.as_str()),
-        _ => (font.outline_of(glyph, master).ok()?, master),
+        _ => (shown_outline(font, glyph, master).ok()?, master),
     };
     let fill = corners.filled(master, name, &outline);
     Some((outline, fill))
@@ -561,7 +561,7 @@ fn group_members(font: &Font, state: &EditText, layout: &Layout, master: &str, s
     members_shown(font, state, layout, master)
         .into_iter()
         .filter_map(|m| {
-            let mut outline = font.outline(&m.glyph, master).ok()?;
+            let mut outline = shown_outline(font, font.glyph(&m.glyph)?, master).ok()?;
             outline.apply_affine(shift * Affine::translate((m.x, m.y)));
             Some(outline)
         })
