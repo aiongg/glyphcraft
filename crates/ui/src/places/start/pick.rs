@@ -17,7 +17,7 @@ use crate::places::glyphs::data::{OwnSet, on_computer};
 use crate::places::kit::{self, Icon, icon, press_on, say};
 use crate::places::shared::language_list::{Finder, Listing, Row, key_of};
 use crate::places::shared::languages::First;
-use crate::places::shared::ready_sets::{self, Pick, Ready, ReadySet, ReadyWords, SetRow};
+use crate::places::shared::ready_sets::{self, Pick, Ready, ReadySet, ReadyWords, SET_ROW, SetRow};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, inset};
 
@@ -50,11 +50,15 @@ fn letters_of(data: &GlyphData, own: &OwnSet) -> Vec<Letter> {
     read(&own.names.join(" ")).unwrap_or_else(|| own.names.iter().filter_map(|name| read(name)).flatten().collect())
 }
 
-/// A set or a language in its list: a check when it is picked, its name, and how many letters it has.
-fn pick_row(ui: &mut Ui, name: &str, count: usize, on: bool) -> Response {
+/// A set or a language in its list: a check when it is picked, its name, the line about a ready-made set, and how many
+/// letters it has.
+fn pick_row(ui: &mut Ui, name: &str, about: Option<&str>, count: usize, on: bool) -> Response {
     let look = Look::of(ui);
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
-    let response = press_on(ui, rect, ui.scope_id().with("pick"), name, true, on);
+    let rect = ui.allocate_space(vec2(ui.available_width(), size::row(if about.is_some() { SET_ROW } else { ROW }))).1;
+    let mut response = press_on(ui, rect, ui.scope_id().with("pick"), name, true, on);
+    if let Some(about) = about {
+        response = response.on_hover_text(about);
+    }
     if on || response.hovered() {
         ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
     }
@@ -64,7 +68,11 @@ fn pick_row(ui: &mut Ui, name: &str, count: usize, on: bool) -> Response {
     }
     let end = say(ui, pos2(rect.right() - gap::S, rect.center().y), Align2::RIGHT_CENTER, &count.to_string(), font(size::SMALL), look.quiet);
     let from = check.right() + gap::S;
-    kit::lay_line(ui, pos2(from, rect.center().y), name, font(size::TEXT), if on { look.hold } else { look.text }, end.left() - from - gap::S);
+    let (to, colour) = (end.left() - gap::S, if on { look.hold } else { look.text });
+    match about {
+        Some(about) => ready_sets::write(ui, rect, (from, to), name, about, colour),
+        None => kit::lay_line(ui, pos2(from, rect.center().y), name, font(size::TEXT), colour, to - from),
+    }
     response
 }
 
@@ -212,36 +220,34 @@ impl Picking {
         let mut pressed = None;
         let titles = Env::of(ui).words::<ReadyWords>();
         kit::part(ui, lists.with_max_x(middle - gap::M), "sets", Layout::top_down(Align::Min), |ui| {
-            ready_sets::title(ui, titles.sets.as_str(), titles.with_forms.as_str());
+            ready_sets::title(ui, titles.sets.as_str());
             kit::bare_scroll(ui);
-            ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, size::row(ROW), own.len() + set_rows.len(), |ui, range| {
-                for at in range {
-                    if let Some(pick) = own.get(at) {
-                        self.row(ui, pick, &mut pressed);
-                        continue;
-                    }
-                    match set_rows.get(at - own.len()) {
-                        Some(SetRow::Set(at)) => {
+            ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                for pick in &own {
+                    self.row(ui, pick, None, &mut pressed);
+                }
+                for row in &set_rows {
+                    match row {
+                        SetRow::Set(at) => {
                             if let Some(set) = sets.get(*at) {
-                                self.row(ui, &Pick::Set(set.id.clone()), &mut pressed);
+                                self.row(ui, &Pick::Set(set.id.clone()), Some(&set.about(&titles)), &mut pressed);
                             }
                         }
-                        Some(SetRow::More(count)) => inset(ui, gap::S, |ui| ready_sets::more(ui, &mut self.sets_open, *count)),
-                        Some(SetRow::Script(at)) => ready_sets::title(ui, sets.get(*at).map_or("", |s| s.script_name.as_str()), ""),
-                        None => {}
+                        SetRow::More(count) => inset(ui, gap::S, |ui| ready_sets::more(ui, &mut self.sets_open, *count)),
+                        SetRow::Script(at) => ready_sets::title(ui, sets.get(*at).map_or("", |s| s.script_name.as_str())),
                     }
                 }
             });
         });
         kit::part(ui, lists.with_min_x(middle + gap::M), "languages", Layout::top_down(Align::Min), |ui| {
-            ready_sets::title(ui, titles.languages.as_str(), titles.no_forms.as_str());
+            ready_sets::title(ui, titles.languages.as_str());
             kit::bare_scroll(ui);
             ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, size::row(ROW), languages.len(), |ui, range| {
                 for at in range {
                     match languages.get(at) {
                         Some(Row::Language(at)) => {
                             if let Some(pick) = self.listing.all.get(*at).map(|l| Pick::Language(key_of(l))) {
-                                self.row(ui, &pick, &mut pressed);
+                                self.row(ui, &pick, None, &mut pressed);
                             }
                         }
                         Some(Row::More(count)) => inset(ui, gap::S, |ui| self.languages.more(ui, *count)),
@@ -279,10 +285,10 @@ impl Picking {
         entered && find.is_empty() && !self.picks.is_empty()
     }
 
-    fn row(&mut self, ui: &mut Ui, pick: &Pick, pressed: &mut Option<Pick>) {
+    fn row(&mut self, ui: &mut Ui, pick: &Pick, about: Option<&str>, pressed: &mut Option<Pick>) {
         let count = self.count_of(pick);
         let on = self.picks.contains(pick);
-        let response = ui.push_id(pick, |ui| inset(ui, gap::S, |ui| pick_row(ui, self.name(pick), count, on))).inner;
+        let response = ui.push_id(pick, |ui| inset(ui, gap::S, |ui| pick_row(ui, self.name(pick), about, count, on))).inner;
         if response.clicked() {
             *pressed = Some(pick.clone());
         }

@@ -17,6 +17,7 @@ use glyphcraft_model::{Font, FontInfo, Glyph};
 use serde_json::{Value, json};
 
 use super::GlyphsWords;
+use super::forms::Forms;
 use crate::app::sidebar::{path_value, unique_name};
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
@@ -313,7 +314,8 @@ pub struct SetCover {
     pub id: String,
     pub name: String,
     pub all: usize,
-    /// How many are in the font, and how many of these are drawn.
+    /// How many are in the font, and how many of these are drawn. In a font that is not made for the script of the set,
+    /// the drawn ones are those of its script.
     pub has: usize,
     pub drawn: usize,
     /// It shows in the left pane.
@@ -554,8 +556,10 @@ pub struct Known {
     /// The code points that are drawn, and the letters without one that are.
     drawn: HashSet<u32>,
     drawn_names: HashSet<Arc<str>>,
-    /// [`other_names`] of the font.
+    /// [`other_names`] of the font, and the same with the forms its rules give under any name.
     others: HashMap<String, Arc<str>>,
+    called: HashMap<String, Arc<str>>,
+    forms: Forms,
     ready: Ready,
     /// What the font has of each ready-made set, in the order of [`Known::ready_sets`].
     pub sets_have: Rc<Vec<SetCover>>,
@@ -611,18 +615,29 @@ impl Known {
         let data = cx.old_window().session.glyph_data().ok();
         let new_data = self.data.as_ref().map(Arc::as_ptr) != data.as_ref().map(Arc::as_ptr);
         self.data = data;
+        if new_data {
+            self.forms.forget();
+        }
+        let mut names_changed = false;
         if new_data || !self.order.as_ref().is_some_and(|o| Rc::ptr_eq(o, &doc.order)) {
             other = true;
+            names_changed = true;
             self.others = self.data.as_ref().map(|data| other_names(&doc.font, data)).unwrap_or_default();
-            // Which parts a letter is made of depends on the letters there are.
-            self.codes.clear();
-            self.names.clear();
             self.order = Some(Rc::clone(&doc.order));
         }
         let sets = cx.old_window().session.languages().ok();
         if self.sets.as_ref().map(Arc::as_ptr) != sets.as_ref().map(Arc::as_ptr) {
             other = true;
             self.sets = sets.clone();
+            self.forms.forget();
+        }
+        if self.ask_forms(cx, &doc) || names_changed {
+            other = true;
+            self.called = self.others.clone();
+            self.called.extend(self.forms.whole(&doc.font).map(|(name, glyph)| (name.clone(), Arc::clone(glyph))));
+            // Which parts a letter is made of depends on the letters there are.
+            self.codes.clear();
+            self.names.clear();
         }
         if other {
             self.every = None;
@@ -659,6 +674,24 @@ impl Known {
         self.epoch += 1;
     }
 
+    /// Asks the font's rules for the joined forms it has under names of its own, once for each state of its letters and its
+    /// features. Returns whether what is known of them changed.
+    fn ask_forms(&mut self, cx: &mut PlaceCx<'_>, doc: &Doc) -> bool {
+        let Some(data) = self.data.clone() else { return false };
+        if !self.forms.is_of(doc) {
+            let listing = cx.language_list();
+            let sets = self.ready_sets();
+            let mut seen = HashSet::new();
+            let mut lacks: Vec<&str> = Vec::new();
+            for set in sets.iter().filter(|s| s.joined && listing.scripts().contains(&s.script)) {
+                let names = set.letters.iter().filter(|l| l.code.is_none()).map(|l| l.name.as_str());
+                lacks.extend(names.filter(|n| called(doc, &data, &self.others, n).is_none() && seen.insert(*n)));
+            }
+            self.forms.begin(doc, &data, &lacks);
+        }
+        self.forms.ask(cx, doc)
+    }
+
     /// Looks up which letters are out of step, when the font is another than last time.
     pub fn check_links(&mut self, cx: &mut PlaceCx<'_>) {
         let font = Arc::clone(&cx.view.doc.font);
@@ -678,32 +711,45 @@ impl Known {
         self.data.as_ref().map(|data| self.ready.sets(data)).unwrap_or_default()
     }
 
-    /// The font's letter for one of a set: by its character, else by its name.
+    /// The font's letter for one of a set: by its character, else by its name, else the form its rules give.
     fn there(&self, doc: &Doc, letter: &Letter) -> Option<Arc<str>> {
         let by_code = letter.code.and_then(char::from_u32).and_then(|c| doc.letter(c)).cloned();
         let by_name = || doc.font.glyph(&letter.name).map(|g| g.name.as_str().into());
-        by_code.or_else(by_name).or_else(|| self.others.get(&letter.name).cloned())
+        by_code.or_else(by_name).or_else(|| self.others.get(&letter.name).cloned()).or_else(|| self.forms.get(&doc.font, &letter.name))
     }
 
     /// Counts what the font has of each ready-made set. At the top stand those the fonts of its `scripts` begin with, and
-    /// those it has half of.
+    /// those it has half of. The figures and signs of a set say nothing about a font of another script, so of such a set
+    /// only the letters of its script count.
     fn cover_sets(&mut self, doc: &Doc, scripts: &HashSet<String>) {
         let mut top = 0;
         let mut covers = Vec::new();
         for set in self.ready_sets().iter() {
-            let there: Vec<Arc<str>> = set.letters.iter().filter_map(|l| self.there(doc, l)).collect();
-            let drawn = there.iter().filter(|n| doc.font.glyph(n).is_some_and(|g| stands(g))).count();
-            let begun = there.len().saturating_mul(2) >= set.letters.len();
+            let letters: Vec<&Letter> = set.letters.iter().filter(|l| !self.forms.is_spare(&l.name)).collect();
+            let of_script = |l: &Letter| l.code.is_none_or(|c| !set.shared.contains(&c));
+            let own = letters.iter().filter(|l| of_script(l)).count();
+            let every = set.is_signs() || own == 0 || scripts.contains(&set.script);
+            let (mut has, mut counted, mut drawn) = (0, 0, 0);
+            for letter in &letters {
+                let Some(name) = self.there(doc, letter) else { continue };
+                has += 1;
+                if every || of_script(letter) {
+                    counted += 1;
+                    drawn += usize::from(doc.font.glyph(&name).is_some_and(|g| stands(g)));
+                }
+            }
+            let of = if every { letters.len() } else { own };
+            let begun = !set.is_signs() && counted * 2 >= of;
             let usual = top < MAX_SETS && (begun || (set.default && scripts.contains(&set.script)));
             top += usize::from(usual);
-            covers.push(SetCover { id: set.id.clone(), name: set.name.clone(), all: set.letters.len(), has: there.len(), drawn, usual });
+            covers.push(SetCover { id: set.id.clone(), name: set.name.clone(), all: letters.len(), has, drawn, usual });
         }
         self.sets_have = Rc::new(covers);
     }
 
     fn count_own(&mut self, doc: &Doc) {
         let Some(data) = self.data.clone() else { return };
-        let drawn = |name: &String| called(doc, &data, &self.others, name).and_then(|n| doc.font.glyph(&n)).is_some_and(|g| stands(g));
+        let drawn = |name: &String| called(doc, &data, &self.called, name).and_then(|n| doc.font.glyph(&n)).is_some_and(|g| stands(g));
         self.own_drawn = Rc::new(self.own.iter().map(|own| own.names.iter().filter(|n| drawn(n)).count()).collect());
     }
 
@@ -789,7 +835,7 @@ impl Known {
         if let Some(kept) = self.codes.get(&code) {
             return kept.clone();
         }
-        let wish = self.data.as_ref().and_then(|data| look(&cx.view.doc, data, &self.others, &data.nice_name(code), Some(code)));
+        let wish = self.data.as_ref().and_then(|data| look(&cx.view.doc, data, &self.called, &data.nice_name(code), Some(code)));
         self.codes.insert(code, wish.clone());
         wish
     }
@@ -799,7 +845,7 @@ impl Known {
         if let Some(kept) = self.names.get(name) {
             return kept.clone();
         }
-        let wish = self.data.as_ref().and_then(|data| look(&cx.view.doc, data, &self.others, name, None));
+        let wish = self.data.as_ref().and_then(|data| look(&cx.view.doc, data, &self.called, name, None));
         self.names.insert(name.to_string(), wish.clone());
         wish
     }
@@ -831,6 +877,13 @@ impl Known {
         self.followed.get(..all.saturating_sub(usize::from(self.guest))).unwrap_or_default()
     }
 
+    /// The names of the languages one follows.
+    pub fn followed_names(&self) -> String {
+        let followed = self.followed();
+        let names: Vec<&str> = self.covers.iter().filter(|c| followed.contains(&c.key)).map(|c| c.name.as_str()).collect();
+        names.join(", ")
+    }
+
     /// The letters of a ready-made set, those the font lacks among them.
     pub fn letters_of_set(&mut self, cx: &PlaceCx<'_>, id: &str) -> Vec<Item> {
         let sets = self.ready_sets();
@@ -839,7 +892,7 @@ impl Known {
         for letter in &set.letters {
             if let Some(name) = self.there(&cx.view.doc, letter) {
                 items.push(Item::Has(name));
-            } else {
+            } else if !self.forms.is_spare(&letter.name) {
                 let wish = if let Some(code) = letter.code { self.wish(cx, code) } else { self.wish_named(cx, &letter.name) };
                 items.extend(wish.map(Item::Lacks));
             }
@@ -991,7 +1044,7 @@ impl Known {
                 let mut items = Vec::with_capacity(own.names.len());
                 let data = self.data.clone();
                 for name in own.names.iter().take(MAX_LACKS) {
-                    match data.as_ref().and_then(|data| called(doc, data, &self.others, name)) {
+                    match data.as_ref().and_then(|data| called(doc, data, &self.called, name)) {
                         Some(there) => items.push(Item::Has(there)),
                         None => items.extend(self.wish_named(cx, name).map(Item::Lacks)),
                     }
