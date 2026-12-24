@@ -547,9 +547,10 @@ fn preview(app: &mut GlyphCraftApp) {
     }
 }
 
-/// `run`, a dialog's command, for every weight while the switch in Edit is on, and which weights do not take it.
+/// `run`, a dialog's command, for every weight while the switch in Edit is on and the dialog is about a master's drawing, and
+/// which weights do not take it.
 fn for_every_weight(app: &GlyphCraftApp, run: CommandRef) -> (CommandRef, Option<String>) {
-    match every_weight::everywhere(app, &run) {
+    match every_weight::for_dialog(app, &run) {
         Some(every) => {
             let left_out = every.notice();
             (every.command, left_out)

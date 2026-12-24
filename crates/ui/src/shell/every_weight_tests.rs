@@ -123,3 +123,29 @@ fn a_dialog_changes_every_weight_while_the_switch_is_on() {
         }
     }
 }
+
+/// A dialog opened for a drawing that is no master's changes that one alone, with the switch on, and says nothing of others.
+#[test]
+fn a_dialog_for_a_version_stays_on_it() {
+    for (dialog, field, value) in [("path.transformations", "slant", json!(10)), ("filter.roundCorners", "radius", json!(20))] {
+        let mut t = started();
+        go(&mut t, json!({"place": "edit", "glyph": "n"}));
+        t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": true}}));
+        for master in masters(&t.app.session) {
+            let params = json!({"glyphs": ["n"], "master": master, "name": "Kept"});
+            t.ok("engine.execute", json!({"command": "layers.addBackupLayer", "params": params}));
+        }
+        let glyph = |t: &TestApp| std::sync::Arc::clone(t.app.session.font().unwrap().glyph("n").unwrap());
+        let before = glyph(&t);
+        let version = before.layers.iter().find(|l| !l.is_master_layer()).unwrap().id.clone();
+        let open = json!({"command": dialog, "params": {"glyph": "n", "layer": version}});
+        t.ok("engine.execute", json!({"command": "dialog.open", "params": open}));
+        t.ok("ui.dialog.set", json!({"field": field, "value": value}));
+        let shown = glyph(&t);
+        t.ok("ui.dialog.confirm", json!({}));
+        let after = glyph(&t);
+        assert!(shown == after, "{dialog}: what it shows is what it keeps");
+        let changed: Vec<_> = before.layers.iter().zip(&after.layers).filter(|(old, new)| old != new).map(|(old, _)| old.id.clone()).collect();
+        assert_eq!(changed, [version], "{dialog}");
+    }
+}

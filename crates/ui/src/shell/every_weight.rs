@@ -16,7 +16,8 @@
 //!
 //! What is changed in Properties or Transform on a drawing that is no master's, or on a background, goes to that drawing
 //! alone, whatever the switch says: [`on_its_own`] writes `matchLayers: false` into all that these panels send for one.
-//! No command that carries it goes anywhere else, here and in [`super::compatibility::parts_everywhere`].
+//! No command that carries it goes anywhere else, here and in [`super::compatibility::parts_everywhere`]. The same holds for
+//! a dialog that was opened for such a drawing, from whatever panel or menu ([`for_dialog`]).
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
@@ -197,24 +198,39 @@ pub fn on_its_own(app: &mut GlyphCraftApp, from: usize) {
                 Msg::Ask(question) => &mut question.command,
                 _ => continue,
             };
-            stay(font, &mut command.params);
-            if command.id == BATCH {
-                let steps = command.params.get_mut("steps").and_then(Value::as_array_mut);
-                for params in steps.into_iter().flatten().filter_map(|step| step.get_mut("params")) {
-                    stay(font, params);
-                }
-            }
+            stay_all(font, command);
         }
     }
     app.sent = sent;
+}
+
+/// [`everywhere`] for what a dialog runs on the drawing it is about: on one that is no master's, or on a background, it stays
+/// there.
+pub fn for_dialog(app: &GlyphCraftApp, run: &CommandRef) -> Option<Everywhere> {
+    let mut run = run.clone();
+    stay_all(app.session.font().ok()?, &mut run);
+    everywhere(app, &run)
+}
+
+/// Has `command`, or each step of a batch, stay on the drawing it names where that is no master's, or a background.
+fn stay_all(font: &Font, command: &mut CommandRef) {
+    stay(font, &mut command.params);
+    if command.id == BATCH {
+        let steps = command.params.get_mut("steps").and_then(Value::as_array_mut);
+        for params in steps.into_iter().flatten().filter_map(|step| step.get_mut("params")) {
+            stay(font, params);
+        }
+    }
 }
 
 fn stay(font: &Font, params: &mut Value) {
     let Some(params) = params.as_object_mut() else { return };
     let given: &Map<String, Value> = params;
     let text = |key: &str| given.get(key).and_then(Value::as_str);
-    let layer = text("glyph").and_then(|name| font.glyph(name)).zip(text("layer"));
-    let Some(layer) = layer.and_then(|(glyph, id)| glyph.layers.iter().find(|layer| layer.id == id)) else { return };
+    let Some(id) = text("layer") else { return };
+    let listed = given.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    let mut glyphs = text("glyph").into_iter().chain(listed).filter_map(|name| font.glyph(name));
+    let Some(layer) = glyphs.find_map(|glyph| glyph.layers.iter().find(|layer| layer.id == id)) else { return };
     if (!layer.is_master_layer() || text("side") == Some("background")) && !given.contains_key("matchLayers") {
         params.insert("matchLayers".into(), Value::Bool(false));
     }

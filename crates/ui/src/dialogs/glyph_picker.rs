@@ -302,7 +302,7 @@ fn targets(app: &GlyphCraftApp, p: &Value, purpose: Purpose) -> Result<Map<Strin
     let mut m = Map::new();
     m.insert("glyph".into(), json!(glyph));
     m.insert("layer".into(), json!(layer.id));
-    if p.as_object().is_some_and(crate::shell::every_weight::stays) {
+    if !layer.is_master_layer() || p.as_object().is_some_and(crate::shell::every_weight::stays) {
         m.insert("matchLayers".into(), Value::Bool(false));
     }
     // The selection belongs to the layer the canvas shows.
