@@ -2,6 +2,7 @@
 
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
 use craft::ui::runtime::focus::{self, FocusRequest};
+use craft::ui::runtime::keys;
 use craft::ui::text::TextField;
 use egui::{Context, Id, Key, Rect, Response, Ui, vec2};
 
@@ -25,22 +26,22 @@ fn holds(ui: &Ui, response: &Response) -> bool {
     response.has_focus() || focus::has(ui.ctx(), response.id)
 }
 
-/// Where the pass is kept in which Enter ended the typing in a field.
+/// Where the pass is kept in which a key ended the typing in a field.
 fn ended() -> Id {
     Id::unique("places.field.ended")
 }
 
-/// `typed`, noted when `enter` was pressed in its field.
-fn noted(ui: &Ui, enter: bool, typed: Typed) -> Typed {
-    if enter && typed.has_focus {
+/// `typed`, noted when a key that ends the typing was pressed in its field.
+fn noted(ui: &Ui, ends: bool, typed: Typed) -> Typed {
+    if ends && typed.has_focus {
         let pass = ui.ctx().cumulative_pass_nr();
         ui.ctx().data_mut(|d| d.insert_temp(ended(), pass));
     }
     typed
 }
 
-/// Whether Enter was pressed in a field of one line in this pass. The field keeps the keyboard by itself; the window
-/// gives it back to the paper.
+/// Whether Enter was pressed in a field of one line in this pass, or Escape in an empty one of [`find`]. The field keeps
+/// the keyboard by itself; the window gives it back to the paper.
 pub fn enter_ended(ctx: &Context) -> bool {
     let pass = ctx.cumulative_pass_nr();
     ctx.data(|d| d.get_temp::<u64>(ended())) == Some(pass)
@@ -72,7 +73,8 @@ pub fn typed(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, placeholde
     })
 }
 
-/// A field in `rect` that changes `text` as one types; `take` as in [`typed`].
+/// A field in `rect` that changes `text` as one types; `take` as in [`typed`]. Escape empties it, and leaves it once it is
+/// empty.
 pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take: bool) -> Typed {
     part(ui, room(rect), id, egui::Layout::left_to_right(egui::Align::Center), |ui| {
         let before = text.clone();
@@ -85,9 +87,11 @@ pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take
             field = field.request_focus(FocusRequest::Take);
             ui.ctx().request_repaint();
         }
-        let enter = ui.input(|i| i.key_pressed(Key::Enter));
+        // The field holds every Escape back from the window, also one it has no use for.
+        let leaves = before.is_empty() && !keys::escape_places(ui.ctx()).is_empty();
+        let ends = leaves || ui.input(|i| i.key_pressed(Key::Enter));
         let out = field.show(ui);
         let entered = (before != *text).then(|| text.clone());
-        noted(ui, enter, Typed { entered, has_focus: holds(ui, &out.response) })
+        noted(ui, ends, Typed { entered, has_focus: holds(ui, &out.response) })
     })
 }

@@ -191,7 +191,7 @@ fn letters_without_a_drawing_are_named() {
 fn both_lists_of_languages_open_by_themselves() {
     let mut t = page("letters");
     wait(&mut t, "More languages");
-    let all = t.ok("ui.elements", json!({"limit": 5000}));
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
     let more = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "More languages");
     let ids: std::collections::BTreeSet<&str> = more.map(|e| e["id"].as_str().unwrap()).collect();
     assert_eq!(ids.len(), 2, "each has an id of its own");
