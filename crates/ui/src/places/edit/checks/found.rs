@@ -31,6 +31,9 @@ const TRIAL: f64 = 8.0;
 /// of the engine is not cut short by [`TRIAL`], and one for ten thousands of letters takes minutes.
 const TRIED_LETTERS: usize = 300;
 const TRIED_FONT: usize = 5_000;
+/// Most drawings, letters times weights, of a font that is checked without being asked. A look takes up to 84 KB for each
+/// (measured with 131,070), so that it stays under 2 GB.
+const UNASKED: usize = 20_000;
 /// Most times Fix all repairs and looks again: a repair can bring up what another check has to say.
 const ROUNDS: usize = 6;
 
@@ -217,6 +220,11 @@ pub enum Scope {
     Letter(Arc<str>),
     /// The files that would be made of it, compiled in memory.
     Files,
+}
+
+/// Whether a look at the whole `font` takes minutes and much memory, so that it begins only when somebody asks.
+pub fn large(font: &Font) -> bool {
+    font.glyphs.len().saturating_mul(font.masters.len().max(1)) > UNASKED
 }
 
 /// Runs the checks of the font's profile. `memory` is that of the last run on this font.

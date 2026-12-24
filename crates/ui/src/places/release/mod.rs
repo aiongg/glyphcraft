@@ -46,6 +46,8 @@ craft::ui::words! {
         faults: "glyphcraftRelease.faults" = "Faults:";
         no_faults: "glyphcraftRelease.noFaults" = "No faults";
         looking: "glyphcraftRelease.looking" = "Checking…";
+        /// A large font is checked when one asks.
+        not_yet: "glyphcraftRelease.notYet" = "Not checked yet";
         not_checked: "glyphcraftRelease.notChecked" = "Could not be checked";
         key_part: "glyphcraftRelease.keyPart" = "go through the parts";
         key_write: "glyphcraftRelease.keyWrite" = "write the files";
@@ -209,6 +211,7 @@ impl Release {
                     State::Faults(0) => (words.no_faults.as_str().to_string(), Stand::Done),
                     State::Faults(count) => (format!("{} {count}", words.faults.as_str()), Stand::Open),
                     State::Failed => (words.not_checked.as_str().to_string(), Stand::Open),
+                    State::Waiting => (words.not_yet.as_str().to_string(), Stand::Unknown),
                     State::Looking => (words.looking.as_str().to_string(), Stand::Unknown),
                 };
                 (words.checks.as_str().to_string(), stand)
