@@ -1,9 +1,10 @@
-//! The languages the person chose to see, kept for each font: a choice made for one says nothing about another.
+//! The languages the person chose for a font, by their keys (`latin/de`): Glyphs shows them and what they lack, and the
+//! words letters stand in come from them. A choice made for one font says nothing about another.
 
 use serde_json::{Value, json};
 
-use super::data::MAX_FOLLOWED;
-
+/// Most languages chosen for one font.
+pub const MAX_FOLLOWED: usize = 64;
 /// Most fonts whose languages are kept.
 const MAX_FONTS: usize = 32;
 
@@ -33,7 +34,7 @@ impl Chosen {
             return;
         }
         let saved = self.document == document && self.of != Of::None;
-        let choice = if saved { self.languages().map(<[String]>::to_vec) } else { None };
+        let choice = if saved { self.now().map(<[String]>::to_vec) } else { None };
         self.of = of;
         self.document = document;
         if let Some(choice) = choice {
@@ -42,7 +43,7 @@ impl Chosen {
     }
 
     /// What was chosen for the font shown; `None` before anything was.
-    pub fn languages(&self) -> Option<&[String]> {
+    pub fn now(&self) -> Option<&[String]> {
         self.fonts.iter().find(|(of, _)| *of == self.of).map(|(_, languages)| languages.as_slice())
     }
 
@@ -63,12 +64,12 @@ impl Chosen {
         kept.collect()
     }
 
-    pub fn restore(&mut self, state: Option<&Value>) {
+    pub fn restore(&mut self, state: &Value) {
         let read = |one: &Value| {
             let languages = one.get("languages")?.as_array()?.iter().filter_map(Value::as_str).take(MAX_FOLLOWED);
             Some((Of::File(one.get("font")?.as_str()?.to_string()), languages.map(str::to_string).collect()))
         };
-        let list = state.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        let list = state.as_array().map(Vec::as_slice).unwrap_or_default();
         self.fonts = list.iter().filter_map(read).take(MAX_FONTS).collect();
     }
 }
@@ -85,24 +86,24 @@ mod tests {
         let file = |name: &str| Some(name.to_string());
         let mut chosen = Chosen::default();
         chosen.show(1, None);
-        assert_eq!(chosen.languages(), None);
+        assert_eq!(chosen.now(), None);
         chosen.choose(list(&["thai/th"]));
         chosen.show(2, file("/b"));
-        assert_eq!(chosen.languages(), None, "another font has no choice yet");
+        assert_eq!(chosen.now(), None, "another font has no choice yet");
         chosen.choose(Vec::new());
         chosen.show(1, None);
-        assert_eq!(chosen.languages(), Some(list(&["thai/th"]).as_slice()));
+        assert_eq!(chosen.now(), Some(list(&["thai/th"]).as_slice()));
         chosen.show(1, file("/a"));
-        assert_eq!(chosen.languages(), Some(list(&["thai/th"]).as_slice()), "saving keeps it");
+        assert_eq!(chosen.now(), Some(list(&["thai/th"]).as_slice()), "saving keeps it");
 
         let mut again = Chosen::default();
-        again.restore(Some(&chosen.save()));
+        again.restore(&chosen.save());
         for (font, languages) in [("/a", Some(list(&["thai/th"]))), ("/b", Some(Vec::new())), ("/c", None)] {
             again.show(7, None);
             again.show(8, file(font));
-            assert_eq!(again.languages().map(<[String]>::to_vec), languages, "{font}");
+            assert_eq!(again.now().map(<[String]>::to_vec), languages, "{font}");
         }
-        again.restore(Some(&json!(["latin/xx", 3, {"font": 1}])));
+        again.restore(&json!(["latin/xx", 3, {"font": 1}]));
         assert_eq!(again.save(), json!([]), "what cannot be read is left out");
     }
 }

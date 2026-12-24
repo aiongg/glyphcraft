@@ -12,19 +12,23 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
 use glyphcraft_engine::settings::UserSettings;
-use glyphcraft_engine::word_lists::{ENGLISH, WordList, lists};
+use glyphcraft_engine::word_lists::{WordList, lists};
 use serde_json::json;
 
 use super::doc::Doc;
 use super::order::Order;
+use super::scripts::{plain_beside, script_of};
 use crate::places::{PlaceCx, kit};
 
 /// The choice that takes the words from the languages the font can set.
 pub const AUTOMATIC: &str = "auto";
 /// The entry of the picker that opens the lists.
 const EDIT: &str = "edit";
-/// Most words given for a letter or a pair.
+/// Most words given for a letter or a pair, and most given to read.
 const GIVEN: usize = 24;
+const TEXT: usize = 600;
+/// How many of a thousand words of a list the font sets when it counts as a language of the font.
+const COVERED: usize = 900;
 /// Most words of a list looked at for a letter or a pair.
 const LOOKED_AT: usize = 400;
 /// Most characters one looks for at once.
@@ -49,10 +53,15 @@ struct Read {
     /// What they were read from: the settings' revision and the letters of the font.
     settings: u64,
     order: Rc<Order>,
+    /// The languages the person chose for the font.
+    languages: Option<Vec<String>>,
     /// The lists one can choose from, each with the words the font can set.
     lists: Vec<WordList>,
-    /// The places in `lists` that Automatic takes words from: English, then the languages the font sets most of.
+    /// The places in `lists` that Automatic takes words from, no language before the others: the ones the person chose
+    /// for the font, else every one the font covers.
     automatic: Vec<usize>,
+    /// The other lists the font sets words of, for letters none of those has: the ones it sets most of first.
+    others: Vec<usize>,
 }
 
 /// Which words a place shows, and the last ones it asked for.
@@ -82,9 +91,10 @@ impl Words {
         self.text = None;
     }
 
-    /// Reads the lists again when they, or the letters of the font, changed.
-    fn refresh(&mut self, settings: &UserSettings, doc: &Doc) {
-        if self.read.as_ref().is_some_and(|r| r.settings == settings.revision() && Rc::ptr_eq(&r.order, &doc.order)) {
+    /// Reads the lists again when they, the letters of the font or the `languages` chosen for it changed.
+    fn refresh(&mut self, settings: &UserSettings, doc: &Doc, languages: Option<&[String]>) {
+        let same = |r: &Read| r.settings == settings.revision() && Rc::ptr_eq(&r.order, &doc.order) && r.languages.as_deref() == languages;
+        if self.read.as_ref().is_some_and(same) {
             return;
         }
         self.found.clear();
@@ -97,16 +107,22 @@ impl Words {
             list.words.retain(|word| sets(doc, word));
             shares.push(list.words.len().saturating_mul(1000) / all);
         }
-        let mut ranked: Vec<(usize, bool, usize)> = lists
-            .iter()
-            .zip(&shares)
-            .enumerate()
-            .map(|(at, (list, share))| (at, list.id == ENGLISH, *share))
-            .filter(|(_, _, share)| *share > 0)
-            .collect();
-        ranked.sort_by_key(|(at, english, share)| (!*english, std::cmp::Reverse(*share), *at));
-        let automatic = ranked.into_iter().map(|(at, _, _)| at).collect();
-        self.read = Some(Read { settings: settings.revision(), order: Rc::clone(&doc.order), lists, automatic });
+        let mut some: Vec<(usize, &WordList, usize)> =
+            lists.iter().zip(shares).enumerate().map(|(at, (list, share))| (at, list, share)).filter(|(_, _, share)| *share > 0).collect();
+        some.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.1.name.cmp(&b.1.name)));
+        // A language is `latin/de`, its list `de`.
+        let of = |list: &WordList, key: &String| list.built_in && key.split_once('/').is_some_and(|(_, id)| id == list.id);
+        let chosen = |list: &WordList| languages.is_some_and(|l| l.iter().any(|key| of(list, key)));
+        let (by_choice, covered) = (some.iter().any(|(_, l, _)| chosen(l)), some.iter().any(|(_, _, share)| *share >= COVERED));
+        let (automatic, others): (Vec<_>, Vec<_>) = some.into_iter().partition(|(_, list, share)| match (by_choice, covered) {
+            (true, _) => chosen(list),
+            (false, true) => *share >= COVERED,
+            (false, false) => true,
+        });
+        let places = |some: Vec<(usize, &WordList, usize)>| some.into_iter().map(|(at, _, _)| at).collect::<Vec<usize>>();
+        let (automatic, others) = (places(automatic), places(others));
+        let languages = languages.map(<[String]>::to_vec);
+        self.read = Some(Read { settings: settings.revision(), order: Rc::clone(&doc.order), languages, lists, automatic, others });
     }
 
     /// The chosen list; `None` for Automatic.
@@ -117,14 +133,14 @@ impl Words {
 
     /// Words of the chosen list that hold `letters`, one letter or a pair, as they are written: words with capitals for
     /// capitals, numbers for figures. The font can set each of them. Good words come first: short ones, with other
-    /// letters beside it each time, and the letter at the start, inside and at the end. What no word holds stands
-    /// between two plain letters.
+    /// letters beside it each time, and the letter at the start, inside and at the end. With Automatic the
+    /// languages that use the letters take turns. What no word holds stands between two plain letters of its script.
     pub fn holding(&mut self, cx: &PlaceCx<'_>, letters: &str) -> Rc<Vec<String>> {
-        self.look(cx.app.session.settings(), &cx.view.doc, letters)
+        self.look(cx.app.session.settings(), &cx.view.doc, cx.languages.now(), letters)
     }
 
-    fn look(&mut self, settings: &UserSettings, doc: &Doc, letters: &str) -> Rc<Vec<String>> {
-        self.refresh(settings, doc);
+    fn look(&mut self, settings: &UserSettings, doc: &Doc, languages: Option<&[String]>, letters: &str) -> Rc<Vec<String>> {
+        self.refresh(settings, doc, languages);
         if let Some(found) = self.found.get(letters) {
             return Rc::clone(found);
         }
@@ -145,45 +161,44 @@ impl Words {
         if letters.chars().all(char::is_numeric) {
             words = numbers(letters);
         } else if let Some(list) = self.chosen() {
-            words = best(forms(doc, list, letters), letters, GIVEN);
+            words = best(vec![forms(doc, list, letters)], letters);
         } else if let Some(read) = &self.read {
-            let mut lists: Vec<(usize, Vec<String>)> =
-                read.automatic.iter().filter_map(|at| read.lists.get(*at)).map(|list| forms(doc, list, letters)).enumerate().collect();
-            // English first; then the language that uses the letters most.
-            let english = read.automatic.first().and_then(|at| read.lists.get(*at)).is_some_and(|list| list.id == ENGLISH);
-            lists.sort_by_key(|(at, words)| {
-                let first = english && *at == 0;
-                (std::cmp::Reverse(first), std::cmp::Reverse(words.len()), *at)
-            });
-            for (_, more) in lists {
-                let room = GIVEN.saturating_sub(words.len());
-                if room == 0 {
-                    break;
-                }
-                let more = more.into_iter().filter(|word| !words.contains(word)).collect();
-                words.extend(best(more, letters, room));
+            let using = |places: &[usize]| -> Vec<Vec<String>> {
+                let all = places.iter().filter_map(|at| read.lists.get(*at)).map(|list| forms(doc, list, letters));
+                all.filter(|words| !words.is_empty()).collect()
+            };
+            let mut lists = using(&read.automatic);
+            if lists.is_empty() {
+                lists = using(&read.others);
             }
+            // The language that uses the letters most begins.
+            lists.sort_by_key(|words| std::cmp::Reverse(words.len()));
+            words = best(lists, letters);
         }
         words.retain(|word| sets(doc, word));
         if words.is_empty() {
-            words = between(letters);
+            words = plain_beside(doc, letters).map(|plain| between(plain, letters)).unwrap_or_default();
             words.retain(|word| sets(doc, word));
         }
         words
     }
 
-    /// Words to read, in an order that mixes them: of the chosen list, or of the first language the font can set while
-    /// none is chosen or the font sets no word of it.
+    /// Words to read, in an order that mixes them: of the chosen list, or of the languages of Automatic while none is
+    /// chosen or the font sets no word of it. Those take turns, and so do their scripts.
     pub fn text(&mut self, cx: &PlaceCx<'_>) -> Rc<Vec<String>> {
-        self.refresh(cx.app.session.settings(), &cx.view.doc);
+        self.to_read(cx.app.session.settings(), &cx.view.doc, cx.languages.now())
+    }
+
+    fn to_read(&mut self, settings: &UserSettings, doc: &Doc, languages: Option<&[String]>) -> Rc<Vec<String>> {
+        self.refresh(settings, doc, languages);
         if let Some(text) = &self.text {
             return Rc::clone(text);
         }
-        let automatic = || {
-            let read = self.read.as_ref()?;
-            read.automatic.first().and_then(|at| read.lists.get(*at))
+        let words = match (self.chosen().filter(|list| !list.words.is_empty()), &self.read) {
+            (Some(list), _) => mixed(&list.words),
+            (None, Some(read)) => several(read.automatic.iter().filter_map(|at| read.lists.get(*at))),
+            (None, None) => Vec::new(),
         };
-        let words = self.chosen().filter(|list| !list.words.is_empty()).or_else(automatic).map(|list| mixed(&list.words)).unwrap_or_default();
         let text = Rc::new(words);
         self.text = Some(Rc::clone(&text));
         text
@@ -192,7 +207,7 @@ impl Words {
     /// The choice of the list, [`PICKER`] points wide: Automatic, the languages, the person's own lists, and the way to
     /// where one edits them. Returns whether another list was chosen.
     pub fn picker(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) -> bool {
-        self.refresh(cx.app.session.settings(), &cx.view.doc);
+        self.refresh(cx.app.session.settings(), &cx.view.doc, cx.languages.now());
         let words = Env::of(ui).words::<PickerWords>();
         let entry = |id: &str, name: &str| {
             let closed = words.closed.as_str().replace("{list}", name);
@@ -202,8 +217,9 @@ impl Words {
         let now = self.chosen().map_or_else(|| AUTOMATIC.to_string(), |list| list.id.clone());
         let lists = self.read.as_ref().map(|read| read.lists.as_slice()).unwrap_or_default();
         // A language the font has no word of is no choice.
-        let languages = lists.iter().filter(|list| list.built_in && (!list.words.is_empty() || list.id == now));
-        entries.extend(languages.map(|list| entry(&list.id, &list.name)));
+        let mut languages: Vec<&WordList> = lists.iter().filter(|list| list.built_in && (!list.words.is_empty() || list.id == now)).collect();
+        languages.sort_by(|a, b| a.name.cmp(&b.name));
+        entries.extend(languages.into_iter().map(|list| entry(&list.id, &list.name)));
         if lists.iter().any(|list| !list.built_in) {
             entries.push(Entry::separator());
             entries.extend(lists.iter().filter(|list| !list.built_in).map(|list| entry(&list.id, &list.name)));
@@ -309,20 +325,23 @@ fn around(word: &str, letters: &str) -> Vec<Place> {
         .collect()
 }
 
-/// The `room` best of `words`: each time the one that shows `letters` beside most new letters and where they stood least
-/// so far, and of those the shortest.
-fn best(words: Vec<String>, letters: &str, room: usize) -> Vec<String> {
-    let mut left: Vec<(String, Vec<Place>)> = words
-        .into_iter()
-        .map(|word| {
-            let around = around(&word, letters);
-            (word, around)
-        })
-        .collect();
+/// The best words of `lists`, which take turns: each time the one that shows `letters` beside most new letters and where
+/// they stood least so far, and of those the shortest.
+fn best(lists: Vec<Vec<String>>, letters: &str) -> Vec<String> {
+    let placed = |word: String| {
+        let around = around(&word, letters);
+        (word, around)
+    };
+    let mut lists: Vec<Vec<(String, Vec<Place>)>> = lists.into_iter().map(|words| words.into_iter().map(&placed).collect()).collect();
     let mut beside: HashSet<(bool, char)> = HashSet::new();
     let mut stood: HashMap<At, i64> = HashMap::new();
-    let mut out = Vec::new();
-    while out.len() < room {
+    let mut out: Vec<String> = Vec::new();
+    let mut turn = 0;
+    while out.len() < GIVEN {
+        lists.retain(|left| !left.is_empty());
+        let next = turn % lists.len().max(1);
+        let Some(left) = lists.get_mut(next) else { break };
+        turn = next + 1;
         let cost = |(word, around): &(String, Vec<Place>)| {
             let new = |side: bool, c: &Option<char>| c.is_some_and(|c| !beside.contains(&(side, c)));
             let fresh = around.iter().map(|(_, before, after)| i64::from(new(false, before)) + i64::from(new(true, after))).max().unwrap_or(0);
@@ -332,6 +351,9 @@ fn best(words: Vec<String>, letters: &str, room: usize) -> Vec<String> {
         };
         let Some(next) = left.iter().enumerate().min_by_key(|(_, word)| cost(word)).map(|(at, _)| at) else { break };
         let (word, around) = left.remove(next);
+        if out.contains(&word) {
+            continue;
+        }
         for (at, before, after) in around {
             *stood.entry(at).or_default() += 1;
             beside.extend(before.map(|c| (false, c)));
@@ -352,11 +374,48 @@ fn numbers(n: &str) -> Vec<String> {
     out
 }
 
-/// `letters` between plain ones, for what no word holds.
-fn between(letters: &str) -> Vec<String> {
-    let first = letters.chars().next();
-    let [a, b] = if first.is_some_and(char::is_uppercase) { ["H", "O"] } else { ["n", "o"] };
+/// `letters` between a straight and a round one, for what no word holds.
+fn between([a, b]: [char; 2], letters: &str) -> Vec<String> {
     vec![format!("{a}{letters}{a}"), format!("{b}{letters}{b}"), format!("{a}{b}{a}{letters}{a}{b}{a}")]
+}
+
+/// Whether `words`, given for `letters`, are no words of a language but the letters between plain ones.
+pub fn made_up(words: &[String], letters: &str) -> bool {
+    let first = |word: &String| word.chars().next();
+    match words {
+        [] => true,
+        [a, b, _] => first(a).zip(first(b)).is_some_and(|(a, b)| words == between([a, b], letters)),
+        _ => false,
+    }
+}
+
+/// One of each list, then the next of each, to the end of the longest.
+fn turns<T>(lists: Vec<Vec<T>>) -> Vec<T> {
+    let mut lists: Vec<_> = lists.into_iter().map(Vec::into_iter).collect();
+    let mut out = Vec::new();
+    loop {
+        let before = out.len();
+        out.extend(lists.iter_mut().filter_map(Iterator::next));
+        if out.len() == before {
+            return out;
+        }
+    }
+}
+
+/// Words of several lists, each once: the scripts take turns, and in each script its lists.
+fn several<'l>(lists: impl Iterator<Item = &'l WordList>) -> Vec<String> {
+    let mut scripts: Vec<(Option<&str>, Vec<Vec<String>>)> = Vec::new();
+    for list in lists {
+        let script = list.words.iter().flat_map(|word| word.chars()).find_map(script_of);
+        let words = mixed(&list.words);
+        match scripts.iter().position(|(s, _)| *s == script).and_then(|i| scripts.get_mut(i)) {
+            Some((_, lists)) => lists.push(words),
+            None => scripts.push((script, vec![words])),
+        }
+    }
+    let words = turns(scripts.into_iter().map(|(_, lists)| turns(lists)).collect());
+    let mut seen = HashSet::new();
+    words.into_iter().filter(|word| seen.insert(word.clone())).take(TEXT).collect()
 }
 
 /// `words` so that words with the same beginning do not stand beside each other: the lists are in the alphabet's order.

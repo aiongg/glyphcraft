@@ -10,7 +10,7 @@ use super::values::Pair;
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::{Flow, Kind};
-use crate::places::shared::words::Words;
+use crate::places::shared::words::{Words, made_up};
 
 /// Most words of a list looked at for a line to read.
 const READ: usize = 40;
@@ -48,11 +48,6 @@ fn own(doc: &Doc, pair: &Pair) -> Option<String> {
 fn bases(doc: &Doc, pair: &Pair) -> Option<String> {
     let base = |n: &str| doc.order.entry(n).and_then(|e| char_of(doc, &e.base));
     Some([base(&pair.0)?, base(&pair.1)?].iter().collect())
-}
-
-/// Whether no word of a language holds `text`: it stands between control letters only.
-fn made_up(list: &[String], text: &str) -> bool {
-    list.iter().all(|w| w.replace(text, "").chars().all(|c| "HOno".contains(c)))
 }
 
 impl Found {
@@ -107,7 +102,7 @@ impl Found {
         let doc = &cx.view.doc;
         let char = |n: &str| char_of(doc, n).or_else(|| char_of(doc, reading::plain(n)));
         let text: Option<String> = [char(&pair.1), char(&pair.0)].into_iter().collect();
-        let from = text.map(|text| self.lists.holding(cx, &text)).unwrap_or_default();
+        let from = text.as_deref().map(|text| self.lists.holding(cx, text)).unwrap_or_default();
         if let Some(kept) = &self.kept
             && kept.pair == *pair
             && Rc::ptr_eq(&kept.from, &from)
@@ -115,8 +110,9 @@ impl Found {
             return Rc::clone(&kept.words);
         }
         let mut words = Vec::new();
-        // What no list holds comes between Latin letters.
-        for word in from.iter().filter(|w| !w.chars().any(|c| c.is_ascii_alphabetic())) {
+        // What no list holds comes between plain letters: that is no word.
+        let real = text.as_deref().is_some_and(|text| !made_up(&from, text));
+        for word in from.iter().filter(|_| real) {
             let Reading { letters, .. } = Reading::of(&cx.view, word);
             let at = letters.iter().zip(letters.iter().skip(1)).position(|(a, b)| (a, b) == (&pair.0, &pair.1));
             if let Some(at) = at {
