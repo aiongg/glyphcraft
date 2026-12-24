@@ -86,6 +86,9 @@ pub const ID: &str = "file.print";
 const MAX_TEXT: usize = 16 << 10;
 /// Most glyphs one job names.
 const MAX_GLYPHS: usize = 65_535;
+/// Most runs of a sample text, and most features of one: what `font.proof` takes.
+const MAX_RUNS: usize = 256;
+const MAX_RUN_FEATURES: usize = 64;
 /// The point sizes the dialog and the command take.
 const POINT_SIZES: std::ops::RangeInclusive<f64> = 4.0..=720.0;
 /// The sizes of the waterfall, in points, largest first.
@@ -106,7 +109,7 @@ const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "Print…",
     menu: &["File"],
     shortcut: None,
-    params: "{layout?: \"fontChart\"|\"glyphPerPage\"|\"glyphWaterfall\"|\"sampleText\" (default fontChart), glyphs?: [name]|\"selected\"|\"all\" (the Font View selection or every glyph; default every glyph for the chart and the sample text, else the selection), text?: string (the waterfall's and the sample's text; without it the glyphs' characters, else the proof's own sample), pointSize?: number (4 to 720, the sample text's size, default 24), master?: id|name, instance?: name (default the default master), paper?: \"letter\"|\"a4\"|\"a3\", landscape?: bool, header?: bool (a title on each page, default true), output?: path, saveAs?: bool, close?: bool} opens the Print dialog on the active font's proof pages (font.proof with document), or changes the open dialog; what is left out stays as it was. output writes the pages as a PDF file instead; saveAs asks for that file in the window; close closes the dialog. The pages are made in the background: ui.inspect reports the dialog under `print`: {open, layout, glyphs, making (true until the pages are the ones asked for), pages, font, error}",
+    params: "{layout?: \"fontChart\"|\"glyphPerPage\"|\"glyphWaterfall\"|\"sampleText\" (default fontChart), glyphs?: [name]|\"selected\"|\"all\" (the Font View selection or every glyph; default every glyph for the chart and the sample text, else the selection), text?: string (the waterfall's and the sample's text; without it the glyphs' characters, else the proof's own sample), pointSize?: number (4 to 720, the sample text's size, default 24), runs?: [{text, size, features?: [tag, or -tag for off]}] (the sample text as runs of their own size, in place of text and pointSize; at most 256, dropped by a later layout or text), master?: id|name, instance?: name (default the default master), paper?: \"letter\"|\"a4\"|\"a3\", landscape?: bool, header?: bool (a title on each page, default true), output?: path, saveAs?: bool, close?: bool} opens the Print dialog on the active font's proof pages (font.proof with document), or changes the open dialog; what is left out stays as it was. output writes the pages as a PDF file instead; saveAs asks for that file in the window; close closes the dialog. The pages are made in the background: ui.inspect reports the dialog under `print`: {open, layout, glyphs, making (true until the pages are the ones asked for), pages, font, error}",
 }];
 
 /// What the pages show.
@@ -224,10 +227,38 @@ pub struct Setup {
     pub glyphs: Vec<String>,
     pub text: String,
     pub point_size: f64,
+    /// The sample text as paragraphs of their own size and features, in place of `text` and `point_size`.
+    pub runs: Vec<Run>,
     pub style: Style,
     pub paper: Paper,
     pub landscape: bool,
     pub header: bool,
+}
+
+/// A part of the sample text, as `font.proof` takes it in `runs`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Run {
+    pub text: String,
+    /// Points per em.
+    pub size: f64,
+    /// Tags switched on, or off with a leading `-`.
+    pub features: Vec<String>,
+}
+
+impl Run {
+    fn read(value: &Value) -> Result<Run, String> {
+        let text = text_of(value, "text")?.ok_or("each of `runs` needs `text`")?.to_string();
+        let size = given(value, "size").and_then(Value::as_f64).filter(|s| POINT_SIZES.contains(s));
+        let size = size.ok_or("each of `runs` needs `size`, from 4 to 720")?;
+        let features = match given(value, "features") {
+            None => Vec::new(),
+            Some(list) => {
+                let names = list.as_array().map(|a| a.iter().filter_map(|f| f.as_str().map(str::to_string)).collect::<Vec<_>>());
+                names.filter(|n| n.len() <= MAX_RUN_FEATURES).ok_or("`features` of a run holds at most 64 tags")?
+            }
+        };
+        Ok(Run { text, size, features })
+    }
 }
 
 impl Default for Setup {
@@ -237,6 +268,7 @@ impl Default for Setup {
             glyphs: Vec::new(),
             text: String::new(),
             point_size: 24.0,
+            runs: Vec::new(),
             style: Style::default(),
             paper: Paper::default(),
             landscape: false,
@@ -292,6 +324,17 @@ impl Setup {
             }
             self.text = text.to_string();
         }
+        if layout.is_some() || given(params, "text").is_some() {
+            self.runs.clear();
+        }
+        if let Some(runs) = given(params, "runs") {
+            let list = runs.as_array().filter(|l| l.len() <= MAX_RUNS).ok_or("`runs` holds at most 256 objects")?;
+            let runs = list.iter().map(Run::read).collect::<Result<Vec<Run>, String>>()?;
+            if runs.iter().map(|r| r.text.len()).fold(0usize, usize::saturating_add) > MAX_TEXT {
+                return Err(format!("the texts of `runs` hold at most {MAX_TEXT} bytes together"));
+            }
+            self.runs = runs;
+        }
         if let Some(size) = given(params, "pointSize") {
             self.point_size = size.as_f64().filter(|s| POINT_SIZES.contains(s)).ok_or("`pointSize` must be from 4 to 720")?;
         }
@@ -332,7 +375,10 @@ impl Setup {
         if !self.glyphs.is_empty() && self.layout != PageLayout::GlyphWaterfall {
             p.insert("glyphs".into(), json!(self.glyphs));
         }
-        if self.layout.has_text() {
+        if self.layout == PageLayout::SampleText && !self.runs.is_empty() {
+            let runs: Vec<Value> = self.runs.iter().map(|r| json!({"text": r.text, "size": r.size, "features": r.features})).collect();
+            p.insert("runs".into(), json!(runs));
+        } else if self.layout.has_text() {
             let text =
                 if self.text.trim().is_empty() && self.layout == PageLayout::GlyphWaterfall { self.characters(font) } else { self.text.clone() };
             if !text.trim().is_empty() {
@@ -498,6 +544,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     if !app.printing.open {
         // A new dialog shows the glyphs its layout prefers, of the document now active, in its default style.
         setup.style = Style::default();
+        setup.runs.clear();
         setup.glyphs = if setup.layout.prefers_selection() { selected.clone() } else { Vec::new() };
     }
     setup.read(params, &selected)?;
@@ -717,7 +764,9 @@ pub fn setup_view(ui: &mut Ui, m: &PrintModel, sent: &mut Vec<Msg>) {
     if let Some(next) = out.events.committed().copied().filter(|next| *next != only) {
         sent.push(post(json!({"glyphs": if next { "selected" } else { "all" }})));
     }
-    if setup.layout.has_text() {
+    // A page made of runs is written where it came from.
+    let runs = setup.layout == PageLayout::SampleText && !setup.runs.is_empty();
+    if setup.layout.has_text() && !runs {
         let typed = labelled(ui, &words.text, |ui| {
             let out = TextField::new(words.text.clone(), Bind::given(setup.text.clone())).lines(TEXT_LINES).limit(MAX_TEXT).show(ui);
             out.events.value().cloned()
@@ -726,7 +775,7 @@ pub fn setup_view(ui: &mut Ui, m: &PrintModel, sent: &mut Vec<Msg>) {
             sent.push(post(json!({"text": text})));
         }
     }
-    if setup.layout == PageLayout::SampleText {
+    if setup.layout == PageLayout::SampleText && !runs {
         let typed = labelled(ui, &words.point_size, |ui| {
             let field = NumberField::new(words.point_size.clone(), Bind::given(Some(setup.point_size)));
             widgets::clearable(ui, field.range(POINT_SIZES), Some(setup.point_size))
