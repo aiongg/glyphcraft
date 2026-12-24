@@ -13,6 +13,7 @@ use super::super::Edit;
 use super::super::frame::bodies;
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use super::stored::Stored;
+use crate::canvas::color::knobs::selected_paths;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::MenuRow;
 use crate::places::properties::{Of, Properties, Thing};
@@ -91,10 +92,13 @@ fn selected(edit: &Edit, cx: &mut PlaceCx<'_>) -> Thing {
     if let Some(lacks) = letter.missing {
         return Thing::Missing(lacks.to_string().into());
     }
-    if let Some(row) = &edit.canvas.layers.selected {
+    let name = Arc::clone(&letter.name);
+    // Paths selected on a full-color layer have their own forms, also while the row of the layer is selected.
+    if let Some(row) = &edit.canvas.layers.selected
+        && !on_color_path(row, &name, cx)
+    {
         return row.clone();
     }
-    let name = Arc::clone(&letter.name);
     let doc = Rc::clone(&cx.view.doc);
     let Some(glyph) = doc.font.glyph(&name) else { return Thing::Missing(name) };
     let app = cx.old_window();
@@ -113,6 +117,18 @@ fn selected(edit: &Edit, cx: &mut PlaceCx<'_>) -> Thing {
     // A version, a color layer and the background are changed on their own.
     let every = every && side == LayerSide::Foreground && doc.font.masters.len() > 1 && layer.is_some_and(Layer::is_master_layer);
     layer.and_then(|layer| in_drawing(layer, side, &app.tools.selection, every, smart)).unwrap_or_else(|| Thing::of_glyph(glyph))
+}
+
+/// Whether `row` is the full-color layer the canvas draws on, with a path of it selected.
+fn on_color_path(row: &Thing, glyph: &str, cx: &mut PlaceCx<'_>) -> bool {
+    let Thing::Color(id) = row else { return false };
+    let doc = Rc::clone(&cx.view.doc);
+    let app = cx.old_window();
+    let Some(glyph) = doc.font.glyph(glyph) else { return false };
+    let Some(layer) = masters::shown_layer(&doc.font, &app.view.layers, glyph).filter(|l| l.id == *id && l.info.attrs.full_color) else {
+        return false;
+    };
+    selected_paths(&app.tools.selection).iter().any(|nth| matches!(layer.shapes.get(*nth), Some(Shape::Path(_))))
 }
 
 /// What `selection` is in `layer`; `None` when nothing is selected there. `every`: changes go to all masters. `smart`: the

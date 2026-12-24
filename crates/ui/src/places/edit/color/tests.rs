@@ -534,3 +534,34 @@ fn an_svg_file_is_fitted_to_the_letters_and_has_its_place_in_properties() {
     assert_eq!((placed(&t), steps(&t)), ([[20.0, 20.0, 0.0, -50.0]; 2], done + 2));
     let _ = std::fs::remove_file(file);
 }
+
+#[test]
+fn a_path_of_a_color_layer_gets_a_color_and_a_gradient_in_properties_and_the_font_has_them() {
+    let mut t = at("n");
+    add(&mut t, "Add Full-Color Layer");
+    on(&mut t, "Color 1");
+    chord(&mut t, "a");
+    t.frames(4);
+    assert!(found(&mut t, "Closed").is_some(), "the form of a path, not of the layer");
+
+    let done = steps(&t);
+    press(&mut t, "Fill color");
+    enter(&mut t, "Hex color", "00aa55");
+    t.frames(4);
+    let green = |a: &ShapeAttrs| a.fill_color.as_ref().and_then(|c| of_shape(c, |_| None)).map(|c| c.hex());
+    assert_eq!(attrs(&t, "n").map(|a| green(&a)), [Some("#00AA55FF".to_string()), Some("#00AA55FF".to_string())]);
+    assert_eq!(steps(&t), done + 1);
+    choose(&mut t, "Kind of fill", "Linear");
+    assert!(attrs(&t, "n").iter().all(|a| a.gradient.is_some()));
+    assert_eq!(steps(&t), done + 2);
+
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-color-path-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("color.ttf");
+    t.ok("engine.execute", json!({"command": "file.exportStatic", "params": {"destination": file.to_str().unwrap(), "timestamp": 0}}));
+    let bytes = std::fs::read(&file).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(bytes.windows(4).any(|tag| tag == b"COLR"));
+    // The palette of the font holds the color as blue, green, red, alpha.
+    assert!(bytes.windows(4).any(|color| color == [0x55, 0xaa, 0x00, 0xff]));
+}
