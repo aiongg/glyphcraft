@@ -22,6 +22,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::sections::Section;
 use craft_ext::ui::list::{CollectionEdits as _, EditCommand};
+use craft_ext::ui::runtime::shown::Shown;
 use egui::layers::ShapeIdx;
 use egui::{Context, Id, Pos2, Rect, Sense, Ui};
 use glyphcraft_engine::fontinfo::Scope;
@@ -86,10 +87,10 @@ fn claim_key() -> Id {
     Id::unique("glyphcraftFontInfo.rows.claim")
 }
 
-/// Whether the selected rows take the edit commands now: they show, and nothing has the keyboard.
+/// Whether the selected rows take the edit commands now: they show in the window that has the keys, and nothing in it has
+/// the keyboard.
 pub fn takes_edits(ctx: &Context) -> bool {
-    let shown = ctx.data(|d| d.get_temp::<u64>(claim_key())).is_some_and(|pass| pass.saturating_add(1) >= ctx.cumulative_pass_nr());
-    shown && ctx.memory(|m| m.focused().is_none())
+    ctx.data(|d| d.get_temp::<Shown>(claim_key())).is_some_and(|shown| shown.has_keys(ctx, |focused| focused.is_none()))
 }
 
 /// The shell command an edit command runs on the selected rows.
@@ -133,8 +134,8 @@ fn select(ui: &mut Ui, rows: &[RowModel], at: usize, places: (Rect, Rect), fill:
     if row.mark != RowMark::None {
         let soft = egui::Color32::from(Srgba::from(Env::of(ui).tokens.color.accent.soft));
         ui.painter().set(fill, egui::Shape::rect_filled(whole, 0.0, soft));
-        let pass = ui.ctx().cumulative_pass_nr();
-        ui.ctx().data_mut(|d| d.insert_temp(claim_key(), pass));
+        let shown = Shown::now(ui.ctx());
+        ui.ctx().data_mut(|d| d.insert_temp(claim_key(), shown));
     }
     let id = Id::unique(("glyphcraftFontInfo.rows.label", target.scope.name(), row.sort == RowSort::Param, row.key.as_str(), row.occurrence));
     let response = ui.interact(label.intersect(ui.clip_rect()), id, Sense::CLICK);

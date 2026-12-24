@@ -5,3 +5,4 @@ pub mod commands;
 pub mod hints;
 pub mod keys;
 pub mod pointer;
+pub mod shown;
