@@ -1,12 +1,12 @@
-//! The panel Checks: what is wrong in the font, by the place that repairs it, and the sign at the held letter while one
-//! draws.
+//! The panel Checks (card C1): what is wrong in the font, the held glyph or the files, and the sign at the held letter while
+//! one draws.
 //!
 //! | Module | Holds |
 //! |---|---|
 //! | [`blending`] | the button for letters whose shapes stand in another order from weight to weight |
 //! | [`found`] | a run of the checks and its answer, sorted for the list |
-//! | [`list`] | what shows: the head, the groups, the letters |
-//! | [`plain`] | the common faults in plain words |
+//! | [`list`] | what shows: a row for each kind of fault, the strip of its glyphs, the bottom row |
+//! | [`plain`] | the common faults in few words |
 //! | [`repairs`] | the repairs one pressed for, which the window's frame puts into the font |
 //!
 //! The checks run on a copy of the font on a thread of their own (`release::work`), again when the font stood still for
@@ -14,11 +14,10 @@
 //! while the list shows; the sign asks for the held letter alone. Those that need the finished files compile them, so
 //! they run when one asks, and in Release.
 //!
-//! In a large font ([`found::large`]) nothing but the held letter is looked at before somebody presses "Check now", and
-//! again after each change of the font; Fix all is not tried there.
+//! In a large font ([`found::large`]) nothing but the held letter is looked at before somebody presses Check Again, and
+//! again after each change of the font; Fix All is not tried there.
 //!
-//! What Fix all does is tried on such a copy first ([`found::try_all`]), so its number is what a press really repairs, and
-//! there is no button where nothing can be repaired. The press takes the font from there, and the repair of one kind is
+//! What Fix All does is tried on such a copy first ([`found::try_all`]), so it is off where nothing can be repaired. The press takes the font from there, and the repair of one kind is
 //! made on a copy too: nothing is checked or compiled in the window. A look or a trial ends as soon as the font is another
 //! one, and when one leaves the place. A repair goes on when one leaves, and is dropped when the font is another one.
 //!
@@ -31,10 +30,10 @@ mod list;
 mod plain;
 pub mod repairs;
 
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::host::PickRequest;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft_ext::ui::runtime::shown::is_recent;
@@ -46,7 +45,9 @@ use self::found::{About, Alone, Found, Kind, KindKey, Profiles, Repair, Scope, S
 use self::list::{List, ListKey, Row};
 use self::plain::PlainWords;
 use self::repairs::{Pressed, nothing_done};
+use crate::app::Msg;
 use crate::places::PlaceCx;
+use crate::places::kit::panel::MenuRow;
 use crate::places::kit::{self, Icon};
 use crate::places::release::work::{Checked, Desk};
 use crate::places::tokens::{Look, gap};
@@ -57,31 +58,37 @@ use crate::shell::font_info_tabs::show_code;
 craft::ui::words! {
     /// The words of the panel Checks.
     pub struct ChecksWords {
-        /// Which set of checks runs: what the font is for.
-        profile: "glyphcraftChecks.profile" = "Font for";
+        /// On its tab where it stands outside the dock, and over the glyphs of all faults in Glyphs.
+        title: "glyphcraftChecks.title" = "Checks";
+        menu: "glyphcraftChecks.menu" = "Panel Menu";
+        /// What the list is about.
+        font: "glyphcraftChecks.font" = "Font";
+        letter: "glyphcraftChecks.letter" = "Glyph";
+        files: "glyphcraftChecks.files" = "Files";
+        edit_profile: "glyphcraftChecks.editProfile" = "Choose Checks…";
+        report: "glyphcraftChecks.report" = "Save Report…";
+        show_ignored: "glyphcraftChecks.showIgnored" = "Show Ignored";
+        no_window: "glyphcraftChecks.noWindow" = "No file window here";
+        /// The sets of checks that come with the app.
         outlines: "glyphcraftChecks.outlines" = "Outlines";
         opentype: "glyphcraftChecks.opentype" = "OpenType";
         universal: "glyphcraftChecks.universal" = "Universal";
         strict: "glyphcraftChecks.strict" = "Strict";
         legibility: "glyphcraftChecks.legibility" = "Vehicles";
-        /// Whether the list is about the font or the held letter.
-        font: "glyphcraftChecks.font" = "Font";
-        letter: "glyphcraftChecks.letter" = "Glyph";
-        more: "glyphcraftChecks.more" = "List of checks";
-        show_ignored: "glyphcraftChecks.showIgnored" = "Show ignored";
-        everything: "glyphcraftChecks.everything" = "Everything";
-        warnings: "glyphcraftChecks.warnings" = "Warnings and faults";
-        faults_only: "glyphcraftChecks.faultsOnly" = "Only faults";
-        check_files: "glyphcraftChecks.checkFiles" = "Check the files";
-        edit_profile: "glyphcraftChecks.editProfile" = "Choose checks…";
-        report: "glyphcraftChecks.report" = "Audit report…";
         fix: "glyphcraftChecks.fix" = "Fix";
-        /// Before a number, and the name of the step in the history.
-        fix_all: "glyphcraftChecks.fixAll" = "Fix all";
-        /// Under a fault that can be fixed and that Fix all leaves alone.
-        left_alone: "glyphcraftChecks.leftAlone" = "Not in Fix all: it can change how a text looks.";
-        /// Under one that Fix all tried and took back.
-        left_out: "glyphcraftChecks.leftOut" = "Not in Fix all: look at the result after this one.";
+        ignore: "glyphcraftChecks.ignore" = "Ignore";
+        unignore: "glyphcraftChecks.unignore" = "Stop Ignoring";
+        again: "glyphcraftChecks.again" = "Check Again";
+        in_grid: "glyphcraftChecks.inGrid" = "Show in Grid";
+        /// Also the name of the step in the history.
+        fix_all: "glyphcraftChecks.fixAll" = "Fix All";
+        /// Glyphs without a drawing, which are no faults.
+        empty: "glyphcraftChecks.empty" = "Empty glyphs";
+        /// Some of the font files could not be made, so nothing is known of them. Leads to what stops them.
+        unmade: "glyphcraftChecks.unmade" = "Files not checked";
+        /// In place of the list: nobody asked yet for a look at a large font, and nothing was found.
+        not_checked: "glyphcraftChecks.notChecked" = "Not checked";
+        none: "glyphcraftChecks.none" = "No faults";
         nothing_fixed: "glyphcraftChecks.nothingFixed" = "Nothing could be fixed";
         /// A repair was not taken: the font is another one than at the press.
         moved: "glyphcraftChecks.moved" = "The font changed meanwhile. Press Fix again.";
@@ -89,42 +96,18 @@ craft::ui::words! {
         more_faults: "glyphcraftChecks.moreFaults" = "Not fixed: that would make more faults than it repairs. Press the glyph to draw it.";
         other_shape: "glyphcraftChecks.otherShape" = "Not fixed: the glyph would look different. Press the glyph to draw it.";
         no_blend: "glyphcraftChecks.noBlend" = "Not fixed: the weights would no longer match. Press the glyph to draw it.";
-        /// Letters without a drawing, which are no faults.
-        empty: template "glyphcraftChecks.empty" = "{n} glyphs are empty";
-        empty_one: "glyphcraftChecks.emptyOne" = "1 glyph is empty";
-        ignore: "glyphcraftChecks.ignore" = "Ignore";
-        ignore_all: "glyphcraftChecks.ignoreAll" = "Ignore all";
-        unignore: "glyphcraftChecks.unignore" = "Stop ignoring";
-        unignore_all: "glyphcraftChecks.unignoreAll" = "Stop ignoring all";
-        go: "glyphcraftChecks.go" = "Go there";
-        show_letters: "glyphcraftChecks.showLetters" = "Show in Glyphs";
-        /// In a font with very many letters, over the button that begins.
-        large: "glyphcraftChecks.large" = "This font is large. Checking it can take minutes and much memory.";
-        check_now: "glyphcraftChecks.checkNow" = "Check now";
-        /// In place of the list.
-        none: "glyphcraftChecks.none" = "No faults";
         /// The sign at the held letter.
         faults: "glyphcraftChecks.faults" = "Faults";
-        /// The places, as the heads of the list.
-        drawing: "glyphcraftChecks.drawing" = "Drawing";
-        spacing: "glyphcraftChecks.spacing" = "Spacing";
-        kerning: "glyphcraftChecks.kerning" = "Kerning";
-        marks: "glyphcraftChecks.marks" = "Marks";
-        features: "glyphcraftChecks.features" = "Features";
-        weights: "glyphcraftChecks.weights" = "Weights";
-        letters: "glyphcraftChecks.letters" = "Glyphs";
-        files: "glyphcraftChecks.files" = "Names and files";
-        /// What makes no file wrong: overlaps, points off the grid, near misses, taste.
-        details: "glyphcraftChecks.details" = "Details";
-        /// Some of the font files could not be made, so nothing is known of them.
-        unmade: "glyphcraftChecks.unmade" = "Files not checked";
-        /// Leads to the page Files, which says what stops them and has the repair.
-        stops: "glyphcraftChecks.stops" = "What stops the files";
-        /// From the audit report to the list.
-        back: "glyphcraftChecks.back" = "Back";
     }
 }
 
+/// The ids of the rows of the menu that choose a set of checks, by the place of the set in the list of the engine.
+const SETS: [&str; 16] = [
+    "set.0", "set.1", "set.2", "set.3", "set.4", "set.5", "set.6", "set.7", "set.8", "set.9", "set.10", "set.11", "set.12", "set.13", "set.14",
+    "set.15",
+];
+/// The kinds of file a report is saved as, the usual one first.
+const REPORTS: [&str; 4] = ["html", "md", "txt", "json"];
 /// The answer to a repair ([`Checks::answer`]).
 pub const FIXED: &str = "checks.fixed";
 /// The checks whose faults the page Line spacing of Release repairs.
@@ -184,8 +167,20 @@ pub enum State {
     Faults(usize),
 }
 
+/// What the list is about.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shows {
+    #[default]
+    Font,
+    /// The held glyph.
+    Glyph,
+    /// The files that would be made of the font.
+    Files,
+}
+
 /// What a press in the list asks for.
 enum Act {
+    Show(Shows),
     Go(Arc<Kind>, Option<usize>),
     /// All of a kind, or the letters named.
     Fix(Arc<Kind>, Option<Vec<usize>>),
@@ -194,15 +189,12 @@ enum Act {
     FixAll(Tried),
     Ignore(Arc<Kind>, Option<usize>),
     Unignore(Arc<Kind>, Option<usize>),
-    /// The letters of a kind, in Glyphs.
-    Letters(Arc<Kind>),
-    /// Those without a drawing, there too, under this title.
-    Empty(String),
-    Open(KindKey),
-    /// The audit report, where the list is.
-    Report,
+    /// These glyphs, in Glyphs, under this title.
+    Grid(String, Vec<Arc<str>>),
+    /// Selects a kind, or no longer.
+    Select(KindKey),
     /// What stops the files, in Release.
-    Files,
+    Stops,
 }
 
 /// The checks of one place.
@@ -212,7 +204,7 @@ pub struct Checks {
     /// The held letter, while the list does not show.
     held: Checked<(u64, u64, Arc<str>), Answer>,
     files: Checked<At, Answer>,
-    /// What Fix all does with what is known of the font and its files, or with one letter.
+    /// What Fix All does with what is known of the font and its files, or with one letter.
     tried: Checked<TryKey, Result<Tried, String>>,
     /// What the buttons of the single kinds in the list do.
     alone: Checked<ListKey, Result<Vec<Alone>, String>>,
@@ -222,20 +214,13 @@ pub struct Checks {
     agreed: Option<At>,
     /// The repairs that had ended without a change when the list last looked ([`repairs::Repairs::vain`]).
     vain: u64,
-    /// The audit report shows in place of the list, in Release.
-    report: bool,
-    /// Only the held letter.
-    here: bool,
+    shows: Shows,
     ignored: bool,
-    least: Severity,
     list: Option<(ListKey, Rc<List>)>,
     /// The sets of checks to choose from, of the font as it was then.
     profiles: Option<(At, Profiles)>,
-    /// The kinds that show all their letters.
-    open: HashSet<KindKey>,
-    /// How high a kind stands, so that those out of sight are not drawn, and the width and the list it was at.
-    heights: HashMap<KindKey, f32>,
-    laid: Option<(f32, ListKey)>,
+    /// The kind that is selected and shows its glyphs.
+    selected: Option<KindKey>,
     waits: Vec<Wait>,
     wanted: Option<Wanted>,
     counted: Option<Counted>,
@@ -270,7 +255,7 @@ impl Checks {
             let memory = known(&self.whole, at.0).and_then(|(_, found)| found.memory.clone());
             self.whole.keep(cx, ctx, &at, "checks", move |session: &mut Session, desk: &Desk| found::look(session, desk, &Scope::Source, memory));
         }
-        if large && self.here && !self.whole.fresh(&at) {
+        if large && self.here() && !self.whole.fresh(&at) {
             self.look_at_held(ctx, cx);
         }
         if files {
@@ -303,9 +288,14 @@ impl Checks {
         self.held.keep(cx, ctx, &key, "checks of a letter", move |session: &mut Session, desk: &Desk| found::look(session, desk, &scope, None));
     }
 
+    /// Whether the list is about the held letter alone.
+    fn here(&self) -> bool {
+        self.shows == Shows::Glyph
+    }
+
     /// Whether the list is about the held letter in a large font, which is then looked at alone.
     fn alone_here(&self, cx: &PlaceCx<'_>) -> bool {
-        self.here && found::large(&cx.view.doc.font)
+        self.here() && found::large(&cx.view.doc.font)
     }
 
     /// Whether what the list is about was looked at as it is now, but for the files.
@@ -349,14 +339,14 @@ impl Checks {
         self.alone.halt(|_| true);
     }
 
-    /// Tries Fix all once what there is to repair in the font `at` is known; in a large font only for the held letter.
+    /// Tries Fix All once what there is to repair in the font `at` is known; in a large font only for the held letter.
     fn attempt(&mut self, ctx: &Context, cx: &mut PlaceCx<'_>, at: At) {
         let listed = self.shown.is_some_and(|shown| is_recent(ctx, shown));
-        let large = !self.here && found::large(&cx.view.doc.font);
+        let large = !self.here() && found::large(&cx.view.doc.font);
         if !listed || large || !self.looked(cx) || self.asked.is_some_and(|asked| !self.files.fresh(&asked)) {
             return;
         }
-        let start = match self.here.then(|| Arc::clone(&cx.focus.glyph)) {
+        let start = match self.here().then(|| Arc::clone(&cx.focus.glyph)) {
             Some(glyph) => Start { scopes: vec![Scope::Letter(glyph)], kinds: None, memory: None },
             None => {
                 let Some((_, whole)) = known(&self.whole, at.0) else { return };
@@ -374,7 +364,7 @@ impl Checks {
         self.tried.keep(cx, ctx, &key, "trial of the repairs", move |session: &mut Session, desk: &Desk| found::try_all(session, desk, start));
     }
 
-    /// Tries the buttons of the single kinds in the list `key`, once Fix all was tried.
+    /// Tries the buttons of the single kinds in the list `key`, once Fix All was tried.
     fn attempt_alone(&mut self, ctx: &Context, cx: &mut PlaceCx<'_>, key: &ListKey, list: &List) {
         let at = now(cx);
         let looked = self.looked(cx) && key.whole == Some(at) && self.asked.is_none_or(|asked| self.files.fresh(&asked));
@@ -382,7 +372,7 @@ impl Checks {
         if !looked || !tried || self.alone.fresh(key) || cx.changing() || cx.repairs().busy(at.0) {
             return;
         }
-        let rows = list.rows().chain(&list.details).filter(|row| row.fixable > 0);
+        let rows = list.rows.iter().filter(|row| row.fixable > 0);
         let rows: Vec<(Arc<Kind>, Vec<usize>)> = rows.map(|row| (Arc::clone(&row.kind), row.letters.clone())).collect();
         self.alone.keep(cx, ctx, key, "trial of each repair", move |session: &mut Session, desk: &Desk| found::try_alone(session, desk, &rows));
     }
@@ -403,35 +393,84 @@ impl Checks {
         if self.alone(&row.kind).is_some_and(|(alone, _)| alone.font.is_none()) { 0 } else { row.fixable }
     }
 
-    /// Why Fix all does not repair what the button of `row` repairs.
-    fn left_out<'w>(&self, row: &Row, words: &'w ChecksWords, cx: &PlaceCx<'_>) -> Option<&'w str> {
-        let (tried, _) = self.tried(cx).filter(|_| self.fixable(row) > 0)?;
-        if tried.left.get(&row.kind.key()) != Some(&row.count) {
-            return None;
-        }
-        Some(if row.kind.left_alone() { words.left_alone.as_str() } else { words.left_out.as_str() })
-    }
-
-    /// What Fix all does in what the list shows, and whether that holds for the font as it is now.
+    /// What Fix All does in what the list shows, and whether that holds for the font as it is now.
     fn tried(&self, cx: &PlaceCx<'_>) -> Option<(&Tried, bool)> {
         let at = now(cx);
         let ((of, _, letter), tried) = self.tried.known()?;
-        let here = letter.is_some() == self.here && letter.as_ref().is_none_or(|letter| *letter == cx.focus.glyph);
+        let here = letter.is_some() == self.here() && letter.as_ref().is_none_or(|letter| *letter == cx.focus.glyph);
         let tried = tried.as_ref().ok().filter(|tried| here && of.0 == at.0 && tried.fewer > 0)?;
         Some((tried, *of == at && self.looked(cx)))
     }
 
-    /// The sets of checks one can choose from, and the font's own, which is known before any check ran.
-    fn profiles(&mut self, cx: &mut PlaceCx<'_>) -> Profiles {
+    /// Reads the sets of checks one can choose from, and the font's own, for the menu.
+    fn read_profiles(&mut self, cx: &mut PlaceCx<'_>) {
         let at = now(cx);
-        if let Some((of, profiles)) = &self.profiles
-            && *of == at
-        {
-            return profiles.clone();
+        if self.profiles.as_ref().is_none_or(|(of, _)| *of != at) {
+            let profiles = cx.query("audit.profile.list", &json!({})).map(|list| Profiles::read(&list)).unwrap_or_default();
+            self.profiles = Some((at, profiles));
         }
-        let profiles = cx.query("audit.profile.list", &json!({})).map(|list| Profiles::read(&list)).unwrap_or_default();
-        self.profiles = Some((at, profiles.clone()));
-        profiles
+    }
+
+    /// The rows behind the three dots of the panel: what the card has, then the sets of checks.
+    pub fn menu(&self, words: &ChecksWords) -> Vec<MenuRow> {
+        let mut rows = vec![
+            MenuRow::new("choose", words.edit_profile.as_str()),
+            MenuRow::new("report", words.report.as_str()).off(self.report().is_none()),
+            MenuRow::new("ignored", words.show_ignored.as_str()).on(self.ignored),
+        ];
+        let Some((_, Profiles { all, chosen })) = &self.profiles else { return rows };
+        if !all.is_empty() {
+            rows.push(MenuRow::Line);
+        }
+        let named = |id: &str| match id {
+            "outlines" => words.outlines.as_str().to_string(),
+            "opentype" => words.opentype.as_str().to_string(),
+            "universal" => words.universal.as_str().to_string(),
+            "strict" => words.strict.as_str().to_string(),
+            "legibility" => words.legibility.as_str().to_string(),
+            other => other.to_string(),
+        };
+        rows.extend(SETS.into_iter().zip(all).map(|(row, (id, label))| {
+            let name = label.clone().unwrap_or_else(|| named(id));
+            MenuRow::new(row, name).on(id == chosen)
+        }));
+        rows
+    }
+
+    /// A row of [`Checks::menu`] was picked.
+    pub fn picked(&mut self, row: &str, cx: &mut PlaceCx<'_>) {
+        match row {
+            "choose" => cx.fire(CommandRef::new("audit.editProfile")),
+            "report" => self.save_report(cx),
+            "ignored" => self.ignored = !self.ignored,
+            set => {
+                let nth = SETS.iter().position(|id| *id == set);
+                let profile = nth.zip(self.profiles.as_ref()).and_then(|(nth, (_, profiles))| profiles.all.get(nth));
+                if let Some((id, _)) = profile {
+                    cx.run("audit.profile.setDefault", json!({ "profile": id }));
+                }
+            }
+        }
+    }
+
+    /// The last answer of the engine about what the list is about.
+    fn report(&self) -> Option<&Arc<Value>> {
+        let of = if self.shows == Shows::Files { &self.files } else { &self.whole };
+        of.last().and_then(|found| found.as_ref().ok()).map(|found| &found.report)
+    }
+
+    /// Asks where the report goes, and writes it there as what the name ends in.
+    fn save_report(&self, cx: &mut PlaceCx<'_>) {
+        let (Some(report), Some(words)) = (self.report().map(Arc::clone), &self.words) else { return };
+        let title = words.report.as_str().trim_end_matches('…');
+        let mut request = PickRequest::save("report").title(title);
+        for kind in REPORTS {
+            request = request.filter(kind.to_ascii_uppercase(), &[kind]);
+        }
+        let request = request.file_name(format!("{}.html", words.title.as_str())).suggested_extension("html");
+        cx.pick(request, words.no_window.as_str(), move |path| {
+            Some(Msg::run("audit.export", json!({ "path": path.to_string_lossy(), "results": &*report })))
+        });
     }
 
     /// How the font as it is now stands, and its files. A number only when nothing is left to look at, so that it stays.
@@ -467,16 +506,18 @@ impl Checks {
         let key = ListKey {
             whole: whole.map(|(at, _)| at),
             files: files.map(|(at, _)| at),
-            here: self.here.then(|| Arc::clone(&cx.focus.glyph)),
+            shows: self.shows,
+            here: self.here().then(|| Arc::clone(&cx.focus.glyph)),
             ignored: self.ignored,
-            least: self.least,
+            details: true,
         };
         if let Some((of, list)) = &self.list
             && *of == key
         {
             return (key, Rc::clone(list));
         }
-        let kinds = [whole, files].into_iter().flatten().flat_map(|(_, found)| &found.kinds);
+        let shown = [whole.filter(|_| self.shows != Shows::Files), files.filter(|_| self.shows != Shows::Font)];
+        let kinds = shown.into_iter().flatten().flat_map(|(_, found)| &found.kinds);
         let list = Rc::new(List::of(kinds, &key));
         self.list = Some((key.clone(), Rc::clone(&list)));
         (key, list)
@@ -546,18 +587,30 @@ impl Checks {
                 };
                 cx.run("audit.unignoreIssue", params);
             }
-            Act::Letters(kind) => self.show_letters(&kind, cx),
-            Act::Empty(title) => {
-                let names = self.empty(cx);
-                cx.go("glyphs", json!({ "show": { "title": title, "names": names.iter().map(|name| &**name).collect::<Vec<&str>>() } }));
-            }
-            Act::Report => self.report = true,
-            Act::Files => cx.go("release", json!({ "page": "files" })),
-            Act::Open(key) => {
-                self.heights.remove(&key);
-                if !self.open.remove(&key) {
-                    self.open.insert(key);
+            Act::Show(shows) => {
+                self.shows = shows;
+                if shows == Shows::Files {
+                    self.asked = Some(now(cx));
                 }
+            }
+            Act::Grid(title, names) => in_grid(&title, &names, cx),
+            Act::Stops => cx.go("release", json!({ "page": "files" })),
+            Act::Select(key) => self.selected = if self.selected.as_ref() == Some(&key) { None } else { Some(key) },
+        }
+    }
+
+    /// Looks at everything again, also at a large font and at the files where they show or were asked for.
+    fn again(&mut self, cx: &PlaceCx<'_>) {
+        let at = now(cx);
+        self.agreed = Some(at);
+        self.held = Checked::default();
+        if self.whole.fresh(&at) {
+            self.whole = Checked::default();
+        }
+        if self.shows == Shows::Files || self.asked.is_some() {
+            self.asked = Some(at);
+            if self.files.fresh(&at) {
+                self.files = Checked::default();
             }
         }
     }
@@ -597,7 +650,11 @@ impl Checks {
                         }
                     }
                     Repair::Weights => cx.go("weights", json!({ "view": if name.is_some() { "letter" } else { "styles" } })),
-                    Repair::Letters if name.is_some() => self.show_letters(kind, cx),
+                    Repair::Letters if name.is_some() => {
+                        let names: Vec<Arc<str>> =
+                            kind.letters.iter().filter(|letter| !letter.ignored).map(|letter| Arc::clone(&letter.name)).collect();
+                        in_grid(self.label(kind), &names, cx);
+                    }
                     Repair::Letters => cx.go("glyphs", json!({})),
                     _ if LINES.contains(&kind.check.as_str()) => cx.go("release", json!({ "page": "lines" })),
                     _ => {
@@ -609,15 +666,9 @@ impl Checks {
         }
     }
 
-    /// Shows the letters of a kind in Glyphs.
-    fn show_letters(&self, kind: &Kind, cx: &mut PlaceCx<'_>) {
-        let names: Vec<&str> = kind.letters.iter().filter(|letter| !letter.ignored).map(|letter| &*letter.name).collect();
-        cx.go("glyphs", json!({ "show": { "title": self.label(kind), "names": names } }));
-    }
-
-    /// What a kind is called: in plain words where there are some.
+    /// What a kind is called: in our words where there are some.
     fn label<'k>(&'k self, kind: &'k Kind) -> &'k str {
-        self.plain.as_ref().and_then(|plain| plain.of(kind)).map_or(kind.label.as_str(), |[name, _]| name)
+        self.plain.as_ref().and_then(|plain| plain.of(kind)).unwrap_or(kind.label.as_str())
     }
 
     /// Remembers the points of a fault, when they are still those of the drawing that will show.
@@ -652,7 +703,7 @@ impl Checks {
 
     /// The answer to [`FIXED`]. A refusal shows by itself.
     pub fn answer(&mut self, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
-        // Fix all runs several repairs, a button of the list one.
+        // Fix All runs several repairs, a button of the list one.
         let replies: Option<Vec<&Value>> = out.as_ref().ok().map(|out| match out.get("results").and_then(Value::as_array) {
             Some(replies) => replies.iter().collect(),
             None => vec![out],
@@ -683,10 +734,10 @@ impl Checks {
         if let Some(c) = self.counted.as_ref().filter(|c| c.font == font && c.files == at_files && c.whole == whole && c.glyph == *glyph) {
             return Some((c.count, c.worst));
         }
-        let key = ListKey { whole: Some(font), files: at_files, here: Some(Arc::clone(glyph)), ignored: false, least: Severity::Fail };
+        let key = ListKey { whole: Some(font), files: at_files, shows: Shows::Glyph, here: Some(Arc::clone(glyph)), ignored: false, details: false };
         let list = List::of(found.kinds.iter().chain(files.iter().flat_map(|(_, files)| &files.kinds)), &key);
-        let count = list.rows().map(|row| row.count).sum();
-        let letters = list.rows().flat_map(|row| row.letters.iter().filter_map(|i| row.kind.letters.get(*i)));
+        let count = list.rows.iter().map(|row| row.count).sum();
+        let letters = list.rows.iter().flat_map(|row| row.letters.iter().filter_map(|i| row.kind.letters.get(*i)));
         let worst = letters.map(|letter| letter.worst).max().unwrap_or(Severity::Info);
         self.counted = Some(Counted { font, files: at_files, whole, glyph: Arc::clone(glyph), count, worst });
         Some((count, worst))
@@ -718,7 +769,7 @@ impl Checks {
         kit::controls::focus_ring(ui, &response, rect, look);
         kit::mark(ui, pos2(rect.left() + gap::XS + 2.0, rect.center().y), Icon::Warning, &text, tint(look, worst));
         if response.on_hover_text(words.faults.as_str()).clicked() {
-            self.here = true;
+            self.shows = Shows::Glyph;
             cx.run("audit.showPanel", json!({ "visible": true }));
         }
     }
@@ -739,6 +790,12 @@ fn clear_of(rect: Rect, boxes: &[Rect], room: Rect) -> Rect {
         (within && covered(rect).is_none()).then_some(rect)
     };
     if covered(rect).is_none() { rect } else { moved(true).or_else(|| moved(false)).unwrap_or(rect) }
+}
+
+/// Shows `names` in Glyphs, under `title`.
+fn in_grid(title: &str, names: &[Arc<str>], cx: &mut PlaceCx<'_>) {
+    let names: Vec<&str> = names.iter().map(|name| &**name).collect();
+    cx.go("glyphs", json!({ "show": { "title": title, "names": names } }));
 }
 
 /// Whether a macro is being recorded, which takes commands.

@@ -1,5 +1,5 @@
-//! The options row and the page of the right pane. The page works from about 200 points of width and with nothing
-//! held; the options row holds what one needs when the pane is closed.
+//! The options bar and the page of the right pane. The page works from about 200 points of width and with nothing
+//! held; the options bar holds what one needs when the pane is closed.
 
 use std::sync::Arc;
 
@@ -7,98 +7,140 @@ use craft::ui::runtime::env::Env;
 use egui::{Align2, Id, Rect, StrokeKind, Ui, Vec2, pos2, vec2};
 
 use super::super::Canvas;
-use super::between::Between;
-use super::links::{self, Entered};
+use super::super::bar::{self, Pull};
+use super::links;
 use super::sides::Kind;
-use super::{Held, Space, SpaceToolWords, Tie, Typing, fill, held, side_of};
+use super::{Held, Space, SpaceToolWords, Tie, Typing, What, fill, held, side_of};
+use crate::places::kit::panel::{Button, IconButton, Number, Text};
 use crate::places::kit::{self, Chip, Icon, Typed, number, press, say};
 use crate::places::shared::line::Side;
-use crate::places::shared::words::PICKER;
+use crate::places::shared::turned;
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
 
 /// Most letters shown of those linked, and of those that look alike.
 pub(super) const LINKED: usize = 24;
-/// The size of a letter in a list, the width of a field in the options row, and the pane under which things stack.
+/// The size of a letter in a list, the width of a field, and the pane under which things stack.
 const LETTER: f32 = 34.0;
 const FIELD: f32 = 64.0;
 const NARROW: f32 = 190.0;
-/// The width of the choice of the letters between.
-const BETWEEN: f32 = 84.0;
+/// The widths of the fields in the options bar: for a number, and for a letter to stand between.
+const NUMBER: f32 = 76.0;
+const LETTER_FIELD: f32 = 32.0;
 
-/// A field for a number with words before it.
-fn labelled(ui: &mut Ui, cx: &PlaceCx<'_>, words: &str, name: &str, text: &str) -> Typed {
-    let look = Look::of(ui);
-    let said = kit::lay(ui.painter(), words, font(size::SMALL), look.quiet).size().x;
-    let rect = ui.allocate_space(vec2(said + gap::S + FIELD, 28.0)).1;
-    say(ui, rect.left_center(), Align2::LEFT_CENTER, words, font(size::SMALL), look.quiet);
-    let field = Rect::from_min_max(pos2(rect.right() - FIELD, rect.top()), rect.max);
-    let typed = kit::typed_number(ui, field, cx.slot.with(("edit space option", name)), name, text, "", false);
-    ui.add_space(gap::M);
-    typed
-}
-
+/// The options bar: the sides and the width of the held letter, the letters it stands between, and what the canvas shows.
 pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
     let words = Env::of(ui).words::<SpaceToolWords>();
-    if let Some(one) = held(canvas).filter(|one| one.stands && !one.missing) {
-        let links = tool.links(cx);
-        for (side, label, name) in
-            [(Side::Left, words.left_short.as_str(), words.left.as_str()), (Side::Right, words.right_short.as_str(), words.right.as_str())]
-        {
-            let name = format!("{name} in the options row");
-            let typed = labelled(ui, cx, label, &name, &Space::reads(cx, &links, &one, side));
-            tool.typed_value(Typing::Side(side), &typed, canvas, cx, &words);
-            if let Some(to) = tool.off(&one.name, &one.view, side) {
-                let room = set_to_size(ui, to);
-                let rect = ui.allocate_space(vec2(room.x, size::control())).1;
-                let id = cx.slot.with(("edit space set to in the row", side == Side::Left));
-                if set_to(ui, Rect::from_center_size(rect.center(), room), id, to, &words) {
-                    tool.agree(side, canvas, cx, &words);
-                }
-                ui.add_space(gap::M);
-            }
+    let one = held(canvas).filter(|one| one.stands && !one.missing);
+    let links = tool.links(cx);
+    for (what, sign, name) in [
+        (Typing::Side(Side::Left), Icon::SideLeft, words.left_bearing.as_str()),
+        (Typing::Width, Icon::Advance, words.advance.as_str()),
+        (Typing::Side(Side::Right), Icon::SideRight, words.right_bearing.as_str()),
+    ] {
+        let (now, reads) = match (&one, what) {
+            (None, _) => (None, String::new()),
+            (Some(one), Typing::Width) => (Some(one.drawn.width), Space::reads_width(cx, &links, one)),
+            (Some(one), Typing::Side(side) | Typing::Level(side)) => (Some(side_of(&one.drawn, side)), Space::reads(cx, &links, one, side)),
+        };
+        // What it follows stands behind the number.
+        let from = if reads.starts_with('=') { reads.as_str() } else { "" };
+        let field = Number::new(name, now.map(f64::round)).icon(sign).from(from).off(one.is_none());
+        let rect = bar::room(ui, NUMBER);
+        let (turn, formula) = field.show_text(ui, rect);
+        if let Some(text) = formula {
+            tool.typed_value(what, &entered(text), canvas, cx, &words);
         }
-        let name = format!("{} in the options row", words.width.as_str());
-        let typed = labelled(ui, cx, words.width.as_str(), &name, &Space::reads_width(cx, &links, &one));
-        tool.typed_value(Typing::Width, &typed, canvas, cx, &words);
-        let (kin, free) = tool.same(&one, cx);
-        if kin.len() + free.len() > 1 {
-            let tie = tool.tie(&one, &kin, &free);
-            if together(ui, cx, &one.name, (kin.len(), free.len()), tie, "row", &words) {
-                tool.set_tie(tie, canvas, cx, &words);
-            }
-            ui.add_space(gap::M);
+        if let Some(pull) = turn.and_then(|turn| bar::pull(ui, cx.slot.with(("space bar", name)), now.unwrap_or(0.0).round(), turn)) {
+            pulled(tool, what, pull, canvas, cx, &words);
         }
     }
-    if kit::icon_button(ui, Icon::Sides, words.numbers.as_str(), "", Some(tool.numbers), true).clicked() {
+    bar::line(ui);
+    around(tool, ui, one.as_ref(), cx, &words);
+    bar::line(ui);
+    if bar::icon(ui, IconButton::new(Icon::Numbers, words.numbers.as_str()).on(tool.numbers)) {
         tool.numbers = !tool.numbers;
     }
-    let name = held(canvas).map_or_else(|| Arc::clone(&cx.focus.glyph), |one| one.name);
-    let choices = Between::choices(&tool.compare, &cx.view.doc, &name, &words);
-    if let Some(which) = kit::pick(ui, words.between.as_str(), &tool.between.which(), &choices, BETWEEN) {
-        tool.between.choose(which);
-    }
-    if kit::icon_button(ui, Icon::Ruler, words.at_height.as_str(), "", Some(tool.level.on), true).clicked() {
+    if bar::icon(ui, IconButton::new(Icon::UpDown, words.at_height.as_str()).on(tool.level.on)) {
         tool.level.on = !tool.level.on;
     }
     if tool.level.on {
-        let view = held(canvas).map_or_else(|| cx.view.clone(), |one| one.view);
-        let height = number(tool.level.height(&view));
-        ui.add_space(gap::S);
-        let name = format!("{} in the options row", words.height.as_str());
-        if let Some(text) = labelled(ui, cx, words.height.as_str(), &name, &height).entered {
-            match links::read(&text, Side::Left, |_| None) {
-                Some(Entered::Value(height)) => tool.level.set(height, &view),
-                _ => cx.say(words.unknown_number.as_str()),
-            }
+        let view = one.as_ref().map_or_else(|| cx.view.clone(), |one| one.view.clone());
+        let now = tool.level.height(&view);
+        let turn = bar::number(ui, Number::new(words.height.as_str(), Some(now)).icon(Icon::UpDown), NUMBER);
+        if let Some(height) = turn.and_then(|turn| turned::value(ui, cx.slot.with("space bar height"), now, turn)) {
+            tool.level.set(height, &view);
         }
     }
-    ui.add_space(gap::M);
-    if ui.available_width() >= PICKER {
-        tool.words.picker(ui, cx);
-    }
-    if kit::button(ui, words.words.as_str(), false, held(canvas).is_some()).clicked() {
+    bar::line(ui);
+    tool.words.picker(ui, cx);
+    if bar::button(ui, Button::new(words.words.as_str()).off(one.is_none())) {
         tool.words_line(canvas, cx, &words);
+    }
+}
+
+/// As a field gives what was typed into it.
+fn entered(text: String) -> Typed {
+    Typed { entered: Some(text), ..Typed::default() }
+}
+
+/// What the hand did to a number of the held letter.
+fn pulled(tool: &mut Space, what: Typing, pull: Pull, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+    // The width moves with the right side.
+    let side = if let Typing::Side(side) = what { side } else { Side::Right };
+    let by = match pull {
+        Pull::To(to) => {
+            tool.typed_value(what, &entered(number(to)), canvas, cx, words);
+            return;
+        }
+        Pull::Back => {
+            cx.cancel();
+            tool.change = None;
+            return;
+        }
+        Pull::By(by) | Pull::End(by) => by,
+    };
+    if what == Typing::Width && !held(canvas).is_some_and(|one| tool.has_width(&one, cx)) {
+        cx.say(words.cannot.as_str());
+        return;
+    }
+    tool.side = side;
+    tool.move_by((What::Side(side), false), by, None, canvas, cx, words);
+    if matches!(pull, Pull::End(_)) {
+        tool.finish(cx);
+    }
+}
+
+/// The letters that stand before and after every one, with the held letter between the two fields. Empty fields put none
+/// there and show in pale which ones would.
+fn around(tool: &mut Space, ui: &mut Ui, one: Option<&Held>, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+    let doc = std::rc::Rc::clone(&cx.view.doc);
+    let name = one.map_or_else(|| Arc::clone(&cx.focus.glyph), |one| Arc::clone(&one.name));
+    let two = tool.compare.of(&doc, &name);
+    let on = tool.between.on();
+    let mut typed = None;
+    for (at, (letter, says)) in two.iter().zip([words.glyph_before.as_str(), words.glyph_after.as_str()]).enumerate() {
+        let letter = doc.show(letter);
+        let rect = bar::room(ui, LETTER_FIELD);
+        if let Some(text) = Text::new(says, Some(if on { &letter } else { "" })).placeholder(&letter).show(ui, rect) {
+            typed = Some((at, text));
+        }
+        if at == 0 {
+            bar::label(ui, &doc.show(&name));
+        }
+    }
+    let Some((at, text)) = typed else { return };
+    let text = text.trim();
+    if text.is_empty() {
+        tool.between.choose(false);
+        return;
+    }
+    match doc.font.glyph(text).map(|glyph| Arc::from(glyph.name.as_str())).or_else(|| doc.letters(text).into_iter().next()) {
+        Some(letter) => {
+            tool.compare.set(&doc, &name, at, &letter);
+            tool.between.choose(true);
+        }
+        None => cx.say(words.unknown.as_str()),
     }
 }
 

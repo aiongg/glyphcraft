@@ -27,9 +27,10 @@ use crate::places::shared::order::Flow;
 use crate::places::shared::store::{Drawn, View};
 use crate::shell::line_work::LinesNow;
 
-/// The room over the lines of a text for its label, and between two texts, on the canvas.
+/// The room over the lines of a text for its label, and between two texts, on the canvas. Between them stand the numbers a tool
+/// writes under its letters, clear of the next label.
 pub const HEAD: f64 = 34.0;
-const APART: f64 = 8.0;
+const APART: f64 = 28.0;
 /// Where lines read from right to left end: those read from left to right begin at 0. A fixed place, so that no text
 /// moves while one types in another.
 pub const COLUMN: f64 = 1_000.0;
@@ -86,14 +87,6 @@ pub struct Gap {
     pub kern: f64,
 }
 
-/// A height line.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Height {
-    /// As the font calls it.
-    pub name: String,
-    pub y: f64,
-}
-
 /// A line of a text.
 pub struct Line {
     pub text: TextId,
@@ -113,7 +106,7 @@ pub struct Line {
     pub width: f64,
     pub to_left: bool,
     /// The height lines of its weight, whether or not the text shows them.
-    pub heights: Rc<Vec<Height>>,
+    pub heights: Rc<Vec<f64>>,
     /// From left to right, a mark beside its letter.
     pub letters: Vec<Letter>,
     pub gaps: Vec<Gap>,
@@ -304,7 +297,7 @@ pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Lai
     {
         *slot = Some(tried(row, &trial.shaper, &cx.view.at(row.weight))).filter(|line| line.error.is_none());
     }
-    let mut heights: Vec<(usize, Rc<Vec<Height>>)> = Vec::new();
+    let mut heights: Vec<(usize, Rc<Vec<f64>>)> = Vec::new();
     let mut out = Laid::default();
     let mut y = 0.0;
     for (row, shaped) in rows.iter().zip(shaped) {
@@ -388,13 +381,12 @@ fn is_space(doc: &Doc, put: &Put, name: &str) -> bool {
 }
 
 /// Every height the font has for all letters. One it keeps for some letters only is left out.
-fn heights_of(view: &View) -> Vec<Height> {
+fn heights_of(view: &View) -> Vec<f64> {
     let font = &view.doc.font;
     let blend = view.weight().map(|w| w.blend.as_slice()).unwrap_or_default();
     let of = |i: usize| blend.iter().filter_map(|(id, part)| Some(font.master(id).ok()?.metric_values.get(i)?.pos * part)).sum::<f64>();
     let plain = font.metrics.iter().enumerate().filter(|(_, d)| d.filter.is_none() && d.kind != metric::ITALIC_ANGLE);
-    let named = plain.map(|(i, d)| Height { name: d.name.clone().unwrap_or_else(|| d.kind.clone()), y: of(i) });
-    named.filter(|h| h.y.is_finite()).collect()
+    plain.map(|(i, _)| of(i)).filter(|y| y.is_finite()).collect()
 }
 
 fn feature(text: &str) -> Option<FeatureSetting> {

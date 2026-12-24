@@ -17,7 +17,6 @@ use crate::places::compare;
 use crate::places::edit::kern::seen;
 use crate::places::edit::texts::MAX_TEXTS;
 use crate::places::edit::words::MOST as MAX_OWN;
-use crate::places::marks::looked;
 use crate::places::{Place, def, moved};
 
 /// What is kept when both sides have a part, and when it is too large.
@@ -69,7 +68,6 @@ pub const PARTS: &[Part] = &[
     part("edit.preview", &[("edit", "/preview/words")], 12 * KB, Rule::Last),
     part("edit.previewWeight", &[("edit", "/preview/weight")], 2 * KB, Rule::Last),
     part("kern.seen", &[("edit", "/tools/kern/seen"), ("kern", "/seen")], 48 * KB, Rule::Marks(seen::join)),
-    part("marks.looked", &[("marks", "/sheet/looked")], 40 * KB, Rule::Marks(looked::join)),
     part("features.text", &[("features", "/text")], 12 * KB, Rule::Last),
     part("weights.text", &[("weights", "/text")], 12 * KB, Rule::Last),
     part("weights.place", &[("weights", "/place")], KB, Rule::Last),
@@ -604,7 +602,7 @@ mod tests {
     fn a_file_with_the_work_inside_the_arrangements_opens_with_everything() {
         let edit = |texts: Value, own: Value, seen: &str| {
             json!({
-                "faces": ["select", "text"], "tool": "text", "texts": texts, "styles": { "page": "axes" },
+                "faces": ["select", "text"], "tool": "text", "texts": texts,
                 "layers": { "behind": [{ "from": "weights", "letter": null, "on": true, "tint": 0, "edge": "left" }] },
                 "preview": { "own": true, "words": "nono", "weight": null, "size": 32.0, "turned": false, "inverted": false, "blurred": false, "pixels": false, "zoom": 2 },
                 "textPanel": { "own": own, "inFont": true, "words": "auto", "more": false },
@@ -655,8 +653,8 @@ mod tests {
         assert_eq!((places.first.place, places.second.as_ref().unwrap().place, places.window.first.left.width), ("edit", "edit", 300.0));
         let state = whole("edit", places.first.made["edit"].as_ref());
         assert_eq!(
-            (&state["tool"], &state["styles"]["page"], &state["textPanel"]["own"]),
-            (&json!("space"), &json!("axes"), &json!(["hoho", "noh", "Tomato", "nono"])),
+            (&state["tool"], &state["textPanel"]["own"]),
+            (&json!("space"), &json!(["hoho", "noh", "Tomato", "nono"])),
             "Space was open"
         );
         assert_eq!((&state["textPanel"]["inFont"], &state["tools"]["space"]["numbers"]), (&json!(true), &json!(true)));

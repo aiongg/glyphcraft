@@ -1,0 +1,243 @@
+//! Nodes and handles, changed in Properties the way a person does.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+use egui::{PointerButton, vec2};
+use glyphcraft_model::{Layer, Path, Shape};
+use glyphcraft_tools::{Item, Selection};
+use serde_json::{Value, json};
+
+use crate::places::testing::{drag, found, go, masters, reveal, started, steps};
+use crate::testing::TestApp;
+
+/// Edit at n, a box from (50, 0) to (450, 500) in both masters, in a window high enough for the whole of Properties.
+fn edit() -> TestApp {
+    let mut t = started();
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    t.frames.screen(vec2(1440.0, 2400.0));
+    t.frames(6);
+    t
+}
+
+/// n in a master.
+fn layer(t: &TestApp, master: usize) -> &Layer {
+    let font = t.app.session.font().unwrap();
+    font.glyph("n").unwrap().layer(&font.masters[master].id).unwrap()
+}
+
+/// The first path of n in a master.
+fn path(t: &TestApp, master: usize) -> &Path {
+    let Shape::Path(path) = &layer(t, master).shapes[0] else { panic!("no path") };
+    path
+}
+
+/// The nodes and handles of the first path of n in a master.
+fn drawn(t: &TestApp, master: usize) -> Vec<(f64, f64)> {
+    path(t, master).nodes.iter().map(|n| (n.x, n.y)).collect()
+}
+
+fn counts(t: &TestApp) -> [usize; 2] {
+    [0, 1].map(|master| path(t, master).nodes.len())
+}
+
+/// The point of n that stands at (x, y).
+fn point(t: &TestApp, x: f64, y: f64) -> Item {
+    Item::Point(0, drawn(t, 0).iter().position(|at| *at == (x, y)).unwrap())
+}
+
+fn hold(t: &mut TestApp, items: impl IntoIterator<Item = Item>) {
+    t.app.tools.selection = Selection::from_items(items);
+    t.frames(4);
+}
+
+fn hold_at(t: &mut TestApp, x: f64, y: f64) {
+    let item = point(t, x, y);
+    hold(t, [item]);
+}
+
+fn selected(t: &TestApp, x: f64, y: f64) -> bool {
+    t.app.tools.selection == Selection::from_items([point(t, x, y)])
+}
+
+/// The highest control named `name` in the panels at the right, scrolled to where it shows; `field` asks for a number.
+fn control(t: &mut TestApp, name: &str, field: bool) -> Value {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let at = |e: &Value, side: usize| e["rect"][side].as_f64().unwrap_or(f64::MIN);
+    let kind = |e: &Value| if field { e["role"] == "spinButton" } else { !["spinButton", "slider", "label"].iter().any(|role| e["role"] == *role) };
+    let fits = |e: &&Value| e["label"] == name && at(e, 0) > 1100.0 && kind(e);
+    let found = all["elements"].as_array().unwrap().iter().filter(fits).min_by(|a, b| at(a, 1).total_cmp(&at(b, 1)));
+    let id = found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].clone();
+    reveal(t, &id);
+    id
+}
+
+fn tap(t: &mut TestApp, name: &str) {
+    let id = control(t, name, false);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(6);
+}
+
+fn enter(t: &mut TestApp, name: &str, text: &str) {
+    let id = control(t, name, true);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+    t.ok("ui.text", json!({"text": text}));
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(6);
+}
+
+fn every_master(t: &mut TestApp, on: bool) {
+    t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
+    t.frames(4);
+}
+
+#[test]
+fn a_corner_between_lines_gets_both_handles_at_once_and_stays_selected() {
+    let mut t = edit();
+    hold_at(&mut t, 450.0, 0.0);
+    let before = steps(&t);
+    tap(&mut t, "Smooth node");
+    assert_eq!((counts(&t), steps(&t)), ([8, 8], before + 1));
+    assert!(selected(&t, 450.0, 0.0));
+    assert!(found(&mut t, "Curvature").is_some(), "the form of a smooth node");
+    tap(&mut t, "Corner node");
+    assert_eq!(counts(&t), [8, 8], "a corner keeps its handles");
+}
+
+/// With Edit All Masters off the length and the angle are those of one master; the handle itself is in both.
+#[test]
+fn a_handle_is_added_set_and_deleted_beside_a_node() {
+    let mut t = edit();
+    hold_at(&mut t, 450.0, 0.0);
+    tap(&mut t, "Add Handle");
+    assert_eq!(counts(&t), [6, 6], "the segment before the node is a curve");
+    assert!(selected(&t, 450.0, 0.0));
+    let bold = drawn(&t, 1);
+    enter(&mut t, "Length of incoming handle", "100");
+    assert!(drawn(&t, 0).contains(&(350.0, 0.0)), "{:?}", drawn(&t, 0));
+    enter(&mut t, "Handle angle", "90");
+    assert!(drawn(&t, 0).contains(&(450.0, 100.0)), "{:?}", drawn(&t, 0));
+    assert_eq!(drawn(&t, 1), bold);
+    tap(&mut t, "Delete Handle");
+    assert_eq!(counts(&t), [4, 4]);
+    assert!(selected(&t, 450.0, 0.0));
+}
+
+#[test]
+fn a_position_that_is_dragged_is_one_step() {
+    let mut t = edit();
+    hold_at(&mut t, 450.0, 500.0);
+    let before = steps(&t);
+    let id = control(&mut t, "Horizontal position", true);
+    let at = crate::control::shown_at(&t.app, &id).unwrap();
+    drag(&mut t, PointerButton::Primary, at, at + vec2(20.0, 0.0));
+    assert!(drawn(&t, 0).contains(&(470.0, 500.0)), "{:?}", drawn(&t, 0));
+    assert_eq!(steps(&t), before + 1);
+}
+
+/// Sizes are tried until something else is selected, and all of it is one step. Sharp gives the corner back.
+#[test]
+fn a_corner_is_rounded_while_its_size_changes() {
+    let mut t = edit();
+    let (sharp, before) = (drawn(&t, 0), steps(&t));
+    hold_at(&mut t, 450.0, 500.0);
+    tap(&mut t, "Round corner");
+    enter(&mut t, "Corner size", "30");
+    let small = drawn(&t, 0);
+    assert_ne!(small, sharp);
+    tap(&mut t, "Sharp corner");
+    assert_eq!((drawn(&t, 0), steps(&t)), (sharp, before), "as if nothing had been tried");
+    assert!(selected(&t, 450.0, 500.0));
+
+    tap(&mut t, "Round corner");
+    enter(&mut t, "Corner size", "60");
+    assert_ne!(drawn(&t, 0), small);
+    hold_at(&mut t, 50.0, 0.0);
+    assert_eq!((steps(&t), counts(&t)), (before + 1, [7, 7]), "both masters have it");
+}
+
+/// A corner that was made and let go of has its size again at either end of its arc.
+#[test]
+fn a_corner_made_earlier_gets_another_size() {
+    let mut t = edit();
+    hold_at(&mut t, 450.0, 500.0);
+    tap(&mut t, "Round corner");
+    enter(&mut t, "Corner size", "60");
+    let wanted = [drawn(&t, 0), drawn(&t, 1)];
+    enter(&mut t, "Corner size", "30");
+    hold_at(&mut t, 50.0, 0.0);
+
+    let before = steps(&t);
+    let arc = path(&t, 0).segments().into_iter().find(|seg| !seg.is_line()).unwrap();
+    hold(&mut t, [Item::Point(0, arc.end)]);
+    enter(&mut t, "Corner size", "60");
+    assert_eq!(([drawn(&t, 0), drawn(&t, 1)], steps(&t)), (wanted, before + 1));
+    // Half of the shorter side is 200: more gives no more.
+    enter(&mut t, "Corner size", "900");
+    assert!(drawn(&t, 0).contains(&(250.0, 500.0)) && drawn(&t, 0).contains(&(450.0, 300.0)), "{:?}", drawn(&t, 0));
+    tap(&mut t, "Sharp corner");
+    assert_eq!(counts(&t), [4, 4]);
+    assert!(selected(&t, 450.0, 500.0));
+}
+
+/// The shapes to begin with come into the font in the step that hangs them.
+#[test]
+fn a_corner_gets_a_shape_that_is_flipped_and_removed() {
+    let mut t = edit();
+    hold_at(&mut t, 50.0, 0.0);
+    let before = steps(&t);
+    tap(&mut t, "Add Corner Shape");
+    tap(&mut t, "Slab serif");
+    assert_eq!(steps(&t), before + 1);
+    let hints = |t: &TestApp| [0, 1].map(|master| layer(t, master).info.hints.len());
+    assert_eq!(hints(&t), [1, 1]);
+    let font = t.app.session.font().unwrap();
+    let serif = font.glyph("_corner.slabSerif").unwrap();
+    assert!(font.masters.iter().all(|m| serif.layer(&m.id).unwrap().shapes.len() == 1), "drawn in every master");
+    assert!(selected(&t, 50.0, 0.0));
+
+    tap(&mut t, "Flip Horizontal");
+    let scale = |t: &TestApp, master: usize| {
+        let hint = glyphcraft_model::corner::corner_hint(&layer(t, master).info.hints[0]).unwrap().unwrap();
+        (hint.scale.x, hint.scale.y)
+    };
+    assert_eq!((scale(&t, 0), scale(&t, 1)), ((-1.0, 1.0), (-1.0, 1.0)));
+    assert!(selected(&t, 50.0, 0.0));
+    tap(&mut t, "Remove Corner Shape");
+    assert_eq!(hints(&t), [0, 0]);
+}
+
+/// A round shape beside the box in both masters, with its first node selected.
+fn round(t: &mut TestApp) {
+    for master in masters(&t.app.session) {
+        let params = json!({"glyph": "n", "layer": master, "x": 500, "y": 0, "width": 300, "height": 300});
+        t.ok("engine.execute", json!({"command": "path.addEllipse", "params": params}));
+    }
+    t.frames(4);
+    let node = curve(t, 0).iter().position(|(_, on)| *on).unwrap();
+    hold(t, [Item::Point(1, node)]);
+}
+
+/// The points of the round shape in a master, and whether each is a node.
+fn curve(t: &TestApp, master: usize) -> Vec<((f64, f64), bool)> {
+    layer(t, master).path(1).unwrap().nodes.iter().map(|n| ((n.x, n.y), n.on_curve())).collect()
+}
+
+#[test]
+fn a_curvature_goes_to_the_curves_at_the_node_in_one_master_or_in_all() {
+    let mut t = edit();
+    round(&mut t);
+    let was = [curve(&t, 0), curve(&t, 1)];
+    let before = steps(&t);
+    enter(&mut t, "Curvature", "80");
+    let differ = curve(&t, 0).iter().zip(&was[0]).filter(|(now, was)| now != was).count();
+    assert_eq!(differ, 4, "both handles of the two curves");
+    assert_eq!((&curve(&t, 1), steps(&t)), (&was[1], before + 1));
+
+    // One handle has the curve it lies on.
+    every_master(&mut t, true);
+    let handle = curve(&t, 0).iter().position(|(_, on)| !on).unwrap();
+    hold(&mut t, [Item::Point(1, handle)]);
+    enter(&mut t, "Curvature", "40");
+    assert_eq!([0, 1].map(|master| curve(&t, master)[handle].0), [curve(&t, 0)[handle].0; 2]);
+    assert_ne!(curve(&t, 1), was[1]);
+}

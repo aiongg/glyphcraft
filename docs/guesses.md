@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4673 guesses on 2167 rows (928 of them live commands).**
+**4674 guesses on 2167 rows (928 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -210,6 +210,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `anchor.rename` | M6 | handbook | yes | Adding an anchor and typing its name in the field that opens is one undo step; Undo after naming takes the anchor away rather than giving back its first name. |
 | `anchor.editName` | M6 | handbook | yes | A click outside the field commits the typed name, as it does for a new anchor; trying it on an existing anchor in the reference app settles it. |
 | `anchor.remove` | M6 | inferred | yes | The anchor's context menu holds Edit Anchor Name and Remove Anchor; a secondary click on an anchor in the reference app settles it. |
+| `glyph.setAnchors` | M6 | handbook | yes | Set Anchors goes by the font's own names: a default is not added when the layer has an anchor whose name marks of the same kind (above, below, above right, ogonek, overlay) attach by, such as UCtop where marks above have _UCtop; a glyph without one gets the name it has on its other masters, else the one its components give it, else the one most other letters of its case use, else the default name; a name that marks of several kinds attach by counts for the kind most of them are, and names from custom glyph data are taken as written; Set Anchors in the reference app on a capital of a font with UCtop settles it. |
 | `glyph.setAnchors` | M6 | handbook | yes | Set Anchors adds only the default anchors the layer lacks and leaves existing anchors where they are; Set Anchors on a glyph with a moved anchor in the reference app settles it. |
 | `glyph.setAnchors` | M6 | handbook | yes | On a layer with components, a default anchor that propagation already gives the layer is added where propagation puts it, unless a component is turned by other than half a turn, when it is placed from the outline as it stands; Set Anchors on a composite whose base has a moved anchor in the reference app settles it. |
 | `glyph.setAnchors` | M6 | handbook | yes | The default anchors come from our table in `components::default_anchors` (M6.3): letters get top (cap height for uppercase; x-height for lowercase, or the ascender when the outline rises above the middle between the two; the outline's top without a case) and bottom (baseline), centred on the outline and slanted by the italic angle, plus ogonek for A E I O U a e i idotless o u, center for D H L O T d h l o t and topright for L O U d l o t u; marks above get _top at the x-height (cap height for .case and for a mark drawn wholly above the cap height; the next lower line, down to the baseline or the outline's bottom below it, for a mark that lies wholly under its line) and top on the outline's top, marks above right _topright at the outline's left at the same height, marks below _bottom on the baseline and bottom on the outline's bottom, ogonekcomb _ogonek, horncomb and caroncomb.alt _topright; Han, Hangul, Kana, Yi and Bopomofo letters get none; the anchors stored in corpus sources saved by the reference app measure the table (M6 plan § 5). |
@@ -3166,7 +3167,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 
 | Row | Milestone | Status | Live | Guess |
 |---|---|---|---|---|
-| `places.features.rename` (behavior) | M5 | inferred | – | For a feature the field holds its tag; the name of a stylistic set has its own field beside the rules. |
+| `places.features.rename` (behavior) | M5 | inferred | – | For a feature the field holds its tag; the name of a stylistic set has its own field in Properties. |
 
 ## `19-places-features.toml`
 

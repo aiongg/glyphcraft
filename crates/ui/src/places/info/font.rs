@@ -10,7 +10,7 @@ use crate::app::models::font_info::{FieldWarning, field_warnings};
 use crate::panels::font_info::param_value::number_json;
 use crate::places::release::parts::{self, Field, Fields};
 use crate::places::tokens::{Look, font, gap, size};
-use crate::places::{PlaceCx, edit, kit};
+use crate::places::{PlaceCx, kit, weights};
 
 craft::ui::words! {
     /// The words of the page Font.
@@ -118,9 +118,9 @@ impl Settings {
             }
             ui.add_space(gap::S);
             parts::beside(ui, "elsewhere", |ui| {
-                for (title, page) in [(&words.axes, "axes"), (&words.heights, "heights")] {
+                for (title, view) in [(&words.axes, "axes"), (&words.heights, "masters")] {
                     if kit::button(ui, title.as_str(), false, true).clicked() {
-                        cx.go(edit::DEF.id, json!({ "styles": page }));
+                        cx.go(weights::DEF.id, json!({ "view": view }));
                     }
                 }
             });

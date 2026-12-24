@@ -13,6 +13,7 @@ use super::columns::{self, Source};
 use super::faults::{Fault, Kink, What};
 use super::{Weights, WeightsWords, edit, fill};
 use crate::places::edit::checks::blending;
+use crate::places::kit::controls::shortcut;
 use crate::places::kit::{self, Chip, number, press, say};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::heading;
@@ -85,7 +86,8 @@ impl Weights {
             inset(ui, gap::L, |ui| {
                 ui.add_space(gap::L);
                 heading(ui, words.goes_to.as_str());
-                let choices = [(false, words.this_weight.as_str(), ""), (true, words.every_weight.as_str(), words.every_tip.as_str())];
+                let tip = format!("{}  {}", words.every_tip.as_str(), shortcut(ui.ctx(), "A"));
+                let choices = [(false, words.this_weight.as_str(), ""), (true, words.every_weight.as_str(), tip.as_str())];
                 if let Some(all) = kit::segments(ui, self.all, &choices) {
                     self.finish(cx);
                     self.all = all;
@@ -143,7 +145,7 @@ impl Weights {
         if let Some(kink) = kink {
             self.kink(ui, cx, kink, words);
         }
-        if kit::button(ui, words.open_draw.as_str(), true, true).clicked() {
+        if kit::button(ui, words.open_draw.as_str(), true, true).on_hover_text(shortcut(ui.ctx(), "D")).clicked() {
             self.finish(cx);
             let layer = kink.map_or(&fault.layer, |k| &k.between.0);
             cx.hold_drawing(layer);
@@ -366,7 +368,7 @@ impl Weights {
     }
 
     /// The letters whose drawings do not blend.
-    fn repair_section(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
+    pub(super) fn repair_section(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
         let bad = self.faults.list();
         if bad.is_empty() {
             return;
@@ -391,7 +393,7 @@ impl Weights {
     }
 
     /// The letters that blend and may still turn between the drawings.
-    fn look_section(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
+    pub(super) fn look_section(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
         let look = self.faults.to_look();
         if look.is_empty() {
             return;

@@ -458,6 +458,8 @@ impl Layers {
                     self.rename(cx, glyph, &key, &name, words);
                 }
                 LayerTurn::RenameEnd => self.renaming = None,
+                // An icon does what the row of the menu with its id does.
+                LayerTurn::Icon(id) => menus.push((key, id)),
             }
         }
         for (key, picked) in menus {

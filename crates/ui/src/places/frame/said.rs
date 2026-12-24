@@ -100,10 +100,10 @@ impl Said {
     }
 }
 
-/// Shows it in the window `whole`. Returns how far down what stands above it may reach.
+/// Shows it in `whole`, the window without the row at its bottom. Returns how far down what stands above it may reach.
 pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftApp) -> f32 {
     // A row of weights that ends higher up belongs to a place above another one: this line does not reach it.
-    let line = whole.bottom() - size::keys();
+    let line = whole.bottom();
     let row = places.weights_row.filter(|row| row.bottom() >= line - 1.0);
     let foot = row.map_or(line, |row| row.top()) - gap::L;
     let saves = places.said.as_ref().is_some_and(|said| said.goes == Goes::WithSave);

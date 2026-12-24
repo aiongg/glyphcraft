@@ -21,7 +21,7 @@ mod fill;
 mod lead;
 pub mod paint;
 mod place;
-mod popover;
+pub mod popover;
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -30,9 +30,9 @@ use std::sync::Arc;
 use craft::ui::contract::Entry;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Color32, Painter, Response, Stroke, StrokeKind, Ui, vec2};
+use egui::{Color32, Painter, Response, Ui};
 use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind};
-use glyphcraft_engine::color::palette::{self, COLOR_PALETTES_PARAM, FOREGROUND_INDEX};
+use glyphcraft_engine::color::palette::{self, COLOR_PALETTES_PARAM, FOREGROUND_INDEX, PaletteInfo};
 use glyphcraft_engine::color::{Palettes, Rgba};
 use glyphcraft_model::{Color, Font, Glyph, Layer, Master, PaletteEntry, Shape, ShapeAttrs};
 use serde_json::{Value, json};
@@ -41,14 +41,15 @@ use self::files::Asked;
 use self::lead::Carry;
 pub use self::lead::Lead;
 use self::paint::{Art, Letters, Setting};
-use self::popover::{Pick, Turn};
+use self::popover::Pick;
 use super::layers::{batch, step};
 use crate::canvas::camera::Camera;
 use crate::canvas::color::{ColorArt, paint as canvas_paint, swatch};
 use crate::places::PlaceCx;
-use crate::places::kit::{self, Icon};
+use crate::places::kit;
+use crate::places::kit::panel::follow;
 use crate::places::shared::weights::Weight;
-use crate::places::tokens::{Look, gap, size};
+use crate::places::tokens::Look;
 use crate::shell::masters;
 
 craft::ui::words! {
@@ -90,10 +91,6 @@ craft::ui::words! {
         /// Beside the number of layers that change with a color.
         own_color: "glyphcraftEditColor.ownColor" = "Own color";
         change_color: "glyphcraftEditColor.changeColor" = "Change color";
-        palette: "glyphcraftEditColor.palette" = "Palette {number}";
-        copy_palette: "glyphcraftEditColor.copyPalette" = "Copy palette";
-        dark_palette: "glyphcraftEditColor.darkPalette" = "Add dark palette";
-        remove_palette: "glyphcraftEditColor.removePalette" = "Remove palette";
         fill: "glyphcraftEditColor.fill" = "Fill";
         fill_color: "glyphcraftEditColor.fillColor" = "Fill color";
         none: "glyphcraftEditColor.none" = "None";
@@ -120,9 +117,6 @@ craft::ui::words! {
 
 /// How many passes an added color layer has to come.
 const WAIT: u8 = 30;
-/// Most palettes shown, and the colors shown of each.
-const PALETTES: usize = 24;
-const STRIP: usize = 6;
 /// How much of the colors shows under the black drawing one works on.
 const UNDER: f32 = 0.35;
 /// The width of choosing what one draws on.
@@ -162,6 +156,10 @@ impl Paint {
 #[derive(Clone)]
 pub struct Scheme {
     pub palettes: Rc<Palettes>,
+    /// The names and backgrounds of the palettes, as many as the font states.
+    pub info: Rc<[PaletteInfo]>,
+    /// The names of the rows.
+    pub names: Rc<[Option<String>]>,
     pub shown: usize,
     /// The weight, when it has palettes of its own.
     own: Option<String>,
@@ -182,7 +180,7 @@ impl Scheme {
     }
 
     /// `params` of a palette command, for the palettes that apply.
-    fn params(&self, mut params: Value) -> Value {
+    pub fn params(&self, mut params: Value) -> Value {
         if let (Some(master), Some(params)) = (&self.own, params.as_object_mut()) {
             params.insert("master".into(), json!(master));
         }
@@ -409,9 +407,9 @@ struct Read {
     font: Arc<Font>,
     master: String,
     palettes: Rc<Palettes>,
+    info: Rc<[PaletteInfo]>,
+    names: Rc<[Option<String>]>,
     own: bool,
-    /// The first palette for dark backgrounds.
-    dark: Option<usize>,
 }
 
 /// How often each palette row is used at a weight.
@@ -526,13 +524,30 @@ impl Colors {
     fn scheme(&mut self, font: &Arc<Font>, master: &str, look: &Look) -> Option<Scheme> {
         if !self.read.as_ref().is_some_and(|r| Arc::ptr_eq(&r.font, font) && r.master == master) {
             let palettes = Rc::new(palette::read(font, Some(master)).unwrap_or_default());
-            let dark = paint::dark_palette(font, Some(master));
-            self.read = Some(Read { font: Arc::clone(font), master: master.to_string(), palettes, own: has_own(font, master), dark });
+            let stored = palette::stored(font, Some(master)).ok().flatten();
+            let info = stored.map(palette::palette_info).unwrap_or_default().into();
+            let names = stored.map(|value| palette::color_names(value, palettes.rows())).unwrap_or_default().into();
+            self.read = Some(Read { font: Arc::clone(font), master: master.to_string(), palettes, info, names, own: has_own(font, master) });
         }
         let read = self.read.as_ref()?;
         let last = read.palettes.palettes().len().saturating_sub(1);
-        let shown = self.wish.or(read.dark.filter(|_| look.dark)).unwrap_or(0).min(last);
-        Some(Scheme { palettes: Rc::clone(&read.palettes), shown, own: read.own.then(|| master.to_string()) })
+        let dark = || read.info.iter().position(|p| p.dark).filter(|_| look.dark);
+        let shown = self.wish.or_else(dark).unwrap_or(0).min(last);
+        let (palettes, info, names) = (Rc::clone(&read.palettes), Rc::clone(&read.info), Rc::clone(&read.names));
+        Some(Scheme { palettes, info, names, shown, own: read.own.then(|| master.to_string()) })
+    }
+
+    /// The palettes at the held weight, whatever letter is held; between two drawings those of the nearer one.
+    pub fn palettes_here(&mut self, cx: &PlaceCx<'_>, look: &Look) -> Option<Scheme> {
+        let font = Arc::clone(&cx.view.doc.font);
+        let nearest = cx.view.weight().and_then(|w| w.nearest().map(str::to_string));
+        let master = nearest.or_else(|| font.masters.first().map(|m| m.id.clone()))?;
+        self.scheme(&font, &master, look)
+    }
+
+    /// Shows the letters in the palette `palette`, or in the last one until the font has as many.
+    pub fn show_palette(&mut self, palette: usize) {
+        self.wish = Some(palette);
     }
 
     /// Whether a color layer is taken out of the picture.
@@ -700,56 +715,6 @@ impl Colors {
         }
     }
 
-    /// The palettes, of which one shows.
-    pub fn palettes(&mut self, ui: &mut Ui, here: &Here, words: &ColorWords, cx: &mut PlaceCx<'_>) {
-        let look = Look::of(ui);
-        let scheme = &here.scheme;
-        let count = scheme.palettes.palettes().len();
-        if count == 0 {
-            return;
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(gap::XS, gap::XS);
-            for (i, colors) in scheme.palettes.palettes().iter().enumerate().take(PALETTES) {
-                let rect = ui.allocate_space(vec2(42.0, size::control())).1;
-                let name = words.palette.as_str().replace("{number}", &(i + 1).to_string());
-                let on = i == scheme.shown;
-                let response = kit::press_on(ui, rect, ui.scope_id().with(("palette", i)), &name, true, on);
-                let strip = rect.shrink2(vec2(5.0, 7.0));
-                let cells = colors.len().clamp(1, STRIP);
-                let wide = strip.width() / cells as f32;
-                for (at, color) in colors.iter().enumerate().take(STRIP) {
-                    let left = strip.left() + wide * at as f32;
-                    let cell = egui::Rect::from_min_max(egui::pos2(left, strip.top()), egui::pos2(left + wide, strip.bottom()));
-                    ui.painter().rect_filled(cell, 0.0, swatch::shade(*color));
-                }
-                ui.painter().rect_stroke(strip, 0.0, Stroke::new(1.0, look.edge), StrokeKind::Outside);
-                if on {
-                    ui.painter().rect_stroke(rect, look.radius_chip, Stroke::new(2.0, look.hold), StrokeKind::Inside);
-                } else if response.hovered() {
-                    ui.painter().rect_stroke(rect, look.radius_chip, look.control_edge(false), StrokeKind::Inside);
-                }
-                if response.on_hover_text(name).clicked() {
-                    self.wish = Some(i);
-                }
-            }
-            let shown = scheme.shown;
-            if kit::icon_button(ui, Icon::Copy, words.copy_palette.as_str(), "", None, true).clicked() {
-                self.wish = Some(count);
-                cx.run("colorPalette.addPalette", scheme.params(json!({ "copyFrom": shown })));
-            }
-            if kit::icon_button(ui, Icon::Dark, words.dark_palette.as_str(), "", None, true).clicked() {
-                self.wish = Some(count);
-                cx.run("color.generateDarkPalette", scheme.params(json!({ "palette": shown })));
-            }
-            if count > 1 && kit::icon_button(ui, Icon::Close, words.remove_palette.as_str(), "", None, true).clicked() {
-                self.wish = Some(shown.saturating_sub(1));
-                cx.run("colorPalette.removePalette", scheme.params(json!({ "palette": shown })));
-            }
-        });
-        ui.add_space(gap::S);
-    }
-
     /// Gets ready to paint the letters of the texts in this pass.
     pub fn begin(&mut self, look: &Look, cx: &PlaceCx<'_>) {
         let font = Arc::clone(&cx.view.doc.font);
@@ -801,20 +766,6 @@ fn end(left: &str, cx: &mut PlaceCx<'_>) {
     if color {
         app.view.layers.layers.remove(left);
         app.view_changed();
-    }
-}
-
-/// Makes a change with the hand on a control: shown while it lasts, one undo step when it ends.
-fn follow<T>(cx: &mut PlaceCx<'_>, label: &str, turn: Turn<T>, command: impl Fn(T) -> CommandRef) {
-    match turn {
-        Turn::Begin => cx.begin(label),
-        Turn::To(to) => cx.preview(command(to)),
-        Turn::Done(to) => {
-            cx.preview(command(to));
-            cx.commit();
-        }
-        Turn::Put(to) => cx.edit(command(to)),
-        Turn::Back => cx.cancel(),
     }
 }
 

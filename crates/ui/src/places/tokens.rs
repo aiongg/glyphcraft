@@ -22,7 +22,7 @@ pub fn drawn_picture(size: [usize; 2], pixels: &[u8]) -> ColorImage {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     pub dark: bool,
-    /// The top bar and the line with the keys.
+    /// The top bar and the row at the bottom.
     pub frame: Color32,
     /// Panes, the options row and the row of weights.
     pub pane: Color32,
@@ -220,9 +220,9 @@ pub mod size {
         SIZES.get().options
     }
 
-    /// The line with the keys.
-    pub fn keys() -> f32 {
-        SIZES.get().keys
+    /// The row at the bottom.
+    pub fn foot() -> f32 {
+        SIZES.get().foot
     }
 
     /// The bar and the options row of a place that stands beside the first one.
@@ -310,7 +310,7 @@ pub mod part {
 
     /// The row of the tabs, the head of a section, and the head of what is selected.
     pub fn tabs() -> f32 {
-        32.0 + grown()
+        SIZES.get().tabs()
     }
     pub fn head() -> f32 {
         32.0 + grown()
@@ -428,7 +428,7 @@ pub struct Sizes {
     pub menus: f32,
     pub top: f32,
     pub options: f32,
-    pub keys: f32,
+    pub foot: f32,
     pub guest: f32,
     pub control: f32,
     pub icon_button: f32,
@@ -446,7 +446,7 @@ impl Sizes {
         menus: 32.0,
         top: 44.0,
         options: 44.0,
-        keys: 28.0,
+        foot: 28.0,
         guest: 36.0,
         control: 28.0,
         icon_button: 32.0,
@@ -455,6 +455,11 @@ impl Sizes {
         line: 0.0,
         words: 0.0,
     };
+
+    /// The row of the tabs over a panel.
+    pub fn tabs(&self) -> f32 {
+        32.0 + self.control - Sizes::COMPACT.control
+    }
 
     /// The sizes in the interface size `interface`.
     pub fn of(interface: Size) -> Sizes {
@@ -466,7 +471,7 @@ impl Sizes {
             menus: now.size.bar.title,
             top: own.top + grown(|p| p.size.bar.title),
             options: own.options + grown(|p| p.size.bar.options),
-            keys: own.keys + grown(|p| p.size.bar.status),
+            foot: own.foot + grown(|p| p.size.bar.status),
             guest: own.guest + grown(|p| p.size.bar.options_narrow),
             control: own.control + control,
             icon_button: own.icon_button + control,
@@ -553,7 +558,7 @@ mod tests {
             assert_eq!(size::icon(), craft.size.icon.md);
             assert!(size::control() >= craft.size.control.md && size::icon_button() >= craft.size.control.md, "{interface:?}");
             assert!(size::top() >= craft.size.bar.title && size::options() >= craft.size.bar.options, "{interface:?}");
-            assert!(size::keys() >= craft.size.bar.status && size::guest() >= craft.size.bar.options_narrow, "{interface:?}");
+            assert!(size::foot() >= craft.size.bar.status && size::guest() >= craft.size.bar.options_narrow, "{interface:?}");
             assert!(size::row(32.0) >= craft.size.row.item && font(size::TEXT).size >= craft.typography.body.size, "{interface:?}");
         }
         let grown = (size::icon(), size::control(), size::row(32.0), font(size::TEXT).size);

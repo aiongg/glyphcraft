@@ -917,13 +917,14 @@ label = "Align Left"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], matchLayers?: bool}"
+params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], to?: \"selection\" | \"glyph\" | \"heights\", matchLayers?: bool}"
 area = "drawing"
 milestone = "M3"
 summary = "Moves the selected points, paths or path parts, anchors and components so their left edges meet the left edge of the selection's bounding box."
 ref = "Palette › Transformations › Aligning"
 status = "handbook"
 guesses = [
+  "What the objects are brought to can be chosen (`to`, for all six align commands): the box around them, the glyph (its advance width, and the height of what is drawn) or the heights (the advance width, and the baseline with the x-height, or the cap height for an uppercase glyph).",
   "Aligning a single object or point changes nothing and says so (Palette question 7).",
   "A path whose on-curve nodes are all selected moves as one object, except an open path of two on-curve nodes selected alone, whose ends line up with each other; the selected nodes of other paths move one by one, and both go to the box around the whole selection.",
 ]
@@ -934,7 +935,7 @@ label = "Align Horizontal Centers"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?, annotations?, matchLayers?: bool}"
+params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?, annotations?, to?: \"selection\" | \"glyph\" | \"heights\", matchLayers?: bool}"
 area = "drawing"
 milestone = "M3"
 summary = "Centres the selected objects on the horizontal middle of the selection's bounding box, so they share one vertical axis. The handbook's wording of which centre button is which is ambiguous; confirm against the app."
@@ -947,7 +948,7 @@ label = "Align Right"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?, annotations?, matchLayers?: bool}"
+params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?, annotations?, to?: \"selection\" | \"glyph\" | \"heights\", matchLayers?: bool}"
 area = "drawing"
 milestone = "M3"
 summary = "Moves the selected objects so their right edges meet the right edge of the selection's bounding box."
@@ -960,7 +961,7 @@ label = "Align Top"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?, annotations?, matchLayers?: bool}"
+params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?, annotations?, to?: \"selection\" | \"glyph\" | \"heights\", matchLayers?: bool}"
 area = "drawing"
 milestone = "M3"
 summary = "Moves the selected objects so their top edges meet the top edge of the selection's bounding box."
@@ -973,7 +974,7 @@ label = "Align Vertical Centers"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?, annotations?, matchLayers?: bool}"
+params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?, annotations?, to?: \"selection\" | \"glyph\" | \"heights\", matchLayers?: bool}"
 area = "drawing"
 milestone = "M3"
 summary = "Centres the selected objects on the vertical middle of the selection's bounding box, so they share one horizontal axis."
@@ -986,12 +987,30 @@ label = "Align Bottom"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?, annotations?, matchLayers?: bool}"
+params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?, annotations?, to?: \"selection\" | \"glyph\" | \"heights\", matchLayers?: bool}"
 area = "drawing"
 milestone = "M3"
 summary = "Moves the selected objects so their bottom edges meet the bottom edge of the selection's bounding box."
 ref = "Palette › Transformations › Aligning"
 status = "handbook"
+
+[[command]]
+id = "transform.distribute"
+label = "Distribute"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, axis: \"horizontal\" | \"vertical\", gap?: units, matchLayers?: bool} → {glyph, moved: count, message?, freed?, matched?, skipped?}"
+area = "drawing"
+milestone = "M3"
+summary = "Moves the selected objects along one axis until the distances between them are equal, or as large as `gap` says."
+ref = "Palette › Transformations › Aligning"
+status = "inferred"
+notes = "Our own command, beside the align buttons the handbook describes. Objects are those of transform.alignLeft."
+guesses = [
+  "The distance is measured between the boxes of the objects, not between their centers; the first and the last object stay.",
+  "With `gap` the leftmost or the lowest object stays, and two objects are enough.",
+]
 
 [[command]]
 id = "transform.booleanUnion"
@@ -1016,7 +1035,7 @@ label = "Subtract"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?, shapes?: [index]} | {glyphs: [names], layer?: id | layers?: [ids]} → {glyphs, skipped, selection?}"
+params = "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool} | {glyphs: [names], layer?: id | layers?: [ids]} → {glyphs, skipped, selection?}"
 area = "path-ops"
 milestone = "M3"
 summary = "Cuts the selected closed paths out of the unselected ones. Each group is merged first so the result does not depend on internal overlaps. With no selection, the frontmost path is the one subtracted."
@@ -1024,6 +1043,7 @@ ref = "Palette › Transformations › Boolean Operations"
 status = "handbook"
 notes = "Without closed paths on both sides the command is refused (skipped with `glyphs`)."
 guesses = [
+  "With `among`, which the panel gives for two or more selected paths, only these take part and the other paths of the glyph stay as they are.",
   "The frontmost path is the last closed path in shape order (Palette question 8).",
   "Two or more selected closed paths that reach no unselected closed path are combined with each other, the frontmost with those behind it; selecting two overlapping paths of three in the reference app and pressing the button settles it.",
 ]
@@ -1034,7 +1054,7 @@ label = "Intersect"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?, shapes?: [index]} | {glyphs: [names], layer?: id | layers?: [ids]} → {glyphs, skipped, selection?}"
+params = "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool} | {glyphs: [names], layer?: id | layers?: [ids]} → {glyphs, skipped, selection?}"
 area = "path-ops"
 milestone = "M3"
 summary = "Keeps only the area where the selected closed paths and the unselected ones overlap. With no selection, the frontmost path plays the role of the selected path."
@@ -1042,8 +1062,26 @@ ref = "Palette › Transformations › Boolean Operations"
 status = "handbook"
 notes = "Without closed paths on both sides the command is refused (skipped with `glyphs`)."
 guesses = [
+  "With `among`, which the panel gives for two or more selected paths, only these take part and the other paths of the glyph stay as they are.",
   "The frontmost path is the last closed path in shape order (Palette question 8).",
   "Two or more selected closed paths that reach no unselected closed path are combined with each other, the frontmost with those behind it; selecting two overlapping paths of three in the reference app and pressing the button settles it.",
+]
+
+[[command]]
+id = "transform.booleanExclude"
+label = "Exclude"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool} | {glyphs: [names], layer?: id | layers?: [ids]} → {glyphs, skipped, selection?}"
+area = "path-ops"
+milestone = "M3"
+summary = "Keeps the area of the selected closed paths and of the others, without the area where the two overlap. With no selection, the frontmost path plays the role of the selected path."
+ref = "Palette › Transformations › Boolean Operations"
+status = "inferred"
+notes = "Our own command, beside the three the handbook describes. Without closed paths on both sides it is refused (skipped with `glyphs`)."
+guesses = [
+  "Which paths are set against which is as for transform.booleanSubtract, `among` too.",
 ]
 
 [[command]]
@@ -1062,7 +1100,6 @@ notes = "Built in M3.5: {origin: {mode, boxPoint, metric, point}, scale: {x, y, 
 guesses = [
   "The starting values are ours: the box centre, 110 % with the lock closed, 90° and 10°.",
 ]
-
 
 [[command]]
 id = "transform.setSettings"

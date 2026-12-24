@@ -292,6 +292,29 @@ fn a_locked_text_selection_leaves_the_palette_no_target() {
     assert!(app.models.palette.transform.targets.is_none() && app.models.palette.transform.boolean.is_none());
 }
 
+/// The buttons that join and cut paths take the paths with a selected node, and every path of the glyph without one. An
+/// anchor takes no part: alone it is no selection, and beside selected paths it stops nothing.
+#[test]
+fn paths_are_joined_whatever_anchor_is_selected() {
+    // The glyph has three paths; the first two lie over each other, as do the last two.
+    let nodes = [Item::Point(0, 0), Item::Point(1, 2)];
+    let anchor = Item::Anchor("top".into());
+    for (chosen, left) in [(vec![], 1), (vec![anchor.clone()], 1), (nodes.to_vec(), 2), (vec![nodes[0].clone(), nodes[1].clone(), anchor], 2)] {
+        let mut app = app();
+        for x in [140, 290] {
+            let square = json!({"glyph": "A", "layer": "m02", "x": x, "y": 100, "width": 200, "height": 200});
+            app.session.execute("path.addRectangle", &square).unwrap();
+        }
+        app.session.execute("anchor.add", &json!({"glyph": "A", "layer": "m02", "name": "top", "x": 200, "y": 500})).unwrap();
+        app.tools.selection = Selection::from_items(chosen.clone());
+        app.drain();
+        let union = app.models.palette.transform.boolean.clone().expect("paths to join").run("transform.booleanUnion", json!({}));
+        app.run_now(union, false).unwrap();
+        let layer = app.session.font().unwrap().glyph("A").unwrap().layer("m02").unwrap();
+        assert_eq!((layer.shapes.len(), layer.anchors.len()), (left, 1), "{chosen:?}");
+    }
+}
+
 /// With Font View in front, Transformations and Fit Curve act on its selection; with nothing selected they have no
 /// targets, and no panel shows the glyph behind Font View.
 #[test]

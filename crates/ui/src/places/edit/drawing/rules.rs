@@ -44,9 +44,16 @@ enum At {
 }
 
 impl Draw {
-    /// Draws both rulers, whatever tool is on; a press on one pulls a guide for the letter `edited` onto the paper. Returns
+    /// Draws both rulers where they show, whatever tool is on; a press on one pulls a guide for the letter `edited` onto the paper. Returns
     /// whether the pointer is theirs.
     pub(super) fn rulers(&mut self, ui: &Ui, room: Rect, cx: &mut PlaceCx<'_>, edited: Option<&Edited>) -> bool {
+        if !cx.old_window().view.display.rulers {
+            if self.guide.is_some() {
+                self.put_back(cx);
+                self.guide = None;
+            }
+            return false;
+        }
         let app = cx.old_window();
         let camera = Camera::new(app.view.canvas, app.models.canvas.glyph.as_ref().map_or(0.0, |g| g.ascender));
         let rulers = shared::Rulers::new(room, camera.affine() * KPoint::ZERO, camera.scale());

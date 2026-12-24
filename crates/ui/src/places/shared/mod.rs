@@ -6,6 +6,7 @@
 //! | [`cell`] | a letter in a cell of a list, pale or by its name while nothing of it is drawn |
 //! | [`doc`] | what is worked out of the font once per change: the weights, the sections of letters, who is made of whom |
 //! | [`heading`] | the letter one holds, its code and its mark, at the top of a pane |
+//! | [`axis_names`] | what an axis of the font is called |
 //! | [`weights`] | the row of weights: which there are, which are drawn, how one blends out of the masters |
 //! | [`order`] | the letters in the order lists show them, by kind; sets and search |
 //! | [`store`] | a letter's outline, width and sides at a weight, kept until the letter changes; [`store::View`] |
@@ -21,6 +22,7 @@
 //! | [`scripts`] | the script of a letter and of a font, and the plain letters of a script |
 //! | [`words`] | real words that hold a letter or a pair, and the choice of the list they come from |
 
+pub mod axis_names;
 pub mod cell;
 pub mod doc;
 pub mod heading;
