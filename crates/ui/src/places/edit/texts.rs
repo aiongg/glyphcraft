@@ -333,6 +333,19 @@ impl Stack {
         self.revision += 1;
     }
 
+    /// Puts the caret of a text and the other end of its selection. It is no change of the text: nothing is laid out
+    /// again and nothing is noted for a save.
+    pub fn caret(&mut self, id: TextId, anchor: usize, cursor: usize) {
+        if let Some(offer) = self.strip.as_mut().filter(|offer| offer.text.id == id) {
+            offer.text.items.select(anchor, cursor);
+        } else if let Some(text) = self.mine.iter_mut().find(|text| text.id == id)
+            && (text.items.cursor() != cursor || text.items.selection() != (anchor.min(cursor)..anchor.max(cursor)))
+        {
+            Rc::make_mut(text).items.select(anchor, cursor);
+            self.typing = None;
+        }
+    }
+
     /// Changes the words of a text with [`Text::replace`]. Changes that follow each other in one text are one step until
     /// [`Stack::rest`]. The offered text becomes the person's first one.
     pub fn write(&mut self, id: TextId, depth: usize, change: impl FnOnce(&mut Text)) {

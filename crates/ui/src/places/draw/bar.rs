@@ -221,19 +221,7 @@ impl Draw {
             ui.painter().galley(rect.min, galley, look.hold);
         }
         parting(ui, look);
-        for peek in PEEKS {
-            let on = self.shows(peek, cx);
-            if kit::icon_button(ui, peek.icon(), peek.name(&words), peek.key().name(), Some(on), true).clicked() {
-                self.peek(peek, cx, &words);
-            }
-        }
-        if several(cx) {
-            parting(ui, look);
-            let every = cx.old_window().view.display.match_when_editing;
-            if kit::icon_button(ui, Icon::Chain, words.every.as_str(), "A", Some(every), true).clicked() {
-                change_every(cx);
-            }
-        }
+        self.peeks(ui, cx);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = gap::M;
             self.sizes(ui, cx, &words);
@@ -253,6 +241,24 @@ impl Draw {
                 self.word.stand_in(around);
             }
         });
+    }
+
+    /// What one can have on the paper with the letter, and changing every weight together.
+    pub fn peeks(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<DrawWords>();
+        for peek in PEEKS {
+            let on = self.shows(peek, cx);
+            if kit::icon_button(ui, peek.icon(), peek.name(&words), peek.key().name(), Some(on), true).clicked() {
+                self.peek(peek, cx, &words);
+            }
+        }
+        if several(cx) {
+            parting(ui, Look::of(ui));
+            let every = cx.old_window().view.display.match_when_editing;
+            if kit::icon_button(ui, Icon::Chain, words.every.as_str(), "A", Some(every), true).clicked() {
+                change_every(cx);
+            }
+        }
     }
 
     /// The size of the letters: how far the canvas is zoomed.

@@ -62,6 +62,13 @@ pub fn neighbour(ui: &Ui, paper: Rect, app: &GlyphCraftApp) -> Option<usize> {
     }
     let [ox, oy] = text.origin;
     let item = model::item_at(layout, p.x + ox, p.y + oy).filter(|i| Some(*i) != text.edited)?;
+    (!touches(glyph, app, at)).then_some(item)
+}
+
+/// Whether the edited letter has something under `at`: a point, an anchor or its black.
+pub fn touches(glyph: &EditedGlyph, app: &GlyphCraftApp, at: egui::Pos2) -> bool {
+    let camera = Camera::new(app.view.canvas, glyph.ascender);
+    let p = camera.to_font(at);
     let reach = f64::from(ToolTokens::standard().hit_tolerance) / camera.scale().max(*ZOOM_RANGE.start());
     let near = |x: f64, y: f64| (x - p.x).hypot(y - p.y) <= reach;
     let points = glyph.layer.shapes.iter().any(|s| match s {
@@ -69,5 +76,5 @@ pub fn neighbour(ui: &Ui, paper: Rect, app: &GlyphCraftApp) -> Option<usize> {
         _ => false,
     });
     let anchors = glyph.layer.anchors.iter().any(|a| near(a.x, a.y));
-    (!points && !anchors && !glyph.outline.contains(p)).then_some(item)
+    points || anchors || glyph.outline.contains(p)
 }

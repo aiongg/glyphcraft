@@ -73,6 +73,10 @@ impl Eye {
 
     /// Moves as little as needed for `area` of the canvas to show, its upper left corner before all.
     pub fn show(&mut self, area: Area) {
+        // Before the first pass there is no paper to bring anything into.
+        if !self.paper.is_positive() {
+            return;
+        }
         let one = |at: f64, room: f32, low: f64, high: f64| {
             let room = f64::from(room) / self.zoom;
             if high > at + room { (high - room).min(low) } else { at.min(low) }
