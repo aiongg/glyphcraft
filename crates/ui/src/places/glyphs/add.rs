@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Key, Rect, ScrollArea, Ui, Vec2, pos2, vec2};
+use glyphcraft_engine::joined_letters::POSITIONAL_SUFFIXES;
 use glyphcraft_model::Font;
 use glyphcraft_model::glyphdata::{GlyphData, MAX_NAME_BYTES, validate};
 
@@ -73,6 +74,21 @@ fn range_of(word: &str) -> Option<std::ops::RangeInclusive<u32>> {
     Some(code(from)?..=code(to)?)
 }
 
+/// The letters or figures of `A-Z`, `a-z`, `0-9`, and of several such ranges in a row (`A-Za-z`). Both ends of a range are
+/// of one kind, and only what is of that kind comes between them: `А-Я` are the capitals.
+fn span_of(word: &str) -> Option<Vec<u32>> {
+    let kind = |c: char| c.is_alphanumeric().then(|| (c.is_uppercase(), c.is_lowercase(), c.is_numeric()));
+    let chars: Vec<char> = word.chars().collect();
+    let mut out = Vec::new();
+    for range in chars.chunks(3) {
+        let [from, '-' | '–', to] = range else { return None };
+        let of = kind(*from).filter(|of| kind(*to) == Some(*of) && from <= to)?;
+        let left = MAX_RANGE.saturating_sub(out.len());
+        out.extend((*from..=*to).filter(|c| kind(*c) == Some(of)).take(left).map(u32::from));
+    }
+    (!out.is_empty()).then_some(out)
+}
+
 /// Whether `word` is the name of a letter, though the glyph data may not know it: a form or an alternate of a letter it
 /// knows (`a.ss01`), or letters joined to one (`f_f_t`).
 fn is_name(data: &GlyphData, word: &str) -> bool {
@@ -80,10 +96,16 @@ fn is_name(data: &GlyphData, word: &str) -> bool {
     word.len() <= MAX_NAME_BYTES && validate(word, true).is_ok() && (word.contains('_') || form())
 }
 
-/// Whether `text` can only be letters: single characters, a code, or anything beyond ASCII.
+/// Whether `text` can only be letters: single characters, ranges, a code, or anything beyond ASCII.
 fn is_letters(text: &str) -> bool {
-    let single = !text.is_empty() && text.split_whitespace().all(|w| w.chars().count() == 1);
+    let single = !text.is_empty() && text.split_whitespace().all(|w| w.chars().count() == 1 || span_of(w).is_some());
     single || !text.is_ascii() || text.starts_with("U+") || text.starts_with("u+") || range_of(text).is_some()
+}
+
+/// Whether the letter `name` is left out: it, or the letter it is a joined form of.
+fn is_out(without: &HashSet<Arc<str>>, name: &str) -> bool {
+    let base = || name.rsplit_once('.').filter(|(_, form)| POSITIONAL_SUFFIXES.contains(form)).map(|(base, _)| base);
+    without.contains(name) || base().is_some_and(|base| without.contains(base))
 }
 
 impl Adding {
@@ -102,7 +124,7 @@ impl Adding {
 
     fn wanted(&mut self) -> Rc<Plan> {
         let (lacks, without) = (&self.lacks, &self.without);
-        let make = || Rc::new(Plan::of(lacks.wishes.iter().filter(|w| !without.contains(&w.name)).cloned()));
+        let make = || Rc::new(Plan::of(lacks.wishes.iter().filter(|w| !is_out(without, &w.name)).cloned()));
         Rc::clone(self.wanted.get_or_insert_with(make))
     }
 }
@@ -175,7 +197,7 @@ impl Glyphs {
                 Some(Pick::Language(key)) => every.iter().find(|c| c.key == *key).map(|c| c.name.as_str()),
                 _ => None,
             };
-            let names: Vec<Arc<str>> = adding.names.iter().filter(|n| !adding.without.contains(*n)).cloned().collect();
+            let names: Vec<Arc<str>> = adding.names.iter().filter(|n| !is_out(&adding.without, n)).cloned().collect();
             self.make_set_of(&names, name, make, cx);
             close = true;
         } else if add && !wanted.wishes.is_empty() {
@@ -233,17 +255,27 @@ impl Glyphs {
         let mut seen = HashSet::new();
         let items: Vec<Item> = items.into_iter().filter(|i| seen.insert(Arc::clone(i.name()))).collect();
         adding.names = items.iter().map(|i| Arc::clone(i.name())).collect();
-        adding.lacks = Rc::new(Plan::of(items.into_iter().filter_map(|i| match i {
-            Item::Lacks(wish) if font.glyph(&wish.name).is_none() => Some(wish),
-            _ => None,
-        })));
+        let mut lacks: Vec<Rc<Wish>> = Vec::new();
+        for item in items {
+            if let Item::Lacks(wish) = item
+                && font.glyph(&wish.name).is_none()
+            {
+                lacks.push(wish);
+            }
+        }
+        // A ready-made set names the joined forms it has.
+        if !matches!(adding.picked, Some(Pick::Set(_))) {
+            lacks = self.known.with_forms(cx, lacks);
+            adding.names.extend(lacks.iter().map(|w| Arc::clone(&w.name)).filter(|n| seen.insert(Arc::clone(n))));
+        }
+        adding.lacks = Rc::new(Plan::of(lacks));
         adding.without = second;
         adding.wanted = None;
         adding.asked = Some(Asked { font, text, picked: adding.picked.clone(), epoch });
     }
 
-    /// A range of codes, a name, or letters. At most [`MAX_WISHES`] the font lacks are looked up. Those in `second` are left
-    /// out until one presses them: another letter stands before them.
+    /// A range of codes or letters, a name, or letters. At most [`MAX_WISHES`] the font lacks are looked up. Those in
+    /// `second` are left out until one presses them: another letter stands before them.
     fn look_up_word(&mut self, word: &str, items: &mut Vec<Item>, second: &mut HashSet<Arc<str>>, lacks: &mut usize, cx: &mut PlaceCx<'_>) {
         let doc = Rc::clone(&cx.view.doc);
         let several = word.chars().count() > 1;
@@ -260,6 +292,8 @@ impl Glyphs {
         let code = word.strip_prefix("U+").or_else(|| word.strip_prefix("u+")).and_then(|h| u32::from_str_radix(h, 16).ok());
         let codes: Vec<u32> = if let Some(range) = range_of(word) {
             range.take(MAX_RANGE).collect()
+        } else if let Some(span) = span_of(word) {
+            span
         } else if let Some(code) = code {
             vec![code]
         } else if several && let Some(wish) = self.named_letter(word, cx) {
@@ -403,8 +437,10 @@ fn lacking(ui: &mut Ui, adding: &mut Adding, words: &GlyphsWords) {
     ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let left = ui.max_rect().left() + gap::XL;
         let columns = ((ui.available_width() - 2.0 * gap::XL) / CELL.x).floor().max(1.0) as usize;
-        for (title, made) in [(words.from_parts.as_str(), true), (words.to_draw.as_str(), false)] {
-            let some: Vec<&Rc<Wish>> = lacks.wishes.iter().filter(|w| lacks.built.contains(&w.name) == made).collect();
+        let group = |w: &Wish| if !lacks.built.contains(&w.name) { 2 } else { usize::from(!w.by_rule) };
+        for (at, title) in [words.by_rule.as_str(), words.from_parts.as_str(), words.to_draw.as_str()].into_iter().enumerate() {
+            let in_group = |w: &&Rc<Wish>| group(w) == at;
+            let some: Vec<&Rc<Wish>> = lacks.wishes.iter().filter(in_group).collect();
             if some.is_empty() {
                 continue;
             }
@@ -419,7 +455,7 @@ fn lacking(ui: &mut Ui, adding: &mut Adding, words: &GlyphsWords) {
                 }
                 for (i, wish) in line.iter().enumerate() {
                     let rect = Rect::from_min_size(pos2(left + i as f32 * CELL.x, row.top()), CELL).shrink(1.0);
-                    let on = !adding.without.contains(&wish.name);
+                    let on = !is_out(&adding.without, &wish.name);
                     let response = press_on(ui, rect, ui.scope_id().with(("lacks", &wish.name)), &wish.name, true, on);
                     if response.hovered() {
                         ui.painter().rect_filled(rect, look.radius_chip, look.band);
@@ -447,7 +483,7 @@ fn lacking(ui: &mut Ui, adding: &mut Adding, words: &GlyphsWords) {
 mod tests {
     use glyphcraft_model::glyphdata::GlyphData;
 
-    use super::{is_letters, is_name, range_of};
+    use super::{is_letters, is_name, range_of, span_of};
 
     #[test]
     fn what_is_typed_is_a_range_letters_or_the_name_of_a_language() {
@@ -456,6 +492,33 @@ mod tests {
         assert_eq!(range_of("a-cy"), None);
         let letters = ["é", "ÄÖ", "U+00C4", "00C0-00FF", "x", "n a"].map(is_letters);
         assert_eq!((letters, is_letters("thai"), is_letters("")), ([true; 6], false, false));
+    }
+
+    #[test]
+    fn a_range_of_letters_or_figures_is_all_between_its_ends_of_their_kind() {
+        let read = |word: &str| span_of(word).map(|codes| codes.into_iter().filter_map(char::from_u32).collect::<String>());
+        for (word, letters) in [
+            ("A-Z", Some("ABCDEFGHIJKLMNOPQRSTUVWXYZ")),
+            ("a–e", Some("abcde")),
+            ("0-9", Some("0123456789")),
+            ("A-Ca-c", Some("ABCabc")),
+            ("Α-Δ", Some("ΑΒΓΔ")),
+            ("А-Г", Some("АБВГ")),
+            ("٠-٣", Some("٠١٢٣")),
+            ("א-ד", Some("אבגד")),
+            ("n-n", Some("n")),
+            ("Z-A", None),
+            ("A-z", None),
+            ("a-9", None),
+            ("--a", None),
+            ("a-cy", None),
+            ("A-", None),
+            ("", None),
+        ] {
+            assert_eq!(read(word).as_deref(), letters, "{word}");
+            assert!(letters.is_none() || is_letters(word), "{word}");
+        }
+        assert!(is_letters("A-Z 0-9") && !is_letters("a-cy"));
     }
 
     #[test]

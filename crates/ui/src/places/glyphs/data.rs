@@ -8,16 +8,18 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::font_view::{FONT_FILTERS, font_filters};
+use glyphcraft_engine::joined_letters;
 use glyphcraft_engine::language_list::Entry;
 use glyphcraft_engine::ready_letters::{self, Letter};
 use glyphcraft_engine::settings::Reserved;
 use glyphcraft_glyphquery::{Filter, Property, RuleNode, RuleTree, RuleValue, default_filters};
 use glyphcraft_model::glyphdata::{Case, Category, GlyphData, MAX_NAME_BYTES};
-use glyphcraft_model::{Font, FontInfo, Glyph};
+use glyphcraft_model::{Features, Font, FontInfo, Glyph};
 use serde_json::{Value, json};
 
 use super::GlyphsWords;
 use super::forms::Forms;
+use super::joins::{Names, Split, splits};
 use crate::app::sidebar::{path_value, unique_name};
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
@@ -63,8 +65,12 @@ pub struct Wish {
     pub away: Vec<Arc<str>>,
     /// The font has every part.
     pub made: bool,
-    /// The font calls a part otherwise than the glyph data, so whoever adds the letter must say what it is made of.
+    /// The glyph data does not say by these names what it is made of, so whoever adds the letter must.
     pub renamed: bool,
+    /// Its name is of the font's own kind, not that of the glyph data.
+    pub own: bool,
+    /// It joins its neighbours, and a rule of the font takes it apart into its parts, which have the joined forms.
+    pub by_rule: bool,
     /// The glyph data knows it: an unassigned code point is not known.
     pub known: bool,
 }
@@ -98,6 +104,11 @@ impl Plan {
     /// How many come in empty.
     pub fn empty(&self) -> usize {
         self.wishes.len().saturating_sub(self.built.len())
+    }
+
+    /// Whether the letters keep names that are not those of the glyph data.
+    pub fn keeps_names(&self) -> bool {
+        self.wishes.iter().any(|w| w.own)
     }
 
     /// The text Add Glyphs takes.
@@ -492,32 +503,71 @@ fn called(doc: &Doc, data: &GlyphData, others: &HashMap<String, Arc<str>>, name:
     }
     let code = data.lookup(name, &[]).unicode.map(|u| u.value);
     let by_code = code.and_then(char::from_u32).and_then(|c| doc.letter(c)).cloned();
-    by_code.or_else(|| others.get(name).cloned())
+    by_code.or_else(|| others.get(name).cloned()).or_else(|| {
+        // The dots of a letter have no character. An exported font has them by their production names, or without the
+        // hyphen: `dotbelowar`.
+        let exported = [data.lookup(name, &[]).production_name.value, name.replace('-', "")];
+        let there = exported.iter().filter_map(|n| doc.font.glyph(n)).find(|g| g.unicodes.is_empty());
+        there.map(|g| g.name.as_str().into())
+    })
 }
 
-/// What the glyph data says about a letter the font lacks, by its name and, where that is known, its character.
-fn look(doc: &Doc, data: &GlyphData, others: &HashMap<String, Arc<str>>, name: &str, code: Option<u32>) -> Option<Rc<Wish>> {
+/// What a font calls its letters and does with them.
+struct Own<'k> {
+    called: &'k HashMap<String, Arc<str>>,
+    names: &'k Names,
+    splits: &'k HashMap<u32, Split>,
+}
+
+/// What the glyph data and the rules of the font say about a letter the font lacks, by its name and, where that is known,
+/// its character.
+fn look(doc: &Doc, data: &GlyphData, own: &Own<'_>, name: &str, code: Option<u32>) -> Option<Rc<Wish>> {
     if name.is_empty() || name.len() > MAX_NAME_BYTES {
         return None;
     }
-    let info = data.lookup(name, code.as_slice());
+    // A name of the font's own kind says the same as that of the glyph data, and so does any name of a letter that joins.
+    let joins = |nice: &str| data.lookup(nice, &[]).unicode.is_some_and(|u| !joined_letters::forms(u.value).is_empty());
+    let same = |nice: &String| own.names.name(data, nice) == name || joins(nice);
+    let nice = data.canonical_name(name).filter(same).unwrap_or_else(|| name.to_string());
+    let info = data.lookup(&nice, code.as_slice());
     let code = code.or(info.unicode.as_ref().map(|u| u.value));
+    let split = code.and_then(|c| own.splits.get(&c));
     // Only names Add Glyphs can read in a recipe.
     let plain = |n: &str| n.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
-    let (mut parts, mut away, mut renamed) = (Vec::new(), Vec::new(), false);
-    for part in ready_letters::parts(&doc.font, data, name) {
-        match called(doc, data, others, &part).filter(|n| **n == *part || plain(n)) {
-            Some(there) => {
-                renamed |= *there != *part;
+    let (mut parts, mut away): (Vec<Arc<str>>, Vec<Arc<str>>) = (Vec::new(), Vec::new());
+    let mut renamed: bool;
+    let dotted = || {
+        let (base, form) = data.split_suffix(&nice);
+        joined_letters::parts(data.lookup(base, &[]).unicode?.value, form)
+    };
+    if let Some(split) = split {
+        // The parts are glyphs of the font, whatever they are called.
+        if split.parts.iter().chain([&split.name]).all(|n| plain(n)) {
+            parts.clone_from(&split.parts);
+            away.extend(parts.iter().filter(|n| doc.font.glyph(n).is_none()).cloned());
+        }
+        renamed = true;
+    } else {
+        let listed = dotted();
+        renamed = listed.is_some();
+        let each = listed.unwrap_or_else(|| ready_letters::parts(&doc.font, data, &nice).into_iter().map(|part| vec![part]).collect());
+        for names in each {
+            let there = names.iter().find_map(|part| Some((part, called(doc, data, own.called, part).filter(|n| **n == **part || plain(n))?)));
+            if let Some((part, there)) = there {
+                renamed |= *there != **part;
                 parts.push(there);
-            }
-            None => {
-                let part: Arc<str> = part.into();
-                away.push(Arc::clone(&part));
-                parts.push(part);
+            } else if let Some(part) = names.first() {
+                let there: Arc<str> = own.names.name(data, part).into();
+                renamed |= *there != **part;
+                away.push(Arc::clone(&there));
+                parts.push(there);
             }
         }
     }
+    let name: Arc<str> = split.map_or_else(|| own.names.name(data, &nice).into(), |s| Arc::clone(&s.name));
+    let its_own = *name != *nice;
+    renamed |= its_own;
+    let by_rule = split.is_some() && code.is_some_and(|c| !joined_letters::forms(c).is_empty());
     let composed = parts.len() > 1;
     let kind = match (info.category.as_ref().map(|c| c.value), info.case.as_ref().map(|c| c.value)) {
         (Some(Category::Letter), Some(Case::Upper)) if composed => Kind::UpperAccented,
@@ -533,7 +583,7 @@ fn look(doc: &Doc, data: &GlyphData, others: &HashMap<String, Arc<str>>, name: &
         _ => Kind::Other,
     };
     let made = !parts.is_empty() && away.is_empty();
-    Some(Rc::new(Wish { name: name.into(), code, kind, parts, away, made, renamed, known: info.found.is_some() }))
+    Some(Rc::new(Wish { name, code, kind, parts, away, made, renamed, own: its_own, by_rule, known: info.found.is_some() }))
 }
 
 /// The letters with a side that no longer agrees with what it follows, in any weight.
@@ -558,6 +608,10 @@ pub struct Known {
     /// [`other_names`] of the font, and the same with the forms its rules give under any name.
     others: HashMap<String, Arc<str>>,
     called: HashMap<String, Arc<str>>,
+    /// How the font names its letters, and which of those it lacks its rules take apart, as of these features.
+    letter_names: Names,
+    splits: HashMap<u32, Split>,
+    features: Option<Arc<Features>>,
     forms: Forms,
     ready: Ready,
     /// What the font has of each ready-made set, in the order of [`Known::ready_sets`].
@@ -623,6 +677,13 @@ impl Known {
             names_changed = true;
             self.others = self.data.as_ref().map(|data| other_names(&doc.font, data)).unwrap_or_default();
             self.order = Some(Rc::clone(&doc.order));
+            self.letter_names = self.data.as_ref().map(|data| Names::of(&doc.font, data)).unwrap_or_default();
+        }
+        if names_changed || !self.features.as_ref().is_some_and(|f| Arc::ptr_eq(f, &doc.font.features)) {
+            self.features = Some(Arc::clone(&doc.font.features));
+            let found = self.data.clone().map(|data| splits(cx, &doc.font, &data)).unwrap_or_default();
+            names_changed |= self.splits != found;
+            self.splits = found;
         }
         let sets = cx.old_window().session.languages().ok();
         if self.sets.as_ref().map(Arc::as_ptr) != sets.as_ref().map(Arc::as_ptr) {
@@ -738,7 +799,7 @@ impl Known {
                 }
             }
             let of = if every { letters.len() } else { own };
-            let begun = !set.is_signs() && counted * 2 >= of;
+            let begun = !set.is_plain() && counted * 2 >= of;
             let usual = top < MAX_SETS && (begun || (set.default && scripts.contains(&set.script)));
             top += usize::from(usual);
             covers.push(SetCover { id: set.id.clone(), name: set.name.clone(), all: letters.len(), has, drawn, usual });
@@ -829,12 +890,42 @@ impl Known {
         Some((json!([add(&name, json!({})), remove]), vec!["filters".to_string(), name]))
     }
 
+    /// What the glyph data and the font say about the letter `name`.
+    fn look(&self, doc: &Doc, name: &str, code: Option<u32>) -> Option<Rc<Wish>> {
+        let own = Own { called: &self.called, names: &self.letter_names, splits: &self.splits };
+        look(doc, self.data.as_ref()?, &own, name, code)
+    }
+
+    /// `wishes`, each letter that joins with the forms it takes in a word behind it. Those the font has are left out, and
+    /// those of a letter its rules take apart: nothing would lead to them.
+    pub fn with_forms(&mut self, cx: &PlaceCx<'_>, wishes: Vec<Rc<Wish>>) -> Vec<Rc<Wish>> {
+        let Some(data) = self.data.clone() else { return wishes };
+        let doc = Rc::clone(&cx.view.doc);
+        let mut names: HashSet<Arc<str>> = wishes.iter().map(|w| Arc::clone(&w.name)).collect();
+        let mut out = Vec::with_capacity(wishes.len());
+        for wish in wishes {
+            let code = wish.code.filter(|_| !wish.by_rule);
+            out.push(wish);
+            let Some(code) = code else { continue };
+            for form in joined_letters::forms(code) {
+                let nice = format!("{}.{form}", data.nice_name(code));
+                if called(&doc, &data, &self.called, &nice).is_some() {
+                    continue;
+                }
+                let form = self.wish_named(cx, &nice).filter(|w| doc.font.glyph(&w.name).is_none());
+                out.extend(form.filter(|w| names.insert(Arc::clone(&w.name))));
+            }
+        }
+        out
+    }
+
     /// The letter for a code point the font lacks.
     pub fn wish(&mut self, cx: &PlaceCx<'_>, code: u32) -> Option<Rc<Wish>> {
         if let Some(kept) = self.codes.get(&code) {
             return kept.clone();
         }
-        let wish = self.data.as_ref().and_then(|data| look(&cx.view.doc, data, &self.called, &data.nice_name(code), Some(code)));
+        let nice = self.data.as_ref().map(|data| data.nice_name(code));
+        let wish = nice.and_then(|nice| self.look(&cx.view.doc, &nice, Some(code)));
         self.codes.insert(code, wish.clone());
         wish
     }
@@ -844,7 +935,7 @@ impl Known {
         if let Some(kept) = self.names.get(name) {
             return kept.clone();
         }
-        let wish = self.data.as_ref().and_then(|data| look(&cx.view.doc, data, &self.called, name, None));
+        let wish = self.look(&cx.view.doc, name, None);
         self.names.insert(name.to_string(), wish.clone());
         wish
     }
