@@ -13,6 +13,7 @@
 //! | [`languages`] | the languages the person chose for each font |
 //! | [`letters`] | the list of letters of the left pane, which draws only what is in view |
 //! | [`mine`] | what a person made, in this font or on this computer: reading, changing, and the choice between the two |
+//! | [`rulers`] | the rulers at the top and the left of a paper, in font units |
 //! | [`scripts`] | the script of a letter and of a font, and the plain letters of a script |
 //! | [`words`] | real words that hold a letter or a pair, and the choice of the list they come from |
 
@@ -24,6 +25,7 @@ pub mod letters;
 pub mod line;
 pub mod mine;
 pub mod order;
+pub mod rulers;
 pub mod scripts;
 pub mod store;
 pub mod weights;
