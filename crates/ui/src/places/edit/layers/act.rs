@@ -109,7 +109,8 @@ fn shapes_of(glyph: &Glyph, master: &str, side_background: bool) -> Vec<usize> {
 pub(super) fn across(glyph: &Glyph, layer: &str, from_background: bool, shapes: &[usize]) -> Vec<Value> {
     let side = if from_background { "background" } else { "foreground" };
     let on = json!({ "glyph": glyph.name, "layer": layer, "side": side, "shapes": shapes });
-    // Only here are they copied, so only here are they taken away, also with Edit All Masters on.
+    // What goes to the background goes to that of this layer alone. So it is taken away here alone, also with Edit All
+    // Masters on.
     let taken = json!({ "glyph": glyph.name, "layer": layer, "side": side, "shapes": shapes, "matchLayers": false });
     vec![step("path.addSelectionToBackground", on), step("edit.delete", taken)]
 }

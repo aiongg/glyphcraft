@@ -116,19 +116,25 @@ impl Edit {
     /// The labels of the lines that show, and Add Line.
     pub(super) fn labels(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let laid = Rc::clone(&self.canvas.laid);
-        let mut act = None;
+        // What was typed in the label of a line is entered in the pass of the press that ended the typing, whatever that press
+        // does at another line.
+        let (mut typed, mut act) = (None, None);
         if !ui.input(|i| i.pointer.any_down()) {
             self.canvas.stack.measured();
         }
         self.canvas.labelled.clear();
         for (at, block) in laid.blocks.iter().enumerate() {
             if let Some(y) = self.canvas.head_of(block) {
-                act = self.label(ui, block, y, cx).or(act);
+                act = self.label(ui, block, y, &mut typed, cx).or(act);
                 act = self.grip(ui, (at, block), y, &laid.blocks, cx).or(act);
             }
             act = self.lower_edge(ui, block, cx).or(act);
         }
         act = self.add_line(ui, laid.blocks.last(), cx).or(act);
+        if let Some(typed) = typed {
+            self.act(ui, typed, cx);
+            ui.ctx().request_repaint();
+        }
         if let Some(act) = act {
             match act {
                 Act::Use(id) if WindowHost::of(ui.ctx()).typing() => self.waits.push(Waits::Line(id)),
@@ -138,8 +144,9 @@ impl Edit {
         }
     }
 
-    /// The fields of a line and its two buttons, with their middle at the height `y`.
-    fn label(&mut self, ui: &mut Ui, block: &Block, y: f32, cx: &mut PlaceCx<'_>) -> Option<Act> {
+    /// The fields of a line and its two buttons, with their middle at the height `y`. `typed` gets the number that a field
+    /// was given.
+    fn label(&mut self, ui: &mut Ui, block: &Block, y: f32, typed: &mut Option<Act>, cx: &mut PlaceCx<'_>) -> Option<Act> {
         let id = block.text;
         let look = Look::of(ui);
         let desk = self.canvas.desk();
@@ -200,7 +207,7 @@ impl Edit {
             let show = |ui: &mut Ui| number.show_text(ui, rect);
             let (turn, other) = kit::part(ui, rect, ("line number", id, part), Layout::left_to_right(Align::Center), show);
             if let Some(value) = turn.and_then(|turn| turned::value(ui, slot.with(part), now, turn)) {
-                act = Some(Act::Number(id, part, value));
+                *typed = Some(Act::Number(id, part, value));
             }
             if other.is_some() {
                 cx.say(words.no_number.as_str());

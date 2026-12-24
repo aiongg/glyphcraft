@@ -346,7 +346,7 @@ struct Drag {
     scale: f64,
     /// The pair is read from right to left.
     to_left: bool,
-    /// The value at the press.
+    /// The value before the first move.
     from: f64,
 }
 
@@ -849,7 +849,12 @@ impl Tool for Kern {
                 }
             }
             Phase::Drag => {
-                let Some(drag) = self.drag else { return };
+                let Some(mut drag) = self.drag else { return };
+                // The press may have ended the typing of a number, which is entered after the line was laid out.
+                if let Some(target) = self.target(canvas).filter(|_| self.change.is_none()) {
+                    drag.from = value(&target.view, &target.pair);
+                    self.drag = Some(drag);
+                }
                 // The second letter goes with the pointer.
                 let right = f64::from(pointer.at.x - pointer.from.x) / drag.scale;
                 let delta = in_steps(drag.from, if drag.to_left { -right } else { right });
