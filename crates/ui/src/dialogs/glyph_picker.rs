@@ -814,9 +814,8 @@ mod tests {
         use super::Picture;
 
         let mut t = crate::places::testing::window();
-        for name in ["e", "empty.part"] {
-            t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": name}}));
-        }
+        // A new font has the letter e, with nothing drawn in it.
+        t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "empty.part"}}));
         t.frames(3);
         let font = t.app.session.font().expect("a font");
         let master = &font.masters[1].id;
