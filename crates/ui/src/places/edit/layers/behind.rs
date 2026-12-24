@@ -12,6 +12,7 @@ use glyphcraft_engine::cmd::stroke::shown_layer_outline;
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
+use super::own::SAVED;
 use super::rows::{self, Act, Picture, Row};
 use super::{Layers, PaneWords, note, wide};
 use crate::canvas::camera::Camera;
@@ -99,7 +100,7 @@ pub struct Thing {
 #[derive(Default)]
 pub struct Behind {
     entries: Vec<Entry>,
-    /// Saved versions shown behind, by layer.
+    /// Versions shown behind, by layer, the last one that was turned on at the end; [`SAVED`] is the letter in the file.
     compare: Vec<String>,
     chosen: Option<usize>,
     kept: Vec<Kept>,
@@ -190,6 +191,11 @@ impl Behind {
 
     pub fn compares(&self, layer: &str) -> bool {
         self.compare.iter().any(|l| l == layer)
+    }
+
+    /// The versions shown behind, the last one that was turned on at the end.
+    pub fn compared(&self) -> &[String] {
+        &self.compare
     }
 
     pub fn compare(&mut self, layer: &str, on: bool) {
@@ -324,7 +330,14 @@ impl Behind {
         }
         let font = Arc::clone(&cx.view.doc.font);
         for layer in self.compare.clone() {
-            if let Some(drawn) = self.outline(&font, &held, &layer) {
+            let drawn = if layer == SAVED {
+                let saved = cx.old_window().session.active().map(|d| Arc::clone(&d.saved));
+                let master = cx.view.weight().and_then(|w| w.drawn.clone());
+                saved.zip(master).and_then(|(saved, master)| self.outline(&saved, &held, &master))
+            } else {
+                self.outline(&font, &held, &layer)
+            };
+            if let Some(drawn) = drawn {
                 out.push(Thing { drawn, by: 0.0, ratio: 1.0, fill: None, line: line(3) });
             }
         }

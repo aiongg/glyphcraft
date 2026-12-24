@@ -6,8 +6,10 @@
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::rc::Rc;
 
+use glyphcraft_compile::Options;
 use glyphcraft_model::{Font, Master, Target, axes};
 use glyphcraft_tables::layout_rules::{ContextRules, LayoutWork, Rules, contextual_rules, layout_rules_within};
 use glyphcraft_tables::sfnt::{SfntFont, parse_tag};
@@ -22,9 +24,10 @@ const MAX_COMPARED_MASTERS: usize = 128;
 /// Most bytes the reported differences may hold.
 const MAX_DIFFERENCE_TEXT: usize = 200_000_000;
 
-/// One of the two fonts: as opened, and the font file it was read from, when that is compiled.
+/// One of the two fonts: as opened, where it was read from, and that font file, when it is compiled.
 pub(super) struct Input<'a> {
     pub font: &'a Font,
+    pub path: Option<PathBuf>,
     pub file: Option<SfntFont>,
 }
 
@@ -99,6 +102,8 @@ enum Source {
 
 struct Side<'a> {
     font: &'a Font,
+    /// What it is compiled with.
+    options: Options,
     source: Source,
     work: LayoutWork,
     /// The substitutions last listed, with the `GSUB` and `GDEF` tables they are of: most fonts
@@ -122,12 +127,13 @@ struct Layout {
 impl<'a> Side<'a> {
     fn new(name: &str, input: Input<'a>, several: bool, work: LayoutWork, warnings: &mut Vec<String>) -> Self {
         let font = input.font;
+        let options = super::super::compile::source_options(input.path.as_deref());
         let source = match input.file {
             Some(file) if file.get(*b"fvar").is_some() => Source::Variable(file),
             Some(file) => Source::Static(file),
             // A variable font holds one value of a discrete axis.
             None if !several || font.axes.iter().any(|axis| !axis.values.is_empty()) => Source::Masters,
-            None => match compile_variable(font) {
+            None => match compile_variable(font, &options) {
                 Ok(file) => Source::Variable(file),
                 Err(e) => {
                     warnings.push(format!("{name}: the masters do not make a variable font ({e}), so the layout was compiled at each master"));
@@ -135,7 +141,7 @@ impl<'a> Side<'a> {
                 }
             },
         };
-        Side { font, source, work, last: None }
+        Side { font, options, source, work, last: None }
     }
 
     /// The layout at the master `id`.
@@ -146,7 +152,7 @@ impl<'a> Side<'a> {
                 let location = user_location(self.font, self.font.master(id)?, file)?;
                 Cow::Owned(glyphcraft_tables::instance::full::layout_instance(file, &location)?)
             }
-            Source::Masters => Cow::Owned(compile_master(self.font, id)?),
+            Source::Masters => Cow::Owned(compile_master(self.font, id, &self.options)?),
         };
         let mut layout = Layout { substitutions: Rc::default(), positioning: Rules::new() };
         if positioning {
@@ -174,15 +180,14 @@ impl<'a> Side<'a> {
     }
 }
 
-fn compile_master(font: &Font, id: &str) -> Result<SfntFont> {
-    let options = glyphcraft_compile::Options::default();
-    let compiled = glyphcraft_compile::compile(font, &Target::Master(id.to_string()), glyphcraft_compile::Flavour::TrueType, &options)?;
+fn compile_master(font: &Font, id: &str, options: &Options) -> Result<SfntFont> {
+    let compiled = glyphcraft_compile::compile(font, &Target::Master(id.to_string()), glyphcraft_compile::Flavour::TrueType, options)?;
     Ok(glyphcraft_tables::sfnt::read(&compiled.bytes, 0)?)
 }
 
-fn compile_variable(font: &Font) -> Result<SfntFont> {
+fn compile_variable(font: &Font, options: &Options) -> Result<SfntFont> {
     use glyphcraft_compile::var::{VariableOptions, compile_variable};
-    let built = compile_variable(font, None, &glyphcraft_compile::Options::default(), &VariableOptions::default())?;
+    let built = compile_variable(font, None, options, &VariableOptions::default())?;
     Ok(glyphcraft_tables::sfnt::read(&built.compiled.bytes, 0)?)
 }
 
@@ -315,7 +320,7 @@ mod tests {
         font.masters = std::sync::Arc::new(std::iter::once(first.clone()).chain(more).collect());
         // A static file without layout tables on both sides: nothing is compiled.
         let file = SfntFont::new(glyphcraft_tables::sfnt::Flavour::TrueType);
-        let input = || Input { font: &font, file: Some(file.clone()) };
+        let input = || Input { font: &font, path: None, file: Some(file.clone()) };
         let r = compare_within(input(), input(), false, true, 3, LayoutWork::default()).unwrap();
         assert_eq!(r.masters, [first.name.as_str(), "M2", "M3"]);
         assert_eq!(r.warnings.len(), 1);

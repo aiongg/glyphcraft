@@ -45,7 +45,7 @@ pub enum Stands {
     Rail,
     /// Beside Letters.
     Left,
-    /// Beside Layers, or beside Properties while fewer panels stand there.
+    /// Beside Layers, never over Properties, which is used all the time.
     Right,
     /// Over the canvas, this wide and high.
     Over(f32, f32),

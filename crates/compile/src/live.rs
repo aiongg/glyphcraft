@@ -72,7 +72,6 @@ pub struct LiveBase {
     /// `None`: they cannot be told, so the base is good for the font it was built from only.
     included: Option<Included>,
     full: Arc<PreviewFont>,
-    gsub_only: Arc<PreviewFont>,
     /// `None`: only a font with these very glyphs and this kerning is served.
     parts: Option<Parts>,
     other_places: bool,
@@ -133,7 +132,6 @@ impl LiveBase {
             Target::Instance(_) => "",
         };
         let full = stages.font(master, PreviewKind::Full)?;
-        let gsub_only = stages.font(master, PreviewKind::GsubOnly)?;
         let parts = inputs.zip(included.as_ref()).and_then(|(inputs, included)| Parts::of(font, &stages, *inputs, &full, included));
         let other_places = parts.is_some() && one_base(font, included.as_ref());
         let rules = is_ufo_family(font.source.format).then(|| document_rules(font)).flatten();
@@ -143,21 +141,16 @@ impl LiveBase {
             options: options.clone(),
             included,
             full: Arc::new(full),
-            gsub_only: Arc::new(gsub_only),
             parts,
             other_places,
             rules,
         })
     }
 
-    /// The font as built, for the font it was built from.
+    /// The font as built, for the font it was built from. It also finds the glyphs a line shows, in every font
+    /// [`LiveBase::accepts`] takes.
     pub fn full(&self) -> &Arc<PreviewFont> {
         &self.full
-    }
-
-    /// The build without `GPOS`: it finds the glyphs a line shows, in every font [`LiveBase::accepts`] takes.
-    pub fn gsub_only(&self) -> &Arc<PreviewFont> {
-        &self.gsub_only
     }
 
     pub fn place(&self) -> &LivePlace {

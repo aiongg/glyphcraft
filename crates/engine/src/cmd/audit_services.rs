@@ -21,8 +21,8 @@ use glyphcraft_audit::services::{
     ShapingTestFile, UndefinedFeatureGlyph,
 };
 use glyphcraft_audit::{AuditServices, CompatibilityReport, SourceMap, Unavailable};
+use glyphcraft_compile::Flavour;
 use glyphcraft_compile::var::VariableOptions;
-use glyphcraft_compile::{Flavour, Options};
 use glyphcraft_components::{AnchorCache, align, default_anchors, propagate};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, Target};
@@ -58,7 +58,7 @@ fn unavailable(e: impl std::fmt::Display) -> Unavailable {
 
 impl AuditServices for EngineServices {
     fn compile_instances(&self, font: &Font) -> std::result::Result<Vec<CompiledInstance>, Unavailable> {
-        let (instances, notes) = self.compile_all(font, &[Flavour::TrueType]);
+        let (instances, notes) = self.compile_all(font, None, &[Flavour::TrueType]);
         if instances.is_empty() {
             return Err(Unavailable::new(notes.first().cloned().unwrap_or_else(|| "the source has nothing to compile".into())));
         }
@@ -382,12 +382,12 @@ impl EngineServices {
         }
     }
 
-    /// Compiles each exporting static instance of `font` (the default master when it has none),
+    /// Compiles each exporting static instance of `font`, the source at `path` (the default master when it has none),
     /// at most [`MAX_SOURCE_INSTANCES`], in each of `flavours`, and with TrueType also the variable
     /// font when the source has several masters. Returns what compiled, one flavour after the
     /// other, and one note per thing that did not.
-    pub fn compile_all(&self, font: &Font, flavours: &[Flavour]) -> (Vec<CompiledInstance>, Vec<String>) {
-        let options = Options::default();
+    pub fn compile_all(&self, font: &Font, path: Option<&Path>, flavours: &[Flavour]) -> (Vec<CompiledInstance>, Vec<String>) {
+        let options = super::compile::source_options(path);
         let mut out = Vec::new();
         let mut notes = Vec::new();
         let mut targets: Vec<(String, Target)> = font
@@ -1473,7 +1473,8 @@ mod tests {
             ..Default::default()
         });
         let master = font.masters.first().map(|m| m.id.clone()).unwrap_or_default();
-        let compiled = glyphcraft_compile::compile(&font, &Target::Master(master), Flavour::TrueType, &Options::default()).unwrap();
+        let compiled =
+            glyphcraft_compile::compile(&font, &Target::Master(master), Flavour::TrueType, &glyphcraft_compile::Options::default()).unwrap();
         let gid = |name: &str| compiled.glyph_order.iter().position(|n| n == name).unwrap() as u32;
         let request = |features: Vec<(String, u32)>| ShapeRequest { text: "fi".into(), features, ..ShapeRequest::default() };
 
