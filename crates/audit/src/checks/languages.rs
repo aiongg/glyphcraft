@@ -1,5 +1,5 @@
-//! `check.layout.languageShaping`: rules drawn from the built-in language data (the CLDR main
-//! exemplars of `glyphdata::sets`), run on every language the font nearly covers:
+//! `check.layout.languageShaping`: rules drawn from the built-in language data (the main letters
+//! of `glyphdata::sets`), run on every language the font nearly covers:
 //!
 //! - an exemplar character the font does not map;
 //! - an exemplar sequence with a combining mark that shapes to .notdef;
@@ -8,8 +8,11 @@
 //! - a letter of a joining script whose glyph in context is that of the letter alone;
 //! - for a language that writes İ, a small-cap i that is the same as in English, although the
 //!   glyph data names a localised one (`i.loclTRK`).
+//!
+//! Languages with the same fault, letter for letter, share one result: hundreds of languages are
+//! written with nearly the same letters.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glyphcraft_model::glyphdata::sets::{self, Language};
 use glyphcraft_model::glyphdata::{GeneralCategory, GlyphData};
@@ -36,6 +39,8 @@ pub(crate) const MIN_COVERAGE: Threshold = Threshold {
 
 /// Characters, sequences or letters one message lists before it counts the rest.
 const MAX_LISTED: usize = 20;
+/// Languages one message names before it counts the rest.
+const MAX_NAMED: usize = 20;
 /// Longest shaped sequence examined for unattached marks.
 const MAX_MARKED_GLYPHS: usize = 32;
 /// Most mark attachment subtables read from one `GPOS`.
@@ -221,6 +226,7 @@ pub(crate) fn language_shaping(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &
     let mut plan = Plan { cmap: cmap_mappings(&ctx.font, true).into_iter().collect(), data: &data, smcp, requests: Vec::new() };
     let min = params.get(&MIN_COVERAGE);
     let mut planned = Vec::new();
+    let mut lacking = Findings::default();
     for language in &sets.languages {
         let missing: Vec<u32> = language.characters.iter().copied().filter(|c| !plan.cmap.contains_key(c)).collect();
         let total = language.characters.len();
@@ -230,10 +236,11 @@ pub(crate) fn language_shaping(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &
         }
         if !missing.is_empty() {
             let list: Vec<String> = missing.iter().map(|&c| character(c)).collect();
-            report(sink, "missing-exemplars", "cmap", language, "the font does not map", &list);
+            lacking.add(&MISSING, language, list);
         }
         planned.push(plan.tests(language));
     }
+    lacking.report(sink);
     if plan.requests.is_empty() {
         return;
     }
@@ -256,6 +263,7 @@ pub(crate) fn language_shaping(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &
     let output = |at: usize| shaped.get(at).map(Vec::as_slice).unwrap_or_default();
     let visible = |at: usize| output(at).iter().map(|g| g.glyph_id).filter(|g| !ignorable.contains(g)).collect::<Vec<u32>>();
 
+    let mut findings = Findings::default();
     for tests in &planned {
         let language = tests.language;
         let mut notdef = Vec::new();
@@ -291,18 +299,18 @@ pub(crate) fn language_shaping(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &
                 unjoined.push(format!("{} ({})", character(u32::from(*letter)), forms.join(", ")));
             }
         }
-        report(sink, "sequence-notdef", "cmap", language, "these sequences shape to .notdef", &notdef);
-        report(sink, "unattached-mark", "GPOS", language, "these marks are not attached", &unattached);
-        report(sink, "unjoined-letter", "GSUB", language, "these letters keep their isolated form in context", &unjoined);
+        findings.add(&NOTDEF, language, notdef);
+        findings.add(&UNATTACHED, language, unattached);
+        findings.add(&UNJOINED, language, unjoined);
         if let Some((own, english)) = tests.small_i {
             let plain: Vec<u32> = plan.cmap.get(&u32::from('i')).into_iter().copied().collect();
             // Where small caps leave i alone, there is no small-cap i to localise.
             if visible(english) != plain && visible(own) == visible(english) {
-                let list = vec![character(u32::from('i'))];
-                report(sink, "missing-localised-form", "GSUB", language, "small caps give the English form, without its dot, of", &list);
+                findings.add(&UNLOCALISED, language, vec![character(u32::from('i'))]);
             }
         }
     }
+    findings.report(sink);
 }
 
 fn character(cp: u32) -> String {
@@ -318,18 +326,57 @@ fn spelled(sequence: &str) -> String {
     format!("{sequence} {}", points.join(" "))
 }
 
-/// One result for a language and a rule, when the rule found anything.
-fn report(sink: &mut Sink, code: &'static str, table: &str, language: &Language, what: &str, items: &[String]) {
-    if items.is_empty() {
-        return;
+/// A rule: the code of its results, the table at fault, and what its message says of the letters.
+struct Rule {
+    code: &'static str,
+    table: &'static str,
+    what: &'static str,
+}
+
+const MISSING: Rule = Rule { code: "missing-exemplars", table: "cmap", what: "the font does not map" };
+const NOTDEF: Rule = Rule { code: "sequence-notdef", table: "cmap", what: "these sequences shape to .notdef" };
+const UNATTACHED: Rule = Rule { code: "unattached-mark", table: "GPOS", what: "these marks are not attached" };
+const UNJOINED: Rule = Rule { code: "unjoined-letter", table: "GSUB", what: "these letters keep their isolated form in context" };
+const UNLOCALISED: Rule = Rule { code: "missing-localised-form", table: "GSUB", what: "small caps give the English form, without its dot, of" };
+
+/// What the rules found: the letters at fault, with the languages it is the same for.
+#[derive(Default)]
+struct Findings<'s> {
+    /// In the order they were found.
+    found: Vec<(&'static Rule, Vec<String>, Vec<&'s Language>)>,
+    /// The place in `found` by the rule's code and the letters.
+    places: HashMap<(&'static str, Vec<String>), usize>,
+}
+
+impl<'s> Findings<'s> {
+    fn add(&mut self, rule: &'static Rule, language: &'s Language, items: Vec<String>) {
+        if items.is_empty() {
+            return;
+        }
+        let at = *self.places.entry((rule.code, items.clone())).or_insert(self.found.len());
+        match self.found.get_mut(at) {
+            Some((_, _, languages)) => languages.push(language),
+            None => self.found.push((rule, items, vec![language])),
+        }
     }
-    let shown: Vec<&str> = items.iter().take(MAX_LISTED).map(String::as_str).collect();
-    let mut list = shown.join(", ");
-    let more = items.len().saturating_sub(MAX_LISTED);
-    if more > 0 {
-        list = format!("{list} and {more} more");
+
+    fn report(self, sink: &mut Sink) {
+        for (rule, items, languages) in self.found {
+            let named: Vec<String> = languages.iter().take(MAX_NAMED).map(|l| format!("{} ({})", l.name, l.id)).collect();
+            let mut names = named.join(", ");
+            let more = languages.len().saturating_sub(MAX_NAMED);
+            if more > 0 {
+                names = format!("{names} and {more} more {}", if more == 1 { "language" } else { "languages" });
+            }
+            let shown: Vec<&str> = items.iter().take(MAX_LISTED).map(String::as_str).collect();
+            let mut list = shown.join(", ");
+            let more = items.len().saturating_sub(MAX_LISTED);
+            if more > 0 {
+                list = format!("{list} and {more} more");
+            }
+            let place = Location { table: Some(rule.table.to_string()), ..Location::default() };
+            let hit = Hit::new(rule.code, format!("{names}: {}: {list}.", rule.what)).place(place);
+            sink.push(hit.data("count", items.len() as f64).data("languages", languages.len() as f64));
+        }
     }
-    let message = format!("{} ({}): {what}: {list}.", language.name, language.id);
-    let place = Location { table: Some(table.to_string()), ..Location::default() };
-    sink.push(Hit::new(code, message).place(place).data("count", items.len() as f64));
 }

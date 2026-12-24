@@ -395,8 +395,8 @@ pub(crate) fn find_open_face(s: &Session, path: &std::path::Path, face: Option<u
 pub(crate) const DISABLE_ALIGNMENT_FOR_IMPORTED: &str = "user.disableAutomaticAlignmentForImportedFiles";
 
 /// What opening an imported font does about its composites (`open.alignsCompositeMetrics`,
-/// `components.importedFilesDisableAutoAlignSetting`): nothing moves, and alignment is turned off
-/// where it would move something ([`crate::stated_placement::keep`]). Returns the font and how many
+/// `components.importedFilesDisableAutoAlignSetting`): nothing moves, and alignment is limited or
+/// turned off where it would move something ([`crate::stated_placement::keep`]). Returns the font and how many
 /// glyphs that is.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn keep_placement(s: &Session, font: Font) -> (Font, usize) {

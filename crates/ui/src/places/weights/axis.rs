@@ -51,6 +51,11 @@ impl Axis {
         self.map.to_design(shown)
     }
 
+    /// Whether a place given on every axis lies on the row's line.
+    pub fn on_row(&self, location: &[f64]) -> bool {
+        self.home.iter().enumerate().all(|(i, home)| i == self.index || (axes::design_value(location, i) - home).abs() < APART)
+    }
+
     /// The place `v` as a weight that nobody named.
     pub fn weight(&self, v: f64) -> Weight {
         let mut location = self.home.clone();

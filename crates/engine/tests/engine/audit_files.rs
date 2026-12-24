@@ -192,11 +192,11 @@ fn audit_fix_on_a_ufo_moves_components_only_to_realign_them() {
         assert_eq!(fixes, [(json!("A"), json!("realignComponents")), (json!("C"), json!("updateMetrics"))], "{name}: {r}");
         assert_eq!([accent(&path, "A"), accent(&path, "D")], [(200.0, 200.0, 640.0), stated[1]], "{name}: {r}");
 
-        // The file still leaves alignment on, so opening it aligns the other composite.
+        // The file still leaves alignment on, and opening it leaves the other composite where it is.
         run(&mut s, "file.open", json!({"path": path}));
         let font = s.font().unwrap();
         assert_ne!(font.info.settings.disables_automatic_alignment, Some(true), "{name}");
-        assert_eq!(font.glyph("D").unwrap().layers[0].width, 640.0, "{name}");
+        assert_eq!(font.glyph("D").unwrap().layers[0].width, 665.0, "{name}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

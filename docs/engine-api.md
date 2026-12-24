@@ -185,7 +185,21 @@ One query lays out lines in the document's font as it is now: `textPreview.layou
 - A mark that another glyph holds has `on`: the holder's index in the line, the holder's anchor and the mark's own, each
   with its place on its glyph, and the offset from the holder's origin to the mark's. Moving a mark on this letter means
   moving `anchor` on the holder; moving it on every letter means moving `mark` on the mark.
-- A character the font lacks comes as `char` with half an em of room.
+- A character the font lacks comes as `char` with half an em of room. A joiner or a variation selector it lacks joins
+  or selects as it would in the font, and draws nothing.
+
+Ask again after every edit: a line is always what a full build of the font as it is now would shape. The session keeps
+a few builds and remakes the advances, kerning and marks of the glyphs asked for (`live_lines.rs`,
+`crates/compile/src/live.rs`), so an edit of an outline, a side, an anchor, a component's place or a kerning value, a
+new pair in a script that is kerned, and another place on the axes take no build. A build comes with a new, removed or
+renamed glyph, a new anchor, another kerning group, a removed kerning pair, the first pair of a script and any change
+of the feature code, of a file it includes or of the font's settings. Undo finds the build before it. Included files are
+looked at once per revision of the document.
+
+Some fonts take a build after every edit of a glyph or of the kerning: those whose code has tokens (`$…`), those
+with contextual marks or optical bounds, and those whose settings leave out or rename glyphs or filter the drawings.
+Where the drawings, the code or the settings differ from place to place (alternate layers, `condition`, variable values,
+parameters of a master, a designspace rule that swaps glyphs there), the place has a build of its own.
 
 The other panel queries (Font Info rows, Kerning window, Space Center, Text Preview, Master Compatibility,
 hinting, Bitmap editor and more) are in the catalogue under their area's prefix. `spec/panels.toml` lists every panel

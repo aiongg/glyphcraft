@@ -37,15 +37,21 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
             } else if response.hovered() {
                 ui.painter().rect_filled(rect, look.radius + 2.0, look.hover);
             }
-            let letters = Line::of(&view, &made.weight_letters(cx));
+            let cluster = made.weight_cluster(&view, cx);
+            let letters = if cluster.is_some() { Line::default() } else { Line::of(&view, &made.weight_letters(cx)) };
+            let width = cluster.as_ref().map_or(letters.width, |c| c.width);
             let mut scale = size::WEIGHT_LETTER / (view.em() as f32 * 1.14);
-            if letters.letters.len() > 1 {
-                scale = scale.min((column - 10.0).max(10.0) / letters.width.max(1.0) as f32);
+            if letters.letters.len() > 1 || cluster.is_some() {
+                scale = scale.min((column - 10.0).max(10.0) / width.max(1.0) as f32);
             }
-            let wide = letters.width as f32 * scale;
+            let wide = width as f32 * scale;
             let ink = if on || weight.drawn.is_some() { look.ink } else { look.between };
             let clip = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-            Stage { origin: pos2(rect.center().x - wide / 2.0, rect.top() + 46.0), scale }.draw(&clip, cx.ink, &letters, |_| ink);
+            let stage = Stage { origin: pos2(rect.center().x - wide / 2.0, rect.top() + 46.0), scale };
+            stage.draw(&clip, cx.ink, &letters, |_| ink);
+            for (name, x, y) in cluster.iter().flat_map(|c| &c.glyphs) {
+                cx.ink.letter(&clip, &view.get(name), stage.point(*x, *y), scale, ink);
+            }
             // The name, and what the place says, as one line in the middle.
             let note = made.weight_note(&view, cx);
             let name = lay(&clip, &weight.name, font(size::SMALL), if on { look.hold } else { look.quiet });
