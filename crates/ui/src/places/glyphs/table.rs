@@ -580,6 +580,9 @@ impl Table {
                         small(&inside, cx, &shown, place, look.ink);
                         response.clone().on_hover_text(&shown);
                     } else {
+                        if col == Col::Name {
+                            response.clone().on_hover_text(&shown);
+                        }
                         write_in(ui, cell, &shown, font(size::TEXT), colour, col.number());
                     }
                 }
