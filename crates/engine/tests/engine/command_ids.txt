@@ -241,6 +241,9 @@ path.reconnectNodesInAllMasters
 path.makeNodeFirstInAllMasters
 path.alignSelectionInAllMasters
 path.cutWithLineInAllMasters
+path.convertNodes
+path.openAtLine
+path.addNodesAtLine
 path.reshapeSegment
 fitCurve.setRange
 fitCurve.applyStep

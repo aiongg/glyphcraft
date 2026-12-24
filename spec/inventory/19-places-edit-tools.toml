@@ -1,0 +1,47 @@
+# Source: GlyphCraft's own window design (docs/ui-canvas.md): the tools of the canvas in Edit.
+# Date:   2026-12-24
+
+[[command]]
+id = "path.convertNodes"
+label = "Convert Nodes"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?, points: [[shape, node]], to: smooth|corner, handle?: [dx, dy], matchLayers?: bool} → {selection, matched?, skipped?}"
+area = "path-ops"
+milestone = "M5"
+summary = "Turns corners into smooth nodes with both handles pulled out at once, or nodes into corners with their handles taken in. It is what the Convert Node tool runs."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+guesses = [
+  "New handles lie along the line from the node before to the node after, exactly horizontal or vertical within 10 degrees, and are 36 percent of the way to the next node long.",
+]
+
+[[command]]
+id = "path.openAtLine"
+label = "Open Paths at Line"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?, from: [x, y], to: [x, y], shapes?: [index], matchLayers?: bool} → {changed, selection, matched?, skipped?}"
+area = "path-ops"
+milestone = "M5"
+summary = "Opens paths wherever a line crosses them, also when it crosses one segment only. The Knife runs it."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "path.addNodesAtLine"
+label = "Add Nodes at Line"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?, from: [x, y], to: [x, y], shapes?: [index], matchLayers?: bool} → {changed, selection, matched?, skipped?}"
+area = "path-ops"
+milestone = "M5"
+summary = "Adds a node wherever a line crosses a path, without changing the shape. The Knife runs it."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
