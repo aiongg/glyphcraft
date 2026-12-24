@@ -1,6 +1,7 @@
 //! What opens over the window: a popover, a list with search in one, and the body and the bottom row of a dialog.
 
-use craft::ui::contract::{Bind, ShowContainer as _};
+use craft::ui::contract::{Bind, LeastWidth, Props as _, ShowContainer as _, Sizing};
+use craft::ui::layout_components::Stack;
 use craft::ui::popover::Popover;
 use egui::{Id, Key, Modifiers, Rect, Response, ScrollArea, Ui, pos2, vec2};
 
@@ -34,17 +35,25 @@ pub fn popover<R>(ui: &mut Ui, opener: &Response, name: &str, width: f32, mut ad
     if open && !ui.ctx().egui_wants_keyboard_input() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
         open = false;
     }
+    // The rows stand in a body of this width: in one as wide as its content a field is as wide as its text, not as its frame.
+    let wide = Sizing::RoleWidth(LeastWidth::Points(width.round() as u16));
     let out = if open {
         Popover::new(name.to_string(), Bind::bound(&mut open))
             .opened_by(opener)
             .show(ui, |ui, _| {
-                ui.set_width(width);
-                form::of(ui, key, part::WORDS, |ui| {
-                    ui.spacing_mut().item_spacing = vec2(part::M, part::S);
-                    add(ui)
-                })
+                Stack::new()
+                    .sizing(wide)
+                    .show(ui, |ui, _| {
+                        ui.set_width(width);
+                        form::of(ui, key, part::WORDS, |ui| {
+                            ui.spacing_mut().item_spacing = vec2(part::M, part::S);
+                            add(ui)
+                        })
+                    })
+                    .inner
             })
             .inner
+            .flatten()
     } else {
         None
     };
