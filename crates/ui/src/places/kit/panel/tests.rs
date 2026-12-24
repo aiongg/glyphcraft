@@ -112,7 +112,7 @@ fn a_name_that_is_cut_stands_whole_at_the_pointer() {
             super::super::lay_line(ui, rect.left_center(), name, font(part::TEXT), Look::of(ui).text, 80.0);
             Some(rect)
         });
-        let whole = |fixture: &Fixture| fixture.texts().iter().filter(|painted| painted.text == name).count();
+        let whole = |fixture: &Fixture| fixture.texts().iter().filter(|painted| painted.text == name && !painted.elided).count();
         let at = fixture.texts()[0].rect.center();
         fixture.frame(vec![egui::Event::PointerMoved(at)]);
         for _ in 0..120 {

@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 
 use super::data::own_of;
+use crate::dialogs::whole_tests::{WINDOWS, cut_off, resize};
 use crate::places::testing::{chord, go, kept, key, started, steps};
 use crate::testing::TestApp;
 
@@ -94,6 +95,38 @@ fn a_smart_set_is_made_of_rules_and_shows() {
     assert_ne!(kept(&t, "glyphs.sets"), Value::Null, "it is kept in the font");
     assert_eq!(steps(&t), before + 1);
     assert_eq!((called(&mut t, "Remove Filter: Capitals").len(), called(&mut t, "o").len()), (1, 0), "the set shows");
+}
+
+/// The three dialogs in windows of every size: the form scrolls where it is higher, and the buttons stay in sight.
+#[test]
+fn the_buttons_of_a_dialog_stay_in_sight_in_a_small_window() {
+    type Open = fn(&mut TestApp);
+    let dialogs: [(&str, Open); 3] = [
+        ("Add Glyphs", |t| {
+            go(t, json!({"place": "glyphs", "add": true}));
+            write(t, "0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz ÄÖÜäöüß");
+        }),
+        ("New Smart Set", |t| {
+            press(t, "New Smart Set…");
+            (0..4).for_each(|_| press(t, "Add Rule"));
+        }),
+        ("Rename Glyphs", |t| {
+            t.app.view.font_view.selected = ('a'..='z').map(String::from).collect();
+            t.app.view_changed();
+            t.frames(4);
+            key(t, "F2", json!({}));
+        }),
+    ];
+    let mut wrong = Vec::new();
+    for (name, open) in dialogs {
+        for window in WINDOWS {
+            let mut t = glyphs();
+            open(&mut t);
+            resize(&mut t, window);
+            wrong.extend(cut_off(&mut t, window.0, &["Cancel"]).into_iter().map(|cut| format!("{name} in {window:?}: {cut}")));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
