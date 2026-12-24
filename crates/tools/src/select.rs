@@ -505,6 +505,7 @@ impl SelectTool {
                     let point = matches!(press.hit.hit, Hit::Node { .. } | Hit::Handle { .. } | Hit::Implied { .. } | Hit::Anchor { .. });
                     Magnetic::new(cx.scene, &press.selection, &moving, press.grab, point)
                 };
+                let smooth_nodes = if handles_only { smooth_nodes(cx.scene, &press.selection) } else { Vec::new() };
                 let drag = Drag {
                     magnetic,
                     timing: crate::suggestions::Timing::new(press.time),
@@ -517,7 +518,7 @@ impl SelectTool {
                     nudge_at_start,
                     duplicate,
                     points_only,
-                    smooth_nodes: if handles_only { smooth_nodes(cx.scene, &press.selection) } else { Vec::new() },
+                    smooth_nodes,
                     handles_only,
                     last_pos: ev.pos,
                     last_sent: None,
