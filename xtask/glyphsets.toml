@@ -8,11 +8,30 @@
 [cldr]
 repo = "https://github.com/unicode-org/cldr"
 # The final CLDR 48.2 release (tag release-48-2, 2026-03-16). The main exemplar characters of
-# common/main/<locale>.xml give the languages; common/main/en.xml gives their English names.
+# common/main/<locale>.xml give the languages, with those of exemplars/main/<locale>.xml, CLDR's
+# collection for languages it has no other data of. common/main/en.xml gives their English names,
+# the copy of IANA's language subtag registry (CC0-1.0, https://www.iana.org/help/licensing-terms)
+# the names CLDR lacks, and a locale's own file its own name.
 release = "release-48-2"
 commit = "11299982335beb974c1c63c45265184e759c0f41"
 licence = "Unicode-3.0 (LICENSE at this commit)"
-paths = ["/common/main/*.xml", "/LICENSE"]
+paths = [
+    "/common/main/*.xml",
+    "/exemplars/main/*.xml",
+    "/tools/cldr-code/src/main/resources/org/unicode/cldr/util/data/language-subtag-registry",
+    "/LICENSE",
+]
+
+# The letters a language writes in another script than the rest of its alphabet, by language id;
+# `*` for all of them. Any other such letter is a slip of the source and is left out.
+[letters_of_other_scripts]
+# Han characters, Hiragana and Katakana.
+ja = "*"
+# The orthographies of these languages of the Pacific Northwest use Greek letters.
+coo = "θᶿχ"
+hur = "θᶿχ"
+kwk = "λ"
+thp = "θ"
 
 [glyphsets]
 repo = "https://github.com/googlefonts/glyphsets"
@@ -21,6 +40,43 @@ repo = "https://github.com/googlefonts/glyphsets"
 commit = "432104e3ecb119c44b3cc29d7209d7b54bf41017"
 licence = "Apache-2.0 (LICENSE at this commit); the characters come from gflanguages (Apache-2.0), adapted from CLDR (Unicode-3.0)"
 paths = ["/data/results/glyphs/*.glyphs", "/LICENSE"]
+
+[languages]
+repo = "https://github.com/googlefonts/lang"
+# 2026-12-16, "Synchronize missing languages from CLDR". The textproto files give the letters of
+# languages, or scripts of a language, that CLDR lacks.
+commit = "732e9ed80b578ff86b2b90fa87b2cb389624bd31"
+licence = "Apache-2.0 (LICENSE.txt at this commit); each entry used names the publications its letters come from"
+paths = ["/Lib/gflanguages/data/languages/*.textproto", "/LICENSE.txt"]
+# The entries used. An entry is listed when all of this holds:
+#   - CLDR has no letters for the language in that script;
+#   - its `source` fields name where the letters come from, and not only an encyclopedia or a
+#     website whose terms we have not settled;
+#   - its letters were neither in the repository's first import (commit fbe4fc2, 2022-02-16) nor in
+#     the batch of 2022-11-29 (commit 91d8747). The first import holds about 126 lists that are not
+#     CLDR's, name no source and have the form of a database we may not use (docs/clean-room.md);
+#     the batch was taken from ScriptSource, whose terms we could not read.
+# Before a new entry is added, look up its history: `git log --follow -- <file>`.
+entries = [
+    "ach_Latn", "aht_Latn", "aks_Latn", "ale_Latn", "anw_Latn", "ati_Latn", "awc_Latn", "azo_Latn",
+    "bax_Latn", "bbj_Latn", "bbo_Latn", "ber_Latn", "bev_Latn", "bfa_Latn", "bfo_Latn", "bot_Latn",
+    "bqv_Latn", "buw_Latn", "bvi_Latn", "bwq_Latn", "byv_Latn", "bzx_Latn", "chp_Latn", "chy_Latn",
+    "coo_Latn", "cri_Latn", "dip_Latn", "djc_Latn", "dno_Latn", "dtm_Latn", "dur_Latn", "dya_Latn",
+    "ebo_Latn", "efi_Latn", "ekp_Latn", "emk_Latn", "ems_Latn", "enf_Cyrl", "enh_Cyrl", "eto_Latn",
+    "fuc_Latn", "fvr_Latn", "giz_Latn", "goa_Latn", "gov_Latn", "gvl_Latn", "gwd_Latn", "haa_Latn",
+    "har_Latn", "hdy_Latn", "hei_Latn", "hrx_Latn", "hur_Latn", "hz_Latn", "ijs_Latn", "ish_Latn",
+    "isv_Cyrl", "isv_Latn", "itl_Cyrl", "kao_Latn", "kck_Latn", "kdj_Latn", "keu_Latn", "kib_Latn",
+    "kkz_Latn", "kmg_Latn", "knc_Latn", "koo_Latn", "kpz_Latn", "kqn_Latn", "krw_Latn", "kss_Latn",
+    "kst_Latn", "ktz_Latn", "kut_Latn", "kwk_Latn", "kzc_Latn", "laj_Latn", "lam_Latn", "lob_Latn",
+    "lol_Latn", "lom_Latn", "lot_Latn", "lue_Latn", "lui_Latn", "lun_Latn", "maf_Latn", "mcn_Latn",
+    "mdt_Latn", "mev_Latn", "mey_Latn", "mfd_Latn", "mgd_Latn", "mgz_Latn", "mls_Latn", "mne_Latn",
+    "mnk_Latn", "mor_Latn", "mwm_Latn", "mxc_Latn", "myx_Latn", "nba_Latn", "ndc_Latn", "nfu_Latn",
+    "ngh_Latn", "nmn_Latn", "nuk_Latn", "nyo_Latn", "nzk_Latn", "oki_Latn", "oma_Latn", "one_Latn",
+    "ovd_Latn", "pid_Latn", "pnz_Latn", "pug_Latn", "puu_Latn", "rng_Latn", "sad_Latn", "sbd_Latn",
+    "shz_Latn", "tce_Latn", "tda_Latn", "thp_Latn", "tog_Latn", "toi_Latn", "tsb_Latn", "ttj_Latn",
+    "ttm_Latn", "ttq_Latn", "tuz_Latn", "udu_Latn", "ulc_Cyrl", "uma_Latn", "wok_Latn", "xdq_Cyrl",
+    "zag_Latn", "zdj_Latn", "zen_Latn",
+]
 
 # The glyph sets the Start Window offers, in its order. `file` is the name in
 # data/results/glyphs/ without `.glyphs`; every file there must be listed. `script` is the glyph
