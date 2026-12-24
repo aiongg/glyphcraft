@@ -4,6 +4,7 @@
 use egui::Color32;
 use glyphcraft_engine::settings::UserSettings;
 
+use crate::canvas::hinting::tokens::HintTokens;
 use crate::canvas::tokens::{Hollow, Tokens};
 use crate::places::tokens::{Look, size};
 
@@ -88,4 +89,39 @@ pub fn tokens(from: &Tokens, look: &Look) -> Tokens {
     t.text.metrics_label = look.quiet;
     t.text.metrics_label_size = size::SMALL;
     t
+}
+
+/// The strength of the bar of a hint, and of a selected one.
+const BAR: f32 = 0.24;
+const BAR_SELECTED: f32 = 0.5;
+/// How far a bar sticks out of the letter, in points.
+const BAR_OUT: f32 = 14.0;
+
+/// The PostScript hints: bars of one color as long as the letter.
+pub fn hint_tokens(from: &HintTokens, look: &Look) -> HintTokens {
+    let bar = look.marks[0];
+    let quiet = bar.gamma_multiply(BAR);
+    HintTokens {
+        ps_horizontal: quiet,
+        ps_vertical: quiet,
+        ps_ghost: quiet,
+        ps_beam: Some(BAR_OUT),
+        ps_bar_selected: Some((bar.gamma_multiply(BAR_SELECTED), look.hold)),
+        ps_badge: look.quiet,
+        ps_badge_selected: look.hold,
+        ps_badge_text: look.paper,
+        ps_marker: look.hold,
+        ps_warning: look.bad,
+        ..*from
+    }
+}
+
+/// The letter as a pale shape, on which nothing but the hints can be taken.
+pub fn under_hints(t: &mut Tokens, look: &Look) {
+    t.outline = look.pale;
+    t.source_outline = Color32::TRANSPARENT;
+    (t.component_aligned, t.component_manual, t.component_shiftable) = (look.pale, look.pale, look.pale);
+    if let Some(hollow) = &mut t.hollow {
+        hollow.glyph = look.pale;
+    }
 }

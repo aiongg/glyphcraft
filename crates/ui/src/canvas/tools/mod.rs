@@ -73,6 +73,8 @@ pub enum Over {
     /// A point, a handle, an anchor or a component. A drag moves it unless it is locked, which a component is too that
     /// automatic alignment places.
     Thing { locked: bool },
+    /// A PostScript hint, under the Hint tool.
+    Hint,
     /// A guide at an angle in degrees.
     Guide { angle: f64, locked: bool },
 }
@@ -276,6 +278,7 @@ impl Tools {
             _ => match self.over {
                 Over::Guide { angle, locked: false } => across_guide(angle),
                 Over::Thing { locked: false } => CursorIcon::Move,
+                Over::Hint => CursorIcon::PointingHand,
                 Over::Thing { .. } | Over::Guide { .. } | Over::Nothing => CursorIcon::Default,
             },
         }
