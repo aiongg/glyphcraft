@@ -350,7 +350,7 @@ impl Glyphs {
                 if let Some(text) = typed.entered {
                     self.pane.edit = None;
                     match what {
-                        What::Name if text.trim().is_empty() => {}
+                        What::Name if text.trim().is_empty() => cx.say(words.no_name.as_str()),
                         What::Name => cx.ask("renamed", "glyph.rename", json!({ "glyph": &*name, "newName": text.trim() })),
                         What::Code => Self::recode(&name, &text, cx, words),
                     }

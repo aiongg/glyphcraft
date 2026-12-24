@@ -36,7 +36,7 @@ use craft::ui::contract::{Entry as Choice, Trigger};
 use craft::ui::menu::Menu;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::{Align, Key, Layout, Pos2, Response, Ui};
+use egui::{Align, Key, Layout, Pos2, Response, Ui, pos2};
 use glyphcraft_engine::cmd::font_view::FONT_FILTERS;
 use serde_json::{Value, json};
 
@@ -47,7 +47,7 @@ use super::kit::{self, Hint};
 use super::shared::language_list::Finder;
 use super::shared::letters::LetterWords;
 use super::shared::mine::{self, Shelf};
-use super::tokens::{Look, font, gap, size};
+use super::tokens::{Look, bold, font, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press, Seen};
 use crate::app::GlyphCraftApp;
 use crate::app::sidebar::path_value;
@@ -126,6 +126,9 @@ craft::ui::words! {
         no_code: "glyphcraftGlyphs.noCode" = "no code";
         bad_code: "glyphcraftGlyphs.badCode" = "A code is written 00C4 or U+00C4, or as the letter itself";
         code_taken: "glyphcraftGlyphs.codeTaken" = "{letter} had this code and has none now";
+        no_name: "glyphcraftGlyphs.noName" = "A letter needs a name";
+        /// The font took the usual name of a letter for another one that was typed.
+        usual_name: "glyphcraftGlyphs.usualName" = "Named {name}, the usual name of {typed}";
         left: "glyphcraftGlyphs.left" = "Left";
         width: "glyphcraftGlyphs.width" = "Width";
         right: "glyphcraftGlyphs.right" = "Right";
@@ -173,6 +176,11 @@ craft::ui::words! {
         replace_names: "glyphcraftGlyphs.replaceNames" = "Change their names…";
         add_it: "glyphcraftGlyphs.addIt" = "Add it to the font";
         absent: "glyphcraftGlyphs.absent" = "Not in the font yet";
+        /// Under the letters, while the chosen ones are not in the font.
+        enter_adds: "glyphcraftGlyphs.enterAdds" = "{letter} is not in the font. Enter adds it.";
+        enter_adds_all: "glyphcraftGlyphs.enterAddsAll" = "{count} letters are not in the font. Enter adds them.";
+        was_added: "glyphcraftGlyphs.wasAdded" = "{letter} was added to the font";
+        were_added: "glyphcraftGlyphs.wereAdded" = "{count} letters were added to the font";
         make: "glyphcraftGlyphs.make" = "Make it from these";
         draw: "glyphcraftGlyphs.draw" = "Draw it";
         add_empty: "glyphcraftGlyphs.addEmpty" = "Add {count} empty ones to draw";
@@ -206,6 +214,7 @@ craft::ui::words! {
         key_find: "glyphcraftGlyphs.keyFind" = "find";
         key_move: "glyphcraftGlyphs.keyMove" = "move";
         key_open: "glyphcraftGlyphs.keyOpen" = "open";
+        key_make: "glyphcraftGlyphs.keyMake" = "add to the font";
         key_write: "glyphcraftGlyphs.keyWrite" = "write in the cell";
         key_several: "glyphcraftGlyphs.keySeveral" = "choose several";
         key_add: "glyphcraftGlyphs.keyAdd" = "add letters";
@@ -229,6 +238,9 @@ const GOES_ON: f64 = 1.0;
 /// How many passes the own sets are read again for after something may have changed them: the command that changes them
 /// runs after the pass that sent it.
 const OWN_DUE: u8 = 3;
+/// The line that says what Enter adds: its height, and the size of its letters.
+const ADDS: f32 = 48.0;
+const ADDS_TEXT: f32 = 18.0;
 
 /// The state of one instance of Glyphs.
 pub struct Glyphs {
@@ -279,8 +291,12 @@ pub struct Glyphs {
     adding: Option<add::Adding>,
     /// What comes out when the missing letters of the set that shows are added.
     plan: Plan,
+    /// What the grid says of the chosen letters while Enter would add them to the font.
+    enter_adds: Option<String>,
     /// The languages the search of the left pane finds.
     found: Finder,
+    /// The words of the last pass, for the answers that come between two.
+    words: Option<Arc<GlyphsWords>>,
 }
 
 impl Default for Glyphs {
@@ -436,20 +452,45 @@ impl Glyphs {
         Self::add_wishes(&Plan::of(wishes), tag, cx);
     }
 
-    /// Opens the chosen letters to be drawn; one the font lacks is made first.
+    /// Opens the chosen letters to be drawn. Letters the font lacks are added instead ([`Glyphs::says_adds`]); a single one
+    /// that comes in empty opens then.
     fn open_chosen(&mut self, cx: &mut PlaceCx<'_>) {
         let names = self.real(cx);
         if names.is_empty() {
             let wishes = self.absent(cx);
-            let made: Vec<Arc<str>> = wishes.iter().filter(|w| w.made).map(|w| Arc::clone(&w.name)).collect();
-            if let (true, Some(wish)) = (made.is_empty(), wishes.first()) {
-                self.add_names(&[Arc::clone(&wish.name)], "open", cx);
-            } else {
-                self.add_names(&made, "made", cx);
-            }
+            let tag = if matches!(wishes.as_slice(), [one] if !one.made) { "open" } else { "made" };
+            Self::add_wishes(&Plan::of(wishes), tag, cx);
             return;
         }
         self.open_letters(&names, cx);
+    }
+
+    /// What Enter adds, when every chosen letter is one the font lacks.
+    fn says_adds(&mut self, cx: &mut PlaceCx<'_>, words: &GlyphsWords) -> Option<String> {
+        let font = Arc::clone(&cx.view.doc.font);
+        if self.picked.iter().any(|n| font.glyph(n).is_some()) {
+            return None;
+        }
+        match self.picked.as_slice() {
+            [] => None,
+            [name] => {
+                let wish = self.wish(&Arc::clone(name), cx)?;
+                let sign = wish.sign();
+                Some(words.enter_adds.fill(&[("letter", if sign.is_empty() { &*wish.name } else { &sign })]))
+            }
+            more => Some(words.enter_adds_all.fill(&[("count", &more.len().min(data::MAX_WISHES).to_string())])),
+        }
+    }
+
+    /// Says which letters came into the font, with a button that takes them out again.
+    fn say_added(&self, reply: &Value, cx: &mut PlaceCx<'_>) {
+        let Some(words) = &self.words else { return };
+        let added = reply.get("added").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        match added {
+            [] => {}
+            [one] => cx.say_undo(words.was_added.fill(&[("letter", one.as_str().unwrap_or_default())])),
+            more => cx.say_undo(words.were_added.fill(&[("count", &more.len().to_string())])),
+        }
     }
 
     /// Opens letters of the font, several side by side.
@@ -1029,6 +1070,8 @@ impl Place for Glyphs {
         }
         let words = Env::of(ui).words::<GlyphsWords>();
         let kinds = Env::of(ui).words::<LetterWords>();
+        self.words = Some(Arc::clone(&words));
+        self.enter_adds = None;
         self.begin(cx);
         if !self.stand_in(cx) {
             return;
@@ -1067,7 +1110,19 @@ impl Place for Glyphs {
         let style = self.style();
         let stale = Rc::clone(&self.known.stale);
         let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale };
-        let hits = self.grid.show(ui, canvas, cx, &style, (&self.on, &self.lead), &extra, &words);
+        // The line about what Enter adds stands under the last letters, or under what one sees of a long list.
+        self.enter_adds = self.says_adds(cx, &words);
+        let whole = ui.available_rect_before_wrap();
+        let foot = if self.enter_adds.is_some() { ADDS } else { 0.0 };
+        let paper = whole.with_max_y((whole.bottom() - foot).max(whole.top()));
+        let hits = kit::part(ui, paper, "letters", Layout::top_down(Align::Min), |ui| {
+            self.grid.show(ui, canvas, cx, &style, (&self.on, &self.lead), &extra, &words)
+        });
+        if let Some(line) = &self.enter_adds {
+            let top = (paper.top() + self.grid.end()).min(paper.bottom());
+            let at = pos2(whole.left() + grid::SIDE + gap::XS, top + ADDS / 2.0);
+            kit::lay_line(ui, at, line, bold(ADDS_TEXT), Look::of(ui).text, whole.width() - 2.0 * grid::SIDE);
+        }
         self.act(hits, cx, &words);
         if canvas.clicked() {
             let lead = Arc::clone(&self.lead);
@@ -1083,7 +1138,13 @@ impl Place for Glyphs {
 
     fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
         let words = Env::of(ui).words::<GlyphsWords>();
-        let enter = if self.way == Way::Table && self.table.at != Col::Letter { &words.key_write } else { &words.key_open };
+        let enter = if self.enter_adds.is_some() {
+            &words.key_make
+        } else if self.way == Way::Table && self.table.at != Col::Letter {
+            &words.key_write
+        } else {
+            &words.key_open
+        };
         vec![
             Hint::new("A–z", words.key_jump.as_str()),
             Hint::new("/", words.key_find.as_str()),
@@ -1236,14 +1297,23 @@ impl Place for Glyphs {
                     self.show.set = Set::Own(path);
                 }
             }
-            "renamed" => {
-                if let Some(name) = reply.get("glyph").and_then(Value::as_str) {
+            "renamed" | "named" => {
+                let text = |key: &str| reply.get(key).and_then(Value::as_str);
+                let (Some(name), Some(typed)) = (text("glyph"), text("typed")) else { return };
+                if tag == "renamed" {
                     self.table.renamed(&self.lead, name);
                     self.choose_one(&name.into(), cx);
                     self.grid.reveal = Some(Arc::clone(&self.lead));
                 }
+                if name != typed
+                    && let Some(words) = &self.words
+                {
+                    cx.say(words.usual_name.fill(&[("name", name), ("typed", typed)]));
+                }
             }
+            "made" => self.say_added(reply, cx),
             "open" => {
+                self.say_added(reply, cx);
                 let added = reply.get("added").and_then(Value::as_array).and_then(|l| l.first()).and_then(Value::as_str);
                 if let Some(name) = added {
                     self.open_letters(&[name.into()], cx);

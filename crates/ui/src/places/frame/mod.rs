@@ -685,6 +685,10 @@ impl Places {
                     let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
                     self.say(now, words);
                 }
+                Ask::SayUndo(words) => {
+                    let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
+                    self.said = Some(said::Said::undoable(words, said::step_of(app), now));
+                }
                 Ask::Fire(command) => fire(self, app, command),
                 Ask::Fold { section, folded } => self.window.fold(place, section, folded),
             }
@@ -1271,6 +1275,11 @@ pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: Comman
             return;
         }
     }
+    run(places, app, command);
+}
+
+/// The rest of [`fire`], past what the places would do with `command` themselves. Commit an open change first.
+fn run(places: &mut Places, app: &mut GlyphCraftApp, command: CommandRef) {
     places.point(app);
     places.old_models_due = true;
     app.fire(command);

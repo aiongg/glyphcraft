@@ -730,14 +730,10 @@ impl Glyphs {
         match (col, names) {
             (Col::Name, [name]) if !text.trim().is_empty() => {
                 let params = json!({ "glyph": &**name, "newName": text.trim() });
-                if matches!(to, To::Next | To::Back) {
-                    // The answer has the next cell of the row find its letter.
-                    cx.ask("renamed", "glyph.rename", params);
-                } else {
-                    cx.run("glyph.rename", params);
-                }
+                // After Tab the answer has the next cell of the row find its letter.
+                cx.ask(if matches!(to, To::Next | To::Back) { "renamed" } else { "named" }, "glyph.rename", params);
             }
-            (Col::Name, _) => {}
+            (Col::Name, _) => cx.say(words.no_name.as_str()),
             (Col::Code, [name]) => Self::recode(name, text, cx, words),
             (Col::Left, _) => fields::set_room(names, Field::Left, text, cx, words),
             (Col::Right, _) => fields::set_room(names, Field::Right, text, cx, words),
