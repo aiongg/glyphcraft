@@ -9,7 +9,7 @@
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use glyphcraft_compile::live::{LiveBase, LivePlace, one_base};
+use glyphcraft_compile::live::{Included, LiveBase, LivePlace, one_base};
 use glyphcraft_compile::{CompileError, Options};
 use glyphcraft_model::{Font, Target};
 use glyphcraft_textlayout::PreviewShaper;
@@ -18,10 +18,10 @@ use crate::cmd::preview_line::Place;
 use crate::preview_shapers::{build_options, shaper_of};
 use crate::{EngineError, Result, Session};
 
-/// Builds kept.
-const MAX_BASES: usize = 6;
+/// Builds kept: a row of weights has one each in a font whose code reads the axes.
+const MAX_BASES: usize = 16;
 /// Shapers of a few glyphs kept, and reasons why there is none.
-const MAX_LIVE: usize = 12;
+const MAX_LIVE: usize = 16;
 /// Most glyphs a kept shaper's are joined to, for the lines asked for one after the other.
 const MAX_JOINED: usize = 4_000;
 
@@ -58,6 +58,8 @@ struct Live {
 struct Slot {
     bases: VecDeque<KeptBase>,
     live: VecDeque<Live>,
+    /// The files the code includes, as read for a revision of a document.
+    included: Option<(u64, u64, Option<Included>)>,
     built: usize,
 }
 
@@ -72,6 +74,8 @@ struct Now {
     revision: u64,
     font: Arc<Font>,
     options: Options,
+    /// The files the feature code includes; `None` when they cannot be told.
+    included: Option<Included>,
 }
 
 /// The shaper of the active document at `place` for lines that show the glyphs `shown` finds with the shaper it is given,
@@ -79,7 +83,9 @@ struct Now {
 pub fn shaper(s: &mut Session, place: &Place, shown: &mut dyn FnMut(&PreviewShaper) -> Vec<u16>) -> Result<Made> {
     let options = build_options(s)?;
     let doc = s.doc()?;
-    let now = Now { doc: doc.id, revision: doc.revision, font: Arc::clone(&doc.font), options };
+    let (doc, revision, font) = (doc.id, doc.revision, Arc::clone(&doc.font));
+    let included = included(s, (doc, revision), &font, &options);
+    let now = Now { doc, revision, font, options, included };
     let place = match place {
         Place::Master(id) => LivePlace::Target(Target::Master(id.clone())),
         Place::Instance(i) => LivePlace::Target(Target::Instance(*i)),
@@ -91,7 +97,7 @@ pub fn shaper(s: &mut Session, place: &Place, shown: &mut dyn FnMut(&PreviewShap
     let mut tries = vec![place.clone()];
     if let Some(first) = now.font.masters.first().map(|m| LivePlace::Target(Target::Master(m.id.clone())))
         && first != place
-        && (kept_base(s, &now, &first).is_some_and(|b| b.live.serves(&now.font, &place)) || one_base(&now.font))
+        && kept_base(s, &now, &first).map_or_else(|| one_base(&now.font, now.included.as_ref()), |b| b.live.serves(&now.font, &place))
     {
         tries.insert(0, first);
     }
@@ -137,6 +143,18 @@ pub fn shaper(s: &mut Session, place: &Place, shown: &mut dyn FnMut(&PreviewShap
     Ok(keep(s, &now, place, None, made))
 }
 
+/// The files the feature code includes, read once per revision.
+fn included(s: &mut Session, (doc, revision): (u64, u64), font: &Font, options: &Options) -> Option<Included> {
+    if let Some((d, r, read)) = &s.slot_mut::<Slot>().included
+        && (*d, *r) == (doc, revision)
+    {
+        return read.clone();
+    }
+    let read = crate::cmd::features_compile::included(font, options.feature_dir.as_deref());
+    s.slot_mut::<Slot>().included = Some((doc, revision, read.clone()));
+    read
+}
+
 /// What is kept for the revision at `place`.
 fn kept<'a>(s: &'a mut Session, now: &'a Now, place: &'a LivePlace) -> impl DoubleEndedIterator<Item = &'a Live> {
     s.slot_mut::<Slot>().live.iter().filter(move |l| l.doc == now.doc && l.revision == now.revision && l.place == *place)
@@ -161,7 +179,7 @@ fn kept_base(s: &mut Session, now: &Now, at: &LivePlace) -> Option<Arc<Base>> {
             return false;
         }
         if k.answer.0 != now.revision {
-            k.answer = (now.revision, k.base.live.accepts(&now.font, &now.options));
+            k.answer = (now.revision, k.base.live.accepts(&now.font, &now.options, now.included.as_ref()));
         }
         k.answer.1
     };
@@ -175,7 +193,7 @@ fn kept_base(s: &mut Session, now: &Now, at: &LivePlace) -> Option<Arc<Base>> {
 /// Builds the font at `at` and keeps the build.
 fn build(s: &mut Session, now: &Now, at: &LivePlace) -> Result<std::result::Result<Arc<Base>, String>> {
     s.slot_mut::<Slot>().built += 1;
-    let live = match LiveBase::build(&now.font, at, &now.options) {
+    let live = match LiveBase::build(&now.font, at, &now.options, now.included.clone()) {
         Ok(live) => live,
         Err(CompileError::Cancelled) => return Err(EngineError::Cancelled),
         Err(e) => return Ok(Err(e.to_string())),
