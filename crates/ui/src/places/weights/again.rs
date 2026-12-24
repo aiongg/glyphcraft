@@ -1,6 +1,8 @@
 //! Beginning a drawing again from the other weights of its letter.
 //!
-//! Where the others reach the place of the drawing, the engine blends them. The Bold of a font that has only a Regular
+//! Where the others reach the place of the drawing, the engine blends them. Past the last of several weights it carries them
+//! on in a straight line, which the stems of a font seldom follow to its ends: there the drawing gets as much thicker or
+//! thinner than that line as the letters that blend are, and their sides. The Bold of a font that has only a Regular
 //! beside it would be a copy of the Regular, so it is made as thick as the Bold of the letters that blend, with sides
 //! that change as theirs do. Where no letter says how the font changes there, or the drawing differs in more than its
 //! weight, the copy is all there is: [`Again::Copy`], which is said before anything happens. The only drawing of a letter
@@ -16,11 +18,11 @@ use serde_json::{Value, json};
 
 use super::axis::APART;
 use super::edit::{batch, step};
+use crate::places::edit::space::links::Links;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Kind;
 use crate::places::shared::store::Drawn;
-use crate::places::space::links::Links;
 
 /// The tag of the command that begins a drawing again.
 pub(super) const AGAIN: &str = "again";
@@ -58,7 +60,7 @@ impl Again {
     }
 }
 
-/// How much the letters of the font change from one drawing to another, in units.
+/// How much the letters of the font change from one drawing to another, or are other than a line through several, in units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Change {
     stem: f64,
@@ -71,31 +73,36 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
     let font = &*doc.font;
     let name = glyph.name.as_str();
     let mut steps = vec![step("layers.reInterpolate", json!({ "glyph": name, "layer": layer }))];
-    let from = match begins_from(font, glyph, layer) {
-        Begins::Copy(from) => from,
+    let (parts, copied) = match begins_from(font, glyph, layer) {
+        Begins::Copy(from) => (vec![(from.clone(), 1.0)], Some(from)),
+        Begins::Beyond(parts) => (parts, None),
         Begins::Blend => return Again::Follows(steps),
         Begins::Nothing => return Again::Not(Why::Alone),
         Begins::Not => return Again::Not(Why::Apart),
     };
     let there = glyph.layers.iter().find(|l| l.id == layer);
-    let copy = |steps| Again::Copy { of: from.clone(), steps, asks: there.is_some_and(|l| !l.shapes.is_empty()) };
-    let Some(own) = glyph.layer(&from) else { return copy(steps) };
-    if !heavier_only(font, &from, layer) {
-        return copy(steps);
+    let as_it_is = |steps| match &copied {
+        Some(from) => Again::Copy { of: from.clone(), steps, asks: there.is_some_and(|l| !l.shapes.is_empty()) },
+        None => Again::Follows(steps),
+    };
+    let Some(own) = parts.first().and_then(|(id, _)| glyph.layer(id)) else { return as_it_is(steps) };
+    if !parts.iter().all(|(id, _)| heavier_only(font, id, layer)) {
+        return as_it_is(steps);
     }
     // Parts bring the weight of their own letters; only the room they stand in is the other drawing's.
     if !own.shapes.iter().any(|s| matches!(s, Shape::Path(_))) {
-        if (!is_aligned(font, own) || keeps_its_parts(font, glyph, own))
-            && let Some(more) = first_part(own).and_then(|part| Some(font.glyph(part)?.layer(layer)?.width - font.glyph(part)?.layer(&from)?.width))
+        if let Some(from) = &copied
+            && (!is_aligned(font, own) || keeps_its_parts(font, glyph, own))
+            && let Some(more) = first_part(own).and_then(|part| Some(font.glyph(part)?.layer(layer)?.width - font.glyph(part)?.layer(from)?.width))
         {
             steps.push(step("spacing.setWidth", json!({ "glyphs": [name], "layer": layer, "value": (own.width + more).max(0.0).round() })));
         }
         return Again::Follows(steps);
     }
     if !there.is_some_and(is_drawn) && glyph.layers.iter().filter(|l| l.is_master_layer() && is_drawn(l)).count() == 1 {
-        return copy(steps);
+        return as_it_is(steps);
     }
-    let Some(change) = change(doc, glyph, &from, layer) else { return copy(steps) };
+    let Some(change) = change(doc, glyph, &parts, layer) else { return as_it_is(steps) };
     let amount = change.stem.round().clamp(-MOST, MOST);
     if amount != 0.0 {
         steps.push(step("filter.changeWeight", json!({ "glyph": name, "layer": layer, "amount": amount })));
@@ -145,27 +152,29 @@ fn alike(a: &Layer, b: &Layer) -> bool {
     !a.shapes.is_empty() && a.shapes.len() == b.shapes.len() && a.shapes.iter().zip(&b.shapes).all(same)
 }
 
-/// How the letters that blend change from the drawing `from` to the drawing `to`: those of the same kind as `glyph`, else
-/// any. `None` where none of them has a stroke to measure in both.
-fn change(doc: &Doc, glyph: &Glyph, from: &str, to: &str) -> Option<Change> {
+/// How the letters that blend change from the drawings `from`, taken together by their parts, to the drawing `to`: those of
+/// the same kind as `glyph`, else any. `None` where none of them has a stroke to measure in both.
+fn change(doc: &Doc, glyph: &Glyph, from: &[(String, f64)], to: &str) -> Option<Change> {
     let font = &*doc.font;
     let kind = |name: &str| doc.order.entry(name).map(|e| e.kind.plain());
     let own = kind(&glyph.name);
     // The box of `.notdef` is no letter, and no weight changes it.
     let letter = |g: &&Glyph| g.name != glyph.name && !g.name.starts_with('.');
-    let blends = |g: &&Glyph| letter(g) && g.layer(from).zip(g.layer(to)).is_some_and(|(a, b)| alike(a, b));
+    let blends = |g: &&Glyph| letter(g) && g.layer(to).is_some_and(|b| from.iter().all(|(id, _)| g.layer(id).is_some_and(|a| alike(a, b))));
     let all: Vec<&Glyph> = font.glyphs.iter().map(|g| &**g).filter(blends).filter(|g| kind(&g.name) != Some(Kind::Mark)).collect();
     let near: Vec<&Glyph> = all.iter().copied().filter(|g| kind(&g.name) == own).collect();
     measured(font, &near, from, to).or_else(|| measured(font, &all, from, to))
 }
 
 /// The middle change of some of `glyphs`, spread over all of them.
-fn measured(font: &Font, glyphs: &[&Glyph], from: &str, to: &str) -> Option<Change> {
+fn measured(font: &Font, glyphs: &[&Glyph], from: &[(String, f64)], to: &str) -> Option<Change> {
     let em = f64::from(font.units_per_em.max(1));
     let stem = |d: &Drawn| stem_width::usual(&d.outline, em).map(|(_, width)| width);
     let one = |g: &&Glyph| {
-        let (a, b) = (Drawn::of(font, g, from), Drawn::of(font, g, to));
-        Some(Change { stem: stem(&b)? - stem(&a)?, left: b.left() - a.left(), right: b.right() - a.right() })
+        let a: Vec<(Drawn, f64)> = from.iter().map(|(id, part)| (Drawn::of(font, g, id), *part)).collect();
+        let b = Drawn::of(font, g, to);
+        let was = |of: &dyn Fn(&Drawn) -> Option<f64>| a.iter().map(|(drawn, part)| Some(of(drawn)? * part)).sum::<Option<f64>>();
+        Some(Change { stem: stem(&b)? - was(&stem)?, left: b.left() - was(&|d| Some(d.left()))?, right: b.right() - was(&|d| Some(d.right()))? })
     };
     let found: Vec<Change> = glyphs.iter().step_by(glyphs.len().div_ceil(SAMPLE).max(1)).filter_map(one).collect();
     let middle = |of: fn(&Change) -> f64| {

@@ -8,7 +8,7 @@ use egui::{ScrollArea, Ui, Vec2};
 use serde_json::{Value, json};
 
 use super::super::Edit;
-use super::super::tool::TOOLS;
+use super::super::tool::{TOOLS, Tool};
 use super::EditPanelWords;
 use crate::app::names;
 use crate::places::kit;
@@ -21,18 +21,31 @@ const STEPS: usize = 200;
 /// The font's letters. A press puts one on the canvas, by the tool that is on.
 pub fn letters(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let held = Arc::clone(&cx.focus.glyph);
-    if let Some(name) = edit.letters.show(ui, &cx.view, cx.ink, &held, None) {
+    let note = edit.letter_note();
+    if let Some(name) = edit.letters.show(ui, &cx.view, cx.ink, &held, note) {
         edit.tool(|tool, canvas| tool.pick(&name, canvas, cx));
     }
 }
 
 /// The pairs, which are Kern's whatever tool is on.
 pub fn pairs(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let Some(at) = TOOLS.iter().position(|tool| tool.id == super::super::kern::DEF.id) else { return };
     let Edit { tools, canvas, .. } = edit;
-    if let Some(kern) = tools.get_mut(at) {
+    if let Some(kern) = kern(tools) {
         kern.left(ui, canvas, cx);
     }
+}
+
+/// Every pair with the kerning of the held one, also Kern's.
+pub fn kerning_preview(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    let Edit { tools, canvas, .. } = edit;
+    if let Some(kern) = kern(tools) {
+        kern.sheet(ui, canvas, cx);
+    }
+}
+
+fn kern(tools: &mut [Box<dyn Tool>]) -> Option<&mut Box<dyn Tool>> {
+    let at = TOOLS.iter().position(|tool| tool.id == super::super::kern::DEF.id)?;
+    tools.get_mut(at)
 }
 
 /// The held letter's drawings and what stands behind it.

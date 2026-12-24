@@ -177,6 +177,12 @@ keeps the held letter, so the rows stay where they are while one tries several. 
 texts in the font and asks only for the rows in view. Lists of pairs from a file and Auto Kern on them are in
 Pairs & Phrases, under Window › More.
 
+**Kerning Preview** (`edit/kern/sheet.rs`) draws every pair that gets the kerning of the held pair, the closest first and
+those that touch in red, with the number of both over them. Two letters whose groups are kerned well can still collide
+when one has an accent; this is where one sees it. A press holds the pair with Kern on; a right click has what Pairs offers
+for one pair, and the exceptions. It is closed at first; A shows and hides it while Kern is on. Of large groups each pass
+measures some thousand pairs more (`Found::go_on`), and the count of touching ones grows until all are measured.
+
 **The workspace one begins with:** the rail and Letters at the left, with Pairs behind it; Properties over Layers at the
 right; the weights under the canvas. Kern brings Pairs to the front, and the next tool puts Letters back. Whoever goes
 back to Letters while Kern is on keeps them there, until they press Pairs themselves. Marks opens its place.

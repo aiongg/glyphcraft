@@ -139,7 +139,7 @@ fn a_panel_opened_in_another_place_opens_edit_with_it() {
     assert_eq!(state(&t, PanelId::Own("edit.history")), PanelState::Front);
     toggle(&mut t, "edit.history");
     assert_eq!(state(&t, PanelId::Own("edit.history")), PanelState::Hidden);
-    go(&mut t, json!({"place": "space"}));
+    go(&mut t, json!({"place": "weights"}));
     assert_eq!(state(&t, panels::LETTERS), PanelState::Hidden, "the panels are Edit's");
 }
 
@@ -149,7 +149,7 @@ fn a_panel_opens_with_the_step_that_leads_to_edit() {
     let mut t = started();
     go(&mut t, json!({"place": "edit", "styles": "axes"}));
     assert_eq!(state(&t, PanelId::Own("edit.styles")), PanelState::Front);
-    go(&mut t, json!({"place": "space"}));
+    go(&mut t, json!({"place": "weights"}));
     assert_eq!(state(&t, PanelId::Own("edit.styles")), PanelState::Hidden, "the panels are Edit's");
 }
 

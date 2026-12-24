@@ -14,12 +14,12 @@ use super::edit::{Edit, batch, step};
 use super::family::same;
 use super::faults::{Fault, What as Broken};
 use super::{Change, Drag, Show, Typing, Weights, WeightsWords, What, fill};
+use crate::places::edit::space::links::{self, Entered};
 use crate::places::kit::{self, lay, number, press, say};
 use crate::places::shared::line::{Side, Stage};
 use crate::places::shared::order::Kind;
 use crate::places::shared::store::{Drawn, View};
 use crate::places::shared::weights::Weight;
-use crate::places::space::links::{self, Entered};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, Seen};
 
@@ -301,7 +301,7 @@ impl Weights {
         }
     }
 
-    /// The pointer on the columns: it takes a side near it, holds the weight under it, and opens Draw on two presses.
+    /// The pointer on the columns: it takes a side near it, holds the weight under it, and opens Edit on two presses.
     fn take(&mut self, ui: &Ui, canvas: &Response, cx: &mut PlaceCx<'_>, cells: &[Cell]) {
         let words = Env::of(ui).words::<WeightsWords>();
         let under = |p: egui::Pos2| cells.iter().find(|c| c.rect.contains(p));

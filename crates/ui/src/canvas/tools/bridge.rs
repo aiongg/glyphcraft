@@ -71,6 +71,22 @@ const PLACE_KEYS: &[Chord] = &[
     Chord::new(ALT_SHIFT, CKey::Backspace),
 ];
 
+/// [`PLACE_KEYS`], and the letters that belong to the drag under way: `G`, also with the Shift that keeps the ruler level.
+const PLACE_DRAG_KEYS: &[Chord] = &[
+    Chord::new(Mods::NONE, CKey::G),
+    Chord::new(Mods::SHIFT, CKey::G),
+    Chord::new(Mods::NONE, CKey::Space),
+    Chord::new(Mods::CMD, CKey::Space),
+    Chord::new(Mods::NONE, CKey::Tab),
+    Chord::new(Mods::SHIFT, CKey::Tab),
+    Chord::new(Mods::SHIFT, CKey::Delete),
+    Chord::new(Mods::SHIFT, CKey::Backspace),
+    Chord::new(Mods::ALT, CKey::Delete),
+    Chord::new(Mods::ALT, CKey::Backspace),
+    Chord::new(ALT_SHIFT, CKey::Delete),
+    Chord::new(ALT_SHIFT, CKey::Backspace),
+];
+
 /// The chords the TrueType Instructor takes: every plain letter (its instruction keys, and no letter switches tools
 /// while it is active), the pixel-size keys, and from [`KEYS`] Space, Cmd+Space, Tab and Shift+Tab.
 const INSTRUCTOR_KEYS: &[Chord] = &[
@@ -124,7 +140,7 @@ pub struct ToolBridge {
     space: bool,
     /// The TrueType Instructor is the chosen tool: it takes [`INSTRUCTOR_KEYS`].
     instructor: bool,
-    /// The canvas stands in a place: the tools take [`PLACE_KEYS`].
+    /// The canvas stands in a place: the tools take [`PLACE_KEYS`], and [`PLACE_DRAG_KEYS`] during a drag.
     in_place: bool,
     /// The pointer's shape over the canvas.
     cursor: CursorIcon,
@@ -244,6 +260,7 @@ impl CanvasTool for ToolBridge {
     fn claims(&self) -> ToolClaims {
         ToolClaims::NONE.deletes().keys(match (self.instructor, self.in_place) {
             (true, _) => INSTRUCTOR_KEYS,
+            (false, true) if self.pressed => PLACE_DRAG_KEYS,
             (false, true) => PLACE_KEYS,
             (false, false) => KEYS,
         })

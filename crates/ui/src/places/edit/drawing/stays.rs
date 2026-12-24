@@ -12,7 +12,7 @@ use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Key as ToolKey};
 use serde_json::{Value, json};
 
-use super::{Draw, DrawWords, bar};
+use super::{Draw, DrawWords, peeks};
 use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::camera::Camera;
 use crate::canvas::tools::{Over, ToolInput, active_layer};
@@ -87,7 +87,7 @@ impl Draw {
     pub(super) fn tell_part(&mut self, at: Pos2, cx: &mut PlaceCx<'_>) {
         let letter = Arc::clone(&cx.focus.glyph);
         let app = cx.old_window();
-        if !matches!(app.tools.over, Over::Thing { .. }) || app.tools.changes() || app.view.edit_background || !bar::selects(app.view.tool) {
+        if !matches!(app.tools.over, Over::Thing { .. }) || app.tools.changes() || app.view.edit_background || !peeks::selects(app.view.tool) {
             return;
         }
         let Some(shape) = only(app) else { return };

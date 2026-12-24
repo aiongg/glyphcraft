@@ -16,10 +16,10 @@ use serde_json::json;
 use super::data::{Set, Shown, width_of};
 use super::{Glyphs, GlyphsWords, fill};
 use crate::places::PlaceCx;
+use crate::places::edit::space::alike::alike;
+use crate::places::edit::space::links::Links;
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::line::Side;
-use crate::places::space::alike::alike;
-use crate::places::space::links::Links;
 
 /// In what a letter is like another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -243,11 +243,14 @@ impl Glyphs {
     fn carry_out(&mut self, what: Do, ui: &Ui, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
         let names = self.real(cx);
         let first = names.first().cloned();
-        let glyph = first.as_ref().map(|n| json!({ "glyph": &**n })).unwrap_or_default();
+        let with = |tool: &str| match &first {
+            Some(name) => json!({ "glyph": &**name, "tool": tool }),
+            None => json!({ "tool": tool }),
+        };
         match what {
             Do::Open | Do::Add => self.open_chosen(cx),
-            Do::Space => cx.go(crate::places::space::DEF.id, glyph),
-            Do::Kern => cx.go(crate::places::kern::DEF.id, glyph),
+            Do::Space => cx.go(crate::places::edit::DEF.id, with("space")),
+            Do::Kern => cx.go(crate::places::edit::DEF.id, with("kern")),
             Do::Mark(mark) => self.set_mark(mark, cx),
             Do::Export(on) => self.set_export(on, cx),
             Do::Rename => self.pane.rename(&names),

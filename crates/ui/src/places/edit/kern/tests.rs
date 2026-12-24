@@ -1,6 +1,8 @@
 //! The Kern tool, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use std::rc::Rc;
+
 use egui::{CursorIcon, PointerButton, pos2, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_model::Param;
@@ -10,14 +12,19 @@ use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex};
 use serde_json::{Value, json};
 
 mod list;
+mod sheet;
 
 use super::members::merge;
+use super::seen::{NOTE, Seen, State};
+use super::values::Pair;
 use super::{Kern, Target};
 use crate::places::edit::texts::RECORD;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
-use crate::places::testing::{clashes, drag, element, enter, font, font_of, found, go, hover, key, masters, press, rect, said, steps, two_axes};
+use crate::places::testing::{
+    clashes, drag, element, enter, font, font_of, found, go, hover, kept, key, masters, press, rect, said, steps, two_axes,
+};
 use crate::testing::TestApp;
 
 /// What applies between two letters in a drawing, the one read first first.
@@ -181,6 +188,27 @@ fn the_sign_counts_the_letters_that_move_together() {
     assert!(found(&mut t, "Kern h alone, 2").is_some(), "n has a value of its own");
     go(&mut t, json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}));
     assert!(found(&mut t, "Kern n with group, 1").is_some());
+}
+
+/// Kerning a letter alone is a step like any other, also while the pair has no value: undo takes it back and leaves the text.
+#[test]
+fn a_letter_that_kerns_alone_is_one_step_whatever_the_value() {
+    for value in [0, -30] {
+        let mut t = started(font(), "n", "o");
+        run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h"], "group": "n"}));
+        if value != 0 {
+            run(&mut t, "kerning.setPair", json!({"left": "@n", "right": "o", "value": value}));
+        }
+        let shows = |t: &mut TestApp| (kern(t, "n", "o", 0), kern(t, "h", "o", 0), t.ok("ui.inspect", json!({}))["editText"].clone());
+        let (before, was) = (steps(&t), shows(&mut t));
+        key(&mut t, "Q", json!({}));
+        assert!(found(&mut t, "Kern n with group").is_some(), "{value}");
+        assert_eq!((kern(&t, "n", "o", 0), steps(&t)), (Some(f64::from(value)), before + 1), "{value}");
+        t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+        t.frames(4);
+        assert!(found(&mut t, "Kern n alone").is_some(), "{value}");
+        assert_eq!((shows(&mut t), steps(&t)), (was, before), "{value}");
+    }
 }
 
 /// The first letter of a pair read from right to left stands at the right, with its sign and its group under it.
@@ -459,4 +487,151 @@ fn delete_on_the_canvas_takes_the_kerning_away() {
     key(&mut t, "Delete", json!({}));
     assert_eq!(steps(&t), before, "nothing is left to delete");
     assert!(t.app.dialogs.open.is_none() && t.app.session.font().unwrap().glyph("n").is_some());
+}
+
+#[test]
+fn groups_come_from_the_shapes_and_keep_the_pairs() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setPair", json!({"left": "n", "right": "o", "value": -30}));
+    let before = steps(&t);
+    key(&mut t, "G", json!({}));
+    press(&mut t, "Groups from shapes");
+    t.frames(4);
+    assert!(group_of(&t, "n").is_some() && group_of(&t, "h") == group_of(&t, "n"));
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-30.0), Some(-30.0)));
+    assert_eq!(steps(&t), before + 1);
+}
+
+/// A font of boxes with these names and characters; `\0` stands for none.
+fn boxes(letters: &[(&str, char)]) -> Session {
+    let mut s = Session::with_document();
+    for (i, (name, c)) in letters.iter().enumerate() {
+        let width = 300.0 + 10.0 * i as f64;
+        if s.font().unwrap().glyph(name).is_none() {
+            s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
+        }
+        s.execute("path.addRectangle", &json!({"glyph": name, "x": 40, "y": 0, "width": width, "height": 500})).unwrap();
+        s.execute("spacing.setWidth", &json!({"glyphs": [name], "value": width + 80.0})).unwrap();
+        if *c != '\0' {
+            let code = format!("{:04X}", u32::from(*c));
+            s.execute("glyph.setUnicodes", &json!({"glyphs": [name], "unicodes": [code]})).unwrap();
+        }
+    }
+    s
+}
+
+/// The first weight of [`boxes`], as places read it.
+pub(super) fn view_of(letters: &[(&str, char)]) -> View {
+    let doc = Doc::read(&mut boxes(letters), None).unwrap();
+    View { doc, weight: 0, store: Rc::default() }
+}
+
+/// Edit with Kern over Latin, Hebrew and Arabic letters, at the pair of `first` and `second` as one reads them.
+fn turned(first: &str, second: &str) -> TestApp {
+    let mut s = boxes(&[
+        ("n", 'n'),
+        ("o", 'o'),
+        ("one", '1'),
+        ("alef-hb", 'א'),
+        ("dalet-hb", 'ד'),
+        ("resh-hb", 'ר'),
+        ("alef-ar", 'ا'),
+        ("beh-ar", 'ب'),
+        ("beh-ar.init", '\0'),
+        ("reh-ar", 'ر'),
+        ("reh-ar.fina", '\0'),
+        ("waw-ar", 'و'),
+        ("waw-ar.fina", '\0'),
+    ]);
+    s.execute("font.features.update", &json!({})).unwrap();
+    started(s, first, second)
+}
+
+/// What applies between two letters read from right to left, in the order one reads.
+fn kern_left(t: &TestApp, first: &str, second: &str) -> Option<f64> {
+    kern_in(&t.app.session, Direction::Rtl, first, second, 0)
+}
+
+/// How far the letter `second` begins left of `first` in `text`, set with the compiled font.
+fn set(t: &mut TestApp, text: &str, first: &str, second: &str) -> f64 {
+    let out = t.app.session.execute("textPreview.layout", &json!({"text": text})).unwrap();
+    assert_eq!(out["shaped"], true, "{out}");
+    let x = |name: &str| {
+        let glyphs = out["lines"][0]["glyphs"].as_array().unwrap();
+        glyphs.iter().find(|g| g["name"] == name).unwrap_or_else(|| panic!("no {name} in {out}"))["x"].as_f64().unwrap()
+    };
+    x(first) - x(second)
+}
+
+#[test]
+fn a_hebrew_pair_comes_out_in_the_font_as_it_was_kerned() {
+    let mut t = turned("resh-hb", "alef-hb");
+    let before = set(&mut t, "\u{5e8}\u{5d0}", "resh-hb", "alef-hb");
+    key(&mut t, "ArrowRight", json!({"shift": true}));
+    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "Tab", json!({}));
+    assert_eq!((kern_left(&t, "resh-hb", "alef-hb"), kern_left(&t, "alef-hb", "resh-hb")), (Some(-15.0), None));
+    assert_eq!(kern(&t, "alef-hb", "resh-hb", 0), None, "nothing goes to the other direction");
+    assert!((set(&mut t, "\u{5e8}\u{5d0}", "resh-hb", "alef-hb") - (before - 15.0)).abs() < 0.01);
+}
+
+#[test]
+fn arabic_pairs_kern_in_their_joined_forms() {
+    let mut t = turned("reh-ar.fina", "alef-ar");
+    let (reh, waw) = (set(&mut t, "برا", "reh-ar.fina", "alef-ar"), set(&mut t, "بوب", "waw-ar.fina", "beh-ar"));
+    key(&mut t, "ArrowRight", json!({}));
+    key(&mut t, "Tab", json!({}));
+    go(&mut t, json!({"place": "edit", "tool": "kern", "pair": ["waw-ar.fina", "beh-ar"]}));
+    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "Tab", json!({}));
+    assert!((set(&mut t, "برا", "reh-ar.fina", "alef-ar") - (reh - 5.0)).abs() < 0.01);
+    assert!((set(&mut t, "بوب", "waw-ar.fina", "beh-ar") - (waw + 5.0)).abs() < 0.01);
+    assert_eq!(kern_left(&t, "reh-ar", "alef-ar"), None, "the letter alone is a pair of its own");
+}
+
+#[test]
+fn a_figure_beside_hebrew_is_left_alone() {
+    let mut t = turned("alef-hb", "one");
+    let before = steps(&t);
+    key(&mut t, "ArrowLeft", json!({}));
+    key(&mut t, "Tab", json!({}));
+    assert_eq!((kern_left(&t, "alef-hb", "one"), kern(&t, "alef-hb", "one", 0), steps(&t)), (None, None, before));
+}
+
+/// The font that shows, at the first weight.
+fn view(t: &TestApp) -> View {
+    let places = t.app.places.as_ref().unwrap();
+    View { doc: Rc::clone(places.doc.as_ref().unwrap()), weight: 0, store: Rc::clone(&places.store) }
+}
+
+/// What somebody who marked nothing sees of a pair.
+fn fresh(t: &TestApp, pair: &Pair) -> State {
+    let view = view(t);
+    let mut seen = Seen::default();
+    seen.follow(&view.doc.font);
+    seen.state(&view, pair)
+}
+
+/// The pairs one looked at are the font's: they are there under another arrangement of the window, and a save writes them.
+#[test]
+fn the_pairs_looked_at_stay_with_the_font() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-kern-seen-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Seen.glyphcraft");
+    let (no, on): (Pair, Pair) = (("n".into(), "o".into()), ("o".into(), "n".into()));
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "file.saveAs", json!({"path": path}));
+    let before = steps(&t);
+    key(&mut t, "Tab", json!({}));
+    run(&mut t, "places.arrange", json!({"window": {}}));
+    assert!(kept(&t, NOTE).as_str().is_some_and(|note| !note.is_empty()), "another arrangement");
+    run(&mut t, "file.save", json!({}));
+    assert_eq!((steps(&t), t.app.session.active().unwrap().modified()), (before, false));
+
+    let mut other = started(font(), "h", "o");
+    run(&mut other, "file.open", json!({"path": path}));
+    assert_eq!((fresh(&other, &no), fresh(&other, &on)), (State::Seen, State::New));
+    run(&mut other, "kerning.setPair", json!({"left": "n", "right": "o", "value": -30}));
+    assert_eq!(fresh(&other, &no), State::Changed);
+    let _ = std::fs::remove_dir_all(&dir);
 }

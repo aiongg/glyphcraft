@@ -122,7 +122,7 @@ fn edit_opens_at_the_letter_it_showed_last_after_work_on_another() {
     let mut t = edit();
     go(&mut t, json!({"place": "edit", "glyph": "h"}));
     t.frames(4);
-    go(&mut t, json!({"place": "space", "glyph": "n"}));
+    go(&mut t, json!({"place": "weights", "glyph": "n"}));
     let mut places = t.app.places.take().unwrap();
     places.menus_open(&mut t.app);
     t.app.places = Some(places);
@@ -258,7 +258,7 @@ fn a_word_nobody_wrote_goes_when_the_other_canvas_has_a_text() {
     assert_eq!(joined(&[], &alone, &Value::Null), alone);
 }
 
-/// The window with Edit on one side and Space on the other, over [`font`] in a file in `dir`, and with
+/// The window with Edit on one side and Weights on the other, over [`font`] in a file in `dir`, and with
 /// `two` a second font beside it. `hoho` is typed on the first or the `second` side.
 fn typed_in(dir: &std::path::Path, two: bool, second: bool) -> TestApp {
     let mut t = window();
@@ -267,7 +267,7 @@ fn typed_in(dir: &std::path::Path, two: bool, second: bool) -> TestApp {
         open_another(&mut t);
         run(&mut t, "document.activate", json!({"index": 0}));
     }
-    let (first, other) = if second { ("space", "edit") } else { ("edit", "space") };
+    let (first, other) = if second { ("weights", "edit") } else { ("edit", "weights") };
     go(&mut t, json!({"place": first, "glyph": "n"}));
     go(&mut t, json!({"place": other, "glyph": "n", "second": true}));
     t.frames(4);
@@ -338,7 +338,7 @@ fn typed_and_left(two: bool, tag: &str) {
             } else {
                 run(t, "document.activate", json!({"index": 1}));
             }
-            go(t, json!({"place": "kern", "second": second}));
+            go(t, json!({"place": "marks", "second": second}));
             run(t, "document.activate", json!({"index": 0}));
             run(t, "file.save", json!({"strict": false}));
         }),
@@ -1172,6 +1172,38 @@ fn every_drawing_tool_is_chosen_by_its_key() {
     ] {
         key(&mut t, name, json!({"shift": shift}));
         assert_eq!(tool(&t), takes, "{name}, Shift {shift}");
+    }
+}
+
+/// A letter pressed while something is dragged belongs to the drag: G leaves a measuring guide where the ruler lies, and no
+/// letter leads to another tool or place before the pointer is let go.
+#[test]
+fn a_letter_pressed_during_a_drag_changes_neither_tool_nor_place() {
+    for (tools, letter, shift, guides) in
+        [("r", Key::G, false, 1), ("r", Key::G, true, 1), ("r", Key::P, false, 0), ("v", Key::G, false, 0), ("v", Key::Num2, false, 0)]
+    {
+        let mut t = edit_of(with_text("n", 400.0));
+        key(&mut t, tools, json!({}));
+        let (was, weight) = (tool(&t), t.app.places.as_ref().unwrap().first.focus.weight);
+        // Across the letter, from beside it to beside it.
+        let (from, to) = (on_screen(&t, -40.0, 250.0), on_screen(&t, 520.0, 250.0));
+        let modifiers = Modifiers { shift, ..Modifiers::NONE };
+        let button = |pos, pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers };
+        t.frame_with(vec![Event::PointerMoved(from)]);
+        t.frame_with(vec![button(from, true)]);
+        for part in 1..=4u8 {
+            t.frame_with(vec![Event::PointerMoved(from + (to - from) * (f32::from(part) / 4.0))]);
+        }
+        t.frame_with(vec![Event::Key { key: letter, physical_key: None, pressed: true, repeat: false, modifiers }]);
+        t.frames(2);
+        t.frame_with(vec![button(to, false)]);
+        t.frames(3);
+        let first = &t.app.places.as_ref().unwrap().first;
+        assert_eq!((first.place, tool(&t), first.focus.weight), ("edit", was, weight), "{tools}, {letter:?}");
+        let font = t.app.session.font().unwrap();
+        let layers = &font.glyph("n").unwrap().layers;
+        let there: Vec<_> = layers.iter().flat_map(|l| &l.info.guides).collect();
+        assert!(there.len() == guides && there.iter().all(|guide| guide.show_measurement), "{tools}, {letter:?}, Shift {shift}: {there:?}");
     }
 }
 

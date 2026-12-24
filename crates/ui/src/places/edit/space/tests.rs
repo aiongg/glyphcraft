@@ -13,11 +13,11 @@ use super::compare::Compare;
 use super::paint::{beside, shares};
 use super::sides::{self as rules, Kind};
 use crate::places::edit::lay::Gap;
+use crate::places::edit::space::links;
 use crate::places::edit::texts::RECORD;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::weights::Weight;
-use crate::places::space::links;
 use crate::places::testing::*;
 use crate::testing::TestApp;
 
@@ -658,4 +658,58 @@ fn small_numbers_keep_out_of_each_others_way() {
     let left = |taken: &[Rect]| beside(Rangef::new(100.0, 200.0), rows, taken);
     assert_eq!(left(&[large(90.0, 120.0, 78.0), large(190.0, 230.0, 78.0)]), Rangef::new(120.0, 190.0));
     assert_eq!(left(&[large(90.0, 120.0, 20.0), large(210.0, 240.0, 78.0)]), Rangef::new(100.0, 200.0), "over it and past it");
+}
+
+/// The letter held in a place is the choice of a macro being recorded, though the window behind shows another one.
+#[test]
+fn a_side_moved_while_a_macro_is_recorded_is_the_side_of_the_chosen_letter() {
+    let mut t = opened("n");
+    t.ok("ui.menu.invoke", json!({"command": "script.recordMacro"}));
+    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "o"}));
+    enter(&mut t, "Left side value", "70");
+    let recording = t.app.session.extensions().recording.clone().unwrap();
+    let steps = recording.steps[0].params["steps"].as_array().unwrap();
+    assert!(!steps.is_empty() && steps.iter().all(|step| step["params"]["glyphs"] == json!({"$chosen": "glyphs"})), "{:?}", recording.steps);
+}
+
+#[test]
+fn undo_during_a_run_of_arrows_takes_that_run_back() {
+    let mut t = opened("n");
+    let (n, before) = (sides(&t, "n", 0), steps(&t));
+    for by_menu in [true, false] {
+        key(&mut t, "ArrowLeft", json!({}));
+        assert_eq!(sides(&t, "n", 0).0, n.0 + 1.0);
+        if by_menu {
+            t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+        } else {
+            chord(&mut t, "z");
+        }
+        assert_eq!((sides(&t, "n", 0), steps(&t)), (n, before), "by the menu: {by_menu}");
+    }
+}
+
+/// The window commits the drag for a command; the button still held must not move the side again.
+#[test]
+fn a_command_during_a_drag_keeps_what_was_dragged_and_the_drag_ends() {
+    let mut t = opened("n");
+    let from = close_up(&mut t, "Left of n");
+    let (n, before) = (sides(&t, "n", 0).0, steps(&t));
+    let at = |dx: f32| pos2(from.x + dx, from.y);
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.frame_with(vec![egui::Event::PointerMoved(at(0.0))]);
+    t.frame_with(vec![button(at(0.0), true)]);
+    for dx in [-8.0, -16.0, -24.0] {
+        t.frame_with(vec![egui::Event::PointerMoved(at(dx))]);
+    }
+    t.frames(2);
+    let dragged = sides(&t, "n", 0).0;
+    assert!(dragged > n, "the drag shows: {n} {dragged}");
+    t.ok("engine.execute", json!({"command": "glyph.setColorLabel", "params": {"glyphs": ["o"], "color": 1}}));
+    assert_eq!(steps(&t), before + 2, "the drag and the command");
+    for dx in [-32.0, -40.0] {
+        t.frame_with(vec![egui::Event::PointerMoved(at(dx))]);
+    }
+    t.frame_with(vec![button(at(-40.0), false)]);
+    t.frames(2);
+    assert_eq!((sides(&t, "n", 0).0, steps(&t)), (dragged, before + 2));
 }

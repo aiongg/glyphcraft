@@ -8,14 +8,15 @@ use serde_json::Value;
 
 use super::super::Canvas;
 use super::reach::with;
+use super::reading::{reads, to_left};
+use super::values::{self, Pair};
 use super::{Kern, KernToolWords, Target, call, drawings_beside, fill, locked, signed, value};
-use crate::places::kern::reading::{reads, to_left};
-use crate::places::kern::values::{self, Pair};
 use crate::places::kit::{self, Chip, Icon, press, say};
 use crate::places::shared::cell;
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
+use crate::places::shared::words::PICKER;
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, inset};
 use crate::shell::font_info_tabs::{EntryKey, EntryKind, select_entries};
@@ -124,6 +125,16 @@ impl Kern {
         if kit::icon_button(ui, Icon::Behind, words.behind.as_str(), "", Some(self.behind), true).clicked() {
             self.behind = !self.behind;
         }
+        // The words a pair is offered in come from this list.
+        if ui.available_width() >= PICKER + gap::M {
+            ui.add_space(gap::M);
+            if self.words.lists.picker(ui, cx)
+                && let Some(pair) = self.asked.as_ref().filter(|asked| canvas.strip_id() == Some(asked.text)).map(|asked| asked.pair.clone())
+            {
+                // The pair in the strip stands in a word of that list at once.
+                self.offer_pair(&pair, canvas, cx);
+            }
+        }
     }
 
     /// What the sign under a letter says: whether the letter is on its own, and the number. `None` for a letter that has
@@ -132,7 +143,7 @@ impl Kern {
         reads(&t.view, &t.pair)?;
         let reach = self.reach(t);
         let members = reach.at(side);
-        let own = self.alone(&t.view, &t.pair).has(side);
+        let own = values::alone(&t.view, &t.pair).has(side);
         (own || members.shared()).then(|| (own, if own { "1".to_string() } else { members.linked.to_string() }))
     }
 
@@ -365,7 +376,7 @@ impl Kern {
         let first = |on: bool| all.iter().skip(1).filter(move |(_, broken)| *broken == on);
         let ordered: Vec<_> =
             if all.len() > most { all.iter().take(1).chain(first(true)).chain(first(false)).take(most).collect() } else { all.iter().collect() };
-        let alone = self.alone(&t.view, &t.pair).has(side);
+        let alone = values::alone(&t.view, &t.pair).has(side);
         let chips: Vec<Chip> = ordered
             .into_iter()
             .map(|(name, broken)| {

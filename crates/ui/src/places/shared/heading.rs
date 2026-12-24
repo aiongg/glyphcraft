@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn the_name_and_the_code_stand_clear_of_the_marks_in_the_narrowest_pane() {
         let mut t = started();
-        for place in ["draw", "space", "weights", "glyphs"] {
+        for place in ["weights", "glyphs"] {
             for width in [168.0, 232.0] {
                 go(&mut t, json!({"place": place, "glyph": "n"}));
                 let mut window = t.ok("ui.inspect", json!({}))["places"]["window"].clone();

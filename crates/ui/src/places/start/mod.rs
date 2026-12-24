@@ -63,7 +63,6 @@ pub const DEF: PlaceDef = PlaceDef {
     id: "start",
     title: |ui| Env::of(ui).words::<StartWords>().title.as_str().to_string(),
     key: None,
-    group: None,
     shows: true,
     make: || Box::new(Start::default()),
 };

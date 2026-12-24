@@ -1,4 +1,4 @@
-//! The new window: places (Glyphs, Draw, Space, Kern …) in one frame (`docs/ui-places.md`).
+//! The new window: places (Glyphs, Edit, Marks, Weights …) in one frame (`docs/ui-places.md`).
 //!
 //! | Module | Holds |
 //! |---|---|
@@ -18,21 +18,19 @@
 pub mod change;
 pub mod commands;
 pub mod compare;
-pub mod draw;
 pub mod edit;
 pub mod features;
 pub mod frame;
 pub mod glyphs;
 pub mod info;
-pub mod kern;
 pub mod kit;
 pub mod later;
 pub mod looks;
 pub mod marks;
+pub mod moved;
 pub mod proof;
 pub mod release;
 pub mod shared;
-pub mod space;
 pub mod start;
 pub mod theme;
 pub mod tokens;
@@ -61,21 +59,8 @@ use shared::pan::Move;
 use shared::store::View;
 
 /// The places, in the order of the bar.
-pub const PLACES: &[PlaceDef] = &[
-    start::DEF,
-    glyphs::DEF,
-    edit::DEF,
-    draw::DEF,
-    space::DEF,
-    kern::DEF,
-    marks::DEF,
-    features::DEF,
-    weights::DEF,
-    change::DEF,
-    compare::DEF,
-    proof::DEF,
-    release::DEF,
-];
+pub const PLACES: &[PlaceDef] =
+    &[start::DEF, glyphs::DEF, edit::DEF, marks::DEF, features::DEF, weights::DEF, change::DEF, compare::DEF, proof::DEF, release::DEF];
 
 /// What the window knows of a place before it is made.
 pub struct PlaceDef {
@@ -85,8 +70,6 @@ pub struct PlaceDef {
     pub title: fn(&Ui) -> String,
     /// The plain key that goes there.
     pub key: Option<Key>,
-    /// Places with the same group stand on one band in the bar.
-    pub group: Option<&'static str>,
     /// Whether the bar shows it, unless the person says otherwise. No place depends on what the font has: one without
     /// letters is where the first is drawn, and what is empty says so itself.
     pub shows: bool,
@@ -324,8 +307,7 @@ pub trait Place {
         false
     }
 
-    /// Escape in Draw, Space and Kern comes back here when one went there from here, and in Edit when something pressed here
-    /// led there. Who went to Edit by the bar stays there.
+    /// Escape in Edit comes back here when something pressed here led there. Who went to Edit by the bar stays there.
     fn returns(&self) -> bool {
         false
     }
@@ -560,18 +542,12 @@ impl PlaceCx<'_> {
         self.asks.push(Ask::Go { place, at });
     }
 
-    /// Opens letters to be drawn, as they were seen: every place that leads to drawing goes through here. That is Edit; a
-    /// Draw that already shows beside takes them itself, unless they are for another tool of Edit.
+    /// Opens letters in Edit, as they were seen: every place that leads to drawing goes through here.
     pub fn open_in_edit(&mut self, seen: Seen) {
         let Some(first) = seen.letters.first() else { return };
-        let draws = seen.tool.is_none() && self.other == Some(draw::DEF.id);
         let mut at = json!({ "glyph": &**first, "weight": self.focus.weight, "tool": seen.tool.unwrap_or("select") });
         if seen.letters.len() > 1 {
             let names: Vec<String> = seen.letters.iter().map(|name| name.to_string()).collect();
-            if draws && let Err(error) = crate::shell::tabs::edit_glyphs(self.app, &names) {
-                self.say(error);
-                return;
-            }
             put(&mut at, "glyphs", json!(names));
         }
         if let Some((word, item)) = seen.word {
@@ -585,7 +561,7 @@ impl PlaceCx<'_> {
         if let Some(place) = seen.place {
             put(&mut at, STAND, json!(place));
         }
-        self.go(if draws { draw::DEF.id } else { edit::DEF.id }, at);
+        self.go(edit::DEF.id, at);
     }
 
     /// The place Escape leads back to from here. `None` also while Escape has something to end on the canvas first: what
@@ -740,7 +716,7 @@ impl PlaceCx<'_> {
         });
     }
 
-    /// The whole app, for places that show parts of the old window (Draw, Glyphs). A new place does without it: what
+    /// The whole app, for places that show parts of the old window (Edit, Glyphs). A new place does without it: what
     /// it lacks belongs into this type.
     pub fn old_window(&mut self) -> &mut GlyphCraftApp {
         self.app

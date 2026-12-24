@@ -15,7 +15,7 @@ pub mod common;
 mod component_name;
 pub mod export;
 pub mod fields;
-mod filters;
+pub mod filters;
 pub mod font_data;
 pub mod form;
 mod glyph_set;

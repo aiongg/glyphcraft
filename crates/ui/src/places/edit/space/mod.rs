@@ -3,19 +3,20 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`sides`] | what a side can do, and the commands that move it |
+//! | [`links`], [`alike`] | which side follows which, and letters with a side alike |
 //! | [`compare`] | the two letters one compares with |
 //! | [`between`] | the letters it puts between those of the texts |
 //! | [`agree`] | the sides that no longer have the room of what they follow |
 //! | [`level`] | the line that measures the room of letters at a height |
 //! | [`paint`] | the sides and numbers on the canvas |
 //! | [`pane`] | the options row and the page of the right pane |
-//!
-//! Which side follows which is read and changed with [`crate::places::space::links`].
 
 mod agree;
+pub mod alike;
 mod between;
 pub mod compare;
 mod level;
+pub mod links;
 mod paint;
 mod pane;
 pub mod sides;
@@ -40,6 +41,7 @@ use self::agree::Off;
 use self::between::Between;
 use self::compare::Compare;
 use self::level::Level;
+use self::links::{Entered, Links};
 use self::paint::Low;
 use self::sides::{Base, Kind};
 use super::lay::{Letter, Line};
@@ -53,8 +55,13 @@ use crate::places::shared::line::Side;
 use crate::places::shared::store::{Drawn, View};
 use crate::places::shared::weights::Weight;
 use crate::places::shared::words::Words;
-use crate::places::space::links::{self, Entered, Links};
 use crate::places::{PlaceCx, Press};
+
+/// Both sides of the letter `name`, for the list of letters.
+pub fn both_sides(view: &View, name: &str) -> String {
+    let letter = view.get(name);
+    format!("{}  {}", number(letter.left()), number(letter.right()))
+}
 
 pub const DEF: ToolDef = ToolDef {
     id: "space",
@@ -732,7 +739,7 @@ impl Space {
         if self.change.is_none() && (self.alike.revision, self.alike.weight) != now {
             self.alike = Alike { revision: now.0, weight: now.1, kept: HashMap::new() };
         }
-        let found = || Rc::new(crate::places::space::alike::alike(&held.view, links, &held.name, side));
+        let found = || Rc::new(alike::alike(&held.view, links, &held.name, side));
         Rc::clone(self.alike.kept.entry((Arc::clone(&held.name), side)).or_insert_with(found))
     }
 

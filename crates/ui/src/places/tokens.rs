@@ -44,7 +44,7 @@ pub struct Look {
     pub edge: Color32,
     /// A control under the pointer, and the track of segments.
     pub hover: Color32,
-    /// The band behind the places that belong together (Draw, Space, Kern).
+    /// The quiet ground of what stands apart in a list or a row: a cell in hand, a card.
     pub band: Color32,
     /// What you hold: the accent.
     pub hold: Color32,

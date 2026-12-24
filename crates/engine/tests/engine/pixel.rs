@@ -44,9 +44,9 @@ fn pixels_are_painted_toggled_and_removed_on_the_grid() {
     let mut s = Session::with_document();
     let paint = |cells: Value, mode: &str| json!({"glyph": "A", "cells": cells, "mode": mode});
 
-    // The tool needs a grid spacing of 2 or more.
+    // A pixel is as large as the grid, which is 1 at first.
     let e = run_err(&mut s, "pixel.setPixels", paint(json!([[0, 0]]), "add"));
-    assert!(e.contains("Grid Spacing"), "{e}");
+    assert!(e.contains("the grid of this font is 1"), "{e}");
     run(&mut s, "font.settings.set", json!({"gridSpacing": 50}));
 
     // Without the glyph named pixel nothing changes and the result says why.

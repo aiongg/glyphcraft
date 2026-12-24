@@ -1,4 +1,4 @@
-//! A line of letters with their kerning: the piece Draw, Space, Kern and Marks have in common.
+//! A line of letters with their kerning: the piece Marks, Proof and the pictures have in common, and the stage of Edit.
 //!
 //! [`Line::of`] places the letters, in font units from the line's start. [`Stage`] stands it on the paper: it turns
 //! font units into points and back, draws the letters and says what a point hits.

@@ -51,13 +51,13 @@ use self::faults::Faults;
 use self::stem::Stems;
 use self::steps::Proposal;
 use self::styles::{ADDED, Chosen};
+use super::edit::space::links::Links;
 use super::kit::{self, Hint, number, press, say};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
 use super::shared::pan::{self, Move, Pan, Sizes};
 use super::shared::store::View;
 use super::shared::words::{Words, typed};
-use super::space::links::Links;
 use super::tokens::{Look, bold, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press};
 
@@ -228,7 +228,6 @@ pub const DEF: PlaceDef = PlaceDef {
     id: "weights",
     title: |ui| Env::of(ui).words::<WeightsWords>().title.as_str().to_string(),
     key: None,
-    group: None,
     // A font with one weight can get a second one here.
     shows: true,
     make: || Box::new(Weights::default()),

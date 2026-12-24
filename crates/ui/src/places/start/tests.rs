@@ -45,7 +45,7 @@ fn the_window_opens_at_start_and_a_new_font_leads_to_its_letters() {
 #[test]
 fn closing_the_last_font_returns_to_start_and_the_next_one_opens_in_edit() {
     let mut t = started();
-    assert_eq!(place(&mut t), json!("space"));
+    assert_eq!(place(&mut t), json!("weights"));
     t.ok("engine.execute", json!({"command": "file.close", "params": {"discard": true}}));
     t.frames(3);
     assert_eq!((place(&mut t), fonts(&t)), (json!("start"), 0));
@@ -68,18 +68,18 @@ fn a_font_opens_in_edit_or_in_its_last_place() {
     let mut t = started();
     run(&mut t, "file.saveAs", json!({"path": one}));
     std::fs::copy(&one, &two).unwrap();
-    go(&mut t, json!({"place": "kern"}));
+    go(&mut t, json!({"place": "marks"}));
     run(&mut t, "file.open", json!({"path": two}));
     assert_eq!((place(&mut t), fonts(&t)), (json!("edit"), 2), "it is new here");
     go(&mut t, json!({"place": "features"}));
     run(&mut t, "file.close", json!({}));
     assert_eq!((place(&mut t), fonts(&t)), (json!("features"), 1), "the other font was open all the time");
-    go(&mut t, json!({"place": "kern"}));
+    go(&mut t, json!({"place": "marks"}));
     let kept = t.app.places.as_ref().unwrap().stored_value();
 
     let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
     t.app.places = Some(crate::places::frame::Places::of(Default::default(), crate::places::frame::arrange::Setups::read(&kept)));
-    for (file, last) in [(&two, "features"), (&one, "kern")] {
+    for (file, last) in [(&two, "features"), (&one, "marks")] {
         run(&mut t, "file.open", json!({"path": file}));
         assert_eq!(place(&mut t), json!(last));
     }
@@ -117,12 +117,12 @@ fn nothing_needs_a_font_that_is_not_there() {
         key(&mut t, name, json!({}));
         assert_eq!((place(&mut t), fonts(&t)), (json!("start"), 0), "{name}");
     }
-    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": {"first": {"place": "kern"}, "second": {"place": "draw"}}}}));
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": {"first": {"place": "marks"}, "second": {"place": "edit"}}}}));
     t.frames(3);
     assert_eq!(place(&mut t), json!("start"));
     t.ok("engine.execute", json!({"command": "file.new", "params": {}}));
     t.frames(3);
-    assert_eq!(place(&mut t), json!("glyphs"), "a font without a drawn letter has nothing to kern");
+    assert_eq!(place(&mut t), json!("glyphs"), "a font without a drawn letter begins with its letters");
 }
 
 #[test]

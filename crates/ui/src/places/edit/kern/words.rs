@@ -9,12 +9,9 @@ use super::reading::{self, Beside, Reading};
 use super::values::Pair;
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
-use crate::places::shared::order::{Flow, Kind};
+use crate::places::shared::order::Kind;
 use crate::places::shared::scripts::beside;
 use crate::places::shared::words::{Words, made_up};
-
-/// Most words of a list looked at for a line to read.
-const READ: usize = 40;
 
 /// A word as its letters from left to right, and where the left letter of the pair stands in it.
 pub struct Word {
@@ -94,9 +91,7 @@ impl Found {
         self.kept = Some(Kept { pair: pair.clone(), from, words: Rc::clone(&words) });
         words
     }
-}
 
-impl Found {
     /// The same for a pair read from right to left: words that hold both letters in the forms of the pair. Where no list
     /// has one the pair stands alone.
     fn with_turned(&mut self, cx: &PlaceCx<'_>, pair: &Pair) -> Rc<Vec<Word>> {
@@ -126,20 +121,6 @@ impl Found {
         let words = Rc::new(words);
         self.kept = Some(Kept { pair: pair.clone(), from, words: Rc::clone(&words) });
         words
-    }
-
-    /// Words to read beside a pair, in its script.
-    pub fn text(&mut self, cx: &PlaceCx<'_>, pair: &Pair) -> Rc<Vec<String>> {
-        let doc = &cx.view.doc;
-        let letters = [&pair.0, &pair.1].into_iter().filter_map(|n| char_of(doc, n).or_else(|| char_of(doc, reading::plain(n))));
-        self.lists.text_with(cx, &letters.collect::<String>())
-    }
-
-    /// The same for a pair read from right to left: the ones that are read so too.
-    pub fn turned_text(&mut self, cx: &PlaceCx<'_>, pair: &Pair) -> Vec<Vec<Arc<str>>> {
-        let text = self.text(cx, pair);
-        let words = text.iter().take(READ).map(|w| Reading::of(&cx.view, w).letters);
-        words.filter(|w| w.iter().any(|n| cx.view.doc.order.flow(n) == Flow::ToLeft)).collect()
     }
 }
 

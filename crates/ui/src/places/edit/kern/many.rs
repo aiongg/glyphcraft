@@ -13,10 +13,10 @@ use serde_json::{Value, json};
 
 use super::super::Canvas;
 use super::super::tool::Tool;
+use super::pairs::Which;
+use super::reading;
+use super::values::{self, Held, Pair};
 use super::{Kern, KernToolWords, fill, locked, tell_between, value};
-use crate::places::kern::pairs::Which;
-use crate::places::kern::reading;
-use crate::places::kern::values::{self, Held, Pair};
 use crate::places::shared::store::View;
 use crate::places::{PlaceCx, Press};
 

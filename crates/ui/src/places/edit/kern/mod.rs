@@ -11,43 +11,59 @@
 //! | [`chosen`] | which rows of a list are chosen, and its keyboard |
 //! | [`many`] | changing, copying and deleting the chosen pairs |
 //! | [`idle`] | the pairs of letters and groups the font does not have |
+//! | [`values`] | what a change of a pair writes, for the letters or their groups |
+//! | [`groups`] | the groups |
+//! | [`pairs`], [`words`] | which pairs the panel lists, and words that have a pair |
+//! | [`near`] | how near two letters come to each other |
+//! | [`reading`] | which letter of a pair is read first, and which join |
+//! | [`seen`] | the pairs one has looked at |
+//! | [`sheet`] | the panel Kerning Preview: every pair with the kerning of the held one |
 //! | [`tidy`] | taking kerning from another drawing, and deleting pairs that change nothing |
 //!
 //! The held gap follows the held letter ([`Line::gap_of`]); a gap taken by the pointer or the keys is kept by the two
-//! letters beside it. Values, groups and lists of pairs are those of [`crate::places::kern`].
+//! letters beside it.
 
 pub mod chosen;
+pub mod groups;
 pub mod groups_page;
 pub mod idle;
 pub mod list;
 pub mod many;
 pub mod members;
+pub mod near;
 pub mod paint;
+pub mod pairs;
 pub mod pane;
 pub mod reach;
+pub mod reading;
+pub mod seen;
+pub mod sheet;
 pub mod tidy;
+pub mod values;
+pub mod words;
 
 use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::behavior::kurbo::Rect as Area;
 use craft::keymap::Chord;
+use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{CursorIcon, Key, Painter, Ui};
 use glyphcraft_engine::DocState;
 use glyphcraft_spacing::metrics_source;
 use serde_json::{Value, json};
 
+use self::near::Near;
+use self::pairs::Pairs;
+use self::reading::to_left;
+use self::seen::{NOTE, Seen};
+use self::values::{Held, Pair};
+use self::words::Found;
 use super::lay::{Gap, Line};
 use super::texts::{Offer, Spot, TextId};
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, item};
-use crate::places::kern::near::Near;
-use crate::places::kern::pairs::Pairs;
-use crate::places::kern::reading::{self, to_left};
-use crate::places::kern::seen::{NOTE, Seen};
-use crate::places::kern::values::{self, Alone, Held, Pair};
-use crate::places::kern::words::{self, Found};
 use crate::places::kit::{self, Hint, Icon, number};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
@@ -144,6 +160,9 @@ craft::ui::words! {
         sort_uneven: "glyphcraftEditKern.sortUneven" = "Uneven across weights";
         looked: "glyphcraftEditKern.looked" = "Looked at";
         no_pairs: "glyphcraftEditKern.noPairs" = "No pairs";
+        /// In the panel Kerning Preview: with no pair held, and the number of its pairs.
+        no_pair: "glyphcraftEditKern.noPair" = "No pair held";
+        same: "glyphcraftEditKern.same" = "Pairs with this kerning";
         /// The button of the menu for the list and its chosen pairs.
         more: "glyphcraftEditKern.more" = "Pair actions";
         /// The switch for the letters that move along, pale behind the held pair.
@@ -181,6 +200,7 @@ craft::ui::words! {
         key_value: "glyphcraftEditKern.keyValue" = "type the value";
         key_type: "glyphcraftEditKern.keyType" = "type a pair";
         key_groups: "glyphcraftEditKern.keyGroups" = "all groups";
+        key_sheet: "glyphcraftEditKern.keySheet" = "preview";
     }
 }
 
@@ -320,7 +340,6 @@ struct Asked {
 struct Change {
     pair: Pair,
     weight: usize,
-    only: Alone,
     /// What it writes, with the values from before it.
     held: Vec<Held>,
     /// Units added so far.
@@ -348,8 +367,6 @@ pub struct Kern {
     /// The letters beside the gap that was taken, the left one first.
     pick: Option<(Spot, Spot)>,
     asked: Option<Asked>,
-    /// The sides that kern alone from the next change on.
-    only: Alone,
     change: Option<Change>,
     /// As `change`, for several pairs of the list.
     many: Option<many::Many>,
@@ -373,6 +390,7 @@ pub struct Kern {
     /// The letters the held pair is kerned with stand pale behind it.
     behind: bool,
     page: groups_page::Page,
+    sheet: sheet::Sheet,
     /// Replies to act on in the next pass: the groups the engine found, and how many pairs got a first value.
     shapes: Option<Value>,
     valued: Option<usize>,
@@ -424,7 +442,6 @@ impl Kern {
 
     /// What one says about a pair does not carry over to the next one.
     fn fresh(&mut self) {
-        self.only = Alone::default();
         self.typing = None;
         self.editing = None;
     }
@@ -475,11 +492,6 @@ impl Kern {
         }
     }
 
-    /// The sides that kern alone: those with a value of their own in the font, and those chosen here.
-    fn alone(&self, view: &View, pair: &Pair) -> Alone {
-        values::alone(view, pair).or(self.only)
-    }
-
     fn label(view: &View, pair: &Pair, words: &KernToolWords) -> String {
         fill(words.kern_of.as_str(), "pair", &show(view, pair))
     }
@@ -494,14 +506,14 @@ impl Kern {
                 self.many = None;
                 cx.commit();
             }
-            let held = values::hold(&target.view, &target.pair, self.only);
+            let held = values::hold(&target.view, &target.pair);
             if held.is_empty() {
                 return;
             }
             cx.begin(&label);
             tell_between(&target.view, cx, words);
             let (pair, weight) = (target.pair.clone(), target.view.weight);
-            self.change = Some(Change { pair, weight, only: self.only, held, delta: 0.0, how });
+            self.change = Some(Change { pair, weight, held, delta: 0.0, how });
         }
         if let Some(change) = &mut self.change {
             change.delta = delta;
@@ -522,7 +534,7 @@ impl Kern {
     }
 
     fn goes_on(&self, target: &Target, drag: bool) -> bool {
-        let same = |c: &Change| c.pair == target.pair && c.weight == target.view.weight && c.only == self.only && matches!(c.how, How::Drag) == drag;
+        let same = |c: &Change| c.pair == target.pair && c.weight == target.view.weight && matches!(c.how, How::Drag) == drag;
         self.change.as_ref().is_some_and(same)
     }
 
@@ -530,7 +542,7 @@ impl Kern {
     fn nudge(&mut self, delta: f64, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         self.finish(cx);
         let Some(t) = self.target(canvas) else { return };
-        let held = values::hold(&t.view, &t.pair, self.only);
+        let held = values::hold(&t.view, &t.pair);
         if !held.is_empty() {
             tell_between(&t.view, cx, words);
             cx.edit(values::change(&held, delta, &Self::label(&t.view, &t.pair, words)));
@@ -565,7 +577,7 @@ impl Kern {
         self.finish(cx);
         let Some(t) = self.target(canvas) else { return };
         let label = Self::label(&t.view, &t.pair, words);
-        if let Some(command) = values::clear(&values::hold(&t.view, &t.pair, self.only), &label) {
+        if let Some(command) = values::clear(&values::hold(&t.view, &t.pair), &label) {
             tell_between(&t.view, cx, words);
             cx.edit(command);
         }
@@ -583,9 +595,12 @@ impl Kern {
             if let Some(command) = values::back(&t.view, &t.pair, side, &label) {
                 cx.edit(command);
             }
-            self.only.set(side, false);
         } else {
-            self.only.set(side, !self.only.has(side));
+            let label = fill(words.only.as_str(), "letter", &call(&t.view, values::letter(&t.pair, side)));
+            if let Some(command) = values::open(&t.view, &t.pair, side, &label) {
+                tell_between(&t.view, cx, words);
+                cx.edit(command);
+            }
         }
     }
 
@@ -798,7 +813,8 @@ impl Tool for Kern {
             Key::Escape if self.editing.is_some() => self.editing = None,
             Key::Escape if self.page.open => self.page.open = false,
             // What follows does something once, however long the key is held.
-            Key::Q | Key::E | Key::Num0 | Key::G | Key::X | Key::Slash | Key::Enter | Key::Equals | Key::Delete | Key::Backspace if press.repeat => {}
+            Key::Q | Key::E | Key::A | Key::Num0 | Key::G | Key::X | Key::Slash | Key::Enter | Key::Equals | Key::Delete | Key::Backspace
+                if press.repeat => {}
             Key::Q if open => self.toggle_only(Side::Left, canvas, cx, &words),
             Key::E if open => self.toggle_only(Side::Right, canvas, cx, &words),
             // As in the list of pairs: with Alt out of every weight.
@@ -813,6 +829,7 @@ impl Tool for Kern {
                 self.typing = Some(true);
             }
             Key::G => self.page.open = !self.page.open,
+            Key::A => cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": super::frame::panels::PREVIEW.id() }))),
             Key::X => {
                 if let Some(t) = target {
                     self.offer_pair(&(t.pair.1, t.pair.0), canvas, cx);
@@ -854,6 +871,10 @@ impl Tool for Kern {
         true
     }
 
+    fn sheet(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+        self.sheet_panel(ui, canvas, cx);
+    }
+
     fn right(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if self.page.open {
             self.all_groups(ui, canvas, cx);
@@ -878,6 +899,7 @@ impl Tool for Kern {
             Hint::new("=", words.key_value.as_str()),
             Hint::new("Enter", words.key_type.as_str()),
             Hint::new("G", words.key_groups.as_str()),
+            Hint::new("A", words.key_sheet.as_str()),
         ]
     }
 
@@ -931,7 +953,7 @@ impl Tool for Kern {
     }
 
     fn save(&self) -> Value {
-        json!({ "list": self.list.save(), "behind": self.behind })
+        json!({ "list": self.list.save(), "behind": self.behind, "words": self.words.lists.choice() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -939,6 +961,9 @@ impl Tool for Kern {
             self.list.restore(list);
         }
         self.behind = state.get("behind").and_then(Value::as_bool).unwrap_or(false);
+        if let Some(list) = state.get("words").and_then(Value::as_str) {
+            self.words.lists.choose(list);
+        }
     }
 
     fn work(&self) -> Vec<(&'static str, Value)> {

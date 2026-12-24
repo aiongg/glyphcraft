@@ -27,7 +27,7 @@ fn every_place_has_its_own_id_and_key() {
 #[test]
 fn an_open_change_shows_in_both_places_and_is_one_step() {
     let mut t = window();
-    go(&mut t, json!({"place": "space", "second": true}));
+    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "n", "second": true}));
     let before = steps(&t);
     assert_eq!(t.app.places.as_ref().unwrap().second.as_ref().unwrap().focus.glyph.as_ref(), "n");
     key(&mut t, "ArrowLeft", json!({}));
@@ -57,7 +57,7 @@ fn the_bar_has_the_same_places_for_every_font() {
     let ids = |t: &TestApp| t.app.places.as_ref().unwrap().shown().map(|d| d.id).collect::<Vec<_>>();
     let mut t = window();
     let all = ids(&t);
-    for id in ["edit", "draw", "space", "kern", "marks", "weights"] {
+    for id in ["edit", "marks", "weights"] {
         assert!(all.contains(&id), "{id}: {all:?}");
     }
     for keep in [&["zero", "one", "two", "three"][..], &[]] {
@@ -80,7 +80,7 @@ fn the_bar_has_the_same_places_for_every_font() {
 #[test]
 fn an_arrangement_is_kept_under_a_name_and_comes_back() {
     let mut t = window();
-    go(&mut t, json!({"place": "draw", "second": true}));
+    go(&mut t, json!({"place": "edit", "second": true}));
     t.ok("engine.execute", json!({"command": "places.arrange", "params": {"saveAs": "Two"}}));
     let two = t.ok("ui.inspect", json!({}))["places"]["window"].clone();
     t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": {}}}));
@@ -94,12 +94,12 @@ fn an_arrangement_is_kept_under_a_name_and_comes_back() {
 #[test]
 fn a_menu_command_acts_on_the_letter_and_the_weight_one_holds() {
     let mut t = started();
-    go(&mut t, json!({"place": "space", "glyph": "o", "weight": 2}));
+    go(&mut t, json!({"place": "weights", "glyph": "o", "weight": 2}));
     t.ok("ui.menu.invoke", json!({"command": "glyph.updateMetrics"}));
     let view = &t.app.view;
     let bold = masters(&t.app.session)[1].clone();
     assert_eq!((view.glyph.as_deref(), view.layers.master.as_ref()), (Some("o"), Some(&bold)));
-    go(&mut t, json!({"place": "space", "glyph": "h", "weight": 0}));
+    go(&mut t, json!({"place": "weights", "glyph": "h", "weight": 0}));
     t.ok("ui.menu.invoke", json!({"command": "glyph.updateMetrics"}));
     assert_eq!(t.app.view.glyph.as_deref(), Some("h"));
 }
@@ -234,7 +234,7 @@ fn holds(t: &mut TestApp, text: &str) -> bool {
 #[test]
 fn the_held_weight_stays_held_when_the_row_changes() {
     let mut t = started();
-    go(&mut t, json!({"place": "space", "glyph": "n", "weight": 2}));
+    go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 2}));
     t.app
         .session
         .edit("a lighter style", |font| {
@@ -266,7 +266,7 @@ fn a_drag_along_the_axis_of_many_weights_stays_under_the_pointer() {
             Ok(())
         })
         .unwrap();
-    go(&mut t, json!({"place": "space", "glyph": "n", "weight": 0}));
+    go(&mut t, json!({"place": "marks", "glyph": "n", "weight": 0}));
     let held = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.weight;
     let axis = |t: &mut TestApp| {
         let all = t.ok("ui.elements", json!({"limit": 2000}));
@@ -285,16 +285,6 @@ fn a_drag_along_the_axis_of_many_weights_stays_under_the_pointer() {
 }
 
 #[test]
-fn draw_goes_to_a_drawing_from_a_weight_between_two() {
-    let mut t = started();
-    go(&mut t, json!({"place": "draw", "glyph": "o", "weight": 1}));
-    let places = t.app.places.as_ref().unwrap();
-    let held = places.doc.as_ref().unwrap().weights[places.first.focus.weight].drawn.clone();
-    assert!(held.is_some());
-    assert_eq!((t.app.view.glyph.as_deref(), &t.app.view.layers.master), (Some("o"), &held));
-}
-
-#[test]
 fn a_place_asks_the_engine_and_gets_its_answer() {
     /// Keeps what it is told.
     struct Asking(Rc<RefCell<Vec<(&'static str, bool)>>>);
@@ -307,7 +297,7 @@ fn a_place_asks_the_engine_and_gets_its_answer() {
     let mut t = started();
     let heard = Rc::default();
     let mut places = t.app.places.take().unwrap();
-    places.first.made.insert("space", Box::new(Asking(Rc::clone(&heard))));
+    places.first.made.insert("weights", Box::new(Asking(Rc::clone(&heard))));
     places.with(&mut t.app, false, |_, cx| {
         assert_eq!(cx.query("spacing.getMetrics", &json!({"glyph": "n"})).unwrap()["left"], 50.0);
         assert!(cx.query("edit.undo", &json!({})).is_err(), "a query changes nothing");
@@ -448,7 +438,7 @@ fn what_a_place_says_of_its_command_stands_for_the_notice() {
     {
         let mut t = started();
         let mut places = t.app.places.take().unwrap();
-        places.first.made.insert("space", Box::new(Telling));
+        places.first.made.insert("weights", Box::new(Telling));
         places.with(&mut t.app, false, |_, cx| cx.ask("asked", command, params));
         t.app.places = Some(places);
         t.frames(3);
@@ -486,7 +476,7 @@ fn search_shows_only_keys_that_work() {
 #[test]
 fn search_says_why_a_row_cannot_be_chosen_now() {
     let mut t = started();
-    for (place, why) in [("kern", None), ("proof", Some("Left Pane: Nothing stands at the left here")), ("kern", None)] {
+    for (place, why) in [("weights", None), ("proof", Some("Left Pane: Nothing stands at the left here")), ("weights", None)] {
         go(&mut t, json!({"place": place}));
         let names = answers(&mut t, "left pane");
         let found = names.iter().find(|n| n.starts_with("Left Pane")).unwrap_or_else(|| panic!("{place}: {names:?}"));
@@ -596,15 +586,15 @@ fn search_opens_a_panel() {
 #[test]
 fn reset_window_puts_the_panes_back_and_stays_in_the_place() {
     let mut t = started();
-    go(&mut t, json!({"place": "kern"}));
-    go(&mut t, json!({"place": "draw", "second": true}));
+    go(&mut t, json!({"place": "weights"}));
+    go(&mut t, json!({"place": "edit", "second": true}));
     t.ok("engine.execute", json!({"command": "view.rightPane", "params": {"on": false}}));
     t.ok("engine.execute", json!({"command": "window.palette", "params": {"on": false}}));
     t.frames(2);
     t.ok("ui.menu.invoke", json!({"command": "view.resetWindow"}));
     t.frames(3);
     let places = t.app.places.as_ref().unwrap();
-    assert_eq!((places.first.place, places.second.is_none()), ("kern", true));
+    assert_eq!((places.first.place, places.second.is_none()), ("weights", true));
     assert!(places.pane_shows(true) && places.pane_shows(false));
 }
 
@@ -803,7 +793,7 @@ fn search_leads_to_the_letters_of_a_set_and_of_a_language() {
         let mut t = started();
         // The second time Glyphs shows that list already, and the window holds a letter chosen elsewhere.
         for held in before {
-            go(&mut t, json!({"place": "space", "glyph": held}));
+            go(&mut t, json!({"place": "weights", "glyph": held}));
             key(&mut t, "K", json!({"cmd": true}));
             t.ok("ui.text", json!({"text": typed}));
             t.frames(3);

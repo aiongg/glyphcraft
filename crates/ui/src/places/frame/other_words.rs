@@ -9,10 +9,7 @@
 const PLACES: &[(&str, &str)] = &[
     ("place.start", "welcome, home, new font, recent files"),
     ("place.glyphs", "font view, font window, font overview, glyph grid, character map, letters, sets, add letters"),
-    ("place.edit", "edit view, glyph window, glyph editor, canvas, draw letters"),
-    ("place.draw", "edit view, glyph window, glyph editor, outline, pen"),
-    ("place.space", "spacing, letterspacing, width"),
-    ("place.kern", "kerning, kern pairs, pairs, classes, kerning groups"),
+    ("place.edit", "edit view, glyph window, glyph editor, canvas, draw, draw letters, outline"),
     ("place.marks", "anchors, mark places, accent places, diacritic places, diacritics, accents, mark positioning, mark to base, vowel signs"),
     ("place.features", "opentype, opentype features, ligatures, substitution, positioning, gsub, gpos, fea, stylistic sets, alternates"),
     ("place.weights", "masters, interpolation, variable font, designspace, axes, instances, multiple master, compatibility"),
@@ -39,8 +36,8 @@ const TOOLS: &[(&str, &str)] = &[
     ("tool.hint", "truetype instructions, postscript hints, instructor"),
     ("tool.pixel", "bitmap, pixel font"),
     ("tool.text", "type, write, typing, caret"),
-    ("tool.space", "spacing, sidebearings, side bearings, metrics"),
-    ("tool.kern", "kerning, pairs"),
+    ("tool.space", "spacing, letterspacing, width, sidebearings, side bearings, metrics"),
+    ("tool.kern", "kerning, pairs, kern pairs, classes, kerning groups"),
     ("tool.hand", "pan, scroll, grab"),
 ];
 
@@ -74,6 +71,7 @@ const PANELS: &[(&str, &str)] = &[
     ("edit.tools", "toolbar, toolbox"),
     ("edit.letters", "glyph list, sidebar, glyph browser"),
     ("edit.pairs", "kerning panel, pairs panel, kerning list, classes panel, kerning groups"),
+    ("edit.kerningPreview", "kerning check, touching pairs, collisions, class kerning preview, group kerning"),
     ("edit.properties", "inspector, info, attributes, selection info, coordinates, node position, measurements, grey box, side bearings"),
     ("edit.layers", "background, mask, masters, backup layers, reference layer, elements panel"),
     ("edit.weights", "masters, instances, interpolation strip"),

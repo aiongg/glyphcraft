@@ -13,7 +13,7 @@ use super::{Held, Here, NAME, airy, batch, step};
 use crate::app::GlyphCraftApp;
 use crate::panels::anchor_context;
 use crate::places::PlaceCx;
-use crate::places::draw::pane::{back_to_paper, value};
+use crate::places::edit::drawing::pane::{back_to_paper, value};
 use crate::places::kit::{self, Icon, number, say};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::shell::dock::PanelWords;

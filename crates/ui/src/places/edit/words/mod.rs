@@ -63,6 +63,8 @@ craft::ui::words! {
 const BY: &str = "words";
 /// The name of the person's texts in the font's record.
 const RECORD: &str = "edit.mine";
+/// The name of the text the place Space kept there, before Edit did its work.
+const SPACED: &str = "space.texts";
 /// Most texts a person keeps in a font or on the computer, and most characters of one.
 pub const MOST: usize = 100;
 const LONGEST: usize = 16_000;
@@ -135,6 +137,8 @@ pub struct Panel {
     /// The texts on this computer, and those of the font.
     own: Vec<String>,
     kept: Texts,
+    /// What the font has under the name Space had for it.
+    spaced: Texts,
     /// Where the next text is kept.
     shelf: Shelf,
     /// The text of this panel that is in the strip, as its row has it.
@@ -153,6 +157,7 @@ impl Default for Panel {
             samples: None,
             own: Vec::new(),
             kept: Texts::new(RECORD, LONGEST),
+            spaced: Texts::new(SPACED, LONGEST),
             shelf: Shelf::default(),
             offered: None,
             lines: Lines::default(),
@@ -475,6 +480,9 @@ impl Panel {
             in_font.sort_by_key(|(key, _)| key.parse::<u64>().unwrap_or(u64::MAX));
             // What the font has too shows once.
             let mut all: Vec<String> = in_font.iter().map(|(_, text)| text.clone()).collect();
+            let mut spaced = self.spaced.list(&doc.font);
+            spaced.retain(|(_, text)| !all.contains(text));
+            all.extend(spaced.iter().map(|(_, text)| text.clone()));
             let here: Vec<String> = self.own.iter().filter(|text| !all.contains(*text)).cloned().collect();
             all.extend(here);
 
@@ -492,7 +500,7 @@ impl Panel {
                 if !clip.intersects(rect) {
                     continue;
                 }
-                let to = if at < in_font.len() { Shelf::Computer } else { Shelf::Font };
+                let to = if at < in_font.len() + spaced.len() { Shelf::Computer } else { Shelf::Font };
                 kit::part(ui, rect, ("own text", at), Layout::left_to_right(Align::Center), |ui| {
                     let response = kit::icon_button(ui, Icon::Dots, words.act.as_str(), "", None, true);
                     let choices = [Choice::new(Act::Move(to), mine::label(ui, to)), Choice::new(Act::Remove, words.remove.as_str().to_string())];
@@ -504,7 +512,11 @@ impl Panel {
             if let Some((at, act)) = act
                 && let Some(text) = all.get(at)
             {
-                self.change(ui, cx, &in_font, in_font.get(at).map(|(key, _)| key.as_str()), text, act, words);
+                let there = match in_font.get(at) {
+                    Some((key, _)) => Some((false, key.as_str())),
+                    None => spaced.get(at.saturating_sub(in_font.len())).map(|(key, _)| (true, key.as_str())),
+                };
+                self.change(ui, cx, &in_font, there, text, act, words);
             }
 
             ui.add_space(gap::S);
@@ -532,31 +544,34 @@ impl Panel {
         self.kept.keep(cx, &key, Some(text), &mine::label(ui, Shelf::Font));
     }
 
-    /// Does what was picked in the menu of a kept text. `key`: the font has it, under that name.
+    /// Does what was picked in the menu of a kept text. `there`: the font has it, under that name, and whether among those of
+    /// Space.
     #[allow(clippy::too_many_arguments)]
     fn change(
         &mut self,
         ui: &Ui,
         cx: &mut PlaceCx<'_>,
         in_font: &[(String, String)],
-        key: Option<&str>,
+        there: Option<(bool, &str)>,
         text: &str,
         act: Act,
         words: &TextPanelWords,
     ) {
-        match (act, key) {
+        match (act, there) {
             // The computer keeps its own, so that an undo loses nothing.
             (Act::Move(Shelf::Font), _) => self.put(ui, cx, in_font, text),
-            (Act::Move(Shelf::Computer), Some(key)) => {
-                self.kept.keep(cx, key, None, &mine::label(ui, Shelf::Computer));
+            (Act::Move(Shelf::Computer), Some((spaced, key))) => {
+                let shelf = if spaced { &mut self.spaced } else { &mut self.kept };
+                shelf.keep(cx, key, None, &mine::label(ui, Shelf::Computer));
                 if !self.own.iter().any(|own| own == text) {
                     self.own.push(text.to_string());
                 }
             }
             (Act::Move(Shelf::Computer), None) => {}
-            (Act::Remove, key) => {
-                if let Some(key) = key {
-                    self.kept.keep(cx, key, None, words.remove.as_str());
+            (Act::Remove, there) => {
+                if let Some((spaced, key)) = there {
+                    let shelf = if spaced { &mut self.spaced } else { &mut self.kept };
+                    shelf.keep(cx, key, None, words.remove.as_str());
                 }
                 self.own.retain(|own| own != text);
             }

@@ -168,7 +168,6 @@ pub const DEF: PlaceDef = PlaceDef {
     id: "change",
     title: |ui| Env::of(ui).words::<ChangeWords>().title.as_str().to_string(),
     key: None,
-    group: None,
     // The bar has no room for it by itself: Search, Glyphs and the list of places lead here.
     shows: false,
     make: || Box::new(Change::default()),

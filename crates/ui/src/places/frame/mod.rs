@@ -60,7 +60,6 @@ use serde_json::{Value, json};
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
 use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock};
-use super::info;
 use super::kit::{self, Hint};
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
@@ -71,6 +70,7 @@ use super::shared::store::{Store, View};
 use super::shared::weights::{self, nearest_along};
 use super::tokens::{Look, gap, size};
 use super::{Ask, Focus, Parts, Place, PlaceCx, PlaceDef, Press, Question, def};
+use super::{info, moved};
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
 
 craft::ui::words! {
@@ -188,7 +188,7 @@ impl Slot {
     }
 
     pub fn def(&self) -> &'static PlaceDef {
-        def(self.place).unwrap_or(&super::space::DEF)
+        def(self.place).unwrap_or(&super::edit::DEF)
     }
 
     fn uses_old_models(&self) -> bool {
@@ -588,13 +588,9 @@ impl Places {
         let led = if place == super::edit::DEF.id && at.is_null() { slot.made.get(slot.place).map(|p| p.leads()) } else { None };
         let at = led.as_ref().unwrap_or(at);
         self.languages.renew();
-        let from = slot.place;
-        let edits = place == super::edit::DEF.id;
-        if (edits && from != place) || def(place).is_none_or(|d| d.group != super::space::DEF.group) {
+        if place != super::edit::DEF.id || slot.place != place {
             // Edit leads back only from what was pressed in a place ([`Ask::Go`]).
             self.back = None;
-        } else if slot.made.get(from).is_some_and(|p| p.returns()) {
-            self.back = Some((second, from));
         }
         self.show(second, place);
         self.old_models_due |= if second { self.second.as_ref() } else { Some(&self.first) }.is_some_and(Slot::uses_old_models);
@@ -682,15 +678,13 @@ impl Places {
     }
 
     /// Points the old window at the letter and weight one holds: commands of the menus take their targets from it.
-    /// Draw and Glyphs keep it there themselves; beside Draw, Glyphs takes it only for the command.
+    /// Edit while one draws, and Glyphs, keep it there themselves.
     pub fn point(&self, app: &mut GlyphCraftApp) {
         let slot = self.active();
         let Some(doc) = &self.doc else { return };
         let master = doc.weights.get(slot.focus.weight).and_then(|w| w.nearest());
         if !slot.points_itself() {
             point(app, &slot.focus.glyph, master);
-        } else if slot.place == super::glyphs::DEF.id && self.other(self.on_second) == Some(super::draw::DEF.id) {
-            super::glyphs::take_menus(app, master);
         }
     }
 
@@ -1134,12 +1128,11 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         if panels::key(places, app, press) || info::window::key(places, press) {
             continue;
         }
-        // Draw keeps every plain key for its tools; with nothing selected or under way Escape has none of their work left.
-        let idle = super::at_rest(app);
-        let leaves = press.key == Key::Escape && press.mods == Modifiers::NONE && idle && places.active().place == super::draw::DEF.id;
-        let taken = !(leaves && places.back().is_some()) && places.with(app, second, |made, cx| made.key(ui, press, cx)).unwrap_or(false);
+        let taken = places.with(app, second, |made, cx| made.key(ui, press, cx)).unwrap_or(false);
         if !taken {
-            window_key(places, app, second, press);
+            // What is dragged goes on: no key leads to another place or weight until the pointer is let go.
+            let drags = ctx.input(|i| i.pointer.any_down());
+            window_key(places, app, second, press, drags);
         } else if button.is_some() {
             // The person goes on in the place, and so does the keyboard.
             let _ = focus::request(&ctx, FocusTarget::Id(canvas));
@@ -1153,7 +1146,7 @@ fn one(text: &str) -> Option<char> {
     chars.next().filter(|_| chars.next().is_none())
 }
 
-fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press: Press) {
+fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press: Press, drags: bool) {
     let bare = press.mods == Modifiers::NONE;
     if search::is_key(press.key, press.mods) {
         places.menus_open(app);
@@ -1168,7 +1161,7 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         fire(places, app, CommandRef::new("edit.undo"));
         return;
     }
-    if !bare || press.repeat {
+    if !bare || press.repeat || drags {
         return;
     }
     match press.key {
@@ -1185,6 +1178,13 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
             let to = places.shown().find(|d| d.key == Some(key)).map(|d| d.id);
             if let Some(to) = to {
                 places.go(app, second, to, &Value::Null);
+            } else if let Some(tool) = moved::tool_of_key(key) {
+                // Along with what one looks at in this place.
+                let slot = places.active();
+                let leads = slot.made.get(slot.place).map(|made| made.leads());
+                let mut at = leads.filter(Value::is_object).unwrap_or_else(|| json!({}));
+                super::put(&mut at, "tool", tool);
+                places.go(app, second, super::edit::DEF.id, &at);
             }
         }
     }
@@ -1263,21 +1263,14 @@ pub fn outside_command(app: &mut GlyphCraftApp) {
 }
 
 /// `read` with the old window at the letter and weight one holds (a macro being recorded reads the choice from it).
-/// What the places have under way goes on, and Draw beside the place that has the keys gets the old window back.
+/// What the places have under way goes on.
 pub(crate) fn at_held<R>(app: &mut GlyphCraftApp, read: impl FnOnce(&GlyphCraftApp) -> R) -> R {
     let Some(mut places) = app.places.take() else { return read(app) };
     let before = old_window(app);
     places.point(app);
-    let now = old_window(app);
-    let moved = now != before;
-    places.old_models_due |= moved;
-    let beside_draw = places.active().place != super::draw::DEF.id && places.other(places.on_second) == Some(super::draw::DEF.id);
+    places.old_models_due |= old_window(app) != before;
     app.places = Some(places);
-    let out = read(app);
-    if moved && beside_draw {
-        give_back(app, Some(now));
-    }
-    out
+    read(app)
 }
 
 /// The menu rows are read without a menu that opens (`ui.menu.list`): brings them up to date with the letter and the
@@ -1297,53 +1290,19 @@ fn old_window(app: &GlyphCraftApp) -> Shown {
     (app.view.tabs.font_view_shows(), app.view.glyph.clone(), app.view.layers.master.clone())
 }
 
-/// Commands are about to run. While Draw shows beside the place that has the keys, the old window shows Draw's letter;
-/// for the commands it shows what that other place has chosen. What it shows then, when that took a change.
-pub(crate) fn take_old_window(app: &mut GlyphCraftApp) -> Option<Shown> {
-    if !app.sent.iter().any(|msg| msg.command_id().is_some()) {
-        return None;
-    }
-    let places = app.places.take()?;
-    let draw = super::draw::DEF.id;
-    let before = old_window(app);
-    if places.active().place != draw && places.other(places.on_second) == Some(draw) {
-        places.point(app);
-    }
-    app.places = Some(places);
-    let now = old_window(app);
-    (now != before).then_some(now)
-}
-
-/// Hands the old window back to Draw after [`take_old_window`]. When a command went elsewhere in it, Draw finds that in
-/// its next pass and goes along.
-pub(crate) fn give_back(app: &mut GlyphCraftApp, taken: Option<Shown>) {
-    if taken.is_none_or(|taken| taken != old_window(app)) {
-        return;
-    }
-    let Some(places) = app.places.take() else { return };
-    let draws = if places.on_second { Some(&places.first) } else { places.second.as_ref() };
-    if let (Some(slot), Some(doc)) = (draws, &places.doc)
-        && app.session.active().is_some_and(|d| d.id == doc.id && d.font.glyph(&slot.focus.glyph).is_some())
-    {
-        point(app, &slot.focus.glyph, doc.weights.get(slot.focus.weight).and_then(|w| w.nearest()));
-    }
-    app.places = Some(places);
-}
-
-/// Whether a letter is open to draw in: in Edit and in Draw. The window with panels says so by its tabs.
+/// Whether a letter is open to draw in: in Edit. The window with panels says so by its tabs.
 pub fn letter_open(app: &GlyphCraftApp) -> bool {
-    app.places.as_ref().is_none_or(|places| [super::edit::DEF.id, super::draw::DEF.id].contains(&places.active().place))
+    app.places.as_ref().is_none_or(|places| places.active().place == super::edit::DEF.id)
 }
 
-/// Hands a view command of the menus to the place that has the keys. `false` when it is for the canvas: in the window
-/// with panels, and in Draw as far as Draw leaves it.
+/// Hands a view command of the menus to the place that has the keys. `false` when it is for the canvas of the window with
+/// panels.
 pub fn view(app: &mut GlyphCraftApp, what: Move) -> bool {
     let Some(mut places) = app.places.take() else { return false };
     let second = places.on_second && places.second.is_some();
-    let taken = places.with(app, second, |made, cx| made.view(what, cx)).unwrap_or(false);
-    let draws = places.active().place == super::draw::DEF.id;
+    places.with(app, second, |made, cx| made.view(what, cx));
     app.places = Some(places);
-    taken || !draws
+    true
 }
 
 /// The key `places` of `ui.inspect`, while the window with places shows.

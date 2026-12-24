@@ -14,7 +14,7 @@ use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::info_box_component_state;
 use crate::panels::smart_component::value_command;
 use crate::places::PlaceCx;
-use crate::places::draw::pane::wide;
+use crate::places::edit::drawing::pane::wide;
 use crate::places::kit::{self, Icon};
 use crate::places::tokens::{Look, font, gap, size};
 
