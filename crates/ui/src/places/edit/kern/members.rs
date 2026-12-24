@@ -15,6 +15,7 @@ use super::pane::wrapped;
 use super::{Kern, KernToolWords, Target, call, fill, show, signed};
 use crate::places::PlaceCx;
 use crate::places::kern::groups::{Groups, Join, with_forms};
+use crate::places::kern::reading::free_forms;
 use crate::places::kern::values::{self, Pair};
 use crate::places::kit::{self, Chip, Icon};
 use crate::places::shared::line::Side;
@@ -38,11 +39,13 @@ pub struct Editing {
     /// Letters from another group bring their whole group.
     whole: bool,
     plan: Option<Plan>,
+    /// The joined forms of the letters of the group that are in none, for the font they were looked up in.
+    forms: Option<(Arc<Font>, Vec<Arc<str>>)>,
 }
 
 impl Editing {
     pub fn new(side: Side) -> Editing {
-        Editing { side, add: Vec::new(), out: Vec::new(), whole: false, plan: None }
+        Editing { side, add: Vec::new(), out: Vec::new(), whole: false, plan: None, forms: None }
     }
 
     /// Picks letters to come into the group of `letter`; those that are in it already stay as they are.
@@ -288,17 +291,27 @@ impl Kern {
         }
     }
 
-    /// While a group is changed: letters without a group on that side, to pick from.
+    /// While a group is changed: letters without a group on that side, to pick from. The joined forms of its letters come
+    /// first: they have the same side at the gap and are kerned as letters of their own.
     pub(super) fn loose(&mut self, ui: &mut Ui, cx: &PlaceCx<'_>, t: &Target, side: Side, words: &KernToolWords) {
         let letter = values::letter(&t.pair, side);
         let facing = values::group_side(side);
         let Some(editing) = self.editing.as_mut() else { return };
         let doc = &t.view.doc;
+        let ungrouped = |name: &Arc<str>| doc.font.glyph(name).is_some_and(|g| facing.of(&g.kern_groups).is_none());
+        if !editing.forms.as_ref().is_some_and(|(font, _)| Arc::ptr_eq(font, &doc.font)) {
+            let mut forms = free_forms(doc, &values::members(&t.view, &t.pair, side), facing);
+            forms.retain(ungrouped);
+            editing.forms = Some((Arc::clone(&doc.font), forms));
+        }
+        let forms = editing.forms.as_ref().map(|(_, forms)| forms.as_slice()).unwrap_or_default();
         let single = doc.order.entries.iter().filter(|e| e.base == e.name && !matches!(e.kind, Kind::Mark | Kind::Other) && e.name != *letter);
-        let loose: Vec<Chip> = single
-            .filter(|e| doc.font.glyph(&e.name).is_some_and(|g| facing.of(&g.kern_groups).is_none()))
+        let single = single.map(|e| &e.name).filter(|name| ungrouped(*name) && !forms.contains(*name));
+        let loose: Vec<Chip> = forms
+            .iter()
+            .chain(single)
             .take(OFFERED)
-            .map(|e| Chip { name: Arc::clone(&e.name), held: editing.add.contains(&e.name), loose: true, ..Chip::default() })
+            .map(|name| Chip { name: Arc::clone(name), tip: call(&t.view, name), held: editing.add.contains(name), loose: true, ..Chip::default() })
             .collect();
         if loose.is_empty() {
             return;

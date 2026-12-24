@@ -182,7 +182,7 @@ pub fn shift(base: &Base, kind: &Kind, weight: &Weight, name: &str, side: Side, 
                 // More room on the left moves the drawing to the right.
                 let command = if (side == Side::Left) == (delta >= 0.0) { "spacing.shiftOutlineRight" } else { "spacing.shiftOutlineLeft" };
                 for master in weight.sources() {
-                    steps.push(json!({ "command": command, "params": { "glyphs": [&*glyph], "layer": master, "amount": delta.abs() } }));
+                    steps.push(json!({ "command": command, "params": { "glyphs": [&*glyph], "layer": master, "amount": delta.abs(), "keepComposites": true } }));
                 }
             }
             batch(label, steps)

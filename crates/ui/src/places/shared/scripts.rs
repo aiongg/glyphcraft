@@ -36,6 +36,16 @@ pub fn script_of(c: char) -> Option<&'static str> {
     (c.is_alphabetic() && !matches!(script, "Common" | "Inherited" | "Unknown")).then_some(script)
 }
 
+/// The Unicode name of the letter that `c` is or is a joined form of, and for a form with a code of its own whether it is
+/// joined to the letter before it and to the one after it.
+pub fn letter_name(c: char) -> Option<(String, Option<(bool, bool)>)> {
+    const FORMS: [(&str, (bool, bool)); 4] =
+        [(" ISOLATED FORM", (false, false)), (" INITIAL FORM", (false, true)), (" MEDIAL FORM", (true, true)), (" FINAL FORM", (true, false))];
+    let name = data()?.unicode_name(u32::from(c))?.to_uppercase();
+    let form = FORMS.iter().find_map(|(end, joined)| Some((name.strip_suffix(end)?.to_string(), Some(*joined))));
+    Some(form.unwrap_or((name, None)))
+}
+
 /// The same for a letter that is not another one with an accent.
 pub fn plain_script_of(c: char) -> Option<&'static str> {
     script_of(c).filter(|_| data().is_some_and(|d| d.canonical_decomposition(u32::from(c)).is_none()))

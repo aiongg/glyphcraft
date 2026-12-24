@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use craft::behavior::kurbo::{BezPath, Shape as _};
+use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::pathops;
 use glyphcraft_model::{Font, Glyph, KernTable, Layer, Master, Shape, Snippet, SourceFormat, axes, glyphs_side, side_group};
 
@@ -371,7 +372,7 @@ pub fn compare(now: &Font, then: &Font, goes: &dyn Fn(usize, usize) -> bool) -> 
                     (Some(x), Some(y)) => {
                         let mut by = shift(&x.shapes, &y.shapes, &matched.renamed, near);
                         if by.is_none() && loose {
-                            let (p, q) = (now.outline_of(a, here).unwrap_or_default(), then.outline_of(b, there).unwrap_or_default());
+                            let (p, q) = (shown_outline(now, a, here).unwrap_or_default(), shown_outline(then, b, there).unwrap_or_default());
                             let closely = black > 0;
                             black = black.saturating_sub(1);
                             by = same_black(&p, &q, closely).then_some((0.0, 0.0));
@@ -412,7 +413,7 @@ pub fn compare(now: &Font, then: &Font, goes: &dyn Fn(usize, usize) -> bool) -> 
             continue;
         }
         for (here, there) in &masters {
-            let (p, q) = (now.outline_of(a, here).unwrap_or_default(), then.outline_of(b, there).unwrap_or_default());
+            let (p, q) = (shown_outline(now, a, here).unwrap_or_default(), shown_outline(then, b, there).unwrap_or_default());
             let same = if loose { same_black(&p, &q, false) } else { p == q };
             // One that moved as a whole differs by that alone.
             if !same && !what.moved && !what.space {

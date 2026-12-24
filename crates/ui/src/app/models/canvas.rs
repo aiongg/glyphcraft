@@ -7,6 +7,7 @@
 use craft::ui::contract::{PlainData, Tracked};
 pub use glyphcraft_engine::cmd::layer_display::{Placeholder, State, extra_nodes, out_of_scope, state, vertical_span};
 use glyphcraft_engine::cmd::layer_display::{display, resolved};
+use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Font, Glyph, Layer, LayerSide, Master};
 use glyphcraft_geom::BezPath;
@@ -115,7 +116,7 @@ fn location_outline(cx: &mut ProjectCx<'_>) -> Option<BezPath> {
     let location = crate::shell::axis_sweep::previewed_location(font, &designspace, cx.view);
     let there = cx.session.location_view(&location, std::slice::from_ref(&name)).ok()?;
     let master = there.masters.first()?.id.clone();
-    there.outline(&name, &master).ok()
+    shown_outline(&there, there.glyph(&name)?, &master).ok()
 }
 
 /// The canvas's picture of `glyph`'s layer `full`, editing its `side`, with the metric lines and zones of `master`.

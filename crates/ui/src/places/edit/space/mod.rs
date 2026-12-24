@@ -503,6 +503,11 @@ impl Space {
         out
     }
 
+    /// The room that a side which follows another one has: what `reads` leaves out.
+    fn has(links: &Links, held: &Held, side: Side) -> Option<String> {
+        links.of(&held.name, side).map(|_| number(side_of(&held.drawn, side).round()))
+    }
+
     /// What was typed for a side: a number moves it, a letter is followed.
     fn enter(&mut self, side: Side, text: &str, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
         self.finish(cx);

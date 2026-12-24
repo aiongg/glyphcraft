@@ -788,8 +788,9 @@ How GlyphCraft composites a layer (`glyphcraft_pathops::composite`, and in the e
 
 The canvas fills this composite and draws it in black, and export compiles it before overlap
 removal. When the layer has a stroked or a mask path, the paths themselves are drawn in light grey
-under it: the centre lines of strokes, the parts masks cut away and the mask paths. The canvas
-keeps each glyph's composite until the glyph's shapes change (or, for a glyph with components,
+under it: the centre lines of strokes, the parts masks cut away and the mask paths. Lists, words and previews
+fill it too, with corners, caps and smart components fitted (`cmd::stroke::shown_outline`), so a
+hole cut into a letter shows wherever the letter stands. The canvas keeps each glyph's composite until the glyph's shapes change (or, for a glyph with components,
 until any edit).
 `path.setMask` writes mask value 1, which every format version reads as a subtracting mask;
 with `mode: "intersect"` it writes value 2, and in a document of format version 3 or earlier,
