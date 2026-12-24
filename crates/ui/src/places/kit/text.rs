@@ -98,11 +98,6 @@ pub fn beside(ctx: &Context, slot: Id, rect: Rect) -> Rect {
     give_way(ctx, slot, rect, |rect, over| vec2(over.right() + gap::S - rect.left(), 0.0))
 }
 
-/// `rect` moved up until it covers none of the numbers on the paper of `slot`.
-pub fn above(ctx: &Context, slot: Id, rect: Rect) -> Rect {
-    give_way(ctx, slot, rect, |rect, over| vec2(0.0, over.top() - gap::XS - rect.bottom()))
-}
-
 fn give_way(ctx: &Context, slot: Id, mut rect: Rect, by: impl Fn(Rect, Rect) -> Vec2) -> Rect {
     let pass = ctx.cumulative_pass_nr();
     let taken = ctx.data(|d| d.get_temp::<(u64, Vec<Rect>)>(rooms(slot))).filter(|(at, _)| *at == pass).map(|(_, taken)| taken).unwrap_or_default();
