@@ -4,6 +4,7 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`list`] | the left pane: the features, shared code, lists of letters, and what the font is ready for |
+//! | [`arrange`] | what one does with them: choosing, order, names, the menus of the pane |
 //! | [`line`] | the line of text without the chosen feature and with it |
 //! | [`code`] | the chosen entry: its name, its rules and its code beside each other, what is wrong with it |
 //! | [`files`] | features that are no entries: in files the code includes, or in shared code |
@@ -11,6 +12,7 @@
 //! | [`rules`], [`picture`] | the list of rules, the chosen one with what one can do with it; how a rule is drawn |
 //! | [`draft`], [`maker`] | a rule one makes or changes: its letters, and the controls for them |
 //! | [`trial`] | trying it on a copy of the font before it is kept |
+//! | [`due`] | which entries the app writes are out of date |
 //! | [`language`], [`words`] | the languages the code names; the words of the rules |
 //!
 //! The code is the only store of the rules (`docs/spec/12-feature-code.md` § 14): what is made here is written into it.
@@ -18,9 +20,11 @@
 //! The entries, their errors and the editor are those of Font Info (`app/models/font_features.rs`,
 //! `panels/font_info/code_editor.rs`): which entry is chosen is one state for both.
 
+pub mod arrange;
 pub mod book;
 pub mod code;
 pub mod draft;
+pub mod due;
 pub mod files;
 pub mod language;
 pub mod line;
@@ -39,6 +43,7 @@ use craft::ui::runtime::env::Env;
 use egui::{Key, Response, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
+use self::arrange::{Pane, PaneWords};
 use self::files::Files;
 use self::line::Shown;
 use self::rules::Rules;
@@ -53,7 +58,7 @@ use super::tokens::{Look, gap, size};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
 use crate::app::models::font_features::{self, EntryRow, FeaturesModel};
 use crate::app::models::{ProjectCx, Stamp};
-use crate::shell::font_info_tabs::{EntryKey, EntryKind, FeaturesView, select_entries};
+use crate::shell::font_info_tabs::{EntryKey, EntryKind, FeaturesView};
 
 craft::ui::words! {
     /// The words of Features.
@@ -62,10 +67,9 @@ craft::ui::words! {
         title: "glyphcraftFeatures.title" = "Features";
         text: "glyphcraftFeaturesPlace.text" = "Type a text to try a feature on";
         size: "glyphcraftFeaturesPlace.size" = "Size of the letters";
-        add: "glyphcraftFeaturesPlace.add" = "Add a feature…";
+        add: "glyphcraftFeaturesPlace.add" = "Add a feature";
         in_font: "glyphcraftFeaturesPlace.inFont" = "In this font";
         ready: "glyphcraftFeaturesPlace.ready" = "Ready for this font";
-        ready_tip: "glyphcraftFeaturesPlace.readyTip" = "The font has the shapes: press one to add it";
         shared: "glyphcraftFeaturesPlace.shared" = "Shared code";
         lists: "glyphcraftFeaturesPlace.lists" = "Lists of letters";
         /// Shared code without a name, by what it holds.
@@ -78,10 +82,8 @@ craft::ui::words! {
         file_says: "glyphcraftFeaturesPlace.fileSays" = "This feature works in the font and comes from a file its code includes. Its rules can't be shown or changed here: change them in that file.";
         shared_says: "glyphcraftFeaturesPlace.sharedSays" = "This feature is written in the shared code of the font. Change it there.";
         go_shared: "glyphcraftFeaturesPlace.goShared" = "Show that code";
-        files_failed: "glyphcraftFeaturesPlace.filesFailed" = "Included files can't be read";
         /// The name of a feature's switch; `{feature}` is its name.
         switch: "glyphcraftFeaturesPlace.switch" = "On or off: {feature}";
-        none: "glyphcraftFeaturesPlace.none" = "This font has no features yet";
         choose: "glyphcraftFeaturesPlace.choose" = "Choose a feature on the left, or add one";
         /// Over the line of text while no feature is chosen.
         plain: "glyphcraftFeaturesPlace.plain" = "As applications show it";
@@ -156,6 +158,8 @@ pub struct FeaturesPlace {
     count: Option<(u64, usize)>,
     rules: Rules,
     files: Files,
+    /// The left pane.
+    pane: Pane,
 }
 
 impl Default for FeaturesPlace {
@@ -174,6 +178,7 @@ impl Default for FeaturesPlace {
             count: None,
             rules: Rules::default(),
             files: Files::default(),
+            pane: Pane::default(),
         }
     }
 }
@@ -222,8 +227,7 @@ impl FeaturesPlace {
         if let Some(index) = choose
             && let Some(row) = list.get(index)
         {
-            self.files.chosen = None;
-            cx.edit(select_entries(&[key_of(row, index)]));
+            self.choose(&[key_of(row, index)], cx);
             // A feature without rules is there to get its first one.
             let bare = cx.view.doc.font.features.features.get(index).is_some_and(|e| !e.automatic && e.code.trim().is_empty());
             if added && bare && self.rules.draft.is_none() {
@@ -233,23 +237,6 @@ impl FeaturesPlace {
         if model.stale && !model.compiling && self.compiled != Some(doc) {
             self.compiled = Some(doc);
             crate::shell::feature_work::want(cx.app);
-        }
-    }
-
-    /// The feature after or before the chosen one.
-    fn next(&mut self, by: isize, cx: &mut PlaceCx<'_>) {
-        let model = self.model(cx);
-        let list = features(&model);
-        // Those that are no entries stand behind the others.
-        let filed = self.files.chosen.as_ref().and_then(|tag| self.files.list.iter().position(|f| f.tag == *tag));
-        let entry = model.selected.last().filter(|k| k.kind == EntryKind::Feature).map(|k| k.index);
-        let now = filed.map(|i| i.saturating_add(list.len())).or(entry);
-        let Some(index) = now.map_or(Some(0), |i| i.checked_add_signed(by)) else { return };
-        if let Some(row) = list.get(index) {
-            self.files.chosen = None;
-            cx.edit(select_entries(&[key_of(row, index)]));
-        } else if let Some(tag) = self.files.list.get(index.saturating_sub(list.len())).map(|f| f.tag.clone()) {
-            self.choose_filed(tag);
         }
     }
 
@@ -359,10 +346,20 @@ impl Place for FeaturesPlace {
         }
         hints.push(Hint::new("T", words.key_type.as_str()));
         hints.push(Hint::new("A", words.key_add.as_str()));
+        let pane = Env::of(ui).words::<PaneWords>();
+        hints.push(Hint::new("/", pane.key_find.as_str()));
+        if self.files.chosen.is_none() && self.rules.chosen.is_none() {
+            hints.push(Hint::new("F2", pane.key_rename.as_str()));
+            hints.push(Hint::new("Alt ↑ ↓", pane.key_order.as_str()));
+        }
         hints
     }
 
-    fn key(&mut self, _: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+    fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        // Rows that are dragged go back.
+        if press.key == Key::Escape && self.pane.drag.take().is_some() {
+            return true;
+        }
         if self.rules.draft.is_some() {
             return match press.key {
                 _ if press.mods.any() => false,
@@ -379,6 +376,14 @@ impl Place for FeaturesPlace {
             self.rules.move_by(press.key == Key::ArrowUp, cx);
             return true;
         }
+        if press.mods == egui::Modifiers::ALT && matches!(press.key, Key::ArrowUp | Key::ArrowDown) {
+            self.shift_chosen(press.key == Key::ArrowUp, cx);
+            return true;
+        }
+        if press.mods == egui::Modifiers::SHIFT && press.key == Key::F10 && !press.repeat {
+            self.ask_menu(cx);
+            return true;
+        }
         if press.mods.any() {
             return false;
         }
@@ -391,8 +396,11 @@ impl Place for FeaturesPlace {
             Key::Delete | Key::Backspace if chosen && !press.repeat => self.rules.take_out(cx),
             Key::N if !press.repeat => self.make(cx),
             Key::C if !press.repeat => self.rules.code = !self.rules.code,
-            Key::ArrowUp => self.next(-1, cx),
-            Key::ArrowDown => self.next(1, cx),
+            Key::ArrowUp => self.next(-1, cx, &Env::of(ui).words::<FeaturesWords>()),
+            Key::ArrowDown => self.next(1, cx, &Env::of(ui).words::<FeaturesWords>()),
+            Key::F2 if !press.repeat => self.rename_chosen(cx),
+            Key::Slash => self.look_for(),
+            Key::Escape if self.pane.searching() => self.pane.find.clear(),
             Key::T => self.wish = WISH,
             Key::A if !press.repeat => add(cx),
             _ => return false,
@@ -400,12 +408,14 @@ impl Place for FeaturesPlace {
         true
     }
 
-    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut PlaceCx<'_>) {
-        self.rules.answer(tag, out);
+    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+        if !self.pane_answer(tag, out, cx) {
+            self.rules.answer(tag, out);
+        }
     }
 
     fn save(&self) -> Value {
-        json!({ "text": self.text, "size": self.size, "code": self.rules.code })
+        json!({ "text": self.text, "size": self.size, "code": self.rules.code, "folded": self.pane.folded })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -415,6 +425,9 @@ impl Place for FeaturesPlace {
         }
         if let Some(code) = state.get("code").and_then(Value::as_bool) {
             self.rules.code = code;
+        }
+        if let Some(folded) = state.get("folded") {
+            self.pane.restore(folded);
         }
     }
 

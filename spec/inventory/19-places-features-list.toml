@@ -1,0 +1,52 @@
+# Source: GlyphCraft's own window design (docs/ui-places.md): the left pane of the place Features, over the commands of
+# Font Info › Features (06-font-info.toml).
+# Date:   2026-12-24
+
+[[behavior]]
+id = "places.features.add"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The titles of the features, the shared code and the lists of letters each have a plus. The one of the features opens the list of all features; the others add an entry with a free name, choose it and open the field over its name."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.features.rename"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A double click on a row, F2 or Rename in its menu types over its name in the row. A list of letters, shared rules or a feature that other code of the font names is renamed there too, in the same undo step."
+ref = "docs/ui-places.md"
+status = "inferred"
+guesses = ["For a feature the field holds its tag; the name of a stylistic set has its own field beside the rules."]
+
+[[behavior]]
+id = "places.features.order"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Rows are dragged to another place of their group, all chosen ones of it together, with a line where they land; Escape puts them back. Alt with the up or down arrow, and Move up and Move down in the menu, move them by one. The order is one undo step. While a search leaves rows out they are not moved."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.features.update"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A sign with a number at the title of the features says how many entries the app writes are out of date, added and removed ones counted; a press updates all of them in one undo step. The rows that are out of date carry the sign."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.features.menu"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A right click on a row, or Shift F10, offers Rename, Turn off or Turn on, Update, Move up, Move down, Copy, Paste and Delete for the chosen entries, or for the row alone when it is not one of them. Cmd (Ctrl) and Shift choose several. The menu at the top of the pane updates all, pastes, imports a feature file and exports one."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.features.find"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A search over the pane finds features by tag, by name and by the name a stylistic set has in the font, shared code by its name and lists of letters with or without the @, also in folded groups."
+ref = "docs/ui-places.md"
+status = "inferred"
