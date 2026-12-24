@@ -8,8 +8,8 @@ use crate::canvas::hinting::tokens::HintTokens;
 use crate::canvas::tokens::{Hollow, Tokens};
 use crate::places::tokens::{Look, size};
 
-/// `from`, the canvas's tokens, with the colours and weights of the window.
-pub fn tokens(from: &Tokens, look: &Look) -> Tokens {
+/// `from`, the canvas's tokens, with the colours and weights of the window. `rulers`: they show.
+pub fn tokens(from: &Tokens, look: &Look, rulers: bool) -> Tokens {
     let plain = Tokens::from_settings(&UserSettings::new(), look.dark);
     let own = |now: Color32, plain: Color32, new: Color32| if now == plain { new } else { now };
     let mut t = from.clone();
@@ -19,7 +19,7 @@ pub fn tokens(from: &Tokens, look: &Look) -> Tokens {
     t.metric_line = look.hair.gamma_multiply(from.guide_opacity);
     t.metric_name = look.quiet.gamma_multiply(from.guide_opacity);
     t.label_size = size::CAPTION;
-    t.metric_name_inset = crate::places::shared::rulers::band();
+    t.metric_name_inset = if rulers { crate::places::shared::rulers::band() } else { 0.0 };
     t.source_outline = look.pale;
     t.outline_width = 1.25;
     t.handle_line = look.dot;

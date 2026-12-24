@@ -62,7 +62,6 @@ the pages; a mark stands at a page with something open.
 | Method | Gives |
 |---|---|
 | `options`, `left`, `middle`, `right` | what stands in the options row, the panes and the middle; `parts` turns them off |
-| `weight_note` | the words beside each weight in the row |
 | `weight_cluster` | glyphs that stand on each other, drawn at each weight in the row instead of the letters |
 | `keys`, `key` | the line at the bottom, and what a plain key does here |
 | `open` | going to a thing of this place, from `cx.go("edit", json!({"tool": "space", "glyph": "n", "side": "left"}))` |
@@ -109,8 +108,7 @@ the pages; a mark stands at a page with something open.
   "Every weight" means those of the row. While one looks at a place between two weights, the row has one more, named by its
   number, at `doc.passing`; it goes once nobody holds it. Keep no place of a weight in the row over a pass: keep its
   location.
-  What `weight_note` says is never cut: in a narrow axis the names get shorter, then the notes stand under them, then
-  fewer weights show, with the held one among them. Keep a note to a number or two.
+  Under a stop stands its name and nothing else. Where one name of an axis does not fit, every stop of it shows its number.
 - **Moving a side** goes through `edit::space::links::shift`, which also updates the sides and widths that follow it.
 - **Compute nothing over all letters in a pass.** Keep it by `Arc::ptr_eq` on the font, and draw only what is visible.
   Cap every count and text from outside with a named limit.

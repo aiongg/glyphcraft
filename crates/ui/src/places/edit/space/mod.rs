@@ -1184,17 +1184,6 @@ impl Tool for Space {
         ]
     }
 
-    fn weight_note(&self, view: &View, canvas: &Canvas) -> String {
-        let Some((_, letter)) = canvas.held().filter(|(_, l)| l.stands() && l.missing.is_none()) else { return String::new() };
-        let drawn = view.get(&letter.name);
-        format!("{}  {}", number(drawn.left().round()), number(drawn.right().round()))
-    }
-
-    fn weight_off(&self, view: &View, canvas: &Canvas) -> bool {
-        let of = |(_, letter): (_, &Letter)| [Side::Left, Side::Right].into_iter().any(|side| self.off(&letter.name, view, side).is_some());
-        canvas.held().is_some_and(of)
-    }
-
     fn settle(&mut self) {
         self.change = None;
         self.drag = None;

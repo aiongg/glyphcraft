@@ -18,6 +18,7 @@ craft::ui::words! {
         points: "glyphcraftEditShows.points" = "Nodes";
         indexes: "glyphcraftEditShows.indexes" = "Node numbers";
         guides: "glyphcraftEditShows.guides" = "Guides";
+        rulers: "glyphcraftEditShows.rulers" = "Rulers";
         anchors: "glyphcraftEditShows.anchors" = "Anchors";
         /// Every mark that can stand at the chosen anchor.
         all_marks: "glyphcraftEditShows.allMarks" = "Mark cloud";
@@ -57,6 +58,7 @@ const GROUPS: [&[Named]; 3] = [
         named(|w| &w.anchors, "view.showAnchors"),
         named(|w| &w.all_marks, "view.showMarkCloud"),
         named(|w| &w.guides, "view.showGuides"),
+        named(|w| &w.rulers, "view.showRulers"),
         named(|w| &w.heights, "view.showMetrics"),
         named(|w| &w.hints, "view.showHints"),
         named(|w| &w.notes, "view.showAnnotations"),

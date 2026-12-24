@@ -52,12 +52,11 @@ use self::stem::Stems;
 use self::steps::Proposal;
 use self::styles::{ADDED, Chosen};
 use super::edit::space::links::Links;
-use super::kit::{self, Hint, number, press, say};
+use super::kit::{self, Hint, press, say};
 use super::properties::{Of, Properties, Thing};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
 use super::shared::pan::{self, Move, Pan, Sizes};
-use super::shared::store::View;
 use super::shared::words::{Words, typed};
 use super::tokens::{Look, bold, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press};
@@ -551,10 +550,6 @@ impl Place for Weights {
         } else {
             self.pane(ui, cx);
         }
-    }
-
-    fn weight_note(&self, view: &View, cx: &PlaceCx<'_>) -> String {
-        self.stems.of(&view.get(&cx.focus.glyph), view.em()).map(|v| number(v.round())).unwrap_or_default()
     }
 
     fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {

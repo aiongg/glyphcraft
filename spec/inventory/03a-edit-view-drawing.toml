@@ -3195,6 +3195,18 @@ summary = "Toggles the display of guides in Edit View."
 ref = "Edit View › Local & Global Guides"
 status = "handbook"
 
+[[command]]
+id = "view.showRulers"
+label = "Show Rulers"
+menu = ["View"]
+kind = "engine"
+params = "{on?: bool}"
+area = "guides-metrics"
+milestone = "M13"
+summary = "Toggles the rulers at the top and the left of the canvas. They count in font units from the origin of the held glyph, and a guide is dragged out of them. Off at the start."
+ref = "Our design"
+status = "inferred"
+
 [[behavior]]
 id = "guides.localVersusGlobal"
 area = "guides-metrics"

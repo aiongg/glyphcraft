@@ -804,7 +804,7 @@ fn the_scale_of_a_second_axis_leads_to_its_drawings_and_between_them() {
     };
     assert_eq!((held(&t).0.as_deref(), held(&t).2.as_str()), (Some("m02"), "Bold"));
     let ends = |t: &mut TestApp| {
-        let track = of_axis(t, "slider", "Breadth").1;
+        let track = of_axis(t, "slider", "Width").1;
         (track.left() + 8.0, track.center().x, track.right() - 8.0, track.center().y)
     };
     let (left, _, right, y) = ends(&mut t);
@@ -860,13 +860,13 @@ fn a_number_typed_leads_an_axis_there_and_reset_leads_back() {
     let before = steps(&t);
     type_axis(&mut t, "Weight", "450");
     assert_eq!(stands(&t), (vec![450.0, 100.0], 4));
-    type_axis(&mut t, "Breadth", "90");
+    type_axis(&mut t, "Width", "90");
     assert_eq!(stands(&t), (vec![450.0, 90.0], 4), "the weight stays as heavy");
-    type_axis(&mut t, "Breadth", "4000");
+    type_axis(&mut t, "Width", "4000");
     assert_eq!(stands(&t).0, [450.0, 100.0], "not beyond the drawings");
     type_axis(&mut t, "Weight", "heavy");
     assert_eq!(stands(&t).0, [450.0, 100.0], "no number");
-    type_axis(&mut t, "Breadth", "90");
+    type_axis(&mut t, "Width", "90");
     let field = of_axis(&mut t, "spinButton", "Weight").1;
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let beside = |e: &&Value| {

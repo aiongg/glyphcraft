@@ -6,7 +6,7 @@ use craft::ui::testing::input::key_press;
 use egui::{Event, Key, Modifiers, PointerButton};
 use serde_json::{Value, json};
 
-use crate::places::testing::{go, press, rect, started, steps};
+use crate::places::testing::{go, press, rect, show, started, steps};
 use crate::testing::TestApp;
 
 /// `text` as the keyboard sends it: each key with what it types.
@@ -113,6 +113,7 @@ fn escape_lets_go_of_a_field_with_nothing_to_put_back() {
         for (text, presses) in [("", 1), ("ev", after_typing)] {
             let mut t = started();
             go(&mut t, place.clone());
+            show(&mut t, "view.showInfo");
             let typing = |t: &TestApp| WindowHost::of(&t.frames.ctx).typing();
             let before = state(&t);
             let press = on(&mut t, field);

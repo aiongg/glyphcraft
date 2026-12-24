@@ -17,7 +17,6 @@ use serde_json::{Value, json};
 
 use self::bars::Pick;
 use self::options::{Hints, note_tool};
-use super::color::gaps;
 use super::eye::Eye;
 use super::hit::Hit;
 use super::texts::Spot;
@@ -27,7 +26,6 @@ use crate::app::catalog::SELECT_TOOL;
 use crate::canvas::hinting::INSTRUCTOR;
 use crate::places::edit::drawing::{Draw, select_tool, selects};
 use crate::places::kit::{self, Hint, Icon};
-use crate::places::shared::store::View;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, Press, inset};
@@ -457,19 +455,6 @@ impl Tool for Outline {
 
     fn key(&mut self, ui: &Ui, press: Press, _: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
         self.ready && !matches!(press.key, Key::Slash | Key::Escape) && self.draw.key(ui, press, cx)
-    }
-
-    fn weight_note(&self, view: &View, canvas: &Canvas) -> String {
-        let held: Option<Arc<str>> = canvas.held().map(|(_, letter)| Arc::clone(&letter.name));
-        held.map(|name| self.draw.thickness(view, &name)).unwrap_or_default()
-    }
-
-    /// The weight lacks color layers another one has.
-    fn weight_off(&self, view: &View, canvas: &Canvas) -> bool {
-        let font = &view.doc.font;
-        let glyph = canvas.held().and_then(|(_, letter)| font.glyph(&letter.name));
-        let master = view.weight().and_then(|w| w.drawn.as_ref());
-        glyph.zip(master).is_some_and(|(glyph, master)| gaps(font, glyph).iter().any(|gap| gap.master == *master))
     }
 
     fn settle(&mut self) {

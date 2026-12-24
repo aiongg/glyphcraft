@@ -335,6 +335,7 @@ const VIEW: &[Entry] = &[
     Menu("Nodes", &[Row("view.showNodesInForeground"), Row("view.showNodesInBackground"), Row("view.showExtraNodes"), Line, Row("view.showIndexes")]),
     Row("view.showMetrics"),
     Row("view.showGuides"),
+    Row("view.showRulers"),
     Row("view.showAnchors"),
     Row("view.showHints"),
     Row("view.showInfo"),
