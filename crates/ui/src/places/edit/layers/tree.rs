@@ -206,7 +206,7 @@ impl Layers {
         for layer in versions(glyph, master) {
             let key = Key::Version(layer.id.clone());
             let name = name_of(layer);
-            let name = if name.is_empty() { words.version.as_str().replace("{number}", "?") } else { name.to_string() };
+            let name = if name.is_empty() { words.version.as_str().replace("{when}", "?") } else { name.to_string() };
             let mut item = Item::new(key.clone(), 0, name);
             item.fold = (!layer.shapes.is_empty()).then(|| self.open(&key));
             item.eye = Some(self.behind.compares(&layer.id));

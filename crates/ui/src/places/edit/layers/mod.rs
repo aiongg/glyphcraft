@@ -50,7 +50,7 @@ pub(super) const SAVED: &str = "saved";
 craft::ui::words! {
     /// The words of the Layers panel of Edit.
     pub struct PaneWords {
-        version: "glyphcraftCanvasLayers.version" = "Version {number}",
+        version: "glyphcraftCanvasLayers.version" = "Version {when}",
         layer: "glyphcraftCanvasLayers.layer" = "Layer {number}",
         path: "glyphcraftCanvasLayers.path" = "Path {number}",
         image: "glyphcraftCanvasLayers.image" = "Image",
