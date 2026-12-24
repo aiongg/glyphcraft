@@ -1,6 +1,6 @@
 //! The frame of a panel: its body and bottom row, its sections, and the head that says what is selected.
 
-use egui::{Align2, Id, Layout, Rect, Response, ScrollArea, Ui, UiBuilder, Vec2, pos2, vec2};
+use egui::{Align2, CursorIcon, Id, Key, Layout, Rect, Role, ScrollArea, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
 
 use super::super::controls::focus_ring;
 use super::super::icon::{self, Icon};
@@ -297,6 +297,16 @@ pub fn banner(ui: &mut Ui, icon: Icon, words: &str, icons: Vec<HeadIcon<'_>>) ->
 /// menu of the panel. In the dock both are the dock's (`edit::frame`). Gives the tab that was pressed and the row that was
 /// picked.
 pub fn tabs(ui: &mut Ui, id: Id, all: &[&str], front: usize, more: (&str, &[MenuRow])) -> (Option<usize>, Option<&'static str>) {
+    row_of_tabs(ui, id, all, front, more, false)
+}
+
+/// The tabs a panel has inside, over the row the dock draws for it. They leave the pointer to what lies under them, so that
+/// one still pulls the panel out by its row.
+pub fn tabs_over(ui: &mut Ui, id: Id, all: &[&str], front: usize) -> Option<usize> {
+    row_of_tabs(ui, id, all, front, ("", &[]), true).0
+}
+
+fn row_of_tabs(ui: &mut Ui, id: Id, all: &[&str], front: usize, more: (&str, &[MenuRow]), over: bool) -> (Option<usize>, Option<&'static str>) {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), part::tabs())).1;
     ui.painter().rect_filled(rect, 0.0, look.frame);
@@ -308,14 +318,29 @@ pub fn tabs(ui: &mut Ui, id: Id, all: &[&str], front: usize, more: (&str, &[Menu
         let laid = lay(ui.painter(), words, face, if on { look.text } else { look.quiet });
         let tab = Rect::from_min_size(pos2(x, rect.top()), vec2(laid.size().x.ceil() + 2.0 * side, rect.height()));
         x = tab.right();
-        let response: Response = press_on(ui, tab, id.with(("tab", nth)), words, true, on);
+        let id = id.with(("tab", nth));
+        let (response, clicked, hovered) = if over {
+            let response = ui.interact(tab, id, Sense::focusable_noninteractive());
+            response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, words));
+            let hovered = ui.rect_contains_pointer(tab);
+            let chosen = response.has_focus() && ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Space));
+            let clicked = chosen || (hovered && ui.input(|i| i.pointer.primary_clicked()));
+            if hovered {
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            }
+            (response, clicked, hovered)
+        } else {
+            let response = press_on(ui, tab, id, words, true, on);
+            let (clicked, hovered) = (response.clicked(), response.hovered());
+            (response, clicked, hovered)
+        };
         if on {
             ui.painter().rect_filled(tab, 0.0, look.pane);
         }
         focus_ring(ui, &response, tab.shrink(part::XS), look);
-        let colour = if on || response.hovered() { look.text } else { look.quiet };
+        let colour = if on || hovered { look.text } else { look.quiet };
         ui.painter().galley_with_override_text_color(Align2::CENTER_CENTER.anchor_size(tab.center(), laid.size()).min, laid, colour);
-        if response.clicked() && !on {
+        if clicked && !on {
             pressed = Some(nth);
         }
     }

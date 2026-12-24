@@ -584,6 +584,20 @@ fn the_controls_of_transform_answer_the_pointer() {
     }
 }
 
+/// The three tabs of Transform stand in the row of the dock, choose what shows, and pull the panel out as its own tab would.
+#[test]
+fn a_panel_is_pulled_out_by_the_tabs_it_has_inside() {
+    let mut t = edit();
+    toggle(&mut t, "edit.transform");
+    press(&mut t, "Pathfinder");
+    assert!(found(&mut t, "Remove Overlap").is_some());
+    let at = rect(&mut t, "Pathfinder").center();
+    drag(&mut t, egui::PointerButton::Primary, at, at + vec2(-320.0, 200.0));
+    t.frames(3);
+    let place = t.app.view.workspace.layout().place(&PanelId::Own("edit.transform"));
+    assert!(matches!(place, Some(PanelPlace::Floating { .. })), "{place:?}");
+}
+
 /// Properties opens for each kind of thing with every control at one place.
 #[test]
 fn every_control_of_properties_has_an_id_of_its_own() {

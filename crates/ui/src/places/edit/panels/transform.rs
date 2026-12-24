@@ -14,7 +14,7 @@ use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{
-    Button, IconButton, MenuRow, Number, Section, Segment, Turn, body, buttons, one, pair, popover, row, segments, shut, tabs,
+    Button, IconButton, MenuRow, Number, Section, Segment, Turn, body, buttons, one, pair, popover, row, segments, shut, tabs_over,
 };
 use crate::places::properties::arrange::{self, ArrangeWords, To, reach, with};
 use crate::places::properties::hand::{Hand, batch, step};
@@ -170,7 +170,7 @@ fn head(edit: &mut Edit, ui: &mut Ui) {
     let names = [words.transform.as_str(), words.align.as_str(), words.pathfinder.as_str()];
     let front = TABS.iter().position(|tab| *tab == state.tab).unwrap_or(0);
     let id = ui.scope_id().with("transform.tabs");
-    if let Some(tab) = tabs(ui, id, &names, front, ("", &[])).0.and_then(|nth| TABS.get(nth).copied()) {
+    if let Some(tab) = tabs_over(ui, id, &names, front).and_then(|nth| TABS.get(nth).copied()) {
         state.tab = tab;
     }
 }
