@@ -3,6 +3,7 @@
 //! engine's kept preview of the instance (`SessionInterpExt::instance_view`), made again only when the font changes.
 
 use craft::ui::contract::PlainData;
+use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::fontinfo::value as fv;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::model::{Font, metric};
@@ -62,8 +63,8 @@ pub fn project(cx: &mut ProjectCx<'_>, index: usize) -> Option<InstancePreview> 
     let mut outline = BezPath::new();
     let mut x = 0.0;
     for name in &glyphs {
-        let Some(layer) = view.glyph(name).and_then(|g| g.layer(&master.id)) else { continue };
-        if let Ok(path) = view.outline(name, &master.id)
+        let Some((glyph, layer)) = view.glyph(name).and_then(|g| Some((g, g.layer(&master.id)?))) else { continue };
+        if let Ok(path) = shown_outline(&view, glyph, &master.id)
             && outline.elements().len().saturating_add(path.elements().len()) <= MAX_ELEMENTS
         {
             outline.extend((Affine::translate((x, 0.0)) * path).iter());

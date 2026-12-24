@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use craft::behavior::kurbo::Point;
 use egui::{Color32, Painter, Stroke};
+use glyphcraft_engine::cmd::stroke::shown_layer_outline;
 use glyphcraft_model::Font;
 
 use super::stems;
@@ -70,7 +71,7 @@ impl Behind {
         }
         let glyph = font.glyph(letter)?;
         let from = glyph.layers.iter().find(|l| l.id == layer)?;
-        let drawn = Rc::new(Drawn::new(font.layer_outline_of(glyph, from).ok()?, from.width));
+        let drawn = Rc::new(Drawn::new(shown_layer_outline(font, glyph, from).ok()?, from.width));
         if self.kept.len() >= KEPT {
             self.kept.drain(..KEPT / 2);
         }

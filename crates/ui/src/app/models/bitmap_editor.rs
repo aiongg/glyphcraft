@@ -8,6 +8,7 @@ use std::hash::{Hash as _, Hasher as _};
 use std::sync::Arc;
 
 use craft::ui::contract::{PlainData, Tracked};
+use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::model::Font;
 use glyphcraft_engine::model::strike::{BitmapStrike, StrikeGlyph, max_level};
 
@@ -124,7 +125,9 @@ fn cell(b: &StrikeGlyph, depth: u8) -> StrikeCell {
 /// The glyph's default-master outline, flattened and scaled to strike pixels; empty when it has none or too many
 /// points.
 fn guide(font: &Font, glyph: &str, scale: f32) -> CellArt {
-    let Some(outline) = font.default_master().ok().and_then(|m| font.outline(glyph, &m.id).ok()) else { return CellArt::default() };
+    let Some(outline) = font.default_master().ok().and_then(|m| shown_outline(font, font.glyph(glyph)?, &m.id).ok()) else {
+        return CellArt::default();
+    };
     let contours = flatten(&outline);
     if contours.iter().map(Vec::len).sum::<usize>() > MAX_GUIDE_POINTS || !scale.is_finite() {
         return CellArt::default();

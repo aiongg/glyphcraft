@@ -14,10 +14,13 @@
 //! advances of the master it follows ([`metrics_layer`]), and the resolved parameters the underline
 //! position a UFO's lib states for `post` ([`POST_UNDERLINE_POSITION`]).
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_model::attach::fitted_glyph;
 use glyphcraft_model::plist::{Number, Value as Plist};
+use glyphcraft_model::smart::{MAX_SMART_DRAWS_PER_LAYER, component_shapes};
 use glyphcraft_model::{
     Component, Dimension, Family, Font, Glyph, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, ModelError, Resolved,
     Shape, ShapeAttrs, Target, ufo_instance,
@@ -115,8 +118,77 @@ pub fn layer_outline(font: &Font, layer: &Layer) -> Result<Vec<BezPath>, String>
 
 /// [`layer_outline`] for a list of shapes on `master` (a layer's background, for one).
 pub fn shapes_outline(font: &Font, shapes: &[Shape], master: &str) -> Result<Vec<BezPath>, String> {
-    let mut composer = Composer { font, master, memo: HashMap::new(), budget: MAX_OUTLINE_ELEMENTS, trim: None };
+    let mut composer = Composer { font, master, memo: HashMap::new(), budget: MAX_OUTLINE_ELEMENTS, trim: None, shown: None };
     composer.shapes(shapes, 0, None)
+}
+
+/// [`shown_layer_outline`] of `glyph`'s layer of `master`; empty when it has none.
+pub fn shown_outline(font: &Font, glyph: &Glyph, master: &str) -> Result<BezPath, ModelError> {
+    glyph.layer(master).map_or_else(|| Ok(BezPath::new()), |layer| shown_layer_outline(font, glyph, layer))
+}
+
+/// The outline of `layer` of `glyph` wherever a letter is shown: as [`Font::layer_outline_of`] reads it (corners and caps
+/// fitted, smart components drawn), with the strokes, masks and reversed paths of the glyph and of its parts applied as in
+/// a build. Paths whose strokes or masks cannot be applied show as they are.
+pub fn shown_layer_outline(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<BezPath, ModelError> {
+    let mut shown = Shown { styled: HashMap::new(), smart_draws: MAX_SMART_DRAWS_PER_LAYER };
+    if shown.styled_shapes(font, &layer.shapes, 0) {
+        let mut composer =
+            Composer { font, master: &layer.master, memo: HashMap::new(), budget: MAX_OUTLINE_ELEMENTS, trim: None, shown: Some(shown) };
+        if let Ok(parts) = composer.layer(&glyph.name, layer, &fitted(font, glyph, layer), 0) {
+            return Ok(parts.into_iter().fold(BezPath::new(), |mut all, part| {
+                all.extend(part);
+                all
+            }));
+        }
+    }
+    font.layer_outline_of(glyph, layer)
+}
+
+/// The shapes of `layer` of `glyph` with its corner components, caps and other attachments fitted.
+fn fitted<'a>(font: &Font, glyph: &Glyph, layer: &'a Layer) -> Cow<'a, [Shape]> {
+    let at = glyph.layers.iter().position(|l| std::ptr::eq(l, layer));
+    let shapes = at.filter(|_| !layer.info.hints.is_empty()).and_then(|at| fitted_glyph(font, glyph).into_iter().find(|(i, _)| *i == at));
+    shapes.map_or(Cow::Borrowed(layer.shapes.as_slice()), |(_, shapes)| Cow::Owned(shapes))
+}
+
+/// What [`shown_layer_outline`] knows of the parts of a glyph.
+struct Shown {
+    /// Whether a glyph, or a part of it, has a stroke, a mask or a reversed path.
+    styled: HashMap<String, bool>,
+    /// The smart components that may still be drawn.
+    smart_draws: usize,
+}
+
+impl Shown {
+    fn styled_shapes(&mut self, font: &Font, shapes: &[Shape], depth: usize) -> bool {
+        has_strokes_or_masks(shapes, format_version(font))
+            || shapes.iter().any(|s| matches!(s, Shape::Component(c) if self.styled_glyph(font, &c.glyph, depth)))
+    }
+
+    fn styled_glyph(&mut self, font: &Font, name: &str, depth: usize) -> bool {
+        if let Some(known) = self.styled.get(name) {
+            return *known;
+        }
+        let Some(glyph) = font.glyph(name).filter(|_| depth < MAX_COMPONENT_DEPTH) else { return false };
+        // A glyph that refers back to itself ends here.
+        self.styled.insert(name.to_string(), false);
+        let styled = glyph.layers.iter().any(|l| self.styled_shapes(font, &l.shapes, depth + 1));
+        self.styled.insert(name.to_string(), styled);
+        styled
+    }
+}
+
+/// The contours of `path`, one by one.
+fn contours(path: &BezPath) -> Vec<BezPath> {
+    let mut out: Vec<BezPath> = Vec::new();
+    for el in path.elements() {
+        match out.last_mut().filter(|_| !matches!(el, PathEl::MoveTo(_))) {
+            Some(contour) => contour.push(*el),
+            None => out.push(BezPath::from_vec(vec![*el])),
+        }
+    }
+    out
 }
 
 /// What [`trimmed_outline`] does to drawn paths: `(glyph, layer, shape, paths)` gives the paths to
@@ -128,7 +200,7 @@ pub type Trim<'a> = dyn FnMut(&str, &Layer, Option<usize>, Vec<BezPath>) -> Vec<
 /// each path of a glyph compiled as paths and components, before a component places it, and to the
 /// whole drawing of a glyph compiled as one composite (one with strokes, masks or reversed paths).
 pub fn trimmed_outline(font: &Font, glyph: &str, layer: &Layer, trim: &mut Trim<'_>) -> Result<Vec<BezPath>, String> {
-    let mut composer = Composer { font, master: &layer.master, memo: HashMap::new(), budget: MAX_OUTLINE_ELEMENTS, trim: Some(trim) };
+    let mut composer = Composer { font, master: &layer.master, memo: HashMap::new(), budget: MAX_OUTLINE_ELEMENTS, trim: Some(trim), shown: None };
     composer.layer(glyph, layer, layer.parts(LayerSide::Foreground).shapes, 0)
 }
 
@@ -262,6 +334,8 @@ struct Composer<'f, 't, 'd> {
     memo: HashMap<String, Vec<BezPath>>,
     budget: usize,
     trim: Option<&'t mut Trim<'d>>,
+    /// Set for a drawing on the screen, where the font's attachments and smart components are not yet part of its paths.
+    shown: Option<Shown>,
 }
 
 impl Composer<'_, '_, '_> {
@@ -271,7 +345,7 @@ impl Composer<'_, '_, '_> {
             return self.shapes(shapes, depth, Some((glyph, layer)));
         }
         // A composite takes its components as they are drawn and is trimmed as a whole.
-        let mut whole = Composer { font: self.font, master: self.master, memo: HashMap::new(), budget: self.budget, trim: None };
+        let mut whole = Composer { font: self.font, master: self.master, memo: HashMap::new(), budget: self.budget, trim: None, shown: None };
         let drawn = whole.shapes(shapes, depth, None)?;
         self.budget = whole.budget;
         Ok(match self.trim.as_mut() {
@@ -314,12 +388,21 @@ impl Composer<'_, '_, '_> {
         if !affine.as_coeffs().iter().all(|v| v.is_finite()) {
             return Err("a component transform is not a number".into());
         }
+        if let Some(shown) = &mut self.shown {
+            if !shown.styled_glyph(self.font, &c.glyph, depth) {
+                return self.font.component_outline(c, self.master).map(|part| contours(&part)).map_err(|e| e.to_string());
+            }
+            if let Ok(Some(shapes)) = component_shapes(self.font, c, self.master, &mut shown.smart_draws) {
+                return self.shapes(&shapes, depth + 1, None);
+            }
+        }
         let base = match self.memo.get(&c.glyph) {
             Some(outline) => outline.clone(),
             None => {
                 let font = self.font;
                 let glyph = font.glyph(&c.glyph).ok_or_else(|| format!("a component refers to `{}`, which is not in the font", c.glyph))?;
                 let outline = match glyph.layer(self.master) {
+                    Some(layer) if self.shown.is_some() => self.layer(&c.glyph, layer, &fitted(font, glyph, layer), depth + 1)?,
                     Some(layer) => self.layer(&c.glyph, layer, &layer.shapes, depth + 1)?,
                     None => Vec::new(),
                 };

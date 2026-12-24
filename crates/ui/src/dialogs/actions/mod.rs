@@ -27,6 +27,7 @@ use std::sync::Arc;
 use craft::ui::dialog::DialogHost;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::CommandSpec;
+use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::macros::{self, MAX_MACRO_STEPS, MAX_MACRO_TEXT, Macro, Step};
 use glyphcraft_engine::params::TargetKind;
 use glyphcraft_model::{Font, MAX_GLYPHS, MAX_NAME_LEN};
@@ -772,7 +773,8 @@ fn compute_preview(app: &mut GlyphCraftApp, st: &ActionsState, plan: &Plan, show
 /// The preview glyph's outline before and after, flattened and placed in one unit box at one scale (y up), so both
 /// halves draw at the same size. `None` for a side without an outline.
 pub fn preview_art(shown: &Shown) -> [Option<CellArt>; 2] {
-    let contours = |font: &Option<Arc<Font>>| font.as_ref().and_then(|f| f.outline(&shown.glyph, &shown.master).ok()).map(|p| flatten(&p));
+    let contours =
+        |font: &Option<Arc<Font>>| font.as_ref().and_then(|f| shown_outline(f, f.glyph(&shown.glyph)?, &shown.master).ok()).map(|p| flatten(&p));
     let sides = [contours(&shown.before), contours(&shown.after)];
     let mut bounds: Option<[f32; 4]> = None;
     for point in sides.iter().flatten().flatten().flatten() {

@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use egui::Ui;
+use glyphcraft_engine::cmd::stroke::shown_layer_outline;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
@@ -320,9 +321,15 @@ impl Layers {
             .iter()
             .take(SHAPES)
             .map(|shape| {
-                let mut alone = layer.clone();
-                alone.shapes = vec![shape.clone()];
-                Rc::new(Drawn::new(font.layer_outline_of(glyph, &alone).unwrap_or_default(), layer.width))
+                let (mut alone, mut shape) = (layer.clone(), shape.clone());
+                // A shape that cuts out shows as what it cuts.
+                match &mut shape {
+                    Shape::Path(p) => p.info.attrs.mask = None,
+                    Shape::Component(c) => c.info.attrs.mask = None,
+                    _ => {}
+                }
+                alone.shapes = vec![shape];
+                Rc::new(Drawn::new(shown_layer_outline(font, glyph, &alone).unwrap_or_default(), layer.width))
             })
             .collect();
         let made = Rc::new(Shapes { glyph: Arc::clone(glyph), layer: layer.id.clone(), drawn });

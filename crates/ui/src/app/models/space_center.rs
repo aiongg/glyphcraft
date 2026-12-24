@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use craft::ui::contract::{PlainData, Tracked};
+use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::model::{Font, Layer};
 use glyphcraft_geom::BezPath;
 use glyphcraft_textlayout::{Direction, KerningMode, LENGTH_RANGE, Layout, Options, Text};
@@ -327,12 +328,12 @@ fn art(
 /// place, so a layer other than the master's draws through the same resolution.
 pub(crate) fn layer_outline(font: &Font, glyph: &glyphcraft_engine::model::Glyph, layer: &Layer, master: &str) -> BezPath {
     if layer.id == master {
-        return font.outline_of(glyph, master).unwrap_or_default();
+        return shown_outline(font, glyph, master).unwrap_or_default();
     }
     let mut stand_in = glyphcraft_engine::model::Glyph::new(glyph.name.clone());
     let mut moved = layer.clone();
     moved.id = master.to_string();
     moved.master = master.to_string();
     stand_in.layers = vec![moved];
-    font.outline_of(&stand_in, master).unwrap_or_default()
+    shown_outline(font, &stand_in, master).unwrap_or_default()
 }
