@@ -43,6 +43,7 @@ milestone = "M5"
 summary = "Lists the languages by name, those built in and the user's own; with the letters, marks, extra letters, figures and punctuation of each on request, and with what the open font has of each, the language it has the largest share of first."
 ref = "docs/ui-places.md"
 status = "inferred"
+own = true
 
 [[command]]
 id = "settings.addLanguage"
@@ -56,6 +57,7 @@ milestone = "M5"
 summary = "Adds a language of the user's own."
 ref = "docs/ui-places.md"
 status = "inferred"
+own = true
 
 [[command]]
 id = "settings.setLanguage"
@@ -69,6 +71,7 @@ milestone = "M5"
 summary = "Replaces the names, the script, the letters or the marks of a language. Of a built-in one only the difference is kept."
 ref = "docs/ui-places.md"
 status = "inferred"
+own = true
 
 [[command]]
 id = "settings.removeLanguage"
@@ -82,6 +85,7 @@ milestone = "M5"
 summary = "Deletes a language of the user's own. A built-in one cannot be removed."
 ref = "docs/ui-places.md"
 status = "inferred"
+own = true
 
 [[command]]
 id = "settings.resetLanguages"
@@ -95,3 +99,4 @@ milestone = "M5"
 summary = "Takes back the user's corrections of a built-in language, or of all of them. The user's own languages stay."
 ref = "docs/ui-places.md"
 status = "inferred"
+own = true

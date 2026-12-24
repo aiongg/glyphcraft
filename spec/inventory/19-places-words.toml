@@ -43,6 +43,7 @@ milestone = "M5"
 summary = "Lists the word lists with their words: the built-in ones, also those taken away, and the user's own."
 ref = "docs/ui-places.md"
 status = "inferred"
+own = true
 
 [[command]]
 id = "settings.addWordList"
@@ -56,6 +57,7 @@ milestone = "M5"
 summary = "Adds a word list of the user's own."
 ref = "docs/ui-places.md"
 status = "inferred"
+own = true
 
 [[command]]
 id = "settings.setWordList"
@@ -69,6 +71,7 @@ milestone = "M5"
 summary = "Replaces the words of a list, or the name of one of the user's own. The words of a built-in list can be brought back."
 ref = "docs/ui-places.md"
 status = "inferred"
+own = true
 
 [[command]]
 id = "settings.removeWordList"
@@ -82,6 +85,7 @@ milestone = "M5"
 summary = "Deletes a list of the user's own, or stops offering a built-in one until it is brought back."
 ref = "docs/ui-places.md"
 status = "inferred"
+own = true
 
 [[command]]
 id = "settings.resetWordLists"
@@ -95,3 +99,4 @@ milestone = "M5"
 summary = "Brings back a built-in list with its own words, or all of them. The user's own lists stay."
 ref = "docs/ui-places.md"
 status = "inferred"
+own = true

@@ -44,6 +44,7 @@ milestone = "M8"
 summary = "Lists the rules of the stored feature code, of one entry, one feature or one glyph, a page at a time, each with its id, kind, letters, results, amounts, place and maker."
 ref = "docs/spec/12-feature-code.md"
 status = "inferred"
+own = true
 
 [[command]]
 id = "font.features.addRule"
@@ -57,6 +58,7 @@ milestone = "M8"
 summary = "Writes a substitution rule into a feature, making the feature when the font has none, at the place where it works or beside a rule that is named."
 ref = "docs/spec/12-feature-code.md"
 status = "inferred"
+own = true
 
 [[command]]
 id = "font.features.setRule"
@@ -70,6 +72,7 @@ milestone = "M8"
 summary = "Changes the letters or the results of one substitution rule and keeps the text of the parts that are not given."
 ref = "docs/spec/12-feature-code.md"
 status = "inferred"
+own = true
 
 [[command]]
 id = "font.features.moveRule"
@@ -83,6 +86,7 @@ milestone = "M8"
 summary = "Puts a rule above or below another one of the same lookup, language, flags and condition."
 ref = "docs/spec/12-feature-code.md"
 status = "inferred"
+own = true
 
 [[command]]
 id = "font.features.removeRules"
@@ -96,3 +100,4 @@ milestone = "M8"
 summary = "Takes rules out of the code in one step, with the comments that name their maker when no rule is left between them."
 ref = "docs/spec/12-feature-code.md"
 status = "inferred"
+own = true
