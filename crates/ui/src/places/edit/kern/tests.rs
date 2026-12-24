@@ -203,7 +203,10 @@ fn a_letter_pressed_in_its_group_is_taken_out() {
     assert!(found(&mut t, "Keep h").is_some());
     assert_eq!(kern(&t, "h", "o", 0), Some(-30.0), "nothing before the button");
     press(&mut t, "Take out h");
-    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-30.0), None));
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "h", "o", 0)), (Some(-30.0), Some(-30.0)), "it takes the kerning it has with it");
+    let font = t.app.session.font().unwrap();
+    let group = |name: &str| GroupSide::Right.of(&font.glyph(name).unwrap().kern_groups).map(str::to_string);
+    assert_eq!((group("n").as_deref(), group("h")), (Some("n"), None));
 }
 
 /// Whether a control whose name starts with `name` shows without scrolling.
@@ -305,4 +308,23 @@ fn the_letters_behind_a_pair_are_those_that_move_with_it() {
         .iter()
         .any(|e| e["label"] == "Groups behind" && e["toggled"] == true);
     assert!(on, "the switch is on");
+}
+
+/// Delete takes the kerning of the held pair out of the weight of its line, with Alt out of every weight, and never the
+/// letter.
+#[test]
+fn delete_on_the_canvas_takes_the_kerning_away() {
+    let mut s = font();
+    for master in masters(&s) {
+        s.execute("kerning.setPair", &json!({"left": "n", "right": "o", "value": -30, "master": master})).unwrap();
+    }
+    let mut t = started(s, "n", "o");
+    key(&mut t, "Delete", json!({}));
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "n", "o", 1)), (None, Some(-30.0)));
+    key(&mut t, "Delete", json!({"alt": true}));
+    assert_eq!(kern(&t, "n", "o", 1), None);
+    let before = steps(&t);
+    key(&mut t, "Delete", json!({}));
+    assert_eq!(steps(&t), before, "nothing is left to delete");
+    assert!(t.app.dialogs.open.is_none() && t.app.session.font().unwrap().glyph("n").is_some());
 }
