@@ -127,8 +127,9 @@ fn align_moves_single_nodes_and_leaves_the_rest_of_their_paths() {
 /// How far the nodes of a shape go: all of them, or the one named.
 type Moves<'a> = &'a [(usize, Option<usize>, (f64, f64))];
 
-/// A path is one object when all its nodes are selected, as a window selects a path, and so is a shape named as such. A
-/// node of any other path is an object of its own. All of them go to the box around the whole selection.
+/// A path is one object when all its on-curve nodes are selected, as a window selects a path, and so is a shape named as
+/// such. A node of any other path is an object of its own, and so is each end of a line selected alone. All of them go to
+/// the box around the whole selection.
 #[test]
 fn align_moves_a_whole_path_as_one_object_and_other_nodes_by_themselves() {
     // Two rectangles, x 0..100, y 0..100 and x 200..250, y 50..300, and a round shape, x 300..400, y 400..500.
@@ -138,9 +139,19 @@ fn align_moves_a_whole_path_as_one_object_and_other_nodes_by_themselves() {
         {"x": 300, "y": 450, "type": "curve", "smooth": true}, {"x": 300, "y": 420, "type": "offcurve"}, {"x": 320, "y": 400, "type": "offcurve"},
         {"x": 350, "y": 400, "type": "curve", "smooth": true}, {"x": 380, "y": 400, "type": "offcurve"}, {"x": 400, "y": 420, "type": "offcurve"}
     ]);
+    // One round corner, x 300..400, y 400..500, with three off-curve nodes in a row: the middle one is beside no on-curve node.
+    let truetype = json!([
+        {"x": 300, "y": 400}, {"x": 300, "y": 440, "type": "offcurve"}, {"x": 300, "y": 500, "type": "offcurve"},
+        {"x": 360, "y": 500, "type": "offcurve"}, {"x": 400, "y": 500, "type": "qcurve"}, {"x": 400, "y": 400}
+    ]);
+    let line = json!([{"x": 500, "y": 600}, {"x": 560, "y": 700}]);
+    let bent = json!([{"x": 500, "y": 600}, {"x": 560, "y": 700}, {"x": 580, "y": 800}]);
     let drawn = || {
         let mut s = two_rects();
         run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": round}));
+        run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": truetype}));
+        run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": line, "closed": false}));
+        run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": bent, "closed": false}));
         s
     };
     let all = |shape: usize, nodes: &[usize]| nodes.iter().map(|n| json!([shape, n])).collect::<Vec<_>>();
@@ -168,6 +179,13 @@ fn align_moves_a_whole_path_as_one_object_and_other_nodes_by_themselves() {
             &[(0, None, (0.0, 100.0)), (1, None, (0.0, -25.0))],
         ),
         ("two paths by their nodes", points(&[first.clone(), second.clone()]), "transform.alignBottom", &[(1, None, (0.0, -50.0))]),
+        ("three off-curves in a row", points(&[first.clone(), all(3, &[0, 4, 5])]), "transform.alignLeft", &[(3, None, (-300.0, 0.0))]),
+        ("three off-curves in a row", points(&[first.clone(), all(3, &[0, 4, 5])]), "transform.alignBottom", &[(3, None, (0.0, -400.0))]),
+        ("three off-curves in a row, alone", points(&[all(3, &[0, 4, 5])]), "transform.alignLeft", &[]),
+        ("both ends of a line", points(&[all(4, &[0, 1])]), "transform.alignLeft", &[(4, Some(1), (-60.0, 0.0))]),
+        ("both ends of a line", points(&[all(4, &[0, 1])]), "transform.alignTop", &[(4, Some(0), (0.0, 100.0))]),
+        ("a line and another path", points(&[first.clone(), all(4, &[0, 1])]), "transform.alignLeft", &[(4, None, (-500.0, 0.0))]),
+        ("an open path of three nodes", points(&[all(5, &[0, 1, 2])]), "transform.alignLeft", &[]),
         ("a path by its nodes, one as a shape", mixed, "transform.alignLeft", &[(1, None, (-200.0, 0.0))]),
         ("curves by their on-curve nodes", points(&[first.clone(), corners]), "transform.alignLeft", &[(2, None, (-300.0, 0.0))]),
         ("curves with their handles", points(&[first.clone(), every]), "transform.alignBottom", &[(2, None, (0.0, -400.0))]),

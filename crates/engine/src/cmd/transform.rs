@@ -168,7 +168,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Left",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], matchLayers?: bool} moves each selected object so its left edge meets the left edge of the selection's box. Objects: each shape, each path whose nodes are all given, each other on-curve node with its handles, each lone handle, each anchor, each guide (by the point it passes through; its angle stays) and each annotation; without target lists, every shape of the layer. Ignores the transformation origin. Fewer than two objects change nothing. A component that automatic alignment would put back elsewhere is taken out of automatic alignment, in the same undo step, and listed in `freed`. `matchLayers: true` makes the same change on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step: each layer's objects line up with each other; guides, annotations and the image change on the edited layer only, and a master or intermediate layer that differs, or holds a locked component or anchor among the targets, is left alone and listed in `skipped` → {glyph, moved: count, message?, freed?: [{glyph, layer, components: [index]}], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], matchLayers?: bool} moves each selected object so its left edge meets the left edge of the selection's box. Objects: each shape, each path whose on-curve nodes are all given (except an open path of two on-curve nodes given alone, which counts as its two ends), each other on-curve node with its handles, each lone handle, each anchor, each guide (by the point it passes through; its angle stays) and each annotation; without target lists, every shape of the layer. Ignores the transformation origin. Fewer than two objects change nothing. A component that automatic alignment would put back elsewhere is taken out of automatic alignment, in the same undo step, and listed in `freed`. `matchLayers: true` makes the same change on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step: each layer's objects line up with each other; guides, annotations and the image change on the edited layer only, and a master or intermediate layer that differs, or holds a locked component or anchor among the targets, is left alone and listed in `skipped` → {glyph, moved: count, message?, freed?: [{glyph, layer, components: [index]}], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             align_left
         )
@@ -1474,12 +1474,35 @@ struct Unit {
     sel: Selection,
 }
 
-/// The objects of a selection: each shape, named as such or by all its nodes, each on-curve node of the other paths with its
+/// The paths that `sel` names by their nodes: every on-curve node is named, which is what a selected path is, whatever off-curve
+/// nodes lie between them; of a path without on-curve nodes, every node. An open path of two on-curve nodes that is all of
+/// `sel` is not one of them: its two ends line up with each other.
+fn paths_by_nodes(parts: LayerParts, sel: &Selection) -> BTreeSet<usize> {
+    let on_curves = |path: &Path| path.nodes.iter().filter(|n| n.on_curve()).count();
+    let named = |i: usize, path: &Path| {
+        let only_handles = on_curves(path) == 0;
+        let mut nodes = path.nodes.iter().enumerate().filter(|(_, node)| only_handles || node.on_curve());
+        !path.nodes.is_empty() && nodes.all(|(n, _)| sel.points.contains(&(i, n)))
+    };
+    let alone = |i: usize| {
+        sel.points.iter().all(|&(s, _)| s == i)
+            && sel.shapes.is_empty()
+            && sel.anchors.is_empty()
+            && sel.local_guides.is_empty()
+            && sel.global_guides.is_empty()
+            && sel.annotations.is_empty()
+    };
+    let paths = parts.shapes.iter().enumerate().filter_map(|(i, s)| if let Shape::Path(path) = s { Some((i, path)) } else { None });
+    let two_ends = |i: usize, path: &Path| !path.closed && on_curves(path) == 2 && alone(i);
+    paths.filter(|&(i, path)| named(i, path) && !two_ends(i, path)).map(|(i, _)| i).collect()
+}
+
+/// The objects of a selection: each shape, named as such or by its nodes ([`paths_by_nodes`]), each on-curve node of the other paths with its
 /// handles, each lone handle, each anchor, each guide by the point it passes through, each annotation. Without target
 /// lists, every shape of the layer.
 fn align_units(font: &Font, master: &Master, parts: LayerParts, sel: &Selection) -> Vec<Unit> {
     let mut units = Vec::new();
-    let shapes: BTreeSet<usize> = sel.shapes.union(&whole_paths(parts, sel)).copied().collect();
+    let shapes: BTreeSet<usize> = sel.shapes.union(&paths_by_nodes(parts, sel)).copied().collect();
     for &i in &shapes {
         if let Some(bounds) = parts.shapes.get(i).and_then(|s| shape_box(font, &master.id, s)) {
             units.push(Unit { bounds, sel: Selection { shapes: BTreeSet::from([i]), ..Selection::default() } });
