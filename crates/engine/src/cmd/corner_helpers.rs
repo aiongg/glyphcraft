@@ -241,7 +241,7 @@ fn make_ink_trap(s: &mut Session, v: &Value) -> Result<Value> {
         Some(w) => w,
         None => {
             let r = t.resolve(font)?;
-            master_ink_trap_width(r.master).unwrap_or_else(|| em_share(font, DEFAULT_INK_TRAP_SHARE))
+            default_ink_trap_width(font, r.master)
         }
     };
     let picked = per_path(s, &p, &t, "Make Ink Trap", "none of the nodes is a corner that can take an ink trap", |c, nodes| {
@@ -250,8 +250,13 @@ fn make_ink_trap(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "selection": selection(&p, &t, picked) }))
 }
 
+/// The width of an ink trap nobody gave a width: the master's `inkTrapWidth`, else a share of the em.
+pub fn default_ink_trap_width(font: &Font, master: &Master) -> f64 {
+    master_ink_trap_width(master).unwrap_or_else(|| em_share(font, DEFAULT_INK_TRAP_SHARE))
+}
+
 /// Half the master's first vertical stem (or its first horizontal one), else a share of the em.
-fn default_loop_size(font: &Font, master: &Master) -> f64 {
+pub fn default_loop_size(font: &Font, master: &Master) -> f64 {
     let half = |horizontal: bool| {
         font.stem_widths(master, horizontal).first().map(|v| v / 2.0).filter(|v| v.is_finite() && *v > 0.0 && *v <= ch::MAX_LOOP_SIZE)
     };
