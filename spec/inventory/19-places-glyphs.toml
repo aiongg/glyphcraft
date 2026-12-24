@@ -1,0 +1,42 @@
+# Source: GlyphCraft's own window design (docs/ui-places.md); the reference has no counterpart.
+# Date:   2026-12-24
+
+[[behavior]]
+id = "places.glyphs.grid"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Glyphs shows the letters of the font in sections by kind, at the held weight, and the letters its languages lack in pale. Under a letter stands its name, its sides, its width or its code. Letters stand in columns or, as in a text, each with its own width; accented ones stand apart or beside their base."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.glyphs.sets"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The left pane of Glyphs narrows the grid to a kind, a list filter, the missing letters, a mark, the letters with a note, the ones changed on the last day anything was, the ones left out of the files, or a followed language with a line for how much of it the font has."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.glyphs.choice"
+area = "ui-chrome"
+milestone = "M5"
+summary = "What is chosen in Glyphs is the selection of Font View, so the commands of the menus act on it. Shift chooses a range, Cmd (Ctrl) one more or one less, a drag all it touches. A typed letter goes to that letter; one the font lacks shows in pale."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.glyphs.letter"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The right pane of Glyphs shows the letter large with its name, code, mark, sides, width, kind, note, whether it goes into the files, what it is built from and where it is used, each changed where it stands. A code another letter had is taken from it in the same undo step."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.glyphs.add"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A page of Glyphs adds letters by a language, by typing them, or by names, codes and ranges of codes. It shows which ones the font lacks, which of these can be made from parts and which are to be drawn, and leaves out the ones one presses."
+ref = "docs/ui-places.md"
+status = "inferred"
