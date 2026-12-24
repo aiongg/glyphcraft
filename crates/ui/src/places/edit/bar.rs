@@ -128,7 +128,7 @@ pub enum Pull {
 /// `turn` on a field that holds `now`, counted from where the drag began. The font changes with the drag, so its start is
 /// kept under `id`.
 pub fn pull(ui: &Ui, id: impl Hash + std::fmt::Debug, now: f64, turn: Turn<f64>) -> Option<Pull> {
-    let id = Id::new(id);
+    let id = Id::unique(id);
     let from = |ui: &Ui| ui.data(|d| d.get_temp::<f64>(id)).unwrap_or(now);
     match turn {
         Turn::Begin => {

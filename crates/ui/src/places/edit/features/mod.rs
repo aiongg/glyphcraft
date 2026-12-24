@@ -21,7 +21,7 @@ use std::time::Duration;
 use craft::ui::runtime::env::Env;
 use egui::{Rect, ScrollArea, Ui, Vec2, pos2, vec2};
 use glyphcraft_textlayout::Item;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use self::held::Changes;
 use self::list::Act;

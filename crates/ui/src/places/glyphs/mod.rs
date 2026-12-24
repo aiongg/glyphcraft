@@ -50,7 +50,7 @@ use super::properties::{Of, Properties, Thing};
 use super::shared::language_list::Finder;
 use super::shared::letters::LetterWords;
 use super::shared::mine::{self, Shelf};
-use super::tokens::{Look, bold, font, gap, part, size};
+use super::tokens::{Look, bold, font, gap, part};
 use super::{Place, PlaceCx, PlaceDef, Press, Seen, put};
 use crate::app::GlyphCraftApp;
 
