@@ -9,7 +9,7 @@ use super::super::Kern;
 use super::super::panel::room;
 use super::{Act, GroupWords, Page, count, shapes};
 use crate::places::PlaceCx;
-use crate::places::kit::panel::{self, IconButton, Section, Strip, StripPick};
+use crate::places::kit::panel::{IconButton, Section, Strip, StripPick};
 use crate::places::kit::text::{lay, lay_in};
 use crate::places::kit::{self, Icon};
 use crate::places::properties::p28_groups::{Both, Pick};
