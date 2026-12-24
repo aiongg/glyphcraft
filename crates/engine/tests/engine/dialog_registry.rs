@@ -104,6 +104,7 @@ const WINDOW_DIALOGS: &[(&str, Answer)] = &[
     ("kerning_audit.rs", Dialogs(&["dialog.auditKerningExceptions", "dialog.matchKerning"])),
     ("kerning_batch.rs", Dialogs(&["dialog.autoKern", "dialog.kernToDistance", "dialog.removeKerningPairs", "dialog.verticalKerning"])),
     ("kerning_questions.rs", Dialogs(&["dialog.renameKerningGroup", "dialog.pasteKerningConflict"])),
+    ("languages.rs", Query("settings.listLanguages")),
     ("layers.rs", Dialogs(&["dialog.assignBackground", "dialog.compareLayers", "dialog.copyLayerToLayer"])),
     ("loss_question.rs", Query("file.questions")),
     ("macros.rs", Query("actions.list")),

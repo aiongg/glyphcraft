@@ -206,7 +206,7 @@ fn single_marks<'a>(letters: &'a [String], data: &'a GlyphData) -> impl Iterator
         let mut chars = l.chars();
         chars.next().filter(|_| chars.next().is_none()).map(u32::from)
     });
-    single.filter(|c| is_mark(data, *c))
+    single.filter(move |c| is_mark(data, *c))
 }
 
 /// Gives `language` these letters, with the marks they carry and `marks` besides. Leaves its free marks alone.

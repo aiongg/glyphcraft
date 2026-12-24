@@ -63,6 +63,7 @@ pub mod interp;
 pub mod kerning_audit;
 pub mod kerning_batch;
 pub mod kerning_questions;
+pub mod languages;
 pub mod layers;
 pub mod loss_question;
 pub mod macros;
@@ -100,7 +101,6 @@ mod stem_width;
 pub mod strike_properties;
 pub mod tt;
 pub mod unsaved;
-pub mod languages;
 pub mod word_lists;
 
 use craft::ui::dialog::DialogHost;
