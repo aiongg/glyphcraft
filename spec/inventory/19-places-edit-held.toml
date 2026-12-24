@@ -1,0 +1,18 @@
+# Source: GlyphCraft's own window design (docs/ui-canvas.md); the reference has no counterpart.
+# Date:   2026-12-24
+
+[[behavior]]
+id = "places.edit.held"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Properties shows what is held on the canvas and changes it. Points: corner or smooth, line or curve, start point, join ends, open at a segment, X and Y, W and H from one of nine points with a chain between them, the length and the angle of the handles. Lines: thickness, height, position, join, each end for itself, the widths at a point. Parts: following the mark places, lock, reset, scale, slant, angle, the mark place it hangs on, a slider for each property of a smart part. Mark places: the name with the usual ones at hand, X and Y as numbers or formulas. What a thing is goes to every weight that has the same points, a number to the held weight. Things that differ show a dash."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.held.corner"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A held corner is made round, open, or given an ink trap or a loop in every weight, with a size that changes the outline while it is dragged or typed. Everything tried until something else is held or done is one undo step; Sharp or Escape gives the corner back as it was. An open corner and a curve between two smooth points can be made sharp later. In a font with corner, cap, segment or brush glyphs of its own, those are chosen from lists beside it."
+ref = "docs/ui-canvas.md"
+status = "inferred"

@@ -26,6 +26,7 @@ pub mod eye;
 pub mod features;
 pub mod frame;
 pub mod hand;
+pub mod held;
 pub mod hit;
 pub mod kern;
 pub mod lay;
@@ -126,8 +127,6 @@ craft::ui::words! {
         new_text: "glyphcraftEdit.newText" = "New text";
         no_number: "glyphcraftEdit.noNumber" = "Not a number";
         full: "glyphcraftEdit.full" = "No room for another text";
-        /// How the lines of a stroke meet and end, and where it lies.
-        join: "glyphcraftEdit.join" = "Join and ends";
     }
 }
 

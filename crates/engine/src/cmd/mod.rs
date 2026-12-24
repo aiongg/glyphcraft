@@ -264,7 +264,7 @@ mod construction;
 mod context_menu;
 mod context_menu_rules;
 mod corner;
-mod corner_helpers;
+pub mod corner_helpers;
 pub mod cross_axis;
 mod derived_glyphs;
 mod detect;

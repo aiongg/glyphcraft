@@ -1,0 +1,221 @@
+//! What is held, changed in Properties the way a person does.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+use glyphcraft_engine::components::expressions::anchor_expressions;
+use glyphcraft_model::{Layer, Path, Shape};
+use glyphcraft_tools::{Item, Selection};
+use serde_json::{Value, json};
+
+use crate::places::testing::{go, masters, started, steps};
+use crate::testing::TestApp;
+
+/// Edit at n, a box from (50, 0) to (450, 500) in both weights, in a window high enough for the whole of Properties.
+fn edit() -> TestApp {
+    let mut t = started();
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    t.frames.screen(egui::vec2(1440.0, 2400.0));
+    t.frames(6);
+    t
+}
+
+/// n at a weight.
+fn layer(t: &TestApp, weight: usize) -> &Layer {
+    let font = t.app.session.font().unwrap();
+    font.glyph("n").unwrap().layer(&font.masters[weight].id).unwrap()
+}
+
+/// The first path of n at a weight.
+fn path(t: &TestApp, weight: usize) -> &Path {
+    let Shape::Path(path) = &layer(t, weight).shapes[0] else { panic!("no path") };
+    path
+}
+
+/// The points of the first path of n at a weight.
+fn drawn(t: &TestApp, weight: usize) -> Vec<(f64, f64)> {
+    path(t, weight).nodes.iter().map(|n| (n.x, n.y)).collect()
+}
+
+/// The point of n that stands at (x, y).
+fn point(t: &TestApp, x: f64, y: f64) -> Item {
+    Item::Point(0, drawn(t, 0).iter().position(|at| *at == (x, y)).unwrap())
+}
+
+fn hold(t: &mut TestApp, items: impl IntoIterator<Item = Item>) {
+    t.app.tools.selection = Selection::from_items(items);
+    t.frames(4);
+}
+
+/// Runs a command on n in both weights.
+fn both(t: &mut TestApp, id: &str, params: Value) {
+    for master in masters(&t.app.session) {
+        let mut params = params.clone();
+        params["glyph"] = json!("n");
+        params["layer"] = json!(master);
+        t.ok("engine.execute", json!({"command": id, "params": params}));
+    }
+    t.frames(4);
+}
+
+/// The highest control named `name` in the pane at the right; `field` asks for one to type in.
+fn control(t: &mut TestApp, name: &str, field: bool) -> Value {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let at = |e: &Value, side: usize| e["rect"][side].as_f64().unwrap_or(f64::MIN);
+    let fits = |e: &&Value| e["label"] == name && at(e, 0) > 1100.0 && (e["role"] == "textInput") == field;
+    let found = all["elements"].as_array().unwrap().iter().filter(fits).min_by(|a, b| at(a, 1).total_cmp(&at(b, 1)));
+    found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].clone()
+}
+
+fn tap(t: &mut TestApp, name: &str) {
+    let id = control(t, name, false);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
+fn enter(t: &mut TestApp, name: &str, text: &str) {
+    let id = control(t, name, true);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": text}));
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(4);
+}
+
+/// Opens the choice `name` and picks `what`, whose row may lie beside the pane.
+fn choose(t: &mut TestApp, name: &str, what: &str) {
+    tap(t, name);
+    crate::places::testing::press(t, what);
+}
+
+#[test]
+fn a_line_becomes_a_curve_and_back_in_both_weights() {
+    let mut t = edit();
+    let (a, b) = (point(&t, 50.0, 0.0), point(&t, 450.0, 0.0));
+    hold(&mut t, [a, b]);
+    let before = steps(&t);
+    tap(&mut t, "Curve");
+    assert_eq!([0, 1].map(|w| path(&t, w).nodes.len()), [6, 6], "one side has handles");
+    assert_eq!(steps(&t), before + 1);
+    let (a, b) = (point(&t, 50.0, 0.0), point(&t, 450.0, 0.0));
+    hold(&mut t, [a, b]);
+    tap(&mut t, "Straight line");
+    assert_eq!([0, 1].map(|w| path(&t, w).nodes.len()), [4, 4]);
+}
+
+#[test]
+fn a_handle_takes_a_length_and_an_angle_in_its_weight() {
+    let mut t = edit();
+    let (a, b) = (point(&t, 50.0, 0.0), point(&t, 450.0, 0.0));
+    hold(&mut t, [a, b]);
+    tap(&mut t, "Curve");
+    let (a, b) = (point(&t, 50.0, 0.0), point(&t, 450.0, 0.0));
+    hold(&mut t, [a, b]);
+    let bold = drawn(&t, 1);
+    enter(&mut t, "Start: handle length", "100");
+    assert!(drawn(&t, 0).contains(&(150.0, 0.0)), "{:?}", drawn(&t, 0));
+    enter(&mut t, "Start: handle angle", "90");
+    assert!(drawn(&t, 0).contains(&(50.0, 100.0)), "{:?}", drawn(&t, 0));
+    assert_eq!(drawn(&t, 1), bold);
+}
+
+/// Sizes are tried until something else is held, and all of it is one step. Sharp gives the corner back.
+#[test]
+fn a_corner_is_rounded_while_its_size_changes() {
+    let mut t = edit();
+    let (sharp, before) = (drawn(&t, 0), steps(&t));
+    let corner = point(&t, 450.0, 500.0);
+    hold(&mut t, [corner.clone()]);
+    tap(&mut t, "Round corner");
+    enter(&mut t, "Corner size", "30");
+    let small = drawn(&t, 0);
+    assert_ne!(small, sharp);
+    tap(&mut t, "Sharp corner");
+    assert_eq!((drawn(&t, 0), steps(&t)), (sharp, before), "as if nothing had been tried");
+    assert_eq!(t.app.tools.selection, Selection::from_items([corner.clone()]));
+
+    tap(&mut t, "Round corner");
+    enter(&mut t, "Corner size", "60");
+    assert_ne!(drawn(&t, 0), small);
+    let other = point(&t, 50.0, 0.0);
+    hold(&mut t, [other]);
+    assert_eq!(steps(&t), before + 1);
+    assert_eq!(path(&t, 0).nodes.len(), path(&t, 1).nodes.len());
+    assert!(!drawn(&t, 1).contains(&(450.0, 500.0)), "the other weight has it too");
+}
+
+#[test]
+fn a_width_takes_the_height_along_while_the_chain_is_on() {
+    let mut t = edit();
+    hold(&mut t, [Item::Shape(0)]);
+    enter(&mut t, "W", "200");
+    assert!(drawn(&t, 0).contains(&(250.0, 500.0)), "{:?}", drawn(&t, 0));
+    tap(&mut t, "Width with height");
+    enter(&mut t, "W", "100");
+    assert!(drawn(&t, 0).contains(&(150.0, 250.0)), "{:?}", drawn(&t, 0));
+}
+
+/// What a line is goes to both weights, how thick it is stays in one.
+#[test]
+fn a_line_has_two_ends_and_a_thickness() {
+    let mut t = edit();
+    t.app
+        .session
+        .edit("open", |font| {
+            for layer in &mut font.glyph_mut("n")?.layers {
+                if let Some(Shape::Path(path)) = layer.shapes.first_mut() {
+                    path.closed = false;
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.frames(4);
+    hold(&mut t, [Item::Shape(0)]);
+    both(&mut t, "path.setStroke", json!({"shapes": [0], "width": 40, "capStart": "butt", "capEnd": "butt"}));
+    choose(&mut t, "Start", "Round, inside");
+    let ends = |t: &TestApp, w: usize| {
+        let attrs = &path(t, w).info.attrs;
+        (attrs.line_cap_start, attrs.line_cap_end)
+    };
+    assert_eq!(ends(&t, 0), ends(&t, 1));
+    assert_ne!(ends(&t, 0).0, ends(&t, 0).1, "the other end stays flat");
+    enter(&mut t, "Thickness", "70");
+    assert_ne!(path(&t, 0).info.attrs.stroke_width, path(&t, 1).info.attrs.stroke_width);
+}
+
+#[test]
+fn a_part_is_scaled_and_reset() {
+    let mut t = edit();
+    t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "n", "component": "o", "allMasters": true}}));
+    t.frames(4);
+    let form = |t: &TestApp, w: usize| {
+        let Shape::Component(part) = &layer(t, w).shapes[1] else { panic!("no part") };
+        part.transform
+    };
+    let (plain, bold) = (form(&t, 0), form(&t, 1));
+    hold(&mut t, [Item::Shape(1)]);
+    enter(&mut t, "Width %", "50");
+    assert_ne!(form(&t, 0), plain);
+    assert_eq!(form(&t, 1), bold);
+    tap(&mut t, "Reset");
+    assert_eq!(form(&t, 0), plain);
+}
+
+#[test]
+fn a_mark_place_is_renamed_in_both_weights_and_follows_a_formula() {
+    let mut t = edit();
+    both(&mut t, "anchor.add", json!({"name": "top", "x": 200, "y": 500}));
+    hold(&mut t, [Item::Anchor("top".into())]);
+    enter(&mut t, "Name", "ogonek");
+    let names = |t: &TestApp, w: usize| layer(t, w).anchors.iter().map(|a| a.name.clone()).collect::<Vec<_>>();
+    assert_eq!([names(&t, 0), names(&t, 1)], [["ogonek"], ["ogonek"]]);
+    assert_eq!(t.app.tools.selection, Selection::from_items([Item::Anchor("ogonek".into())]), "it is still held");
+
+    enter(&mut t, "X", "width/2");
+    let anchor = &layer(&t, 0).anchors[0];
+    assert!(anchor_expressions(anchor).is_some() && (anchor.x - layer(&t, 0).width / 2.0).abs() <= 0.5, "{anchor:?}");
+    enter(&mut t, "X", "120");
+    let anchor = &layer(&t, 0).anchors[0];
+    assert_eq!(anchor.x, 120.0);
+    assert!(anchor_expressions(anchor).is_none_or(|e| e.x.is_none()), "a number ends the formula");
+    assert_eq!(layer(&t, 1).anchors[0].x, 200.0);
+}
