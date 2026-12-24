@@ -145,8 +145,9 @@ fn fix_all_opens_a_hole_in_one_step_and_goes() {
     assert_eq!(steps(&t), before + 1);
     let shapes = |t: &TestApp| t.app.session.font().unwrap().glyph("o").unwrap().layers.iter().map(|l| l.shapes.len()).max();
     assert_eq!(shapes(&t), Some(2), "nothing melted");
-    assert!(wait(&mut t, |t| fix_all(t).is_none()), "no button where nothing can be repaired");
-    assert!(found(&mut t, "Faults: ").is_none());
+    // Without a number it stays until the font is looked at again.
+    assert!(wait(&mut t, |t| found(t, "Fix all").is_none()), "no button where nothing can be repaired");
+    assert!(wait(&mut t, |t| found(t, "Faults: ").is_none()));
 }
 
 /// A new font has the alphabet, most of it not drawn: one gray line that leads to those letters.

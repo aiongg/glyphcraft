@@ -144,7 +144,7 @@ impl<R: Send + 'static> Running<R> {
     }
 }
 
-/// An answer worked out on a thread of its own, and again whenever its question `K` changes.
+/// An answer worked out on a thread of its own, and again whenever its question `K` changes. The work ends with it.
 pub struct Checked<K, R> {
     job: Option<(K, Running<R>)>,
     known: Option<(K, Result<R, String>)>,
@@ -155,6 +155,23 @@ pub struct Checked<K, R> {
 impl<K, R> Default for Checked<K, R> {
     fn default() -> Self {
         Checked { job: None, known: None, seen: None }
+    }
+}
+
+impl<K, R> Drop for Checked<K, R> {
+    fn drop(&mut self) {
+        self.halt(|_| true);
+    }
+}
+
+impl<K, R> Checked<K, R> {
+    /// Stops the work on a question that is `over`. What it still makes is no answer.
+    pub fn halt(&self, over: impl FnOnce(&K) -> bool) {
+        if let Some((of, running)) = &self.job
+            && over(of)
+        {
+            running.desk.stop();
+        }
     }
 }
 
@@ -174,7 +191,7 @@ impl<K: Clone + PartialEq, R: Send + 'static> Checked<K, R> {
                 running.desk.stop();
             }
             match running.take() {
-                Some(out) if of == *key => self.known = Some((of, out)),
+                Some(out) if of == *key && !running.desk.stopped() => self.known = Some((of, out)),
                 Some(_) => {}
                 None => {
                     self.job = Some((of, running));
@@ -209,7 +226,7 @@ impl<K: Clone + PartialEq, R: Send + 'static> Checked<K, R> {
 
     /// How far the work on the next answer is, while there is any.
     pub fn progress(&self) -> Option<Progress> {
-        self.job.as_ref().map(|(_, running)| running.desk.progress())
+        self.job.as_ref().filter(|(_, running)| !running.desk.stopped()).map(|(_, running)| running.desk.progress())
     }
 
     /// The last answer, which may be the one to the question before.
@@ -230,7 +247,29 @@ impl<K: Clone + PartialEq, R: Send + 'static> Checked<K, R> {
 
 #[cfg(test)]
 mod tests {
-    use super::Progress;
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// Work on `key` that nothing does.
+    fn under_way(key: u8) -> Checked<u8, ()> {
+        let running = Running { desk: Desk::alone(), landing: Arc::new(Mutex::new(None)) };
+        Checked { job: Some((key, running)), known: None, seen: None }
+    }
+
+    #[test]
+    fn only_work_on_a_question_that_is_over_stops_and_all_of_it_with_the_answer() {
+        let work = under_way(1);
+        let desk = work.job.as_ref().unwrap().1.desk.clone();
+        work.halt(|key| *key != 1);
+        assert!(!desk.stopped() && work.progress().is_some());
+        work.halt(|key| *key != 2);
+        assert!(desk.stopped() && work.progress().is_none());
+        let work = under_way(1);
+        let desk = work.job.as_ref().unwrap().1.desk.clone();
+        drop(work);
+        assert!(desk.stopped());
+    }
 
     #[test]
     fn the_part_done_counts_commands_and_what_is_done_of_the_one_under_way() {
