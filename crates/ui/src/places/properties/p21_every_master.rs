@@ -29,8 +29,6 @@ const NEAR: f64 = 0.01;
 #[derive(Default)]
 pub struct Form {
     nodes: Nodes,
-    /// The masters that are not checked, of the glyph and the font they are not checked in.
-    without: (Option<(u64, String)>, BTreeSet<String>),
 }
 
 /// A master as its row shows it.
@@ -47,11 +45,12 @@ impl Form {
         let words = Env::of(ui).words::<NodeWords>();
         let Some(hand) = Hand::of(of.canvas.as_deref(), cx) else { return };
         let Some(at) = node_of(&hand) else { return };
-        let of = Some((hand.doc.id, hand.glyph.clone()));
-        if self.without.0 != of {
-            self.without = (of, BTreeSet::new());
+        let kept = &mut cx.old_window().view.unchecked_masters;
+        if kept.0 != hand.glyph {
+            *kept = (hand.glyph.clone(), BTreeSet::new());
         }
-        let lines = self.lines(&hand, at);
+        let mut unchecked = kept.1.clone();
+        let lines = lines(&hand, at, &unchecked);
         let chosen: Vec<&Line> = lines.iter().filter(|line| line.on).collect();
         let head = if chosen.len() == lines.len() {
             words.all_masters.as_str().to_string()
@@ -102,36 +101,37 @@ impl Form {
         });
         match turned {
             Some((id, true)) => {
-                self.without.1.remove(&id);
+                unchecked.remove(&id);
             }
             Some((id, false)) => {
-                self.without.1.insert(id);
+                unchecked.insert(id);
             }
             None => {}
         }
-    }
-
-    fn lines(&self, hand: &Hand, at: (usize, usize)) -> Vec<Line> {
-        let matched = matched(hand);
-        let line = |master: &glyphcraft_model::Master| {
-            let node = matched.iter().find(|layer| layer.id == master.id).and_then(|layer| layer.path(at.0)?.nodes.get(at.1));
-            let on = node.is_some() && !self.without.1.contains(&master.id);
-            Line { id: master.id.clone(), name: master.name.clone(), at: node.map(|node| (node.x, node.y)), on }
-        };
-        let mut lines: Vec<Line> = hand.font().masters.iter().map(line).collect();
-        // The one that was left can be gone from the font.
-        if !lines.iter().any(|line| line.on)
-            && let Some(own) = lines.iter_mut().find(|line| line.id == hand.layer_id)
-        {
-            own.on = own.at.is_some();
-        }
-        lines
+        cx.old_window().view.unchecked_masters.1 = unchecked;
     }
 
     /// Before anything asks what is selected: see [`Properties::tend`](super::Properties::tend).
     pub(super) fn tend(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         self.nodes.tend(ui, cx);
     }
+}
+
+fn lines(hand: &Hand, at: (usize, usize), unchecked: &BTreeSet<String>) -> Vec<Line> {
+    let matched = matched(hand);
+    let line = |master: &glyphcraft_model::Master| {
+        let node = matched.iter().find(|layer| layer.id == master.id).and_then(|layer| layer.path(at.0)?.nodes.get(at.1));
+        let on = node.is_some() && !unchecked.contains(&master.id);
+        Line { id: master.id.clone(), name: master.name.clone(), at: node.map(|node| (node.x, node.y)), on }
+    };
+    let mut lines: Vec<Line> = hand.font().masters.iter().map(line).collect();
+    // The one that was left can be gone from the font.
+    if !lines.iter().any(|line| line.on)
+        && let Some(own) = lines.iter_mut().find(|line| line.id == hand.layer_id)
+    {
+        own.on = own.at.is_some();
+    }
+    lines
 }
 
 /// The two values at the end of `rect`. Gives where they begin.

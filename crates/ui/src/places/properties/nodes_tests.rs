@@ -1,11 +1,13 @@
 //! Nodes and handles, changed in Properties the way a person does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use craft::behavior::kurbo::Point;
 use egui::{PointerButton, vec2};
 use glyphcraft_model::{Layer, Path, Shape};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
+use crate::canvas::camera::Camera;
 use crate::places::testing::{drag, found, go, masters, reveal, started, steps};
 use crate::testing::TestApp;
 
@@ -283,4 +285,19 @@ fn a_node_in_all_masters_goes_to_the_ones_that_are_checked() {
     enter(&mut t, "Horizontal position", "440");
     assert_eq!([0, 1].map(|master| drawn(&t, master)[node].0), [440.0; 2]);
     assert_eq!(steps(&t), before + 1);
+}
+
+#[test]
+fn an_unchecked_master_keeps_its_nodes_in_a_drag_on_the_canvas() {
+    let mut t = edit();
+    every_master(&mut t, true);
+    hold_at(&mut t, 450.0, 0.0);
+    let Item::Point(_, node) = point(&t, 450.0, 0.0) else { panic!() };
+    tap(&mut t, "Bold");
+    let (was, before) = (drawn(&t, 1), steps(&t));
+    let top = t.app.models.canvas.glyph.as_ref().unwrap().ascender;
+    let at = Camera::new(t.app.view.canvas, top).to_screen(Point::new(450.0, 0.0));
+    drag(&mut t, PointerButton::Primary, at, at + vec2(30.0, 0.0));
+    assert!(drawn(&t, 0)[node].0 > 450.0);
+    assert_eq!((&drawn(&t, 1), steps(&t)), (&was, before + 1));
 }

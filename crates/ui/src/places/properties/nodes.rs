@@ -272,8 +272,8 @@ impl Nodes {
         });
     }
 
-    /// Corner or smooth, line or curve, and the start node. With `masters`, the ones that are checked in P21, only the first
-    /// goes there: the others would make drawings that don't blend.
+    /// Corner or smooth, line or curve, and the start node. With `masters`, the ones that are checked in P21, corner or
+    /// smooth goes there; what adds or takes away nodes goes to all, so that the drawings still blend.
     pub(super) fn kind(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, hand: &Hand, at: (usize, usize), (off, masters): (bool, Option<&[String]>)) {
         let words = Env::of(ui).words::<NodeWords>();
         let Some((path, node)) = hand.path(at.0).and_then(|path| Some((path, path.nodes.get(at.1)?))) else { return };
@@ -283,28 +283,27 @@ impl Nodes {
         let first = path.nodes.iter().position(Node::on_curve) == Some(at.1);
         let pulls = between_lines(path, at.1);
         let off = off || is_still(hand, at);
-        let alone = masters.is_some();
         let (kind, curve, start) = Section::bare(ui, "node.kind", |ui| {
             let ([left, right], slot) = pair(ui);
             let kinds = [
                 Segment::icon(false, Icon::NodeCorner, words.corner.as_str()).key("Enter").off(off),
-                Segment::icon(true, Icon::NodeSmooth, words.smooth.as_str()).key("Enter").off(off || (alone && pulls)),
+                Segment::icon(true, Icon::NodeSmooth, words.smooth.as_str()).key("Enter").off(off),
             ];
             let kind = segments(ui, left, Some(node.smooth), &kinds);
-            let none = off || alone || sides.is_empty();
+            let none = off || sides.is_empty();
             let curves = [
                 Segment::icon(false, Icon::Straight, words.line.as_str()).off(none),
                 Segment::icon(true, Icon::Curved, words.curve.as_str()).off(none),
             ];
             let curve = segments(ui, right, (straight != curved).then_some(curved), &curves);
-            let start = IconButton::new(Icon::NodeStart, words.start.as_str()).on(first && path.closed).off(off || alone || !path.closed);
+            let start = IconButton::new(Icon::NodeStart, words.start.as_str()).on(first && path.closed).off(off || !path.closed);
             (kind, curve, start.show(ui, slot).clicked() && !first)
         });
         if let Some(smooth) = kind {
             self.keep(hand, at);
             let to = if smooth { "smooth" } else { "corner" };
             let extra = json!({ "points": [[at.0, at.1]], "to": to });
-            match masters {
+            match masters.filter(|_| !(smooth && pulls)) {
                 Some(masters) => cx.edit(on_masters(hand, words.node_type.as_str(), masters, "path.toggleNodeType", &extra)),
                 // Both handles come at once where there is none yet.
                 None => cx.run(if smooth && pulls { "path.convertNodes" } else { "path.toggleNodeType" }, hand.own(&extra)),
