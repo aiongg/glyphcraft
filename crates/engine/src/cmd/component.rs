@@ -50,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Create Composite",
             ["Glyph"],
             Some("Cmd+Ctrl+C"),
-            "{glyphs: [names] | glyph: name, layer?: id (default the first master's layer), allMasters?: bool = false} replaces every path and component on the layer with the components the glyph database names for the glyph, in its order (allMasters: on every master layer). Anchors and metrics keys stay. When the first master changes, every bitmap strike that has all the parts gives the glyph a bitmap referring to theirs, unless it has lit pixels of its own (listed in `warnings`, as is a scaled or turned component). A glyph nothing decomposes, or whose parts the font lacks, refuses the whole command with a message naming them; a locked `glyph` is refused, one in `glyphs` skipped → {glyphs: [{glyph, components: [names]}], skipped: [{glyph, reason}], warnings?: [string]}",
+            "{glyphs: [names] | glyph: name, layer?: id (default the first master's layer), allMasters?: bool = false} replaces every path and component on the layer with the components the glyph database names for the glyph, in its order (allMasters: on every master layer). Anchors and metrics keys stay. When the first master changes, every bitmap strike that has all the parts gives the glyph a bitmap referring to theirs, unless it has lit pixels of its own (listed in `warnings`, as is a scaled or turned component). A letter without parts takes the drawn letter of the same shape in another script (o for the Cyrillic and the Greek o). A glyph without either, or whose parts the font lacks, refuses the whole command with a message naming them; a locked `glyph` is refused, one in `glyphs` skipped → {glyphs: [{glyph, components: [names]}], skipped: [{glyph, reason}], warnings?: [string]}",
             has_doc,
             create_composite
         )
@@ -399,7 +399,8 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
         }
         let parts = compose::components_for(&font, &data, name)
             .map_err(|e| components_error(&p, e))?
-            .ok_or_else(|| p.bad(format!("`{name}` has no recipe: the glyph database names no glyphs to build it from")))?;
+            .or_else(|| compose::twin_of(&font, &data, name).map(|twin| vec![twin]))
+            .ok_or_else(|| p.bad(format!("no parts are known for `{name}`: add its parts yourself")))?;
         let composite = compose::composite_glyph(&font, &data, name, &parts).map_err(|e| components_error(&p, e))?;
         built.push((name.clone(), parts, composite));
     }
@@ -1224,7 +1225,26 @@ mod tests {
         let e = refused(&mut s, "glyph.createComposite", json!({"glyphs": ["Aacute", "Aring"]}));
         assert!(e.contains("ringcomb"), "the message names the missing part: {e}");
         let e = refused(&mut s, "glyph.createComposite", json!({"glyph": "B"}));
-        assert!(e.contains("has no recipe"), "{e}");
+        assert!(e.contains("add its parts yourself"), "{e}");
+    }
+
+    #[test]
+    fn create_composite_takes_the_letter_of_the_same_shape_in_another_script() {
+        let mut s = session();
+        s.edit("letters", |f| {
+            for (name, code) in [("o-cy", 0x43E), ("omicron", 0x3BF), ("zhe-cy", 0x436)] {
+                f.add_glyph(name, vec![code], 600.0)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        refused(&mut s, "glyph.createComposite", json!({"glyph": "o-cy"}));
+        run(&mut s, "path.addRectangle", json!({"glyph": "o", "x": 0, "y": 0, "width": 100, "height": 100}));
+        let out = run(&mut s, "glyph.createComposite", json!({"glyphs": ["o-cy", "omicron"]}));
+        assert_eq!((&out["glyphs"][0]["components"], &out["glyphs"][1]["components"]), (&json!(["o"]), &json!(["o"])));
+        let e = refused(&mut s, "glyph.createComposite", json!({"glyph": "o"}));
+        assert!(e.contains("add its parts yourself"), "a drawn letter is not made of its copies: {e}");
+        refused(&mut s, "glyph.createComposite", json!({"glyph": "zhe-cy"}));
     }
 
     #[test]

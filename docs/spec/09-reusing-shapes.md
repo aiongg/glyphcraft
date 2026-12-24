@@ -67,6 +67,8 @@ blocks A and B), with their suffixed variants.
 - Glyph › Create Composite, Cmd+Ctrl+C. Deletes every path and component on the current layer and
   inserts the database components.
 - With Option (Cmd+Ctrl+Alt+C) it does so on all masters of the glyph.
+- A letter without parts takes the drawn letter of the same shape in another script: Latin o for the
+  Cyrillic and the Greek o (`glyphcraft_components::compose::twin_of`; ours).
 - Reads: glyph info database, font glyph set. Writes: the layer's shapes.
 
 ### 2.3 Add Component (`glyph.addComponent`, `glyph.addComponentAllMasters`)

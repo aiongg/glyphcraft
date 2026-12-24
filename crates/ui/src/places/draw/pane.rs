@@ -209,6 +209,13 @@ impl Draw {
             time("thing", || self.thing(ui, cx, layer, &words));
             time("lines", || self.lines(ui, cx, glyph, layer, &words));
         }
+        // Two shapes can be made one, or one cut out of the other.
+        if layer.shapes.iter().filter(|s| matches!(s, Shape::Path(p) if p.closed)).count() > 1 {
+            cx.section(ui, "combine", words.combine.as_str(), None, false, |ui, cx| {
+                let GlyphCraftApp { models, sent, .. } = cx.old_window();
+                transformations::combine(ui, transformations::Props { model: &models.palette.transform, sent });
+            });
+        }
         time("parts", || self.parts(ui, cx, glyph, layer, &words));
         time("anchors", || self.anchors(ui, cx, layer, &words));
         if !self.in_edit {

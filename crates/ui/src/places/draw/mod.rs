@@ -167,6 +167,7 @@ craft::ui::words! {
         tidy: "glyphcraftDraw.tidy" = "Tidy outline";
         extremes: "glyphcraftDraw.extremes" = "Points at extremes";
         merge: "glyphcraftDraw.merge" = "Merge overlaps";
+        combine: "glyphcraftDraw.combine" = "Combine shapes";
         picture: "glyphcraftDraw.picture" = "Picture";
         choose_picture: "glyphcraftDraw.choosePicture" = "Choose a picture\u{2026}";
         show_picture: "glyphcraftDraw.showPicture" = "Show it";
@@ -227,6 +228,7 @@ pub struct Draw {
     thick: Stems,
     users: Option<pane::Users>,
     faults: pane::Faults,
+    measured: Option<stems::Measured>,
 }
 
 impl Default for Draw {
@@ -253,6 +255,7 @@ impl Default for Draw {
             thick: Stems::default(),
             users: None,
             faults: pane::Faults::default(),
+            measured: None,
         }
     }
 }

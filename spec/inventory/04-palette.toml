@@ -990,6 +990,7 @@ status = "handbook"
 notes = "Without closed paths on both sides the command is refused (skipped with `glyphs`)."
 guesses = [
   "The frontmost path is the last closed path in shape order (Palette question 8).",
+  "Two or more selected closed paths that reach no unselected closed path are combined with each other, the frontmost with those behind it; selecting two overlapping paths of three in the reference app and pressing the button settles it.",
 ]
 
 [[command]]
@@ -1007,6 +1008,7 @@ status = "handbook"
 notes = "Without closed paths on both sides the command is refused (skipped with `glyphs`)."
 guesses = [
   "The frontmost path is the last closed path in shape order (Palette question 8).",
+  "Two or more selected closed paths that reach no unselected closed path are combined with each other, the frontmost with those behind it; selecting two overlapping paths of three in the reference app and pressing the button settles it.",
 ]
 
 [[command]]
