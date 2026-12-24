@@ -384,7 +384,7 @@ impl Change {
         let doc = &cx.view.doc;
         match self.group() {
             Group::Chosen(names) => names.to_vec(),
-            Group::All => doc.order.entries.iter().map(|e| Arc::clone(&e.name)).collect(),
+            Group::All => doc.order.letters().map(|e| Arc::clone(&e.name)).collect(),
             Group::Kind(kind) => {
                 let range = doc.order.sections.iter().find(|(k, _)| *k == kind).map(|(_, range)| range.clone()).unwrap_or_default();
                 doc.order.entries.get(range).unwrap_or_default().iter().map(|e| Arc::clone(&e.name)).collect()
@@ -647,7 +647,7 @@ impl Change {
         if let Group::Chosen(names) = &now {
             groups.push((now.clone(), format!("{} {}", words.chosen.as_str(), names.len())));
         }
-        groups.push((Group::All, format!("{} {}", words.all.as_str(), cx.view.doc.order.entries.len())));
+        groups.push((Group::All, format!("{} {}", words.all.as_str(), cx.view.doc.order.letters().count())));
         for (kind, range) in &cx.view.doc.order.sections {
             groups.push((Group::Kind(*kind), format!("{} {}", kinds.kind(*kind), range.len())));
         }

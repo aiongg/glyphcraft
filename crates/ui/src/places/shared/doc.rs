@@ -11,7 +11,7 @@ use glyphcraft_model::{Font, axes};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_textlayout::text::{Charmap, Item, parse_prefix};
 
-use super::order::{Kind, Order};
+use super::order::{Kind, Order, blank};
 use super::weights::{self, Beside, Scale, Weight};
 use crate::places::tokens::{font, size};
 
@@ -207,11 +207,11 @@ impl Doc {
         self.map.glyph(c)
     }
 
-    /// The character of `name`, or the name itself where the window's font has no such character, and for a mark, which
-    /// would sit on the word before it: how a letter is called in words.
+    /// The character of `name`, or the name itself where the window's font has no such character, for one that shows
+    /// nothing, and for a mark, which would sit on the word before it: how a letter is called in words.
     pub fn show(&self, name: &str) -> String {
         let code = self.order.entry(name).filter(|e| e.kind != Kind::Mark).and_then(|e| e.code).and_then(char::from_u32);
-        code.filter(|c| !c.is_control() && !c.is_whitespace() && self.writes(*c)).map_or_else(|| name.to_string(), |c| c.to_string())
+        code.filter(|c| !blank(u32::from(*c)) && self.writes(*c)).map_or_else(|| name.to_string(), |c| c.to_string())
     }
 
     /// Whether the window's font has `c`. Its Latin letters need no look.
