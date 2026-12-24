@@ -1217,7 +1217,7 @@ on, so the engine track, where oracles prove correctness, goes first.
   Export in one frame, light and dark. Edit puts lines of text on a canvas on which one draws, spaces, kerns and hints, beside the
   panels Glyphs, Kerning, Properties, Layers, Transform, Text, Preview, Palettes, Checks, History, Batch Edit, Compare, Scripts,
   Bitmaps and Tables. In the engine: `kerning.joinGroups`, `kerning.deleteGroup`, `kerning.newGroup` and `kerning.newGroups`, which keep the kerning of
-  the masters and of the instances between them; `glyph.swapUnicodes`; layers to draw on, which no export holds; and the proof
+  the masters, of the instances between them and of single letters that had a value of their own; `glyph.swapUnicodes`; layers to draw on, which no export holds; and the proof
   layout `placed`, which prints pages as they stand on the screen.
 
 - **Planning:** charter, clean-room policy, reference index with licences, six decision records,
