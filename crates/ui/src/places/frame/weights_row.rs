@@ -17,7 +17,7 @@ use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{Place, PlaceCx};
 
 /// The least room of a weight at the usual size of words; more weights than fit scroll with the held one.
-const COLUMN: f32 = 74.0;
+const COLUMN: f32 = 62.0;
 /// What a name keeps at least beside a number, in sizes of its words: enough to tell ExtraLight from ExtraBold.
 const SHORT: f32 = 4.0;
 /// The row's parts from its top: a margin, the letters with their names, the axis.
@@ -219,9 +219,10 @@ mod tests {
         assert_eq!(look(shares(&NAMES, 21.0, 800.0)), (7, true), "all in full");
         assert_eq!(look(shares(&NAMES, 21.0, 620.0)), (7, true), "a name is cut, not the number");
         assert_eq!(look(shares(&NAMES, 21.0, 540.0)), (7, false));
-        assert_eq!(look(shares(&NAMES, 21.0, 400.0)), (5, false));
+        assert_eq!(look(shares(&NAMES, 21.0, 400.0)), (6, false));
+        assert_eq!(look(shares(&[57.0; 9], 21.0, 633.0)), (9, false), "nine weights in a window 1180 wide");
         assert_eq!(look(shares(&NAMES, 0.0, 540.0)), (7, true), "nothing said takes no line");
-        assert_eq!(look(shares(&[180.0; 12], 40.0, 620.0)), (8, false), "long names of many weights");
+        assert_eq!(look(shares(&[180.0; 12], 40.0, 620.0)), (10, false), "long names of many weights");
     }
 
     /// At every width what a weight says has its room, and so has a name one can read.
