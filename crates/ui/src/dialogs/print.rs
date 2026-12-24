@@ -33,7 +33,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::text::{NumberField, TextField};
-use egui::{Color32, ColorImage, Pos2, Rect, Sense, TextureOptions, Ui, Vec2};
+use egui::{Align, Color32, ColorImage, Layout, Pos2, Rect, Sense, TextureOptions, Ui, UiBuilder, Vec2};
 use glyphcraft_engine::cmd::proof::{self, KeptBuild};
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
@@ -98,6 +98,12 @@ const LADDER: [f64; 15] = [72.0, 60.0, 48.0, 36.0, 30.0, 24.0, 18.0, 14.0, 12.0,
 const TEXT_LINES: usize = 4;
 /// The preview's room, in points: a page fits inside it.
 const PREVIEW: Vec2 = Vec2::new(300.0, 300.0);
+/// The widths of the three columns of the dialog, the preview, what the pages show and the printer; the room between them;
+/// and the height all have at least. The window takes its size from the body when it opens, before there are pages, so
+/// the body has its room from the start.
+const COLUMNS: [f32; 3] = [PREVIEW.x, 270.0, 340.0];
+const BETWEEN: f32 = 16.0;
+const HEIGHT: f32 = 400.0;
 /// Pixels per point of the preview's picture, against the size it is shown at.
 const PREVIEW_DENSITY: f64 = 2.0;
 /// Most pixels of the preview's picture.
@@ -886,25 +892,37 @@ pub use printer::PrinterHalf;
 /// The dialog's body: the preview, what the pages show, the printer, Print and Save as PDF….
 pub fn view(ui: &mut Ui, m: &PrintModel, preview: &mut Preview, printer: &mut PrinterHalf, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<PrintWords>();
-    let _ = Row::new().show(ui, |ui, _| {
-        let _ = Stack::new().show(ui, |ui, _| preview_view(ui, m, preview));
-        let _ = Stack::new().show(ui, |ui, _| setup_view(ui, m, sent));
-        let _ = Stack::new().show(ui, |ui, _| {
-            let ready = printer.show(ui);
-            let _ = Row::new().show(ui, |ui, _| {
-                let can_print = ready && m.pages.is_some() && !m.making;
-                if Button::new(words.print.clone()).enabled(can_print).show(ui).clicked()
-                    && can_print
-                    && let Some(pages) = &m.pages
-                {
-                    printer.print(pages.pdf.as_ref().clone());
-                }
-                if Button::new(words.save.clone()).enabled(m.pages.is_some()).show(ui).clicked() {
-                    sent.push(post(json!({"saveAs": true})));
-                }
-            });
+    let wide = COLUMNS.iter().sum::<f32>() + 2.0 * BETWEEN;
+    let (room, _) = ui.allocate_exact_size(Vec2::new(wide, HEIGHT), Sense::hover());
+    let [first, second, third] = COLUMNS;
+    let mut low = room.bottom();
+    let mut column = |ui: &mut Ui, left: f32, wide: f32, name: &str, add: &mut dyn FnMut(&mut Ui)| {
+        let rect = Rect::from_min_size(room.min + Vec2::new(left, 0.0), Vec2::new(wide, HEIGHT));
+        let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(Layout::top_down(Align::Min)).id_salt(name));
+        let _ = Stack::new().show(&mut child, |ui, _| add(ui));
+        low = low.max(child.min_rect().bottom());
+    };
+    column(ui, 0.0, first, "preview", &mut |ui| preview_view(ui, m, preview));
+    column(ui, first + BETWEEN, second, "setup", &mut |ui| setup_view(ui, m, sent));
+    column(ui, first + second + 2.0 * BETWEEN, third, "printer", &mut |ui| {
+        let ready = printer.show(ui);
+        let _ = Row::new().show(ui, |ui, _| {
+            let can_print = ready && m.pages.is_some() && !m.making;
+            if Button::new(words.print.clone()).enabled(can_print).show(ui).clicked()
+                && can_print
+                && let Some(pages) = &m.pages
+            {
+                printer.print(pages.pdf.as_ref().clone());
+            }
+            if Button::new(words.save.clone()).enabled(m.pages.is_some()).show(ui).clicked() {
+                sent.push(post(json!({"saveAs": true})));
+            }
         });
     });
+    // A column that needs more, as with a long text in another language, makes the body higher.
+    if low > room.bottom() {
+        ui.allocate_space(Vec2::new(wide, low - room.bottom()));
+    }
 }
 
 /// The Print dialog on the window's host.
@@ -1010,6 +1028,13 @@ mod tests {
         GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).jobs(Arc::new(craft::host::InlineJobs)).build()))
     }
 
+    /// The app with the dialog open on two pages.
+    fn app_with_pages() -> GlyphCraftApp {
+        let mut app = app();
+        execute(&mut app, json!({"layout": "glyphPerPage", "glyphs": ["A", "B"]})).unwrap();
+        app
+    }
+
     fn execute(app: &mut GlyphCraftApp, params: Value) -> Result<Value, String> {
         control::dispatch(app, "engine.execute", &json!({"command": ID, "params": params}))
     }
@@ -1078,11 +1103,38 @@ mod tests {
         assert!(!app.printing.open && app.printing.pages.is_none() && app.printing.making.is_none());
     }
 
+    /// The window takes its size from the body as it opens, while the pages are made: the body has its room already, and
+    /// every control stands within it.
+    #[test]
+    fn the_body_has_its_room_before_the_pages_are_there() {
+        let app = app_with_pages();
+        let ready = PrintModel::of(&app).unwrap();
+        let mut waiting = PrintModel::of(&app).unwrap();
+        (waiting.pages, waiting.making) = (None, true);
+        let size = |model: PrintModel| {
+            let mut printer = PrinterHalf::new(Some(Arc::new(Fake::default())));
+            let mut preview = Preview::default();
+            let took = Rc::new(RefCell::new(Rect::NOTHING));
+            let seen = Rc::clone(&took);
+            let mut f = Fixture::new(move |ui| {
+                let shown = ui.scope(|ui| view(ui, &model, &mut preview, &mut printer, &mut Vec::new()));
+                *seen.borrow_mut() = shown.response.rect;
+            });
+            f.room(Vec2::new(1600.0, 1200.0)).settle();
+            let room = *took.borrow();
+            for name in ["Refresh", "Save as PDF…"] {
+                let at = f.by_label(name).unwrap().rect;
+                assert!(room.contains_rect(at), "{name}: {at:?} in {room:?}");
+            }
+            room.size()
+        };
+        assert_eq!(size(waiting), size(ready));
+    }
+
     /// Print hands the shown pages and the panel's settings to the print service, and its receipt is shown.
     #[test]
     fn print_sends_the_shown_pages_to_the_print_service() {
-        let mut app = app();
-        execute(&mut app, json!({"layout": "glyphPerPage", "glyphs": ["A", "B"]})).unwrap();
+        let app = app_with_pages();
         let model = PrintModel::of(&app).unwrap();
         let pdf = model.pages.clone().unwrap().pdf;
         let fake = Arc::new(Fake::default());
