@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Axis, Instance, Layer};
+use glyphcraft_model::{Axis, Font, Instance, Layer};
 use serde_json::{Value, json};
 
 use crate::testing::TestApp;
@@ -47,6 +47,30 @@ pub fn font() -> Session {
         s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["h"], "layer": master, "value": "=n"})).unwrap();
     }
     s
+}
+
+/// A font whose letters are the characters `drawn`, each a box, and `empty`, each with nothing in it.
+pub fn font_of(drawn: &[u32], empty: &[u32]) -> Session {
+    let shapes = font().font().unwrap().glyph("n").unwrap().layers[0].shapes.clone();
+    let mut font = Font::new("Test");
+    font.glyphs = Default::default();
+    for (i, code) in drawn.iter().chain(empty).enumerate() {
+        let name = format!("uni{code:04X}");
+        font.add_glyph(&name, vec![*code], 500.0).unwrap();
+        if i < drawn.len() {
+            font.glyph_mut(&name).unwrap().layers[0].shapes = shapes.clone();
+        }
+    }
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    s
+}
+
+/// The characters of a language, by its script and id: `thai/th`.
+pub fn characters(key: &str) -> Vec<u32> {
+    let sets = glyphcraft_engine::glyph_data::language_sets().unwrap();
+    let set = sets.iter().find(|l| format!("{}/{}", l.script, l.id) == key).unwrap_or_else(|| panic!("no language {key}"));
+    set.characters.iter().copied().filter(|c| char::from_u32(*c).is_some_and(|c| !c.is_whitespace() && !c.is_control())).collect()
 }
 
 pub fn masters(s: &Session) -> Vec<String> {
