@@ -1182,6 +1182,10 @@ impl Place for Glyphs {
         true
     }
 
+    fn close_page(&mut self) -> bool {
+        self.adding.take().is_some()
+    }
+
     fn typed(&mut self, ui: &Ui, typed: char, cx: &mut PlaceCx<'_>) -> bool {
         let now = ui.input(|i| i.time);
         let run = self.goes_on(now);

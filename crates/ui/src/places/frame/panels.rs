@@ -19,7 +19,7 @@ use craft::ui::runtime::focus::Initial;
 use egui::{Align2, Key, Modifiers, Order, Rect, Ui, Vec2, pos2, vec2};
 
 use super::Places;
-use crate::app::{GlyphCraftApp, ViewState};
+use crate::app::{GlyphCraftApp, ViewState, names};
 use crate::dialogs::windows;
 use crate::places::Press;
 use crate::places::edit::frame::panels::{shows_old, standing};
@@ -218,7 +218,11 @@ fn window(ui: &mut Ui, app: &mut GlyphCraftApp, panel: PanelId, nth: usize) -> (
     let body = first_size(panel).min(screen.size() - vec2(80.0, 160.0)).max(vec2(200.0, 120.0));
     let step = 26.0 * (nth % 6) as f32;
     let mut open = true;
-    let mut dialog = Dialog::new(panel.title(&words)).id_salt(("places.panel", panel.id())).opened(Bind::bound(&mut open)).modeless().resizable(true);
+    let mut dialog = Dialog::new(names::words(panel.title(&words).as_str()).into_owned())
+        .id_salt(("places.panel", panel.id()))
+        .opened(Bind::bound(&mut open))
+        .modeless()
+        .resizable(true);
     dialog = dialog.default_body_size(body).initial_focus(Initial::Keep);
     // A palette stands at the side, off the letter it is about.
     let (at, corner) = if body.x < 400.0 {

@@ -34,7 +34,7 @@ use serde_json::{Value, json};
 use self::panels::{Body, PANELS, PanelDef, Stands};
 use super::Edit;
 use crate::app::timing::time;
-use crate::app::{GlyphCraftApp, ViewState};
+use crate::app::{GlyphCraftApp, ViewState, names};
 use crate::dialogs::windows::modal_open;
 use crate::places::frame::{Places, slot};
 use crate::places::tokens::{Look, size};
@@ -408,7 +408,7 @@ struct Specs {
 
 impl PanelSpecs<PanelId> for Specs {
     fn spec(&self, panel: &PanelId) -> PanelSpec {
-        let spec = PanelSpec::new(panel.title(&self.words));
+        let spec = PanelSpec::new(names::words(panel.title(&self.words).as_str()).into_owned());
         if *panel == PanelId::Document {
             return spec.canvas().limits(SizeLimits::at_least(LEAST_CANVAS));
         }

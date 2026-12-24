@@ -9,12 +9,14 @@
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
-use craft::ui::install;
+use craft::behavior::{Monitor, MonitorKey};
 use craft::ui::runtime::frame::{set_input, take_output};
 use craft::ui::shell::app::ShellApp;
 use craft::ui::testing::access::{AccessTree, tree_of};
 use craft::ui::testing::{Frames, install_spec};
+use craft::ui::{InstallSpec, install};
 use craft::window::restore::Store;
+use craft::window::system::ListingWindows;
 use egui::{Context, CursorIcon, Event, Pos2, Rect, ViewportCommand, ViewportId, ViewportInfo, WindowLevel};
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
@@ -53,6 +55,8 @@ struct System {
     /// The window other than the main one that has the keyboard focus; `None`: the main window has it.
     focused: Option<ViewportId>,
     time: f64,
+    /// Windows move and take sizes as they are told ([`NativeApp::on_a_screen`]).
+    moves: bool,
 }
 
 thread_local! {
@@ -99,6 +103,17 @@ fn keep_commands(output: &egui::FullOutput) {
                 && let Some(window) = system.windows.iter_mut().find(|window| window.id == *id)
             {
                 window.closing = true;
+            }
+            if system.moves
+                && let Some(window) = system.windows.iter_mut().find(|window| window.id == *id)
+            {
+                for command in &viewport.commands {
+                    match command {
+                        ViewportCommand::OuterPosition(at) => window.place = Rect::from_min_size(*at, window.place.size()),
+                        ViewportCommand::InnerSize(size) => window.place = Rect::from_min_size(window.place.min, *size),
+                        _ => {}
+                    }
+                }
             }
             system.commands.extend(viewport.commands.iter().map(|command| (*id, command.clone())));
         }
@@ -177,11 +192,25 @@ impl Default for NativeApp {
 impl NativeApp {
     /// The app over a new font with one Edit View tab showing, after its first frames.
     pub fn new() -> NativeApp {
-        SYSTEM.with(|system| *system.borrow_mut() = System::default());
+        NativeApp::with(install_spec(), false)
+    }
+
+    /// As [`Self::new`], on a screen the main window fills, whose size the app is told. Windows go where commands send them.
+    pub fn on_a_screen() -> NativeApp {
+        let mut spec = install_spec();
+        spec.window_system = Arc::new(ListingWindows::new(|| {
+            let size = [MAIN.width() as u32, MAIN.height() as u32];
+            Some(vec![Monitor::new(MonitorKey::new("screen", size), [0, 0], size, 1.0)])
+        }));
+        NativeApp::with(spec, true)
+    }
+
+    fn with(spec: InstallSpec, moves: bool) -> NativeApp {
+        SYSTEM.with(|system| *system.borrow_mut() = System { moves, ..System::default() });
         let ctx = Frames::uninstalled().ctx;
         // Where windows were left is kept for the run, as the desktop app keeps it in a file.
         let places = Arc::new(Mutex::new(Store::in_memory()));
-        assert!(install(&ctx, install_spec().placement(Arc::clone(&places))).is_ok());
+        assert!(install(&ctx, spec.placement(Arc::clone(&places))).is_ok());
         crate::dialogs::windows::keep_places(&ctx, places);
         ctx.set_embed_viewports(false);
         Context::set_immediate_viewport_renderer(render_window);

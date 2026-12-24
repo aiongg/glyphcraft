@@ -379,7 +379,7 @@ pub(crate) fn shows(t: &TestApp) -> bool {
 }
 
 /// The number of each open dialog's opening: a dialog that opens again has another one.
-fn openings(t: &TestApp) -> Vec<Option<u64>> {
+pub(crate) fn openings(t: &TestApp) -> Vec<Option<u64>> {
     WindowDialogs::of(&t.frames.ctx, &WindowKey::main()).with(|host| host.open_dialogs().iter().map(|d| host.open_serial(d.id)).collect())
 }
 

@@ -206,6 +206,11 @@ pub trait Place {
         false
     }
 
+    /// Close was asked for: a page that lies over the place closes, and the font stays open. `true` when there was one.
+    fn close_page(&mut self) -> bool {
+        false
+    }
+
     /// Select All was asked for. `true` when the place chose what it has.
     fn select_all(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         let _ = cx;
@@ -648,6 +653,6 @@ pub fn inset<R>(ui: &mut Ui, side: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 #[cfg(test)]
-mod panels_tests;
+pub(crate) mod panels_tests;
 #[cfg(test)]
 pub mod testing;

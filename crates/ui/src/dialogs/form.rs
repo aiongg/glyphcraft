@@ -406,7 +406,7 @@ fn open_one(
     });
     let mut dialog = OpenDialog {
         id,
-        title: spec.title.to_string(),
+        title: if app.catalog.in_places() { crate::app::names::step(spec.title).into_owned() } else { spec.title.to_string() },
         command: spec.command.to_string(),
         mode: spec.mode,
         buttons: spec.buttons,

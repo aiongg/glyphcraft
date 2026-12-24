@@ -154,6 +154,55 @@ fn after_the_font_menu_enter_opens_the_letter_and_no_menu() {
     assert_eq!((first["place"].clone(), first["glyph"].clone()), (json!("edit"), json!("o")));
 }
 
+/// Escape in that menu gives the keyboard to the place, whether the pointer or F10 opened it: Enter opens the letter one
+/// holds.
+#[test]
+fn after_escape_in_the_font_menu_enter_opens_the_letter() {
+    for by_key in [false, true] {
+        let mut t = window();
+        go(&mut t, json!({"place": "glyphs"}));
+        t.frame_with(vec![key_press(Key::O, Modifiers::NONE)]);
+        t.frames(3);
+        if by_key {
+            t.frame_with(vec![key_press(Key::F10, Modifiers::NONE)]);
+            t.frames(3);
+        } else {
+            press(&mut t, "Font menu");
+        }
+        assert!(t.app.places.as_ref().unwrap().font_menu, "by key: {by_key}");
+        for name in [Key::Escape, Key::Enter] {
+            t.frame_with(vec![key_press(name, Modifiers::NONE)]);
+            t.frames(3);
+        }
+        assert!(!t.app.places.as_ref().unwrap().font_menu, "by key: {by_key}");
+        let first = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
+        assert_eq!((first["place"].clone(), first["glyph"].clone()), (json!("edit"), json!("o")), "by key: {by_key}");
+    }
+}
+
+/// Close closes the page to add letters and not the font behind it; the next one is the font's.
+#[test]
+fn close_leaves_the_page_to_add_letters_before_the_font() {
+    let mut t = window();
+    go(&mut t, json!({"place": "glyphs"}));
+    let close = |t: &mut TestApp| {
+        t.ok("ui.key", json!({"key": "W", "cmd": true}));
+        t.frames(3);
+        t.app.session.documents().len()
+    };
+    let fonts = t.app.session.documents().len();
+    t.frame_with(vec![key_press(Key::Insert, Modifiers::NONE)]);
+    t.frames(3);
+    let shows = |t: &mut TestApp| {
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "A set, a language, or the letters")
+    };
+    assert!(shows(&mut t));
+    assert_eq!(close(&mut t), fonts);
+    assert!(!shows(&mut t) && !t.app.closing.is_open());
+    assert!(close(&mut t) < fonts || t.app.closing.is_open());
+}
+
 /// Signs typed in Glyphs look for their letter: `&`, whose keys craft gives to the opacity of a brush, and one on a key
 /// without a name.
 #[test]
@@ -464,6 +513,30 @@ fn search_finds_everything_by_the_words_people_use() {
     ] {
         let names = answers(&mut t, typed);
         assert!(names.iter().any(|n| n.starts_with(name)), "{typed}: {names:?}");
+        key(&mut t, "Escape", json!({}));
+        t.frames(3);
+    }
+}
+
+/// Words of other font editors that mean one thing here lead to it first, and a command is found by its old name too.
+#[test]
+fn search_puts_first_what_a_word_means() {
+    let mut t = started();
+    for (typed, name) in [
+        ("space center", "Space"),
+        ("sidebearing", "Space"),
+        ("x-height", "Heights"),
+        ("brace layer", "One letter"),
+        ("master", "Weights"),
+        ("alternate", "Make an Alternate"),
+        ("add component", "Add Part"),
+        ("new backup layer", "Keep Version"),
+    ] {
+        let names = answers(&mut t, typed);
+        // The first answer is the chosen one.
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let chosen = all["elements"].as_array().unwrap().iter().rfind(|e| e["role"] == "button" && e["selected"] == true).map(|e| e["label"].clone());
+        assert!(chosen.is_some_and(|n| n.as_str().is_some_and(|n| n.starts_with(name))), "{typed}: {names:?}");
         key(&mut t, "Escape", json!({}));
         t.frames(3);
     }

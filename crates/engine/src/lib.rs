@@ -902,6 +902,18 @@ impl Session {
         doc.history.undo.last().map(|h| (h.label.as_ref(), h.font.as_ref(), doc.revision))
     }
 
+    /// Calls the active document's newest undo step `label`, when it is the one that began at `revision`: what the person
+    /// pressed may say it better than the command. Not while a batch or an interaction is open.
+    pub fn name_newest_step(&mut self, revision: u64, label: &str) {
+        if self.batch.is_some() || self.interaction.is_some() {
+            return;
+        }
+        let step = self.doc_mut().ok().and_then(|doc| doc.history.undo.last_mut());
+        if let Some(step) = step.filter(|step| step.revision == revision) {
+            step.label = label.into();
+        }
+    }
+
     /// Puts the message about dropped undo steps ([`push_undo`]) in the event log: at once outside a command, else
     /// when the running command is kept.
     pub(crate) fn note_dropped(&mut self, message: String) {
