@@ -1399,3 +1399,28 @@ fn lists_of_the_font_reach_every_source_of_a_designspace_and_survive_edits_of_on
         }
     }
 }
+
+/// What our keys bring back is the same whatever the glyphs and the kerning are, so two fonts that
+/// differ only there are compared without working it out.
+#[test]
+fn fonts_that_differ_in_glyphs_and_kerning_are_compared_without_a_trial_save() {
+    use ufo::{FilesFrom, info_losses_for, info_losses_may_differ};
+    let calls = || CARRIED_CALLS.with(std::cell::Cell::get);
+    let note = |f: &mut Font, note: &str| f.glyph_mut("A").unwrap().info.note = note.into();
+    let before = full();
+    let mut plain = before.clone();
+    note(&mut plain, "a note");
+    Arc::make_mut(&mut plain.kerning).ltr.set("m01", "A", "A", -20.0);
+    let mut lossy = before.clone();
+    note(&mut lossy, "\u{1}");
+    for files in [FilesFrom::Single, FilesFrom::PerMaster, FilesFrom::Designspace] {
+        let whole = |f: &Font| if files == FilesFrom::Designspace { designspace::info_losses(f) } else { info_losses_for(f, files) };
+        assert_eq!(carried(&before, files), carried(&plain, files), "{files:?}");
+        assert_eq!(whole(&before), whole(&plain), "{files:?}");
+        assert_ne!(whole(&before), whole(&lossy), "{files:?}");
+        let start = calls();
+        assert!(!info_losses_may_differ(&before, &plain, files), "{files:?}");
+        assert!(info_losses_may_differ(&before, &lossy, files), "{files:?}");
+        assert_eq!(calls(), start, "{files:?}");
+    }
+}

@@ -354,6 +354,12 @@ impl PlaceCx<'_> {
         });
     }
 
+    /// Shows one of today's panels over the whole of `ui`. Give it a room of its own (`kit::part`), not a flow of
+    /// controls. Its commands, view model and fields work as in the window it comes from.
+    pub fn old_panel(&mut self, ui: &mut Ui, panel: crate::shell::dock::PanelId) {
+        frame::panels::lend(ui, self.app, panel);
+    }
+
     /// The whole app, for places that show parts of the old window (Draw, Glyphs). A new place does without it: what
     /// it lacks belongs into this type.
     pub fn old_window(&mut self) -> &mut GlyphCraftApp {
@@ -373,5 +379,7 @@ pub fn inset<R>(ui: &mut Ui, side: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     out
 }
 
+#[cfg(test)]
+mod panels_tests;
 #[cfg(test)]
 pub mod testing;

@@ -382,7 +382,7 @@ pub fn listed_master(app: &GlyphCraftApp) -> Option<String> {
 
 /// Whether the Kerning window shows.
 pub fn shows(app: &GlyphCraftApp) -> bool {
-    app.view.workspace.layout().panel_state(&PanelId::KerningWindow) != craft::behavior::dock::PanelState::Hidden
+    app.view.panel_shows(PanelId::KerningWindow)
 }
 
 fn quoted(s: &str) -> String {

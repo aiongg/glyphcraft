@@ -10,7 +10,6 @@
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use craft::behavior::dock::PanelState;
 use craft::ui::contract::{PlainData, Tracked};
 use glyphcraft_engine::cmd::preview::preview_range;
 use serde_json::{Value, json};
@@ -78,7 +77,7 @@ pub fn set_scale(model: &mut Tracked<Waterfall>, params: &Value) -> Result<(), S
 
 pub fn project(model: &mut Tracked<Waterfall>, cx: &mut ProjectCx<'_>) {
     let scale = model.scale;
-    let shows = cx.view.workspace.layout().panel_state(&PanelId::HintingWaterfall) != PanelState::Hidden;
+    let shows = cx.view.panel_shows(PanelId::HintingWaterfall);
     let glyph = super::glyph::shown_glyph(cx);
     let (Some(glyph), true) = (glyph, shows) else {
         super::set(model, Waterfall { scale, ..Waterfall::default() });

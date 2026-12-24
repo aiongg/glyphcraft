@@ -46,8 +46,12 @@ reachable through the font menu and Search (Ctrl K).
 - **Moving a side** goes through `space::links::shift`, which also updates the letters that follow it.
 - **Compute nothing over all letters in a pass.** Keep it by `Arc::ptr_eq` on the font, and draw only what is visible.
   Cap every count and text from outside with a named limit.
-- **Reuse today's panels and dialogs** where they do the job: `cx.old_window()` lends the app, and
-  `uses_old_models` returns `true` so that its view models follow the font. A dialog opens with `cx.fire(command)`.
+- **Reuse today's panels and dialogs** where they do the job. `cx.old_panel(ui, PanelId::FontAudit)` shows a panel over
+  the whole of `ui`, so give it a room of its own with `kit::part`. It fills one pass after it first shows and needs no
+  `uses_old_models`. In the right pane, which scrolls as a whole, it takes the height it has as a window. A dialog opens
+  with `cx.fire(command)`. A view model asks `ViewState::panel_shows` whether its panel shows, never the layout.
+- **A panel nobody built into a place** opens over the window from its command (the font menu, Search, `cx.fire`) and
+  closes by its cross or Escape. While your place lends the same panel room, the command opens no second one.
 - **If the engine lacks something, leave the control out** and note it.
 
 ## Shared pieces

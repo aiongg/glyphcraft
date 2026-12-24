@@ -241,9 +241,8 @@ pub fn to_focused_list(app: &mut GlyphCraftApp, command: &CommandRef, by_key: bo
 
 /// Whether the Font Info panel shows a tab with rows.
 fn info_rows_show(app: &GlyphCraftApp) -> bool {
-    use craft::behavior::dock::PanelState;
     let panel = crate::shell::dock::PanelId::FontInfo;
-    app.view.workspace.layout().panel_state(&panel) != PanelState::Hidden && app.models.font_info.shown_rows().is_some()
+    app.view.panel_shows(panel) && app.models.font_info.shown_rows().is_some()
 }
 
 /// Whether clipboard text holds Font Info rows: ours, or the property list the reference app copies.

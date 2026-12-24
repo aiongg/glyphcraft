@@ -6,7 +6,6 @@
 
 use std::sync::Arc;
 
-use craft::behavior::dock::PanelState;
 use craft::ui::contract::{PlainData, Tracked};
 
 use super::ProjectCx;
@@ -44,7 +43,7 @@ pub struct ConsoleModel {
 
 /// Refreshes `model` when what it shows moved, while the console panel shows.
 pub fn project(model: &mut Tracked<ConsoleModel>, cx: &mut ProjectCx<'_>) {
-    if cx.view.workspace.layout().panel_state(&PanelId::CommandConsole) == PanelState::Hidden {
+    if !cx.view.panel_shows(PanelId::CommandConsole) {
         return;
     }
     let state = &cx.view.commands.console;
