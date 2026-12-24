@@ -10,8 +10,8 @@ use craft::ui::rails::RailDensity;
 use craft::ui::runtime::env::{Env, Label};
 use egui::{Pos2, Rect, Response, ScrollArea, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
 
-use super::super::tool::{self, Button};
 use super::super::Edit;
+use super::super::tool::{self, Button};
 use crate::places::PlaceCx;
 use crate::places::kit::controls::{focus_ring, shortcut};
 use crate::places::kit::{self, icon};
