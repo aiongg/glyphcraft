@@ -207,6 +207,11 @@ impl View {
         }
     }
 
+    /// The letter `name` at a place that need not stand in the row: between two weights, or at a drawing beside the row.
+    pub fn letter_at(&self, weight: &Weight, name: &str) -> Rc<Drawn> {
+        self.store.get(&self.doc.font, weight, name)
+    }
+
     /// The kerning between two letters that follow each other from left to right.
     pub fn kern(&self, left: &str, right: &str) -> f64 {
         let (Some(index), Some(weight)) = (&self.doc.kerning, self.weight()) else { return 0.0 };
