@@ -817,7 +817,7 @@ fn build_with(
             report.skipped.push(skip(job, "the destination is one file: give a folder to export every instance"));
             continue;
         }
-        let astray = crate::astray::Found::at(whole, &job.target, &options);
+        let astray = crate::astray::Found::at(whole, &prepared, &job.target, &options);
         astray.tell(&mut folds);
         // Propagation reads the job's source as stored; the drawing reads it prepared.
         let fonts = match astray.refusal() {
@@ -2229,7 +2229,7 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
         work::check()?;
         work::advance(1, &job.label);
         // Propagation reads the job's source as stored; the drawing reads it prepared.
-        let fonts = match crate::astray::Found::at(whole, &job.target, &req.options).refusal() {
+        let fonts = match crate::astray::Found::at(whole, &prepared, &job.target, &req.options).refusal() {
             Some(e) => Err(e),
             None => crate::export_steps::job_fonts(whole, &prepared, job, &req.options, &ctx, &mut warnings)?,
         };

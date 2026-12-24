@@ -114,6 +114,7 @@ fn a_path_that_runs_the_other_way_round_stops_what_blends_it() {
         ("file.exportAll", json!({ "destination": out })),
         ("font.compile", json!({ "formats": ["ttf"], "destination": out })),
         ("font.compile", json!({ "formats": ["variable"], "instances": false, "destination": out })),
+        ("font.compile", json!({ "formats": ["ttf-interpolatable"], "destination": out })),
         ("font.compilePlan", json!({ "formats": ["ttf"] })),
     ];
     for (command, params) in &exports {
@@ -133,6 +134,9 @@ fn a_path_that_runs_the_other_way_round_stops_what_blends_it() {
     let told = run(&mut s, "interpolation.checkCompatibility", json!({ "startPoints": true }));
     assert_eq!((&told["opposite"], &told["incompatible"]), (&json!(["A"]), &json!([])), "{told}");
     assert_eq!(told["glyphs"][0]["starts"][0]["stops"], json!(true), "{told}");
+    // Told without the start points too, for a path they are not looked for in.
+    let told = run(&mut s, "interpolation.checkCompatibility", json!({}));
+    assert_eq!(told["glyphs"][0]["opposite"][0]["kind"], json!("direction"), "{told}");
     let audit = run(&mut s, "audit.run", json!({ "checks": [CHECK] }));
     assert_eq!((&audit["results"][0]["severity"], &audit["results"][0]["location"]["glyph"]), (&json!("fail"), &json!("A")), "{audit}");
     run(&mut s, "audit.fix", json!({ "checks": [CHECK], "glyphs": ["A"], "safeOnly": false, "keepOriginal": "none" }));

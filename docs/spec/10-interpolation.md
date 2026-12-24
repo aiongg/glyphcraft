@@ -200,10 +200,23 @@ path against the geometric mean of the two areas:
 - *Begins elsewhere*: the halfway path keeps less than 0.6 of the area. The export warns, before
   all other warnings, and writes the files: Newsreader has such letters (`exclamdown`; `asciitilde`,
   `iogonek` and `germandbls` in the italic).
+- *Turned over*: the areas have opposite signs, and the nodes stand mirrored across a thin path. That
+  is what a counter looks like that closes past itself in one master, which exports as it should, and
+  also a thin path that runs the other way round. The export warns, as for the second.
 
-Both need another first node (and, for the first, the path turned round) that keeps 0.9 of the area
-and brings the nodes to half their distance from their counterparts or less, so a shape that closes a
-little past itself in one master is neither.
+All need another first node (and, for the first and the last, the path turned round) that keeps 0.9 of
+the area and brings the nodes to half their distance from their counterparts or less. A path is thin
+when it measures at most half its length across the mirror, and there less than 0.05 of the em or
+less than half of what its counterpart measures.
+
+The paths are those an export draws: with corners, smart components and pinned components drawn in,
+of the glyphs the font needs, under the names the rules of a designspace give them. An export of
+interpolatable masters is refused as a variable font is. `file.generateInstances` and Instance as
+Master are not: they make a drawing that can be seen and changed. `font.compilePlan` does not look at
+variable fonts, here as for incompatible layers.
+
+Not found: a path less than about half as large as its counterpart that runs the other way round, as
+the nodes then lie too far apart either way for the comparison above.
 A path under a hundredth of the em squared, one of more than 1,000 nodes and a glyph with
 higher-order interpolation curves are not looked at. No path of Oswald, Inter or Newsreader runs the
 other way round in one master; the paths that belong together there keep more than 0.6. An ignored

@@ -204,7 +204,8 @@ fn incompatible(found: &mut Problems, instance: Option<&str>, glyph: &str, misma
 /// `options` needs. `font` is the job's source.
 pub(super) fn skipped_glyphs(font: &Font, job: &Job, options: &Options) -> Vec<Value> {
     let mut list = glyphcraft_compile::left_out::incompatible_at(font, &job.target, options).unwrap_or_default();
-    list.extend(crate::astray::Found::at(font, &job.target, options).stops());
+    let prepared = glyphcraft_compile::prepare_source(font, &mut Vec::new());
+    list.extend(crate::astray::Found::at(font, &prepared, &job.target, options).stops());
     list.iter()
         .take(MAX_SKIPPED_GLYPHS)
         .map(|(glyph, mismatches)| {

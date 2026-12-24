@@ -1008,11 +1008,13 @@ pub fn incompatible_glyphs(font: &Font, setting: Option<usize>) -> Result<Vec<(S
 }
 
 /// The paths that go astray between the drawings of the variable font of `setting`
-/// ([`glyphcraft_interp::astray`]), of the glyphs it draws, in glyph order.
+/// ([`glyphcraft_interp::astray`]), of the glyphs it draws, in glyph order, with what
+/// [`crate::prepare_source`] draws into them.
 pub fn astray_paths(font: &Font, setting: Option<usize>) -> Result<Vec<glyphcraft_interp::astray::AstrayPath>, CompileError> {
     in_designspace(font, setting, |font, designspace, output| {
         let scope = glyphcraft_interp::MasterPairs { masters: designspace.masters().iter().map(|m| m.id.clone()).collect(), indicators: true };
         let mut out = Vec::new();
+        let font: &Font = &crate::prepare_source(font, &mut Vec::new());
         for g in font.glyphs.iter().filter(|g| output.drawn.contains(&g.name)) {
             let sources = glyphcraft_interp::GlyphSources::of(font, designspace, &g.name)?;
             out.extend(glyphcraft_interp::astray::of_glyph(font, &sources, &scope));

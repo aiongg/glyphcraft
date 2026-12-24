@@ -131,6 +131,11 @@ fn a_path_that_runs_the_other_way_round_is_a_letter_to_repair() {
     assert_eq!(t.app.session.font().unwrap().glyph("o").unwrap().layers, good.layers);
     assert_eq!(steps(&t), before + 1);
     assert!(!shows(&mut t, "1 letter to repair"));
+    // A locked letter takes no repair.
+    t.app.session.execute("path.reverseContours", &json!({"glyph": "o", "layer": bold, "shapes": [0]})).unwrap();
+    t.app.session.execute("glyph.toggleLocked", &json!({"glyph": "o", "locked": true})).unwrap();
+    t.frames(20);
+    assert!(shows(&mut t, "1 letter to repair") && !shows(&mut t, "Fix 1"));
 }
 
 /// Bold has the triangle beside the box first, in o and in h. The box of n is another matter: Bold has a shape more.

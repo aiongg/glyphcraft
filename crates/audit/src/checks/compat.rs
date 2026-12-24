@@ -20,7 +20,7 @@
 
 use std::collections::VecDeque;
 
-use glyphcraft_geom::astray::{Astray, astray, least_area};
+use glyphcraft_geom::astray::{Astray, astray};
 use glyphcraft_geom::contour_match::{MAX_MATCHED_CONTOURS, Moments, Op, Stats, better_order, contour, outline_moments};
 use glyphcraft_geom::{BezPath, Point, Vec2};
 use glyphcraft_model::node_width::path_stroke;
@@ -1325,7 +1325,7 @@ fn runs_back(font: &Font, prep: &Prepared<'_>, parts: [usize; 2], item: usize) -
         _ => None,
     };
     let (a, b) = (path(parts[0])?, path(parts[1])?);
-    Some(astray(&a, &b, least_area(f64::from(font.units_per_em))) == Some(Astray::Opposite))
+    Some(astray(&a, &b, f64::from(font.units_per_em)) == Some(Astray::Opposite))
 }
 
 fn heuristic(ctx: &GlyphCtx<'_>, sink: &mut Sink, test: Test, tolerance: f64, kinkiness: f64) {

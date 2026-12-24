@@ -2,13 +2,15 @@
 //! runs the other way round than its counterpart, or begins so far from where its counterpart does
 //! that what lies between them folds.
 //!
-//! The measure is the area halfway. Two contours that belong together keep theirs: of 110,000 pairs
-//! in Oswald, Inter, Newsreader and the glyphsLib test fonts all but the ones with a wrong first
-//! point keep more than 0.6 of it, nearly all more than 0.9. A contour is only called astray when
-//! another first point (or, for one that runs the other way, turning it round) keeps the area and
-//! brings the nodes far closer to their counterparts. So an unusual pair that no such change helps is
-//! left alone, and so is a shape whose area changes its sign because it closes a little past itself
-//! or crosses itself, while its nodes stand where they belong.
+//! The measure is the area halfway. Two contours that belong together keep theirs: of 90,000 pairs in
+//! Oswald, Inter and Newsreader all but the ones with a wrong first point keep more than 0.6 of it,
+//! nearly all more than 0.9. A contour is only called astray when another first point (or, for one
+//! that runs the other way, turning it round) keeps the area and brings the nodes far closer to their
+//! counterparts. So an unusual pair that no such change helps is left alone.
+//!
+//! A counter that closes past itself changes the sign of its area too, and its nodes can stand
+//! exactly where those of a contour stand that was turned round and begins at the mirrored node. Only
+//! the size tells the two apart: what has closed past itself is thin.
 
 use kurbo::Vec2;
 
@@ -21,12 +23,19 @@ const FOLDED: f64 = 0.6;
 const WHOLE: f64 = 0.9;
 /// The squared distances between counterparts, put right, are at most this share of what they were.
 const CLOSER: f64 = 0.25;
+/// What closes past itself is thin: across the mirror it measures at most this share of its length.
+const SLIM: f64 = 0.5;
+/// A contour that is its counterpart mirrored was turned round, and did not close past itself, when
+/// both measure at least this share of the em across the mirror,
+const THICK: f64 = 0.05;
+/// and the smaller at least this share of the larger.
+const ALIKE: f64 = 0.5;
 /// Most nodes of a contour that is looked at: trying every first point takes quadratic time.
 pub const MAX_ASTRAY_NODES: usize = 1_000;
 
 /// The area below which a contour is not looked at, in a font of `upem` units to the em: a square
 /// whose side is a hundredth of the em.
-pub fn least_area(upem: f64) -> f64 {
+fn least_area(upem: f64) -> f64 {
     (upem * 0.01).powi(2)
 }
 
@@ -37,6 +46,8 @@ pub enum Astray {
     Opposite,
     /// It runs the same way and begins at another node, so the contour folds between the two.
     Elsewhere,
+    /// It is thin and its nodes stand mirrored: it closes past itself, or it runs the other way round.
+    Flipped,
 }
 
 /// The signed area of a closed contour.
@@ -53,10 +64,13 @@ fn halfway(a: &[NodePoint], b: &[NodePoint]) -> Vec<NodePoint> {
     a.iter().zip(b).map(|(x, y)| NodePoint::new(x.point.midpoint(y.point), x.kind)).collect()
 }
 
+fn middle(list: &[NodePoint]) -> Vec2 {
+    list.iter().fold(Vec2::ZERO, |sum, n| sum + n.point.to_vec2()) / list.len().max(1) as f64
+}
+
 /// The squared distances between the nodes of `a` and their counterparts, each contour seen from the
 /// middle of its nodes, added up.
 fn apart(a: &[NodePoint], b: &[NodePoint]) -> f64 {
-    let middle = |list: &[NodePoint]| list.iter().fold(Vec2::ZERO, |sum, n| sum + n.point.to_vec2()) / list.len().max(1) as f64;
     let (of_a, of_b) = (middle(a), middle(b));
     a.iter().zip(b).map(|(x, y)| ((x.point.to_vec2() - of_a) - (y.point.to_vec2() - of_b)).hypot2()).sum()
 }
@@ -76,18 +90,53 @@ fn reversed(list: &[NodePoint]) -> Vec<NodePoint> {
     out
 }
 
+/// Whether `b` is `a` mirrored (`close`: how far apart the nodes may stand at most) and so thin across
+/// the mirror that it may as well have closed past itself.
+fn closed_past_itself(a: &[NodePoint], b: &[NodePoint], close: f64, upem: f64) -> bool {
+    let (of_a, of_b) = (middle(a), middle(b));
+    // The mirror, at any angle, that brings the nodes closest.
+    let (cos, sin) = a.iter().zip(b).fold((0.0, 0.0), |(cos, sin), (x, y)| {
+        let (p, q) = (x.point.to_vec2() - of_a, y.point.to_vec2() - of_b);
+        (cos + p.x * q.x - p.y * q.y, sin + p.x * q.y + p.y * q.x)
+    });
+    let across = Vec2::from_angle((-sin).atan2(-cos) / 2.0);
+    let mirrored: Vec<NodePoint> = b
+        .iter()
+        .map(|n| {
+            let v = n.point.to_vec2();
+            NodePoint::new((v - across * (2.0 * v.dot(across))).to_point(), n.kind)
+        })
+        .collect();
+    if apart(a, &mirrored) > close {
+        return false;
+    }
+    let extent = |list: &[NodePoint], along: Vec2| {
+        let at = list.iter().map(|n| n.point.to_vec2().dot(along));
+        let (low, high) = at.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), v| (low.min(v), high.max(v)));
+        high - low
+    };
+    let (thin, thick, long) = {
+        let (x, y) = (extent(a, across), extent(b, across));
+        let thinner = if x <= y { a } else { b };
+        (x.min(y), x.max(y), extent(thinner, Vec2::new(-across.y, across.x)))
+    };
+    thin <= long * SLIM && !(thin >= upem * THICK && thin >= thick * ALIKE)
+}
+
+/// Whether [`astray`] looks at the closed contour at all, in a font of `upem` units to the em.
+pub fn judged(list: &[NodePoint], upem: f64) -> bool {
+    // Also false for an area that is not a number.
+    (3..=MAX_ASTRAY_NODES).contains(&list.len()) && area(list).abs() >= least_area(upem).max(f64::MIN_POSITIVE)
+}
+
 /// What is wrong with the way the closed contours `a` and `b` are stored against each other.
-/// `None` for contours that do not join node by node, smaller ones than `least` (an area), and
-/// those that no other first point or direction puts right.
-pub fn astray(a: &[NodePoint], b: &[NodePoint], least: f64) -> Option<Astray> {
-    if a.len() < 3 || a.len() > MAX_ASTRAY_NODES || !joins(a, b) {
+/// `None` for contours that do not join node by node, those that are not [`judged`] in a font of
+/// `upem` units to the em, and those that no other first point or direction puts right.
+pub fn astray(a: &[NodePoint], b: &[NodePoint], upem: f64) -> Option<Astray> {
+    if !joins(a, b) || !judged(a, upem) || !judged(b, upem) {
         return None;
     }
     let (of_a, of_b) = (area(a), area(b));
-    // Also false for an area that is not a number.
-    if !(of_a.abs() >= least && of_b.abs() >= least && of_a != 0.0 && of_b != 0.0) {
-        return None;
-    }
     let expected = (of_a.abs() * of_b.abs()).sqrt();
     let kept = |b: &[NodePoint]| area(&halfway(a, b)) * of_a.signum() / expected;
     let found = if of_a.signum() != of_b.signum() {
@@ -103,7 +152,11 @@ pub fn astray(a: &[NodePoint], b: &[NodePoint], least: f64) -> Option<Astray> {
         other.rotate_left(1);
         joins(a, &other) && apart(a, &other) <= close && kept(&other) >= WHOLE
     });
-    whole.then_some(found)
+    match found {
+        _ if !whole => None,
+        Astray::Opposite if closed_past_itself(a, b, close, upem) => Some(Astray::Flipped),
+        found => Some(found),
+    }
 }
 
 #[cfg(test)]
@@ -113,7 +166,7 @@ mod tests {
 
     use super::*;
 
-    const LEAST: f64 = 100.0;
+    const UPEM: f64 = 1_000.0;
 
     fn lines(points: &[(f64, f64)]) -> Vec<NodePoint> {
         points.iter().map(|&(x, y)| NodePoint::new(Point::new(x, y), NodeType::Line)).collect()
@@ -173,6 +226,13 @@ mod tests {
         let far = |x: f64| lines(&[(0.0, 0.0), (400.0, 0.0), (400.0, x), (0.0, 400.0)]);
         let opposite = Some(Astray::Opposite);
         let elsewhere = Some(Astray::Elsewhere);
+        let flipped = Some(Astray::Flipped);
+        let counter = |w: f64, h: f64| lines(&[(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)]);
+        let upright = |w: f64| lines(&[(0.0, 0.0), (w, 0.0), (w, 700.0), (0.0, 700.0)]);
+        // Its sides lie at an angle of 60 degrees; `w` is measured square to the long ones.
+        let slanted = |w: f64| lines(&[(0.0, 0.0), (200.0, 346.4), (200.0 - w * 0.866, 346.4 + w * 0.5), (-w * 0.866, w * 0.5)]);
+        // As `path.reverseContours` leaves it: turned round, with the first node it had.
+        let turned = |list: Vec<NodePoint>| begun_at(reversed(&list), list.len() - 1);
         let cases = [
             ("two weights", e(60.0), e(180.0), None),
             ("the other way round", e(60.0), reversed(&e(180.0)), opposite),
@@ -186,6 +246,19 @@ mod tests {
             ("a shape that has collapsed", sliver(80.0), sliver(0.0), None),
             ("a shape that has collapsed a little past itself", sliver(80.0), sliver(-0.2), None),
             ("a shape that closes well past itself", sliver(80.0), sliver(-3.0), None),
+            ("a counter that closes past itself by a third", counter(400.0, 20.0), counter(400.0, -7.0), flipped),
+            ("a narrower one", counter(300.0, 10.0), counter(300.0, -5.0), flipped),
+            ("a short one", counter(100.0, 30.0), counter(100.0, -12.0), flipped),
+            ("a high one", counter(400.0, 80.0), counter(400.0, -27.0), flipped),
+            ("an upright one", upright(80.0), upright(-40.0), flipped),
+            ("a slanted one", slanted(20.0), slanted(-8.0), flipped),
+            ("a dot, turned round", circle(20.0), begun_at(reversed(&circle(40.0)), 1), opposite),
+            ("a square dot, turned round", counter(40.0, 40.0), turned(counter(80.0, 80.0)), opposite),
+            ("a stem, turned round", upright(80.0), turned(upright(140.0)), opposite),
+            ("a stem, turned round and begun at the mirrored node", upright(80.0), reversed(&upright(140.0)), opposite),
+            ("a thin stem, turned round", upright(20.0), turned(upright(30.0)), opposite),
+            ("a circle, turned round at its first node", circle(100.0), begun_at(reversed(&circle(150.0)), 1), opposite),
+            ("a letter, turned round at its first node", e(60.0), turned(e(180.0)), opposite),
             ("a shape crossed over itself, one half growing", bow(310.0), bow(290.0), None),
             ("a shape crossed over itself, the other way round", bow(310.0), reversed(&bow(310.0)), opposite),
             ("a hairline and a black stem, the other way round", sliver(20.0), begun_at(reversed(&sliver(200.0)), 3), opposite),
@@ -200,8 +273,8 @@ mod tests {
             ("nothing", Vec::new(), Vec::new(), None),
         ];
         for (name, a, b, expected) in cases {
-            assert_eq!(astray(&a, &b, LEAST), expected, "{name}");
-            assert_eq!(astray(&b, &a, LEAST), expected, "{name}, from the other side");
+            assert_eq!(astray(&a, &b, UPEM), expected, "{name}");
+            assert_eq!(astray(&b, &a, UPEM), expected, "{name}, from the other side");
         }
     }
 

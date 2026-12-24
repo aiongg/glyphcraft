@@ -2,7 +2,8 @@
 //! same (`glyphcraft_geom::astray`): a path that runs the other way round than its counterpart, or
 //! begins elsewhere and folds. [`crate::compat`] calls such drawings compatible, and an
 //! interpolated layer shows the damage. An export refuses the first kind and warns of the second,
-//! which fonts that are in use have too.
+//! which fonts that are in use have too, and of a thin path that is turned over, which can be a
+//! counter that closes past itself.
 //!
 //! Paths are compared as they are stored. A glyph with higher-order interpolation curves is not
 //! looked at: its nodes do not go straight from one drawing to the next.
@@ -10,8 +11,9 @@
 use std::fmt;
 
 pub use glyphcraft_geom::astray::Astray;
-use glyphcraft_geom::astray::{astray, least_area};
-use glyphcraft_model::{Font, Glyph, Layer, Shape};
+use glyphcraft_geom::astray::{astray, judged};
+use glyphcraft_geom::segment::NodePoint;
+use glyphcraft_model::{Font, Layer, Shape};
 
 use crate::compat::{MasterPairs, Mismatch, MismatchKind, layer_groups, outline_shapes};
 use crate::hoi;
@@ -22,6 +24,9 @@ use crate::sources::GlyphSources;
 #[derive(Clone, Debug, PartialEq)]
 pub struct AstrayPath {
     pub glyph: String,
+    /// The glyph that has the drawing in the instance font: another one where a rule of the
+    /// designspace swaps the two.
+    pub drawn_as: String,
     /// The layer it is compared with, and the one it is in: layer ids.
     pub layer_a: String,
     pub layer_b: String,
@@ -33,7 +38,8 @@ pub struct AstrayPath {
 }
 
 impl AstrayPath {
-    /// The path as a difference between the two layers; `None` for one that only begins elsewhere.
+    /// The path as a difference between the two layers; `None` unless it runs the
+    /// other way round.
     pub fn mismatch(&self) -> Option<Mismatch> {
         (self.how == Astray::Opposite).then(|| Mismatch {
             glyph: self.glyph.clone(),
@@ -50,6 +56,7 @@ impl fmt::Display for AstrayPath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let [a, b] = &self.names;
         let how = match self.how {
+            Astray::Flipped => return write!(f, "shape {} is turned over in {b} against {a}", self.shape + 1),
             Astray::Opposite => "runs the other way round",
             Astray::Elsewhere => "begins at another point",
         };
@@ -57,43 +64,56 @@ impl fmt::Display for AstrayPath {
     }
 }
 
-/// The paths of `b` that go astray against `a`, two layers of `glyph`.
-pub(crate) fn between(font: &Font, glyph: &str, a: &Layer, b: &Layer) -> Vec<AstrayPath> {
-    let (sa, sb) = (outline_shapes(a), outline_shapes(b));
-    if sa.len() != sb.len() || hoi::has_curves(a) || hoi::has_curves(b) {
-        return Vec::new();
-    }
-    let least = least_area(f64::from(font.units_per_em));
-    let mut out = Vec::new();
-    for (shape, pair) in sa.iter().zip(&sb).enumerate() {
-        let (Shape::Path(p), Shape::Path(q)) = pair else { continue };
-        if !p.closed || !q.closed {
-            continue;
-        }
-        if let Some(how) = astray(&p.node_points(), &q.node_points(), least) {
-            let names = [layer_title(font, a), layer_title(font, b)];
-            out.push(AstrayPath { glyph: glyph.to_string(), layer_a: a.id.clone(), layer_b: b.id.clone(), names, shape, how });
-        }
-    }
-    out
+/// A path of a layer that can be compared.
+struct Judged<'f> {
+    layer: &'f Layer,
+    nodes: Vec<NodePoint>,
 }
 
-/// The paths of `layers` that go astray against one of them: the first, unless most of the others
-/// differ from it, which makes it the one that is wrong.
-fn among(font: &Font, glyph: &Glyph, layers: &[&Layer]) -> Vec<AstrayPath> {
-    let against = |from: usize| -> Vec<AstrayPath> {
-        let Some(a) = layers.get(from) else { return Vec::new() };
-        layers.iter().enumerate().filter(|(i, _)| *i != from).flat_map(|(_, b)| between(font, &glyph.name, a, b)).collect()
-    };
-    let found = against(0);
-    let differ = |l: &&Layer| found.iter().any(|x| x.layer_b == l.id);
-    if layers.iter().filter(|l| differ(l)).count().saturating_mul(2) <= layers.len() {
-        return found;
+/// `shape` of `layer` if it is a path that can be compared.
+fn path_of<'f>(font: &Font, layer: &'f Layer, shape: &Shape) -> Option<Judged<'f>> {
+    let Shape::Path(path) = shape else { return None };
+    let nodes = path.node_points();
+    (path.closed && judged(&nodes, f64::from(font.units_per_em))).then_some(Judged { layer, nodes })
+}
+
+/// `b` if it goes astray against `a`, the paths at `shape` of two layers of `glyph`.
+fn compared(font: &Font, glyph: &str, shape: usize, a: &Judged<'_>, b: &Judged<'_>) -> Option<AstrayPath> {
+    let how = astray(&a.nodes, &b.nodes, f64::from(font.units_per_em))?;
+    let names = [layer_title(font, a.layer), layer_title(font, b.layer)];
+    let (layer_a, layer_b) = (a.layer.id.clone(), b.layer.id.clone());
+    Some(AstrayPath { glyph: glyph.to_string(), drawn_as: glyph.to_string(), layer_a, layer_b, names, shape, how })
+}
+
+/// The paths of `b` that go astray against `a`, two layers of `glyph`.
+pub fn between(font: &Font, glyph: &str, a: &Layer, b: &Layer) -> Vec<AstrayPath> {
+    among(font, glyph, &[a, b])
+}
+
+/// The paths of `layers` that go astray against one of them: for each shape the first layer that
+/// has a path to compare there, unless most of the others differ from it, which makes it the one
+/// that is wrong. Layers with another number of shapes than the first that has any do not blend
+/// with it and are left out.
+fn among(font: &Font, glyph: &str, layers: &[&Layer]) -> Vec<AstrayPath> {
+    let mut drawn: Vec<(&Layer, Vec<&Shape>)> = layers.iter().filter(|l| !hoi::has_curves(l)).map(|l| (*l, outline_shapes(l))).collect();
+    let shapes = drawn.iter().map(|(_, shapes)| shapes.len()).find(|n| *n > 0).unwrap_or(0);
+    drawn.retain(|(_, of)| of.len() == shapes);
+    let mut out = Vec::new();
+    for shape in 0..shapes {
+        let paths: Vec<Judged<'_>> = drawn.iter().filter_map(|(layer, of)| path_of(font, layer, of.get(shape)?)).collect();
+        let against = |from: usize| -> Vec<(usize, AstrayPath)> {
+            let Some(a) = paths.get(from) else { return Vec::new() };
+            paths.iter().enumerate().filter(|(i, _)| *i != from).filter_map(|(i, b)| Some((i, compared(font, glyph, shape, a, b)?))).collect()
+        };
+        let mut found = against(0);
+        if found.len().saturating_mul(2) > paths.len()
+            && let Some((other, _)) = found.first()
+        {
+            found = against(*other);
+        }
+        out.extend(found.into_iter().map(|(_, path)| path));
     }
-    match layers.iter().position(|l| differ(&l)) {
-        Some(from) => against(from),
-        None => found,
-    }
+    out
 }
 
 /// The paths of `sources`' glyph that go astray between the drawings within `scope`.
@@ -101,7 +121,7 @@ pub fn of_glyph(font: &Font, sources: &GlyphSources, scope: &MasterPairs) -> Vec
     let Some(glyph) = font.glyph(&sources.glyph) else { return Vec::new() };
     let mut out: Vec<AstrayPath> = Vec::new();
     for (layers, _) in layer_groups(font, glyph, sources, scope) {
-        for found in among(font, glyph, &layers) {
+        for found in among(font, &glyph.name, &layers) {
             if !out.contains(&found) {
                 out.push(found);
             }
@@ -115,7 +135,7 @@ pub fn of_glyph(font: &Font, sources: &GlyphSources, scope: &MasterPairs) -> Vec
 mod tests {
     use std::sync::Arc;
 
-    use glyphcraft_model::{Axis, Component, GlyphTable, Instance, Master, Path};
+    use glyphcraft_model::{Axis, Component, Glyph, GlyphTable, Instance, Master, Path};
 
     use super::*;
     use crate::instance::{InterpOptions, astray_paths};
@@ -127,8 +147,10 @@ mod tests {
         Back,
         Elsewhere,
         Undrawn,
+        /// Too small to be compared.
+        Tiny,
     }
-    use Stored::{Back, Elsewhere, Same, Undrawn};
+    use Stored::{Back, Elsewhere, Same, Tiny, Undrawn};
 
     /// Light 100, Regular 400 and Bold 700 with an instance at each hundred, an `E` stored as said,
     /// and a `u` made of it.
@@ -147,6 +169,7 @@ mod tests {
             match stored {
                 Back => path.reverse(),
                 Elsewhere => path.nodes.rotate_left(2),
+                Tiny => path = Path::rect(0.0, 0.0, 1.0, 5.0),
                 Same | Undrawn => {}
             }
             let mut layer = Layer::new(id, 600.0);
@@ -185,6 +208,8 @@ mod tests {
             ([Same, Same, Back], vec![back("bold")], vec![5, 6]),
             ([Same, Elsewhere, Same], vec![elsewhere("regular")], vec![2, 3, 5, 6]),
             ([Same, Same, Elsewhere], vec![elsewhere("bold")], vec![5, 6]),
+            // A first drawing with nothing to compare hides no other.
+            ([Tiny, Back, Same], vec![back("bold")], vec![5, 6]),
             // Without the middle drawing the two others blend all the way.
             ([Same, Undrawn, Same], vec![], vec![]),
         ];

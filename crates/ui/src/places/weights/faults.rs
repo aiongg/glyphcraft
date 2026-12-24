@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use super::WeightsWords;
 use super::axis::Axis;
 use crate::places::PlaceCx;
-use crate::places::edit::checks::blending;
+use crate::places::edit::checks::blending::{self, Repaired};
 use crate::places::edit::checks::found::{Grade, Writing};
 use crate::places::shared::doc::Doc;
 use crate::shell::font_audit::run::{MAX_CHECKS, Severity};
@@ -243,10 +243,17 @@ impl Faults {
 
     /// The letters to repair that blend once their shapes and first points stand in one order and their paths run the
     /// same way.
-    pub fn matchable(&self) -> Vec<Arc<str>> {
-        let settled = |what: &What| matches!(what, What::Mixed | What::Start { stops: true, node: Some(_), .. });
-        let settled = |name: &&Arc<str>| self.of(name).is_some_and(|fault| settled(&fault.what));
-        self.bad.iter().filter(settled).cloned().collect()
+    pub fn matchable(&self) -> Repaired {
+        let mut out = Repaired::default();
+        let locked = |name: &str| self.font.as_ref().and_then(|font| font.glyph(name)).is_some_and(|glyph| glyph.info.locked);
+        for name in self.bad.iter().filter(|name| !locked(name)) {
+            match self.of(name).as_deref().map(|fault| &fault.what) {
+                Some(What::Mixed) => out.matchable.push(Arc::clone(name)),
+                Some(What::Start { stops: true, node: Some(_), .. }) => out.opposite.push(Arc::clone(name)),
+                _ => {}
+            }
+        }
+        out
     }
 
     /// Whether every letter of `font` was looked at as it is there.
@@ -375,7 +382,7 @@ pub fn of_one(cx: &mut PlaceCx<'_>, glyph: &Arc<Glyph>) -> Vec<Fault> {
     let rule = Rule::read(cx);
     let mixed = matchable(&reply, &glyph.name);
     let mut out: Vec<Fault> = Vec::new();
-    for key in ["mismatches", "crossings", "starts"] {
+    for key in ["mismatches", "crossings", "starts", "opposite"] {
         let told = reply.pointer("/glyphs/0").and_then(|report| report.get(key)).and_then(Value::as_array);
         for one in told.into_iter().flatten().take(MAX_TOLD) {
             if let Some(fault) = read(glyph, &json!({ key: [one] }), mixed)
@@ -464,6 +471,14 @@ fn read(glyph: &Glyph, report: &Value, matchable: bool) -> Option<Fault> {
     let starts = report.get("starts").and_then(Value::as_array);
     let stops = |s: &Value| s.get("stops").and_then(Value::as_bool).unwrap_or_default();
     let stopping = starts.and_then(|starts| starts.iter().find(|s| stops(s)));
+    // A path no start is told for, such as one of an alternate drawing, turns inside out all the same.
+    if stopping.is_none()
+        && let Some(m) = first("opposite")
+    {
+        let id = text(m, "layerB");
+        let at = index(m, "shape").and_then(|shape| begins(outline(layer(glyph, &id)?).nth(shape)?));
+        return Some(Fault { what: What::Said(text(m, "message")), layer: id, against: text(m, "layerA"), at });
+    }
     let Some(c) = first("crossings").filter(|_| stopping.is_none()) else {
         let s = stopping.or_else(|| first("starts"))?;
         let (id, shape) = (text(s, "layerB"), index(s, "shape")?);

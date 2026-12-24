@@ -19,7 +19,7 @@ use crate::places::kit;
 pub const UNMATCHED: [&str; 3] = ["check.variations.nodeCount", "check.variations.nodeTypeMismatch", "check.variations.componentMismatch"];
 
 /// The check that finds the letters whose paths run the other way round in some weight, which the engine calls `opposite`.
-/// It finds others that only begin elsewhere, so a repair names it for the letters it is told of.
+/// It finds others that only begin elsewhere, so a repair names it for those letters alone.
 const OPPOSITE: &str = "check.variations.wrongStartPoint";
 
 craft::ui::words! {
@@ -48,15 +48,35 @@ fn fix_of<'n>(checks: &[&str], letters: impl IntoIterator<Item = &'n Arc<str>>) 
     json!({ "checks": checks, "glyphs": letters, "safeOnly": false, "keepOriginal": "none" })
 }
 
-/// [`call`] for `letters` of which some run the other way round.
-fn call_of_all(letters: &[Arc<str>]) -> Value {
-    let checks: Vec<&str> = UNMATCHED.into_iter().chain([OPPOSITE]).collect();
-    fix_of(&checks, letters)
+/// The letters one button repairs.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Repaired {
+    /// Those the engine calls matchable.
+    pub matchable: Vec<Arc<str>>,
+    /// Those with a path that runs the other way round in some weight, which another check finds.
+    pub opposite: Vec<Arc<str>>,
 }
 
-/// The button that repairs `letters`, which the engine called matchable or `opposite`; none without letters. `ready`: they are those of
-/// the font as it is now. Whether it was pressed.
-pub fn button(ui: &mut Ui, cx: &mut PlaceCx<'_>, letters: &[Arc<str>], wide: bool, ready: bool) -> bool {
+impl Repaired {
+    /// How many letters these are.
+    pub fn len(&self) -> usize {
+        self.matchable.len() + self.opposite.iter().filter(|name| !self.matchable.contains(name)).count()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.matchable.is_empty() && self.opposite.is_empty()
+    }
+
+    /// The parameters of each `audit.fix` that repairs them.
+    fn calls(&self) -> Vec<Value> {
+        let of: [(&[&str], &Vec<Arc<str>>); 2] = [(&UNMATCHED, &self.matchable), (&[OPPOSITE], &self.opposite)];
+        of.into_iter().filter(|(_, letters)| !letters.is_empty()).map(|(checks, letters)| fix_of(checks, letters)).collect()
+    }
+}
+
+/// The button that repairs `letters`; none without letters. `ready`: they are those of the font as it is now. Whether it
+/// was pressed.
+pub fn button(ui: &mut Ui, cx: &mut PlaceCx<'_>, letters: &Repaired, wide: bool, ready: bool) -> bool {
     if letters.is_empty() {
         return false;
     }
@@ -65,11 +85,12 @@ pub fn button(ui: &mut Ui, cx: &mut PlaceCx<'_>, letters: &[Arc<str>], wide: boo
     if !kit::button(ui, &name(ui, letters.len()), wide, ready).on_hover_text(words.tip.as_str()).clicked() {
         return false;
     }
-    let call = call_of_all(letters);
     if recorded(cx) {
-        cx.run("audit.fix", call);
+        for call in letters.calls() {
+            cx.run("audit.fix", call);
+        }
     } else {
-        cx.repair(Pressed { label: words.step.as_str().to_string(), calls: vec![call], ready: None });
+        cx.repair(Pressed { label: words.step.as_str().to_string(), calls: letters.calls(), ready: None });
     }
     true
 }

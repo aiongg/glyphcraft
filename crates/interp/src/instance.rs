@@ -431,13 +431,38 @@ pub fn astray_paths(font: &Font, instance: usize, options: &InterpOptions) -> Re
             return Ok(here);
         }
         // Told as for the whole glyph, so that every instance names the same drawing.
-        let mut all = astray::of_glyph(font, &sources, &scope);
-        all.retain(|x| here.iter().any(|h| h.how == x.how));
-        Ok(if all.is_empty() { here } else { all })
+        let all = astray::of_glyph(font, &sources, &scope);
+        let mut out: Vec<AstrayPath> = Vec::new();
+        for h in here {
+            let same = |x: &&AstrayPath| (x.shape, x.how) == (h.shape, h.how) && (x.layer_b == h.layer_a || x.layer_b == h.layer_b);
+            let told = all.iter().find(same).cloned().unwrap_or(h);
+            if !out.contains(&told) {
+                out.push(told);
+            }
+        }
+        Ok(out)
     };
     let all: &[Arc<Glyph>] = &font.glyphs;
     let found = parallel::map(all, ModelCache::new, look).map_err(|failure| parallel_error(all, failure))?;
-    Ok(found.into_iter().flatten().collect())
+    let mut found: Vec<AstrayPath> = found.into_iter().flatten().collect();
+    if !found.is_empty()
+        && glyphcraft_model::is_ufo_family(font.source.format)
+        && let Some(rules) = crate::doc_rules::document_rules(font)
+    {
+        // The swaps of `build_instance`, on the glyphs the instance has.
+        let origin = declared.as_deref().unwrap_or(&anchor);
+        let mut glyphs: Vec<Arc<Glyph>> =
+            all.iter().filter(|g| g.layer(origin).is_some() || !g.layers.iter().any(Layer::is_master_layer)).cloned().collect();
+        let names: HashSet<String> = glyphs.iter().map(|g| g.name.clone()).collect();
+        let swaps = crate::doc_rules::swaps_at(&rules, &inst.location, |n| names.contains(n));
+        let renamed = crate::doc_rules::apply_swaps(&mut glyphs, &swaps).renamed;
+        for path in &mut found {
+            if let Some(holder) = renamed.get(&path.glyph) {
+                path.drawn_as.clone_from(holder);
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// The weights of the masters an instance states itself.

@@ -519,7 +519,7 @@ pub(super) fn build_variable(
             report.skipped.push(json!({ "instance": pick.label, "source": "variable", "reason": reason }));
             continue;
         }
-        refuse_astray(font, pick, &mut folds)?;
+        refuse_astray(font, pick.setting, &mut folds)?;
         let ctx = crate::export_steps::StepContext { data: build.data };
         let filtered = crate::export_steps::prepare_variable(font, pick.setting, build.output.filters(), &ctx, &mut report.warnings)?;
         let font: &Font = &filtered;
@@ -583,10 +583,10 @@ pub(super) fn build_variable(
     Ok(())
 }
 
-/// Refuses the variable font of `pick` for a path that runs the other way round in one of its
+/// Refuses the variable font of `setting` for a path that runs the other way round in one of its
 /// drawings, and adds the glyphs that fold between theirs to `folds`.
-fn refuse_astray(font: &Font, pick: &VariablePick, folds: &mut crate::astray::Folds) -> Result<()> {
-    let astray = crate::astray::Found::variable(font, pick.setting);
+pub(super) fn refuse_astray(font: &Font, setting: Option<usize>, folds: &mut crate::astray::Folds) -> Result<()> {
+    let astray = crate::astray::Found::variable(font, setting);
     astray.tell(folds);
     astray.variable_refusal().map_or(Ok(()), |e| Err(e.into()))
 }
@@ -612,7 +612,7 @@ pub(super) fn pack_variable(
         let mut kept = 0usize;
         for pick in picks {
             crate::work::check()?;
-            refuse_astray(font, pick, &mut folds)?;
+            refuse_astray(font, pick.setting, &mut folds)?;
             let ctx = crate::export_steps::StepContext { data: build.data };
             let filtered = crate::export_steps::prepare_variable(font, pick.setting, build.output.filters(), &ctx, &mut report.warnings)?;
             let var_options = VariableOptions { flavour, optimize_deltas: build.optimize_deltas };
