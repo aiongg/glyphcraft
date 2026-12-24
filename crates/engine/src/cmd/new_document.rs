@@ -293,6 +293,7 @@ fn new_from_glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
         all.extend(font.glyphs.as_arcs().iter().cloned());
         font.glyphs = GlyphTable::from_glyphs(all);
     }
+    super::file::both_spaces(&mut font)?;
     let count = font.glyphs.len();
     s.add_document(font, None)?;
     if !picks.is_empty() {
