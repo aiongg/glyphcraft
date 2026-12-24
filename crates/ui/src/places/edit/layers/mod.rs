@@ -80,6 +80,10 @@ craft::ui::words! {
         use_point: "glyphcraftCanvasLayers.usePoint" = "Use 1 Node";
         saved: "glyphcraftCanvasLayers.saved" = "Last Saved";
         as_opened: "glyphcraftCanvasLayers.asOpened" = "As Opened";
+        other_fonts: "glyphcraftCanvasLayers.otherFonts" = "Other fonts";
+        font_file: "glyphcraftCanvasLayers.fontFile" = "Font File\u{2026}";
+        fonts: "glyphcraftCanvasLayers.fonts" = "Fonts";
+        no_window: "glyphcraftCanvasLayers.noWindow" = "No file window here";
         full: "glyphcraftCanvasLayers.full" = "Background is full";
         unreadable: "glyphcraftCanvasLayers.unreadable" = "cannot be read";
         same_as_saved: "glyphcraftCanvasLayers.sameAsSaved" = "Same as saved";
@@ -120,6 +124,8 @@ pub struct Layers {
     asked: Option<&'static str>,
     /// What is to be shown or hidden behind the glyph in the next pass.
     wanted: Vec<Peek>,
+    /// The font file one chose for the background, put there in the next pass.
+    chosen: Option<Arc<str>>,
     /// For the menu of the panel ([`Layers::peeks`]).
     peeks: [(bool, bool); 3],
     /// The list of the styles one can put behind opens when the panel shows.
@@ -131,6 +137,8 @@ pub struct Layers {
     pub selected: Option<Chosen>,
     /// The glyph as it was when the drag of a number in Properties began.
     before: Option<Arc<Glyph>>,
+    /// The glyph as it was before a color layer was made paler ([`fills::Fills::fade`]).
+    strong: Option<Arc<Glyph>>,
     /// What is kept about colors.
     pub color: Colors,
     /// What Edit painted in this pass that stands under the drawing.
@@ -156,12 +164,14 @@ impl Default for Layers {
             blends: false,
             asked: None,
             wanted: Vec::new(),
+            chosen: None,
             peeks: [(false, false); 3],
             lists_styles: false,
             find: String::new(),
             pictures: tree::Pictures::default(),
             selected: None,
             before: None,
+            strong: None,
             color: Colors::default(),
             below: Vec::new(),
         }
@@ -190,6 +200,10 @@ impl Layers {
     pub fn pass(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         self.follow(cx);
         self.show_wanted(ui, cx);
+        self.put_chosen(ui, cx);
+        if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
+            self.behind.reread();
+        }
         // What is selected on the canvas shows in Properties instead of a row.
         if cx.old_window().tools.selection.len() > 0 {
             self.selected = None;
@@ -212,8 +226,13 @@ impl Layers {
     }
 
     /// Whether the row Properties shows is still there: an undo or another weight takes it away.
-    fn stands(&self, cx: &PlaceCx<'_>, row: &Chosen) -> bool {
-        let Some(glyph) = cx.view.doc.font.glyph(&cx.focus.glyph) else { return false };
+    fn stands(&self, cx: &mut PlaceCx<'_>, row: &Chosen) -> bool {
+        let font = Arc::clone(&cx.view.doc.font);
+        let Some(glyph) = font.glyph(&cx.focus.glyph) else { return false };
+        if *row == Chosen::Picture {
+            let on = shown(&font, cx, glyph);
+            return glyph.layers.iter().any(|l| Some(&l.id) == on.as_ref() && l.info.image.is_some());
+        }
         let master = cx.view.weight().and_then(|w| w.drawn.as_deref());
         let layer = |id: &str| glyph.layers.iter().find(|l| l.id == id && Some(l.master.as_str()) == master);
         match row {

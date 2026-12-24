@@ -271,7 +271,8 @@ impl Draw {
         // The Layers panel says what else stands behind, and what of the letter shows.
         let below = RefCell::new(std::mem::take(&mut layers.below));
         let colors = layers.color.held(look, self.clean, cx);
-        let shows = (layers.picture_shows(), layers.sketch_shows());
+        canvas::images::hide(cx.old_window(), !layers.picture_shows());
+        let sketch = layers.sketch_shows();
         let chosen = if self.clean || self.types { Vec::new() } else { layers.behind(cx, look) };
         let behind = layers::draws_behind(cx);
         // The canvas shows something in the background to draw on: the glyph itself stays in sight under it, whatever tool is on.
@@ -309,8 +310,7 @@ impl Draw {
         // Edit paints the lines of the heights, and the colors in the palette that is chosen there.
         (display.metrics, display.metrics_names, display.color) = (false, false, false);
         display.fill_preview &= colors.is_none();
-        display.image &= shows.0;
-        display.background &= shows.1;
+        display.background &= sketch;
         // The numbers of the held points stand in the pane: the ruler tells those of its line only.
         display.coordinates = false;
         if self.clean {
