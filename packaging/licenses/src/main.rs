@@ -218,7 +218,8 @@ fn is_licence(name: &str) -> bool {
         // LICENSE-APACHE-2.0, LICENSE.MIT, LICENSE_1.0
         || name.rsplit_once('.').is_some_and(|(_, e)| e.len() <= 7 && !SOURCE.contains(&e));
     let words = ["license", "licence", "copying", "copyright", "notice", "unlicense", "ofl", "ufl", "attribution"];
-    text && words.iter().any(|w| name.strip_prefix(w).is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphabetic()) || rest == "s"))
+    let ends_word = |rest: &str| !rest.strip_prefix('s').unwrap_or(rest).starts_with(|c: char| c.is_ascii_alphabetic());
+    text && words.iter().any(|w| name.strip_prefix(w).is_some_and(ends_word))
 }
 
 /// Extensions of files that hold code or data, whatever they are called.
@@ -230,10 +231,10 @@ mod tests {
 
     #[test]
     fn licence_files_are_told_from_code_by_name() {
-        for name in ["license", "license-mit", "license-apache-2.0", "license.mit", "licence.md", "copying", "notice", "ofl.txt", "licenses.txt"] {
+        for name in ["license", "license-mit", "license-apache-2.0", "license.mit", "licence.md", "copying", "notice", "ofl.txt", "licenses.txt", "licenses", "notices.md"] {
             assert!(is_licence(name), "{name}");
         }
-        for name in ["license.rs", "licensing.md", "readme.md", "noticeboard.txt", "notice.json"] {
+        for name in ["license.rs", "licensing.md", "readme.md", "noticeboard.txt", "licensesmith.txt", "notice.json"] {
             assert!(!is_licence(name), "{name}");
         }
     }
