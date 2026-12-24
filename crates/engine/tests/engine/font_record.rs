@@ -168,6 +168,33 @@ fn a_note_is_no_undo_step_and_no_change_and_undo_leaves_it() {
     assert_eq!(value(&mut s, "seen"), 4);
 }
 
+/// What a host noted reaches a font that is not the active one, and one that is being previewed, whose cancel leaves it.
+#[test]
+fn a_host_notes_in_any_open_font_and_during_a_preview() {
+    let held = |s: &Session, id: u64| {
+        let doc = s.documents().iter().find(|doc| doc.id == id).unwrap();
+        (glyphcraft_engine::font_record::get(&doc.font, "seen").map(|(_, value)| value), doc.modified(), doc.history.undo.len())
+    };
+    let mut s = Session::with_document();
+    let first = s.active().unwrap().id;
+    run(&mut s, "file.new", json!({}));
+    let second = s.active().unwrap().id;
+    assert!(s.note_in_document(first, "seen", &json!(1)).unwrap());
+    assert!(!s.note_in_document(first, "seen", &json!(1)).unwrap(), "it is there already");
+    assert_eq!((held(&s, first), held(&s, second)), ((Some(json!(1)), false, 0), (None, false, 0)));
+
+    s.begin("drag").unwrap();
+    s.preview("spacing.setWidth", &json!({"glyphs": ["A"], "value": 610})).unwrap();
+    s.note_in_document(second, "seen", &json!(2)).unwrap();
+    s.preview("spacing.setWidth", &json!({"glyphs": ["A"], "value": 620})).unwrap();
+    assert_eq!(held(&s, second).0, Some(json!(2)), "the next preview starts from a font that has it");
+    s.cancel().unwrap();
+    assert_eq!(held(&s, second), (Some(json!(2)), false, 0));
+
+    assert!(s.note_in_document(second, "seen", &Value::Null).is_err());
+    assert!(s.note_in_document(u64::MAX, "seen", &json!(3)).is_err(), "no such font is open");
+}
+
 #[test]
 fn a_note_waiting_for_the_next_save_is_no_change_of_the_file() {
     let dir = temp("waiting");
