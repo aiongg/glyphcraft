@@ -69,7 +69,9 @@ fn target_masters(p: &Params, font: &Font) -> Result<Vec<String>> {
         if let Some(source) = metrics_source(font, &master.id).filter(|m| m.id != master.id) {
             return Err(p.bad(format!(
                 "master `{}` takes its metrics and kerning from master `{}` ({}); import into that master instead",
-                master.id, source.id, source.name
+                master.id,
+                source.id,
+                font.master_label(source)
             )));
         }
         out.push(master.id.clone());

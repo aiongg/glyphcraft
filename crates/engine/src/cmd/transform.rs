@@ -1071,7 +1071,7 @@ fn run_jobs(
                     sel.shapes.remove(i);
                 }
                 let stems = match settings.filter(|s| s.cursivy) {
-                    Some(c) => Some(c.cursivy_options(font, r.master).ok_or_else(|| no_stems(p, r.master))?),
+                    Some(c) => Some(c.cursivy_options(font, r.master).ok_or_else(|| no_stems(p, font, r.master))?),
                     None => None,
                 };
                 (sel, placements, r.master.id.clone(), r.layer.width, stems)
@@ -2039,8 +2039,8 @@ fn primary_stems(font: &Font, master: &Master) -> Option<(f64, f64)> {
     Some((first(false)?, first(true)?))
 }
 
-fn no_stems(p: &Params, master: &Master) -> EngineError {
-    p.bad(format!("Cursivy needs a horizontal and a vertical stem in master `{}` (Font Info › Masters › Stems)", master.name))
+fn no_stems(p: &Params, font: &Font, master: &Master) -> EngineError {
+    p.bad(format!("Cursivy needs a horizontal and a vertical stem in master `{}` (Font Info › Masters › Stems)", font.master_label(master)))
 }
 
 fn transformations(s: &mut Session, v: &Value) -> Result<Value> {

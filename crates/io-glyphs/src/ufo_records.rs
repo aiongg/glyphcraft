@@ -265,8 +265,9 @@ pub(crate) fn take(font: &mut Font, warnings: &mut Vec<String>) {
         take_one(&mut Arc::make_mut(&mut font.info).user_data, KEY, Arc::make_mut(&mut font.extra), "the font", &mut unread);
     }
     if font.masters.iter().any(|m| m.user_data.get(KEY).is_some()) {
-        for m in Arc::make_mut(&mut font.masters) {
-            let of = format!("the master `{}`", m.name);
+        let labels: Vec<String> = font.masters.iter().map(|m| font.master_label(m).to_string()).collect();
+        for (m, label) in Arc::make_mut(&mut font.masters).iter_mut().zip(&labels) {
+            let of = format!("the master `{label}`");
             take_one(&mut m.user_data, KEY, &mut m.extra, &of, &mut unread);
         }
     }

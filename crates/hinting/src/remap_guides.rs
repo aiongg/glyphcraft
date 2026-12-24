@@ -360,7 +360,7 @@ fn remap_global(old: &Font, new: &mut Font, done: &Renumbered, report: &mut Rema
                     "glyph `{name}`: {} of {} of master `{}` removed: {why}",
                     count(*gone),
                     holder.describe(new),
-                    master.name
+                    new.master_label(master)
                 ));
             }
             if changed || !gone.is_empty() {

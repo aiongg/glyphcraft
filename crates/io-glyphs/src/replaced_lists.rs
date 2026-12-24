@@ -40,7 +40,7 @@ pub(crate) fn without(font: &Font, version: u32) -> Cow<'_, Font> {
 pub(crate) fn losses(font: &Font, version: u32) -> Vec<String> {
     let mut out = Vec::new();
     for m in font.masters.iter() {
-        let name = if m.name.is_empty() { &m.id } else { &m.name };
+        let name = font.master_label(m);
         for p in m.params.0.iter().filter(|p| is_replaced(font, m, p, version)) {
             out.push(format!("master `{name}`: the list `{}` kept from a UFO, which the master's zones or stems replace", p.name));
         }

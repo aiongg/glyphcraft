@@ -224,7 +224,7 @@ fn set_metric(s: &mut Session, v: &Value) -> Result<Value> {
         for m in font.masters.iter() {
             let value = m.metric_values.get(index).copied().unwrap_or_default();
             if let Some(problem) = misfit(&def.kind, value.pos, None) {
-                return Err(p.bad(format!("master {}: {problem}", master_label(m))));
+                return Err(p.bad(format!("master `{}`: {problem}", font.master_label(m))));
             }
         }
     }
@@ -842,10 +842,6 @@ fn opt_scope(p: &Params) -> Result<Option<String>> {
     }
     glyphcraft_glyphquery::parse_predicate(text).map_err(|e| p.bad(format!("`scope`: {e}")))?;
     Ok(Some(text.to_string()))
-}
-
-fn master_label(m: &Master) -> String {
-    if m.name.is_empty() { format!("`{}`", m.id) } else { format!("`{}`", m.name) }
 }
 
 /// At most 64 characters of untrusted text, for messages.

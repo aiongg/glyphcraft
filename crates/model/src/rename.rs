@@ -453,8 +453,9 @@ fn update_power_guides(font: &mut Font, map: &Names, out: &mut Vec<GlyphReferenc
     if !font.masters.iter().any(|m| m.guides.iter().any(refers) || lines_refer(m)) {
         return;
     }
-    for m in Arc::make_mut(&mut font.masters) {
-        let place = format!("power guide of master `{}`", m.name);
+    let labels: Vec<String> = font.masters.iter().map(|m| font.master_label(m).to_string()).collect();
+    for (m, label) in Arc::make_mut(&mut font.masters).iter_mut().zip(&labels) {
+        let place = format!("power guide of master `{label}`");
         for g in m.guides.iter_mut().filter(|g| refers(g)) {
             if let Some(mut links) = guide_data::stored_links(g).cloned() {
                 update_strings(&mut links, map, &|| place.clone(), out);
@@ -465,7 +466,7 @@ fn update_power_guides(font: &mut Font, map: &Names, out: &mut Vec<GlyphReferenc
         if lines_refer(m)
             && let Some(mut links) = m.user_data.get(POWER_LINE_LINKS).cloned()
         {
-            let place = format!("metric line links of master `{}`", m.name);
+            let place = format!("metric line links of master `{label}`");
             update_strings(&mut links, map, &|| place.clone(), out);
             m.user_data.0.insert(POWER_LINE_LINKS, links);
         }

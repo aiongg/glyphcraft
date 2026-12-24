@@ -507,7 +507,7 @@ pub(super) fn feature_code_warning(font: &Font, tag: &str) -> Option<String> {
     let coded = |p: &&Param| PARAMS_WITH_CODE.contains(&p.name.as_str()) && p.value.as_str().is_some_and(|code| names_axis(code, tag));
     places.extend(font.info.params.0.iter().filter(coded).map(|p| format!("the font's parameter `{}`", p.name)));
     for m in font.masters.iter() {
-        places.extend(m.params.0.iter().filter(coded).map(|p| format!("master `{}`'s parameter `{}`", m.name, p.name)));
+        places.extend(m.params.0.iter().filter(coded).map(|p| format!("master `{}`'s parameter `{}`", font.master_label(m), p.name)));
     }
     for inst in font.instances.iter() {
         places.extend(inst.params.0.iter().filter(coded).map(|p| format!("export `{}`'s parameter `{}`", inst.name, p.name)));

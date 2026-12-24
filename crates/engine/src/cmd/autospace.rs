@@ -384,7 +384,7 @@ impl MasterSpacing {
             ms.models = ms.areas(font, m, opts)?;
         }
         if ms.models.is_none() {
-            return Err(format!("master `{}` has none of n, o, v, H, O and V to calibrate on; give `area` or `separation`", m.name));
+            return Err(format!("master `{}` has none of n, o, v, H, O and V to calibrate on; give `area` or `separation`", font.master_label(m)));
         }
         Ok(ms)
     }
@@ -404,7 +404,7 @@ impl MasterSpacing {
         let Some(g) = font.glyph(name) else { return Ok(sides) };
         let Some(l) = g.layers.iter().find(|l| l.id == m.id) else { return Ok(sides) };
         let Ok(outline) = spacing::measure::glyph_measured_outline(font, g, l) else { return Ok(sides) };
-        let (left, right) = profile::profiles(&outline, *band, step).map_err(|e| format!("master `{}`: {e}", m.name))?;
+        let (left, right) = profile::profiles(&outline, *band, step).map_err(|e| format!("master `{}`: {e}", font.master_label(m)))?;
         let bounds = glyphcraft_geom::Shape::bounding_box(&outline);
         for p in [left, right] {
             let Some(x) = p.extreme() else { continue };
@@ -650,7 +650,12 @@ fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
             if let Some(source) = spacing::metrics_source(font, id)
                 && source.id != *id
             {
-                skip(&mut skipped, None, Some(id), format!("master `{}` takes its widths from master `{}`", m.name, source.name));
+                skip(
+                    &mut skipped,
+                    None,
+                    Some(id),
+                    format!("master `{}` takes its widths from master `{}`", font.master_label(m), font.master_label(source)),
+                );
                 continue;
             }
             // The controls are measured before any layer of this master moves.
