@@ -485,7 +485,7 @@ pub fn stamp_modules_folder(dir: &Path) -> FolderStamps {
 /// Reads a module file, refusing one over the module size limit without reading the rest.
 pub fn read_module_file(path: &Path) -> Result<Vec<u8>, String> {
     let max = glyphcraft_plugins::error::MAX_MODULE_BYTES;
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let file = crate::file_access::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
     let cap = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
     file.take(cap).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
@@ -510,7 +510,8 @@ pub fn read_modules_folder(dir: &Path) -> (FolderStamps, Vec<FolderFile>) {
             } else if stamp.size > left {
                 Err(format!("not read: the Modules folder holds more than {} MiB of modules", MAX_MODULES_FOLDER_BYTES >> 20))
             } else {
-                read_module_file(&dir.join(&stamp.path)).inspect(|b| left = left.saturating_sub(u64::try_from(b.len()).unwrap_or(u64::MAX)))
+                crate::file_access::unguarded(|| read_module_file(&dir.join(&stamp.path)))
+                    .inspect(|b| left = left.saturating_sub(u64::try_from(b.len()).unwrap_or(u64::MAX)))
             };
             (stamp.path.clone(), bytes)
         })
@@ -544,9 +545,9 @@ pub fn read_switches(dir: &Path) -> Result<BTreeMap<String, bool>, String> {
 
 /// Writes `switches` to the Modules folder `dir` (creating it when missing).
 pub fn save_switches(dir: &Path, switches: &BTreeMap<String, bool>) -> Result<(), String> {
-    glyphcraft_format::output::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    make_own_folder(dir)?;
     let text = serde_json::to_string_pretty(&json!({"version": 1, "modules": switches})).map_err(|e| e.to_string())?;
-    write_file(&dir.join(SWITCHES_FILE), text.as_bytes())
+    crate::file_access::unguarded(|| write_file(&dir.join(SWITCHES_FILE), text.as_bytes()))
 }
 
 /// What extension indexes installed in the Macros folder `dir`: `{"version": 1, "macros": {file:
@@ -579,11 +580,16 @@ pub fn read_macro_installs(dir: &Path) -> Result<BTreeMap<String, MacroInstall>,
 
 /// Writes `installs` to the Macros folder `dir` (creating it when missing).
 pub fn save_macro_installs(dir: &Path, installs: &BTreeMap<String, MacroInstall>) -> Result<(), String> {
-    glyphcraft_format::output::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    make_own_folder(dir)?;
     let macros: serde_json::Map<String, Value> =
         installs.iter().map(|(file, i)| (file.clone(), json!({"version": i.version, "sha256": i.sha256}))).collect();
     let text = serde_json::to_string_pretty(&json!({"version": 1, "macros": macros})).map_err(|e| e.to_string())?;
-    write_file(&dir.join(MACRO_INSTALLS_FILE), text.as_bytes())
+    crate::file_access::unguarded(|| write_file(&dir.join(MACRO_INSTALLS_FILE), text.as_bytes()))
+}
+
+/// Makes one of the folders of extensions, with those above it.
+pub fn make_own_folder(dir: &Path) -> Result<(), String> {
+    crate::file_access::unguarded(|| glyphcraft_format::output::create_dir_all(dir)).map_err(|e| format!("{}: {e}", dir.display()))
 }
 
 /// Writes `bytes` to `path` in one step where the platform allows it.
@@ -601,7 +607,7 @@ pub fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
 pub fn move_out_of_folder(dir: &Path, file: &str) -> Result<PathBuf, String> {
     let from = dir.join(file);
     let removed = dir.parent().unwrap_or(dir).join(REMOVED_FOLDER);
-    glyphcraft_format::output::create_dir_all(&removed).map_err(|e| format!("{}: {e}", removed.display()))?;
+    make_own_folder(&removed)?;
     // A macro in a subfolder lands directly in the Removed folder.
     let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
     let (stem, ext) = match name.rsplit_once('.') {
@@ -617,7 +623,8 @@ pub fn move_out_of_folder(dir: &Path, file: &str) -> Result<PathBuf, String> {
         to = removed.join(format!("{stem} {n}{ext}"));
         n += 1;
     }
-    glyphcraft_format::output::rename(&from, &to).map_err(|e| format!("cannot move {} to {}: {e}", from.display(), to.display()))?;
+    crate::file_access::unguarded(|| glyphcraft_format::output::rename(&from, &to))
+        .map_err(|e| format!("cannot move {} to {}: {e}", from.display(), to.display()))?;
     if !glyphcraft_format::output::dry_run() {
         glyphcraft_format::written::record(&to);
     }

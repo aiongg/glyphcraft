@@ -1035,9 +1035,10 @@ impl Session {
         self.export_outside = allow;
     }
 
-    /// Whether exports may write outside their destination folder ([`Session::set_export_outside`]).
+    /// Whether exports may write outside their destination folder ([`Session::set_export_outside`]). Those of a
+    /// request never do ([`file_access::Scope::request`]).
     pub fn export_outside(&self) -> bool {
-        self.export_outside
+        self.export_outside && !file_access::scope().is_request()
     }
 
     /// The folder of the user's feature code snippets, which the snippet commands use when they

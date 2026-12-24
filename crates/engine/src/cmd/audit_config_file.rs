@@ -71,7 +71,7 @@ fn read(path: &str) -> std::result::Result<(String, std::path::PathBuf), String>
         return Err("it is not a file".into());
     }
     let mut text = String::new();
-    std::fs::File::open(&full).map_err(|e| e.to_string())?.take(MAX_FILE + 1).read_to_string(&mut text).map_err(|e| e.to_string())?;
+    crate::file_access::open(&full).map_err(|e| e.to_string())?.take(MAX_FILE + 1).read_to_string(&mut text).map_err(|e| e.to_string())?;
     if text.len() as u64 > MAX_FILE {
         return Err(format!("it is larger than {MAX_FILE} bytes"));
     }

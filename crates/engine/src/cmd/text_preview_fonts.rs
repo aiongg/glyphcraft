@@ -151,7 +151,7 @@ fn in_folder(folder: &Path) -> std::result::Result<(Vec<PathBuf>, bool), String>
         glyphcraft_format::output::held_files(Some(folder)).into_iter().map(|(p, _)| p).filter(|p| p.parent() == Some(folder)).collect();
     let mut unread = false;
     if !glyphcraft_format::output::held_dir(folder) {
-        let entries = std::fs::read_dir(folder).map_err(|e| format!("cannot read {}: {e}", folder.display()))?;
+        let entries = crate::file_access::read_dir(folder).map_err(|e| format!("cannot read {}: {e}", folder.display()))?;
         let mut entries = entries.map(|e| e.map(|e| e.path()));
         out.extend(entries.by_ref().take(MAX_ENTRIES).flatten());
         unread = entries.next().is_some();

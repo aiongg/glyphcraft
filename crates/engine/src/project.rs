@@ -456,7 +456,7 @@ pub(crate) fn read_file(path: &Path) -> Result<StoredProject> {
     }
     let limit = glyphcraft_format::project::MAX_PROJECT_BYTES;
     let mut bytes = Vec::new();
-    std::fs::File::open(path).map_err(|e| io("open", e))?.take(limit as u64 + 1).read_to_end(&mut bytes).map_err(|e| io("read", e))?;
+    crate::file_access::open(path).map_err(|e| io("open", e))?.take(limit as u64 + 1).read_to_end(&mut bytes).map_err(|e| io("read", e))?;
     glyphcraft_format::project::load_project(&bytes).map_err(|e| EngineError::from(e).reading())
 }
 

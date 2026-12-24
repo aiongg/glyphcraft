@@ -243,7 +243,7 @@ fn read_rules(path: &std::path::Path) -> Result<String> {
     if let Some(held) = glyphcraft_format::output::held(path) {
         bytes = held;
     } else {
-        std::fs::File::open(path)
+        crate::file_access::open(path)
             .and_then(|f| f.take(cap).read_to_end(&mut bytes))
             .map_err(|e| EngineError::Input(format!("cannot read the rules file {shown}: {e}")))?;
     }

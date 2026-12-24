@@ -411,8 +411,9 @@ fn is_protected(path: &Path) -> bool {
 }
 
 /// Refuses a `path` that [`protect`] names and, with [`set_no_clobber`], one that exists and that
-/// this process did not write.
+/// this process did not write. A request of an agent writes only inside its write root ([`crate::access`]).
 pub fn check_clobber(path: &Path) -> Result<(), FormatError> {
+    crate::access::check_write(path).map_err(|e| FormatError::Io(format!("refusing to write {}: {e}", path.display())))?;
     if is_protected(path) {
         return Err(FormatError::Io(format!("{} is an input of this run: give another output", path.display())));
     }
@@ -435,6 +436,7 @@ fn not_found(path: &Path) -> io::Error {
 /// [`std::fs::create_dir`], which a dry run records; a folder already there or recorded is
 /// accepted in a dry run.
 pub fn create_dir(path: &Path) -> io::Result<()> {
+    crate::access::may_write(path)?;
     if !diverted(path) {
         return std::fs::create_dir(path);
     }
@@ -446,6 +448,7 @@ pub fn create_dir(path: &Path) -> io::Result<()> {
 
 /// [`std::fs::create_dir_all`], which a dry run records.
 pub fn create_dir_all(path: &Path) -> io::Result<()> {
+    crate::access::may_write(path)?;
     if !diverted(path) {
         return std::fs::create_dir_all(path);
     }
@@ -470,6 +473,7 @@ pub fn create_dir_all(path: &Path) -> io::Result<()> {
 
 /// [`std::fs::remove_file`]; a dry run takes back a planned write, or records the removal.
 pub fn remove_file(path: &Path) -> io::Result<()> {
+    crate::access::may_write(path)?;
     if !diverted(path) {
         return std::fs::remove_file(path);
     }
@@ -493,6 +497,7 @@ pub fn remove_file(path: &Path) -> io::Result<()> {
 /// [`std::fs::remove_dir`]; a dry run takes back a planned folder that nothing would be written
 /// into, or records the removal.
 pub fn remove_dir(path: &Path) -> io::Result<()> {
+    crate::access::may_write(path)?;
     if !diverted(path) {
         return std::fs::remove_dir(path);
     }
@@ -514,6 +519,8 @@ pub fn remove_dir(path: &Path) -> io::Result<()> {
 
 /// [`std::fs::rename`], which a dry run records as a removal and a write.
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    crate::access::may_write(from)?;
+    crate::access::may_write(to)?;
     if !diverted(from) && !diverted(to) {
         return std::fs::rename(from, to);
     }

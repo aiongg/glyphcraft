@@ -304,7 +304,7 @@ fn font_names(dir: &Path) -> Result<std::collections::BTreeSet<String>> {
 #[cfg(not(target_arch = "wasm32"))]
 fn font_names_on_disk(dir: &Path) -> Result<std::collections::BTreeSet<String>> {
     use std::io::Read as _;
-    let entries = std::fs::read_dir(dir).map_err(|e| EngineError::Input(format!("cannot read the folder {}: {e}", dir.display())))?;
+    let entries = crate::file_access::read_dir(dir).map_err(|e| EngineError::Input(format!("cannot read the folder {}: {e}", dir.display())))?;
     let mut names = std::collections::BTreeSet::new();
     for (seen, entry) in entries.flatten().enumerate() {
         if seen >= MAX_FOLDER_FILES {
@@ -315,7 +315,7 @@ fn font_names_on_disk(dir: &Path) -> Result<std::collections::BTreeSet<String>> 
             continue;
         }
         let mut head = Vec::new();
-        if std::fs::File::open(&path).and_then(|f| f.take(1024).read_to_end(&mut head)).is_err() {
+        if crate::file_access::open(&path).and_then(|f| f.take(1024).read_to_end(&mut head)).is_err() {
             continue;
         }
         if super::file_io::detect(&head).is_font() {
