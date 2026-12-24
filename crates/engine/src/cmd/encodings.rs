@@ -680,7 +680,7 @@ fn missing_names(font: &Font, pairs: &[(String, String)], bare: &[String]) -> st
         missing.push(name.clone());
     }
     if font.glyphs.len().saturating_add(missing.len()) > MAX_GLYPHS {
-        return Err(format!("the font would hold more than {MAX_GLYPHS} glyphs"));
+        return Err(glyphcraft_model::ModelError::TooManyGlyphs.to_string());
     }
     Ok(missing)
 }

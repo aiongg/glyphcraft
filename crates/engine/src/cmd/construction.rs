@@ -147,7 +147,7 @@ fn run_rules(font: &mut Font, job: &Job<'_>) -> Result<Report> {
                 continue;
             }
         } else if font.glyphs.len() >= MAX_GLYPHS {
-            report.errors.push(rule_error(rule, format!("the font would hold more than {MAX_GLYPHS} glyphs")));
+            report.errors.push(rule_error(rule, glyphcraft_model::ModelError::TooManyGlyphs.to_string()));
             continue;
         }
         let masters = if existing.is_some() { &job.masters } else { &all_masters };
