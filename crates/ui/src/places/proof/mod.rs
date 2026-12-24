@@ -17,6 +17,7 @@ pub mod texts;
 
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
@@ -27,8 +28,7 @@ use self::effects::Effects;
 use self::page::{Block, Mark, Sheet};
 use self::set::Shapers;
 use super::kit::{self, Hint, Icon, icon};
-use super::shared::doc::Doc;
-use super::shared::order::Order;
+use super::shared::words::{PICKER, Words};
 use super::tokens::{Look, font, gap, size};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
 
@@ -159,7 +159,8 @@ impl To {
 struct Made {
     page: Page,
     text: String,
-    order: Rc<Order>,
+    /// The words the font can set: others come with other letters and another list.
+    words: Rc<Vec<String>>,
     blocks: Rc<Vec<Block>>,
 }
 
@@ -168,8 +169,10 @@ pub struct Proof {
     page: Page,
     /// The texts one changed; the others are the ones of [`texts`].
     own: HashMap<Page, String>,
-    /// The first texts of the pages for a font's letters.
-    first: Option<(Rc<Order>, HashMap<Page, String>)>,
+    /// The list the words come from.
+    words: Words,
+    /// The first texts of the pages, for the words the font can set.
+    first: Option<(Rc<Vec<String>>, HashMap<Page, String>)>,
     zoom: f32,
     /// The letters have the paper's colour and the paper the letters'.
     turned: bool,
@@ -194,6 +197,7 @@ impl Default for Proof {
         Proof {
             page: Page::default(),
             own: HashMap::new(),
+            words: Words::default(),
             first: None,
             zoom: 1.0,
             turned: false,
@@ -213,16 +217,17 @@ impl Default for Proof {
 
 impl Proof {
     /// The text of the page that shows.
-    fn text(&mut self, doc: &Doc) -> String {
+    fn text(&mut self, cx: &PlaceCx<'_>) -> String {
         if let Some(own) = self.own.get(&self.page) {
             return own.clone();
         }
-        if !self.first.as_ref().is_some_and(|(order, _)| Rc::ptr_eq(order, &doc.order)) {
-            self.first = Some((Rc::clone(&doc.order), HashMap::new()));
+        let words = self.words.text(cx);
+        if !self.first.as_ref().is_some_and(|(seen, _)| Rc::ptr_eq(seen, &words)) {
+            self.first = Some((Rc::clone(&words), HashMap::new()));
         }
         let page = self.page;
         match &mut self.first {
-            Some((_, texts)) => texts.entry(page).or_insert_with(|| texts::first(doc, page)).clone(),
+            Some((_, texts)) => texts.entry(page).or_insert_with(|| texts::first(&cx.view.doc, page, &words)).clone(),
             None => String::new(),
         }
     }
@@ -299,6 +304,9 @@ impl Place for Proof {
                 self.mark = None;
             }
         }
+        if self.page == Page::Letters && room > 620.0 + PICKER && self.words.picker(ui, cx) {
+            self.mark = None;
+        }
         // A narrow window keeps the choice and gives up the words before it.
         if room > 620.0 {
             let look = Look::of(ui);
@@ -370,6 +378,7 @@ impl Place for Proof {
             "turned": self.turned,
             "every": self.every,
             "opens": self.to.id(),
+            "words": self.words.choice(),
             "features": self.features,
         })
     }
@@ -379,9 +388,9 @@ impl Place for Proof {
         if let Some(page) = state.get("page").and_then(Value::as_str).and_then(Page::of) {
             self.page = page;
         }
-        if let Some(own) = state.get("texts").and_then(Value::as_object) {
-            let read = own.iter().filter_map(|(id, text)| Some((Page::of(id)?, text.as_str()?.chars().take(texts::MAX_TEXT).collect::<String>())));
-            self.own = read.collect();
+        self.inherit(state);
+        if let Some(list) = state.get("words").and_then(Value::as_str) {
+            self.words.choose(list);
         }
         if let Some(size) = state.get("size").and_then(Value::as_f64).filter(|s| s.is_finite()) {
             self.zoom = (size as f32).clamp(*ZOOM.start(), *ZOOM.end());
@@ -397,6 +406,19 @@ impl Place for Proof {
             let read = features.iter().filter(|(tag, _)| tag.len() == 4 && tag.is_ascii()).filter_map(|(tag, on)| Some((tag.clone(), on.as_bool()?)));
             self.features = read.take(MAX_SWITCHED).collect();
         }
+    }
+
+    fn inherit(&mut self, state: &Value) {
+        if let Some(own) = state.get("texts").and_then(Value::as_object) {
+            let read = own.iter().filter_map(|(id, text)| Some((Page::of(id)?, text.as_str()?.chars().take(texts::MAX_TEXT).collect::<String>())));
+            self.own = read.collect();
+        }
+    }
+
+    /// The row of weights shows two letters of the text's size and weight, not the one held in another place.
+    fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
+        let two: Vec<Arc<str>> = ['A', 'a'].iter().filter_map(|c| cx.view.doc.letter(*c)).cloned().collect();
+        if two.is_empty() { vec![Arc::clone(&cx.focus.glyph)] } else { two }
     }
 
     fn returns(&self) -> bool {

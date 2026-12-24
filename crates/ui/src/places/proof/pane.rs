@@ -81,7 +81,7 @@ impl Proof {
     }
 
     fn text_field(&mut self, ui: &mut Ui, cx: &PlaceCx<'_>, words: &ProofWords) {
-        let before = self.text(&cx.view.doc);
+        let before = self.text(cx);
         let mut text = before.clone();
         let mut field = TextField::new(words.text_field.as_str().to_string(), Bind::bound(&mut text))
             .lines(LINES)
