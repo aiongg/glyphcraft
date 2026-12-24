@@ -41,7 +41,7 @@ fn fields(session: &mut crate::Session, targets: &Map<String, Value>) -> Result<
             "name",
             "Name of the new glyph",
             MAX_NAME_LEN,
-            "the glyph that receives the selected shapes; a name starting with an underscore makes a part that does not export",
+            "the glyph that receives the selected shapes; a name starting with an underscore makes a glyph that does not export",
         )
     }])
 }
