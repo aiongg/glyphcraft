@@ -10,6 +10,7 @@
 //! | [`take`] | taking a version back: the whole glyph, or the chosen nodes |
 //! | [`special`] | adding range and intermediate drawings, and where they apply (card L5) |
 //! | [`forms`] | the values of the other rows in Properties |
+//! | [`fills`] | how the paths of a full-color layer are painted |
 //!
 //! Nothing here depends on the tool that is on. [`show`] is the panel's content; [`Layers::behind`] and [`paint`] put
 //! what stands behind under the drawing.
@@ -17,6 +18,7 @@
 mod act;
 pub(super) mod behind;
 mod color;
+mod fills;
 mod forms;
 mod special;
 mod take;

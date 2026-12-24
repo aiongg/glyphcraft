@@ -1,13 +1,19 @@
 //! The panel Layers, driven the way a person does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use craft::host::{Host, Picked, ScriptedFiles};
 use egui::{PointerButton, Rect, pos2, vec2};
 use glyphcraft_engine::cmd::is_drawing_layer;
-use glyphcraft_model::Layer;
+use glyphcraft_engine::color::layers::{ColorLayerKind, kind};
+use glyphcraft_model::{Color, GradientKind, Layer, Shape, ShapeAttrs};
 use serde_json::{Value, json};
 
 use super::special::version_name;
 use super::{Layers, is_version, name_of};
+use crate::app::APP;
 use crate::places::testing::{chord, drag, found, go, key, press, started, steps, two_axes};
 use crate::testing::TestApp;
 
@@ -231,4 +237,73 @@ fn a_range_on_one_axis_keeps_that_on_the_other() {
     for rules in rules {
         assert_eq!([(rules[0].min, rules[0].max), (rules[1].min, rules[1].max)], [(Some(600.0), None), (None, Some(80.0))]);
     }
+}
+
+/// The attributes of the first path of the full-color layer in each master.
+fn painted(t: &TestApp) -> Vec<ShapeAttrs> {
+    let full = layers(t).into_iter().filter(|l| kind(l) == Some(ColorLayerKind::FullColor));
+    full.map(|l| if let Shape::Path(path) = &l.shapes[0] { path.info.attrs.clone() } else { panic!("no path") }).collect()
+}
+
+fn alpha(color: &Color) -> f64 {
+    match color {
+        Color::Rgba([_, _, _, a]) => *a,
+        Color::Palette { alpha, .. } => *alpha,
+    }
+}
+
+#[test]
+fn a_full_color_layer_gets_gradients_their_angle_and_its_opacity_in_every_master() {
+    let mut t = at(LIGHT);
+    pick(&mut t, "Add Full-Color Layer");
+    tap(&mut t, "Full color");
+    let done = steps(&t);
+    tap(&mut t, "Linear");
+    set(&mut t, "Angle", "90");
+    set(&mut t, "Opacity", "50");
+    assert_eq!((painted(&t).len(), steps(&t)), (2, done + 3));
+    for attrs in painted(&t) {
+        let gradient = attrs.gradient.unwrap();
+        let GradientKind::Linear { start, end } = gradient.kind else { panic!("{:?}", gradient.kind) };
+        let ends = [start.x, start.y, end.x, end.y];
+        assert!(ends.iter().zip([0.5, 0.0, 0.5, 1.0]).all(|(is, to)| (is - to).abs() < 1e-6), "from the bottom to the top: {ends:?}");
+        assert!(gradient.stops.iter().all(|s| (alpha(&s.color) - 0.5).abs() < 0.01), "{:?}", gradient.stops);
+    }
+    tap(&mut t, "Radial");
+    assert!(painted(&t).iter().all(|a| a.gradient.as_ref().is_some_and(|g| matches!(g.kind, GradientKind::Radial { .. }))));
+    tap(&mut t, "Solid");
+    assert!(painted(&t).iter().all(|a| a.gradient.is_none() && (alpha(&a.fill_color.unwrap()) - 0.5).abs() < 0.01));
+    chord(&mut t, "z");
+    assert!(painted(&t).iter().all(|a| a.gradient.is_some()), "one step");
+}
+
+#[test]
+fn a_layer_in_one_color_has_gradients_and_opacity_off() {
+    let mut t = at(LIGHT);
+    let master = t.app.session.font().unwrap().masters[0].id.clone();
+    let params = json!({"glyph": "n", "layer": master, "index": "*", "add": true});
+    t.ok("engine.execute", json!({"command": "layer.convertToColorPalette", "params": params}));
+    t.frames(4);
+    tap(&mut t, "Text color");
+    for (name, field) in [("Linear", false), ("Radial", false), ("Opacity", true)] {
+        assert_eq!(control(&mut t, name, field)["enabled"], false, "{name}");
+    }
+}
+
+#[test]
+fn an_svg_layer_gets_another_file_in_every_master() {
+    let mut t = at(LIGHT);
+    let files = ["/glyphcraft-test/n.svg", "/glyphcraft-test/other.svg"];
+    let answers = files.map(|file| Picked::Paths(vec![PathBuf::from(file)])).to_vec();
+    t.app.host = Arc::new(Host::builder(APP).files(Arc::new(ScriptedFiles::answering(answers))).build());
+    let shown = |t: &TestApp| -> Vec<String> {
+        let svg = layers(t).into_iter().filter(|l| kind(l) == Some(ColorLayerKind::Svg));
+        svg.filter_map(|l| l.info.image.as_ref()?.path.as_deref().map(str::to_string)).collect()
+    };
+    pick(&mut t, "Add SVG Layer\u{2026}");
+    assert_eq!(shown(&t), [files[0]; 2]);
+    let done = steps(&t);
+    tap(&mut t, "SVG");
+    tap(&mut t, "n.svg");
+    assert_eq!((shown(&t), steps(&t)), (vec![files[1].to_string(); 2], done + 1));
 }

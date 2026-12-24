@@ -1,5 +1,5 @@
 //! The values in Properties of a row of Layers: the picture (P15), a glyph or a style behind (P16) and a color layer
-//! (P17).
+//! (P17). Those of a range or intermediate drawing (L5) are in [`super::special`].
 
 use std::sync::Arc;
 
@@ -9,11 +9,13 @@ use glyphcraft_engine::color::layers::ColorLayerKind;
 use serde_json::{Value, json};
 
 use super::behind::{self, Edge, Source};
+use super::fills::{Fills, Way};
 use super::{Layers, batch, shown, step};
+use crate::canvas::color::swatch;
 use crate::places::PlaceCx;
-use crate::places::edit::color::{Paint, gaps};
+use crate::places::edit::color::{Here, Paint, gaps};
 use crate::places::kit::Icon;
-use crate::places::kit::panel::{self, Button, Choice, HeadIcon, IconButton, Kind, List, Number, Section, Segment, Slider, Text, follow, what};
+use crate::places::kit::panel::{self, Button, Choice, HeadIcon, IconButton, Kind, List, Number, Section, Segment, Slider, Text, Turn, follow, what};
 use crate::places::tokens::{Look, part};
 
 /// The style list's row for the style one draws in.
@@ -183,36 +185,67 @@ impl Layers {
         if what(ui, Kind::Icon(Icon::ColorLayer), "Color layer", "", vec![palettes]).is_some() {
             cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": "edit.palettes", "show": true })));
         }
-        let now = match Paint::of_layer(kind) {
+        let paint = Paint::of_layer(kind);
+        let fills = Fills::of(&here, id);
+        let way = if paint.is_some() { Some(Way::Solid) } else { fills.as_ref().and_then(Fills::way) };
+        let now = match paint {
             Some(Paint::Row(row)) => Some(row),
-            _ => None,
+            _ => fills.as_ref().and_then(Fills::row),
         };
-        let kin: Vec<String> = here.kin(id).iter().map(|l| l.id.clone()).collect();
-        let mut pressed = None;
-        let mut more = None;
-        Section::new("color.fill", "Fill").show(ui, cx, |ui, cx| {
-            if Paint::of_layer(kind).is_none() {
-                return;
-            }
-            let field = panel::one(ui);
-            let step_by = part::SWATCH + part::M;
-            let mut at = field.min;
-            for row in 0..SWATCHES {
-                let Ok(row) = u16::try_from(row) else { break };
-                let Some(color) = here.scheme.shade(Paint::Row(row), look.ink) else { break };
-                if at.x + step_by > field.right() {
-                    break;
+        let locked = here.glyph.info.locked;
+        let file = matches!(kind, ColorLayerKind::Svg | ColorLayerKind::IColor(_));
+        let (mut to, mut pressed, mut more, mut angle, mut opacity) = (None, None, None, None, None);
+        if !file {
+            Section::new("color.fill", "Fill").show(ui, cx, |ui, _| {
+                // A layer in a color of the palettes has that one color, and gradients belong to paths.
+                let gradients = fills.is_some() && !locked;
+                let ways = [
+                    Segment::words(Way::Solid, "Solid").off(!gradients && paint.is_none()),
+                    Segment::words(Way::Linear, "Linear").off(!gradients),
+                    Segment::words(Way::Radial, "Radial").off(!gradients),
+                ];
+                let field = panel::one(ui);
+                to = panel::segments(ui, field, way, &ways);
+                if way != Some(Way::Solid) {
+                    let Some(fills) = &fills else { return };
+                    let bar = panel::one(ui);
+                    fills.paint(ui, bar, look);
+                    if way == Some(Way::Linear) {
+                        let field = panel::one(ui);
+                        angle =
+                            Number::new("Angle", fills.angle()).icon(Icon::Angle).unit("\u{b0}").range(-360.0..=360.0).off(locked).show(ui, field);
+                    }
+                    return;
                 }
-                let cell = Rect::from_min_size(at, vec2(part::SWATCH, field.height()));
-                if panel::swatch(ui, cell, &format!("Color {}", row + 1), color, now == Some(row)).clicked() {
-                    pressed = Some(row);
+                let field = panel::one(ui);
+                let step_by = part::SWATCH + part::M;
+                let mut at = field.min;
+                for row in 0..SWATCHES {
+                    let Ok(row) = u16::try_from(row) else { break };
+                    let Some(color) = here.scheme.shade(Paint::Row(row), look.ink) else { break };
+                    if at.x + step_by > field.right() {
+                        break;
+                    }
+                    let cell = Rect::from_min_size(at, vec2(part::SWATCH, field.height()));
+                    if panel::swatch(ui, cell, &format!("Color {}", row + 1), color, now == Some(row)).clicked() {
+                        pressed = Some(row);
+                    }
+                    at.x += step_by;
                 }
-                at.x += step_by;
-            }
-            let add = IconButton::new(Icon::Plus, "Add Color").show(ui, Rect::from_min_size(at, vec2(field.height(), field.height())));
-            more = Some(add);
-            let _ = cx;
-        });
+                let place = Rect::from_min_size(at, vec2(field.height(), field.height()));
+                more = Some(IconButton::new(Icon::Plus, "Add Color").show(ui, place));
+            });
+            Section::new("color.opacity", "Opacity").show(ui, cx, |ui, _| {
+                // The opacity of a color of the palettes is that of every layer in this color: the panel Palettes has it.
+                let shared = paint.map(|paint| match paint {
+                    Paint::Row(row) => here.scheme.row(row).map_or(1.0, |color| f64::from(color.a) / 255.0),
+                    _ => 1.0,
+                });
+                let share = shared.or_else(|| fills.as_ref().map(Fills::opacity));
+                let number = Number::new("Opacity", share.map(|share| (share * 100.0).round())).unit("%").range(0.0..=100.0).decimals(0);
+                opacity = Slider::new(number.off(fills.is_none() || locked)).usual(100.0, "Reset").show(ui);
+            });
+        }
         // The file of a picture or an SVG layer.
         if let Some((layer, kind @ (ColorLayerKind::Svg | ColorLayerKind::IColor(_)))) = layers.iter().find(|(l, _)| l.id == id) {
             let shows = self.color.alone(&here, layer, look, cx).is_some();
@@ -226,7 +259,33 @@ impl Layers {
                 batch(cx, "Add Missing Color Layers", gap.steps);
             }
         }
+        if let Some(fills) = &fills {
+            if let Some(to) = to {
+                batch(cx, "Change Fill", fills.turn(to, look));
+            }
+            if let Some(row) = pressed {
+                batch(cx, "Change Color", fills.color(row));
+            }
+            // A new color of the palettes, and the paths in it.
+            let rows = here.scheme.palettes.rows();
+            if more.is_some_and(|more| more.clicked())
+                && let Ok(row) = u16::try_from(rows)
+            {
+                let colors = vec![swatch::first(rows).hex(); here.scheme.palettes.palettes().len().max(1)];
+                let mut steps = vec![step("colorPalette.addColor", here.scheme.params(json!({ "colors": colors })))];
+                steps.extend(fills.color(row));
+                batch(cx, "Add Color", steps);
+            }
+            if let Some(turn) = angle {
+                self.repaint(&here, id, "Turn Gradient", turn, cx, |fills, to| fills.turn_to(to));
+            }
+            if let Some(turn) = opacity {
+                self.repaint(&here, id, "Change Opacity", turn, cx, |fills, to| fills.fade(to / 100.0));
+            }
+            return;
+        }
         if let Some(index) = pressed {
+            let kin: Vec<String> = here.kin(id).iter().map(|l| l.id.clone()).collect();
             let one = |layer: &String| step("layer.setColorPaletteIndex", json!({ "glyph": &*here.name, "layer": layer, "index": index }));
             batch(cx, "Change Color", kin.iter().map(one).collect());
         }
@@ -236,5 +295,12 @@ impl Layers {
             }
             self.color.layer_popover(ui, &more, "properties", id, &here, cx);
         }
+    }
+
+    /// Paints the full-color layer `id` as `steps` says for the number `turn` is at.
+    fn repaint(&mut self, here: &Here, id: &str, label: &str, turn: Turn<f64>, cx: &mut PlaceCx<'_>, steps: impl Fn(&Fills<'_>, f64) -> Vec<Value>) {
+        let before = Here { glyph: self.counted(&turn, &here.glyph), ..here.clone() };
+        let Some(fills) = Fills::of(&before, id) else { return };
+        follow(cx, label, turn, |to| CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps(&fills, to) })));
     }
 }
