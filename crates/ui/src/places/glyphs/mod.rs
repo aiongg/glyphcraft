@@ -28,12 +28,14 @@ use craft::ui::contract::Entry as Choice;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Key, Layout, Pos2, Response, Ui};
+use glyphcraft_engine::cmd::font_view::FONT_FILTERS;
 use serde_json::{Value, json};
 
-use self::data::{Known, MAX_FOLLOWED, Set, Showing, Sort, Wish};
+use self::data::{Known, Set, Showing, Sort, Wish};
 use self::grid::{Caption, Grid, Hit, How, SIZES, Style};
 use super::kit::{self, Hint};
 use super::shared::letters::LetterWords;
+use super::shared::mine::{self, Shelf};
 use super::{Place, PlaceCx, PlaceDef, Press};
 use crate::app::sidebar::path_value;
 
@@ -88,7 +90,8 @@ craft::ui::words! {
         changed_on: "glyphcraftGlyphs.changedOn" = "Changed on {day}";
         off: "glyphcraftGlyphs.off" = "Not in the files";
         languages: "glyphcraftGlyphs.languages" = "Languages";
-        add_one: "glyphcraftGlyphs.addOne" = "Add one…";
+        all_languages: "glyphcraftGlyphs.allLanguages" = "All languages…";
+        choose_languages: "glyphcraftGlyphs.chooseLanguages" = "Choose languages…";
         lack_count: "glyphcraftGlyphs.lackCount" = "{count} missing";
         // The right pane.
         name: "glyphcraftGlyphs.name" = "Name";
@@ -122,13 +125,14 @@ craft::ui::words! {
         like: "glyphcraftGlyphs.like" = "Show letters like it";
         like_family: "glyphcraftGlyphs.likeFamily" = "With and without accents";
         like_part: "glyphcraftGlyphs.likePart" = "With the same part";
-        like_shape: "glyphcraftGlyphs.likeShape" = "With a related shape";
+        like_shape: "glyphcraftGlyphs.likeShape" = "With a side of the same shape";
         like_alternates: "glyphcraftGlyphs.likeAlternates" = "Its alternates";
         like_width: "glyphcraftGlyphs.likeWidth" = "With the same width";
         like_title: "glyphcraftGlyphs.likeTitle" = "Like {letter}";
         like_none: "glyphcraftGlyphs.likeNone" = "No other letter is like {letter} in this";
         letters: "glyphcraftGlyphs.letters" = "{count} letters";
         open_line: "glyphcraftGlyphs.openLine" = "Open them in one line";
+        change_them: "glyphcraftGlyphs.changeThem" = "Change them…";
         make_set: "glyphcraftGlyphs.makeSet" = "Make a set of them…";
         replace_names: "glyphcraftGlyphs.replaceNames" = "Change their names…";
         take_in: "glyphcraftGlyphs.takeIn" = "Put into the files";
@@ -167,8 +171,6 @@ pub const DEF: PlaceDef = PlaceDef {
     make: || Box::new(Glyphs::default()),
 };
 
-/// The languages followed until the person says otherwise, in a font with Latin letters.
-const FOLLOWED: [&str; 4] = ["latin/en", "latin/es", "latin/fr", "latin/de"];
 /// How much one press of a key changes the size.
 const ZOOM: f32 = 1.2;
 /// How many passes the own sets are read again for after something may have changed them: the command that changes them
@@ -181,8 +183,6 @@ pub struct Glyphs {
     pub size: f32,
     pub caption: Caption,
     pub lines: bool,
-    /// The languages the person follows; `None` before they chose any.
-    followed: Option<Vec<String>>,
     grid: Grid,
     known: Known,
     /// The chosen letters, in the order they were chosen, and the same for asking.
@@ -204,6 +204,9 @@ pub struct Glyphs {
     doc: Option<u64>,
     /// The set and the search of the last pass.
     seen: Option<(Set, String)>,
+    /// Where a new set is kept, and the path of the set that is moving to the other shelf.
+    sets_in: Shelf,
+    moving: Option<Vec<String>>,
     /// How many more passes read the own sets again, and whether a dialog was open.
     own_due: u8,
     dialog: bool,
@@ -222,7 +225,6 @@ impl Default for Glyphs {
             size: 80.0,
             caption: Caption::Name,
             lines: false,
-            followed: None,
             grid: Grid::default(),
             known: Known::default(),
             picked: Vec::new(),
@@ -236,6 +238,8 @@ impl Default for Glyphs {
             showed: false,
             doc: None,
             seen: None,
+            sets_in: Shelf::default(),
+            moving: None,
             own_due: OWN_DUE,
             dialog: false,
             focus_find: false,
@@ -256,13 +260,14 @@ impl Glyphs {
         Style { size: self.size, caption: self.caption, lines: self.lines }
     }
 
-    fn follows(&self, cx: &PlaceCx<'_>) -> Vec<String> {
-        let latin = cx.view.doc.letter('n').is_some() || cx.view.doc.order.entries.is_empty();
-        match &self.followed {
-            Some(list) => list.clone(),
-            None if latin => FOLLOWED.iter().map(|l| (*l).to_string()).collect(),
-            None => Vec::new(),
-        }
+    /// Brings what is known of the font, and the languages shown, in line with it.
+    fn learn(&mut self, cx: &mut PlaceCx<'_>) {
+        let chosen = cx.languages.now().map(<[String]>::to_vec);
+        let shown = match &self.show.set {
+            Set::Language(key) => Some(key.as_str()),
+            _ => None,
+        };
+        self.known.refresh(cx, chosen.as_deref(), shown);
     }
 
     /// Shows `set`; what was searched for goes.
@@ -380,9 +385,27 @@ impl Glyphs {
         }
     }
 
+    /// Opens the chosen letters in Change.
+    fn change(&self, cx: &mut PlaceCx<'_>) {
+        let names = strings(&self.real(cx));
+        cx.go(super::change::DEF.id, json!({ "names": names }));
+    }
+
     fn make_set(&mut self, cx: &mut PlaceCx<'_>) {
         let names = strings(&self.real(cx)).join(" ");
-        cx.run("dialog.open", json!({ "command": "fontView.addListFilter", "params": { "glyphs": names } }));
+        let params = match self.sets_in {
+            Shelf::Computer => json!({ "glyphs": names }),
+            Shelf::Font => json!({ "glyphs": names, "folder": FONT_FILTERS }),
+        };
+        cx.run("dialog.open", json!({ "command": "fontView.addListFilter", "params": params }));
+    }
+
+    /// Moves the own set at `path` to the shelf `to`; it stays the one that shows.
+    fn move_set(&mut self, path: &[String], to: Shelf, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        if let Some((steps, there)) = self.known.moved(path) {
+            self.moving = Some(there);
+            cx.ask("moved", "command.batch", json!({ "label": mine::label(ui, to), "steps": steps }));
+        }
     }
 
     /// Font View stands behind Glyphs, so the menus act on what is chosen here, at the held weight. `false` when a
@@ -658,6 +681,9 @@ impl Place for Glyphs {
             match self.show.set.clone() {
                 Set::Own(path) => {
                     let filter = path_value(&path);
+                    if let Some(to) = mine::choice(ui, data::shelf_of(&path)) {
+                        self.move_set(&path, to, ui, cx);
+                    }
                     if kit::button(ui, words.change_set.as_str(), false, true).clicked() {
                         cx.run("dialog.open", json!({ "dialog": "dialog.listFilterEditor", "params": { "filter": filter } }));
                     }
@@ -696,11 +722,13 @@ impl Place for Glyphs {
         if !self.stand_in(cx) {
             return;
         }
-        let followed = self.follows(cx);
-        self.known.refresh(cx, &followed);
+        self.learn(cx);
         let dialog = ui.ctx().memory(|m| m.top_modal_layer().is_some());
         if std::mem::replace(&mut self.dialog, dialog) && !dialog {
             self.own_due = OWN_DUE;
+        }
+        if self.known.own_is_old(cx) {
+            self.known.read_own(cx);
         }
         if self.own_due > 0 {
             self.own_due -= 1;
@@ -814,8 +842,15 @@ impl Place for Glyphs {
 
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         self.own_due = OWN_DUE;
+        let moving = self.moving.take_if(|_| tag == "moved");
         let Ok(reply) = out else { return };
         match tag {
+            "moved" => {
+                self.known.read_own(cx);
+                if let Some(path) = moving {
+                    self.show.set = Set::Own(path);
+                }
+            }
             "renamed" => {
                 if let Some(name) = reply.get("glyph").and_then(Value::as_str) {
                     self.choose_one(&name.into(), cx);
@@ -842,7 +877,7 @@ impl Place for Glyphs {
             Caption::None => "none",
         };
         let width = self.show.sort == Sort::Width;
-        json!({ "size": self.size, "caption": caption, "byWidth": width, "beside": self.show.beside, "lines": self.lines, "followed": self.followed })
+        json!({ "size": self.size, "caption": caption, "byWidth": width, "beside": self.show.beside, "lines": self.lines, "setsInFont": self.sets_in == Shelf::Font })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -860,8 +895,7 @@ impl Place for Glyphs {
         self.show.sort = if on("byWidth") { Sort::Width } else { Sort::Alphabet };
         self.show.beside = on("beside");
         self.lines = on("lines");
-        let followed = state.get("followed").and_then(Value::as_array);
-        self.followed = followed.map(|l| l.iter().filter_map(Value::as_str).take(MAX_FOLLOWED).map(str::to_string).collect());
+        self.sets_in = if on("setsInFont") { Shelf::Font } else { Shelf::Computer };
     }
 
     fn points_itself(&self) -> bool {

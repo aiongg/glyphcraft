@@ -17,7 +17,7 @@ use glyphcraft_spacing::kerning::{Direction, GroupSide, MAX_GROUP_NAME_LEN, Posi
 use serde_json::{Value, json};
 
 use super::values;
-use crate::places::shared::order::Kind;
+use crate::places::shared::order::{Flow, Kind};
 use crate::places::shared::store::View;
 
 /// How far values may differ, in parts of the em, for a letter to take its group's when groups are made from the shapes.
@@ -351,13 +351,20 @@ impl Work {
     }
 }
 
-/// The accented letters that have the sides of `name`: made of it, and as wide.
+/// The accented letters that have the sides of `name`: made of it, and as wide. So are most Arabic letters that differ
+/// in their dots, and their forms.
 pub fn forms(view: &View, name: &str) -> Vec<Arc<str>> {
     let doc = &view.doc;
     let Some(family) = doc.order.family.get(name) else { return Vec::new() };
     let width = |n: &str| doc.font.glyph(n).and_then(|g| g.layers.first()).map(|l| l.width);
     let Some(own) = width(name) else { return Vec::new() };
-    let accented = |n: &str| doc.order.entry(n).is_some_and(|e| matches!(e.kind, Kind::UpperAccented | Kind::LowerAccented));
+    let accented = |n: &str| {
+        doc.order.entry(n).is_some_and(|e| match e.kind {
+            Kind::UpperAccented | Kind::LowerAccented => true,
+            Kind::Letter | Kind::Alternate => e.flow == Flow::ToLeft,
+            _ => false,
+        })
+    };
     let same = |n: &str| width(n).is_some_and(|w| (w - own).abs() <= view.em() * AS_WIDE);
     family.iter().filter(|n| accented(n) && same(n)).cloned().collect()
 }
@@ -482,6 +489,37 @@ mod tests {
                 assert_eq!(side.of(&s.font().unwrap().glyph(letter).unwrap().kern_groups), None);
             }
         }
+    }
+
+    /// From right to left the first letter of a pair has its left side at the gap.
+    #[test]
+    fn letters_read_from_right_to_left_leave_and_join_with_their_values() {
+        let mut s = Session::with_document();
+        let mut run = |id: &str, params: Value| s.execute(id, &params).unwrap();
+        for name in LETTERS {
+            run("path.addRectangle", json!({"glyph": name, "x": 50, "y": 0, "width": 400, "height": 700}));
+        }
+        run("kerning.setLeftGroup", json!({"glyphs": ["A", "B", "C"], "group": "A"}));
+        run("kerning.setRightGroup", json!({"glyphs": ["V", "W"], "group": "V"}));
+        for (first, second, value) in [("@A", "@V", -50), ("B", "@V", -32), ("C", "W", -23), ("Y", "@V", 14)] {
+            run("kerning.setPair", json!({"left": first, "right": second, "value": value, "direction": "rtl"}));
+        }
+        let all = |s: &Session| -> Vec<f64> {
+            let font = s.font().unwrap();
+            let index = KernIndex::new(font);
+            let master = &font.masters.first().unwrap().id;
+            let value = |a: &str, b: &str| index.lookup(Direction::Rtl, master, a, b).unwrap().map_or(0.0, |p| p.value);
+            LETTERS.into_iter().flat_map(|a| LETTERS.map(|b| value(a, b))).collect()
+        };
+        let before = all(&s);
+        change(&mut s, |g| g.leave(GroupSide::Left, &names(&["C", "A"])));
+        change(&mut s, |g| g.leave(GroupSide::Right, &names(&["W"])));
+        assert_eq!(all(&s), before);
+        change(&mut s, |g| g.join(GroupSide::Left, &[Join { letters: names(&["Y"]), to: Some("B".into()) }], None));
+        let font = s.font().unwrap();
+        let index = KernIndex::new(font);
+        let value = index.lookup(Direction::Rtl, &font.masters.first().unwrap().id, "Y", "V").unwrap().unwrap().value;
+        assert_eq!(value, -50.0, "Y takes the group's");
     }
 
     #[test]

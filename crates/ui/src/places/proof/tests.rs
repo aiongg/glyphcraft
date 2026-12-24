@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use crate::dialogs::print::Style;
-use crate::places::testing::{chord, element, go, key, masters, started};
+use crate::places::testing::{chord, element, go, keep, kept, key, masters, press, started, steps};
 use crate::testing::TestApp;
 
 /// The place that shows, and its letter.
@@ -67,4 +67,21 @@ fn every_weight_stands_below_the_other_under_its_name() {
     t.frames(4);
     let all = t.ok("ui.elements", json!({"prefix": "noh", "role": "label"}));
     assert_eq!(all["elements"].as_array().unwrap().len(), 3, "Light, Medium and Bold: {all}");
+}
+
+#[test]
+fn a_page_is_kept_in_the_font_until_it_is_as_at_first() {
+    let mut t = started();
+    go(&mut t, json!({"place": "proof"}));
+    let before = steps(&t);
+    write(&mut t, "noh\n\nhon");
+    assert_eq!((kept(&t, "proof.texts"), steps(&t)), (json!(null), before));
+    keep(&mut t, "In this font");
+    write(&mut t, "ooo");
+    assert_eq!((kept(&t, "proof.texts"), steps(&t)), (json!({"story": "ooo"}), before + 2));
+    press(&mut t, "As it was at first");
+    assert_eq!((kept(&t, "proof.texts"), steps(&t)), (json!(null), before + 3));
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    t.frames(3);
+    element(&mut t, "ooo");
 }

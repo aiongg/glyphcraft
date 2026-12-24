@@ -11,10 +11,12 @@
 //! | [`near`] | how near two letters come |
 //! | [`seen`] | the marks of the pairs one looked at |
 //! | [`words`] | words that hold a pair |
+//! | [`reading`] | letters read from right to left: their order, forms, control letters and common pairs |
 //! | [`groups`] | joining and leaving a group with every pair kept |
 //! | [`group_page`] | the groups of the font as pictures, and the letters one picks to put together |
 //!
-//! It kerns from left to right. A pair of a right-to-left script is not shown with a value: the page says where to go.
+//! A pair of letters read from right to left has its first letter at the right. In both directions the first letter
+//! stands still and the second goes where the arrow or the pointer goes.
 
 pub mod group_page;
 pub mod groups;
@@ -23,6 +25,7 @@ pub mod near;
 pub mod pairs;
 pub mod pane;
 pub mod paper;
+pub mod reading;
 pub mod seen;
 pub mod values;
 pub mod words;
@@ -32,19 +35,21 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Key, Response, Ui};
+use glyphcraft_engine::DocState;
 use glyphcraft_model::Font;
-use glyphcraft_textlayout::bidi::is_strong_rtl;
 use serde_json::{Value, json};
 
 use self::group_page::GroupPage;
 use self::near::{Kin, Near};
 use self::pairs::Pairs;
+use self::reading::{Reading, reads, to_left};
 use self::seen::Seen;
 use self::values::{Alone, Held, Pair};
 use self::words::Found;
 use super::kit::{self, Hint, Icon, number};
 use super::shared::line::Side;
-use super::shared::order::Kind;
+use super::shared::order::{Flow, Order};
+use super::shared::scripts::beside;
 use super::shared::store::View;
 use super::shared::words::PICKER;
 use super::{Place, PlaceCx, PlaceDef, Press};
@@ -68,6 +73,8 @@ craft::ui::words! {
         find: "glyphcraftKern.find" = "Type a pair or more";
         which: "glyphcraftKern.which" = "Which pairs";
         common: "glyphcraftKern.common" = "Common pairs";
+        common_hebrew: "glyphcraftKern.commonHebrew" = "Common Hebrew pairs";
+        common_arabic: "glyphcraftKern.commonArabic" = "Common Arabic pairs";
         all: "glyphcraftKern.all" = "Every pair in the font";
         looked: "glyphcraftKern.looked" = "{seen} of {count} looked at";
         more: "glyphcraftKern.more" = "Order, and this list";
@@ -82,6 +89,7 @@ craft::ui::words! {
         /// `{count}` pairs got a value.
         valued: "glyphcraftKern.valued" = "First values for {count} pairs. Undo takes them back.";
         valued_none: "glyphcraftKern.valuedNone" = "Every pair of this list has its value";
+        valued_not: "glyphcraftKern.valuedNot" = "There are no first values yet for letters read from right to left";
         no_pairs: "glyphcraftKern.noPairs" = "No pairs here";
         no_pairs_text: "glyphcraftKern.noPairsText" = "Type two letters above to kern them.";
         value: "glyphcraftKern.value" = "Kerning";
@@ -103,9 +111,9 @@ craft::ui::words! {
         sheet_title: "glyphcraftKern.sheetTitle" = "{count} pairs share this kerning";
         sheet_text: "glyphcraftKern.sheetText" = "Closest first. Red: they touch. A number: the pair has its own value.";
         right_sides: "glyphcraftKern.rightSides" = "Right sides";
-        right_sides_tip: "glyphcraftKern.rightSidesTip" = "Groups for the first letter of a pair";
+        right_sides_tip: "glyphcraftKern.rightSidesTip" = "Groups for the letter at the left of a gap";
         left_sides: "glyphcraftKern.leftSides" = "Left sides";
-        left_sides_tip: "glyphcraftKern.leftSidesTip" = "Groups for the second letter of a pair";
+        left_sides_tip: "glyphcraftKern.leftSidesTip" = "Groups for the letter at the right of a gap";
         /// `{letter}` is a letter of the pair.
         open_group: "glyphcraftKern.openGroup" = "Group of {letter}…";
         /// The undo step.
@@ -126,10 +134,11 @@ craft::ui::words! {
         put_into: "glyphcraftKern.putInto" = "Put into group {name}";
         take_out: "glyphcraftKern.takeOut" = "Take out of the group";
         loose: "glyphcraftKern.loose" = "Without a group";
-        rtl_title: "glyphcraftKern.rtlTitle" = "This place does not kern right-to-left letters yet";
-        rtl_text: "glyphcraftKern.rtlText" = "The window with panels does. Your font stays open.";
-        rtl_go: "glyphcraftKern.rtlGo" = "Kern there";
+        /// Between a figure and a letter read from right to left.
+        turns: "glyphcraftKern.turns" = "Not kerned: text turns around here";
         key_move: "glyphcraftKern.keyMove" = "closer, wider";
+        /// The same keys where the second letter of the pair stands at the left.
+        key_move_left: "glyphcraftKern.keyMoveLeft" = "wider, closer";
         key_next: "glyphcraftKern.keyNext" = "next pair";
         key_gap: "glyphcraftKern.keyGap" = "next gap";
         key_only: "glyphcraftKern.keyOnly" = "only this letter";
@@ -199,6 +208,13 @@ struct KinKept {
     list: Rc<Vec<Kin>>,
 }
 
+/// My text as it stands on the paper, and what that was worked out for.
+struct TextKept {
+    own: String,
+    order: Rc<Order>,
+    reading: Rc<Reading>,
+}
+
 /// How many pairs of a list are looked at, and what that was counted for.
 struct Progress {
     list: Rc<Vec<Pair>>,
@@ -213,7 +229,7 @@ pub struct Kern {
     pub pair: Option<Pair>,
     /// The sides that kern alone from the next change on.
     only: Alone,
-    /// My text, and the letter before the held gap.
+    /// My text, and which of its gaps is held, in the order one reads.
     pub own: String,
     pub at: usize,
     pub size: f32,
@@ -239,6 +255,7 @@ pub struct Kern {
     /// The letter last held here, to notice when it changes from outside.
     glyph: Option<Arc<str>>,
     kin: Option<KinKept>,
+    text: Option<TextKept>,
     progress: Option<Progress>,
     words: Found,
     groups: GroupPage,
@@ -268,6 +285,7 @@ impl Default for Kern {
             reveal: true,
             glyph: None,
             kin: None,
+            text: None,
             progress: None,
             words: Found::default(),
             groups: GroupPage::default(),
@@ -286,28 +304,21 @@ fn signed(v: f64) -> String {
     if v > 0.0 && text != "0" { format!("+{text}") } else { text }
 }
 
-/// The pair as it is called in words.
+/// The letter as it is called in words.
+fn call(view: &View, name: &str) -> String {
+    if view.doc.order.flow(name) == Flow::ToLeft { reading::called(&view.doc, name) } else { view.doc.show(name) }
+}
+
+/// The pair as it is called in words, in the order one reads.
 fn show(view: &View, pair: &Pair) -> String {
-    format!("{}{}", view.doc.show(&pair.0), view.doc.show(&pair.1))
+    let (first, second) = if to_left(view, pair) { (&pair.1, &pair.0) } else { (&pair.0, &pair.1) };
+    format!("{}{}", call(view, first), call(view, second))
 }
 
 /// The kerning of the pair at the weight of `view`. Between two drawings it has fractions nobody set.
 fn value(view: &View, pair: &Pair) -> f64 {
     let value = view.kern(&pair.0, &pair.1);
     if view.weight().is_some_and(|w| w.drawn.is_some()) { value } else { value.round() }
-}
-
-/// Whether one of the letters belongs to a script that runs from right to left.
-fn right_to_left(view: &View, pair: &Pair) -> bool {
-    let of = |name: &str| {
-        let order = &view.doc.order;
-        let code = |n: &str| order.entry(n).and_then(|e| e.code);
-        // A form of a letter, such as `beh-ar.fina`, goes by the letter.
-        let base = order.entry(name).and_then(|e| code(&e.base));
-        let plain = name.split_once('.').and_then(|(plain, _)| code(plain));
-        code(name).or(base).or(plain).and_then(char::from_u32).is_some_and(is_strong_rtl)
-    };
-    of(&pair.0) || of(&pair.1)
 }
 
 impl Kern {
@@ -325,7 +336,7 @@ impl Kern {
             self.typing = None;
             self.reveal = true;
         }
-        cx.hold(&pair.0);
+        cx.hold(reading::leader(&cx.view.doc.clone(), &pair));
         self.glyph = Some(Arc::clone(&cx.focus.glyph));
         self.pair = Some(pair);
     }
@@ -334,21 +345,35 @@ impl Kern {
         self.pairs.list(&cx.view, &self.near, &self.seen, self.change.is_some())
     }
 
+    /// My text as it stands on the paper.
+    fn reading(&mut self, view: &View) -> Rc<Reading> {
+        let order = &view.doc.order;
+        if let Some(kept) = &self.text
+            && kept.own == self.own
+            && Rc::ptr_eq(&kept.order, order)
+        {
+            return Rc::clone(&kept.reading);
+        }
+        let reading = Rc::new(Reading::of(view, &self.own));
+        self.text = Some(TextKept { own: self.own.clone(), order: Rc::clone(order), reading: Rc::clone(&reading) });
+        reading
+    }
+
     /// Keeps the held pair in step with the font, my text and the letter the window holds.
     fn sync(&mut self, cx: &mut PlaceCx<'_>) {
         let font = Arc::clone(&cx.view.doc.font);
+        self.seen.follow(&font);
         let there = |p: &Pair| font.glyph(&p.0).is_some() && font.glyph(&p.1).is_some();
         if self.pair.as_ref().is_some_and(|p| !there(p)) {
             self.pair = None;
         }
         if self.mode == Mode::Own {
-            let letters = cx.view.doc.letters(&self.own);
-            self.at = self.at.min(letters.len().saturating_sub(2));
-            if let (Some(a), Some(b)) = (letters.get(self.at), letters.get(self.at + 1)) {
-                let pair = (Arc::clone(a), Arc::clone(b));
-                if self.pair.as_ref() != Some(&pair) {
-                    self.hold(pair, cx);
-                }
+            let text = self.reading(&cx.view);
+            self.at = self.at.min(text.gaps.len().saturating_sub(1));
+            if let Some(pair) = text.pair(self.at)
+                && self.pair.as_ref() != Some(&pair)
+            {
+                self.hold(pair, cx);
             }
             self.glyph = Some(Arc::clone(&cx.focus.glyph));
             if self.pair.is_some() {
@@ -368,13 +393,12 @@ impl Kern {
     fn choose(&mut self, glyph: &Arc<str>, cx: &mut PlaceCx<'_>) {
         let list = self.list(cx);
         let kept = self.pair.clone();
-        let pair = pairs::holding(&list, glyph).or(kept).or_else(|| list.first().cloned()).or_else(|| {
+        let pair = pairs::holding(&cx.view.doc, &list, glyph).or(kept).or_else(|| list.first().cloned()).or_else(|| {
             // A font with none of the common letters: the letter beside a round one, or beside itself.
             let doc = &cx.view.doc;
             doc.font.glyph(glyph)?;
-            let upper = doc.order.entry(glyph).is_some_and(|e| e.kind.plain() == Kind::Upper);
-            let other = doc.letter(if upper { 'O' } else { 'o' }).unwrap_or(glyph);
-            Some((Arc::clone(glyph), Arc::clone(other)))
+            let [_, round] = beside(doc, glyph);
+            Some(reading::pair(doc, Arc::clone(glyph), round.unwrap_or_else(|| Arc::clone(glyph))))
         });
         if let Some(pair) = pair {
             // The letter the window holds stays; the pair moves it only once one goes on to the next.
@@ -451,7 +475,7 @@ impl Kern {
             return;
         }
         if values::alone(&cx.view, &pair).has(side) {
-            let label = fill(words.back.as_str(), "letter", &cx.view.doc.show(values::letter(&pair, side)));
+            let label = fill(words.back.as_str(), "letter", &call(&cx.view, values::letter(&pair, side)));
             if let Some(command) = values::back(&cx.view, &pair, side, &label) {
                 cx.edit(command);
             }
@@ -468,7 +492,7 @@ impl Kern {
             self.seen.mark(&cx.view, pair);
         }
         if self.mode == Mode::Own {
-            let last = cx.view.doc.letters(&self.own).len().saturating_sub(2);
+            let last = self.reading(&cx.view).gaps.len().saturating_sub(1);
             self.at = self.at.saturating_add_signed(by).min(last);
             return;
         }
@@ -510,21 +534,24 @@ impl Kern {
         }
     }
 
-    /// First values for the pairs of the list that have none, in every drawing of the row.
-    fn first_values(&mut self, cx: &mut PlaceCx<'_>) {
+    /// First values for the pairs of the list that have none, in every drawing of the row. The engine measures from the
+    /// baseline up and by Latin letters, so pairs read from right to left get none.
+    fn first_values(&mut self, cx: &mut PlaceCx<'_>, words: &KernWords) {
         self.finish(cx);
         let list = self.list(cx);
         let own = values::own_masters(&cx.view);
         let masters: Vec<String> = cx.view.doc.weights.iter().filter_map(|w| w.drawn.clone()).filter(|m| own.contains(m)).collect();
         // A value goes to the groups: given to the letters it would be one more exception.
         let mut pairs: Vec<(String, String)> = Vec::new();
-        for pair in list.iter().filter(|p| !right_to_left(&cx.view, p) && values::missing(&cx.view, p, &masters)) {
+        for pair in list.iter().filter(|p| !to_left(&cx.view, p) && values::missing(&cx.view, p, &masters)) {
             let widest = values::widest(&cx.view, pair);
             if !pairs.contains(&widest) && pairs.len() < FIRST {
                 pairs.push(widest);
             }
         }
-        if pairs.is_empty() {
+        if pairs.is_empty() && list.iter().any(|p| to_left(&cx.view, p)) {
+            cx.say(words.valued_not.as_str());
+        } else if pairs.is_empty() {
             self.valued = Some(0);
         } else {
             cx.ask("first values", "kerning.autoKern", json!({ "pairs": pairs, "masters": masters, "keepExisting": true }));
@@ -621,7 +648,7 @@ impl Place for Kern {
     }
 
     fn weight_note(&self, view: &View, _: &PlaceCx<'_>) -> String {
-        self.pair.as_ref().filter(|p| !right_to_left(view, p)).map_or_else(String::new, |p| signed(view.kern(&p.0, &p.1).round()))
+        self.pair.as_ref().filter(|p| reads(view, p).is_some()).map_or_else(String::new, |p| signed(view.kern(&p.0, &p.1).round()))
     }
 
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
@@ -629,10 +656,10 @@ impl Place for Kern {
     }
 
     fn weight_off(&self, view: &View, _: &PlaceCx<'_>) -> bool {
-        self.pair.as_ref().is_some_and(|p| !right_to_left(view, p) && values::off(view, p))
+        self.pair.as_ref().is_some_and(|p| values::off(view, p))
     }
 
-    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
+    fn keys(&self, ui: &Ui, cx: &PlaceCx<'_>) -> Vec<Hint> {
         let words = Env::of(ui).words::<KernWords>();
         if self.mode == Mode::Groups {
             return vec![
@@ -644,8 +671,10 @@ impl Place for Kern {
         }
         let [_, shift, alt] = STEPS;
         let next = if self.mode == Mode::Own { &words.key_gap } else { &words.key_next };
+        let left = self.pair.as_ref().is_some_and(|p| to_left(&cx.view, p));
+        let moves = if left { &words.key_move_left } else { &words.key_move };
         vec![
-            Hint::new("← →", words.key_move.as_str()),
+            Hint::new("← →", moves.as_str()),
             Hint::new("↑ ↓", next.as_str()),
             Hint::new("Shift", number(shift)),
             Hint::new("Alt", number(alt)),
@@ -664,13 +693,15 @@ impl Place for Kern {
             return self.group_key(press, cx);
         }
         let words = Env::of(ui).words::<KernWords>();
-        let closed = self.pair.as_ref().is_none_or(|p| right_to_left(&cx.view, p));
+        let closed = self.pair.as_ref().is_none_or(|p| reads(&cx.view, p).is_none());
         match press.key {
             Key::ArrowLeft | Key::ArrowRight => {
                 if closed {
                     return true;
                 }
-                let way = if press.key == Key::ArrowRight { 1.0 } else { -1.0 };
+                // The second letter goes where the arrow points.
+                let left = self.pair.as_ref().is_some_and(|p| to_left(&cx.view, p));
+                let way = if (press.key == Key::ArrowRight) != left { 1.0 } else { -1.0 };
                 let run = match (&self.change, &self.pair) {
                     (Some(c), Some(pair)) if self.goes_on(pair, cx.focus.weight, false) => c.delta,
                     _ => 0.0,
@@ -711,8 +742,9 @@ impl Place for Kern {
 
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
         self.typing = None;
+        // The letters of the pair in the order one reads, as commands take them.
         let name = |i: usize| at.get("pair").and_then(|p| p.get(i)).and_then(Value::as_str).filter(|n| cx.view.doc.font.glyph(n).is_some());
-        let pair = name(0).zip(name(1)).map(|(l, r)| (Arc::from(l), Arc::from(r)));
+        let pair = name(0).zip(name(1)).map(|(first, second)| reading::pair(&cx.view.doc, Arc::from(first), Arc::from(second)));
         if let Some(pair) = pair {
             self.mode = Mode::Pairs;
             self.hold(pair, cx);
@@ -778,6 +810,10 @@ impl Place for Kern {
             self.share = share;
         }
         self.inherit(state);
+    }
+
+    fn notes(&mut self, doc: &DocState) -> Vec<(&'static str, Value)> {
+        self.seen.note(doc).map(|note| (seen::NOTE, note)).into_iter().collect()
     }
 
     fn inherit(&mut self, state: &Value) {

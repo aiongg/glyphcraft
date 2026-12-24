@@ -49,6 +49,13 @@ impl Line {
     }
 }
 
+/// A letter with what stands on it: each glyph with its place, in font units from the start of the letter.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Cluster {
+    pub glyphs: Vec<(Arc<str>, f64, f64)>,
+    pub width: f64,
+}
+
 /// Which side of a letter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Side {

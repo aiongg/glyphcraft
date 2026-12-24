@@ -17,6 +17,9 @@ use super::data::{Set, Shown, width_of};
 use super::{Glyphs, GlyphsWords, fill};
 use crate::places::PlaceCx;
 use crate::places::shared::letters::{LetterWords, mark_of};
+use crate::places::shared::line::Side;
+use crate::places::space::alike::alike;
+use crate::places::space::links::Links;
 
 /// In what a letter is like another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,9 +44,6 @@ impl Like {
         }
     }
 }
-
-/// Latin letters that are drawn with the same stems, bows or diagonals.
-const SHAPES: [&str; 8] = ["nhmru", "oecdbqpg", "vwyxkz", "iljtfr", "HIEFLTNMU", "BDPRJ", "OQCGDS", "AVWYXKMNZ"];
 
 /// The names of the parts of `glyph`, each once.
 pub fn parts_of(glyph: &Glyph) -> Vec<&str> {
@@ -89,9 +89,9 @@ fn like(cx: &PlaceCx<'_>, name: &Arc<str>, how: Like) -> Vec<Arc<str>> {
             out.extend(users_of(font, &wanted));
         }
         Like::Shape => {
-            let c = entry.and_then(|e| e.code).and_then(char::from_u32);
-            let groups = SHAPES.iter().filter(|g| c.is_some_and(|c| g.contains(c)));
-            out.extend(groups.flat_map(|g| g.chars()).filter_map(|c| doc.letter(c)).cloned());
+            // In a weight that is drawn: between two of them the outlines come a pass later.
+            let view = cx.view.at(doc.start);
+            out.extend([Side::Left, Side::Right].into_iter().flat_map(|side| alike(&view, &Links::default(), name, side)));
         }
         Like::Alternates => {
             let stem = |n: &str| n.split('.').next().unwrap_or_default().to_string();
@@ -122,6 +122,7 @@ enum Do {
     Export(bool),
     Rename,
     Set,
+    Change,
     Like(Like),
     Duplicate,
     TakeOut,
@@ -181,6 +182,7 @@ impl Glyphs {
                 if one {
                     middle.push(entry(Do::Rename, words.rename.as_str()));
                 }
+                middle.push(entry(Do::Change, words.change_them.as_str()));
                 middle.push(entry(Do::Set, words.make_set.as_str()));
                 picked = picked.or(rows(ui, &middle));
                 if one {
@@ -213,6 +215,7 @@ impl Glyphs {
             Do::Export(on) => self.set_export(on, cx),
             Do::Rename => self.pane.rename(&names),
             Do::Set => self.make_set(cx),
+            Do::Change => self.change(cx),
             Do::Like(how) => {
                 if let Some(name) = first {
                     self.show_like(&name, how, ui, cx, words);

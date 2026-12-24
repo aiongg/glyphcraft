@@ -3,11 +3,13 @@
 
 use serde_json::{Value, json};
 
+use super::data::{Cover, covers_of, drawn_in, suggested};
+use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::mark_of;
-use crate::places::testing::{enter, go, key, sides, started, steps};
+use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, sides, started, steps};
 use crate::testing::TestApp;
 
-/// The window in Glyphs, at n. The grid has H, then h, n and o.
+/// The window in Glyphs, at n. The grid has the letters A to Z, then a to z.
 fn glyphs() -> TestApp {
     let mut t = started();
     go(&mut t, json!({"place": "glyphs", "glyph": "n"}));
@@ -56,16 +58,16 @@ fn several_letters_are_marked_in_one_step_and_shown_by_their_mark() {
     let before = steps(&t);
     key(&mut t, "h", json!({}));
     key(&mut t, "ArrowRight", json!({"shift": true}));
-    assert_eq!(chosen(&t), ["h", "n"]);
+    assert_eq!(chosen(&t), ["h", "i"]);
     // The state in the left pane has the same name as the dot in the right one.
     let dot = called(&mut t, "Done").pop().unwrap();
     click(&mut t, &dot);
     let font = t.app.session.font().unwrap();
-    let marks = ["h", "n", "o"].map(|n| mark_of(font.glyph(n).unwrap().info.color.as_ref()));
+    let marks = ["h", "i", "o"].map(|n| mark_of(font.glyph(n).unwrap().info.color.as_ref()));
     assert_eq!((marks, steps(&t)), ([Some(2), Some(2), None], before + 1));
     let row = called(&mut t, "Done").remove(0);
     click(&mut t, &row);
-    assert_eq!((called(&mut t, "o").len(), called(&mut t, "n").is_empty()), (0, false), "only the marked ones show");
+    assert_eq!((called(&mut t, "o").len(), called(&mut t, "i").is_empty()), (0, false), "only the marked ones show");
 }
 
 #[test]
@@ -77,7 +79,7 @@ fn select_all_of_the_menu_chooses_what_the_grid_shows() {
     t.frames(3);
     let mut names = chosen(&t);
     names.sort();
-    assert_eq!(names, ["h", "n", "o"]);
+    assert_eq!(names, ('a'..='z').map(String::from).collect::<Vec<_>>());
 }
 
 #[test]
@@ -98,13 +100,13 @@ fn letters_typed_on_the_page_are_added_and_chosen() {
     let mut t = glyphs();
     key(&mut t, "Insert", json!({}));
     t.frames(3);
-    t.ok("ui.text", json!({"text": "x n"}));
+    t.ok("ui.text", json!({"text": "é n"}));
     t.frames(3);
     let add = called(&mut t, "Add 1").pop().unwrap();
     click(&mut t, &add);
     t.frames(3);
-    assert!(has(&t, "x"), "n was there already");
-    assert_eq!((first(&mut t)["glyph"].clone(), chosen(&t)), (json!("x"), vec!["x".to_string()]));
+    assert!(has(&t, "eacute"), "n was there already");
+    assert_eq!((first(&mut t)["glyph"].clone(), chosen(&t)), (json!("eacute"), vec!["eacute".to_string()]));
 }
 
 #[test]
@@ -113,4 +115,113 @@ fn a_letter_that_is_taken_out_leaves_the_next_one_chosen() {
     t.ok("engine.execute", json!({"command": "glyph.removeGlyph", "params": {"glyphs": ["n"], "components": "remove", "metricsKeys": "dissolve"}}));
     t.frames(3);
     assert_eq!((first(&mut t)["glyph"].clone(), chosen(&t)), (json!("o"), vec!["o".to_string()]));
+}
+
+/// The languages a font with the letters `drawn` and the empty ones `empty` suggests.
+fn suggests(drawn: &[u32], empty: &[u32]) -> Vec<String> {
+    let mut s = font_of(drawn, empty);
+    let sets = s.language_sets().unwrap();
+    let doc = Doc::read(&mut s, None).unwrap();
+    suggested(&covers_of(&doc, &sets, &drawn_in(&doc.font)))
+}
+
+/// The characters of all of `keys`, each once.
+fn letters_of(keys: &[&str]) -> Vec<u32> {
+    let mut all: Vec<u32> = keys.iter().flat_map(|k| characters(k)).collect();
+    all.sort_unstable();
+    all.dedup();
+    all
+}
+
+#[test]
+fn a_font_suggests_the_languages_of_its_own_scripts() {
+    let one = ["thai/th", "greek/el", "cyrillic/ru", "latin/cs"];
+    for key in one {
+        let script = key.split_inclusive('/').next().unwrap();
+        let all = letters_of(&[key]);
+        for (what, drawn) in [("all letters", &all[..]), ("all but one", &all[1..])] {
+            let list = suggests(drawn, &[]);
+            assert!(!list.is_empty() && list.len() <= 8 && list.iter().all(|k| k.starts_with(script)), "{key}, {what}: {list:?}");
+        }
+        let (few, rest) = all.split_at(all.len() / 4);
+        assert!(suggests(few, rest).is_empty(), "{key}: a few letters say nothing");
+        assert!(suggests(&[], &all).is_empty(), "{key}: empty letters say nothing");
+    }
+    assert_eq!(suggests(&letters_of(&["thai/th"])[1..], &[]), ["thai/th"], "nearly there");
+    assert!(suggests(&letters_of(&["cyrillic/ru"]), &[]).contains(&"cyrillic/ru".to_string()));
+    for two in [["thai/th", "latin/cs"], ["greek/el", "cyrillic/ru"]] {
+        let both = suggests(&letters_of(&two), &[]);
+        for key in two {
+            let script = key.split_inclusive('/').next().unwrap();
+            assert!(both.iter().any(|k| k.starts_with(script)), "{key}: {both:?}");
+        }
+    }
+}
+
+#[test]
+fn suggestions_take_turns_between_scripts_and_between_what_is_there_and_nearly_there() {
+    let cover = |key: &str, all: usize, undrawn: usize| Cover {
+        key: key.to_string(),
+        name: key.to_string(),
+        all: (0..all as u32).collect(),
+        lack: Vec::new(),
+        undrawn,
+    };
+    let mut every: Vec<Cover> = (0..20).map(|i| cover(&format!("a/full{i:02}"), 60 - i, 0)).collect();
+    every.extend((0..20).map(|i| cover(&format!("a/near{i:02}"), 60, i + 1)));
+    let expect = ["a/full00", "a/full01", "a/full02", "a/full03", "a/near00", "a/near01", "a/near02", "a/near03"];
+    assert_eq!(suggested(&every), expect);
+    every.push(cover("b/only", 90, 1));
+    every.push(cover("c/far", 30, 6));
+    let expect = ["a/full00", "a/full01", "a/full02", "a/full03", "b/only", "a/near00", "a/near01", "a/near02"];
+    assert_eq!(suggested(&every), expect, "a script with one language has its place");
+}
+
+#[test]
+fn a_new_font_asks_which_languages_with_all_of_them_in_the_list() {
+    let mut t = started();
+    t.ok("engine.execute", json!({"command": "file.new", "params": {}}));
+    go(&mut t, json!({"place": "glyphs"}));
+    let choose = element(&mut t, "Choose languages");
+    click(&mut t, &choose);
+    let first = t.app.session.language_sets().unwrap().iter().map(|l| l.name.clone()).min().unwrap();
+    let row = element(&mut t, &first);
+    click(&mut t, &row);
+    let follow = element(&mut t, "Follow this language");
+    click(&mut t, &follow);
+    // The left pane has a language now, so its last row offers the others.
+    element(&mut t, "All languages");
+}
+
+/// The names of the filters in the settings that are not built in.
+fn on_computer(t: &TestApp) -> Vec<String> {
+    use glyphcraft_engine::settings::Reserved;
+    use glyphcraft_glyphquery::{Filter, default_filters};
+    let stored = t.app.session.settings().reserved::<Vec<Filter>>(Reserved::Filters).unwrap().unwrap_or_default();
+    let given = default_filters();
+    stored.iter().filter(|f| !given.contains(f)).map(|f| f.name().to_string()).collect()
+}
+
+#[test]
+fn an_own_set_moves_between_the_font_and_the_computer_and_undo_loses_nothing() {
+    let mut t = glyphs();
+    let before = steps(&t);
+    let set = json!({"name": "Rounds", "glyphs": ["o"], "folder": "fontFilters"});
+    t.ok("engine.execute", json!({"command": "fontView.addListFilter", "params": set}));
+    t.frames(3);
+    let in_font = json!([{"kind": "list", "name": "Rounds", "glyphs": ["o"]}]);
+    assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t).len(), steps(&t)), (in_font.clone(), 0, before + 1));
+    press(&mut t, "Rounds");
+    keep(&mut t, "On this computer");
+    assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t), steps(&t)), (Value::Null, vec!["Rounds".to_string()], before + 2));
+    assert_eq!(called(&mut t, "Remove this set").len(), 1, "it is still the one that shows");
+    // Undo brings the font's back; the computer has the same one already.
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    t.frames(3);
+    assert_eq!(kept(&t, "glyphs.sets"), in_font);
+    press(&mut t, "Rounds");
+    keep(&mut t, "On this computer");
+    assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t)), (Value::Null, vec!["Rounds".to_string()]));
+    keep(&mut t, "In this font");
+    assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t)), (in_font, vec!["Rounds".to_string()]), "the computer keeps its own");
 }

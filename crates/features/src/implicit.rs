@@ -33,6 +33,8 @@ pub struct ImplicitRequest<'a> {
 #[derive(Debug, Default)]
 pub struct Implicit {
     pub lookups: GeneratedLookups,
+    /// How the kerning was split, its lookups counted in `lookups`.
+    pub kern_scripts: Option<crate::KernScripts>,
     pub warnings: Vec<String>,
 }
 
@@ -42,9 +44,11 @@ pub struct Implicit {
 /// stay.
 pub fn generated(req: &ImplicitRequest) -> Implicit {
     let mut warnings = Vec::new();
-    let kern = match req.kern.map(crate::kern_lookups) {
-        Some(Ok((lookups, notes))) => {
+    let mut kern_scripts = None;
+    let kern = match req.kern.map(crate::kern_lookups_by_script) {
+        Some(Ok((lookups, notes, scripts))) => {
             warnings.extend(notes);
+            kern_scripts = scripts;
             lookups
         }
         Some(Err(e)) => {
@@ -70,7 +74,10 @@ pub fn generated(req: &ImplicitRequest) -> Implicit {
         }
         None => GeneratedLookups::default(),
     };
-    Implicit { lookups: merge(kern, marks), warnings }
+    if let Some(scripts) = &mut kern_scripts {
+        scripts.shift(leading_cursive(&marks));
+    }
+    Implicit { lookups: merge(kern, marks), kern_scripts, warnings }
 }
 
 /// The mark writer's output in neutral form: one lookup per mark lookup, registered for each of
@@ -211,13 +218,59 @@ fn rules(rules: &MarkRules) -> GeneratedRules {
     }
 }
 
+/// How many cursive lookups the mark writer's list starts with; the kerning goes after them.
+fn leading_cursive(marks: &GeneratedLookups) -> usize {
+    marks.lookups.iter().take_while(|l| matches!(l.rules, GeneratedRules::Cursive { .. })).count()
+}
+
+/// The mark and cursive rules of `whole` (a font's lookups from [`generated`]) among a few of its glyphs,
+/// at the places their anchors have in `req`: `req`'s glyphs are those glyphs, `ids` their glyph ids, in
+/// rising order. Each comes with the index of its lookup. `None` when a glyph lacks an anchor a rule of
+/// the font names, so the font has to be written again.
+pub fn marks_among(whole: &GeneratedLookups, ids: &[GlyphId16], req: &MarkRequest) -> Result<Option<Vec<(usize, GeneratedRules)>>, FeatureError> {
+    let points = crate::marks::points(req)?;
+    let mut out = Vec::new();
+    for (index, lookup) in whole.lookups.iter().enumerate() {
+        let Some(rules) = rules_among(&lookup.rules, ids) else { continue };
+        let part = GeneratedLookup { class: lookup.class.clone(), flags: lookup.flags, filter_set: None, rules, joined: false };
+        let mut one = [part];
+        for (gid, kind, place) in anchor_slots(&mut one) {
+            let point = ids.binary_search(&gid).ok().and_then(|i| points.get(i)).and_then(|list| list.iter().find(|(k, _)| *k == kind));
+            let Some((_, point)) = point else { return Ok(None) };
+            *place = anchor(*point);
+        }
+        out.extend(one.map(|l| (index, l.rules)));
+    }
+    Ok(Some(out))
+}
+
+/// The entries of `rules`, in glyph order, whose glyphs are in `ids`; `None` for kerning.
+fn rules_among(rules: &GeneratedRules, ids: &[GlyphId16]) -> Option<GeneratedRules> {
+    fn pick<T: Clone>(list: &[T], ids: &[GlyphId16], gid: impl Fn(&T) -> GlyphId16) -> Vec<T> {
+        ids.iter().filter_map(|id| list.binary_search_by_key(id, &gid).ok().and_then(|at| list.get(at)).cloned()).collect()
+    }
+    Some(match rules {
+        GeneratedRules::Pair { .. } => return None,
+        GeneratedRules::MarkToBase { marks, bases } => {
+            GeneratedRules::MarkToBase { marks: pick(marks, ids, |m| m.0), bases: pick(bases, ids, |b| b.0) }
+        }
+        GeneratedRules::MarkToMark { marks, bases } => {
+            GeneratedRules::MarkToMark { marks: pick(marks, ids, |m| m.0), bases: pick(bases, ids, |b| b.0) }
+        }
+        GeneratedRules::MarkToLigature { marks, ligatures } => {
+            GeneratedRules::MarkToLigature { marks: pick(marks, ids, |m| m.0), ligatures: pick(ligatures, ids, |l| l.0) }
+        }
+        GeneratedRules::Cursive { glyphs } => GeneratedRules::Cursive { glyphs: pick(glyphs, ids, |g| g.0) },
+    })
+}
+
 /// The kerning's and the mark writer's lookups in one list: the mark writer's leading cursive
 /// lookups, the kerning, then the other mark lookups; feature indices moved to match.
 fn merge(kern: GeneratedLookups, marks: GeneratedLookups) -> GeneratedLookups {
     if kern.lookups.is_empty() {
         return GeneratedLookups { glyph_classes: marks.glyph_classes, carets: marks.carets, ..marks };
     }
-    let curs = marks.lookups.iter().take_while(|l| matches!(l.rules, GeneratedRules::Cursive { .. })).count();
+    let curs = leading_cursive(&marks);
     let kern_count = kern.lookups.len();
     let mut out = GeneratedLookups { glyph_classes: marks.glyph_classes, carets: marks.carets, ..GeneratedLookups::default() };
     let mut mark_lookups = marks.lookups;

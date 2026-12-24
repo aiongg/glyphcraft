@@ -40,6 +40,7 @@ pub mod extensions;
 pub mod external_autohint;
 pub mod feature_state;
 pub mod file_access;
+pub mod font_record;
 pub mod glyph_data;
 pub(crate) mod glyph_renames;
 pub mod help;
@@ -47,6 +48,7 @@ mod image_carry;
 pub mod interp_cache;
 pub mod io;
 pub(crate) mod linked;
+pub mod live_lines;
 pub mod log;
 pub mod macros;
 pub mod menu_layout;
@@ -66,6 +68,7 @@ pub mod shortcuts;
 pub mod slots;
 pub mod spacing_state;
 pub(crate) mod stated_placement;
+pub mod stem_width;
 pub mod tabs;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]

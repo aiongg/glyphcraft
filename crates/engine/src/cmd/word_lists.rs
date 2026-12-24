@@ -199,5 +199,6 @@ fn reset(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     store(s, &p, &changes)?;
-    Ok(json!({ "list": id.unwrap_or(crate::word_lists::ENGLISH) }))
+    let first = || built_in().first().map(|list| list.id.as_str());
+    Ok(json!({ "list": id.or_else(first) }))
 }

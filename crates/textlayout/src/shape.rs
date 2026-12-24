@@ -49,9 +49,9 @@ const JOINING_SCRIPTS: &[&[u8; 4]] =
 /// substitution features. Build it once per preview font and share it.
 pub struct PreviewShaper {
     font: ShapingFont,
-    names: Vec<Arc<str>>,
-    ids: HashMap<Arc<str>, u16>,
-    private_use: HashMap<u16, u32>,
+    names: Arc<[Arc<str>]>,
+    ids: Arc<HashMap<Arc<str>, u16>>,
+    private_use: Arc<HashMap<u16, u32>>,
     features: Vec<Tag>,
     /// The last shapings, newest last.
     shaped: Mutex<VecDeque<(ShapeKey, Arc<Shaped>)>>,
@@ -86,9 +86,9 @@ impl PreviewShaper {
     /// font's feature tags (each kept once, at most [`MAX_FEATURES`]).
     pub fn new(bytes: Arc<[u8]>, glyph_order: &[String], private_use: &[(u32, u16)], features: &[Tag]) -> Result<Self, ShapeError> {
         let font = ShapingFont::new(bytes, private_use)?;
-        let names: Vec<Arc<str>> = glyph_order.iter().take(usize::from(u16::MAX) + 1).map(|n| Arc::from(n.as_str())).collect();
+        let names: Arc<[Arc<str>]> = glyph_order.iter().take(usize::from(u16::MAX) + 1).map(|n| Arc::from(n.as_str())).collect();
         let mut ids = HashMap::with_capacity(names.len());
-        for (gid, name) in (0u16..).zip(&names) {
+        for (gid, name) in (0u16..).zip(names.iter()) {
             ids.entry(name.clone()).or_insert(gid);
         }
         let mut reverse = HashMap::with_capacity(private_use.len());
@@ -101,7 +101,19 @@ impl PreviewShaper {
                 tags.push(*tag);
             }
         }
-        Ok(Self { font, names, ids, private_use: reverse, features: tags, shaped: Mutex::default() })
+        Ok(Self { font, names, ids: Arc::new(ids), private_use: Arc::new(reverse), features: tags, shaped: Mutex::default() })
+    }
+
+    /// Another state of the preview font, with the same glyphs and features: only `bytes` differ.
+    pub fn with_bytes(&self, bytes: Arc<[u8]>) -> Result<Self, ShapeError> {
+        Ok(Self {
+            font: self.font.with_bytes(bytes)?,
+            names: Arc::clone(&self.names),
+            ids: Arc::clone(&self.ids),
+            private_use: Arc::clone(&self.private_use),
+            features: self.features.clone(),
+            shaped: Mutex::default(),
+        })
     }
 
     /// The font's feature tags, each once.
@@ -138,9 +150,19 @@ impl PreviewShaper {
         kept.push_back((key, Arc::clone(shaped)));
     }
 
+    /// The glyph id of a glyph of the preview font.
+    pub fn glyph_id(&self, name: &str) -> Option<u16> {
+        self.ids.get(name).copied()
+    }
+
     /// The name of a glyph id of the preview font.
     pub fn glyph_name(&self, gid: u16) -> Option<&Arc<str>> {
         self.names.get(usize::from(gid))
+    }
+
+    /// The glyph the font's own `cmap` gives each character.
+    pub fn nominal(&self, text: impl IntoIterator<Item = char>) -> Vec<Option<u16>> {
+        self.font.nominal(text)
     }
 
     /// The shaping font.
@@ -156,7 +178,7 @@ impl PreviewShaper {
     /// The character that reaches the glyph `name` through the preview font: its private-use code
     /// point when it has one, else the character it was typed as, else its first code point in
     /// the model. `None` when the preview font lacks the glyph.
-    pub(crate) fn char_of(&self, font: &Font, name: &str, typed: Option<char>) -> Option<char> {
+    pub fn char_of(&self, font: &Font, name: &str, typed: Option<char>) -> Option<char> {
         let gid = *self.ids.get(name)?;
         if let Some(cp) = self.private_use.get(&gid) {
             return char::from_u32(*cp);
@@ -211,23 +233,28 @@ impl Shaping<'_> {
         ShapeKey { chars, direction, levels: levels.map(<[u8]>::to_vec), on: self.on(), language: self.language() }
     }
 
-    /// The language tag that carries Localized Forms' OpenType script and language tags to the
-    /// shaper (private-use subtags `hbsc` and `hbot`).
+    /// [`opentype_language`] of Localized Forms' script and language.
     fn language(&self) -> Option<String> {
         let (script, language) = self.localized?;
-        let text = |tag: Tag| -> String { tag.to_be_bytes().iter().filter(|b| b.is_ascii_alphanumeric()).map(|b| char::from(*b)).collect() };
-        let (script, language) = (text(script), text(language));
-        let mut out = String::from("x");
-        if !script.is_empty() && script != "DFLT" {
-            out.push_str("-hbsc");
-            out.push_str(&script.to_ascii_lowercase());
-        }
-        if !language.is_empty() && language != "dflt" {
-            out.push_str("-hbot");
-            out.push_str(&language);
-        }
-        (out.len() > 1).then_some(out)
+        opentype_language(script, language)
     }
+}
+
+/// The language tag that carries an OpenType script and language to the shaper (private-use subtags
+/// `hbsc` and `hbot`); `None` for `DFLT` with `dflt`, the shaper's own choice.
+pub fn opentype_language(script: Tag, language: Tag) -> Option<String> {
+    let text = |tag: Tag| -> String { tag.to_be_bytes().iter().filter(|b| b.is_ascii_alphanumeric()).map(|b| char::from(*b)).collect() };
+    let (script, language) = (text(script), text(language));
+    let mut out = String::from("x");
+    if !script.is_empty() && script != "DFLT" {
+        out.push_str("-hbsc");
+        out.push_str(&script.to_ascii_lowercase());
+    }
+    if !language.is_empty() && language != "dflt" {
+        out.push_str("-hbot");
+        out.push_str(&language);
+    }
+    (out.len() > 1).then_some(out)
 }
 
 /// Per text item, the glyphs it shaped to (see [`shape_items`]).
@@ -322,6 +349,7 @@ impl Run {
                 features,
                 advances: None,
                 vertical: None,
+                drop_ignorable: false,
             };
             let mut glyphs = match glyphcraft_shaping::shape(&shaper.font, &shape_request) {
                 Ok(g) => g,

@@ -139,6 +139,7 @@ pub(crate) fn measure(
     for i in 0..n {
         let c = match items.get(i) {
             Some(Item::Glyph { name, typed }) => m.shaper.char_of(font, name, *typed),
+            Some(Item::Missing(c)) if crate::strings::is_ignorable(*c) => Some(*c),
             _ => None,
         };
         let Some(c) = c else {
@@ -237,6 +238,7 @@ fn shape_segment(with: &With<'_>, text: &str, direction: ShapeDirection) -> Resu
             features: with.features,
             advances: Some(&live_advance),
             vertical: vertical.then_some(&live_vertical as &dyn Fn(u16) -> Option<VerticalMetrics>),
+            drop_ignorable: false,
         };
         let glyphs = glyphcraft_shaping::shape(with.shaper.shaping_font(), &request).map_err(|e| e.to_string())?;
         for g in glyphs {

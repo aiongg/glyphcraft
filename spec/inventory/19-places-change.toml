@@ -1,0 +1,34 @@
+# Source: GlyphCraft's own window design (docs/ui-places.md); the reference has no counterpart.
+# Date:   2026-12-24
+
+[[behavior]]
+id = "places.change.letters"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Change does the same to many letters: the ones chosen in Glyphs, a kind, an own set or typed ones, at every weight or at one. Every letter shows before and after; single ones can be left out. The font changes when the button is pressed, as one undo step."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.change.steps"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A change is a row of steps with numbers: size and width with the stems kept or not, thickness, slant, side spaces, one width, move, round corners, a larger or smaller outline. The settings used last come back for each ready change."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.change.new"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Change makes new letters from drawn ones: small capitals, raised and lowered ones, or copies with a name ending. Letters that are there already stay as drawn; small capitals, raised and lowered ones are drawn again when one asks for it."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.change.faults"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Change marks the letters whose weights no longer fit each other, whose shapes close up or whose outlines come out open, before the change as far as they were looked at (at most 3,000 beside the ones on the paper) and after it for all of them."
+ref = "docs/ui-places.md"
+status = "inferred"

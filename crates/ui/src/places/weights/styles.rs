@@ -19,6 +19,7 @@ use super::{Mode, Weights, WeightsWords, fill};
 use crate::places::kit::icon::Icon;
 use crate::places::kit::{self, number, press_on, say};
 use crate::places::shared::line::{Line, Side, Stage};
+use crate::places::shared::scripts;
 use crate::places::space::links::{self, Entered};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
@@ -35,7 +36,7 @@ const LINK: f32 = 130.0;
 const LINK_FROM: f32 = 620.0;
 /// The size of the word.
 const WORD: f32 = 34.0;
-const FIELD: f32 = 76.0;
+pub(super) const FIELD: f32 = 76.0;
 const PICK: f32 = 124.0;
 /// Stands for no style in the choice of the Bold button.
 const NOTHING: usize = usize::MAX;
@@ -63,7 +64,7 @@ fn line(ui: &mut Ui, label: &str) -> Rect {
     rect
 }
 
-fn typed_number(text: &str) -> Option<f64> {
+pub(super) fn typed_number(text: &str) -> Option<f64> {
     match links::read(text, Side::Left, |_| None) {
         Some(Entered::Value(v)) if v.is_finite() => Some(v),
         _ => None,
@@ -147,7 +148,7 @@ impl Weights {
             return;
         }
         let start = cx.view.at(doc.start);
-        let stem = doc.letter('n').or_else(|| doc.letter('H')).and_then(|name| self.stems.of(&start.get(name), start.em()));
+        let stem = scripts::plain_letter(&doc).and_then(|name| self.stems.of(&start.get(&name), start.em()));
         let label = fill(words.add_step.as_str(), "name", &plan.name);
         let Some(command) = add::command(&doc, &plan, stem, &label) else { return };
         self.finish(cx);
@@ -163,6 +164,7 @@ impl Weights {
             say(ui, paper.center(), Align2::CENTER_CENTER, words.no_letters.as_str(), font(size::TEXT), look.quiet);
             return;
         }
+        self.check_proposal(cx);
         let family = self.family(cx);
         let names = self.word(cx);
         let chosen = self.chosen(cx, &family);
@@ -201,8 +203,15 @@ impl Weights {
                     let (face, colour) = if on { (bold(size::TEXT), look.hold) } else { (font(size::TEXT), look.text) };
                     kit::text::lay_line(ui, pos2(left, y - 8.0), &style.weight.name, face, colour, NAMES - gap::S);
                     let drawn = style.weight.drawn.is_some();
-                    let note = if drawn { words.drawn.as_str() } else { words.calculated.as_str() };
-                    kit::text::lay_line(ui, pos2(left, y + 9.0), note, font(size::SMALL), look.quiet, NAMES - gap::S);
+                    let proposed = self.proposed(&family, style);
+                    let (note, colour) = match proposed {
+                        Some(to) => {
+                            let now = self.stem_at(cx, &style.weight).map_or_else(|| "–".to_string(), |v| number(v.round()));
+                            (fill(&fill(words.stem_goes.as_str(), "now", &now), "then", &number(to.stem.round())), look.hold)
+                        }
+                        None => (if drawn { words.drawn.as_str() } else { words.calculated.as_str() }.to_string(), look.quiet),
+                    };
+                    kit::text::lay_line(ui, pos2(left, y + 9.0), &note, font(size::SMALL), colour, NAMES - gap::S);
                     let end = left + NAMES + NUMBER;
                     say(ui, pos2(end - gap::L, y), Align2::RIGHT_CENTER, &number(style.class.round()), font(size::TEXT), look.quiet);
                     let gives = style.instance.and_then(|i| family::bold_of(&doc.font, i)).and_then(|i| doc.font.instances.get(i));
@@ -211,9 +220,10 @@ impl Weights {
                         let text = fill(words.bold_gives.as_str(), "name", family::name_of(gives));
                         say(ui, pos2(rect.right() - gap::L, y), Align2::RIGHT_CENTER, &text, font(size::SMALL), look.quiet);
                     }
-                    let sample = match style.row {
-                        Some(row) => Line::of(&cx.view.at(row), &names),
-                        None => between(cx, &style.weight, &names),
+                    let sample = match (proposed, style.row) {
+                        (Some(to), _) => between(cx, &Self::moved(cx, &family, style, to.to), &names),
+                        (None, Some(row)) => Line::of(&cx.view.at(row), &names),
+                        (None, None) => between(cx, &style.weight, &names),
                     };
                     let room = Rect::from_min_max(pos2(end, rect.top()), pos2(rect.right() - if wide { LINK } else { gap::S }, rect.bottom()));
                     let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(room));
@@ -321,9 +331,11 @@ impl Weights {
                         let (low, high) = ends.unwrap_or_default();
                         said = Some(fill(&fill(words.place_beyond.as_str(), "low", &number(low)), "high", &number(high)));
                     }
-                    Some(v) => todo = Some(family::move_to(style, tag, v, &label)),
+                    Some(v) => todo = Some(family::move_to(&doc.font, &family, style, tag, v, &label)),
                 }
             }
+            self.stem_controls(ui, cx, &family, style, words);
+            ui.add_space(gap::S);
             if let Some(index) = style.instance.filter(|i| doc.font.instances.get(*i).is_some_and(|own| !own.is_bold)) {
                 let now = family::bold_of(&doc.font, index);
                 let heavier = |s: &&Style| family.in_line(s, style) && s.class > style.class;
