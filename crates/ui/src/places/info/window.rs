@@ -15,7 +15,7 @@ use crate::places::frame::Places;
 use crate::places::{Press, kit};
 
 /// How large the content is at first, and at least.
-const BODY: Vec2 = vec2(760.0, 580.0);
+const BODY: Vec2 = vec2(640.0, 480.0);
 const LEAST: Vec2 = vec2(440.0, 320.0);
 /// What the title and the margins add, in points: only for where the window stands at first.
 const AROUND: Vec2 = vec2(24.0, 48.0);

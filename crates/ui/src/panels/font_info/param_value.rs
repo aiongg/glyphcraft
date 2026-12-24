@@ -190,7 +190,7 @@ pub fn number_json(n: f64) -> Json {
 }
 
 /// A picked choice: a whole number stays a number.
-fn choice_json(choice: &str) -> Json {
+pub fn choice_json(choice: &str) -> Json {
     choice.trim().parse::<i64>().map_or_else(|_| Json::String(choice.to_string()), |n| json!(n))
 }
 
