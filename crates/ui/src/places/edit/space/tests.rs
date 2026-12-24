@@ -245,7 +245,7 @@ fn a_change_between_the_drawings_names_them() {
         } else {
             enter(&mut t, "Left side value", "80");
         }
-        assert_eq!(said(&mut t), "Changed in Light, Bold", "{how}");
+        assert_eq!(said(&mut t), "Changed in Regular, Bold", "{how}");
         run_over(&mut t);
         assert!([0, 1].iter().all(|master| sides(&t, "o", *master).0 > before[*master]), "{how}");
     }
