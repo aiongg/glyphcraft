@@ -86,6 +86,41 @@ fn what_is_typed_into_a_field_at_once_is_the_fields() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// The search of Actions is applied by a command, whose answer the window shows a frame or two after the letter.
+#[test]
+fn a_word_typed_a_letter_a_frame_stays_whole_in_actions() {
+    let mut t = started();
+    t.ok("engine.execute", json!({"command": "dialog.actions"}));
+    t.frames(4);
+    let press = on(&mut t, "Search Actions");
+    t.frame_with(press);
+    for letter in "corner".chars() {
+        t.frame_with(typed(&letter.to_string()));
+    }
+    t.frames(4);
+    assert!(shows(&mut t, "corner"));
+    assert_eq!(t.app.view.actions.search, "corner");
+}
+
+/// Ctrl+P opens Print from every place, also while a number has the keyboard; in Proof it prints the page that shows.
+#[test]
+fn the_key_of_print_opens_the_dialog_in_every_place() {
+    let chord = || vec![key_press(Key::P, Modifiers::COMMAND)];
+    for (place, field) in [("edit", None), ("glyphs", None), ("space", Some("Left side 50")), ("proof", None)] {
+        let mut t = started();
+        go(&mut t, json!({"place": place, "glyph": "n"}));
+        if let Some(field) = field {
+            let press = on(&mut t, field);
+            t.frame_with(press);
+            t.frames(2);
+        }
+        t.frame_with(chord());
+        t.frames(4);
+        assert!(t.app.printing.open, "{place}");
+        assert_eq!(!t.app.printing.setup.runs.is_empty(), place == "proof", "{place}: the page of Proof is made of runs");
+    }
+}
+
 #[test]
 fn a_word_typed_at_once_after_the_key_of_the_search_is_searched() {
     let mut t = started();

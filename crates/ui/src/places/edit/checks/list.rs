@@ -253,7 +253,6 @@ impl Checks {
         for act in acts {
             self.act(act, cx);
         }
-        self.land(ui.ctx(), cx);
     }
 
     /// What the font is for, the menu, whether the list is about the font or the held letter, and the button that repairs
@@ -278,8 +277,7 @@ impl Checks {
                 if let Some(here) = kit::segments(ui, self.here, &choices) {
                     self.here = here;
                 }
-                let fixing = self.fixes.front().and_then(|fix| fix.work.as_ref()).map(|(_, running)| running.desk.progress());
-                let progress = fixing.or_else(|| self.whole.progress()).or_else(|| self.files.progress());
+                let progress = cx.repairs().progress(cx.view.doc.id).or_else(|| self.whole.progress()).or_else(|| self.files.progress());
                 if let Some(progress) = progress {
                     let part = format!("{:.0} %", progress.part() * 100.0);
                     let at = ui.max_rect();

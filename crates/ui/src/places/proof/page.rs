@@ -4,17 +4,19 @@ use std::rc::Rc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Color32, Id, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_textlayout::WidthCache;
 use glyphcraft_textlayout::preview::{FALLBACK_RAISE, Source};
 use glyphcraft_textlayout::shaping::FeatureSetting;
 use serde_json::json;
 
 use super::set::{self, Letter, Room, SetLine, Setting, sooner};
-use super::{Page, Proof, ProofWords, colors, texts};
+use super::{Page, Proof, ProofWords, colors, styles, texts};
 use crate::places::kit::{number, say};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::pan;
 use crate::places::shared::store::View;
+use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, bold, font, size};
 use crate::places::{PlaceCx, Seen};
 
@@ -158,14 +160,22 @@ pub struct Key {
     pub width: f32,
     pub zoom: f32,
     pub features: Vec<(String, bool)>,
+    /// How many styles of the font do not show.
+    pub left_out: usize,
 }
 
 impl Key {
     fn same(&self, other: &Key) -> bool {
+        self.settings.len() == other.settings.len()
+            && self.settings.iter().zip(&other.settings).all(|(a, b)| a.same(b))
+            && self.left_out == other.left_out
+            && self.same_text(other)
+    }
+
+    /// Whether a paragraph stands as in `other` where its setting is the same.
+    fn same_text(&self, other: &Key) -> bool {
         self.doc == other.doc
             && (Rc::ptr_eq(&self.blocks, &other.blocks) || self.blocks == other.blocks)
-            && self.settings.len() == other.settings.len()
-            && self.settings.iter().zip(&other.settings).all(|(a, b)| a.same(b))
             && self.named == other.named
             && self.width == other.width
             && self.zoom == other.zoom
@@ -181,18 +191,35 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    fn make(view: &View, key: Key) -> Sheet {
+    /// Sets the page. The settings that are as in `old` keep their lines: the preview fonts come one after the other, and
+    /// each changes only the styles that are made of it.
+    fn make(view: &View, key: Key, old: Option<Sheet>) -> Sheet {
+        let mut before: Vec<Vec<Vec<SetLine>>> = Vec::new();
+        if let Some(old) = old.filter(|old| old.key.same_text(&key)) {
+            before.resize_with(old.key.settings.len(), Vec::new);
+            for piece in old.pieces {
+                if let Some(of) = before.get_mut(piece.setting) {
+                    of.push(piece.lines);
+                }
+            }
+            for (i, of) in before.iter_mut().enumerate() {
+                if !old.key.settings.get(i).zip(key.settings.get(i)).is_some_and(|(a, b)| a.same(b)) {
+                    of.clear();
+                }
+            }
+        }
         let features: Vec<FeatureSetting> = settings_of(&key.features);
         let em = view.em() as f32;
         let mut pieces = Vec::new();
         let mut top = TOP;
         for (i, setting) in key.settings.iter().enumerate() {
             let cache = WidthCache::new();
-            let mut title = view.doc.weights.get(setting.weight).map(|w| w.name.clone()).filter(|_| key.named);
+            let mut title = Some(setting.weight.name.clone()).filter(|_| key.named);
+            let mut kept = before.get_mut(i).map(std::mem::take).unwrap_or_default().into_iter();
             for block in key.blocks.iter() {
                 let size = block.size * key.zoom;
                 let room = Room { width: f64::from(key.width * em / size.max(1.0)), wraps: block.wraps };
-                let lines = set::set(view, setting, &cache, &block.text, room, &features);
+                let lines = kept.next().unwrap_or_else(|| set::set(view, setting, &cache, &block.text, room, &features));
                 if title.is_some() {
                     top += TITLE;
                 }
@@ -292,16 +319,22 @@ impl Proof {
         blocks
     }
 
-    /// Whether every weight shows: the page of letters is one of the held weight.
+    /// Whether every weight shows, of every width the font has: the page of letters is one of the held weight.
     pub(super) fn shows_all(&self, cx: &PlaceCx<'_>) -> bool {
-        self.every && self.page != Page::Letters && cx.view.doc.weights.len() > 1
+        self.every && self.page != Page::Letters && cx.view.doc.facts.weights
     }
 
     /// Sets the page again if something it is made of changed.
     fn set(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, width: f32) {
         let all = self.shows_all(cx);
-        let weights = if all { 0..cx.view.doc.weights.len() } else { cx.focus.weight..cx.focus.weight + 1 };
-        let settings: Vec<Setting> = weights.map(|w| self.shapers.of(cx, w)).collect();
+        let (settings, left_out): (Vec<Setting>, usize) = if all {
+            let doc = Rc::clone(&cx.view.doc);
+            let styles = self.styles.of(&doc, || cx.old_window().session.designspace().ok());
+            (styles.list.iter().map(|style| self.shapers.at(cx, style)).collect(), styles.left_out)
+        } else {
+            let weight = cx.focus.weight;
+            (vec![self.shapers.of(cx, weight)], 0)
+        };
         if let Some(wake) = settings.iter().fold(None, |a, s| sooner(a, s.wake)) {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wake.clamp(0.01, 5.0)));
         }
@@ -311,9 +344,10 @@ impl Proof {
         }
         let features = self.features.iter().map(|(t, on)| (t.clone(), *on)).collect();
         let doc = (cx.view.doc.id, cx.view.doc.revision);
-        let key = Key { doc, blocks, settings, named: all, width, zoom: self.zoom, features };
+        let key = Key { doc, blocks, settings, named: all, width, zoom: self.zoom, features, left_out };
         if !self.sheet.as_ref().is_some_and(|sheet| sheet.key.same(&key)) {
-            self.sheet = Some(Sheet::make(&cx.view, key));
+            let old = self.sheet.take();
+            self.sheet = Some(Sheet::make(&cx.view, key, old));
         }
     }
 
@@ -344,8 +378,8 @@ impl Proof {
             for (p, piece) in sheet.pieces.iter().enumerate() {
                 let Some(setting) = sheet.key.settings.get(piece.setting) else { continue };
                 let shows = piece.seen(seen.top(), seen.bottom());
-                self.colors.find(piece.lines.get(shows.clone()).unwrap_or_default(), setting.weight, cx);
-                let view = cx.view.at(setting.weight);
+                self.colors.find(piece.lines.get(shows.clone()).unwrap_or_default(), &setting.weight, cx);
+                let (view, weight) = (&cx.view, &setting.weight);
                 let scale = piece.size / view.em() as f32;
                 if let Some(title) = &piece.title {
                     say(ui, pos2(left, top + piece.top - TITLE / 2.0), Align2::LEFT_CENTER, title, bold(size::TEXT), paper.note);
@@ -376,34 +410,44 @@ impl Proof {
                         if pointer.is_some_and(|q| area.y_range().contains(q.y) && q.x >= x && q.x < x + wide)
                             && let Source::Glyph(name) = &letter.source
                         {
-                            under = Some((at, setting.weight, name.clone()));
+                            under = Some((at, piece.setting, name.clone()));
                         }
                         let held = self.mark == Some(at) || under.as_ref().is_some_and(|(u, ..)| *u == at);
-                        let Some(art) = self.colors.of(letter, setting.weight, cx) else {
-                            draw(ui, &view, ink, letter, (x, y), scale, (if held { look.hold } else { paper.ink }, paper.note));
+                        let Some(art) = self.colors.of(letter, weight) else {
+                            draw(ui, (view, weight), ink, letter, (x, y), scale, (if held { look.hold } else { paper.ink }, paper.note));
                             continue;
                         };
                         let y = y - letter.y as f32 * scale;
                         colors::draw(ui.painter(), art, (x, y), scale, paper.ink);
                         // A letter in color keeps it while it is held, with a line around.
                         if held && let Source::Glyph(name) = &letter.source {
-                            ink.outline(ui.painter(), &view.get(name), pos2(x, y), scale, Stroke::new(1.5, look.hold));
+                            ink.outline(ui.painter(), &view.letter_at(weight, name), pos2(x, y), scale, Stroke::new(1.5, look.hold));
                         }
                     }
                 }
+            }
+            if sheet.key.left_out > 0 {
+                let more = words.styles_more.as_str().replace("{count}", &sheet.key.left_out.to_string());
+                say(ui, pos2(left, top + sheet.height - FOOT), Align2::LEFT_CENTER, &more, font(size::TEXT), paper.note);
             }
         });
         if let Some(error) = sheet.key.settings.iter().find_map(|s| s.error.as_ref()) {
             let line = error.lines().next().unwrap_or_default();
             crate::places::kit::lay_line(ui, room.left_top() + vec2(16.0, 16.0), line, font(size::SMALL), look.warn, room.width() - 32.0);
         }
-        let Some((mark, weight, name)) = under else { return };
+        let Some((mark, setting, name)) = under else { return };
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         if canvas.clicked() {
             let features = sheet.key.features.iter().map(|(tag, on)| if *on { tag.clone() } else { format!("-{tag}") }).collect();
-            let seen = Seen { word: sheet.word_at(mark), features, tool: self.to.tool(), ..Seen::letter(&name) };
+            let style = sheet.key.settings.get(setting).map(|setting| &setting.weight);
+            let row = style.and_then(|style| styles::in_row(&cx.view.doc, style));
+            // The row of weights goes to a style of another width.
+            let place = style.filter(|_| row.is_none()).map(|style| style.location.clone());
+            let seen = Seen { word: sheet.word_at(mark), features, tool: self.to.tool(), place, ..Seen::letter(&name) };
             self.mark = Some(mark);
-            cx.hold_weight(weight);
+            if let Some(row) = row {
+                cx.hold_weight(row);
+            }
             cx.open_in_edit(seen);
         }
     }
@@ -437,9 +481,9 @@ impl Proof {
 }
 
 /// Draws a letter with its origin at `(x, y)`; one the font lacks in the window's own face.
-fn draw(ui: &Ui, view: &View, ink: &Ink, letter: &Letter, (x, y): (f32, f32), scale: f32, (colour, pale): (Color32, Color32)) {
+fn draw(ui: &Ui, (view, weight): (&View, &Weight), ink: &Ink, letter: &Letter, (x, y): (f32, f32), scale: f32, (colour, pale): (Color32, Color32)) {
     match &letter.source {
-        Source::Glyph(name) => ink.letter(ui.painter(), &view.get(name), pos2(x, y - letter.y as f32 * scale), scale, colour),
+        Source::Glyph(name) => ink.letter(ui.painter(), &view.letter_at(weight, name), pos2(x, y - letter.y as f32 * scale), scale, colour),
         Source::Fallback(c) => {
             let em = view.em() as f32 * scale;
             let at = pos2(x + letter.advance as f32 * scale / 2.0, y - FALLBACK_RAISE as f32 * em);

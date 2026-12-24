@@ -89,7 +89,7 @@ pub struct Row {
 }
 
 /// One weight.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Weight {
     pub name: String,
     /// Design coordinates, one per axis of the font.

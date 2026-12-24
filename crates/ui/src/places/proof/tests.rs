@@ -101,6 +101,44 @@ fn every_weight_stands_below_the_other_under_its_name() {
     assert_eq!(lines(&mut t, "noh").len(), 3, "Light, Medium and Bold");
 }
 
+/// A font drawn at two widths has the styles of both on the page. A press on a letter of the narrow Bold opens it there, and
+/// the page is the same after Escape.
+#[test]
+fn every_style_has_the_other_widths_and_a_press_leads_to_them() {
+    let mut t = started();
+    t.app.session = crate::places::testing::two_axes();
+    t.frames(3);
+    go(&mut t, json!({"place": "proof", "weight": 1}));
+    write(&mut t, "noh");
+    assert!(found(&mut t, "Every weight").is_none());
+    press(&mut t, "Every style");
+    // Small enough for all of them to show.
+    t.app.places.as_mut().unwrap().first.made.get_mut("proof").unwrap().restore(&json!({"size": 0.5}));
+    t.frames(4);
+    let all = lines(&mut t, "noh");
+    assert_eq!(all.len(), 5, "Light, Medium and Bold, Narrow Light and Narrow Bold");
+    t.ok("ui.click", json!({"element": all[4]}));
+    t.frames(6);
+    let places = t.app.places.as_ref().unwrap();
+    let held = &places.doc.as_ref().unwrap().weights[places.first.focus.weight];
+    assert_eq!((places.first.place, &*places.first.focus.glyph, held.drawn.as_deref()), ("edit", "o", Some("m04")));
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    assert_eq!((shown(&t).0, lines(&mut t, "noh").len()), ("proof", 5));
+}
+
+/// Without A and a the row of weights shows the first capital and the first small letter that are drawn.
+#[test]
+fn the_row_of_weights_shows_letters_the_font_has() {
+    let mut t = started();
+    go(&mut t, json!({"place": "proof"}));
+    t.frames(3);
+    let mut places = t.app.places.take().unwrap();
+    let letters = places.with(&mut t.app, false, |made, cx| made.weight_letters(cx)).unwrap();
+    assert_eq!(letters.iter().map(|name| &**name).collect::<Vec<_>>(), ["H", "h"]);
+    t.app.places = Some(places);
+}
+
 #[test]
 fn a_page_is_kept_in_the_font_until_it_is_as_at_first() {
     let mut t = started();

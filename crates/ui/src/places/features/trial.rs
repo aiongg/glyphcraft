@@ -102,7 +102,7 @@ impl Tried {
     pub fn setting(&self, now: &Setting) -> Option<Setting> {
         let found = self.said.is_ok() && self.by.iter().any(|(id, ..)| *id == now.master);
         found.then(|| Setting {
-            weight: now.weight,
+            weight: now.weight.clone(),
             master: now.master.clone(),
             by: self.by.clone(),
             whole: self.by.len() == now.by.len(),

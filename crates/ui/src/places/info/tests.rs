@@ -39,6 +39,20 @@ fn a_field_stands_on_one_page_and_parameters_keep_their_names() {
     assert!(glyphcraft_engine::fontinfo::catalog::lookup("fsType").is_some_and(|spec| !spec.summary.is_empty()));
 }
 
+/// What the buttons of the page Font lead to shows in the window under Font Info, which closes.
+#[test]
+fn heights_and_axes_close_the_window_and_show_in_edit() {
+    for (button, page) in [("Heights…", "Heights"), ("Axes…", "Axes")] {
+        let mut t = open(json!({"page": "font"}));
+        assert!(shows(&t));
+        press(&mut t, button);
+        t.frames(3);
+        assert!(!shows(&t), "{button}");
+        assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
+        assert!(found(&mut t, page).is_some(), "{page}");
+    }
+}
+
 /// Tabs without a page stay with the older panel; the name a check gives a field leads to that field.
 #[test]
 fn the_command_leads_to_a_page_or_to_the_older_panel() {
