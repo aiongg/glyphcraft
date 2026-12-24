@@ -11,7 +11,6 @@ use craft::ui::contract::{Entry as Choice, Trigger};
 use craft::ui::menu::Menu;
 use craft::ui::runtime::env::Env;
 use egui::{Rect, Ui, vec2};
-use glyphcraft_engine::cmd::font_view::FONT_FILTERS;
 use glyphcraft_glyphquery::{GroupKind, MAX_GROUP_DEPTH, MAX_RULES, Property, Rule, RuleNode, RuleOp, RuleTree, RuleValue};
 use serde_json::json;
 
@@ -21,9 +20,8 @@ use crate::app::sidebar::path_value;
 use crate::dialogs::sidebar_filters::new_set_name;
 use crate::places::kit::{self, Icon};
 use crate::places::shared::letters::LetterWords;
-use crate::places::shared::mine::Shelf;
 use crate::places::tokens::{Look, bold, gap, size};
-use crate::places::{PlaceCx, inset, put};
+use crate::places::{PlaceCx, inset};
 
 craft::ui::words! {
     /// The words of the rules.
@@ -557,10 +555,7 @@ impl Glyphs {
             ui.ctx().request_repaint();
         } else if keep {
             // The dialog asks for the name.
-            let mut params = json!({ "name": new_set_name(&cx.old_window().session), "rules": tree.to_json() });
-            if self.sets_in == Shelf::Font {
-                put(&mut params, "folder", json!(FONT_FILTERS));
-            }
+            let params = json!({ "name": new_set_name(&cx.old_window().session), "rules": tree.to_json() });
             cx.run("dialog.open", json!({ "command": "fontView.addSmartFilter", "params": params, "title": words.keep.as_str() }));
         } else if save && let Some((path, kept)) = &mut self.rules.own {
             *kept = tree.clone();

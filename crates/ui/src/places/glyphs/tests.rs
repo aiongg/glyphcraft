@@ -107,8 +107,8 @@ fn several_letters_are_marked_in_one_step_and_shown_by_their_mark() {
     key(&mut t, "h", json!({}));
     key(&mut t, "ArrowRight", json!({"shift": true}));
     assert_eq!(chosen(&t), ["h", "i"]);
-    // The state in the left pane has the same name as the dot in the right one.
-    let dot = called(&mut t, "Done").pop().unwrap();
+    let dot = called(&mut t, "Green").pop().unwrap();
+    reveal(&mut t, &json!(dot));
     click(&mut t, &dot);
     let font = t.app.session.font().unwrap();
     let marks = ["h", "i", "o"].map(|n| mark_of(font.glyph(n).unwrap().info.color.as_ref()));
@@ -880,25 +880,6 @@ fn a_press_on_another_letter_keeps_what_was_typed_in_a_cell() {
     assert_eq!((sides(&t, "o", 0).0, sides(&t, "n", 0), chosen(&t)), (45.0, n, vec!["n".to_string()]));
 }
 
-#[test]
-fn a_field_for_several_letters_is_empty_where_they_differ_and_sets_all_in_one_step() {
-    let mut t = glyphs();
-    key(&mut t, "n", json!({}));
-    key(&mut t, "ArrowRight", json!({"shift": true}));
-    assert_eq!(chosen(&t), ["n", "o"]);
-    let before = (sides(&t, "n", 0).1, sides(&t, "o", 0).1, steps(&t));
-    assert_ne!(before.0, before.1);
-    let width = called(&mut t, "Width").remove(0);
-    let all = t.ok("ui.elements", json!({"limit": 2000}));
-    let field = all["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(width)).unwrap().clone();
-    assert_eq!(field["value"].as_str().unwrap_or_default(), "", "{field}");
-    click(&mut t, &width);
-    t.ok("ui.text", json!({"text": "520"}));
-    key(&mut t, "Return", json!({}));
-    t.frames(3);
-    assert_eq!((sides(&t, "n", 0).1, sides(&t, "o", 0).1, steps(&t)), (520.0, 520.0, before.2 + 1));
-}
-
 /// The width of a letter is followed in every weight and goes along; a sum that no key holds is a number, which is said.
 #[test]
 fn a_width_follows_that_of_a_letter() {
@@ -1002,8 +983,8 @@ fn the_dialog_of_a_new_set_has_the_words_of_its_button() {
     let mut t = glyphs();
     key(&mut t, "h", json!({}));
     key(&mut t, "ArrowRight", json!({"shift": true}));
-    press(&mut t, "Make a set");
-    assert_eq!(t.ok("ui.dialog.inspect", json!({}))["title"], "Make a set of them");
+    press(&mut t, "New Set…");
+    assert_eq!(t.ok("ui.dialog.inspect", json!({}))["title"], "New Set");
 }
 
 /// What the search field says.

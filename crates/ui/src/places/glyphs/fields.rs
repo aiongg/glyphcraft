@@ -35,14 +35,9 @@ pub fn same<T: PartialEq>(mut values: impl Iterator<Item = T>) -> Option<T> {
 /// What letters have in common; `None` where they differ. A text is empty where none is set.
 #[derive(Default)]
 pub struct Common {
-    pub groups: [Option<String>; 2],
     pub kind: Option<KindOf>,
     pub script: Option<String>,
-    pub direction: Option<String>,
-    pub sort_name: Option<String>,
-    pub file_name: Option<String>,
     pub export: Option<bool>,
-    pub note: Option<String>,
     /// Every tag of one of them, with how many have it.
     pub tags: Vec<(String, usize)>,
 }
@@ -59,14 +54,9 @@ impl Common {
             *tags.entry(tag.as_str()).or_default() += 1;
         }
         Common {
-            groups: [same(glyphs.iter().map(|g| text(&g.kern_groups.left))), same(glyphs.iter().map(|g| text(&g.kern_groups.right)))],
             kind: same(props().map(|p| p.map_or(KindOf::Other, |p| KindOf::read(p.category.value.as_deref(), p.case.value.as_deref())))),
             script: same(props().map(|p| p.map(|p| text(&p.script.value)).unwrap_or_default())),
-            direction: same(props().map(|p| p.map(|p| text(&p.direction.value)).unwrap_or_default())),
-            sort_name: same(props().map(|p| p.map(|p| text(&p.sort_name.value)).unwrap_or_default())),
-            file_name: same(props().map(|p| p.map(|p| text(&p.production_name.value)).unwrap_or_default())),
             export: same(glyphs.iter().map(|g| g.export)),
-            note: same(glyphs.iter().map(|g| g.info.note.clone())),
             tags: tags.into_iter().map(|(tag, count)| (tag.to_string(), count)).collect(),
         }
     }

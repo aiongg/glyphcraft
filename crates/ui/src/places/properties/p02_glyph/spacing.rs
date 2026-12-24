@@ -17,9 +17,26 @@ use crate::places::kit::Icon;
 use crate::places::kit::panel::{Number, Section, Turn, follow, linked, three};
 use crate::places::shared::line::Side;
 
+/// What the fields show for `names`.
+struct Shown {
+    font: Arc<Font>,
+    names: Vec<Arc<str>>,
+    /// The place of the weight.
+    weight: usize,
+    /// The left side, the width and the right side.
+    room: [Option<f64>; 3],
+    /// The parts give the room of every one of them.
+    fixed: bool,
+    /// Nothing is drawn in any of them.
+    empty: bool,
+    /// What the left and the right side follow.
+    follows: [String; 2],
+}
+
 /// What the section keeps from pass to pass.
 #[derive(Default)]
 pub(crate) struct Spacing {
+    shown: Option<Rc<Shown>>,
     links: Option<(Arc<Font>, Rc<Links>)>,
     /// What a drag began from, and the glyphs it is for.
     drag: Option<(Start, Vec<Arc<str>>)>,
@@ -61,19 +78,44 @@ impl Spacing {
         same(names.iter().zip(bases).map(one)).unwrap_or_default()
     }
 
+    /// What the fields show for `names`, worked out when they, the font or the weight change: there may be thousands.
+    fn shown(&mut self, cx: &PlaceCx<'_>, names: &[Arc<str>]) -> Rc<Shown> {
+        let (font, weight) = (&cx.view.doc.font, cx.view.weight);
+        if let Some(shown) = &self.shown
+            && Arc::ptr_eq(&shown.font, font)
+            && shown.weight == weight
+            && shown.names == names
+        {
+            return Rc::clone(shown);
+        }
+        let bases: Vec<Option<Arc<str>>> = names.iter().map(|name| base_of(cx, name)).collect();
+        let shown = Rc::new(Shown {
+            font: Arc::clone(font),
+            names: names.to_vec(),
+            weight,
+            room: fields::room_of(names, cx),
+            fixed: bases.iter().all(Option::is_some),
+            empty: names.iter().all(|name| cx.view.get(name).bounds.is_none()),
+            follows: [Side::Left, Side::Right].map(|side| self.follows(cx, names, &bases, side)),
+        });
+        // Between two drawings the outlines come a pass later.
+        let stays = !cx.changing() && cx.view.weight().is_some_and(|weight| weight.drawn.is_some());
+        self.shown = stays.then(|| Rc::clone(&shown));
+        shown
+    }
+
     /// The section for `names`. What is typed goes to `to`.
     pub fn section(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, names: &[Arc<str>], to: &[Arc<str>]) {
         Section::new("glyph.spacing", "Spacing").show(ui, cx, |ui, cx| {
-            let [left, width, right] = fields::room_of(names, cx);
-            let bases: Vec<Option<Arc<str>>> = names.iter().map(|name| base_of(cx, name)).collect();
-            // The parts give the room, and a drawing with nothing in it has no sides.
-            let fixed = bases.iter().all(Option::is_some);
-            let empty = names.iter().all(|name| cx.view.get(name).bounds.is_none());
+            let shown = self.shown(cx, names);
+            let ([left, width, right], fixed) = (shown.room, shown.fixed);
+            // A drawing with nothing in it has no sides.
+            let no_sides = fixed || shown.empty;
             let [at_left, at_width, at_right] = three(ui);
             let rows: [(Field, &str, Icon, Option<f64>, Rect, bool); 3] = [
-                (Field::Left, "Left sidebearing", Icon::SideLeft, left, at_left, fixed || empty),
+                (Field::Left, "Left sidebearing", Icon::SideLeft, left, at_left, no_sides),
                 (Field::Width, "Advance width", Icon::Advance, width, at_width, fixed),
-                (Field::Right, "Right sidebearing", Icon::SideRight, right, at_right, fixed || empty),
+                (Field::Right, "Right sidebearing", Icon::SideRight, right, at_right, no_sides),
             ];
             for (field, name, icon, value, rect, off) in rows {
                 let number = Number::new(name, value).icon(icon).off(off);
@@ -87,8 +129,7 @@ impl Spacing {
                     self.turned(ui, cx, field, turn, (names, to));
                 }
             }
-            let follows = [Side::Left, Side::Right].map(|side| self.follows(cx, names, &bases, side));
-            let [left, right] = &follows;
+            let [left, right] = &shown.follows;
             let said: Vec<(Rect, &str)> =
                 [(at_left, left.as_str()), (at_right, right.as_str())].into_iter().filter(|(_, from)| !from.is_empty()).collect();
             if !said.is_empty() {
