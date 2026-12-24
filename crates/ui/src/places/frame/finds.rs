@@ -341,7 +341,7 @@ fn command(ui: &Ui, app: &GlyphCraftApp, name: String, mut under: String, comman
     if plain {
         thing = thing.known_as(&id);
         if let Some((label, _)) = known {
-            thing = thing.called(label);
+            thing = thing.called(label).called_all(names::plain(label).as_deref());
         }
     }
     thing.does(glyphcraft_engine::help::text(&id).unwrap_or_default())

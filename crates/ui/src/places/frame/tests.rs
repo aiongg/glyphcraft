@@ -551,7 +551,7 @@ fn search_finds_everything_by_the_words_people_use() {
     }
 }
 
-/// Words of other font editors that mean one thing here lead to it first, and a command is found by its old name too.
+/// Words of other font editors that mean one thing here lead to it first, and a command is found by plain words too.
 #[test]
 fn search_puts_first_what_a_word_means() {
     let mut t = started();
@@ -564,7 +564,10 @@ fn search_puts_first_what_a_word_means() {
         ("alternate", "Make an Alternate"),
         ("svg", "Outlines"),
         ("Illustrator", "Outlines"),
-        ("add component", "Add Part"),
+        ("add component", "Add Component"),
+        ("add part", "Add Component"),
+        ("mark places", "Marks"),
+        ("accent place", "Marks"),
         ("new backup layer", "Layers"),
         ("keep version", "Layers"),
     ] {
