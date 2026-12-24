@@ -3,6 +3,7 @@
 use craft::ui::runtime::commands::CommandRef;
 use serde_json::Value;
 
+use super::edit::layers::{Peek, differs_from_saved};
 use super::frame::{self, Places, arrange};
 use super::moved;
 use crate::app::GlyphCraftApp;
@@ -64,6 +65,27 @@ const COMMANDS: &[UiCommand] = &[
         menu: &[],
         shortcut: None,
         params: "{} go to the color of the shapes selected in Edit: on the black drawing to the glyph's full-color layer, which is added in every weight when the glyph has no color layer, else to its uppermost one, with the same shapes selected and their colors open; refused while Edit does not show",
+    },
+    UiCommand {
+        id: Peek::Similar.command(),
+        label: Peek::Similar.label(),
+        menu: &[],
+        shortcut: None,
+        params: "{} show or hide a similar glyph behind the edited one in Edit: the row of it in the background of Layers, which is added the first time; refused while Edit does not show",
+    },
+    UiCommand {
+        id: Peek::Styles.command(),
+        label: Peek::Styles.label(),
+        menu: &[],
+        shortcut: None,
+        params: "{} show or hide the styles added to the background of Layers in Edit; with none added, open the list of styles to add; refused while Edit does not show",
+    },
+    UiCommand {
+        id: Peek::Saved.command(),
+        label: Peek::Saved.label(),
+        menu: &[],
+        shortcut: None,
+        params: "{} show or hide the outline of the edited glyph as it was last saved in Edit: the row of it in the background of Layers, which is added the first time; refused while Edit does not show",
     },
 ];
 
@@ -195,7 +217,37 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             places.with(app, false, |made, cx| made.open(&serde_json::json!({ "color": "shape" }), cx));
             Ok(())
         }),
-        other => Err(format!("unknown command {other}")),
+        other => {
+            let peek = Peek::of_command(other).ok_or_else(|| format!("unknown command {other}"))?;
+            with(app, |places, app| {
+                places.read(app);
+                let second = edit_side(places).ok_or("Edit does not show")?;
+                places.with(app, second, |made, _| made.peek(peek));
+                Ok(())
+            })
+        }
+    }
+}
+
+/// The side of the window whose Edit the commands act on, `true` for the second: the one that has the keys, else the first.
+fn edit_side(places: &Places) -> Option<bool> {
+    places.doc.as_ref()?;
+    let on_second = places.on_second && places.second.as_ref().is_some_and(|slot| slot.place == super::edit::DEF.id);
+    (on_second || places.docks()).then_some(on_second)
+}
+
+/// Why the command of `peek` can't be chosen now.
+pub fn peek_lacks(app: &GlyphCraftApp, peek: Peek) -> Option<&'static str> {
+    let Some(places) = &app.places else { return Some("only the new window design has this") };
+    let Some(second) = edit_side(places) else { return Some("go to Edit first") };
+    if peek != Peek::Saved {
+        return None;
+    }
+    let slot = places.second.as_ref().filter(|_| second && !places.linked()).unwrap_or(&places.first);
+    match app.session.active() {
+        Some(doc) if doc.path.is_none() => Some("save the font first"),
+        Some(doc) if differs_from_saved(doc, &slot.focus.glyph) => None,
+        _ => Some("the glyph is as it was saved"),
     }
 }
 

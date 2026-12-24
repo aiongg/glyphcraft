@@ -320,6 +320,9 @@
 "view.leftPane" = "Shows or hides the pane at the left."
 "view.rightPane" = "Shows or hides the pane at the right."
 "places.colorShape" = "Gives the selected shapes of a glyph a color."
+"places.showSimilarGlyph" = "Shows or hides a glyph with similar strokes behind the one you draw."
+"places.showStyles" = "Shows or hides the styles you added behind the glyph, or lists the styles to add when there are none."
+"places.showLastSaved" = "Shows or hides the glyph as it was last saved behind the one you draw."
 "view.resetWindow" = "Puts the panes, the places in the bar and the panels back to how they start."
 
 # Commands that are in no menu

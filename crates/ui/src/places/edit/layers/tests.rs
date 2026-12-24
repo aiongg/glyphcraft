@@ -483,13 +483,12 @@ fn a_key_and_the_eye_of_its_row_are_one_state() {
     key(&mut t, "b", json!({}));
     assert_eq!(eyes(&t), [false], "the key hides what the eye showed");
 
+    put_style_behind(&mut t, "Bold");
     key(&mut t, "w", json!({}));
-    let styles: Vec<Value> = behind(&t).iter().filter_map(|e| e["from"].get("style").cloned()).collect();
-    assert_eq!((json!(styles), eyes(&t)), (json!(["Light", "Medium", "Bold"]), vec![false, true, true, true]));
-    key(&mut t, "w", json!({}));
+    assert_eq!(eyes(&t), [false, false]);
     sign(&mut t, "Bold", "Show Layer");
     key(&mut t, "w", json!({}));
-    assert_eq!((eyes(&t), steps(&t)), (vec![false; 4], done), "nothing of it is in the font");
+    assert_eq!((eyes(&t), steps(&t)), (vec![false; 2], done), "nothing of it is in the font");
 
     let dir = std::env::temp_dir().join(format!("glyphcraft-ui-layers-saved-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -498,10 +497,81 @@ fn a_key_and_the_eye_of_its_row_are_one_state() {
     t.ok("engine.execute", json!({"command": "path.addRectangle", "params": params}));
     t.frames(4);
     key(&mut t, "u", json!({}));
-    assert_eq!((&behind(&t)[4]["from"], eyes(&t)[4]), (&json!("saved"), true));
-    key(&mut t, "u", json!({}));
-    assert!(!eyes(&t)[4]);
+    assert_eq!((&behind(&t)[2]["from"], eyes(&t)[2]), (&json!("saved"), true));
+    pick(&mut t, "Show Last Saved");
+    assert!(!eyes(&t)[2], "the row of the menu hides what the key showed");
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The check box of the style `name` in the list of Add Style to Background, while that is open.
+fn style_box(t: &mut TestApp, name: &str) -> Option<Value> {
+    let is = |e: &Value| e["label"] == name && place(e).left() > 1100.0 && place(e).width() < 40.0;
+    elements(t).into_iter().find(is).map(|e| e["id"].clone())
+}
+
+/// Puts a first style behind the glyph, in the list that W opens.
+fn put_style_behind(t: &mut TestApp, name: &str) {
+    key(t, "w", json!({}));
+    t.frames(6);
+    let id = style_box(t, name).unwrap_or_else(|| panic!("W opens no list with `{name}`"));
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+    key(t, "Escape", json!({}));
+    t.frames(4);
+}
+
+#[test]
+fn w_opens_the_list_of_styles_and_later_hides_and_shows_the_ones_one_added() {
+    let mut t = at(LIGHT);
+    let styles = |t: &TestApp| -> Vec<(Value, bool)> { behind(t).iter().map(|e| (e["from"]["style"].clone(), e["on"] == true)).collect() };
+    let bold = |on: bool| vec![(json!("Bold"), on)];
+    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.layers", "show": false}}));
+    key(&mut t, "w", json!({}));
+    t.frames(6);
+    assert!(style_box(&mut t, "Medium").is_some(), "the list opens, and the panel with it");
+    assert!(behind(&t).is_empty(), "no style comes by itself");
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    assert!(style_box(&mut t, "Medium").is_none());
+
+    put_style_behind(&mut t, "Bold");
+    assert_eq!(styles(&t), bold(true));
+    key(&mut t, "w", json!({}));
+    assert_eq!(styles(&t), bold(false));
+    pick(&mut t, "Show Styles in Background");
+    assert_eq!(styles(&t), bold(true));
+    t.ok("engine.execute", json!({"command": "places.showStyles", "params": {}}));
+    t.frames(4);
+    assert_eq!((styles(&t), style_box(&mut t, "Medium")), (bold(false), None), "the list opens only while there is none");
+}
+
+#[test]
+fn the_menu_and_search_have_what_stands_behind_with_its_state() {
+    let mut t = at(LIGHT);
+    key(&mut t, "b", json!({}));
+    menu_with(&mut t, "Show Similar Glyph");
+    let all = elements(&mut t);
+    let row = |name: &str| all.iter().find(|e| e["label"] == name && e["role"].as_str().is_some_and(|r| r.starts_with("menuItem"))).unwrap();
+    let state = |name: &str| (row(name)["toggled"] == true, row(name)["enabled"] == true);
+    let states = ["Show Similar Glyph", "Show Styles in Background", "Show Last Saved"].map(state);
+    assert_eq!(states, [(true, true), (false, true), (false, false)]);
+    key(&mut t, "Escape", json!({}));
+    t.frames(2);
+
+    let found = |t: &mut TestApp, name: &str| {
+        key(t, "K", json!({"cmd": true}));
+        t.ok("ui.text", json!({"text": name}));
+        t.frames(3);
+        let label = elements(t).iter().filter_map(|e| e["label"].as_str()).find(|l| l.starts_with(name)).map(str::to_string);
+        key(t, "Escape", json!({}));
+        t.frames(3);
+        label.unwrap_or_else(|| panic!("Search has no `{name}`"))
+    };
+    assert_eq!(found(&mut t, "Show Similar Glyph"), "Show Similar Glyph");
+    assert_eq!(found(&mut t, "Show Last Saved"), "Show Last Saved: Save the font first");
+    go(&mut t, json!({"place": "weights"}));
+    assert_eq!(found(&mut t, "Show Styles in Background"), "Show Styles in Background: Go to Edit first");
+    assert!(t.error("engine.execute", json!({"command": "places.showStyles", "params": {}})).contains("Edit does not show"));
 }
 
 #[test]
@@ -532,7 +602,7 @@ fn a_picture_is_moved_scaled_turned_and_locked_in_properties() {
 #[test]
 fn a_style_behind_gets_its_look_in_properties_without_a_step_of_the_font() {
     let mut t = at(LIGHT);
-    key(&mut t, "w", json!({}));
+    put_style_behind(&mut t, "Bold");
     choose(&mut t, "Bold");
     let done = steps(&t);
     set(&mut t, "Offset", "30");

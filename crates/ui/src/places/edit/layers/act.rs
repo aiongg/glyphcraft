@@ -12,12 +12,12 @@ use serde_json::{Value, json};
 use super::behind::{self, Source};
 use super::special::{self, TAG};
 use super::tree::{Item, Key, versions};
-use super::{Layers, PaneWords, batch, edit_sketch, name_of, note, shown, step, take};
+use super::{Layers, PaneWords, Peek, batch, edit_sketch, name_of, note, shown, step, take};
 use crate::places::PlaceCx;
 use crate::places::edit::Edit;
 use crate::places::edit::color::gaps;
 use crate::places::kit::Icon;
-use crate::places::kit::panel::{self, Edge, IconButton, MenuRow, Strip, StripPick, Text};
+use crate::places::kit::panel::{self, Edge, IconButton, MenuRow, RowTurn, Strip, StripPick, Text};
 use crate::places::properties::Thing as Chosen;
 use crate::places::tokens::{Look, part};
 
@@ -612,6 +612,7 @@ impl Layers {
 
     /// The row of buttons: at the left what goes behind and the color layers, at the right versions, layers and the trash.
     pub(super) fn foot(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, here: Option<(&Glyph, &str)>, words: &PaneWords) {
+        let lists_styles = std::mem::take(&mut self.lists_styles);
         let line = ui.available_rect_before_wrap();
         let side = part::slot();
         let square = |x: f32| Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side));
@@ -662,6 +663,9 @@ impl Layers {
         if let Some(id) = panel::menu(ui, &color, "Add Color Layer", &Layers::color_rows(false)) {
             self.add_color(ui, cx, id);
         }
+        if lists_styles {
+            panel::open(ui, &style);
+        }
         self.styles(ui, cx, &style);
         self.glyphs(ui, cx, &add, words);
     }
@@ -674,8 +678,9 @@ impl Layers {
             let mut picked = None;
             panel::list(ui, |ui| {
                 for name in &names {
-                    let (response, _) = panel::Row::new(("style", name), name).check(Some(has(name))).show(ui);
-                    if response.clicked() {
+                    let (_, turn) = panel::Row::new(("style", name), name).check(Some(has(name))).show(ui);
+                    // The second press of a quick pair switches as the first one does.
+                    if matches!(turn, Some(RowTurn::Check(_) | RowTurn::Press(_) | RowTurn::Open)) {
                         picked = Some(Arc::clone(name));
                     }
                 }
@@ -686,10 +691,9 @@ impl Layers {
             let from = Source::Style(name);
             if let Some(at) = self.behind.entries.iter().position(|e| e.from == from) {
                 self.behind.entries.remove(at);
-            } else if !self.behind.add(from, None, behind::Edge::Left) {
-                cx.say("Background is full");
+            } else {
+                self.put_behind(ui, cx, (from, None, behind::Edge::Left), (1, false));
             }
-            self.background = true;
         }
     }
 
@@ -817,6 +821,10 @@ pub(crate) fn menu_rows(edit: &Edit, _: &Ui) -> Vec<MenuRow> {
         MenuRow::new("background", "Copy to Background").key("\u{2318}J"),
         MenuRow::new("swap", "Swap with Background").key("\u{2303}\u{2318}J"),
         MenuRow::new("clear", "Clear Background"),
+    ];
+    let peeks = Peek::ALL.into_iter().zip(edit.canvas.layers.peeks);
+    rows.extend(peeks.map(|(peek, (on, off))| MenuRow::new(peek.command(), peek.label()).key(peek.letter()).on(on).off(off)));
+    rows.extend([
         MenuRow::Line,
         MenuRow::new("version", "New Version"),
         MenuRow::new("compare", "Compare Versions\u{2026}"),
@@ -824,12 +832,15 @@ pub(crate) fn menu_rows(edit: &Edit, _: &Ui) -> Vec<MenuRow> {
         MenuRow::new("between", "Add Intermediate Layer").off(!blends),
         MenuRow::new("range", "Add Range Layer\u{2026}").off(!blends),
         MenuRow::Line,
-    ];
+    ]);
     rows.extend(Layers::color_rows(false).into_iter().skip(1));
     rows.extend([MenuRow::Line, MenuRow::new("masters", "Copy to Other Masters")]);
     rows
 }
 
 pub(crate) fn menu_picked(edit: &mut Edit, picked: &'static str, _: &mut PlaceCx<'_>) {
-    edit.canvas.layers.asked = Some(picked);
+    match Peek::of_command(picked) {
+        Some(peek) => edit.canvas.layers.want(peek),
+        None => edit.canvas.layers.asked = Some(picked),
+    }
 }

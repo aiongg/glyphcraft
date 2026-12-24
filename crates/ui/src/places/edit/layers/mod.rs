@@ -6,7 +6,7 @@
 //! | [`tree`] | the rows of the tree |
 //! | [`act`] | what presses, drags, menus and buttons do |
 //! | [`behind`] | glyphs and pictures behind the drawing |
-//! | [`peek`] | the keys that show and hide what stands behind |
+//! | [`peek`] | the keys and commands that show and hide what stands behind |
 //! | [`color`] | adding color layers; the colors are in `edit/color` |
 //! | [`take`] | taking a version back: the whole glyph, or the chosen nodes |
 //! | [`special`] | adding range and intermediate drawings, and where they apply (card L5) |
@@ -39,6 +39,7 @@ use serde_json::{Value, json};
 
 pub(crate) use self::act::{menu_picked, menu_rows};
 pub use self::behind::{Thing, paint};
+pub use self::peek::{Peek, differs_from_saved};
 pub use self::special::TAG;
 use self::tree::Key;
 use super::Canvas;
@@ -66,8 +67,6 @@ craft::ui::words! {
         color: "glyphcraftCanvasLayers.color" = "Color";
         between: "glyphcraftCanvasLayers.between" = "Intermediate: {where}";
         alternate: "glyphcraftCanvasLayers.alternate" = "Range: {where}";
-        /// A range layer whose range has no ends yet.
-        to_alternate: "glyphcraftCanvasLayers.toAlternate" = "Range";
         add_between: "glyphcraftCanvasLayers.addBetween" = "Add Intermediate Layer";
         add_alternate: "glyphcraftCanvasLayers.addAlternate" = "Add Range Layer\u{2026}";
         from: "glyphcraftCanvasLayers.from" = "From";
@@ -83,6 +82,10 @@ craft::ui::words! {
         as_opened: "glyphcraftCanvasLayers.asOpened" = "As Opened";
         full: "glyphcraftCanvasLayers.full" = "Background is full";
         unreadable: "glyphcraftCanvasLayers.unreadable" = "cannot be read";
+        same_as_saved: "glyphcraftCanvasLayers.sameAsSaved" = "Same as saved";
+        no_related: "glyphcraftCanvasLayers.noRelated" = "No related glyph";
+        no_styles: "glyphcraftCanvasLayers.noStyles" = "No other style";
+        no_style_behind: "glyphcraftCanvasLayers.noStyleBehind" = "No style in Background";
     }
 }
 
@@ -111,6 +114,12 @@ pub struct Layers {
     blends: bool,
     /// What the menu of the panel was asked for, done when the panel shows.
     asked: Option<&'static str>,
+    /// What is to be shown or hidden behind the glyph in the next pass.
+    wanted: Vec<Peek>,
+    /// For the menu of the panel ([`Layers::peeks`]).
+    peeks: [(bool, bool); 3],
+    /// The list of the styles one can put behind opens when the panel shows.
+    lists_styles: bool,
     /// What is typed into the field that finds a glyph for the background.
     find: String,
     pictures: tree::Pictures,
@@ -141,6 +150,9 @@ impl Default for Layers {
             users: None,
             blends: false,
             asked: None,
+            wanted: Vec::new(),
+            peeks: [(false, false); 3],
+            lists_styles: false,
             find: String::new(),
             pictures: tree::Pictures::default(),
             selected: None,
@@ -171,6 +183,7 @@ impl Layers {
     /// Once at the beginning of a pass of Edit, whether the panel is open or not.
     pub fn pass(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         self.follow(cx);
+        self.show_wanted(ui, cx);
         // What is selected on the canvas shows in Properties instead of a row.
         if cx.old_window().tools.selection.len() > 0 {
             self.selected = None;
@@ -270,6 +283,7 @@ impl Layers {
             (Some(asked), None) if between => self.add_special(ui, cx, asked, &words),
             _ => {}
         }
+        self.peeks = self.peeks(cx);
         // The tree and the row under it take turns with the panel.
         let both = RefCell::new((self, cx));
         panel::body_and_foot(

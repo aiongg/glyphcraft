@@ -5,6 +5,7 @@
 use glyphcraft_engine::color::palette;
 
 use super::GlyphCraftApp;
+use crate::places::edit::layers::Peek;
 
 /// The commands [`missing`] has a rule for.
 pub const NEEDS: &[&str] = &[
@@ -20,6 +21,9 @@ pub const NEEDS: &[&str] = &[
     "view.leftPane",
     "view.rightPane",
     "view.resetWindow",
+    Peek::Similar.command(),
+    Peek::Styles.command(),
+    Peek::Saved.command(),
 ];
 
 /// What is missing for the command `id`, as an instruction; `None` when it can run or has no rule. The engine's own
@@ -39,6 +43,9 @@ pub fn missing(app: &GlyphCraftApp, id: &str) -> Option<String> {
             "view.rightPane" => need(!places.has_pane(false), "nothing stands at the right here"),
             _ => None,
         };
+    }
+    if let Some(peek) = Peek::of_command(id) {
+        return crate::places::commands::peek_lacks(app, peek).map(str::to_string);
     }
     let Ok(font) = app.session.font() else { return need(id == "window.bitmapEditor", "open a font first") };
     let edits = app.targets_chosen() && !app.font_view_shows();

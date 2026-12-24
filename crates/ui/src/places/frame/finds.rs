@@ -20,6 +20,7 @@ use crate::app::{GlyphCraftApp, menu_alternates, menu_labels, names, plain_text}
 use crate::canvas::text::input::TEXT_MODE;
 use crate::places::edit::color::ColorWords;
 use crate::places::edit::frame::panels::{Body, PANELS, Stands};
+use crate::places::edit::layers::Peek;
 use crate::places::edit::tool::TOOLS;
 use crate::places::weights::WeightsWords;
 use crate::places::weights::lists::MastersWords;
@@ -300,7 +301,7 @@ fn commands(ui: &Ui, app: &GlyphCraftApp, out: &mut Vec<Thing>) {
         add(spec.id, spec.label, spec.menu, spec.shortcut.is_some());
     }
     for own in MODULES.iter().flat_map(|module| module.commands) {
-        add(own.id, own.label, own.menu, own.shortcut.is_some());
+        add(own.id, own.label, own.menu, own.shortcut.is_some() || Peek::of_command(own.id).is_some());
     }
 }
 
@@ -337,6 +338,8 @@ fn command(ui: &Ui, app: &GlyphCraftApp, name: String, mut under: String, comman
             key = None;
         }
     }
+    // The keys of the drawing tools are in no keymap.
+    let key = key.or_else(|| Peek::of_command(&id).map(|peek| peek.letter().to_string()));
     let mut thing = Thing::new(name, under.clone(), Goal::Command(command)).near(&under).with_key(key);
     if plain {
         thing = thing.known_as(&id);
