@@ -101,6 +101,23 @@ fn a_line_becomes_a_curve_and_back_in_both_weights() {
     assert_eq!([0, 1].map(|w| path(&t, w).nodes.len()), [4, 4]);
 }
 
+/// The path begins and ends at the point then, and looks as before.
+#[test]
+fn a_path_is_opened_at_a_point_in_both_weights() {
+    let mut t = edit();
+    let corner = point(&t, 450.0, 500.0);
+    hold(&mut t, [corner]);
+    let before = steps(&t);
+    tap(&mut t, "Open here");
+    assert_eq!(steps(&t), before + 1);
+    for weight in [0, 1] {
+        assert_eq!(layer(&t, weight).shapes.len(), 1);
+        let (path, at) = (path(&t, weight), drawn(&t, weight));
+        assert!(!path.closed && at.len() == 5, "{at:?}");
+        assert_eq!((at[0], at[4]), ((450.0, 500.0), (450.0, 500.0)));
+    }
+}
+
 #[test]
 fn a_handle_takes_a_length_and_an_angle_in_its_weight() {
     let mut t = edit();

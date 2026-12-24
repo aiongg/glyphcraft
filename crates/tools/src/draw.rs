@@ -34,7 +34,7 @@ use std::collections::BTreeMap;
 use std::f64::consts::FRAC_PI_4;
 
 use glyphcraft_geom::{CubicBez, ParamCurve, Point, QuadBez, Vec2};
-use glyphcraft_model::{Node, NodeKind};
+use glyphcraft_model::{Node, NodeKind, Path};
 use serde_json::{Map, Value, json};
 
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
@@ -782,7 +782,15 @@ fn insert_at_extreme(scene: &Scene, base: &Map<String, Value>, shape: usize, nod
 /// the segment that ends at the node, and the same segment is added back as a path of its own
 /// and joined on, so the outline does not change. `shapes` is the layer's shape count.
 fn open_at(scene: &Scene, base: &Map<String, Value>, shape: usize, node: usize, shapes: usize) -> Option<Invocation> {
-    let path = scene.path(shape)?;
+    Some(batch(OPEN_PATH, open_steps(scene.path(shape)?, base, (shape, node), shapes)?))
+}
+
+/// What opening a path at one of its nodes is called as an undo step.
+pub const OPEN_PATH: &str = "Open Path";
+
+/// The steps of a `command.batch` that open `path`, the shape `shape` of a layer with `shapes` shapes, at its on-curve
+/// node `node`, which is no open end. `base` is the address of the layer. `None` for a closed path of one node.
+pub fn open_steps(path: &Path, base: &Map<String, Value>, (shape, node): (usize, usize), shapes: usize) -> Option<Vec<Value>> {
     if path.closed && path.nodes.iter().filter(|n| n.on_curve()).count() < 2 {
         return None;
     }
@@ -810,7 +818,7 @@ fn open_at(scene: &Scene, base: &Map<String, Value>, shape: usize, node: usize, 
         // The segment was the first one: it stays a path of its own.
         steps.push(add);
     }
-    Some(batch("Open Path", steps))
+    Some(steps)
 }
 
 impl Tool for DrawTool {
