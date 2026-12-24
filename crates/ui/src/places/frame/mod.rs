@@ -38,7 +38,7 @@ use craft::ui::shell::{AppShell, ShellDialogsCx as _};
 use egui::{Id, Key, Modifiers, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
-use self::arrange::{Arrangement, Beside, Setups, SlotSetup};
+use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
 use super::edit::frame::{self as edit_frame, Dock};
 use super::kit::{self, Hint};
 use super::shared::doc::Doc;
@@ -102,7 +102,7 @@ pub struct Slot {
 
 impl Slot {
     fn new(n: u64, setup: &SlotSetup) -> Slot {
-        let place = def(&setup.place).map_or(super::space::DEF.id, |d| d.id);
+        let place = def(&setup.place).map_or(super::edit::DEF.id, |d| d.id);
         let mut slot = Slot {
             id: Id::unique(("places.slot", n)),
             place,
@@ -188,6 +188,10 @@ pub struct Places {
     nothing: Rc<Doc>,
     /// The place Start stands in for while no font is open.
     before: Option<&'static str>,
+    /// The place each font file showed last.
+    visits: Visits,
+    /// The fonts the window has shown, by their documents.
+    met: Vec<u64>,
     /// Where Escape leads from the places of the letters: the place one came from ([`Place::returns`]), and whether that
     /// was in the second slot.
     back: Option<(bool, &'static str)>,
@@ -234,6 +238,8 @@ impl Places {
             first: Slot::new(0, &window.first),
             second: window.second.as_ref().map(|s| Slot::new(1, s)),
             window,
+            visits: Visits::read(&setups.places),
+            met: Vec::new(),
             setups,
             languages,
             on_second: false,
@@ -269,7 +275,8 @@ impl Places {
 
     /// What is kept of the window between runs: the setups and the arrangement as it is.
     pub fn stored_value(&self) -> Value {
-        Setups { last: Some(self.arrangement().write()), named: self.setups.named.clone(), languages: self.languages.save() }.write()
+        let (named, languages, places) = (self.setups.named.clone(), self.languages.save(), self.visits.save());
+        Setups { last: Some(self.arrangement().write()), named, languages, places }.write()
     }
 
     /// Holds the weight at a place in the row.
@@ -584,9 +591,10 @@ impl Places {
         Some(out)
     }
 
-    /// Without a font the window shows Start. A font that opens, `other` than the one before, leads on: to the place
-    /// that showed before Start, or to Glyphs when none of its characters is drawn yet.
-    fn start_or_go_on(&mut self, other: bool) {
+    /// Without a font the window shows Start. A font that opens, `other` than the one before, shows in the place its
+    /// `file` showed last, else in Edit, or in Glyphs while none of its characters is drawn. Going over to a font that was
+    /// here before leaves the place.
+    fn start_or_go_on(&mut self, other: bool, file: Option<&str>) {
         let start = super::start::DEF.id;
         let Some(doc) = &self.doc else {
             if self.first.place != start {
@@ -596,13 +604,28 @@ impl Places {
             self.on_second = false;
             return;
         };
-        if other && self.first.place == start {
+        let new = other && !self.met.contains(&doc.id);
+        if new {
+            self.met.push(doc.id);
+        }
+        if new || (other && self.first.place == start) {
+            let kept = file.and_then(|file| self.visits.of(file)).and_then(def).filter(|d| (d.shows)(&doc.facts));
             let drawn = doc.font.glyphs.iter().any(|g| !g.unicodes.is_empty() && g.layers.iter().any(|l| !l.shapes.is_empty()));
-            let before = self.before.take().filter(|id| drawn && *id != start);
-            self.first.show(before.unwrap_or(if drawn { super::edit::DEF.id } else { super::glyphs::DEF.id }));
+            let first = if drawn { super::edit::DEF.id } else { super::glyphs::DEF.id };
+            let place = kept.map_or(first, |d| d.id);
+            // It is not shown twice: beside the same place the first one stays.
+            if self.first.place == start || self.other(false) != Some(place) {
+                self.first.show(place);
+            }
+            self.back = None;
             self.old_models_due = true;
         }
         self.before = None;
+        // Change and Compare show for a job, and Start for no font: none of them is where one works on this one.
+        let works = self.first.place != start && (self.first.def().shows)(&doc.facts);
+        if let Some(file) = file.filter(|_| works) {
+            self.visits.note(file, self.first.place);
+        }
     }
 
     /// Reads the font again when it changed, and keeps the held letter and weight inside it.
@@ -616,12 +639,12 @@ impl Places {
             _ => true,
         };
         let old = std::mem::replace(&mut self.doc, doc);
-        self.start_or_go_on(other);
+        let file = app.session.active().and_then(|d| d.path.as_ref()).map(|p| p.to_string_lossy().into_owned());
+        self.start_or_go_on(other, file.as_deref());
         let Some(doc) = self.doc.clone() else { return };
         if other {
             self.store = Rc::default();
         }
-        let file = app.session.active().and_then(|d| d.path.as_ref()).map(|p| p.to_string_lossy().into_owned());
         self.languages.show(doc.id, file);
         for slot in std::iter::once(&mut self.first).chain(self.second.as_mut()) {
             if other {

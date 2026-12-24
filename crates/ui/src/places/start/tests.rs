@@ -43,7 +43,7 @@ fn the_window_opens_at_start_and_a_new_font_leads_to_its_letters() {
 }
 
 #[test]
-fn closing_the_last_font_returns_to_start_and_the_next_one_to_the_place_before() {
+fn closing_the_last_font_returns_to_start_and_the_next_one_opens_in_edit() {
     let mut t = started();
     assert_eq!(place(&mut t), json!("space"));
     t.ok("engine.execute", json!({"command": "file.close", "params": {"discard": true}}));
@@ -51,7 +51,39 @@ fn closing_the_last_font_returns_to_start_and_the_next_one_to_the_place_before()
     assert_eq!((place(&mut t), fonts(&t)), (json!("start"), 0));
     t.app.session = crate::places::testing::font();
     t.frames(3);
-    assert_eq!(place(&mut t), json!("space"));
+    assert_eq!(place(&mut t), json!("edit"));
+}
+
+/// A font opens in Edit the first time, and then where its file was looked at last, also after a restart. Going from one
+/// open font to the other leaves the place.
+#[test]
+fn a_font_opens_in_edit_or_in_its_last_place() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-places-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let run = |t: &mut TestApp, id: &str, params: Value| {
+        t.ok("engine.execute", json!({"command": id, "params": params}));
+        t.frames(3);
+    };
+    let (one, two) = (dir.join("One.glyphcraft"), dir.join("Two.glyphcraft"));
+    let mut t = started();
+    run(&mut t, "file.saveAs", json!({"path": one}));
+    std::fs::copy(&one, &two).unwrap();
+    go(&mut t, json!({"place": "kern"}));
+    run(&mut t, "file.open", json!({"path": two}));
+    assert_eq!((place(&mut t), fonts(&t)), (json!("edit"), 2), "it is new here");
+    go(&mut t, json!({"place": "features"}));
+    run(&mut t, "file.close", json!({}));
+    assert_eq!((place(&mut t), fonts(&t)), (json!("features"), 1), "the other font was open all the time");
+    go(&mut t, json!({"place": "kern"}));
+    let kept = t.app.places.as_ref().unwrap().stored_value();
+
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    t.app.places = Some(crate::places::frame::Places::of(Default::default(), crate::places::frame::arrange::Setups::read(&kept)));
+    for (file, last) in [(&two, "features"), (&one, "kern")] {
+        run(&mut t, "file.open", json!({"path": file}));
+        assert_eq!(place(&mut t), json!(last));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
