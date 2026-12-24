@@ -5,7 +5,7 @@ master {"customParameters":[],"fields":[],"id":"m02","name":"Bold"}
 instance {"customParameters":[{"enabled":true,"name":"Filter","value":"Transformations;OffsetX:10;include:a"}],"exports":true,"fields":[],"id":null,"name":"Regular","warnings":[],"weightClass":400.0,"widthClass":null}
 instance {"customParameters":[{"enabled":true,"name":"Filter","value":"Transformations;OffsetX:10;include:a"}],"exports":true,"fields":[],"id":null,"name":"Bold Italic","warnings":[{"field":"styleName","message":"`Seven Sans` and `Bold Italic` together have 21 characters; names over 20 can fail in older software: set an abbreviated postscriptFontName and postscriptFullName"}],"weightClass":700.0,"widthClass":null}
 glyph .notdef [] widths 500 500
-glyph space [32] widths 250 250
+glyph space [32, 160] widths 250 250
 glyph a [97] widths 500 560
 glyph b [98] widths 520 580
 glyph a.alt [] widths 500 560
@@ -15,7 +15,7 @@ skipped []
 ## Regular (SevenSans-Regular.ttf)
 glyph order [".notdef", "space", "a", "b", "g"]
 hmtx 1024 512 1024 1065 983
-cmap U+0020→1 U+0061→2 U+0062→3
+cmap U+0020→1 U+0061→2 U+0062→3 U+00A0→1
 head unitsPerEm 2048 macStyle (empty) fontRevision 1
 name 1 lang 0x0407 "Sieben Sans"
 name 1 lang 0x0409 "Seven Sans"
@@ -27,7 +27,7 @@ name 25 lang 0x0409 "Prefix"
 ## Bold Italic (SevenSans-BoldItalic.ttf)
 glyph order [".notdef", "space", "a", "b", "g"]
 hmtx 1024 512 1147 1188 1106
-cmap U+0020→1 U+0061→2 U+0062→3
+cmap U+0020→1 U+0061→2 U+0062→3 U+00A0→1
 head unitsPerEm 2048 macStyle BOLD | ITALIC fontRevision 1
 name 1 lang 0x0407 "Sieben Sans"
 name 1 lang 0x0409 "Seven Sans"

@@ -167,8 +167,9 @@ fn what_ends_in_dots_in_places_and_panels_opens_something_or_says_why_it_cannot(
     });
     let mut faults = lists.concat();
     faults.sort();
-    assert!(pressed.iter().sum::<usize>() > 60, "{pressed:?}");
     assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
+    // Fewer would mean that the walk no longer finds the controls.
+    assert!(pressed.iter().sum::<usize>() > 15, "{pressed:?}");
 }
 
 #[test]

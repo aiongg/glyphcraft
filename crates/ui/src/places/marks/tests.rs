@@ -357,7 +357,8 @@ fn a_dot_above_right_goes_to_the_side_of_every_letter_at_once() {
     }
 }
 
-/// Tab writes the typed number and goes on to the other one; Escape puts back what stood there.
+/// Tab writes the typed number and goes on to the other one. Escape puts back what stood there, and a second one leaves the
+/// field; neither leaves the combination.
 #[test]
 fn tab_goes_from_one_number_of_a_mark_to_the_other() {
     let mut t = started();
@@ -375,8 +376,10 @@ fn tab_goes_from_one_number_of_a_mark_to_the_other() {
     assert!(found(&mut t, "Off the middle 10").is_some());
     press(&mut t, "Off the middle 10");
     t.ok("ui.text", json!({"text": "99"}));
-    key(&mut t, "Escape", json!({}));
-    t.frames(4);
+    for _ in 0..2 {
+        key(&mut t, "Escape", json!({}));
+        t.frames(4);
+    }
     assert_eq!((at(&t, "n", "top", 0).unwrap().1, steps(&t)), (530.0, before + 2));
     assert!(found(&mut t, "Off the middle 10").is_some());
 }

@@ -4,7 +4,7 @@ use craft::behavior::{ColumnKey, ColumnWidth};
 use craft::ui::contract::{Bind, ColumnSpec, Show as _};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::display::Text;
-use craft::ui::patterns::form_dialogs::FormDialog;
+use craft::ui::patterns::form_dialogs::{FormButtons, FormDialog};
 use craft::ui::runtime::env::Env;
 use egui::{Ui, Vec2, vec2};
 
@@ -64,7 +64,8 @@ impl StackDialog for OpenReportDialog {
         let shown = FormDialog::new(words.title.clone(), Bind::bound(seen))
             .shaped(windows::listing(ui, "openReport", SIZE))
             .opened(Bind::bound(open))
-            .ok_label(words.close.clone())
+            .buttons(FormButtons::Close)
+            .cancel_label(words.close.clone())
             .show(ui, |ui, _, _| {
                 Text::new(format!("{title} {}", words.message.as_str())).show(ui);
                 let columns = vec![

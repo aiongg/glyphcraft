@@ -576,7 +576,7 @@ fn the_switch_for_every_weight_reaches_the_numbers_and_the_turns() {
             let mut t = edit();
             t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "n", "component": "o", "allMasters": true}}));
             t.ok("engine.execute", json!({"command": "transform.setSettings", "params": {"rotate": 30}}));
-            t.app.view.display.match_when_editing = on;
+            t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
             hold(&mut t, [item.clone()]);
             let (before, was) = (steps(&t), parts(&t));
             match text {

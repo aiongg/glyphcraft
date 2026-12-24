@@ -373,10 +373,8 @@ fn panels(ui: &Ui, app: &GlyphCraftApp, words: &SearchWords, no_font: Option<&St
     let names = Env::of(ui).words::<PanelWords>();
     for def in PANELS {
         let goal = opener(def).map_or(Goal::Panel(def.panel()), |id| Goal::Command(CommandRef::new(id)));
-        let mut thing = Thing::new((def.name)(&names).as_str(), words.panel.as_str(), goal)
-            .called_all(other_words::of(def.id))
-            .near("panel")
-            .does((def.purpose)(&names).as_str());
+        let mut thing =
+            Thing::new((def.name)(&names).as_str(), words.panel.as_str(), goal).known_as(def.id).near("panel").does((def.purpose)(&names).as_str());
         for old in def.replaces.iter().chain(def.old()) {
             thing = thing.called(old.title(&names).as_str());
         }

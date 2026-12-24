@@ -13,6 +13,7 @@ mod list;
 
 use super::members::merge;
 use super::{Kern, Target};
+use crate::places::edit::texts::RECORD;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
@@ -89,7 +90,9 @@ fn a_typed_value_and_the_buttons_of_the_options_row_kern_and_0_takes_it_away() {
 /// Tab writes the value that is typed at a gap and goes on typing at the next one.
 #[test]
 fn tab_writes_a_typed_value_and_goes_to_the_next_gap() {
-    let mut t = started(font(), "n", "o");
+    let mut s = font();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "noh", "size": 200.0}]}})).unwrap();
+    let mut t = started(s, "n", "o");
     let before = steps(&t);
     key(&mut t, "=", json!({}));
     for (text, end) in [("-30", "Tab"), ("-20", "Return")] {
@@ -98,11 +101,7 @@ fn tab_writes_a_typed_value_and_goes_to_the_next_gap() {
         key(&mut t, end, json!({}));
     }
     t.frames(4);
-    let letters = ["n", "o", "h", "H"];
-    let pairs = || letters.iter().flat_map(|a| letters.iter().map(move |b| (*a, *b)));
-    let having = |value: f64| pairs().filter(|(a, b)| kern(&t, a, b, 0) == Some(value)).collect::<Vec<_>>();
-    assert_eq!(having(-30.0), [("n", "o")]);
-    assert_eq!(having(-20.0).len(), 1, "{:?}", having(-20.0));
+    assert_eq!((kern(&t, "n", "o", 0), kern(&t, "o", "h", 0)), (Some(-30.0), Some(-20.0)), "{}", said(&mut t));
     assert_eq!(steps(&t), before + 2);
     key(&mut t, "=", json!({}));
     t.frames(4);
@@ -122,7 +121,7 @@ fn a_change_between_the_drawings_names_those_it_goes_to() {
     assert!(found(&mut t, "Weights that change").is_none());
     go(&mut t, json!({"place": "edit", "axes": {"wdth": 88}, "weight": 0}));
     t.frames(4);
-    assert!(found(&mut t, "Weights that change: Light, Narrow Light").is_some());
+    assert!(found(&mut t, "Weights that change: Regular, Narrow Regular").is_some());
     for (how, value) in [("arrow", Some(-20.0)), ("typed", Some(-50.0)), ("button", Some(-55.0)), ("none", None)] {
         let before = steps(&t);
         match how {
@@ -131,7 +130,7 @@ fn a_change_between_the_drawings_names_those_it_goes_to() {
             "button" => press(&mut t, "Closer"),
             _ => key(&mut t, "0", json!({})),
         }
-        assert_eq!(said(&mut t), "Changed in Light, Narrow Light", "{how}");
+        assert_eq!(said(&mut t), "Changed in Regular, Narrow Regular", "{how}");
         // Long enough for a run of presses to end.
         t.frames(60);
         assert_eq!([0, 1, 2, 3].map(|master| kern(&t, "n", "o", master)), [value, None, value, None], "{how}");
