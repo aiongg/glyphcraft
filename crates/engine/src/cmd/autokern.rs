@@ -55,6 +55,8 @@ use super::shared::{MAX_KERN_VALUE, direction as any_direction};
 use super::*;
 use crate::params::{Params, TargetKind};
 
+mod similar;
+
 /// Most pairs one call measures or changes, over all its masters.
 pub const MAX_PAIRS: usize = 1_000_000;
 /// Most profile comparisons one call of Build Kerning Groups makes, counted once per master.
@@ -112,6 +114,7 @@ pub fn specs() -> Vec<CommandSpec> {
             build_groups
         )
         .targets(g),
+        similar::spec(),
         cmd!(
             "kerning.removePairsByRule",
             "Remove Pairs…",
@@ -823,6 +826,23 @@ struct Candidate {
     rows: Vec<Vec<(Option<f64>, bool)>>,
 }
 
+impl Candidate {
+    /// `side` of a glyph that every one of `kits` measured over `band`.
+    fn of(kits: &[Kit], name: &str, band: usize, side: GroupSide) -> Candidate {
+        let mut rows: Vec<Vec<(Option<f64>, bool)>> = Vec::with_capacity(kits.len());
+        for k in kits {
+            let Ok(((l, r), _)) = k.clipped(name, band) else { continue };
+            let (core0, core1) = k.cores.get(band).copied().unwrap_or((0.0, 0.0));
+            let prof = if side == GroupSide::Left { l } else { r };
+            let extreme = prof.extreme().unwrap_or(0.0);
+            let depth_of = |x: f64| if side == GroupSide::Left { x - extreme } else { extreme - x };
+            let row = |(i, x): (usize, &Option<f64>)| (x.map(depth_of), (core0..=core1).contains(&prof.height(i)));
+            rows.push(prof.samples.iter().enumerate().map(row).collect());
+        }
+        Candidate { name: name.to_string(), band, rows }
+    }
+}
+
 /// The difference between two candidates: the root mean square of their depth differences,
 /// the largest over the masters.
 fn difference(a: &Candidate, b: &Candidate, depths: &[f64]) -> f64 {
@@ -921,25 +941,7 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
                 skipped.push(json!({"glyph": name, "side": side.name(), "reason": format!("it keeps its {} group `{existing}`", side.name())}));
                 continue;
             }
-            let mut rows: Vec<Vec<(Option<f64>, bool)>> = Vec::with_capacity(kits.len());
-            for k in &kits {
-                let Ok(((l, r), _)) = k.clipped(name, *band) else { continue };
-                let (core0, core1) = k.cores.get(*band).copied().unwrap_or((0.0, 0.0));
-                let prof = if *side == GroupSide::Left { l } else { r };
-                let extreme = prof.extreme().unwrap_or(0.0);
-                let depth_of = |x: f64| if *side == GroupSide::Left { x - extreme } else { extreme - x };
-                rows.push(
-                    prof.samples
-                        .iter()
-                        .enumerate()
-                        .map(|(i, x)| {
-                            let h = prof.height(i);
-                            (x.map(depth_of), (core0..=core1).contains(&h))
-                        })
-                        .collect(),
-                );
-            }
-            candidates.push(Candidate { name: name.clone(), band: *band, rows });
+            candidates.push(Candidate::of(&kits, name, *band, *side));
         }
         // Clusters of candidate indices, in glyph order.
         let mut clusters: Vec<(usize, Vec<usize>)> = Vec::new();

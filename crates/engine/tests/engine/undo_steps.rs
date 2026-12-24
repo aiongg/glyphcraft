@@ -50,6 +50,7 @@ fn every_glyph_management_edit_is_one_undo_step() {
         ("glyph.rename", json!({"glyph": "A", "newName": "A.ss01"})),
         ("edit.findAndReplace", json!({"glyphs": ["a", "b"], "find": "", "replace": ".sc"})),
         ("glyph.setUnicodes", json!({"glyphs": ["A"], "unicodes": ["0391"]})),
+        ("glyph.swapUnicodes", json!({"glyph": "A", "unicodes": ["0042"]})),
         ("glyph.setProductionName", json!({"glyphs": ["A"], "productionName": "uni0041"})),
         ("glyph.setScript", json!({"glyphs": ["A", "B"], "script": "cyrillic"})),
         ("glyph.setCategory", json!({"glyphs": ["A", "B"], "category": "Symbol", "subCategory": "Other"})),
