@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::Font;
 
-use crate::{Clock, Result, Session, glyph_data, settings};
+use crate::{Clock, DocState, EngineError, Result, Session, glyph_data, settings};
 
 /// A document and what queries and exports of it read ([`Session::detached`]). Installed modules stay behind: a font
 /// whose filters need one is refused as without the module.
@@ -25,8 +25,26 @@ pub struct Detached {
 impl Session {
     /// The active document as it is now.
     pub fn detached(&self) -> Result<Detached> {
-        let doc = self.doc()?;
-        Ok(Detached {
+        Ok(self.detach(self.doc()?))
+    }
+
+    /// The open document `id` as it is now, active or not.
+    pub fn detached_from(&self, id: u64) -> Result<Detached> {
+        self.docs.iter().find(|doc| doc.id == id).map(|doc| self.detach(doc)).ok_or(EngineError::NoDocument)
+    }
+
+    /// [`Session::edit`] in the open document `id`, active or not, for what was worked out in one that was
+    /// [detached](Session::detached_from). The active document stays the active one.
+    pub fn edit_in<T>(&mut self, id: u64, label: &str, f: impl FnOnce(&mut Font) -> Result<T>) -> Result<T> {
+        let at = self.position_of(id).ok_or(EngineError::NoDocument)?;
+        let active = self.active.replace(at);
+        let out = self.edit(label, f);
+        self.active = active;
+        out
+    }
+
+    fn detach(&self, doc: &DocState) -> Detached {
+        Detached {
             font: Arc::clone(&doc.font),
             path: doc.path.clone(),
             title: doc.title.clone(),
@@ -36,7 +54,7 @@ impl Session {
             user_groups: self.user_groups.clone(),
             clock: self.clock.clone(),
             export_outside: self.export_outside,
-        })
+        }
     }
 }
 
@@ -82,5 +100,23 @@ mod tests {
         assert_eq!(title, s.doc().unwrap().title);
         assert!(plan.contains("There"), "{plan}");
         assert_eq!(s.font().unwrap().family_name, "Away");
+    }
+
+    #[test]
+    fn a_font_that_is_not_in_front_is_edited_in_one_step_and_the_other_stays() {
+        let mut s = Session::with_document();
+        let id = s.doc().unwrap().id;
+        s.add_document(Font::new("Front"), None).unwrap();
+        let front = s.doc().unwrap().id;
+        assert!(s.detached_from(id).is_ok() && s.detached_from(u64::MAX).is_err());
+        s.edit_in(id, "behind", |font| {
+            font.family_name = "Behind".into();
+            Ok(())
+        })
+        .unwrap();
+        assert!(s.edit_in(u64::MAX, "nowhere", |_| Ok(())).is_err());
+        assert_eq!((s.doc().unwrap().id, s.font().unwrap().family_name.as_str()), (front, "Front"));
+        let behind = s.documents().iter().find(|doc| doc.id == id).unwrap();
+        assert_eq!((behind.font.family_name.as_str(), behind.history.undo.len()), ("Behind", 1));
     }
 }
