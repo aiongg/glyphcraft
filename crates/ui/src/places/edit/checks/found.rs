@@ -803,7 +803,7 @@ mod tests {
             |kinds: &[Arc<Kind>], check: &str| kinds.iter().filter(|kind| kind.check == check && kind.fault()).map(|kind| kind.count).sum::<usize>();
         let kinds = all(&mut s, &scopes);
         let rows = kinds.iter().filter(|kind| checks.contains(&kind.check.as_str()) && kind.fixable > 0);
-        let rows: Vec<_> = rows.map(|kind| (Arc::clone(kind), (0..kind.letters.len()).collect())).collect();
+        let rows: Vec<(Arc<Kind>, Vec<usize>)> = rows.map(|kind| (Arc::clone(kind), (0..kind.letters.len()).collect())).collect();
         let mut copy = s.detached().unwrap().session();
         let alone = try_alone(&mut copy, &Desk::alone(), &rows).unwrap();
         for (check, works) in checks.into_iter().zip([true, true, false]) {
