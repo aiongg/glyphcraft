@@ -33,7 +33,7 @@ use super::Canvas;
 use super::color::Colors;
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon};
-use crate::places::properties::Thing;
+use crate::places::properties::Thing as Chosen;
 use crate::places::tokens::{Look, font, gap, size};
 
 craft::ui::words! {
@@ -145,7 +145,7 @@ pub struct Layers {
     new: Option<special::New>,
     /// The row whose values Properties shows: a picture, a glyph or a style of the background, a color layer. `None` for a
     /// drawing and for what lies in it, which Properties reads from the selection on the canvas.
-    pub selected: Option<Thing>,
+    pub selected: Option<Chosen>,
     /// What is kept about colors.
     pub color: Colors,
     /// What Edit painted in this pass that stands under the drawing.

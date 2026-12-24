@@ -443,7 +443,7 @@ impl Glyphs {
         let (mut names, absent) = (self.real(cx), self.absent(cx));
         match (names.as_slice(), absent.as_slice()) {
             ([], []) => Thing::Master,
-            ([name], []) => cx.view.doc.font.glyph(name).map_or(Thing::Master, Thing::of_glyph),
+            ([name], []) => cx.view.doc.font.glyph(name).map_or(Thing::Master, |glyph| Thing::of_glyph(glyph)),
             ([], [wish]) if wish.parts.is_empty() => Thing::Missing(Arc::clone(&wish.name)),
             ([], [wish]) => Thing::MissingComposite(Arc::clone(&wish.name)),
             _ => {
