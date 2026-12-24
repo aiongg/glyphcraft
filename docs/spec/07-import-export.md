@@ -318,8 +318,10 @@ GlyphCraft's clipboard (`edit.copy`, `edit.cut`, `edit.paste`):
   the font's units per em) and an SVG document. The engine never touches the system clipboard; the desktop shell does.
 - A path is copied whole when it is a target shape or all its on-curve nodes are target points.
   Otherwise each run of its selected segments becomes an open path.
-- Paste prefers the fragment and falls back to SVG. SVG is read at one unit per SVG unit with
-  SVG y = 0 on the baseline, so our own SVG flavour pastes back at the copied coordinates.
+- Paste prefers the fragment and falls back to SVG. A pasted SVG or PDF of another app is placed as
+  an imported file is (§ 4.1): on the baseline, or where it was drawn when its page is as high as
+  the letter field. The SVG flavour of our own copies says that its y = 0 is the baseline (the root
+  attribute `data-on-baseline`) and pastes back at the copied coordinates.
 - Things copied in a font of other units per em are scaled to the target's (a guess of ours, in
   the `edit.paste` row). `edit.paste`, `edit.pasteSpecial`, `edit.pasteAfter` and
   `edit.pasteAttributes` share the rule: every length is multiplied by target ÷ source and rounded
