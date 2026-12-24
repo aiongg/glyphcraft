@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Key, Rect, Ui, vec2};
-use glyphcraft_glyphdata::GlyphData;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
@@ -26,7 +26,7 @@ const LINE: f32 = 64.0;
 /// The longest name a glyph can have, in bytes.
 const MAX_NAME: usize = 255;
 
-words! {
+craft::ui::words! {
     pub struct NewWords {
         title: "glyphcraftNewGlyph.title" = "New Glyph";
         field: "glyphcraftNewGlyph.field" = "Name, character or code";
