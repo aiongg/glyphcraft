@@ -314,24 +314,65 @@ fn the_pane_rows_show_and_hide_one_pane() {
     assert_eq!(row(&mut t, "view.rightPane"), (json!(true), json!(true)));
 }
 
-/// Search leaves out what the menus grey out, as things are when it opens. One Escape closes it, whatever was typed.
+/// The names of what Search answers to `text`, typed after it opens.
+fn answers(t: &mut TestApp, text: &str) -> Vec<String> {
+    key(t, "K", json!({"cmd": true}));
+    t.ok("ui.text", json!({"text": text}));
+    t.frames(3);
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    all["elements"].as_array().unwrap().iter().filter_map(|e| e["label"].as_str().map(str::to_string)).collect()
+}
+
+/// What can't run now says why, as things are when Search opens, and Return does nothing with it. One Escape closes it,
+/// whatever was typed.
 #[test]
-fn search_finds_the_rows_that_can_be_chosen_now() {
+fn search_says_why_a_row_cannot_be_chosen_now() {
     let mut t = started();
-    let found = |t: &mut TestApp, place: &str| {
-        go(t, json!({"place": place}));
-        key(t, "K", json!({"cmd": true}));
-        t.ok("ui.text", json!({"text": "left pane"}));
-        t.frames(3);
-        let found = row_shows(t, "Left Pane");
-        key(t, "Escape", json!({}));
+    for (place, why) in [("kern", None), ("proof", Some("Left Pane: Nothing stands at the left here")), ("kern", None)] {
+        go(&mut t, json!({"place": place}));
+        let names = answers(&mut t, "left pane");
+        let found = names.iter().find(|n| n.starts_with("Left Pane")).unwrap_or_else(|| panic!("{place}: {names:?}"));
+        assert_eq!(found, why.unwrap_or("Left Pane"));
+        if why.is_some() {
+            key(&mut t, "Return", json!({}));
+            assert!(t.app.places.as_ref().unwrap().search.open);
+        }
+        key(&mut t, "Escape", json!({}));
         t.frames(3);
         assert!(!t.app.places.as_ref().unwrap().search.open);
-        found
-    };
-    assert!(found(&mut t, "kern"));
-    assert!(!found(&mut t, "proof"), "nothing stands at the left there");
-    assert!(found(&mut t, "kern"));
+    }
+}
+
+/// A command by another app's word and by what it does, a panel, a tool, a field of Font Info by its technical name, a
+/// setting, a page of a place.
+#[test]
+fn search_finds_everything_by_the_words_people_use() {
+    let mut t = started();
+    for (typed, name) in [
+        ("unite", "Remove Overlap"),
+        ("metrics window", "Space"),
+        ("undo history", "History"),
+        ("fstype", "Embedding"),
+        ("vendor url", "Web page of the publisher"),
+        ("openTypeOS2TypoAscender", "typoAscender"),
+        ("dark mode", "Appearance"),
+        ("line spacing", "Line spacing"),
+    ] {
+        let names = answers(&mut t, typed);
+        assert!(names.iter().any(|n| n.starts_with(name)), "{typed}: {names:?}");
+        key(&mut t, "Escape", json!({}));
+        t.frames(3);
+    }
+}
+
+/// Return on a panel shows it in Edit.
+#[test]
+fn search_opens_a_panel() {
+    let mut t = started();
+    answers(&mut t, "undo list");
+    key(&mut t, "Return", json!({}));
+    t.frames(3);
+    assert!(t.app.view.panel_shows(crate::shell::dock::PanelId::Own("edit.history")));
 }
 
 #[test]

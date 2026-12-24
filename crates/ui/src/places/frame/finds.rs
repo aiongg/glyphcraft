@@ -1,0 +1,359 @@
+//! What Search finds besides letters, sets and languages: every place and page, panel, tool, command, field of Font Info
+//! and setting, by its name, by what other apps call it ([`other_words`]) and by what it does. What can't run now
+//! says why.
+//!
+//! The list is made once as Search opens, and again when the menus change under it.
+
+use craft::menu::{Item, Node};
+use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::Env;
+use egui::Ui;
+use glyphcraft_engine::language_list::folded;
+use glyphcraft_engine::settings::SCREEN;
+use glyphcraft_engine::shortcuts::{Platform, display};
+use serde_json::json;
+
+use super::Places;
+use super::other_words;
+use super::search::{Goal, SearchWords};
+use crate::app::{GlyphCraftApp, menu_alternates, menu_labels, plain_text};
+use crate::places::edit::frame::panels::{PANELS, Stands};
+use crate::places::edit::tool::TOOLS;
+use crate::places::{edit, info, release, start};
+use crate::shell::commands::MODULES;
+use crate::shell::dock::PanelWords;
+
+/// One thing Search leads to.
+pub struct Thing {
+    pub name: String,
+    /// Where it stands: its menu, or what kind of thing it is.
+    pub under: String,
+    /// Its key, as this system writes it.
+    pub key: String,
+    /// Why it can't run now.
+    pub why: Option<String>,
+    pub goal: Goal,
+    /// The name, and the words of it, without capitals and accents.
+    phrase: String,
+    words: Vec<String>,
+    /// What else it is called.
+    others: Vec<String>,
+    also: Vec<String>,
+    /// The words of what it does.
+    about: Vec<String>,
+}
+
+/// The words of `text`: `hheaAscender` has two.
+fn words_of(text: &str, out: &mut Vec<String>) {
+    let mut word = String::new();
+    let mut small = false;
+    for c in text.chars() {
+        if !word.is_empty() && (!c.is_alphanumeric() || (small && c.is_uppercase())) {
+            out.push(folded(&std::mem::take(&mut word)));
+        }
+        small = c.is_lowercase();
+        if c.is_alphanumeric() {
+            word.push(c);
+        }
+    }
+    if !word.is_empty() {
+        out.push(folded(&word));
+    }
+}
+
+impl Thing {
+    fn new(name: impl Into<String>, under: impl Into<String>, goal: Goal) -> Thing {
+        let name = name.into();
+        let mut words = Vec::new();
+        words_of(&name, &mut words);
+        Thing {
+            phrase: folded(name.trim_end_matches('…')),
+            name,
+            under: under.into(),
+            key: String::new(),
+            why: None,
+            goal,
+            words,
+            others: Vec::new(),
+            also: Vec::new(),
+            about: Vec::new(),
+        }
+    }
+
+    /// It is also called `name`.
+    fn called(mut self, name: &str) -> Thing {
+        words_of(name, &mut self.also);
+        self.others.push(folded(name.trim_end_matches('…')));
+        self
+    }
+
+    fn called_all<'a>(self, names: impl IntoIterator<Item = &'a str>) -> Thing {
+        names.into_iter().fold(self, Thing::called)
+    }
+
+    /// The words `text` stand near it, such as the heading over it: they find it with a word of its name.
+    fn near(mut self, text: &str) -> Thing {
+        words_of(text, &mut self.also);
+        self
+    }
+
+    fn does(mut self, about: &str) -> Thing {
+        words_of(about, &mut self.about);
+        self
+    }
+
+    fn with_key(mut self, key: Option<String>) -> Thing {
+        self.key = key.map(|key| display(&key, Platform::here())).unwrap_or_default();
+        self
+    }
+
+    fn unless(mut self, why: Option<String>) -> Thing {
+        self.why = why;
+        self
+    }
+
+    /// How well it answers what was typed, from 0 (it is called that) to 6; `None` when it does not.
+    pub fn rank(&self, typed: &Typed) -> Option<u8> {
+        let text = typed.text.as_str();
+        if self.phrase == text {
+            return Some(0);
+        }
+        if self.phrase.starts_with(text) || self.others.iter().any(|o| o == text) {
+            return Some(1);
+        }
+        let starts = |words: &[String], word: &String| words.iter().any(|w| w.starts_with(word.as_str()));
+        let all = |test: &dyn Fn(&String) -> bool| !typed.words.is_empty() && typed.words.iter().all(test);
+        if all(&|w| starts(&self.words, w)) {
+            return Some(2);
+        }
+        if self.others.iter().any(|o| o.starts_with(text)) {
+            return Some(2);
+        }
+        if all(&|w| starts(&self.words, w) || starts(&self.also, w)) {
+            return Some(3);
+        }
+        // Scripts that part no words, and the middle of a word.
+        if self.phrase.contains(text) || self.others.iter().any(|o| o.contains(text)) {
+            return Some(4);
+        }
+        // What it does is looked through for whole questions, not for the two letters one began with.
+        let long = |w: &String| w.chars().count() > 2 || w.chars().any(|c| !c.is_ascii());
+        if typed.words.iter().any(long) && all(&|w| starts(&self.words, w) || starts(&self.also, w) || starts(&self.about, w)) {
+            return Some(6);
+        }
+        None
+    }
+}
+
+/// What was typed, made ready to compare.
+pub struct Typed {
+    pub text: String,
+    words: Vec<String>,
+}
+
+/// Most words of a search that count.
+const WORDS: usize = 16;
+
+impl Typed {
+    pub fn new(raw: &str) -> Typed {
+        let mut words = Vec::new();
+        words_of(raw, &mut words);
+        words.truncate(WORDS);
+        // `x-height` is one thing to look for, `hheaAscender` too: the whole of it is compared with the names as well.
+        Typed { text: folded(raw.trim()), words }
+    }
+}
+
+/// Everything there is to go to, the places first. The order is the one of equally good answers.
+pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
+    let words = Env::of(ui).words::<SearchWords>();
+    let no_font = places.doc.is_none().then(|| words.no_font.as_str().to_string());
+    let mut out = Vec::new();
+    for def in crate::places::PLACES {
+        let id = format!("place.{}", def.id);
+        out.push(
+            Thing::new((def.title)(ui), words.place.as_str(), Goal::Place(def.id, serde_json::Value::Null))
+                .called_all(other_words::of(&id))
+                .with_key(def.key.map(|key| key.symbol_or_name().to_string()))
+                .unless(no_font.clone().filter(|_| def.id != start::DEF.id)),
+        );
+    }
+    let title = (release::DEF.title)(ui);
+    for (page, name) in release::pages(ui) {
+        let goal = Goal::Place(release::DEF.id, json!({ "page": page }));
+        out.push(Thing::new(name, title.clone(), goal).near(&title).unless(no_font.clone()));
+    }
+    commands(app, &mut out);
+    panels(ui, app, &words, no_font.as_ref(), &mut out);
+    for button in TOOLS.iter().flat_map(|tool| tool.buttons) {
+        let goal = Goal::Place(edit::DEF.id, json!({ "tool": button.id }));
+        let key = Some(button.key.symbol_or_name().to_string());
+        out.push(Thing::new((button.name)(ui), words.tool.as_str(), goal).near("tool").with_key(key).unless(no_font.clone()));
+    }
+    for entry in info::entries(ui) {
+        out.push(
+            Thing::new(entry.name, format!("{} › {}", words.info.as_str(), entry.page.name(ui)), Goal::Info(entry.at))
+                .called_all(entry.others.iter().map(String::as_str))
+                .near("font info")
+                .does(&entry.about)
+                .unless(no_font.clone()),
+        );
+    }
+    settings(&words, &mut out);
+    out
+}
+
+/// The rows of the menus, then the commands without a row that need nothing told: those with a key or a dialog.
+fn commands(app: &GlyphCraftApp, out: &mut Vec<Thing>) {
+    let mut seen: Vec<&str> = SKIPPED.to_vec();
+    seen.extend(crate::places::edit::frame::REPLACED_ROWS);
+    seen.extend(PANELS.iter().filter_map(opener));
+    let hidden = seen.len();
+    let mut rows = Vec::new();
+    for menu in &app.catalog.menu.menus {
+        items(&menu.children, &menu.title, &mut rows);
+    }
+    for (item, under) in &rows {
+        let id = item.command.id.as_str();
+        if seen.iter().take(hidden).any(|s| *s == id) || (id == "places.arrange" && !no_parameters(&item.command)) {
+            continue;
+        }
+        seen.push(id);
+        let why = (!item.enabled).then(|| reason(app, id, &item.label, item.tooltip.as_deref()));
+        out.push(command(app, item.label.clone(), under.clone(), item.command.clone()).unless(why));
+    }
+    let allowed = app.catalog.allowed();
+    let mut add = |id: &'static str, label: &'static str, menu: &[&str], keyed: bool| {
+        let runs = keyed || app.catalog.has_dialog(id) || menu_alternates::alternate_of(id).is_some();
+        if !runs || seen.contains(&id) || menu_alternates::row_taken_by_dialog(id) {
+            return;
+        }
+        let label = menu_labels::label(id, label, &[]);
+        let why = (!allowed.contains(id)).then(|| reason(app, id, &label, None));
+        out.push(command(app, label.to_string(), menu.join(" › "), CommandRef::new(id)).unless(why));
+    };
+    for spec in glyphcraft_engine::cmd::command_specs() {
+        add(spec.id, spec.label, spec.menu, spec.shortcut.is_some());
+    }
+    for own in MODULES.iter().flat_map(|module| module.commands) {
+        add(own.id, own.label, own.menu, own.shortcut.is_some());
+    }
+}
+
+/// Commands Search leaves out: itself, the row of the other window, and what the panels below stand for.
+const SKIPPED: &[&str] = &["app.commandPalette", crate::places::commands::PANELS_ROW, "window.togglePanel", "window.palette"];
+
+fn no_parameters(command: &CommandRef) -> bool {
+    command.params.is_null() || command.params.as_object().is_some_and(serde_json::Map::is_empty)
+}
+
+fn items<'a>(nodes: &'a [Node], under: &str, out: &mut Vec<(&'a Item, String)>) {
+    for node in nodes {
+        match node {
+            Node::Item(item) => out.push((item, under.to_string())),
+            Node::Submenu { label, children, .. } => items(children, &format!("{under} › {label}"), out),
+            _ => {}
+        }
+    }
+}
+
+fn command(app: &GlyphCraftApp, name: String, under: String, command: CommandRef) -> Thing {
+    let id = command.id.as_str().to_string();
+    let engine = glyphcraft_engine::find_command(&id).map(|spec| (spec.label, spec.shortcut));
+    let own = || crate::shell::commands::find(&id).map(|(_, own)| (own.label, own.shortcut));
+    let known = engine.or_else(own);
+    let plain = no_parameters(&command);
+    // A row that gives its command a word has no key: the key is the plain command's.
+    let key = known.filter(|_| plain).and_then(|(_, built_in)| app.catalog.shortcut(&id, built_in));
+    let mut thing = Thing::new(name, under.clone(), Goal::Command(command)).near(&under).with_key(key);
+    if plain {
+        thing = thing.called_all(other_words::of(&id));
+        if let Some((label, _)) = known {
+            thing = thing.called(label);
+        }
+    }
+    thing.does(glyphcraft_engine::help::text(&id).unwrap_or_default())
+}
+
+/// Why the command `id` can't run now, in the few words of its menu row or of its own rule.
+fn reason(app: &GlyphCraftApp, id: &str, label: &str, tooltip: Option<&str>) -> String {
+    let refused = || glyphcraft_engine::find_command(id).and_then(|spec| (spec.enabled)(&app.session).err()).map(|e| e.to_string());
+    let greyed = || app.catalog.why_greyed(id).map(str::to_string);
+    let why = tooltip.map(str::to_string).or_else(refused).or_else(greyed).unwrap_or_default();
+    let why = plain_text::message(&why);
+    let name = label.trim_end_matches('…');
+    let why = why.strip_prefix(name).and_then(|rest| rest.strip_prefix(": ")).unwrap_or(why);
+    let mut letters = why.chars();
+    letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
+}
+
+/// The command that opens a panel, where one does more than show it.
+fn opener(def: &crate::places::edit::frame::panels::PanelDef) -> Option<&'static str> {
+    match def.stands {
+        Stands::More(command) => command,
+        _ => None,
+    }
+}
+
+/// The panels of Edit, which are also found by the names of the older panels they stand for. Those that open over the window
+/// by themselves have rows in the menus.
+fn panels(ui: &Ui, app: &GlyphCraftApp, words: &SearchWords, no_font: Option<&String>, out: &mut Vec<Thing>) {
+    let names = Env::of(ui).words::<PanelWords>();
+    for def in PANELS {
+        let goal = opener(def).map_or(Goal::Panel(def.panel()), |id| Goal::Command(CommandRef::new(id)));
+        let mut thing = Thing::new((def.name)(&names).as_str(), words.panel.as_str(), goal)
+            .called_all(other_words::of(def.id))
+            .near("panel")
+            .does((def.purpose)(&names).as_str());
+        for old in def.replaces.iter().chain(def.old()) {
+            thing = thing.called(old.title(&names).as_str());
+        }
+        let key = opener(def).and_then(|id| {
+            let built_in = crate::shell::commands::find(id).and_then(|(_, own)| own.shortcut);
+            app.catalog.shortcut(id, built_in)
+        });
+        out.push(thing.with_key(key).unless(no_font.cloned()));
+    }
+}
+
+fn settings(words: &SearchWords, out: &mut Vec<Thing>) {
+    let open = |section: &str| Goal::Command(CommandRef::with_params("app.settings", json!({ "section": section })));
+    for section in crate::shell::settings::listed() {
+        let id = format!("settings.{}", section.id);
+        let thing = Thing::new(section.label, words.settings.as_str(), open(section.id)).near("settings preferences");
+        out.push(thing.called_all(other_words::of(&id)));
+        for def in SCREEN.iter().filter(|def| def.section == section.id && def.inert.is_none()) {
+            let under = format!("{} › {}", words.settings.as_str(), section.label);
+            out.push(Thing::new(def.label, under, open(section.id)).near("settings").near(def.group).near(section.label).does(def.help));
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::{Thing, Typed};
+    use crate::places::frame::search::Goal;
+
+    fn thing(name: &str) -> Thing {
+        Thing::new(name, "Path", Goal::Setup(String::new()))
+    }
+
+    /// The name comes before what others call it, and that before what it does.
+    #[test]
+    fn the_better_answer_has_the_lower_rank() {
+        let of = || thing("Remove Overlap").called("unite").does("Merges the shapes that lie over each other.");
+        let rank = |typed: &str| of().rank(&Typed::new(typed));
+        let ranks = ["remove overlap", "Remove", "unite", "over rem", "overlap unite", "verla", "merges shapes"].map(rank);
+        assert_eq!(ranks, [Some(0), Some(1), Some(1), Some(2), Some(3), Some(4), Some(6)]);
+        assert_eq!((rank("kern"), rank("me")), (None, None), "two letters do not look through what it does");
+    }
+
+    #[test]
+    fn a_name_is_found_without_its_accents_by_its_parts_and_in_any_script() {
+        let finds = |name: &str, typed: &str| thing(name).rank(&Typed::new(typed)).is_some();
+        assert!(finds("Café Größe", "cafe") && finds("Café Größe", "GRÖ"));
+        assert!(finds("hheaAscender", "ascender") && finds("hheaAscender", "hheaasc"));
+        assert!(finds("間距", "距") && finds("Кернинг", "керн"));
+    }
+}

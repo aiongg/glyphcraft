@@ -16,7 +16,9 @@
 //! out what the place asked for after it.
 
 pub mod arrange;
+pub mod finds;
 pub mod font_menu;
+pub mod other_words;
 pub mod pane_switches;
 pub mod panels;
 pub mod search;

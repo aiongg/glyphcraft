@@ -193,6 +193,11 @@ impl Catalog {
         engine.map(|(_, spec)| spec.id.to_string()).chain(shell).collect()
     }
 
+    /// Why the selection greys out the command `id`, if it does.
+    pub fn why_greyed(&self, id: &str) -> Option<&str> {
+        self.greyed.iter().find(|(greyed, _)| *greyed == id).map(|(_, why)| why.as_str())
+    }
+
     /// The user's own shortcuts.
     pub fn custom(&self) -> &Custom {
         &self.custom

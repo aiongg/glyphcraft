@@ -178,6 +178,16 @@ pub fn start(app: &mut GlyphCraftApp) -> Result<(), String> {
     })
 }
 
+/// Opens Search, which finds more than the command palette of the window with panels.
+pub fn search(app: &mut GlyphCraftApp) -> Result<(), String> {
+    with(app, |places, app| {
+        places.read(app);
+        places.menus_open(app);
+        places.search.begin();
+        Ok(())
+    })
+}
+
 /// The menu row that compares the font with a file, which the window with places answers with Compare.
 const COMPARE: &str = "document.compareWithFile";
 

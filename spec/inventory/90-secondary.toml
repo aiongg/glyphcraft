@@ -1753,7 +1753,7 @@ summary = "Opens a search field over every registered command; typing part of a 
 ref = "FontLab 8 What's new › Explore & prepare › Commands & Shortcuts dialog"
 status = "docs"
 origin = "fontlab"
-notes = "The window (`crates/ui/src/shell/command_palette.rs`) builds it on the framework's command palette: each row shows the label, the menu path and the shortcut; the empty query lists the commands run last. A pick fires the command as its menu row does. `commands.search` gives another UI the same list, window commands included. `commands.search` and `commands.help` give each command's help text. Not built: the shortcut editor, and the help text in the window's palette."
+notes = "The window (`crates/ui/src/shell/command_palette.rs`) builds it on the framework's command palette: each row shows the label, the menu path and the shortcut; the empty query lists the commands run last. A pick fires the command as its menu row does. `commands.search` gives another UI the same list, window commands included. `commands.search` and `commands.help` give each command's help text. In the window with places it opens Search (`crates/ui/src/places/frame/search.rs`), which also finds panels, tools, pages, fields of Font Info and settings, by their names, by other apps' words and by what they do. Not built: the shortcut editor, and the help text in the window's palette."
 guesses = [
   "The palette lists the commands that have a menu row; the others take parameters and are reached through the Command Console. The secondary reference's list would settle it.",
   "The shortcut Cmd+Shift+P comes from the secondary reference; the reference app has none.",
