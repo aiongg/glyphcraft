@@ -1,12 +1,12 @@
-//! The transformations and the numbers of Properties on every weight (`matchLayers`), and on parts that automatic
-//! alignment places: each is about the chosen point of the part's own box, and what stands there stays there.
+//! The transformations and the numbers of Properties on every weight (`matchLayers`), what is added to a drawing on every
+//! weight that matched it (`matchAdded`), and transformations of parts that automatic alignment places: each is about the chosen point of the part's own box, and what stands there stays there.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Alignment, Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+use glyphcraft_model::{Alignment, Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 const WEIGHTS: [(&str, f64); 2] = [("light", 300.0), ("bold", 340.0)];
@@ -212,5 +212,144 @@ fn a_weight_that_cannot_follow_is_named() {
         let reply = run(&mut s, id, params);
         assert!(reply["skipped"][0]["reason"].as_str().unwrap().contains("locked"), "{id}: {reply}");
         assert_eq!(*part(&s, "held", "bold", 1), locked, "{id}");
+    }
+}
+
+/// The shapes of a drawing: whether each is closed, and its points with their types; for a part its place and its letter.
+fn shapes(layer: &Layer) -> Vec<(bool, Vec<(f64, f64, String)>)> {
+    let one = |shape: &Shape| match shape {
+        Shape::Path(p) => (p.closed, p.nodes.iter().map(|n| (n.x, n.y, format!("{:?}", n.kind))).collect()),
+        Shape::Component(c) => {
+            let [.., x, y] = c.affine().as_coeffs();
+            (true, vec![(x, y, c.glyph.clone())])
+        }
+        other => panic!("neither path nor part: {other:?}"),
+    };
+    layer.shapes.iter().map(one).collect()
+}
+
+/// The font of [`session`] with letters to draw in: `empty`; `lone`, empty and without a drawing for Bold; `line`, an open
+/// path; `odd`, whose Bold has a point more; `undrawn`, whose Bold is empty. The right side of what is drawn stands at 400
+/// in Light and at 440 in Bold.
+fn to_draw_in() -> Session {
+    let mut s = session();
+    s.edit("letters to draw in", |font| {
+        Arc::make_mut(&mut font.info).settings.grid_length = Some(10.0);
+        for name in ["empty", "lone", "line", "odd", "undrawn"] {
+            font.add_glyph(name, Vec::new(), 600.0)?;
+        }
+        font.glyph_mut("lone")?.layers.retain(|l| l.id == "light");
+        for name in ["line", "odd", "undrawn"] {
+            let mut g = font.glyph_mut(name)?;
+            for l in &mut g.layers {
+                let right = if l.id == "light" { 400.0 } else { 440.0 };
+                let mut path = Path::rect(100.0, 0.0, right, 700.0);
+                if name == "line" {
+                    path = Path::new(false, [(100.0, 0.0), (100.0, 700.0), (right, 700.0)].map(|(x, y)| Node::new(x, y, NodeKind::Line)).to_vec());
+                }
+                if name != "undrawn" || l.id == "light" {
+                    l.shapes = vec![Shape::Path(path)];
+                }
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "path.insertNode", json!({"glyph": "odd", "layer": "bold", "segment": [0, 1]}));
+    run(&mut s, "pixel.addPixelGlyph", json!({}));
+    s
+}
+
+/// The steps of each way to add to the Light drawing of `glyph`, whose next shape has the index `next`: one batch for each
+/// undo step.
+fn ways(glyph: &str, next: usize) -> Vec<(&'static str, Vec<Vec<Value>>)> {
+    let step = |id: &str, extra: Value| {
+        let mut params = json!({"glyph": glyph, "layer": "light"});
+        params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        json!({"command": id, "params": params})
+    };
+    let nodes = |list: &[(i32, i32)]| list.iter().map(|(x, y)| json!({"x": x, "y": y})).collect::<Vec<_>>();
+    let path = |closed: bool, list: &[(i32, i32)]| step("path.addPath", json!({"closed": closed, "nodes": nodes(list)}));
+    let join = |a: [usize; 2]| step("path.connectNodes", json!({"points": [a, [next + 1, 0]]}));
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0H50V50H0Z"/></svg>"#;
+    let rectangle = |x: i32| step("path.addRectangle", json!({"x": x, "y": 100, "width": 20, "height": 100, "holes": true}));
+    let mut out = vec![
+        ("a closed path", vec![vec![path(true, &[(200, 100), (250, 100), (250, 200)])]]),
+        ("an open path", vec![vec![path(false, &[(200, 100), (250, 100), (250, 200)])]]),
+        ("a rectangle inside", vec![vec![rectangle(200)]]),
+        // Inside the Bold stem and outside the Light one: both run the same way round.
+        ("a rectangle at the edge", vec![vec![rectangle(410)]]),
+        ("an ellipse", vec![vec![step("path.addEllipse", json!({"x": 200, "y": 100, "width": 100, "height": 200, "holes": true}))]]),
+        ("a paste", vec![vec![step("edit.paste", json!({"svg": svg, "at": [150, 150]}))]]),
+        ("pixels", vec![vec![step("pixel.setPixels", json!({"cells": [[20, 20], [21, 20]], "mode": "add"}))]]),
+        ("from the sketch", vec![vec![step("path.addSelectionToBackground", json!({"side": "background"}))]]),
+        (
+            "the pen, point by point",
+            vec![
+                vec![path(false, &[(150, 100)])],
+                vec![path(false, &[(150, 100), (250, 100)]), join([next, 0])],
+                vec![path(false, &[(250, 100), (250, 300)]), join([next, 1])],
+                vec![
+                    path(false, &[(250, 300), (150, 100)]),
+                    join([next, 2]),
+                    step("path.closeOpenPaths", json!({"shapes": [next]})),
+                    step("path.reverseContours", json!({"shapes": [next], "holes": true})),
+                ],
+            ],
+        ),
+    ];
+    if glyph == "line" {
+        // The path that is there is drawn on, from its end, from its start and from its first point again.
+        let on = |a: [usize; 2]| step("path.connectNodes", json!({"points": [a, [1, 0]]}));
+        out.push(("on from the end", vec![vec![path(false, &[(400, 700), (500, 300)]), on([0, 2])]]));
+        let turned = step("path.reverseContours", json!({"shapes": [0]}));
+        out.push(("on from the start", vec![vec![path(false, &[(100, 0), (300, 50)]), on([0, 0]), turned]]));
+        out.push(("back to one point", vec![vec![step("edit.delete", json!({"shapes": [0]})), path(false, &[(100, 0)])]]));
+    }
+    out
+}
+
+/// What is added to a drawing goes to the weights that matched it, whatever adds it: what is new stands at the same place,
+/// what was there stays where the weight has it, the shapes match after every step, and each step is one undo.
+#[test]
+fn what_is_added_goes_to_the_weights_that_matched() {
+    let sketch = json!({"glyph": "", "layer": "light", "side": "background", "x": 180, "y": 300, "width": 40, "height": 60});
+    for (glyph, next, follows) in
+        [("empty", 0, true), ("lone", 0, true), ("base", 1, true), ("line", 1, true), ("odd", 1, false), ("undrawn", 1, false)]
+    {
+        for (way, batches) in ways(glyph, next) {
+            let mut s = to_draw_in();
+            let mut sketch = sketch.clone();
+            sketch["glyph"] = json!(glyph);
+            run(&mut s, "path.addRectangle", sketch);
+            for (n, steps) in batches.into_iter().enumerate() {
+                let before = Arc::clone(&s.doc().unwrap().font);
+                let (count, bold) = (s.doc().unwrap().history.undo.len(), before.glyph(glyph).unwrap().layer("bold").cloned());
+                let light = shapes(layer(&s, glyph, "light"));
+                let batch = json!({"label": way, "steps": steps, "matchAdded": {"glyphs": [glyph], "layer": "light"}});
+                let reply = run(&mut s, "command.batch", batch.clone());
+                let case = format!("{way}, step {n}, in {glyph}: {reply}");
+                let now = shapes(layer(&s, glyph, "light"));
+                assert_ne!(now, light, "{case}");
+                if follows {
+                    // The points of the right side stand further to the right in Bold.
+                    let there = |x: f64, y: f64| if x == 400.0 && (y == 0.0 || y == 700.0) { 440.0 } else { x };
+                    let expected: Vec<_> = now
+                        .iter()
+                        .map(|(closed, points)| (*closed, points.iter().map(|(x, y, kind)| (there(*x, *y), *y, kind.clone())).collect::<Vec<_>>()))
+                        .collect();
+                    assert_eq!(shapes(layer(&s, glyph, "bold")), expected, "{case}");
+                    assert_eq!((&reply["matched"], &reply["skipped"]), (&json!([{"glyph": glyph, "layer": "bold"}]), &json!([])), "{case}");
+                } else {
+                    assert_eq!(s.font().unwrap().glyph(glyph).unwrap().layer("bold").cloned(), bold, "{case}");
+                    assert_eq!(reply["matched"], json!([]), "{case}");
+                    assert!(reply["skipped"][0]["reason"].as_str().unwrap().contains("BOLD"), "{case}");
+                }
+                assert_eq!(s.doc().unwrap().history.undo.len(), count + 1, "{case}");
+                run(&mut s, "edit.undo", json!({}));
+                assert!(*s.doc().unwrap().font == *before, "one undo takes it back: {case}");
+                run(&mut s, "command.batch", batch);
+            }
+        }
     }
 }

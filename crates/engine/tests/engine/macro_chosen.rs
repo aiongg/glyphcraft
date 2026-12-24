@@ -186,6 +186,19 @@ fn a_batch_over_the_chosen_letters_runs_for_any_number_of_them() {
     }
 }
 
+/// A shape recorded while it went to every weight goes to every weight of the letters chosen for the run.
+#[test]
+fn what_is_added_to_every_weight_is_added_to_those_of_the_chosen_letters() {
+    let (mut s, regular, bold) = session();
+    let add = json!({"glyph": "E", "layer": regular, "x": 0, "y": 300, "width": 50, "height": 50});
+    let batch = json!({"steps": [{"command": "path.addRectangle", "params": add}], "matchAdded": {"glyphs": ["E"], "layer": regular}});
+    let recorded = record(&mut s, &[(editing("E", &regular), "command.batch", batch)]);
+    let shapes = |s: &Session| ["E", "H", "L"].map(|name| [&regular, &bold].map(|w| letter(s, name).layer(w).unwrap().shapes.len()));
+    assert_eq!(shapes(&s), [[3, 3], [2, 2], [2, 2]], "{recorded}");
+    run(&mut s, "script.run", json!({"macro": recorded, "chosen": editing("L", &bold)}));
+    assert_eq!(shapes(&s), [[3, 3], [2, 2], [3, 3]], "{recorded}");
+}
+
 /// Saves a set of one Remove Overlap with `scope`, as the Actions window does, and returns it as read back.
 fn saved_set(s: &mut Session, name: &str, scope: Value) -> Value {
     let dir = glyphcraft_testkit::temp_dir("macro-scope");

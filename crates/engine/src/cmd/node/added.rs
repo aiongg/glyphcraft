@@ -103,7 +103,8 @@ pub(in crate::cmd) fn carry(s: &mut Session, p: &Params, before: Before, reply: 
     let data = s.glyph_data().ok();
     for was in glyphs {
         let font = s.font()?;
-        let near = grid(font).max(1e-6);
+        // Half a step: as far as rounding to the grid moves a point.
+        let near = (grid(font) / 2.0).max(1e-6);
         let Some(now) = font.glyph(&was.name).and_then(|g| g.layers.iter().find(|l| l.id == edited)) else { continue };
         let empty = Layer::new(edited.as_str(), 0.0);
         let old = was.layers.iter().find(|l| l.id == edited).unwrap_or(&empty);
