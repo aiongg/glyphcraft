@@ -253,7 +253,7 @@ pub fn view(ui: &mut Ui, v: &FormView, rows: &mut DialogFields) -> Shown {
             }
         });
     }
-    let shown = dialog.show(ui, |ui, _, fields| {
+    let shown = dialog.show(ui, |ui, cx, fields| {
         if let Some((labels, active)) = &v.tabs {
             let strip = TabStrip::new(title.clone())
                 .kind(TabKind::Text)
@@ -282,6 +282,7 @@ pub fn view(ui: &mut Ui, v: &FormView, rows: &mut DialogFields) -> Shown {
         if let Some(error) = &v.error {
             let _ = Notice::new(Tone::Bad, Label::from(error.clone())).show(ui);
         }
+        windows::fits(ui, cx);
         v.can_confirm
     });
     for field in &v.fields {

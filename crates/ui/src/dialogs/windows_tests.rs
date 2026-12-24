@@ -371,6 +371,8 @@ fn tooltips_are_off_over_a_window_beside_the_font() {
     let window = opened(&mut t, "dialog.actions", json!({"command": "filter.roundCorners"}));
     t.ok("engine.execute", json!({"command": "dialog.actions", "params": {"add": true}}));
     t.frames(4);
+    // Asked for by a request, the trees of the windows are no sign of a screen reader, for which hints stay on.
+    t.ok("ui.elements", json!({}));
     let step = middle(&t, window, "1. Round Corners");
     for frame in 0..90 {
         t.window_frame(window, vec![Event::PointerMoved(step + vec2((frame % 2) as f32, 0.0))]);
