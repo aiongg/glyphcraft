@@ -135,6 +135,13 @@ spacing. At the left are a search over every field and the pages; a sign stands 
 - **A press ends the typing in a field** in its own pass, as the field is drawn, for whatever is held then. A place that
   holds something else as the button goes down waits for `Place::after` while `WindowHost::typing` says that a field has
   the keyboard.
+- **Delete and Backspace are for what was used last** (`places/used.rs`). The frame knows it by the last press: the middle of
+  a place, one of its panes, or a panel of Edit, also in a window of its own. The options row and the tools are the
+  middle's; the menus, the row of weights, popovers and dialogs change nothing. For the middle the key comes to
+  `Place::key`. In a pane or panel it presses the trash can of what is selected there, so say which one that is:
+  `HeadIcon::deletes`, or `IconButton::deletes` in place of `show`. One that is off, or none, and nothing happens: the key
+  never goes on to the canvas. Don't read Delete in a panel yourself. Where a key works on the middle, or a press in a panel
+  goes on there, say so with `cx.uses_middle`.
 - **A panel nobody built into a place** opens in a window of its own from its command (the menu bar, Search, `cx.fire`)
   and closes by its cross, Escape or Close. While your place lends the same panel room, the command opens no second one.
 - **If the engine lacks something, leave the control out** and note it.
