@@ -606,7 +606,7 @@ impl Proof {
                         if piece.cell.is_some()
                             && let Some(Source::Glyph(name)) = line.letters.first().map(|letter| &letter.source)
                         {
-                            response.on_hover_text(view.doc.show(name));
+                            response.on_hover_text(&**name);
                         }
                     }
                     if piece.cell.is_some() {
