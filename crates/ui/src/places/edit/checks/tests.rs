@@ -101,6 +101,14 @@ fn about(t: &mut TestApp, name: &str) {
     click(t, segment);
 }
 
+/// Opens the menu of the panel: its dots are the lowest ones over the segments; other panels have dots of their own.
+fn panel_menu(t: &mut TestApp) {
+    let (_, files) = buttons(t, "Files").remove(0);
+    let over = |at: &Rect| at.top() < files.top() && at.left() < files.right() + 40.0 && at.right() > files.left();
+    let dots = buttons(t, "Panel Menu").into_iter().filter(|(_, at)| over(at)).max_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+    click(t, dots.unwrap());
+}
+
 /// Presses the icon `name` of the row `row`, which shows while the pointer is on it.
 fn icon(t: &mut TestApp, row: &str, name: &str) {
     let row = rect(t, row);
@@ -238,11 +246,7 @@ fn a_fault_is_ignored_in_one_glyph_or_in_all_and_comes_back_with_the_ignored() {
     icon(&mut t, FAULT, "Ignore");
     assert!(wait(&mut t, |t| found(t, FAULT).is_none()));
 
-    // The dots at the tab of this panel stand over its segments.
-    let (_, files) = buttons(&mut t, "Files").remove(0);
-    let over = |at: &Rect| at.top() < files.top() && at.left() < files.right() + 40.0 && at.right() > files.left();
-    let dots = buttons(&mut t, "Panel Menu").into_iter().filter(|(_, at)| over(at)).max_by(|a, b| a.1.top().total_cmp(&b.1.top()));
-    click(&mut t, dots.unwrap());
+    panel_menu(&mut t);
     press(&mut t, "Show Ignored");
     assert!(wait(&mut t, |t| found(t, FAULT).is_some()));
     icon(&mut t, FAULT, "Stop Ignoring");
@@ -298,9 +302,9 @@ fn the_report_is_saved_as_what_its_name_ends_in() {
     let path = std::env::temp_dir().join(format!("glyphcraft-checks-{}.txt", std::process::id()));
     t.app.host =
         Arc::new(Host::builder(APP).files(Arc::new(ScriptedFiles::answering([Picked::Saved { path: path.clone(), file_type: None }]))).build());
-    go(&mut t, json!({"place": "release", "page": "checks"}));
+    open(&mut t);
     assert!(wait(&mut t, |t| found(t, FAULT).is_some()));
-    press(&mut t, "Panel Menu");
+    panel_menu(&mut t);
     press(&mut t, "Save Report");
     assert!(wait(&mut t, |_| path.exists()));
     let text = std::fs::read_to_string(&path).unwrap();
