@@ -370,8 +370,8 @@ against the reference's output.
 | `sups` | Superscript | Glyphs ending in `.sups`, or figure names with `superior` appended and no period (onesuperior). | Single substitutions from the default glyph to the superior form †. | yes |
 | `subs` | Subscript | Names with `inferior` appended, or ending in `.sinf` or `.subs`. A single `.subs` set is enough: it feeds both subs and sinf. | Single substitutions from the default glyph to the inferior form †. | yes |
 | `sinf` | Scientific Inferiors | Same glyphs as subs: `inferior` names, `.sinf` or `.subs`. | Single substitutions from the default glyph to the inferior form †. | yes |
-| `afrc` | Alternative Fractions | The font has figures, slash and at least one nut-fraction glyph, named as numerator word, `over`, denominator word, from the fixed list (oneovertwo, zerooverthree, oneoverthree ... tenovereleven, elevenovertwelve, oneoveronehundred). | One ligature-style rule per nut fraction, replacing the figure-slash-figure sequence with the fraction glyph †. | yes |
-| `frac` | Fractions | `.numr` and `.dnom` figures plus the fraction glyph. Without them, the feature falls back to whatever precomposed fractions exist. | With numerators and denominators: contextual rules that turn slash between figures into fraction, the figures after it into denominators and the figures before it into numerators (at most 10); other figures stay, so `2024 1/2` keeps its year. In the fallback case: ligature rules onto the precomposed fractions †. | yes |
+| `afrc` | Alternative Fractions | The font has figures, slash or fraction and at least one nut-fraction glyph, named as numerator word, `over`, denominator word, from the fixed list (oneovertwo, zerooverthree, oneoverthree ... tenovereleven, elevenovertwelve, oneoveronehundred). | One ligature rule per nut fraction, replacing figures, bar (slash or fraction) and figures with the fraction glyph, and exceptions that keep it out of longer numbers, as in frac's fallback †. | yes |
+| `frac` | Fractions | `.numr` and `.dnom` figures plus the fraction glyph. Without them, the feature falls back to whatever precomposed fractions exist. | With numerators and denominators: contextual rules that turn slash between figures into fraction, the figures after it into denominators and the figures before it into numerators (at most 10); other figures stay, so `2024 1/2` keeps its year. A run with a figure that lacks one of the two forms stays whole. In the fallback case: ligature rules onto the precomposed fractions, for slash and for fraction, and exceptions where a figure or a bar stands directly before or after, so `11/4`, `1/25` and `1/2/3` stay †. | yes |
 | `dnom` | Denominators | Glyphs ending in `.dnom`. | Single substitutions from the default glyph to the `.dnom` form †. | yes |
 | `numr` | Numerators | Glyphs ending in `.numr`. | Single substitutions from the default glyph to the `.numr` form †. | yes |
 | `onum` | Oldstyle Figures | Glyphs ending in `.osf` (proportional oldstyle) or `.tosf` (tabular oldstyle); works for non-figures such as currency signs too. | Single substitutions from lining forms to the matching oldstyle forms, keeping the current width class †. | yes |
@@ -1052,6 +1052,7 @@ Automatic features
     fractions it then uses.
    **Partly answered from the corpus:** ligature rules onto the precomposed fractions the font has
     (`sub one slash four by onequarter;`), from the afrc list and the Unicode vulgar fractions.
+   **Decision:** ours add the context the stored rules lack, which make 1¼ of `11/4`.
 
 Other
 22. Which text fields expand `{{{...}}}` tokens, and the list of key paths users rely on.

@@ -1252,11 +1252,11 @@ observe = [
 id = "autoFeature.afrc"
 area = "features"
 milestone = "M8"
-summary = "afrc (Alternative Fractions). Trigger: The font has figures, slash and at least one nut-fraction glyph, named as numerator word, `over`, denominator word, from the fixed list (oneovertwo, zerooverthree, oneoverthree ... tenovereleven, elevenovertwelve, oneoveronehundred). Generated: One ligature-style rule per nut fraction, replacing the figure-slash-figure sequence with the fraction glyph (rule shape inferred, the handbook gives only the trigger)."
+summary = "afrc (Alternative Fractions). Trigger: The font has figures, slash or fraction and at least one nut-fraction glyph, named as numerator word, `over`, denominator word, from the fixed list (oneovertwo, zerooverthree, oneoverthree ... tenovereleven, elevenovertwelve, oneoveronehundred). Generated: One ligature-style rule per nut fraction, replacing the figures, the slash or fraction glyph between them and the figures after it with the fraction glyph, where no figure, slash or fraction glyph stands directly before or after (rule shape inferred, the handbook gives only the trigger)."
 ref = "Appendix › Automatic Feature Generation"
 status = "handbook"
 guesses = [
-  "One ligature rule per nut fraction from the figures, slash and figures it names, in the handbook's list order; Update on a font with oneovertwo and oneoverten would settle it.",
+  "One ligature rule per nut fraction from the figures, slash or fraction glyph and figures it names, the longest first and else in the handbook's list order, with `ignore sub` rules that keep it out of longer numbers (`11/4`, `1/25`, `1/2/3`); Update on a font with oneovertwo and oneoverten would settle it.",
 ]
 notes = "Documented, not yet observed."
 observe = [
@@ -1267,14 +1267,15 @@ observe = [
 id = "autoFeature.frac"
 area = "features"
 milestone = "M8"
-summary = "frac (Fractions). Trigger: `.numr` and `.dnom` figures plus the fraction glyph. Without them, the feature falls back to whatever precomposed fractions exist. Generated: With numerators and denominators: contextual rules that turn figures before the fraction slash into numerators and figures after it into denominators, and slash into fraction; in the fallback case: ligature rules onto the precomposed fractions (rule shape inferred, the handbook gives only the trigger)."
+summary = "frac (Fractions). Trigger: `.numr` and `.dnom` figures plus the fraction glyph. Without them, the feature falls back to whatever precomposed fractions exist. Generated: With numerators and denominators: contextual rules that turn figures before the fraction slash into numerators and figures after it into denominators, and slash into fraction; in the fallback case: ligature rules onto the precomposed fractions, for slash and for the fraction glyph, where no figure, slash or fraction glyph stands directly before or after (rule shape inferred, the handbook gives only the trigger)."
 ref = "Appendix › Automatic Feature Generation"
 status = "handbook"
-notes = "The reference's stored output in the corpus (3 Oswald sources): only the fallback, ligature rules onto precomposed fractions (`sub one slash four by onequarter;`); no source stores the numerator and denominator form (M8 planning pass). The handbook says the fallback uses the fractions listed for afrc; the corpus shows the Unicode vulgar fractions, in code point order (onequarter before onehalf, against Oswald's glyph order)."
+notes = "The reference's stored output in the corpus (3 Oswald sources): only the fallback, ligature rules onto precomposed fractions (`sub one slash four by onequarter;`); no source stores the numerator and denominator form (M8 planning pass). The handbook says the fallback uses the fractions listed for afrc; the corpus shows the Unicode vulgar fractions, in code point order (onequarter before onehalf, against Oswald's glyph order). Ours differ from the stored rules on purpose: those have no context, so `11/4` becomes 1¼ and `21/2025` 2½025."
 guesses = [
   "With `.numr` and `.dnom` figures and a fraction glyph, frac gets three lookups: slash between figures to fraction, figures after fraction or a denominator to denominators, figures before fraction to numerators; Update on a font with both sets would settle it.",
   "Figures that touch no fraction bar keep their default form (`2024 1/2`), a figure between two bars (`1/2/3`) is a denominator, and a numerator is at most 10 figures long: one contextual rule per length, and in a longer run the figures farther from the bar stay as they are.",
-  "The fallback takes the Unicode vulgar fractions in code point order, then the nut fractions in the handbook's order, one rule per input sequence; Update on a font with onehalf and oneovertwo would settle it.",
+  "A run with a figure that lacks its `.numr` or `.dnom` form stays whole, so `31/2` does not become 3½ in a font with forms for 1 and 2 alone.",
+  "The fallback takes the Unicode vulgar fractions in code point order, then the nut fractions in the handbook's order, the longest first, one rule per input sequence, with `ignore sub` rules for a full-size figure in any form, a slash or a fraction glyph directly before or after; Update on a font with onehalf and oneovertwo would settle it.",
 ]
 observe = [
   "In F1 (Latin features), press Update in Font Info › Features and copy the code of the frac entry: compare it with GlyphCraft's generator for the same font, or note that no frac entry is created.",

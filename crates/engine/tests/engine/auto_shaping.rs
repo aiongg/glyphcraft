@@ -308,7 +308,7 @@ fn vertical_text_takes_the_vert_forms_without_asking() {
 const FIGURES: [&str; 10] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
 
 /// `text` as glyph names, with `n` and `d` before a figure for its numerator and denominator:
-/// `4 n1/d2` is `four space one.numr fraction two.dnom`.
+/// `4 n1/d2` is `four space one.numr fraction two.dnom`. `/` is the fraction glyph and `|` the slash.
 fn expected(text: &str) -> Vec<String> {
     let mut form = "";
     let mut names = Vec::new();
@@ -319,6 +319,9 @@ fn expected(text: &str) -> Vec<String> {
             ' ' => names.push("space".to_string()),
             '/' => names.push("fraction".to_string()),
             '|' => names.push("slash".to_string()),
+            '½' => names.push("onehalf".to_string()),
+            '¼' => names.push("onequarter".to_string()),
+            '⅒' => names.push("onetenth".to_string()),
             c => {
                 names.push(format!("{}{form}", FIGURES[c.to_digit(10).unwrap() as usize]));
                 form = "";
@@ -360,4 +363,125 @@ fn frac_changes_only_the_figures_joined_to_a_fraction_bar() {
         assert_eq!(got, &expected(want), "{text}");
     }
     assert_eq!(shaped(&s, b"Latn", Direction::LeftToRight, &[], &["1/2"])[0], expected("1|2"), "frac is off by default");
+}
+
+/// A font with `figures` and `others`, the figures and bars with their code points, and Update run.
+fn with_figures(figures: &[&str], others: &[&str]) -> Session {
+    let code = |name: &str| match name {
+        "slash" => Some(0x2F),
+        "fraction" => Some(0x2044),
+        _ => (0x30u32..).zip(FIGURES).find(|(_, f)| *f == name).map(|(cp, _)| cp),
+    };
+    let glyphs: Vec<(&str, Option<u32>)> = figures.iter().chain(others).map(|n| (*n, code(n))).collect();
+    updated(&glyphs)
+}
+
+/// Checks what each text, written with `/`, shapes to with `tag` on: with the slash, then with the typed fraction bar.
+/// In what is expected of the slash, `|` is a slash that stays; the typed bar has a `/` there.
+#[track_caller]
+fn check_fractions(s: &Session, tag: &[u8; 4], bars: &[char], cases: &[(&str, &str)]) {
+    let on = [FeatureSetting::global(Tag::new(tag), true)];
+    for bar in bars {
+        let texts: Vec<String> = cases.iter().map(|(text, _)| text.replace('/', &bar.to_string())).collect();
+        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let got = shaped(s, b"Latn", Direction::LeftToRight, &on, &texts);
+        for ((text, (_, want)), got) in texts.iter().zip(cases).zip(&got) {
+            let want = if *bar == '/' { want.to_string() } else { want.replace('|', "/") };
+            assert_eq!(got, &expected(&want), "{text}");
+        }
+    }
+}
+
+const BOTH_BARS: [char; 2] = ['/', '\u{2044}'];
+
+/// A precomposed fraction is a whole number's, never a part's: 11/4 is not 1¼.
+#[test]
+fn precomposed_fractions_stay_out_of_longer_numbers() {
+    let cases = [
+        ("1/2", "½"),
+        ("11/4", "11|4"),
+        ("1/25", "1|25"),
+        ("21/2025", "21|2025"),
+        ("1/2/3", "1|2|3"),
+        ("3/1/2", "3|1|2"),
+        ("1 1/2", "1 ½"),
+        ("1/2 1/4", "½ ¼"),
+        ("/1/2", "|1|2"),
+        ("1/2/", "1|2|"),
+        // 1/1 is no fraction of the font, 1/10 is.
+        ("1/10", "⅒"),
+        ("1/100", "1|100"),
+        ("11/10", "11|10"),
+    ];
+    let made = ["onehalf", "onequarter", "onetenth"];
+    let both = with_figures(&FIGURES, &["slash", "fraction", made[0], made[1], made[2]]);
+    check_fractions(&both, b"frac", &BOTH_BARS, &cases);
+    let slash = with_figures(&FIGURES, &["slash", made[0], made[1], made[2]]);
+    check_fractions(&slash, b"frac", &['/'], &cases);
+    let bar = with_figures(&FIGURES, &["fraction", made[0], made[1], made[2]]);
+    check_fractions(&bar, b"frac", &['\u{2044}'], &cases);
+}
+
+#[test]
+fn nut_fractions_stay_out_of_longer_numbers() {
+    let s = with_figures(&FIGURES, &["slash", "fraction", "oneovertwo", "oneoverfour", "oneoverten", "oneoveronehundred"]);
+    let afrc = [FeatureSetting::global(Tag::new(b"afrc"), true)];
+    let texts = ["1/2", "11/4", "1/25", "1/2/3", "1 1/2", "1/10", "1/100", "1/1000", "1/101", "1\u{2044}100"];
+    let expected = [
+        "oneovertwo",
+        "one one slash four",
+        "one slash two five",
+        "one slash two slash three",
+        "one space oneovertwo",
+        "oneoverten",
+        "oneoveronehundred",
+        "one slash one zero zero zero",
+        "one slash one zero one",
+        "oneoveronehundred",
+    ];
+    let got = shaped(&s, b"Latn", Direction::LeftToRight, &afrc, &texts);
+    for ((text, want), got) in texts.iter().zip(expected).zip(&got) {
+        assert_eq!(got.join(" "), want, "{text}");
+    }
+}
+
+#[test]
+fn numerators_and_denominators_take_the_whole_number() {
+    let forms: Vec<String> = FIGURES.iter().flat_map(|f| [format!("{f}.numr"), format!("{f}.dnom")]).collect();
+    let mut others = vec!["slash", "fraction", "onehalf", "onequarter"];
+    others.extend(forms.iter().map(String::as_str));
+    let s = with_figures(&FIGURES, &others);
+    let cases = [("1/2", "n1/d2"), ("11/4", "n1n1/d4"), ("1/25", "n1/d2d5"), ("21/2025", "n2n1/d2d0d2d5"), ("1 1/2", "1 n1/d2")];
+    check_fractions(&s, b"frac", &BOTH_BARS, &cases);
+    check_fractions(&s, b"frac", &['/'], &[("1/2/3", "n1/d2/d3")]);
+    // The shaper itself turns numr on before each typed bar.
+    check_fractions(&s, b"frac", &['\u{2044}'], &[("1/2/3", "n1/n2/d3")]);
+}
+
+/// Only 1 and 2 have numerators and denominators: 31/2 is not 3½, nor 1/23 a half and a 3.
+#[test]
+fn a_number_with_a_figure_that_has_no_fraction_form_stays_whole() {
+    let mut s = with_figures(&["one", "two", "three"], &["slash", "fraction", "one.numr", "one.dnom", "two.numr", "two.dnom"]);
+    let cases = [
+        ("1/2", "n1/d2"),
+        ("12/21", "n1n2/d2d1"),
+        ("3 1/2 3", "3 n1/d2 3"),
+        ("31/2", "31|2"),
+        ("13/2", "13|2"),
+        ("312/1", "312|1"),
+        ("1/23", "1|23"),
+        ("1/32", "1|32"),
+        ("1/213", "1|213"),
+        ("3/1", "3|1"),
+    ];
+    check_fractions(&s, b"frac", &['/'], &cases);
+    // A typed fraction bar stays one, and the side that has every form takes it. Without numr and dnom, which the shaper
+    // turns on by itself at such a bar, only frac is at work.
+    s.edit("frac alone", |font| {
+        Arc::make_mut(&mut font.features).features.retain(|f| f.name == "frac");
+        Ok(())
+    })
+    .unwrap();
+    let typed = [("1/2", "n1/d2"), ("31/2", "31/d2"), ("312/1", "312/d1"), ("1/23", "n1/23"), ("1/213", "n1/213")];
+    check_fractions(&s, b"frac", &['\u{2044}'], &typed);
 }
