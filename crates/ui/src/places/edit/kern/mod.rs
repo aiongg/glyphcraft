@@ -11,6 +11,7 @@
 //! | [`chosen`] | which rows of a list are chosen, and its keyboard |
 //! | [`many`] | changing, copying and deleting the chosen pairs |
 //! | [`idle`] | the pairs of letters and groups the font does not have |
+//! | [`tidy`] | taking kerning from another drawing, and deleting pairs that change nothing |
 //!
 //! The held gap follows the held letter ([`Line::gap_of`]); a gap taken by the pointer or the keys is kept by the two
 //! letters beside it. Values, groups and lists of pairs are those of [`crate::places::kern`].
@@ -24,6 +25,7 @@ pub mod members;
 pub mod paint;
 pub mod pane;
 pub mod reach;
+pub mod tidy;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -142,6 +144,20 @@ craft::ui::words! {
         first_values: "glyphcraftEditKern.firstValues" = "First values";
         auto: "glyphcraftEditKern.auto" = "Automatic kerning…";
         distance: "glyphcraftEditKern.distance" = "Kern to distance…";
+        take: "glyphcraftEditKern.take" = "Take kerning…";
+        /// The drawing kerning is taken from, the button, which names the drawing it goes into, and the undo step.
+        take_from: "glyphcraftEditKern.takeFrom" = "Take kerning from";
+        take_into: "glyphcraftEditKern.takeInto" = "Take into {weight}";
+        take_label: "glyphcraftEditKern.takeLabel" = "Take kerning";
+        take_none: "glyphcraftEditKern.takeNone" = "No other drawing";
+        take_chosen: "glyphcraftEditKern.takeChosen" = "Only chosen: {count}";
+        /// Beside the number of pairs that name a letter or a group this font does not have.
+        take_lacking: "glyphcraftEditKern.takeLacking" = "Not in this font";
+        clean: "glyphcraftEditKern.clean" = "Clean up…";
+        /// Pairs that have the value their groups give anyway.
+        covered: "glyphcraftEditKern.covered" = "Same as group";
+        clean_up: "glyphcraftEditKern.cleanUp" = "Clean up {count}";
+        clean_label: "glyphcraftEditKern.cleanLabel" = "Clean up kerning";
         remove: "glyphcraftEditKern.remove" = "Remove kerning…";
         valued: "glyphcraftEditKern.valued" = "First values: {count}";
         valued_none: "glyphcraftEditKern.valuedNone" = "No new values";

@@ -197,3 +197,19 @@ milestone = "M5"
 summary = "The panel Pairs also lists the exceptions, which are the stored pairs of a letter that has a group on that side, and the pairs without use, which name a letter the font lacks or a group no letter is in."
 ref = "docs/ui-canvas.md"
 status = "inferred"
+
+[[behavior]]
+id = "places.edit.pairsTake"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Take kerning in the menu of Pairs copies the kerning of another weight, or of a weight of another open font, into the held one: all pairs or the chosen ones. It shows how many change and how many name a letter or a group this font lacks; those are left out. Pairs the other drawing does not have stay. Between two drawings the button names the one it goes into."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.pairsClean"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Clean up in the menu of Pairs deletes, in every weight, the pairs without use and the pairs whose groups give the same value for every letter they stand for, and shows the number of each first. No letter gets another value."
+ref = "docs/ui-canvas.md"
+status = "inferred"
