@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::data::own_of;
-use crate::places::testing::{go, kept, key, started, steps};
+use crate::places::testing::{chord, go, kept, key, started, steps};
 use crate::testing::TestApp;
 
 fn glyphs() -> TestApp {
@@ -74,8 +74,9 @@ fn a_smart_set_is_made_of_rules_and_shows() {
     let mut t = glyphs();
     let before = steps(&t);
     press(&mut t, "New Smart Set…");
-    assert!(reads(&t, "1 glyphs"), "H is the only uppercase glyph");
+    assert!(reads(&t, "26 glyphs"), "A to Z are uppercase");
     press(&mut t, "Name");
+    chord(&mut t, "a");
     write(&mut t, "Capitals");
     t.ok("ui.key", json!({"key": "Return"}));
     t.frames(3);
@@ -106,6 +107,8 @@ fn several_glyphs_are_renamed_in_one_step_and_stay_chosen() {
     let before = steps(&t);
     key(&mut t, "F2", json!({}));
     t.frames(3);
+    let left = |t: &TestApp, text: &str| t.frames.texts().iter().find(|run| run.text == text).unwrap().rect.left();
+    assert_eq!(left(&t, "Rename Glyphs").round(), left(&t, "Find").round(), "the title stands over the words");
     write(&mut t, ".alt");
     press(&mut t, "Replace with");
     write(&mut t, ".ss01");

@@ -65,8 +65,9 @@ impl Adder {
         self.known.wish_named(cx, name)
     }
 
-    /// The button called `words`, which adds `wishes` in one step once the joined forms the font has are known.
-    pub fn button(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, (words, key): (&str, &str), wishes: &[Rc<Wish>], on_canvas: bool) {
+    /// The button called `words`, which adds `wishes` in one step once the joined forms the font has are known. `tag` says
+    /// what happens then; without one a glyph that comes in empty opens to be drawn.
+    pub fn button(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, (words, key): (&str, &str), wishes: &[Rc<Wish>], tag: Option<&'static str>) {
         let pressed = Section::bare(ui, "missing.add", |ui| {
             let rect = one(ui);
             Button::new(words).icon(Icon::Plus).main().key(key).off(wishes.is_empty()).show(ui, rect).clicked()
@@ -85,9 +86,9 @@ impl Adder {
             return;
         }
         self.waits = None;
-        if on_canvas {
+        if let Some(tag) = tag {
             let plan = self.known.plan_of(cx, wishes.to_vec());
-            Glyphs::add_wishes(&plan, lacks::TAG, cx);
+            Glyphs::add_wishes(&plan, tag, cx);
         } else {
             Glyphs::add_absent(&mut self.known, wishes.to_vec(), cx);
         }
@@ -140,7 +141,7 @@ impl Lacking {
         let Some(wish) = wish else { return };
 
         let key = if on_canvas { "" } else { "Enter" };
-        self.adder.button(ui, cx, ("Add Glyph", key), std::slice::from_ref(&wish), on_canvas);
+        self.adder.button(ui, cx, ("Add Glyph", key), std::slice::from_ref(&wish), on_canvas.then_some(lacks::TAG));
         let mut way = None;
         if !wish.parts.is_empty() {
             way = components(ui, cx, &wish);
@@ -163,6 +164,9 @@ impl Lacking {
             });
         }
         if let Some(way) = way {
+            if let Way::To(name) = &way {
+                of.to = Some(Arc::clone(name));
+            }
             way.go(of.canvas.as_deref_mut(), cx);
         } else if let Some(key) = language {
             cx.go(glyphs::DEF.id, json!({ "language": key }));

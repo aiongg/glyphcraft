@@ -1,14 +1,13 @@
 //! What a letter is, as one says it, and the codes one types for it: for the fields of
 //! [`properties`](crate::places::properties) and the cells of the table.
 
-use std::rc::Rc;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use super::fields::{batch, step};
-use super::{Glyphs, GlyphsWords, fill, strings};
+use super::{Glyphs, GlyphsWords, strings};
 use crate::places::PlaceCx;
+use crate::places::properties::p02_glyph::facts::Taken;
 
 /// Which way letters are read, as the font keeps it.
 pub const DIRECTIONS: [&str; 5] = ["LTR", "RTL", "BIDI", "VTR", "VTL"];
@@ -113,25 +112,18 @@ pub fn codes_of(text: &str) -> Option<Vec<u32>> {
 }
 
 impl Glyphs {
-    /// Gives `name` the codes in `text`. A letter that had one of them loses it, in the same step.
-    pub(super) fn recode(name: &Arc<str>, text: &str, cx: &mut PlaceCx<'_>, words: &GlyphsWords) {
+    /// Gives `name` the codes in `text`. One that another glyph has is not taken, and is given back.
+    pub(super) fn recode(name: &Arc<str>, text: &str, cx: &mut PlaceCx<'_>, words: &GlyphsWords) -> Option<Taken> {
         let Some(codes) = codes_of(text) else {
             cx.say(words.bad_code.as_str());
-            return;
+            return None;
         };
-        let doc = Rc::clone(&cx.view.doc);
-        let mut steps = Vec::new();
-        let mut lost = Vec::new();
-        for glyph in doc.font.glyphs.iter().filter(|g| *g.name != **name && g.unicodes.iter().any(|c| codes.contains(c))) {
-            let left: Vec<u32> = glyph.unicodes.iter().copied().filter(|c| !codes.contains(c)).collect();
-            steps.push(step("glyph.setUnicodes", json!({ "glyphs": [glyph.name], "unicodes": left })));
-            lost.push(glyph.name.clone());
+        let font = Arc::clone(&cx.view.doc.font);
+        let taken = Taken::find(&font, name, &codes);
+        if taken.is_none() && font.glyph(name).is_some_and(|glyph| glyph.unicodes != codes) {
+            cx.run("glyph.setUnicodes", json!({ "glyphs": [&**name], "unicodes": codes }));
         }
-        steps.push(step("glyph.setUnicodes", json!({ "glyphs": [&**name], "unicodes": codes })));
-        cx.edit(batch(words.code.as_str(), &steps));
-        if !lost.is_empty() {
-            cx.say(fill(words.code_taken.as_str(), "letter", &lost.join(", ")));
-        }
+        taken
     }
 
     /// Brings the sides of the letters in line with what they follow, at every weight.

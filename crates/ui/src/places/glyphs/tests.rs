@@ -11,7 +11,9 @@ use super::pane::KindOf;
 use crate::places::Place as _;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::mark_of;
-use crate::places::testing::{characters, element, enter, font_of, go, kept, key, press, rect, reveal, said, sides, started, steps, wheel, written};
+use crate::places::testing::{
+    characters, element, enter, font_of, go, hover, kept, key, press, rect, reveal, said, sides, started, steps, wheel, written,
+};
 use crate::places::tokens::size;
 use crate::testing::TestApp;
 
@@ -56,6 +58,10 @@ fn type_in(t: &mut TestApp, name: &str, text: &str) {
 /// Where the control called exactly `name` that is furthest to the left stands.
 fn place(t: &mut TestApp, name: &str) -> Rect {
     let id = called(t, name).into_iter().next().unwrap_or_else(|| panic!("no {name}"));
+    rect_of(t, &id)
+}
+
+fn rect_of(t: &mut TestApp, id: &str) -> Rect {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let rect = &all["elements"].as_array().unwrap().iter().find(|e| e["id"] == json!(id)).unwrap()["rect"];
     let at = |i: usize| rect[i].as_f64().unwrap() as f32;
@@ -116,6 +122,11 @@ fn a_typed_letter_is_found_and_enter_opens_it() {
     assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("edit"), json!("o")));
 }
 
+/// The texts on the canvas of Edit.
+fn texts(t: &mut TestApp) -> String {
+    t.ok("ui.inspect", json!({}))["places"]["window"]["first"]["states"]["edit"]["texts"].to_string()
+}
+
 #[test]
 fn several_chosen_letters_open_side_by_side_in_edit() {
     let mut t = glyphs();
@@ -127,9 +138,9 @@ fn several_chosen_letters_open_side_by_side_in_edit() {
     let mut passes = Vec::new();
     for _ in 0..6 {
         t.frame();
+        let strip = texts(&mut t);
         let slot = &t.app.places.as_ref().unwrap().first;
         let old = &t.app.view;
-        let strip = reads(&t, "h i");
         passes.push((
             slot.place,
             slot.focus.glyph.to_string(),
@@ -141,7 +152,7 @@ fn several_chosen_letters_open_side_by_side_in_edit() {
     }
     let now = first(&mut t);
     assert_eq!((now["place"].clone(), now["glyph"].clone()), (json!("edit"), json!("h")), "{passes:?}");
-    assert!(reads(&t, "h i"), "the strip has both: {passes:?}");
+    assert!(texts(&mut t).contains("hi"), "the line has both: {passes:?}");
 }
 
 #[test]
@@ -289,7 +300,9 @@ fn a_language_shows_what_is_missing_before_what_is_present_and_a_plus_adds_it() 
         assert!(lacks > 10, "{lacks}");
         press(&mut t, plus);
         let new = new_since(&t, &before);
-        assert_eq!((new.len(), steps(&t)), (if one { 1 } else { lacks }, count + 1), "{new:?}");
+        assert_eq!(steps(&t), count + 1);
+        // The mark comes with the glyph that is made of it.
+        assert!(if one { new == ["caroncomb", "ccaron"] } else { new.len() >= lacks }, "{new:?}");
         assert!(new.contains(&"ccaron".to_string()) && chosen(&t).contains(&"ccaron".to_string()));
     }
 }
@@ -587,7 +600,8 @@ fn a_language_found_by_its_own_name_is_added_and_what_it_lacks_is_missing() {
     row_menu(&mut t, "Czech", "Add Language");
     press_row(&mut t, "Missing");
     assert!(missing(&t) > 0);
-    assert_eq!(called(&mut t, "Czech").len(), 1, "it has its row without the search");
+    let row = place(&mut t, "Czech");
+    assert!(row.right() <= size::LEFT, "it has its row without the search: {row:?}");
 }
 
 /// The names of the filters in the settings that are not built in.
@@ -874,6 +888,13 @@ fn a_joined_name_of_a_standard_ligature_proposes_the_letter_first() {
 }
 
 /// The dialog with a name asks before the set is made; letters the font lacks may be in it.
+/// Presses New Set… in the right pane: the left one has a plus of the same name.
+fn new_set_of_chosen(t: &mut TestApp) {
+    let button = called(t, "New Set…").pop().unwrap();
+    reveal(t, &json!(button));
+    click(t, &button);
+}
+
 fn name_the_set(t: &mut TestApp, name: &str) {
     t.ok("ui.dialog.set", json!({"field": "name", "value": name}));
     t.ok("ui.dialog.confirm", json!({}));
@@ -885,11 +906,10 @@ fn a_set_of_ones_own_comes_from_chosen_letters_or_from_a_pasted_list() {
     let mut t = glyphs();
     key(&mut t, "h", json!({}));
     key(&mut t, "ArrowRight", json!({"shift": true}));
-    press(&mut t, "New Set…");
+    new_set_of_chosen(&mut t);
     name_the_set(&mut t, "Chosen");
-    // With one letter chosen the dialog asks for the letters.
-    key(&mut t, "o", json!({}));
-    press(&mut t, "New Set…");
+    // The plus beside My sets asks for the letters.
+    press_row(&mut t, "New Set…");
     t.ok("ui.dialog.set", json!({"field": "glyphs", "value": "n a.ss01 eacute"}));
     name_the_set(&mut t, "Pasted");
     let mut sets: Vec<(String, Vec<String>)> =
@@ -955,11 +975,38 @@ fn cells_of_the_table_are_typed_over_one_after_another() {
     t.ok("ui.text", json!({"text": "45"}));
     key(&mut t, "Tab", json!({}));
     t.frames(4);
-    t.ok("ui.text", json!({"text": "505"}));
+    t.ok("ui.text", json!({"text": "40"}));
     key(&mut t, "Return", json!({}));
     t.frames(3);
     assert_eq!((sides(&t, "n", 0).0, sides(&t, "h", 0).0), (70.0, 70.0), "h follows n");
-    assert_eq!((sides(&t, "o", 0), steps(&t)), ((45.0, 505.0), before + 3));
+    assert_eq!((sides(&t, "o", 0), steps(&t)), ((45.0, 505.0), before + 3), "the third is its right side");
+}
+
+/// Two glyphs with one Unicode value lose one of them in the exported font.
+#[test]
+fn a_unicode_value_of_another_glyph_is_not_taken_in_the_table() {
+    let mut t = table();
+    let before = steps(&t);
+    let write = |t: &mut TestApp, cell: &str, text: &str| {
+        // The first press stands on the cell, the second writes in it.
+        while let Some(id) = called(t, cell).pop() {
+            click(t, &id);
+        }
+        t.ok("ui.text", json!({"text": text}));
+        key(t, "Return", json!({}));
+        t.frames(3);
+    };
+    let codes = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).unwrap().unicodes.clone();
+    write(&mut t, "o Unicode: 006F", "006E");
+    assert_eq!((codes(&t, "o"), codes(&t, "n"), steps(&t)), (vec![0x6F], vec![0x6E], before));
+    // What was typed stands there still, and the tooltip names the glyph that has it.
+    let cell = place(&mut t, "o Unicode: 006E").center();
+    hover(&mut t, cell);
+    t.frames.advance(2.0);
+    t.frames(3);
+    assert!(reads(&t, "Used by n"));
+    write(&mut t, "o Unicode: 006E", "0153");
+    assert_eq!((codes(&t, "o"), steps(&t)), (vec![0x153], before + 1));
 }
 
 /// What was typed goes to the letter it was typed for, also when a press on another one ends the typing.
@@ -1037,7 +1084,7 @@ fn the_dialog_of_a_new_set_has_the_words_of_its_button() {
     let mut t = glyphs();
     key(&mut t, "h", json!({}));
     key(&mut t, "ArrowRight", json!({"shift": true}));
-    press(&mut t, "New Set…");
+    new_set_of_chosen(&mut t);
     assert_eq!(t.ok("ui.dialog.inspect", json!({}))["title"], "New Set");
 }
 
@@ -1226,7 +1273,9 @@ fn what_is_built_with_a_letter_is_found_under_a_title_of_its_own() {
     };
     let (n, b, d) = (place("n"), place("b"), place("d"));
     assert!(n < b && b == d, "{n} {b} {d}");
-    assert!(called(&mut t, "o").is_empty());
+    // The right pane has the glyphs that share a side with n.
+    let pane = self::place(&mut t, "Properties").left();
+    assert!(called(&mut t, "o").iter().all(|id| rect_of(&mut t, id).left() > pane));
 }
 
 /// Every kind one can choose is read back as itself, a space of a new font as a space.

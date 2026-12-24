@@ -12,7 +12,7 @@ use craft::ui::contract::overlay::Anchor;
 use craft::ui::contract::{Bind, Entry as Choice, Props as _, ShowContainer as _};
 use craft::ui::menu::{Menu, entry_rows};
 use egui::{Align2, Color32, Key, Painter, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
-use glyphcraft_model::{Glyph, GlyphProps, PropsCache};
+use glyphcraft_model::{Font, Glyph, GlyphProps, PropsCache};
 use glyphcraft_spacing::Field;
 use serde_json::{Value, json};
 
@@ -21,9 +21,10 @@ use super::fields::{self, same};
 use super::grid::{Hit, How, Style};
 use super::menu::parts_of;
 use super::pane::{DIRECTIONS, KindOf};
-use super::{Glyphs, GlyphsWords};
+use super::{Glyphs, GlyphsWords, fill};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon, icon, number, press, say};
+use crate::places::properties::p02_glyph::{facts::Taken, hex};
 use crate::places::shared::cell::{Cell, pale, stand, stands};
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::line::Side;
@@ -77,18 +78,18 @@ impl Col {
     pub const ALL: [Col; 20] = [
         Col::Name,
         Col::Code,
-        Col::Left,
+        Col::Kind,
+        Col::Script,
         Col::Width,
+        Col::Left,
         Col::Right,
         Col::LeftGroup,
         Col::RightGroup,
-        Col::Kind,
-        Col::Script,
+        Col::Parts,
         Col::Tags,
         Col::State,
         Col::Files,
         Col::Note,
-        Col::Parts,
         Col::Changed,
         Col::Direction,
         Col::SortName,
@@ -163,7 +164,8 @@ impl Col {
             Col::Left | Col::Width | Col::Right => 52.0,
             Col::Code => 64.0,
             Col::Files | Col::Direction => 84.0,
-            Col::LeftGroup | Col::RightGroup | Col::Tags => 80.0,
+            Col::LeftGroup | Col::RightGroup => 88.0,
+            Col::Tags => 80.0,
             Col::Kind => 88.0,
             Col::Name | Col::Parts => 112.0,
             Col::FileName => 132.0,
@@ -246,6 +248,8 @@ pub struct Table {
     /// The column of the cell one stands on; the row is the letter one holds.
     pub at: Col,
     writing: Option<Writing>,
+    /// The Unicode value that was typed last, while another glyph has it: its cell shows it with a red edge.
+    taken: Option<Taken>,
     /// The menu of a cell, and that of the head.
     choice: Option<(Col, Pos2)>,
     choosing: Option<Pos2>,
@@ -262,6 +266,7 @@ impl Default for Table {
             turn: 0,
             at: Col::Letter,
             writing: None,
+            taken: None,
             choice: None,
             choosing: None,
             props: None,
@@ -292,7 +297,7 @@ fn text(col: Col, glyph: &Glyph, props: Option<&GlyphProps>, words: &GlyphsWords
     let info = &glyph.info;
     match col {
         Col::Name => glyph.name.clone(),
-        Col::Code => glyph.unicodes.iter().map(|c| format!("{c:04X}")).collect::<Vec<_>>().join(" "),
+        Col::Code => hex(&glyph.unicodes),
         Col::LeftGroup => text_of(glyph.kern_groups.left.as_ref()),
         Col::RightGroup => text_of(glyph.kern_groups.right.as_ref()),
         Col::TopGroup => text_of(glyph.kern_groups.top.as_ref()),
@@ -409,7 +414,13 @@ impl Table {
 
     pub fn stop(&mut self) {
         self.writing = None;
+        self.taken = None;
         self.choice = None;
+    }
+
+    /// Forgets a value that was not taken once the other glyph no longer has it.
+    pub fn tend(&mut self, font: &Font) {
+        self.taken.take_if(|taken| !taken.stands(font));
     }
 
     /// The letter `from` is called `to` now: a cell of it that is written in goes along.
@@ -501,9 +512,11 @@ impl Table {
                     ui.painter().rect_filled(cell, 0.0, look.soft);
                 }
             }
+            let taken = self.taken.as_ref().filter(|taken| col == Col::Code && taken.glyph == *item.name());
             if let Some(writing) = self.writing.as_ref().filter(|w| w.col == col && w.name == *item.name()) {
                 let shown = match col {
                     Col::Left | Col::Width | Col::Right => room(cx, item, col),
+                    Col::Code if let Some(taken) = taken => hex(&taken.codes),
                     _ => glyph.map(|g| text(col, g, props.map(|p| &**p), words, extra.kinds)).unwrap_or_default(),
                 };
                 self.write(ui, cx, cell, i, writing, &shown, words, hits);
@@ -511,6 +524,7 @@ impl Table {
             }
             let shown = match (col, glyph) {
                 (Col::Letter, _) => String::new(),
+                (Col::Code, _) if let Some(taken) = taken => hex(&taken.codes),
                 (Col::Name, None) => item.name().to_string(),
                 (Col::Left | Col::Width | Col::Right, Some(_)) => room(cx, item, col),
                 (_, Some(glyph)) => text(col, glyph, props.map(|p| &**p), words, extra.kinds),
@@ -559,21 +573,25 @@ impl Table {
                         (true, Col::Name) if on => look.hold,
                         _ => look.text,
                     };
-                    let mut rest = cell;
-                    // A group is named after a glyph: that glyph stands before the name, in the font one edits.
+                    // A group is named after a glyph: that glyph stands for the name, in the font one edits.
                     if matches!(col, Col::LeftGroup | Col::RightGroup) && font_now.glyph(&shown).is_some() && stands(&cx.view, &shown) {
                         let inside = ui.painter().with_clip_rect(ui.clip_rect().intersect(cell));
                         let place = Rect::from_min_size(pos2(cell.left() + gap::XS, cell.top()), vec2(GLYPH, cell.height()));
                         small(&inside, cx, &shown, place, look.ink);
-                        rest.min.x = place.right();
+                        response.clone().on_hover_text(&shown);
+                    } else {
+                        write_in(ui, cell, &shown, font(size::TEXT), colour, col.number());
                     }
-                    write_in(ui, rest, &shown, font(size::TEXT), colour, col.number());
                 }
             }
             if lead && col == self.at && col != Col::Letter {
                 ui.painter().rect_stroke(cell, 2.0, Stroke::new(1.5, look.hold), StrokeKind::Inside);
             }
             pressed(ui, &response, i, col, hits);
+            if let Some(taken) = taken {
+                ui.painter().rect_stroke(cell, 2.0, Stroke::new(1.5, look.bad), StrokeKind::Inside);
+                response.on_hover_text(fill(words.code_taken.as_str(), "letter", &taken.by));
+            }
         }
     }
 
@@ -721,8 +739,13 @@ impl Glyphs {
             return;
         }
         let Some(Writing { col, names, .. }) = self.table.writing.take() else { return };
+        self.table.taken = None;
         if let Some(text) = text {
             self.enter_cell(&names, col, &text, to, cx, words);
+        }
+        if self.table.taken.is_some() {
+            // One stays on the cell until its value is another one.
+            return;
         }
         match to {
             To::Next | To::Back => {
@@ -751,7 +774,7 @@ impl Glyphs {
                 cx.ask(if matches!(to, To::Next | To::Back) { "renamed" } else { "named" }, "glyph.rename", params);
             }
             (Col::Name, _) => cx.say(words.no_name.as_str()),
-            (Col::Code, [name]) => Self::recode(name, text, cx, words),
+            (Col::Code, [name]) => self.table.taken = Self::recode(name, text, cx, words),
             (Col::Left, _) => fields::set_room(names, Field::Left, text, cx, words),
             (Col::Right, _) => fields::set_room(names, Field::Right, text, cx, words),
             (Col::Width, _) => fields::set_room(names, Field::Width, text, cx, words),

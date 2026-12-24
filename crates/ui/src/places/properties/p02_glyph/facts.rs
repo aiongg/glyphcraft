@@ -73,10 +73,22 @@ const DIRECTIONS: [(&str, &str); 6] = [
 
 /// Unicode values that were typed for a glyph while another one has them.
 #[derive(Debug)]
-struct Taken {
-    glyph: Arc<str>,
-    codes: Vec<u32>,
-    by: Arc<str>,
+pub(crate) struct Taken {
+    pub glyph: Arc<str>,
+    pub codes: Vec<u32>,
+    pub by: Arc<str>,
+}
+
+impl Taken {
+    /// `codes`, typed for `glyph`, when another glyph has one of them.
+    pub fn find(font: &Font, glyph: &Arc<str>, codes: &[u32]) -> Option<Taken> {
+        owner(font, glyph, codes).map(|by| Taken { glyph: Arc::clone(glyph), codes: codes.to_vec(), by })
+    }
+
+    /// That glyph still has the value.
+    pub fn stands(&self, font: &Font) -> bool {
+        owner(font, &self.glyph, &self.codes).as_ref() == Some(&self.by)
+    }
 }
 
 /// What several glyphs have in common, with the font and the glyphs it was read from.
@@ -206,14 +218,14 @@ impl Facts {
         let doc = Rc::clone(&cx.view.doc);
         let Some(glyph) = doc.font.glyph(name) else { return };
         // The font may have changed since, by an undo or in another place.
-        self.taken.take_if(|taken| taken.glyph != *name || owner(&doc.font, name, &taken.codes).as_ref() != Some(&taken.by));
+        self.taken.take_if(|taken| taken.glyph != *name || !taken.stands(&doc.font));
         let codes = hex(self.taken.as_ref().map_or(&glyph.unicodes, |taken| &taken.codes));
         let rect = row(ui, "Unicode");
         if let Some(text) = Text::new("Unicode", Some(&codes)).placeholder("None").bad(self.taken.is_some()).show(ui, rect) {
             match codes_of(&text) {
                 None => cx.say(Env::of(ui).words::<GlyphsWords>().bad_code.as_str()),
                 Some(codes) => {
-                    self.taken = owner(&doc.font, to, &codes).map(|by| Taken { glyph: Arc::clone(to), codes: codes.clone(), by });
+                    self.taken = Taken::find(&doc.font, to, &codes);
                     if self.taken.is_none() && doc.font.glyph(to).is_some_and(|glyph| glyph.unicodes != codes) {
                         cx.run("glyph.setUnicodes", json!({ "glyphs": [&**to], "unicodes": codes }));
                     }
