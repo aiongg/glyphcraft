@@ -161,12 +161,9 @@ fn followers(font: &Font, all: &Links, movers: &[Arc<str>], side: Side, masters:
         if set.contains(&name) || !seen.insert((Arc::clone(&name), side)) {
             continue;
         }
-        let field = if side == Side::Left { "left" } else { "right" };
-        for master in masters.iter().filter(|m| font.glyph(&name).is_some_and(|g| g.layer(m).is_some())) {
-            steps.push(step("spacing.updateMetricsKey", json!({ "glyph": &*name, "layer": master, "field": field, "keepComposites": true })));
-        }
         behind.push((name, side));
     }
+    links::update(font, &behind, masters, steps);
     links::widths(font, all, movers, &behind, masters, steps);
 }
 

@@ -707,7 +707,8 @@ impl Space {
             Taken::Cannot => return Self::refuse(&kind, cx, words),
             Taken::Unknown => return cx.say(words.unknown.as_str()),
         };
-        if delta.abs() > 1e-6 {
+        // A number takes the place of a multiple, also one that is the same.
+        if delta.abs() > 1e-6 || base.links.of(&held.name, side).is_some_and(|link| link.scaled) {
             Self::tell_between(&weight, cx, words);
             cx.edit(sides::shift(&base, &kind, &weight, &held.name, side, delta, &label));
         }

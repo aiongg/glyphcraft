@@ -102,26 +102,32 @@ impl Links {
         self.widths.get(name)
     }
 
-    /// Whether the width of `name` follows that of `to`, by way of others too.
-    fn is_as_wide(&self, name: &str, to: &str) -> bool {
-        let mut at = name;
-        // A chain that comes back to itself is no longer than all links.
-        for _ in 0..self.widths.len() {
-            match self.widths.get(at) {
-                Some(link) if *link.to.0 == *to => return true,
-                Some(link) => at = &link.to.0,
-                None => return false,
+    /// Whether a side of `name`, or its width with no side, would follow itself if it followed `to`. A width has what its
+    /// sides give it, and the right side has what a width that follows leaves it.
+    pub fn loops(&self, name: &str, side: Option<Side>, to: &Edge) -> bool {
+        let mut seen: HashSet<(&str, Option<Side>)> = HashSet::new();
+        let mut open = vec![(&*to.0, side.map(|_| to.1))];
+        while let Some((at, what)) = open.pop() {
+            // The right side of a letter whose width follows depends on that width.
+            if at == name && (what == side || (side.is_none() && what == Some(Side::Right))) {
+                return true;
+            }
+            if !seen.insert((at, what)) {
+                continue;
+            }
+            // Where the right side follows, the width does no longer.
+            let width = self.widths.get(at).filter(|_| at != name || side != Some(Side::Right));
+            match (what, width) {
+                (None, Some(link)) => open.push((&link.to.0, None)),
+                (None, None) => open.extend([(at, Some(Side::Left)), (at, Some(Side::Right))]),
+                (Some(Side::Right), Some(_)) => open.extend([(at, None), (at, Some(Side::Left))]),
+                (Some(side), _) => {
+                    let link = self.links.get(&(Arc::from(at), side));
+                    open.extend(link.map(|link| (&*link.to.0, Some(link.to.1))));
+                }
             }
         }
         false
-    }
-
-    /// Whether a side of `name`, or its width with no side, would follow itself if it followed `to`.
-    pub fn loops(&self, name: &str, side: Option<Side>, to: &Edge) -> bool {
-        match side {
-            Some(side) => (&*to.0, to.1) == (name, side) || self.following(name, side).contains(to),
-            None => *to.0 == *name || self.is_as_wide(&to.0, name),
-        }
     }
 
     /// The links without that of one side.
@@ -235,24 +241,53 @@ fn keyed_in<'f>(font: &'f Font, name: &str, field: Field) -> Vec<&'f str> {
     font.masters.iter().filter(|m| own(font, &m.id) && has(&m.id)).map(|m| m.id.as_str()).collect()
 }
 
-/// Brings `sides` in line with what they follow, on the masters `on`.
-fn update(font: &Font, sides: &[Edge], on: &[&str], steps: &mut Vec<Value>) {
+/// The sides, and widths with no side, that `steps` let stand on their own: a number there takes the key away, and the
+/// engine refuses to bring a side without a key in line.
+fn freed(steps: &[Value]) -> HashSet<(String, Option<Side>)> {
+    let mut out = HashSet::new();
+    for step in steps {
+        let side = match step.get("command").and_then(Value::as_str) {
+            Some("spacing.setLeftSidebearing") => Some(Side::Left),
+            Some("spacing.setRightSidebearing") => Some(Side::Right),
+            Some("spacing.setWidth") => None,
+            _ => continue,
+        };
+        let params = step.get("params");
+        let number = params.and_then(|p| p.get("value")).is_some_and(Value::is_number);
+        let names = params.and_then(|p| p.get("glyphs")).and_then(Value::as_array);
+        for name in names.into_iter().flatten().filter_map(Value::as_str) {
+            let one = (name.to_string(), side);
+            if number {
+                out.insert(one)
+            } else {
+                out.remove(&one)
+            };
+        }
+    }
+    out
+}
+
+/// Brings `sides` in line with what they follow, on the masters `on`, after `steps`. Those of a locked letter stay.
+pub fn update(font: &Font, sides: &[Edge], on: &[&str], steps: &mut Vec<Value>) {
+    if sides.is_empty() {
+        return;
+    }
+    let freed = freed(steps);
     for (name, side) in sides {
-        let has = keyed(font, name, *side);
-        for master in on.iter().filter(|m| has.contains(*m)) {
-            steps.push(step("spacing.updateMetricsKey", json!({ "glyph": &**name, "layer": master, "field": field_name(*side) })));
+        if !freed.contains(&(name.to_string(), Some(*side))) {
+            update_in(font, name, Some(*side), on, steps);
         }
     }
 }
 
-/// Brings the width of a letter in line with what it follows. A locked one stays.
-fn update_width(font: &Font, name: &str, on: &[&str], steps: &mut Vec<Value>) {
+fn update_in(font: &Font, name: &str, side: Option<Side>, on: &[&str], steps: &mut Vec<Value>) {
     if font.glyph(name).is_none_or(|glyph| glyph.info.locked) {
         return;
     }
-    let has = keyed_in(font, name, Field::Width);
+    let has = keyed_in(font, name, side.map_or(Field::Width, field));
     for master in on.iter().filter(|m| has.contains(*m)) {
-        steps.push(step("spacing.updateMetricsKey", json!({ "glyph": name, "layer": master, "field": "width" })));
+        let field = side.map_or("width", field_name);
+        steps.push(step("spacing.updateMetricsKey", json!({ "glyph": name, "layer": master, "field": field })));
     }
 }
 
@@ -262,13 +297,19 @@ pub fn widths(font: &Font, links: &Links, moved: &[Arc<str>], behind: &[Edge], o
     if links.widths.is_empty() {
         return;
     }
+    let freed = freed(steps);
+    let update_one = |name: &str, side: Option<Side>, steps: &mut Vec<Value>| {
+        if !freed.contains(&(name.to_string(), side)) {
+            update_in(font, name, side, on, steps);
+        }
+    };
     let mut seen: HashSet<Arc<str>> = moved.iter().cloned().collect();
     let mut queue: VecDeque<Arc<str>> = moved.iter().cloned().collect();
     // A letter whose side changed keeps the width it follows.
     let along = |sides: &[Edge], seen: &mut HashSet<Arc<str>>, queue: &mut VecDeque<Arc<str>>, steps: &mut Vec<Value>| {
         for (name, _) in sides {
             if seen.insert(Arc::clone(name)) {
-                update_width(font, name, on, steps);
+                update_one(name, None, steps);
                 queue.push_back(Arc::clone(name));
             }
         }
@@ -279,10 +320,10 @@ pub fn widths(font: &Font, links: &Links, moved: &[Arc<str>], behind: &[Edge], o
             if !seen.insert(Arc::clone(next)) {
                 continue;
             }
-            update_width(font, next, on, steps);
+            update_one(next, None, steps);
             queue.push_back(Arc::clone(next));
             let after = links.following(next, Side::Right);
-            update(font, &after, on, steps);
+            after.iter().for_each(|(name, side)| update_one(name, Some(*side), steps));
             along(&after, &mut seen, &mut queue, steps);
         }
     }
@@ -487,7 +528,7 @@ pub fn set_width(font: &Font, links: &Links, weight: &Weight, name: &str, delta:
 
 /// Brings the width of `name` in line after its left side moved: the right side gives what the left one takes.
 pub fn keep_width(font: &Font, links: &Links, name: &str, on: &[&str], steps: &mut Vec<Value>) {
-    update_width(font, name, on, steps);
+    update_in(font, name, None, on, steps);
     width_went(font, links, name, on, steps);
 }
 
@@ -565,7 +606,8 @@ pub fn read(text: &str, side: Side, letter: impl Fn(&str) -> Option<Arc<str>>) -
     };
     if let Some((name, factor)) = rest.rfind(['*', '/']).and_then(|i| rest.split_at_checked(i)) {
         let (op, factor) = factor.split_at_checked(1)?;
-        let factor = Some(factor.trim()).filter(|f| f.starts_with(|c: char| c.is_ascii_digit() || c == '.')).and_then(sum);
+        // The engine takes one number without a sign there; `n * 1.2 + 10` is a sum.
+        let factor = Some(factor.trim()).filter(|f| f.chars().all(|c| c.is_ascii_digit() || c == '.')).and_then(sum);
         // `5 * 2` counts, also where the font has a five.
         let to = edge(name).filter(|_| sum(name).is_none());
         let (to, factor) = to.zip(factor.filter(|f| op == "*" || *f != 0.0))?;
@@ -633,7 +675,7 @@ mod tests {
         assert_eq!(read("= n * 1.20"), scaled(Side::Left, "=n*1.2"));
         assert_eq!(read("=|n/2"), scaled(Side::Right, "=|n/2"));
         assert_eq!(read("n right / 2"), scaled(Side::Right, "=|n/2"));
-        for sum in ["=n/0", "=n*-2", "=n+10*2", "=n*2*2", "=(n+o)/2", "=5*2"] {
+        for sum in ["=n/0", "=n*-2", "=n+10*2", "=n*2*2", "=(n+o)/2", "=5*2", "=n*1.2+10", "=n/2+10", "=n*2-1"] {
             assert_eq!(read(sum), None, "{sum}");
         }
         assert_eq!(read_width("= n", known), Some(Entered::Follow(("n".into(), Side::Right), 0.0)));
