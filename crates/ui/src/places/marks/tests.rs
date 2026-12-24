@@ -170,3 +170,136 @@ fn a_font_without_marks_says_so() {
     go(&mut t, json!({"place": "marks", "page": "places"}));
     element(&mut t, "Add a place");
 }
+
+/// A letter with an outline and a place at the same spot in every drawing.
+fn letter(t: &mut TestApp, name: &str, spot: &str) {
+    if t.app.session.font().unwrap().glyph(name).is_none_or(|g| g.layers.iter().all(|l| l.shapes.is_empty())) {
+        run(t, "glyph.addGlyphs", json!({"text": name}));
+        for layer in masters(&t.app.session) {
+            run(t, "path.addRectangle", json!({"glyph": name, "layer": layer, "x": 0, "y": 0, "width": 400, "height": 500}));
+        }
+    }
+    if at(t, name, spot, 0).is_none() {
+        give(t, name, spot, 200.0, 600.0);
+    }
+}
+
+/// What the places know of the font now.
+fn known(t: &TestApp) -> (std::rc::Rc<crate::places::shared::doc::Doc>, super::known::Known) {
+    let doc = std::rc::Rc::clone(t.app.places.as_ref().unwrap().doc.as_ref().unwrap());
+    let known = super::known::Known::read(&doc, t.app.session.glyph_data().unwrap());
+    (doc, known)
+}
+
+/// The sheet of a font has its own letters and marks, whatever the script, and a mark that is there already.
+#[test]
+fn the_sheet_has_the_letters_and_marks_of_each_script() {
+    use super::grid::{Ask, Grid};
+    let mut t = window();
+    let scripts = [
+        ("cyrillic", "ie-cy", "brevecomb", "top"),
+        ("greek", "alpha", "tonoscomb", "top"),
+        ("thai", "koKai-thai", "saraI-thai", "top"),
+        ("hebrew", "bet-hb", "dagesh-hb", "center"),
+        ("arabic", "beh-ar", "fatha-ar", "top"),
+        ("devanagari", "ka-deva", "uMatra-deva", "bottom"),
+    ];
+    for (_, name, sign, spot) in scripts {
+        letter(&mut t, name, spot);
+        mark(&mut t, sign, &format!("_{spot}"), 50.0, 600.0);
+    }
+    go(&mut t, json!({"place": "marks", "page": "combinations"}));
+    let (doc, known) = known(&t);
+    for (script, name, sign, _) in scripts {
+        let mut ask = Ask { script: Some(script.into()), ..Ask::default() };
+        let grid = Grid::of(&known, &doc, &ask, None);
+        assert_eq!(grid.script.as_deref(), Some(script));
+        let row = grid.rows.iter().position(|r| r[0].glyph.as_deref() == Some(name)).unwrap_or_else(|| panic!("no {name}"));
+        let column = grid.columns.iter().position(|s| s.glyph.as_deref() == Some(sign)).unwrap_or_else(|| panic!("no {sign} for {script}"));
+        assert!(grid.wants((row, column + 1)));
+        assert_eq!(grid.find(&grid.signs((row, column + 1))), Some((row, column + 1)));
+        ask.first = Some(grid.columns[column].clone());
+        assert!(Grid::of(&known, &doc, &ask, None).rows.iter().all(|r| r.len() == 2), "every letter of {script} carries the first mark");
+    }
+}
+
+/// A language narrows the sheet to what it writes: only its own combinations, and rows for a second mark.
+#[test]
+fn a_language_shows_the_combinations_it_writes() {
+    use super::grid::{Ask, Grid};
+    use glyphcraft_model::glyphdata::sets::Language;
+    let t = window();
+    let (doc, known) = known(&t);
+    let language = |characters: &str, sequences: &[&str]| Language {
+        id: "x".into(),
+        name: "X".into(),
+        script: "latin".into(),
+        characters: characters.chars().map(u32::from).collect(),
+        sequences: sequences.iter().map(|s| s.to_string()).collect(),
+    };
+    let shown = |l: &Language| {
+        let grid = Grid::of(&known, &doc, &Ask::default(), Some(l));
+        let mut cells: Vec<String> =
+            grid.used.iter().flatten().map(|(r, c)| grid.signs((*r, c + 1)).iter().filter_map(|s| s.char()).collect()).collect();
+        cells.sort();
+        cells
+    };
+    assert_eq!(shown(&language("no\u{10d}\u{17e}", &[])), ["c\u{30c}", "z\u{30c}"], "nothing a language does not write");
+    assert_eq!(shown(&language("a\u{1ea5}", &[])), ["a\u{302}\u{301}"], "two marks on one letter");
+    // The mark of a sequence belongs to that letter; one listed by itself goes on every letter.
+    assert_eq!(shown(&language("en\u{1eb9}\u{301}\u{323}", &["\u{1eb9}\u{301}"])), ["e\u{323}", "e\u{323}\u{301}"]);
+    assert_eq!(shown(&language("no\u{301}", &[])), ["n\u{301}", "o\u{301}"]);
+}
+
+#[test]
+fn a_press_on_a_cell_holds_the_combination_and_leads_to_the_place_that_holds_it() {
+    let mut t = started();
+    go(&mut t, json!({"place": "marks", "page": "combinations"}));
+    press(&mut t, "n\u{301}");
+    press(&mut t, "All marks on n");
+    let before = steps(&t);
+    key(&mut t, "ArrowUp", json!({}));
+    key(&mut t, "Q", json!({}));
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    assert_eq!(at(&t, "n", "top", 0), Some((250.0, 505.0)));
+    assert_eq!(steps(&t), before + 1, "going back keeps the move");
+    element(&mut t, "What holds it");
+}
+
+#[test]
+fn a_cell_without_a_place_gets_one_in_every_weight() {
+    let mut t = started();
+    go(&mut t, json!({"place": "marks", "page": "combinations"}));
+    press(&mut t, "o\u{301}, no place");
+    press(&mut t, "Give it one");
+    assert!((0..2).all(|m| at(&t, "o", "top", m).is_some()));
+    t.frames(4);
+    element(&mut t, "What holds it");
+}
+
+/// A shaped line is laid out again from the places: at another weight, and after a move, the mark is where they meet.
+#[test]
+fn the_combination_stands_right_in_every_weight() {
+    let mut t = started();
+    let bold = masters(&t.app.session)[1].clone();
+    run(&mut t, "anchor.setPosition", json!({"glyph": "n", "layer": bold, "anchor": "top", "x": 300, "y": 520}));
+    go(&mut t, json!({"place": "marks", "page": "combinations"}));
+    press(&mut t, "n\u{301}");
+    let (doc, known) = known(&t);
+    let signs: Vec<super::grid::Sign> = ['n', '\u{301}'].into_iter().map(|c| super::grid::Sign::typed(&doc, u32::from(c))).collect();
+    let line = super::grid::text(&signs, super::grid::Joint::Alone);
+    let mut places = t.app.places.take().unwrap();
+    let laid = places.with(&mut t.app, false, |_, cx| {
+        let mut shapes = super::shaped::Shapes::default();
+        shapes.ask([line.clone()], &known, cx);
+        let shape = shapes.get(&line).unwrap();
+        doc.weights.iter().map(|w| shape.lay(&known, w)).collect::<Vec<_>>()
+    });
+    t.app.places = Some(places);
+    let laid = laid.unwrap();
+    let mark = |i: usize| laid[i].puts.iter().find(|p| &*p.name == "acutecomb").map(|p| (p.dx, p.dy)).unwrap();
+    assert_eq!((mark(0), mark(laid.len() - 1)), ((150.0, 0.0), (200.0, 20.0)));
+    let middle = mark(1);
+    assert!((middle.0 - 175.0).abs() < 0.01 && (middle.1 - 10.0).abs() < 0.01, "between two drawings: {middle:?}");
+}

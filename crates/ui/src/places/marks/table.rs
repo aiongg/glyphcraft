@@ -83,7 +83,7 @@ struct Rows {
 }
 
 /// What a mark is called: its Unicode name without what every mark's name says, else its glyph name.
-fn title(known: &Known, mark: &str) -> String {
+pub fn title(known: &Known, mark: &str) -> String {
     let code = known.order.entry(mark).and_then(|e| e.code);
     let Some(name) = code.and_then(|c| known.data.unicode_name(c)) else { return mark.to_string() };
     let name = name.to_lowercase();
