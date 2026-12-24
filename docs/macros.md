@@ -196,8 +196,24 @@ run itself, directly or through others, is refused.
 `script.rerunLast` runs the last macro (or script module) again with the same arguments; `chosen`, or `glyphs` and
 `layers`, given to it replace the ones of the last run. From the menu it runs on what is chosen now. `script.repeatLastAction` does the same.
 
+## Action sets
+
 Action sets are macros: `script.runActionSet` runs one as `script.run` does, and
 `script.saveActionSet` writes a list of steps as a macro file.
+
+A set saved from the Actions window keeps the glyphs and layers chosen there as its `scope`:
+
+```json
+"scope": { "glyphs": "category", "category": "Letter", "layers": "masters" }
+```
+
+| Key | Values |
+|---|---|
+| `glyphs` | `shown` (the glyph being edited, else the first chosen one), `selection` (the chosen glyphs; the default), `category`, `font` |
+| `category` | the category of `glyphs: "category"` |
+| `layers` | `active` (the layer in hand; the default), `visible` (that and every visible layer of those glyphs), `masters` |
+
+A run takes its `glyphs` and `layers` parameters first, then the scope, then what is chosen.
 
 ## Recording
 

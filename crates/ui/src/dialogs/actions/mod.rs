@@ -13,7 +13,8 @@
 //! - The preview runs the action on the preview glyph alone, inside an interaction that is cancelled straight away,
 //!   so the font and its undo history stay as they were.
 //! - Run runs the action as one undo step. The sidebar holds an action set: steps whose `glyphs` and `layers` are the
-//!   built-in macro arguments, so a saved set runs on any scope with `script.run`. Run Set runs it that way.
+//!   built-in macro arguments, so a saved set runs on any scope with `script.run`. Run Set runs it that way. A set is
+//!   saved with its scope ([`scope_of`]), which a run from the Script menu takes.
 
 mod view;
 
@@ -28,7 +29,7 @@ use craft::ui::dialog::DialogHost;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::CommandSpec;
 use glyphcraft_engine::cmd::stroke::shown_outline;
-use glyphcraft_engine::macros::{self, MAX_MACRO_STEPS, MAX_MACRO_TEXT, Macro, Step};
+use glyphcraft_engine::macros::{self, MAX_MACRO_STEPS, MAX_MACRO_TEXT, Macro, Scope, Step};
 use glyphcraft_engine::params::TargetKind;
 use glyphcraft_model::{Font, MAX_GLYPHS, MAX_NAME_LEN};
 use serde_json::{Map, Value, json};
@@ -62,7 +63,7 @@ const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "Actions",
     menu: &["Script"],
     shortcut: None,
-    params: "{open?: bool, search?: string, command?: id, params?: object, set?: object, json?: string, scope?: \"glyph\" | \"selected\" | \"category\" | \"font\", category?: string, layers?: \"active\" | \"visible\" | \"masters\", previewGlyph?: name, preview?: bool, wireframe?: bool, run?: bool, add?: bool, remove?: index, clear?: bool, title?: string, openSet?: name | path, save?: name, savePath?: path, replace?: bool, runSet?: bool} show the Actions window (hide it with open: false) and drive it. command chooses the action, an editing command that takes `glyphs`. Its parameters are the fields of its own dialog where it has one, else a JSON object checked against its params doc; `params` replaces them, `set` changes some of them, `json` puts text in the JSON editor as typed (its error shows below it). scope says which glyphs it acts on (the shown glyph, the glyphs selected in Font View, the glyphs of `category`, every glyph) and layers which layers (the active layer, the visible layers, every master). preview shows the action's result on previewGlyph (default the scope's first glyph) beside the glyph as it is, computed in an interaction that is rolled back. run runs the action on the scope as one undo step. The action set in the sidebar: add appends the action, remove takes out a step (counted from 0), clear empties the set, openSet reads a macro of the Macros folder or a macro file into it, save writes it as name.fcmacro in the Macros folder and savePath to a file (replace overwrites), runSet runs it on the scope as script.run runs a macro, as one undo step. At most one of run, runSet, openSet, save and savePath per call. ui.inspect reports the window under `actions`: {open, command, label, form: \"dialog\" | \"json\", fields?, params, json?, error?, scope, category, layers, glyphs: count, layerIds, steps: count, preview: {on, wireframe, glyph?, master?, changed?, error?}, set: {title, steps}, summary, status}",
+    params: "{open?: bool, search?: string, command?: id, params?: object, set?: object, json?: string, scope?: \"glyph\" | \"selected\" | \"category\" | \"font\", category?: string, layers?: \"active\" | \"visible\" | \"masters\", previewGlyph?: name, preview?: bool, wireframe?: bool, run?: bool, add?: bool, remove?: index, clear?: bool, title?: string, openSet?: name | path, save?: name, savePath?: path, replace?: bool, runSet?: bool} show the Actions window (hide it with open: false) and drive it. command chooses the action, an editing command that takes `glyphs`. Its parameters are the fields of its own dialog where it has one, else a JSON object checked against its params doc; `params` replaces them, `set` changes some of them, `json` puts text in the JSON editor as typed (its error shows below it). scope says which glyphs it acts on (the shown glyph, the glyphs selected in Font View, the glyphs of `category`, every glyph) and layers which layers (the active layer, the visible layers, every master). preview shows the action's result on previewGlyph (default the scope's first glyph) beside the glyph as it is, computed in an interaction that is rolled back. run runs the action on the scope as one undo step. The action set in the sidebar: add appends the action, remove takes out a step (counted from 0), clear empties the set, openSet reads a macro of the Macros folder or a macro file into it, with the scope and layers it was saved with, save writes it with them as name.fcmacro in the Macros folder and savePath to a file (replace overwrites), runSet runs it on the scope as script.run runs a macro, as one undo step. At most one of run, runSet, openSet, save and savePath per call. ui.inspect reports the window under `actions`: {open, command, label, form: \"dialog\" | \"json\", fields?, params, json?, error?, scope, category, layers, glyphs: count, layerIds, steps: count, preview: {on, wireframe, glyph?, master?, changed?, error?}, set: {title, steps}, summary, status}",
 }];
 
 /// Which glyphs an action acts on.
@@ -516,7 +517,7 @@ fn build_steps(
     spec: &CommandSpec,
     params: &Map<String, Value>,
     glyphs: &Value,
-    layers: &[String],
+    layers: &[Value],
     layers_value: &Value,
     scope: LayerScope,
 ) -> Vec<Step> {
@@ -535,7 +536,7 @@ fn build_steps(
         return vec![step(Some(("allMasters", json!(true))))];
     }
     if names_param(spec.params, "layer") {
-        return layers.iter().map(|id| step(Some(("layer", json!(id))))).collect();
+        return layers.iter().map(|id| step(Some(("layer", id.clone())))).collect();
     }
     vec![step(None)]
 }
@@ -551,7 +552,8 @@ pub struct Plan {
 impl Plan {
     /// The steps on `glyphs` (the plan's, or the preview glyph alone).
     pub fn steps(&self, glyphs: &[String], scope: LayerScope) -> Vec<Step> {
-        build_steps(self.spec, &self.params, &json!(glyphs), &self.layers, &json!(self.layers), scope)
+        let each: Vec<Value> = self.layers.iter().map(|id| json!(id)).collect();
+        build_steps(self.spec, &self.params, &json!(glyphs), &each, &json!(self.layers), scope)
     }
 }
 
@@ -582,18 +584,57 @@ fn run_action(app: &mut GlyphCraftApp, st: &ActionsState) -> Result<Value, Strin
 }
 
 /// The chosen action as set steps: `glyphs` and, for a command that takes them, `layers` are the macro's built-in
-/// arguments; other layer parameters are fixed from the scope now. A scope without glyphs still gives its layers.
+/// arguments, and the one `layer` of the active scope is the one in hand as the set runs; other layer parameters are
+/// fixed from the scope now. A scope without glyphs still gives its layers.
 fn set_steps(app: &mut GlyphCraftApp, st: &ActionsState) -> Result<Vec<Step>, String> {
     let id = st.command.as_deref().ok_or("choose an action first")?;
     let spec = action_spec(id)?;
     let params = st.params(spec)?;
     let glyphs = scope_glyphs(app, st.scope, &st.category).unwrap_or_default();
-    let layers = scope_layers(app, st.scope, st.layers, &glyphs)?;
+    let layers: Vec<Value> = match st.layers {
+        LayerScope::Active => vec![json!({"$chosen": "layer"})],
+        LayerScope::Visible | LayerScope::Masters => scope_layers(app, st.scope, st.layers, &glyphs)?.iter().map(|id| json!(id)).collect(),
+    };
     let steps = build_steps(spec, &params, &json!({"$arg": "glyphs"}), &layers, &json!({"$arg": "layers"}), st.layers);
     if steps.is_empty() {
         return Err(format!("{}: the layer scope names no layer", spec.label));
     }
     Ok(steps)
+}
+
+/// The window's choice of glyphs and layers, as a saved set keeps it.
+fn scope_of(st: &ActionsState) -> Scope {
+    let glyphs = match st.scope {
+        GlyphScope::Glyph => macros::GlyphScope::Shown,
+        GlyphScope::Selected => macros::GlyphScope::Selection,
+        GlyphScope::Category => macros::GlyphScope::Category,
+        GlyphScope::Font => macros::GlyphScope::Font,
+    };
+    let layers = match st.layers {
+        LayerScope::Active => macros::LayerScope::Active,
+        LayerScope::Visible => macros::LayerScope::Visible,
+        LayerScope::Masters => macros::LayerScope::Masters,
+    };
+    let category = if st.scope == GlyphScope::Category { st.category.trim().to_string() } else { String::new() };
+    Scope { glyphs, category, layers }
+}
+
+/// Shows the scope an opened set was saved with.
+fn show_scope(st: &mut ActionsState, scope: Scope) {
+    st.scope = match scope.glyphs {
+        macros::GlyphScope::Shown => GlyphScope::Glyph,
+        macros::GlyphScope::Selection => GlyphScope::Selected,
+        macros::GlyphScope::Category => GlyphScope::Category,
+        macros::GlyphScope::Font => GlyphScope::Font,
+    };
+    st.layers = match scope.layers {
+        macros::LayerScope::Active => LayerScope::Active,
+        macros::LayerScope::Visible => LayerScope::Visible,
+        macros::LayerScope::Masters => LayerScope::Masters,
+    };
+    if scope.glyphs == macros::GlyphScope::Category {
+        st.category = scope.category;
+    }
 }
 
 /// The set as a macro object for `script.run` and `script.saveActionSet`.
@@ -606,6 +647,7 @@ pub(super) fn set_macro(st: &ActionsState) -> Map<String, Value> {
     if !st.set_requires.is_empty() {
         m.insert("requires".into(), json!(st.set_requires));
     }
+    m.insert("scope".into(), json!(scope_of(st)));
     m
 }
 
@@ -658,6 +700,10 @@ fn open_set(app: &GlyphCraftApp, st: &mut ActionsState, spec: &str) -> Result<()
     st.set = m.steps;
     st.set_args = m.args;
     st.set_requires = m.requires;
+    // One without a scope takes the window's.
+    if let Some(scope) = m.scope {
+        show_scope(st, scope);
+    }
     Ok(())
 }
 

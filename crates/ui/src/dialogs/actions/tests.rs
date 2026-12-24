@@ -5,12 +5,13 @@
 use std::sync::Arc;
 
 use craft::host::Host;
+use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::{GlyphScope, actions, matching, names_param};
-use crate::app::{APP, GlyphCraftApp};
+use crate::app::{APP, GlyphCraftApp, Msg};
 use crate::control;
 
 fn call(app: &mut GlyphCraftApp, method: &str, params: Value) -> Value {
@@ -130,6 +131,44 @@ fn dialog_actions_saves_a_set_that_script_run_runs_to_the_same_font() {
     let layers = masters(&app);
     run(&mut app, "script.run", json!({"macro": path, "glyphs": ["A", "B"], "layers": layers}));
     assert_eq!(font(&app), from_set, "the saved set runs with script.run to the same font");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A saved set gives the same font from the Script menu and from Run Action Set as Run Set gives in the window, whatever
+/// letters and layers it was made for.
+#[test]
+fn a_saved_set_runs_from_the_menu_as_run_set_does_in_the_window() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-set-menu-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (scope, layers) in [("selected", "active"), ("selected", "masters"), ("font", "active"), ("font", "masters")] {
+        let mut app = app_with_outlines();
+        app.session.extensions_mut().macros_dir = Some(dir.clone());
+        app.sent.push(Msg::Shell(CommandRef::with_params("fontView.show", json!({}))));
+        app.sent.push(Msg::Shell(CommandRef::with_params("fontView.setSelection", json!({"glyphs": ["B"]}))));
+        app.drain();
+        let before = font(&app);
+        exec(&mut app, json!({"command": "path.removeOverlap", "scope": scope, "layers": layers, "add": true}));
+        exec(&mut app, json!({"command": "path.transformations", "params": {"scale": {"x": 50}}, "add": true}));
+        exec(&mut app, json!({"title": "Tidy", "save": "Tidy", "replace": true}));
+        exec(&mut app, json!({"runSet": true}));
+        let from_window = font(&app);
+        assert_ne!(from_window, before);
+        run(&mut app, "edit.undo", json!({}));
+
+        for (command, params) in [("script.run", json!({"macro": "Tidy.fcmacro"})), ("script.runActionSet", json!({"set": "Tidy.fcmacro"}))] {
+            app.fire(CommandRef::with_params(command, params));
+            app.drain();
+            assert_eq!(font(&app), from_window, "{command}, {scope}, {layers}: {}", app.status);
+            run(&mut app, "edit.undo", json!({}));
+            assert_eq!(font(&app), before, "{command}: one undo step");
+        }
+
+        // Opened again, the window shows what the set was made for.
+        exec(&mut app, json!({"scope": "glyph", "layers": "visible"}));
+        let shown = exec(&mut app, json!({"openSet": "Tidy"}));
+        assert_eq!((&shown["scope"], &shown["layers"]), (&json!(scope), &json!(layers)));
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

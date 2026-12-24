@@ -186,6 +186,79 @@ fn a_batch_over_the_chosen_letters_runs_for_any_number_of_them() {
     }
 }
 
+/// Saves a set of one Remove Overlap with `scope`, as the Actions window does, and returns it as read back.
+fn saved_set(s: &mut Session, name: &str, scope: Value) -> Value {
+    let dir = glyphcraft_testkit::temp_dir("macro-scope");
+    let path = dir.join(format!("{name}.fcmacro"));
+    let steps = json!([{"command": MIRROR, "params": {"glyphs": {"$arg": "glyphs"}, "layer": {"$chosen": "layer"}}},
+        {"command": "path.removeOverlap", "params": {"glyphs": {"$arg": "glyphs"}, "layers": {"$arg": "layers"}}}]);
+    let mut params = json!({"name": name, "steps": steps, "path": path, "replace": true});
+    if !scope.is_null() {
+        params["scope"] = scope;
+    }
+    run(s, "script.saveActionSet", params);
+    json!(path)
+}
+
+/// The letters and weights a run of the set `set` with `chosen` changes, as `E regular`.
+fn changed_by(s: &mut Session, set: &Value, chosen: Value) -> Vec<String> {
+    let before = font(s);
+    run(s, "script.runActionSet", json!({"set": set, "chosen": chosen}));
+    let after = font(s);
+    let mut out = Vec::new();
+    for name in ["E", "H", "L"] {
+        for master in &before.masters.to_vec() {
+            let of = |font: &Font| font.glyph(name).and_then(|g| g.layer(&master.id)).cloned();
+            if of(&before) != of(&after) {
+                out.push(format!("{name} {}", master.name));
+            }
+        }
+    }
+    run(s, "edit.undo", json!({}));
+    out
+}
+
+#[test]
+fn a_saved_action_set_runs_on_the_letters_and_drawings_it_was_made_for() {
+    let (mut s, regular, bold) = session();
+    let names: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.name.clone()).collect();
+    let (light, heavy) = (names[0].as_str(), names[1].as_str());
+    let said = |list: &[(&str, &str)]| list.iter().map(|(letter, weight)| format!("{letter} {weight}")).collect::<Vec<_>>();
+
+    // Without a scope: what is chosen, in the weight in hand. The run from the menu gives no `layers`.
+    let set = saved_set(&mut s, "plain", Value::Null);
+    assert_eq!(changed_by(&mut s, &set, json!({"front": "fontView", "glyphs": ["H"], "master": bold})), said(&[("H", heavy)]));
+    assert_eq!(changed_by(&mut s, &set, editing("E", &regular)), said(&[("E", light)]));
+
+    let set = saved_set(&mut s, "every weight", json!({"glyphs": "selection", "layers": "masters"}));
+    let out = changed_by(&mut s, &set, json!({"front": "fontView", "glyphs": ["H", "L"], "master": bold}));
+    assert_eq!(out, said(&[("H", light), ("H", heavy), ("L", light), ("L", heavy)]));
+
+    let set = saved_set(&mut s, "every letter", json!({"glyphs": "font", "layers": "active"}));
+    let out = changed_by(&mut s, &set, json!({"front": "fontView", "master": bold}));
+    assert_eq!(out, said(&[("E", heavy), ("H", heavy), ("L", heavy)]), "with nothing chosen");
+
+    let set = saved_set(&mut s, "letters", json!({"glyphs": "category", "category": "Letter", "layers": "active"}));
+    let out = changed_by(&mut s, &set, json!({"front": "fontView", "glyphs": ["H"], "master": regular}));
+    assert_eq!(out, said(&[("E", light), ("H", light), ("L", light)]));
+
+    // Letters and layers a run names come before the scope.
+    let before = font(&s);
+    run(&mut s, "script.runActionSet", json!({"set": set, "glyphs": ["L"], "layers": [bold]}));
+    assert_eq!((letter(&s, "E"), letter(&s, "H")), (Arc::clone(before.glyph("E").unwrap()), Arc::clone(before.glyph("H").unwrap())));
+    assert_ne!(letter(&s, "L").layer(&bold), before.glyph("L").unwrap().layer(&bold));
+
+    for (scope, why) in [
+        (json!({"glyphs": "shown"}), "nothing is chosen"),
+        (json!({"glyphs": "selection", "layers": "masters"}), "nothing is chosen"),
+        (json!({"glyphs": "category", "category": "Nothing"}), "no letter of the category Nothing"),
+    ] {
+        let set = saved_set(&mut s, "none", scope);
+        let error = refused(&mut s, "script.runActionSet", json!({"set": set, "chosen": {"front": "fontView"}}));
+        assert!(error.contains(why), "{error}");
+    }
+}
+
 #[test]
 fn a_chosen_word_that_stands_for_nothing_is_refused_before_a_step_runs() {
     let (mut s, regular, _) = session();

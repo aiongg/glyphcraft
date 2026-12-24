@@ -174,6 +174,8 @@ pub enum MacroError {
     BadChosen { step: usize, why: String },
     #[error("nothing is chosen: choose letters first")]
     NothingChosen,
+    #[error("the font has no letter of the category {0}")]
+    EmptyCategory(String),
     #[error("step {step} works on {what} of a letter: open one and {CHOOSE_FIRST}")]
     PartNotChosen { step: usize, what: &'static str },
     #[error("macros nested more than {MAX_MACRO_NESTING} deep")]
@@ -228,7 +230,7 @@ pub struct Macro {
 }
 
 /// Which letters and drawings a saved action set runs on.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Scope {
     #[serde(default)]
     pub glyphs: GlyphScope,
@@ -237,6 +239,13 @@ pub struct Scope {
     pub category: String,
     #[serde(default)]
     pub layers: LayerScope,
+}
+
+impl Scope {
+    /// Whether it is what is chosen: the chosen letters in the layer in hand.
+    pub fn is_choice(&self) -> bool {
+        (self.glyphs, self.layers) == (GlyphScope::Selection, LayerScope::Active)
+    }
 }
 
 /// The letters of a [`Scope`].
