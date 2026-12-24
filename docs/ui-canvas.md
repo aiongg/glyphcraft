@@ -229,6 +229,14 @@ held one. The run works on a copy of the font on a thread of its own and lands w
 compatible are counted in the message, which opens them. A recipe is kept on this computer, and Save Recipe writes it as
 JSON.
 
+No glyph is skipped without a word (`change/skipped.rs`). Under Result the panel counts, by their reason, the glyphs nothing
+will come of. After the run, Last Run has the number that changed or were made and the number skipped, and lists the skipped
+ones with the reason; a press on one holds it. A glyph of which only some masters were done is in both numbers, and its row
+names the other masters. The reasons come from three places: `recipe::pairs` for what is left out before the run, the
+`skipped` list of each command and `Step::leaves` for what a step passes by, and a comparison with the font before for what
+the steps did not change. A composite whose base glyph is among the glyphs changes with it and is not listed. A command that
+fails stops the run: the font stays as it is, and the message says why.
+
 **Compare** (`edit/panels/compare.rs`, the comparison in `places/compare/`) sets the font against itself as it was last
 saved, a version a save kept or the font of another file. Search, the Window menu, the menus of Export and Proof and the
 menu row Compare and Merge Version… lead there. While the panel shows, the fonts are compared on a thread of their own, and

@@ -6,9 +6,11 @@
 //! | [`recipe`] | what a recipe is made of, which glyph comes of which, and its file |
 //! | [`steps`] | the steps, their numbers and the commands they become |
 //! | [`run`] | carrying a recipe out, and what looks wrong afterwards |
+//! | [`skipped`] | the glyphs a run leaves as they are, and why |
 
 pub mod recipe;
 pub mod run;
+pub mod skipped;
 pub mod steps;
 
 use std::borrow::Cow;
@@ -17,7 +19,7 @@ use std::collections::HashSet;
 use std::io::Read as _;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use craft::host::PickRequest;
 use craft::ui::runtime::env::Env;
@@ -28,11 +30,12 @@ use serde_json::{Value, json};
 
 use self::recipe::{MAX_FILE, Make, Pair, Pairs, Recipe};
 use self::run::Order;
+use self::skipped::{Report, Skipped, Why};
 use self::steps::Step;
 use super::PlaceCx;
 use super::glyphs::data::Known;
 use super::release::work::{Desk, Running};
-use super::shared::order::Kind;
+use super::shared::order::{Entry, Kind};
 
 craft::ui::words! {
     /// The words of the panel Batch Edit.
@@ -99,6 +102,18 @@ craft::ui::words! {
         existing: "glyphcraftBatch.existing" = "Existing";
         locked: "glyphcraftBatch.locked" = "Locked";
         decomposed: "glyphcraftBatch.decomposed" = "Decomposed";
+        // Why a glyph is skipped.
+        missing: "glyphcraftBatch.missing" = "Not in the font";
+        has_suffix: "glyphcraftBatch.hasSuffix" = "Has the suffix";
+        no_capital: "glyphcraftBatch.noCapital" = "No capital";
+        no_drawing: "glyphcraftBatch.noDrawing" = "No drawing";
+        no_outline: "glyphcraftBatch.noOutline" = "No outline";
+        components: "glyphcraftBatch.components" = "Components";
+        aligned: "glyphcraftBatch.aligned" = "Automatic alignment";
+        no_stem: "glyphcraftBatch.noStem" = "No stem found";
+        no_change: "glyphcraftBatch.noChange" = "Nothing to change";
+        not_made: "glyphcraftBatch.notMade" = "Not made";
+        failed: "glyphcraftBatch.failed" = "Failed";
         // Doing it.
         change_one: "glyphcraftBatch.changeOne" = "Change 1 Glyph";
         change_many: template "glyphcraftBatch.changeMany" = "Change {n} Glyphs";
@@ -108,8 +123,15 @@ craft::ui::words! {
         stopped: "glyphcraftBatch.stopped" = "Stopped";
         moved: "glyphcraftBatch.moved" = "Nothing done: the font changed";
         changed: template "glyphcraftBatch.changed" = "Glyphs changed: {n}";
+        changed_skipped: template "glyphcraftBatch.changedSkipped" = "Glyphs changed: {n}, skipped: {skipped}";
         made: template "glyphcraftBatch.made" = "New glyphs: {n}";
+        made_skipped: template "glyphcraftBatch.madeSkipped" = "New glyphs: {n}, skipped: {skipped}";
         to_check: template "glyphcraftBatch.toCheck" = "Glyphs to check: {n}";
+        // What the last run did.
+        last_run: "glyphcraftBatch.lastRun" = "Last Run";
+        run_changed: "glyphcraftBatch.runChanged" = "Changed";
+        run_added: "glyphcraftBatch.runAdded" = "Added";
+        run_skipped: "glyphcraftBatch.runSkipped" = "Skipped";
         // The file of a recipe.
         save_row: "glyphcraftBatch.saveRow" = "Save Recipe…";
         open_row: "glyphcraftBatch.openRow" = "Open Recipe…";
@@ -162,8 +184,10 @@ struct Listed {
     /// Whether a step works on outlines alone.
     outlines: bool,
     pairs: Rc<Vec<Pair>>,
-    there: usize,
-    locked: usize,
+    /// The glyphs of the question nothing comes of.
+    skipped: Rc<Vec<Skipped>>,
+    /// How many there are for each reason.
+    beside: Vec<(Why, usize)>,
     decomposed: usize,
 }
 
@@ -172,6 +196,9 @@ struct Outcome {
     ran: Vec<steps::Command>,
     font: Arc<Font>,
     wrong: HashSet<Arc<str>>,
+    /// How many glyphs changed or were made.
+    changed: usize,
+    skipped: Vec<Skipped>,
 }
 
 /// A run under way.
@@ -179,6 +206,8 @@ struct Work {
     running: Running<Result<Outcome, String>>,
     base: Arc<Font>,
     pairs: Rc<Vec<Pair>>,
+    /// The glyphs nothing comes of, as the panel counted them.
+    skipped: Rc<Vec<Skipped>>,
     order: Rc<Order>,
     label: String,
     tries: u8,
@@ -188,20 +217,25 @@ struct Work {
 struct Said {
     words: String,
     opens: Vec<String>,
+    last: Last,
+}
+
+/// The run that landed last.
+#[derive(Clone)]
+struct Last {
+    report: Rc<Report>,
+    /// The font before it. While the font is this one the run is undone.
+    base: Weak<Font>,
 }
 
 impl Said {
-    fn of(pairs: &[Pair], wrong: &HashSet<Arc<str>>, new: bool, words: &BatchWords) -> Said {
-        let (template, count) = if !wrong.is_empty() {
-            (&words.to_check, wrong.len())
-        } else if new {
-            (&words.made, pairs.len())
-        } else {
-            (&words.changed, pairs.len())
-        };
-        let shows = |pair: &&Pair| if wrong.is_empty() { new } else { wrong.contains(&pair.to) };
+    fn of(pairs: &[Pair], out: &Outcome, last: Last, words: &BatchWords) -> Said {
+        let Outcome { wrong, font, .. } = out;
+        let new = last.report.new;
+        let text = if wrong.is_empty() { last.report.words(words) } else { words.to_check.fill(&[("n", wrong.len().to_string().as_str())]) };
+        let shows = |pair: &&Pair| if wrong.is_empty() { new && font.glyph(&pair.to).is_some() } else { wrong.contains(&pair.to) };
         let opens = pairs.iter().filter(shows).take(OPENED).map(|pair| pair.to.to_string()).collect();
-        Said { words: template.fill(&[("n", count.to_string().as_str())]), opens }
+        Said { words: text, opens, last }
     }
 
     fn say(self, cx: &mut PlaceCx<'_>) {
@@ -228,6 +262,9 @@ pub struct Batch {
     work: Option<Work>,
     /// What is said once the engine answers.
     landing: Option<Said>,
+    last: Option<Last>,
+    /// The panel has not shown the last run yet.
+    unseen: bool,
     due: Option<File>,
     /// What came of a file window: the recipe that was opened, or why there is none.
     came: Rc<Cell<Option<Result<Recipe, String>>>>,
@@ -239,11 +276,12 @@ fn work(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pair]) -> Re
     let before = font(session)?;
     let from: Vec<&str> = pairs.iter().map(|p| &*p.from).collect();
     let mixed_before: HashSet<String> = run::mixed(session, &from).into_iter().collect();
-    let ran = run::carry_out(session, desk, order, pairs)?;
-    let to: Vec<&str> = pairs.iter().map(|p| &*p.to).collect();
-    let mixed: HashSet<String> = run::mixed(session, &to).into_iter().collect();
+    let (ran, notes) = run::carry_out(session, desk, order, pairs)?;
     let after = font(session)?;
-    let mut wrong = HashSet::new();
+    let to: Vec<&str> = pairs.iter().map(|p| &*p.to).filter(|name| after.glyph(name).is_some()).collect();
+    let mixed: HashSet<String> = run::mixed(session, &to).into_iter().collect();
+    let changing: HashSet<&str> = to.iter().copied().collect();
+    let (mut wrong, mut changed, mut skipped) = (HashSet::new(), 0, Vec::new());
     for pair in pairs {
         if desk.stopped() {
             return Err(String::new());
@@ -252,8 +290,11 @@ fn work(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pair]) -> Re
         if blend || run::fault(&before, &after, pair, &order.masters).is_some() {
             wrong.insert(Arc::clone(&pair.to));
         }
+        let (did, left) = notes.outcome(&before, &after, pair, &order.masters, &changing);
+        changed += usize::from(did);
+        skipped.extend(left);
     }
-    Ok(Outcome { ran, font: after, wrong })
+    Ok(Outcome { ran, font: after, wrong, changed, skipped })
 }
 
 /// The recipe in the file at `path`; `None` when it is something else.
@@ -312,6 +353,7 @@ impl Batch {
             self.stop();
             self.work = None;
             self.landing = None;
+            self.last = None;
             self.listed = None;
             self.known_due = true;
         }
@@ -402,10 +444,22 @@ impl Batch {
             }
         };
         let data = cx.old_window().session.glyph_data().ok();
-        let Pairs { list, there, locked } = recipe::pairs(&doc.font, data.as_deref(), &self.recipe, &names);
+        let Pairs { list, mut skipped } = recipe::pairs(&doc.font, data.as_deref(), &self.recipe, &names);
+        if self.who == Who::All {
+            let blank = |entry: &&Entry| entry.kind == Kind::Blank;
+            skipped.extend(doc.order.entries.iter().filter(blank).map(|entry| Skipped::new(&entry.name, Why::Empty)));
+        }
+        let mut beside: Vec<(Why, usize)> = Vec::new();
+        for (why, _) in skipped.iter().flat_map(|one| &one.why) {
+            match beside.iter_mut().find(|(known, _)| known == why) {
+                Some((_, count)) => *count += 1,
+                None => beside.push((why.clone(), 1)),
+            }
+        }
         let decomposed = if outlines { run::alone(&doc.font, &list) } else { 0 };
         let (who, make, again) = (self.who.clone(), self.recipe.make.clone(), self.recipe.again);
-        self.listed = Some(Listed { doc: at, who, given, make, again, outlines, pairs: Rc::new(list), there, locked, decomposed });
+        let (pairs, skipped) = (Rc::new(list), Rc::new(skipped));
+        self.listed = Some(Listed { doc: at, who, given, make, again, outlines, pairs, skipped, beside, decomposed });
     }
 
     /// How many glyphs change or are made.
@@ -413,10 +467,25 @@ impl Batch {
         self.listed.as_ref().map_or(0, |l| l.pairs.len())
     }
 
-    /// How many glyphs are there already under the new name and stay, how many are locked and stay, and how many have
-    /// components that become outlines.
-    pub fn beside(&self) -> [usize; 3] {
-        self.listed.as_ref().map_or([0; 3], |l| [l.there, l.locked, l.decomposed])
+    /// Why glyphs are left out, with how many there are for each reason.
+    pub fn beside(&self) -> Vec<(Why, usize)> {
+        self.listed.as_ref().map(|l| l.beside.clone()).unwrap_or_default()
+    }
+
+    /// How many glyphs have components that become outlines.
+    pub fn decomposed(&self) -> usize {
+        self.listed.as_ref().map_or(0, |l| l.decomposed)
+    }
+
+    /// What the last run did to `font`, unless it is undone.
+    pub fn report(&self, font: &Arc<Font>) -> Option<Rc<Report>> {
+        let last = self.last.as_ref().filter(|last| !std::ptr::eq(last.base.as_ptr(), Arc::as_ptr(font)))?;
+        Some(Rc::clone(&last.report))
+    }
+
+    /// Whether the last run landed since this was asked.
+    pub fn take_unseen(&mut self) -> bool {
+        std::mem::take(&mut self.unseen)
     }
 
     /// How far the run under way is, 0 to 1.
@@ -443,7 +512,7 @@ impl Batch {
             return;
         }
         let Some(listed) = &self.listed else { return };
-        let pairs = Rc::clone(&listed.pairs);
+        let (pairs, skipped) = (Rc::clone(&listed.pairs), Rc::clone(&listed.skipped));
         let held = cx.view.weight().and_then(|w| w.nearest()).filter(|_| self.recipe.one_weight && !self.recipe.makes_new());
         let masters: Vec<String> = held.map_or_else(|| cx.view.doc.font.masters.iter().map(|m| m.id.clone()).collect(), |id| vec![id.to_string()]);
         let order = Rc::new(Order { recipe: self.recipe.clone(), masters, sample: run::sample(&pairs) });
@@ -451,15 +520,17 @@ impl Batch {
             [step] if !self.recipe.makes_new() => step.kind.title(words),
             _ => words.title.as_str(),
         };
-        self.start(pairs, order, label.to_string(), 0, cx);
+        self.last = None;
+        self.start((pairs, skipped), order, label.to_string(), 0, cx);
     }
 
-    fn start(&mut self, pairs: Rc<Vec<Pair>>, order: Rc<Order>, label: String, tries: u8, cx: &mut PlaceCx<'_>) {
+    /// `pairs` come with the glyphs nothing comes of.
+    fn start(&mut self, (pairs, skipped): (Rc<Vec<Pair>>, Rc<Vec<Skipped>>), order: Rc<Order>, label: String, tries: u8, cx: &mut PlaceCx<'_>) {
         cx.end();
         let base = Arc::clone(&cx.view.doc.font);
         let (some, how) = ((*pairs).clone(), (*order).clone());
         let job = move |session: &mut Session, desk: &Desk| work(session, desk, &how, &some);
-        self.work = Running::start(cx, "batch edit", job).map(|running| Work { running, base, pairs, order, label, tries });
+        self.work = Running::start(cx, "batch edit", job).map(|running| Work { running, base, pairs, skipped, order, label, tries });
     }
 
     /// Takes what a run made into the font, as one undo step.
@@ -470,7 +541,7 @@ impl Batch {
             self.work = Some(work);
             return;
         }
-        let out = match work.running.take() {
+        let mut out = match work.running.take() {
             None => {
                 self.work = Some(work);
                 return;
@@ -483,13 +554,23 @@ impl Batch {
         };
         if !Arc::ptr_eq(&work.base, &cx.view.doc.font) {
             if work.tries < TRIES {
-                self.start(work.pairs, work.order, work.label, work.tries + 1, cx);
+                self.start((work.pairs, work.skipped), work.order, work.label, work.tries + 1, cx);
             } else {
                 cx.say(words.moved.as_str());
             }
             return;
         }
-        let said = Said::of(&work.pairs, &out.wrong, work.order.recipe.makes_new(), words);
+        let skipped = work.skipped.iter().cloned().chain(std::mem::take(&mut out.skipped)).collect();
+        let report = Rc::new(Report { new: work.order.recipe.makes_new(), changed: out.changed, skipped });
+        self.unseen = true;
+        if out.changed == 0 {
+            // Nothing to undo.
+            cx.say(report.words(words));
+            self.last = Some(Last { report, base: Weak::new() });
+            ui.ctx().request_repaint();
+            return;
+        }
+        let said = Said::of(&work.pairs, &out, Last { report, base: Arc::downgrade(&work.base) }, words);
         if out.ran.len() <= COMMANDS && work.pairs.len().saturating_mul(work.order.masters.len()) <= BY_COMMAND {
             // The same commands again, so that they can be recorded and repeated like any others.
             let steps: Vec<Value> = out.ran.iter().map(|(id, params)| json!({ "command": id, "params": params })).collect();
@@ -506,6 +587,7 @@ impl Batch {
         match put {
             Ok(()) => {
                 app.view_changed();
+                self.last = Some(said.last.clone());
                 said.say(cx);
             }
             Err(error) => cx.say(error.to_string()),
@@ -518,6 +600,7 @@ impl Batch {
         if let Some(said) = self.landing.take()
             && out.is_ok()
         {
+            self.last = Some(said.last.clone());
             said.say(cx);
         }
     }
