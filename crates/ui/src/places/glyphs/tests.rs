@@ -7,9 +7,10 @@ use egui::{Event, Key, Modifiers, PointerButton};
 use serde_json::{Value, json};
 
 use super::data::{Cover, covers_of, drawn_in, suggested};
+use super::pane::KindOf;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::letters::mark_of;
-use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, rect, sides, started, steps, written};
+use crate::places::testing::{characters, element, enter, font_of, go, keep, kept, key, press, rect, said, sides, started, steps, written};
 use crate::testing::TestApp;
 
 /// The window in Glyphs, at n. The grid has the letters A to Z, then a to z.
@@ -217,6 +218,45 @@ fn name_code_and_width_are_typed_over_where_they_stand() {
     enter(&mut t, "Name n", "o.alt");
     assert!(has(&t, "o.alt") && !has(&t, "n"));
     assert_eq!(first(&mut t)["glyph"], json!("o.alt"), "the renamed letter stays the one shown");
+}
+
+/// Another name for the usual one the letter has is taken, one for another letter becomes its usual name with a word about
+/// it, and what cannot be is refused with the reason.
+#[test]
+fn a_typed_name_is_taken_or_the_window_says_why_not() {
+    for (from, typed, now, says) in [
+        ("n", "uni006E", "uni006E", None),
+        ("n", "uni0416", "Zhe-cy", Some("Named Zhe-cy, the usual name of uni0416")),
+        ("n", "uni006F", "n", Some("already a glyph `o`, the usual name of `uni006F`")),
+        ("n", " ", "n", Some("A letter needs a name")),
+    ] {
+        let mut t = glyphs();
+        enter(&mut t, &format!("Name {from}"), typed);
+        assert!(has(&t, now), "{typed}");
+        let words = said(&mut t);
+        match says {
+            None => assert_eq!(words, Value::Null, "{typed}"),
+            Some(says) => assert!(words.as_str().is_some_and(|w| w.contains(says)), "{typed}: {words}"),
+        }
+    }
+}
+
+/// A letter the font lacks is not added in silence: the grid says what Enter does, and Undo stands beside what was done.
+#[test]
+fn enter_says_that_it_adds_a_letter_before_and_after() {
+    let mut t = glyphs();
+    assert!(!reads(&t, "add to the font"));
+    t.frame_with(typed_sign('2'));
+    t.frames(3);
+    assert!(reads(&t, "2 is not in the font. Enter adds it.") && reads(&t, "add to the font"));
+    let before = steps(&t);
+    key(&mut t, "Enter", json!({}));
+    t.frames(3);
+    assert_eq!((has(&t, "two"), first(&mut t)["place"].clone(), said(&mut t)), (true, json!("edit"), json!("two was added to the font")));
+    // The one of the top bar stands further to the right.
+    let undo = called(&mut t, "Undo").remove(0);
+    click(&mut t, &undo);
+    assert_eq!((has(&t, "two"), steps(&t), said(&mut t)), (false, before, Value::Null));
 }
 
 #[test]
@@ -700,7 +740,9 @@ fn rules_narrow_the_letters_and_are_kept_as_a_set_that_fills_itself() {
     press(&mut t, "Keep as a set");
     name_the_set(&mut t, "Without a code");
     key(&mut t, "Escape", json!({}));
-    assert_eq!(called(&mut t, "n").len(), 1, "without the rules all letters show");
+    // n.alt stays in view, far down.
+    key(&mut t, "Home", json!({}));
+    assert_eq!(called(&mut t, "A").len(), 1, "without the rules all letters show");
     make(&mut t, "o.alt");
     press(&mut t, "Without a code");
     assert_eq!((called(&mut t, "o.alt").len(), called(&mut t, "n").len()), (1, 0), "a new letter is in the set by itself");
@@ -919,6 +961,18 @@ fn what_is_built_with_a_letter_is_found_under_a_title_of_its_own() {
     let (n, b, d) = (place("n"), place("b"), place("d"));
     assert!(n < b && b == d, "{n} {b} {d}");
     assert!(called(&mut t, "o").is_empty());
+}
+
+/// Every kind one can choose is read back as itself, a space of a new font as a space.
+#[test]
+fn a_kind_is_kept_as_what_it_is_read_from() {
+    for kind in KindOf::ALL.into_iter().filter(|kind| *kind != KindOf::ByName) {
+        let (category, case) = kind.kept();
+        assert_eq!(KindOf::read(category.as_str(), case.as_str()), kind);
+    }
+    let mut t = glyphs();
+    let info = t.ok("engine.execute", json!({"command": "glyph.getInfo", "params": {"glyphs": ["space"]}}));
+    assert_eq!(KindOf::read(info["glyphs"][0]["properties"]["category"]["value"].as_str(), None), KindOf::Space, "{info}");
 }
 
 /// The space of a new font stands among the letters, and the width between words is set there.

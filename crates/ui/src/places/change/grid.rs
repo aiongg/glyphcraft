@@ -150,6 +150,8 @@ impl Change {
             (None, Some(now)) => (&**now, look.ink),
             (None, None) => (&*old, if self.recipe.idle() && !out { look.ink } else { look.pale }),
         };
+        // What is far over or under its line stands in the middle of the cell, both drawings alike.
+        let base = cell::baseline([old.bounds, letter.bounds].into_iter().flatten(), rect.with_max_y(rect.bottom() - NAME), (base, scale), 0.0);
         let from = |x: f32, width: f64| -> Pos2 { pos2(x - width as f32 * scale / 2.0, base) };
         // After a change of the letters themselves nothing is known of the ones before.
         let before = !out && (new.is_some() || (self.done.is_some() && pair.from != pair.to));
