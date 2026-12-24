@@ -127,10 +127,16 @@ selected.
 - It stays open when the tool changes. Only its content follows the tool, as Properties does (`Tool::right`).
 - What a tool cannot do without stands in the options row too, since any panel can be closed.
 
+**Text** (`edit/words/`) offers texts: from its field (`/name` for a letter without a character), words of the word lists,
+the sample strings of the settings, and the person's own, kept in the font as `edit.mine` or on this computer. A press
+keeps the held letter, so the rows stay where they are while one tries several. `Lines` (`words/rows.rs`) draws a list of
+texts in the font and asks only for the rows in view. Lists of pairs from a file and Auto Kern on them are in
+Pairs & Phrases, under Window › More.
+
 **The workspace one begins with:** the rail and Letters at the left, with Pairs behind it; Properties over Layers at the
 right; the weights under the canvas. Kern brings Pairs to the front, and the next tool puts Letters back. Whoever goes
-back to Letters while Kern is on keeps them there, until they press Pairs themselves. Features and Marks open their
-place. Styles (`edit/styles/`) has three pages, Styles, Heights and Axes; `places.go {place: edit, styles: heights}` opens
+back to Letters while Kern is on keeps them there, until they press Pairs themselves. Marks opens its place.
+Styles (`edit/styles/`) has three pages, Styles, Heights and Axes; `places.go {place: edit, styles: heights}` opens
 one.
 
 **Features** (`edit/features/`) acts on the text of the held letter, or on the held line when that has features of its own.
@@ -234,6 +240,7 @@ and `pair`.
 | Layers | `edit/layers/` |
 | Checks | `edit/checks/` |
 | The dock, its list of panels, the rail | `edit/frame/` |
+| Text | `edit/words/` |
 
 A tool that needs something of the core adds a method in a commit of its own and changes no signature.
 
