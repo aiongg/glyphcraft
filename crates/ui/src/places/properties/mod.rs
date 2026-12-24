@@ -108,7 +108,7 @@ pub enum Thing {
     MissingComposite(Arc<str>),
     /// The mark that is selected, by its glyph, on the glyph that is held.
     Mark(Arc<str>),
-    /// A style, by its place in the list of the screen Masters.
+    /// A style, by its place among the font's instances.
     Style(usize),
     /// An axis, by its place in the font.
     Axis(usize),
