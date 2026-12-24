@@ -55,7 +55,7 @@ fn shapes(font: &mut Font, glyph: &str, shapes: Vec<Shape>) {
 /// What the engine does after a command.
 fn after(old: &Font, new: Font) -> Font {
     let drawn = drawn_now(old, &new);
-    let new = follow_drawings(old, &new, &data(), &drawn).unwrap().unwrap_or(new);
+    let new = follow_drawings(old, &new, &data(), &drawn).unwrap_or(new);
     realign(old, new).unwrap()
 }
 
@@ -285,6 +285,28 @@ fn a_mark_drawn_after_the_letter_was_built_gets_its_places() {
     let mut more = moved.clone();
     shapes(&mut more, "dieresiscomb", second());
     assert_eq!(anchors(&after(&moved, more), "dieresiscomb")[0], ("_top".to_string(), 120.0, 700.0));
+}
+
+/// A drawing that cannot be read, for a part the font lacks, gets no anchors and stops nothing: what else was drawn in the
+/// same step gets its own, and a letter is built with it.
+#[test]
+fn a_drawing_with_a_part_the_font_lacks_is_left_alone() {
+    let lost = || Shape::Component(Component::new("extra", 0.0, 0.0));
+    let dot = Path::rect(100.0, 760.0, 180.0, 840.0);
+    let mut old = font(&[("A", None, &[]), ("dotaccentcomb", None, &[]), ("acutecomb", None, &[])]);
+    build(&mut old, "one", &["A", "dotaccentcomb"]);
+    build(&mut old, "two", &["A", "acutecomb"]);
+    let mut new = old.clone();
+    shapes(&mut new, "A", vec![Shape::Path(Path::rect(100.0, 0.0, 500.0, 700.0)), lost()]);
+    shapes(&mut new, "acutecomb", vec![lost()]);
+    shapes(&mut new, "dotaccentcomb", vec![Shape::Path(dot)]);
+    let new = follow_drawings(&old, &new, &data(), &drawn_now(&old, &new)).unwrap();
+    assert!(anchors(&new, "A").is_empty() && anchors(&new, "acutecomb").is_empty());
+    assert_eq!(anchors(&new, "dotaccentcomb").len(), 2);
+
+    let mut font = font(&[("A", Some(A), &[]), ("gravecomb", Some((100.0, 760.0, 180.0, 840.0)), &[])]);
+    shapes(&mut font, "A", vec![lost()]);
+    assert_eq!(build(&mut font, "three", &["A", "gravecomb"]), strings(&["gravecomb"]));
 }
 
 /// A mark that no letter is built with is left as it was drawn.

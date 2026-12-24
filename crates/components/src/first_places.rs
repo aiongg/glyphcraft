@@ -15,7 +15,8 @@
 //! - [`drawn_now`] and [`follow_drawings`] run after a command. A part of a built letter that had no drawing gets its
 //!   default anchors with the first closed outline or component. While it has these and no others, they follow each shape
 //!   that is added, so the second dot of a dieresis moves them to the middle of both.
-//! - Both act on master layers only.
+//! - Both act on master layers only. A layer whose drawing cannot be read, such as one with a part the font lacks, is left
+//!   as it is: no command and no letter fails for want of an anchor.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -119,7 +120,7 @@ pub fn ready_parts(font: &mut Font, data: &GlyphData, name: &str, parts: &[Strin
         let Some(glyph) = font.glyph(part).filter(|g| !g.info.locked) else { continue };
         let mut some = false;
         for layer in glyph.layers.iter().filter(|l| l.is_master_layer() && whole_shapes(l) > 0) {
-            let mut anchors = default_anchors(font, data, part, &layer.id)?;
+            let Ok(mut anchors) = default_anchors(font, data, part, &layer.id) else { continue };
             if let Some(a) = anchors.iter_mut().find(|a| target(&a.name).is_some())
                 && let Some(at) = held_in_letters(font, data, part, &layer.id, &a.name)
             {
@@ -316,7 +317,7 @@ pub(crate) fn as_in_other_letters(
             let mut anchors: Vec<(String, Point)> = has.into_iter().map(|a| (a.name, Point::new(a.x, a.y))).collect();
             if said.is_some() {
                 // What the next mark of its side stands on.
-                let usual = default_anchors(font, data, part, &master.id)?;
+                let usual = default_anchors(font, data, part, &master.id).unwrap_or_default();
                 let lacks = |a: &Anchor| target(&a.name).is_none() && !anchors.iter().any(|(name, _)| *name == a.name);
                 let more: Vec<(String, Point)> = usual.into_iter().filter(lacks).map(|a| (a.name, Point::new(a.x, a.y))).collect();
                 anchors.extend(more);
@@ -431,7 +432,7 @@ pub fn drawn_now(old: &Font, new: &Font) -> Vec<Drawn> {
 
 /// `new` with the default anchors on those of `drawn` ([`drawn_now`]) that are parts of a built letter and had either no
 /// drawing and no anchors, or just the default ones of the drawing they had in `old`. `None` when nothing changes.
-pub fn follow_drawings(old: &Font, new: &Font, data: &GlyphData, drawn: &[Drawn]) -> Result<Option<Font>, ComponentsError> {
+pub fn follow_drawings(old: &Font, new: &Font, data: &GlyphData, drawn: &[Drawn]) -> Option<Font> {
     let used = parts_of_built(new, &drawn.iter().map(|(glyph, _)| glyph.as_str()).collect());
     let mut next: Option<Font> = None;
     for (name, id) in drawn.iter().filter(|(glyph, _)| used.contains(glyph.as_str())) {
@@ -444,27 +445,26 @@ pub fn follow_drawings(old: &Font, new: &Font, data: &GlyphData, drawn: &[Drawn]
             if has {
                 continue;
             }
-        } else if !same_places(&layer.anchors, &fresh(old, data, name, id)?) {
+        } else if !fresh(old, data, name, id).is_some_and(|usual| same_places(&layer.anchors, &usual)) {
             continue;
         }
-        let anchors = fresh(new, data, name, id)?;
-        if anchors.is_empty() || same_places(&layer.anchors, &anchors) {
-            continue;
-        }
-        if let Some(l) = next.get_or_insert_with(|| new.clone()).glyph_mut(name)?.layer_mut(id) {
+        let Some(anchors) = fresh(new, data, name, id).filter(|a| !a.is_empty() && !same_places(&layer.anchors, a)) else { continue };
+        if let Ok(mut glyph) = next.get_or_insert_with(|| new.clone()).glyph_mut(name)
+            && let Some(l) = glyph.layer_mut(id)
+        {
             l.anchors = anchors;
         }
     }
-    Ok(next)
+    next
 }
 
-/// The default anchors of a layer as if it had none.
-fn fresh(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Result<Vec<Anchor>, ComponentsError> {
+/// The default anchors of a layer as if it had none; `None` where its drawing cannot be read.
+fn fresh(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Option<Vec<Anchor>> {
     let mut bare = font.clone();
-    if let Some(l) = bare.glyph_mut(glyph)?.layer_mut(layer) {
+    if let Some(l) = bare.glyph_mut(glyph).ok()?.layer_mut(layer) {
         l.anchors.clear();
     }
-    default_anchors(&bare, data, glyph, layer)
+    default_anchors(&bare, data, glyph, layer).ok()
 }
 
 /// The same names at the same places, in whatever order.
