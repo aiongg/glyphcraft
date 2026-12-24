@@ -23,6 +23,7 @@ pub mod edit;
 pub mod features;
 pub mod frame;
 pub mod glyphs;
+pub mod held_keys;
 pub mod info;
 pub mod kit;
 pub mod later;

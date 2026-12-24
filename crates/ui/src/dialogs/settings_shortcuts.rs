@@ -8,7 +8,7 @@
 //! stay the one record. What the engine left out is taken out of the dialog's keymap again.
 //!
 //! In the window with places the group Tools has the keys of the rail and, under a heading for each tool, what one holds
-//! while it works (`places::edit::held_keys`). Opened while such a tool is in hand, the dialog stands at its keys.
+//! while it works, and each screen has a group with its plain keys (`places::held_keys`). Opened while such a tool is in hand, the dialog stands at its keys.
 //!
 //! The tools' letters, the keys of one area and the numbered keys are listed as fixed rows. Rows: `settings.shortcuts`,
 //! `shortcuts.scopeFilters`, `shortcuts.sections`, `shortcuts.search`, `settings.recordShortcut`,
@@ -35,8 +35,8 @@ use serde_json::{Value, json};
 use super::settings::SettingsDialog;
 use crate::app::catalog::{Kind, definitions, kind};
 use crate::app::{GlyphCraftApp, Msg, shortcuts};
-use crate::places::edit::held_keys;
 use crate::places::frame::Places;
+use crate::places::held_keys;
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::{getters, params};
 
@@ -425,6 +425,21 @@ mod tests {
             assert_eq!(shows("Remove the last node"), stands, "{tool}, from Settings: {settings}");
             assert_eq!(shows("Tools \u{203a} Rapid Pen"), stands, "{tool}, from Settings: {settings}");
         }
+    }
+
+    /// The fixed keys have a group for each screen with keys of its own, once, and no row without a name.
+    #[test]
+    fn each_screen_has_a_group_with_its_keys() {
+        let rows = Rc::new(RefCell::new(Vec::new()));
+        let seen = Rc::clone(&rows);
+        let mut fixture = Fixture::new(move |ui: &mut egui::Ui| *seen.borrow_mut() = held_keys::rows(ui, None));
+        fixture.settle();
+        let rows = rows.borrow();
+        let mut groups: Vec<&str> = rows.iter().map(|row| row.group.as_str()).filter(|group| !group.starts_with("Tools")).collect();
+        groups.dedup();
+        assert_eq!(groups, ["Edit", "Glyphs", "Start", "Kerning", "Spacing", "Masters", "Features", "Proof", "Export", "Compare"]);
+        assert!(rows.iter().all(|row| !row.label.is_empty() && !row.keys.is_empty()));
+        assert!(rows.iter().any(|row| row.group == "Kerning" && row.keys == "G" && row.label == "All groups"));
     }
 
     /// Cancel puts the set back as it was when the dialog opened, in the settings too: the edits went there as they were
