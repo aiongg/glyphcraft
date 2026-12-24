@@ -97,6 +97,7 @@ Add to them rather than making a second one.
 | `shared/scripts.rs` | the script of a letter by its Unicode property, the main script of a font, and the straight and round letter another one is judged by in its script (`beside` for a glyph, `plain_beside` for text), and the one its stems are measured by (`straight`). No script or language is a special case: ask here instead of naming one |
 | `cx.languages` (`shared/languages.rs`) | the languages the person chose for the font, by their keys; `None` until then |
 | `cx.language_list()` (`shared/language_list.rs`) | the one list of languages: the order, "More languages", the search; see below |
+| `shared/ready_sets.rs` | the ready-made sets of letters: `Ready::sets` with their letters, `rows` for a list with the usual ones first and the others behind "More sets", `share` for "84 / 312". See below |
 | `suggested` in `glyphs/data.rs` | the up to eight languages Glyphs shows until the person chooses. See below |
 | `shared/words.rs` | real words that hold a letter or a pair and that the font can set (`Words::holding`), words to read (`Words::text`), and the choice of the word list (`Words::picker`, for the options row). Automatic takes the languages the person chose for the font, else all it covers, in turn. Keep one `Words` in your struct and save its `choice` |
 | `cx.ink.letter(…)` | fills a letter at any size and keeps the fill |
@@ -127,6 +128,22 @@ the ranking by speakers are the owner's decision; keep them.
   font with every Czech letter also has English and Swahili, but Czech says what it was drawn for.
 - **Numbers.** `Language::speakers` is CLDR's count and includes those who use it as a second language. 0 means "not counted",
   not "few".
+
+### Sets of letters
+
+- **Ready-made sets** come from the glyph data (`glyphData.glyphSets`), one per script marked as the one to begin with. They
+  name joined forms, small capitals and alternates besides the characters. A script without a set has its languages.
+- **Languages** hold characters only. Joined forms and conjuncts are not counted: the lists say "with forms" over the sets
+  and "without forms" over the languages.
+- **At the top** of a list stand the sets the scripts of the font begin with and those it has half of. No script is a special
+  case.
+- **A letter is there** when the font has its character, under any name; one without a character goes by its name or the
+  glyph data's name for it (`Known::letters_of_set` in `glyphs/data.rs`).
+- **Drawn** counts letters with something in them, and blanks such as the space once they are there.
+- **Adding** is one `glyph.addGlyphs`: `Plan` in `glyphs/data.rs` puts parts before what is built from them and counts both
+  kinds for the button.
+- **In Start** a language also brings its marks, figures, punctuation and the space (`ready_letters::of_language`), so its
+  number is larger there than in Glyphs, which counts letters.
 
 ## Who owns what
 
