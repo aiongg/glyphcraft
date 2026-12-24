@@ -42,6 +42,6 @@ fn a_new_version_is_kept_in_every_master_and_new_layer_adds_one_to_draw_on() {
 fn what_stands_behind_is_read_back_only_as_far_as_it_makes_sense() {
     let mut layers = Layers::default();
     layers.restore(&json!({"behind": [{"letter": "o"}, {"from": {"file": 3}}, {"from": {"style": "Bold"}, "edge": "up"}]}));
-    let kept = json!({"behind": [{"from": {"style": "Bold"}, "letter": null, "on": true, "tint": 0, "edge": "left", "offset": 0.0, "fill": false, "opacity": 60.0}]});
+    let kept = json!({"behind": [{"from": {"style": "Bold"}, "letter": null, "on": true, "tint": 0, "edge": "left", "offset": 0.0, "fill": false, "opacity": 60.0, "group": null}]});
     assert_eq!(layers.save(), kept);
 }

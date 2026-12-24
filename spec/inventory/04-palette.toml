@@ -490,6 +490,23 @@ guesses = [
 ]
 
 [[command]]
+id = "layers.setDrawingGroup"
+label = "Group Layers"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layers: [ids], group?: string} → {glyph, layers}"
+area = "layers"
+milestone = "M3"
+summary = "Puts layers to draw on into a named group, or takes them out. The group is kept in each layer's user data."
+ref = "Palette › Layers"
+status = "inferred"
+own = true
+guesses = [
+  "Groups of layers to draw on are a mark of our own in the layers' user data, and a group is there only while a layer is in it.",
+]
+
+[[command]]
 id = "layers.addBackupLayer"
 label = "New Backup Layer"
 menu = []

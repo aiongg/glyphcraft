@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Color32, Rect, Ui, pos2, vec2};
-use glyphcraft_engine::cmd::is_drawing_layer;
 use glyphcraft_engine::cmd::stroke::shown_layer_outline;
+use glyphcraft_engine::cmd::{drawing_group, is_drawing_layer};
 use glyphcraft_model::{Font, Glyph, Layer, Shape, fc_keys};
 
 use super::special::{self, Reach};
@@ -35,6 +35,8 @@ pub(super) enum Key {
     Colors,
     Color(String),
     Background,
+    /// A group of the background, by its name.
+    Group(String),
     /// A layer to draw on.
     Free(String),
     /// A glyph or a style behind, by its place in the list.
@@ -44,13 +46,6 @@ pub(super) enum Key {
     Picture,
     /// A path or component of the drawing of a layer.
     Shape(String, usize),
-}
-
-impl Key {
-    /// Whether it stands in the background.
-    pub(super) fn in_background(&self) -> bool {
-        matches!(self, Key::Free(_) | Key::Behind(_) | Key::Outline | Key::Picture)
-    }
 }
 
 pub(super) enum Thumb {
@@ -144,7 +139,7 @@ pub(super) fn versions<'a>(glyph: &'a Glyph, master: &str) -> Vec<&'a Layer> {
 impl Layers {
     /// Whether the rows of `key` show. The drawing, the colors and the background begin open, versions shut.
     fn open(&self, key: &Key) -> bool {
-        matches!(key, Key::Drawing | Key::Colors | Key::Background) != self.turned.contains(key)
+        matches!(key, Key::Drawing | Key::Colors | Key::Background | Key::Group(_)) != self.turned.contains(key)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -272,14 +267,14 @@ impl Layers {
     ) {
         let look = Look::of(ui);
         let held = Arc::clone(&cx.focus.glyph);
-        let mut inside = Vec::new();
+        let mut inside: Vec<(Option<String>, Item)> = Vec::new();
         for layer in glyph.layers.iter().filter(|l| l.master == master && is_drawing_layer(l)).rev() {
             let mut item = Item::new(Key::Free(layer.id.clone()), 1, name_of(layer));
             item.eye = Some(!self.hidden.contains(&layer.id));
             item.lock = locked(layer);
             item.renames = true;
             item.thumb = self.behind.outline(font, &held, &layer.id).map_or(Thumb::None, |d| Thumb::Drawn(d, Some(look.good)));
-            inside.push(item);
+            inside.push((drawing_group(layer).map(str::to_string), item));
         }
         for (i, entry) in self.behind.entries.clone().iter().enumerate() {
             let what = match &entry.from {
@@ -303,13 +298,13 @@ impl Layers {
                 Ok((drawn, _, _)) => Thumb::Drawn(drawn, Some(behind::color(entry.tint, look))),
                 Err(_) => Thumb::Icon(Icon::Warning),
             };
-            inside.push(item);
+            inside.push((entry.group.as_ref().map(|g| g.to_string()), item));
         }
         let Some(own) = glyph.layer(master) else { return };
         if own.info.background.as_ref().is_some_and(|b| !b.shapes.is_empty() || !b.anchors.is_empty()) {
             let mut item = Item::new(Key::Outline, 1, words.outline.as_str());
             item.eye = Some(self.sketch);
-            inside.push(item);
+            inside.push((None, item));
         }
         // The picture of the drawing on the canvas.
         let on = shown(font, cx, glyph).unwrap_or_default();
@@ -318,7 +313,7 @@ impl Layers {
             item.eye = Some(self.picture);
             item.lock = Some(image.locked);
             item.thumb = Thumb::Icon(Icon::Picture);
-            inside.push(item);
+            inside.push((None, item));
         }
         if inside.is_empty() {
             return;
@@ -329,8 +324,36 @@ impl Layers {
         group.thumb = Thumb::Icon(Icon::Behind);
         let open = group.fold == Some(true);
         out.push(group);
-        if open {
-            out.extend(inside);
+        if !open {
+            return;
+        }
+        // A group stands where its first row would.
+        let mut done: Vec<String> = Vec::new();
+        let mut waiting: Vec<(Option<String>, Option<Item>)> = inside.into_iter().map(|(g, i)| (g, Some(i))).collect();
+        for at in 0..waiting.len() {
+            let Some((group, slot)) = waiting.get_mut(at) else { break };
+            let Some(name) = group.clone() else {
+                out.extend(slot.take());
+                continue;
+            };
+            if done.contains(&name) {
+                continue;
+            }
+            done.push(name.clone());
+            let key = Key::Group(name.clone());
+            let shown = self.open(&key);
+            let mut members: Vec<Item> = waiting.iter_mut().filter(|(g, _)| g.as_deref() == Some(&*name)).filter_map(|(_, i)| i.take()).collect();
+            let mut head = Item::new(key, 1, name);
+            head.fold = Some(shown);
+            head.eye = Some(members.iter().any(|m| m.eye == Some(true)));
+            head.lock = members.iter().any(|m| m.lock.is_some()).then(|| members.iter().all(|m| m.lock != Some(false)));
+            head.thumb = Thumb::Icon(Icon::Folder);
+            head.renames = true;
+            out.push(head);
+            if shown {
+                members.iter_mut().for_each(|m| m.depth += 1);
+                out.extend(members);
+            }
         }
     }
 
@@ -359,12 +382,9 @@ impl Layers {
             for item in &items {
                 let rect = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), part::layer()));
                 // Where what is dragged would go, if the pointer is here.
-                let edge = self
-                    .dragged
-                    .as_ref()
-                    .zip(pointer)
-                    .filter(|(_, at)| rect.contains(*at))
-                    .and_then(|(from, at)| super::act::lands(from, &item.key, Edge::at(rect, at.y, item.key == Key::Background)));
+                let edge = self.dragged.as_ref().zip(pointer).filter(|(_, at)| rect.contains(*at)).and_then(|(from, at)| {
+                    super::act::lands(from, &item.key, Edge::at(rect, at.y, matches!(item.key, Key::Background | Key::Group(_))))
+                });
                 let paint = |ui: &Ui, rect: Rect| match &item.thumb {
                     Thumb::Drawn(drawn, color) => {
                         let scale = rect.height() / (em.max(1.0) * 1.25);
