@@ -275,6 +275,8 @@ pub enum Attr {
     GlyphDataEntryString,
     /// Any of the glyph's kerning groups is set.
     HasKerningGroups,
+    /// The glyph, or a group it is in, is a side of a horizontal kerning pair.
+    HasKerningPairs,
     /// A yes-or-no property read from the glyph's layers or metadata.
     Flag(Flag),
     CountOfUnicodes,
@@ -434,6 +436,7 @@ const PATHS: &[(&str, Attr)] = &[
     ("glyphDataEntryString", Attr::GlyphDataEntryString),
     ("hasAlignedWidth", Attr::Flag(Flag::HasAlignedWidth)),
     ("hasKerningGroups", Attr::HasKerningGroups),
+    ("hasKerningPairs", Attr::HasKerningPairs),
     ("isAligned", Attr::Flag(Flag::IsAligned)),
     ("hasHints", Attr::Flag(Flag::HasHints)),
     ("hasPostScriptHints", Attr::Flag(Flag::HasPostScriptHints)),
@@ -551,6 +554,7 @@ impl Attr {
             | Attr::IsCornerGlyph
             | Attr::IsBlank
             | Attr::HasKerningGroups
+            | Attr::HasKerningPairs
             | Attr::Flag(_)
             | Attr::Layer(
                 LayerAttr::HasAnnotations
@@ -1004,6 +1008,7 @@ impl Test {
             Attr::BaseString => owned(base_string(g, env)),
             Attr::GlyphDataEntryString => owned(Some(glyph_data_entry(g, s.props(env)))),
             Attr::HasKerningGroups => Val::Bool(!g.kern_groups.is_empty()),
+            Attr::HasKerningPairs => Val::Bool(env.is_kerned(g)),
             Attr::Flag(f) => Val::Bool(flag(*f, g, env.font)),
             Attr::CountOfUnicodes => count(g.unicodes.len()),
             Attr::CountOfLayers => count(g.layers.len()),
