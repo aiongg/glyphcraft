@@ -55,6 +55,21 @@ pub fn bez_to_svg(outline: &BezPath, view_box: Option<Rect>) -> String {
     out
 }
 
+/// The attribute of the root element that says SVG y = 0 is the baseline of the letter the drawing was copied from.
+const ON_BASELINE: &str = "data-on-baseline";
+
+/// `svg`, a document of [`bez_to_svg`], marked as a drawing whose y = 0 is the baseline: pasted again it keeps its
+/// coordinates ([`is_on_baseline`]).
+pub fn on_baseline(svg: &str) -> String {
+    svg.replacen("<svg ", &format!("<svg {ON_BASELINE}=\"true\" "), 1)
+}
+
+/// Whether [`on_baseline`] marked the SVG document `text`.
+pub fn is_on_baseline(text: &str) -> bool {
+    let root = text.split_once("<svg").and_then(|(_, rest)| rest.split('>').next());
+    root.is_some_and(|root| root.contains(ON_BASELINE))
+}
+
 /// SVG path data: absolute commands, no spaces before a command letter.
 fn path_data(outline: &BezPath) -> String {
     let mut d = String::new();
