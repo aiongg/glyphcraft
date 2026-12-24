@@ -219,7 +219,7 @@ Bitmaps and Tables stand in the Window menu, the older panels there under More. 
 next tool puts Glyphs back. Whoever goes back to Glyphs while Kern is on keeps them there, until they press Kerning
 themselves.
 Masters, styles and axes have a screen of their own (`weights/`); `places.go {place: weights, view: axes}` opens one of its
-lists.
+lists. Under Properties it has the glyphs whose masters are not compatible, with what repairs them (`weights/compat.rs`).
 
 **Batch Edit** (`edit/panels/batch.rs`, the recipe and its run in `places/change/`) carries steps out on many glyphs, or on
 copies of them, as one undo step. Selected glyphs are the ones selected in Glyphs while the held glyph is among them, else the
