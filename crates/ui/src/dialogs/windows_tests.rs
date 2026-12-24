@@ -1,8 +1,5 @@
 //! Dialogs and panels in windows of the operating system, over the stand-in for the window system.
 
-use std::sync::{Arc, Mutex};
-
-use craft::window::restore::Store;
 use egui::{Key, Modifiers, Vec2, ViewportId, WindowLevel, vec2};
 use serde_json::{Value, json};
 
@@ -51,13 +48,14 @@ fn settings_is_a_window_and_holds_keyboard_shortcuts() {
     assert_eq!(fonts(&t), 1);
 }
 
-/// A form has a window in both windows of the app; Escape and Close leave it, and the font stays open.
+/// A form has a window in both windows of the app; Escape and Close leave it, the font stays open, and the next form
+/// shows.
 #[test]
 fn a_form_is_a_window_that_escape_and_close_leave() {
     let windows: [fn() -> NativeApp; 2] = [NativeApp::new, NativeApp::places];
     for window in windows {
         let mut t = window();
-        for (key, modifiers) in [(Key::Escape, Modifiers::NONE), (Key::W, COMMAND)] {
+        for (key, modifiers) in [(Key::Escape, Modifiers::NONE), (Key::W, COMMAND), (Key::Escape, Modifiers::NONE)] {
             let form = opened(&mut t, "glyph.addGlyphs", json!({}));
             assert!(t.app.dialogs.modal);
             t.press(form, key, modifiers);
@@ -105,7 +103,6 @@ fn a_panel_is_a_window_beside_the_font() {
 #[test]
 fn windows_come_back_where_they_were_left() {
     let mut t = NativeApp::places();
-    super::keep_places(&t.ctx, Arc::new(Mutex::new(Store::in_memory())));
     for (command, keeps_size) in [("window.glyphInfo", true), ("glyph.addGlyphs", false)] {
         let window = opened(&mut t, command, json!({}));
         let first = t.place(window);
