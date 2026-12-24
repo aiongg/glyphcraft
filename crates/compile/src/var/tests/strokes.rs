@@ -266,3 +266,16 @@ fn strokes_that_cannot_be_built_together_are_refused_with_the_reason() {
     let e = refusal(&masked);
     assert!(e.contains("the mask (shape 1)"), "{e}");
 }
+
+/// `s` would be refused, but only a backup layer draws it.
+#[test]
+fn a_component_in_a_backup_layer_brings_no_stroked_glyph_into_the_build() {
+    let line = |shared: Pen| stroked(false, corner((400.0, 500.0), (700.0, 300.0)), shared);
+    let mut font = with_s(vec![line(pen(20.0))], vec![line(Pen::default())]);
+    font.glyph_mut("s").unwrap().export = false;
+    let without = build(&font, None).compiled.bytes;
+    let mut backup = layer("thin", 300.0, vec![Shape::Component(Component::new("s", 0.0, 0.0))]);
+    backup.id = "backup".into();
+    font.glyph_mut("a").unwrap().layers.push(backup);
+    assert!(build(&font, None).compiled.bytes == without);
+}

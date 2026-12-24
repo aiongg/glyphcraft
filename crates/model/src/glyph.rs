@@ -81,6 +81,12 @@ impl Layer {
         let outline = a.color_palette.is_none() && !a.full_color && !a.svg && a.sbix_size.is_none() && a.smart_poles.is_empty();
         self.is_master_layer() || (special && outline)
     }
+
+    /// Whether the layer has no part in the font: a kept version of a drawing or a layer to draw on. It is neither a
+    /// source nor a colour, bitmap or smart-glyph layer, so what it holds does not count when a font is compiled.
+    pub fn is_backup_layer(&self) -> bool {
+        !self.is_master_layer() && self.info.attrs.is_empty()
+    }
 }
 
 impl Glyph {
