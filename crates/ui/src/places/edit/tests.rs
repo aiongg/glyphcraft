@@ -1638,6 +1638,8 @@ fn only_a_selected_anchor_has_the_color_of_the_selection() {
     }
     let mut t = edit_of(s);
     assert!(draws(&mut t));
+    // `draws` selected everything, the anchors too.
+    t.app.tools.selection = glyphcraft_tools::Selection::default();
     t.app.tools.selection.anchors.insert("top".into());
     t.frames(2);
     t.frames.record_paint();
@@ -1894,7 +1896,7 @@ fn the_numbers_of_two_stems_never_cover_each_other_or_a_small_letter() {
 #[test]
 fn a_number_under_the_letter_is_typed_whatever_tool_is_on() {
     for name in ["v", "o", "p"] {
-        let mut t = edit_of(with_text("n", 400.0));
+        let mut t = edit_of(with_text("n", 200.0));
         show(&mut t, "view.showInfo");
         key(&mut t, name, json!({}));
         let before = steps(&t);

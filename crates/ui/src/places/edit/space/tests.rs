@@ -379,8 +379,8 @@ fn a_drag_on_the_held_letter_moves_its_drawing_inside_the_width() {
     assert_eq!(sides(&t, "o", 0), o);
     let from = pos2(from.x - wide, from.y);
     drag(&mut t, PointerButton::Primary, from, pos2(from.x + 40.0, from.y));
-    assert_eq!(sides(&t, "n", 0), n);
-    assert!(found(&mut t, "Left of n").is_some(), "the press held it");
+    assert_eq!((sides(&t, "n", 0), sides(&t, "o", 0)), (n, o));
+    assert!(found(&mut t, "Left of o").is_none(), "the press held the letter before it");
 }
 
 #[test]

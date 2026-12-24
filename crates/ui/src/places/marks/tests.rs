@@ -204,6 +204,8 @@ fn a_mark_stands_on_its_glyph_at_the_stops_of_a_further_axis() {
         let [mark, base] = drawn[..] else { panic!("{stop}: {drawn:?}") };
         // The mark is 80 units wide with its anchor in the middle; n begins 50 units from its origin.
         let units = (mark.center().x - base.left()) * 80.0 / mark.width();
-        assert!((units - (x - 50.0)).abs() < 5.0, "{stop}: {units}");
+        // A small letter is drawn on whole pixels, so that each of the two can be off by almost one.
+        let near = 2.0 * 80.0 / mark.width();
+        assert!((units - (x - 50.0)).abs() < near && near < 40.0, "{stop}: {units}, {near}");
     }
 }

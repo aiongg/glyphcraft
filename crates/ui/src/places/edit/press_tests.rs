@@ -260,7 +260,7 @@ fn a_press_on_the_field_of_another_line_leaves_its_number() {
 /// The same with the number typed over one line and the press on a field over the other, below it and above it.
 #[test]
 fn a_number_typed_over_a_line_is_entered_by_a_press_over_another() {
-    for (from, to, sizes) in [(0, 1, [120.0, 80.0]), (1, 0, [80.0, 120.0])] {
+    for (from, to, sizes) in [(0, 1, [120.0, 80.0]), (1, 0, [100.0, 120.0])] {
         let mut t = lines();
         let over = fields(&mut t, "Size", false);
         let field = over[from]["id"].as_str().unwrap().to_string();
