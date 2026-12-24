@@ -282,7 +282,7 @@ fn the_pane_rows_show_and_hide_one_pane() {
     assert_eq!(row(&mut t, "view.rightPane"), (json!(true), json!(true)));
 }
 
-/// Search leaves out what the menus grey out, as things are when it opens.
+/// Search leaves out what the menus grey out, as things are when it opens. One Escape closes it, whatever was typed.
 #[test]
 fn search_finds_the_rows_that_can_be_chosen_now() {
     let mut t = started();
@@ -294,6 +294,7 @@ fn search_finds_the_rows_that_can_be_chosen_now() {
         let found = row_shows(t, "Left Pane");
         key(t, "Escape", json!({}));
         t.frames(3);
+        assert!(!t.app.places.as_ref().unwrap().search.open);
         found
     };
     assert!(found(&mut t, "kern"));

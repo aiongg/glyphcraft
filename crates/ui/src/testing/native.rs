@@ -7,12 +7,14 @@
 //! A focus command moves the keyboard focus to its window, which the next passes report.
 
 use std::cell::RefCell;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use craft::ui::install;
 use craft::ui::runtime::frame::{set_input, take_output};
 use craft::ui::shell::app::ShellApp;
-use craft::ui::testing::Frames;
 use craft::ui::testing::access::{AccessTree, tree_of};
+use craft::ui::testing::{Frames, install_spec};
+use craft::window::restore::Store;
 use egui::{Context, CursorIcon, Event, Pos2, Rect, ViewportCommand, ViewportId, ViewportInfo, WindowLevel};
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
@@ -176,7 +178,11 @@ impl NativeApp {
     /// The app over a new font with one Edit View tab showing, after its first frames.
     pub fn new() -> NativeApp {
         SYSTEM.with(|system| *system.borrow_mut() = System::default());
-        let ctx = Frames::new().ctx;
+        let ctx = Frames::uninstalled().ctx;
+        // Where windows were left is kept for the run, as the desktop app keeps it in a file.
+        let places = Arc::new(Mutex::new(Store::in_memory()));
+        assert!(install(&ctx, install_spec().placement(Arc::clone(&places))).is_ok());
+        crate::dialogs::windows::keep_places(&ctx, places);
         ctx.set_embed_viewports(false);
         Context::set_immediate_viewport_renderer(render_window);
         let app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(craft::host::Host::builder(APP).build()));
