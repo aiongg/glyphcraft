@@ -304,11 +304,6 @@ impl Places {
         self.old_models_due || self.panels.any || self.first.uses_old_models() || self.second.as_ref().is_some_and(Slot::uses_old_models)
     }
 
-    /// Whether plain keys go to the place that has the keyboard, and not to the old window's tools.
-    pub fn plays_plain_keys(&self) -> bool {
-        self.active().place != super::draw::DEF.id
-    }
-
     /// The slot the keys go to.
     pub fn active(&self) -> &Slot {
         self.second.as_ref().filter(|_| self.on_second).unwrap_or(&self.first)
