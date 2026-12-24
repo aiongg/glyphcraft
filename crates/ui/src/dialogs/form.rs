@@ -719,7 +719,7 @@ pub fn poll_chooser(app: &mut GlyphCraftApp) {
     if app.dialogs.open.as_ref().is_none_or(|d| d.serial != serial) {
         return;
     }
-    let result = match answer {
+    let result = match crate::app::files::chosen(answer) {
         Picked::Paths(paths) => match paths.first() {
             Some(path) => set(app, &key, &json!(path.to_string_lossy())).and_then(|_| if then_ok { confirm_by(app, true).map(drop) } else { Ok(()) }),
             None => Ok(()),
