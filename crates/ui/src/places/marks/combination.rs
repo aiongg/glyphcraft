@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use super::grid::Sign;
 use super::known::{Known, live};
 use super::pane::note;
-use super::ready::whole;
+use super::ready::{spelled, whole};
 use super::shaped::{Hold, Laid, State};
 use super::sheet::shown;
 use super::{Marks, MarksWords, Mode, edit, fill, table};
@@ -197,7 +197,7 @@ impl Marks {
             return;
         }
         let typed: String = codes.iter().filter_map(|c| char::from_u32(*c)).collect();
-        let sought = whole(&known.data, &codes).filter(|c| cx.view.doc.letter(*c).is_some()).map_or_else(|| typed.clone(), String::from);
+        let sought = spelled(&known.data, &codes, |c| cx.view.doc.letter(c).is_some());
         let found = self.sheet.words.holding(cx, &sought);
         // What stands in for a word is Latin: other scripts get their own letter around the combination.
         let latin = signs.first().and_then(|s| s.glyph.as_ref()).and_then(|g| known.script(g)).as_deref() == Some("latin");

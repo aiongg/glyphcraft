@@ -252,6 +252,22 @@ fn a_language_shows_the_combinations_it_writes() {
     // The mark of a sequence belongs to that letter; one listed by itself goes on every letter.
     assert_eq!(shown(&language("en\u{1eb9}\u{301}\u{323}", &["\u{1eb9}\u{301}"], "")), ["e\u{323}", "e\u{323}\u{301}"]);
     assert_eq!(shown(&language("no", &[], "\u{301}")), ["n\u{301}", "o\u{301}"]);
+    // A mark below comes before one above, also where the one above is part of the character.
+    assert_eq!(shown(&language("o\u{f3}\u{324}", &["\u{f3}\u{324}"], "")), ["o\u{301}", "o\u{324}\u{301}"]);
+}
+
+/// Words are written with the characters that hold a mark; both orders of the marks find them.
+#[test]
+fn a_combination_is_sought_as_words_are_written() {
+    use super::ready::spelled;
+    let t = window();
+    let (_, known) = known(&t);
+    let all = |codes: &[char]| spelled(&known.data, &codes.iter().map(|c| u32::from(*c)).collect::<Vec<_>>(), |_| true);
+    for marks in [['\u{301}', '\u{358}'], ['\u{358}', '\u{301}']] {
+        assert_eq!(all(&['o', marks[0], marks[1]]), "\u{f3}\u{358}");
+    }
+    assert_eq!(all(&['u', '\u{324}', '\u{301}']), "\u{1e73}\u{301}");
+    assert_eq!(spelled(&known.data, &[0x6F, 0x301], |c| c != '\u{f3}'), "o\u{301}", "a font without the character");
 }
 
 #[test]

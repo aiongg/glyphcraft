@@ -315,7 +315,13 @@ fn taken(data: &GlyphData, code: u32) -> Vec<u32> {
 /// The letters with marks a language writes, each taken apart.
 fn combinations(data: &GlyphData, language: &Language) -> Vec<Vec<u32>> {
     let single = language.characters.iter().filter_map(|c| apart(data, *c).map(<[u32]>::to_vec));
-    let several = language.sequences.iter().map(|s| s.chars().flat_map(|c| taken(data, u32::from(c))).collect::<Vec<u32>>());
+    let several = language.sequences.iter().map(|s| {
+        let mut codes: Vec<u32> = s.chars().flat_map(|c| taken(data, u32::from(c))).collect();
+        // `ó` with dots below has its accent before the dots until the marks stand in Unicode's order.
+        let class = |c: &u32| data.canonical_combining_class(*c);
+        codes.chunk_by_mut(|a, b| class(a) > 0 && class(b) > 0).for_each(|marks| marks.sort_by_key(class));
+        codes
+    });
     let marked =
         |codes: &Vec<u32>| codes.len() > 1 && codes.first().is_some_and(|c| !is_mark(data, *c)) && codes.iter().skip(1).all(|c| is_mark(data, *c));
     let all: BTreeSet<Vec<u32>> = single.chain(several).filter(marked).collect();
