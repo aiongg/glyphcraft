@@ -307,7 +307,7 @@ the ranking by speakers are the owner's decision; keep them.
 
 - **One way leads to drawing** (`PlaceCx::open_in_edit`). A place hands it what the person looked at (`Seen`): the letters in
   the form they show in, the word, the features it is set with, the drawing, and the tool Edit opens with; the held weight
-  goes along by itself. Edit puts the word, or several letters side by side, into the strip unless a text there has the word.
+  goes along by itself. Edit puts the word, or several letters side by side, into a line of its own unless a text there has the word.
   An Edit that already shows beside takes the letters itself.
 - **Escape in Edit leads back** to a place that `returns`, once nothing is selected, and only when something pressed there led
   to Edit. Who came by the bar stays: Escape lets go of the selection, then of the letter.
