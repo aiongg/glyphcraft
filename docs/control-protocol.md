@@ -271,6 +271,8 @@ reply is `{queued, handled: true, dialog: true}`. A form dialog (`ui.dialog.insp
 keys first, as below.
 While the window with places shows (`docs/ui-places.md`), every key goes to the window as the keyboard sends it,
 except in Draw, whose canvas takes the tools' keys as above: `{queued, handled: true, places: true}`.
+`ui.inspect` then has `places`: what stands where, the arrangement, and in `passes` how long the last 600 passes
+took, with the newest 200 one by one in `newestMs`.
 
 In text mode (the Text tool), `ui.key` and `ui.text` type into the tab's text at the cursor, as
 the keyboard does: characters, `Space`, `Return`, `Backspace`, `Delete` and the arrows (with
