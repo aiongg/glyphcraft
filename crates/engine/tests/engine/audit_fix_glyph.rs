@@ -262,7 +262,7 @@ fn audit_fix_layer_steps_snap_align_and_clean_up() {
     fix_one(&mut s, "check.outlines.kinkedSmoothNode", Some("S"), "selection.setPosition");
     assert_eq!((coords(&s, "S")[2].1, coords(&s, "S")[4]), (100.0, (140.0, 100.0)));
 
-    // Two anchors named top: the first stays where it was.
+    // Two anchors named top: the last is the one that counts, and stays where it was.
     s.edit("anchors", |font| {
         let mut g = font.glyph_mut("A")?;
         g.layers[0].anchors.push(Anchor::new("top", 100.0, 700.0));
@@ -273,7 +273,7 @@ fn audit_fix_layer_steps_snap_align_and_clean_up() {
     fix_one(&mut s, "check.anchors.duplicateName", Some("A"), "anchor.remove");
     let font = s.font().unwrap();
     let anchors: Vec<(String, f64, f64)> = font.glyph("A").unwrap().layers[0].anchors.iter().map(|a| (a.name.clone(), a.x, a.y)).collect();
-    assert_eq!(anchors, vec![("top".to_string(), 100.0, 700.0)]);
+    assert_eq!(anchors, vec![("top".to_string(), 120.0, 710.0)]);
 }
 
 #[test]

@@ -288,7 +288,7 @@ const ROWS: [Row; 13] = [
     Row {
         name: "a master beside others that can go",
         open: || wide("masters"),
-        select: |t| click_first(t, "Narrow Light"),
+        select: |t| click_first(t, "Narrow Regular"),
         count: |t| masters(&t.app.session).len(),
         leave: |t| click_first(t, "Styles"),
     },
@@ -550,8 +550,11 @@ fn after_the_canvas_was_used_delete_acts_there() {
 /// While one works in a text of the canvas after a press in a panel, Backspace takes a letter.
 #[test]
 fn backspace_takes_a_letter_of_the_text_after_a_press_in_a_panel() {
-    let mut t = started();
-    run(&mut t, "font.record.note", json!({"name": RECORD, "value": {"texts": [{"text": "nho", "size": 60}]}}));
+    let mut s = crate::places::testing::font();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "nho", "size": 60}]}})).unwrap();
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    t.app.session = s;
+    t.frames(2);
     go(&mut t, json!({"place": "edit", "tool": "text"}));
     assert_eq!(written(&t)[0]["text"], "nho");
     use_layers(&mut t);
