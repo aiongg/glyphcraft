@@ -18,7 +18,7 @@
 //! |---|---|
 //! | `SETV` | u16: the layout version of the other sections, [`SETS_VERSION`] |
 //! | `META` | UTF-8 text, `key=value` lines: the sources |
-//! | `LANG` | u32 count, then per language: id, English name, own name (may be empty), script id (strings), the letters, their sequences, the marks, the extra letters, their sequences, the figures, the punctuation |
+//! | `LANG` | u32 count, then per language: id, English name, own name (may be empty), script id (strings), the letters, their sequences, the marks, the free marks, the extra letters, their sequences, the figures, the punctuation |
 //! | `GLYF` | u32 count, then per glyph: name (string), code point (u24, `FFFFFF` none) |
 //! | `GSET` | u32 count, then per set: id, name, script id (strings), flags (u8, bit 0: picked by default), u32 glyph count, that many u16 indexes into `GLYF` |
 //!
@@ -71,6 +71,10 @@ pub struct Language {
     pub sequences: Vec<String>,
     /// The marks its letters carry, those within precomposed letters too ([`marks_of`]), ascending.
     pub marks: Vec<u32>,
+    /// The non-spacing and enclosing marks the source lists by themselves, among the letters, the extra letters or the
+    /// marks: they go on any letter, the others only on the letters listed with them. Ascending. One that is listed
+    /// among the extra letters only is not in `marks`.
+    pub free_marks: Vec<u32>,
     /// Letters used now and then, in foreign words and names; none of them is in `characters`.
     pub extra: Vec<u32>,
     /// The extra letters of several characters. Their characters are in `characters` or `extra`.
@@ -96,9 +100,14 @@ pub fn marks_of(data: &GlyphData, characters: &[u32]) -> Vec<u32> {
     let mut out = std::collections::BTreeSet::new();
     for &cp in characters {
         let parts = data.full_canonical_decomposition(cp).unwrap_or_else(|| vec![cp]);
-        out.extend(parts.into_iter().filter(|part| matches!(data.general_category(*part), GeneralCategory::Mn | GeneralCategory::Me)));
+        out.extend(parts.into_iter().filter(|part| is_mark(data, *part)));
     }
     out.into_iter().collect()
+}
+
+/// Whether the character is a mark that stands over, under or around a letter: non-spacing or enclosing.
+pub fn is_mark(data: &GlyphData, character: u32) -> bool {
+    matches!(data.general_category(character), GeneralCategory::Mn | GeneralCategory::Me)
 }
 
 /// A glyph of a glyph set: its name in the source and its code point, if it has one.
@@ -302,8 +311,8 @@ fn read_sequences(r: &mut Reader<'_>) -> Result<Vec<String>, Error> {
 
 fn read_languages(bytes: &[u8]) -> Result<Vec<Language>, Error> {
     let mut r = Reader::new(bytes, "LANG");
-    // The length bytes of four strings and seven counts.
-    let n = r.count(MAX_LANGUAGES, 32, "languages")?;
+    // The length bytes of four strings and eight counts.
+    let n = r.count(MAX_LANGUAGES, 36, "languages")?;
     let mut out = Vec::with_capacity(n);
     for _ in 0..n {
         let (id, name, own_name, script) = (r.string()?, r.string()?, r.string()?, r.string()?);
@@ -311,6 +320,7 @@ fn read_languages(bytes: &[u8]) -> Result<Vec<Language>, Error> {
             characters: read_characters(&mut r, &id)?,
             sequences: read_sequences(&mut r)?,
             marks: read_characters(&mut r, &id)?,
+            free_marks: read_characters(&mut r, &id)?,
             extra: read_characters(&mut r, &id)?,
             extra_sequences: read_sequences(&mut r)?,
             figures: read_characters(&mut r, &id)?,
@@ -439,6 +449,7 @@ impl Sets {
             push_characters(&mut lang, &l.characters, &l.id)?;
             push_sequences(&mut lang, &l.sequences)?;
             push_characters(&mut lang, &l.marks, &l.id)?;
+            push_characters(&mut lang, &l.free_marks, &l.id)?;
             push_characters(&mut lang, &l.extra, &l.id)?;
             push_sequences(&mut lang, &l.extra_sequences)?;
             push_characters(&mut lang, &l.figures, &l.id)?;
@@ -518,6 +529,7 @@ mod tests {
                     characters: vec![0x41, 0x61, 0xC4, 0xE4, 0x1E9E],
                     sequences: vec!["a\u{308}".into()],
                     marks: vec![0x308],
+                    free_marks: vec![0x301],
                     extra: vec![0xE0, 0xE9],
                     extra_sequences: vec!["x\u{301}".into()],
                     figures: vec![0x30, 0x31],
@@ -578,6 +590,7 @@ mod tests {
         assert_eq!((german.own_name.as_str(), german.marks.as_slice()), ("Deutsch", [0x308].as_slice()));
         assert!(german.extra.contains(&0xE9) && !german.characters.contains(&0xE9), "é is used now and then");
         assert!(german.figures.contains(&0x30) && german.punctuation.contains(&0x201E));
+        assert!(german.free_marks.is_empty(), "the dots stand on certain letters: {:?}", german.free_marks);
         assert!(language("vi").marks.contains(&0x323) && language("th").marks.contains(&0xE48));
         let core = sets.glyph_set("latin-core").unwrap();
         assert!(core.default && core.script == "latin");
@@ -601,6 +614,7 @@ mod tests {
             assert!(!l.name.is_empty() && l.name != l.id, "{} has no name", l.id);
             assert!(!l.characters.is_empty(), "{} has no letters", l.id);
             assert!(marks_of(&data, &l.characters).iter().all(|m| l.marks.contains(m)), "{}", l.id);
+            assert!(l.free_marks.iter().all(|m| is_mark(&data, *m)), "{}", l.id);
             for sequence in &l.sequences {
                 assert!(sequence.chars().all(|c| l.characters.contains(&u32::from(c))), "{}: {sequence}", l.id);
             }

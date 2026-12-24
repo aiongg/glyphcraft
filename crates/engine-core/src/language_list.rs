@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Deref;
 
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::glyphdata::sets::{self, Language, capital, marks_of};
+use glyphcraft_model::glyphdata::sets::{self, Language, capital, is_mark, marks_of};
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
@@ -103,9 +103,9 @@ pub fn is_name(name: &str) -> bool {
     !name.trim().is_empty() && name.chars().count() <= MAX_NAME_CHARS && !name.chars().any(char::is_control)
 }
 
-/// Whether `script` can be a script id of the glyph data.
+/// Whether `script` can be a script id of the glyph data (`latin`, `phaistosDisc`, `old georgian`).
 pub fn is_script(script: &str) -> bool {
-    !script.is_empty() && script.len() <= MAX_SCRIPT_BYTES && script.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    !script.is_empty() && script.len() <= MAX_SCRIPT_BYTES && script.chars().all(|c| c.is_ascii_alphanumeric() || [' ', '_', '-'].contains(&c))
 }
 
 /// A letter as it is kept: composed, without the circle a mark is shown on. `None` when it is empty, too long, or
@@ -200,7 +200,16 @@ pub fn script_of(data: &GlyphData, characters: &[u32]) -> Option<String> {
     votes.into_iter().find(|(_, n)| *n == most).map(|(script, _)| script)
 }
 
-/// Gives `language` these letters, with the marks they carry and `marks` besides.
+/// The marks that stand by themselves in `letters`: they go on any letter.
+fn single_marks<'a>(letters: &'a [String], data: &'a GlyphData) -> impl Iterator<Item = u32> + 'a {
+    let single = letters.iter().filter_map(|l| {
+        let mut chars = l.chars();
+        chars.next().filter(|_| chars.next().is_none()).map(u32::from)
+    });
+    single.filter(|c| is_mark(data, *c))
+}
+
+/// Gives `language` these letters, with the marks they carry and `marks` besides. Leaves its free marks alone.
 fn write(language: &mut Language, letters: &BTreeSet<String>, marks: &[String], data: &GlyphData) {
     let characters: BTreeSet<u32> = letters.iter().flat_map(|l| l.chars()).map(u32::from).collect();
     language.characters = characters.iter().copied().collect();
@@ -235,6 +244,13 @@ pub fn corrected(built_in: &Language, correction: &Correction, data: &GlyphData)
         let named = built_in.marks.iter().filter(|m| !of_letters.contains(m)).filter_map(|m| char::from_u32(*m)).map(String::from);
         let marks: Vec<String> = named.chain(correction.marks.iter().cloned()).collect();
         write(&mut language, &letters, &marks, data);
+        let mut free: BTreeSet<u32> = built_in.free_marks.iter().copied().collect();
+        for mark in single_marks(&correction.taken_out, data) {
+            free.remove(&mark);
+        }
+        free.extend(single_marks(&correction.added, data));
+        free.extend(single_marks(&correction.marks, data));
+        language.free_marks = free.into_iter().collect();
     }
     language
 }
@@ -243,6 +259,8 @@ pub fn corrected(built_in: &Language, correction: &Correction, data: &GlyphData)
 pub fn own(own: &Own, data: &GlyphData) -> Language {
     let mut language = Language { id: own.id.clone(), name: own.name.clone(), own_name: own.own_name.clone(), ..Language::default() };
     write(&mut language, &own.letters.iter().cloned().collect(), &own.marks, data);
+    let free: BTreeSet<u32> = single_marks(&own.letters, data).chain(single_marks(&own.marks, data)).collect();
+    language.free_marks = free.into_iter().collect();
     language.script = match own.script.as_str() {
         "" => script_of(data, &language.characters).unwrap_or_else(|| NO_SCRIPT.to_string()),
         script => script.to_string(),

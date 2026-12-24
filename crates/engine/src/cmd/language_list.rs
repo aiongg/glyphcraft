@@ -28,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Languages",
             [],
             None,
-            "{language?: id, script?: id, find?: string, letters?: bool, font?: bool} the languages, each in one script, by name: those built in, with the user's corrections, and the user's own. find looks in the names, the languages' own names and the start of the ids; script takes a script id such as latin. letters adds the letters a language needs, the marks they carry, the extra letters used now and then, the figures and the punctuation. font adds what the open font has of each and puts the language it has the largest share of first: covered, how many characters it needs, how many are missing, and up to 100 of those as lacks → {languages: [{id, name, ownName, script, builtIn: bool, changed: bool, letters?: [string], marks?: [string], extra?: [string], figures?: [string], punctuation?: [string], covered?: bool, needs?: number, missing?: number, lacks?: [string]}]}",
+            "{language?: id, script?: id, find?: string, letters?: bool, font?: bool} the languages, each in one script, by name: those built in, with the user's corrections, and the user's own. find looks in the names, the languages' own names and the start of the ids; script takes a script id such as latin. letters adds the letters a language needs, the marks they carry, freeMarks (the marks that go on any letter, not only on the letters listed with them), the extra letters used now and then, the figures and the punctuation. font adds what the open font has of each and puts the language it has the largest share of first: covered, how many characters it needs, how many are missing, and up to 100 of those as lacks → {languages: [{id, name, ownName, script, builtIn: bool, changed: bool, letters?: [string], marks?: [string], freeMarks?: [string], extra?: [string], figures?: [string], punctuation?: [string], covered?: bool, needs?: number, missing?: number, lacks?: [string]}]}",
             always,
             list
         ),
@@ -228,6 +228,7 @@ fn row(entry: &Entry, letters: bool, coverage: Option<&Coverage>) -> Value {
         };
         row.insert("letters".into(), with(&entry.characters, &entry.sequences));
         row.insert("marks".into(), with(&entry.marks, &[]));
+        row.insert("freeMarks".into(), with(&entry.free_marks, &[]));
         row.insert("extra".into(), with(&entry.extra, &entry.extra_sequences));
         row.insert("figures".into(), with(&entry.figures, &[]));
         row.insert("punctuation".into(), with(&entry.punctuation, &[]));
