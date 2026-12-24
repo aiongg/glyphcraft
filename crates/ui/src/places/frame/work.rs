@@ -66,7 +66,6 @@ pub const PARTS: &[Part] = &[
     part("edit.own", &[("edit", "/textPanel/own")], 64 * KB, Rule::Own),
     part("edit.beside", &[("edit", "/tools/space/compare")], 24 * KB, Rule::Each),
     part("edit.behind", &[("edit", "/layers/behind")], 16 * KB, Rule::Last),
-    part("edit.preview", &[("edit", "/preview/words")], 12 * KB, Rule::Last),
     part("edit.previewWeight", &[("edit", "/preview/weight")], 2 * KB, Rule::Last),
     part("kern.seen", &[("edit", "/tools/kern/seen"), ("kern", "/seen")], 48 * KB, Rule::Marks(seen::join)),
     part("marks.looked", &[("marks", "/sheet/looked")], 40 * KB, Rule::Marks(looked::join)),
@@ -606,8 +605,8 @@ mod tests {
             json!({
                 "faces": ["select", "text"], "tool": "text", "texts": texts, "styles": { "page": "axes" },
                 "layers": { "behind": [{ "from": "weights", "letter": null, "on": true, "tint": 0, "edge": "left" }] },
-                "preview": { "own": true, "words": "nono", "weight": null, "size": 32.0, "turned": false, "inverted": false, "blurred": false, "pixels": false, "zoom": 2 },
-                "textPanel": { "own": own, "inFont": true, "words": "auto", "more": false },
+                "preview": { "source": "all", "every": false, "weight": null, "size": 32.0, "turned": false, "inverted": false, "blurred": false, "pixels": false },
+                "textPanel": { "own": own, "source": "samples" },
                 "tools": {
                     "hand": null, "typing": null,
                     "kern": { "seen": seen, "list": { "byValue": true }, "behind": false },
@@ -643,7 +642,6 @@ mod tests {
         assert_eq!(work["edit.own"], json!(["hoho", "noh", "Tomato", "nono"]), "with what was typed in Space and Kern");
         assert_eq!(work["edit.beside"], json!({ "Latin.lower": ["n", "o"] }));
         assert_eq!(work["kern.seen"], json!("FOne\n2\ta\tw\n1\ta\ty\nFTwo\n3\to\to\n"), "those of the workspace are joined, and older");
-        assert_eq!(work["edit.preview"], json!("nono"));
         let arranged = format!("{}{}", written["last"], written["named"]);
         for gone in ["zebra", "hoho", "noh", "nono", "Tomato", "Old", "old"] {
             assert!(!arranged.contains(&format!("\"{gone}")), "{gone} in {arranged}");
@@ -659,7 +657,7 @@ mod tests {
             (&json!("space"), &json!("axes"), &json!(["hoho", "noh", "Tomato", "nono"])),
             "Space was open"
         );
-        assert_eq!((&state["textPanel"]["inFont"], &state["tools"]["space"]["numbers"]), (&json!(true), &json!(true)));
+        assert_eq!((&state["textPanel"]["source"], &state["tools"]["space"]["numbers"]), (&json!("samples"), &json!(true)));
         assert_eq!((&places.stored_value()["work"], &places.stored_value()["places"]), (work, &json!([{ "file": "/a", "place": "edit" }])));
 
         // The workspace opens with its place and what it shows, and leaves the work.
@@ -788,8 +786,8 @@ mod tests {
                 [texts(&[text("a", 2.0)]), texts(&[text("a", 1.0), text("b", 1.0)])],
                 texts(&[text("a", 2.0), text("b", 1.0)]),
             ),
-            ("edit.preview", [json!("a"), json!("a")], [json!("a"), json!("b")], json!("b")),
-            ("edit.preview", [json!("a"), json!("b")], [json!("c"), json!("b")], json!("c")),
+            ("features.text", [json!("a"), json!("a")], [json!("a"), json!("b")], json!("b")),
+            ("features.text", [json!("a"), json!("b")], [json!("c"), json!("b")], json!("c")),
             // What one side changed stays when the other one changes something else.
             (
                 "proof.texts",
