@@ -35,7 +35,7 @@ fn an_own_language_and_a_correction_survive_a_restart_and_show_in_the_query() {
     let own = run(
         &mut s,
         "settings.addLanguage",
-        json!({"name": "Házi", "ownName": "házi", "letters": ["а", "б", "а\u{301}"], "marks": ["\u{25CC}\u{304}"]}),
+        json!({"name": "Zömöri", "ownName": "zömöri", "letters": ["а", "б", "а\u{301}"], "marks": ["\u{25CC}\u{304}"]}),
     );
     assert_eq!(own["language"], json!("own-1"));
     let mut german: Vec<String> =
@@ -45,9 +45,9 @@ fn an_own_language_and_a_correction_survive_a_restart_and_show_in_the_query() {
     run(&mut s, "settings.setLanguage", json!({"language": "de", "letters": german}));
     restart(&mut s);
 
-    let r = run(&mut s, "settings.listLanguages", json!({"find": "hazi", "letters": true, "font": true}));
+    let r = run(&mut s, "settings.listLanguages", json!({"find": "zomori", "letters": true, "font": true}));
     let [row] = r["languages"].as_array().unwrap().as_slice() else { panic!("one language: {r}") };
-    assert_eq!((&row["name"], &row["ownName"], &row["script"]), (&json!("Házi"), &json!("házi"), &json!("cyrillic")));
+    assert_eq!((&row["name"], &row["ownName"], &row["script"]), (&json!("Zömöri"), &json!("zömöri"), &json!("cyrillic")));
     assert_eq!((&row["builtIn"], &row["changed"], &row["covered"]), (&json!(false), &json!(false), &json!(false)));
     let letters: Vec<&str> = row["letters"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
     assert!(["а", "А", "б", "Б", "а\u{301}", "А\u{301}"].iter().all(|l| letters.contains(l)), "capitals are added: {letters:?}");
