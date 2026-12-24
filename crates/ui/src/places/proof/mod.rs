@@ -1,21 +1,408 @@
-//! Proof: not built yet (`docs/ui-places.md`, "Build a place").
+//! Proof: a page of real text in the font, to read and to print. A press on a letter leads to Space or Draw with that letter,
+//! and Escape comes back to the same spot.
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`texts`] | the texts of the pages, for the scripts of the font |
+//! | [`page`] | the paper: paragraphs, their sizes, the lines, the letter one presses |
+//! | [`set`] | a text set in the font with its features, at any weight |
+//! | [`effects`] | what a feature changes, shown in a few letters |
+//! | [`pane`] | the right pane: the pages, the text, the features |
 
+pub mod effects;
+pub mod page;
+pub mod pane;
+pub mod set;
+pub mod texts;
+
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
+
+use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use egui::Ui;
+use egui::{Align2, Key, Response, Ui, pos2, vec2};
+use serde_json::{Value, json};
 
-use super::PlaceDef;
-use super::later::Later;
+use self::effects::Effects;
+use self::page::{Block, Mark, Sheet};
+use self::set::Shapers;
+use super::kit::{self, Hint, Icon, icon};
+use super::shared::doc::Doc;
+use super::shared::order::Order;
+use super::tokens::{Look, font, gap, size};
+use super::{Parts, Place, PlaceCx, PlaceDef, Press};
 
 craft::ui::words! {
     /// The words of Proof.
     pub struct ProofWords {
         /// The place's name in the bar.
         title: "glyphcraftProof.title" = "Proof";
+        paper: "glyphcraftProof.paper" = "Letters and paper exchanged";
+        one: "glyphcraftProof.one" = "One weight";
+        all: "glyphcraftProof.all" = "Every weight";
+        /// Before the names of the places a press on a letter leads to.
+        opens: "glyphcraftProof.opens" = "A click opens";
+        size: "glyphcraftProof.size" = "Size of the text";
+        print: "glyphcraftProof.print" = "Print or PDF…";
+        pages: "glyphcraftProof.pages" = "Pages";
+        story: "glyphcraftProof.story" = "Story";
+        languages: "glyphcraftProof.languages" = "Languages";
+        capitals: "glyphcraftProof.capitals" = "Capitals and figures";
+        sizes: "glyphcraftProof.sizes" = "One line, many sizes";
+        letters: "glyphcraftProof.letters" = "Each letter in words";
+        own: "glyphcraftProof.own" = "My text";
+        text: "glyphcraftProof.text" = "Text";
+        text_field: "glyphcraftProof.textField" = "Text of the page";
+        /// Under the field of the text.
+        text_note: "glyphcraftProof.textNote" = "An empty line begins a paragraph.";
+        first: "glyphcraftProof.first" = "As it was at first";
+        features: "glyphcraftProof.features" = "Features";
+        no_features: "glyphcraftProof.noFeatures" = "This font has none to switch";
+        reading: "glyphcraftProof.reading" = "Reading the features…";
+        /// `{count}` features that change nothing on the page.
+        more: "glyphcraftProof.more" = "{count} that change nothing here";
+        less: "glyphcraftProof.less" = "Only those that change this page";
+        /// On the paper of My text before anything was typed.
+        empty: "glyphcraftProof.empty" = "Type or paste a text on the right";
+        nothing: "glyphcraftProof.nothing" = "Nothing to show here";
+        cut: "glyphcraftProof.cut" = "Only the first part of the page is printed: it is longer than the Print dialog takes";
+        key_click: "glyphcraftProof.keyClick" = "Click";
+        /// `{place}` is Space or Draw.
+        key_open: "glyphcraftProof.keyOpen" = "open the letter in {place}";
+        key_type: "glyphcraftProof.keyType" = "type";
+        key_page: "glyphcraftProof.keyPage" = "page";
+        key_print: "glyphcraftProof.keyPrint" = "print";
     }
 }
 
-pub const DEF: PlaceDef = PlaceDef { id: "proof", title, key: None, group: None, shows: |_| true, make: || Box::new(Later { title }) };
+pub const DEF: PlaceDef = PlaceDef { id: "proof", title, key: None, group: None, shows: |_| true, make: || Box::new(Proof::default()) };
 
 fn title(ui: &Ui) -> String {
     Env::of(ui).words::<ProofWords>().title.as_str().to_string()
 }
+
+/// How far the slider makes the sizes of a page smaller and larger.
+const ZOOM: std::ops::RangeInclusive<f32> = 0.5..=2.0;
+/// Most features kept switched.
+const MAX_SWITCHED: usize = 200;
+/// How many passes a wish for the keyboard lasts when its field does not show.
+const WISH: u8 = 6;
+
+/// The pages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Page {
+    #[default]
+    Story,
+    Languages,
+    Capitals,
+    Sizes,
+    Letters,
+    Own,
+}
+
+impl Page {
+    const ALL: [Page; 6] = [Page::Story, Page::Languages, Page::Capitals, Page::Sizes, Page::Letters, Page::Own];
+
+    /// Its name in what is kept.
+    pub fn id(self) -> &'static str {
+        match self {
+            Page::Story => "story",
+            Page::Languages => "languages",
+            Page::Capitals => "capitals",
+            Page::Sizes => "sizes",
+            Page::Letters => "letters",
+            Page::Own => "own",
+        }
+    }
+
+    fn of(id: &str) -> Option<Page> {
+        Page::ALL.into_iter().find(|p| p.id() == id)
+    }
+
+    fn name(self, words: &ProofWords) -> &str {
+        match self {
+            Page::Story => words.story.as_str(),
+            Page::Languages => words.languages.as_str(),
+            Page::Capitals => words.capitals.as_str(),
+            Page::Sizes => words.sizes.as_str(),
+            Page::Letters => words.letters.as_str(),
+            Page::Own => words.own.as_str(),
+        }
+    }
+}
+
+/// Where a press on a letter leads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum To {
+    #[default]
+    Space,
+    Draw,
+}
+
+impl To {
+    fn id(self) -> &'static str {
+        match self {
+            To::Space => super::space::DEF.id,
+            To::Draw => super::draw::DEF.id,
+        }
+    }
+
+    fn title(self, ui: &Ui) -> String {
+        match self {
+            To::Space => (super::space::DEF.title)(ui),
+            To::Draw => (super::draw::DEF.title)(ui),
+        }
+    }
+}
+
+/// The paragraphs of a page, and what they were made of.
+struct Made {
+    page: Page,
+    text: String,
+    order: Rc<Order>,
+    blocks: Rc<Vec<Block>>,
+}
+
+/// The state of one instance of Proof.
+pub struct Proof {
+    page: Page,
+    /// The texts one changed; the others are the ones of [`texts`].
+    own: HashMap<Page, String>,
+    /// The first texts of the pages for a font's letters.
+    first: Option<(Rc<Order>, HashMap<Page, String>)>,
+    zoom: f32,
+    /// The letters have the paper's colour and the paper the letters'.
+    turned: bool,
+    every: bool,
+    to: To,
+    /// The features switched on or off; the others are as applications have them.
+    features: BTreeMap<String, bool>,
+    /// The features that change nothing on the page show as well.
+    more: bool,
+    /// The field of the text wants the keyboard: for so many passes.
+    wish: u8,
+    /// The letter one pressed last.
+    mark: Option<Mark>,
+    shapers: Shapers,
+    effects: Effects,
+    made: Option<Made>,
+    sheet: Option<Sheet>,
+}
+
+impl Default for Proof {
+    fn default() -> Self {
+        Proof {
+            page: Page::default(),
+            own: HashMap::new(),
+            first: None,
+            zoom: 1.0,
+            turned: false,
+            every: false,
+            to: To::default(),
+            features: BTreeMap::new(),
+            more: false,
+            wish: 0,
+            mark: None,
+            shapers: Shapers::default(),
+            effects: Effects::default(),
+            made: None,
+            sheet: None,
+        }
+    }
+}
+
+impl Proof {
+    /// The text of the page that shows.
+    fn text(&mut self, doc: &Doc) -> String {
+        if let Some(own) = self.own.get(&self.page) {
+            return own.clone();
+        }
+        if !self.first.as_ref().is_some_and(|(order, _)| Rc::ptr_eq(order, &doc.order)) {
+            self.first = Some((Rc::clone(&doc.order), HashMap::new()));
+        }
+        let page = self.page;
+        match &mut self.first {
+            Some((_, texts)) => texts.entry(page).or_insert_with(|| texts::first(doc, page)).clone(),
+            None => String::new(),
+        }
+    }
+
+    fn turn_to(&mut self, page: Page) {
+        if self.page != page {
+            self.page = page;
+            self.mark = None;
+        }
+    }
+
+    /// The page before or after the one that shows.
+    fn next_page(&mut self, by: isize) {
+        let now = Page::ALL.iter().position(|p| *p == self.page).unwrap_or(0);
+        if let Some(page) = now.checked_add_signed(by).and_then(|i| Page::ALL.get(i).copied()) {
+            self.turn_to(page);
+        }
+    }
+
+    /// Opens the Print dialog with this page, at the held weight.
+    fn print(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<ProofWords>();
+        let (runs, whole) = self.runs(cx);
+        if runs.is_empty() {
+            cx.say(words.nothing.as_str());
+            return;
+        }
+        let mut params = json!({ "layout": "sampleText", "runs": runs });
+        if let (Some(weight), Some(params)) = (cx.view.weight(), params.as_object_mut()) {
+            // A weight nobody drew is one of the font's instances.
+            match &weight.drawn {
+                Some(master) => params.insert("master".into(), json!(master)),
+                None => params.insert("instance".into(), json!(weight.name)),
+            };
+        }
+        if !whole {
+            cx.say(words.cut.as_str());
+        }
+        cx.fire(CommandRef::with_params(crate::dialogs::print::ID, params));
+    }
+}
+
+/// The button that prints: its icon and its words.
+fn print_button(ui: &mut Ui, words: &str) -> bool {
+    let look = Look::of(ui);
+    let wide = kit::lay(ui.painter(), words, font(size::TEXT), look.text).size().x;
+    let rect = ui.allocate_space(vec2(wide + size::ICON + gap::S + 2.0 * gap::S, size::CONTROL)).1;
+    let response = kit::press(ui, rect, ui.scope_id().with("print"), words, true);
+    if response.hovered() {
+        ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+    }
+    kit::controls::focus_ring(ui, &response, rect, look);
+    let at = egui::Rect::from_center_size(pos2(rect.left() + gap::S + size::ICON / 2.0, rect.center().y), egui::Vec2::splat(size::ICON));
+    icon::paint(ui.painter(), at, Icon::Print, size::ICON, look.icon);
+    kit::say(ui, pos2(rect.right() - gap::S, rect.center().y), Align2::RIGHT_CENTER, words, font(size::TEXT), look.text);
+    response.on_hover_text(kit::controls::shortcut(ui.ctx(), "Ctrl P")).clicked()
+}
+
+impl Place for Proof {
+    fn parts(&self, _: &PlaceCx<'_>) -> Parts {
+        Parts { left: false, ..Parts::ALL }
+    }
+
+    fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let words = Env::of(ui).words::<ProofWords>();
+        if kit::icon_button(ui, Icon::Dark, words.paper.as_str(), "", Some(self.turned), true).clicked() {
+            self.turned = !self.turned;
+        }
+        let room = ui.available_width();
+        if cx.view.doc.weights.len() > 1 && self.page != Page::Letters {
+            let choices = [(false, words.one.as_str(), ""), (true, words.all.as_str(), "")];
+            if let Some(every) = kit::segments(ui, self.every, &choices) {
+                self.every = every;
+                self.mark = None;
+            }
+        }
+        // A narrow window keeps the choice and gives up the words before it.
+        if room > 620.0 {
+            let look = Look::of(ui);
+            let label = kit::lay(ui.painter(), words.opens.as_str(), font(size::TEXT), look.quiet);
+            let rect = ui.allocate_space(vec2(label.size().x, size::CONTROL)).1;
+            ui.painter().galley(Align2::LEFT_CENTER.anchor_size(rect.left_center(), label.size()).min, label, look.quiet);
+        }
+        let (space, draw) = (To::Space.title(ui), To::Draw.title(ui));
+        if let Some(to) = kit::segments(ui, self.to, &[(To::Space, space.as_str(), ""), (To::Draw, draw.as_str(), "")]) {
+            self.to = to;
+        }
+        let mut print = false;
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            print = print_button(ui, words.print.as_str());
+            if room > 500.0 {
+                kit::size_slider(ui, words.size.as_str(), &mut self.zoom, ZOOM, if room < 720.0 { 72.0 } else { 120.0 });
+            }
+        });
+        if print {
+            self.print(ui, cx);
+        }
+    }
+
+    fn middle(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
+        self.wish = self.wish.saturating_sub(1);
+        self.paper(ui, canvas, cx);
+    }
+
+    fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        self.pane(ui, cx);
+    }
+
+    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
+        let words = Env::of(ui).words::<ProofWords>();
+        let mut keys = vec![Hint::new(words.key_click.as_str(), words.key_open.as_str().replace("{place}", &self.to.title(ui)))];
+        if self.page != Page::Letters {
+            keys.push(Hint::new("T", words.key_type.as_str()));
+        }
+        keys.push(Hint::new("↑ ↓", words.key_page.as_str()));
+        keys.push(Hint::new(kit::controls::shortcut(ui.ctx(), "Ctrl P"), words.key_print.as_str()));
+        keys
+    }
+
+    fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        if press.mods.command && press.key == Key::P && !press.mods.shift && !press.mods.alt {
+            if !press.repeat {
+                self.print(ui, cx);
+            }
+            return true;
+        }
+        if press.mods.any() {
+            return false;
+        }
+        match press.key {
+            Key::T if self.page != Page::Letters => self.wish = WISH,
+            Key::ArrowUp => self.next_page(-1),
+            Key::ArrowDown => self.next_page(1),
+            _ => return false,
+        }
+        true
+    }
+
+    fn save(&self) -> Value {
+        let own: serde_json::Map<String, Value> = self.own.iter().map(|(p, t)| (p.id().to_string(), json!(t))).collect();
+        json!({
+            "page": self.page.id(),
+            "texts": own,
+            "size": self.zoom,
+            "turned": self.turned,
+            "every": self.every,
+            "opens": self.to.id(),
+            "features": self.features,
+        })
+    }
+
+    fn restore(&mut self, state: &Value) {
+        let flag = |name: &str| state.get(name).and_then(Value::as_bool);
+        if let Some(page) = state.get("page").and_then(Value::as_str).and_then(Page::of) {
+            self.page = page;
+        }
+        if let Some(own) = state.get("texts").and_then(Value::as_object) {
+            let read = own.iter().filter_map(|(id, text)| Some((Page::of(id)?, text.as_str()?.chars().take(texts::MAX_TEXT).collect::<String>())));
+            self.own = read.collect();
+        }
+        if let Some(size) = state.get("size").and_then(Value::as_f64).filter(|s| s.is_finite()) {
+            self.zoom = (size as f32).clamp(*ZOOM.start(), *ZOOM.end());
+        }
+        self.turned = flag("turned").unwrap_or(self.turned);
+        self.every = flag("every").unwrap_or(self.every);
+        match state.get("opens").and_then(Value::as_str) {
+            Some(id) if id == To::Draw.id() => self.to = To::Draw,
+            Some(id) if id == To::Space.id() => self.to = To::Space,
+            _ => {}
+        }
+        if let Some(features) = state.get("features").and_then(Value::as_object) {
+            let read = features.iter().filter(|(tag, _)| tag.len() == 4 && tag.is_ascii()).filter_map(|(tag, on)| Some((tag.clone(), on.as_bool()?)));
+            self.features = read.take(MAX_SWITCHED).collect();
+        }
+    }
+
+    fn returns(&self) -> bool {
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests;
