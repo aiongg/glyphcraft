@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use glyphcraft_glyphdata::GlyphData;
-use glyphcraft_glyphdata::sets::{GlyphSet, Language, SetGlyph, Sets, capital, marks_of};
+use glyphcraft_glyphdata::sets::{GlyphSet, Language, SetGlyph, Sets, capital, is_mark, marks_of};
 use toml::Table;
 
 use crate::glyphdata::GitPin;
@@ -131,7 +131,7 @@ pub fn dir(root: &Path) -> PathBuf {
     root.join("data-sources/glyphsets")
 }
 
-/// A script id as the sidebar accepts it: lowercase letters, digits, `_` or `-`.
+/// A script id as the sidebar accepts it for a script without glyph names: lowercase letters, digits, `_` or `-`.
 fn is_script_id(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
 }
@@ -375,11 +375,13 @@ fn set_char(chars: &[char], i: usize) -> Result<(u32, usize), String> {
     }
 }
 
-/// The code points of a UnicodeSet such as `[a b {dž} c-e ́]`.
-fn unicode_set(text: &str) -> Result<BTreeSet<u32>, String> {
+/// The code points of a UnicodeSet such as `[a b {dž} c-e ́]`, and those among them that stand by themselves, not only
+/// in a string of several characters.
+fn unicode_set(text: &str) -> Result<(BTreeSet<u32>, BTreeSet<u32>), String> {
     let inner = text.trim().strip_prefix('[').and_then(|t| t.strip_suffix(']')).ok_or("a set is not in brackets")?;
     let chars: Vec<char> = inner.chars().collect();
     let mut out = BTreeSet::new();
+    let mut alone = BTreeSet::new();
     let mut last: Option<u32> = None;
     let mut i = 0;
     while let Some(&c) = chars.get(i) {
@@ -387,6 +389,7 @@ fn unicode_set(text: &str) -> Result<BTreeSet<u32>, String> {
             c if c.is_whitespace() => i += 1,
             '{' => {
                 i += 1;
+                let mut string = Vec::new();
                 loop {
                     match chars.get(i) {
                         None => return Err("an unclosed `{`".into()),
@@ -396,11 +399,15 @@ fn unicode_set(text: &str) -> Result<BTreeSet<u32>, String> {
                         }
                         Some(_) => {
                             let (cp, next) = set_char(&chars, i)?;
-                            out.insert(cp);
+                            string.push(cp);
                             i = next;
                         }
                     }
                 }
+                if string.len() == 1 {
+                    alone.extend(&string);
+                }
+                out.extend(string);
                 last = None;
             }
             '-' if last.is_some() && chars.get(i + 1).is_some() => {
@@ -411,23 +418,24 @@ fn unicode_set(text: &str) -> Result<BTreeSet<u32>, String> {
                 if end < start || end - start > MAX_RANGE {
                     return Err(format!("a bad range {start:X}-{end:X}"));
                 }
-                out.extend(start..=end);
+                alone.extend(start..=end);
                 last = None;
                 i = next;
             }
             '[' | ']' | '^' | '$' | '&' => return Err(format!("set syntax `{c}` is not supported")),
             _ => {
                 let (cp, next) = set_char(&chars, i)?;
-                out.insert(cp);
+                alone.insert(cp);
                 last = Some(cp);
                 i = next;
             }
         }
     }
+    out.extend(&alone);
     if out.iter().any(|&cp| char::from_u32(cp).is_none()) {
         return Err("a set holds something that is not a character".into());
     }
-    Ok(out)
+    Ok((out, alone))
 }
 
 /// The `{…}` strings of two or more characters in a UnicodeSet [`unicode_set`] accepts.
@@ -496,8 +504,16 @@ fn script_of(data: &GlyphData, characters: &[u32]) -> Option<String> {
     votes.into_iter().find(|(_, n)| *n == best).map(|(s, _)| s)
 }
 
-/// Characters, and strings of several characters.
-type Exemplars = (BTreeSet<u32>, BTreeSet<String>);
+/// What an exemplar set lists.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Exemplars {
+    /// Every character, those of the strings too.
+    characters: BTreeSet<u32>,
+    /// The strings of several characters.
+    strings: BTreeSet<String>,
+    /// The characters listed by themselves.
+    alone: BTreeSet<u32>,
+}
 
 /// An exemplar set of a locale file, the main one for `None`: its characters and strings, `None`
 /// when it has none of its own.
@@ -510,8 +526,8 @@ fn exemplars(xml: &str, kind: Option<&str>) -> Result<Option<Exemplars>, String>
     if text.trim() == "\u{2191}\u{2191}\u{2191}" || text.trim().is_empty() {
         return Ok(None);
     }
-    let set = unicode_set(&text)?;
-    Ok(if set.is_empty() { None } else { Some((set, unicode_strings(&text)?)) })
+    let (characters, alone) = unicode_set(&text)?;
+    Ok(if characters.is_empty() { None } else { Some(Exemplars { characters, strings: unicode_strings(&text)?, alone }) })
 }
 
 /// What a source says of a language's letters and signs.
@@ -533,8 +549,8 @@ fn language(
     mut written: Written,
     notes: &mut Vec<String>,
 ) -> Option<Language> {
-    let characters: Vec<u32> = written.main.0.iter().copied().collect();
-    let Some(script) = script_of(data, &characters).filter(|s| is_script_id(s)) else {
+    let characters: Vec<u32> = written.main.characters.iter().copied().collect();
+    let Some(script) = script_of(data, &characters).filter(|s| data.has_script(s) || is_script_id(s)) else {
         notes.push(format!("{id}: no script for its characters, left out"));
         return None;
     };
@@ -552,14 +568,17 @@ fn language(
         let strays: String = characters.iter().filter(|c| stray(**c)).filter_map(|c| char::from_u32(*c)).collect();
         if !strays.is_empty() {
             notes.push(format!("{id}: letters of another script left out: {strays}"));
-            written.main.0.retain(|c| !stray(*c));
-            written.main.1.retain(|s| !s.chars().any(|c| stray(u32::from(c))));
+            written.main.characters.retain(|c| !stray(*c));
+            written.main.alone.retain(|c| !stray(*c));
+            written.main.strings.retain(|s| !s.chars().any(|c| stray(u32::from(c))));
         }
     }
-    let characters = with_uppercase(&written.main.0);
-    let sequences = with_uppercase_strings(&written.main.1);
+    let characters = with_uppercase(&written.main.characters);
+    let sequences = with_uppercase_strings(&written.main.strings);
     let mut marks: BTreeSet<u32> = marks_of(data, &characters).into_iter().collect();
     marks.extend(&written.marks);
+    let listed_alone = written.main.alone.iter().chain(&written.extra.alone).chain(&written.marks);
+    let free_marks: BTreeSet<u32> = listed_alone.copied().filter(|c| is_mark(data, *c)).collect();
     let has: BTreeSet<u32> = characters.iter().copied().collect();
     Some(Language {
         id,
@@ -567,8 +586,9 @@ fn language(
         own_name,
         script,
         marks: marks.into_iter().collect(),
-        extra: with_uppercase(&written.extra.0).into_iter().filter(|c| !has.contains(c)).collect(),
-        extra_sequences: with_uppercase_strings(&written.extra.1).into_iter().filter(|s| !sequences.contains(s)).collect(),
+        free_marks: free_marks.into_iter().collect(),
+        extra: with_uppercase(&written.extra.characters).into_iter().filter(|c| !has.contains(c)).collect(),
+        extra_sequences: with_uppercase_strings(&written.extra.strings).into_iter().filter(|s| !sequences.contains(s)).collect(),
         figures: written.figures.into_iter().collect(),
         punctuation: written.punctuation.into_iter().collect(),
         characters,
@@ -663,9 +683,11 @@ fn listed(text: &str) -> Exemplars {
         .chars()
         .filter(|c| *c != '\u{25CC}')
         .collect();
-        out.0.extend(word.chars().map(u32::from));
+        out.characters.extend(word.chars().map(u32::from));
         if word.chars().count() > 1 {
-            out.1.insert(word);
+            out.strings.insert(word);
+        } else {
+            out.alone.extend(word.chars().map(u32::from));
         }
     }
     out
@@ -704,8 +726,8 @@ fn languages(root: &Path, pins: &Pins, data: &GlyphData, notes: &mut Vec<String>
                 main: letters,
                 extra: other("auxiliary").unwrap_or_default(),
                 marks: BTreeSet::new(),
-                figures: other("numbers").unwrap_or_default().0,
-                punctuation: other("punctuation").unwrap_or_default().0,
+                figures: other("numbers").unwrap_or_default().characters,
+                punctuation: other("punctuation").unwrap_or_default().characters,
             };
             out.extend(language(data, &pins.other_scripts, (id, names.english(&locale), own_name(&main, &locale)), written, notes));
         }
@@ -735,9 +757,9 @@ fn languages(root: &Path, pins: &Pins, data: &GlyphData, notes: &mut Vec<String>
         let written = Written {
             main: listed(&first("base")),
             extra: listed(&first("auxiliary")),
-            marks: listed(&first("marks")).0,
-            figures: listed(&first("numerals")).0,
-            punctuation: listed(&first("punctuation")).0,
+            marks: listed(&first("marks")).characters,
+            figures: listed(&first("numerals")).characters,
+            punctuation: listed(&first("punctuation")).characters,
         };
         // Brackets hold an English remark (`Kanuri (Latin)`), not the language's own name.
         let own = if own.contains('(') { String::new() } else { own };
@@ -941,9 +963,10 @@ mod tests {
 
     #[test]
     fn unicode_sets_and_names_read_as_cldr_writes_them() {
-        let set = unicode_set("[a b {dž} c-e \\u0301 {n\\-} \\:]").unwrap();
+        let (set, alone) = unicode_set("[a b {dž} c-e \\u0301 {n\\-} \\:]").unwrap();
         let want: BTreeSet<u32> = ['a', 'b', 'd', 'ž', 'c', 'e', '\u{301}', 'n', '-', ':'].iter().map(|c| *c as u32).collect();
         assert_eq!(set, want);
+        assert!(alone.contains(&0x301) && !alone.contains(&('ž' as u32)), "{alone:?}");
         assert!(unicode_set("[[:Latin:]]").is_err());
         assert_eq!(with_uppercase(&['a' as u32, 'ß' as u32].into_iter().collect()), vec!['A' as u32, 'a' as u32, 'ß' as u32]);
         let en = r#"<ldml><!-- <languages><language type="xx">No</language></languages> -->
@@ -957,7 +980,8 @@ mod tests {
         assert_eq!(names.english("zh_Hant"), "Traditional Chinese");
         assert_eq!(names.english("xx"), "xx");
         let locale = r#"<characters><exemplarCharacters type="auxiliary">[q]</exemplarCharacters><exemplarCharacters draft="contributed">[a ä]</exemplarCharacters></characters>"#;
-        assert_eq!(exemplars(locale, None).unwrap(), Some((['a' as u32, 'ä' as u32].into_iter().collect(), BTreeSet::new())));
+        let letters: BTreeSet<u32> = ['a' as u32, 'ä' as u32].into_iter().collect();
+        assert_eq!(exemplars(locale, None).unwrap(), Some(Exemplars { characters: letters.clone(), alone: letters, ..Exemplars::default() }));
         let strings = unicode_strings(r"[a {a\u0308} {dž} {q}]").unwrap();
         assert_eq!(with_uppercase_strings(&strings), ["A\u{308}", "DŽ", "a\u{308}", "dž"]);
         assert_eq!(exemplars("<exemplarCharacters>↑↑↑</exemplarCharacters>", None).unwrap(), None);
@@ -971,14 +995,14 @@ mod tests {
         assert_eq!(fields["source"], ["A \"book\""]);
         let data = GlyphData::new().unwrap();
         let build = |kept: &BTreeMap<String, String>, notes: &mut Vec<String>| {
-            let written = Written { main: listed(&fields["base"][0]), marks: listed(&fields["marks"][0]).0, ..Written::default() };
+            let written = Written { main: listed(&fields["base"][0]), marks: listed(&fields["marks"][0]).characters, ..Written::default() };
             language(&data, kept, ("xx".into(), "Test".into(), String::new()), written, notes).unwrap()
         };
         let mut notes = Vec::new();
         let l = build(&BTreeMap::new(), &mut notes);
         assert_eq!(l.script, "latin");
         assert_eq!(l.sequences, ["A\u{301}", "NG", "a\u{301}", "ng"]);
-        assert_eq!(l.marks, [0x300, 0x301]);
+        assert_eq!((l.marks.as_slice(), l.free_marks.as_slice()), ([0x300, 0x301].as_slice(), [0x300].as_slice()));
         assert!(!l.characters.contains(&0x3B3) && l.characters.contains(&0x2BC), "{:?}", l.characters);
         assert_eq!(notes.len(), 1, "{notes:?}");
         let kept = BTreeMap::from([("xx".to_string(), "γ".to_string())]);
