@@ -30,6 +30,8 @@ commands, the panels and tools of Edit, every field and parameter of Font Info, 
 other apps call it (`frame/other_words.rs`: add a phrase there when somebody looked for something in vain) and by what it does
 (`spec/help.toml`, a parameter's summary, a panel's purpose). What can't run now is gray and says why. A new command, panel,
 parameter or setting is found without further work.
+The answers stand under heads by what they are (commands, panels, glyphs, settings): the group with the best answer comes
+first, and Enter takes the best one.
 
 ## Font Info
 
