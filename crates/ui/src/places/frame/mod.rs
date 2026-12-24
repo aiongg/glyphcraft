@@ -31,6 +31,7 @@ use std::rc::Rc;
 use craft::ui::contract::BodyCx;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WindowKey};
+use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::runtime::keys;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{AppShell, ShellDialogsCx as _};
@@ -746,6 +747,22 @@ pub(super) fn split_top(rect: Rect, height: f32) -> (Rect, Rect) {
     (Rect::from_min_max(rect.min, pos2(rect.right(), at)), Rect::from_min_max(pos2(rect.left(), at), rect.max))
 }
 
+/// The keys a field edits its text with. The framework leaves them in the window's input while one types, so without this
+/// Delete would also ask to take out a letter of the font, and an arrow would go to the next one.
+const EDITING: [Key; 11] = [
+    Key::Enter,
+    Key::Backspace,
+    Key::Delete,
+    Key::ArrowLeft,
+    Key::ArrowRight,
+    Key::ArrowUp,
+    Key::ArrowDown,
+    Key::Home,
+    Key::End,
+    Key::PageUp,
+    Key::PageDown,
+];
+
 /// The keys that nothing took: the place's first, then the window's.
 fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let ctx = ui.ctx().clone();
@@ -753,12 +770,14 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         return;
     }
     let second = places.on_second && places.second.is_some();
-    // Whether a field had the keyboard when these keys came. Enter ends the typing in it and is the field's, though the
-    // field has let go of the keyboard by now.
+    // Whether a field had the keyboard when these keys came.
     let typing = WindowHost::of(&ctx).typing();
+    if typing && kit::enter_ended(&ctx) {
+        let _ = focus::request(&ctx, FocusTarget::Id(places.active().id.with("canvas")));
+    }
     for event in keys::unclaimed_events(&ctx) {
         let egui::Event::Key { key, pressed: true, repeat, modifiers, .. } = event else { continue };
-        if typing && key == Key::Enter {
+        if typing && EDITING.contains(&key) {
             continue;
         }
         let press = Press { key, mods: modifiers, repeat };
