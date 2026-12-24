@@ -13,6 +13,7 @@ use super::work::{Checked, Desk};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Chip, Icon};
 use crate::places::shared::language_list::{Finder, Listing, Row};
+use crate::places::shared::scripts::is_drawn;
 use crate::places::tokens::{Look, font, gap, size};
 
 craft::ui::words! {
@@ -81,17 +82,39 @@ impl Languages {
                 _ => {}
             }
         }
-        let letter = |code: &u32| char::from_u32(*code).is_some_and(char::is_alphabetic);
-        let blank = session.font().map_err(|e| e.to_string())?.glyphs.iter().filter(|g| {
-            // Letters only: a space is empty for good.
-            g.export && g.unicodes.iter().any(letter) && g.layers.iter().all(|l| l.shapes.is_empty())
-        });
-        out.empty = blank.map(|g| Arc::from(g.name.as_str())).collect();
+        out.empty = empty(session);
         out.writes.sort();
         out.writes.dedup();
         out.nearly.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(out)
     }
+}
+
+/// Characters that show nothing although their kind says they do: fillers, joiners of their own, a blank of Braille and the
+/// signs that choose a variant.
+const BLANK: [(u32, u32); 9] = [
+    (0x034F, 0x034F),
+    (0x115F, 0x1160),
+    (0x17B4, 0x17B5),
+    (0x180B, 0x180F),
+    (0x2800, 0x2800),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0F),
+    (0xFFA0, 0xFFA0),
+    (0xE0100, 0xE01EF),
+];
+
+/// The letters that become part of the files without a drawing in any weight, in the order of the font, although people
+/// who type them expect to see something: no spaces, no controls, no signs of private use.
+pub fn empty(session: &Session) -> Vec<Arc<str>> {
+    let (Ok(font), Ok(data)) = (session.font(), session.glyph_data()) else { return Vec::new() };
+    let shows = |code: &u32| {
+        let kind = data.general_category(*code);
+        // Z: spaces and ends of lines; C: controls, formats, private use, unassigned.
+        !kind.as_str().starts_with(['Z', 'C']) && !BLANK.iter().any(|(from, to)| (from..=to).contains(&code))
+    };
+    let blank = font.glyphs.iter().filter(|g| g.export && !is_drawn(g) && g.unicodes.iter().any(shows));
+    blank.map(|g| Arc::from(g.name.as_str())).collect()
 }
 
 /// Whether the path of `entry` begins with `first`.

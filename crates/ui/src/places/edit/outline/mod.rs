@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::{Env, Label};
-use egui::{Key, Order, Ui};
+use egui::{Key, Order, PointerButton, Ui};
 use serde_json::{Value, json};
 
 use self::options::{Hints, note_tool};
@@ -192,18 +192,12 @@ impl Outline {
         }
         shows
     }
-
-    /// Holds the letter a press was on, its black before its room.
-    fn hold(&self, hit: &Hit, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        if let Some(spot) = spot_at(hit, canvas) {
-            canvas.hold(spot, cx);
-        }
-    }
 }
 
-fn spot_at(hit: &Hit, canvas: &Canvas) -> Option<Spot> {
+/// The letter whose black a press was on; with `room` set also the one whose room it was in.
+fn spot_at(hit: &Hit, canvas: &Canvas, room: bool) -> Option<Spot> {
     let line = canvas.laid.lines.get(hit.line)?;
-    line.spot(line.ink_at(hit.x, hit.y).or(hit.letter)?)
+    line.spot(line.ink_at(hit.x, hit.y).or(hit.letter.filter(|_| room))?)
 }
 
 impl Tool for Outline {
@@ -247,13 +241,19 @@ impl Tool for Outline {
         self.ready = self.point(ui, canvas, cx);
     }
 
-    /// Only while the canvas does not draw: a press holds the letter, and comes near to one that is too small to draw.
+    /// Only while the canvas does not draw: a press holds the letter, and comes near to one that is too small to draw. A
+    /// letter that is small or has nothing drawn is pressed anywhere in its room, others beside their black by a double
+    /// click.
     fn pointer(&mut self, _: &Ui, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         if matches!(pointer.phase, Phase::Click | Phase::Double)
             && let Some(hit) = &pointer.hit
         {
-            self.hold(hit, canvas, cx);
-            if spot_at(hit, canvas).is_some() && canvas.held().is_some_and(|(line, _)| canvas.points(line) < AIM) {
+            let line = canvas.laid.lines.get(hit.line);
+            let empty = line.zip(hit.letter).and_then(|(line, at)| line.letters.get(at)).is_some_and(|letter| letter.drawn.bounds.is_none());
+            let small = line.is_some_and(|line| canvas.points(line) < AIM);
+            let Some(spot) = spot_at(hit, canvas, pointer.phase == Phase::Double || empty || small) else { return };
+            canvas.hold(spot, cx);
+            if canvas.held().is_some_and(|(line, _)| canvas.points(line) < AIM) {
                 canvas.approach();
             }
         }
@@ -269,12 +269,20 @@ impl Tool for Outline {
         }
         let laid = Rc::clone(&canvas.laid);
         let Some(held) = canvas.held_spot() else { return };
-        let Some((line, letter)) = laid.find(held).and_then(|(l, i)| {
+        let Some((line, at, letter)) = laid.find(held).and_then(|(l, i)| {
             let line = laid.lines.get(l)?;
-            Some((line, line.letters.get(i)?))
+            Some((line, i, line.letters.get(i)?))
         }) else {
             return;
         };
+        // A chosen place of a mark shows the one that stands there.
+        let marks = line.letters.iter().filter(|mark| mark.on == Some(at) && !mark.name.is_empty());
+        let marks: Vec<String> = marks.map(|mark| mark.name.to_string()).collect();
+        let cloud = &mut cx.old_window().tools.cloud;
+        if cloud.beside != marks {
+            cloud.beside = marks;
+            ui.ctx().request_repaint();
+        }
         let Some(paper_id) = canvas.paper else { return };
         let Some(top) = cx.old_window().models.canvas.glyph.as_ref().map(|g| g.ascender) else { return };
         let lent = canvas.eye.lend(line, letter, top);
@@ -287,19 +295,22 @@ impl Tool for Outline {
             canvas.eye.take_back(&after, line, letter, top);
             ui.ctx().request_repaint();
         }
-        // Another letter of any text opens with a click beside this one, while one selects.
+        // Another letter of any text opens with a click on it or a double click in its room, while one selects.
         let app = cx.old_window();
         if !selects(app.view.tool) {
             return;
         }
         let paper = canvas.eye.paper;
-        let at = ui.input(|i| (i.pointer.primary_clicked() && i.modifiers.is_none()).then(|| i.pointer.interact_pos()).flatten());
+        let (at, twice) = ui.input(|i| {
+            let clicked = i.pointer.primary_clicked() && i.modifiers.is_none();
+            (i.pointer.interact_pos().filter(|_| clicked), i.pointer.button_double_clicked(PointerButton::Primary))
+        });
         let at = at.filter(|at| paper.contains(*at) && ui.ctx().layer_id_at(*at).is_none_or(|l| l.order == Order::Background));
         if let Some(at) = at.filter(|at| !self.draw.takes_click(app, *at))
             && let Some(hit) = Hit::of(&laid, &canvas.eye, at)
-            && spot_at(&hit, canvas).is_some_and(|spot| spot != held)
+            && let Some(spot) = spot_at(&hit, canvas, twice).filter(|spot| *spot != held)
         {
-            self.hold(&hit, canvas, cx);
+            canvas.hold(spot, cx);
         }
     }
 

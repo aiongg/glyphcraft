@@ -421,6 +421,8 @@ impl Draw {
         display.metrics_names = display.metrics;
         display.image &= self.behind.picture && shows.0;
         display.background &= shows.1;
+        // The numbers of the held points stand in the pane: the ruler tells those of its line only.
+        display.coordinates = false;
         if self.clean {
             display = canvas::Display { nodes: false, metrics: false, metrics_names: false, anchors: false, guides: false, info: false, ..display };
         }
@@ -656,7 +658,7 @@ impl Place for Draw {
 }
 
 /// Escape on the canvas that no tool took: it closes the panel in front, puts the tool down, lets go of what is selected,
-/// and then goes to all letters.
+/// and then goes to all letters. Edit stays, and lets go of the letter.
 pub fn escape(app: &mut GlyphCraftApp) -> Result<(), String> {
     let (mut second, mut hints) = (false, false);
     if let Some(mut places) = app.places.take() {
@@ -678,6 +680,13 @@ pub fn escape(app: &mut GlyphCraftApp) -> Result<(), String> {
     if hints {
         let go = json!({ "place": super::edit::DEF.id, "second": second, "tool": "select" });
         return app.apply_msg(Msg::Shell(CommandRef::with_params("places.go", go)));
+    }
+    if let Some(mut places) = app.places.take() {
+        let done = places.with(app, second, |made, cx| made.let_go(cx)).unwrap_or(false);
+        app.places = Some(places);
+        if done {
+            return Ok(());
+        }
     }
     if !app.tools.selection.is_empty() {
         app.tools.selection = Selection::new();

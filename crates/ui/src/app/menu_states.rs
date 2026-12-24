@@ -60,6 +60,7 @@ pub const SWITCHES: &[&str] = &[
     "view.showCurveTension",
     "view.showCurveLength",
     "view.showCurvature",
+    "view.showMarkCloud",
     "view.showIndexes",
     "view.showDetailsAcrossGlyphs",
     "view.lockOutline",
