@@ -68,6 +68,9 @@ craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "8f254
 # The craft framework through its facade (`craft::ui::…`), for `glyphcraft-ui`. The egui and winit
 # `[patch.crates-io]` below must equal `craft::egui_fork::REV` at this rev.
 craft = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083", default-features = false }
+# Embed the optional translation catalogs and interface faces (build dependencies of `glyphcraft-ui`).
+craft-fonts-build = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083" }
+craft-i18n-build = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083" }
 
 # foundation (all MIT OR Apache-2.0 unless noted)
 kurbo = { version = "0.13", features = ["serde"] }

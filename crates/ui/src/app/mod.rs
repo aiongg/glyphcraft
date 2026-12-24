@@ -49,6 +49,7 @@ pub mod startup;
 pub mod suite;
 pub(crate) mod targets;
 pub mod timing;
+pub mod tongue;
 pub mod tooltips;
 pub mod user_store;
 pub mod web_store;
@@ -368,6 +369,12 @@ pub struct GlyphCraftApp {
     /// The Exports tab's names as exported, computed off the window's thread.
     pub(crate) export_names: crate::shell::export_names::ExportNamesWork,
     pub(crate) window: Option<egui::Context>,
+    /// From the English of the app and the engine to what the window shows (`tongue`).
+    pub tongue: Arc<tongue::Tongue>,
+    /// The last notice in the language of the window, beside its English in `status`.
+    pub told: Option<notices::Told>,
+    /// The language whose faces the window has (`tongue`).
+    pub(crate) faces_for: Option<String>,
     /// The window with places, while it shows in place of the one with panels (`crate::places`).
     pub places: Option<crate::places::frame::Places>,
     /// The Mac's menu bar; `None` where the menus are drawn in the window (`native_menu`).
@@ -386,11 +393,11 @@ impl GlyphCraftApp {
     /// The app for the desktop window of `ctx`: no document yet ([`startup::launch`] opens the first), the system file
     /// pickers.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn open(ctx: &egui::Context) -> GlyphCraftApp {
+    pub fn open(ctx: &egui::Context, i18n: craft::i18n::I18n) -> GlyphCraftApp {
         let window = ctx.clone();
         let ctx = ctx.clone();
         let (files, panels) = craft::dialogs::service::FileService::new(craft::host::Wake::new(move || ctx.request_repaint()));
-        let host = Host::builder(APP).jobs(craft::host::default_jobs()).files(Arc::new(files)).build();
+        let host = Host::builder(APP).i18n(Arc::new(i18n)).lang(craft::i18n::Lang::EN).jobs(craft::host::default_jobs()).files(Arc::new(files)).build();
         let mut app = GlyphCraftApp::new(Session::new(), Arc::new(host));
         app.file_panels = Some(panels);
         // The first frame already asks for the theme.
@@ -460,6 +467,9 @@ impl GlyphCraftApp {
             line_work: Default::default(),
             export_names: Default::default(),
             window: None,
+            tongue: Default::default(),
+            told: None,
+            faces_for: None,
             places: None,
             native_menu: None,
             status_failed: false,
@@ -1251,6 +1261,7 @@ impl GlyphCraftApp {
 impl ShellApp for GlyphCraftApp {
     fn frame_input(&mut self) -> FrameInput {
         native_menu::poll(self);
+        tongue::follow(self);
         // In the window with places the paper moves under the pointer, also while a number in a pane has the keyboard.
         let root = self.root.clone().tooltips(self.tooltips.show).pointer_scoped_field_wheel(self.places.is_some());
         let mut input = FrameInput::new(root).host(Arc::clone(&self.host)).commands(self.command_input());
@@ -1318,6 +1329,7 @@ impl ShellApp for GlyphCraftApp {
         if let Some(again) = user_store::save(self) {
             ctx.request_repaint_after(again);
         }
+        self.catalog.speak(&self.tongue);
         native_menu::sync(self, ctx);
         if self.closing.take_close_window() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

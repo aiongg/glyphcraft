@@ -28,6 +28,11 @@ pub const RUN_SET: &str = "script.runActionSet";
 /// The commands whose menu row one of these submenus takes.
 pub const LISTED: &[&str] = &[RECALL, STEP, RUN_SET];
 
+/// Whether the rows for `id` are names a person gave: stored selections and macros.
+pub fn names_its_own(id: &str) -> bool {
+    id != STEP
+}
+
 craft::ui::words! {
     /// The words of the list submenus.
     pub struct ListMenuWords {

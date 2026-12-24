@@ -213,6 +213,7 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: POWER_GUIDE_KINDS, kind: Kind::Text, default: DefaultValue::Text("local, global, metric, zone") },
     SettingDef { id: "user.crashReportEmail", kind: Kind::Text, default: DefaultValue::Text("") },
     SettingDef { id: "user.crashReportName", kind: Kind::Text, default: DefaultValue::Text("") },
+    SettingDef { id: "user.language", kind: Kind::Text, default: DefaultValue::Text("system") },
     SettingDef { id: "user.disableLocalization", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "user.keepGlyphNamesFromImportedFiles", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "user.sendCrashReports", kind: Kind::Bool, default: DefaultValue::Bool(false) },
@@ -306,6 +307,7 @@ pub const SCREEN: &[ScreenDef] = &[
         "Saving",
         "userSettings",
     ),
+    screen("user.language", "Language", "The language of menus, buttons and messages. It changes at once.", "Language", "userSettings"),
     screen(
         "user.disableLocalization",
         "Disable Localization",
@@ -314,7 +316,7 @@ pub const SCREEN: &[ScreenDef] = &[
         "userSettings",
     )
     .restart()
-    .inert("The interface is in English only."),
+    .inert("The setting Language has English."),
     screen("user.sendCrashReports", "Send Crash Reports", "Sends diagnostic data to the developers after a crash.", "Crash Reports", "userSettings")
         .inert("GlyphCraft sends no crash reports."),
     screen("user.crashReportName", "Name", "The name sent with a crash report.", "Crash Reports", "userSettings")

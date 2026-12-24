@@ -1,0 +1,127 @@
+# 0011: Interface languages: English in the app, translated where it is drawn
+
+Status: accepted 2026-12-24, reviewed before it was applied
+
+## Decision
+
+Everything in the app below the drawing code is English: command labels, menu paths, refusals, engine
+messages, undo names, titles of checks, the status line, what is kept in models and settings. A text is
+translated in one step, where it is drawn, from the catalogs of [craft-i18n](https://github.com/storytold/craft-i18n)
+that the build embeds. The control channel, the CLI, MCP, the journal, files and fonts never see a translation.
+
+A text without a row shows in English. Nothing fails or waits for a translation.
+
+### Three ways to a translation
+
+| Text | Way | Row in the catalog |
+|---|---|---|
+| Written in the UI (`craft::ui::words!`) | `Env::of(ui).words::<…>()`, craft's own | plain, `@plural` |
+| A name from a table of the app or the engine: commands, menu titles, tools, checks, settings, parameters, panels | `Tongue::name(english)`, `Tongue::command(id, english)` | plain; `@id` only where one command needs another word |
+| A finished message with values in it: refusals, errors, the status line, warnings, findings of checks | `Tongue::message(english)` | `@msg`; `@msgplural` where a count changes the sentence |
+
+`Tongue` (`crates/ui/src/app/tongue.rs`) holds the catalogs and the language of the window. A view gets it with
+`Tongue::of(ui)`, code without a `Ui` from `app.tongue`. In English it returns the text it was given.
+
+**Names.** The key is the name the window shows in English (after `app::names`), without a final "…": the ellipsis is
+taken off before the lookup and put back after it, so that one row serves the menu, the tooltip and the history.
+
+**Messages.** craft's `I18n::message_with` compares the finished English message with the templates of the `@msg` rows
+and puts the values into the translation. The engine keeps `Result<_, EngineError>` with English text and learns nothing
+of languages. `app::plain_text` prepares a refusal in this order:
+
+1. It takes the command's id off the front and takes out what only a request can use (steps, parameters to pass). The
+   command and the reason stay apart until they are drawn, through the one row `{command}: {why}`.
+2. The ids of layers and masters in backticks become their names. The backticks stay, so that the template still fits.
+3. `Tongue::message` translates the reason.
+4. The ids of commands in backticks become their names in the language of the window, and a first letter becomes a capital.
+
+A message no template fits is tried in parts: its lines, what `; ` joins, and what stands before and after the first
+`: `. So `{file}: {why}` needs no row. The report leaves out templates with no words of their own, which would catch each
+other's messages.
+
+**Values.** The name of a placeholder says what its value is (`tongue::KINDS`), with exceptions per template:
+
+| Kind | Placeholders such as | Shown |
+|---|---|---|
+| kept | `{name}`, `{glyph}`, `{path}`, `{tag}`, and every one the table does not list | as it is |
+| name | `{command}`, `{label}`, `{what}` | through `Tongue::name` |
+| message | `{why}`, `{error}` | translated in turn |
+| number | `{n}`, `{limit}` | as the region writes numbers |
+| list | `{list}` | each part as a message |
+
+A value in quotes or backticks always stays. A kept value with a `: ` or `; ` in it is a sign of the wrong template: the
+message is then tried in parts. In a right-to-left language each value stands in marks that keep its direction.
+
+**Notices** made from a command's reply (`app::notices`) need no comparing: the function that writes the notice takes the
+words, and writes it once in English for the status line and once in the language of the window where it is drawn.
+
+**Counts.** A sentence with a count is an `@msgplural` row with both English sentences and the count as `{n}`. Sentences
+with two counts are written as two sentences.
+
+Results are kept per text and language, up to a limit, so that a frame compares no templates for a message it has
+drawn before.
+
+### What is not translated
+
+`tongue::kept` names it, and the report leaves it out of the list of texts:
+
+- glyph, group, class, axis, layer, master and style names, and every other text out of the font;
+- feature, script, language and axis tags; table names; keys of custom parameters; names of file formats and extensions;
+- command ids, parameter names, and what a macro or an extension calls itself;
+- paths, URLs, versions, code.
+
+In a message these are kept values.
+
+### What goes back into the app is English
+
+A word of `words!` is translated when a view reads it. A view must not send it back: the `label` of a `command.batch`
+(the undo step), a name given to a new master, the title of a picker, a word compared with another word, an egui `Id`
+made of a label. These take the English (`SomeWords::english()`, a key, the index). `Tongue` translates the undo step
+where the history draws it.
+
+What the window keeps between frames (what it says, the fault at a field, a note) is the English text or its parts, never
+a translation, so that it follows a change of language. A test runs the window in the test language and looks for its
+brackets in the journal, in undo steps and in parameters.
+
+### The control channel
+
+`commands.list`, `ui.menu.list`, `ui.tool.list`, dialogs, status and events read English state. The menu bar is kept in
+English, and a translated copy is what the window and the Mac's menu draw. `ui.elements` tells what is on the screen, so
+its `label` is in the language of the window; `english` beside it has the English text, from the catalogs read backwards
+and the messages drawn so far. A request names an element by either one. A label with a value of the font in it has no
+`english`.
+
+Search finds a thing by its name in the language of the window and by its English name.
+
+### The list of texts
+
+`cargo xtask i18n-report` makes the list from the sources (`words!`, `#[error]`, the literals of messages) and from the
+tables at run time (commands, tools, settings …). It names each placeholder after the expression in the code, calls a
+count `{n}`, writes a sentence whose plural is made of pieces (`error{s}`) as both sentences, and puts templates through
+`plain_text` as the window does. It says which texts only the window with panels uses and which placeholders have no
+kind, and lists per language what has no row. It always succeeds. It also writes a
+catalog in a test language, in which every row is longer, accented and in brackets: a text that shows without brackets
+is not translatable yet, and a message without them has no template. (craft's own `pseudo` language marks every message,
+also one without a template.)
+
+## Why
+
+- The engine has about 6,000 places that format a message, in 30 crates. Giving each an id and typed values changes the
+  type of every error, and the CLI and MCP would then need the English put together again. Comparing with templates
+  needs no change below L6, and VectorCraft ships 750 such rows.
+- Translating in the engine would put a language into the journal, replies and tests.
+- English text as the key is the rule of craft-i18n (its ADR 0001).
+
+## What it costs
+
+- A changed English sentence loses its translation until the catalogs follow. The report shows it.
+- A sentence put together from pieces cannot be translated. Such places are rewritten as whole templates, with the same
+  English.
+- Two templates can fit one message. craft takes the one with the longest text before its first placeholder.
+- craft-i18n's checks do not know `@msgplural` yet, which craft reads. Until they do, those rows cannot go into the shared
+  repository.
+
+## What would change it
+
+A message whose translation needs more than its text, such as the gender of a value. That message then gets a typed form
+beside its English one, as the notices have.

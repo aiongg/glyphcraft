@@ -1,10 +1,15 @@
 //! Messages as the window shows them: a failed command's message starts with the command's id, which the status line
 //! turns into the command's name and a dialog leaves out, since its title says it.
+//!
+//! [`said`] and [`refusal`] give them in the language of the window, at the place that draws them; [`status`] and
+//! [`message`] in English, as the control channel has them. All of them take a message apart in the same order.
 
 use std::borrow::Cow;
 
 use glyphcraft_engine::interp::labels::layer_title;
 use glyphcraft_model::Font;
+
+use super::tongue::Tongue;
 
 /// The name of the command `id`.
 fn label_of(id: &str) -> Option<&'static str> {
@@ -119,6 +124,10 @@ fn without_steps(text: &str) -> Cow<'_, str> {
 /// `text` with the drawings of `font` by name: a layer or a master stands in the messages of commands by its id, as in
 /// layer `m01`.
 pub fn with_names<'t>(text: &'t str, font: &Font) -> Cow<'t, str> {
+    replace_ids(text, font, |name| format!("“{name}”"))
+}
+
+fn replace_ids<'t>(text: &'t str, font: &Font, shown: impl Fn(&str) -> String) -> Cow<'t, str> {
     let name = |id: &str| {
         let master = font.masters.iter().find(|m| m.id == id).map(|m| font.master_name(m).to_string());
         master.or_else(|| font.glyphs.iter().flat_map(|g| &g.layers).find(|l| l.id == id).map(|l| layer_title(font, l)))
@@ -132,7 +141,7 @@ pub fn with_names<'t>(text: &'t str, font: &Font) -> Cow<'t, str> {
         match name(id).filter(|name| !name.is_empty() && ["layer ", "master "].iter().any(|word| before.ends_with(word))) {
             Some(name) => {
                 changed = true;
-                out.push_str(&format!("“{name}”"));
+                out.push_str(&shown(&name));
             }
             None => out.push_str(&format!("`{id}`")),
         }
@@ -142,8 +151,9 @@ pub fn with_names<'t>(text: &'t str, font: &Font) -> Cow<'t, str> {
     if changed { Cow::Owned(out) } else { Cow::Borrowed(text) }
 }
 
-/// `text` as [`status`] and [`message`] go on with it: without what only a request can use.
-fn for_a_person(text: &str) -> Cow<'_, str> {
+/// `text` as [`status`] and [`message`] go on with it: without what only a request can use. The list of texts to translate
+/// takes its templates through this too.
+pub fn for_a_person(text: &str) -> Cow<'_, str> {
     match without_steps(text) {
         Cow::Borrowed(text) => without_parameters(text),
         Cow::Owned(text) => Cow::Owned(without_parameters(&text).into_owned()),
@@ -187,6 +197,85 @@ pub fn message(text: &str) -> Cow<'_, str> {
 fn message_of(text: &str) -> Cow<'_, str> {
     let (_, rest) = split(text);
     if names_no_command(rest) { Cow::Borrowed(NOT_HERE) } else { named(rest) }
+}
+
+/// Stands before a name that was put in place of an id, between the backticks of the id: a template of a translation still
+/// fits, and [`in_quotes`] tells the name from a command.
+const NAMED: char = '\u{F8F2}';
+
+/// `text` with the names of layers and masters in place of their ids, still in backticks.
+fn held_names<'t>(text: &'t str, font: Option<&Font>) -> Cow<'t, str> {
+    let Some(font) = font else { return Cow::Borrowed(text) };
+    replace_ids(text, font, |name| format!("`{NAMED}{name}`"))
+}
+
+/// `name` in the quotation marks of the language of `t`.
+fn in_marks(t: &Tongue, name: &str) -> String {
+    const QUOTED: &str = "“{name}”";
+    let template = t.name(QUOTED);
+    if template.contains("{name}") { template.replace("{name}", name) } else { QUOTED.replace("{name}", name) }
+}
+
+/// `text` with the names in backticks in quotation marks, those of commands in the language of `t`.
+fn in_quotes(t: &Tongue, text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, quoted)) = rest.split_once('`') {
+        let Some((part, after)) = quoted.split_once('`') else { break };
+        out.push_str(before);
+        // A right-to-left language has marks of direction around the value.
+        let (open, inner, close) = match part.strip_prefix('\u{2068}').and_then(|inner| inner.strip_suffix('\u{2069}')) {
+            Some(inner) => ("\u{2068}", inner, "\u{2069}"),
+            None => ("", part, ""),
+        };
+        match (inner.strip_prefix(NAMED), label_of(inner)) {
+            (Some(name), _) => out.push_str(&in_marks(t, &format!("{open}{name}{close}"))),
+            (None, Some(label)) => out.push_str(&in_marks(t, &t.command(inner, label))),
+            (None, None) => out.push_str(&format!("`{part}`")),
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// What went wrong, in the language of `t`, without the command it went wrong in.
+fn body(t: &Tongue, text: &str, font: Option<&Font>) -> String {
+    if names_no_command(text) {
+        return t.message(NOT_HERE).into_owned();
+    }
+    in_quotes(t, &t.message(&held_names(text, font)))
+}
+
+/// `text` for the line of the window that says what happened: the command as the window calls it (`called`), then what
+/// it says, in the language of `t`. The names of `font` stand for its ids.
+pub fn said(t: &Tongue, text: &str, font: Option<&Font>, called: fn(&str) -> Cow<'_, str>) -> String {
+    let text = for_a_person(text);
+    let (label, rest) = split(&text);
+    let (command, why) = match label {
+        Some(label) => (label, rest),
+        // A notice begins with the label itself, and one of a macro with its name.
+        None => match rest.split_once(": ") {
+            Some((head, why)) if !names_no_command(rest) => (head, why),
+            _ => return body(t, rest, font),
+        },
+    };
+    if names_no_command(why) {
+        return body(t, why, font);
+    }
+    if label.is_none() && t.name(command) == command && !t.is_english() {
+        // No command: a sentence with a colon in it.
+        return body(t, rest, font);
+    }
+    let command = called(command);
+    let command = t.name(&command);
+    t.of_command(&command, &body(t, why, font))
+}
+
+/// `text` for the dialog or the field of the command that failed, in the language of `t`: without the command.
+pub fn refusal(t: &Tongue, text: &str, font: Option<&Font>) -> String {
+    let text = for_a_person(text);
+    body(t, split(&text).1, font)
 }
 
 #[cfg(test)]

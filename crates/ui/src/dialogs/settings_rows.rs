@@ -16,12 +16,14 @@
 
 use std::collections::BTreeMap;
 
+use craft::host::Host;
 use craft::ui::buttons::Button;
 use craft::ui::choice::{Checkbox, Segmented};
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::display::{Shade, Text};
 use craft::ui::form::Field;
 use craft::ui::layout_components::Stack;
+use craft::ui::pickers::Select;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::style::TypeRole;
 use craft::ui::text::{NumberField, TextField};
@@ -32,7 +34,7 @@ use glyphcraft_engine::settings::{
 };
 use serde_json::{Value, json};
 
-use crate::app::Msg;
+use crate::app::{Msg, tongue};
 use crate::shell::extension_manager::LOG_SETTING;
 
 craft::ui::words! {
@@ -51,6 +53,7 @@ craft::ui::words! {
         font_guides: "glyphcraftSettingsRows.fontGuides" = "Font Guides";
         metric_lines: "glyphcraftSettingsRows.metricLines" = "Metric Lines";
         zones: "glyphcraftSettingsRows.zones" = "Alignment Zones";
+        system_language: "glyphcraftSettingsRows.systemLanguage" = "Language of the Computer";
         one_opacity: "glyphcraftSettingsRows.oneOpacity" = "Use One Value for All";
     }
 }
@@ -159,6 +162,7 @@ fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>,
                 sent.push(set(def.id, json!(n)));
             }
         }
+        Kind::Text if def.id == tongue::SETTING => language(ui, def, value.as_str().unwrap_or(tongue::SYSTEM), sent, words),
         Kind::Text if def.id == POWER_GUIDE_KINDS => lines(ui, def, value.as_str().unwrap_or_default(), sent, words),
         Kind::Text => {
             let held = value.as_str().unwrap_or_default().to_string();
@@ -175,6 +179,23 @@ fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>,
         Kind::Color => return,
     }
     note(ui, &Label::Static(def.help));
+}
+
+/// The languages, each in its own name. A stored one without a catalog shows as the computer's.
+fn language(ui: &mut Ui, def: &ScreenDef, held: &str, sent: &mut Vec<Msg>, words: &RowWords) {
+    let host = Host::try_of_ctx(ui.ctx());
+    let choices = tongue::choices(host.as_ref().and_then(|host| host.i18n()), words.system_language.as_str());
+    let held = choices.iter().find(|(code, _)| code.eq_ignore_ascii_case(held)).map_or(tongue::SYSTEM, |(code, _)| code.as_str()).to_owned();
+    let entries: Vec<Entry<String>> = choices.into_iter().map(|(code, name)| Entry::new(code, Label::from(name))).collect();
+    let label = Label::Static(def.label);
+    let mut picked = None;
+    Field::new(label.clone()).show(ui, |ui, _| {
+        let select = Select::new(label.clone(), Bind::given(held.clone()), &entries).id_salt(("glyphcraftSettings.row", def.id));
+        picked = select.show(ui).events.committed().cloned();
+    });
+    if let Some(picked) = picked.filter(|picked| *picked != held) {
+        sent.push(set(def.id, json!(picked)));
+    }
 }
 
 /// How a choice reads.

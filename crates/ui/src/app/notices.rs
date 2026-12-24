@@ -22,6 +22,7 @@ use craft::ui::runtime::env::WordSet as _;
 use serde_json::Value;
 
 use super::font_view::MAX_NOTICE_NAMES;
+use super::tongue::Tongue;
 
 craft::ui::words! {
     /// The status notices the app layer writes from a command's reply.
@@ -51,6 +52,29 @@ craft::ui::words! {
         left_out: "glyphcraftNotice.leftOut" = "glyphs left out: the file cannot hold their names";
         /// After the first warning, before how many follow.
         more_warnings: "glyphcraftNotice.moreWarnings" = "more warnings";
+    }
+}
+
+/// A notice in two languages: the English goes to the status line, the other is what the window draws.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Told {
+    pub english: String,
+    pub shown: String,
+    /// The language of `shown` (`Tongue::generation`).
+    language: Option<u64>,
+}
+
+impl Told {
+    /// The notice `write` writes, once in English and once in the language of `t`.
+    pub fn of(t: &Tongue, write: impl Fn(&Tongue) -> Option<String>) -> Option<Told> {
+        let english = write(&Tongue::default())?;
+        let shown = if t.is_english() { None } else { write(t) }.unwrap_or_else(|| english.clone());
+        Some(Told { english, shown, language: t.generation() })
+    }
+
+    /// Whether this is the notice in the status line `status`, in the language of `t`.
+    pub fn is(&self, status: &str, t: &Tongue) -> bool {
+        self.english == status && self.language == t.generation()
     }
 }
 

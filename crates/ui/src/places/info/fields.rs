@@ -9,6 +9,7 @@ use egui::{Align, Color32, Rect, Response, Ui, vec2};
 use serde_json::Value;
 
 use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::places::kit::panel::{self, Button, List, Number, Text, Turn, follow};
 use crate::places::tokens::{Look, font, part};
 use crate::places::{Ask, PlaceCx};
@@ -69,7 +70,7 @@ impl Fields {
     pub fn answer(&mut self, out: &Result<Value, String>) {
         let key = self.asked.pop_front();
         if let (Some(key), Err(why)) = (key, out) {
-            self.fault = Some((key, plain_text::message(why).to_string()));
+            self.fault = Some((key, why.clone()));
         }
     }
 
@@ -137,7 +138,8 @@ impl Fields {
     /// Writes under the field `key` why it was refused.
     pub fn fault(&self, ui: &mut Ui, key: &str) {
         if let Some((_, why)) = self.fault.as_ref().filter(|(of, _)| of == key) {
-            lines(ui, why, Look::of(ui).bad);
+            let why = plain_text::refusal(&Tongue::of(ui), why, None);
+            lines(ui, &why, Look::of(ui).bad);
         }
     }
 

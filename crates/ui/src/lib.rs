@@ -70,6 +70,8 @@ pub struct Options {
     pub new_window: bool,
     /// The clock behind Last Changed stamps (the system clock on the desktop).
     pub clock: Option<glyphcraft_engine::Clock>,
+    /// Catalogs beside the embedded ones (`--language-file`).
+    pub languages: Vec<app::tongue::Extra>,
     /// The file or URL named on the command line, opened in place of the Start Window or a new font.
     pub launch: Option<app::startup::Launch>,
     /// The window's title-bar, taskbar and Dock icon; `None` leaves the platform's default.
@@ -152,7 +154,7 @@ fn window_store(settings_dir: Option<&std::path::Path>) -> craft::window::restor
 /// the first document or the Start Window, and the control channel listening.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn open_window(ctx: &egui::Context, options: Options) -> GlyphCraftApp {
-    let mut app = GlyphCraftApp::open(ctx);
+    let mut app = GlyphCraftApp::open(ctx, app::tongue::catalogs(options.languages));
     app.session.set_clock(options.clock);
     app.control.roots = options.roots;
     app.frame_hook = options.frame_hook.map(|make| make(ctx));

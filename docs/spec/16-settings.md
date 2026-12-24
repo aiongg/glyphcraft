@@ -101,13 +101,14 @@ default and leaves the other Appearance settings as they are.
 |---|---|---|
 | Keep Glyph Names from Imported Files | `user.keepGlyphNamesFromImportedFiles` | opened files keep their glyph names instead of being renamed to the default scheme; in GlyphCraft this is about compiled fonts, since a UFO or designspace always keeps its names |
 | Disable Automatic Alignment for Imported Files | `user.disableAutomaticAlignmentForImportedFiles` | components of imported fonts are not auto-aligned |
+| Language | `user.language` | GlyphCraft's own: the language of the window, `system` or a code such as `de`; it changes at once |
 | Disable Localization | `user.disableLocalization` | UI stays English; needs a restart |
 | Use Versions | `user.useVersions` | system versioned saving: autosave on close, browsable history; off avoids writes on open/close |
 | Send Crash Reports | `user.sendCrashReports` | send diagnostics after a crash |
 | name, email | `user.crashReportName`, `user.crashReportEmail` | contact details attached to crash reports |
 
 GlyphCraft stores Disable Localization, Send Crash Reports and the two contact fields without
-effect: there are no translations and no crash-report service. The window has no control for the crash-report
+effect: Language has English, and there is no crash-report service. The window has no control for the crash-report
 settings; a line says that reports are saved on this computer and nothing is sent.
 
 Use Versions works as follows. Each save of a document that has a file first keeps what the file

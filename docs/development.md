@@ -21,6 +21,24 @@ Speed measures and oracle runs use `--profile measure` (release optimisation, no
 optimisation, 16 codegen units, incremental), which rebuilds in a fraction of the release time.
 Shipping builds use `--release`.
 
+## Languages of the interface
+
+The window can show in the languages of [craft-i18n](https://github.com/storytold/craft-i18n) that
+have a `glyphcraft.tsv`. A build embeds them only when it is told where they are; without them the
+window is in English:
+
+```sh
+CRAFT_I18N_DIR=/abs/craft-i18n CRAFT_FONTS_DIR=/abs/craft-fonts cargo build --release -p glyphcraft
+cargo xtask i18n-report                           # what is not translated yet; never fails
+glyphcraft --language-file de=/abs/glyphcraft.tsv # try a translation without a build
+```
+
+`craft-i18n.rev` and `craft-fonts.rev` name the commits a release takes. `CRAFT_I18N_REQUIRED=1`
+and `CRAFT_FONTS_REQUIRED=1` make a missing checkout an error. Settings › General › Language
+chooses the language. How to write a text that can be translated: [`ui.md`](ui.md) › Words.
+
+## Requirements
+
 Rust 1.95 or newer (edition 2024), as in the sibling apps. `rustup target add
 wasm32-unknown-unknown` once, for `cargo xtask wasm`. Nothing else is needed: no system
 libraries, no Python, no network at build time beyond crates.io and github.com.
