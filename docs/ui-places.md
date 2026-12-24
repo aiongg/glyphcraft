@@ -181,9 +181,12 @@ the ranking by speakers are the owner's decision; keep them.
 - **Sets together** (`Showing::also`): sets of one group of the left pane add up, groups narrow each other (`Set::group`).
 - **What looks at every letter** (sets that fill themselves, letters out of step) waits while a button of the pointer is down.
 - **Typing over the grid** finds a letter or a sign: `Press::text` is what a key typed, and `Place::typed` gets a character that
-  came without a key the window knows. Figures are the weights; `+ / , .` keep their own work.
-- **A search field owns what is typed for it.** `kit::find` takes the typing that comes in the pass of the press on it or of
-  the `/` that asks for it, before it holds the keyboard. Use it for every field of that kind.
+  came without a key the window knows. Figures are the weights; `+ / , .` keep their own work. A sign that comes less than
+  a second after another one goes on with it (`Glyphs::sign`): both go into the search field, which has the keyboard from
+  there on. In such a name figures and `.` count as signs. Enter opens the first letter found; Escape empties the field and
+  gives the keyboard back to the letters.
+- **A search field owns what is typed for it.** What comes after the press on it, or after the key that asks for it, waits
+  until it holds the keyboard (`craft_ext`'s `keys::gate`). Use `kit::find` for every field of that kind.
 - **Search** (`Order::search`) finds the letters a text means: by sign, name, code point and Unicode name (`alef`, `ka`), and
   the forms of a letter. `Order::find` adds in groups of their own what is built with the best one ("Built with l", over
   several levels, whichever part comes first) and, among letters without case, what stands on the same part. Lists of
