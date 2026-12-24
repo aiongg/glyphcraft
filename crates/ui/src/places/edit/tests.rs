@@ -424,6 +424,49 @@ fn zooming_by_key_goes_to_the_held_letter() {
     assert!(sizes[0] > sizes[1] && sizes[1] > sizes[2], "{sizes:?}");
 }
 
+/// A letter opened from another place is wholly in sight at every size of the text and every zoom, and the view zooms out
+/// only for one that is larger than the paper. Zoomed in, the name of the strip stands as far over the letter everywhere.
+#[test]
+fn a_letter_opened_from_another_place_is_wholly_in_sight() {
+    let mut gaps = Vec::new();
+    for size in [24.0_f32, 60.0, 300.0] {
+        for steps in [0, 3, 6] {
+            for fits in [false, true] {
+                let mut t = edit_of(with_text("no", size));
+                let mut view = |id: &str| {
+                    t.ok("engine.execute", json!({"command": id, "params": {}}));
+                    t.frames(2);
+                };
+                (0..steps).for_each(|_| view("view.zoomIn"));
+                if fits {
+                    view("view.zoomToActiveLayer");
+                }
+                let (before, what) = (stands(&t).0, format!("{size}, {steps} steps, {fits}"));
+                go(&mut t, json!({"place": "glyphs"}));
+                go(&mut t, json!({"place": "edit", "glyph": "p"}));
+                t.frames(6);
+                assert_eq!(held(&t), "p", "{what}");
+                if before < 40.0 {
+                    // Too small to draw: today's canvas, which says where a letter stands, does not have it.
+                    continue;
+                }
+                let (now, left, right) = stands(&t);
+                let glyph = t.app.models.canvas.glyph.as_ref().unwrap();
+                let (ascender, descender, paper) = (glyph.ascender, glyph.descender, t.app.view.canvas.rect);
+                let (top, bottom) = (on_screen(&t, 0.0, ascender).y, on_screen(&t, 0.0, descender).y);
+                assert!(left > 0.0 && right < 1.0 && top > paper.top() && bottom < paper.bottom(), "{what}: {left} to {right}, {top} to {bottom}");
+                if before < f64::from(paper.height()) * 0.8 {
+                    assert!((now - before).abs() < 0.01, "{what}: {before} {now}");
+                    if before > f64::from(size) * 1.01 {
+                        gaps.push(top - rect(&mut t, "Close").center().y);
+                    }
+                }
+            }
+        }
+    }
+    assert!(gaps.len() > 4 && gaps.iter().all(|gap| (gap - gaps[0]).abs() < 1.5), "{gaps:?}");
+}
+
 /// Drags the slider of the size to a part of its way.
 fn slide(t: &mut TestApp, part: f32) {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
