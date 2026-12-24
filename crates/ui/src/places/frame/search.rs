@@ -334,7 +334,7 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
                     app.status = why;
                 }
             }
-            Goal::Info(at) => info::open(places, app, &at),
+            Goal::Info(at) => info::window::open(places, app, &at),
         }
     }
 }

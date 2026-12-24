@@ -179,7 +179,12 @@ pub fn rows(ui: &mut Ui, rows: &[RowModel], target: &Target, masters: &[(String,
 
 /// One row: the side label, then the check box, the editor and the minus button.
 pub fn one(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], languages: &[Entry<String>]) -> Option<RowAction> {
-    draw(ui, row, masters, languages, 1).0
+    one_of(ui, row, masters, languages, 1)
+}
+
+/// [`one`] for a row of `total` masters or exports.
+pub fn one_of(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], languages: &[Entry<String>], total: usize) -> Option<RowAction> {
+    draw(ui, row, masters, languages, total).0
 }
 
 /// Draws one row of `total` targets; what the user did, and the rects of the row and of its label.

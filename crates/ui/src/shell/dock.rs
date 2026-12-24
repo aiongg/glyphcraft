@@ -323,6 +323,8 @@ craft::ui::words! {
         edit_hinting_for: "glyphcraftPanel.editHintingFor" = "Letters as hinted pixels";
         edit_audit: "glyphcraftPanel.editAudit" = "Audit Report";
         edit_audit_for: "glyphcraftPanel.editAuditFor" = "Every result, families, reports";
+        edit_font_info: "glyphcraftPanel.editFontInfo" = "Font Info Tabs";
+        edit_font_info_for: "glyphcraftPanel.editFontInfoFor" = "Masters, exports, order of parameters";
         edit_kerning: "glyphcraftPanel.editKerning" = "Kerning Table";
         edit_kerning_for: "glyphcraftPanel.editKerningFor" = "Every pair, filters, clean-up";
         edit_info: "glyphcraftPanel.editInfo" = "Info";

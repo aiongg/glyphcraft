@@ -184,6 +184,15 @@ pub fn panel(app: &mut GlyphCraftApp, panel: PanelId, show: Option<bool>) -> Res
     })
 }
 
+/// Opens the window of Font Info at `at`, for `font.info`.
+pub fn font_info(app: &mut GlyphCraftApp, at: &super::info::Where) -> Result<(), String> {
+    with(app, |places, app| {
+        places.read(app);
+        super::info::window::open(places, app, at);
+        Ok(())
+    })
+}
+
 /// Shows Start, for the command that opens the Start Window of the window with panels.
 pub fn start(app: &mut GlyphCraftApp) -> Result<(), String> {
     with(app, |places, app| {

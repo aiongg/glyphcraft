@@ -133,7 +133,7 @@ pub fn reveal(app: &mut GlyphCraftApp, p: &Map<String, Value>, id: &str) -> Resu
             if app.session.active().map(|d| d.id) != Some(run.doc) {
                 run_index(app, index)?;
             }
-            run_cmd(app, "font.info", json!({"tab": font_info_tab(field)}))?;
+            run_cmd(app, "font.info", json!({"tab": font_info_tab(field), "field": field}))?;
         }
         _ if family => {
             let ids: Vec<&String> = if item.fonts.is_empty() { item.font.iter().collect() } else { item.fonts.iter().collect() };

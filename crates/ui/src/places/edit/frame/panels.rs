@@ -2,8 +2,8 @@
 //! [`PanelWords`]; a kept workspace that names a panel which is gone still opens.
 //!
 //! A panel of the window with panels that a command opens in Edit goes to the entry that names it: as its content
-//! ([`Body::Old`]) or as what it takes the place of ([`PanelDef::replaces`]). One that no entry names (Font Info, Project,
-//! the three that compare) opens as itself, in a window over the canvas.
+//! ([`Body::Old`]) or as what it takes the place of ([`PanelDef::replaces`]). One that no entry names (Project, the
+//! three that compare) opens as itself, in a window over the canvas.
 //!
 //! Nothing an old panel could do is lost: one whose replacement lacks a part of it is also the content of an entry in
 //! Window › More.
@@ -99,6 +99,7 @@ pub const PANELS: &[PanelDef] = &[
     PanelDef { id: "edit.instances", name: |w| &w.edit_instances, purpose: |w| &w.edit_instances_for, icon: "eye", stands: Stands::More(None), with: None, replaces: &[], body: Body::Old(&[PanelId::Preview]) },
     PanelDef { id: "edit.hinting", name: |w| &w.edit_hinting, purpose: |w| &w.edit_hinting_for, icon: "tool-hint", stands: Stands::More(None), with: None, replaces: &[], body: Body::Old(&[PanelId::HintingWaterfall]) },
     PanelDef { id: "edit.audit", name: |w| &w.edit_audit, purpose: |w| &w.edit_audit_for, icon: "view-list", stands: Stands::More(None), with: None, replaces: &[], body: Body::Old(&[PanelId::FontAudit]) },
+    PanelDef { id: "edit.fontInfo", name: |w| &w.edit_font_info, purpose: |w| &w.edit_font_info_for, icon: "settings", stands: Stands::More(None), with: None, replaces: &[], body: Body::Old(&[PanelId::FontInfo]) },
     PanelDef { id: "edit.kerning", name: |w| &w.edit_kerning, purpose: |w| &w.edit_kerning_for, icon: "kerning", stands: Stands::More(None), with: None, replaces: &[], body: Body::Old(&[PanelId::KerningWindow]) },
     PanelDef { id: "edit.info", name: |w| &w.edit_info, purpose: |w| &w.edit_info_for, icon: "settings", stands: Stands::Narrow, with: None, replaces: &[], body: Body::Old(&[PanelId::InfoBox]) },
     PanelDef { id: "edit.names", name: |w| &w.edit_names, purpose: |w| &w.edit_names_for, icon: "language", stands: Stands::Narrow, with: None, replaces: &[], body: Body::Old(&[PanelId::SelectionInfo]) },
