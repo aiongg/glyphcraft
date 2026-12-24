@@ -41,6 +41,7 @@ fn pick(t: &mut TestApp, row: &str, picks: &[&str]) {
 fn an_alternate_is_made_for_every_drawing_and_its_range_is_changed_in_one_step() {
     let mut t = at(BOLD);
     let done = steps(&t);
+    press(&mut t, "New layer");
     press(&mut t, "Add alternate");
     t.frames(4);
     assert_eq!((ranges(&t), steps(&t)), (vec![(Some(900.0), None); 2], done + 1));
@@ -62,6 +63,7 @@ fn an_alternate_is_made_for_every_drawing_and_its_range_is_changed_in_one_step()
 #[test]
 fn an_in_between_drawing_made_at_a_calculated_weight_shows_with_its_place() {
     let mut t = at(MEDIUM);
+    press(&mut t, "New layer");
     press(&mut t, "Add in-between");
     t.frames(8);
     let place = |t: &TestApp| layers(t).iter().find_map(|l| l.info.attrs.coordinates.first().copied().flatten());
