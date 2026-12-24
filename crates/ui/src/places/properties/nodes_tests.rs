@@ -11,11 +11,13 @@ use crate::canvas::camera::Camera;
 use crate::places::testing::{drag, found, go, masters, reveal, started, steps};
 use crate::testing::TestApp;
 
-/// Edit at n, a box from (50, 0) to (450, 500) in both masters, in a window high enough for the whole of Properties.
+/// Edit at n, a box from (50, 0) to (450, 500) in both masters, in a window high enough for the whole of Properties, which
+/// stands alone in its column.
 fn edit() -> TestApp {
     let mut t = started();
     go(&mut t, json!({"place": "edit", "glyph": "n"}));
     t.frames.screen(vec2(1440.0, 2400.0));
+    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.layers"}}));
     t.frames(6);
     t
 }
