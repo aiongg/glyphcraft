@@ -1,0 +1,11 @@
+name: Slovak
+own: Slovenčina
+code: sk
+
+auto banán biely breza chrbát cukor čaj červený Čína čokoláda dážď desať dievča dlaň dom drevo dúha
+džús ďaleko elektrina éter fialka film fľaša garáž guma had hrad huba hviezda ihla jazyk jeseň jež
+káva kĺb kľúč kniha koláč kôň kôra krava kuchyňa kvet lampa lev list loď lúka ľad Ľubovňa mačka mäso
+medveď medzi motýľ móda mrkva myš nebo noc nôž obraz oheň orech ostrov ovca papier päť pes pošta
+pôda príroda pstruh púšť Quito ruka ryža sedem slon Slovensko sneh soľ srdce stĺp stôl syr Šaľa šesť
+šťastie Tatry taxi teľa topoľ trh týždeň ťava ucho ulica utorok ústa vajce veľký víno vlak vŕba vták
+Východná watt web yoga zajac zámok zima zub žaba žena Žilina život žltý

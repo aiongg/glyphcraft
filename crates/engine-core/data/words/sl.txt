@@ -1,0 +1,11 @@
+name: Slovenian
+own: Slovenščina
+code: sl
+
+april avto babica bel Bled breskev burja cerkev cvet Čatež češnja človek čoln dan dež dom drevo dva
+eden ekran fant film fižol gad glasba gozd grozdje gumb hiša hlače hruška igla ime jagoda jež jug
+julij kamen ključ kmet knjiga konj košara kruh kuhinja lev list Ljubljana lopar luč luna mačka maslo
+mesec miš miza mleko most mravlja nebo noč nož obala oko oreh otok ovca papir pes ples potok prst
+pšenica ptica rak rdeč riba rjav roka rumen sadje sir sneg sol sonce srce streha svinčnik šah
+Šentjur šipek šopek štiri tabla torta trg Triglav uho ulica ura usta vas Velenje veter vlak volk vrh
+zajec zemlja zid zlato zmaj zob zvezda Žalec žena žirafa život žlica žoga

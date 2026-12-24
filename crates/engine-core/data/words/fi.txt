@@ -1,0 +1,12 @@
+name: Finnish
+own: Suomi
+code: fi
+
+aamu aika appelsiini aurinko avain ääni äiti ångström banaani curry džonkki etana festivaali gorilla
+hattu hauki härkä hedelmä Helsinki hevonen hiiri huhtikuu huone hylly hyvä ikkuna ilma ilta isä
+jäätelö järvi joki joulu juna juusto kahdeksan kahvi kaupunki käsi keittiö kevät kirja kissa koivu
+koulu köysi kuu kynä lammas lääkäri lehti leipä lintu löyly lumi Luxemburg maito marja mäki meri
+metsä mökki nälkä neljä nurmi olki omena orava ovi öljy pallo päivä peili pilvi pizza poika pöytä
+puuro pyörä Qatar ranta rauta ruoho ruusu sade sänky seitsemän silta sokeri suola sydän syksy šakki
+talo Tampere tähti tee tie torni torstai Turku tyttö tyyny uni uuni uusi vaaka Vaasa vanha vene vesi
+vihreä voi vuori vyö watti yhdeksän yksi yö ystävä

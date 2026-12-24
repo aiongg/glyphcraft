@@ -1,0 +1,11 @@
+name: Romanian
+own: Română
+code: ro
+
+acasă aer albastru an apă arbore aur avion bancă băiat brad brânză bucătărie cafea câmp cer cheie
+ciocolată copil cuțit cuvânt dans deget dulap elev exemplu fată fântână fir floare foc frunză fulg
+galben gâscă geam grâu grădină haină hotel Iași inel insulă înalt înghețată întâi joc joi jucărie
+kilogram kiwi lac lemn leu limbă lup masă mână măr mijloc morcov muzică nas nisip nou nucă oaie ochi
+om oraș orez ou papuc pâine păianjen pește picior plajă pod porumb prieten pui Quito rață râu roșu
+sat scaun sobă struguri șase școală șoarece șurub taxi Târgoviște tei Timișoara tort tufă țară țăran
+Țepeș ulei unghie urs uscat ușă vară Vâlcea verde viță vulpe watt web yoga zahăr zăpadă zece zid

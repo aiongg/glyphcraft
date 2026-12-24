@@ -1,0 +1,12 @@
+name: French
+own: Français
+code: fr
+
+abeille accès aïeul août après arbre automne avenir avion âge balai beauté blanc boîte bœuf café
+capharnaüm cerf chaîne château cheval ciel clé crème cæcum cœur début déjà dimanche dîner eau enfant
+école église été étoile être façade fenêtre feuille fête fleur forêt frère garçon gâteau goût hiver
+hôtel huit idée île jardin jaune jeudi juillet jupe kiosque leçon lumière lundi L’Haÿ maison maïs
+marché mère mois montagne musée naïf neige Noël nuage oiseau orange où Paris pêche plage poivre
+pomme quatre quinze reçu rivière robe royal soleil sûr sœur tableau tasse taxi thé théâtre Tours tôt
+travail univers valise Versailles vert vélo ville vingt voilà voix voyage wagon yaourt yeux zèbre
+zéro œil œuf
