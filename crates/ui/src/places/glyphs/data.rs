@@ -1,7 +1,8 @@
 //! What Glyphs knows of the font beside its letters: how many carry which mark, what the followed languages lack, and
 //! the person's own sets. Each is worked out when the font changes, never in a pass that changes nothing.
 
-use std::collections::{HashMap, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -21,8 +22,11 @@ use crate::places::shared::order::{Kind, Order};
 
 /// Most missing letters one list looks up and shows.
 pub const MAX_WISHES: usize = 500;
-/// Most languages followed in the left pane.
+/// Most languages followed in the left pane, and most suggested there until the person chooses.
 pub const MAX_FOLLOWED: usize = 64;
+pub const SUGGESTED: usize = 8;
+/// A language the font nearly has lacks at most one letter in this many.
+const NEARLY: usize = 6;
 /// Most letters a search shows.
 const FOUND: usize = 2_000;
 /// Most own sets listed, and how deep folders of them are read.
@@ -180,6 +184,8 @@ pub struct Cover {
     pub name: String,
     pub all: Vec<u32>,
     pub lack: Vec<u32>,
+    /// How many of them are not drawn: not in the font, or empty there.
+    pub undrawn: usize,
 }
 
 /// How a language is named in what is kept: `latin/de`.
@@ -187,11 +193,67 @@ pub fn key_of(set: &LanguageSet) -> String {
     format!("{}/{}", set.script, set.id)
 }
 
-fn cover(doc: &Doc, set: &LanguageSet) -> Cover {
+fn cover(doc: &Doc, set: &LanguageSet, drawn: &HashSet<u32>) -> Cover {
     let writes = |c: &u32| char::from_u32(*c).is_some_and(|c| !c.is_whitespace() && !c.is_control());
     let all: Vec<u32> = set.characters.iter().copied().filter(writes).collect();
     let lack = all.iter().copied().filter(|c| char::from_u32(*c).is_none_or(|c| doc.letter(c).is_none())).collect();
-    Cover { key: key_of(set), name: set.name.clone(), all, lack }
+    let undrawn = all.iter().filter(|c| !drawn.contains(c)).count();
+    Cover { key: key_of(set), name: set.name.clone(), all, lack, undrawn }
+}
+
+/// The code points of the letters with something in them. A new font has letters, all of them empty.
+pub fn drawn_in(font: &Font) -> HashSet<u32> {
+    let drawn = font.glyphs.iter().filter(|g| g.layers.iter().any(|l| !l.shapes.is_empty()));
+    drawn.flat_map(|g| g.unicodes.iter().copied()).collect()
+}
+
+/// What the font has of each of `sets`: the languages it nearly has first, the ones it has last.
+pub fn covers_of(doc: &Doc, sets: &[LanguageSet], drawn: &HashSet<u32>) -> Vec<Cover> {
+    let mut every: Vec<Cover> = sets.iter().map(|l| cover(doc, l, drawn)).filter(|c| !c.all.is_empty()).collect();
+    let place = |c: &Cover| match c.undrawn {
+        0 => (2, 0),
+        few if few.saturating_mul(2) < c.all.len() => (0, few),
+        _ => (1, 0),
+    };
+    every.sort_by(|a, b| place(a).cmp(&place(b)).then_with(|| a.name.cmp(&b.name)));
+    every
+}
+
+/// The languages of one script that the font has or nearly has.
+#[derive(Default)]
+struct Script<'a> {
+    /// The most letters of one of them that are drawn.
+    drawn: usize,
+    full: Vec<&'a Cover>,
+    near: Vec<&'a Cover>,
+}
+
+impl<'a> Script<'a> {
+    /// One the font has, one it nearly has, and so on; the rest of the longer list ends it.
+    fn in_turn(mut self) -> Vec<&'a Cover> {
+        self.full.sort_by(|a, b| b.all.len().cmp(&a.all.len()).then_with(|| a.name.cmp(&b.name)));
+        self.near.sort_by(|a, b| a.undrawn.cmp(&b.undrawn).then_with(|| a.name.cmp(&b.name)));
+        let turns = self.full.len().max(self.near.len());
+        (0..turns).flat_map(|i| [self.full.get(i).copied(), self.near.get(i).copied()]).flatten().collect()
+    }
+}
+
+/// The languages shown until the person chooses, by their keys. Only what is drawn counts, by one rule for every script:
+/// the languages the font has, those with the most letters first since they say the most about it, and the ones it nearly
+/// has, those that lack the least first. Both take turns, and so do the scripts.
+pub fn suggested(every: &[Cover]) -> Vec<String> {
+    let mut scripts: BTreeMap<&str, Script<'_>> = BTreeMap::new();
+    for cover in every.iter().filter(|c| c.undrawn < c.all.len() && c.undrawn.saturating_mul(NEARLY) <= c.all.len()) {
+        let script = scripts.entry(cover.key.split('/').next().unwrap_or_default()).or_default();
+        script.drawn = script.drawn.max(cover.all.len() - cover.undrawn);
+        if cover.undrawn == 0 { script.full.push(cover) } else { script.near.push(cover) }
+    }
+    let mut scripts: Vec<Script<'_>> = scripts.into_values().collect();
+    scripts.sort_by_key(|s| Reverse(s.drawn));
+    let lists: Vec<Vec<&Cover>> = scripts.into_iter().map(Script::in_turn).collect();
+    let mut picked: Vec<&Cover> = (0..SUGGESTED).flat_map(|turn| lists.iter().filter_map(move |l| l.get(turn).copied())).take(SUGGESTED).collect();
+    picked.sort_by_key(|c| c.undrawn > 0);
+    picked.into_iter().map(|c| c.key.clone()).collect()
 }
 
 /// A set of the person's own.
@@ -257,10 +319,14 @@ fn look(cx: &mut PlaceCx<'_>, ask: &Value) -> Option<Rc<Wish>> {
 pub struct Known {
     font: Option<Arc<Font>>,
     order: Option<Rc<Order>>,
+    /// The code points that are drawn.
+    drawn: HashSet<u32>,
+    /// The languages shown, by their keys.
     followed: Vec<String>,
     codes: HashMap<u32, Option<Rc<Wish>>>,
     names: HashMap<String, Option<Rc<Wish>>>,
     every: Option<Rc<Vec<Cover>>>,
+    suggested: Option<Rc<Vec<String>>>,
     pub facts: Rc<Facts>,
     pub covers: Rc<Vec<Cover>>,
     /// The letters the followed languages lack, each once.
@@ -277,28 +343,45 @@ pub struct Known {
 }
 
 impl Known {
-    /// Brings everything in line with the font.
-    pub fn refresh(&mut self, cx: &mut PlaceCx<'_>, followed: &[String]) {
+    /// Brings everything in line with the font. `chosen` are the languages the person chose; without a choice the font
+    /// suggests them, and `shown`, the one the grid shows, stays among them.
+    pub fn refresh(&mut self, cx: &mut PlaceCx<'_>, chosen: Option<&[String]>, shown: Option<&str>) {
         let doc = Rc::clone(&cx.view.doc);
+        let mut other = false;
         if !self.font.as_ref().is_some_and(|f| Arc::ptr_eq(f, &doc.font)) {
             self.facts = Rc::new(Facts::of(&doc));
             self.font = Some(Arc::clone(&doc.font));
+            let drawn = drawn_in(&doc.font);
+            other = self.drawn != drawn;
+            self.drawn = drawn;
         }
-        let other = !self.order.as_ref().is_some_and(|o| Rc::ptr_eq(o, &doc.order));
-        if other {
+        if !self.order.as_ref().is_some_and(|o| Rc::ptr_eq(o, &doc.order)) {
+            other = true;
             // Which parts a letter is made of depends on the letters there are.
             self.codes.clear();
             self.names.clear();
-            self.every = None;
             self.order = Some(Rc::clone(&doc.order));
+        }
+        if other {
+            self.every = None;
+            self.suggested = None;
+        }
+        let mut followed = match chosen {
+            Some(chosen) => chosen.to_vec(),
+            None => self.suggestions(cx).to_vec(),
+        };
+        if let (None, Some(shown)) = (chosen, shown)
+            && !followed.iter().any(|f| f == shown)
+        {
+            followed.push(shown.to_string());
         }
         if !other && self.followed == followed {
             return;
         }
-        self.followed = followed.to_vec();
+        self.followed = followed;
         let sets = cx.old_window().session.language_sets().ok();
-        let find = |key: &String| sets.iter().flat_map(|l| l.iter()).find(|l| key_of(l) == *key).map(|l| cover(&doc, l));
-        let covers: Vec<Cover> = followed.iter().take(MAX_FOLLOWED).filter_map(find).collect();
+        let find = |key: &String| sets.iter().flat_map(|l| l.iter()).find(|l| key_of(l) == *key).map(|l| cover(&doc, l, &self.drawn));
+        let covers: Vec<Cover> = self.followed.iter().take(MAX_FOLLOWED).filter_map(find).collect();
         let mut seen = HashSet::new();
         let lack: Vec<u32> = covers.iter().flat_map(|c| c.lack.iter().copied()).filter(|c| seen.insert(*c)).take(MAX_WISHES).collect();
         let missing: Vec<Rc<Wish>> = lack.into_iter().filter_map(|c| self.wish(cx, c)).filter(|w| doc.font.glyph(&w.name).is_none()).collect();
@@ -376,26 +459,30 @@ impl Known {
         wish
     }
 
-    /// Every language there is, with what the font has of it: the nearly complete ones first.
+    /// Every language there is, with what the font has of it: the nearly complete ones first ([`covers_of`]).
     pub fn languages(&mut self, cx: &mut PlaceCx<'_>) -> Rc<Vec<Cover>> {
         if let Some(every) = &self.every {
             return Rc::clone(every);
         }
         let doc = Rc::clone(&cx.view.doc);
-        let sets = cx.old_window().session.language_sets().ok();
-        let mut every: Vec<Cover> = sets.iter().flat_map(|l| l.iter()).map(|l| cover(&doc, l)).filter(|c| !c.all.is_empty()).collect();
-        let place = |c: &Cover| {
-            let near = c.lack.len() * 2 < c.all.len();
-            match (c.lack.is_empty(), near) {
-                (false, true) => (0, c.lack.len()),
-                (false, false) => (1, 0),
-                (true, _) => (2, 0),
-            }
-        };
-        every.sort_by(|a, b| place(a).cmp(&place(b)).then_with(|| a.name.cmp(&b.name)));
-        let every = Rc::new(every);
+        let sets = cx.old_window().session.language_sets().unwrap_or_default();
+        let every = Rc::new(covers_of(&doc, &sets, &self.drawn));
         self.every = Some(Rc::clone(&every));
         every
+    }
+
+    fn suggestions(&mut self, cx: &mut PlaceCx<'_>) -> Rc<Vec<String>> {
+        if let Some(suggested) = &self.suggested {
+            return Rc::clone(suggested);
+        }
+        let list = Rc::new(suggested(&self.languages(cx)));
+        self.suggested = Some(Rc::clone(&list));
+        list
+    }
+
+    /// The languages shown, by their keys.
+    pub fn followed(&self) -> &[String] {
+        &self.followed
     }
 
     /// Whether the set can still be shown: a language no longer followed and an own set taken away cannot.

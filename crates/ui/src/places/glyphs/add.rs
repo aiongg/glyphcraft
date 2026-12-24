@@ -115,11 +115,10 @@ impl Glyphs {
             add |= kit::button(ui, &count, false, !wanted.is_empty()).clicked();
             close = kit::button(ui, words.close.as_str(), false, true).clicked();
             if let Some(key) = adding.language.clone() {
-                let follows = self.follows(cx);
-                let on = follows.contains(&key);
+                let on = self.known.followed().contains(&key);
                 let words = if on { words.unfollow.as_str() } else { words.follow.as_str() };
                 if kit::button(ui, words, false, true).clicked() {
-                    self.set_followed(&key, !on, cx);
+                    self.set_followed(&key, !on);
                 }
             }
             if !wanted.is_empty() {
@@ -131,7 +130,7 @@ impl Glyphs {
         });
         if add && !wanted.is_empty() {
             if let Some(key) = &adding.language {
-                self.set_followed(key, true, cx);
+                self.set_followed(key, true);
             }
             self.add_names(&wanted, "made", cx);
             close = true;
@@ -143,14 +142,14 @@ impl Glyphs {
         }
     }
 
-    /// Follows a language in the left pane, or no longer.
-    pub(super) fn set_followed(&mut self, key: &str, on: bool, cx: &PlaceCx<'_>) {
-        let mut list = self.follows(cx);
+    /// Follows a language in the left pane, or no longer. The languages shown there become the person's choice.
+    pub(super) fn set_followed(&mut self, key: &str, on: bool) {
+        let mut list = self.known.followed().to_vec();
         list.retain(|l| l != key);
         if on && list.len() < MAX_FOLLOWED {
             list.push(key.to_string());
         }
-        self.followed = Some(list);
+        self.chosen.choose(list);
     }
 
     fn language_list(&self, ui: &mut Ui, rect: Rect, adding: &mut Adding, every: &[Cover], named: &[usize]) {
@@ -291,6 +290,6 @@ mod tests {
         assert_eq!(range_of("00C0-00FF"), Some(0xC0..=0xFF));
         assert_eq!(range_of("a-cy"), None);
         let letters = ["é", "ÄÖ", "U+00C4", "00C0-00FF", "x"].map(is_letters);
-        assert_eq!((letters, is_letters("german"), is_letters("")), ([true; 5], false, false));
+        assert_eq!((letters, is_letters("thai"), is_letters("")), ([true; 5], false, false));
     }
 }

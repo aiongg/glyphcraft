@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use crate::places::testing::{element, go, key, started};
+use crate::places::testing::{element, font_of, go, key, started};
 use crate::testing::TestApp;
 
 /// The window as it opens without a font.
@@ -103,9 +103,22 @@ fn the_start_window_command_goes_to_start() {
 }
 
 #[test]
-fn an_open_font_is_shown_by_its_first_letters_when_it_cannot_write_the_word() {
-    let t = started();
-    let word = super::Word::of(t.app.session.font().unwrap()).unwrap();
-    assert_eq!(word.letters.len(), 4, "n, o, h and H are drawn");
-    assert!(super::Word::of(&glyphcraft_model::Font::new("Empty")).is_none());
+fn an_open_font_is_shown_by_letters_of_each_of_its_scripts() {
+    let some = |text: &str| -> Vec<u32> { text.chars().map(u32::from).collect() };
+    for (drawn, shown) in [
+        ("!1AÁBCDEFGHI", "ABCDEFGH"),
+        ("กขคงจฉชซฌ", "กขคงจฉชซ"),
+        ("ABCDEFGHIαβγδεζηθ", "ABCDαβγδ"),
+        ("ABCDEFGHIжз", "ABCDEFжз"),
+        ("가각간", "가각간"),
+        ("!12", "!12"),
+        ("", ""),
+    ] {
+        let s = font_of(&some(drawn), &some("xyz"));
+        let data = s.glyph_data_without_document().unwrap();
+        let font = s.font().unwrap();
+        let letters: Vec<u32> = super::first_letters(font, &data).iter().map(|g| g.unicodes[0]).collect();
+        assert_eq!(letters, some(shown), "{drawn}");
+        assert_eq!(super::Word::of(font, &data).map_or(0, |w| w.letters.len()), letters.len(), "{drawn}");
+    }
 }
