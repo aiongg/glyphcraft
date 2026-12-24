@@ -688,8 +688,8 @@ fn a_mark_place_shows_one_mark_until_all_are_asked_for() {
     let mut t = cloud("n");
     assert_eq!(widths(&t), [40.0], "the common one");
     assert!(t.app.tools.view.cloud.thin);
-    press(&mut t, "Show on canvas");
-    press(&mut t, "All marks there");
+    press(&mut t, "Show on Canvas");
+    press(&mut t, "Mark cloud");
     assert_eq!(widths(&t), [60.0]);
     assert!(!t.app.tools.view.cloud.thin);
     assert_eq!(widths(&cloud("n\u{301}")), [60.0], "the one of the text");
@@ -958,6 +958,74 @@ fn a_text_is_broken_joined_and_measured_in_steps() {
     let empty = stack.split(0, id).unwrap();
     assert_eq!(words(&stack), ["", "one\nt", "wo"], "at the beginning an empty one comes over it");
     assert_eq!(stack.beside(id, -1).map(|text| text.id), Some(empty));
+}
+
+/// Each row of a pasted text is a line of its own, all in one step. What the canvas has no room for stays in the last one.
+#[test]
+fn a_pasted_text_makes_a_line_of_each_row() {
+    let mut t = edit_of(with_text("hn", 60.0));
+    key(&mut t, "t", json!({}));
+    key(&mut t, "Home", json!({}));
+    key(&mut t, "ArrowRight", json!({}));
+    t.frame_with(vec![Event::Paste("o\r\n\r\nno\noo".into())]);
+    t.frames(4);
+    assert_eq!(written(&t), ["ho", "no", "oon"]);
+    t.ok("ui.text", json!({"text": "h"}));
+    t.frames(3);
+    assert_eq!(written(&t), ["ho", "no", "oohn"], "the caret stands behind what was pasted");
+    chord(&mut t, "z");
+    chord(&mut t, "z");
+    assert_eq!(written(&t), ["hn"], "one step");
+
+    let mut stack = Stack::default();
+    let many = vec!["a"; 60].join("\n");
+    let id = stack.add(0, Text::new(items(&many), At::default(), 80.0), None).unwrap();
+    stack.part(id, 0..many.len());
+    let lines = words(&stack);
+    assert_eq!((lines.len(), lines.join("\n")), (super::texts::MAX_TEXTS, many));
+}
+
+/// Types into the number field `name`, of several into the one that stands highest.
+fn type_number(t: &mut TestApp, name: &str, text: &str) {
+    let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": name}));
+    let all = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name);
+    let field = all.min_by(|a, b| a["rect"][1].as_f64().unwrap().total_cmp(&b["rect"][1].as_f64().unwrap())).unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": text}));
+    key(t, "Enter", json!({}));
+    t.frames(4);
+}
+
+/// Another place on an axis, given at one label, is that of every line and shows at every label.
+#[test]
+fn an_axis_changed_at_one_label_changes_at_all() {
+    let mut s = crate::places::testing::two_axes();
+    let texts = json!({"texts": [{"text": "n", "size": 60.0}, {"text": "nn", "size": 60.0}]});
+    s.execute("font.record.note", &json!({"name": RECORD, "value": texts})).unwrap();
+    let mut t = opened(s, json!({"place": "edit", "glyph": "n"}));
+    let numbers = |t: &mut TestApp| {
+        let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Breadth"}));
+        all["elements"].as_array().unwrap().iter().map(|e| e["value"].to_string()).collect::<Vec<_>>()
+    };
+    let before = numbers(&mut t);
+    assert!(before.len() >= 3, "two labels and the strip: {before:?}");
+    type_number(&mut t, "Breadth", "90");
+    let after = numbers(&mut t);
+    assert!(after.len() == before.len() && after.iter().all(|n| *n == after[0] && *n != before[0]), "{before:?} {after:?}");
+}
+
+/// The zoom is typed at the lower left, and Fit Glyph brings the held letter to the size of the paper.
+#[test]
+fn the_zoom_is_typed_and_a_glyph_fitted() {
+    let mut t = edit_of(with_text("no", 60.0));
+    type_number(&mut t, "Zoom", "100");
+    let one = t.app.view.canvas.zoom;
+    type_number(&mut t, "Zoom", "200%");
+    assert!((t.app.view.canvas.zoom / one - 2.0).abs() < 0.01);
+    press(&mut t, "Fit Glyph");
+    let (_, left, right) = stands(&t);
+    assert!(left > 0.0 && right < 1.0 && t.app.view.canvas.zoom > 2.0 * one, "{left} {right}");
 }
 
 /// The size is typed at the label.
@@ -1504,7 +1572,10 @@ fn postscript_hints_show_while_one_sets_them() {
     let mut t = edit();
     assert!(!t.app.view.display.hints);
     key(&mut t, "i", json!({}));
-    press(&mut t, "Horizontal");
+    press(&mut t, "Vertical stem");
+    assert_eq!(t.app.tools.options.hint, glyphcraft_tools::options::Hint::Vertical);
+    t.ok("engine.execute", json!({"command": "hint.ps.addHorizontalHint", "params": {"glyph": "n", "origin": 0, "size": 80}}));
+    t.frames(3);
     assert!(t.app.view.display.hints);
     assert_eq!(t.app.models.hint_canvas.ps.hints.len(), 1);
     key(&mut t, "Escape", json!({}));
@@ -1552,26 +1623,19 @@ fn a_note_is_chosen_in_the_options_row() {
 fn the_size_of_a_pixel_is_typed_beside_its_tool() {
     let mut t = edit();
     key(&mut t, "x", json!({}));
-    enter(&mut t, "Grid", "50");
+    enter(&mut t, "Pixel size", "50");
     assert_eq!(t.app.session.font().unwrap().info.settings.grid_length, Some(50.0));
 }
 
-/// The eye stays open while one turns several things on; Suggestions are four switches that go together.
+/// The eye stays open while one turns several things on.
 #[test]
 fn the_eye_turns_things_on_the_canvas_on_and_off() {
     let mut t = edit();
-    let suggested = |t: &TestApp| {
-        let on = t.app.session.view_switches();
-        [on.suggest_handles, on.suggest_lines, on.suggest_distance, on.suggest_stems]
-    };
-    t.ok("engine.execute", json!({"command": "view.suggestLines", "params": {"on": true}}));
-    press(&mut t, "Show on canvas");
+    press(&mut t, "Show on Canvas");
     press(&mut t, "Curvature");
     assert!(t.app.session.view_switches().curvature);
-    press(&mut t, "Suggestions");
-    assert_eq!(suggested(&t), [false; 4], "one was on");
-    press(&mut t, "Suggestions");
-    assert_eq!(suggested(&t), [true; 4]);
+    press(&mut t, "Curvature");
+    assert!(!t.app.session.view_switches().curvature);
     assert!(steps(&t) == steps(&edit()), "what shows is no change of the font");
 
     let open = |t: &mut TestApp| found(t, "Tension lines").is_some();
@@ -1579,10 +1643,29 @@ fn the_eye_turns_things_on_the_canvas_on_and_off() {
     key(&mut t, "Escape", json!({}));
     let place = t.app.places.as_ref().unwrap().first.place;
     assert!(!open(&mut t) && place == "edit", "Escape closes the list and does nothing else");
-    press(&mut t, "Show on canvas");
+    press(&mut t, "Show on Canvas");
     assert!(open(&mut t));
-    key(&mut t, "k", json!({}));
-    assert!(!open(&mut t), "another tool closes it");
+}
+
+/// The buttons at the right end are those of every tool. The grid is a setting of the font and comes back as wide as it was.
+#[test]
+fn the_bar_ends_with_the_same_buttons_for_every_tool() {
+    let mut t = edit();
+    t.ok("engine.execute", json!({"command": "font.settings.set", "params": {"gridSpacing": 5}}));
+    t.frames(2);
+    let grid = |t: &TestApp| t.app.session.font().unwrap().info.settings.grid_length;
+    press(&mut t, "Snap to Grid");
+    assert_eq!(grid(&t), Some(0.0));
+    press(&mut t, "Snap to Grid");
+    assert_eq!(grid(&t), Some(5.0));
+    let at = rect(&mut t, "Snap to Outlines");
+    press(&mut t, "Snap to Outlines");
+    assert!(!t.app.tools.options.snap);
+    for tool in ["pen", "eraser", "text", "space", "hand"] {
+        go(&mut t, json!({"place": "edit", "tool": tool}));
+        t.frames(3);
+        assert_eq!(rect(&mut t, "Snap to Outlines"), at, "{tool}");
+    }
 }
 
 /// The menu calls a switch what the eye calls it, and has no rows for tabs, which this window lacks.

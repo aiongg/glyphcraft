@@ -691,9 +691,6 @@ fn enter_in_a_field_ends_the_typing_and_the_next_one_is_the_places() {
 /// What one does in a place to have its letter drawn.
 enum Asks {
     Key(&'static str),
-    Press(&'static str),
-    /// Two presses in the middle of the paper.
-    Twice,
 }
 
 /// Proof, Compare and Release, which take a text or files, have a test of this of their own.
@@ -720,29 +717,18 @@ fn every_place_that_leads_to_drawing_opens_the_letter_in_edit_and_escape_leads_b
         ("weights", json!({"glyph": "o", "view": "styles"}), Asks::Key("D"), "o"),
         ("change", json!({"glyph": "n", "ready": "sides", "names": ["n", "o"]}), Asks::Key("Enter"), "n"),
         ("marks", json!({"glyph": "acutecomb", "page": "marks"}), Asks::Key("Enter"), "acutecomb"),
-        // A combination: the letter under the mark, and the one drawing the font gets for both.
-        ("marks", json!({"glyph": "n", "spot": "top"}), Asks::Twice, "n"),
-        ("marks", json!({"glyph": "n", "spot": "top"}), Asks::Press("Draw it"), "nacute"),
+        // The anchor of a base glyph: the glyph under the marks.
+        ("marks", json!({"glyph": "n", "spot": "top"}), Asks::Key("Enter"), "n"),
     ];
     for (place, mut at, asks, letter) in cases {
         let held = at["glyph"].as_str().unwrap().to_string();
-        if letter == "nacute" {
-            run(&mut t, "glyph.addGlyphs", json!({"text": letter}));
-            t.frames(3);
-        }
         at["place"] = json!(place);
         at["weight"] = json!(2);
         go(&mut t, at);
         t.frames(3);
         assert_eq!(now(&t), (place, held, 2));
-        match asks {
-            Asks::Key(name) => key(&mut t, name, json!({})),
-            Asks::Press(name) => press(&mut t, name),
-            Asks::Twice => {
-                let at = rect(&mut t, "Paper").center();
-                t.ok("ui.click", json!({"x": at.x, "y": at.y, "count": 2}));
-            }
-        }
+        let Asks::Key(name) = asks;
+        key(&mut t, name, json!({}));
         t.frames(6);
         assert_eq!(now(&t), ("edit", letter.to_string(), 2), "from {place}");
         key(&mut t, "Escape", json!({}));

@@ -23,8 +23,9 @@ use glyphcraft_editing::{EditTarget, SceneOptions};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Font, Layer, LayerSide, Master};
+use glyphcraft_tools::options::Measures;
 use glyphcraft_tools::toolbox::Keyboard;
-use glyphcraft_tools::{KeyEvent, Modifiers, Overlay, PointerEvent, Scene, Selection, ToolOptions, Toolbox};
+use glyphcraft_tools::{KeyEvent, Modifiers, Overlay, OverlayKind, PointerEvent, Scene, Selection, ToolOptions, Toolbox};
 
 use crate::app::ViewState;
 use crate::shell::masters;
@@ -249,10 +250,19 @@ impl Tools {
 impl Tools {
     /// Copies the selection, the focus and the active tool's overlays into [`Tools::view`], when they changed.
     pub fn refresh(&mut self) {
+        let mut overlays = self.toolbox.overlays();
+        if self.options.measure == Measures::Sides {
+            // The height may come from the options bar while the pointer stands elsewhere.
+            for overlay in &mut overlays {
+                if let Overlay::Line { kind: OverlayKind::Ruler, from, to } = overlay {
+                    (from.y, to.y) = (self.options.measure_height, self.options.measure_height);
+                }
+            }
+        }
         let view = ToolView {
             selection: self.selection.clone(),
             focus: self.focus.clone(),
-            overlays: self.toolbox.overlays(),
+            overlays,
             images: self.view.images.clone(),
             marks: self.view.marks.clone(),
             cloud: self.view.cloud.clone(),

@@ -2,10 +2,18 @@
 # Date:   2026-12-24
 
 [[behavior]]
-id = "places.marks.one"
+id = "places.marks.mark"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Two presses on a combination of the sheet, or Enter, open it large: the letter filled, the mark one moves in the accent colour, its height and its distance from the middle of the letter beside it. A badge at the mark has a link and the number of ready-made letters that move along, or a broken link when this one moves alone; a press switches. These letters stand in the pane and change while the mark moves. A combination that would hang out of the paper moves until its marks show, or gets smaller. A mark the font draws a letter with stands where the font puts it. Escape or a button leads back to the same cell, and buttons lead to the combinations beside it."
+summary = "A mark chosen at the left, under the anchor it sits at with the number of base glyphs that lack it, stands on every base glyph of the middle: capitals, small letters, other letters, and marks that carry it. A capital takes the mark's form for capitals where the font has one."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.marks.base"
+area = "ui-chrome"
+milestone = "M5"
+summary = "A base glyph chosen at the left shows every mark of the font on it, under the anchor each sits at."
 ref = "docs/ui-places.md"
 status = "inferred"
 
@@ -13,7 +21,7 @@ status = "inferred"
 id = "places.marks.move"
 area = "ui-chrome"
 milestone = "M5"
-summary = "The mark itself is dragged, moved with the arrow keys, or placed by a typed number, from which Tab goes on to the other one, in the held weight or in every weight by as much; one drag or run of presses is one undo step. At a weight between two drawings both change. A move goes to the anchor of the letter, so that all marks there move; to the anchor of the mark, so that it moves on every letter; or to this one ready-made letter, which then no longer follows the anchors until it is told to. An anchor that comes from a part of a letter is moved on that part."
+summary = "The anchor of a base glyph is dragged in its cell, moved with the arrow keys (Shift for 10) or typed in Properties, in the held weight; a drag is one undo step. An anchor that comes from a part becomes the glyph's own. Delete removes it."
 ref = "docs/ui-places.md"
 status = "inferred"
 
@@ -21,7 +29,15 @@ status = "inferred"
 id = "places.marks.give"
 area = "ui-chrome"
 milestone = "M5"
-summary = "A page lists what is missing: for each anchor marks of the font sit at, the letters that lack it in one of their drawings. These are the letters the usual anchors are meant for, and those of a kind and script of which most have it. Letters whose marks sit at an anchor the font has its own name for are left out, and so are those the font sets as other glyphs that have the place: each letter is set with a mark that needs it, as in the sheet. Figures, characters that show a mark by itself, and the old codes of joined forms the font does not use are no letters here. Beside an anchor with a name of the font's own stands a mark that sits there. A long list opens whole with a press on the number of the others. One press gives it to all, where the letters of their kind and script have it, else at the usual spot; a place at the side of a letter with an accent goes where the letter alone has it. A press on a letter opens it with a mark."
+summary = "A base glyph that lacks an anchor its kin have shows a plus that adds it in every drawing. Set Default Anchors does so for all glyphs."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.marks.view"
+area = "ui-chrome"
+milestone = "M5"
+summary = "All or only the glyphs with missing anchors; anchors shown or hidden; every master beside each other; the glyph size by a slider with number and reset, or the wheel with Cmd or Ctrl, which keeps the glyph under the pointer at its height."
 ref = "docs/ui-places.md"
 status = "inferred"
 
@@ -29,59 +45,9 @@ status = "inferred"
 id = "places.marks.build"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Letters with marks that have a code of their own, that the font lacks and has the letter, the marks and their anchors for, are shown put together on the same page. A press builds one, or all of the font, in every weight."
+summary = "The panel menu builds the letters with a character of their own that the font can make of its glyphs and marks, takes the dots off letters that keep them under a mark above, and adds marks its letters are written with and it lacks."
 ref = "docs/ui-places.md"
 status = "inferred"
-
-[[behavior]]
-id = "places.marks.first"
-area = "ui-chrome"
-milestone = "M5"
-summary = "A font none of whose marks sits on a letter shows the next step instead of an empty page: a button that adds an acute accent and opens it in Edit, one that opens the first mark to be drawn, or one that gives the drawn marks and the letters their usual anchors. A letter built from a base and a mark gives both their usual anchors first when they do not meet, so that the mark stands as high as it was drawn and over the middle of the letter. A part that is not drawn yet gets them with its first closed outline, in the same undo step; they follow further outlines until a person moves them. Another letter of the font made of the same two parts comes before that: the mark stands where that letter has it, also against the anchors, and no anchor is given; a letter that has it on the other side does not count, since one dot may serve above and below. A mark without an attaching anchor that the font places in other letters gets no anchor on a new base either: it stands as far from the base's other marks as on the letters that have both, or else as far from the usual place as in the letters that have it. Nothing is given where an accent that a person or the font placed in another letter would move."
-ref = "docs/ui-places.md"
-status = "inferred"
-
-[[behavior]]
-id = "places.marks.table"
-area = "ui-chrome"
-milestone = "M5"
-summary = "The marks stand in a table with their forms: normal, for capitals, narrow, other forms, stacked. Signs that do not combine with a letter come last. The pane says which letters are built with one, opens it in Edit or on a letter it sits on, starts a missing form from the normal one, and makes one drawing of two marks. An accent that stands alone, such as the spacing grave, is opened in Edit only and stacks with its like."
-ref = "docs/ui-places.md"
-status = "inferred"
-
-[[behavior]]
-id = "places.marks.sheet"
-area = "ui-chrome"
-milestone = "M5"
-summary = "Marks opens on a sheet of the letters of a script with the marks the font has for it, each combination as a line of text shows it: joined, in clusters, with the marks where the font puts them. One chooses the script, capitals, the form in a word of letters that join, and a mark every letter carries already. A language narrows the sheet to what it writes, and beside what was looked at stands how many of its combinations have a mark without a place; the letters the font lacks are counted in the list of languages; the list of languages is the one every place shows, without those that write no marks. It opens on the script of the held letter, or on the first one the font has marks for. Letters without case stand in the order of their codes. A mark without an anchor is a dot, and so is a combination the shaper puts on a dotted circle, which nobody writes; in the sheet of a language the letter stands pale with a ring."
-ref = "docs/ui-places.md"
-status = "inferred"
-guesses = ["A mark that a language lists by itself goes on every letter of it; one that stands only in a listed sequence goes on that letter."]
-
-[[behavior]]
-id = "places.marks.combination"
-area = "ui-chrome"
-milestone = "M5"
-summary = "The held combination stands large in the right pane, at every weight in the row, and in words of the word lists; a letter that joins in words that have the chosen form, or joined to another letter. Edit opens from here at that form, in a text that has it or in the first of these words. For each mark the pane pictures the letter, the mark and the ready-made letter it can move with, each with the number of letters that move along; a press opens the combination to move it so. A missing anchor is named with the letter or the mark that lacks it and given there, in the drawings that lack it, where a part of the letter has it if one does. When other letters of the sheet lack the same one for this mark, a second button gives it to all of them, with their number. A mark made of another kind of mark, as the dot above right of the dot above, asks for the place of its own kind. An anchor counts as there when the font that is built has it: a UFO gives a letter of parts none of theirs unless its filter list says so. Where nothing is missing and the mark still does not sit, or only a form of it for this letter would, the pane names the two and leads to Features; the large picture shows the form where it would stand. A combination that Unicode has as one letter is built from there."
-ref = "docs/ui-places.md"
-status = "inferred"
-
-[[behavior]]
-id = "places.marks.looked"
-area = "ui-chrome"
-milestone = "M5"
-summary = "Tab says that the held combination looks right and goes to the next one not looked at. Its cell gets a dot, which changes when one of its anchors moves in a drawing. The list of languages counts what was looked at. This is kept on the computer with the state of the window, not in the font."
-ref = "docs/ui-places.md"
-status = "inferred"
-
-[[behavior]]
-id = "places.marks.dots"
-area = "ui-chrome"
-milestone = "M5"
-summary = "Where a letter that Unicode calls soft-dotted, such as i, stands with its dot under a mark above, its cell has a ring and the pane says so. This is told from the shaped line and the drawing, so code that takes the dot off in its own way shows nothing, and neither does an i drawn without one. In the sheet of a language the number of such combinations stands at the left. One press takes the dots off all such letters with the generated ccmp feature, after code written by hand, which stays as it is. Where the font lacks the form without a dot the pane names it and leads to Glyphs; one that is empty is opened in Edit; where the generated feature is up to date and the dot is there all the same the pane leads to Features."
-ref = "docs/ui-places.md"
-status = "inferred"
-guesses = ["The generated ccmp stands after one written by hand, which goes first."]
 
 [[command]]
 id = "font.features.softDotted"
