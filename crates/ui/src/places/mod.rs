@@ -162,6 +162,12 @@ pub trait Place {
         let _ = state;
     }
 
+    /// The place itself tells the app which letters and which master a command of the menus acts on; the window then does
+    /// not point it at the letter one holds.
+    fn points_itself(&self) -> bool {
+        self.uses_old_models()
+    }
+
     /// The place shows parts of the old window, which read the app's view models.
     fn uses_old_models(&self) -> bool {
         false

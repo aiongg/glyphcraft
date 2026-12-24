@@ -123,6 +123,10 @@ impl Slot {
         self.made.get(self.place).is_some_and(|p| p.uses_old_models())
     }
 
+    fn points_itself(&self) -> bool {
+        self.made.get(self.place).is_some_and(|p| p.points_itself())
+    }
+
     fn save_into(&self, setup: &mut SlotSetup) {
         setup.place = self.place.to_string();
         for (id, place) in &self.made {
@@ -390,7 +394,7 @@ impl Places {
     /// Draw and Glyphs show the old window's own parts, which are already there.
     pub fn point(&self, app: &mut GlyphCraftApp) {
         let slot = self.active();
-        let Some(doc) = self.doc.as_ref().filter(|_| !slot.uses_old_models()) else { return };
+        let Some(doc) = self.doc.as_ref().filter(|_| !slot.points_itself()) else { return };
         let master = doc.weights.get(slot.focus.weight).and_then(|w| w.nearest());
         point(app, &slot.focus.glyph, master);
     }
