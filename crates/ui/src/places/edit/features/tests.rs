@@ -4,7 +4,6 @@ use glyphcraft_engine::Session;
 use serde_json::json;
 
 use super::*;
-use crate::places::edit::Edit;
 use crate::places::testing::{element, font, go, masters, press, started, steps};
 use crate::testing::TestApp;
 
