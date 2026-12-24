@@ -1,68 +1,73 @@
-//! The Settings window (`app.settings`): the section switcher over the shown section's body. Its state and commands
-//! are `shell/settings.rs`; this module shows it while `ViewState::settings.open` and posts what the person does.
+//! The Settings window (`app.settings`), called Preferences on Windows and Linux: the list of sections at the left, the
+//! shown section's groups under bold headings at the right, Cancel and OK below. Its state and commands are
+//! `shell/settings.rs`; this module shows it while `ViewState::settings.open` and posts what the person does.
+//!
+//! A change applies at once, so the window behind shows it. OK keeps the changes; Cancel, Escape and the close box put
+//! the settings back as they were when the window opened (`app.settings {cancel: true}`). The switch between the two
+//! window designs waits for OK.
 //!
 //! | Section | Body |
 //! |---|---|
-//! | Appearance | the switches, the handle size, the light and dark colour wells and Standard (`super::settings_appearance`) |
-//! | User Settings | the `user.*` switches (`settings.set`) and where crash reports go; GlyphCraft sends none, so `user.sendCrashReports` and its contact fields have no control |
+//! | General, Editing, Export | the preferences of the engine's table ([`settings_rows`]); General also opens Settings as Text |
+//! | Appearance | the same, then the light and dark colours ([`settings_appearance`]) |
 //! | Sample Strings | the groups, plus and minus, the shown group's strings one per line, Default (`settings.*SampleString*`) |
 //! | Word Lists | the lists of words by language and the shown one's words (`super::word_lists`) |
 //! | Sharing | Enable External Preview (`settings.set`), the page's address, the devices waiting with Accept and Refuse (`sharing.answerDevice`), Reset while a device is trusted (`settings.resetTrustedDevices`) |
 //! | Extensions | the Extension Manager's Indexes tab (`super::extension_indexes`) and Open Extension Manager… (`window.pluginManager`) |
+//! | Keyboard Shortcuts | how many are the user's own, and the dialog that edits them ([`super::settings_shortcuts`]) |
 //!
 //! A device that asks to see External Preview while the window is closed gets a notice that asks Accept or Refuse
 //! ([`run`]); Later leaves it waiting in the Sharing section.
 
+use std::borrow::Cow;
+
+use craft::behavior::{Selection, keyed};
 use craft::ui::buttons::Button;
-use craft::ui::choice::{Checkbox, Segmented, SegmentedLayout};
-use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _};
+use craft::ui::choice::{Checkbox, Segmented};
+use craft::ui::contract::{
+    Bind, Entry, Gap, Pad, Props as _, RowHeight, Scroll, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
+};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, PromptChoice, StackDialog, StandardPrompt, dialog_id};
-use craft::ui::display::{Shade, Text};
+use craft::ui::display::{Divider, Shade, Text};
 use craft::ui::form::Field;
 use craft::ui::layout_components::{Row, Stack};
+use craft::ui::list::{List, ListRow};
 use craft::ui::patterns::form_dialogs::FormDialog;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, Label, WordSet as _};
 use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
-use egui::Ui;
+use egui::{Ui, Vec2, vec2};
 use glyphcraft_engine::cmd::sharing::{self, ENABLE_SETTING};
+use glyphcraft_engine::settings::SCREEN;
 use serde_json::{Value, json};
 
 use super::extension_indexes;
 use super::settings_appearance::{self, AppearanceModel};
+use super::settings_rows::{self, Values, group, note, set};
 use super::word_lists::{self, WordListsModel};
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::extension_manager::{self, IndexesModel};
-use crate::shell::settings::{self as settings_state, Group, SECTIONS};
+use crate::shell::settings::{self as settings_state, Group};
 
 craft::ui::words! {
     /// The words of the Settings window.
     pub struct SettingsWords {
         title: "glyphcraftSettings.title" = "Settings";
+        /// The window's name on Windows and Linux.
+        title_pc: "glyphcraftSettings.titlePc" = "Preferences";
         open_manager: "glyphcraftSettings.openManager" = "Open Extension Manager…";
-        sections: "glyphcraftSettings.sections" = "Section";
-        done: "glyphcraftSettings.done" = "Done";
-        close: "glyphcraftSettings.close" = "Close";
-        keep_names: "glyphcraftSettings.keepNames" = "Keep Glyph Names from Imported Files";
-        keep_names_note: "glyphcraftSettings.keepNamesNote" = "Off, the glyphs of an opened UFO, designspace or compiled font get nice names.";
-        no_alignment: "glyphcraftSettings.noAlignment" = "Disable Automatic Alignment for Imported Files";
-        no_alignment_note: "glyphcraftSettings.noAlignmentNote" = "Components of an opened font stay where the file places them.";
-        no_localization: "glyphcraftSettings.noLocalization" = "Disable Localization";
-        no_localization_note: "glyphcraftSettings.noLocalizationNote" = "Keeps the interface in English. Takes effect after GlyphCraft restarts.";
-        versions: "glyphcraftSettings.versions" = "Use Versions";
-        versions_note: "glyphcraftSettings.versionsNote" = "Each save keeps what the file held before, and closing a font saves it. File › Browse Versions… lists the earlier versions.";
+        sections: "glyphcraftSettings.sections" = "Sections";
+        all: "glyphcraftSettings.all" = "All Settings";
         crash_note: "glyphcraftSettings.crashNote" = "After a crash, GlyphCraft saves a report on this computer. It sends nothing.";
         groups: "glyphcraftSettings.groups" = "Group";
         add_group: "glyphcraftSettings.addGroup" = "Add Group";
         remove_group: "glyphcraftSettings.removeGroup" = "Remove Group";
         as_text: "glyphcraftSettings.asText" = "Edit as Text…";
-        as_text_note: "glyphcraftSettings.asTextNote" = "Every setting as a line of text, also those without a control here. Open a font first.";
+        as_text_note: "glyphcraftSettings.asTextNote" = "Every setting as a line of text. Open a font first.";
         strings: "glyphcraftSettings.strings" = "Sample strings, one per line";
         defaults: "glyphcraftSettings.defaults" = "Default";
         no_groups: "glyphcraftSettings.noGroups" = "No groups. Add one with Add Group, or restore the built-in ones with Default.";
-        enable_preview: "glyphcraftSettings.enablePreview" = "Enable External Preview";
-        preview_note: "glyphcraftSettings.previewNote" = "Lets a browser on a device in the same local network watch the glyph being edited. Each device has to be accepted here first.";
         address: "glyphcraftSettings.address" = "Address to open on the device";
         not_served: "glyphcraftSettings.notServed" = "The page is served while External Preview is on, in the desktop app.";
         waiting: "glyphcraftSettings.waiting" = "Devices waiting for an answer";
@@ -72,20 +77,16 @@ craft::ui::words! {
         trusted: "glyphcraftSettings.trusted" = "Trusted devices";
         reset_devices: "glyphcraftSettings.resetDevices" = "Reset";
         device_asks: "glyphcraftSettings.deviceAsks" = "A device asks to see External Preview:";
-        device_note: "glyphcraftSettings.deviceNote" = "Accept only a device you know. Later leaves it waiting in Settings › Sharing.";
+        device_note: "glyphcraftSettings.deviceNote" = "Accept only a device you know. Later leaves it waiting in the Sharing section of the settings.";
     }
 }
 
-/// A switch's label and note.
-type SwitchWords = fn(&SettingsWords) -> (&Label, &Label);
+/// The size the window opens at, and the least it can be made.
+const SIZE: Vec2 = vec2(760.0, 580.0);
+const LEAST: Vec2 = vec2(560.0, 400.0);
 
-/// The `user.*` switches, with their notes.
-const USER_SWITCHES: [(&str, SwitchWords); 4] = [
-    ("user.keepGlyphNamesFromImportedFiles", |w| (&w.keep_names, &w.keep_names_note)),
-    ("user.disableAutomaticAlignmentForImportedFiles", |w| (&w.no_alignment, &w.no_alignment_note)),
-    ("user.disableLocalization", |w| (&w.no_localization, &w.no_localization_note)),
-    ("user.useVersions", |w| (&w.versions, &w.versions_note)),
-];
+/// The sections whose body takes the whole height and scrolls inside itself.
+const OWN_SCROLL: &[&str] = &["wordLists"];
 
 /// External Preview as the Sharing section shows it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -103,8 +104,8 @@ pub struct SettingsModel {
     pub section: String,
     /// A font is open: the settings can be edited as text (a dialog acts on the open font).
     pub has_font: bool,
-    /// The `user.*` switches, by id.
-    pub switches: Vec<(String, bool)>,
+    /// Every preference's value, by id.
+    pub values: Values,
     pub groups: Vec<Group>,
     /// The group the Sample Strings section shows.
     pub group: usize,
@@ -120,12 +121,11 @@ pub struct SettingsModel {
 impl SettingsModel {
     pub fn of(app: &GlyphCraftApp) -> SettingsModel {
         let settings = app.session.settings();
-        let bool_of = |id: &str| settings.get_bool(id).unwrap_or(false);
         let state = app.session.sharing();
         SettingsModel {
             section: settings_state::current(&app.view.settings).to_string(),
             has_font: app.session.active().is_some(),
-            switches: USER_SWITCHES.iter().map(|(id, _)| ((*id).to_string(), bool_of(id))).collect(),
+            values: settings_rows::values(settings),
             groups: settings_state::groups(&app.session),
             group: app.view.settings.group,
             word_lists: WordListsModel::of(app, settings_state::current(&app.view.settings)),
@@ -147,20 +147,49 @@ fn shell(id: &str, params: Value) -> Msg {
     Msg::Shell(CommandRef::with_params(id, params))
 }
 
-fn set(id: &str, value: Value) -> Msg {
-    Msg::run("settings.set", json!({ "id": id, "value": value }))
-}
-
-/// The window's body: the section switcher, then the shown section. `new_index` is the Extensions section's Add field.
+/// The window's body: the sections at the left, the shown one at the right.
 pub fn body(ui: &mut Ui, model: &SettingsModel, new_index: &mut String, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<SettingsWords>();
-    let entries: Vec<Entry<String>> = SECTIONS.iter().map(|s| Entry::new(s.id.to_string(), Label::Static(s.label)).enabled(s.available)).collect();
-    let mut section = model.section.clone();
-    Segmented::new(words.sections.clone(), Bind::bound(&mut section), &entries).layout(SegmentedLayout::Row).show(ui);
-    if section != model.section {
-        sent.push(shell("app.settings", json!({ "section": section })));
-    }
-    Stack::new().show(ui, |ui, _| match model.section.as_str() {
+    let _ = Row::new().id_salt("glyphcraftSettings.columns").fill().show(ui, |ui, _| {
+        if let Some(picked) = section_list(ui, &model.section, &words) {
+            sent.push(shell("app.settings", json!({ "section": picked })));
+        }
+        Divider::vertical().show(ui);
+        // Each section keeps a scroll position of its own.
+        let mut shown = Stack::new().id_salt(("glyphcraftSettings.body", model.section.as_str())).fill().pad(Pad::Control).gap(Gap::Section);
+        if !OWN_SCROLL.contains(&model.section.as_str()) {
+            shown = shown.scroll(Scroll::vertical());
+        }
+        let _ = shown.show(ui, |ui, _| section(ui, model, new_index, sent));
+    });
+}
+
+/// The list of sections: one Tab stop, and the arrow keys pick as a click does. Gives the section picked in this pass.
+fn section_list(ui: &mut Ui, current: &str, words: &SettingsWords) -> Option<&'static str> {
+    let sections: Vec<_> = settings_state::listed().collect();
+    let at = sections.iter().position(|s| s.id == current).unwrap_or(0);
+    let positions: Vec<usize> = (0..sections.len()).collect();
+    let label = |at: &usize| sections.get(*at).map_or("", |s| s.label);
+    let source = keyed(&positions, |at| *at).with_text(|at| Cow::Borrowed(label(at)));
+    let mut selected = Selection::single(at);
+    let _ = List::<usize>::new(words.sections.clone())
+        .id_salt("glyphcraftSettings.sections")
+        .row_height(RowHeight::Tree)
+        .select(SelectMode::Single)
+        .arrows_select(true)
+        .allow_empty(false)
+        .header(false)
+        .sizing(Sizing::Content)
+        .selection(Bind::bound(&mut selected))
+        .show_items(ui, &source, &mut |at, _| ListRow::new(label(at)));
+    selected.items.first().filter(|picked| **picked != at).and_then(|picked| sections.get(*picked)).map(|s| s.id)
+}
+
+/// The shown section. `new_index` is the Extensions section's Add field.
+pub fn section(ui: &mut Ui, model: &SettingsModel, new_index: &mut String, sent: &mut Vec<Msg>) {
+    let words = Env::of(ui).words::<SettingsWords>();
+    settings_rows::show(ui, &model.section, &model.values, sent);
+    match model.section.as_str() {
         "appearance" => settings_appearance::section(ui, &model.appearance, sent),
         "sampleStrings" => sample_strings(ui, model, sent, &words),
         word_lists::SECTION => word_lists::section(ui, &model.word_lists, sent),
@@ -172,27 +201,21 @@ pub fn body(ui: &mut Ui, model: &SettingsModel, new_index: &mut String, sent: &m
                 sent.push(shell("window.pluginManager", json!({})));
             }
         }
-        _ => user_settings(ui, model, sent, &words),
-    });
+        settings_state::USER_SETTINGS => everything(ui, model, sent, &words),
+        _ => {}
+    }
 }
 
-fn note(ui: &mut Ui, text: &Label) {
-    Text::new(text.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
-}
-
-fn user_settings(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words: &SettingsWords) {
-    for ((id, label_of), (_, on)) in USER_SWITCHES.iter().zip(&model.switches) {
-        let (label, text) = label_of(words);
-        if let Some(next) = Checkbox::new(Bind::given(*on)).label(label.clone()).show(ui).events.committed() {
-            sent.push(set(id, json!(next)));
+/// The end of General: every setting as text, and what happens to crash reports.
+fn everything(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words: &SettingsWords) {
+    group(ui, &words.all, |ui| {
+        let as_text = Button::new(words.as_text.clone()).tooltip(words.as_text_note.clone()).enabled(model.has_font).show(ui);
+        if as_text.clicked() && model.has_font {
+            sent.push(shell("dialog.open", json!({ "dialog": super::settings_text::ID })));
         }
-        note(ui, text);
-    }
-    note(ui, &words.crash_note);
-    let as_text = Button::new(words.as_text.clone()).tooltip(words.as_text_note.clone()).enabled(model.has_font).show(ui);
-    if as_text.clicked() && model.has_font {
-        sent.push(shell("dialog.open", json!({ "dialog": super::settings_text::ID })));
-    }
+        note(ui, &words.as_text_note);
+        note(ui, &words.crash_note);
+    });
 }
 
 fn sample_strings(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words: &SettingsWords) {
@@ -229,10 +252,12 @@ fn sample_strings(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words
 }
 
 fn sharing_section(ui: &mut Ui, model: &SharingModel, sent: &mut Vec<Msg>, words: &SettingsWords) {
-    if let Some(on) = Checkbox::new(Bind::given(model.enabled)).label(words.enable_preview.clone()).show(ui).events.committed() {
-        sent.push(set(ENABLE_SETTING, json!(on)));
+    if let Some(def) = SCREEN.iter().find(|def| def.id == ENABLE_SETTING) {
+        if let Some(on) = Checkbox::new(Bind::given(model.enabled)).label(Label::Static(def.label)).show(ui).events.committed() {
+            sent.push(set(ENABLE_SETTING, json!(on)));
+        }
+        note(ui, &Label::Static(def.help));
     }
-    note(ui, &words.preview_note);
     if model.enabled {
         Field::new(words.address.clone()).show(ui, |ui, _| match &model.address {
             Some(address) => {
@@ -245,7 +270,7 @@ fn sharing_section(ui: &mut Ui, model: &SharingModel, sent: &mut Vec<Msg>, words
         Text::new(problem.clone()).shade(Shade::Muted).show(ui);
     }
     if !model.pending.is_empty() {
-        Text::new(words.waiting.clone()).role(TypeRole::Heading).show(ui);
+        Text::new(words.waiting.clone()).role(TypeRole::BodyStrong).show(ui);
         for device in &model.pending {
             let _ = Row::new().show(ui, |ui, _| {
                 Text::new(device.clone()).show(ui);
@@ -287,29 +312,34 @@ impl SettingsDialog {
 }
 
 impl StackDialog for SettingsDialog {
-    type Result = ();
+    /// What OK still has to post: the click on it may have ended an edit in a field.
+    type Result = Vec<Msg>;
 
     fn id(&self) -> DialogId {
         self.id
     }
 
-    fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
+    fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Vec<Msg>>> {
         if self.close {
             return Some(DialogResult::Cancel);
         }
         let words = Env::of(ui).words::<SettingsWords>();
+        let title = if cfg!(target_os = "macos") { &words.title } else { &words.title_pc };
         let SettingsDialog { model, outbox, open, new_index, .. } = self;
         let mut value = false;
-        let shown = FormDialog::new(words.title.clone(), Bind::bound(&mut value))
+        let shown = FormDialog::new(title.clone(), Bind::bound(&mut value))
             .opened(Bind::bound(open))
-            .ok_label(words.done.clone())
-            .cancel_label(words.close.clone())
+            // Return ends an edit in a field; it does not close the window.
             .enter_confirms(false)
+            .alt_resets(false)
+            .collection_body(true)
+            .shaped(|dialog| dialog.resizable(true).overlay(|overlay| overlay.size(SIZE).min_size(LEAST)))
             .show(ui, |ui, _, _| {
                 body(ui, model, new_index, outbox);
                 true
             });
-        shown.closed.map(|_| DialogResult::Cancel)
+        shown.closed?;
+        Some(if shown.accepted.is_some() { DialogResult::Ok(std::mem::take(&mut self.outbox)) } else { DialogResult::Cancel })
     }
 }
 
@@ -325,8 +355,17 @@ fn device_prompt(message: String) -> StandardPrompt {
 /// Opens the window while the app asks for it, refreshes it, posts what the person did and closes it when the app
 /// closed it; asks about each new External Preview device while the window is closed.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
-    if host.take::<SettingsDialog>().is_some() && app.view.settings.open {
-        app.sent.push(shell("app.settings", json!({ "open": false })));
+    if let Some(answer) = host.take::<SettingsDialog>()
+        && app.view.settings.open
+    {
+        let close = match answer {
+            DialogResult::Ok(mut edits) => {
+                app.sent.append(&mut edits);
+                json!({ "open": false })
+            }
+            DialogResult::Cancel => json!({ "cancel": true }),
+        };
+        app.sent.push(shell("app.settings", close));
     } else if !app.view.settings.open {
         if let Some(dialog) = host.get_mut::<SettingsDialog>() {
             dialog.close = true;
@@ -377,6 +416,7 @@ fn device_notice(host: &mut DialogHost, app: &mut GlyphCraftApp) {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -384,7 +424,7 @@ mod tests {
     use craft::ui::testing::Fixture;
     use serde_json::json;
 
-    use super::{SettingsModel, SharingModel, body};
+    use super::{SettingsModel, SharingModel, section, settings_rows, settings_state};
     use crate::app::Msg;
 
     /// Lines typed into the Sample Strings field replace the shown group's strings, and the Select Sample Text window
@@ -410,7 +450,7 @@ mod tests {
         let seen = Rc::clone(&posted);
         let mut fixture = Fixture::new(move |ui| {
             let mut sent = Vec::new();
-            body(ui, &model, &mut String::new(), &mut sent);
+            section(ui, &model, &mut String::new(), &mut sent);
             seen.borrow_mut().extend(sent);
         });
         fixture.settle();
@@ -443,7 +483,7 @@ mod tests {
         let seen = Rc::clone(&clicked);
         let mut fixture = Fixture::new(move |ui| {
             let mut sent = Vec::new();
-            body(ui, &empty, &mut String::new(), &mut sent);
+            section(ui, &empty, &mut String::new(), &mut sent);
             seen.borrow_mut().extend(sent);
         });
         fixture.settle();
@@ -465,7 +505,7 @@ mod tests {
         let seen = Rc::clone(&posted);
         let mut fixture = Fixture::new(move |ui| {
             let mut sent = Vec::new();
-            body(ui, &model, &mut String::new(), &mut sent);
+            section(ui, &model, &mut String::new(), &mut sent);
             seen.borrow_mut().extend(sent);
         });
         fixture.settle();
@@ -476,5 +516,100 @@ mod tests {
         let switch = fixture.by_label("Enable External Preview").expect("the switch");
         fixture.click(&switch).settle();
         assert_eq!(*posted.borrow(), vec![Msg::run("settings.set", json!({ "id": "sharing.enableExternalPreview", "value": false }))]);
+    }
+
+    /// Every preference that does something has a control in the section the engine's table names, and each listed
+    /// section can be opened.
+    #[test]
+    fn every_setting_has_a_control_in_its_section() {
+        use glyphcraft_engine::Session;
+        use glyphcraft_engine::settings::{COLOR_PREFIX, SCREEN, UserSettings};
+
+        use crate::testing::TestApp;
+
+        let mut t = TestApp::with(Session::with_document());
+        for listed in settings_state::listed() {
+            t.ok("engine.execute", json!({"command": "app.settings", "params": {"section": listed.id}}));
+            assert_eq!(settings_state::current(&t.app.view.settings), listed.id);
+            let model = SettingsModel::of(&t.app);
+            let mut fixture = Fixture::new(move |ui| section(ui, &model, &mut String::new(), &mut Vec::new()));
+            fixture.room(egui::vec2(700.0, 3000.0)).settle();
+            for def in SCREEN.iter().filter(|d| d.section == listed.id && d.inert.is_none()) {
+                let label = match def.id {
+                    id if id.starts_with(COLOR_PREFIX) => continue,
+                    "addons.alternatePluginRepos" => "Extension indexes",
+                    "addons.useSystemConsoleForScriptOutput" => "Also write the extension log to standard error",
+                    _ => def.label,
+                };
+                assert!(fixture.texts().iter().any(|x| x.text == label), "{} ({label}) in {}", def.id, listed.label);
+            }
+        }
+        assert!(SCREEN.iter().all(|d| settings_state::listed().any(|s| s.id == d.section)), "no preference is in an unlisted section");
+        assert_eq!(settings_rows::values(&UserSettings::new()).len(), SCREEN.len());
+    }
+
+    /// The window takes a change at once; Escape puts back every setting, OK keeps them.
+    #[test]
+    fn cancel_puts_the_settings_back_and_ok_keeps_them() {
+        use crate::testing::TestApp;
+
+        let mut t = TestApp::new();
+        let run = |t: &mut TestApp, id: &str, params: serde_json::Value| t.ok("engine.execute", json!({"command": id, "params": params}));
+        run(&mut t, "settings.set", json!({"id": "editing.leverRatio", "value": 9}));
+        for keep in [false, true] {
+            run(&mut t, "app.settings", json!({"section": "editing"}));
+            t.frames(4);
+            let before = t.app.session.settings().stored().clone();
+            run(&mut t, "settings.set", json!({"id": "editing.powerNudge", "value": true}));
+            run(&mut t, "settings.set", json!({"id": "editing.leverRatio", "value": 3}));
+            run(&mut t, "settings.addSampleStringGroup", json!({}));
+            run(&mut t, "settings.setShortcut", json!({"command": "view.newTab", "shortcut": "Cmd+Alt+Shift+E"}));
+            t.frames(2);
+            assert_eq!(t.app.session.settings().get_bool("editing.powerNudge"), Some(true), "a change applies at once");
+            if keep {
+                let all = t.ok("ui.elements", json!({"limit": 2000}))["elements"].as_array().cloned().unwrap_or_default();
+                let ok = all.iter().find(|e| e["role"] == "button" && e["label"] == "OK").expect("the OK button")["rect"].clone();
+                let middle = |a: usize, b: usize| (ok[a].as_f64().unwrap() + ok[b].as_f64().unwrap()) / 2.0;
+                t.ok("ui.click", json!({"x": middle(0, 2), "y": middle(1, 3)}));
+            } else {
+                // A field with the focus may take the first Escape.
+                for _ in 0..3 {
+                    if t.app.view.settings.open {
+                        t.call("ui.key", json!({"key": "Escape"}));
+                        t.frames(3);
+                    }
+                }
+            }
+            t.frames(3);
+            assert!(!t.app.view.settings.open, "keep: {keep}");
+            assert_eq!(*t.app.session.settings().stored() == before, !keep, "keep: {keep}");
+        }
+    }
+
+    /// Light and dark hold against the system, and the switch between the window designs waits for OK.
+    #[test]
+    fn the_appearance_applies_at_once_and_the_window_design_at_the_end() {
+        use crate::testing::TestApp;
+
+        let mut t = TestApp::new();
+        let run = |t: &mut TestApp, id: &str, params: serde_json::Value| t.ok("engine.execute", json!({"command": id, "params": params}));
+        run(&mut t, "app.settings", json!({"section": "appearance"}));
+        for (mode, dark) in [("dark", true), ("light", false)] {
+            run(&mut t, "settings.set", json!({"id": "appearance.mode", "value": mode}));
+            t.frames(3);
+            assert_eq!(t.app.view.system_dark, dark, "{mode}");
+        }
+        run(&mut t, "settings.set", json!({"id": "appearance.newWindow", "value": true}));
+        t.frames(2);
+        assert!(t.app.places.is_none(), "not before OK");
+        run(&mut t, "app.settings", json!({"open": false}));
+        t.frames(3);
+        assert!(t.app.places.is_some());
+        run(&mut t, "app.settings", json!({}));
+        run(&mut t, "settings.set", json!({"id": "appearance.newWindow", "value": false}));
+        run(&mut t, "app.settings", json!({"cancel": true}));
+        t.frames(3);
+        assert!(t.app.places.is_some(), "a cancelled switch changes nothing");
+        assert_eq!(t.app.session.settings().get_bool("appearance.newWindow"), Some(true));
     }
 }

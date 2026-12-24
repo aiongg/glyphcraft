@@ -1,0 +1,282 @@
+//! The rows of the Settings window: a control for each preference of a section, under the headings of its groups.
+//!
+//! Which preference stands where, its label and its help line come from the engine's table
+//! (`glyphcraft_engine::settings::SCREEN`), so a preference added there shows without a change here. Its kind chooses the
+//! control. A preference marked inert is left out: nothing reads it. Settings as Text still holds it.
+//!
+//! | Kind | Control |
+//! |---|---|
+//! | true or false | a check box |
+//! | a choice | segments |
+//! | a number | a number field |
+//! | text | a text field; `guides.powerGuideKinds` a check box per kind of line |
+//!
+//! Every control posts `settings.set`. The colours, External Preview and the extension settings have bodies of their own
+//! ([`has_own_body`]).
+
+use std::collections::BTreeMap;
+
+use craft::ui::buttons::Button;
+use craft::ui::choice::{Checkbox, Segmented};
+use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _};
+use craft::ui::display::{Shade, Text};
+use craft::ui::form::Field;
+use craft::ui::layout_components::Stack;
+use craft::ui::runtime::env::{Env, Label};
+use craft::ui::style::TypeRole;
+use craft::ui::text::{NumberField, TextField};
+use egui::Ui;
+use glyphcraft_engine::extension_index::SOURCES_SETTING;
+use glyphcraft_engine::settings::{
+    COLOR_PREFIX, GUIDE_OPACITY, GUIDE_OPACITY_KINDS, Kind, MAX_TEXT_BYTES, POWER_GUIDE_KINDS, SCREEN, SETTINGS, ScreenDef, UserSettings, setting,
+};
+use serde_json::{Value, json};
+
+use crate::app::Msg;
+use crate::shell::extension_manager::LOG_SETTING;
+
+craft::ui::words! {
+    /// The words of the rows that do not come from the engine's table.
+    pub struct RowWords {
+        system: "glyphcraftSettingsRows.system" = "System";
+        light: "glyphcraftSettingsRows.light" = "Light";
+        dark: "glyphcraftSettingsRows.dark" = "Dark";
+        small: "glyphcraftSettingsRows.small" = "Small";
+        regular: "glyphcraftSettingsRows.regular" = "Regular";
+        large: "glyphcraftSettingsRows.large" = "Large";
+        optical: "glyphcraftSettingsRows.optical" = "Optical";
+        tight: "glyphcraftSettingsRows.tight" = "Tight";
+        custom: "glyphcraftSettingsRows.custom" = "Custom";
+        immediately: "glyphcraftSettingsRows.immediately" = "Immediately";
+        pointer_idle: "glyphcraftSettingsRows.pointerIdle" = "When the Pointer Rests";
+        after_delay: "glyphcraftSettingsRows.afterDelay" = "After a Delay";
+        glyph_guides: "glyphcraftSettingsRows.glyphGuides" = "Glyph Guides";
+        font_guides: "glyphcraftSettingsRows.fontGuides" = "Font Guides";
+        metric_lines: "glyphcraftSettingsRows.metricLines" = "Metric Lines";
+        zones: "glyphcraftSettingsRows.zones" = "Alignment Zones";
+        one_opacity: "glyphcraftSettingsRows.oneOpacity" = "Use One Value for All";
+    }
+}
+
+type WordOf = fn(&RowWords) -> &Label;
+
+/// The kinds of line of `guides.powerGuideKinds`.
+const LINES: [(&str, WordOf); 4] =
+    [("local", |w| &w.glyph_guides), ("global", |w| &w.font_guides), ("metric", |w| &w.metric_lines), ("zone", |w| &w.zones)];
+
+/// Every preference's value, by id.
+pub type Values = BTreeMap<&'static str, Value>;
+
+/// What `settings` holds for each preference, its default where nothing is stored.
+pub fn values(settings: &UserSettings) -> Values {
+    SETTINGS.iter().map(|def| (def.id, settings.get(def.id).unwrap_or(Value::Null))).collect()
+}
+
+/// Whether a section shows the preference with controls of its own.
+pub fn has_own_body(id: &str) -> bool {
+    id.starts_with(COLOR_PREFIX) || [glyphcraft_engine::cmd::sharing::ENABLE_SETTING, SOURCES_SETTING, LOG_SETTING].contains(&id)
+}
+
+/// The groups of `section` with their preferences, in the table's order.
+fn groups(section: &str) -> Vec<(&'static str, Vec<&'static ScreenDef>)> {
+    let mut groups: Vec<(&'static str, Vec<&'static ScreenDef>)> = Vec::new();
+    for def in SCREEN.iter().filter(|d| d.section == section && d.inert.is_none() && !has_own_body(d.id)) {
+        match groups.iter_mut().find(|(title, _)| *title == def.group) {
+            Some((_, rows)) => rows.push(def),
+            None => groups.push((def.group, vec![def])),
+        }
+    }
+    groups
+}
+
+/// A bold heading with what belongs to it.
+pub fn group(ui: &mut Ui, title: &Label, mut body: impl FnMut(&mut Ui)) {
+    let _ = Stack::new().id_salt(("glyphcraftSettings.group", title.as_str())).show(ui, |ui, _| {
+        Text::new(title.clone()).role(TypeRole::BodyStrong).show(ui);
+        body(ui);
+    });
+}
+
+/// A quiet line under a control.
+pub fn note(ui: &mut Ui, text: &Label) {
+    Text::new(text.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
+}
+
+/// The message that gives the preference `id` the value `value`; null returns it to its default.
+pub fn set(id: &str, value: Value) -> Msg {
+    Msg::run("settings.set", json!({ "id": id, "value": value }))
+}
+
+/// Shows the groups of `section`.
+pub fn show(ui: &mut Ui, section: &str, values: &Values, sent: &mut Vec<Msg>) {
+    let words = Env::of(ui).words::<RowWords>();
+    for (title, defs) in groups(section) {
+        group(ui, &Label::Static(title), |ui| {
+            for def in &defs {
+                row(ui, def, values.get(def.id).unwrap_or(&Value::Null), sent, &words);
+            }
+            if defs.iter().any(|def| def.id == GUIDE_OPACITY) {
+                one_opacity(ui, values, sent, &words);
+            }
+        });
+    }
+}
+
+fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>, words: &RowWords) {
+    let Some(kind) = setting(def.id).map(|s| s.kind) else { return };
+    let label = Label::Static(def.label);
+    let salt = ("glyphcraftSettings.row", def.id);
+    match kind {
+        Kind::Bool => {
+            let on = value.as_bool().unwrap_or(false);
+            if let Some(next) = Checkbox::new(Bind::given(on)).label(label).id_salt(salt).show(ui).events.committed() {
+                sent.push(set(def.id, json!(next)));
+            }
+        }
+        Kind::Choice(choices) => {
+            let entries: Vec<Entry<String>> = choices.iter().map(|c| Entry::new((*c).to_string(), choice(c, words))).collect();
+            let held = value.as_str().unwrap_or_default().to_string();
+            let mut picked = held.clone();
+            Field::new(label.clone()).show(ui, |ui, _| {
+                Segmented::new(label.clone(), Bind::bound(&mut picked), &entries).id_salt(salt).show(ui);
+            });
+            if picked != held {
+                sent.push(set(def.id, json!(picked)));
+            }
+        }
+        Kind::Number { min, max } => {
+            let held = value.as_f64().filter(|n| n.is_finite()).unwrap_or(min);
+            let mut typed = None;
+            Field::new(label.clone()).show(ui, |ui, _| {
+                typed = NumberField::new(label.clone(), Bind::given(Some(held)))
+                    .range(min..=max)
+                    .id_salt(salt)
+                    .show(ui)
+                    .edit
+                    .events
+                    .committed()
+                    .copied()
+                    .flatten();
+            });
+            if let Some(n) = typed.filter(|n| n.is_finite() && (*n - held).abs() > 1e-9) {
+                sent.push(set(def.id, json!(n)));
+            }
+        }
+        Kind::Text if def.id == POWER_GUIDE_KINDS => lines(ui, def, value.as_str().unwrap_or_default(), sent, words),
+        Kind::Text => {
+            let held = value.as_str().unwrap_or_default().to_string();
+            Field::new(label.clone()).show(ui, |ui, _| {
+                let field = TextField::new(label.clone(), Bind::given(held.clone())).limit(MAX_TEXT_BYTES).id_salt(salt);
+                if let Some(typed) = field.show(ui).events.committed()
+                    && *typed != held
+                {
+                    sent.push(set(def.id, json!(typed.trim())));
+                }
+            });
+        }
+        // The colours stand in a grid of their own.
+        Kind::Color => return,
+    }
+    note(ui, &Label::Static(def.help));
+}
+
+/// How a choice reads.
+fn choice(value: &str, words: &RowWords) -> Label {
+    match value {
+        "system" => words.system.clone(),
+        "light" => words.light.clone(),
+        "dark" => words.dark.clone(),
+        "small" => words.small.clone(),
+        "regular" => words.regular.clone(),
+        "large" => words.large.clone(),
+        "optical" => words.optical.clone(),
+        "tight" => words.tight.clone(),
+        "custom" => words.custom.clone(),
+        "immediately" => words.immediately.clone(),
+        "onPointerIdle" => words.pointer_idle.clone(),
+        "afterDelay" => words.after_delay.clone(),
+        other => Label::from(other.to_string()),
+    }
+}
+
+/// `list` with `kind` in it or not, in the order of [`LINES`].
+fn with_line(list: &str, kind: &str, on: bool) -> String {
+    let has = |k: &str| list.split(',').any(|part| part.trim().eq_ignore_ascii_case(k));
+    let kept: Vec<&str> = LINES.iter().map(|(k, _)| *k).filter(|k| if *k == kind { on } else { has(*k) }).collect();
+    kept.join(", ")
+}
+
+/// A check box for each kind of line nodes can be linked to.
+fn lines(ui: &mut Ui, def: &ScreenDef, held: &str, sent: &mut Vec<Msg>, words: &RowWords) {
+    Text::new(Label::Static(def.label)).show(ui);
+    for (kind, word) in &LINES {
+        let on = held.split(',').any(|part| part.trim().eq_ignore_ascii_case(kind));
+        let check = Checkbox::new(Bind::given(on)).label(word(words).clone()).id_salt(("glyphcraftSettings.line", *kind));
+        if let Some(next) = check.show(ui).events.committed() {
+            sent.push(set(def.id, json!(with_line(held, kind, *next))));
+        }
+    }
+}
+
+/// The button that has every guide opacity follow the first one again.
+fn one_opacity(ui: &mut Ui, values: &Values, sent: &mut Vec<Msg>, words: &RowWords) {
+    let all = values.get(GUIDE_OPACITY);
+    let differs = GUIDE_OPACITY_KINDS.iter().any(|(_, id)| values.get(id) != all);
+    if Button::new(words.one_opacity.clone()).enabled(differs).show(ui).clicked() && differs {
+        sent.extend(GUIDE_OPACITY_KINDS.iter().map(|(_, id)| set(id, Value::Null)));
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use craft::ui::testing::Fixture;
+    use egui::{Key, Modifiers, vec2};
+
+    use super::*;
+
+    fn shown(section: &'static str, values: Values) -> (Fixture, Rc<RefCell<Vec<Msg>>>) {
+        let posted = Rc::new(RefCell::new(Vec::<Msg>::new()));
+        let seen = Rc::clone(&posted);
+        let mut fixture = Fixture::new(move |ui| {
+            let mut sent = Vec::new();
+            show(ui, section, &values, &mut sent);
+            seen.borrow_mut().extend(sent);
+        });
+        fixture.room(vec2(700.0, 1600.0)).settle();
+        (fixture, posted)
+    }
+
+    /// A choice, a number and the kinds of line post `settings.set` with values the setting takes.
+    #[test]
+    fn each_kind_of_control_writes_its_setting() {
+        let mut settings = UserSettings::new();
+        let (mut fixture, posted) = shown("appearance", values(&settings));
+        let dark = fixture.by_label("Dark").expect("the Dark segment");
+        fixture.click(&dark).settle();
+        let width = fixture.by_label("Text View Width").expect("the width field");
+        fixture.click(&width).key(Key::A, Modifiers::COMMAND).type_text("5000").key(Key::Enter, Modifiers::NONE).settle();
+        assert_eq!(*posted.borrow(), vec![set("appearance.mode", json!("dark")), set("appearance.textViewWidth", json!(5000.0))]);
+
+        let (mut fixture, posted) = shown("editing", values(&settings));
+        let metric = fixture.by_label("Metric Lines").expect("the metric lines box");
+        fixture.click(&metric).settle();
+        assert_eq!(*posted.borrow(), vec![set(POWER_GUIDE_KINDS, json!("local, global, zone"))]);
+
+        settings.set(GUIDE_OPACITY_KINDS[1].1, json!(20)).unwrap();
+        let (mut fixture, posted) = shown("appearance", values(&settings));
+        let one = fixture.by_label("Use One Value for All").expect("the button");
+        fixture.click(&one).settle();
+        assert_eq!(posted.borrow().len(), GUIDE_OPACITY_KINDS.len());
+    }
+
+    #[test]
+    fn a_kind_of_line_goes_and_comes_back_in_its_place() {
+        assert_eq!(with_line("Zone,local , metric", "metric", false), "local, zone");
+        assert_eq!(with_line("local, zone", "global", true), "local, global, zone");
+        assert_eq!(with_line("local", "local", false), "");
+    }
+}

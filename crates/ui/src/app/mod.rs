@@ -369,10 +369,11 @@ impl GlyphCraftApp {
     pub fn new(mut session: Session, host: Arc<Host>) -> GlyphCraftApp {
         session.set_export_outside(true);
         session.set_window_commands(shortcuts::window_commands());
+        let root = appearance::root(session.settings());
         let mut app = GlyphCraftApp {
             session,
             host,
-            root: appearance::root(),
+            root,
             tooltips: tooltips::Tooltips::default(),
             catalog: Catalog::build(),
             tool_slots: Tracked::new(tool_slots()),
@@ -736,6 +737,8 @@ impl GlyphCraftApp {
         // The window with places reads the font itself; the view models follow for what still needs them.
         if let Some(places) = &mut self.places {
             if !places.wants_old_models() {
+                // A shortcut set in Settings works here too.
+                shortcuts::refresh(self);
                 self.project_commands();
                 if self.native_menu.is_some() {
                     // The Mac's bar takes new rows only while it is closed, so they are made before it opens.
@@ -814,7 +817,8 @@ impl GlyphCraftApp {
 
     /// Gives the window the look of the places, or its own.
     pub(crate) fn dress(&mut self, places: bool) {
-        self.root = if places { crate::places::theme::dress(appearance::root()) } else { appearance::root() };
+        let root = appearance::root(self.session.settings());
+        self.root = if places { crate::places::theme::dress(root) } else { root };
     }
 
     /// Records whether the window is drawn dark; the canvas colours and the Always use Light Mode scopes follow it.
@@ -1034,6 +1038,9 @@ impl ShellApp for GlyphCraftApp {
             self.window = Some(ctx.clone());
         }
         native_menu::run_clicks(self, ctx);
+        if self.root.mode != appearance::mode(self.session.settings()) {
+            self.dress(self.places.is_some());
+        }
         self.set_system_dark(appearance::system_dark(&self.root, ctx));
         models::text_preview::logic(&mut self.models.text_preview, ctx);
         models::preview::logic(&self.models.preview_cache, ctx);

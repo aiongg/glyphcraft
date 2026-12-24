@@ -12,15 +12,15 @@ label = "Settings…"
 menu = ["Edit"]
 shortcut = "Cmd+Comma"
 kind = "ui"
-params = "{section?: \"updates\"|\"appearance\"|\"userSettings\"|\"sampleStrings\"|\"wordLists\"|\"sharing\"|\"addons\"|\"shortcuts\", open?: bool, group?: number, list?: id}"
+params = "{section?: \"userSettings\"|\"appearance\"|\"editing\"|\"export\"|\"sampleStrings\"|\"wordLists\"|\"sharing\"|\"addons\"|\"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id}"
 area = "ui-chrome"
 milestone = "M14"
 summary = "Opens the settings window, optionally on a given section. In the reference it sits in the application menu."
 ref = "Settings (chapter introduction)"
 status = "handbook"
-notes = "GlyphCraft (M14.1, crates/ui/src/dialogs/settings.rs): with no section the window opens on the section last shown, else on User Settings. A section that is not built yet is refused with its reason and changes nothing. open: false closes the window and first writes any text still being typed in a field. The result lists the sections in order with whether each is available."
+notes = "GlyphCraft (M14.1, crates/ui/src/dialogs/settings.rs): with no section the window opens on the section last shown, else on General. A section that is not built yet (Updates) is refused with its reason and changes nothing. A change applies at once; open: false closes the window and keeps the changes, cancel: true closes it and puts back what the settings were when it opened."
 guesses = [
-  "Settings… is the last item of the Edit menu on every platform, because GlyphCraft draws its own menu bar and has no application menu; the reference puts it in the application menu on macOS.",
+  "On Windows and Linux the item is the last one of the Edit menu and is called Preferences…, as in the other apps of the family; the reference has no version there.",
   "The window reopens on the section last shown; the handbook does not say which section it opens on.",
 ]
 
@@ -54,9 +54,9 @@ summary = "Read-only query describing every preference for a settings screen: it
 ref = "GlyphCraft design (headless access)"
 status = "inferred"
 own = true
-notes = "GlyphCraft (H9.api.3): built from the table of live settings (crates/engine-core/src/settings.rs, SETTINGS) and the reserved ids. A preference whose default is the value of another (the guide opacity of one item type) names it in defaultFrom. Labels, help, groups, order and sections come from the screen table beside it (SCREEN, SECTIONS). The sections are the reference's seven in the handbook's order, then Other. inert marks Disable Localization and the three crash-report preferences."
+notes = "GlyphCraft (H9.api.3): built from the table of live settings (crates/engine-core/src/settings.rs, SETTINGS) and the reserved ids. A preference whose default is the value of another (the guide opacity of one item type) names it in defaultFrom. Labels, help, groups, order and sections come from the screen table beside it (SCREEN, SECTIONS). The sections are GlyphCraft's own order: the reference's seven, with Editing and Export for preferences its window has no section for. inert marks Disable Localization and the three crash-report preferences."
 guesses = [
-  "The section of a preference is the first part of its id (appearance, addons, editing…); the reference's Settings window groups them in its own tabs, which the section names do not claim to match.",
+  "Preferences the reference's window does not show stand where a designer looks for them (General, Editing, Export); its own tabs are not claimed to match.",
 ]
 
 [[command]]
@@ -326,6 +326,19 @@ guesses = [
 observe = [
   "With the system in dark mode, turn on Always use Light Mode for Font View and note what turns light beyond the view's content.",
 ]
+
+[[setting]]
+id = "appearance.mode"
+label = "Appearance"
+kind = "choice"
+section = "Appearance"
+values = "system | light | dark"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Whether the window is drawn light, dark, or as the system is. Not in the reference, which follows the system."
+ref = "Settings › Appearance"
+status = "inferred"
+notes = "GlyphCraft (UI.24): system by default. The canvas and Font View follow the window, unless Always Light keeps them light."
 
 [[setting]]
 id = "appearance.newWindow"

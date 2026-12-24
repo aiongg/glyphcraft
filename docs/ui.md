@@ -16,6 +16,8 @@ panels piece by piece, has its own contract: [`ui-places.md`](ui-places.md). The
 | `app/catalog.rs` | the command catalog, the menu bar and each command's enabled state |
 | `app/models/<area>.rs` | view models (`Tracked<T>`) and their `project` function, one file per area |
 | `app/files.rs` | commands whose path comes from a file picker (`PICKED`) |
+| `app/native_menu.rs` | the menu bar at the top of the Mac's screen, from the same tree, through craft's `menu::NativeMenu` |
+| `dialogs/settings.rs`, `settings_rows.rs` | Settings (Preferences on Windows and Linux): the section list, and a control for each preference of the engine's table |
 | `shell/mod.rs` | the window: title bar with menus, options bar, status bar, tool rail, body |
 | `shell/dock.rs` | `PanelId`, panel titles, the default layout, `DockPanels::body` |
 | `shell/commands.rs` | shell commands (view and window state): `MODULES` |
@@ -218,6 +220,12 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
 - **Menu order.** The rows, groups and submenus of the menu bar are the table `crates/engine/src/menu_layout.rs`,
   which the window, the Mac's menu bar and the query `menus.bar` share. A new command with a menu path needs its line
   there; `app/menu_order_tests.rs` names the ones that are missing. Until then the row ends its menu.
+- **The Mac's menu bar.** With it up, no menus are drawn in the title bar. A chosen item fires as a drawn row does, and a
+  shortcut the bar takes goes back to the window as a key, so text fields keep Cmd C, V, X, A and Z. Settings… stands in
+  the app menu there; elsewhere the row is Preferences… at the end of Edit.
+- **Settings.** A preference needs its line in `SETTINGS` and `SCREEN` (`crates/engine-core/src/settings.rs`) and no code
+  here: `SCREEN` names its section, group, label and help line, and its kind chooses the control. A change applies at
+  once; Cancel puts back what the window opened on (`shell/settings.rs`, `PUT_BACK` for data that is no preference).
 - **Window menu and Palette.** Window › Panels has a check row per dock panel that has no row of its own in the Window
   menu (`OWN_ROWS` lists those that have one; `shell/window.rs`, `refresh_menu`,
   rebuilt when a panel opens or closes), so a closed panel can come back; craft's `WindowMenuRows` draws into a menu
