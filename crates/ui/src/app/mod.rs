@@ -37,6 +37,7 @@ pub mod preview_host;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod print_host;
 pub mod recovery;
+pub mod saving;
 pub mod shortcuts;
 pub mod sidebar;
 pub mod startup;
@@ -294,6 +295,8 @@ pub struct GlyphCraftApp {
     pub models: Models,
     /// What views posted this frame.
     pub sent: Vec<Msg>,
+    /// A save that waits until the window says so, and what was posted after it.
+    pub held: saving::Held,
     /// The status line: the last error or notice.
     pub status: String,
     /// The question asked before unsaved work is closed.
@@ -415,6 +418,7 @@ impl GlyphCraftApp {
             enabled_at: None,
             models: Models::default(),
             sent: Vec::new(),
+            held: saving::Held::default(),
             status: String::new(),
             closing: close::ClosePrompt::default(),
             tt: Default::default(),
@@ -480,6 +484,15 @@ impl GlyphCraftApp {
     /// Applies what was posted: the only place that runs engine commands. A failed command changes nothing and
     /// leaves its message in the status line.
     pub fn drain(&mut self) {
+        self.drain_with(saving::release);
+    }
+
+    /// [`Self::drain`] between two frames of the window: a save waits until the window says so ([`saving`]).
+    pub(crate) fn drain_frame(&mut self) {
+        self.drain_with(saving::hold);
+    }
+
+    fn drain_with(&mut self, saves: fn(&mut GlyphCraftApp)) {
         // Before the messages: the click that closed the field may have changed what is edited.
         crate::canvas::anchor_editor::finish(self);
         let mut failed = Vec::new();
@@ -487,6 +500,7 @@ impl GlyphCraftApp {
             let command = crate::canvas::images::drop::picked(self, command);
             self.sent.push(GlyphCraftApp::route(command));
         }
+        saves(self);
         for error in &failed {
             self.control.events.error(error);
         }

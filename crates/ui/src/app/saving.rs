@@ -1,0 +1,73 @@
+//! Writing a large font holds the window still for seconds. A save the person asked for waits until the window with
+//! places has said so (`places::frame::said`), and what they did after it waits behind it, in order.
+
+use egui::ViewportId;
+
+use super::{GlyphCraftApp, Msg, files};
+
+/// The commands that write the font or the project itself.
+const SAVES: &[&str] = &["file.save", "file.saveAs", "project.save"];
+/// The frames that show the words before the save runs: the first may only measure them.
+const FRAMES: u64 = 2;
+/// A window that draws nothing (minimized) saves at this many drains.
+const MOST_DRAINS: u8 = 8;
+
+/// A save that waits, and everything posted after it.
+#[derive(Default)]
+pub struct Held {
+    msgs: Vec<Msg>,
+    /// The window's frame it began to wait at.
+    since: u64,
+    drains: u8,
+}
+
+impl Held {
+    pub fn waits(&self) -> bool {
+        !self.msgs.is_empty()
+    }
+}
+
+/// Before the messages of a frame run: takes a save out of them, or gives it back once the window showed the words.
+pub(super) fn hold(app: &mut GlyphCraftApp) {
+    let ctx = match &app.window {
+        Some(ctx) if app.places.is_some() => ctx.clone(),
+        _ => return release(app),
+    };
+    let frame = ctx.cumulative_frame_nr_for(ViewportId::ROOT);
+    if app.held.waits() {
+        app.held.drains = app.held.drains.saturating_add(1);
+        if frame.saturating_sub(app.held.since) >= FRAMES || app.held.drains >= MOST_DRAINS {
+            return release(app);
+        }
+        app.held.msgs.append(&mut app.sent);
+    } else {
+        // The question before closing follows its own save.
+        if app.closing.is_open() {
+            return;
+        }
+        let Some(at) = app.sent.iter().position(|msg| writes(app, msg)) else { return };
+        app.held = Held { msgs: app.sent.split_off(at), since: frame, drains: 0 };
+    }
+    ctx.request_repaint();
+}
+
+/// Puts what waits back in front of what was posted since.
+pub(super) fn release(app: &mut GlyphCraftApp) {
+    if app.held.waits() {
+        let mut msgs = std::mem::take(&mut app.held.msgs);
+        msgs.append(&mut app.sent);
+        app.sent = msgs;
+    }
+}
+
+/// Runs a save that waits now: what comes next asks whether work is unsaved.
+pub(super) fn finish(app: &mut GlyphCraftApp) {
+    if app.held.waits() {
+        app.drain();
+    }
+}
+
+/// Whether `msg` writes a file now, and does not first ask where.
+fn writes(app: &GlyphCraftApp, msg: &Msg) -> bool {
+    matches!(msg, Msg::Run(command) if SAVES.contains(&command.id.as_str()) && !files::asks(&app.session, command))
+}
