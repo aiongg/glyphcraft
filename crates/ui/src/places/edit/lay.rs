@@ -243,11 +243,8 @@ struct Put {
 
 impl Put {
     fn glyph<'a>(&'a self, text: &'a Text) -> Option<&'a str> {
-        match (self.from, &self.item) {
-            (Some(at), _) => text.items.item_glyph(at),
-            (None, Item::Glyph { name, .. }) => Some(name),
-            (None, _) => None,
-        }
+        let own = if let Item::Glyph { name, .. } = &self.item { Some(&**name) } else { None };
+        self.from.and_then(|at| text.items.item_glyph(at)).or(own)
     }
 }
 
@@ -269,7 +266,12 @@ pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Lai
     let of = |text: &'_ Text, row: usize| text.at_of(row).find(&doc.weights).unwrap_or(doc.start);
     let puts = |text: &'_ Text, items: &Range<usize>| -> Vec<Put> {
         let own = text.items.items().get(items.clone()).unwrap_or_default();
-        own.iter().cloned().zip(items.clone()).map(|(item, at)| Put { item, from: Some(at) }).collect()
+        // A text keeps a character the font lacked when it was typed. The font may have the letter by now.
+        let now = |item: &Item| match item {
+            Item::Missing(c) => doc.letter(*c).map(|name| Item::Glyph { name: Arc::clone(name), typed: Some(*c) }),
+            _ => None,
+        };
+        own.iter().zip(items.clone()).map(|(item, at)| Put { item: now(item).unwrap_or_else(|| item.clone()), from: Some(at) }).collect()
     };
     let mut rows: Vec<Row<'_>> = stack
         .texts()
@@ -558,7 +560,11 @@ fn stand(row: &Row<'_>, view: View, shaped: Option<StringLine>) -> Line {
     let letter = |g: &StringGlyph| {
         let (name, missing, drawn) = match &g.shown {
             Shown::Glyph(name) => (Arc::clone(name), None, with_room(view.get(name), g.advance)),
-            Shown::Missing(c) => (Arc::from(""), Some(*c), Rc::new(Drawn::new(BezPath::new(), g.advance))),
+            Shown::Missing(c) => {
+                // A line that was shaped by names does not say which character it lacks.
+                let own = row.puts.get(g.item).and_then(|put| if let Item::Missing(own) = &put.item { Some(*own) } else { None });
+                (Arc::from(""), own.or(Some(*c)), Rc::new(Drawn::new(BezPath::new(), g.advance)))
+            }
         };
         let to_left = match view.doc.order.flow(&name) {
             Flow::ToLeft => true,

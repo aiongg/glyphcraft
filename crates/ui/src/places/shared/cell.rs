@@ -17,6 +17,7 @@ use egui::emath::TSTransform;
 use egui::epaint::TextShape;
 use egui::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Color32, FontId, Galley, Painter, Pos2, Rect, Stroke, pos2, vec2};
+use glyphcraft_model::glyphdata::{GeneralCategory, GlyphData};
 
 use super::doc::Doc;
 use super::ink::Ink;
@@ -38,7 +39,7 @@ const CAPITAL: f32 = 0.7275;
 /// larger: pictures as large as the paper would fill the texture that holds the letters of the whole window.
 const LARGEST: f32 = 200.0;
 /// What a mark stands on in place of its letter.
-const RING: char = '\u{25CC}';
+pub const RING: char = '\u{25CC}';
 /// The most room a name takes beside other letters, and the lines it takes in a cell.
 const NAME: f32 = 64.0;
 const LINES: usize = 2;
@@ -77,6 +78,35 @@ pub fn sign(doc: &Doc, name: &str) -> Option<String> {
     let c = char::from_u32(code).filter(|c| !order::blank(u32::from(*c)) && doc.writes(*c))?;
     let mark = doc.order.entry(name).is_some_and(|e| e.kind == Kind::Mark);
     Some(if mark { format!("{RING}{c}") } else { c.to_string() })
+}
+
+/// The sign of the character `c`, which the font lacks: as [`sign`] has it for a letter, or the number of one the window's
+/// own font does not have. `None` for one that shows nothing.
+pub fn sign_of(doc: &Doc, data: Option<&GlyphData>, c: char) -> Option<String> {
+    use GeneralCategory::{Mc, Me, Mn};
+    let code = u32::from(c);
+    if order::blank(code) {
+        return None;
+    }
+    if !doc.writes(c) {
+        return Some(number_of(c));
+    }
+    let mark = data.is_some_and(|data| matches!(data.general_category(code), Mn | Mc | Me));
+    Some(if mark { format!("{RING}{c}") } else { c.to_string() })
+}
+
+fn number_of(c: char) -> String {
+    format!("U+{:04X}", u32::from(c))
+}
+
+/// Whether [`sign_of`] gave a number.
+pub fn is_number(sign: &str) -> bool {
+    sign.starts_with("U+") && sign.len() > "U+".len()
+}
+
+/// How a character with this `sign` is called in words: by its number where it shows nothing.
+pub fn called(sign: Option<&str>, c: char) -> String {
+    sign.map_or_else(|| number_of(c), str::to_string)
 }
 
 /// Whether a sign goes by the small letters of a font: all others go by its capitals.

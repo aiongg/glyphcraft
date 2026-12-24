@@ -158,6 +158,11 @@ impl Forms {
         self.of = None;
     }
 
+    /// Whether an answer of the font's rules is still awaited.
+    pub fn is_asking(&self) -> bool {
+        !self.asked.is_empty()
+    }
+
     /// Notes what to ask for `lacks`, the letters without a character that the font does not have by name. What was found
     /// before stays until the answer is there.
     pub fn begin(&mut self, doc: &Doc, data: &GlyphData, lacks: &[&str]) {
