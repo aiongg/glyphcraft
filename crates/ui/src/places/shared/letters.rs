@@ -152,7 +152,8 @@ pub struct Letters {
 pub type Caption<'a> = &'a dyn Fn(&View, &str) -> String;
 
 impl Letters {
-    /// Draws the list in what is left of `ui`; returns the letter that was pressed. Without `caption` the letters
+    /// Draws the list in what is left of `ui`; returns the letter that was pressed, or the first one found when
+    /// Enter was. Without `caption` the letters
     /// stand closer and have nothing under them.
     pub fn show(&mut self, ui: &mut Ui, view: &View, ink: &Ink, held: &Arc<str>, caption: Option<Caption<'_>>) -> Option<Arc<str>> {
         let words = Env::of(ui).words::<LetterWords>();
@@ -160,8 +161,12 @@ impl Letters {
         let top = ui.cursor().min;
         let id = ui.scope_id();
         let field = Rect::from_min_size(top + vec2(gap::M, gap::M), vec2(width - 2.0 * gap::M, 30.0));
+        let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
         let typed = kit::find(ui, field, id.with("find"), words.find.as_str(), &mut self.find, self.focus_find);
         self.focus_find &= !typed.has_focus;
+        // Enter takes the best of what was found.
+        let first = if enter && typed.has_focus { view.doc.order.search(&self.find, 1).first().copied() } else { None };
+        let first = first.and_then(|at| view.doc.order.entries.get(at)).map(|entry| Arc::clone(&entry.name));
         ui.allocate_space(vec2(width, gap::M + 30.0 + gap::S));
         crate::places::inset(ui, gap::S, |ui| self.sets(ui, view, &words));
         ui.add_space(6.0);
@@ -173,7 +178,7 @@ impl Letters {
             self.held = Some(Arc::clone(held));
             self.reveal.get_or_insert_with(|| Arc::clone(held));
         }
-        self.rows(ui, view, ink, held, caption)
+        self.rows(ui, view, ink, held, caption).or(first)
     }
 
     fn sets(&mut self, ui: &mut Ui, view: &View, words: &LetterWords) {

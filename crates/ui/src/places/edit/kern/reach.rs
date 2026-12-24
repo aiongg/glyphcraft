@@ -62,8 +62,7 @@ impl Kern {
     /// The letters the held pair is kerned with. A drag changes the font in every pass and no letter but the held ones, so
     /// it goes on with what was counted before it.
     pub(super) fn reach(&mut self, t: &Target) -> Rc<Reach> {
-        let same =
-            |r: &&Rc<Reach>| r.weight == t.view.weight && r.pair == t.pair && (Arc::ptr_eq(&r.font, &t.view.doc.font) || self.change.is_some());
+        let same = |r: &&Rc<Reach>| r.weight == t.view.weight && r.pair == t.pair && (Arc::ptr_eq(&r.font, &t.view.doc.font) || self.changing());
         if let Some(reach) = self.reach.as_ref().filter(same) {
             return Rc::clone(reach);
         }

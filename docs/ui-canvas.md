@@ -6,7 +6,7 @@ it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a pl
 ## The model
 
 - **A canvas is a stack of texts** from top to bottom. They never overlap. A text has lines (Return), a size, a line
-  spacing (1 is the font's ascender to descender), a weight, height lines on or off, features and a direction. A line can
+  spacing (1 is the font's ascender to descender), a weight, height lines on or off, features, a language and a direction. A line can
   have a weight and features of its own (`Own`): "every weight", "without and with".
 - **One letter is held** (`Canvas::held`), by what was typed (`Spot`), so it stays the same through edits and layout. It is
   the letter open for drawing, the one Space moves, and Kern's gap is the one before it as one reads (`Line::gap_of`).
@@ -133,6 +133,11 @@ back to Letters while Kern is on keeps them there, until they press Pairs themse
 place. Styles (`edit/styles/`) has three pages, Styles, Heights and Axes; `places.go {place: edit, styles: heights}` opens
 one.
 
+**Features** (`edit/features/`) acts on the text of the held letter, or on the held line when that has features of its own.
+A tag as a pill switches the feature there, through `Stack::look`: no undo step, nothing in the font. The place Features has a
+switch with a knob, which turns the feature off in the font. A rule that is being made is tried on a copy of the font
+(`features/trial.rs`), and `Stack::show_trial` has one line shaped with that copy until the rule is kept.
+
 **Workspaces** are arrangements kept under a name (`frame/arrange.rs`), in Window › Workspace. One holds the panels, the
 places that show and their panes, but nothing of the work: the canvas, its texts and their undo go over into the next
 arrangement as they are (`Place::stays`). The arrangement comes back after a restart. A kept panel this version does not
@@ -159,11 +164,13 @@ dock has no bottom edge, so the row of weights is a part of the frame, which one
 In this order:
 
 1. Cmd or Ctrl with Z: the texts, if it is their turn.
-2. The tools of the rail, V P N O R T S K H, in every tool that does not type. No tool takes these for something else.
-3. The tool (`Tool::key`). The other keys of the rail (`Button::late`: L, X, E and those with Shift) come after it, but
+2. A panel of a tool that has the keyboard (`Tool::panel_key`), whatever tool is on: the rows of Pairs. A key it has no
+   use for goes on, and but for the weights gives the keyboard back.
+3. The tools of the rail, V P N O R T S K H, in every tool that does not type. No tool takes these for something else.
+4. The tool (`Tool::key`). The other keys of the rail (`Button::late`: L, X, E and those with Shift) come after it, but
    before it while one draws. A plain key pressed again takes the other tool of a button that stands for two.
-4. Escape goes to Select, `/` to the search of the letters.
-5. The window: 1 to 9 for the weights, `\`, Escape, the keys of places.
+5. Escape goes to Select, `/` to the search of the letters.
+6. The window: 1 to 9 for the weights, `\`, Escape, the keys of places.
 
 A tool that types gets every key without Cmd or Ctrl, and what they write in `typed`. Escape leaves it. Kern types a pair
 with Enter or `/`, since T is Text; Q, E, 0, G, A and X stay Kern's.
@@ -199,7 +206,7 @@ one pass later, so such a layout is made twice. Limits: 40 texts, 10,000 letters
 ## Commands
 
 Tools change the font only with commands that exist: Space `spacing.*` through `space::links::shift`, `follow` and
-`release`; Kern `kerning.setPair`, `removePair`, `removeException` and `autoKern` through `kern::values` and
+`release`; Kern `kerning.setPair`, `setPairs`, `removePair`, `deletePairs`, `removeException` and `autoKern` through `kern::values` and
 `kern::groups`; drawing what the toolbox sends. New shell commands, with their rows in
 `spec/inventory/19-places-edit.toml`: `canvas.tool`, `canvas.newText`, `canvas.setText`, `canvas.moveText`,
 `canvas.removeText`, `canvas.offer`, `canvas.keep`, `canvas.close`. `places.go` takes `edit` with `tool`, `glyph`, `side`

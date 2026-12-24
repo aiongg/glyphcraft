@@ -149,7 +149,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Update",
             [],
             None,
-            "{} regenerate every automatic prefix, class and feature, add the entries the glyph names now call for and remove automatic entries they no longer call for, in one undo step; manual entries stay as they are, and optional entries (the classes, cpsp) are only refreshed when present → {added: [{kind, name}], updated: [{kind, name}], removed: [{kind, name}], notGenerated: [{name, reason}]}",
+            "{add?: bool (default true: add the entries the glyph names now call for)} regenerate every automatic prefix, class and feature, add those entries and remove automatic entries the glyph names no longer call for, in one undo step; manual entries stay as they are, and optional entries (the classes, cpsp) are only refreshed when present → {added: [{kind, name}], updated: [{kind, name}], removed: [{kind, name}], notGenerated: [{name, reason}]}",
             has_doc,
             update
         ),
@@ -726,7 +726,8 @@ fn pairs_json(list: &[(EntryKind, String)]) -> Value {
 fn update(s: &mut Session, raw: &Value) -> Result<Value> {
     let p = Params::new("font.features.update", raw)?;
     let cx = auto_context(s, &p)?;
-    let report = auto::update(&s.font()?.features, &cx).map_err(|e| feature_error(&p, e))?;
+    let make = if p.bool_or("add", true)? { auto::update } else { auto::refresh };
+    let report = make(&s.font()?.features, &cx).map_err(|e| feature_error(&p, e))?;
     if entry_count(&report.features) > MAX_ENTRIES {
         return Err(p.bad(format!("Update would leave more than {MAX_ENTRIES} prefixes, classes and features")));
     }

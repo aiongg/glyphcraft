@@ -100,7 +100,7 @@ pub enum Icon {
     /// Curves on the way from one weight to the next.
     Curves,
     Language,
-    /// Written by the app and out of date.
+    /// Bring up to date.
     Refresh,
 }
 

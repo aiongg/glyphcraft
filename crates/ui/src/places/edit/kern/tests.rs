@@ -9,6 +9,8 @@ use glyphcraft_spacing::LINK_WITH_FIRST_MASTER;
 use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex};
 use serde_json::{Value, json};
 
+mod list;
+
 use super::members::merge;
 use crate::places::testing::{drag, element, enter, font, font_of, found, go, hover, key, masters, press, rect, steps};
 use crate::testing::TestApp;

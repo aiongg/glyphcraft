@@ -198,3 +198,19 @@ milestone = "M5"
 summary = "A weight whose drawing of the held letter does not blend with the others has a warning sign in the row of weights, and the dot of its width or slant on a scale beside the row has the warning color. A press on the sign holds that drawing, shows in the canvas which point goes with which over all drawings, and opens a menu with the repair, where nothing has to be drawn anew, Hide points, and Open in Weights."
 ref = "docs/ui-places.md"
 status = "inferred"
+
+[[behavior]]
+id = "places.edit.pairsMany"
+area = "ui-chrome"
+milestone = "M5"
+summary = "In the panel Pairs a press holds a pair, Cmd adds or takes out a row and Shift chooses the rows up to one. The list then has the keyboard, whatever tool is on: Up and Down go through the rows, Left and Right, 0 and a typed value (-20, +=5, *0.9) go to every chosen pair at the held weight, Delete takes them out and Alt with Delete does so in every weight. Copy, Cut, Paste and Select All of the Edit menu act on the rows; Paste asks about pairs with another value. A right click has the same. Each is one undo step."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.pairsLists"
+area = "ui-chrome"
+milestone = "M5"
+summary = "The panel Pairs also lists the exceptions, which are the stored pairs of a letter that has a group on that side, and the pairs without use, which name a letter the font lacks or a group no letter is in."
+ref = "docs/ui-canvas.md"
+status = "inferred"

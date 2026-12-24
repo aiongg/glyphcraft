@@ -9,6 +9,7 @@
 //! | [`tool`] | what a tool is, and the list of them |
 //! | [`checks`] | what is wrong in the font: the panel, and the sign at the held letter |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
+//! | [`features`] | the panel Features: what the features of the font do in the text at hand |
 //! | [`frame`] | the dock around the canvas: the rail and the panels |
 //! | [`styles`] | the Styles panel: the styles, heights and axes of the font |
 //! | [`outline`], [`typing`], [`space`], [`kern`], [`hand`] | the tools |
@@ -19,6 +20,7 @@
 pub mod checks;
 pub mod color;
 pub mod eye;
+pub mod features;
 pub mod frame;
 pub mod hand;
 pub mod hit;
@@ -710,6 +712,8 @@ pub struct Edit {
     letters: Letters,
     words: Words,
     styles: styles::Styles,
+    /// The panel Features.
+    features: features::Features,
     /// The font the texts are of.
     font: Option<u64>,
     /// The texts this computer keeps for fonts that have none.
@@ -734,6 +738,7 @@ impl Default for Edit {
             letters: Letters::default(),
             words: Words::default(),
             styles: styles::Styles::default(),
+            features: features::Features::default(),
             font: None,
             kept: Value::Null,
             left: Vec::new(),
@@ -1002,6 +1007,8 @@ impl Place for Edit {
             ui.add_space(gap::L);
         }
         pane::size_of(ui, &mut self.canvas);
+        ui.add_space(gap::S);
+        features::button(ui, &self.canvas, cx);
         ui.add_space(gap::L);
         self.tool(|tool, canvas| tool.options(ui, canvas, cx));
     }
@@ -1012,7 +1019,7 @@ impl Place for Edit {
         }
         let held = Arc::clone(&cx.focus.glyph);
         if let Some(name) = self.letters.show(ui, &cx.view, cx.ink, &held, None) {
-            self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
+            self.tool(|tool, canvas| tool.pick(&name, canvas, cx));
         }
     }
 
@@ -1106,6 +1113,10 @@ impl Place for Edit {
         if chord && press.key == Key::Z && self.canvas.undo(press.mods.shift, cx) {
             return true;
         }
+        let Edit { tools, canvas, .. } = self;
+        if tools.iter_mut().any(|tool| tool.panel_key(ui, press, canvas, cx)) {
+            return true;
+        }
         let types = self.tool_on().is_some_and(|tool| tool.types());
         let button = tool::keyed(press).filter(|_| !types);
         let late = button.is_some_and(|b| b.late) && self.on != 0;
@@ -1196,6 +1207,10 @@ impl Place for Edit {
         }
         if tag.starts_with(styles::TAG) {
             self.styles.answer(tag, out, cx);
+            return;
+        }
+        if tag == features::KEPT {
+            self.features.answer(out, &mut self.canvas);
             return;
         }
         self.tool(|tool, canvas| tool.answer(tag, out, canvas, cx));

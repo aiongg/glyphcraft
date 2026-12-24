@@ -43,7 +43,7 @@
 //!
 //! - In the Kerning window, Copy runs `kerning.copyPairs` on the selected rows and puts its `text` on the clipboard;
 //!   Paste (`dialog.pasteKerningConflict` without pairs) asks for the clipboard's text and pastes it into the master and
-//!   direction listed; Select All selects every listed row. A menu gives the keyboard focus back to the list before its
+//!   direction listed, or into the master it names in the direction of the text; Select All selects every listed row. A menu gives the keyboard focus back to the list before its
 //!   command runs, so the Edit menu reaches the list as the keys do.
 //!
 //! The text goes out through [`Clipboard::out`], which the shell hands to the window's clipboard.
@@ -139,7 +139,8 @@ pub enum PasteKind {
     FeatureEntries,
     /// Font Info rows into what the shown tab shows (`font.info.rows.paste`).
     InfoRows,
-    /// Kerning pairs into the master and direction the Kerning window lists (`dialog.pasteKerningConflict`).
+    /// Kerning pairs (`dialog.pasteKerningConflict`) into the master the command named and the direction of the text, or
+    /// into the master and direction the Kerning window lists.
     KerningPairs,
     /// Instances copied in the Project panel, into the project with this id (`window.project.paste`).
     ProjectInstances(u64),
@@ -152,6 +153,8 @@ pub struct Clipboard {
     pub out: Option<String>,
     /// A paste waits for the clipboard's text.
     pub request: Option<PasteKind>,
+    /// The master a waiting paste of kerning goes to, when it named one.
+    pub master: Option<String>,
     /// The pass the window was asked for the clipboard's text in.
     pub asked: Option<u64>,
     /// The clipboard's PDF is being read for this paste.
@@ -323,9 +326,13 @@ pub fn paste_msg(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) -> Result
     if kind == PasteKind::KerningPairs {
         let mut params = Map::new();
         params.insert("text".into(), json!(text));
-        params.insert("direction".into(), json!(crate::app::models::kerning_window::direction(&app.view).name()));
-        if let Some(master) = crate::shell::kerning_window::listed_master(app) {
+        if let Some(master) = app.clipboard.master.take() {
             params.insert("master".into(), json!(master));
+        } else {
+            params.insert("direction".into(), json!(crate::app::models::kerning_window::direction(&app.view).name()));
+            if let Some(master) = crate::shell::kerning_window::listed_master(app) {
+                params.insert("master".into(), json!(master));
+            }
         }
         return Ok(Msg::Shell(CommandRef::with_params("dialog.pasteKerningConflict", Value::Object(params))));
     }
