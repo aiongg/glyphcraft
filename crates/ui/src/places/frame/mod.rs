@@ -150,6 +150,8 @@ pub struct Places {
 
 /// Most pass times kept.
 const TIMES: usize = 600;
+/// How many of them `ui.inspect` lists one by one.
+const NEWEST: usize = 200;
 
 impl Default for Places {
     fn default() -> Self {
@@ -300,6 +302,15 @@ impl Places {
         if self.second.is_some() {
             self.with(app, true, |made, cx| made.settle(cx));
         }
+    }
+
+    /// Points the old window at the letter and weight one holds: commands of the menus take their targets from it.
+    /// Draw and Glyphs show the old window's own parts, which are already there.
+    pub fn point(&self, app: &mut GlyphCraftApp) {
+        let slot = self.active();
+        let Some(doc) = self.doc.as_ref().filter(|_| !slot.uses_old_models()) else { return };
+        let master = doc.weights.get(slot.focus.weight).and_then(|w| w.nearest());
+        point(app, &slot.focus.glyph, master);
     }
 
     /// Lends the place of a slot what it needs. `None` without a document.
@@ -540,6 +551,11 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         places.search.begin();
         return;
     }
+    // The menus' own undo is off until there is a step; a change still open is taken back all the same.
+    if press.mods.command && press.key == Key::Z && !press.mods.shift && !press.mods.alt && app.session.interaction().is_some() {
+        fire(places, app, CommandRef::new("edit.undo"));
+        return;
+    }
     if !bare || press.repeat {
         return;
     }
@@ -616,6 +632,7 @@ fn said(ui: &mut Ui, whole: Rect, places: &mut Places) {
 pub fn outside_command(app: &mut GlyphCraftApp) {
     let Some(mut places) = app.places.take() else { return };
     places.settle(app);
+    places.point(app);
     places.old_models_due = true;
     app.places = Some(places);
 }
@@ -639,14 +656,31 @@ fn describe(places: &Places) -> Value {
         "window": places.arrangement().write(),
         "setups": places.setups.named.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
         "said": places.said.as_ref().map(|(words, _)| words),
-        "passes": { "count": times.len(), "medianMs": part(0.5), "p95Ms": part(0.95), "maxMs": times.last() },
+        "passes": { "count": times.len(), "medianMs": part(0.5), "p95Ms": part(0.95), "maxMs": times.last(), "newestMs": places.times.iter().rev().take(NEWEST).collect::<Vec<_>>() },
     })
+}
+
+/// Shows `glyph` in the old window's edit view, in the master `master`.
+pub(super) fn point(app: &mut GlyphCraftApp, glyph: &str, master: Option<&str>) {
+    let shows = !app.view.tabs.font_view_shows() && app.view.glyph.as_deref() == Some(glyph);
+    let drawn = master.is_none() || app.view.layers.master.as_deref() == master;
+    if shows && drawn {
+        return;
+    }
+    if !shows && let Err(error) = crate::shell::tabs::show_glyph(app, glyph.to_string()) {
+        log::warn!("{error}");
+    }
+    if !drawn && let Err(error) = crate::shell::masters::select_master(app, &json!({ "master": master })) {
+        log::warn!("{error}");
+    }
+    app.view_changed();
 }
 
 /// Fires `command` the way a click in the window does.
 pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: CommandRef) {
     // The state is lent out for the pass, so `outside_command` does not see it.
     places.settle(app);
+    places.point(app);
     places.old_models_due = true;
     app.fire(command);
 }

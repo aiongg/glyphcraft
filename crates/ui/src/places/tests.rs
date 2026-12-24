@@ -138,7 +138,7 @@ fn a_weight_between_the_drawings_moves_every_drawing_it_is_made_of() {
 /// The first element whose name starts with `name`.
 fn element(t: &mut TestApp, name: &str) -> String {
     let all = t.ok("ui.elements", json!({"limit": 1000}));
-    let found = all["elements"].as_array().unwrap().iter().find(|e| e["name"].as_str().is_some_and(|n| n.starts_with(name)));
+    let found = all["elements"].as_array().unwrap().iter().find(|e| e["label"].as_str().is_some_and(|n| n.starts_with(name)));
     found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].as_str().unwrap().to_string()
 }
 

@@ -207,7 +207,7 @@ fn search_button(ui: &mut Ui, places: &mut Places, words: &FrameWords, wide: f32
     let crowded = wide <= size::NARROW && places.shown().count() > 10;
     let named = !crowded;
     let word = kit::lay(ui.painter(), words.search.as_str(), font(size::TEXT), look.quiet);
-    let key = kit::lay(ui.painter(), "Ctrl K", font(size::CAPTION), look.quiet);
+    let key = kit::lay(ui.painter(), &kit::controls::shortcut(ui.ctx(), "Ctrl K"), font(size::CAPTION), look.quiet);
     let with_key = wide > size::NARROWEST && !crowded;
     let key_wide = key.size().x + 10.0;
     let width =

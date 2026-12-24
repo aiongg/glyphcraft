@@ -383,7 +383,7 @@ impl Place for Space {
             let rect = egui::Rect::from_center_size(ui.max_rect().center(), egui::vec2(0.0, 28.0));
             let rect = egui::Rect::from_min_size(egui::pos2(ui.cursor().left(), rect.top()), egui::vec2(width, 28.0));
             let mut own = self.own.clone();
-            kit::find(ui, rect, cx.slot.with("own text"), words.text.as_str(), &mut own);
+            kit::find(ui, rect, cx.slot.with("own text"), words.text.as_str(), &mut own, false);
             ui.allocate_space(egui::vec2(width, 28.0));
             if own != self.own {
                 self.own = own;
@@ -404,7 +404,8 @@ impl Place for Space {
     }
 
     fn middle(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
-        self.clean = canvas.has_focus() && ui.input(|i| i.key_down(Key::Space)) && self.typing.is_none();
+        let here = ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == canvas.id);
+        self.clean = here && cx.active && ui.input(|i| i.key_down(Key::Space)) && self.typing.is_none();
         self.paper(ui, canvas, cx);
         // A run of presses ends by itself.
         if let Some(Change { how: How::Presses { at }, .. }) = &self.change {

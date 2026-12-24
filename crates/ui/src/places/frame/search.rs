@@ -3,7 +3,6 @@
 use craft::menu::Node;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
-use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Align2, Id, Key, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use serde_json::{Value, json};
 
@@ -146,16 +145,15 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
                 let mut hit = |key| i.consume_key(egui::Modifiers::NONE, key);
                 (hit(Key::ArrowUp), hit(Key::ArrowDown), hit(Key::Enter), hit(Key::Escape))
             });
-            let typed = kit::find(ui, field, Id::unique("places.search.field"), words.field.as_str(), &mut text);
+            let typed = kit::find(ui, field, Id::unique("places.search.field"), words.field.as_str(), &mut text, places.search.fresh);
             if typed.entered.is_some() {
                 places.search.at = 0;
             }
             places.search.text = text;
-            if std::mem::take(&mut places.search.fresh) || !typed.has_focus {
-                if let Some(id) = typed.id {
-                    let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
-                }
-            }
+            // The field lets go of the keyboard on Escape and Tab, which it takes itself; a press elsewhere gives it back.
+            let lost = !places.search.fresh && !typed.has_focus;
+            close |= lost && !ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
+            places.search.fresh = !typed.has_focus;
             let last = list.len().saturating_sub(1);
             if down {
                 places.search.at = (places.search.at + 1).min(last);

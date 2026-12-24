@@ -35,7 +35,24 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str, key: &str, on: Option<bo
     focus_ring(ui, &response, rect, look);
     let colour = if pressed { look.hold } else { look.icon };
     icon::paint(ui.painter(), rect, icon, size::ICON, if enabled { colour } else { colour.gamma_multiply(0.35) });
-    hint(response, name, key)
+    let key = shortcut(ui.ctx(), key);
+    hint(response, name, &key)
+}
+
+/// A shortcut written `Ctrl Shift Z` as this system writes it: `⇧⌘Z` on a Mac.
+pub fn shortcut(ctx: &egui::Context, keys: &str) -> String {
+    if ctx.os() != egui::os::OperatingSystem::Mac {
+        return keys.to_string();
+    }
+    let has = |word: &str| keys.split(' ').any(|k| k == word);
+    let mut out = String::new();
+    for (word, sign) in [("Alt", '\u{2325}'), ("Shift", '\u{21e7}'), ("Ctrl", '\u{2318}')] {
+        if has(word) {
+            out.push(sign);
+        }
+    }
+    out.extend(keys.split(' ').filter(|k| !["Alt", "Shift", "Ctrl"].contains(k)));
+    out
 }
 
 /// The accent around what holds the keyboard.

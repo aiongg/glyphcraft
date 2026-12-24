@@ -144,7 +144,7 @@ pub struct Letters {
     reveal: Option<Arc<str>>,
     /// The letter last held here, to notice when it changes from outside.
     held: Option<Arc<str>>,
-    /// Put the keyboard into the field in the next pass.
+    /// The field wants the keyboard.
     pub focus_find: bool,
 }
 
@@ -160,12 +160,8 @@ impl Letters {
         let top = ui.cursor().min;
         let id = ui.scope_id();
         let field = Rect::from_min_size(top + vec2(gap::M, gap::M), vec2(width - 2.0 * gap::M, 30.0));
-        let typed = kit::find(ui, field, id.with("find"), words.find.as_str(), &mut self.find);
-        if std::mem::take(&mut self.focus_find)
-            && let Some(id) = typed.id
-        {
-            let _ = craft::ui::runtime::focus::request(ui.ctx(), craft::ui::runtime::focus::FocusTarget::Id(id));
-        }
+        let typed = kit::find(ui, field, id.with("find"), words.find.as_str(), &mut self.find, self.focus_find);
+        self.focus_find &= !typed.has_focus;
         ui.allocate_space(vec2(width, gap::M + 30.0 + gap::S));
         crate::places::inset(ui, gap::S, |ui| self.sets(ui, view, &words));
         ui.add_space(6.0);

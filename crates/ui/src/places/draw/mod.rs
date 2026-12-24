@@ -6,27 +6,26 @@
 
 use std::sync::Arc;
 
-use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::commands::{self, CommandRef};
 use craft::ui::runtime::env::Env;
 use egui::{Key, Layout, Rect, Response, Ui, pos2, vec2};
-use serde_json::{Value, json};
 
 use super::kit::{self, Hint};
 use super::shared::letters::Letters;
 use super::shared::store::View;
-use super::tokens::{Look, gap};
-use super::{Place, PlaceCx, PlaceDef, Press};
-use crate::app::{GlyphCraftApp, Msg, ViewMsg};
+use super::tokens::{Look, font, gap, size};
+use super::{Place, PlaceCx, PlaceDef, Press, inset};
+use crate::app::GlyphCraftApp;
+use crate::app::catalog::TOOL_PREFIX;
 use crate::canvas;
-use crate::shell::{bars, masters, rail};
+use crate::shell::{masters, rail};
 
 craft::ui::words! {
     /// The words of Draw.
     pub struct DrawWords {
         /// The place's name in the bar.
         title: "glyphcraftDraw.title" = "Draw";
-        metrics: "glyphcraftDraw.metrics" = "Letter";
-        node: "glyphcraftDraw.node" = "Selection";
+        calculated: "glyphcraftDraw.calculated" = "{weight} is calculated. You draw {drawn}, which is part of it.";
         transform: "glyphcraftDraw.transform" = "Transform";
         key_tools: "glyphcraftDraw.keyTools" = "tools";
         key_tools_keys: "glyphcraftDraw.keyToolsKeys" = "V P R O T";
@@ -52,46 +51,44 @@ pub struct Draw {
     told: Option<(Arc<str>, Option<String>)>,
 }
 
-fn shell(app: &mut GlyphCraftApp, id: &str, params: Value) {
-    app.sent.push(Msg::Shell(CommandRef::with_params(id, params)));
-}
-
 impl Draw {
     /// Brings the old window's glyph and master in line with the place's, or takes over the glyph the canvas went to.
     fn follow(&mut self, cx: &mut PlaceCx<'_>) {
-        let master = cx.view.weight().and_then(|w| w.drawn.clone());
+        let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string);
         let want = (Arc::clone(&cx.focus.glyph), master);
         let app = cx.old_window();
-        if app.view.tabs.font_view_shows() {
-            shell(app, "view.newTab", json!({ "glyphs": [&*want.0] }));
-            self.told = None;
-            return;
-        }
         let shows = app.session.font().ok().and_then(|f| masters::shown_glyph(f, &app.view)).map(|g| g.name.clone());
-        let moved = self.told.as_ref().is_some_and(|told| told.0 == want.0) && shows.as_deref().is_some_and(|s| *s != *want.0);
+        let moved = !app.view.tabs.font_view_shows() && self.told.as_ref() == Some(&want) && shows.as_deref().is_some_and(|s| *s != *want.0);
         if moved && let Some(name) = shows {
             // The person went to another letter on the canvas.
             cx.hold(&name);
             self.told = None;
             return;
         }
-        if self.told.as_ref() == Some(&want) {
-            return;
+        if app.view.tabs.font_view_shows() || self.told.as_ref() != Some(&want) {
+            super::frame::point(app, &want.0, want.1.as_deref());
+            self.told = Some(want);
         }
-        if shows.as_deref() != Some(&*want.0) {
-            app.sent.push(Msg::View(ViewMsg::SelectGlyph(want.0.to_string())));
-        }
-        if let Some(master) = &want.1 {
-            shell(app, "view.selectMaster", json!({ "master": master }));
-        }
-        self.told = Some(want);
     }
 }
 
 impl Place for Draw {
     fn options(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        let app = cx.old_window();
-        bars::options(ui, bars::OptionsProps { tool: app.view.tool, palette: false, sent: &mut app.sent });
+        let words = Env::of(ui).words::<DrawWords>();
+        let look = Look::of(ui);
+        // A weight between two drawings has no outline of its own to edit.
+        let edits = cx.view.weight().filter(|w| w.drawn.is_none()).map(|w| {
+            let nearest = w.nearest().unwrap_or_default();
+            let name = cx.view.doc.weights.iter().find(|w| w.drawn.as_deref() == Some(nearest)).map_or(nearest, |w| w.name.as_str());
+            words.calculated.as_str().replace("{weight}", &w.name).replace("{drawn}", name)
+        });
+        let tool = CommandRef::new(format!("{TOOL_PREFIX}{}", cx.old_window().view.tool));
+        let tool = commands::resolve(ui.ctx(), tool).label.to_string();
+        for (text, colour) in std::iter::once((tool, look.text)).chain(edits.map(|text| (text, look.warn))) {
+            let galley = kit::lay(ui.painter(), &text, font(size::TEXT), colour);
+            let rect = ui.allocate_space(galley.size()).1;
+            ui.painter().galley(rect.min, galley, colour);
+        }
     }
 
     fn left(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
@@ -136,24 +133,24 @@ impl Place for Draw {
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        use crate::panels::{glyph_metrics, info_box, transformations};
+        use crate::panels::{info_box, transformations};
         let words = Env::of(ui).words::<DrawWords>();
-        cx.section(ui, "metrics", words.metrics.as_str(), None, false, |ui, cx| {
+        // The panels bring their own titles, so they stand in the pane without a second one.
+        inset(ui, gap::L, |ui| {
+            ui.add_space(gap::M);
+            ui.spacing_mut().item_spacing = vec2(gap::S, gap::S);
             let GlyphCraftApp { models, sent, .. } = cx.old_window();
-            glyph_metrics::show(ui, glyph_metrics::Props { model: &models.glyph_metrics, sent });
-        });
-        cx.section(ui, "node", words.node.as_str(), None, false, |ui, cx| {
-            let GlyphCraftApp { models, sent, .. } = cx.old_window();
-            info_box::show(ui, info_box::Props { model: &models.palette.info_box, clock: None, sent });
+            info_box::body(ui, info_box::Props { model: &models.palette.info_box, clock: None, sent });
         });
         cx.section(ui, "transform", words.transform.as_str(), None, false, |ui, cx| {
+            ui.spacing_mut().item_spacing = vec2(gap::S, gap::S);
             let GlyphCraftApp { models, sent, .. } = cx.old_window();
-            transformations::show(ui, transformations::Props { model: &models.palette.transform, sent });
+            transformations::body(ui, transformations::Props { model: &models.palette.transform, sent });
         });
     }
 
     fn weight_note(&self, view: &View, cx: &PlaceCx<'_>) -> String {
-        kit::number(view.get(&cx.focus.glyph).width)
+        kit::number(view.get(&cx.focus.glyph).width.round())
     }
 
     fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {

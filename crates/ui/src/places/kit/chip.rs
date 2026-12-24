@@ -31,7 +31,8 @@ pub fn chip(ui: &mut Ui, view: &View, ink: &Ink, chip: &Chip, letter: f32) -> Re
     let scale = letter / (view.em() as f32 * 1.14);
     let wide = drawn.width as f32 * scale;
     let cap = if chip.under.is_empty() { 0.0 } else { 15.0 };
-    let rect = ui.allocate_space(vec2((wide + 10.0).max(28.0), letter + cap + 2.0)).1;
+    let under = super::lay(ui.painter(), &chip.under, font(size::CAPTION), look.quiet).size().x;
+    let rect = ui.allocate_space(vec2((wide + 10.0).max(28.0).max(under + 6.0), letter + cap + 2.0)).1;
     let name = if chip.tip.is_empty() { chip.name.to_string() } else { chip.tip.clone() };
     let response = press_on(ui, rect, ui.scope_id().with(("chip", &chip.name)), &name, true, chip.held);
     if chip.held || response.hovered() {

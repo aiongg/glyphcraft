@@ -348,7 +348,7 @@ pub fn follow_deleted(app: &mut GlyphCraftApp) {
     app.view_changed();
 }
 
-fn select_master(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
+pub(crate) fn select_master(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let font = app.session.font().map_err(|e| e.to_string())?;
     let given = params.get("master").ok_or("`master` (an index, id or name) is required")?;
     let master = match given {

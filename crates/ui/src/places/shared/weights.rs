@@ -31,6 +31,12 @@ impl Weight {
     pub fn sources(&self) -> impl Iterator<Item = &str> {
         self.blend.iter().filter(|(_, part)| part.abs() > 1e-4).map(|(id, _)| id.as_str())
     }
+
+    /// The master drawn here, or the one with the largest part in this weight.
+    pub fn nearest(&self) -> Option<&str> {
+        let most = self.blend.iter().max_by(|a, b| a.1.total_cmp(&b.1));
+        self.drawn.as_deref().or(most.map(|(id, _)| id.as_str()))
+    }
 }
 
 /// The weights of `font`, lightest first, and the one the font starts from. A font without axes has one weight per

@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use craft::ui::contract::Entry as Choice;
 use craft::ui::runtime::env::Env;
-use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Align2, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
@@ -97,12 +96,9 @@ impl Space {
         say(ui, row.left_center(), Align2::LEFT_CENTER, title, bold(size::TEXT), if on { look.hold } else { look.text });
         let field = Rect::from_min_max(pos2(row.right() - 104.0, row.top()), row.max);
         let text = Self::reads(cx, &links, &held, side);
-        let typed = kit::typed(ui, field, cx.slot.with(("field", title)), title, &text, words.side_tip.as_str());
-        if self.ask == Some(side)
-            && let Some(id) = typed.id
-        {
+        let typed = kit::typed(ui, field, cx.slot.with(("field", title)), title, &text, words.side_tip.as_str(), self.ask == Some(side));
+        if typed.has_focus && self.ask == Some(side) {
             self.ask = None;
-            let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
         }
         if let Some(text) = typed.entered {
             self.enter(side, &text, cx, words);
@@ -151,9 +147,8 @@ impl Space {
         if let Some((_, fresh)) = self.adding.filter(|(s, _)| *s == side) {
             ui.add_space(gap::S);
             let rect = ui.allocate_space(vec2(ui.available_width(), 28.0)).1;
-            let typed = kit::typed(ui, rect, cx.slot.with(("adding", title)), words.add_field.as_str(), "", words.add_field.as_str());
-            if fresh && let Some(id) = typed.id {
-                let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
+            let typed = kit::typed(ui, rect, cx.slot.with(("adding", title)), words.add_field.as_str(), "", words.add_field.as_str(), fresh);
+            if fresh && typed.has_focus {
                 self.adding = Some((side, false));
             }
             if let Some(text) = typed.entered {

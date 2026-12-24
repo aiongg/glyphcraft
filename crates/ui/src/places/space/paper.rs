@@ -4,7 +4,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Align2, CursorIcon, Rect, Response, Stroke, Ui, pos2, vec2};
 use glyphcraft_model::metric as kinds;
 use serde_json::json;
@@ -187,12 +186,9 @@ impl Space {
                 && typing == what
             {
                 let field = Rect::from_min_size(rect.min, vec2(rect.width().max(84.0), 26.0));
-                let typed = kit::typed(ui, field, cx.slot.with("typing"), name, &text, "");
+                let typed = kit::typed(ui, field, cx.slot.with("typing"), name, &text, "", fresh);
                 if fresh {
-                    if let Some(id) = typed.id {
-                        let _ = focus::request(ui.ctx(), FocusTarget::Id(id));
-                    }
-                    self.typing = Some((what, false));
+                    self.typing = Some((what, !typed.has_focus));
                 } else if !typed.has_focus {
                     self.typing = None;
                 }

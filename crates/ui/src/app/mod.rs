@@ -671,6 +671,7 @@ impl GlyphCraftApp {
         // The window with places reads the font itself; the view models follow for what still needs them.
         if let Some(places) = &mut self.places {
             if !places.wants_old_models() {
+                self.project_commands();
                 return;
             }
             places.old_models_due = false;
@@ -714,16 +715,22 @@ impl GlyphCraftApp {
         crate::canvas::images::cells::refresh(self);
         crate::canvas::images::cells::space_center(self);
         shortcuts::refresh(self);
-        let engine = Stamp::of(&self.session, 0);
-        if self.enabled_at != Some(engine) {
-            self.enabled_at = Some(engine);
-            self.catalog.refresh(&self.session);
-        }
+        self.project_commands();
         menus_dynamic::refresh(self);
         document_menu::refresh(self);
         menu_lists::refresh(self);
         crate::shell::window::refresh_menu(self);
         menu_states::refresh(self);
+    }
+
+    /// Asks the commands again whether they can run, once the engine moved. Not while a change is shown: it ends before a
+    /// command runs.
+    fn project_commands(&mut self) {
+        let engine = Stamp::of(&self.session, 0);
+        if self.enabled_at != Some(engine) && self.session.interaction().is_none() {
+            self.enabled_at = Some(engine);
+            self.catalog.refresh(&self.session);
+        }
     }
 
     /// The commands and keys of a frame.

@@ -7,6 +7,8 @@ use craft::ui::runtime::env::Env;
 use egui::{Key, Response, Ui};
 use serde_json::json;
 
+use super::kit;
+use super::tokens::gap;
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::font_view;
@@ -34,6 +36,8 @@ pub struct Glyphs {
     showed: bool,
     /// The selected letter last seen.
     selected: Option<Arc<str>>,
+    /// The master the grid was last told to draw.
+    master: Option<String>,
 }
 
 impl Place for Glyphs {
@@ -43,12 +47,24 @@ impl Place for Glyphs {
 
     fn left(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let GlyphCraftApp { models, sent, .. } = cx.old_window();
-        font_view::sidebar::show(ui, font_view::sidebar::Props { model: &models.sidebar, inspector: &models.inspector, sent });
+        let inside = ui.max_rect().shrink2(egui::vec2(gap::S, gap::S));
+        kit::part(ui, inside, "sidebar", egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(gap::S, gap::S);
+            font_view::sidebar::show(ui, font_view::sidebar::Props { model: &models.sidebar, inspector: &models.inspector, sent });
+        });
     }
 
     fn middle(&mut self, ui: &mut Ui, _: &Response, cx: &mut PlaceCx<'_>) {
         let active = cx.active;
+        let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string);
         let app = cx.old_window();
+        // The cells draw the held weight, or the drawing nearest to it.
+        if master.is_some() && self.master != master {
+            if let Some(id) = &master {
+                app.sent.push(Msg::Shell(CommandRef::with_params("view.selectMaster", json!({ "master": id }))));
+            }
+            self.master = master;
+        }
         let shows = app.view.tabs.font_view_shows();
         if !shows && std::mem::take(&mut self.showed) {
             // The grid opened a letter: that is Draw's.
@@ -79,6 +95,7 @@ impl Place for Glyphs {
 
     fn open(&mut self, _: &serde_json::Value, _: &mut PlaceCx<'_>) {
         self.showed = false;
+        self.master = None;
     }
 
     fn uses_old_models(&self) -> bool {
