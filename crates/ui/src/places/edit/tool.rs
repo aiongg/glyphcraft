@@ -115,6 +115,17 @@ pub trait Tool {
         let _ = (text, canvas, cx);
     }
 
+    /// The button that is on, when something else than the rail changed it, such as Escape or a menu.
+    fn button(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Copy or Cut, for a tool that types: what goes to the clipboard.
+    fn copy(&mut self, cut: bool, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> Option<String> {
+        let _ = (cut, canvas, cx);
+        None
+    }
+
     /// The held letter shows on today's canvas with its points instead of filled ([`super::outline`]).
     fn draws(&self) -> bool {
         false
