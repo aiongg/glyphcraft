@@ -29,6 +29,8 @@ pub enum Msg {
     /// The answer to a question asked about a font or a project: runs with that font in front, or not at all once it
     /// was closed.
     For(super::about::About, Box<Msg>),
+    /// Puts a font in front, for a save of it that waits (`super::saving`).
+    Show(super::about::About),
 }
 
 /// One step of an interaction (`Session::begin`, `preview`, `commit`, `cancel`).
@@ -107,7 +109,7 @@ impl Msg {
             Msg::Run(command) | Msg::Shell(command) => Some(&command.id),
             Msg::Ask(question) => Some(&question.command.id),
             Msg::For(_, inner) => inner.command_id(),
-            Msg::View(_) | Msg::Preview(_) | Msg::Change(_) | Msg::Tool(_) => None,
+            Msg::View(_) | Msg::Preview(_) | Msg::Change(_) | Msg::Tool(_) | Msg::Show(_) => None,
         }
     }
 }

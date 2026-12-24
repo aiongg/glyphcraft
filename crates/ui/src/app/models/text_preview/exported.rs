@@ -10,10 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use craft::host::Host;
+use glyphcraft_engine::file_access;
 use glyphcraft_model::Font;
 use glyphcraft_textlayout::PreviewShaper;
 
-use crate::shell::text_preview::{FontSource, MAX_FONT_FILES, is_font_file};
+use crate::shell::text_preview::{FontSource, MAX_FONT_FILES, Reach, is_font_file};
 
 /// Seconds between two looks at the files on disk.
 pub const RECHECK: f64 = 1.0;
@@ -66,7 +67,7 @@ type Landing = Arc<Mutex<Option<Vec<Entry>>>>;
 /// The files of the source the preview shows, as the last job left them.
 #[derive(Default)]
 pub struct ExportedSlot {
-    wanted: Option<(FontSource, Vec<PathBuf>)>,
+    wanted: Option<(FontSource, Reach, Vec<PathBuf>)>,
     entries: Vec<Entry>,
     running: Option<Landing>,
     /// When the last job started, in seconds.
@@ -85,9 +86,9 @@ impl ExportedSlot {
 
     /// Starts a job for `source` when it changed, or when a second has passed since the last one. Returns how many
     /// seconds until a frame should look again.
-    pub fn step(&mut self, source: &FontSource, last_export: &[PathBuf], now: f64, host: &Host) -> Option<f64> {
+    pub fn step(&mut self, source: &FontSource, reach: &Reach, last_export: &[PathBuf], now: f64, host: &Host) -> Option<f64> {
         self.collect();
-        let wanted = (source.clone(), last_export.to_vec());
+        let wanted = (source.clone(), reach.clone(), last_export.to_vec());
         if self.wanted.as_ref() != Some(&wanted) {
             self.wanted = Some(wanted.clone());
             self.entries.clear();
@@ -96,7 +97,7 @@ impl ExportedSlot {
         let since = self.started.map_or(f64::INFINITY, |at| now - at);
         if self.running.is_none() && since >= RECHECK {
             let previous: Vec<Arc<Exported>> = self.entries.iter().filter_map(|e| e.as_ref().ok().cloned()).collect();
-            self.running = Some(start(host, wanted.0, wanted.1, previous));
+            self.running = Some(start(host, wanted.0, wanted.1, wanted.2, previous));
             self.started = Some(now);
             self.collect();
         }
@@ -122,12 +123,12 @@ impl ExportedSlot {
     }
 }
 
-fn start(host: &Host, source: FontSource, last_export: Vec<PathBuf>, previous: Vec<Arc<Exported>>) -> Landing {
+fn start(host: &Host, source: FontSource, reach: Reach, last_export: Vec<PathBuf>, previous: Vec<Arc<Exported>>) -> Landing {
     let landing: Landing = Arc::default();
     let out = landing.clone();
     let job = move || {
-        let entries = glyphcraft_engine::guard::catch_panic(|| load(&source, &last_export, &previous))
-            .unwrap_or_else(|e| vec![Err(format!("the font files could not be read ({e})"))]);
+        let load = || glyphcraft_engine::guard::catch_panic(|| load(&source, &last_export, &previous));
+        let entries = file_access::confine(reach.0.as_ref(), load).unwrap_or_else(|e| vec![Err(format!("the font files could not be read ({e})"))]);
         if let Ok(mut slot) = out.lock() {
             *slot = Some(entries);
         }
@@ -154,8 +155,12 @@ fn load(source: &FontSource, last_export: &[PathBuf], previous: &[Arc<Exported>]
 /// The font files of `folder`, by name, at most [`MAX_FONT_FILES`].
 fn list(folder: &Path) -> Result<Vec<PathBuf>, String> {
     let entries = std::fs::read_dir(folder).map_err(|e| format!("cannot read {}: {e}", folder.display()))?;
-    let mut out: Vec<PathBuf> =
-        entries.take(MAX_ENTRIES).filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_file() && is_font_file(p)).collect();
+    let mut out: Vec<PathBuf> = entries
+        .take(MAX_ENTRIES)
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && is_font_file(p) && file_access::check_read(p).is_ok())
+        .collect();
     out.sort();
     out.truncate(MAX_FONT_FILES);
     Ok(out)

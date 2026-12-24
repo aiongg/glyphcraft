@@ -333,10 +333,21 @@ pub fn drain(app: &mut GlyphCraftApp) {
     if app.control.input == Input::LastDrain {
         app.control.input = Input::Idle;
     }
+    requested(app, GlyphCraftApp::drain);
+}
+
+/// One UI pass. While window input of a request is in flight, what it presses runs as a request does too: a place or a
+/// dialog may act in the pass itself, before any drain.
+pub fn pass(app: &mut GlyphCraftApp, show: impl FnOnce(&mut GlyphCraftApp)) {
+    if app.control.input == Input::Idle { show(app) } else { requested(app, show) }
+}
+
+/// Runs `f` inside the automation roots, exporting inside the destination.
+fn requested(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp)) {
     let roots = app.control.roots.clone();
     let outside = app.session.export_outside();
     app.session.set_export_outside(false);
-    file_access::confine(roots.as_ref(), || app.drain());
+    file_access::confine(roots.as_ref(), || f(app));
     app.session.set_export_outside(outside);
 }
 

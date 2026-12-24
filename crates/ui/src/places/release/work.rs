@@ -4,6 +4,7 @@
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use glyphcraft_engine::file_access::{self, AutomationRoots};
 use glyphcraft_engine::work::{self, Token};
 use glyphcraft_engine::{Session, guard};
 use serde_json::Value;
@@ -126,17 +127,30 @@ impl<R: Send + 'static> Running<R> {
         Running::on(app, doc, name, job)
     }
 
-    /// Starts `job` on the font of the open document `doc`, which need not be the one that shows.
+    /// Starts `job` on the font of the open document `doc`, which need not be the one that shows. A job that a request
+    /// asked for reads and writes inside the automation roots, as the request does.
     pub fn on(app: &GlyphCraftApp, doc: u64, name: &str, job: impl FnOnce(&mut Session, &Desk) -> R + Send + 'static) -> Option<Running<R>> {
+        Running::under(app, doc, name, file_access::current(), job)
+    }
+
+    fn under(
+        app: &GlyphCraftApp,
+        doc: u64,
+        name: &str,
+        roots: Option<Arc<AutomationRoots>>,
+        job: impl FnOnce(&mut Session, &Desk) -> R + Send + 'static,
+    ) -> Option<Running<R>> {
         let away = app.session.detached_from(doc).ok()?;
         let shared = Shared { progress: Progress::default(), token: Token::new(), stopped: false };
         let desk = Desk { shared: Arc::new(Mutex::new(shared)), wake: app.window.clone() };
         let landing = Arc::new(Mutex::new(None));
         let (there, out) = (desk.clone(), Arc::clone(&landing));
         let run = move || {
-            let made = guard::catch_panic(|| {
-                let mut session = away.session();
-                job(&mut session, &there)
+            let made = file_access::confine(roots.as_ref(), || {
+                guard::catch_panic(|| {
+                    let mut session = away.session();
+                    job(&mut session, &there)
+                })
             });
             *out.lock().unwrap_or_else(PoisonError::into_inner) = Some(made);
             there.wake();
@@ -232,7 +246,10 @@ impl<K: Clone + PartialEq, R: Send + 'static> Checked<K, R> {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
             return;
         }
-        self.job = Running::start(cx, name, job).map(|running| (key.clone(), running));
+        // The answer is kept and shown to the person too, whoever's input this pass carries. The work writes nothing.
+        let app = cx.old_window();
+        let running = app.session.active().map(|doc| doc.id).and_then(|doc| Running::under(app, doc, name, None, job));
+        self.job = running.map(|running| (key.clone(), running));
     }
 
     /// Whether the answer is the one to `key`.

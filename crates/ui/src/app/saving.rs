@@ -47,6 +47,11 @@ pub(super) fn hold(app: &mut GlyphCraftApp) {
         }
         let Some(at) = app.sent.iter().position(|msg| writes(app, msg)) else { return };
         app.held = Held { msgs: app.sent.split_off(at), since: frame, drains: 0 };
+        // What is pressed while it waits runs after it, on the font it is about: that one shows meanwhile. It comes to the
+        // front behind what was pressed before, which was for the font in front until now.
+        if let Some(Msg::For(about, _)) = app.held.msgs.first() {
+            app.sent.push(Msg::Show(about.clone()));
+        }
     }
     ctx.request_repaint();
 }

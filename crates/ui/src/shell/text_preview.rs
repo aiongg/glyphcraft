@@ -29,6 +29,7 @@ use std::sync::Arc;
 
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::file_access::{self, AutomationRoots};
 use glyphcraft_model::Font;
 use glyphcraft_textlayout::{MAX_PREVIEW_ITEMS, bidi};
 use serde_json::{Map, Value, json};
@@ -252,6 +253,21 @@ pub enum FontSource {
     Folder(PathBuf),
 }
 
+/// The automation roots of the request that chose the [`FontSource`]: its files are read again and again, always inside
+/// them.
+#[derive(Clone, Debug, Default)]
+pub struct Reach(pub Option<Arc<AutomationRoots>>);
+
+impl PartialEq for Reach {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+}
+
 impl FontSource {
     pub fn name(&self) -> &'static str {
         match self {
@@ -418,6 +434,7 @@ pub struct TextPreviewState {
     pub find: FindState,
     pub waterfall: Waterfall,
     pub source: FontSource,
+    pub reach: Reach,
     /// The file the preview draws when the source lists several, by file name; `None`: the first.
     pub exported_font: Option<String>,
     /// The font files the last export of this session wrote.
@@ -456,6 +473,7 @@ impl Default for TextPreviewState {
             find: FindState::default(),
             waterfall: Waterfall::default(),
             source: FontSource::Document,
+            reach: Reach::default(),
             exported_font: None,
             last_export: Vec::new(),
             area: Area::default(),
@@ -801,6 +819,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             }
             let tp = &mut app.view.text_preview;
             tp.source = source;
+            tp.reach = Reach(file_access::current());
             tp.exported_font = font;
         }
         "view.previewWaterfall" => {
