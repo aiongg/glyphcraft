@@ -134,7 +134,7 @@ pub(crate) fn font_cvar(
     }
     let mut sources: Vec<(Vec<f64>, Vec<i16>)> = Vec::with_capacity(masters.masters.len());
     for (id, location) in &masters.masters {
-        let name = source.master(id).map_or(id.as_str(), |m| m.name.as_str());
+        let name = source.master(id).map_or(id.as_str(), |m| source.master_label(m));
         let values = match master_values(source, id, order, options, win_metrics) {
             Ok(Some(v)) => v,
             // Sparse, as in fontTools: the other masters still vary the values.

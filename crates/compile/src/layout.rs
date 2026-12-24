@@ -324,7 +324,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
                 match per_master::master_code(font, master) {
                     MasterCode::Own(code) => code.to_string(),
                     MasterCode::Outdated => {
-                        warnings.push(per_master::outdated_warning(master));
+                        warnings.push(per_master::outdated_warning(font, master));
                         return None;
                     }
                     MasterCode::Shared => return None,

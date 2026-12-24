@@ -349,7 +349,7 @@ impl<'a> LocationSources<'a> {
                 found.push((layer, at));
             }
         };
-        let no_layer = || format!("`{}` has no layer for master `{}`", base.name, origin.name);
+        let no_layer = || format!("`{}` has no layer for master `{}`", base.name, font.master_label(origin));
         add(base.layer(&origin.id).ok_or_else(no_layer)?, place(origin));
         for (id, at) in &masters {
             if let Some(layer) = base.layer(id) {

@@ -213,7 +213,7 @@ fn unfit_warning(font: &Font, hint_master: &str, main: &str, glyphs: &[String]) 
 }
 
 fn master_name<'a>(font: &'a Font, id: &'a str) -> &'a str {
-    font.masters.iter().find(|m| m.id == id).map_or(id, |m| m.name.as_str())
+    font.masters.iter().find(|m| m.id == id).map_or(id, |m| font.master_label(m))
 }
 
 fn names(list: &[String]) -> String {
@@ -1282,7 +1282,7 @@ pub(crate) fn tt_count_note(font: &Font, instance: usize, options: &glyphcraft_i
             let [zones, stems] = stated_tt_counts(m);
             let zones = zones.unwrap_or_else(|| derived_tt_zones(font, m).len());
             let stems = stems.unwrap_or_else(|| derived_tt_stems(font, m).len());
-            format!("`{}` has {} and {}", m.name, count(zones, "zone"), count(stems, "stem"))
+            format!("`{}` has {} and {}", font.master_label(m), count(zones, "zone"), count(stems, "stem"))
         })
         .collect();
     Some(format!("the masters' TTFZones and TTFStems differ in number ({}), so the instance keeps the origin master's values", list.join(", ")))

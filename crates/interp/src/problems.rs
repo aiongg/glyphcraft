@@ -196,8 +196,8 @@ fn shared_locations(font: &Font) -> Vec<Problem> {
         let place: Vec<f64> = (0..axes).map(|k| axes::design_value(&m.location, k)).collect();
         match firsts.iter().find(|(_, p)| same_place(p, &place)) {
             Some(&(first, _)) => {
-                let name = font.masters.get(first).map_or("", |m| m.name.as_str());
-                let message = format!("The masters {name} and {} sit at the same location.", m.name);
+                let name = font.masters.get(first).map_or("", |m| font.master_label(m));
+                let message = format!("The masters {name} and {} sit at the same location.", font.master_label(m));
                 out.push(Problem::new(SHARED_LOCATION, message).masters(vec![first, i]));
                 if out.len() >= MAX_PROBLEMS {
                     break;
@@ -231,7 +231,7 @@ fn virtual_masters(font: &Font, ds: &Designspace, out: &mut Vec<Problem>) {
     for v in ds.virtual_masters() {
         let there = |l: &Location| same_place(&l.0, &v.location.0);
         if let Some(m) = ds.masters().iter().find(|m| there(&m.location)) {
-            let message = format!("{} sits where the master {} does.", v.name, m.name);
+            let message = format!("{} sits where the master {} does.", v.name, m.label);
             out.push(Problem::new(VIRTUAL_SHARES_LOCATION, message).masters(vec![m.index]));
         }
     }
@@ -282,7 +282,7 @@ fn settings(font: &Font, out: &mut Vec<Problem>) {
     }
     for (k, m) in font.masters.iter().enumerate().take(MAX_SOURCES) {
         if disabled.iter().all(|(_, names)| names.iter().any(|n| params::names_master(n, m))) {
-            let message = format!("Every variable font setting leaves the master {} out (Disable Masters).", m.name);
+            let message = format!("Every variable font setting leaves the master {} out (Disable Masters).", font.master_label(m));
             out.push(Problem::new(MASTER_NOT_EXPORTED, message).masters(vec![k]).instances(disabled.iter().map(|(i, _)| *i).collect()));
         }
     }
@@ -387,7 +387,7 @@ fn intermediate_layers(ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
         }
         let master_there = masters.iter().find(|m| same_place(&m.location.0, &location.0));
         let earlier = placed.iter().find(|(s, l, _)| *s == set && same_place(&l.0, &location.0));
-        let other = master_there.map(|m| (m.name.as_str(), m.id.as_str())).or_else(|| earlier.map(|(_, _, l)| (layer_name(l), l.id.as_str())));
+        let other = master_there.map(|m| (m.label.as_str(), m.id.as_str())).or_else(|| earlier.map(|(_, _, l)| (layer_name(l), l.id.as_str())));
         if let Some((name, id)) = other {
             let message = format!("The layer {} of {} sits where {name} does.", layer_name(layer), g.name);
             out.push(Problem::new(INTERMEDIATE_SHARES_LOCATION, message).layers(&g.name, vec![id.to_string(), layer.id.clone()]));
@@ -439,7 +439,7 @@ fn alternate_sets(font: &Font, ds: &Designspace, g: &Glyph, out: &mut Vec<Proble
         if missing.is_empty() {
             continue;
         }
-        let names: Vec<&str> = missing.iter().map(|m| m.name.as_str()).collect();
+        let names: Vec<&str> = missing.iter().map(|m| m.label.as_str()).collect();
         let message = format!("An alternate layer set of {} has no layer under {}, which draws its normal shape there.", g.name, names.join(", "));
         let indices = missing.iter().map(|m| m.index).collect();
         out.push(Problem::new(ALTERNATE_SET_INCOMPLETE, message).masters(indices).layers(&g.name, set.layers));
