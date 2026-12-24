@@ -102,7 +102,7 @@ craft::ui::words! {
         paper: "glyphcraftFrame.paper" = "Paper";
         /// In the menu at the sign of a drawing that does not blend.
         hide_points: "glyphcraftFrame.hidePoints" = "Hide nodes";
-        in_weights: "glyphcraftFrame.inWeights" = "Open in Masters";
+        in_masters: "glyphcraftFrame.inMasters" = "Open in Masters";
         /// `{place}` is a place, or several with commas.
         too_large: "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
     }
