@@ -366,3 +366,21 @@ fn enter_in_a_field_ends_the_typing_and_the_next_one_is_the_places() {
     t.frames(3);
     assert_eq!(place(&mut t), json!("draw"));
 }
+
+/// The keys that edit a text do nothing to the letters while one types.
+#[test]
+fn backspace_and_the_arrows_in_a_field_leave_the_letters_alone() {
+    let mut t = started();
+    go(&mut t, json!({"place": "glyphs", "glyph": "o"}));
+    let before = steps(&t);
+    let id = element(&mut t, "Find a letter");
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": "o"}));
+    for name in ["Backspace", "Delete", "ArrowLeft"] {
+        key(&mut t, name, json!({}));
+    }
+    t.frames(3);
+    assert!(t.app.dialogs.open.is_none(), "no question whether to take the letter out");
+    assert_eq!((steps(&t), &*t.app.places.as_ref().unwrap().first.focus.glyph), (before, "o"));
+}
