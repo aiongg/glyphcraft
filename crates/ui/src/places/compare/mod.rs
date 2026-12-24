@@ -335,7 +335,7 @@ pub struct Compare {
     doc: Option<u64>,
     /// What the font is compared with; `None` until one chose or the page was first shown.
     with: Option<With>,
-    /// The automation roots of the request that chose it.
+    /// The automation roots of the request that chose it; `None` when the person did.
     roots: Option<Arc<AutomationRoots>>,
     turn: u32,
     /// The files compared with lately, the last one first.
@@ -451,6 +451,7 @@ impl Compare {
             // A font without changes is the one that was saved; the version before it says more.
             let newest = self.kept.as_ref().and_then(|k| k.list.first()).filter(|_| !doc.modified());
             self.with = Some(newest.cloned().unwrap_or(With::Saved));
+            self.roots = file_access::current();
         }
     }
 
@@ -520,7 +521,7 @@ impl Compare {
         self.hurry = false;
         let (font, saved, with) = (Arc::clone(&now.font), Arc::clone(&now.saved), now.with.clone());
         let job = move |_: &mut Session, desk: &Desk| other::work(&font, &with, &saved, read, desk);
-        let running = file_access::confine(self.roots.as_ref(), || Running::start(cx, "compare fonts", job));
+        let running = file_access::exactly(self.roots.as_ref(), || Running::start(cx, "compare fonts", job));
         self.job = running.map(|running| Job { of: now, running });
     }
 

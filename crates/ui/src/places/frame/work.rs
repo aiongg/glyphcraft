@@ -6,8 +6,10 @@
 //! place, and the rule of each part says what is kept of the two.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use egui::Id;
+use glyphcraft_engine::file_access;
 use serde_json::{Map, Value, json};
 
 use super::arrange::Arrangement;
@@ -402,6 +404,23 @@ pub fn lift(window: &mut Arrangement) -> Vec<Found> {
                 let value = slot.states.get_mut(*place).and_then(|state| take(state, at));
                 found.extend(value.map(|value| Found { part, value }));
             }
+        }
+    }
+    found
+}
+
+/// What of `found` a request may hand over: a folder or a file of the work is used when the person presses something, long
+/// after the request, so one outside the automation roots is left out here.
+pub fn inside_roots(mut found: Vec<Found>) -> Vec<Found> {
+    if file_access::current().is_none() {
+        return found;
+    }
+    let inside = |path: &Value, check: fn(&Path) -> Result<(), String>| path.as_str().is_some_and(|path| check(Path::new(path)).is_ok());
+    for Found { part, value } in &mut found {
+        match (part.name, value) {
+            ("release.folders", Value::Object(folders)) => folders.retain(|_, folder| inside(folder, file_access::check_write)),
+            ("compare.files", Value::Array(files)) => files.retain(|file| inside(file, file_access::check_read)),
+            _ => {}
         }
     }
     found

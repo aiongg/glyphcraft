@@ -128,7 +128,7 @@ fn start(host: &Host, source: FontSource, reach: Reach, last_export: Vec<PathBuf
     let out = landing.clone();
     let job = move || {
         let load = || glyphcraft_engine::guard::catch_panic(|| load(&source, &last_export, &previous));
-        let entries = file_access::confine(reach.0.as_ref(), load).unwrap_or_else(|e| vec![Err(format!("the font files could not be read ({e})"))]);
+        let entries = file_access::exactly(reach.0.as_ref(), load).unwrap_or_else(|e| vec![Err(format!("the font files could not be read ({e})"))]);
         if let Ok(mut slot) = out.lock() {
             *slot = Some(entries);
         }

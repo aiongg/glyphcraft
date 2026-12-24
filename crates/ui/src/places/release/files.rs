@@ -527,7 +527,7 @@ pub struct Files {
     looked: f64,
 }
 
-/// Files to write, with the automation roots of the request that asked for them.
+/// Files to write, with the automation roots of the request that asked for them; `None` when the person did.
 struct Due(Option<Arc<AutomationRoots>>);
 
 /// What [`by_hand`] found.
@@ -601,7 +601,7 @@ impl Files {
             if (known || self.plan.fresh(&now))
                 && let Some(Due(roots)) = self.due.take()
             {
-                file_access::confine(roots.as_ref(), || self.write(ui, cx));
+                file_access::exactly(roots.as_ref(), || self.write(ui, cx));
             }
         }
         if let Some(now) = self.running.take() {

@@ -132,6 +132,53 @@ fn a_pressed_button_writes_inside_the_automation_roots() {
     }
 }
 
+/// The person chose where the files go, and a request moves the pointer in the pass that begins to write them.
+#[test]
+fn files_the_person_asked_for_are_written_while_a_request_is_carried() {
+    let (dir, root) = (folder("person"), folder("person-root"));
+    let mut t = started();
+    t.app
+        .session
+        .edit("only what is drawn", |font| {
+            font.glyphs.retain(|g| g.layers.iter().any(|l| !l.shapes.is_empty()));
+            Ok(())
+        })
+        .unwrap();
+    go(&mut t, json!({"place": "release", "page": "files", "folder": dir}));
+    wait(&mut t, "Write 3 files");
+    let write = CommandRef::with_params("places.go", json!({"place": "release", "page": "files", "folder": dir, "write": true}));
+    t.app.run_now(Msg::Shell(write), false).unwrap();
+    t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+    t.ok("ui.move", json!({"x": 5, "y": 5}));
+    wait(&mut t, "Files: Files written: 3");
+    assert_eq!(files(&dir).len(), 3);
+    for dir in [dir, root] {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// What the page says of the files is worked out inside the automation roots: a request can read it.
+#[test]
+fn the_plan_reads_inside_the_automation_roots() {
+    let dir = folder("plan");
+    let root = dir.join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(dir.join("outside.fea"), "sub a by b;\n").unwrap();
+    let mut t = started();
+    for (command, params) in [
+        ("file.saveAs", json!({"path": root.join("Mine.glyphcraft")})),
+        ("font.features.addFeature", json!({"tag": "liga", "code": "include(../outside.fea);"})),
+    ] {
+        t.ok("engine.execute", json!({"command": command, "params": params}));
+    }
+    go(&mut t, json!({"place": "release", "page": "files"}));
+    wait(&mut t, "Write 3 files");
+    t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+    t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["n"], "value": 600}}));
+    wait(&mut t, "Files: To settle first");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The window with a font whose o does not blend: Bold's lacks a corner that Light's has.
 fn unmatched() -> TestApp {
     let mut t = started();
