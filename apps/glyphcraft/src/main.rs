@@ -59,7 +59,9 @@ USAGE:
                    GLYPHCRAFT_AUTOMATION_WRITE_ROOT; a flag replaces its variable). Each must be an
                    existing folder; a root left out grants none of its access. What you do in the
                    window is not confined, except for what it works out by itself, such as the
-                   checks in Release. Without --control they are ignored.
+                   checks in Release. What you press in the moment a request arrives can count as
+                   the request's: a save is refused then, and works when you press again.
+                   Without --control they are ignored.
                    They are no sandbox: a client you don't trust needs an app that runs as a
                    user who can reach only those files.
   -h, --help       this text
