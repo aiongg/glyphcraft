@@ -8,6 +8,7 @@ use craft::ui::contract::{Entry, Trigger};
 use craft::ui::menu::Menu;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
+use craft_ext::ui::runtime::shown::passes;
 use egui::{Align, Align2, Layout, Rect, Response, ScrollArea, Ui, UiBuilder, Vec2, pos2, vec2};
 use serde_json::json;
 
@@ -208,7 +209,7 @@ impl Checks {
     /// The list. `files`: in Release, with the faults of the files that would be written.
     pub fn show(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, files: bool) {
         let words = Env::of(ui).words::<ChecksWords>();
-        self.shown = Some(ui.ctx().cumulative_pass_nr());
+        self.shown = Some(passes(ui.ctx()));
         self.words = Some(Arc::clone(&words));
         self.plain = Some(Env::of(ui).words::<PlainWords>());
         self.keep(ui.ctx(), cx, files);
