@@ -17,7 +17,7 @@
 //! - Which features: the feature-writer setting (as for the kerning), less the features the code
 //!   declares without an `# Automatic Code` marker (`implicit.markerMissing`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glyphcraft_components::propagate::{EffectiveAnchor, effective_anchors_for_master_with};
 use glyphcraft_features::marks::{MarkAnchor, MarkGlyph, MarkInput, MarkTags, MasterAnchors, mark_tags};
@@ -28,6 +28,9 @@ use glyphcraft_model::{Font, ORIGIN_ANCHOR, Params, Resolved, ResolvedGlyph, is_
 use crate::components_opt::{Scope, listed_filter, reaches};
 use crate::layout::{OtherMaster, VariableLayout};
 use crate::marks_located::{Located, located};
+
+/// How many anchors a warning names.
+const DOUBLED_NAMED: usize = 5;
 
 /// The ufo2ft filter that propagates anchors, as [`listed_filter`] spells it.
 pub(crate) const PROPAGATE_FILTER: &str = "propagateAnchors";
@@ -128,7 +131,7 @@ pub(crate) fn input(
             None => g.anchors.iter().map(|(name, p)| MarkAnchor { name: name.clone(), x: p.x, y: p.y }).collect(),
         }
     };
-    let glyphs = order
+    let glyphs: Vec<MarkGlyph> = order
         .iter()
         .zip(&names)
         .map(|(g, name)| {
@@ -157,7 +160,35 @@ pub(crate) fn input(
             }
         })
         .collect();
+    warn_doubled(&glyphs, font, warnings);
     MarkInput { glyphs, explicit_classes: ufo, language_systems }
+}
+
+/// Warns about anchors that have the name of another one of the same drawing. The mark writer takes the last.
+fn warn_doubled(glyphs: &[MarkGlyph], font: Option<&Font>, warnings: &mut Vec<String>) {
+    let master_name = |id: &str| font.and_then(|f| f.masters.iter().find(|m| m.id == id)).map_or_else(|| id.to_string(), |m| m.name.clone());
+    let (mut named, mut count): (Vec<String>, usize) = (Vec::new(), 0);
+    for glyph in glyphs {
+        for drawing in &glyph.anchors {
+            let mut seen = HashSet::new();
+            let mut doubled = BTreeSet::new();
+            for anchor in &drawing.anchors {
+                if !seen.insert(anchor.name.as_str()) {
+                    doubled.insert(anchor.name.as_str());
+                }
+            }
+            for name in doubled {
+                count += 1;
+                if named.len() < DOUBLED_NAMED {
+                    named.push(format!("`{name}` of `{}` in {}", glyph.name, master_name(&drawing.master)));
+                }
+            }
+        }
+    }
+    if count > 0 {
+        let more = if count > named.len() { format!(" and {} more", count - named.len()) } else { String::new() };
+        warnings.push(format!("anchors that stand more than once in one drawing, the last of each counts: {}{more}", named.join(", ")));
+    }
 }
 
 /// Whether the glyph `name` varies with `master`: it has a layer there that takes part in the
