@@ -44,6 +44,7 @@ use super::{ActionsState, GlyphScope, ID, LayerScope, MAX_JSON_BYTES, MAX_SEARCH
 use crate::app::Msg;
 use crate::app::models::font_view::CellArt;
 use crate::dialogs::fields::Field;
+use crate::dialogs::late_text::LateText;
 use crate::dialogs::windows;
 use crate::panels::font_view::cells;
 
@@ -193,9 +194,10 @@ impl ActionsModel {
     }
 }
 
-/// The window's own state: the selected step and the Name or path field.
+/// The window's own state: the search as it is typed, the selected step and the Name or path field.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Local {
+    pub search: LateText,
     pub selected: Selection<usize>,
     pub name: String,
 }
@@ -256,8 +258,9 @@ pub fn control_id(part: &str) -> egui::Id {
 pub fn view(ui: &mut Ui, m: &ActionsModel, local: &mut Local, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<ActionsWords>();
     Stack::new().show(ui, |ui, _| {
-        let search = TextField::new(words.search.clone(), Bind::given(m.search.clone())).limit(MAX_SEARCH_CHARS).id(control_id("search")).show(ui);
-        if let Some(text) = search.events.value().filter(|t| **t != m.search) {
+        let mut search = local.search.over(&m.search);
+        let _ = TextField::new(words.search.clone(), Bind::bound(&mut search)).limit(MAX_SEARCH_CHARS).id(control_id("search")).show(ui);
+        if let Some(text) = local.search.typed(search) {
             sent.push(post(json!({"search": text})));
         }
         Row::new().show(ui, |ui, _| {

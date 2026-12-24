@@ -211,6 +211,11 @@ pub trait Place {
         false
     }
 
+    /// Print was asked for. `true` when the place prints what it shows, in its next pass.
+    fn print_page(&mut self) -> bool {
+        false
+    }
+
     /// Select All was asked for. `true` when the place chose what it has.
     fn select_all(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         let _ = cx;
