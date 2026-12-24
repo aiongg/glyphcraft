@@ -9,7 +9,8 @@
 //! - [`default_anchors`] places them on one layer from its outline bounds and the master's
 //!   metrics, and returns only the names the layer does not have yet (Set Anchors adds the
 //!   missing ones and keeps the rest). On a layer with components, one that propagation already gives the layer
-//!   ([`crate::propagate`]) stands where that puts it. At most [`crate::MAX_LAYER_ANCHORS`] in total.
+//!   ([`crate::propagate`]) stands where that puts it, unless a part was turned by other than half a turn on the way: its
+//!   places lie at the sides then, and the drawing as it stands gives them. At most [`crate::MAX_LAYER_ANCHORS`] in total.
 //! - [`usual_place`] says where an anchor of one name goes, also on a letter the table gives none of that name.
 //! - [`crate::first_places`] gives them to the parts of a letter that is built.
 //!
@@ -40,7 +41,7 @@ use glyphcraft_glyphdata::{Case, Category, Direction, GlyphData, SubCategory};
 use glyphcraft_model::{Anchor, Font, Glyph, Layer, Shape, metric, shown_metrics};
 
 use crate::compose::{case_of, category_of};
-use crate::propagate::effective_anchors_with;
+use crate::propagate::upright_anchors;
 use crate::{ComponentsError, MAX_ANCHOR_NAME_LEN, MAX_LAYER_ANCHORS};
 
 /// Scripts whose letters take no marks in our table.
@@ -138,7 +139,7 @@ pub fn default_anchors(font: &Font, data: &GlyphData, glyph: &str, layer: &str) 
     }
     // A letter made of components has the anchors of its base already, where that puts them.
     let parts = l.shapes.iter().any(|s| matches!(s, Shape::Component(_)));
-    let of_parts = if parts { effective_anchors_with(font, Some(data), glyph, layer).unwrap_or_default() } else { Vec::new() };
+    let of_parts = if parts { upright_anchors(font, Some(data), glyph, layer).unwrap_or_default() } else { Vec::new() };
     let place = Placer::new(font, data, g, l)?;
     let carets = names.iter().filter(|n| caret_index(n).is_some()).count() + l.anchors.iter().filter(|a| caret_index(&a.name).is_some()).count();
     Ok(names
