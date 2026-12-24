@@ -77,6 +77,9 @@ pub const LINKED_SOURCE: &str = "com.glyphcraft.linkedSource";
 /// "values"?: {name: value}, "ignored"?: [{"check", "glyph"?, "master"?, "location"?, "reason"?,
 /// "date"?}], "profiles"?: [profile]}` (M12.59, `glyphcraft_audit::profile`).
 pub const AUDIT: &str = "com.glyphcraft.audit";
+/// The font's record: `{"made"?: {name: text}, "noted"?: {name: text}}`, each text a JSON value: what people made
+/// in the window (sets, texts) and what the app noted by itself (`font.record.set`, `font.record.note`).
+pub const RECORD: &str = "com.glyphcraft.record";
 /// The font's cross-axis mappings: `{"description"?, "mappings": [{"description"?, "input": {tag:
 /// number}, "output": {tag: number}}]}` in design coordinates (M13.48, `font.setCrossAxisMappings`).
 pub const CROSS_AXIS_MAPPINGS: &str = "com.glyphcraft.crossAxisMappings";
@@ -107,6 +110,7 @@ pub const ALL: &[(&str, Owner)] = &[
     (EXPORT_PROFILES, Owner::Settings),
     (LINKED_SOURCE, Owner::Glyph),
     (AUDIT, Owner::Font),
+    (RECORD, Owner::Font),
     (CROSS_AXIS_MAPPINGS, Owner::Font),
     (COMPONENT_LOCATION, Owner::Component),
     (SOURCE_INACTIVE, Owner::Layer),

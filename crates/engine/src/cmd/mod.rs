@@ -86,7 +86,7 @@ pub mod fit_curve;
 mod font;
 mod font_fields;
 mod font_info_rows;
-mod font_view;
+pub mod font_view;
 mod font_view_rows;
 pub(crate) mod format_warnings;
 mod glyph;
@@ -274,6 +274,7 @@ mod expressions;
 pub mod external_changes;
 mod file_helpers;
 mod find_outline;
+mod font_record;
 mod format_module;
 mod geometry_helpers;
 mod glyph_artwork;
@@ -787,6 +788,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     console::specs,
     dialog::specs,
     stat_labels::specs,
+    font_record::specs,
 ];
 
 /// Installs every command table for this process; later calls do nothing. Sessions call it when
