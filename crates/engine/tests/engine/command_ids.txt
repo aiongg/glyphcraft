@@ -21,6 +21,7 @@ export.resultRows
 edit.undo
 edit.redo
 edit.history
+edit.clearHistory
 document.changesSince
 edit.cut
 edit.copy
