@@ -51,6 +51,7 @@ use super::kit::{self, Hint, number, press, say};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
 use super::shared::store::View;
+use super::shared::words::{Words, typed};
 use super::space::links::Links;
 use super::tokens::{Look, bold, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press};
@@ -247,8 +248,9 @@ pub struct Weights {
     pub show: Show,
     /// A change goes to every drawing.
     pub all: bool,
-    /// The word, and which of its letters is held.
-    pub text: String,
+    /// The word once the person typed one, where it comes from before, and which of its letters is held.
+    pub text: Option<String>,
+    words: Words,
     pub at: usize,
     /// The place between the drawings one looks at, on the design axis.
     pub place: Option<f64>,
@@ -277,7 +279,8 @@ impl Default for Weights {
             mode: Mode::Letter,
             show: Show::Drawings,
             all: false,
-            text: "hamburgefonstiv".into(),
+            text: None,
+            words: Words::default(),
             at: 0,
             place: None,
             hold_next: None,
@@ -303,6 +306,11 @@ fn fill(text: &str, name: &str, value: &str) -> String {
 }
 
 impl Weights {
+    /// The word the person typed, else one the font has.
+    fn shown_word(&mut self, cx: &PlaceCx<'_>) -> String {
+        self.text.clone().unwrap_or_else(|| self.words.first(cx))
+    }
+
     /// Makes what is under way an undo step now, so that the next pass reads the font with it.
     fn finish(&mut self, cx: &mut PlaceCx<'_>) {
         cx.commit();
@@ -403,9 +411,12 @@ impl Place for Weights {
         if self.mode != Mode::Letter {
             let width = (ui.available_width() - gap::S).clamp(80.0, 260.0);
             let rect = ui.allocate_space(vec2(width, size::CONTROL)).1;
-            let mut text = self.text.clone();
+            let before = self.shown_word(cx);
+            let mut text = before.clone();
             kit::find(ui, rect, cx.slot.with("weights word"), words.text.as_str(), &mut text, false);
-            self.text = text;
+            if text != before {
+                self.text = Some(text);
+            }
         }
     }
 
@@ -551,8 +562,8 @@ impl Place for Weights {
             Some("between") => Show::Between,
             _ => Show::Drawings,
         };
-        if let Some(text) = word("text") {
-            self.text = text.chars().take(super::shared::doc::MAX_TEXT).collect();
+        if let Some(text) = typed(state.get("text")) {
+            self.text = text;
         }
         self.place = state.get("place").and_then(Value::as_f64).filter(|v| v.is_finite());
     }
