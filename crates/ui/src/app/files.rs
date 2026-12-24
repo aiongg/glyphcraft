@@ -257,6 +257,15 @@ fn request(session: &Session, command: &CommandRef) -> Option<(PickRequest, &'st
     Some((request.0, param, request.1))
 }
 
+/// An answer with every chosen path under [`Picked::Paths`]: a save picker gives its one path as [`Picked::Saved`], with
+/// the extension put on and the question about replacing a file already asked.
+pub fn chosen(answer: Picked) -> Picked {
+    match answer {
+        Picked::Saved { path, .. } => Picked::Paths(vec![path]),
+        other => other,
+    }
+}
+
 /// The pickers waiting for an answer.
 #[derive(Default)]
 pub struct Picks {
@@ -283,7 +292,7 @@ impl Picks {
         let mut ready = Vec::new();
         self.waiting.retain(|(id, command, param, fill)| {
             let Some(answer) = host.files().take_answer(*id) else { return true };
-            match answer {
+            match chosen(answer) {
                 Picked::Paths(paths) => {
                     let with = |value: Value| {
                         let mut params = match &command.params {
@@ -309,7 +318,9 @@ impl Picks {
                 Picked::Contents(files) if matches!(command.id.as_str(), "file.open" | "plugin.installFromFile") => {
                     ready.extend(read_installs(&command.id, files, &mut *failed));
                 }
-                Picked::Cancelled => {}
+                // The browser hands a saved file out as a download: nothing is left to run.
+                Picked::Cancelled | Picked::Downloaded(_) => {}
+                Picked::Failed(why) => failed.push(format!("{}: {why}", command.id)),
                 Picked::Contents(files) => {
                     failed.push(format!("{}: this build cannot open files the browser read ({} files)", command.id, files.len()))
                 }
