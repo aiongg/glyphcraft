@@ -6,6 +6,7 @@
 //! | select the tool | the canvas labels every point and the deltas between on-curve nodes (`measure.coordinates`) |
 //! | drag | a ruler from the press to the pointer; its ends snap unless `Ctrl` is held; the canvas labels its crossings (`measure.ruler`) |
 //! | `Shift`+drag | the ruler stays horizontal or vertical, whichever is nearer |
+//! | press or drag, for Measure Sidebearings | the ruler lies over the whole width at that height ([`Measures::Sides`]) |
 //! | `G` while dragging | a measurement guide along the ruler (`guide.add` and `guide.toggleMeasurement` as one step) |
 //! | `Escape` | removes the ruler |
 //! | `Cmd` held | the Select tool until it comes up ([`crate::toolbox`]) |
@@ -20,6 +21,7 @@ use serde_json::{Value, json};
 
 use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
+use crate::options::Measures;
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
 use crate::snap::{Moving, snap};
 use crate::tool::{Context, Tool};
@@ -38,6 +40,8 @@ pub struct MeasureTool {
     ruler: Option<Ruler>,
     /// The button is down.
     dragging: bool,
+    /// The height at which the width of the glyph is measured, and the width ([`Measures::Sides`]).
+    sides: Option<(f64, f64)>,
 }
 
 /// Where a ruler end lands: on the nearer axis with `Shift`, else snapped unless `Ctrl` is held.
@@ -85,6 +89,19 @@ impl Tool for MeasureTool {
         if !finite(ev.pos) {
             return Output::default();
         }
+        if cx.settings.options.measure == Measures::Sides {
+            self.ruler = None;
+            self.dragging = matches!(ev.kind, PointerKind::Down | PointerKind::Drag);
+            // The height is the options bar's: a press and a drag set it there.
+            let height = if self.dragging { ev.pos.y.round() } else { cx.settings.options.measure_height };
+            self.sides = Some((height, cx.scene.layer.width));
+            return if self.dragging {
+                Output::with(Action::Run { invocation: Invocation::new("tool.options", json!({"measureHeight": height})) })
+            } else {
+                Output::default()
+            };
+        }
+        self.sides = None;
         match ev.kind {
             PointerKind::Down => {
                 let at = land(cx, None, ev.pos, false, ev.mods.ctrl);
@@ -131,6 +148,7 @@ impl Tool for MeasureTool {
     }
 
     fn cancel(&mut self) -> Output {
+        self.sides = None;
         self.ruler = None;
         self.dragging = false;
         Output::default()
@@ -145,9 +163,41 @@ impl Tool for MeasureTool {
     }
 
     fn overlays(&self) -> Vec<Overlay> {
+        if let Some((height, width)) = self.sides {
+            return vec![Overlay::Line { kind: OverlayKind::Ruler, from: Point::new(0.0, height), to: Point::new(width, height) }];
+        }
         match self.ruler {
             Some(r) if r.dragged => vec![Overlay::Line { kind: OverlayKind::Ruler, from: r.from, to: r.to }],
             _ => Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glyphcraft_model::Layer;
+
+    use super::*;
+    use crate::event::Modifiers;
+    use crate::options::ToolOptions;
+    use crate::scene::Scene;
+    use crate::selection::Selection;
+    use crate::tool::ToolSettings;
+    use crate::view::View;
+
+    #[test]
+    fn over_the_sides_the_ruler_lies_where_one_presses() {
+        let layer = Layer::new("m01", 600.0);
+        let scene = Scene::new("H", "m01", &layer);
+        let options = ToolOptions { measure: Measures::Sides, ..ToolOptions::default() };
+        let selection = Selection::new();
+        let cx =
+            Context { scene: &scene, view: View::default(), selection: &selection, settings: ToolSettings { options, ..ToolSettings::default() } };
+        let mut tool = MeasureTool::default();
+        let out = tool.pointer(&cx, &PointerEvent { kind: PointerKind::Down, pos: Point::new(50.0, 320.4), mods: Modifiers::NONE });
+        let set = Invocation::new("tool.options", json!({"measureHeight": 320.0}));
+        assert_eq!(out.actions, [Action::Run { invocation: set }]);
+        let line = Overlay::Line { kind: OverlayKind::Ruler, from: Point::new(0.0, 320.0), to: Point::new(600.0, 320.0) };
+        assert_eq!(tool.overlays(), [line]);
     }
 }

@@ -278,3 +278,31 @@ fn generate_dark_palette_appends_a_dark_palette_that_cpal_version_1_flags() {
     let mut empty = Session::with_document();
     refused(&mut empty, "color.generateDarkPalette", json!({}), "no color palettes");
 }
+
+#[test]
+fn a_palette_gets_a_name_and_a_background_and_keeps_them_until_they_are_taken_away() {
+    let mut s = Session::with_document();
+    run(&mut s, "colorPalette.addColor", json!({"color": "#FF0000"}));
+    run(&mut s, "colorPalette.addPalette", json!({}));
+    let colors = palettes(&mut s, json!({}))["palettes"].clone();
+    let info = |s: &Session| glyphcraft_color::palette::palette_info(s.font().unwrap().info.params.get("Color Palettes").unwrap());
+
+    let r = run(&mut s, "colorPalette.setPalette", json!({"palette": 1, "name": " Night ", "background": "dark"}));
+    assert_eq!(r, json!({"palette": 1, "name": "Night", "background": "dark"}));
+    assert_eq!(palettes(&mut s, json!({}))["palettes"], colors, "the colors stay");
+    let now = info(&s);
+    assert_eq!((now[0].name.clone(), now[0].light, now[0].dark), (None, false, false));
+    assert_eq!((now[1].name.as_deref(), now[1].light, now[1].dark), (Some("Night"), false, true));
+
+    // Each is set without the other.
+    run(&mut s, "colorPalette.setPalette", json!({"palette": 1, "background": "light"}));
+    assert_eq!((info(&s)[1].name.as_deref(), info(&s)[1].light, info(&s)[1].dark), (Some("Night"), true, false));
+    run(&mut s, "colorPalette.setPalette", json!({"palette": 1, "name": ""}));
+    assert_eq!((info(&s)[1].name.clone(), info(&s)[1].light), (None, true));
+    run(&mut s, "colorPalette.setPalette", json!({"palette": 1, "background": "any"}));
+    assert_eq!(info(&s)[1], glyphcraft_color::palette::PaletteInfo::default());
+
+    refused(&mut s, "colorPalette.setPalette", json!({"palette": 2, "name": "x"}), "no palette 2");
+    refused(&mut s, "colorPalette.setPalette", json!({"palette": 0}), "give `name`");
+    refused(&mut s, "colorPalette.setPalette", json!({"palette": 0, "background": "red"}), "any, light or dark");
+}
