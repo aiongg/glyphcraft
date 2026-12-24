@@ -423,7 +423,7 @@ fn a_letter_picked_in_the_list_is_in_view() {
 #[test]
 fn a_letter_without_a_drawing_shows_its_sign() {
     let mut s = font();
-    s.execute("glyph.newGlyph", &json!({"name": "q", "unicodes": ["0071"]})).unwrap();
+    s.execute("glyph.setUnicodes", &json!({"glyphs": ["q"], "unicodes": ["0071"]})).unwrap();
     let mut t = edit_of(noted(s, "nq", 200.0));
     go(&mut t, json!({"place": "edit", "glyph": "q"}));
     t.frames(4);
