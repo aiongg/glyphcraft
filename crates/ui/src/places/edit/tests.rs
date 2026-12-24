@@ -887,6 +887,24 @@ fn the_numbers_of_two_stems_never_cover_each_other_or_a_small_letter() {
     assert!(first.right() < last.left(), "{first:?} {last:?}");
 }
 
+/// The numbers under a letter take the click under a tool that draws, too: the width is typed and no shape begins.
+#[test]
+fn a_number_under_the_letter_is_typed_whatever_tool_is_on() {
+    for name in ["v", "o", "p"] {
+        let mut t = edit_of(with_text("n", 400.0));
+        key(&mut t, name, json!({}));
+        let before = steps(&t);
+        let number = rect(&mut t, "Width").center();
+        assert!(number.y > on_screen(&t, 0.0, 0.0).y, "it stands under the letter");
+        click(&mut t, number);
+        chord(&mut t, "a");
+        t.ok("ui.text", json!({"text": "600"}));
+        key(&mut t, "Return", json!({}));
+        t.frames(3);
+        assert_eq!((sides(&t, "n", 0), steps(&t)), ((50.0, 600.0), before + 1), "{name}");
+    }
+}
+
 /// A part of a letter opens as itself, also where the text joins it with the letter before it.
 #[test]
 fn an_accent_opens_from_the_letter_that_has_it() {
