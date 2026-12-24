@@ -330,11 +330,11 @@ fn a_last_weight_that_begins_again_is_as_bold_as_the_letters_that_blend() {
     let mut t = drawn_in(&[0, 1], 2);
     for (i, layer) in masters(&t.app.session).iter().enumerate() {
         let s = &mut t.app.session;
-        s.execute("path.addRectangle", &json!({"glyph": "l", "layer": layer, "x": 50, "y": 0, "width": [40, 200, 240][i], "height": 700})).unwrap();
+        s.execute("path.addRectangle", &json!({"glyph": "l", "layer": layer, "x": 50, "y": 0, "width": ([40, 200, 240][i]), "height": 700})).unwrap();
         s.execute("spacing.setWidth", &json!({"glyphs": ["l"], "layer": layer, "value": 400})).unwrap();
         if i < 2 {
             s.execute("edit.delete", &json!({"glyph": "o", "layer": layer, "shapes": [0]})).unwrap();
-            s.execute("path.addRectangle", &json!({"glyph": "o", "layer": layer, "x": 90, "y": 0, "width": [60, 140][i], "height": 500})).unwrap();
+            s.execute("path.addRectangle", &json!({"glyph": "o", "layer": layer, "x": 90, "y": 0, "width": ([60, 140][i]), "height": 500})).unwrap();
             s.execute("spacing.setWidth", &json!({"glyphs": ["o"], "layer": layer, "value": 400})).unwrap();
         }
     }
