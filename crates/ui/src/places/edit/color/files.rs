@@ -48,7 +48,7 @@ impl Colors {
     fn ask(&mut self, here: &Here, svg: bool, what: For, words: &ColorWords, cx: &mut PlaceCx<'_>) {
         let request = PickRequest::open("image").title(words.choose_file.as_str());
         let request =
-            if svg { request.filter(words.short_svg.as_str(), &["svg"]) } else { request.filter(words.pictures.as_str(), &BITMAP_EXTENSIONS) };
+            if svg { request.filter(words.svg_files.as_str(), &["svg"]) } else { request.filter(words.pictures.as_str(), &BITMAP_EXTENSIONS) };
         let id = cx.old_window().host.files().pick(request);
         self.asked = Some(Asked { id, doc: cx.view.doc.id, glyph: Arc::clone(&here.name), svg, what });
     }

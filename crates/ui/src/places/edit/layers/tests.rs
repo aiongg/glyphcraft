@@ -54,6 +54,7 @@ fn the_drawing_goes_into_the_sketch_and_the_sketch_is_emptied() {
 fn a_color_layer_is_added_in_one_step_and_leaves_the_drawing() {
     let mut t = at_n();
     let (before, done) = (drawings(&t), steps(&t));
+    press(&mut t, "New layer");
     press(&mut t, "Add color layer");
     let font = t.app.session.font().unwrap();
     let glyph = font.glyph("n").unwrap();
