@@ -1,0 +1,116 @@
+//! A letter in a cell of a list. One that is not drawn stands there pale, as the window's own font writes it, or by its
+//! name where that font has no such sign or the letter has no character. Every list of letters draws its cells with this,
+//! so that a new font is no page of empty boxes.
+//!
+//! [`letter`] stands a letter in the middle of a cell, [`line`] draws letters beside each other, and [`pale`] is for a list
+//! that places its drawn letters by itself and asks [`stands`] first.
+
+use std::sync::Arc;
+
+use egui::text::{LayoutJob, TextFormat, TextWrapping};
+use egui::{Color32, Galley, Painter, Rect, pos2};
+
+use super::ink::Ink;
+use super::line::{Line, Stage};
+use super::order::Kind;
+use super::scripts::is_drawn;
+use super::store::View;
+use crate::places::kit::text::lay;
+use crate::places::tokens::{Look, font, size};
+
+/// How large a sign is in a cell, of the height of the cell, and how wide a cell is for one, of the size of its letters.
+const SIGN: f32 = 0.6;
+const WIDE: f32 = 0.7;
+/// The most room a name takes beside other letters, and the lines it takes in a cell.
+const NAME: f32 = 64.0;
+const LINES: usize = 2;
+/// How far a line of letters reaches over and under its baseline, of the em.
+const OVER: f32 = 0.8;
+const UNDER: f32 = 0.2;
+
+/// Where a letter stands in a cell: the room it may fill, its baseline, and points per font unit.
+#[derive(Clone, Copy, Debug)]
+pub struct Cell {
+    pub room: Rect,
+    pub base: f32,
+    pub scale: f32,
+}
+
+/// Whether the letter `name` has something to show at the weight of `view`. Between two drawings an outline comes a pass
+/// later: until then the letter counts as drawn when a drawing of it has something in it.
+pub fn stands(view: &View, name: &str) -> bool {
+    if view.get(name).bounds.is_some() {
+        return true;
+    }
+    let between = view.weight().is_some_and(|w| w.drawn.is_none());
+    between && view.doc.font.glyph(name).is_some_and(|g| is_drawn(g))
+}
+
+/// The sign the window's own font has for `name`. A mark stands on the ring that takes the place of its letter.
+fn sign(view: &View, name: &str) -> Option<String> {
+    let code = view.doc.font.glyph(name)?.unicodes.first().copied()?;
+    let c = char::from_u32(code).filter(|c| !c.is_control() && !c.is_whitespace() && view.doc.writes(*c))?;
+    let mark = view.doc.order.entry(name).is_some_and(|e| e.kind == Kind::Mark);
+    Some(if mark { format!("\u{25CC}{c}") } else { c.to_string() })
+}
+
+/// `name` in small letters, on two lines where it is wider than `width`, and cut with … after these.
+fn named(painter: &Painter, name: &str, width: f32, colour: Color32) -> Arc<Galley> {
+    let mut job = LayoutJob::single_section(name.to_string(), TextFormat::simple(font(size::CAPTION), colour));
+    job.wrap = TextWrapping::truncate_at_width(width.max(1.0));
+    job.wrap.max_rows = LINES;
+    painter.layout_job(job)
+}
+
+/// The letter `name`, which is not drawn, in the middle of `room`.
+pub fn pale(painter: &Painter, look: &Look, view: &View, name: &str, room: Rect) {
+    if !(room.width() > 1.0 && room.height() > 1.0) {
+        return;
+    }
+    let (galley, colour) = match sign(view, name) {
+        Some(sign) => {
+            let high = room.height() * SIGN;
+            let galley = lay(painter, &sign, font(high), look.pale);
+            let fits = room.width() / galley.size().x.max(1.0);
+            (if fits < 1.0 { lay(painter, &sign, font(high * fits), look.pale) } else { galley }, look.pale)
+        }
+        None => (named(painter, name, room.width(), look.quiet), look.quiet),
+    };
+    painter.galley(room.center() - galley.size() / 2.0, galley, colour);
+}
+
+/// How wide `name` is beside other letters `size` points to the em, `scale` points per font unit.
+pub fn width(painter: &Painter, look: &Look, view: &View, name: &str, size: f32, scale: f32) -> f32 {
+    if stands(view, name) {
+        view.get(name).width as f32 * scale
+    } else if sign(view, name).is_some() {
+        size * WIDE
+    } else {
+        named(painter, name, NAME, look.quiet).size().x
+    }
+}
+
+/// Draws the letter `name` in the middle of its cell in `colour`; pale when it is not drawn.
+pub fn letter(painter: &Painter, look: &Look, view: &View, ink: &Ink, name: &str, cell: Cell, colour: Color32) {
+    if stands(view, name) {
+        let drawn = view.get(name);
+        let left = cell.room.center().x - drawn.width as f32 * cell.scale / 2.0;
+        ink.letter(painter, &drawn, pos2(left, cell.base), cell.scale, colour);
+    } else {
+        pale(painter, look, view, name, cell.room);
+    }
+}
+
+/// Draws the letters of `line` where `stage` stands them, those that are not drawn pale in the room they have.
+pub fn line(painter: &Painter, look: &Look, view: &View, ink: &Ink, line: &Line, stage: Stage, colour: Color32) {
+    let em = view.em() as f32 * stage.scale;
+    for placed in &line.letters {
+        if stands(view, &placed.name) {
+            ink.letter(painter, &placed.letter, stage.point(placed.x, 0.0), stage.scale, colour);
+        } else {
+            let (top, bottom) = (stage.origin.y - OVER * em, stage.origin.y + UNDER * em);
+            let room = Rect::from_min_max(pos2(stage.x(placed.x), top), pos2(stage.x(placed.end()), bottom));
+            pale(painter, look, view, &placed.name, room);
+        }
+    }
+}

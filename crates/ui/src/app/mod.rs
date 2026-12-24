@@ -623,6 +623,16 @@ impl GlyphCraftApp {
                 {
                     return Ok(asked);
                 }
+                if origin == Origin::Person
+                    && let Some(every) = crate::shell::compatibility::parts_everywhere(self, &command)
+                {
+                    let reply = self.apply_now(Msg::Run(every), false, origin)?;
+                    if command.id == "edit.delete" {
+                        // What is left has other places in the letter.
+                        self.tools.selection = glyphcraft_tools::Selection::new();
+                    }
+                    return Ok(reply);
+                }
                 let mut params = if command.params.is_null() { json!({}) } else { command.params.clone() };
                 if origin == Origin::Person {
                     params = crate::shell::compatibility::with_matching(self, &command.id, params);

@@ -145,16 +145,15 @@ fn a_panel_opened_in_another_place_opens_edit_with_it() {
     assert_eq!(state(&t, panels::LETTERS), PanelState::Hidden, "the panels are Edit's");
 }
 
-/// The names of three tabs do not fit the column: a second panel one opens goes to the tabs of Properties.
+/// However many panels one opens at the right, they stand with Layers.
 #[test]
-fn panels_one_opens_share_the_two_stacks_at_the_right() {
+fn opened_panels_never_cover_properties() {
     let mut t = edit();
-    let front = |t: &TestApp, panel| in_front_of(&t.app.view.workspace, panel);
-    let [features, checks] = ["edit.features", "edit.checks"].map(PanelId::Own);
-    toggle(&mut t, features.id());
-    assert_eq!((front(&t, panels::LAYERS), front(&t, panels::PROPERTIES)), (Some(features), Some(panels::PROPERTIES)));
-    toggle(&mut t, checks.id());
-    assert_eq!((front(&t, panels::LAYERS), front(&t, panels::PROPERTIES)), (Some(features), Some(checks)));
+    for panel in ["edit.features", "edit.checks", "edit.styles"] {
+        toggle(&mut t, panel);
+        assert_eq!(in_front_of(&t.app.view.workspace, panels::LAYERS), Some(PanelId::Own(panel)));
+        assert_eq!(state(&t, panels::PROPERTIES), PanelState::Front, "{panel}");
+    }
 }
 
 /// Kern brings Pairs in front of Letters and takes it back; whoever goes back to Letters while Kern is on keeps them.
