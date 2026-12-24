@@ -1151,7 +1151,8 @@ fn ends_change(msg: &Msg) -> bool {
         Msg::Run(command) | Msg::Shell(command) => {
             glyphcraft_engine::find_command(&command.id).is_none_or(|spec| spec.journal) && crate::shell::getters::find(&command.id).is_none()
         }
-        Msg::Preview(_) | Msg::Tool(_) | Msg::For(..) | Msg::Show(_) => true,
+        Msg::Tool(input) => !input.passes_by(),
+        Msg::Preview(_) | Msg::For(..) | Msg::Show(_) => true,
         // An `Ask` runs its command as one of the first two; `Change` looks after itself.
         Msg::Ask(_) | Msg::Change(_) | Msg::View(_) => false,
     }

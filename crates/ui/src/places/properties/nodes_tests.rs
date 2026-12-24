@@ -4,10 +4,12 @@
 use craft::behavior::kurbo::{Point, Shape as _};
 use egui::{PointerButton, vec2};
 use glyphcraft_model::{Layer, PaletteEntry, Path, Shape};
-use glyphcraft_tools::{Item, Selection};
+use glyphcraft_tools::{Item, Modifiers, PointerEvent, PointerKind, Selection};
 use serde_json::{Value, json};
 
+use crate::app::Msg;
 use crate::canvas::camera::Camera;
+use crate::canvas::tools::ToolInput;
 use crate::places::testing::{drag, found, go, masters, reveal, started, steps};
 use crate::testing::TestApp;
 
@@ -157,6 +159,35 @@ fn a_corner_is_rounded_while_its_size_changes() {
     assert_ne!(drawn(&t, 0), small);
     hold_at(&mut t, 50.0, 0.0);
     assert_eq!((steps(&t), counts(&t)), (before + 1, [7, 7]), "both masters have it");
+}
+
+/// Cmd+A in the field of the size selects what stands in it: neither a modifier key nor the pointer over the canvas ends the
+/// corner that is being made, and what is typed goes into the field.
+#[test]
+fn a_corner_stays_open_while_its_size_is_selected_and_typed_over() {
+    let mut t = edit();
+    let before = steps(&t);
+    hold_at(&mut t, 450.0, 500.0);
+    tap(&mut t, "Round corner");
+    enter(&mut t, "Corner size", "30");
+    let wanted = drawn(&t, 0);
+    tap(&mut t, "Sharp corner");
+
+    tap(&mut t, "Round corner");
+    let id = control(&mut t, "Corner size", true);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+    let over = PointerEvent { kind: PointerKind::Move, pos: Point::new(900.0, 900.0), mods: Modifiers::NONE };
+    for input in [ToolInput::Modifiers(Modifiers { cmd: true, ..Modifiers::NONE }), ToolInput::Pointer(over)] {
+        t.app.sent.push(Msg::Tool(input));
+        t.frames(2);
+    }
+    t.ok("ui.key", json!({"key": "A", "cmd": true}));
+    t.frames(2);
+    t.ok("ui.text", json!({"text": "30"}));
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(6);
+    assert_eq!((drawn(&t, 0), steps(&t)), (wanted, before), "the corner has the new size and is still being made");
 }
 
 /// A corner that was made and let go of has its size again at either end of its arc.
