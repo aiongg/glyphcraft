@@ -173,6 +173,10 @@ fn confined(id: &str, value: &Value) -> std::result::Result<(), String> {
     if id == crate::external_autohint::SETTING {
         return Err(format!("{id} names a program to run and cannot be set while automation roots are in force"));
     }
+    // The app reads the indexes of this list by itself, installs the updates they offer, and reads the files they name.
+    if id == crate::extension_index::SOURCES_SETTING {
+        return Err(format!("{id} names files and addresses the app installs from and cannot be set while automation roots are in force"));
+    }
     // Test Install writes to the user's font folder, outside the automation roots.
     if id == super::test_install::AUTOMATION_SETTING && *value == Value::Bool(true) {
         return Err(format!("{id} lets exports write to the user's font folder and cannot be turned on while automation roots are in force"));

@@ -8,26 +8,27 @@ const OWN: &str = "one of the app's own folders";
 const CHECKED: &str = "asks check_read for each file itself, to say more than an I/O error can";
 const STAGED: &str = "temporary files beside a target that passed check_write, and moving them there";
 
-/// The files, by path below `crates`.
-const LISTED: &[(&str, &str)] = &[
-    ("engine/src/assets.rs", CHECKED),
-    ("engine/src/cmd/compile.rs", STAGED),
-    ("engine/src/cmd/convert_file.rs", STAGED),
-    ("engine/src/cmd/features_compile.rs", CHECKED),
-    ("engine/src/cmd/file_io.rs", STAGED),
-    ("engine/src/cmd/instance/source.rs", STAGED),
-    ("engine/src/cmd/script.rs", "the browser's write, which has no folders"),
-    ("engine/src/cmd/test_install.rs", "the fonts folder of the computer; a request needs the person's setting for it"),
-    ("engine/src/extensions.rs", OWN),
-    ("engine/src/external_autohint.rs", "a scratch folder of its own, which no request reaches"),
-    ("engine/src/glyph_data.rs", CHECKED),
-    ("engine/src/image_carry.rs", "compares what a write that passed check_write replaces"),
-    ("engine/src/io.rs", "stamps, and what stands where a save goes"),
-    ("engine/src/macros.rs", OWN),
-    ("engine/src/recovery/copies.rs", OWN),
-    ("engine/src/recovery/store.rs", OWN),
-    ("engine/src/settings_file.rs", OWN),
-    ("engine/src/versions.rs", OWN),
+/// The files, by path below `crates`, with the lines that open something. Look at a new one before you count it.
+const LISTED: &[(&str, usize, &str)] = &[
+    ("engine/src/assets.rs", 2, CHECKED),
+    ("engine/src/cmd/compile.rs", 9, STAGED),
+    ("engine/src/cmd/convert_file.rs", 17, STAGED),
+    ("engine/src/cmd/dump.rs", 6, STAGED),
+    ("engine/src/cmd/features_compile.rs", 1, CHECKED),
+    ("engine/src/cmd/file_io.rs", 13, STAGED),
+    ("engine/src/cmd/instance/source.rs", 3, STAGED),
+    ("engine/src/cmd/script.rs", 1, "the browser's write, which has no folders"),
+    ("engine/src/cmd/test_install.rs", 11, "the fonts folder of the computer; a request needs the person's setting for it"),
+    ("engine/src/extensions.rs", 4, OWN),
+    ("engine/src/external_autohint.rs", 4, "a scratch folder of its own, which no request reaches"),
+    ("engine/src/glyph_data.rs", 2, CHECKED),
+    ("engine/src/image_carry.rs", 1, "compares what a write that passed check_write replaces"),
+    ("engine/src/io.rs", 5, "stamps, and what stands where a save goes"),
+    ("engine/src/macros.rs", 1, OWN),
+    ("engine/src/recovery/copies.rs", 2, OWN),
+    ("engine/src/recovery/store.rs", 14, OWN),
+    ("engine/src/settings_file.rs", 4, OWN),
+    ("engine/src/versions.rs", 5, OWN),
 ];
 
 const OPENS: &[&str] = &[
@@ -39,9 +40,15 @@ const OPENS: &[&str] = &[
     "fs::rename(",
     "fs::create_dir",
     "fs::remove_",
+    "fs::hard_link(",
+    "fs::set_permissions(",
+    "symlink(",
+    "symlink_file(",
     "File::open(",
     "File::create",
+    "File::options(",
     "OpenOptions::new(",
+    "Command::new(",
     "craft_atomic::",
 ];
 
@@ -60,15 +67,26 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The lines before the file's test module, without comments.
+/// The lines without comments and without the modules for tests. One ends at a brace indented as its attribute is, with
+/// nothing right behind it: the text of a sample file can hold such a brace too.
 fn shipped(text: &str) -> Vec<&str> {
     let lines: Vec<&str> = text.lines().collect();
-    let begins = |at: usize| {
-        let after = lines.iter().skip(at + 1).take(3);
-        lines[at].trim() == "#[cfg(test)]" && after.into_iter().any(|line| line.contains("mod ") && line.ends_with('{'))
-    };
-    let end = (0..lines.len()).find(|at| begins(*at)).unwrap_or(lines.len());
-    lines[..end].iter().copied().filter(|line| !line.trim_start().starts_with("//")).collect()
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < lines.len() {
+        let line = lines[at];
+        let for_tests = ["#[cfg(test)", "#[cfg(all(test"].iter().any(|start| line.trim_start().starts_with(start));
+        let module = (at + 1..lines.len().min(at + 5)).find(|next| lines[*next].contains("mod ") && lines[*next].ends_with('{'));
+        if let Some(module) = module.filter(|_| for_tests) {
+            let end = format!("{}}}", &line[..line.len() - line.trim_start().len()]);
+            let ends = |last: usize| lines[last] == end && lines.get(last + 1).is_none_or(|next| matches!(next.trim(), "" | "}"));
+            at = (module..lines.len()).find(|last| ends(*last)).unwrap_or(lines.len());
+        } else if !line.trim_start().starts_with("//") {
+            out.push(line);
+        }
+        at += 1;
+    }
+    out
 }
 
 /// Whether `line` calls `open`, and not something whose name ends the same way.
@@ -88,14 +106,18 @@ fn files_are_opened_where_the_roots_are_asked() {
     for file in files {
         let text = std::fs::read_to_string(&file).unwrap();
         let name = file.strip_prefix(crates).unwrap().to_string_lossy().replace('\\', "/");
-        let opens = shipped(&text).iter().any(|line| OPENS.iter().any(|open| calls(line, open)));
-        if opens && !name.ends_with("file_access/opens.rs") {
-            found.push(name);
+        let opens = shipped(&text).iter().filter(|line| OPENS.iter().any(|open| calls(line, open))).count();
+        if opens > 0 && !name.ends_with("file_access/opens.rs") {
+            found.push((name, opens));
         }
     }
-    let new: Vec<&String> = found.iter().filter(|name| LISTED.iter().all(|(listed, _)| listed != name)).collect();
-    assert!(new.is_empty(), "open files through `file_access`, or write them through `format::output`: {new:?}");
-    for (listed, reason) in LISTED {
-        assert!(found.iter().any(|name| name == listed), "{listed} opens nothing any more ({reason}): take it off the list");
+    let listed = |name: &str| LISTED.iter().find(|(listed, ..)| *listed == name).map_or(0, |(_, opens, _)| *opens);
+    let other: Vec<_> = found.iter().filter(|(name, opens)| listed(name) != *opens).collect();
+    assert!(
+        other.is_empty(),
+        "open files through `file_access`, or write them through `format::output`; these open more or less than listed: {other:?}"
+    );
+    for (listed, _, reason) in LISTED {
+        assert!(found.iter().any(|(name, _)| name == listed), "{listed} opens nothing any more ({reason}): take it off the list");
     }
 }

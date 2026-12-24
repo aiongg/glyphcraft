@@ -619,8 +619,7 @@ impl GlyphCraftApp {
         let result = self.apply_now(msg, ask_files, origin);
         match command {
             Some(id) => {
-                let query = glyphcraft_engine::find_command(&id).is_some_and(|spec| !spec.journal) || crate::shell::getters::find(&id).is_some();
-                if !query {
+                if !only_reads(&id) {
                     let revision = self.session.active().map(|d| d.revision);
                     self.control.events.command(&id, result.as_ref().map(|_| ()).map_err(String::as_str), revision);
                 }
@@ -1177,6 +1176,11 @@ fn tool_slots() -> Vec<ToolSlot<&'static str>> {
     slots.into_iter().zip(0u32..).map(|((_, tools), id)| ToolSlot::new(id, tools)).collect()
 }
 
+/// Whether the command `id` changes nothing: a query of the engine or a getter of the window.
+pub(crate) fn only_reads(id: &str) -> bool {
+    glyphcraft_engine::find_command(id).is_some_and(|spec| !spec.journal) || crate::shell::getters::find(id).is_some()
+}
+
 impl GlyphCraftApp {
     /// The commands that keys, buttons and menus fired in the last frame.
     fn take_fired(&mut self, fired: Vec<Fired>) {
@@ -1236,10 +1240,7 @@ impl ShellApp for GlyphCraftApp {
         if let Some(suite) = &mut self.suite {
             suite.take_dropped(&mut output);
         }
-        if output.fired.iter().any(|fired| fired.source == FireSource::Key) {
-            crate::control::key_fired(self);
-        }
-        crate::control::act(self, |app| app.take_fired(output.fired));
+        crate::control::fired(self, output.fired, GlyphCraftApp::take_fired);
     }
 
     fn logic(&mut self, ctx: &egui::Context) {

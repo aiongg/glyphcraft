@@ -312,6 +312,23 @@ fn a_waiting_device_is_not_trusted_under_roots_but_may_be_refused() {
     let _ = std::fs::remove_dir_all(base);
 }
 
+/// The list of extension indexes is read later, by the app itself: a confined caller may not change it.
+#[test]
+fn the_list_of_extension_indexes_is_not_set_under_roots() {
+    let (base, roots) = folders("indexes");
+    let mut s = Session::new();
+    let list = json!({"id": "addons.alternatePluginRepos", "value": base.join("outside/index.json")});
+    confine(Some(&roots), || {
+        let e = refused(&mut s, "settings.set", list.clone());
+        assert!(e.contains("automation roots"), "{e}");
+        let text = format!("[settings]\n\"addons.alternatePluginRepos\" = {}\n", list["value"]);
+        let e = refused(&mut s, "settings.importText", json!({ "text": text }));
+        assert!(e.contains("automation roots"), "{e}");
+    });
+    run(&mut s, "settings.set", list);
+    let _ = std::fs::remove_dir_all(base);
+}
+
 /// Macro text runs any command, and a macro can be named by the path of its file: neither leads out of the roots.
 #[test]
 fn macro_text_does_not_run_and_a_macro_file_outside_the_read_root_is_not_read_under_roots() {

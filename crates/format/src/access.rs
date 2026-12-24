@@ -138,6 +138,8 @@ impl PartialEq for Scope {
     }
 }
 
+impl Eq for Scope {}
+
 impl Scope {
     /// The person at the computer: nothing is confined. A thread works for the person until told otherwise.
     pub const PERSON: Scope = Scope { roots: None, request: false };

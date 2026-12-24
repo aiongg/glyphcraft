@@ -148,7 +148,7 @@ fn saving_from_the_close_question_asks_too() {
     let mut app = with_corner(vec![picked(), picked()]);
     for proceed in [false, true] {
         assert!(close::fired(&mut app, &CommandRef::with_params("file.close", json!({}))));
-        app.closing.from_window = true;
+        app.closing.from_window = Some(glyphcraft_engine::file_access::Scope::PERSON);
         app.sent.push(Msg::Shell(CommandRef::with_params("window.closePrompt", json!({"answer": "save"}))));
         // The first pass asks the save picker; the next runs the save with its answer.
         app.drain();

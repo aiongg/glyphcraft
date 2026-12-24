@@ -100,7 +100,7 @@ impl TestApp {
     /// One frame with what the gate lets through of `events` and of what waited.
     fn gated(&mut self, events: Vec<egui::Event>) {
         let ctx = self.frames.ctx.clone();
-        gate::count(&ctx, &events, false);
+        gate::count(&ctx, egui::ViewportId::ROOT, &events, false);
         let events = self.gate.pass(events, Now::of(&ctx, egui::ViewportId::ROOT, None));
         self.app.logic(&ctx);
         let mut input = self.app.frame_input();
