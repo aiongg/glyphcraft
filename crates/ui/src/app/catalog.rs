@@ -16,9 +16,10 @@ use std::sync::Arc;
 
 use craft::keymap::keymap::Overrides;
 use craft::menu::{ItemKind, MenuBar, Row};
+use craft::ui::canvas::ViewCommands;
 use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::{
-    AppCatalog, Binding, CommandDef, CommandInput, CommandKind, CommandRef, CommandState, CommandStates, ModalRule, Scope,
+    AppCatalog, Binding, CommandDef, CommandInput, CommandKind, CommandRef, CommandSet as _, CommandState, CommandStates, ModalRule, Scope,
 };
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::CommandSpec;
@@ -383,10 +384,13 @@ pub fn chosen_tool(own: &'static str, command: &CommandRef) -> Result<&'static s
 }
 
 /// The catalog of `module_keys` and [`definitions`]. Of two definitions with one combination the keymap runs the first,
-/// and the user's own shortcut comes before a built-in one.
+/// and the user's own shortcut comes before a built-in one. craft's canvas has zoom keys of its own, which it would take
+/// while it has the keyboard; they are dropped, so that they run the View menu's commands and the master keys.
 fn app_catalog(module_keys: &[ModuleKey], generation: u64) -> Result<AppCatalog, String> {
     let defs = module_keys.iter().filter_map(ModuleKey::definition).chain(definitions()).collect();
-    AppCatalog::new(defs, generation).map_err(|e| format!("command catalog: {e:?}"))
+    let catalog = AppCatalog::new(defs, generation).map_err(|e| format!("command catalog: {e:?}"))?;
+    let taken = [ViewCommands::ZoomIn, ViewCommands::ZoomOut, ViewCommands::FitOnScreen, ViewCommands::ActualPixels];
+    Ok(taken.into_iter().fold(catalog, |catalog, command| catalog.replace_defaults(command.id(), Vec::new())))
 }
 
 /// The definitions the keymap knows: commands, numbered keys and tools.
@@ -442,7 +446,9 @@ fn shell_def(command: &UiCommand) -> CommandDef {
     if !command.menu.is_empty() {
         def = def.with_path(command.menu.iter().map(|s| s.to_string()).collect());
     }
-    if let Some(binding) = command.shortcut.and_then(|text| Binding::parse(text).ok()) {
+    // The plus stands on the key of the equals sign, which zooms without Shift too.
+    let second = (command.id == "view.zoomIn").then_some("Cmd+=");
+    for binding in command.shortcut.into_iter().chain(second).filter_map(|text| Binding::parse(text).ok()) {
         def = def.with_default(binding);
     }
     def

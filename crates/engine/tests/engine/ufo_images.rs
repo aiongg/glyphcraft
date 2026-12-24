@@ -6,6 +6,7 @@
 use glyphcraft_engine::io::{SaveFormat, save, save_losses};
 use glyphcraft_io_ufo::Files;
 use glyphcraft_testkit::temp_dir;
+use serde_json::json;
 
 fn plist(body: &str) -> Vec<u8> {
     format!(
@@ -118,6 +119,26 @@ fn jpeg_and_tiff_images_are_saved_as_png_files_with_the_same_pixels() {
     let back = glyphcraft_engine::io::open(&dir, None).unwrap().0;
     let path = back.glyph("a").unwrap().layers[0].info.image.as_ref().unwrap().path.clone();
     assert_eq!(path.as_deref(), Some("photo.png"));
+}
+
+/// The JPEG and TIFF files stay in the UFO beside the PNG files a save makes of them; neither is another program's change.
+#[test]
+fn images_a_save_converts_are_not_reported_as_changed_by_another_program() {
+    let ufo_dir = temp_dir("ufo-images-review").join("Pictures.ufo");
+    for (path, bytes) in ufo() {
+        let path = ufo_dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    let mut s = glyphcraft_engine::Session::new();
+    s.execute("file.open", &json!({ "path": ufo_dir })).unwrap();
+    for width in [610, 620] {
+        s.execute("spacing.setWidth", &json!({ "glyphs": ["a"], "value": width })).unwrap();
+        s.execute("file.save", &json!({})).unwrap();
+        assert!(ufo_dir.join("images/photo.jpg").is_file() && ufo_dir.join("images/photo.png").is_file());
+        let r = s.execute("file.reviewExternalChanges", &json!({})).unwrap();
+        assert_eq!((&r["changed"], &r["saveNeedsForce"]), (&json!(false), &json!(false)), "{width}: {r}");
+    }
 }
 
 /// The loss report worked out without saving counts JPEG and TIFF images as the PNG files the

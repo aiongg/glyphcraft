@@ -21,6 +21,7 @@ use super::ready::apart;
 use super::shaped::{Laid, Shape, Shapes, State};
 use super::{Marks, MarksWords, Mode, fill, table};
 use crate::places::kit::{self, press_on, say};
+use crate::places::shared::doc::Doc;
 use crate::places::shared::order::{Kind, Order};
 use crate::places::shared::pan;
 use crate::places::shared::words::Words;
@@ -287,6 +288,16 @@ impl Sheet {
             self.looked.read(looked);
         }
     }
+}
+
+/// What a combination is called where people read it: as it is typed if the window's font can write that, else by the
+/// names of its letter and marks.
+pub fn shown(signs: &[Sign], known: &Known, doc: &Doc) -> String {
+    if signs.iter().all(|s| s.char().is_some_and(|c| doc.writes(c))) {
+        return called(signs);
+    }
+    let name = |s: &Sign| s.glyph.as_deref().map(str::to_string).or_else(|| Some(known.data.nice_name(s.code?)));
+    signs.iter().filter_map(name).collect::<Vec<_>>().join(" + ")
 }
 
 /// What a combination is called: its letter and marks, as they are typed or by their names.

@@ -190,6 +190,14 @@ fn kind_of(glyph: &Glyph, props: &PropsCache, accented: bool) -> Option<Kind> {
 }
 
 impl Order {
+    /// Every kind in the order this font's letters stand in, those it has no letter of among them.
+    pub fn kinds(&self) -> [Kind; 11] {
+        let mut kinds = Kind::ALL;
+        let first = self.sections.first().map(|(kind, _)| *kind);
+        kinds.sort_by_key(|kind| (first != Some(Kind::Letter) || *kind != Kind::Letter, *kind));
+        kinds
+    }
+
     /// Whether `glyph` would stand where `old` does: nothing the order reads differs.
     pub fn same(old: &Glyph, glyph: &Glyph) -> bool {
         old.name == glyph.name

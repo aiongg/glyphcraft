@@ -107,6 +107,9 @@ craft::ui::words! {
         space_of: "glyphcraftDraw.spaceOf" = "Space of {letter}";
         add_guide: "glyphcraftDraw.addGuide" = "Add a guide";
         guide: "glyphcraftDraw.guide" = "Guide";
+        guide_angle: "glyphcraftDraw.guideAngle" = "Angle";
+        guide_name: "glyphcraftDraw.guideName" = "Name";
+        guide_measures: "glyphcraftDraw.guideMeasures" = "Measure along it";
         guide_here: "glyphcraftDraw.guideHere" = "This letter";
         guide_every: "glyphcraftDraw.guideEvery" = "Every letter";
         guide_every_tip: "glyphcraftDraw.guideEveryTip" = "Every letter of this weight has the guide";

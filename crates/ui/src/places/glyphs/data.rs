@@ -647,7 +647,7 @@ impl Known {
         // The letter an accented one stands beside, when that has a section of its own.
         let stands_beside = |base: &str| beside && order.entry(base).is_some_and(|e| plain(e.kind));
         let mut out = Vec::new();
-        for kind in Kind::ALL.into_iter().filter(|k| only.is_none_or(|o| o == *k)) {
+        for kind in order.kinds().into_iter().filter(|k| only.is_none_or(|o| o == *k)) {
             let mut items = Vec::new();
             for entry in order.entries.get(range(kind)).unwrap_or_default() {
                 if accented(kind) && stands_beside(&entry.base) {

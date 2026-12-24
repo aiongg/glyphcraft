@@ -114,9 +114,25 @@ fn glyphs_and_draw_stand_beside_each_other() {
 }
 
 #[test]
+fn the_grid_begins_with_the_letters_the_font_has_most_of() {
+    for (text, first_one) in [("ABab1กขค", 'ก'), ("ABCabc1กข", 'A')] {
+        let mut t = glyphs();
+        t.app.session = font_of(&text.chars().map(u32::from).collect::<Vec<_>>(), &[]);
+        t.frames(3);
+        key(&mut t, "End", json!({}));
+        key(&mut t, "Home", json!({}));
+        assert_eq!(first(&mut t)["glyph"], json!(format!("uni{:04X}", u32::from(first_one))), "{text}");
+    }
+}
+
+#[test]
 fn name_code_and_width_are_typed_over_where_they_stand() {
     let mut t = glyphs();
-    enter(&mut t, "Width", "500");
+    // The edges of the panes have names that begin with the same word.
+    let width = called(&mut t, "Width").remove(0);
+    click(&mut t, &width);
+    t.ok("ui.text", json!({"text": "500"}));
+    key(&mut t, "Return", json!({}));
     assert_eq!(sides(&t, "n", 0).1, 500.0);
     enter(&mut t, "Code U+006E", "006F");
     let codes = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).unwrap().unicodes.clone();
