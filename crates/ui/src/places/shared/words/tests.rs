@@ -214,3 +214,16 @@ fn the_first_word_stays_while_its_letters_are_drawn() {
     let next = begins(&mut words, &s, &doc, None);
     assert!(next != text && !next.contains(gone), "{text}, then {next}");
 }
+
+#[test]
+fn words_to_read_beside_a_letter_are_in_its_script_or_rows_of_its_letters() {
+    let (s, doc) = only(&format!("{GREEK}{RUSSIAN}ابتثجحخ"));
+    let mut words = Words::default();
+    let mut read = |letters: &str| words.to_read_with(s.settings(), &doc, None, letters);
+    for (letter, own) in [("ω", GREEK), ("Ж", RUSSIAN), ("ج", "ابتثجحخ")] {
+        let text = read(letter);
+        assert!(text.len() > 5 && text.iter().all(|w| w.chars().all(|c| own.contains(c))), "{letter}: {text:?}");
+    }
+    let signs = read("!");
+    assert!(signs.iter().any(|w| GREEK.contains(w.chars().next().unwrap())) && signs.iter().any(|w| RUSSIAN.contains(w.chars().next().unwrap())));
+}

@@ -32,6 +32,7 @@ use craft::ui::contract::BodyCx;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WindowKey};
 use craft::ui::runtime::keys;
+use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{AppShell, ShellDialogsCx as _};
 use egui::{Id, Key, Modifiers, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
@@ -708,7 +709,7 @@ fn divider(ui: &mut Ui, rest: Rect, second: Rect, places: &mut Places) {
     };
     let _ = edge;
     let (grip, cursor) = if across {
-        (Rect::from_x_y_ranges(second.left() - 4.0..=second.left() + 5.0, second.y_range()), egui::CursorIcon::ResizeColumn)
+        (Rect::from_x_y_ranges(second.left() - 5.0..=second.left() + 3.0, second.y_range()), egui::CursorIcon::ResizeColumn)
     } else {
         (Rect::from_x_y_ranges(second.x_range(), second.top() - 4.0..=second.top() + 5.0), egui::CursorIcon::ResizeRow)
     };
@@ -735,8 +736,14 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         return;
     }
     let second = places.on_second && places.second.is_some();
+    // Whether a field had the keyboard when these keys came. Enter ends the typing in it and is the field's, though the
+    // field has let go of the keyboard by now.
+    let typing = WindowHost::of(&ctx).typing();
     for event in keys::unclaimed_events(&ctx) {
         let egui::Event::Key { key, pressed: true, repeat, modifiers, .. } = event else { continue };
+        if typing && key == Key::Enter {
+            continue;
+        }
         let press = Press { key, mods: modifiers, repeat };
         if panels::key(places, app, press) {
             continue;

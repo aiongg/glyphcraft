@@ -45,3 +45,8 @@ pub fn part<R>(ui: &mut Ui, rect: Rect, name: impl std::hash::Hash + std::fmt::D
     child.spacing_mut().item_spacing = egui::Vec2::ZERO;
     add(&mut child)
 }
+
+/// Scroll bars of `ui` without a track: on light paper the theme's track is darker than the handle on it.
+pub fn bare_scroll(ui: &mut Ui) {
+    ui.visuals_mut().extreme_bg_color = egui::Color32::TRANSPARENT;
+}

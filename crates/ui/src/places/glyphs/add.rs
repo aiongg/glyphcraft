@@ -156,6 +156,7 @@ impl Glyphs {
     fn language_list(&self, ui: &mut Ui, rect: Rect, adding: &mut Adding, every: &[Cover], named: &[usize]) {
         let words = Env::of(ui).words::<GlyphsWords>();
         kit::part(ui, rect, "languages", egui::Layout::top_down(egui::Align::Min), |ui| {
+            kit::bare_scroll(ui);
             ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, ROW, named.len(), |ui, range| {
                 for cover in named.get(range).unwrap_or_default().iter().filter_map(|i| every.get(*i)) {
                     let end = match cover.lack.len() {
@@ -242,6 +243,7 @@ fn lacking(ui: &mut Ui, adding: &mut Adding, words: &GlyphsWords) {
         ui.painter().galley(room.center() - galley.size() / 2.0, galley, look.quiet);
         return;
     }
+    kit::bare_scroll(ui);
     ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         let left = ui.max_rect().left() + gap::XL;
         let columns = ((ui.available_width() - 2.0 * gap::XL) / CELL.x).floor().max(1.0) as usize;

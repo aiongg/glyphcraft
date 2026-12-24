@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Rect, ScrollArea, Ui, Vec2, pos2, vec2};
+use egui::{Align2, ScrollArea, Ui, Vec2, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::found::{Kind, Letter};

@@ -2,7 +2,7 @@
 //! place uses, and the words that hold what one looks at.
 //!
 //! A place keeps one [`Words`], draws [`Words::picker`] in its options, asks [`Words::holding`] for a letter or a pair
-//! and [`Words::text`] for words to read, and saves [`Words::choice`]. Where a person can type a text of their own,
+//! and [`Words::text`] or [`Words::text_with`] for words to read, and saves [`Words::choice`]. Where a person can type a text of their own,
 //! [`Words::first`] stands until they do.
 
 use std::collections::{HashMap, HashSet};
@@ -30,6 +30,8 @@ const EDIT: &str = "edit";
 /// Most words given for a letter or a pair, and most given to read.
 const GIVEN: usize = 24;
 const TEXT: usize = 600;
+/// How many letters of a script without a list the rows to read are made of.
+const ROW_LETTERS: usize = 60;
 /// How many of a thousand words of a list the font sets when it counts as a language of the font.
 const COVERED: usize = 900;
 /// Most words of a list looked at for a letter or a pair.
@@ -91,6 +93,8 @@ pub struct Words {
     read: Option<Read>,
     found: HashMap<String, Rc<Vec<String>>>,
     text: Option<Rc<Vec<String>>>,
+    /// The same for one script each.
+    of_script: HashMap<&'static str, Rc<Vec<String>>>,
     first: Option<First>,
 }
 
@@ -110,6 +114,7 @@ impl Words {
         self.choice = Some(id).filter(|id| *id != AUTOMATIC && id.len() <= MAX_ID).map(str::to_string);
         self.found.clear();
         self.text = None;
+        self.of_script.clear();
     }
 
     /// Reads the lists again when they, the letters of the font or the `languages` chosen for it changed.
@@ -120,6 +125,7 @@ impl Words {
         }
         self.found.clear();
         self.text = None;
+        self.of_script.clear();
         let mut lists = lists(settings);
         // How many of a thousand words the font sets.
         let mut shares = Vec::with_capacity(lists.len());
@@ -225,6 +231,35 @@ impl Words {
         text
     }
 
+    /// Words to read beside `letters`: those of [`Words::text`] in their script. Without a list for the script they are rows
+    /// of its letters, which say more about a letter than words of another script. Signs have the words of all scripts.
+    pub fn text_with(&mut self, cx: &PlaceCx<'_>, letters: &str) -> Rc<Vec<String>> {
+        self.to_read_with(cx.app.session.settings(), &cx.view.doc, cx.languages.now(), letters)
+    }
+
+    fn to_read_with(&mut self, settings: &UserSettings, doc: &Doc, languages: Option<&[String]>, letters: &str) -> Rc<Vec<String>> {
+        self.refresh(settings, doc, languages);
+        let script = letters.chars().find_map(script_of);
+        let (Some(script), Some(read), false) = (script, &self.read, self.chosen().is_some_and(|list| !list.words.is_empty())) else {
+            return self.to_read(settings, doc, languages);
+        };
+        if let Some(text) = self.of_script.get(script) {
+            return Rc::clone(text);
+        }
+        let of = |list: &&WordList| list.words.iter().flat_map(|word| word.chars()).find_map(script_of) == Some(script);
+        let find = |places: &[usize]| several(places.iter().filter_map(|at| read.lists.get(*at)).filter(of));
+        let mut words = find(&read.automatic);
+        if words.is_empty() {
+            words = find(&read.others);
+        }
+        if words.is_empty() {
+            words = rows(doc, script);
+        }
+        let text = Rc::new(words);
+        self.of_script.insert(script, Rc::clone(&text));
+        text
+    }
+
     /// The text that stands where the person has typed none: a word in the main script of the font, whose letters are all
     /// drawn, with as many different ones as a word of its languages has. Without such a word it is the first drawn
     /// letters of the script. While nothing is drawn every letter of the font counts. A word stays as long as its letters
@@ -305,6 +340,24 @@ impl Words {
         self.choose(&picked);
         picked != now
     }
+}
+
+/// Rows of two to six letters of a script, each letter beside others from row to row.
+fn rows(doc: &Doc, script: &str) -> Vec<String> {
+    let of = |c: &char| plain_script_of(*c) == Some(script);
+    let letters: Vec<char> = doc.order.entries.iter().filter_map(|e| e.code.and_then(char::from_u32)).filter(of).take(ROW_LETTERS).collect();
+    // Steps of 1, 2, 3 … through the letters: the neighbours differ in each round.
+    let mut all =
+        (1..=letters.len().min(8)).flat_map(|step| (0..step).flat_map(move |from| (from..ROW_LETTERS).step_by(step))).filter_map(|i| letters.get(i));
+    let mut out = Vec::new();
+    for length in [4, 3, 5, 2, 6].into_iter().cycle() {
+        let row: String = all.by_ref().take(length).collect();
+        if row.is_empty() {
+            break;
+        }
+        out.push(row);
+    }
+    out
 }
 
 /// The characters that are drawn, or all of the font while none is.
