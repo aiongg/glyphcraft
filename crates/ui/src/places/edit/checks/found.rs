@@ -125,6 +125,8 @@ pub struct Kind {
     pub field: Option<String>,
     /// For a fault of the font: what was found, how often, and what can be repaired.
     pub said: Vec<String>,
+    /// The characters it is about, by the checks that name some.
+    pub characters: BTreeSet<u32>,
     pub count: usize,
     pub fixable: usize,
     safe: usize,
@@ -139,6 +141,11 @@ impl Kind {
     /// Something in the files is wrong, or can't be written.
     pub fn fault(&self) -> bool {
         self.grade > Grade::Detail
+    }
+
+    /// Fix all leaves it to a person: every repair of it can change how a text looks.
+    pub fn left_alone(&self) -> bool {
+        self.fault() && self.fixable > 0 && self.safe == 0
     }
 }
 
@@ -388,6 +395,7 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, overlaps_
                 letters: Vec::new(),
                 field: None,
                 said: Vec::new(),
+                characters: BTreeSet::new(),
                 count: 0,
                 fixable: 0,
                 safe: 0,
@@ -415,6 +423,11 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, overlaps_
             kind.fixable += usize::from(item.fixable);
             kind.safe += usize::from(item.fixable && item.safe);
             kind.worst = kind.worst.max(item.severity);
+        }
+        if kind.characters.len() < MAX_SAID
+            && let Some(code) = item.raw.pointer("/data/codepoint").and_then(Value::as_f64).filter(|code| (0.0..=1_114_111.0).contains(code))
+        {
+            kind.characters.insert(code as u32);
         }
         if kind.field.is_none() {
             kind.field = item.source_field.clone();

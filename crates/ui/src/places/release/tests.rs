@@ -129,6 +129,25 @@ fn letters_in_another_order_are_repaired_by_one_button_in_checks_and_files() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The space is there, the no-break space is not.
+#[test]
+fn the_space_that_is_missing_is_named() {
+    let mut t = started();
+    t.app
+        .session
+        .edit("no such space", |font| {
+            let names: Vec<String> = font.glyphs.iter().filter(|g| g.unicodes.contains(&0xA0)).map(|g| g.name.clone()).collect();
+            for name in names {
+                font.glyph_mut(&name)?.unicodes.clear();
+            }
+            Ok(())
+        })
+        .unwrap();
+    go(&mut t, json!({"place": "release", "page": "checks"}));
+    wait(&mut t, "No no-break space");
+    assert!(!there(&mut t, "No space"));
+}
+
 /// The number is of the font as it is now, files and all; what stopped when one left begins again.
 #[test]
 fn the_row_of_checks_has_a_number_once_everything_was_looked_at() {

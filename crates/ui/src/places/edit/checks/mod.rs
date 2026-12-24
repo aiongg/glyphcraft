@@ -73,6 +73,8 @@ craft::ui::words! {
         fix: "glyphcraftChecks.fix" = "Fix";
         /// Before a number, and the name of the step in the history.
         fix_all: "glyphcraftChecks.fixAll" = "Fix all";
+        /// Under a fault that can be fixed and that Fix all leaves alone.
+        left_alone: "glyphcraftChecks.leftAlone" = "Not in Fix all: it can change how a text looks.";
         nothing_fixed: "glyphcraftChecks.nothingFixed" = "Nothing could be fixed";
         /// A repair was not taken: the font is another one than at the press.
         moved: "glyphcraftChecks.moved" = "The font changed meanwhile. Press Fix again.";
@@ -517,7 +519,7 @@ impl Checks {
 
     /// What a kind is called: in plain words where there are some.
     fn label<'k>(&'k self, kind: &'k Kind) -> &'k str {
-        self.plain.as_ref().and_then(|plain| plain.of(&kind.check)).map_or(kind.label.as_str(), |[name, _]| name)
+        self.plain.as_ref().and_then(|plain| plain.of(kind)).map_or(kind.label.as_str(), |[name, _]| name)
     }
 
     /// Remembers the points of a fault, when they are still those of the drawing that will show.

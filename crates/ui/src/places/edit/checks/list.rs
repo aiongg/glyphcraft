@@ -351,6 +351,14 @@ impl Checks {
         }
         ui.push_id(("fault", &key), |ui| {
             self.kind(ui, words, row, acts);
+            if row.fixable > 0 && row.kind.left_alone() && self.tried(cx).is_some() {
+                let look = Look::of(ui);
+                let left = size::icon() + gap::S;
+                let wide = ui.available_width();
+                let galley = ui.painter().layout(words.left_alone.as_str().to_string(), font(size::SMALL), look.quiet, wide - left);
+                let rect = ui.allocate_space(vec2(wide, galley.size().y + gap::XS)).1;
+                ui.painter().galley(rect.min + vec2(left, 0.0), galley, look.quiet);
+            }
             if !row.letters.is_empty() {
                 self.letters(ui, cx, words, row, acts);
             }
@@ -416,7 +424,7 @@ impl Checks {
         let picked = Menu::context(label.to_string(), &response).pick(ui, &choices).picked;
         self.picked(picked, row, None, acts);
         // The engine's words, with the names of tables, come after what one sees and does.
-        let mut tip = self.plain.as_ref().and_then(|plain| plain.of(&kind.check)).map(|[_, what]| format!("{what}\n")).unwrap_or_default();
+        let mut tip = self.plain.as_ref().and_then(|plain| plain.of(kind)).map(|[_, what]| format!("{what}\n")).unwrap_or_default();
         tip.push_str(&kind.description);
         for said in &kind.said {
             tip.push('\n');
