@@ -367,7 +367,7 @@ fn an_own_set_moves_between_the_font_and_the_computer_and_undo_loses_nothing() {
     let in_font = json!([{"kind": "list", "name": "Rounds", "glyphs": ["o"]}]);
     assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t).len(), steps(&t)), (in_font.clone(), 0, before + 1));
     press(&mut t, "Rounds");
-    keep(&mut t, "On this computer");
+    keep(&mut t, "Kept on this computer");
     assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t), steps(&t)), (Value::Null, vec!["Rounds".to_string()], before + 2));
     assert_eq!(called(&mut t, "Remove this set").len(), 1, "it is still the one that shows");
     // Undo brings the font's back; the computer has the same one already.
@@ -375,9 +375,9 @@ fn an_own_set_moves_between_the_font_and_the_computer_and_undo_loses_nothing() {
     t.frames(3);
     assert_eq!(kept(&t, "glyphs.sets"), in_font);
     press(&mut t, "Rounds");
-    keep(&mut t, "On this computer");
+    keep(&mut t, "Kept on this computer");
     assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t)), (Value::Null, vec!["Rounds".to_string()]));
-    keep(&mut t, "In this font");
+    keep(&mut t, "Kept in this font");
     assert_eq!((kept(&t, "glyphs.sets"), on_computer(&t)), (in_font, vec!["Rounds".to_string()]), "the computer keeps its own");
 }
 
@@ -603,4 +603,14 @@ fn a_letter_out_of_step_with_what_it_follows_is_listed_and_set_right() {
     assert_eq!((sides(&t, "h", 0).0, steps(&t)), (10.0, before + 1));
     t.frames(3);
     assert!(called(&mut t, "Set 1 right").is_empty());
+}
+
+/// The dialog that asks for the name of a set is called what the button was.
+#[test]
+fn the_dialog_of_a_new_set_has_the_words_of_its_button() {
+    let mut t = glyphs();
+    key(&mut t, "h", json!({}));
+    key(&mut t, "ArrowRight", json!({"shift": true}));
+    press(&mut t, "Make a set");
+    assert_eq!(t.ok("ui.dialog.inspect", json!({}))["title"], "Make a set of them");
 }

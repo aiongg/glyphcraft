@@ -147,9 +147,9 @@ fn my_text_is_mine_only_once_it_is_typed() {
 fn a_first_text_that_goes_into_the_font_and_out_again_is_still_not_typed() {
     let mut t = started();
     press(&mut t, "My text");
-    keep(&mut t, "In this font");
+    keep(&mut t, "Kept in this font");
     assert_eq!(kept(&t, "space.texts"), json!({"own": "hno"}), "the drawn letters");
-    keep(&mut t, "On this computer");
+    keep(&mut t, "Kept on this computer");
     // It still follows the font: n is empty now.
     t.app
         .session
@@ -161,7 +161,7 @@ fn a_first_text_that_goes_into_the_font_and_out_again_is_still_not_typed() {
         })
         .unwrap();
     t.frames(3);
-    keep(&mut t, "In this font");
+    keep(&mut t, "Kept in this font");
     assert_eq!(kept(&t, "space.texts"), json!({"own": "ho"}));
 }
 
@@ -180,13 +180,13 @@ fn my_text_goes_into_the_font_where_typing_is_one_step_and_out_again() {
     let before = steps(&t);
     write(&mut t, "noh");
     assert_eq!((kept(&t, "space.texts"), steps(&t)), (json!(null), before), "on this computer it is no edit");
-    keep(&mut t, "In this font");
+    keep(&mut t, "Kept in this font");
     assert_eq!((kept(&t, "space.texts"), steps(&t)), (json!({"own": "noh"}), before + 1));
     write(&mut t, "hoon");
     assert_eq!((kept(&t, "space.texts"), steps(&t)), (json!({"own": "hoon"}), before + 2));
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(2);
     assert_eq!(kept(&t, "space.texts"), json!({"own": "noh"}));
-    keep(&mut t, "On this computer");
+    keep(&mut t, "Kept on this computer");
     assert_eq!((kept(&t, "space.texts"), steps(&t)), (json!(null), before + 2), "the last text takes the record with it");
 }

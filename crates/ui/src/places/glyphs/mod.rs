@@ -467,14 +467,15 @@ impl Glyphs {
         cx.go(super::change::DEF.id, json!({ "names": names }));
     }
 
-    /// Makes a set of the chosen letters, those the font lacks among them.
-    fn make_set(&mut self, cx: &mut PlaceCx<'_>) {
+    /// Makes a set of the chosen letters, those the font lacks among them. `button`: the words that were pressed.
+    fn make_set(&mut self, button: &str, cx: &mut PlaceCx<'_>) {
         let names = if self.picked.is_empty() { self.real(cx) } else { self.picked.clone() };
-        self.make_set_of(&names, None, cx);
+        self.make_set_of(&names, None, button, cx);
     }
 
-    /// Asks for the name of a new set with the letters `names`; `name` stands there already.
-    fn make_set_of(&self, names: &[Arc<str>], name: Option<&str>, cx: &mut PlaceCx<'_>) {
+    /// Asks for the name of a new set with the letters `names`; `name` stands there already, and the words of the
+    /// `button` over it.
+    fn make_set_of(&self, names: &[Arc<str>], name: Option<&str>, button: &str, cx: &mut PlaceCx<'_>) {
         let mut params = json!({ "glyphs": strings(names).join(" ") });
         if self.sets_in == Shelf::Font {
             params["folder"] = json!(FONT_FILTERS);
@@ -482,7 +483,7 @@ impl Glyphs {
         if let Some(name) = name {
             params["name"] = json!(name);
         }
-        cx.run("dialog.open", json!({ "command": "fontView.addListFilter", "params": params }));
+        cx.run("dialog.open", json!({ "command": "fontView.addListFilter", "params": params, "title": button }));
     }
 
     /// Moves the own set at `path` to the shelf `to`; it stays the one that shows.

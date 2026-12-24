@@ -944,6 +944,7 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
     let bare = press.mods == Modifiers::NONE;
     if press.mods.command && press.key == Key::K && !press.mods.shift && !press.mods.alt {
         places.menus_open(app);
+        places.font_menu = false;
         places.search.begin();
         return;
     }

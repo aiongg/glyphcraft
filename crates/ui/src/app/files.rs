@@ -8,7 +8,7 @@
 //! |---|---|
 //! | `file.open` | several files of every format `file.open` reads ([`super::open::OPEN_EXTENSIONS`]), and modules and macros, which install ([`super::dropped::open_as_install`]) |
 //! | `file.openFolder` | a folder (a `.ufo`, `.glyphspackage` or `.sfdir` source) |
-//! | `file.saveAs` | a file to write, offered as the document's title with its format's extension |
+//! | `file.saveAs` | a file to write, offered under the document's name (`DocState::file_name`) with its format's extension |
 //! | `file.exportWithModule` | a file to write, offered as the document's title with the format module's first extension |
 //! | `file.save` | as Save As, for a document without a file it can write back to (never saved, or a compiled font) |
 //! | `file.importOutlines` | several SVG or EPS files, into `files` |
@@ -131,7 +131,7 @@ fn request(session: &Session, command: &CommandRef) -> Option<(PickRequest, &'st
         let request = PickRequest::save("document")
             .title(title)
             .filter("Font source", &SAVE_EXTENSIONS)
-            .file_name(format!("{}.{extension}", doc.title))
+            .file_name(format!("{}.{extension}", doc.file_name()))
             .suggested_extension(extension);
         Some(request)
     };
@@ -162,7 +162,7 @@ fn request(session: &Session, command: &CommandRef) -> Option<(PickRequest, &'st
             let request = PickRequest::save("export")
                 .title("Export")
                 .filter(manifest.name.clone(), &all)
-                .file_name(format!("{}.{first}", session.active()?.title))
+                .file_name(format!("{}.{first}", session.active()?.file_name()))
                 .suggested_extension(first);
             (request, Fill::One)
         }
@@ -174,7 +174,7 @@ fn request(session: &Session, command: &CommandRef) -> Option<(PickRequest, &'st
             if command.params.get("saveAs").and_then(Value::as_bool) != Some(true) {
                 return None;
             }
-            let title = session.active().map_or("Proof", |doc| doc.title.as_str());
+            let title = session.active().map_or_else(|| "Proof".to_string(), |doc| doc.file_name());
             let request =
                 PickRequest::save("print").title("Save as PDF").filter("PDF", &["pdf"]).file_name(format!("{title}.pdf")).suggested_extension("pdf");
             (request, Fill::One)

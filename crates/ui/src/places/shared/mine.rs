@@ -25,14 +25,14 @@ use serde_json::{Map, Value, json};
 use crate::places::{PlaceCx, kit};
 
 /// The width of [`choice`], in points.
-pub const CHOICE: f32 = 142.0;
+pub const CHOICE: f32 = 178.0;
 
 craft::ui::words! {
     /// The words of the two shelves.
     pub struct MineWords {
         name: "glyphcraftMine.name" = "Kept";
-        font: "glyphcraftMine.font" = "In this font";
-        computer: "glyphcraftMine.computer" = "On this computer";
+        font: "glyphcraftMine.font" = "Kept in this font";
+        computer: "glyphcraftMine.computer" = "Kept on this computer";
         /// The undo step that puts something into the font.
         keep: "glyphcraftMine.keep" = "Keep in this font";
         take_out: "glyphcraftMine.takeOut" = "Take out of this font";

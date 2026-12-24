@@ -227,7 +227,11 @@ impl OpenDialog {
     }
 }
 
-/// `dialog.open {dialog | command, params?}`: opens a command's dialog → the `ui.dialog.inspect` reply.
+/// Most characters of the title a caller gives a dialog.
+const MAX_TITLE: usize = 80;
+
+/// `dialog.open {dialog | command, params?, title?}`: opens a command's dialog → the `ui.dialog.inspect` reply. `title`
+/// stands over it in place of its own: the words of the button that opened it.
 pub fn open_command(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     let given = match params.get("params") {
         None | Some(Value::Null) => Map::new(),
@@ -240,7 +244,11 @@ pub fn open_command(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, St
         (None, Some(c)) => super::for_command(c).ok_or_else(|| format!("`{c}` has no dialog"))?,
         _ => return Err("give `dialog` or `command`".into()),
     };
-    open(app, &spec, &given)
+    let opened = open(app, &spec, &given)?;
+    let title = text("title").map(|title| title.trim_end_matches('…')).filter(|title| !title.is_empty());
+    let Some((title, dialog)) = title.zip(app.dialogs.open.as_mut()) else { return Ok(opened) };
+    dialog.title = title.chars().take(MAX_TITLE).collect();
+    Ok(inspect(app))
 }
 
 /// Opens `spec`: the first values from `given` or the defaults, the targets from `given` or the selection, and the
