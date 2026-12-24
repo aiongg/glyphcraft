@@ -556,7 +556,7 @@ pub(super) fn step_calls(fix: &str, font: &Font, glyph: &Glyph, layer: &Layer, f
 
 /// Where node `k` of `path` stands once `path.reverseContours` has reversed it: the same order
 /// that command builds (a closed path keeps its start node).
-fn reversed_index(path: &Path, k: usize) -> Option<usize> {
+pub(super) fn reversed_index(path: &Path, k: usize) -> Option<usize> {
     let segs = path.segments();
     let last = segs.last()?;
     let mut order = Vec::with_capacity(path.nodes.len());

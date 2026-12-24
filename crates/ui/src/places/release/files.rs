@@ -45,7 +45,7 @@ craft::ui::words! {
         stops: "glyphcraftReleaseFiles.stops" = "What stops it";
         blend: "glyphcraftReleaseFiles.blend" = "The outlines of these letters do not match from weight to weight, so the styles between the drawings cannot be made, nor all weights in one file. Press a letter to draw it.";
         match_points: "glyphcraftReleaseFiles.matchPoints" = "Match their points";
-        match_note: "glyphcraftReleaseFiles.matchNote" = "Starts every outline at its lowest point and puts the outlines in one order, in all weights. This settles most of them, and you can undo it.";
+        match_note: "glyphcraftReleaseFiles.matchNote" = "Starts every outline at its lowest point and puts the outlines in one order, in all weights. Most of these letters blend then. Some may still turn between the weights: Weights shows them under Letters to look at. You can undo it.";
         /// Leads to the page Checks.
         checks: "glyphcraftReleaseFiles.checks" = "All checks";
         writing: "glyphcraftReleaseFiles.writing" = "Writing the files";
