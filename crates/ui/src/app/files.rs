@@ -122,6 +122,11 @@ enum Fill {
     All,
 }
 
+/// Whether `command` opens a file picker before it runs.
+pub fn asks(session: &Session, command: &CommandRef) -> bool {
+    request(session, command).is_some()
+}
+
 /// The picker `command` needs, or `None` when it runs as given.
 fn request(session: &Session, command: &CommandRef) -> Option<(PickRequest, &'static str, Fill)> {
     let &(_, param) = PICKED.iter().find(|(id, param)| *id == command.id && command.params.get(*param).is_none_or(Value::is_null))?;

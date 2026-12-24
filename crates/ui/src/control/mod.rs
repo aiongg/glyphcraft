@@ -309,11 +309,11 @@ pub fn after_ui(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     server::after_ui(app, ctx);
 }
 
-/// `GlyphCraftApp::drain` for the frame. While control-channel window input is in flight, and in the drain after it
+/// `GlyphCraftApp::drain_frame`, the drain of each frame. While control-channel window input is in flight, and in the drain after it
 /// ran, what it fired runs as a request does: inside the automation roots, exporting inside the destination.
 pub fn drain(app: &mut GlyphCraftApp) {
     if app.control.input == Input::Idle {
-        app.drain();
+        app.drain_frame();
         return;
     }
     if app.control.input == Input::LastDrain {

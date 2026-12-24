@@ -80,6 +80,7 @@ craft::ui::words! {
         place: "glyphcraftFrame.place" = "Place";
         close: "glyphcraftFrame.close" = "Close this place";
         dismiss: "glyphcraftFrame.dismiss" = "Close this message";
+        saving: "glyphcraftFrame.saving" = "Saving…";
         linked: "glyphcraftFrame.linked" = "Shows the same letter and weight";
         paper: "glyphcraftFrame.paper" = "Paper";
         /// In the menu at the sign of a drawing that does not blend.

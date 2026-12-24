@@ -1,5 +1,6 @@
 //! What the window says over its bottom line: an answer or a refusal in a few words. It goes by itself after the time
-//! it takes to read, or with the next press or key. Only a fault the person has to act on stays, with a cross.
+//! it takes to read, or with the next press or key. Only a fault the person has to act on stays, with a cross. "Saving…"
+//! stands from before a save until it is done (`app::saving`).
 //!
 //! It stands above the row of weights, whose names and scale one works with.
 
@@ -25,19 +26,29 @@ const CROSS: f32 = 26.0;
 pub struct Said {
     pub words: String,
     since: f64,
-    /// It waits for the cross, or for something newer to say.
-    stays: bool,
+    goes: Goes,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Goes {
+    /// After a while, or with the next press or key.
+    ByItself,
+    /// With its cross, or for something newer to say.
+    ByCross,
+    /// With the save it tells of.
+    WithSave,
 }
 
 impl Said {
     pub fn passing(words: String, now: f64) -> Said {
-        Said { words, since: now, stays: false }
+        Said { words, since: now, goes: Goes::ByItself }
     }
 
     /// What the app's status line `text` says in `words`. Of the failures, `failed`, one of a file stays: work may not
     /// be kept.
     pub fn status(text: &str, words: String, failed: bool, now: f64) -> Said {
-        Said { words, since: now, stays: failed && ["file.", "project."].iter().any(|files| text.starts_with(files)) }
+        let stays = failed && ["file.", "project."].iter().any(|files| text.starts_with(files));
+        Said { words, since: now, goes: if stays { Goes::ByCross } else { Goes::ByItself } }
     }
 
     /// How long it takes to read.
@@ -48,22 +59,30 @@ impl Said {
     /// Whether it goes now; `acted`: the person pressed something or typed.
     fn over(&self, now: f64, acted: bool) -> bool {
         let age = now - self.since;
-        !self.stays && (age >= self.lasts() || (acted && age >= FRESH))
+        self.goes == Goes::ByItself && (age >= self.lasts() || (acted && age >= FRESH))
     }
 }
 
 /// Shows it in the window `whole`.
 pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftApp) {
+    let saves = places.said.as_ref().is_some_and(|said| said.goes == Goes::WithSave);
+    if app.held.waits() && !saves {
+        let words = Env::of(ui).words::<FrameWords>().saving.as_str().to_string();
+        places.said = Some(Said { words, since: 0.0, goes: Goes::WithSave });
+    } else if saves && !app.held.waits() {
+        places.said = None;
+    }
     let Some(said) = &places.said else { return };
+    let stays = said.goes == Goes::ByCross;
     let (now, acted) = ui.ctx().input(|i| {
         let acts = |event: &Event| matches!(event, Event::PointerButton { pressed: true, .. } | Event::Key { pressed: true, .. });
         (i.time, i.events.iter().any(acts))
     });
     let look = Look::of(ui);
     let close = Env::of(ui).words::<FrameWords>().dismiss.as_str().to_string();
-    let area = egui::Area::new(Id::unique("places.said")).order(egui::Order::Tooltip).fixed_pos(whole.min);
+    let area = egui::Area::new(Id::unique("places.said")).order(egui::Order::Tooltip).fixed_pos(whole.min).fade_in(said.goes != Goes::WithSave);
     let pressed = area.show(ui.ctx(), |ui| {
-        let cross = if said.stays { CROSS } else { 0.0 };
+        let cross = if stays { CROSS } else { 0.0 };
         let room = (whole.width() - 2.0 * gap::XL).min(WIDEST);
         let galley = ui.painter().layout(said.words.clone(), font(size::TEXT), look.paper, room - 32.0 - cross);
         // A row of weights that ends higher up belongs to a place above another one: this line does not reach it.
@@ -75,7 +94,7 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
         ui.painter().rect_filled(rect, look.radius_menu, look.text);
         let text = Rect::from_min_max(rect.min, pos2(rect.right() - cross, rect.bottom()));
         ui.painter().galley(text.center() - galley.size() / 2.0, galley, look.paper);
-        if !said.stays {
+        if !stays {
             // It lets presses through.
             return false;
         }
@@ -90,7 +109,7 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
         }
         places.status_seen.clone_from(&app.status);
         places.said = None;
-    } else if !said.stays {
+    } else if said.goes == Goes::ByItself {
         let left = said.lasts() - (now - said.since);
         ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left.max(0.02)));
     }
