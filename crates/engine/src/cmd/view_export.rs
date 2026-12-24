@@ -559,7 +559,8 @@ fn shown_layer<'f>(font: &'f Font, master: &Master, layers: &BTreeMap<String, St
     picked.or_else(|| glyph.layer(&master.id)).map(|l| (glyph.name.as_str(), l))
 }
 
-fn segments(path: &BezPath) -> Vec<Segment> {
+/// `path` as the proof's writers take an outline.
+pub(super) fn segments(path: &BezPath) -> Vec<Segment> {
     let xy = |p: Point| [p.x, p.y];
     path.elements()
         .iter()

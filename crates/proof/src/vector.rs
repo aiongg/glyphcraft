@@ -120,7 +120,7 @@ pub fn write_vector(page: &VectorPage, format: VectorFormat) -> Result<Vec<u8>, 
     match format {
         VectorFormat::Svg => crate::svg::write(&doc).into_iter().next().ok_or_else(|| ProofError::BadOptions("the picture has no page".into())),
         VectorFormat::Pdf if page.marks.iter().any(|m| matches!(m, Mark::Art { .. })) => Err(bad("SVG drawings go into an SVG picture only")),
-        VectorFormat::Pdf => crate::pdf::write(&doc, None, None),
+        VectorFormat::Pdf => crate::pdf::write(&doc, None, None, None),
     }
 }
 
