@@ -84,6 +84,13 @@ pub fn notice(app: &GlyphCraftApp) -> Option<DocumentNotice> {
     (says && !reports.dismissed.contains(&doc.id)).then_some(notice)
 }
 
+/// The first warning that opening the active document gave, while [`notice`] shows that there are some.
+pub fn first_warning(app: &GlyphCraftApp) -> Option<&str> {
+    let doc = app.session.active()?.id;
+    notice(app)?;
+    app.view.open_report.warnings(doc).first().map(String::as_str)
+}
+
 /// After command `id` ran: keeps the report of a document just opened, and closes the notice of one just saved, whose
 /// next open is from its new file.
 pub fn after_run(app: &mut GlyphCraftApp, id: &str, reply: &Value) {

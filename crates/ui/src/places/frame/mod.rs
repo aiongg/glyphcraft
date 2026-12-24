@@ -402,6 +402,10 @@ impl Places {
             return;
         }
         self.status_seen.clone_from(&app.status);
+        // What came with opening the font stands above the places, with a button for the rest of it.
+        if !stays && crate::app::open_report::first_warning(app).is_some_and(|w| app.status.starts_with(w)) {
+            return;
+        }
         let words = crate::app::plain_text::status(&app.status).into_owned();
         let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
         self.said = (!words.is_empty()).then(|| Said { words, until: (!stays).then_some(now + SAID) });
@@ -540,6 +544,9 @@ impl Places {
     /// Reads the font again when it changed, and keeps the held letter and weight inside it.
     pub fn read(&mut self, app: &mut GlyphCraftApp) {
         let doc = Doc::read(&mut app.session, self.doc.as_ref());
+        if let (Some(doc), Some(window)) = (&doc, &app.window) {
+            doc.window.get_or_init(|| window.clone());
+        }
         let other = match (&self.doc, &doc) {
             (Some(a), Some(b)) => a.id != b.id,
             _ => true,

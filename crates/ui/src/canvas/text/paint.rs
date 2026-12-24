@@ -81,7 +81,7 @@ pub fn cursor(cx: &PaintCx<'_>) {
     let now = ctx.input(|i| i.time);
     let at = (cx.text.cursor, cx.text.origin);
     let since = ctx.data_mut(|d| {
-        let held = d.get_temp_mut_or(Id::new("glyphcraft.canvas.textCursor"), (at, now));
+        let held = d.get_temp_mut_or(Id::unique("glyphcraft.canvas.textCursor"), (at, now));
         if held.0 != at {
             *held = (at, now);
         }

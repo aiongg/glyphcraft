@@ -1,5 +1,6 @@
 //! The font as places read it: what is worked out once per change and shared by every place in the window.
 
+use std::cell::OnceCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -12,6 +13,7 @@ use glyphcraft_textlayout::text::{Charmap, Item, parse_prefix};
 
 use super::order::{Kind, Order};
 use super::weights::{self, Weight};
+use crate::places::tokens::{font, size};
 
 /// Most letters a text of a place has.
 pub const MAX_TEXT: usize = 2_000;
@@ -44,6 +46,8 @@ pub struct Doc {
     pub kerning: Option<Arc<KernIndex>>,
     pub facts: Facts,
     map: Rc<Charmap>,
+    /// The window that shows it, whose own font says which characters a name can be written with.
+    pub window: OnceCell<egui::Context>,
 }
 
 impl Doc {
@@ -92,7 +96,22 @@ impl Doc {
             marks: has(&[Kind::Mark]),
             glyphs: font.glyphs.len(),
         };
-        Some(Rc::new(Doc { id, revision, font, title, modified, can_undo, can_redo, weights, start, order, kerning, facts, map }))
+        Some(Rc::new(Doc {
+            id,
+            revision,
+            font,
+            title,
+            modified,
+            can_undo,
+            can_redo,
+            weights,
+            start,
+            order,
+            kerning,
+            facts,
+            map,
+            window: OnceCell::new(),
+        }))
     }
 
     /// What stands for a font where none is open: no letters, no weights.
@@ -113,6 +132,7 @@ impl Doc {
             order: Rc::default(),
             kerning: None,
             facts: Facts::default(),
+            window: OnceCell::new(),
         }
     }
 
@@ -134,9 +154,15 @@ impl Doc {
         self.map.glyph(c)
     }
 
-    /// The character of `name`, or the name itself: how a letter is called in words.
+    /// The character of `name`, or the name itself where the window's font has no such character: how a letter is called
+    /// in words.
     pub fn show(&self, name: &str) -> String {
         let code = self.order.entry(name).and_then(|e| e.code).and_then(char::from_u32);
-        code.filter(|c| !c.is_control() && !c.is_whitespace()).map_or_else(|| name.to_string(), |c| c.to_string())
+        code.filter(|c| !c.is_control() && !c.is_whitespace() && self.writes(*c)).map_or_else(|| name.to_string(), |c| c.to_string())
+    }
+
+    /// Whether the window's font has `c`. Its Latin letters need no look.
+    fn writes(&self, c: char) -> bool {
+        u32::from(c) < 0x250 || self.window.get().is_none_or(|ctx| ctx.fonts_mut(|f| f.has_glyph(&font(size::TEXT), c)))
     }
 }
