@@ -8,12 +8,12 @@ use egui::{Align2, Id, Rect, StrokeKind, Ui, Vec2, pos2, vec2};
 
 use super::super::Canvas;
 use super::between::Between;
+use super::links::{self, Entered};
 use super::sides::Kind;
 use super::{Held, Space, SpaceToolWords, Tie, Typing, fill, held, side_of};
 use crate::places::kit::{self, Chip, Icon, Typed, number, press, say};
 use crate::places::shared::line::Side;
 use crate::places::shared::words::PICKER;
-use super::links::{self, Entered};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
 

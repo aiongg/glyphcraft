@@ -42,7 +42,7 @@ pub fn takes_key(ev: &KeyEvent) -> bool {
 }
 
 /// Escape in edit mode that no tool took: back to text mode, the cursor before the edited glyph. In the window with
-/// places it is Draw's ([`crate::places::edit::drawing::escape`]).
+/// places it is that of the drawing tools ([`crate::places::edit::drawing::escape`]).
 pub fn escape_to_text(app: &mut GlyphCraftApp, ev: &KeyEvent) -> Option<Result<(), String>> {
     let m = ev.mods;
     if !ev.pressed || ev.key != Key::Escape || m.cmd || m.ctrl || m.alt || m.shift || super::text_mode(&app.view) {

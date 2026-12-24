@@ -11,12 +11,12 @@ use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Position, Side as Stored, facing};
 use serde_json::{Value, json};
 
-use super::pane::wrapped;
-use super::{Kern, KernToolWords, Target, call, fill, show, signed};
-use crate::places::PlaceCx;
 use super::groups::{Groups, Join, with_forms};
+use super::pane::wrapped;
 use super::reading::free_forms;
 use super::values::{self, Pair};
+use super::{Kern, KernToolWords, Target, call, fill, show, signed};
+use crate::places::PlaceCx;
 use crate::places::kit::{self, Chip, Icon};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Kind;

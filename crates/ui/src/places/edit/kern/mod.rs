@@ -12,7 +12,7 @@
 //! | [`many`] | changing, copying and deleting the chosen pairs |
 //! | [`idle`] | the pairs of letters and groups the font does not have |
 //! | [`values`] | what a change of a pair writes, for the letters or their groups |
-//! | [`groups`], [`group_page`] | the groups, and those of one side as cards |
+//! | [`groups`] | the groups |
 //! | [`pairs`], [`words`] | which pairs the panel lists, and words that have a pair |
 //! | [`near`] | how near two letters come to each other |
 //! | [`reading`] | which letter of a pair is read first, and which join |
@@ -24,7 +24,6 @@
 //! letters beside it.
 
 pub mod chosen;
-pub mod group_page;
 pub mod groups;
 pub mod groups_page;
 pub mod idle;
@@ -55,14 +54,14 @@ use glyphcraft_engine::DocState;
 use glyphcraft_spacing::metrics_source;
 use serde_json::{Value, json};
 
-use super::lay::{Gap, Line};
-use super::texts::{Offer, Spot, TextId};
 use self::near::Near;
 use self::pairs::Pairs;
 use self::reading::to_left;
 use self::seen::{NOTE, Seen};
 use self::values::{Alone, Held, Pair};
 use self::words::Found;
+use super::lay::{Gap, Line};
+use super::texts::{Offer, Spot, TextId};
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, item};
 use crate::places::kit::{self, Hint, Icon, number};

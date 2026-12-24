@@ -8,9 +8,9 @@ use super::axis::{APART, Axis};
 use super::edit::batch;
 use super::{Show, Weights, WeightsWords, add, fill, names};
 use crate::places::PlaceCx;
+use crate::places::edit::space::links::{self, Entered};
 use crate::places::kit::{self, number};
 use crate::places::shared::line::Side;
-use crate::places::edit::space::links::{self, Entered};
 use crate::places::tokens::{Look, size};
 
 /// The room of the slider, wide and narrow.

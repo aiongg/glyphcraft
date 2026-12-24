@@ -6,10 +6,10 @@ use egui::{Align2, CursorIcon, Painter, Rect, Stroke, Ui, pos2, vec2};
 
 use super::super::Canvas;
 use super::super::lay::{Gap, Line};
-use super::{BY_CODE, Kern, KernToolWords, call, drawings_beside, fill, locked, pair_of, signed, value};
-use crate::places::PlaceCx;
 use super::reading::{joined, reads, to_left};
 use super::values::{alone, letter};
+use super::{BY_CODE, Kern, KernToolWords, call, drawings_beside, fill, locked, pair_of, signed, value};
+use crate::places::PlaceCx;
 use crate::places::kit::text::say_on;
 use crate::places::kit::{self, Icon, lay, press, say};
 use crate::places::shared::ink::Ink;

@@ -14,12 +14,12 @@ use super::edit::{Edit, batch, step};
 use super::family::same;
 use super::faults::{Fault, What as Broken};
 use super::{Change, Drag, Show, Typing, Weights, WeightsWords, What, fill};
+use crate::places::edit::space::links::{self, Entered};
 use crate::places::kit::{self, lay, number, press, say};
 use crate::places::shared::line::{Side, Stage};
 use crate::places::shared::order::Kind;
 use crate::places::shared::store::{Drawn, View};
 use crate::places::shared::weights::Weight;
-use crate::places::edit::space::links::{self, Entered};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, Seen};
 

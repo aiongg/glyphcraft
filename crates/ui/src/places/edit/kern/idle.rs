@@ -9,8 +9,8 @@ use egui::{Align2, Key, Rect, Ui, pos2, vec2};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Side as Stored, obsolete_pairs};
 use serde_json::{Value, json};
 
-use super::{Kern, KernToolWords};
 use super::values;
+use super::{Kern, KernToolWords};
 use crate::places::kit::{self, press_on, say};
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, font, gap, size};

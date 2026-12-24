@@ -8,9 +8,9 @@ use serde_json::Value;
 
 use super::super::Canvas;
 use super::reach::with;
-use super::{Kern, KernToolWords, Target, call, drawings_beside, fill, locked, signed, value};
 use super::reading::{reads, to_left};
 use super::values::{self, Pair};
+use super::{Kern, KernToolWords, Target, call, drawings_beside, fill, locked, signed, value};
 use crate::places::kit::{self, Chip, Icon, press, say};
 use crate::places::shared::cell;
 use crate::places::shared::ink::Ink;

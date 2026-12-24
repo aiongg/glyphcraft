@@ -14,9 +14,9 @@ use glyphcraft_spacing::metrics_source;
 use serde_json::{Value, json};
 
 use super::pane::wrapped;
-use super::{Kern, KernToolWords, fill};
 use super::reading::reads;
 use super::values::{self, Pair};
+use super::{Kern, KernToolWords, fill};
 use crate::places::kit::{self, Icon};
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, font, gap, size};

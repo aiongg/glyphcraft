@@ -16,10 +16,10 @@ use serde_json::json;
 use super::data::{Set, Shown, width_of};
 use super::{Glyphs, GlyphsWords, fill};
 use crate::places::PlaceCx;
-use crate::places::shared::letters::{LetterWords, mark_of};
-use crate::places::shared::line::Side;
 use crate::places::edit::space::alike::alike;
 use crate::places::edit::space::links::Links;
+use crate::places::shared::letters::{LetterWords, mark_of};
+use crate::places::shared::line::Side;
 
 /// In what a letter is like another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

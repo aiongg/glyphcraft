@@ -16,11 +16,11 @@ use glyphcraft_model::Font;
 use serde_json::json;
 
 use super::super::Canvas;
-use super::pane::wrapped;
-use super::{Kern, KernToolWords, call, fill, show, signed};
 use super::near::Near;
+use super::pane::wrapped;
 use super::reading::{joined, reads, to_left};
 use super::values::{self, Alone, Pair};
+use super::{Kern, KernToolWords, call, fill, show, signed};
 use crate::places::kit::{self, Icon, press_on, say};
 use crate::places::shared::cell;
 use crate::places::shared::line::{Line, Side, Stage};
@@ -410,7 +410,7 @@ mod tests {
 
     #[test]
     fn a_long_list_is_measured_in_slices_and_loses_nothing_that_touches() {
-        let view = super::tests::view_of(&[("n", 'n'), ("o", 'o')]);
+        let view = crate::places::edit::kern::tests::view_of(&[("n", 'n'), ("o", 'o')]);
         let names = |n: usize| (0..n).map(|i| Arc::from(if i % 2 == 0 { "n" } else { "o" })).collect::<Vec<Arc<str>>>();
         let pair: Pair = ("n".into(), "o".into());
         let (near, mut found) = (Near::default(), Found::new(&view, &pair, Alone::default()));

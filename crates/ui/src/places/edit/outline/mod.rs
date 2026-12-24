@@ -27,7 +27,7 @@ use crate::places::kit::{self, Hint, Icon};
 use crate::places::shared::store::View;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, gap, size};
-use crate::places::{Place, PlaceCx, Press, inset};
+use crate::places::{PlaceCx, Press, inset};
 
 /// Letters can be drawn from this many points per em on the screen on: their points can still be told apart. Smaller
 /// ones stay filled, and a press comes near to them.
@@ -59,7 +59,7 @@ pub const DEF: ToolDef = ToolDef {
     ],
     make: || {
         Box::new(Outline {
-            draw: Draw::lent(),
+            draw: Draw::default(),
             button: None,
             seen: None,
             ready: false,
@@ -206,11 +206,7 @@ impl Outline {
         if is_between(cx) {
             return false;
         }
-        let weight = cx.focus.weight;
-        if !self.draw.point_at_held(ui, cx) {
-            if cx.focus.weight != weight {
-                ui.ctx().request_repaint();
-            }
+        if !self.draw.point_at_held(cx) {
             return false;
         }
         if !is_drawn(ui, cx) || canvas.points(line) < AIM {
@@ -304,7 +300,7 @@ impl Tool for Outline {
 
     fn leave(&mut self, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
         self.show_for("", cx);
-        Place::settle(&mut self.draw);
+        self.draw.settle();
         (self.button, self.seen, self.ready, self.waits) = (None, None, false, 0);
         (self.tried, self.left) = (None, None);
     }
@@ -379,7 +375,7 @@ impl Tool for Outline {
         cx.old_window().view.canvas = lent;
         canvas.layers.color.black = canvas.text().is_some_and(|text| text.black);
         canvas.layers.below = canvas.lift(ui.ctx());
-        self.draw.drawing(ui, paper_id, cx, Some(&mut canvas.layers));
+        self.draw.drawing(ui, paper_id, cx, &mut canvas.layers);
         let after = cx.old_window().view.canvas;
         if after.zoom != lent.zoom || after.center != lent.center {
             canvas.eye.take_back(&after, line, letter, top);
@@ -443,7 +439,7 @@ impl Tool for Outline {
             if any {
                 canvas.layers.color.black_fill(ui, cx);
             }
-            Place::right(&mut self.draw, ui, cx);
+            self.draw.pane(ui, cx);
             if !any {
                 canvas.layers.color.black_fill(ui, cx);
             }
@@ -452,11 +448,11 @@ impl Tool for Outline {
     }
 
     fn keys(&self, ui: &Ui, _: &Canvas, cx: &PlaceCx<'_>) -> Vec<Hint> {
-        if self.ready { Place::keys(&self.draw, ui, cx) } else { Vec::new() }
+        if self.ready { self.draw.keys(ui, cx) } else { Vec::new() }
     }
 
     fn key(&mut self, ui: &Ui, press: Press, _: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
-        self.ready && !matches!(press.key, Key::Slash | Key::Escape) && Place::key(&mut self.draw, ui, press, cx)
+        self.ready && !matches!(press.key, Key::Slash | Key::Escape) && self.draw.key(ui, press, cx)
     }
 
     fn weight_note(&self, view: &View, canvas: &Canvas) -> String {
@@ -473,11 +469,11 @@ impl Tool for Outline {
     }
 
     fn settle(&mut self) {
-        Place::settle(&mut self.draw);
+        self.draw.settle();
     }
 
     fn save(&self) -> Value {
-        let mut state = Place::save(&self.draw);
+        let mut state = self.draw.save();
         if let Some(state) = state.as_object_mut() {
             state.insert("hints".into(), json!(self.hints.id()));
             state.insert("note".into(), json!(self.note));
@@ -485,17 +481,15 @@ impl Tool for Outline {
         state
     }
 
-    /// A drawing of the letter other than that of the held weight: Draw selects it once the canvas shows the letter.
+    /// A drawing of the letter other than that of the held weight: it is selected once the canvas shows the letter.
     fn open(&mut self, at: &Value, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        Place::open(&mut self.draw, at, cx);
+        self.draw.open(at, cx);
     }
 
     fn restore(&mut self, state: &Value) {
-        Place::restore(&mut self.draw, state);
+        self.draw.restore(state);
         let id = |key: &str| state.get(key).and_then(Value::as_str);
         self.hints = id("hints").and_then(Hints::find).unwrap_or(self.hints);
         self.note = id("note").and_then(note_tool).unwrap_or(self.note);
-        // The canvas of a text shows the held letter alone, whatever Draw last kept.
-        self.draw.stand_alone();
     }
 }

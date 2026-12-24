@@ -12,12 +12,12 @@ use serde_json::{Value, json};
 
 use super::super::Canvas;
 use super::super::lay::{Letter, Line};
+use super::links::{self, Entered};
 use super::{Space, SpaceToolWords, held, side_of};
 use crate::places::PlaceCx;
 use crate::places::kit::number;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
-use super::links::{self, Entered};
 
 /// How near the line the pointer takes it, in points.
 const NEAR: f32 = 4.0;

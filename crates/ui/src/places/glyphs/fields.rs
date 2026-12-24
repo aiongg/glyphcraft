@@ -13,10 +13,10 @@ use serde_json::{Value, json};
 use super::pane::KindOf;
 use super::{GlyphsWords, fill, strings};
 use crate::places::PlaceCx;
+use crate::places::edit::space::links::{self, Edge, Entered, Links};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::weights::Weight;
-use crate::places::edit::space::links::{self, Edge, Entered, Links};
 
 /// What stands in a field whose letters differ.
 pub const DIFFER: &str = "–";

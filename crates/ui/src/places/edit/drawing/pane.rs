@@ -1,11 +1,10 @@
-//! The right pane of Draw: what is selected with its place and size, lines, parts, accents, versions, related letters, the
-//! letters that change with this one, faults, and the picture under it.
+//! The pane of the drawing tools at the right: what is held, the components and anchors of the letter, the letters that change
+//! with it, faults, and what turns and aligns.
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::behavior::kurbo::Shape as _;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, Label};
 use craft::ui::runtime::focus::{self, FocusTarget};
@@ -15,38 +14,35 @@ use glyphcraft_tools::{Item, Selection, guide_drag};
 use serde_json::{Value, json};
 
 use super::behind::related;
-use super::{Draw, DrawWords, build, stems};
+use super::{Draw, DrawWords, build};
 use crate::app::models::guide_box::GuideBox;
-use crate::app::models::palette::{InfoBoxModel, SelectionKind, StrokeModel, Targets};
 use crate::app::timing::time;
 use crate::app::{GlyphCraftApp, Msg};
+use crate::panels::transformations;
 use crate::panels::transformations::TransformWords;
-use crate::panels::{info_box, transformations};
 use crate::places::edit::held::{sign_told, signs};
-use crate::places::kit::{self, Chip, Icon, icon, number, press_on, say};
+use crate::places::edit::space::links::{self, Entered};
+use crate::places::kit::{self, Chip, Icon, number, press_on, say};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Order;
 use crate::places::shared::store::Drawn;
 use crate::places::shared::{cell, heading};
-use crate::places::edit::space::links::{self, Entered};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, inset};
 use crate::shell::every_weight::{self, EveryWeightWords};
 use crate::shell::masters;
 
-/// Most letters, parts, versions, anchors and related letters shown.
+/// Most letters, parts, anchors and related letters.
 const USERS: usize = 28;
 const PARTS: usize = 24;
-const VERSIONS: usize = 16;
 const ANCHORS: usize = 32;
 const RELATED: usize = 3;
 /// Most points of one kind of fault that are selected at once.
 const FAULTY: usize = 2_000;
 /// Longest name of a guide, in characters.
 const GUIDE_NAME: usize = 256;
-/// The sizes of letters in the pane, in points per em.
+/// The size of letters in the pane, in points per em.
 const LETTER: f32 = 34.0;
-const LARGE: f32 = 72.0;
 /// A new line is this part of the em wide.
 pub const LINE: f64 = 0.04;
 
@@ -78,16 +74,6 @@ pub fn step(command: &str, params: Value) -> Value {
 
 pub fn batch(label: &str, steps: Vec<Value>) -> CommandRef {
     CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps }))
-}
-
-/// The commands of a message that runs one.
-fn command(msg: Msg) -> Option<CommandRef> {
-    if let Msg::Run(command) = msg { Some(command) } else { None }
-}
-
-/// A copy of a layer one keeps.
-fn is_version(layer: &Layer) -> bool {
-    !layer.is_master_layer() && layer.info.attrs.is_empty()
 }
 
 fn version_name(layer: &Layer) -> &str {
@@ -169,21 +155,6 @@ pub fn one_weight(ui: &mut Ui, cx: &mut PlaceCx<'_>, id: &str, words: impl Fn(&E
     kit::lay_line(ui, row.left_center(), words(&said).as_str(), font(size::SMALL), Look::of(ui).quiet, row.width());
 }
 
-/// A field with its name before it. Returns the number that was entered.
-fn field(ui: &mut Ui, cx: &mut PlaceCx<'_>, rect: Rect, name: &str, now: Option<f64>, words: &DrawWords) -> Option<f64> {
-    let look = Look::of(ui);
-    say(ui, rect.left_center(), Align2::LEFT_CENTER, name, font(size::SMALL), look.quiet);
-    let room = Rect::from_min_max(pos2(rect.left() + 18.0, rect.top()), rect.max);
-    let text = now.map(number).unwrap_or_default();
-    let typed = kit::typed_number(ui, room, cx.slot.with(("field", name)), name, &text, "", false);
-    back_to_paper(ui, cx, &typed);
-    let entered = value(&typed.entered?);
-    if entered.is_none() {
-        cx.say(words.no_number.as_str());
-    }
-    entered
-}
-
 /// A row with its name at the left. Returns the room at its right, for what is there.
 fn named_row(ui: &mut Ui, name: &str) -> Rect {
     let row = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
@@ -215,7 +186,7 @@ fn typed_number(ui: &mut Ui, cx: &mut PlaceCx<'_>, name: &str, now: f64, words: 
     entered
 }
 
-/// A letter with words under it, for a drawing that no weight has: `at` tells it from others of its name.
+/// A letter with words under it: `at` tells it from others of its name.
 fn tile(ui: &mut Ui, cx: &PlaceCx<'_>, at: usize, drawn: &Drawn, name: &str, on: bool) -> Response {
     let look = Look::of(ui);
     let scale = LETTER / (cx.view.em() as f32 * 1.14);
@@ -258,7 +229,7 @@ fn select(cx: &mut PlaceCx<'_>, selection: Selection) {
 }
 
 impl Draw {
-    pub(super) fn pane(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    pub fn pane(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<DrawWords>();
         ui.add_space(gap::M + 2.0);
         heading::show(ui, cx);
@@ -268,12 +239,7 @@ impl Draw {
         let shown = masters::shown_layer(&doc.font, &cx.old_window().view.layers, glyph);
         let Some(layer) = shown else { return };
         self.way_back(ui, cx, layer, &words);
-        if self.in_edit {
-            time("held", || self.held.show(ui, cx, glyph, layer));
-        } else {
-            time("thing", || self.thing(ui, cx, layer, &words));
-            time("lines", || self.lines(ui, cx, glyph, layer, &words));
-        }
+        time("held", || self.held.show(ui, cx, glyph, layer));
         // Two shapes can be made one, or one cut out of the other.
         if layer.shapes.iter().filter(|s| matches!(s, Shape::Path(p) if p.closed)).count() > 1 {
             cx.section(ui, "combine", words.combine.as_str(), None, false, |ui, cx| {
@@ -282,15 +248,8 @@ impl Draw {
         }
         time("parts", || self.parts(ui, cx, glyph, layer, &words));
         time("anchors", || self.anchors(ui, cx, layer, &words));
-        if !self.in_edit {
-            time("versions", || self.versions(ui, cx, glyph, &words));
-            time("related", || self.related(ui, cx, &words));
-        }
         time("changes_with", || self.changes_with(ui, cx, &words));
         time("clean_up", || self.clean_up(ui, cx, glyph, layer, &words));
-        if !self.in_edit {
-            time("picture", || self.picture(ui, cx, layer, &words));
-        }
         cx.section(ui, "transform", words.transform.as_str(), None, false, |ui, cx| {
             ui.spacing_mut().item_spacing = vec2(gap::S, gap::S);
             let GlyphCraftApp { models, sent, .. } = cx.old_window();
@@ -302,8 +261,8 @@ impl Draw {
 
     /// The canvas shows another drawing than the one of the held weight: what it is, and the way back.
     fn way_back(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, layer: &Layer, words: &DrawWords) {
-        // Edit says on which color layer one draws.
-        if layer.is_master_layer() || (self.in_edit && glyphcraft_engine::color::layers::kind(layer).is_some()) {
+        // The Layers panel says on which color layer one draws.
+        if layer.is_master_layer() || glyphcraft_engine::color::layers::kind(layer).is_some() {
             return;
         }
         let Some((name, master)) = cx.view.weight().and_then(|w| Some((w.name.clone(), w.drawn.clone()?))) else { return };
@@ -317,125 +276,6 @@ impl Draw {
                 let held = Arc::clone(&cx.focus.glyph);
                 self.at_layer = None;
                 cx.run("layers.select", json!({ "glyphs": [&*held], "layer": master }));
-            }
-        });
-    }
-
-    /// What is selected: where it is, how large, mirror and turn. With nothing selected it is the whole letter.
-    fn thing(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, layer: &Layer, words: &DrawWords) {
-        let info = InfoBoxModel::clone(&cx.old_window().models.palette.info_box);
-        if let Some(guide) = &info.guide {
-            let held = cx.old_window().tools.selection.guides.iter().next().copied();
-            if held.is_some_and(|g| cx.old_window().tools.selection == Selection::from_items([Item::Guide(g)])) {
-                Self::guide(ui, cx, guide, words);
-                return;
-            }
-        }
-        // What only today's box can say and set.
-        let special = info.image.is_some()
-            || info.corner.is_some()
-            || info.cap.is_some()
-            || info.segment.is_some()
-            || info.brush.is_some()
-            || info.hoi.is_some()
-            || info.tt.is_some()
-            || info.ps_hint.is_some();
-        let outline = cx.old_window().models.canvas.glyph.as_ref().map(|g| g.outline.bounding_box()).filter(|b| b.is_finite());
-        let (head, at, size_of, targets) = match &info.selection {
-            Some(s) => {
-                let point = matches!(s.kind, SelectionKind::Node | SelectionKind::Handle);
-                let head = if let Some(anchor) = &s.anchor {
-                    words.anchor.as_str().replace("{name}", anchor)
-                } else if let Some(base) = info.component.as_ref().and_then(|c| c.base.as_ref()) {
-                    words.part.as_str().replace("{name}", &cx.view.doc.show(base))
-                } else if point {
-                    words.one_point.as_str().to_string()
-                } else if s.selected > 1 {
-                    words.points.as_str().replace("{count}", &s.selected.to_string())
-                } else {
-                    words.selected.as_str().to_string()
-                };
-                let sizes = (!point && s.anchor.is_none()).then_some((s.width, s.height));
-                (head, (s.x, s.y), sizes, Some(s.place.clone()))
-            }
-            None => {
-                let whole = json!({
-                    "glyph": &*cx.focus.glyph,
-                    "layer": layer.id,
-                    "shapes": (0..layer.shapes.len()).collect::<Vec<_>>(),
-                    "anchors": layer.anchors.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
-                });
-                let targets = (!layer.shapes.is_empty()).then(|| Targets { json: whole.to_string(), more: Vec::new() });
-                let at = outline.filter(|_| targets.is_some());
-                let sizes = at.map(|b| (Some(b.width()), Some(b.height())));
-                (words.whole.as_str().to_string(), (at.map(|b| b.x0), at.map(|b| b.y0)), sizes, targets)
-            }
-        };
-        let reference = info.selection.as_ref().map_or("bottomLeft", |s| s.reference.as_str()).to_string();
-        cx.section(ui, "thing", &head, None, false, |ui, cx| {
-            let mut act: Option<CommandRef> = None;
-            if let Some(targets) = &targets {
-                let half = (ui.available_width() - gap::M) / 2.0;
-                let row = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
-                let cell = |row: Rect, i: usize| {
-                    let left = row.left() + if i == 0 { 0.0 } else { half + gap::M };
-                    Rect::from_min_size(pos2(left, row.top()), vec2(half, row.height()))
-                };
-                let mut place = |axis: &str, to: f64| {
-                    let params = targets.with(json!({ axis: to, "referencePoint": reference }));
-                    act = Some(CommandRef::with_params("selection.setPosition", params));
-                };
-                if let Some(x) = field(ui, cx, cell(row, 0), "X", at.0, words) {
-                    place("x", x);
-                }
-                if let Some(y) = field(ui, cx, cell(row, 1), "Y", at.1, words) {
-                    place("y", y);
-                }
-                if let Some((w, h)) = size_of {
-                    ui.add_space(gap::XS);
-                    let row = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
-                    for (i, (name, key, now)) in [("W", "width", w), ("H", "height", h)].into_iter().enumerate() {
-                        // A box without this side cannot be given one.
-                        let Some(to) = field(ui, cx, cell(row, i), name, now, words) else { continue };
-                        let params = targets.with(json!({ key: to, "referencePoint": reference }));
-                        if now.is_some_and(|n| n > 0.0) && takes(&params, to) {
-                            act = Some(CommandRef::with_params("selection.setBoxSize", params));
-                        } else {
-                            cx.say(words.no_size.as_str());
-                        }
-                    }
-                }
-            }
-            ui.add_space(gap::S);
-            let whole = cx.old_window().models.palette.transform.targets.clone();
-            let row = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
-            kit::part(ui, row, "turns", Layout::left_to_right(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                let on = whole.is_some();
-                let turns = [
-                    (Icon::MirrorAcross, words.mirror_across.as_str(), "transform.mirrorHorizontal", json!({})),
-                    (Icon::MirrorDown, words.mirror_down.as_str(), "transform.mirrorVertical", json!({})),
-                    (Icon::Turn, words.turn.as_str(), "transform.rotateClockwise", json!({ "angle": 180 })),
-                ];
-                for (icon, name, id, extra) in turns {
-                    if kit::icon_button(ui, icon, name, "", None, on).clicked()
-                        && let Some(targets) = &whole
-                    {
-                        act = command(targets.run(id, extra));
-                    }
-                }
-                if kit::icon_button(ui, Icon::AddPart, words.add_part.as_str(), "", None, true).clicked() {
-                    add_part(cx, words);
-                }
-            });
-            if let Some(command) = act {
-                cx.edit(command);
-            }
-            if special {
-                ui.add_space(gap::S);
-                ui.spacing_mut().item_spacing = vec2(gap::S, gap::S);
-                let GlyphCraftApp { models, sent, .. } = cx.old_window();
-                info_box::body(ui, info_box::Props { model: &models.palette.info_box, clock: None, sent });
             }
         });
     }
@@ -486,98 +326,6 @@ impl Draw {
                 cx.edit(CommandRef::with_params("guide.setProperties", guide.target.with(set)));
             }
         });
-    }
-
-    /// Selected paths as lines with a width, as holes in the letter, and as outlines.
-    fn lines(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, glyph: &Glyph, layer: &Layer, words: &DrawWords) {
-        let stroke = StrokeModel::clone(&cx.old_window().models.palette.stroke);
-        let Some(targets) = &stroke.targets else { return };
-        let listed = targets.with(json!({}));
-        let shapes: Vec<usize> = listed
-            .get("shapes")
-            .and_then(Value::as_array)
-            .map(|all| all.iter().filter_map(|i| i.as_u64().and_then(|i| usize::try_from(i).ok())).collect())
-            .unwrap_or_default();
-        if shapes.is_empty() {
-            return;
-        }
-        let held = Arc::clone(&cx.focus.glyph);
-        let doc = Rc::clone(&cx.view.doc);
-        // A line in one weight and an outline in the other do not blend: what a path is goes to every weight.
-        let layers =
-            if layer.is_master_layer() { drawings(&doc.font, glyph, &shapes, |s| matches!(s, Shape::Path(_))) } else { vec![layer.id.clone()] };
-        let every = |id: &str, extra: Value| -> CommandRef {
-            let steps = layers.iter().map(|on| {
-                let mut params = json!({ "glyph": &*held, "layer": on, "shapes": shapes });
-                if let (Some(params), Value::Object(extra)) = (params.as_object_mut(), &extra) {
-                    params.extend(extra.clone());
-                }
-                step(id, params)
-            });
-            batch(words.lines.as_str(), steps.collect())
-        };
-        let masked = shapes.iter().all(|i| matches!(layer.shapes.get(*i), Some(Shape::Path(p)) if p.info.attrs.mask.is_some()));
-        let mut act: Option<CommandRef> = None;
-        cx.section(ui, "lines", words.lines.as_str(), None, false, |ui, cx| {
-            if stroke.stroked {
-                one_weight(ui, cx, "path.setStroke", |w| &w.numbers_alone);
-                let row = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
-                say(ui, row.left_center(), Align2::LEFT_CENTER, words.thickness.as_str(), font(size::TEXT), Look::of(ui).text);
-                let room = Rect::from_min_max(pos2(row.right() - 104.0, row.top()), row.max);
-                let now = stroke.width.map(number).unwrap_or_default();
-                let typed = kit::typed_number(ui, room, cx.slot.with("line width"), words.thickness.as_str(), &now, "", false);
-                back_to_paper(ui, cx, &typed);
-                if let Some(text) = typed.entered {
-                    match value(&text).filter(|w| *w > 0.0) {
-                        // The width is this weight's own.
-                        Some(width) => act = command(targets.run("path.setStroke", json!({ "width": width }))),
-                        None => cx.say(words.no_number.as_str()),
-                    }
-                }
-                if stroke.any_open {
-                    ui.add_space(gap::S);
-                    let now = stroke.cap_start.clone().filter(|c| stroke.cap_end.as_ref() == Some(c));
-                    let at = match now.as_deref() {
-                        Some("butt") => 0u8,
-                        Some("round") => 1,
-                        Some("square") => 2,
-                        _ => 3,
-                    };
-                    let ends = [(0, words.end_flat.as_str(), ""), (1, words.end_round.as_str(), ""), (2, words.end_square.as_str(), "")];
-                    if let Some(end) = kit::segments(ui, at, &ends) {
-                        let cap = match end {
-                            0 => "butt",
-                            1 => "round",
-                            _ => "square",
-                        };
-                        act = Some(every("path.setStroke", json!({ "capStart": cap, "capEnd": cap })));
-                    }
-                }
-                if wide(ui, words.to_outline.as_str()) {
-                    act = Some(if layer.is_master_layer() {
-                        CommandRef::with_params("path.expandOutlineForAllMasters", json!({ "glyph": &*held, "shapes": shapes }))
-                    } else {
-                        every("path.expandOutline", json!({}))
-                    });
-                }
-                if wide(ui, words.no_line.as_str()) {
-                    act = Some(every("path.setStroke", json!({ "width": null })));
-                }
-            } else if wide(ui, words.as_line.as_str()) {
-                let width = (cx.view.em() * LINE).round().max(1.0);
-                act = Some(every("path.setStroke", json!({ "width": width })));
-            }
-            ui.add_space(gap::XS);
-            if kit::switch_told(ui, words.cut_out.as_str(), words.cut_out_tip.as_str(), masked) {
-                act = Some(every("path.setMask", json!({ "mask": !masked })));
-            }
-            if wide(ui, words.make_part.as_str()) {
-                act = Some(CommandRef::with_params("glyph.componentFromSelection", json!({ "glyph": &*held, "layer": layer.id, "shapes": shapes })));
-            }
-        });
-        if let Some(command) = act {
-            cx.edit(command);
-        }
     }
 
     /// The letters this one is made of.
@@ -679,90 +427,6 @@ impl Draw {
         });
     }
 
-    /// The letter as it was: in the file, and as one kept it.
-    fn versions(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, glyph: &Arc<Glyph>, words: &DrawWords) {
-        let held = Arc::clone(&cx.focus.glyph);
-        let doc = Rc::clone(&cx.view.doc);
-        let Some(master) = cx.view.weight().and_then(|w| w.drawn.clone()) else { return };
-        let saved = cx.saved_font();
-        let called = if cx.is_as_opened() { words.as_opened.as_str() } else { words.saved.as_str() };
-        let saved = saved.filter(|font| font.glyph(&held).is_some_and(|was| !Arc::ptr_eq(was, glyph)));
-        let kept: Vec<(String, String)> = glyph
-            .layers
-            .iter()
-            .filter(|l| l.master == master && is_version(l))
-            .take(VERSIONS)
-            .map(|l| (l.id.clone(), version_name(l).to_string()))
-            .collect();
-        if saved.is_none() {
-            self.behind.saved = false;
-        }
-        cx.section(ui, "versions", words.versions.as_str(), None, false, |ui, cx| {
-            let look = Look::of(ui);
-            let mut keep = false;
-            tiles(ui, "versions", |ui| {
-                if let Some(font) = &saved
-                    && let Some(drawn) = self.behind.outline(font, &held, &master)
-                    && tile(ui, cx, usize::MAX, &drawn, called, self.behind.saved).on_hover_text(words.show_behind.as_str()).clicked()
-                {
-                    self.behind.saved = !self.behind.saved;
-                    self.behind.version = None;
-                }
-                for (i, (layer, name)) in kept.iter().enumerate() {
-                    let Some(drawn) = self.behind.outline(&doc.font, &held, layer) else { continue };
-                    let on = self.behind.version.as_ref() == Some(layer);
-                    if tile(ui, cx, i, &drawn, name, on).on_hover_text(words.show_behind.as_str()).clicked() {
-                        self.behind.version = (!on).then(|| layer.clone());
-                        self.behind.saved = false;
-                    }
-                }
-                let rect = ui.allocate_space(vec2(38.0, LETTER + 17.0)).1;
-                let response = press_on(ui, rect, ui.scope_id().with("keep"), words.keep.as_str(), true, false);
-                if response.hovered() {
-                    ui.painter().rect_filled(rect, size::RADIUS_CHIP, look.hover);
-                }
-                icon::paint(ui.painter(), rect.translate(vec2(0.0, -7.0)), Icon::Plus, size::icon(), look.quiet);
-                say(ui, pos2(rect.center().x, rect.bottom() - 3.0), Align2::CENTER_BOTTOM, words.keep.as_str(), font(size::CAPTION), look.quiet);
-                keep = response.on_hover_text(words.keep_tip.as_str()).clicked();
-            });
-            // A version is kept, taken back and removed in every weight together, by its name.
-            let next = || {
-                let used = glyph.layers.iter().filter(|l| is_version(l)).map(version_name);
-                let last = used.filter_map(|n| n.rsplit(' ').next()?.parse::<u32>().ok()).max().unwrap_or(0);
-                words.version.as_str().replace("{number}", &last.saturating_add(1).to_string())
-            };
-            if keep {
-                let name = next();
-                let on = doc.font.masters.iter().filter(|m| glyph.layer(&m.id).is_some());
-                let steps = on.map(|m| step("layers.addBackupLayer", json!({ "glyphs": [&*held], "master": m.id, "name": name })));
-                cx.edit(batch(words.keep_tip.as_str(), steps.collect()));
-            }
-            if self.behind.saved && wide(ui, words.go_back.as_str()) {
-                self.behind.saved = false;
-                cx.run("file.revertGlyph", json!({ "glyphs": [&*held] }));
-            }
-            let Some(on) = self.behind.version.clone() else { return };
-            let Some((_, name)) = kept.iter().find(|(id, _)| *id == on) else { return };
-            // Two versions without a name have nothing in common.
-            let same: Vec<&str> = glyph
-                .layers
-                .iter()
-                .filter(|l| l.id == on || (is_version(l) && !name.is_empty() && version_name(l) == name))
-                .map(|l| l.id.as_str())
-                .collect();
-            if wide(ui, words.go_back.as_str()) {
-                let was = next();
-                let steps = same.iter().map(|id| step("layers.useAsMaster", json!({ "glyphs": [&*held], "layer": id, "name": was })));
-                self.behind.version = None;
-                cx.edit(batch(words.go_back.as_str(), steps.collect()));
-            }
-            if wide(ui, words.remove_version.as_str()) {
-                self.behind.version = None;
-                cx.run("layers.delete", json!({ "glyphs": [&*held], "layers": same }));
-            }
-        });
-    }
-
     /// The letters whose strokes are like those of the held one.
     pub(super) fn kin(cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         let doc = &cx.view.doc;
@@ -771,48 +435,6 @@ impl Draw {
         let base = entry.and_then(|e| doc.order.entry(&e.base)).or(entry);
         let Some(c) = base.and_then(|e| e.code).and_then(char::from_u32) else { return Vec::new() };
         related(c).filter_map(|c| doc.letter(c)).filter(|n| cx.view.get(n).width > 0.0).take(RELATED).cloned().collect()
-    }
-
-    /// Letters with the same strokes, one under the other, each with its thickness.
-    fn related(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &DrawWords) {
-        let kin = Self::kin(cx);
-        if kin.is_empty() {
-            return;
-        }
-        cx.section(ui, "related", words.related.as_str(), None, false, |ui, cx| {
-            let look = Look::of(ui);
-            let em = cx.view.em();
-            let scale = LARGE / em as f32;
-            let own = stems::cut(&cx.view.get(&cx.focus.glyph).outline, em).stems.first().copied();
-            let line = ui.max_rect().left() + 46.0;
-            for name in &kin {
-                let rect = ui.allocate_space(vec2(ui.available_width(), LARGE - 6.0)).1;
-                let on = self.behind.letter.as_ref() == Some(name);
-                let response = press_on(ui, rect, ui.scope_id().with(("related", name)), &cx.view.doc.show(name), true, on);
-                if on || response.hovered() {
-                    ui.painter().rect_filled(rect, size::RADIUS, if on { look.soft } else { look.hover });
-                }
-                if let Some(own) = own {
-                    // The thickness of the held letter runs through all of them.
-                    let bar = Rect::from_min_size(pos2(line, rect.top()), vec2(own.width() as f32 * scale, rect.height()));
-                    ui.painter().rect_filled(bar, 0.0, look.good.gamma_multiply(0.18));
-                }
-                let drawn = cx.view.get(name);
-                let first = stems::cut(&drawn.outline, em).stems.first().map_or(0.0, |s| s.from);
-                let origin = pos2(line - first as f32 * scale, rect.top() + 50.0);
-                let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect.expand2(vec2(0.0, 8.0))));
-                cx.ink.letter(&clip, &drawn, origin, scale, look.ink);
-                let thick = self.thick.of(&drawn, em).map(number).unwrap_or_default();
-                say(ui, pos2(rect.right() - gap::XS, rect.center().y), Align2::RIGHT_CENTER, &thick, font(size::TEXT), look.quiet);
-                let response = response.on_hover_text(words.related_tip.as_str());
-                if response.double_clicked() {
-                    self.behind.letter = None;
-                    cx.hold(name);
-                } else if response.clicked() {
-                    self.behind.letter = (!on).then(|| Arc::clone(name));
-                }
-            }
-        });
     }
 
     /// The letters made with this one.
@@ -887,33 +509,6 @@ impl Draw {
             }
             if wide(ui, words.merge.as_str()) {
                 cx.run("path.removeOverlapForAllMasters", json!({ "glyph": &*held }));
-            }
-        });
-    }
-
-    /// The picture one draws over.
-    fn picture(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, layer: &Layer, words: &DrawWords) {
-        let held = Arc::clone(&cx.focus.glyph);
-        let has = layer.info.image.is_some();
-        cx.section(ui, "picture", words.picture.as_str(), None, false, |ui, cx| {
-            if !has {
-                if wide(ui, words.choose_picture.as_str()) {
-                    choose_picture(cx, &layer.id);
-                }
-                return;
-            }
-            if kit::switch(ui, words.show_picture.as_str(), self.behind.picture) {
-                self.behind.picture = !self.behind.picture;
-            }
-            if wide(ui, words.trace.as_str()) {
-                cx.run("glyph.autotraceImage", json!({ "glyphs": [&*held], "layer": layer.id }));
-            }
-            if wide(ui, words.place_picture.as_str()) {
-                select(cx, Selection::new());
-                cx.old_window().tools.image = true;
-            }
-            if wide(ui, words.remove_picture.as_str()) {
-                cx.run("edit.delete", json!({ "glyph": &*held, "layer": layer.id, "image": true }));
             }
         });
     }
