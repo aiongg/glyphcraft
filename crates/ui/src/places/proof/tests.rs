@@ -90,16 +90,128 @@ fn print_opens_the_dialog_with_the_page_at_the_held_weight() {
     t.frames(3);
     let print = &t.app.printing;
     assert!(print.open);
-    // Small empty lines make the gaps between paragraphs.
-    let texts: Vec<(&str, f64)> = print.setup.runs.iter().map(|r| (r.text.as_str(), r.size)).filter(|(text, _)| !text.trim().is_empty()).collect();
-    assert_eq!(texts, [("noh\n", 24.0), ("hon\n", 10.0)], "in the points of the paper");
+    let placed = print.setup.placed.as_deref().unwrap();
+    let line = |line: &serde_json::Value| {
+        let names: Vec<&str> = line["glyphs"].as_array().unwrap().iter().map(|name| name.as_str().unwrap()).collect();
+        (names.concat(), line["size"].as_f64().unwrap().round())
+    };
+    let lines: Vec<(String, f64)> = placed["sheets"][0]["lines"].as_array().unwrap().iter().map(line).collect();
+    assert_eq!(lines, [("noh".to_string(), 24.0), ("hon".to_string(), 10.0)], "in the points of the paper");
     let bold = masters(&t.app.session)[1].clone();
-    assert_eq!((&t.app.printing.setup.style, t.app.printing.setup.paper), (&Style::Master(bold), Paper::A3));
+    assert_eq!(placed["styles"], json!([{ "master": bold }]));
+    assert_eq!((&print.setup.style, print.setup.paper), (&Style::Master(bold), Paper::A3));
 }
 
-/// Card Q1: a press on a page shows it. The glyph table has every glyph, and prints as the chart of the font.
+/// A line of glyphs: its text without spaces, and its left end and baseline.
+type Standing = (String, f64, f64);
+
+/// Puts lines in the order of columns.
+fn by_columns(mut lines: Vec<Standing>) -> Vec<Standing> {
+    lines.sort_by(|a, b| (a.1.round(), a.2).partial_cmp(&(b.1.round(), b.2)).unwrap());
+    lines
+}
+
+/// The lines on the screen, in points of the window.
+fn on_screen(t: &mut TestApp) -> Vec<Standing> {
+    let all = t.ok("ui.elements", json!({"role": "label", "limit": 5000}));
+    let mut lines = Vec::new();
+    for e in all["elements"].as_array().unwrap() {
+        let text = e["value"].as_str().unwrap_or_default();
+        if !text.trim().is_empty() && text.chars().all(|c| "noh ".contains(c)) {
+            // The box of a line ends a part of its height under the baseline, whatever its size.
+            let [left, top, _, bottom]: [f64; 4] = serde_json::from_value(e["rect"].clone()).unwrap();
+            lines.push((text.replace(' ', ""), left, bottom - (bottom - top) * 0.3 / 1.15));
+        }
+    }
+    by_columns(lines)
+}
+
+/// The lines of a print of one sheet as they stand in the file, in points from the top left.
+fn on_paper(pdf: &[u8], high: f64) -> Vec<Standing> {
+    let text = String::from_utf8_lossy(pdf);
+    assert!(text.contains("/Count 1"), "one sheet");
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let (mut lines, mut name, mut last): (Vec<Standing>, Option<&str>, f64) = (Vec::new(), None, 0.0);
+    for (i, word) in words.iter().enumerate() {
+        match *word {
+            "/Name" => name = Some(words[i + 1].trim_matches(['(', ')'])),
+            "EMC" => name = None,
+            // A glyph without an outline, such as the space, places nothing.
+            "cm" => {
+                let Some(name) = name else { continue };
+                let (x, y): (f64, f64) = (words[i - 2].parse().unwrap(), high - words[i - 1].parse::<f64>().unwrap());
+                match lines.last_mut() {
+                    Some(line) if (line.2 - y).abs() < 0.01 && x > last => line.0.push_str(name),
+                    _ => lines.push((name.to_string(), x, y)),
+                }
+                last = x;
+            }
+            _ => {}
+        }
+    }
+    by_columns(lines)
+}
+
+/// Prints the page and gives the file.
+fn print(t: &mut TestApp) -> Vec<u8> {
+    press(t, "Print…");
+    for _ in 0..500 {
+        t.frames(1);
+        let print = &t.app.printing;
+        assert_eq!((print.open, &print.error), (true, &None));
+        if let Some(pages) = &print.pages {
+            return pages.pdf.to_vec();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("no pages");
+}
+
+/// The print has the lines and columns of the page, with its line spacing, at a weight between the drawings and with
+/// every style below the other.
 #[test]
-fn the_pages_of_the_pane_show_and_the_glyph_table_prints_as_a_chart() {
+fn the_print_has_the_lines_and_columns_of_the_page() {
+    let mut t = started();
+    go(&mut t, json!({"place": "proof", "weight": 1}));
+    write(&mut t, &format!("noh\n\n{}", "hon ".repeat(400)));
+    // The whole sheet shows.
+    let set = json!({"format": "a4", "points": 9, "lead": 300, "columns": 3, "zoom": 0.25});
+    for (page, columns, least) in [("text", 2, 20), ("styles", 1, 3)] {
+        restore(&mut t, set.clone());
+        restore(&mut t, json!({"page": page}));
+        let mut same = None;
+        // The lines are set again when the preview fonts of the drawings are there.
+        for _ in 0..50 {
+            let before = on_screen(&mut t);
+            let pdf = print(&mut t);
+            t.ok("engine.execute", json!({"command": "file.print", "params": {"close": true}}));
+            t.frames(3);
+            if on_screen(&mut t) == before {
+                same = Some((before, on_paper(&pdf, 841.89)));
+                break;
+            }
+        }
+        let (screen, paper) = same.unwrap();
+        let texts = |lines: &[Standing]| lines.iter().map(|line| line.0.clone()).collect::<Vec<String>>();
+        assert_eq!(texts(&screen), texts(&paper), "{page}");
+        assert!(screen.len() >= least, "{page}: {}", screen.len());
+        let mut lefts: Vec<i64> = paper.iter().map(|line| line.1.round() as i64).collect();
+        lefts.dedup();
+        assert!(lefts.len() >= columns, "{page}: {lefts:?}");
+        // How large a point of the paper shows, from the two lines that are furthest apart in the order.
+        let (first, last) = (0, screen.len() - 1);
+        let far = |lines: &[Standing]| (lines[last].1 - lines[first].1).hypot(lines[last].2 - lines[first].2);
+        let point = far(&screen) / far(&paper);
+        for (shown, printed) in screen.iter().zip(&paper) {
+            let off = |of: fn(&Standing) -> f64| (of(shown) - of(&screen[first])) - point * (of(printed) - of(&paper[first]));
+            assert!(off(|line| line.1).abs() < 0.3 && off(|line| line.2).abs() < 0.3, "{page}: {shown:?} {printed:?} at {point}");
+        }
+    }
+}
+
+/// Card Q1: a press on a page shows it. The glyph table has every glyph, and prints with the cells it has.
+#[test]
+fn the_pages_of_the_pane_show_and_the_glyph_table_prints_with_its_cells() {
     let mut t = started();
     go(&mut t, json!({"place": "proof"}));
     write(&mut t, "noh");
@@ -113,9 +225,15 @@ fn the_pages_of_the_pane_show_and_the_glyph_table_prints_as_a_chart() {
     press(&mut t, "Panel Menu");
     press(&mut t, "Next Page");
     assert_eq!(lines(&mut t, "noh").len(), 0);
+    let glyphs = t.app.session.font().unwrap().glyphs.len();
     press(&mut t, "Print…");
     assert!(t.app.printing.open);
-    assert_eq!((t.app.printing.setup.layout, t.app.printing.setup.paper), (PageLayout::FontChart, Paper::A4));
+    let setup = &t.app.printing.setup;
+    assert_eq!((setup.layout, setup.paper), (PageLayout::Placed, Paper::A4));
+    let sheet = &setup.placed.as_deref().unwrap()["sheets"][0];
+    let count = |key: &str| sheet[key].as_array().unwrap().len();
+    assert_eq!((count("lines"), count("boxes")), (glyphs, glyphs));
+    assert_eq!(sheet["lines"][0]["middle"], true);
 }
 
 /// The sample fills the columns of the first sheet; one's own text comes once.

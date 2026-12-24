@@ -41,6 +41,7 @@ use self::set::Shapers;
 use self::styles::Styles;
 use super::shared::mine::Texts;
 use super::shared::pan::{self, Move};
+use super::shared::weights::Weight;
 use super::shared::words::{Drawn, Words};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
 
@@ -117,7 +118,7 @@ craft::ui::words! {
         no_blend: "glyphcraftProof.noBlend" = "Drawings don’t blend: {letters}";
         no_drawing: "glyphcraftProof.noDrawing" = "No drawing: {letters}";
         cut: "glyphcraftProof.cut" = "Text too long: only the beginning is printed";
-        /// `{what}` lists the settings of the page that the Print dialog has no counterpart for.
+        /// `{what}` are the characters that neither the font nor the one the print has for names has.
         not_printed: "glyphcraftProof.notPrinted" = "Not in print: {what}";
     }
 }
@@ -330,53 +331,41 @@ impl Proof {
         self.mark = None;
     }
 
-    /// Opens the Print dialog with this page in the held style, or with `file` asks where to save it as a PDF file.
+    /// Opens the Print dialog with the page that shows, or with `file` asks where to save it as a PDF file.
     fn print(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, file: bool) {
         let words = Env::of(ui).words::<ProofWords>();
         let color = self.colors.some(&cx.view.doc.font) && !self.colors.black;
-        let (mut params, whole) = if self.page == Page::Glyphs {
-            (json!({ "layout": "fontChart" }), true)
-        } else {
-            let (runs, whole) = self.runs(cx);
-            if runs.is_empty() {
-                cx.say(words.nothing.as_str());
-                return;
-            }
-            (json!({ "layout": "sampleText", "runs": runs }), whole)
+        let Some(page) = self.printed(&cx.view, &words) else {
+            cx.say(words.nothing.as_str());
+            return;
         };
+        let mut params = json!({
+            "layout": "placed",
+            "placed": page.placed,
+            "paper": self.format.id(),
+            "landscape": false,
+            "color": color,
+        });
         if let Some(params) = params.as_object_mut() {
-            params.insert("paper".into(), json!(self.format.id()));
-            params.insert("color".into(), json!(color));
             if file {
                 params.insert("saveAs".into(), json!(true));
             }
-            if let Some(weight) = cx.view.weight() {
-                // A weight nobody drew is one of the font's instances.
-                match &weight.drawn {
-                    Some(master) => params.insert("master".into(), json!(master)),
-                    None => params.insert("instance".into(), json!(weight.name)),
-                };
+            // The style the other layouts of the dialog begin with. A weight nobody drew may be one of the font's instances.
+            let font = &cx.view.doc.font;
+            match cx.view.weight() {
+                Some(Weight { drawn: Some(master), .. }) => _ = params.insert("master".into(), json!(master)),
+                Some(Weight { name, .. }) if font.instances.iter().any(|i| i.kind.is_none() && i.name == *name) => {
+                    params.insert("instance".into(), json!(name));
+                }
+                _ => {}
             }
         }
-        let left_out = self.not_printed(&words);
-        if !whole {
+        if !page.whole {
             cx.say(words.cut.as_str());
-        } else if !left_out.is_empty() {
-            cx.say(words.not_printed.as_str().replace("{what}", &left_out.join(", ")));
+        } else if !page.missing.is_empty() {
+            cx.say(words.not_printed.as_str().replace("{what}", &page.missing));
         }
         cx.fire(CommandRef::with_params(crate::dialogs::print::ID, params));
-    }
-
-    /// The settings of the page that the pages of the Print dialog do not follow.
-    fn not_printed<'w>(&self, words: &'w ProofWords) -> Vec<&'w str> {
-        let columns = self.page == Page::Kerning || (self.page.has_columns() && self.columns > 1);
-        let all = [
-            (self.page == Page::Styles, words.all_styles.as_str()),
-            (self.page != Page::Glyphs, words.lead.as_str()),
-            (columns, words.columns.as_str()),
-            (self.paper != Paper::White, words.paper.as_str()),
-        ];
-        all.into_iter().filter(|(left_out, _)| *left_out).map(|(_, name)| name).collect()
     }
 }
 

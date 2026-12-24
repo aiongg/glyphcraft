@@ -21,13 +21,14 @@
 //! Page items are in points from the top left with y growing downwards; PDF's origin is the
 //! bottom left with y growing upwards, so every y becomes `page height - y`.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use pdf_writer::types::{ActionType, AnnotationType};
 use pdf_writer::{Content, Name, Pdf, Rect, Ref, Str, TextStr};
 
 use crate::ProofError;
-use crate::color::Colors;
+use crate::color::{ColorDrawing, Colors};
 use crate::font::{El, Face, Outline};
 use crate::kern::Kerning;
 use crate::page::{Anchor, Document, GlyphStyle, Item, LINE_WIDTH, OUTLINED_FILL, POINT_RADIUS, Page};
@@ -89,6 +90,17 @@ pub(crate) fn write(
     shaper: Option<&Shaper>,
     colors: Option<&mut dyn Colors>,
 ) -> Result<Vec<u8>, ProofError> {
+    write_with(doc, face, shaper, colors, &[])
+}
+
+/// [`write`] where the glyph of the document with the id `n` draws the entry `n` of `given`, if it has one.
+pub(crate) fn write_with(
+    doc: &Document,
+    face: Option<&Face<'_>>,
+    shaper: Option<&Shaper>,
+    colors: Option<&mut dyn Colors>,
+    given: &[Option<&ColorDrawing>],
+) -> Result<Vec<u8>, ProofError> {
     let mut next = Ref::new(1);
     let catalog = next.bump();
     let tree = next.bump();
@@ -104,7 +116,8 @@ pub(crate) fn write(
     pdf.document_info(info).title(TextStr(&doc.title)).producer(TextStr(PRODUCER));
 
     let kerning = face.map(|f| Kerning::new(&f.font).scaled(f.scale[0]));
-    let mut writer = Writer { doc, face, shaper, glyphs: Glyphs::new(doc), kerning, shaped: HashMap::new(), forms: BTreeMap::new(), colors, next };
+    let glyphs = Glyphs::new(doc);
+    let mut writer = Writer { doc, face, shaper, glyphs, kerning, shaped: HashMap::new(), forms: BTreeMap::new(), colors, given, next };
     for (page, &page_ref) in doc.pages.iter().zip(&page_refs) {
         let (content, used, links) = writer.page(page)?;
         let content_ref = writer.next.bump();
@@ -133,7 +146,8 @@ pub(crate) fn write(
         }
     }
     for (key, (form, scale)) in std::mem::take(&mut writer.forms) {
-        if let Some(drawing) = writer.drawing(key, scale)
+        let drawing = writer.given(key).map(Cow::Borrowed).or_else(|| writer.drawing(key, scale).map(Cow::Owned));
+        if let Some(drawing) = drawing
             && crate::color::write(&mut pdf, &mut writer.next, form, &drawing, face.map_or([1.0; 2], |f| f.scale))
         {
             continue;
@@ -193,10 +207,12 @@ struct Writer<'d, 'f, 'c> {
     /// points per font unit.
     forms: BTreeMap<GlyphKey, (Ref, f64)>,
     colors: Option<&'c mut dyn Colors>,
+    /// The colors of the document's own glyphs, by glyph id.
+    given: &'d [Option<&'d ColorDrawing>],
     next: Ref,
 }
 
-impl Writer<'_, '_, '_> {
+impl<'d> Writer<'d, '_, '_> {
     /// The content stream of `page`, the glyph forms it uses and its links (area, target page).
     #[allow(clippy::type_complexity)]
     fn page(&mut self, page: &Page) -> Result<(Vec<u8>, BTreeMap<GlyphKey, Ref>, Vec<(Rect, usize)>), ProofError> {
@@ -325,12 +341,17 @@ impl Writer<'_, '_, '_> {
             *largest = largest.max(scale);
             return Some(*form);
         }
-        if self.glyphs.get(key).is_none_or(|o| o.els.is_empty()) && !self.has_colors(key) {
+        if self.glyphs.get(key).is_none_or(|o| o.els.is_empty()) && self.given(key).is_none() && !self.has_colors(key) {
             return None;
         }
         let form = self.next.bump();
         self.forms.insert(key, (form, scale));
         Some(form)
+    }
+
+    /// The colors the caller gave for a glyph of the document.
+    fn given(&self, (font, gid): GlyphKey) -> Option<&'d ColorDrawing> {
+        self.given.get(usize::try_from(gid).ok().filter(|_| font == 0)?).copied().flatten()
     }
 
     /// Whether the glyph may have colors: they are for the document's own font.
@@ -339,7 +360,7 @@ impl Writer<'_, '_, '_> {
     }
 
     /// The colors of a glyph whose largest scale in the document is `scale`; `None` for a black one.
-    fn drawing(&mut self, (font, gid): GlyphKey, scale: f64) -> Option<crate::color::ColorDrawing> {
+    fn drawing(&mut self, (font, gid): GlyphKey, scale: f64) -> Option<ColorDrawing> {
         let name = self.face.filter(|_| font == 0)?.name(gid);
         self.colors.as_mut().filter(|colors| colors.has(name))?.drawing(name, scale * PICTURE_DENSITY / 72.0)
     }
@@ -447,12 +468,19 @@ fn rgb([r, g, b]: [u8; 3]) -> (f32, f32, f32) {
 
 /// `text` in WinAnsi encoding, the label font's; other characters become `?`.
 fn win_ansi(text: &str) -> Vec<u8> {
-    text.chars()
-        .map(|c| match u8::try_from(u32::from(c)) {
-            Ok(b) if (0x20..=0x7E).contains(&b) || b >= 0xA0 => b,
-            _ => WIN_ANSI_HIGH.iter().find(|(u, _)| *u == c).map_or(b'?', |(_, b)| *b),
-        })
-        .collect()
+    text.chars().map(|c| win_ansi_code(c).unwrap_or(b'?')).collect()
+}
+
+fn win_ansi_code(c: char) -> Option<u8> {
+    match u8::try_from(u32::from(c)) {
+        Ok(b) if (0x20..=0x7E).contains(&b) || b >= 0xA0 => Some(b),
+        _ => WIN_ANSI_HIGH.iter().find(|(u, _)| *u == c).map(|(_, b)| *b),
+    }
+}
+
+/// Whether the font of the labels has `c`.
+pub(crate) fn in_label_font(c: char) -> bool {
+    win_ansi_code(c).is_some()
 }
 
 #[cfg(test)]

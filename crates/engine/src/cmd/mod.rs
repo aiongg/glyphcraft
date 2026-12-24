@@ -247,6 +247,7 @@ mod outlines_file;
 pub mod proof;
 mod proof_color;
 mod proof_input;
+mod proof_placed;
 mod proof_print;
 mod sources;
 mod subset;
