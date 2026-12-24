@@ -515,19 +515,47 @@ struct Exemplars {
     alone: BTreeSet<u32>,
 }
 
-/// An exemplar set of a locale file, the main one for `None`: its characters and strings, `None`
-/// when it has none of its own.
-fn exemplars(xml: &str, kind: Option<&str>) -> Result<Option<Exemplars>, String> {
+/// What a locale file writes for a set its parent locale gives.
+const INHERITED: &str = "\u{2191}\u{2191}\u{2191}";
+
+/// The text of an exemplar set in a locale file, the main one for `None`.
+fn exemplar_text(xml: &str, kind: Option<&str>) -> Option<String> {
     let of_kind = |a: &BTreeMap<String, String>| a.get("type").map(String::as_str) == kind && !a.contains_key("alt");
-    let Some((_, text)) = elements(xml, "exemplarCharacters").into_iter().find(|(a, _)| of_kind(a)) else {
-        return Ok(None);
-    };
-    // `↑↑↑` means "inherited from the parent locale".
-    if text.trim() == "\u{2191}\u{2191}\u{2191}" || text.trim().is_empty() {
-        return Ok(None);
+    let (_, text) = elements(xml, "exemplarCharacters").into_iter().find(|(a, _)| of_kind(a))?;
+    Some(text.trim().to_string()).filter(|t| !t.is_empty())
+}
+
+/// The main exemplar set of a locale file, `None` when it has none of its own.
+fn main_exemplars(xml: &str) -> Result<Option<Exemplars>, String> {
+    match exemplar_text(xml, None) {
+        Some(text) if text != INHERITED => parsed(&text),
+        _ => Ok(None),
     }
-    let (characters, alone) = unicode_set(&text)?;
-    Ok(if characters.is_empty() { None } else { Some(Exemplars { characters, strings: unicode_strings(&text)?, alone }) })
+}
+
+/// Another exemplar set of a locale, from its file in the first of `folders` that has one or from those of the locales
+/// it is a region or variant of. The root locale's set stands only where a file says it is inherited.
+fn other_exemplars(folders: [&Path; 2], locale: &str, kind: &str) -> Result<Option<Exemplars>, String> {
+    let (mut file, mut inherits) = (locale, false);
+    loop {
+        let xml = folders.iter().find_map(|f| std::fs::read_to_string(f.join(format!("{file}.xml"))).ok()).unwrap_or_default();
+        match exemplar_text(&strip_comments(&xml), Some(kind)) {
+            Some(text) if text == INHERITED => inherits = true,
+            Some(text) => return parsed(&text),
+            None => {}
+        }
+        file = match file.rsplit_once('_') {
+            Some((shorter, last)) if !is_script_subtag(last) => shorter,
+            _ if inherits && file != "root" => "root",
+            _ => return Ok(None),
+        };
+    }
+}
+
+/// An exemplar set as it is written, `None` when it is empty.
+fn parsed(text: &str) -> Result<Option<Exemplars>, String> {
+    let (characters, alone) = unicode_set(text)?;
+    Ok(if characters.is_empty() { None } else { Some(Exemplars { characters, strings: unicode_strings(text)?, alone }) })
 }
 
 /// What a source says of a language's letters and signs.
@@ -707,7 +735,7 @@ fn languages(root: &Path, pins: &Pins, data: &GlyphData, notes: &mut Vec<String>
                 continue;
             }
             let xml = strip_comments(&read(&path)?);
-            let letters = match exemplars(&xml, None) {
+            let letters = match main_exemplars(&xml) {
                 Ok(Some(letters)) => letters,
                 Ok(None) => continue,
                 Err(e) if whole => return Err(format!("{locale}.xml: {e}")),
@@ -717,7 +745,7 @@ fn languages(root: &Path, pins: &Pins, data: &GlyphData, notes: &mut Vec<String>
                 }
             };
             let mut other = |kind: &str| {
-                exemplars(&xml, Some(kind)).unwrap_or_else(|e| {
+                other_exemplars([&folder, &main], &locale, kind).unwrap_or_else(|e| {
                     notes.push(format!("{id}: its {kind} set is left out: {e}"));
                     None
                 })
@@ -981,10 +1009,30 @@ mod tests {
         assert_eq!(names.english("xx"), "xx");
         let locale = r#"<characters><exemplarCharacters type="auxiliary">[q]</exemplarCharacters><exemplarCharacters draft="contributed">[a ä]</exemplarCharacters></characters>"#;
         let letters: BTreeSet<u32> = ['a' as u32, 'ä' as u32].into_iter().collect();
-        assert_eq!(exemplars(locale, None).unwrap(), Some(Exemplars { characters: letters.clone(), alone: letters, ..Exemplars::default() }));
+        assert_eq!(main_exemplars(locale).unwrap(), Some(Exemplars { characters: letters.clone(), alone: letters, ..Exemplars::default() }));
         let strings = unicode_strings(r"[a {a\u0308} {dž} {q}]").unwrap();
         assert_eq!(with_uppercase_strings(&strings), ["A\u{308}", "DŽ", "a\u{308}", "dž"]);
-        assert_eq!(exemplars("<exemplarCharacters>↑↑↑</exemplarCharacters>", None).unwrap(), None);
+        assert_eq!(main_exemplars("<exemplarCharacters>↑↑↑</exemplarCharacters>").unwrap(), None);
+    }
+
+    /// CLDR gives German figures as inherited: they stand in the root file.
+    #[test]
+    fn figures_and_signs_are_inherited_where_the_file_says_so() {
+        let folder = std::env::temp_dir().join(format!("glyphsets-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let set = |kind: &str, text: &str| format!("<exemplarCharacters type=\"{kind}\">{text}</exemplarCharacters>");
+        for (file, text) in [
+            ("root", set("numbers", "[0-9]") + &set("punctuation", "[!]")),
+            ("de", set("numbers", INHERITED) + &set("punctuation", "[„]")),
+            ("de_CH", String::new()),
+            ("xx", String::new()),
+        ] {
+            std::fs::write(folder.join(format!("{file}.xml")), text).unwrap();
+        }
+        let of = |locale: &str, kind: &str| other_exemplars([&folder, &folder], locale, kind).unwrap().map(|e| e.characters.len());
+        let found = [of("de", "numbers"), of("de_CH", "numbers"), of("de_CH", "punctuation"), of("xx", "numbers"), of("de", "auxiliary")];
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(found, [Some(10), Some(10), Some(1), None, None]);
     }
 
     #[test]
