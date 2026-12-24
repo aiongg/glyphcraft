@@ -136,6 +136,12 @@ pub fn window() -> TestApp {
     t
 }
 
+/// Turns on a switch of the View menu, whose command is `id`.
+pub fn show(t: &mut TestApp, id: &str) {
+    t.ok("engine.execute", json!({"command": id, "params": {"on": true}}));
+    t.frames(4);
+}
+
 pub fn go(t: &mut TestApp, params: Value) {
     t.ok("engine.execute", json!({"command": "places.go", "params": params}));
     t.frames(3);

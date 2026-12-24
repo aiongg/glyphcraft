@@ -25,20 +25,22 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **An offered text** (`Canvas::offer`) is what a tool, a panel or another place puts on the canvas: a line like the others,
   under them, so it moves none. The next offer replaces it, until somebody writes in it or changes it at its label.
 - **An empty line** goes when one leaves it, without an undo step, and with Backspace (`Stack::sweep`).
-- **Height lines** are all the font has for every letter, on the line in use when it shows them. Names stand at the left
-  from 70 points on, on its first row and the held one.
+- **Height lines** are all the font has for every letter, on the line in use when it shows them. They have no names there.
 - **A line has a label** over it (`label.rs`). Size, weight, the place on every other axis and line spacing are fields: a drag
   or a click changes them there. At its left the grip moves the line, at its right it is copied and deleted; the lower edge
   of the line in use is dragged for its line spacing, and Add Line stands under the last one. The place on the other axes is
   that of the row at the bottom, so it is the same for all lines; of more than three axes the label has those that stand away
   from where the font starts from. On a view that is zoomed in, the label stands as near to the
-  first row as without a zoom. A name of a height that would meet a label or another name is left out.
+  first row as without a zoom. A press on a
+  field brings its line into use; on another line the arrows of the choices show while the pointer is over it.
 - **The zoom** stands at the lower left in percent, with Fit Glyph beside it (`zoom.rs`): at 100 % a line has the size its label
   says.
 - **The first look** (`Canvas::settle_in`). A font without texts shows a word of its own script, as large as the paper takes
-  it, and a save leaves no trace of it until somebody writes (`Stack::made`). Texts somebody made keep their size. Either
-  stands in the middle of the paper, or begins at its edge when it is larger. Another size of the window or width of the paper fits both
+  it, and a save leaves no trace of it until somebody writes (`Stack::made`). Texts somebody made keep their size. The
+  first line begins at the upper left (`Canvas::home`), one read from right to left at the upper right. Another size of the window or width of the paper fits both
   again (`Canvas::fit_again`), until the person moves or zooms the view. A font one comes back to stands as it was left.
+- **The rulers** and the numbers under the held letter are off until one turns them on (`view.showRulers`, `view.showInfo`).
+  `Canvas::desk` is the paper beside the rulers, all of it while they are off.
 - **A tool changes neither text nor view** when it is chosen.
 - **What one has in hand stays where it is on the screen** when the look of a text changes: its size, line spacing, weight,
   features or language. That is the caret while one types, else the held letter; where neither shows, the middle of what

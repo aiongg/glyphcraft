@@ -885,17 +885,8 @@ impl Tool for Kern {
         }
     }
 
-    fn weight_note(&self, view: &View, canvas: &Canvas) -> String {
-        let target = self.target(canvas).filter(|t| reading::reads(view, &t.pair).is_some());
-        target.map_or_else(String::new, |t| signed(view.kern(&t.pair.0, &t.pair.1).round()))
-    }
-
     fn weight_letters(&self, canvas: &Canvas) -> Option<Vec<Arc<str>>> {
         self.target(canvas).map(|t| vec![t.pair.0, t.pair.1])
-    }
-
-    fn weight_off(&self, view: &View, canvas: &Canvas) -> bool {
-        self.target(canvas).is_some_and(|t| values::off(view, &t.pair))
     }
 
     fn settle(&mut self) {

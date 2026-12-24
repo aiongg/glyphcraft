@@ -49,7 +49,6 @@ use crate::canvas;
 use crate::canvas::camera::Camera;
 use crate::canvas::text;
 use crate::places::kit;
-use crate::places::shared::store::View;
 use crate::places::tokens::Look;
 use crate::places::weights::stem::Stems;
 use crate::places::{PlaceCx, Press};
@@ -315,7 +314,7 @@ impl Draw {
             }
         };
         let GlyphCraftApp { view, models, sent, active_tool, tools, overlays, .. } = cx.old_window();
-        let mut tokens = look::tokens(&models.canvas_tokens, look);
+        let mut tokens = look::tokens(&models.canvas_tokens, look, view.display.rulers);
         tokens.master_canvas = None;
         // The tint of a letter that is open would lie over its color.
         if let Some(hollow) = tokens.hollow.as_mut().filter(|_| colors.as_ref().is_some_and(|c| c.on)) {
@@ -403,11 +402,6 @@ impl Draw {
     /// stands on the paper.
     pub fn takes_click(&self, app: &GlyphCraftApp, at: egui::Pos2) -> bool {
         self.over || app.models.canvas.glyph.as_ref().is_some_and(|glyph| sight::touches(glyph, app, at))
-    }
-
-    /// How thick the strokes of a letter are, for the row of weights.
-    pub fn thickness(&self, view: &View, letter: &str) -> String {
-        self.thick.of(&view.get(letter), view.em()).map(|t| kit::number(t.round())).unwrap_or_default()
     }
 
     /// The canvas takes its keys first: arrows, Tab, Space, Enter, Escape and the deletes. The letters come here.

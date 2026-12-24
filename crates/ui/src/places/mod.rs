@@ -156,12 +156,6 @@ pub trait Place {
         ""
     }
 
-    /// What the row of weights writes beside a weight's name. `view` is the font at that weight.
-    fn weight_note(&self, view: &View, cx: &PlaceCx<'_>) -> String {
-        let _ = (view, cx);
-        String::new()
-    }
-
     /// What the row of weights draws at every weight: the held letter, or the letters this place works on together.
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         vec![Arc::clone(&cx.focus.glyph)]
@@ -171,12 +165,6 @@ pub trait Place {
     fn weight_cluster(&self, view: &View, cx: &PlaceCx<'_>) -> Option<Cluster> {
         let _ = (view, cx);
         None
-    }
-
-    /// Whether what [`Place::weight_note`] says at a weight does not fit the other weights: the row marks it.
-    fn weight_off(&self, view: &View, cx: &PlaceCx<'_>) -> bool {
-        let _ = (view, cx);
-        false
     }
 
     /// A key was pressed. `true` when it was for this place; the window's own keys come after.
