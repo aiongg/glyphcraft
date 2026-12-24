@@ -193,6 +193,15 @@ pub fn specs() -> Vec<CommandSpec> {
             |s, v| flip(s, v, "view.showCurveLength")
         ),
         cmd!(
+            "view.showCurvature",
+            "Show Curvature",
+            ["View", "Show More"],
+            None,
+            "{on?: bool} draw a comb on every curve segment of the edited layer: teeth across the curve, each as long as the curvature there, their tips joined, and a dot where the curvature jumps at a smooth node (omitted: toggle) → {on: bool}",
+            always,
+            |s, v| flip(s, v, "view.showCurvature")
+        ),
+        cmd!(
             "view.showIndexes",
             "Show Indexes",
             ["View", "Nodes"],

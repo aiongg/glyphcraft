@@ -21,7 +21,7 @@ use crate::places::{PlaceCx, Press};
 
 pub const DEF: ToolDef = ToolDef {
     id: "typing",
-    buttons: &[Button { id: "text", icon: Icon::Type, key: Key::T, name: |ui| Env::of(ui).words::<EditWords>().text.as_str().to_string() }],
+    buttons: &[Button::new("text", Icon::Type, Key::T, |ui| Env::of(ui).words::<EditWords>().text.as_str().to_string())],
     make: || Box::new(Typing::default()),
 };
 
