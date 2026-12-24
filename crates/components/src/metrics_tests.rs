@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Layer, Master, Path, Shape};
+use glyphcraft_model::plist::{Str, Value};
+use glyphcraft_model::{
+    AlignmentZone, ColorLabel, Component, Extra, Family, Font, Glyph, Guide, Hint, Layer, Master, MetricValue, NameParts, Path, Shape,
+};
 
 use crate::ComponentsError;
 use crate::align_tests::{M, composite, drawn, font, letter_a, part, part_at, pos, top_mark, with_info};
@@ -313,4 +316,133 @@ fn the_kept_users_index_follows_components_added_and_removed() {
     assert_eq!(layer(&third, "B").width, 700.0, "a glyph that gained a component of A follows A");
     assert_eq!(layer(&third, "Aacute").width, 650.0, "a glyph that lost its components keeps its width");
     assert!(Arc::ptr_eq(third.glyph("Aacute").unwrap(), second.glyph("Aacute").unwrap()));
+}
+
+/// [`accents`] on two masters, `m01` and `m02`, with `Agrave` placed otherwise than alignment would on both.
+fn placed_by_hand() -> Font {
+    let mut f = accents();
+    let mut second = f.masters[0].clone();
+    (second.id, second.name) = ("m02".into(), "Bold".into());
+    Arc::make_mut(&mut f.masters).push(second);
+    for name in f.glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>() {
+        let mut g = f.glyphs.get_mut(&name).unwrap();
+        if name == "Agrave" {
+            (g.layers[0].width, g.layers[0].shapes[1]) = (777.0, Shape::Component(part_at("gravecomb", 33.0, -40.0)));
+        }
+        let mut l = g.layers[0].clone();
+        (l.id, l.master) = ("m02".into(), "m02".into());
+        g.layers.push(l);
+    }
+    f
+}
+
+/// Whether every drawing of `out` is the very one of `new`.
+fn nothing_moved(new: &Font, out: &Font) -> bool {
+    new.glyphs.iter().zip(out.glyphs.iter()).all(|(a, b)| Arc::ptr_eq(a, b))
+}
+
+/// Of a master alignment reads where it is, for intermediate layers alone: no field of one moves a part of a font that
+/// has none, and neither does the order of the masters.
+#[test]
+fn a_change_of_a_master_moves_no_part_placed_by_hand() {
+    type Change = fn(&mut Master);
+    let changes: [(&str, Change); 14] = [
+        ("name", |m| m.name = "Other".into()),
+        ("icon", |m| m.icon = Some("Light".into())),
+        ("visible", |m| m.visible = !m.visible),
+        ("name parts", |m| m.name_parts = NameParts { weight: Some("Heavy".into()), ..NameParts::default() }),
+        ("stems", |m| m.stem_values = vec![88.0]),
+        ("numbers", |m| m.number_values = vec![7.0]),
+        ("zones", |m| m.zones = vec![AlignmentZone { pos: 500.0, size: 12.0 }]),
+        ("guides", |m| m.guides = vec![Guide { y: 123.0, ..Guide::default() }]),
+        ("metrics, the angle among them", |m| m.metric_values = vec![MetricValue { pos: 12.0, over: 3.0 }; 8]),
+        ("parameters", |m| m.params.set("typoAscender", Value::String(Str::new("751")))),
+        ("user data", |m| {
+            m.user_data.0.insert("com.example", Value::Bool(true));
+        }),
+        ("records of the file", |m| {
+            let mut extra = Extra::new();
+            extra.insert(Family::Ufo, "kept", Value::Bool(true));
+            m.extra = extra;
+        }),
+        ("location", |m| m.location = vec![640.0]),
+        ("nothing", |_| {}),
+    ];
+    let old = placed_by_hand();
+    for (what, change) in changes {
+        let mut new = old.clone();
+        change(&mut Arc::make_mut(&mut new.masters)[0]);
+        assert!(nothing_moved(&new, &realign(&old, new.clone()).unwrap()), "{what}");
+    }
+    let mut new = old.clone();
+    Arc::make_mut(&mut new.masters).swap(0, 1);
+    assert!(nothing_moved(&new, &realign(&old, new.clone()).unwrap()), "the order");
+}
+
+/// What a glyph or a layer holds beside its drawing moves no part, on the composite itself, its base or its mark. What
+/// alignment does read of them moves it.
+#[test]
+fn notes_colors_guides_and_hints_move_no_part() {
+    type Change = fn(&mut Glyph);
+    let still: [(&str, Change); 6] = [
+        ("note", |g| g.info.note = "x".into()),
+        ("last change", |g| g.info.last_change = Some("2026-12-24 08:00:00 +0000".into())),
+        ("color", |g| g.info.color = Some(ColorLabel::Index(3))),
+        ("export", |g| g.export = false),
+        ("guides", |g| g.layers[0].info.guides.push(Guide { y: 10.0, ..Guide::default() })),
+        ("hints", |g| g.layers[0].info.hints.push(Hint { family: Family::Glyphs, value: Value::Bool(true) })),
+    ];
+    let moving: [(&str, Change); 3] = [
+        ("width", |g| g.layers[0].width += 10.0),
+        ("offset key", |g| g.info.metrics_keys.left = Some("=+20".into())),
+        ("category", |g| g.info.category = Some("Number".into())),
+    ];
+    let old = placed_by_hand();
+    for (changes, moves) in [(&still[..], false), (&moving[..], true)] {
+        for (what, change) in changes {
+            for glyph in ["Agrave", "A", "gravecomb"] {
+                let mut new = old.clone();
+                change(&mut new.glyphs.get_mut(glyph).unwrap());
+                let out = realign(&old, new.clone()).unwrap();
+                assert_eq!(!nothing_moved(&new, &out), moves, "{what} of {glyph}");
+            }
+        }
+    }
+}
+
+/// A master that comes or goes with its layers leaves the parts on the others; a component that was pinned to a layer
+/// that went follows the one it reads now.
+#[test]
+fn a_master_that_comes_or_goes_moves_only_what_read_it() {
+    let two = placed_by_hand();
+    let mut three = two.clone();
+    let mut third = three.masters[0].clone();
+    third.id = "m03".into();
+    Arc::make_mut(&mut three.masters).push(third);
+    for name in three.glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>() {
+        let mut g = three.glyphs.get_mut(&name).unwrap();
+        let mut l = g.layers[0].clone();
+        (l.id, l.master) = ("m03".into(), "m03".into());
+        if name == "A" {
+            l.width = 700.0;
+        }
+        g.layers.push(l);
+    }
+    let width = |f: &Font, glyph: &str, id: &str| f.glyph(glyph).unwrap().layers.iter().find(|l| l.id == id).unwrap().width;
+    let mut f = realign(&two, three).unwrap();
+    assert_eq!((width(&f, "Agrave", "m01"), width(&f, "Agrave", "m02"), width(&f, "Agrave", "m03")), (777.0, 777.0, 700.0), "added");
+
+    let info = glyphcraft_model::ComponentInfo { master_id: Some("m03".into()), ..Default::default() };
+    let pinned: Component = with_info(part("A"), info);
+    let mut g = composite("Apinned", vec![pinned]);
+    g.layers[0].width = 700.0;
+    f.glyphs.push(g);
+    let mut fewer = f.clone();
+    Arc::make_mut(&mut fewer.masters).retain(|m| m.id != "m03");
+    for name in fewer.glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>() {
+        fewer.glyphs.get_mut(&name).unwrap().layers.retain(|l| l.master != "m03");
+    }
+    let out = realign(&f, fewer).unwrap();
+    assert_eq!((width(&out, "Agrave", "m01"), width(&out, "Agrave", "m02")), (777.0, 777.0), "removed");
+    assert_eq!(width(&out, "Apinned", "m01"), 600.0, "the pinned component reads its own master now");
 }
