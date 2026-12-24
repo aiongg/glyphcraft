@@ -1,7 +1,6 @@
 # One canvas: Edit
 
-Edit is the place where one types, draws, spaces and kerns on the same texts. Draw, Space and Kern stand beside it until
-it replaces them. The code is `crates/ui/src/places/edit/`; the contract of a place is [`ui-places.md`](ui-places.md).
+Edit is the place where one types, draws, spaces and kerns on the same texts. The code is `crates/ui/src/places/edit/`; the contract of a place is [`ui-places.md`](ui-places.md).
 
 ## The model
 
@@ -296,12 +295,17 @@ one pass later, so such a layout is made twice. Limits: 40 texts, 10,000 letters
 
 ## Commands
 
-Tools change the font only with commands that exist: Space `spacing.*` through `space::links::shift`, `follow` and
-`release`; Kern `kerning.setPair`, `setPairs`, `removePair`, `deletePairs`, `removeException` and `autoKern` through `kern::values` and
-`kern::groups`; drawing what the toolbox sends. New shell commands, with their rows in
+Tools change the font only with commands that exist: Space `spacing.*` through `edit::space::links` (`shift`, `follow`,
+`hold`, `hold_width`, `release`); Kern `kerning.setPair`, `setPairs`, `removePair`, `deletePairs`, `removeException` and
+`autoKern` through `edit::kern::values` and `edit::kern::groups`; drawing what the toolbox sends. New shell commands, with their rows in
 `spec/inventory/19-places-edit.toml`: `canvas.tool`, `canvas.newText`, `canvas.setText`, `canvas.moveText`,
 `canvas.removeText`, `canvas.offer`, `canvas.keep`, `canvas.close`. `places.go` takes `edit` with `tool`, `glyph`, `side`
 and `pair`.
+
+What is typed into a side or a width goes through `edit::space::sides::take`, in Space and at the letter one draws. `=n`,
+`=n+10` and `=n*1.2` become the key of the engine, so the side or the width goes on with that letter; `= o right` names the
+other side. `=+18` is the difference to the base of a letter made of parts, and a plain number for any other letter. A sum that
+no key holds, such as `=(n+o)/2`, is kept as a number, and so is a letter named where none can be followed; the window says so.
 
 A step that moves an outline by its side passes `keepComposites` (`links::shift` and its like do): a letter that holds the shape
 beside outlines of its own then keeps its drawing.
@@ -322,29 +326,7 @@ A tool that needs something of the core adds a method in a commit of its own and
 
 The core still has to do: drawing and typing; a page "This text" beside each tool's page of the right pane; names over the
 person's texts; the commands; lines over 1,000 letters (break a pasted one at its last space); a character the font lacked
-when it was typed and has now; `frame/mod.rs` and `canvas/text/input.rs`, which know Draw by its id for Escape and zoom;
-Undo in the menus and the top bar (`commands::fired` asks the place first, and both are on while the texts have a step).
-
-## What becomes of the old files
-
-Nobody moves a file while both windows live: import from where it is. The move comes when the old places go.
-
-| File | Now | Later |
-|---|---|---|
-| `shared/*` except `line.rs`, `pan.rs` | used | stays |
-| `shared/line.rs` | `Stage` and `Side` used | `Line` stays for Proof, Marks and pictures |
-| `shared/pan.rs` | `pinch`, `Move`, hints | stays for Marks and Weights |
-| `space/links.rs`, `alike.rs` | used by Space | to `edit/space/` |
-| `space/pane.rs` | copied into the tool | goes |
-| `space/mod.rs`, `paper.rs` | the drag, the numbers and typing are copied | goes; the margin text becomes an offer |
-| `kern/values.rs`, `groups.rs`, `group_page.rs`, `pairs.rs`, `near.rs`, `seen.rs` | used by Kern | to `edit/kern/` |
-| `kern/reading.rs` | names, joins, common pairs used | its layout goes: the engine lays out |
-| `kern/words.rs` | used for offers | to `edit/kern/` |
-| `kern/mod.rs`, `paper.rs`, `list.rs`, `pane.rs` | copied | goes |
-| `draw/look.rs`, `numbers.rs`, `stems.rs`, `behind.rs`, `rules.rs`, `pane.rs` | used by drawing; made visible to `edit` | to `edit/outline/` |
-| `draw/sight.rs`, `word.rs`, `bar.rs`, `mod.rs` | the peeks of `bar.rs` are copied | goes |
-| `canvas/**` except `text/` | used | stays |
-| `canvas/text/` | not used | stays for the window with panels |
+when it was typed and has now; Undo in the menus and the top bar (`commands::fired` asks the place first, and both are on while the texts have a step).
 
 ## Test it
 
