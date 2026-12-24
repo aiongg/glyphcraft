@@ -59,6 +59,10 @@ blocks A and B), with their suffixed variants.
      (`components.preferCaseMarksForUppercase`);
   3. for composites based on i or j, a mark ending in `.i` or `.narrow`
      (`components.preferNarrowMarksForIJ`).
+- A part is found by its character first, then by its usual names (the database's, `uniXXXX`, the
+  production name), whatever the font calls it: in a font with U+0307 as `uni0307`, Ṅ is N and
+  `uni0307`, or `uni0307.case` when there is one. A name a person wrote (a glyph data file, a
+  recipe, a ligature's name) is the glyph of that name when the font has it (ours).
 - i and j themselves compose as `idotless` / `jdotless` plus `dotaccentcomb`
   (`components.ijBuiltFromDotless`).
 
