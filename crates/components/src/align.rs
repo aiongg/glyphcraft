@@ -120,6 +120,34 @@ pub fn aligned_placement(font: &Font, glyph: &str, layer: &str) -> Result<Vec<Pl
     Ok(plan.parts.into_iter().filter_map(|p| p.mode.map(|mode| Placement { shape: p.shape, mode, transform: p.transform })).collect())
 }
 
+/// Why a component aligned in both directions stands where it does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// It has a place beside other shapes, and nothing holds it there.
+    Beside,
+    /// It is all there is on the layer, which takes its width.
+    Alone,
+    /// An anchor of what stands before it holds it: the anchor's name, without the `#` of `#exit`.
+    Held(String),
+}
+
+/// Why each component of `layer` that is aligned in both directions stands where it does, by shape index in shape order.
+pub fn standing(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<Vec<(usize, Standing)>, ComponentsError> {
+    let Some(plan) = plan_layer(font, glyph, layer, &mut AnchorCache::new())? else { return Ok(Vec::new()) };
+    let alone = layer.shapes.len() < 2;
+    let full = plan.parts.into_iter().filter(|p| p.mode == Some(AlignMode::Full));
+    Ok(full
+        .map(|p| {
+            let standing = match p.held {
+                Some(name) => Standing::Held(name),
+                None if alone => Standing::Alone,
+                None => Standing::Beside,
+            };
+            (p.shape, standing)
+        })
+        .collect())
+}
+
 /// A component attached through its anchors to a glyph before it on the layer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Attachment {
@@ -276,6 +304,8 @@ pub(crate) struct Planned {
     pub(crate) unattached: bool,
     /// Where the anchor pair of an attached component puts it, aligned or not.
     attached: Option<Point>,
+    /// The anchor that holds it where it is put; `None` for one that only follows the advance of what is before it.
+    held: Option<String>,
     /// The base glyph and the id of its layer that was read; `None` when the glyph is missing.
     pub(crate) source: Option<(String, String)>,
     /// For a base read at an intermediate layer's location ([`BaseRead::Located`]), that location
@@ -409,13 +439,14 @@ fn lay_out(
             anchors.iter().map(|an| (swap_names(&an.name, flip_x, flip_y), Point::new(a * an.x + cc * an.y, b * an.x + d * an.y))).collect();
 
         let attach = find_target(&local, c.info.anchor.as_deref(), &clusters);
-        let attached = attach.map(|(_, own, target)| Point::new(target.x - own.x, target.y - own.y));
+        let attached = attach.as_ref().map(|(_, own, target, _)| Point::new(target.x - own.x, target.y - own.y));
         let joined = clusters.last().and_then(|prev| prev.get("#exit")).copied().zip(local.iter().find(|(n, _)| n == "#entry").map(|(_, p)| *p));
         // A mark after a base that offers none of its anchors is left where it is rather than set
         // after the base as another letter (`components.underscoreAnchorSnapsToPlainAnchor`).
         let unattached = attach.is_none() && joined.is_none() && !clusters.is_empty() && is_mark(&local);
+        let held = attach.as_ref().map(|(.., name)| name.clone()).or_else(|| joined.map(|_| "exit".to_string()));
         let (tx, ty, cluster_at, is_base) = match attach {
-            Some((cluster, own, target)) => {
+            Some((cluster, own, target, _)) => {
                 let (x, y) = match mode {
                     Some(AlignMode::Full) => (target.x - own.x, target.y - own.y),
                     Some(AlignMode::Horizontal) => (target.x - own.x, stored_y),
@@ -467,7 +498,7 @@ fn lay_out(
         }
         let transform = if mode.is_some() { with_translation(&c.transform, tx, ty) } else { c.transform };
         let source = base_glyph.zip(base_layer).map(|(g, l)| (g.name.clone(), l.id.clone()));
-        parts.push(Planned { shape, mode, transform, base: is_base, unattached, attached, source, located: located.map(|(.., at)| at) });
+        parts.push(Planned { shape, mode, transform, base: is_base, unattached, attached, held, source, located: located.map(|(.., at)| at) });
     }
     let width = if derives_width {
         let w = keep_if_same(pen + right, layer.width);
@@ -482,8 +513,8 @@ fn lay_out(
 }
 
 /// The anchor a component attaches to: (cluster index, the component's own underscore anchor
-/// with its transform's linear part applied, the target in composite coordinates).
-fn find_target(local: &[(String, Point)], attr: Option<&str>, clusters: &[Cluster]) -> Option<(usize, Point, Point)> {
+/// with its transform's linear part applied, the target in composite coordinates, the target's name).
+fn find_target(local: &[(String, Point)], attr: Option<&str>, clusters: &[Cluster]) -> Option<(usize, Point, Point, String)> {
     let current_at = clusters.len().checked_sub(1)?;
     let current = clusters.get(current_at)?;
     let own = |name: &str| local.iter().find(|(n, _)| n.strip_prefix('_') == Some(name)).map(|(_, p)| *p);
@@ -491,19 +522,19 @@ fn find_target(local: &[(String, Point)], attr: Option<&str>, clusters: &[Cluste
         let plain = attr.split(['_', '.']).next().unwrap_or(attr);
         if let Some(mine) = own(plain).or_else(|| own(attr)) {
             if let Some(t) = current.get(attr) {
-                return Some((current_at, mine, *t));
+                return Some((current_at, mine, *t, attr.to_string()));
             }
             if let Some((n, t)) = ligature_part(attr, plain).and_then(|n| clusters.get(n).and_then(|c| c.get(plain)).map(|t| (n, *t))) {
-                return Some((n, mine, t));
+                return Some((n, mine, t, plain.to_string()));
             }
             if let Some(t) = current.get(plain) {
-                return Some((current_at, mine, *t));
+                return Some((current_at, mine, *t, plain.to_string()));
             }
         }
     }
     local.iter().find_map(|(name, p)| {
         let wanted = name.strip_prefix('_').filter(|w| !w.is_empty())?;
-        current.get(wanted).map(|t| (current_at, *p, *t))
+        current.get(wanted).map(|t| (current_at, *p, *t, wanted.to_string()))
     })
 }
 

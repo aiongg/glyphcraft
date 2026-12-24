@@ -11,6 +11,7 @@
 //! | drag on empty canvas | marquee: nodes, handles and anchors inside; `Shift` toggles them, `Alt` takes on-curve nodes only and components too, `Ctrl` turns the marquee |
 //! | drag an object | `selection.move` in one interaction; snapping and magnetic guides ([`crate::magnetic`]) unless `Ctrl` is held; a badge beside the pointer gives the offset (`x:… y:…`) |
 //! | drag with `Shift` held, or pressed during the drag | the drag stays horizontal or vertical, whichever is nearer (a lone handle: on the horizontal or vertical through its node), and snaps along it only |
+//! | drag a component that automatic alignment sets beside the others | it is taken out of alignment and moved, as one step ([`crate::free_parts`]); one an anchor holds, or alone on its layer, stays |
 //! | `Alt` held at mouse-down | the drag moves a copy (`duplicate: true`) |
 //! | `Alt` held at mouse-down, with nothing to copy (lone nodes, no whole segment) | only the selected points move (`mode: pointsOnly`) |
 //! | `Ctrl+Alt` at mouse-down, or `Alt` pressed during the drag | nudge (`mode: nudge`) |
@@ -36,6 +37,7 @@ use glyphcraft_geom::Point;
 use serde_json::{Value, json};
 
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
+use crate::free_parts::Freed;
 use crate::geometry::{dist, finite, rect_corners};
 use crate::guide_drag::GuideDrag;
 use crate::hint_drag::HintDrag;
@@ -122,6 +124,8 @@ struct Drag {
     end: Option<(usize, usize)>,
     lever: crate::drag_aids::Lever,
     followers: crate::drag_aids::Followers,
+    /// The components the drag takes out of automatic alignment.
+    freed: Option<Freed>,
     magnetic: Magnetic,
     timing: crate::suggestions::Timing,
 }
@@ -436,10 +440,18 @@ impl SelectTool {
                     return out;
                 }
                 // A corner component moves with its node and an extra node with its paths, not by itself.
-                if press.hit.locked || cx.scene.locked || matches!(press.hit.hit, Hit::Attachment { .. } | Hit::ExtraNode { .. }) {
+                if cx.scene.locked || matches!(press.hit.hit, Hit::Attachment { .. } | Hit::ExtraNode { .. }) {
                     return out;
                 }
                 let mods = press.mods;
+                let freed = if mods.alt { None } else { Freed::of(cx.scene, &press.selection, self.all_layers) };
+                let frees = |shape: usize| freed.as_ref().is_some_and(|f| f.shapes.contains(&shape));
+                if press.hit.locked && !matches!(press.hit.hit, Hit::Component { shape } if frees(shape)) {
+                    return out;
+                }
+                if let Some(freed) = &freed {
+                    press.selection = freed.moves.clone();
+                }
                 let alone = press.selection == Selection::from_items(press.hit.items());
                 if mods.alt
                     && !mods.ctrl
@@ -497,6 +509,7 @@ impl SelectTool {
                     end,
                     lever: crate::drag_aids::Lever::new(press.down),
                     followers,
+                    freed,
                 };
                 out.push(Action::Begin { label: if duplicate { "Duplicate".into() } else { "Move".into() } });
                 let mut drag = Box::new(drag);
@@ -577,7 +590,9 @@ impl SelectTool {
                         }
                     }
                 }
-                out.push(Action::Commit);
+                // Back where it was: the components are not freed for nothing.
+                let nowhere = drag.freed.is_some() && drag.last_sent.is_none_or(|(dx, dy, _)| dx == 0.0 && dy == 0.0);
+                out.push(if nowhere { Action::Cancel } else { Action::Commit });
             }
             State::Marquee(mut m) => {
                 m.update(ev.pos, ev.mods.ctrl);
@@ -699,7 +714,11 @@ impl Drag {
         }
         self.last_sent = Some(sent);
         let inv = Invocation::new("selection.move", move_params(cx.scene, &self.selection, dx, dy, mode, self.duplicate));
-        Some(if mode == MoveMode::Normal { self.followers.attach(cx.scene, inv, dx, dy) } else { inv })
+        let inv = if mode == MoveMode::Normal { self.followers.attach(cx.scene, inv, dx, dy) } else { inv };
+        Some(match &self.freed {
+            Some(freed) => freed.before(inv),
+            None => inv,
+        })
     }
 }
 

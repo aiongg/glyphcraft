@@ -60,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Image Transform",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", x?: number, y?: number, width?: number, height?: number, rotation?: degrees} set the image's position (its bottom-left corner before rotation), displayed size in font units (of the whole image; a crop does not change it) and rotation about its position, as the image Info box does; give at least one value. Width and height need the image file's pixel size. A locked image refuses it → {glyph, layer, image}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", x?: number, y?: number, width?: number, height?: number, rotation?: degrees} set the image's position (its bottom-left corner before rotation), displayed size in font units (of the whole image; a crop does not change it) and rotation about its position, as the image Info box does; give at least one value. Width and height need the size of the image's file: its pixels, or the viewport of an SVG file. A locked image refuses it → {glyph, layer, image}",
             has_doc,
             set_transform
         )
@@ -248,6 +248,19 @@ pub fn file_pixel_size(s: &Session, path: Option<&str>) -> Option<(f64, f64)> {
     probe(s.assets().as_ref(), path).pixels.map(|(w, h)| (f64::from(w), f64::from(h)))
 }
 
+/// The width and height of the file at `path` in the units an image's transform scales: its pixels, or those of an SVG
+/// file's viewport.
+pub(crate) fn file_size(s: &Session, path: Option<&str>) -> Option<(f64, f64)> {
+    let store = s.assets();
+    let found = probe(store.as_ref(), path);
+    if found.format != ImageFormat::Svg || !found.resolved {
+        return found.pixels.map(|(w, h)| (f64::from(w), f64::from(h)));
+    }
+    let bytes = store.read(path?).ok()?;
+    let side = |v: f64| v.is_finite() && v > 0.0;
+    glyphcraft_color::svg_draw::viewport(&bytes).ok().filter(|(w, h)| side(*w) && side(*h))
+}
+
 /// The pixel size of the addressed image's file, refused when it cannot be learnt.
 fn pixel_size(s: &Session, p: &Params, image: &Image, why: &str) -> Result<(f64, f64)> {
     let found = probe(s.assets().as_ref(), image.path.as_deref());
@@ -322,9 +335,9 @@ fn describe(s: &Session, image: &Image) -> Value {
         Some(parts) => {
             m.insert("x".into(), json!(parts.pos.0));
             m.insert("y".into(), json!(parts.pos.1));
-            if let Some((w, h)) = found.pixels {
-                m.insert("width".into(), json!(f64::from(w) * parts.scale.0.abs()));
-                m.insert("height".into(), json!(f64::from(h) * parts.scale.1.abs()));
+            if let Some((w, h)) = file_size(s, image.path.as_deref()) {
+                m.insert("width".into(), json!(w * parts.scale.0.abs()));
+                m.insert("height".into(), json!(h * parts.scale.1.abs()));
             }
             m.insert("rotation".into(), json!(parts.angle));
             m.insert("scale".into(), json!([parts.scale.0, parts.scale.1]));
@@ -552,7 +565,13 @@ fn set_transform(s: &mut Session, p: &Value) -> Result<Value> {
     if image.locked {
         return Err(locked(&p, &t));
     }
-    let pixels = if width.is_some() || height.is_some() { Some(pixel_size(s, &p, image, "setting the width or height")?) } else { None };
+    let pixels = if width.is_none() && height.is_none() {
+        None
+    } else if let Some(size) = file_size(s, image.path.as_deref()) {
+        Some(size)
+    } else {
+        Some(pixel_size(s, &p, image, "setting the width or height")?)
+    };
     let only_moves = width.is_none() && height.is_none() && rotation.is_none();
     edit_image(s, &p, &t, "Set Image Transform", false, |image| {
         // A matrix with shear can still be moved.
