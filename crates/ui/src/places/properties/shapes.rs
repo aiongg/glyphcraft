@@ -266,10 +266,16 @@ impl Shapes {
     }
 }
 
+/// The name of a shape in the lists: one to begin with keeps its words once the font has it.
+fn called<'a>(glyph: &'a str, prefix: &str, words: &'a NodeWords) -> &'a str {
+    let ready = READY.iter().find(|ready| ready.glyph == glyph).map(|ready| (ready.name)(words));
+    ready.unwrap_or_else(|| glyph.strip_prefix(prefix).unwrap_or(glyph))
+}
+
 /// The list behind +: the font's shapes, then the ones to begin with that it lacks. Gives the one that was pressed.
 fn choices(ui: &mut Ui, font: &Font, words: &NodeWords) -> Option<(String, Option<&'static Ready>)> {
     let own = font.glyphs.iter().filter(|g| g.name.len() > PREFIX.len() && g.name.starts_with(PREFIX)).take(MOST);
-    let mut all: Vec<(&str, &str, Option<&'static Ready>)> = own.map(|g| (g.name.as_str(), g.name.trim_start_matches(PREFIX), None)).collect();
+    let mut all: Vec<(&str, &str, Option<&'static Ready>)> = own.map(|g| (g.name.as_str(), called(&g.name, PREFIX, words), None)).collect();
     all.extend(READY.iter().filter(|ready| font.glyph(ready.glyph).is_none()).map(|ready| (ready.glyph, (ready.name)(words), Some(ready))));
     let mut picked = None;
     long_list(ui, "node.shapes.all", SEEN * part::row(), all.len(), |ui, nth| {
@@ -322,7 +328,7 @@ fn values(ui: &mut Ui, cx: &mut PlaceCx<'_>, hand: &Hand, hung: &Hung, still: bo
         HeadIcon::new("flip", Icon::MirrorAcross, words.flip.as_str()).off(still),
         HeadIcon::new("open", Icon::OpenGlyph, words.edit_shape.as_str()).off(!hung.exists),
     ];
-    let name = glyph.strip_prefix(hung.sort.prefix).unwrap_or(glyph);
+    let name = called(glyph, hung.sort.prefix, words);
     let turn = list(ui, |ui| Row::new(hung.sort.glyph, name).paint(PICTURE, &paint).icons(icons).on(true).show(ui)).1;
     match turn {
         Some(RowTurn::Icon("flip")) => {

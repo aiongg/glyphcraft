@@ -195,7 +195,11 @@ impl<'a> Number<'a> {
 
     /// The room of the number: after the sign, before the chevron.
     fn inside(&self, rect: Rect) -> Rect {
-        let left = if self.icon.is_some() || !self.letter.is_empty() { part::INSET + part::SIGN } else { 0.0 };
+        let left = match (self.icon, self.letter) {
+            (Some(_), _) => part::INSET + part::SIGN,
+            (None, "") => 0.0,
+            (None, _) => part::INSET + part::LETTER,
+        };
         let right = if self.common.is_empty() { 0.0 } else { part::CHEVRON_ROOM };
         Rect::from_min_max(pos2(rect.left() + left, rect.top()), pos2((rect.right() - right).max(rect.left() + left), rect.bottom()))
     }
@@ -322,6 +326,8 @@ impl<'a> Number<'a> {
         let show_unit = !self.unit.is_empty();
         let unit = super::super::text::lay(ui.painter(), self.unit, font(part::TEXT), quiet);
         let room = right - left - if show_unit { unit.size().x + 2.0 } else { 0.0 };
+        // A number that is a little too long goes up to the edge before anything of it is cut off.
+        let room = if show_unit || !self.from.is_empty() || !self.common.is_empty() { room } else { room + part::INSET - part::XS };
         let words = lay_in(ui.painter(), text.as_deref().unwrap_or(MIXED), font(part::TEXT), if text.is_some() { ink } else { quiet }, room);
         let wide = words.size().x;
         ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(left, rect.center().y), words.size()).min, words, ink);
