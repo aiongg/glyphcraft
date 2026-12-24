@@ -105,6 +105,23 @@ fn a_folder_is_for_the_font_whose_button_was_pressed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A format chosen while the question about empty letters stands starts another check: the answer given before that is
+/// through writes the files afterwards.
+#[test]
+fn an_answer_during_a_check_writes_the_files_after_it() {
+    let dir = folder("during");
+    let mut t = page("names");
+    enter(&mut t, "Family name", "Harbor");
+    go(&mut t, json!({"place": "release", "page": "files", "folder": dir}));
+    wait(&mut t, "Write 3 files");
+    click(&mut t, "Write 3 files");
+    click(&mut t, "For print shops");
+    click(&mut t, "Write anyway");
+    wait(&mut t, "Files: Files written: 4");
+    assert_eq!(files(&dir).len(), 4);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A request that presses the button writes only inside the automation roots, though the person chose the folder and the
 /// export runs on a thread of its own. The person's own press is not confined.
 #[test]
@@ -119,8 +136,13 @@ fn a_pressed_button_writes_inside_the_automation_roots() {
     wait(&mut t, "Write 3 files");
     click(&mut t, "Write 3 files");
     click(&mut t, "Write anyway");
-    wait(&mut t, "Nothing was written");
+    wait(&mut t, "Files: Nothing was written");
     assert_eq!(files(&dir), [""; 0]);
+    // The page says it, and why, once.
+    assert!(there(&mut t, "Nothing was written"));
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let why = |e: &&serde_json::Value| e["label"].as_str().is_some_and(|label| label.contains("outside the write root"));
+    assert_eq!(all["elements"].as_array().unwrap().iter().filter(why).count(), 1, "{all}");
     for button in ["Write 3 files", "Write anyway"] {
         let at = rect(&mut t, button).center();
         drag(&mut t, egui::PointerButton::Primary, at, at);
