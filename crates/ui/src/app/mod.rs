@@ -628,6 +628,7 @@ impl GlyphCraftApp {
                 }
                 out
             }
+            Msg::Show(about) => about.show(self).map(|()| Value::Null),
             Msg::For(about, inner) => {
                 about.show(self)?;
                 let inner = match *inner {
@@ -1104,7 +1105,7 @@ fn ends_change(msg: &Msg) -> bool {
         Msg::Run(command) | Msg::Shell(command) => {
             glyphcraft_engine::find_command(&command.id).is_none_or(|spec| spec.journal) && crate::shell::getters::find(&command.id).is_none()
         }
-        Msg::Preview(_) | Msg::Tool(_) | Msg::For(..) => true,
+        Msg::Preview(_) | Msg::Tool(_) | Msg::For(..) | Msg::Show(_) => true,
         // An `Ask` runs its command as one of the first two; `Change` looks after itself.
         Msg::Ask(_) | Msg::Change(_) | Msg::View(_) => false,
     }
@@ -1262,11 +1263,13 @@ impl ShellApp for GlyphCraftApp {
 
     fn ui(&mut self, ui: &mut egui::Ui) {
         timing::time("window", || {
-            if self.places.is_some() {
-                crate::places::frame::show(self, ui);
-            } else {
-                crate::shell::show(self, ui);
-            }
+            crate::control::pass(self, |app| {
+                if app.places.is_some() {
+                    crate::places::frame::show(app, ui);
+                } else {
+                    crate::shell::show(app, ui);
+                }
+            });
         });
         if ui.ctx().viewport_id() == egui::ViewportId::ROOT {
             self.dialogs.modal = crate::dialogs::windows::note_modal(ui.ctx());

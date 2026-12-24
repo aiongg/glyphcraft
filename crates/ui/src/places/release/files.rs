@@ -14,6 +14,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
 use glyphcraft_engine::Session;
+use glyphcraft_engine::file_access::{self, AutomationRoots};
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
@@ -512,7 +513,7 @@ pub struct Files {
     /// What came of the last test copies.
     tested: Option<Last>,
     /// A folder was chosen to write into: the files are written as soon as it is known what they are.
-    due: bool,
+    due: Option<Due>,
     /// The font and revision whose empty letters somebody has to decide on before the files are written.
     asks: Option<(u64, u64)>,
     /// What was decided: to leave them out, or not. It holds for that revision.
@@ -525,6 +526,9 @@ pub struct Files {
     /// When it was last looked whether the test fonts are still there, in the window's seconds.
     looked: f64,
 }
+
+/// Files to write, with the automation roots of the request that asked for them.
+struct Due(Option<Arc<AutomationRoots>>);
 
 /// What [`by_hand`] found.
 struct ByHand {
@@ -555,7 +559,7 @@ impl Files {
     pub fn enter(&mut self, cx: &mut PlaceCx<'_>) {
         self.plan = Checked::default();
         (self.last, self.tested) = (None, None);
-        self.due = false;
+        self.due = None;
         (self.asks, self.decided) = (None, None);
         self.file = cx.old_window().session.active().and_then(|d| d.path.as_deref()).map(|p| p.to_string_lossy().into_owned());
         let kept = self.file.as_ref().and_then(|f| self.folders.get(f)).map(PathBuf::from);
@@ -590,13 +594,14 @@ impl Files {
             self.looked = now;
             self.tested.take_if(|last| !last.outcome.still_there());
         }
-        if self.due && self.running.is_none() {
+        if self.due.is_some() && self.running.is_none() {
             let now = self.question(cx);
             let known = self.plan.known().is_some_and(|(of, _)| of.anywhere() == now.anywhere());
             // An answer that is no plan ends it too: the page says why.
-            if known || self.plan.fresh(&now) {
-                self.due = false;
-                self.write(ui, cx);
+            if (known || self.plan.fresh(&now))
+                && let Some(Due(roots)) = self.due.take()
+            {
+                file_access::confine(roots.as_ref(), || self.write(ui, cx));
             }
         }
         if let Some(now) = self.running.take() {
@@ -630,7 +635,7 @@ impl Files {
 
     /// Whether the files are to be written into the folder that was just chosen.
     pub fn set_due(&mut self, due: bool) {
-        self.due = due;
+        self.due = due.then(|| Due(file_access::current()));
     }
 
     /// Writes the files, after asking what becomes of empty letters, and for a folder when there is none.

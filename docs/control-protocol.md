@@ -67,6 +67,7 @@ requests read and write. They are the same flags as `glyphcraft-cli mcp` takes, 
 - Only requests are confined, together with everything they run, including the keys, pointer
   events and dialog buttons they inject, and the frames that carry their window input
   (`ui.click`, `ui.drag`, `ui.wheel`, `ui.move`), so a menu item an agent clicks is confined too.
+  So is work they start that goes on afterwards, such as an export on a thread of its own.
   The person at the keyboard is not: files opened from the
   command line or a file dialog, and everything done with the mouse and keyboard, work as usual.
   A mouse press or key press of the person's drops the window input still waiting, so it never

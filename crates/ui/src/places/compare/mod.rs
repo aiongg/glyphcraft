@@ -32,6 +32,7 @@ use craft::host::PickRequest;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Key, Layout, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_engine::Session;
+use glyphcraft_engine::file_access::{self, AutomationRoots};
 use glyphcraft_engine::other_font::{Matched, Plan};
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::Side;
@@ -333,6 +334,8 @@ pub struct Compare {
     doc: Option<u64>,
     /// What the font is compared with; `None` until one chose or the page was first shown.
     with: Option<With>,
+    /// The automation roots of the request that chose it.
+    roots: Option<Arc<AutomationRoots>>,
     turn: u32,
     /// The files compared with lately, the last one first.
     files: Vec<PathBuf>,
@@ -373,6 +376,7 @@ impl Default for Compare {
         Compare {
             doc: None,
             with: None,
+            roots: None,
             turn: 0,
             files: Vec::new(),
             kept: None,
@@ -466,6 +470,7 @@ impl Compare {
             self.turn = self.turn.wrapping_add(1);
         }
         self.with = Some(with);
+        self.roots = file_access::current();
         self.wishes.clear();
     }
 
@@ -514,7 +519,8 @@ impl Compare {
         self.hurry = false;
         let (font, saved, with) = (Arc::clone(&now.font), Arc::clone(&now.saved), now.with.clone());
         let job = move |_: &mut Session, desk: &Desk| other::work(&font, &with, &saved, read, desk);
-        self.job = Running::start(cx, "compare fonts", job).map(|running| Job { of: now, running });
+        let running = file_access::confine(self.roots.as_ref(), || Running::start(cx, "compare fonts", job));
+        self.job = running.map(|running| Job { of: now, running });
     }
 
     fn land(&mut self, of: Question, compared: Compared, cx: &PlaceCx<'_>) {

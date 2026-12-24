@@ -5,6 +5,8 @@
 //! `Msg::Shell` in `drain`.
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::cmd::FileParam;
+use glyphcraft_engine::file_access;
 
 use crate::app::GlyphCraftApp;
 
@@ -97,6 +99,26 @@ pub const MODULES: &[Module] = &[
     super::getters::MODULE,
 ];
 
+/// The paths that the window's own commands keep for later or read themselves. A request that gives one is refused at once
+/// when it lies outside the automation roots. A command that only hands its path on needs no line: the engine command that
+/// takes it is checked.
+const FILES: &[(&str, &[FileParam])] = &[
+    ("places.go", &[FileParam::write("folder"), FileParam::read("path")]),
+    ("tableViewer.openFont", &[FileParam::read("path")]),
+    ("tableViewer.compareWithFile", &[FileParam::read("path")]),
+    ("tableViewer.show", &[FileParam::read("font"), FileParam::read("compareWith")]),
+    ("textPreview.showExportedFonts", &[FileParam::read("folder")]),
+    ("view.setReferenceFont", &[FileParam::read("path")]),
+];
+
+/// `command` with its paths checked against the automation roots and made absolute; `None` when there is nothing to check.
+fn checked(app: &GlyphCraftApp, command: &CommandRef) -> Result<Option<CommandRef>, String> {
+    let Some(roots) = file_access::current() else { return Ok(None) };
+    let Some((id, files)) = FILES.iter().find(|(id, _)| *id == command.id) else { return Ok(None) };
+    let params = file_access::command::check_files(&app.session, id, files, &command.params, &roots)?;
+    Ok(Some(CommandRef::with_params(*id, params)))
+}
+
 /// The module and description of the shell command `id`.
 pub fn find(id: &str) -> Option<(&'static Module, &'static UiCommand)> {
     MODULES.iter().find_map(|module| module.commands.iter().find(|c| c.id == id).map(|c| (module, c)))
@@ -151,6 +173,8 @@ pub fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> 
     if crate::canvas::text::commands::ENGINE_TEXT.contains(&command.id.as_str()) {
         return app.apply_msg(crate::app::Msg::Run(command.clone()));
     }
+    let checked = checked(app, command)?;
+    let command = checked.as_ref().unwrap_or(command);
     if command.id == crate::dialogs::form::OPEN {
         return crate::dialogs::form::open_command(app, &command.params).map(drop);
     }
