@@ -332,6 +332,9 @@ fn the_three_dots_end_the_row_of_the_tabs_and_collapse_the_column() {
     for e in &dots {
         assert_eq!((side(e, 2) - side(e, 0), side(e, 3) - side(e, 1)), (32.0, 32.0), "{e}");
     }
+    let tab = rect(&mut t, "Layers");
+    let level = |e: &&Value| ((side(e, 1) + side(e, 3)) / 2.0 - f64::from(tab.center().y)).abs() < 2.0;
+    assert_eq!(dots.iter().copied().filter(level).count(), 1, "as high as the tab: {tab:?} {dots:?}");
     let last = dots.iter().max_by(|a, b| (side(a, 0) - side(a, 1)).total_cmp(&(side(b, 0) - side(b, 1)))).unwrap();
     t.ok("ui.click", json!({"element": last["id"]}));
     t.frames(4);
@@ -359,10 +362,12 @@ fn the_three_dots_of_a_panel_beside_its_icon_stand_once() {
         let layout = t.app.view.workspace.layout();
         let group = layout.group(&layout.place(&PanelId::Own(panel)).unwrap()).unwrap();
         assert_eq!(group.panels, [PanelId::Own(panel)], "an icon opens one panel");
-        let end = f64::from(t.app.places.as_ref().unwrap().dock.ends[&PanelId::Own(panel)]);
+        let end = t.app.places.as_ref().unwrap().dock.ends[&PanelId::Own(panel)];
         let all = t.ok("ui.elements", json!({"limit": 2000}));
         let mut dots = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Panel Menu");
-        assert!(dots.any(|e| (e["rect"][2].as_f64().unwrap() - end).abs() < 1.0), "{panel}: {end}");
+        let side = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap() as f32;
+        let over = |e: &Value| (side(e, 2) - end.x).abs() < 1.0 && (side(e, 3) - end.y).abs() < 1.0;
+        assert!(dots.any(over), "{panel}: {end:?}");
     }
 }
 
