@@ -98,7 +98,7 @@ pub(super) struct Shaping {
 }
 
 /// Groups from Shapes was asked for.
-pub(super) fn ask(kern: &mut Kern, cx: &mut PlaceCx<'_>) {
+pub(in super::super) fn ask(kern: &mut Kern, cx: &mut PlaceCx<'_>) {
     kern.finish(cx);
     let most = usual(&cx.view);
     let mut shaping = Box::new(Shaping {
