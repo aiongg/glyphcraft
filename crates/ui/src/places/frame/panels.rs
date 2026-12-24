@@ -9,7 +9,7 @@
 //! [`ViewState::panel_shows`], which answers for both ways and for the dock.
 
 use craft::behavior::dock::{PanelState, Workspace};
-use craft::ui::contract::{Bind, Component as _, Props as _, ShowContainer as _};
+use craft::ui::contract::{Bind, Props as _, ShowContainer as _};
 use craft::ui::dialog::Dialog;
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::Env;
