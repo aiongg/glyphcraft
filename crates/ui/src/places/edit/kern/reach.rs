@@ -53,7 +53,7 @@ impl Reach {
     }
 
     /// Whether it was counted for the pair at that weight.
-    pub fn is_of(&self, t: &Target) -> bool {
+    pub(super) fn is_of(&self, t: &Target) -> bool {
         self.weight == t.view.weight && self.pair == t.pair
     }
 
