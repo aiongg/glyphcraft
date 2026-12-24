@@ -69,6 +69,18 @@ pub(crate) fn doc_position(s: &Session, p: &Params) -> Result<usize> {
     s.position_of(id).ok_or_else(|| p.bad(format!("no open document has the id {id}")))
 }
 
+/// Runs `run` with the document `document` names as the active one; the one that shows stays the active document after it.
+pub(crate) fn in_document(s: &mut Session, p: &Params, run: impl FnOnce(&mut Session) -> Result<Value>) -> Result<Value> {
+    if p.opt_int("document", 0, i64::MAX)?.is_none() {
+        return run(s);
+    }
+    let at = doc_position(s, p)?;
+    let shown = s.active.replace(at);
+    let out = run(s);
+    s.active = shown;
+    out
+}
+
 /// How many steps `steps` asks for (1 when absent).
 fn step_count(p: &Params) -> Result<usize> {
     Ok(p.opt_int("steps", 1, MAX_STEPS)?.and_then(|n| usize::try_from(n).ok()).unwrap_or(1))

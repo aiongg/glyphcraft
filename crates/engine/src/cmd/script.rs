@@ -15,7 +15,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use super::*;
-use crate::extensions::{LastRun, LoadedMacro, MacroRun, without_session_params};
+use crate::extensions::{LastRun, LoadedMacro, MacroRun, for_log};
 use crate::macros::text::{self as macro_text, ParsedText};
 use crate::macros::{
     self, BUILT_IN_ARGS, MACRO_EXTENSION, MAX_MACRO_NESTING, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_MACRO_TEXT, Macro, MacroError, Recording,
@@ -366,7 +366,7 @@ pub(super) fn run_steps(s: &mut Session, steps: &[Step], refs: &[Vec<StepRef>], 
             Err(why) => Err(why.clone()),
         };
         if s.console_on() {
-            let logged = without_session_params(&step.command, params);
+            let logged = for_log(&step.command, params);
             s.extensions().console.write(&crate::log::command_line(&step.command, &logged, ran_step.as_ref().map_err(Clone::clone)));
         }
         match ran_step {
