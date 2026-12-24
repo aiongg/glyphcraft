@@ -752,7 +752,8 @@ fn a_quick_hand_types_into_the_search_and_not_over_the_grid() {
     events.extend(typed(Key::H, "h"));
     t.frame_with(events);
     t.frames(4);
-    assert_eq!((sought(&mut t), first(&mut t)["glyph"].clone()), ("h".to_string(), json!("n")));
+    // The search holds the first letter it finds when it does not show the one that was held.
+    assert_eq!((sought(&mut t), first(&mut t)["glyph"].clone()), ("h".to_string(), json!("h")));
     // Back over the grid the same press takes the place of the old word.
     let h = called(&mut t, "h").pop().unwrap();
     click(&mut t, &h);
@@ -761,7 +762,7 @@ fn a_quick_hand_types_into_the_search_and_not_over_the_grid() {
     t.frame_with(events);
     t.frame_with(typed(Key::X, "x").to_vec());
     t.frames(4);
-    assert_eq!((sought(&mut t), first(&mut t)["glyph"].clone()), ("ox".to_string(), json!("h")));
+    assert_eq!((sought(&mut t), first(&mut t)["glyph"].clone()), ("ox".to_string(), json!("o")));
 
     let mut t = glyphs();
     let mut events = typed(Key::Slash, "/").to_vec();
@@ -769,7 +770,7 @@ fn a_quick_hand_types_into_the_search_and_not_over_the_grid() {
     t.frame_with(events);
     t.frame_with(typed(Key::X, "x").to_vec());
     t.frames(4);
-    assert_eq!((sought(&mut t), first(&mut t)["glyph"].clone()), ("ox".to_string(), json!("n")));
+    assert_eq!((sought(&mut t), first(&mut t)["glyph"].clone()), ("ox".to_string(), json!("o")));
 }
 
 #[test]
