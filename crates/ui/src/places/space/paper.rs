@@ -11,7 +11,6 @@ use super::{How, Space, SpaceWords, Text, Typing, side_of};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, lay, number, press, say};
 use crate::places::shared::line::{Line, Side, Stage};
-use crate::places::shared::pan::{Scene, key};
 use crate::places::shared::scripts::beside;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, font, size};
@@ -22,10 +21,6 @@ const REACH: f32 = 12.0;
 const READING: f32 = 23.0;
 /// Letters narrower than this on the paper have no numbers under them.
 const NUMBERS_FROM: f32 = 62.0;
-/// The room under the letters where a press is still theirs, the one down to the words, and the least one for words.
-const UNDER: f32 = 34.0;
-const BELOW: f32 = 70.0;
-const WORDS: f32 = 70.0;
 
 /// The letters on the paper: the names, and which of them are the held one.
 struct Set {
@@ -90,7 +85,7 @@ impl Space {
         let em = view.em() as f32;
         let line = Line::of(&view, &set.names);
         let fits = (w - 60.0).max(40.0) / line.width.max(1.0) as f32;
-        let scale = if self.text == Text::Control && !self.pan.moved() { (self.size / em).min(fits) } else { self.size / em };
+        let scale = if self.text == Text::Control { (self.size / em).min(fits) } else { self.size / em };
         let own_at = set.own.first().and_then(|i| line.letters.get(*i));
         let start = if self.text == Text::Control {
             paper.left() + (w - line.width as f32 * scale) / 2.0
@@ -103,38 +98,16 @@ impl Space {
                 paper.center().x - middle * scale
             }
         };
-        let usual = Stage { origin: pos2(start, (paper.top() + h * 0.43).round()), scale };
+        let stage = Stage { origin: pos2(start, (paper.top() + h * 0.43).round()), scale };
         let master = view.weight().and_then(|w| w.blend.iter().max_by(|a, b| a.1.total_cmp(&b.1))).and_then(|(id, _)| view.doc.font.master(id).ok());
         let metric = |kind: &str, or: f64| master.map_or(or, |m| view.doc.font.metric_pos(m, kind, or));
         let high = metric(kinds::ASCENDER, view.em() * 0.74);
         let low = metric(kinds::DESCENDER, view.em() * -0.26);
         let x_height = metric(kinds::X_HEIGHT, view.em() * 0.5);
-        let held = own_at.map_or((0.0, line.width), |p| (p.x, p.end()));
-        let scene = Scene {
-            stage: usual,
-            size: scale * em,
-            // My text stays as a whole; between control letters the held one does.
-            mark: if self.text == Text::Control { held.0 } else { 0.0 },
-            text: key((self.text == Text::Control, &set.names)),
-            held: key((&cx.focus.glyph, &set.own)),
-            all: (0.0, line.width),
-            letter: held,
-            high,
-            low,
-        };
-        let stage = self.pan.place(paper, &scene);
         let foot = stage.origin.y - low as f32 * scale;
         let top = stage.origin.y - high as f32 * scale;
-        // The words below stay at the bottom, whatever the view does above them.
-        let below = usual.origin.y - low as f32 * scale + BELOW;
-        let whole = ui.clip_rect();
-        let words = self.pan.moved() && paper.bottom() - below >= WORDS;
-        let room = if words { Rect::from_min_max(paper.min, pos2(paper.right(), below)) } else { paper };
-        ui.set_clip_rect(whole.intersect(room));
 
-        if self.drag.is_some() || !self.pan.busy() {
-            self.grab(ui, canvas, cx, &line, &stage, &set, foot.min(room.bottom() - UNDER));
-        }
+        self.grab(ui, canvas, cx, &line, &stage, &set, foot);
         let painter = ui.painter().clone();
         if !self.clean {
             for y in [0.0, x_height] {
@@ -168,8 +141,7 @@ impl Space {
                 self.numbers(ui, cx, placed.letter.width, (stage.x(placed.x), stage.x(placed.end())), foot);
             }
         }
-        ui.set_clip_rect(whole);
-        self.words_below(ui, cx, below);
+        self.words_below(ui, cx, foot + 70.0);
     }
 
     /// The numbers of the held letter under its sides, each one a field once it is pressed.
@@ -256,7 +228,7 @@ impl Space {
     /// The pointer on the letters: it takes a side near it, holds the letter under it, and opens Draw on two presses.
     fn grab(&mut self, ui: &Ui, canvas: &Response, cx: &mut PlaceCx<'_>, line: &Line, stage: &Stage, set: &Set, foot: f32) {
         let words = Env::of(ui).words::<SpaceWords>();
-        let near = |p: egui::Pos2| (p.y < foot + UNDER).then(|| stage.edge(line, p.x, REACH, |i| set.own.contains(&i))).flatten();
+        let near = |p: egui::Pos2| (p.y < foot + 34.0).then(|| stage.edge(line, p.x, REACH, |i| set.own.contains(&i))).flatten();
         if let Some(p) = canvas.hover_pos()
             && (near(p).is_some() || self.change.as_ref().is_some_and(|c| matches!(c.how, How::Drag)))
         {
@@ -295,7 +267,7 @@ impl Space {
             cx.go(crate::places::draw::DEF.id, json!({ "glyph": &*name }));
         } else if canvas.clicked()
             && let Some(p) = canvas.interact_pointer_pos()
-            && p.y < foot + UNDER
+            && p.y < foot + 34.0
         {
             self.finish(cx);
             if let Some((_, side)) = near(p) {
@@ -319,7 +291,7 @@ impl Space {
         let paper = ui.max_rect();
         let from = from - paper.top();
         let (w, h) = (paper.width(), paper.height());
-        if h - from < WORDS {
+        if h - from < 70.0 {
             return;
         }
         let view = &cx.view;
@@ -367,21 +339,6 @@ impl Space {
         let rows = (((h - 90.0) / step).floor() as usize).clamp(1, 30);
         let top = paper.top() + (h - (rows - 1) as f32 * step) / 2.0 + size * 0.2;
         let left = self.side == Side::Left;
-        // The text moves as a whole.
-        let units = |points: f32| f64::from(points / scale);
-        let scene = Scene {
-            stage: Stage { origin: pos2(x0, top), scale },
-            size: self.size,
-            mark: 0.0,
-            text: key("margin"),
-            held: key("margin"),
-            all: (0.0, units(wide)),
-            letter: (0.0, units(wide)),
-            high: units(size),
-            low: -units((rows - 1) as f32 * step + size * 0.4),
-        };
-        let moved = self.pan.place(paper, &scene).origin - scene.stage.origin;
-        let (x0, x1, top) = (x0 + moved.x, x1 + moved.x, top + moved.y);
         if !self.clean {
             for (x, on) in [(x0, left), (x1, !left)] {
                 let stroke = if on { Stroke::new(1.5, look.hold) } else { Stroke::new(1.0, look.pale) };
@@ -445,11 +402,10 @@ impl Space {
             }
         }
         if canvas.clicked()
-            && !self.pan.busy()
             && let Some(p) = canvas.interact_pointer_pos()
         {
             self.finish(cx);
-            self.side = if p.x < (x0 + x1) / 2.0 { Side::Left } else { Side::Right };
+            self.side = if p.x < paper.center().x { Side::Left } else { Side::Right };
         }
     }
 }

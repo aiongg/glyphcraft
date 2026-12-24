@@ -17,7 +17,6 @@ use super::{Kern, KernWords, Mode, fill, values};
 use crate::places::kit::{self, Chip, press_on, say};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Kind;
-use crate::places::shared::pan;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, Press};
@@ -228,7 +227,6 @@ impl Kern {
         let mut pressed: Option<Arc<str>> = None;
         kit::part(ui, paper, "kern groups", Layout::top_down(Align::Min), |ui| {
             egui::ScrollArea::vertical().id_salt("kern groups").auto_shrink([false, false]).show_viewport(ui, |ui, shown| {
-                pan::pages(ui, cx);
                 let origin = ui.max_rect().min + vec2(0.0, gap::M);
                 ui.set_height(cards.cards.len().div_ceil(columns) as f32 * CARD.y + 2.0 * gap::M);
                 if let Some(i) = target {

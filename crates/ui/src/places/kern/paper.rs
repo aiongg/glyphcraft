@@ -15,7 +15,6 @@ use crate::places::PlaceCx;
 use crate::places::kit::{self, lay, press, press_on, say};
 use crate::places::shared::line::{Line, Side, Stage};
 use crate::places::shared::order::Kind;
-use crate::places::shared::pan::{self, Scene, key};
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, font, gap, size};
 
@@ -25,9 +24,6 @@ const REACH: f32 = 14.0;
 const READING: f32 = 23.0;
 /// Most letters drawn behind the pair on one side.
 const BEHIND: usize = 14;
-/// The room from the letters down to the words, and the least one for words.
-const BELOW: f32 = 52.0;
-const WORDS: f32 = 70.0;
 /// A cell of the sheet, its letters, and the room of its title.
 const CELL: egui::Vec2 = vec2(104.0, 86.0);
 const CELL_LETTERS: f32 = 52.0;
@@ -103,44 +99,15 @@ impl Kern {
             let still = if left { b.x } else { a.end() };
             paper.center().x - still as f32 * scale
         };
-        let usual = Stage { origin: pos2(start, (paper.top() + h * 0.46).round()), scale };
+        let stage = Stage { origin: pos2(start, (paper.top() + h * 0.46).round()), scale };
         let master = view.weight().and_then(|w| w.nearest()).and_then(|id| view.doc.font.master(id).ok());
         let metric = |kind: &str, or: f64| master.map_or(or, |m| view.doc.font.metric_pos(m, kind, or));
-        let (high, low) = (metric(kinds::ASCENDER, em * 0.74), metric(kinds::DESCENDER, em * -0.26));
-        let own = self.mode == Mode::Own;
-        let names: Vec<&Arc<str>> = line.letters.iter().map(|p| &p.name).collect();
-        let scene = Scene {
-            stage: usual,
-            size: self.size,
-            // My text stays as a whole; a pair does with the letter read first.
-            mark: match (own, left) {
-                (true, _) => 0.0,
-                (false, true) => b.x,
-                (false, false) => a.end(),
-            },
-            // How many control letters fit beside a pair hangs on the size.
-            text: if own { key((own, names)) } else { key((own, pair)) },
-            held: key((pair, own.then_some(set.at))),
-            all: (0.0, line.width),
-            letter: (a.x, b.end()),
-            high,
-            low,
-        };
-        let stage = self.pan.place(paper, &scene);
-        // The words below stay at the bottom, whatever the view does above them.
-        let below = usual.point(0.0, low).y + BELOW;
-        let whole = ui.clip_rect();
-        let words_show = self.pan.moved() && paper.bottom() - below >= WORDS;
-        let area = if words_show { Rect::from_min_max(paper.min, pos2(paper.right(), below)) } else { paper };
-        ui.set_clip_rect(whole.intersect(area));
-        let top = stage.point(0.0, high).y.max(paper.top() + gap::S);
-        let foot = stage.point(0.0, low).y.max(top);
+        let top = stage.point(0.0, metric(kinds::ASCENDER, em * 0.74)).y.max(paper.top() + gap::S);
+        let foot = stage.point(0.0, metric(kinds::DESCENDER, em * -0.26)).y;
         let (from, to) = (stage.x(a.end()), stage.x(b.x));
 
-        if self.drag.is_some() || !self.pan.busy() {
-            let room = Rect::from_x_y_ranges(from.min(to)..=from.max(to), top..=foot.min(area.bottom() - gap::S).max(top));
-            self.grab(ui, canvas, cx, (&set, text.as_deref()), &stage, room);
-        }
+        let room = Rect::from_x_y_ranges(from.min(to)..=from.max(to), top..=foot);
+        self.grab(ui, canvas, cx, (&set, text.as_deref()), &stage, room);
         let painter = ui.painter().clone();
         if !self.clean {
             painter.hline(paper.x_range(), stage.origin.y + 0.5, Stroke::new(1.0, look.hair));
@@ -170,8 +137,7 @@ impl Kern {
             let touch = near.is_some_and(|g| g <= 0.0) && apart;
             self.label(ui, cx, pair, pos2((from + to) / 2.0, foot + 20.0), touch, words);
         }
-        ui.set_clip_rect(whole);
-        self.words_below(ui, cx, pair, below);
+        self.words_below(ui, cx, pair, foot + 52.0);
     }
 
     /// The letters that share the value, faint, each with the edge it kerns with where the pair has it.
@@ -301,7 +267,7 @@ impl Kern {
         let look = Look::of(ui);
         let paper = ui.max_rect();
         let room = paper.bottom() - from;
-        if room < WORDS {
+        if room < 70.0 {
             return;
         }
         let em = cx.view.em() as f32;
@@ -351,7 +317,6 @@ impl Kern {
         let mut picked = None;
         kit::part(ui, body, "kern sheet", Layout::top_down(Align::Min), |ui| {
             egui::ScrollArea::vertical().id_salt("kern sheet").auto_shrink([false, false]).show_viewport(ui, |ui, shown| {
-                pan::pages(ui, cx);
                 let origin = ui.max_rect().min;
                 ui.set_height(list.len().div_ceil(columns) as f32 * CELL.y + gap::L);
                 let first = (shown.top() / CELL.y).floor().max(0.0) as usize * columns;
