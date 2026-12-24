@@ -108,6 +108,8 @@
 //! preview::Drawn { item, line, source: Source::{Glyph(Arc<str>), Fallback(char)}, x, y, advance };  Drawn::centre(direction, upm) -> (f64, f64)
 //! preview::runs(layout, line) -> Vec<(Range<usize>, u8 level)>;  preview::line_ends(chars: &str, layout) -> Vec<LineEnd::{Mandatory, Allowed, Forced, End}>
 //! ShapedLine { placed: Vec<Placed>, length: f64, error: Option<String> }
+//! opentype_language(script: Tag, language: Tag) -> Option<String>
+//! strings::shape_string(chars: &[Reach], rtl: Option<bool>, look: &Look) -> StringLine;  strings::hold(line: &mut StringLine, anchors: &dyn Fn(&str) -> &[AnchorAt])
 //! layout(font: &Font, master: &str, text: &Text, options: &Options) -> Result<Layout, LayoutError>
 //! line_height(font: &Font, master: &Master) -> f64
 //! Layout { placed: Vec<Placed>, lines: Vec<Line>, direction, line_height: f64, ascender: f64, shaping_error: Option<String>,
@@ -134,6 +136,7 @@ pub mod preview;
 pub mod preview_find;
 pub mod shape;
 pub mod space_center;
+pub mod strings;
 pub mod text;
 
 #[cfg(test)]
@@ -149,7 +152,7 @@ pub use layout::{
 pub use line_shape::{ShapedLine, shape_line, shape_line_with, vertical_features};
 pub use linebreak::Break;
 pub use measure::{Measure, WidthCache};
-pub use shape::{PreviewShaper, Shaping, tag};
+pub use shape::{PreviewShaper, Shaping, opentype_language, tag};
 pub use text::{Charmap, Item, PLACEHOLDER, Text, TextError, parse, parse_prefix, parse_with};
 
 /// Items in an Edit View tab.

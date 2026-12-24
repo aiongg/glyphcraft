@@ -669,7 +669,7 @@ fn interpolate_glyphs(font: &Font, instance: usize, options: &InterpOptions, nam
 
 /// `glyphs` and the glyphs their layers' components use, one nesting level after the other, at
 /// most [`MAX_VIEW_GLYPHS`].
-fn with_components(font: &Font, glyphs: &[String]) -> Vec<String> {
+pub(crate) fn with_components(font: &Font, glyphs: &[String]) -> Vec<String> {
     let mut seen: HashSet<&str> = HashSet::new();
     let mut out: Vec<String> = Vec::new();
     let mut level: Vec<&str> = glyphs.iter().map(String::as_str).filter(|n| seen.insert(*n)).collect();
