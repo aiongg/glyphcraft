@@ -51,7 +51,7 @@ fn no_button(row: Row) -> Row {
     Row { button: false, ..row }
 }
 
-/// A floating tool window: craft leaves Escape to the window under it, and it has no footer.
+/// A floating tool window: craft leaves Escape to the window under it, and none of its buttons closes it.
 fn tool_window(row: Row) -> Row {
     Row { escape: false, button: false, ..row }
 }

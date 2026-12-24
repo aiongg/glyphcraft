@@ -29,8 +29,8 @@ impl Line {
     }
 }
 
-/// Shows `lines` under `columns`. The text of a column that fills the width wraps there, however long it is; the first
-/// column, which names the row, stays on one line. `selection` holds the chosen row when rows can be chosen. Returns the row that was
+/// Shows `lines` under `columns`. The text of a column that fills the width, or takes at most a share of it, wraps there,
+/// however long it is; the first column, which names the row, stays on one line. `selection` holds the chosen row when rows can be chosen. Returns the row that was
 /// double-pressed or answered with Enter.
 pub fn show(
     ui: &mut Ui,
@@ -41,7 +41,8 @@ pub fn show(
 ) -> Option<usize> {
     let positions: Vec<usize> = (0..lines.len()).collect();
     let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(lines.get(*at).map_or_else(String::new, |l| l.text.clone())));
-    let wraps: Vec<ColumnKey> = columns.iter().filter(|c| matches!(c.width, ColumnWidth::Fill { .. })).map(|c| c.key.clone()).collect();
+    let bounded = |c: &&ColumnSpec| matches!(c.width, ColumnWidth::Fill { .. }) || c.max_share.is_some();
+    let wraps: Vec<ColumnKey> = columns.iter().filter(bounded).map(|c| c.key.clone()).collect();
     let mut table = Table::<usize>::new(name, columns).max_rows(LIST_ROWS);
     if let Some(selection) = selection {
         table = table.select(SelectMode::Single).selection(Bind::bound(selection));

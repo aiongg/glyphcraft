@@ -113,6 +113,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("file.exportAll", "generate all, batch export"),
     ("file.generateInstances", "generate instances, make static fonts, ufo per style"),
     ("glyph.exportArtwork", "export svg, export glyph, save as svg, png, pdf"),
+    ("file.exportResults", "export errors, export warnings, export report, export log, skipped fonts"),
     ("file.exportFeatures", "fea file, save features"),
     ("file.print", "proof, pdf, specimen"),
     ("font.info", "family name, font properties, metadata, copyright, version, units per em, upm, custom parameters, name table, font settings"),

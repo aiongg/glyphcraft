@@ -20,13 +20,16 @@ use crate::shell::params;
 
 pub const COMMANDS: &[UiCommand] = &[UiCommand {
     id: "file.exportResults",
-    label: "Export Results…",
-    menu: &[],
+    label: "Export Results",
+    menu: &["Window"],
     shortcut: None,
     params: "{show?: bool (default true), reveal?: row index} open or close the window that lists what the person's last export reported; reveal shows what a row is about: its glyph in a new tab (in the layer the row names), its feature code in Font Info, or its file in the system's file manager. Refused when no export reported anything. ui.inspect reports it as exportResults: {open, title, rows: [{group: \"error\" | \"skipped\" | \"warning\" | \"file\", subject, text, reveals: \"glyph\" | \"features\" | \"file\" | null}]}",
 }];
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
+
+/// Why there is no list: said by the menu row, by Search and by the command.
+pub const NOTHING_YET: &str = "export a font from the File menu first";
 
 /// The commands whose reply and errors the window lists.
 const EXPORTS: [&str; 7] = [
@@ -407,7 +410,7 @@ fn reveal(app: &mut GlyphCraftApp, at: usize) -> Result<(), String> {
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     if app.view.export_results.rows.is_empty() {
-        return Err("no export has reported anything".into());
+        return Err(NOTHING_YET.into());
     }
     if let Some(at) = p.get("reveal").filter(|v| !v.is_null()) {
         let at = at.as_u64().and_then(|n| usize::try_from(n).ok()).ok_or("`reveal` is the index of a row")?;
