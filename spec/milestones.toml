@@ -45,5 +45,8 @@ title = "Plug-ins, scripting and automation depth"
 id = "M14"
 title = "1.0 polish: settings, shortcuts editor, languages, accessibility, packaging, web"
 [[milestone]]
+id = "M15"
+title = "Fonts for several languages and regions"
+[[milestone]]
 id = "fidelity"
 title = "Interaction-fidelity pass: side by side with the reference, every modifier, cursor and default"

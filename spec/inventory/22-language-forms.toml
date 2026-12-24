@@ -1,0 +1,109 @@
+# Fonts for several languages and regions (docs/plans/M15.md). Our own design: no reference app documents it.
+
+[[behavior]]
+id = "languageForms.model"
+area = "features"
+milestone = "M15"
+summary = "A font lists the languages and regions it tells apart, each with a name, its OpenType language tags, the language it is based on and its place in the order, and one of them is shown when a text names no language. For each letter every language has a form: the one chosen for it, else the glyph whose `.loclXXX` name says so, else the form of the language it is based on, else the letter itself. Several languages can share one form."
+ref = "docs/plans/M15.md"
+status = "inferred"
+notes = "Planned, not built."
+
+[[behavior]]
+id = "languageForms.query"
+area = "features"
+milestone = "M15"
+summary = "A query lists, for the letters asked for, the form of every language across and down, and whether it is the language's own drawing, shared with others, inherited or missing."
+ref = "docs/plans/M15.md"
+status = "inferred"
+notes = "Planned, not built."
+
+[[behavior]]
+id = "languageForms.edit"
+area = "features"
+milestone = "M15"
+summary = "Commands add, rename, order and remove languages, start a new one from an existing one, give a language its own drawing of a letter as a copy of the one it uses, let it use another language's form, and drop its form. Each is one undo step and takes many letters at once."
+ref = "docs/plans/M15.md"
+status = "inferred"
+notes = "Planned, not built."
+
+[[behavior]]
+id = "languageForms.features"
+area = "features"
+milestone = "M15"
+summary = "The `locl` rules, the `vert` rules of localized forms and the language systems are written from the font's languages, so that languages sharing a form need neither copies of glyphs nor code by hand."
+ref = "docs/plans/M15.md"
+status = "inferred"
+notes = "Planned, not built."
+
+[[behavior]]
+id = "languageForms.save"
+area = "import-export"
+milestone = "M15"
+summary = "The languages and their forms are saved in the native format, in `.glyphs` files and in UFO sources, and follow when glyphs are renamed, removed or copied to another font."
+ref = "docs/plans/M15.md"
+status = "inferred"
+notes = "Planned, not built."
+
+[[behavior]]
+id = "languageForms.checks"
+area = "qa"
+milestone = "M15"
+summary = "Checks report a localized form without its form for vertical lines, equal drawings that could be shared, forms no language uses, signs of one language placed unlike each other in their square, and forms whose masters do not match."
+ref = "docs/plans/M15.md"
+status = "inferred"
+notes = "Planned, not built."
+
+[[behavior]]
+id = "languageForms.deliveries"
+area = "import-export"
+milestone = "M15"
+summary = "One source is exported as several deliveries, each with the language shown first, its names and its characters: one font with every region, a subset for one region, or a collection whose fonts share their outlines."
+ref = "docs/plans/M15.md"
+status = "inferred"
+notes = "Planned, not built."
+
+[[behavior]]
+id = "cjkSpacing.halfWidth"
+area = "spacing-kerning"
+milestone = "M15"
+summary = "Half-width spacing of full-width signs, across and down (`halt` and `vhal`), is made from the drawings: a sign that fills one half of its square loses the other half, a centred one loses a quarter on each side, for each language's own form."
+ref = "docs/plans/M15.md"
+status = "inferred"
+notes = "Planned, not built."
+
+[[behavior]]
+id = "cjkSpacing.proportional"
+area = "spacing-kerning"
+milestone = "M15"
+summary = "Proportional spacing of full-width signs and kana, across and down (`palt` and `vpal`), is made from the empty space beside each drawing."
+ref = "docs/plans/M15.md"
+status = "inferred"
+notes = "Planned, not built."
+
+[[behavior]]
+id = "cjkSpacing.contextual"
+area = "spacing-kerning"
+milestone = "M15"
+summary = "Signs that meet share the space between them (`chws` and `vchw`): the pairs follow the published layout requirements for Chinese, Japanese and Korean and the place of each sign in its square."
+ref = "docs/plans/M15.md"
+status = "inferred"
+notes = "Planned, not built."
+
+[[behavior]]
+id = "cjkSpacing.preview"
+area = "spacing-kerning"
+milestone = "M15"
+summary = "A query shows the values these features would get before an export; own values and exceptions win, and a feature the font's code already writes is left alone."
+ref = "docs/plans/M15.md"
+status = "inferred"
+notes = "Planned, not built."
+
+[[behavior]]
+id = "compile.fullSizeSource"
+area = "compile"
+milestone = "M15"
+summary = "A source with 65,535 glyphs and five regions compiles to CID-keyed `CFF`, TrueType, variable `CFF2` and a collection, within measured time and memory, and shapes like the font it was made from. A source with more glyphs is refused with a message that says what to do."
+ref = "docs/plans/M15.md"
+status = "inferred"
+notes = "Planned, not built."
