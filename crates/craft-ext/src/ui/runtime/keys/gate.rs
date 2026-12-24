@@ -105,6 +105,8 @@ struct Down {
 /// The gate of one window.
 #[derive(Default)]
 pub struct Gate {
+    /// The frame of the last pass.
+    frame: u64,
     waiting: VecDeque<Event>,
     opener: Option<Opener>,
     down: Vec<Down>,
@@ -176,6 +178,12 @@ fn opens(event: &Event, typing: bool) -> bool {
 impl Gate {
     /// The part of `events` that goes on into the pass `now`, after what waited. The rest waits or is dropped.
     pub fn pass(&mut self, events: Vec<Event>, now: Now) -> Vec<Event> {
+        // A window that is closed and opened again has the same id and counts its frames from zero: nothing of the closed
+        // one holds for it, neither its frames nor its keys.
+        if now.frame < self.frame {
+            *self = Gate::default();
+        }
+        self.frame = now.frame;
         if now.moved {
             self.opener = Some(Opener { frame: now.frame, late: now.typing, press: None });
         }
@@ -428,6 +436,26 @@ mod tests {
         }
         assert_eq!(run.went(), ("", "vbp"));
         assert!(!run.gate.waiting());
+    }
+
+    /// egui forgets the frames of a closed window, and a dialog has the same window id every time it opens.
+    #[test]
+    fn a_window_that_opens_again_takes_what_is_typed_at_once() {
+        let mut run = Run::default();
+        for _ in 0..200 {
+            run.frame(true, Vec::new());
+        }
+        // The press that closes the window, and a key that still waits then.
+        run.frame(true, click()).frame(true, word("x"));
+        assert!(run.gate.waiting());
+        run.frame = 0;
+        run.frame(true, word("ab"));
+        assert_eq!(run.went(), ("ab", ""));
+        // Before the field has the keyboard they wait for it, as in a window that opens for the first time.
+        run.frame(true, click());
+        run.frame = 0;
+        run.frame(false, click()).frame(false, word("cd")).frame(true, Vec::new());
+        assert_eq!(run.went(), ("abcd", ""));
     }
 
     #[test]
