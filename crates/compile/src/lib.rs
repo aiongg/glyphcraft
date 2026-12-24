@@ -236,6 +236,8 @@ pub struct Options {
     /// Which included files on disk may be read; `None` reads any (see
     /// [`glyphcraft_fea::VirtualFiles`]).
     pub include_check: Option<glyphcraft_fea::IncludeCheck>,
+    /// Texts that stand for included files on disk: changed in the open document and not written.
+    pub include_texts: glyphcraft_fea::IncludeTexts,
     /// Append `;GlyphCraft <version>` to a generated version string (name ID 5), as the reference
     /// app appends its own name; a versionString parameter is written as it is
     /// (`fontInfo.version.headAndNameId5`). Exports turn it on; the default leaves it off.
@@ -433,6 +435,7 @@ impl Default for Options {
             skip_features: false,
             feature_dir: None,
             include_check: None,
+            include_texts: glyphcraft_fea::IncludeTexts::default(),
             version_stamp: false,
             feature_axes: None,
             subroutinize: None,
@@ -922,6 +925,7 @@ pub(crate) fn layout_tables(
         first_name_id,
         include_dir: options.feature_dir.as_deref(),
         include_check: options.include_check.as_ref(),
+        include_texts: &options.include_texts,
         variable,
         feature_axes: options.feature_axes.as_ref(),
     };

@@ -104,7 +104,7 @@ mod variations;
 
 pub use debug::{DEBG_KEY, LookupDebug, LookupOrigin, SourcePlace};
 pub use diagnostic::{Diagnostic, Severity};
-pub use files::{IncludeCheck, VirtualFiles};
+pub use files::{IncludeCheck, IncludeTexts, VirtualFiles};
 pub use generated::{
     Anchor, ClassPair, Condition, FeatureKey, FeatureVariation, GeneratedLookup, GeneratedLookups, GeneratedRules, GlyphClass, GlyphPair,
     LookupFlags, Metric, Region, RegionAxis, Value,
@@ -116,6 +116,7 @@ pub use limits::{
     MAX_INCLUDE_FILES, MAX_LOCATIONS, MAX_NESTING_DEPTH, MAX_OVERLAID_CONDITIONS, MAX_PATH_BYTES, STACK_SIZE,
 };
 pub use output::{AnonymousBlock, Compiled, FeatureSummary, FirstPass, HeadValues, LayoutTable, MetricsValues, Os2Values, VmtxValues};
+pub use resolve::{IncludedFile, included_files};
 pub use revision::{MAX_REVISION, RevisionRule, VersionBump};
 pub use split::lookup_break;
 pub use variations::{Axis, FeaVariations, Instance, Location};

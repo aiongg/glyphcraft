@@ -46,6 +46,25 @@ the pages; a mark stands at a page with something open.
 - The panel with tabs opens for `tab: masters`, `exports` and `features`, and from Window › More. It alone has the order of
   parameters, copying and pasting of rows, and As Exported.
 
+## Included feature files
+
+The group Files of Features lists the files the code includes, also those a file includes. A press shows the text in the code
+editor (`features/included.rs`).
+
+- A changed text stays with the document, beside the font (`DocState::changed_includes`). Every compile reads it before the
+  disk, so the letters, Proof, the checks and every export follow it. It is unsaved work, and a change is one step of the
+  font's undo. What is remembered of a file, and the rules for it, stand at the top of `include_files.rs`.
+- What is typed and not taken yet is kept beside the places (`ViewState::typed_files`) with its document, and given to that
+  document before a person's save or close and when another document shows.
+- Save asks: Write, Font Only (the texts stay unsaved) or Cancel (`app/file_questions.rs`). A file that changed on disk too is
+  named as such, and only Write replaces it. The files are checked before the font is saved and written after it.
+- A save into another folder takes the files along (`include_files::bring_along`): each to the place it has beside the font,
+  with its text as changed here. It asks only about those that stay unwritten and those whose place a different file has. A
+  file outside the font's folder stays where it is; the message after the save names it.
+- A file that can't be written, is not UTF-8 or lies outside the folders that may be read is shown as far as it can be read,
+  with a lock or a warning, and not changed.
+- Texts that are not written are lost in a crash: the recovery copy holds the font alone. Revert to Saved leaves them.
+
 ## Build a place
 
 1. Work in `places/<id>/`. Every place of the first cut has that folder with a quiet page: replace what is in it.
@@ -181,9 +200,12 @@ the ranking by speakers are the owner's decision; keep them.
 - **Sets together** (`Showing::also`): sets of one group of the left pane add up, groups narrow each other (`Set::group`).
 - **What looks at every letter** (sets that fill themselves, letters out of step) waits while a button of the pointer is down.
 - **Typing over the grid** finds a letter or a sign: `Press::text` is what a key typed, and `Place::typed` gets a character that
-  came without a key the window knows. Figures are the weights; `+ / , .` keep their own work.
-- **A search field owns what is typed for it.** `kit::find` takes the typing that comes in the pass of the press on it or of
-  the `/` that asks for it, before it holds the keyboard. Use it for every field of that kind.
+  came without a key the window knows. Figures are the weights; `+ / , .` keep their own work. A sign that comes less than
+  a second after another one goes on with it (`Glyphs::sign`): both go into the search field, which has the keyboard from
+  there on. In such a name figures and `.` count as signs. Enter opens the first letter found; Escape empties the field and
+  gives the keyboard back to the letters.
+- **A search field owns what is typed for it.** What comes after the press on it, or after the key that asks for it, waits
+  until it holds the keyboard (`craft_ext`'s `keys::gate`). Use `kit::find` for every field of that kind.
 - **Search** (`Order::search`) finds the letters a text means: by sign, name, code point and Unicode name (`alef`, `ka`), and
   the forms of a letter. `Order::find` adds in groups of their own what is built with the best one ("Built with l", over
   several levels, whichever part comes first) and, among letters without case, what stands on the same part. Lists of
