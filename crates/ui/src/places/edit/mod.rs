@@ -599,17 +599,21 @@ impl Canvas {
         let assets = cx.old_window().session.assets();
         let (left, right) = (self.eye.paper.left(), self.eye.paper.right());
         for line in laid.lines.get(laid.seen(&self.eye)).unwrap_or_default() {
-            let Some(master) = line.view.weight().and_then(|w| w.drawn.as_deref()) else { continue };
+            let Some(weight) = line.view.weight() else { continue };
             if self.stack.get(line.text).is_some_and(|text| text.black) {
                 continue;
             }
             // A letter may reach out of its room by an em.
             let em = line.view.em();
-            for letter in line.letters.iter().filter(|l| l.missing.is_none()) {
+            let shows = |letter: &&Letter| {
                 let stage = self.eye.stage(line, letter.x);
-                if stage.point(-em, 0.0).x <= right && stage.point(letter.drawn.width + em, 0.0).x >= left {
-                    self.layers.color.art().letter(&letter.name, master, assets.as_ref());
-                }
+                letter.missing.is_none() && stage.point(-em, 0.0).x <= right && stage.point(letter.drawn.width + em, 0.0).x >= left
+            };
+            let names: Vec<Arc<str>> = line.letters.iter().filter(shows).map(|l| Arc::clone(&l.name)).collect();
+            let art = self.layers.color.art();
+            match &weight.drawn {
+                Some(master) => names.iter().for_each(|name| art.letter(name, master, assets.as_ref())),
+                None => art.between(&names, &weight.location, &mut cx.old_window().session, assets.as_ref()),
             }
         }
     }
@@ -620,11 +624,11 @@ impl Canvas {
         let seen = self.laid.seen(&self.eye);
         for (l, line) in self.laid.lines.iter().enumerate().skip(seen.start).take(seen.len()) {
             let black = self.stack.get(line.text).is_some_and(|text| text.black);
-            let master = line.view.weight().and_then(|w| w.drawn.as_deref()).filter(|_| !black);
+            let colors = line.view.weight().filter(|_| !black).and_then(|weight| self.layers.color.letters(weight));
             for (_, letter) in line.letters.iter().enumerate().filter(|(i, _)| skip != Some((l, *i))) {
                 let stage = self.eye.stage(line, letter.x);
                 if letter.missing.is_none()
-                    && let Some(art) = master.and_then(|master| self.layers.color.found(&letter.name, master))
+                    && let Some(art) = colors.and_then(|colors| colors.art(&letter.name))
                 {
                     let (at, scale) = (stage.point(0.0, letter.y), f64::from(stage.scale));
                     let to_screen = Affine::new([scale, 0.0, 0.0, -scale, f64::from(at.x), f64::from(at.y)]);
@@ -985,7 +989,7 @@ impl Place for Edit {
         if let Some(name) = self.canvas.follow(types, cx) {
             self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
         }
-        self.canvas.layers.color.pass(cx);
+        self.canvas.layers.color.pass(ui, cx);
         if self.canvas.settle_in(cx) {
             ui.ctx().request_repaint();
         }

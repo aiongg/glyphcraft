@@ -5,6 +5,7 @@
 
 use craft::color_ui::ui::gradient::{GradientEditor, GradientStops, StopRows, StopRules};
 use craft::ui::contract::{Bind, Entry};
+use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Ui, vec2};
 use glyphcraft_engine::color::Rgba;
@@ -13,7 +14,8 @@ use glyphcraft_engine::color::palette::FOREGROUND_INDEX;
 use glyphcraft_model::{Color, ColorStop, Dimension, GradientKind, Layer, Shape, ShapeAttrs};
 use serde_json::{Value, json};
 
-use super::{ColorWords, Colors, Here, Paint, Scheme, popover};
+use super::popover::Turn;
+use super::{ColorWords, Colors, Here, Paint, Scheme, follow, popover};
 use crate::canvas::color::knobs::selected_paths;
 use crate::canvas::color::swatch;
 use crate::panels::attributes::{gradient_stops, rgba8};
@@ -88,6 +90,12 @@ impl Fill {
         };
         name.as_str().to_string()
     }
+}
+
+/// The stops of a gradient, and where and how the bar showed them.
+pub struct Stops {
+    of: Vec<ColorStop>,
+    shown: Vec<(f64, [u8; 4])>,
 }
 
 /// Whether a color paints nothing.
@@ -218,12 +226,12 @@ impl Shapes<'_> {
     }
 }
 
-/// The stops as the bar was left. A stop whose color was not touched keeps its row of the palettes.
-fn stops_of(old: &[ColorStop], shown: &[(f64, [u8; 4])], new: &GradientStops) -> Value {
+/// The stops as the bar has them, which was given `old`. A stop whose color was not touched keeps its row of the palettes.
+fn stops_of(old: &Stops, new: &GradientStops) -> Value {
     let stop = |s: &craft::color_ui::ui::gradient::ColorStop| {
         let before = s.tag.checked_sub(1).and_then(|i| usize::try_from(i).ok());
-        let same = before.and_then(|i| shown.get(i)).is_some_and(|(_, color)| *color == rgba8(s.color));
-        let color = match before.and_then(|i| old.get(i)).filter(|_| same) {
+        let same = before.and_then(|i| old.shown.get(i)).is_some_and(|(_, color)| *color == rgba8(s.color));
+        let color = match before.and_then(|i| old.of.get(i)).filter(|_| same) {
             Some(stop) => written(&stop.color),
             None => json!(swatch::of_srgba(s.color).hex()),
         };
@@ -293,11 +301,21 @@ impl Colors {
                     .color_popover(true)
                     .picker(|p| p.alpha(true))
                     .show(ui);
-                if let Some(new) = bar.edit.events.committed() {
-                    let stops = stops_of(&gradient.stops, &shown, new);
-                    let set = |k: &Shapes<'_>| k.step_if(true, "attributes.setGradientStops", json!({ "stops": stops }));
-                    batch(cx, words.stops.as_str(), kin.iter().filter_map(set).collect());
+                // While a stop is dragged the font has the stops of the last pass, and the bar still counts from those at the
+                // press.
+                let kept = self.stops.take().filter(|_| cx.changing());
+                let mut drags = kept.is_some();
+                let old = kept.unwrap_or_else(|| Stops { of: gradient.stops.clone(), shown });
+                let set = |stops: Value| {
+                    let one = |k: &Shapes<'_>| k.step_if(true, "attributes.setGradientStops", json!({ "stops": stops }));
+                    let steps: Vec<Value> = kin.iter().filter_map(one).collect();
+                    CommandRef::with_params("command.batch", json!({ "label": words.stops.as_str(), "steps": steps }))
+                };
+                for turn in bar.edit.events.iter().filter_map(|event| Turn::of(event, |new: &GradientStops| stops_of(&old, new))) {
+                    drags |= matches!(turn, Turn::Begin);
+                    follow(cx, words.stops.as_str(), turn, set);
                 }
+                self.stops = (drags && cx.changing()).then_some(old);
             }
         });
         cx.section(ui, "edit.stroke", words.stroke.as_str(), None, false, |ui, cx| {
