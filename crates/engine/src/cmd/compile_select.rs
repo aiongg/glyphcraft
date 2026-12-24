@@ -405,7 +405,6 @@ fn variable_options(req: &Request) -> Options {
         skip_features: o.skip_features,
         feature_dir: o.feature_dir.clone(),
         include_check: o.include_check.clone(),
-        include_texts: o.include_texts.clone(),
         version_stamp: o.version_stamp,
         curves: o.curves,
         stub_gsub: o.stub_gsub,
