@@ -499,6 +499,35 @@ fn a_word_for_signs_finds_their_set_on_the_page_that_adds_letters() {
     assert!(('0'..='9').all(|c| t.app.session.font().unwrap().glyphs.iter().any(|g| g.unicodes == [u32::from(c)])));
 }
 
+/// Only the letter called fi becomes a standard ligature, so it comes first; the joined name takes a press.
+#[test]
+fn a_joined_name_of_a_standard_ligature_proposes_the_letter_first() {
+    for (typed, letter, code) in [("f_i", "fi", 0xFB01), ("f_l", "fl", 0xFB02)] {
+        let mut t = glyphs();
+        press(&mut t, "Add letters…");
+        t.ok("ui.text", json!({"text": typed}));
+        t.frames(3);
+        press(&mut t, "Add 1");
+        let font = t.app.session.font().unwrap();
+        let made = font.glyph(letter).unwrap();
+        assert_eq!((made.unicodes.as_slice(), made.layers[0].shapes.len()), ([code].as_slice(), 2), "{letter} is built from two letters");
+        assert!(font.glyph(typed).is_none());
+        // Once it is there, the joined name means itself.
+        press(&mut t, "Add letters…");
+        t.ok("ui.text", json!({"text": typed}));
+        t.frames(3);
+        press(&mut t, "Add 1");
+        assert!(has(&t, typed), "{typed}");
+    }
+    let mut t = glyphs();
+    press(&mut t, "Add letters…");
+    t.ok("ui.text", json!({"text": "f_i"}));
+    t.frames(3);
+    press(&mut t, "f_i");
+    press(&mut t, "Add 2");
+    assert!(has(&t, "fi") && has(&t, "f_i"), "both are added when one presses the second");
+}
+
 /// The dialog with a name asks before the set is made; letters the font lacks may be in it.
 fn name_the_set(t: &mut TestApp, name: &str) {
     t.ok("ui.dialog.set", json!({"field": "name", "value": name}));

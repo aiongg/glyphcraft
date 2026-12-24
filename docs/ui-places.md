@@ -227,6 +227,8 @@ the ranking by speakers are the owner's decision; keep them.
 - **The number of letters** in Release is that of Glyphs; letters that stay out of the files are named beside it.
 - **Adding** is one `glyph.addGlyphs`: `Plan` in `glyphs/data.rs` puts parts before what is built from them and counts both
   kinds for the button.
+- **`f_i` and `f_l`** typed on the page that adds letters propose `fi` and `fl` first, built from the same letters: only under
+  those names the generated `liga` takes them. The joined name stands beside, left out until one presses it.
 - **In Start** a language also brings its marks, figures, punctuation and the space (`ready_letters::of_language`), so its
   number is larger there than in Glyphs, which counts letters.
 

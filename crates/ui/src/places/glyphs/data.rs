@@ -47,6 +47,10 @@ const FOUND: usize = 2_000;
 const MAX_OWN: usize = 256;
 const DEPTH: usize = 8;
 
+/// The ligatures whose character has a name of its own, by the name that joins their letters. The generated liga takes them
+/// under the character's name only (`autoFeature.liga`): the other name goes to dlig, which is off in most texts.
+const STANDARD: [(&str, char); 2] = [("f_i", '\u{FB01}'), ("f_l", '\u{FB02}')];
+
 /// A letter the font does not have.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wish {
@@ -848,6 +852,16 @@ impl Known {
         let wish = self.data.as_ref().and_then(|data| look(&cx.view.doc, data, &self.called, name, None));
         self.names.insert(name.to_string(), wish.clone());
         wish
+    }
+
+    /// For the joined name of a standard ligature that the font lacks: the letter that stands for it, built from the same
+    /// letters, and the one of that name.
+    pub fn standard(&mut self, cx: &PlaceCx<'_>, name: &str) -> Option<[Rc<Wish>; 2]> {
+        let (_, sign) = STANDARD.iter().find(|(joined, _)| *joined == name)?;
+        let joined = self.wish_named(cx, name)?;
+        let letter = self.wish(cx, u32::from(*sign)).filter(|w| cx.view.doc.letter(*sign).is_none() && cx.view.doc.font.glyph(&w.name).is_none())?;
+        let built = Wish { parts: joined.parts.clone(), away: joined.away.clone(), made: joined.made, renamed: true, ..Wish::clone(&letter) };
+        Some([Rc::new(built), joined])
     }
 
     /// What the font has of every language there is, in the order of `Session::languages`.
