@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Horizontal Hint",
             [],
             None,
-            "{glyph: name, layer?: id (default: the main master's layer), nodes?: [[path, node]] | [[[path, node], [path, node]]], origin?: number, size?: number} add a horizontal hint (its edges are y values) at the end of the layer's PostScript hint list. Nodes are [path, node] (model order, paths only). One node: a ghost hint linked to it, a top ghost when the node lies in or nearer to a top alignment zone than to a bottom one, else a bottom ghost. Two nodes: one stem hint linked to both, the first as origin. More nodes: one stem hint per path, each path holding exactly two of them. `nodes` may instead list explicit pairs, one stem hint each. Without nodes: an unlinked stem hint at `origin` with `size`; a missing origin centers it on the layer's bounding box, a missing size is the master's first horizontal stem (50 without one) → {hints: [index], warnings: [text], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer), nodes?: [[path, node]] | [[[path, node], [path, node]]], origin?: number, size?: number} add a horizontal hint (its edges are y values) at the end of the layer's PostScript hint list. Nodes are [path, node] (model order, paths only). One node: a ghost hint linked to it, a top ghost when the node lies in or nearer to a top alignment zone than to a bottom one, else a bottom ghost. Two nodes: one stem hint linked to both, the first as origin. More nodes: one stem hint per path, each path holding exactly two of them. `nodes` may instead list explicit pairs, one stem hint each. Without nodes: an unlinked stem hint at `origin` with `size`; a missing origin centers it on the layer's bounding box, a missing size is the master's first horizontal stem (50 without one) → {hints: [index], warnings: [text], selection: {glyph, layer, hints: [index]}}",
             has_doc,
             add_horizontal
         )
@@ -63,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Vertical Hint",
             [],
             None,
-            "{glyph: name, layer?: id (default: the main master's layer), nodes?: [[path, node]] | [[[path, node], [path, node]]], origin?: number, size?: number} add a vertical stem hint (its edges are x values) at the end of the layer's PostScript hint list. Nodes as for Add Horizontal Hint, but a single node is refused: vertical hints have no ghost form. Without nodes: an unlinked hint at `origin` with `size`; a missing origin centers it on the layer's bounding box, a missing size is the master's first vertical stem (50 without one) → {hints: [index], warnings: [text], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer), nodes?: [[path, node]] | [[[path, node], [path, node]]], origin?: number, size?: number} add a vertical stem hint (its edges are x values) at the end of the layer's PostScript hint list. Nodes as for Add Horizontal Hint, but a single node is refused: vertical hints have no ghost form. Without nodes: an unlinked hint at `origin` with `size`; a missing origin centers it on the layer's bounding box, a missing size is the master's first vertical stem (50 without one) → {hints: [index], warnings: [text], selection: {glyph, layer, hints: [index]}}",
             has_doc,
             add_vertical
         )
@@ -73,7 +73,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Make Ghost Hint",
             [],
             None,
-            "{glyph: name, layer?: id (default: the main master's layer), hints: [index], direction?: \"top\" | \"bottom\"} turn horizontal hints into ghost hints at their origin edge, which keeps its node link. Without `direction`, a stem becomes a top ghost when its origin lies in or nearer to a top alignment zone than to a bottom one, else a bottom ghost, and a ghost keeps its direction. A vertical hint is refused → {hints: [index], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer), hints: [index], direction?: \"top\" | \"bottom\"} turn horizontal hints into ghost hints at their origin edge, which keeps its node link. Without `direction`, a stem becomes a top ghost when its origin lies in or nearer to a top alignment zone than to a bottom one, else a bottom ghost, and a ghost keeps its direction. A vertical hint is refused → {hints: [index], selection: {glyph, layer, hints: [index]}}",
             has_doc,
             make_ghost
         )
@@ -83,7 +83,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Ghost Hint Direction",
             [],
             None,
-            "{glyph: name, layer?: id (default: the main master's layer), hints: [index], direction: \"top\" | \"bottom\"} make ghost hints mark a top or a bottom edge. A stem hint is refused → {hints: [index], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer), hints: [index], direction: \"top\" | \"bottom\"} make ghost hints mark a top or a bottom edge. A stem hint is refused → {hints: [index], selection: {glyph, layer, hints: [index]}}",
             has_doc,
             set_ghost_direction
         )
@@ -93,7 +93,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Hint Values",
             [],
             None,
-            "{glyph: name, layer?: id (default: the main master's layer), hint: index, origin?: number, size?: number} type a hint's values. A typed origin unlinks the origin end; a stem's other end keeps its node link, or, when it is a number, the hint keeps its size. A typed size puts the other end at origin + size, unlinked; a ghost hint given a size becomes a stem hint → {hints: [index], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer), hint: index, origin?: number, size?: number} type a hint's values. A typed origin unlinks the origin end; a stem's other end keeps its node link, or, when it is a number, the hint keeps its size. A typed size puts the other end at origin + size, unlinked; a ghost hint given a size becomes a stem hint → {hints: [index], selection: {glyph, layer, hints: [index]}}",
             has_doc,
             set_values
         )
@@ -103,7 +103,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Move Hints",
             [],
             None,
-            "{glyph: name, layer?: id (default: the main master's layer), hints: [index], dx?: number, dy?: number} move the listed hints across their edges, together as one step: horizontal hints by dy, vertical ones by dx. A moved hint keeps its size; its ends become numbers, unlinked from their nodes. A hint whose distance is missing or 0 stays where it is; when none of the hints moves, nothing changes → {hints: [index], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer), hints: [index], dx?: number, dy?: number} move the listed hints across their edges, together as one step: horizontal hints by dy, vertical ones by dx. A moved hint keeps its size; its ends become numbers, unlinked from their nodes. A hint whose distance is missing or 0 stays where it is; when none of the hints moves, nothing changes → {hints: [index], selection: {glyph, layer, hints: [index]}}",
             has_doc,
             move_hints
         )
@@ -113,7 +113,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Attach Hint to Node",
             [],
             None,
-            "{glyph: name, layer?: id (default: the main master's layer), hint: index, end: \"origin\" | \"target\", node: [path, node] | null} link one end of a hint to a node, so the edge follows the node's y (horizontal hints) or x (vertical hints); null unlinks it and keeps its current position. A ghost hint has only an origin → {hints: [index], warnings: [text], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer), hint: index, end: \"origin\" | \"target\", node: [path, node] | null} link one end of a hint to a node, so the edge follows the node's y (horizontal hints) or x (vertical hints); null unlinks it and keeps its current position. A ghost hint has only an origin → {hints: [index], warnings: [text], selection: {glyph, layer, hints: [index]}}",
             has_doc,
             attach
         )
@@ -202,7 +202,12 @@ fn read(p: &Params, font: &Font) -> Result<Read> {
 fn write(s: &mut Session, p: &Params, label: &str, r: &Read, list: &[PsHint], mut out: Value) -> Result<Value> {
     s.edit(label, |font| r.target.edit_layer(font, |l| set_ps_hints(l, list).map_err(|e| p.bad(e.to_string()))))?;
     if let Some(m) = out.as_object_mut() {
-        m.insert("selection".into(), r.target.to_json());
+        let mut selection = r.target.to_json();
+        // The hints it worked on are the ones selected.
+        if let (Some(selection), Some(hints)) = (selection.as_object_mut(), m.get("hints")) {
+            selection.insert("hints".into(), hints.clone());
+        }
+        m.insert("selection".into(), selection);
     }
     Ok(out)
 }

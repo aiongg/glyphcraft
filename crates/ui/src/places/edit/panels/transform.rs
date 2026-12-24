@@ -9,6 +9,7 @@ use glyphcraft_model::{LayerSide, Path, Shape};
 use serde_json::{Value, json};
 
 use super::super::Edit;
+use super::super::frame::own_tabs;
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
@@ -24,7 +25,8 @@ use crate::shell::palette::TransformSettings;
 pub const DEF: PanelDef =
     PanelDef::new("edit.transform", |w| &w.edit_transform, |w| &w.edit_transform_for, "transform", Stands::Dock, Body::Own(show))
         .replaces(&[PanelId::Transformations, PanelId::FitCurve])
-        .menu(rows, picked);
+        .menu(rows, picked)
+        .tabs(head);
 
 craft::ui::words! {
     /// The words of the panel Transform.
@@ -161,19 +163,28 @@ fn two_ends(hand: &Hand) -> bool {
         && selection.points.iter().all(|(shape, node)| hand.path(*shape).is_some_and(|path| is_end(path, *node)))
 }
 
-fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let hand = Hand::of(Some(&edit.canvas), cx);
-    let hand = hand.as_ref();
+/// The three tabs.
+fn head(edit: &mut Edit, ui: &mut Ui) {
     let state = &mut edit.panels.transform;
-    state.can = Can::of(hand);
     let words = Env::of(ui).words::<TransformPanelWords>();
-    ui.spacing_mut().item_spacing = Vec2::ZERO;
     let names = [words.transform.as_str(), words.align.as_str(), words.pathfinder.as_str()];
     let front = TABS.iter().position(|tab| *tab == state.tab).unwrap_or(0);
     let id = ui.scope_id().with("transform.tabs");
     if let Some(tab) = tabs(ui, id, &names, front, ("", &[])).0.and_then(|nth| TABS.get(nth).copied()) {
         state.tab = tab;
     }
+}
+
+fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    ui.spacing_mut().item_spacing = Vec2::ZERO;
+    if own_tabs(DEF.id, cx.old_window()).is_none() {
+        head(edit, ui);
+    }
+    let hand = Hand::of(Some(&edit.canvas), cx);
+    let hand = hand.as_ref();
+    let state = &mut edit.panels.transform;
+    state.can = Can::of(hand);
+    let words = Env::of(ui).words::<TransformPanelWords>();
     match state.tab {
         Tab::Transform => body(ui, "transform.transform", |ui| state.turns(ui, hand, cx, &words)),
         Tab::Align => body(ui, "transform.align", |ui| state.order(ui, hand, cx, &words)),
@@ -225,6 +236,7 @@ impl State {
     fn turns(&mut self, ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>, words: &TransformPanelWords) {
         ui.add_space(part::L);
         Section::bare(ui, "transform.place", |ui| arrange::position(ui, hand, cx));
+        Section::line(ui);
         let kept = cx.old_window().view.palette.transform.clone();
         let (rotate, slant, scale) = (kept.rotate_angle, kept.slant_angle, kept.scale_percent().0 - 100.0);
         let off = !self.can.turn;

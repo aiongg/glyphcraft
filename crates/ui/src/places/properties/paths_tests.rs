@@ -7,11 +7,11 @@ use glyphcraft_model::{Path, Shape, node_width};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
-use crate::places::testing::{drag, found, go, masters, reveal, started, steps};
+use crate::places::testing::{drag, go, masters, reveal, started, steps};
 use crate::testing::TestApp;
 
 /// Where Properties begins, from the left, and the panel that the column of icons opens over the canvas.
-const PROPERTIES: f64 = 1160.0;
+const PROPERTIES: f64 = 1140.0;
 const OPENED: f64 = 800.0;
 
 /// Edit at n, a box from (50, 0) to (450, 500) in both masters, in a window high enough for the whole of Properties.
@@ -63,6 +63,11 @@ fn hold(t: &mut TestApp, items: impl IntoIterator<Item = Item>) {
     t.frames(4);
 }
 
+/// Whether `words` are painted somewhere, as the head of Properties is.
+fn says(t: &TestApp, words: &str) -> bool {
+    t.frames.texts().iter().any(|run| run.text == words)
+}
+
 /// The highest control called `name` right of `from`, scrolled to where it shows; `field` asks for a number.
 fn control(t: &mut TestApp, name: &str, field: bool, from: f64) -> Value {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
@@ -96,7 +101,7 @@ fn enter(t: &mut TestApp, name: &str, text: &str) {
 fn a_path_takes_a_place_and_a_size_and_a_drag_is_one_step() {
     let mut t = edit();
     hold(&mut t, [Item::Shape(0)]);
-    assert!(found(&mut t, "4 nodes").is_some());
+    assert!(says(&t, "4 nodes"));
     let before = steps(&t);
     enter(&mut t, "Horizontal position", "70");
     assert_eq!(boxed(&t, 0, 0), (70.0, 0.0, 400.0, 500.0));
@@ -121,7 +126,7 @@ fn a_path_is_opened_and_closed_in_every_master() {
     assert_eq!([0, 1].map(|master| paths(&t, master)[0].closed), [false, false]);
     assert_eq!(steps(&t), before + 1);
     hold(&mut t, [Item::Shape(0)]);
-    assert!(found(&mut t, "Open path").is_some());
+    assert!(says(&t, "Open path"));
     tap(&mut t, "Closed");
     assert_eq!([0, 1].map(|master| (paths(&t, master)[0].closed, paths(&t, master)[0].nodes.len())), [(true, 4), (true, 4)]);
 }
@@ -165,7 +170,7 @@ fn the_side_between_two_nodes_becomes_a_curve_in_every_master() {
     let mut t = edit();
     let nodes = [(50.0, 0.0), (450.0, 0.0)].map(|at| Item::Point(0, paths(&t, 0)[0].nodes.iter().position(|n| (n.x, n.y) == at).unwrap()));
     hold(&mut t, nodes);
-    assert!(found(&mut t, "2 nodes").is_some());
+    assert!(says(&t, "2 nodes"));
     tap(&mut t, "Curve segment");
     assert_eq!([0, 1].map(|master| paths(&t, master)[0].nodes.len()), [6, 6], "one side has handles");
 }
@@ -175,7 +180,7 @@ fn several_paths_are_aligned_and_joined() {
     let mut t = edit();
     add_box(&mut t, 400.0, 450.0);
     hold(&mut t, [Item::Shape(0), Item::Shape(1)]);
-    assert!(found(&mut t, "2 paths").is_some());
+    assert!(says(&t, "2 paths"));
     tap(&mut t, "Align Bottom");
     assert_eq!(boxed(&t, 0, 1).1, 0.0);
     hold(&mut t, [Item::Shape(0), Item::Shape(1)]);
@@ -249,7 +254,7 @@ fn handles_are_not_counted_as_nodes() {
     }
     assert_eq!(paths(&t, 0)[1].nodes.len(), 12);
     hold(&mut t, (0..12).map(|node| Item::Point(1, node)));
-    assert!(found(&mut t, "4 nodes").is_some() && found(&mut t, "12 nodes").is_none());
+    assert!(says(&t, "4 nodes") && !says(&t, "12 nodes"));
 }
 
 /// With Edit All Masters on the place and the size of a path change in every master, each as one step.

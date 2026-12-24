@@ -15,6 +15,7 @@ pub mod options;
 pub mod overlays;
 pub mod targets;
 pub mod tokens;
+pub mod undone;
 
 use std::collections::{BTreeMap, BTreeSet};
 

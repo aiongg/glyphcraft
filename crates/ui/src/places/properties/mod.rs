@@ -269,6 +269,7 @@ impl Properties {
         self.p05_smooth.tend(ui, cx);
         self.p07_handle.tend(ui, cx);
         self.p21_every_master.tend(ui, cx);
+        self.p13_anchor.tend(canvas, cx);
         self.p04_corner.tend(ui, canvas, cx).then_some(Thing::Corner)
     }
 
