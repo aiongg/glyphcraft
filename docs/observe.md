@@ -32,7 +32,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1892 rows to check: 3777 guesses and 1251 observe steps.**
+**1893 rows to check: 3791 guesses and 1251 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
@@ -49,7 +49,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 | Built milestones (M0 to M6) | Files: open, import, export | 74 |
 | Built milestones (M0 to M6) | Settings and the window | 36 |
 | Built milestones (M0 to M6) | Elsewhere | 8 |
-| **Later milestones (after M6)** | all | **1198** |
+| **Later milestones (after M6)** | all | **1199** |
 | Later milestones (after M6) | Edit View: drawing, guides, layers and the Palette | 111 |
 | Later milestones (after M6) | Edit View: text mode and preview | 33 |
 | Later milestones (after M6) | Components and anchors | 54 |
@@ -57,7 +57,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 | Later milestones (after M6) | Spacing and metrics keys | 15 |
 | Later milestones (after M6) | Kerning and the Kerning window | 20 |
 | Later milestones (after M6) | Font View | 28 |
-| Later milestones (after M6) | Font Info and features | 379 |
+| Later milestones (after M6) | Font Info and features | 380 |
 | Later milestones (after M6) | Interpolation | 116 |
 | Later milestones (after M6) | Hinting | 127 |
 | Later milestones (after M6) | Colour fonts | 88 |
@@ -1447,6 +1447,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: With Show All Masters on, kern a pair in the second master's copy of the word with the keys and read the pair in both masters. Then type two glyphs, switch the second to another master in Palette › Layers, and press the key: what does the line show, and which master's pair changes?
 - [ ] `kerning.setLeftGroup` (M5, handbook, live): Set Left Kerning Group
   - Guess: An empty name clears the group, as null does; emptying a Group field in the Info box of the running app settles it.
+  - Guess: The pairs of a group that loses its last glyph stay in the font, unless the call asks to delete them.
   - Observe: Empty a Group field that holds a name and press Return: note the field and the glyph's pairs.
 - [ ] `kerning.setTopGroup` (M5, handbook, live): Set Top Kerning Group
   - Guess: The top and bottom group fields check names as the left and right ones do.
@@ -1826,6 +1827,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Selected Glyphs pairs the copied glyphs, in copy order, with the selected targets in glyph order. Settled by observation (05 question 18).
   - Guess: Content of Active Layer writes into the target's layer for the master Font View shows. Settled by observation (05 question 18).
   - Guess: Copied masters are matched to the target's by id, then by name, then by position; layers of an unmatched master are not pasted. Settled by pasting between fonts with different masters.
+  - Guess: An intermediate layer that would be where a master of the target or a copied layer is becomes a backup layer. Settled by pasting between fonts whose masters are at other places.
   - Guess: All Data keeps the target's name and code points. Settled by observation.
   - Guess: In Edit View's text mode Paste Special (menu item or the paste key with Option) is refused with a message instead of typing the clipboard's text; the Edit menu of the running reference app in text mode settles it.
   - Guess: LSB moves the outline and keeps the right side bearing; RSB sets the width from the outline's right edge. Settled by observation.
@@ -2700,7 +2702,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `audit.toggleMarkers` (M3, inferred, live): Show Audit Markers
   - Guess: Markers are on when the app starts; the default is ours.
 
-## Later milestones (after M6) (1198)
+## Later milestones (after M6) (1199)
 
 ### Edit View: drawing, guides, layers and the Palette (111)
 
@@ -3853,7 +3855,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A new status takes the next code after the highest one, the name Status n and a grey colour, and ticking Default on one status unticks the others; the reference's panel would settle both.
   - Observe: In the reference app, open Font › Status definitions, add a status, and note its starting code, name and colour.
 
-### Font Info and features (379)
+### Font Info and features (380)
 
 - [ ] `fontInfo.rows.selection` (behavior, M7, handbook): Clicking a row selects it and Cmd+click builds a selection of several…
   - Guess: The label is what a click selects by: a click in the field edits its value; clicking the parts of a row in the reference app settles where it selects.
@@ -4013,6 +4015,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: In font B (m7-two), choose Add Master on the Masters tab: note the new master's name, icon, coordinates, metric and zone values, and its position in the list.
 - [ ] `font.master.duplicate` (M7, handbook, live): Duplicate Selected
   - Guess: Each copy goes right after its original with a new id and the same name; the original's master layers, their backgrounds, the special layers tied to it and its kerning are copied and tied to the copy; duplicating in the reference app settles position and special layers.
+  - Guess: A glyph interpolates from one source at a place, so an intermediate layer is copied only where the copy of it stands at a place of its own: one that states a coordinate on every axis stays with the original alone, and one that takes a coordinate from its master comes along when `axes`, a parameter of ours, places the copy elsewhere on that axis. An intermediate layer that is where the copy is placed is left out of interpolation. Duplicating a master with intermediate layers in the reference app would settle it.
+  - Guess: A copy whose given place is the place of another master is refused, since a font interpolates from one master at a place. `axes` is a parameter of ours, so nothing in the reference app settles it.
   - Guess: A new master outside the range a designspace states for an axis widens that range, as font.master.setAxisLocation does. No source describes this.
   - Observe: In font B (m7-two), choose Duplicate Selected on Bold: note the copy's position and whether the brace layer and the kerning are copied.
 - [ ] `font.master.remove` (M7, handbook, live): Remove Master
@@ -4056,11 +4060,15 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The result includes every General field the entry has and its custom parameters in stored order; the Exports tab in the running app would settle which fields are shown.
 - [ ] `font.instance.set` (M7, inferred, live): Edit Export
   - Guess: Several entries change in one undo step, and a value one of them cannot take refuses the whole call; editing several exports at once in the running app would settle it.
+  - Guess: The styles that an export puts into one style-linked family stay in one when a style gets another name, here and in font.info.set: the bold and the italics of a renamed regular are linked to its new name, unless another regular keeps the old one, and a renamed bold or italic is linked to the regular it had by its name. Renaming the base of a linked style, and a bold that only its name links, in the running app would settle it.
+  - Guess: Where Link Style cannot name the regular (the export reads Regular there as no link, so a style called Heavy cannot be the bold of Regular by it), the style gets a styleMapFamilyNames field beside Link Style Regular, or in a designspace an empty Link Style. A font without a family name of its own gets no such field: the style keeps Link Style alone and a warning says that it left the family. The field follows a new family name, in whatever way the font gets it, and goes when Link Style is given another value; one that a source states for what the name or Link Style says follows too. A merge that takes everything leaves the styles as the other font has them. Linking Heavy to Regular in the running app and reading name ID 1 of its export would settle whether the reference needs it.
 - [ ] `font.instance.add` (M7, handbook, live): Add Instance
   - Guess: The new instance has Weight Class 400, Width Class 5, the first master's axis coordinates, Active on and no style linking; adding an instance in the reference app settles the defaults.
   - Guess: A new instance goes behind the last one that differs from it in weight alone and is not heavier, before the first of those when all are heavier, and to the end of the list when there is none, so that a family stays in the order check.variations.instancesInOrder wants; adding a light instance to a font with a bold one in the reference app settles the position.
   - Guess: A new instance outside the range a designspace states for an axis, but within the masters' reach, widens that range, as font.instance.setAxisLocation does. No source describes this.
   - Observe: In font B (m7-two), choose Add Instance on the Exports tab: note the new instance's name, weight and width class, coordinates and position.
+- [ ] `font.instance.remove` (M7, handbook, live): Remove Export
+  - Guess: A style linked to a removed one, and to no other that stays, loses its Link Style, and its Bold checkbox unless its own name says Bold. Removing the base of a linked style in the running app would settle it.
 - [ ] `font.instance.reorder` (M7, handbook, live): Reorder Exports
   - Guess: Dragging one of several selected entries moves all of them, next to each other in list order; dragging two selected entries in the reference app settles it.
 - [ ] `font.instance.names` (M7, inferred, live): Exported Names
@@ -4209,6 +4217,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `Import Master` (parameter, M7, handbook): References a master in another source file so it behaves like a…
   - Guess: The value is the other file's path, a semicolon and the master's name or id, or a dictionary with `Path` and `Master` (the form Import Font's samples suggest), resolved as Import Font resolves paths; with no master named, the file's first master; the reference app settles the value syntax.
   - Guess: The linked master keeps its id unless the host uses it (then it gets a fresh one), takes its axis values by axis tag, its metric and stem values by definition, its layers for every glyph the host has and its kerning; its layers can be edited but are not saved into the host; the reference app settles whether it is read-only.
+  - Guess: An intermediate layer of the linked master that is where a glyph of the host has a source already is left out, with a warning; an intermediate layer of the host that is where the linked master stands stays as it is, also with a warning. The reference app settles both.
   - Observe: Add Import Master naming font B (m7-two)'s Bold master: note the master added and what is saved in the host file.
 - [ ] `Instance Preview` (parameter, M7, handbook): List of glyph names replacing the default `Aang126` preview string shown for…
   - Guess: The value lists glyph names separated by spaces or line breaks, at most 64 drawn; names the font lacks are skipped; a disabled parameter is ignored; the reference app settles separators and missing names.
@@ -4543,12 +4552,13 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `autoFeature.sinf` (behavior, M8, handbook): sinf (Scientific Inferiors)
   - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the sinf entry: compare it with GlyphCraft's generator for the same font, or note that no sinf entry is created.
 - [ ] `autoFeature.afrc` (behavior, M8, handbook): afrc (Alternative Fractions)
-  - Guess: One ligature rule per nut fraction from the figures, slash and figures it names, in the handbook's list order; Update on a font with oneovertwo and oneoverten would settle it.
+  - Guess: One ligature rule per nut fraction from the figures, slash or fraction glyph and figures it names, the longest first and else in the handbook's list order, with `ignore sub` rules that keep it out of longer numbers (`11/4`, `1/25`, `1/2/3`); Update on a font with oneovertwo and oneoverten would settle it.
   - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the afrc entry: compare it with GlyphCraft's generator for the same font, or note that no afrc entry is created.
 - [ ] `autoFeature.frac` (behavior, M8, handbook): frac (Fractions)
   - Guess: With `.numr` and `.dnom` figures and a fraction glyph, frac gets three lookups: slash between figures to fraction, figures after fraction or a denominator to denominators, figures before fraction to numerators; Update on a font with both sets would settle it.
   - Guess: Figures that touch no fraction bar keep their default form (`2024 1/2`), a figure between two bars (`1/2/3`) is a denominator, and a numerator is at most 10 figures long: one contextual rule per length, and in a longer run the figures farther from the bar stay as they are.
-  - Guess: The fallback takes the Unicode vulgar fractions in code point order, then the nut fractions in the handbook's order, one rule per input sequence; Update on a font with onehalf and oneovertwo would settle it.
+  - Guess: A run with a figure that lacks its `.numr` or `.dnom` form stays whole, so `31/2` does not become 3½ in a font with forms for 1 and 2 alone.
+  - Guess: The fallback takes the Unicode vulgar fractions in code point order, then the nut fractions in the handbook's order, the longest first, one rule per input sequence, with `ignore sub` rules for a full-size figure in any form, a slash or a fraction glyph directly before or after; Update on a font with onehalf and oneovertwo would settle it.
   - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the frac entry: compare it with GlyphCraft's generator for the same font, or note that no frac entry is created.
 - [ ] `autoFeature.dnom` (behavior, M8, handbook): dnom (Denominators)
   - Observe: In F1 (Latin features), press Update in Font Info › Features and copy the code of the dnom entry: compare it with GlyphCraft's generator for the same font, or note that no dnom entry is created.
@@ -4848,6 +4858,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `font.master.addFromOtherFont` (M9, handbook, live): Add Other Font
   - Guess: Metrics are matched by kind and name, stems and numbers by name; a value the other font lacks takes the active font's first master's value. Settle with two fonts whose metrics differ in the reference app.
   - Guess: Only each glyph's master layer comes along, not the other font's special layers of that master; settle with F7 in the reference app.
+  - Guess: An intermediate layer that is where the added master stands is left out of interpolation, with a warning, since a glyph interpolates from one source at a place. Settle by adding a master at the place of an intermediate layer in the reference app.
   - Guess: Glyphs missing in the imported master get an empty layer for it; glyphs only the other font has are not added; axis coordinates come from the other font's master by axis tag, 0 for tags it lacks. Settle by adding a master from a font with different glyphs in the reference app.
   - Guess: Refused while a glyph is locked, since a new master needs a layer in every glyph. No source describes this; locking a glyph and doing so in the reference app would settle it.
   - Guess: A new master outside the range a designspace states for an axis widens that range, as font.master.setAxisLocation does. No source describes this.
@@ -5380,6 +5391,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `compareFonts.useLeft` (M9, handbook, live): Use Left
   - Guess: For a glyph row, Use Left copies the master layer's shapes, anchors, width, metrics keys and guides, and the glyph's code points, category, subcategory, export flag and metrics keys; the copy is one undo step in the receiving document only. Settle in the reference app's Compare Fonts window.
   - Guess: A glyph row's Use Left replaces the receiving master's special layers (intermediate, alternate, colour, smart) by copies of the giving master's, with new layer ids, image paths rewritten for the receiving document's folder and the smart-glyph properties they name that the receiving glyph lacks, and refuses when such a layer is tied to an axis location and the fonts' axis tags differ. Settle with Use Left on a glyph whose brace layer exists in one font only.
+  - Guess: An intermediate layer that Use Left copies to a place where another source of the glyph stands is left out of interpolation, with a warning, since a glyph interpolates from one source at a place. Settle with Use Left on a glyph with an intermediate layer under one master, where the receiving glyph has one at the same coordinates under another.
   - Guess: Use Left leaves out code points that another glyph of the receiving font maps, so no code point maps two glyphs. Settle with Use Left on a glyph whose code point the receiving font gives to a different glyph.
   - Guess: A glyph the receiving font lacks is added with the giving glyph's code points that are still free; a glyph or metric the giving side lacks is refused rather than deleted on the other side. Settle with Use Left on a glyph present in one font only.
   - Guess: A font-info or kerning row the giving side has no value for removes the value on the receiving side. Settle with Use Left on a kerning pair present in one master only.
@@ -5476,6 +5488,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Each font also becomes a static instance at its master, so the merged font still exports every input; the secondary reference's instance list after a merge would settle it.
   - Guess: Family name, features and the rest of Font Info are the first font's; the secondary reference's result on fonts with different family names would settle it.
   - Guess: An intermediate or alternate layer on an axis the merged font lacks, or has at another coordinate for its font, becomes a backup layer, with a warning, and a component location there is dropped; the secondary reference's result on a font with such layers would settle it.
+  - Guess: An intermediate layer that is where a master is, or an intermediate layer of an earlier font, becomes a backup layer, with a warning; the secondary reference's result on two fonts with intermediate layers at one place would settle it.
   - Guess: A glyph only some fonts have is kept, without layers for the other masters; the secondary reference's result on fonts with different glyph sets would settle it.
   - Observe: Open two static fonts of one family with weight classes 300 and 700, run Merge Fonts to Masters, and note the axes, the master coordinates and the instances it makes.
 - [ ] `font.addVariation` (M9, docs, live): Add Variation…
@@ -5536,7 +5549,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Fonts that differ anywhere are refused with the first difference, rather than leaving out the glyphs that do not match; the secondary reference's handling of a partly compatible pair would settle it.
   - Guess: The new font keeps only the master layer of each glyph, and its family name, Font Info, features and other data are the first font's; the secondary reference's result on two fonts with different names and extra layers would settle it.
   - Guess: Interpolated numbers are not rounded; the secondary reference's result at 50 between odd coordinates would settle it.
-  - Guess: A kerning pair only one font has counts as 0 in the other; the secondary reference's result on fonts with different pairs would settle it.
+  - Guess: A kerning pair only one font has counts in the other with what applies to it there: an exception with the value of its groups, a pair of groups with 0; the secondary reference's result on fonts with different pairs would settle it.
   - Guess: The menu bar has a Font menu, between Edit and Glyph, holding this and the other font-wide commands whose rows give the menu path Font › …; the primary reference has no Font menu, and the menu stays until these rows' menu paths are settled.
 - [ ] `font.setCrossAxisMappings` (M13, docs, live): Set Cross-Axis Mappings
   - Guess: Locations are design coordinates, as the designspace format stores them, not user coordinates; the secondary reference's fields on a font whose axes have a user-to-design map would settle it.
@@ -6374,6 +6387,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `project.duplicateInstances` (M7, handbook, live): Duplicate Instances
   - Guess: A duplicate keeps the original's name and goes right after it unless `to` is given.
   - Guess: With `to`, the copies go together at that position; a copy gets no id of its own.
+  - Guess: A copy of a style with a Link Style or a styleMapFamilyNames field comes without them, as in font.instance.duplicate.
 - [ ] `project.editInstance` (M7, handbook, live): Edit Instance
   - Guess: Edits are checked as Font Info › Exports checks an export of the linked font (its axes and masters), or of a new empty font while no font is linked.
   - Guess: `instances` (instead of `instance`) applies the same changes to each named instance, as editing a multi-selection in the Exports tab does; the reference app's multi-selection edit settles whether every field can be edited that way.
@@ -6651,6 +6665,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: With layers, a layer added since the save is removed and a deleted one is put back. The secondary reference reverts whole glyphs only, so nothing there settles it.
   - Guess: With points, only their places and whether each is smooth go back, in one layer of one glyph, where the shape has the same points in both; the secondary reference has nothing like it.
   - Guess: A reverted glyph keeps its layers of masters added since the save and leaves out the saved ones of masters deleted since; the secondary reference has no masters, so nothing there settles it.
+  - Guess: An intermediate layer that comes back where a master added since stands is left out of interpolation, with a warning; the secondary reference has no masters, so nothing there settles it.
 - [ ] `bitmap.importStrikes` (M13, docs, live): Bitmap Strikes from File…
   - Guess: The menu item asks for the files with a file chooser and adds their strikes; importing as backgrounds is left to the command line.
   - Guess: A bitmap goes to the glyph whose code point is its code when the file's codes are Unicode, else to the glyph of its name; the summary names both keys but not their order. Importing a BDF whose names and codes disagree into the secondary reference would settle it.
