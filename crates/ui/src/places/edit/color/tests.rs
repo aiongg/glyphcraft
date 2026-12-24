@@ -16,7 +16,7 @@ use super::{gaps, rows_of};
 use crate::app::APP;
 use crate::canvas::color::swatch::of_shape;
 use crate::places::shared::weights;
-use crate::places::testing::{choose, chord, element, enter, found, go, key, numbers, press, rect, reveal, started, steps, type_into};
+use crate::places::testing::{choose, chord, element, enter, found, go, key, press, rect, reveal, started, steps};
 use crate::testing::TestApp;
 
 fn at(glyph: &str) -> TestApp {
