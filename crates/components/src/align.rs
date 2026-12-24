@@ -26,6 +26,9 @@
 //!   anchors then replace those of the same name in the cluster, so marks stack. The component's
 //!   `anchor` attribute picks an alternative target (`top_viet`), or the base of a ligature
 //!   (`top_2`); a name that no longer exists falls back to the plain one.
+//! - On a layer with paths the drawing is the base that stands first: the layer's own anchors hold
+//!   the marks that find no counterpart among the components before them. It takes no part in the
+//!   width and in chains.
 //! - Every other component is a *base* and starts a new cluster. The first base sits at x = 0;
 //!   each later one follows the advance of the bases before it, or, when the previous cluster has
 //!   a `#exit` anchor and this base has `#entry`, is put so the two coincide. A base flipped
@@ -118,6 +121,14 @@ pub fn aligned_placement(font: &Font, glyph: &str, layer: &str) -> Result<Vec<Pl
     let (g, l) = find_layer(font, glyph, layer)?;
     let Some(plan) = plan_layer(font, g, l, &mut AnchorCache::new())? else { return Ok(Vec::new()) };
     Ok(plan.parts.into_iter().filter_map(|p| p.mode.map(|mode| Placement { shape: p.shape, mode, transform: p.transform })).collect())
+}
+
+/// Where its anchors put the component at shape index `shape` of `glyph`'s layer `layer`, aligned or not; `None` when it
+/// attaches to nothing before it.
+pub fn anchored_place(font: &Font, glyph: &str, layer: &str, shape: usize) -> Result<Option<Point>, ComponentsError> {
+    let (g, l) = find_layer(font, glyph, layer)?;
+    let plan = layout(font, g, l, &mut AnchorCache::new(), true)?;
+    Ok(plan.and_then(|plan| plan.parts.into_iter().find(|p| p.shape == shape)).and_then(|p| p.attached))
 }
 
 /// Why a component aligned in both directions stands where it does.
@@ -384,10 +395,12 @@ fn lay_out(
     let bad = || ComponentsError::BadPlacement { glyph: glyph.name.clone() };
 
     let mut anchors_of: HashMap<(&str, &str), Arc<[EffectiveAnchor]>> = HashMap::new();
-    let mut clusters: Vec<Cluster> = Vec::new();
+    // The layer's own drawing, with its anchors, stands before the clusters of the components.
+    let drawn = usize::from(facts.has_paths);
+    let mut clusters: Vec<Cluster> = if facts.has_paths { vec![own_anchors(layer)] } else { Vec::new() };
     let mut chains: Vec<Chain> = Vec::new();
-    let mut targets = 0usize;
-    let mut work = 0usize;
+    let mut targets = clusters.iter().map(HashMap::len).sum::<usize>();
+    let mut work = targets;
     let mut pen = left;
     let mut parts = Vec::with_capacity(modes.len());
     for (shape, c, mode) in modes {
@@ -438,9 +451,14 @@ fn lay_out(
         let local: Vec<(String, Point)> =
             anchors.iter().map(|an| (swap_names(&an.name, flip_x, flip_y), Point::new(a * an.x + cc * an.y, b * an.x + d * an.y))).collect();
 
-        let attach = find_target(&local, c.info.anchor.as_deref(), &clusters);
+        let attach = find_target(&local, c.info.anchor.as_deref(), &clusters, drawn);
         let attached = attach.as_ref().map(|(_, own, target, _)| Point::new(target.x - own.x, target.y - own.y));
-        let joined = clusters.last().and_then(|prev| prev.get("#exit")).copied().zip(local.iter().find(|(n, _)| n == "#entry").map(|(_, p)| *p));
+        let joined = clusters
+            .get(drawn..)
+            .and_then(<[Cluster]>::last)
+            .and_then(|prev| prev.get("#exit"))
+            .copied()
+            .zip(local.iter().find(|(n, _)| n == "#entry").map(|(_, p)| *p));
         // A mark after a base that offers none of its anchors is left where it is rather than set
         // after the base as another letter (`components.underscoreAnchorSnapsToPlainAnchor`).
         let unattached = attach.is_none() && joined.is_none() && !clusters.is_empty() && is_mark(&local);
@@ -512,9 +530,23 @@ fn lay_out(
     Ok(Some((LayerPlan { parts, width }, chains)))
 }
 
+/// The plain anchors stored on `layer` itself, by name.
+fn own_anchors(layer: &Layer) -> Cluster {
+    let plain = layer.anchors.iter().filter(|a| !a.name.starts_with('_') && a.x.is_finite() && a.y.is_finite());
+    plain.map(|a| (a.name.clone(), Point::new(a.x, a.y))).collect()
+}
+
+/// What a component attaches to: among the components before it, else on the layer's own drawing, which the first `drawn`
+/// of `clusters` stands for. Gives what [`find_among`] does.
+fn find_target(local: &[(String, Point)], attr: Option<&str>, clusters: &[Cluster], drawn: usize) -> Option<(usize, Point, Point, String)> {
+    let (drawing, parts) = clusters.split_at_checked(drawn)?;
+    let among_parts = find_among(local, attr, parts).map(|(at, own, target, name)| (at.saturating_add(drawn), own, target, name));
+    among_parts.or_else(|| find_among(local, attr, drawing))
+}
+
 /// The anchor a component attaches to: (cluster index, the component's own underscore anchor
 /// with its transform's linear part applied, the target in composite coordinates, the target's name).
-fn find_target(local: &[(String, Point)], attr: Option<&str>, clusters: &[Cluster]) -> Option<(usize, Point, Point, String)> {
+fn find_among(local: &[(String, Point)], attr: Option<&str>, clusters: &[Cluster]) -> Option<(usize, Point, Point, String)> {
     let current_at = clusters.len().checked_sub(1)?;
     let current = clusters.get(current_at)?;
     let own = |name: &str| local.iter().find(|(n, _)| n.strip_prefix('_') == Some(name)).map(|(_, p)| *p);

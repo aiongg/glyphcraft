@@ -271,7 +271,9 @@ Shape order is the order components were added; it is the only ordering the rule
   for any name X. The result equals what mark-to-base positioning would give.
   (`components.underscoreAnchorSnapsToPlainAnchor`) GlyphCraft leaves a mark that finds no such
   anchor where it is, adds nothing for it to the width and reports it in the alignment audit
-  (`unattached-mark`); this is a guess.
+  (`unattached-mark`); this is a guess. On a layer with paths, where Enable Automatic Alignment turns a
+  component on by itself, the drawing is the first base: a mark that finds no counterpart among the
+  components before it goes onto the layer's own anchor `X`, also as it is added; this is a guess too.
 - **AP-2** The base component comes first; mark components follow it.
   (`components.autoAlignBaseThenMarks`)
 - **AP-3** Marks stack in the order added: a later mark attaches to the mark placed before it. For
