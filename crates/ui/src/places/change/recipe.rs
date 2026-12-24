@@ -1,4 +1,4 @@
-//! What a change is made of: what it makes, its steps, and the ready ones it begins from.
+//! What a recipe is made of: what it makes and its steps, the glyphs that come of it, and its file.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -6,15 +6,19 @@ use std::sync::Arc;
 use glyphcraft_model::Font;
 use glyphcraft_model::glyphdata::{Category, GlyphData};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
-use super::ChangeWords;
-use super::steps::{Kind, MAX_STEPS, Step};
-use crate::places::kit::Icon;
+use super::steps::{MAX_STEPS, Step};
 
 /// Most characters of a name ending.
 const MAX_ENDING: usize = 32;
 /// Most endings one change makes.
 const MAX_SMALL: usize = 8;
+/// What the file of a recipe has beside the recipe: the version of its form.
+const FILE_KEY: &str = "glyphcraftRecipe";
+const FILE_VERSION: u64 = 1;
+/// The largest file that is read as a recipe, in bytes.
+pub const MAX_FILE: usize = 1024 * 1024;
 
 /// One set of small figures: its name ending, its feature, and how far it is raised, in thousandths of the em.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -38,6 +42,23 @@ pub enum Make {
     SmallCaps { ending: String, height: Option<f64>, symbols: bool },
     /// Smaller copies, raised or lowered: the size and the stems in hundredths of what they were.
     Small { size: f64, stems: f64, sets: Vec<Small> },
+}
+
+impl Make {
+    /// Copies as they are first offered.
+    pub fn copies() -> Make {
+        Make::New { ending: ".alt".into() }
+    }
+
+    pub fn small_caps() -> Make {
+        Make::SmallCaps { ending: ".sc".into(), height: None, symbols: false }
+    }
+
+    pub fn scripts() -> Make {
+        let set = |feature: &str, up: f64, on: bool| Small { ending: format!(".{feature}"), feature: feature.into(), up, on };
+        let sets = vec![set("sups", 350.0, true), set("subs", -150.0, true), set("numr", 280.0, false), set("dnom", 0.0, false)];
+        Make::Small { size: 60.0, stems: 75.0, sets }
+    }
 }
 
 /// A change.
@@ -87,6 +108,19 @@ impl Recipe {
     pub fn idle(&self) -> bool {
         self.make == Make::Same && self.steps.iter().all(Step::idle)
     }
+
+    /// The recipe as its file has it.
+    pub fn written(&self) -> String {
+        format!("{:#}\n", json!({ FILE_KEY: FILE_VERSION, "recipe": self }))
+    }
+
+    /// The recipe in the bytes of a file. `None` for a file that is something else, and for one with steps this version does
+    /// not know.
+    pub fn read(bytes: &[u8]) -> Option<Recipe> {
+        let mut file: Value = serde_json::from_slice(bytes).ok()?;
+        file.get(FILE_KEY)?.as_u64().filter(|version| *version <= FILE_VERSION)?;
+        serde_json::from_value::<Recipe>(file.get_mut("recipe")?.take()).ok().map(Recipe::sound)
+    }
 }
 
 /// `text` as a name ending: a dot, then letters, figures, `_`, `-` and dots. `None` for anything else.
@@ -96,109 +130,6 @@ pub fn ending_of(text: &str) -> Option<String> {
     let fits = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.');
     let whole = !own.is_empty() && own.len() < MAX_ENDING && own.chars().all(fits) && !own.starts_with('.') && !own.ends_with('.');
     whole.then(|| format!(".{own}"))
-}
-
-/// The changes one begins from.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Ready {
-    #[default]
-    Own,
-    SmallCaps,
-    SmallFigures,
-    Ending,
-    Size,
-    Weight,
-    Width,
-    Slant,
-    OneWidth,
-    Sides,
-    Corners,
-}
-
-impl Ready {
-    /// Those that make letters, and those that change them.
-    pub const NEW: [Ready; 3] = [Ready::SmallCaps, Ready::SmallFigures, Ready::Ending];
-    pub const SAME: [Ready; 7] = [Ready::Size, Ready::Weight, Ready::Width, Ready::Slant, Ready::OneWidth, Ready::Sides, Ready::Corners];
-
-    pub fn all() -> impl Iterator<Item = Ready> {
-        std::iter::once(Ready::Own).chain(Ready::NEW).chain(Ready::SAME)
-    }
-
-    /// Its name in what is kept and on the control channel.
-    pub fn id(self) -> &'static str {
-        match self {
-            Ready::Own => "own",
-            Ready::SmallCaps => "smallCaps",
-            Ready::SmallFigures => "smallFigures",
-            Ready::Ending => "ending",
-            Ready::Size => "size",
-            Ready::Weight => "weight",
-            Ready::Width => "width",
-            Ready::Slant => "slant",
-            Ready::OneWidth => "oneWidth",
-            Ready::Sides => "sides",
-            Ready::Corners => "corners",
-        }
-    }
-
-    pub fn of(id: &str) -> Option<Ready> {
-        Ready::all().find(|r| r.id() == id)
-    }
-
-    pub fn title(self, words: &ChangeWords) -> &str {
-        match self {
-            Ready::Own => words.own.as_str(),
-            Ready::SmallCaps => words.small_caps.as_str(),
-            Ready::SmallFigures => words.small_figures.as_str(),
-            Ready::Ending => words.own_ending.as_str(),
-            Ready::Size => words.larger.as_str(),
-            Ready::Weight => words.bolder.as_str(),
-            Ready::Width => words.narrower.as_str(),
-            Ready::Slant => words.slanted.as_str(),
-            Ready::OneWidth => words.one_width.as_str(),
-            Ready::Sides => words.more_room.as_str(),
-            Ready::Corners => words.rounder.as_str(),
-        }
-    }
-
-    pub fn icon(self) -> Icon {
-        match self {
-            Ready::Own => Icon::Shapes,
-            Ready::SmallCaps => Icon::SmallCaps,
-            Ready::SmallFigures => Icon::SmallFigures,
-            Ready::Ending => Icon::Copy,
-            Ready::Size => Icon::Size,
-            Ready::Weight => Icon::Bolder,
-            Ready::Width => Icon::Wider,
-            Ready::Slant => Icon::Slant,
-            Ready::OneWidth => Icon::OneWidth,
-            Ready::Sides => Icon::Sides,
-            Ready::Corners => Icon::Corners,
-        }
-    }
-
-    /// The change as it is first offered; `width` is a width letters of the font have.
-    pub fn recipe(self, width: f64) -> Recipe {
-        let steps = |steps: Vec<Step>| Recipe { steps, ..Recipe::default() };
-        let make = |make: Make, steps: Vec<Step>| Recipe { make, steps, ..Recipe::default() };
-        match self {
-            Ready::Own => steps(Vec::new()),
-            Ready::SmallCaps => make(Make::SmallCaps { ending: ".sc".into(), height: None, symbols: false }, Vec::new()),
-            Ready::SmallFigures => {
-                let set = |ending: &str, up: f64, on: bool| Small { ending: format!(".{ending}"), feature: ending.into(), up, on };
-                let sets = vec![set("sups", 350.0, true), set("subs", -150.0, true), set("numr", 280.0, false), set("dnom", 0.0, false)];
-                make(Make::Small { size: 60.0, stems: 75.0, sets }, Vec::new())
-            }
-            Ready::Ending => make(Make::New { ending: ".alt".into() }, Vec::new()),
-            Ready::Size => steps(vec![Step::new(Kind::Size, 90.0)]),
-            Ready::Weight => steps(vec![Step { way: super::steps::Way::Percent, ..Step::new(Kind::Thickness, 10.0) }]),
-            Ready::Width => steps(vec![Step::new(Kind::Width, 90.0)]),
-            Ready::Slant => steps(vec![Step::new(Kind::Slant, 10.0)]),
-            Ready::OneWidth => steps(vec![Step::neutral(Kind::OneWidth, width)]),
-            Ready::Sides => steps(vec![Step { b: 10.0, ..Step::new(Kind::Sides, 10.0) }]),
-            Ready::Corners => steps(vec![Step::new(Kind::Corners, 20.0)]),
-        }
-    }
 }
 
 /// A letter and the one that comes of it: the same one when no letters are made.
@@ -306,6 +237,7 @@ mod tests {
 
     use glyphcraft_model::{Font, Glyph};
 
+    use super::super::steps::Kind;
     use super::*;
 
     fn font(letters: &[(&str, Option<char>)]) -> Font {
@@ -333,7 +265,7 @@ mod tests {
     #[test]
     fn a_capital_and_its_small_letter_make_one_small_capital() {
         let font = font(&[("A", Some('A')), ("a", Some('a')), ("De-cy", Some('Д')), ("de-cy", Some('д')), ("beh-ar", Some('ب')), ("one", Some('1'))]);
-        let recipe = Ready::SmallCaps.recipe(500.0);
+        let recipe = Recipe { make: Make::small_caps(), ..Recipe::default() };
         let all = ["A", "a", "de-cy", "beh-ar", "one", "gone"];
         assert_eq!(made(&font, &recipe, &all).0, [pair("A", "a.sc"), pair("De-cy", "de-cy.sc")]);
     }
@@ -341,7 +273,7 @@ mod tests {
     #[test]
     fn a_letter_that_is_there_already_stays_unless_one_asks() {
         let font = font(&[("one", Some('1')), ("two", Some('2')), ("one.sups", None)]);
-        let mut recipe = Ready::SmallFigures.recipe(500.0);
+        let mut recipe = Recipe { make: Make::scripts(), ..Recipe::default() };
         let Make::Small { sets, .. } = &mut recipe.make else { return };
         sets.truncate(1);
         assert_eq!(made(&font, &recipe, &["one", "two", "one.sups"]), (vec![pair("two", "two.sups")], 1));
@@ -359,11 +291,15 @@ mod tests {
     }
 
     #[test]
-    fn a_kept_change_comes_back_as_it_was_and_a_broken_one_is_put_right() {
-        for ready in Ready::all() {
-            let recipe = ready.recipe(500.0);
-            let kept = serde_json::to_value(&recipe).unwrap();
-            assert_eq!(serde_json::from_value::<Recipe>(kept).unwrap().sound(), recipe, "{ready:?}");
+    fn a_recipe_comes_back_from_its_file_and_other_files_are_none() {
+        let steps: Vec<Step> = Kind::ALL.iter().map(|kind| Step::new(*kind, 7.0).sound()).take(MAX_STEPS).collect();
+        for make in [Make::Same, Make::copies(), Make::small_caps(), Make::scripts()] {
+            let recipe = Recipe { make, steps: steps.clone(), one_weight: true, again: true };
+            assert_eq!(Recipe::read(recipe.written().as_bytes()), Some(recipe));
+        }
+        let unknown = r#"{"glyphcraftRecipe": 1, "recipe": {"steps": [{"kind": "melt", "a": 1}]}}"#;
+        for other in ["", "[]", "{}", r#"{"steps": []}"#, r#"{"glyphcraftRecipe": 9, "recipe": {}}"#, unknown] {
+            assert_eq!(Recipe::read(other.as_bytes()), None, "{other}");
         }
         let odd = Recipe { make: Make::SmallCaps { ending: "a b".into(), height: Some(-4.0), symbols: true }, ..Recipe::default() };
         assert_eq!(odd.sound().make, Make::SmallCaps { ending: ".sc".into(), height: None, symbols: true });
