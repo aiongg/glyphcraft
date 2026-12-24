@@ -55,7 +55,7 @@ fn shapes(font: &mut Font, glyph: &str, shapes: Vec<Shape>) {
 /// What the engine does after a command.
 fn after(old: &Font, new: Font) -> Font {
     let drawn = drawn_now(old, &new);
-    let new = follow_drawings(old, &new, &data(), &drawn).unwrap().unwrap_or(new);
+    let new = follow_drawings(old, &new, &data(), &drawn).unwrap_or(new);
     realign(old, new).unwrap()
 }
 
@@ -182,6 +182,42 @@ fn a_mark_stands_where_another_letter_of_the_same_parts_has_it() {
     }
 }
 
+/// One dot drawn for the letters with a dot above and for those with a dot below, as in many Arabic fonts: the letter that
+/// has it on the side of the mark is asked, whichever comes first, and only such letters say where it goes on a new base.
+/// The side is that of the mark's name, else that of its drawing.
+#[test]
+fn a_letter_with_the_mark_on_the_other_side_is_not_asked() {
+    let hah = Some((60.0, 0.0, 540.0, 340.0));
+    for (dot, drawn, above) in [
+        ("dotabove-ar", (0.0, 748.0, 136.0, 886.0), true),
+        ("dot", (0.0, 748.0, 136.0, 886.0), true),
+        ("dotbelow-ar", (0.0, -238.0, 136.0, -100.0), false),
+        ("dot", (0.0, -238.0, 136.0, -100.0), false),
+    ] {
+        // Where the dot stands above and below the letter, whatever height it is drawn at.
+        let (up, down) = ((224.0, 418.0 - drawn.1), (283.0, -183.0 - drawn.1));
+        for below_first in [true, false] {
+            let mut font = font(&[("hah-ar", hah, &[]), ("ain-ar", hah, &[]), (dot, Some(drawn), &[])]);
+            font.glyph_mut(dot).unwrap().info.category = Some("Mark".into());
+            let mut letters = [("khah", up), ("jeem", down)];
+            if below_first {
+                letters.reverse();
+            }
+            for (name, (x, y)) in letters {
+                stated(&mut font, name, &[("hah-ar", 0.0, 0.0), (dot, x, y)]);
+            }
+            build(&mut font, "new", &["hah-ar", dot]);
+            let (x, y) = if above { (224.0, 418.0) } else { (283.0, -183.0) };
+            assert_eq!(part(&font, "new", 1), (x, y, x + 136.0, y + 138.0), "{dot} {drawn:?} {below_first}");
+            // A letter of the same shape without one of its own: a dot the table knows goes to the same place.
+            if dot != "dot" {
+                build(&mut font, "other", &["ain-ar", dot]);
+                assert_eq!(part(&font, "other", 1), (x, y, x + 136.0, y + 138.0), "{dot} {below_first}");
+            }
+        }
+    }
+}
+
 /// Two marks on one letter: one of the other side has its place from its own letter, one of the same side stands on
 /// the first instead.
 #[test]
@@ -249,6 +285,28 @@ fn a_mark_drawn_after_the_letter_was_built_gets_its_places() {
     let mut more = moved.clone();
     shapes(&mut more, "dieresiscomb", second());
     assert_eq!(anchors(&after(&moved, more), "dieresiscomb")[0], ("_top".to_string(), 120.0, 700.0));
+}
+
+/// A drawing that cannot be read, for a part the font lacks, gets no anchors and stops nothing: what else was drawn in the
+/// same step gets its own, and a letter is built with it.
+#[test]
+fn a_drawing_with_a_part_the_font_lacks_is_left_alone() {
+    let lost = || Shape::Component(Component::new("extra", 0.0, 0.0));
+    let dot = Path::rect(100.0, 760.0, 180.0, 840.0);
+    let mut old = font(&[("A", None, &[]), ("dotaccentcomb", None, &[]), ("acutecomb", None, &[])]);
+    build(&mut old, "one", &["A", "dotaccentcomb"]);
+    build(&mut old, "two", &["A", "acutecomb"]);
+    let mut new = old.clone();
+    shapes(&mut new, "A", vec![Shape::Path(Path::rect(100.0, 0.0, 500.0, 700.0)), lost()]);
+    shapes(&mut new, "acutecomb", vec![lost()]);
+    shapes(&mut new, "dotaccentcomb", vec![Shape::Path(dot)]);
+    let new = follow_drawings(&old, &new, &data(), &drawn_now(&old, &new)).unwrap();
+    assert!(anchors(&new, "A").is_empty() && anchors(&new, "acutecomb").is_empty());
+    assert_eq!(anchors(&new, "dotaccentcomb").len(), 2);
+
+    let mut font = font(&[("A", Some(A), &[]), ("gravecomb", Some((100.0, 760.0, 180.0, 840.0)), &[])]);
+    shapes(&mut font, "A", vec![lost()]);
+    assert_eq!(build(&mut font, "three", &["A", "gravecomb"]), strings(&["gravecomb"]));
 }
 
 /// A mark that no letter is built with is left as it was drawn.
