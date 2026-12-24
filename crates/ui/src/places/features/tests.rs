@@ -35,7 +35,7 @@ fn comes(t: &mut TestApp, name: &str) -> bool {
     false
 }
 
-/// The element that is called just `name`: the field of a slot, and not the letters under it.
+/// The element that is called just `name`, and not one whose name only begins so.
 fn exact(t: &mut TestApp, name: &str) -> String {
     let all = t.ok("ui.elements", json!({"limit": 1000}));
     let found = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == name);
@@ -75,8 +75,12 @@ fn code(t: &TestApp) -> String {
     t.app.session.font().unwrap().features.features[0].code.clone()
 }
 
+/// Types `text` into the field called `field`. A button, such as that of the place Glyphs, can have the same name.
 fn set(t: &mut TestApp, field: &str, text: &str) {
-    let field = exact(t, field);
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let typed = |e: &&Value| e["role"].as_str().is_some_and(|role| role.ends_with("Input"));
+    let field = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == field && typed(e));
+    let field = field.unwrap_or_else(|| panic!("no such field in {all}"))["id"].clone();
     t.ok("ui.set", json!({"element": field, "value": text}));
     t.frames(3);
 }
