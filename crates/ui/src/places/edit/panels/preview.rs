@@ -8,7 +8,8 @@ use crate::places::PlaceCx;
 use crate::shell::dock::PanelId;
 
 pub const DEF: PanelDef = PanelDef::new("edit.preview", |w| &w.edit_preview, |w| &w.edit_preview_for, "preview", Stands::Dock, Body::Own(show))
-    .replaces(&[PanelId::TextPreview]);
+    .replaces(&[PanelId::TextPreview])
+    .menu(super::super::preview::rows, super::super::preview::picked);
 
 /// What the panel keeps from pass to pass.
 #[derive(Default)]

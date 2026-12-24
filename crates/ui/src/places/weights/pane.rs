@@ -1,5 +1,5 @@
-//! The right pane of Weights: where a change goes, what is wrong with the letter and what puts it right, its thickness
-//! beside plain letters of its script, the letters to repair and those to look at.
+//! The upper part of the right pane in the views of one glyph and of a word: where a change goes, and the thickness of the
+//! glyph beside plain letters of its script. Under it stands [`super::compat`].
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -8,22 +8,18 @@ use craft::ui::runtime::env::Env;
 use egui::{Align2, Rect, Ui, pos2, vec2};
 use serde_json::json;
 
-use super::again::{self, AGAIN, Again, Why};
 use super::columns::{self, Source};
-use super::faults::{Fault, Kink, What};
+use super::faults::{Fault, What};
 use super::{Weights, WeightsWords, edit, fill};
-use crate::places::edit::checks::blending;
 use crate::places::kit::controls::shortcut;
-use crate::places::kit::{self, Chip, number, press, say};
+use crate::places::kit::{self, number, press, say};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::heading;
 use crate::places::shared::order::Kind;
 use crate::places::shared::scripts;
 use crate::places::tokens::{Look, bold, font, gap, size};
-use crate::places::{PlaceCx, Seen, inset};
+use crate::places::{PlaceCx, inset};
 
-/// Most letters to repair, and to look at, that the pane shows.
-const CHIPS: usize = 40;
 /// Most drawings the table has columns for.
 const DRAWINGS: usize = 5;
 const ROW: f32 = 36.0;
@@ -35,7 +31,7 @@ fn called(doc: &Doc, id: &str) -> String {
 }
 
 /// [`called`], for a drawing between the weights too, which has no name of its own.
-fn named(words: &WeightsWords, doc: &Doc, id: &str) -> String {
+pub(super) fn named(words: &WeightsWords, doc: &Doc, id: &str) -> String {
     Some(called(doc, id)).filter(|n| !n.is_empty()).unwrap_or_else(|| words.single.as_str().to_string())
 }
 
@@ -46,7 +42,7 @@ pub fn tell(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
     let say = |text: &str| fill(&fill(text, "weight", &name), "other", &other);
     match &fault.what {
         What::Undrawn => say(words.fault_undrawn.as_str()),
-        What::Points => say(words.fault_points.as_str()),
+        What::Points | What::Types => say(words.fault_points.as_str()),
         What::Shapes(own, others) => fill(&fill(&say(words.fault_shapes.as_str()), "count", &own.to_string()), "others", &others.to_string()),
         What::Parts => say(words.fault_parts.as_str()),
         What::Mixed | What::Order(_) => say(words.fault_order.as_str()),
@@ -63,13 +59,6 @@ pub fn tell(words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
     }
 }
 
-/// `text` over several lines from the cursor on.
-fn paragraph(ui: &mut Ui, text: &str, colour: egui::Color32) {
-    let galley = ui.painter().layout(text.to_string(), font(size::TEXT), colour, ui.available_width());
-    let rect = ui.allocate_space(vec2(ui.available_width(), galley.size().y)).1;
-    ui.painter().galley(rect.min, galley, colour);
-}
-
 impl Weights {
     pub(super) fn pane(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<WeightsWords>();
@@ -78,9 +67,6 @@ impl Weights {
         }
         ui.add_space(gap::M + 2.0);
         self.name(ui, cx);
-        if let Some(fault) = self.faults.of(&cx.focus.glyph) {
-            inset(ui, gap::L, |ui| self.fault(ui, cx, &fault, &words));
-        }
         let drawn = cx.view.doc.weights.iter().filter(|w| w.drawn.is_some()).count();
         if drawn > 1 {
             inset(ui, gap::L, |ui| {
@@ -96,8 +82,6 @@ impl Weights {
             self.this_letter(ui, cx, &words);
         }
         self.thickness(ui, cx, &words);
-        self.repair_section(ui, cx, &words);
-        self.look_section(ui, cx, &words);
     }
 
     /// The letter, its code and its mark.
@@ -106,150 +90,6 @@ impl Weights {
             self.finish(cx);
             heading::give(cx, &color);
         }
-    }
-
-    /// What is wrong with the held letter, and what puts it right.
-    fn fault(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, fault: &Fault, words: &WeightsWords) {
-        let look = Look::of(ui);
-        let doc = Rc::clone(&cx.view.doc);
-        let held = Arc::clone(&cx.focus.glyph);
-        let weight = cx.view.weight().and_then(|w| w.drawn.clone());
-        let here = doc.font.glyph(&held).and_then(|glyph| fault.at(glyph, weight.as_deref()));
-        let fault = here.as_ref().unwrap_or(fault);
-        ui.add_space(gap::L);
-        let kink = if let What::Kink(kink) = &fault.what { Some(kink) } else { None };
-        let blends = self.faults.blends(fault);
-        let title = match kink {
-            Some(_) => words.fault_between.as_str(),
-            None if blends => words.may_turn.as_str(),
-            None => words.fault.as_str(),
-        };
-        heading(ui, title);
-        paragraph(ui, &tell(words, &doc, fault), if blends { look.text } else { look.warn });
-        if blends && kink.is_none() {
-            paragraph(ui, words.may_turn_note.as_str(), look.quiet);
-        }
-        ui.add_space(gap::S);
-        if blends {
-            self.show_button(ui, cx, fault, if kink.is_some() { words.show_kink.as_str() } else { words.show_between.as_str() });
-        }
-        if let Some(command) = fault.repair(&held, words) {
-            if kit::button(ui, fault.label(words), true, true).clicked() {
-                self.finish(cx);
-                cx.edit(command);
-            }
-            ui.add_space(gap::XS);
-        } else if fault.begins_again() {
-            self.begin_again(ui, cx, fault, words);
-        }
-        if let Some(kink) = kink {
-            self.kink(ui, cx, kink, words);
-        }
-        if kit::button(ui, words.open_draw.as_str(), true, true).on_hover_text(shortcut(ui.ctx(), "D")).clicked() {
-            self.finish(cx);
-            let layer = kink.map_or(&fault.layer, |k| &k.between.0);
-            cx.hold_drawing(layer);
-            let seen = Seen { layer: Some(layer.clone()), ..self.as_seen(cx) };
-            cx.open_in_edit(seen);
-        }
-    }
-
-    /// The button that begins the drawing again from the others. Where a mere copy would take the place of a drawing, that
-    /// is said and asked first.
-    fn begin_again(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, fault: &Fault, words: &WeightsWords) {
-        let doc = Rc::clone(&cx.view.doc);
-        let held = Arc::clone(&cx.focus.glyph);
-        let Some(glyph) = doc.font.glyph(&held) else { return };
-        let known = self.again.as_ref().filter(|(font, name, layer, _)| Arc::ptr_eq(font, &doc.font) && *name == held && *layer == fault.layer);
-        let how = match known {
-            Some((.., how)) => Rc::clone(how),
-            None => {
-                let how = Rc::new(again::of(&doc, glyph, &fault.layer));
-                self.again = Some((Arc::clone(&doc.font), Arc::clone(&held), fault.layer.clone(), Rc::clone(&how)));
-                how
-            }
-        };
-        let asked = self.asked.as_ref() == Some(&held);
-        let mut go = false;
-        match &*how {
-            Again::Not(why) => {
-                self.asked = None;
-                kit::button(ui, words.repair_again.as_str(), true, false);
-                ui.add_space(gap::XS);
-                let why = if *why == Why::Alone { &words.again_alone } else { &words.again_apart };
-                paragraph(ui, why.as_str(), Look::of(ui).quiet);
-            }
-            Again::Copy { of, .. } if asked => {
-                let text = fill(&fill(words.copy_note.as_str(), "weight", &named(words, &doc, &fault.layer)), "other", &named(words, &doc, of));
-                paragraph(ui, &text, Look::of(ui).text);
-                ui.add_space(gap::S);
-                go = kit::button(ui, words.copy_go.as_str(), true, true).clicked();
-                ui.add_space(gap::XS);
-                if go || kit::button(ui, words.copy_leave.as_str(), true, true).clicked() {
-                    self.asked = None;
-                }
-            }
-            _ => {
-                self.asked = None;
-                if kit::button(ui, words.repair_again.as_str(), true, true).clicked() {
-                    match &*how {
-                        Again::Copy { asks: true, .. } => self.asked = Some(held),
-                        _ => go = true,
-                    }
-                }
-            }
-        }
-        if let Some(command) = how.command(words.repair_again.as_str()).filter(|_| go) {
-            self.finish(cx);
-            // "It" is the weight one holds; another one that was filled is named.
-            let holds = cx.view.weight().is_some_and(|w| w.drawn.as_deref() == Some(fault.layer.as_str()));
-            let (text, other) = match &*how {
-                Again::Copy { of, .. } => {
-                    let text = match again::bolder(&doc.font, &fault.layer, of).filter(|_| holds) {
-                        Some(true) => &words.copied_bolder,
-                        Some(false) => &words.copied_lighter,
-                        None => &words.copied,
-                    };
-                    (text, named(words, &doc, of))
-                }
-                _ => (&words.began_again, String::new()),
-            };
-            self.begun = Some(fill(&fill(text.as_str(), "weight", &named(words, &doc, &fault.layer)), "other", &other));
-            cx.ask(AGAIN, &command.id, command.params);
-        }
-        ui.add_space(gap::XS);
-    }
-
-    /// What one can do about a point that breaks between the drawings.
-    fn kink(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, kink: &Kink, words: &WeightsWords) {
-        let held = Arc::clone(&cx.focus.glyph);
-        match self.faults.smoothing(cx, &held, kink) {
-            Some(units) => {
-                if kit::button(ui, words.smooth.as_str(), true, true).clicked() {
-                    self.finish(cx);
-                    let smooth = edit::step("interpolation.repairKinks", json!({ "glyph": &*held, "point": [kink.shape, kink.node] }));
-                    cx.edit(edit::batch(words.smooth.as_str(), vec![smooth]));
-                }
-                ui.add_space(gap::XS);
-                paragraph(ui, &fill(words.smooth_by.as_str(), "units", &number(units)), Look::of(ui).quiet);
-            }
-            None => paragraph(ui, words.smooth_not.as_str(), Look::of(ui).quiet),
-        }
-        ui.add_space(gap::S);
-    }
-
-    /// The button that shows the held letter between the two drawings, unless it stands there already.
-    fn show_button(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, fault: &Fault, label: &str) {
-        let held = Arc::clone(&cx.focus.glyph);
-        let there = cx.view.doc.font.glyph(&held).and_then(|glyph| fault.place(&cx.view.doc, glyph));
-        if there.is_none() || self.place_shown() == there {
-            return;
-        }
-        if kit::button(ui, label, true, true).clicked() {
-            self.finish(cx);
-            self.show_fault(cx, &held);
-        }
-        ui.add_space(gap::XS);
     }
 
     /// What one can do with the letter over all weights.
@@ -366,55 +206,6 @@ impl Weights {
             cx.hold(&name);
         }
     }
-
-    /// The letters whose drawings do not blend.
-    pub(super) fn repair_section(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
-        let bad = self.faults.list();
-        if bad.is_empty() {
-            return;
-        }
-        let mut picked = None;
-        let mixed = self.faults.matchable();
-        let ready = self.faults.settled(&cx.view.doc.font);
-        let mut pressed = false;
-        cx.section(ui, "repair", words.to_repair.as_str(), Some(bad.len()), false, |ui, cx| {
-            picked = letters(ui, cx, "repair", &bad);
-            if !mixed.is_empty() {
-                ui.add_space(gap::S);
-                pressed = blending::button(ui, cx, &mixed, true, ready);
-            }
-        });
-        if let Some(name) = picked {
-            self.hold_fault(cx, &name);
-        }
-        if pressed {
-            self.finish(cx);
-        }
-    }
-
-    /// The letters that blend and may still turn between the drawings.
-    pub(super) fn look_section(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
-        let look = self.faults.to_look();
-        if look.is_empty() {
-            return;
-        }
-        let mut picked = None;
-        cx.section(ui, "look", words.to_look.as_str(), Some(look.len()), false, |ui, cx| {
-            paragraph(ui, words.to_look_note.as_str(), Look::of(ui).quiet);
-            ui.add_space(gap::S);
-            picked = letters(ui, cx, "look", &look);
-        });
-        if let Some(name) = picked {
-            self.hold_fault(cx, &name);
-        }
-    }
-}
-
-/// The first of `names` as chips; the one that is pressed.
-fn letters(ui: &mut Ui, cx: &mut PlaceCx<'_>, id: &str, names: &[Arc<str>]) -> Option<Arc<str>> {
-    let held = |n: &Arc<str>| Chip { name: Arc::clone(n), held: *n == cx.focus.glyph, ..Chip::default() };
-    let list: Vec<Chip> = names.iter().take(CHIPS).map(held).collect();
-    kit::chips(ui, id, &cx.view, cx.ink, &list, 32.0, |_| ())
 }
 
 /// The title of a part of the pane that does not fold.

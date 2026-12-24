@@ -103,13 +103,16 @@ pub struct CloudCache {
     shapes: Shapes,
     /// The marks that stand on the edited letter in the text.
     pub beside: Vec<String>,
+    /// The mark the person chose to see at an anchor; where it does not attach another one shows.
+    pub chosen: Option<String>,
 }
 
 /// Brings `ToolView::cloud` up to date.
 pub fn refresh(app: &mut GlyphCraftApp) {
     let Some(key) = key(app) else {
         if app.tools.cloud.key.is_some() {
-            app.tools.cloud = CloudCache { beside: std::mem::take(&mut app.tools.cloud.beside), ..CloudCache::default() };
+            let CloudCache { beside, chosen, .. } = std::mem::take(&mut app.tools.cloud);
+            app.tools.cloud = CloudCache { beside, chosen, ..CloudCache::default() };
             app.tools.view.cloud = Cloud::default();
         }
         return;
@@ -139,7 +142,7 @@ fn key(app: &GlyphCraftApp) -> Option<Key> {
     let target = target(&app.session, &app.view).filter(|t| t.side == LayerSide::Foreground)?;
     let doc = app.session.active()?;
     let text = (!one && shows_text(&doc.font, &app.view)).then_some(app.view.text.revision);
-    let marks = if one { Marks::One(app.tools.cloud.beside.clone()) } else { Marks::All };
+    let marks = if one { Marks::One(app.tools.cloud.chosen.iter().chain(&app.tools.cloud.beside).cloned().collect()) } else { Marks::All };
     Some(Key { doc: (doc.id, doc.revision), data: app.session.glyph_data_revision(), target, anchors, text, marks })
 }
 

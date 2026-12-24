@@ -124,7 +124,7 @@ fn held(t: &TestApp) -> Arc<str> {
     Arc::clone(&t.app.places.as_ref().unwrap().first.focus.glyph)
 }
 
-/// Nobody is made to wait for minutes, or to lose the window for want of memory, by going to Release. The held letter
+/// Nobody is made to wait for minutes, or to lose the window for want of memory, by opening the panel. The held letter
 /// goes on having its sign.
 #[test]
 fn a_large_font_is_checked_only_when_one_asks() {
@@ -141,21 +141,22 @@ fn a_large_font_is_checked_only_when_one_asks() {
         .unwrap();
     assert!(large(t.app.session.font().unwrap()));
     assert!(wait(&mut t, |t| found(t, "Faults: ").is_some()), "the sign at the held letter");
-    for page in ["checks", "files", "checks"] {
-        go(&mut t, json!({"place": "release", "page": page}));
+    open(&mut t);
+    let unchecked = |t: &TestApp| t.frames.texts().iter().any(|run| run.text == "Not checked");
+    for segment in ["Files", "Font"] {
+        about(&mut t, segment);
         t.frames(10);
-        assert!(found(&mut t, "Checks: Not checked yet").is_some(), "{page}");
+        assert!(unchecked(&t), "{segment}");
     }
     assert!(found(&mut t, FAULT).is_none());
     press(&mut t, "Check Again");
-    assert!(wait(&mut t, |t| found(t, "Checks: Faults: ").is_some()), "the font and its files were looked at");
-    assert!(found(&mut t, FAULT).is_some());
+    assert!(wait(&mut t, |t| found(t, FAULT).is_some()), "the font was looked at");
     t.frames(20);
     assert!(!fix_all(&mut t), "Fix All is not tried");
     // Another font, and nothing begins by itself again.
     t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["o"], "value": 700}}));
     t.frames(10);
-    assert!(found(&mut t, "Checks: Not checked yet").is_some());
+    assert!(unchecked(&t));
 }
 
 #[test]
@@ -326,4 +327,25 @@ fn a_missing_letter_in_the_code_leads_to_its_line() {
     let view = &t.app.view.font_info.features;
     assert_eq!(view.selected, [key(&t, "ss02")]);
     assert!(view.jump.is_none(), "the code showed and took the place");
+}
+
+#[test]
+fn a_mark_the_features_leave_apart_is_a_row() {
+    let mut t = started();
+    let run = |t: &mut TestApp, command: &str, params: Value| {
+        t.ok("engine.execute", json!({"command": command, "params": params}));
+    };
+    run(&mut t, "glyph.addGlyphs", json!({"text": "acutecomb"}));
+    for layer in crate::places::testing::masters(&t.app.session) {
+        run(&mut t, "path.addRectangle", json!({"glyph": "acutecomb", "layer": layer, "x": 60, "y": 540, "width": 80, "height": 80}));
+        for (glyph, name) in [("acutecomb", "_top"), ("n", "top")] {
+            run(&mut t, "anchor.add", json!({"glyph": glyph, "layer": layer, "name": name, "x": 100, "y": 500}));
+        }
+    }
+    assert!(super::unattached::unattached(&mut t.app.session).is_empty());
+    // Written by hand, for another glyph: n is left out.
+    let code = "markClass acutecomb <anchor 100 500> @TOP;\npos base o <anchor 200 500> mark @TOP;";
+    run(&mut t, "font.features.addFeature", json!({"tag": "mark", "code": code}));
+    let found = super::unattached::unattached(&mut t.app.session);
+    assert_eq!(found.iter().map(|(base, mark)| (&**base, &**mark)).collect::<Vec<_>>(), [("n", "acutecomb")]);
 }

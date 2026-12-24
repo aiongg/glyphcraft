@@ -1,5 +1,7 @@
-//! The right pane of Proof: the pages, the text of the one that shows, the features.
+//! The right pane of Proof (card Q1): the pages, the settings of the text and of the paper, the features, and at the bottom
+//! Print and Save as PDF.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::contract::{Bind, Props as _, Show as _, Sizing};
@@ -7,25 +9,28 @@ use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusRequest};
 use craft::ui::text::TextField;
 use craft_ext::ui::text::ClickCaret;
-use egui::{Align2, Color32, Rect, Ui, pos2, vec2};
+use egui::{Align, Align2, Color32, Layout, Rect, Ui, pos2, vec2};
+use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 
 use super::effects::{self, Sample};
-use super::{Page, Proof, ProofWords, page, texts};
+use super::{COLUMNS, Format, LEAD, OWN, POINTS, Page, Paper, Proof, ProofWords, To, Wording, language, page, styles, texts};
 use crate::places::PlaceCx;
-use crate::places::kit::{self, lay_line, press_on, say};
+use crate::places::kit::panel::{self, Button, Choice, List, MenuRow, Number, Row, Section, Segment, Turn};
+use crate::places::kit::{self, Icon, say};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::mine::Shelf;
 use crate::places::shared::store::View;
-use crate::places::tokens::{Look, font, gap, size};
+use crate::places::tokens::{Look, font, part, size};
 
 /// The rows of the field of the text, at first and at most.
 const LINES: usize = 5;
 const MOST_LINES: usize = 16;
-/// The height of a feature's row, and the size of its letters.
-const ROW: f32 = 36.0;
-const LETTERS: f32 = 22.0;
-/// How wide an example may be.
-const EXAMPLE: f32 = 104.0;
+/// The size of the letters of a feature's example, and the room it has.
+const LETTERS: f32 = 18.0;
+const EXAMPLE: f32 = 72.0;
+/// The usual sizes of a text, in points, and its usual line spacings, in percent.
+const SIZES: [f64; 7] = [8.0, 9.0, 10.0, 12.0, 14.0, 18.0, 24.0];
+const LEADS: [f64; 4] = [100.0, 120.0, 140.0, 160.0];
 
 /// The knob and track of a switch, in `rect`.
 pub fn track(ui: &Ui, rect: Rect, on: bool) {
@@ -58,37 +63,173 @@ pub fn example(ui: &Ui, view: &View, ink: &Ink, sample: &Sample, at: egui::Pos2,
     effects::draw(&painter, view, ink, &after, (x + arrow, y), scale, colour) - at.x
 }
 
-/// How wide [`example`] draws `sample`.
-fn example_width(view: &View, sample: &Sample) -> f32 {
-    let one = LETTERS / view.em() as f32;
-    let arrow = if sample.after.is_empty() { 0.0 } else { 26.0 };
-    (effects::width(view, &sample.before, one) + effects::width(view, &sample.after, one) + arrow).min(EXAMPLE)
+/// Follows `turn` in a number that is no part of the font. `from` keeps what it was, for a drag that is given up.
+fn turned(value: &mut f64, from: &mut Option<f64>, turn: Option<Turn<f64>>) {
+    match turn {
+        None => {}
+        Some(Turn::Begin) => *from = Some(*value),
+        Some(Turn::To(to) | Turn::Done(to) | Turn::Put(to)) => *value = to,
+        Some(Turn::Back) => *value = from.take().unwrap_or(*value),
+    }
+}
+
+/// The bottom row. Gives the place of the button that was pressed: Print, Save as PDF.
+fn foot(ui: &mut Ui, words: &ProofWords) -> Option<usize> {
+    let line = ui.available_rect_before_wrap();
+    let wide = ((line.width() - 3.0 * part::S) / 2.0).max(0.0);
+    let first = Rect::from_min_size(pos2(line.left() + part::S, line.center().y - part::field() / 2.0), vec2(wide, part::field()));
+    let second = first.translate(vec2(wide + part::S, 0.0));
+    let print = Button::new(words.print.as_str()).icon(Icon::Print).key("Ctrl P").show(ui, first).clicked();
+    let pdf = Button::new(words.pdf.as_str()).show(ui, second).clicked();
+    if print { Some(0) } else { pdf.then_some(1) }
 }
 
 impl Proof {
     pub(super) fn pane(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<ProofWords>();
-        cx.section(ui, "proofPages", words.pages.as_str(), None, false, |ui, cx| {
-            for page in Page::ALL {
-                if kit::row(ui, None, page.name(&words), "", page == self.page).clicked() {
-                    self.turn_to(page);
-                    // An empty page of one's own waits for a text.
-                    if page == Page::Own && self.text(cx).is_empty() {
-                        self.wish = super::WISH;
-                    }
-                }
+        let all = ui.max_rect();
+        kit::part(ui, all, "proof.pane", Layout::top_down(Align::Min), |ui| {
+            let mut rows = vec![
+                MenuRow::new("template", words.template.as_str()).off(true),
+                MenuRow::new("compare", words.compare.as_str()),
+                MenuRow::Line,
+                MenuRow::new("previous", words.previous.as_str()).key("↑").off(self.page == Page::Text),
+                MenuRow::new("next", words.next.as_str()).key("↓").off(self.page == Page::Languages),
+                MenuRow::Line,
+                MenuRow::Head(words.opens.as_str().to_string()),
+            ];
+            rows.extend(To::ALL.map(|to| MenuRow::new(to.id(), to.title(ui)).on(to == self.to)));
+            let id = ui.scope_id().with("proof.tabs");
+            let (_, picked) = panel::tabs(ui, id, &[words.title.as_str()], 0, (words.menu.as_str(), rows.as_slice()));
+            match picked {
+                Some("compare") => cx.fire(crate::places::edit::panels::compare::command()),
+                Some("previous") => self.next_page(-1),
+                Some("next") => self.next_page(1),
+                Some(picked) => self.to = To::ALL.into_iter().find(|to| to.id() == picked).unwrap_or(self.to),
+                None => {}
+            }
+            let (_, pressed) = panel::body_and_foot(ui, "proof", |ui| self.settings(ui, cx, &words), |ui| foot(ui, &words));
+            if let Some(nth) = pressed {
+                self.print(ui, cx, nth == 1);
             }
         });
-        if self.page != Page::Letters {
-            cx.section(ui, "proofText", words.text.as_str(), None, false, |ui, cx| self.text_field(ui, cx, &words));
-        }
-        cx.section(ui, "proofFeatures", words.features.as_str(), None, false, |ui, cx| self.switches(ui, cx, &words));
     }
 
+    fn settings(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords) {
+        ui.add_space(part::S);
+        Section::bare(ui, "proof.pages", |ui| {
+            panel::list(ui, |ui| {
+                for page in Page::ALL {
+                    if Row::new(page.id(), page.name(words)).on(page == self.page).show(ui).1.is_some() {
+                        self.turn_to(page);
+                    }
+                }
+            });
+        });
+        Section::new("proof.text", words.text.as_str()).show(ui, cx, |ui, cx| self.text_form(ui, cx, words));
+        Section::new("proof.page", words.page.as_str()).show(ui, cx, |ui, cx| self.page_form(ui, cx, words));
+        Section::new("proof.features", words.features.as_str()).shut().show(ui, cx, |ui, cx| self.switches(ui, cx, words));
+    }
+
+    fn text_form(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords) {
+        let reads = self.page.reads();
+        // Every glyph with its words makes a page of its own, and no line or style.
+        let of = |wording: Wording| {
+            let choice = Choice::new(Some(wording), wording.name(words)).off(wording == Wording::Letters && self.page != Page::Text);
+            if wording == Wording::Own { choice.key("T") } else { choice }
+        };
+        let mut choices: Vec<Choice<Option<Wording>>> = Wording::ALL.into_iter().map(of).collect();
+        choices.push(Choice::new(None, words.file.as_str()).off(true));
+        let rect = panel::row(ui, words.text.as_str());
+        let now = Some(self.wording);
+        if let Some(Some(wording)) = List::new(words.text.as_str(), Some(&now), &choices).off(!reads).show(ui, rect) {
+            self.take(wording);
+        }
+
+        if self.page == Page::Text && self.wording == Wording::Letters {
+            let rect = panel::row(ui, words.words.as_str());
+            let picked = kit::part(ui, rect, "proof.words", Layout::left_to_right(Align::Center), |ui| self.words.picker(ui, cx, rect.width()));
+            if picked {
+                self.mark = None;
+            }
+        } else {
+            self.languages(ui, cx, words, reads && matches!(self.wording, Wording::Sample | Wording::Letters));
+        }
+        self.style(ui, cx, words);
+
+        let ([first, second], _) = panel::pair(ui);
+        let sized = Number::new(words.size.as_str(), Some(self.points)).icon(Icon::Size).unit("pt").common(&SIZES).range(POINTS);
+        turned(&mut self.points, &mut self.from, sized.off(!self.page.sized()).show(ui, first));
+        let lead = Number::new(words.lead.as_str(), Some(self.lead)).icon(Icon::LineSpacing).unit("%").common(&LEADS).range(LEAD).decimals(0);
+        turned(&mut self.lead, &mut self.from, lead.off(self.page == Page::Glyphs).show(ui, second));
+
+        if reads && self.wording == Wording::Own {
+            self.text_field(ui, cx, words);
+        }
+    }
+
+    /// The language of the sample text; those the font has too few letters for are off.
+    fn languages(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords, on: bool) {
+        let samples = self.samples(cx);
+        let usual = samples.drawn.main.and_then(texts::usual_in);
+        let of = |tongue: &texts::Tongue| Choice::new(tongue.id, language(words, tongue.id)).off(!samples.readable.contains(&tongue.id));
+        let choices: Vec<Choice<&'static str>> = texts::TONGUES.iter().map(of).collect();
+        let now = self.language.or(usual);
+        let rect = panel::row(ui, words.language.as_str());
+        if let Some(id) = List::new(words.language.as_str(), now.as_ref(), &choices).off(!on).show(ui, rect) {
+            self.language = Some(id);
+            self.mark = None;
+        }
+    }
+
+    /// The held style, of every width, slant and size the font has.
+    fn style(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords) {
+        let doc = Rc::clone(&cx.view.doc);
+        let all = self.styles.of(&doc, || cx.old_window().session.designspace().ok());
+        let now = styles::held(&doc, &all, cx.focus.weight);
+        let choices: Vec<Choice<usize>> = all.list.iter().enumerate().map(|(nth, style)| Choice::new(nth, style.name.as_str())).collect();
+        let rect = panel::row(ui, words.style.as_str());
+        let picked = List::new(words.style.as_str(), now.as_ref(), &choices).off(self.page == Page::Styles).show(ui, rect);
+        if let Some(style) = picked.and_then(|nth| all.list.get(nth)) {
+            match styles::in_row(&doc, style) {
+                Some(row) => cx.hold_weight(row),
+                None => cx.hold_at(&style.location),
+            }
+            self.mark = None;
+        }
+    }
+
+    fn page_form(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords) {
+        let formats = Format::ALL.map(|format| Choice::new(format, format.name(words)));
+        let rect = panel::row(ui, words.format.as_str());
+        if let Some(format) = List::new(words.format.as_str(), Some(&self.format), &formats).show(ui, rect) {
+            self.format = format;
+        }
+
+        let rect = panel::row(ui, words.columns.as_str());
+        let mut columns = self.columns as f64;
+        let range = *COLUMNS.start() as f64..=*COLUMNS.end() as f64;
+        let field = Number::new(words.columns.as_str(), Some(columns)).range(range).decimals(0).off(!self.page.has_columns());
+        turned(&mut columns, &mut self.from, field.show(ui, rect));
+        self.columns = (columns.round() as usize).clamp(*COLUMNS.start(), *COLUMNS.end());
+
+        let papers = Paper::ALL.map(|paper| Segment::words(paper, paper.name(words)));
+        let rect = panel::row(ui, words.paper.as_str());
+        if let Some(paper) = panel::segments(ui, rect, Some(self.paper), &papers) {
+            self.paper = paper;
+        }
+        if self.colors.some(&cx.view.doc.font)
+            && let Some(color) = panel::switch(ui, words.color.as_str(), Some(!self.colors.black), false)
+        {
+            self.colors.black = !color;
+        }
+    }
+
+    /// One's own text, where it is kept, and the way back to the sample it began as.
     fn text_field(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords) {
         let before = self.text(cx);
         let mut text = before.clone();
-        let id = page::field(cx.slot, self.page);
+        let id = page::field(cx.slot);
         let mut click = ClickCaret::begin(ui.ctx(), id, &before);
         let mut field = TextField::new(words.text_field.as_str().to_string(), Bind::bound(&mut text))
             .lines(LINES)
@@ -111,36 +252,31 @@ impl Proof {
         } else if text == before {
             self.kept.rest(cx);
         }
-        let (font_now, key) = (Arc::clone(&cx.view.doc.font), self.page.id());
+        let font_now = Arc::clone(&cx.view.doc.font);
         if text != before {
-            let in_font = self.kept.shelf(&font_now, key) == Shelf::Font;
+            let in_font = self.kept.shelf(&font_now, OWN) == Shelf::Font;
             // The same text on this computer goes along.
-            if !in_font || self.own.get(&self.page) == Some(&before) {
-                self.own.insert(self.page, text.clone());
+            if !in_font || self.own.get(OWN) == Some(&before) {
+                self.own.insert(OWN.to_string(), text.clone());
             }
             if in_font {
-                self.kept.typed(cx, key, &text, words.text.as_str());
+                self.kept.typed(cx, OWN, &text, words.text.as_str());
             }
             self.mark = None;
         }
-        ui.add_space(gap::XS);
-        let look = Look::of(ui);
-        let rect = ui.allocate_space(vec2(ui.available_width(), 20.0)).1;
-        lay_line(ui, rect.left_center(), words.text_note.as_str(), font(size::SMALL), look.quiet, rect.width());
-        let mine = self.own.contains_key(&self.page);
-        if mine || self.kept.shelf(&font_now, key) == Shelf::Font {
-            ui.add_space(gap::XS);
-            if let Some(own) = self.kept.choice(ui, cx, key, &text, mine) {
-                self.own.insert(self.page, own);
+        let mine = self.own.contains_key(OWN);
+        if !mine && self.kept.shelf(&font_now, OWN) == Shelf::Computer {
+            return;
+        }
+        if let Some(own) = self.kept.choice(ui, cx, OWN, &text, mine) {
+            self.own.insert(OWN.to_string(), own);
+        }
+        if panel::buttons(ui, &[Button::new(words.reset.as_str())]).is_some() {
+            self.own.remove(OWN);
+            if self.kept.shelf(&font_now, OWN) == Shelf::Font {
+                self.kept.keep(cx, OWN, None, words.reset.as_str());
             }
-            ui.add_space(gap::XS);
-            if kit::button(ui, words.first.as_str(), true, true).clicked() {
-                self.own.remove(&self.page);
-                if self.kept.shelf(&font_now, key) == Shelf::Font {
-                    self.kept.keep(cx, key, None, words.first.as_str());
-                }
-                self.mark = None;
-            }
+            self.mark = None;
         }
     }
 
@@ -149,19 +285,15 @@ impl Proof {
         let look = Look::of(ui);
         let weight = cx.focus.weight;
         let setting = self.shapers.of(cx, weight);
-        let quiet = |ui: &mut Ui, words: &str| {
-            let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
-            lay_line(ui, rect.left_center(), words, font(size::TEXT), look.quiet, rect.width());
-        };
         let Some(shaper) = setting.shaper() else {
-            quiet(ui, if setting.error.is_some() { words.no_features.as_str() } else { words.reading.as_str() });
+            panel::empty(ui, if setting.error.is_some() { words.no_features.as_str() } else { words.reading.as_str() });
             return;
         };
         let mut tags: Vec<String> = shaper.features().iter().map(|t| t.to_string()).filter(|t| effects::optional(t)).collect();
         tags.sort();
         tags.dedup();
         if tags.is_empty() {
-            quiet(ui, words.no_features.as_str());
+            panel::empty(ui, words.no_features.as_str());
             return;
         }
         let blocks = self.blocks(cx);
@@ -173,30 +305,34 @@ impl Proof {
         let view = cx.view.clone();
         let here = |tag: &String| self.effects.of(tag).is_some_and(|s| s.here) || self.features.contains_key(tag);
         let (first, rest): (Vec<String>, Vec<String>) = tags.into_iter().partition(here);
-        let count = rest.len();
-        let shown: Vec<String> = if self.more || first.is_empty() { first.iter().chain(&rest).cloned().collect() } else { first.clone() };
+        let folds = !first.is_empty() && !rest.is_empty();
         let mut switched = None;
-        for tag in &shown {
-            let on = self.features.get(tag).copied().unwrap_or(effects::ON.contains(&tag.as_str()));
-            let rect = ui.allocate_space(vec2(ui.available_width(), size::row(ROW))).1;
-            let area = rect.expand2(vec2(gap::S, 0.0));
-            let name = effects::title(&view.doc, tag);
-            let response = press_on(ui, area, ui.scope_id().with(("feature", tag)), &format!("{name} {tag}"), true, on);
-            if response.hovered() {
-                ui.painter().rect_filled(area, look.radius, look.hover);
+        let mut fold = false;
+        panel::list(ui, |ui| {
+            let mut row = |ui: &mut Ui, tag: &String| {
+                let on = self.features.get(tag).copied().unwrap_or(effects::ON.contains(&tag.as_str()));
+                let name = effects::title(&view.doc, tag);
+                let paint = |ui: &Ui, rect: Rect| {
+                    if let Some(sample) = self.effects.of(tag) {
+                        example(ui, &view, ink, sample, rect.left_center(), (LETTERS, rect.width()), look.ink);
+                    }
+                };
+                // A press anywhere on the row switches it.
+                if Row::new(("feature", tag), &name).check(Some(on)).paint(EXAMPLE, &paint).quiet(tag).show(ui).1.is_some() {
+                    switched = Some((tag.clone(), !on));
+                }
+            };
+            first.iter().for_each(|tag| row(ui, tag));
+            if folds {
+                let (icon, count) = (if self.more { Icon::Down } else { Icon::Fold }, rest.len().to_string());
+                fold = Row::new("more", words.more.as_str()).icon(icon).quiet(&count).show(ui).1.is_some();
             }
-            kit::controls::focus_ring(ui, &response, area, look);
-            track(ui, Rect::from_min_size(pos2(rect.left(), rect.center().y - TRACK.y / 2.0), TRACK), on);
-            let sample = self.effects.of(tag);
-            let wide = sample.map_or(0.0, |s| example_width(&view, s));
-            let from = rect.left() + TRACK.x + gap::S;
-            lay_line(ui, pos2(from, rect.center().y), &name, font(size::TEXT), look.text, rect.right() - wide - gap::S - from);
-            if let Some(sample) = sample {
-                example(ui, &view, ink, sample, pos2(rect.right() - wide, rect.center().y), (LETTERS, EXAMPLE), look.ink);
+            if self.more || !folds {
+                rest.iter().for_each(|tag| row(ui, tag));
             }
-            if response.on_hover_text(format!("{name}  {tag}")).clicked() {
-                switched = Some((tag.clone(), !on));
-            }
+        });
+        if fold {
+            self.more = !self.more;
         }
         if let Some((tag, on)) = switched {
             // What applications do by themselves needs no switch of its own.
@@ -204,13 +340,6 @@ impl Proof {
                 self.features.remove(&tag);
             } else {
                 self.features.insert(tag, on);
-            }
-        }
-        if count > 0 && !first.is_empty() {
-            let label = if self.more { words.less.as_str().to_string() } else { words.more.as_str().replace("{count}", &count.to_string()) };
-            ui.add_space(gap::XS);
-            if kit::row(ui, None, &label, "", false).clicked() {
-                self.more = !self.more;
             }
         }
     }

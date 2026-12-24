@@ -172,7 +172,7 @@ fn files(ui: &mut Ui, words: &TableViewerWords, model: &TableViewerModel, sent: 
 }
 
 /// What the Status column says about a table.
-fn status_text(words: &TableViewerWords, t: &TableItem) -> String {
+pub fn status_text(words: &TableViewerWords, t: &TableItem) -> String {
     let mut parts = Vec::new();
     match t.status.as_deref() {
         Some("different") => parts.push(words.differs.as_str().to_string()),

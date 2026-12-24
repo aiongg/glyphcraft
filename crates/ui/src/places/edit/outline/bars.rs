@@ -21,9 +21,11 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
 use glyphcraft_model::curve_type::quadratic_curves;
-use glyphcraft_tools::ToolOptions;
 use glyphcraft_tools::options::{Convert, Cut, Edges, Hint, Measures};
+use glyphcraft_tools::rapid::RapidMode;
+use glyphcraft_tools::spiro::Spiro;
 use glyphcraft_tools::tt_instructor::TtDirection;
+use glyphcraft_tools::{Modifiers, ToolOptions};
 use serde_json::{Value, json};
 
 use super::options::{Hints, NOTES};
@@ -35,6 +37,7 @@ use crate::places::PlaceCx;
 use crate::places::edit::bar::{self, act, grid, icon, icons, label, line, number, option, set, shown, take};
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Button, Choice, IconButton, List, Number, Segment, Slider, follow};
+use crate::places::shared::axis_names;
 use crate::places::shared::turned;
 
 craft::ui::words! {
@@ -47,6 +50,12 @@ craft::ui::words! {
         intersect: "glyphcraftToolBar.intersect" = "Intersect";
         smooth_node: "glyphcraftToolBar.smoothNode" = "Smooth node";
         corner_node: "glyphcraftToolBar.cornerNode" = "Corner node";
+        /// Rapid Pen and Spiro Pen: a node between a line and a curve, and a smooth node that lets the curve bend faster.
+        line_curve: "glyphcraftToolBar.lineThenCurve" = "Line then curve";
+        curve_line: "glyphcraftToolBar.curveThenLine" = "Curve then line";
+        loose: "glyphcraftToolBar.looseCurve" = "Loose curve";
+        curve: "glyphcraftToolBar.curveNode" = "Curve";
+        corner: "glyphcraftToolBar.corner" = "Corner";
         keep_shape: "glyphcraftToolBar.keepShape" = "Keep Curve Shape";
         cubic: "glyphcraftToolBar.cubic" = "Cubic curves";
         quadratic: "glyphcraftToolBar.quadratic" = "Quadratic curves";
@@ -129,7 +138,15 @@ pub fn show(ui: &mut Ui, button: &str, hints: Hints, cx: &mut PlaceCx<'_>) -> Op
     match button {
         "select" | "lasso" => select(ui, cx, words),
         "convert" => convert(ui, cx, words),
-        "pen" | "rapid" | "spiro" => pens(ui, cx, words),
+        "pen" => pens(ui, cx, words),
+        "rapid" => {
+            rapid(ui, cx, words);
+            pens(ui, cx, words);
+        }
+        "spiro" => {
+            spiro(ui, cx, words);
+            pens(ui, cx, words);
+        }
         "pencil" => pencil(ui, cx, words),
         "thickness" => thickness(ui, cx, words),
         "pixel" => pixel(ui, cx, words),
@@ -210,6 +227,42 @@ fn convert(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
 fn draws_quadratic(cx: &mut PlaceCx<'_>, options: &ToolOptions) -> bool {
     let of_layer = |cx: &mut PlaceCx<'_>| quadratic_curves(&cx.old_window().models.canvas.glyph.as_ref()?.layer.shapes);
     options.quadratic.or_else(|| of_layer(cx)).unwrap_or_else(|| cx.view.doc.font.draws_quadratic())
+}
+
+/// The keys that are down, as the tools read them.
+fn held(ui: &Ui) -> Modifiers {
+    let now = ui.input(|i| i.modifiers);
+    Modifiers { shift: now.shift, alt: now.alt, cmd: now.command, ctrl: false }
+}
+
+/// The node a click adds. While a key is held the bar shows the kind it gives.
+fn rapid(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
+    let kinds = [
+        Segment::icon(RapidMode::Curve, Icon::NodeSmooth, words.curve.as_str()),
+        Segment::icon(RapidMode::Corner, Icon::NodeCorner, words.corner.as_str()).key("Alt"),
+        Segment::icon(RapidMode::Tangent, Icon::NodeLineCurve, words.line_curve.as_str()).key("Ctrl Alt"),
+    ];
+    let now = bar::options(cx).rapid.held(held(ui));
+    if let Some(to) = icons(ui, Some(now), &kinds) {
+        set(cx, "rapid", json!(to));
+    }
+    line(ui);
+}
+
+/// As for [`rapid`].
+fn spiro(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
+    let kinds = [
+        Segment::icon(Spiro::Smooth, Icon::NodeSmooth, words.curve.as_str()),
+        Segment::icon(Spiro::Loose, Icon::NodeLoose, words.loose.as_str()).key("Shift"),
+        Segment::icon(Spiro::Corner, Icon::NodeCorner, words.corner.as_str()).key("Alt"),
+        Segment::icon(Spiro::CurveLine, Icon::NodeCurveLine, words.curve_line.as_str()).key("Ctrl"),
+        Segment::icon(Spiro::LineCurve, Icon::NodeLineCurve, words.line_curve.as_str()).key("Ctrl Shift"),
+    ];
+    let now = bar::options(cx).spiro.held(held(ui));
+    if let Some(to) = icons(ui, Some(now), &kinds) {
+        set(cx, "spiro", json!(to));
+    }
+    line(ui);
 }
 
 fn pens(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
@@ -456,7 +509,8 @@ fn interpolate(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     label(ui, words.axis.as_str());
     let doc = std::rc::Rc::clone(&cx.view.doc);
     let now = hoi::axis(&doc.font, &cx.old_window().view).map(str::to_string);
-    let axes: Vec<Choice<String>> = doc.font.axes.iter().map(|axis| Choice::new(axis.tag.clone(), axis.name.clone())).collect();
+    let axes: Vec<Choice<String>> =
+        doc.font.axes.iter().map(|axis| Choice::new(axis.tag.clone(), axis_names::called(ui, &axis.tag, &axis.name))).collect();
     let rect = bar::room(ui, LONG);
     if let Some(tag) = List::new(words.axis.as_str(), now.as_ref(), &axes).off(axes.is_empty()).show(ui, rect) {
         cx.run("hoi.selectAxis", json!({ "axis": tag }));

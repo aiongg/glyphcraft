@@ -32,7 +32,7 @@ use craft::ui::runtime::env::Env;
 use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
 use craft_ext::ui::text::FieldSelection as _;
-use egui::Ui;
+use egui::{Response, Ui};
 use serde_json::json;
 
 use crate::app::Msg;
@@ -117,6 +117,12 @@ fn view(props: &mut Props<'_>, log_rows: u16, ui: &mut Ui) {
         }
     });
     command_log(ui, &words, model, log_rows);
+    input_line(ui, &words, model, sent);
+    editor(ui, &words, model, sent);
+}
+
+/// The input line with its completion, and the parameters doc of the command being typed under it.
+pub fn input_line(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, sent: &mut Vec<Msg>) {
     let completer = ConsoleCompleter { docs: Arc::clone(&model.docs), glyphs: Arc::clone(&model.glyphs), history: Arc::clone(&model.history) };
     let typed = TextField::new(words.input.clone(), Bind::given(model.input.clone()))
         .placeholder(words.placeholder.clone())
@@ -137,7 +143,6 @@ fn view(props: &mut Props<'_>, log_rows: u16, ui: &mut Ui) {
     if let Some(doc) = &model.doc {
         Text::new(doc.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
     }
-    editor(ui, &words, model, sent);
 }
 
 /// How the log stood at the end of its last pass: its row count, whether its last row was in view, and whether it is
@@ -167,11 +172,12 @@ fn command_log(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, rows: u1
     ui.ctx().data_mut(|data| data.insert_temp(tail_id, LogTail { rows: count, at_end, following: follow && !at_end }));
 }
 
-/// The macro editor and its buttons.
-fn editor(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, sent: &mut Vec<Msg>) {
+/// The editor's text, `rows` lines of it at a time. Gives the field, and the lines its last selection touches, counted
+/// from 1.
+pub fn editor_field(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, rows: usize, sent: &mut Vec<Msg>) -> (Response, Option<(usize, usize)>) {
     let out = TextField::new(words.editor.clone(), Bind::given(model.editor.clone()))
         .mono()
-        .lines(EDITOR_LINES)
+        .lines(rows)
         .sizing(Sizing::FillWidth)
         .limit(MAX_EDITOR_BYTES)
         .id_salt("glyphcraftConsole.editor")
@@ -183,6 +189,12 @@ fn editor(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, sent: &mut Ve
     }
     let chars = model.editor.chars().count();
     let lines = out.last_selection(ui.ctx()).and_then(|s| s.within(chars)).and_then(|s| selected_lines(&model.editor, s.range()));
+    (out.response, lines)
+}
+
+/// The macro editor and its buttons.
+fn editor(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, sent: &mut Vec<Msg>) {
+    let (_, lines) = editor_field(ui, words, model, EDITOR_LINES, sent);
     let has_steps = !model.editor.trim().is_empty();
     Row::new().wrap(true).show(ui, |ui, _| {
         if Button::new(words.run_all.clone()).enabled(has_steps).show(ui).clicked() && has_steps {

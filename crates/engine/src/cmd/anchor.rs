@@ -93,7 +93,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .targets(ANCHOR_LIST),
         cmd!(
             "glyph.setAnchors",
-            "Set Anchors",
+            "Set Default Anchors",
             ["Glyph"],
             Some("Cmd+U"),
             "{glyph?: name, glyphs?: [names] (one of the two), layer?: id (default: the first master's layer), layers?: [ids]} add the default anchors each glyph's layer lacks: those of the custom glyph data, else of the built-in table (letters get top and bottom, marks their underscore anchors, ligatures named after their parts caret_1 … caret_(n-1)). They go by the font's own names: a layer with an anchor that marks of the same kind attach by gets no second one, and one without gets the name other letters of its case use. Anchors already on the layer keep their place. Locked glyphs and glyphs without the layer are skipped and listed → {glyphs: [names changed], added: count, skipped: [{glyph, layer?, reason}]}",
@@ -103,7 +103,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .targets(&[TargetKind::Glyphs]),
         cmd!(
             "glyph.setAnchorsForAllMasters",
-            "Set Anchors for All Masters",
+            "Set Default Anchors for All Masters",
             ["Glyph"],
             Some("Cmd+Alt+U"),
             "{glyph?: name, glyphs?: [names] (one of the two)} glyph.setAnchors on every master layer of each glyph → {glyphs: [names changed], added: count, skipped: [{glyph, layer?, reason}]}",

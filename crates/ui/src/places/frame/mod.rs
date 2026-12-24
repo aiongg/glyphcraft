@@ -90,6 +90,7 @@ craft::ui::words! {
         open_axis: "glyphcraftFrame.openAxis" = "Open Axis";
         reset: "glyphcraftFrame.reset" = "Reset";
         add_style: "glyphcraftFrame.addStyle" = "Add Style…";
+        animate: "glyphcraftFrame.animate" = "Animate Axes";
         width_left: "glyphcraftFrame.widthLeft" = "Width of the left pane";
         width_right: "glyphcraftFrame.widthRight" = "Width of the right pane";
         width_second: "glyphcraftFrame.widthSecond" = "Room of the second place";
@@ -101,7 +102,7 @@ craft::ui::words! {
         paper: "glyphcraftFrame.paper" = "Paper";
         /// In the menu at the sign of a drawing that does not blend.
         hide_points: "glyphcraftFrame.hidePoints" = "Hide nodes";
-        in_weights: "glyphcraftFrame.inWeights" = "Open in Masters";
+        in_masters: "glyphcraftFrame.inMasters" = "Open in Masters";
         /// `{place}` is a place, or several with commas.
         too_large: "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
     }
@@ -560,6 +561,12 @@ impl Places {
     /// The slot the keys go to.
     pub fn active(&self) -> &Slot {
         self.second.as_ref().filter(|_| self.on_second).unwrap_or(&self.first)
+    }
+
+    /// The tool that is on in the place that has the keys; empty where it has none.
+    pub fn held_tool(&self) -> &'static str {
+        let slot = self.active();
+        slot.made.get(slot.place).map_or("", |made| made.held_tool())
     }
 
     /// Whether the place that has the keys takes something back itself, whatever the font has to undo.
@@ -1403,8 +1410,7 @@ pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: Comman
     // The state is lent out for the pass, so `outside_command` does not see it.
     places.settle(app);
     if super::commands::compares(&command) {
-        let second = places.on_second && places.second.is_some();
-        places.go(app, second, super::compare::DEF.id, &Value::Null);
+        run(places, app, super::edit::panels::compare::command());
         return;
     }
     if matches!(command.id.as_str(), "edit.undo" | "edit.redo") {

@@ -6,7 +6,7 @@ use craft::ui::testing::input::key_press;
 use egui::{Event, Key, Modifiers, PointerButton};
 use serde_json::{Value, json};
 
-use crate::places::testing::{go, press, rect, show, started, steps};
+use crate::places::testing::{choose, go, press, rect, show, started, steps};
 use crate::testing::TestApp;
 
 /// `text` as the keyboard sends it: each key with what it types.
@@ -48,29 +48,27 @@ fn shows(t: &mut TestApp, text: &str) -> bool {
 
 /// A color layer for n, with the window of its color open.
 fn color(t: &mut TestApp) {
-    press(t, "New layer");
-    let all = t.ok("ui.elements", json!({"limit": 1000}));
-    let mut rows = all["elements"].as_array().unwrap().iter().filter(|e| e["role"].as_str().is_some_and(|r| r.starts_with("menuItem")));
-    let row = rows.find(|e| e["label"] == "Add color layer").unwrap()["id"].clone();
-    t.ok("ui.click", json!({"element": row}));
-    t.frames(4);
+    choose(t, "Add Color Layer", "Add Color Layer");
     press(t, "Layer color");
 }
 
 /// The kind of field, the window, how to open it, the field, and what it holds.
 type Row = (&'static str, Value, fn(&mut TestApp), &'static str, Option<&'static str>);
 
+/// Font Info over Edit, at the names.
+fn names(t: &mut TestApp) {
+    t.ok("engine.execute", json!({"command": "font.info", "params": {"page": "names"}}));
+}
+
 /// Every kind of field: a press on it, letters that are keys of tools, Delete and an arrow, all in one frame.
 #[test]
 fn what_is_typed_into_a_field_at_once_is_the_fields() {
     let none: fn(&mut TestApp) = |_| {};
-    let rows: [Row; 7] = [
+    let rows: [Row; 5] = [
         ("search in a list", json!({"place": "glyphs"}), none, "Find glyph", Some("ev")),
-        ("letters to show", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), none, "Type a pair", None),
-        ("number", json!({"place": "edit", "tool": "space", "glyph": "n"}), none, "Left side value", Some("ev")),
+        ("letters to show", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), none, "Find pair", None),
         ("cell of a table", json!({"place": "weights", "glyph": "n"}), none, "Width Bold", Some("ev")),
-        ("value of a pair", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), none, "Kerning value", Some("ev")),
-        ("name", json!({"place": "release", "page": "names"}), none, "Family name", Some("ev")),
+        ("name", json!({"place": "edit"}), names, "Family name", Some("ev")),
         ("color code", json!({"place": "edit", "glyph": "n"}), color, "Hex color", None),
     ];
     let mut wrong = Vec::new();
@@ -99,21 +97,23 @@ fn what_is_typed_into_a_field_at_once_is_the_fields() {
 /// and does nothing else. The search of Glyphs gives the letters the keys as it is emptied.
 #[test]
 fn escape_lets_go_of_a_field_with_nothing_to_put_back() {
-    let rows: [(&str, Value, &str, usize); 7] = [
-        ("search of Glyphs", json!({"place": "glyphs"}), "Find glyph", 1),
-        ("search in a list", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), "Type a pair", 2),
-        ("number", json!({"place": "edit", "tool": "space", "glyph": "n"}), "Left side value", 2),
-        ("number with steps", json!({"place": "edit", "glyph": "n"}), "Left side", 2),
-        ("cell of a table", json!({"place": "weights", "glyph": "n"}), "Width Bold", 2),
-        ("value of a pair", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), "Kerning value", 2),
-        ("name", json!({"place": "release", "page": "names"}), "Family name", 2),
+    let none: fn(&mut TestApp) = |_| {};
+    let rows: [(&str, Value, fn(&mut TestApp), &str, usize); 6] = [
+        ("search of Glyphs", json!({"place": "glyphs"}), none, "Find glyph", 1),
+        ("search in a list", json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}), none, "Find pair", 2),
+        ("number", json!({"place": "edit", "tool": "space", "glyph": "n"}), none, "Left sidebearing", 2),
+        ("number with steps", json!({"place": "edit", "glyph": "n"}), none, "Left side", 2),
+        ("cell of a table", json!({"place": "weights", "glyph": "n"}), none, "Width Bold", 2),
+        ("name", json!({"place": "edit"}), names, "Family name", 2),
     ];
     let mut wrong = Vec::new();
-    for (kind, place, field, after_typing) in rows {
+    for (kind, place, open, field, after_typing) in rows {
         for (text, presses) in [("", 1), ("ev", after_typing)] {
             let mut t = started();
             go(&mut t, place.clone());
             show(&mut t, "view.showInfo");
+            open(&mut t);
+            t.frames(4);
             let typing = |t: &TestApp| WindowHost::of(&t.frames.ctx).typing();
             let before = state(&t);
             let press = on(&mut t, field);

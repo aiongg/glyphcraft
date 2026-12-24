@@ -1547,6 +1547,26 @@ fn only_a_selected_anchor_has_the_color_of_the_selection() {
     assert!(has("bottom", look.quiet) && !has("bottom", look.hold), "the other one");
 }
 
+/// The bar of Rapid Pen has the kind of the next node: chosen it stays, and a held key shows its own as long as it is down.
+#[test]
+fn the_bar_shows_the_node_the_next_click_adds() {
+    let mut t = edit();
+    go(&mut t, json!({"place": "edit", "tool": "rapid"}));
+    let on = |t: &mut TestApp| -> Vec<String> {
+        let all = t.ok("ui.elements", json!({"limit": 1000}));
+        let names = ["Curve", "Corner", "Line then curve"];
+        let shown = all["elements"].as_array().unwrap().iter().filter(|e| e["toggled"] == true || e["selected"] == true);
+        shown.filter_map(|e| e["label"].as_str()).filter(|name| names.contains(name)).map(str::to_string).collect()
+    };
+    assert_eq!(on(&mut t), ["Curve"]);
+    press(&mut t, "Corner");
+    assert_eq!(on(&mut t), ["Corner"]);
+    go(&mut t, json!({"place": "edit", "tool": "pen"}));
+    go(&mut t, json!({"place": "edit", "tool": "rapid"}));
+    assert_eq!(on(&mut t), ["Corner"], "it stays");
+    assert_eq!(t.app.tools.options.rapid.held(glyphcraft_tools::Modifiers::CMD.with_alt()), glyphcraft_tools::rapid::RapidMode::Tangent);
+}
+
 /// The canvas that draws the held letter covers the paper: the others are painted on it, once.
 #[test]
 fn the_other_letters_show_while_one_is_drawn() {
@@ -1752,6 +1772,7 @@ fn the_numbers_of_two_stems_never_cover_each_other_or_a_small_letter() {
         s.execute("glyph.setUnicodes", &json!({"glyphs": ["i"], "unicodes": ["0069"]})).unwrap();
         let mut t = edit_of(s);
         go(&mut t, json!({"place": "edit", "glyph": "i"}));
+        press(&mut t, "Show Stems");
         t.frames(6);
         assert_eq!(held(&t), "i");
         [found(&mut t, "First stem"), found(&mut t, "Last stem")]
@@ -2149,7 +2170,8 @@ fn the_arrows_move_by_the_steps_the_font_sets() {
     assert_eq!(sides(&t, "n", 0).0, before + 225.0);
 }
 
-/// A character the font lacks has a button under it and one in Properties, and a line that lacks several one for all.
+/// A character the font lacks has a button under it, and one in Properties while it is held, and a line that lacks several
+/// one for all.
 /// A press adds the letters in one step, with the marks they are built from, and the text shows them; nothing is added
 /// before.
 #[test]
@@ -2164,14 +2186,14 @@ fn letters_the_font_lacks_are_added_from_the_text() {
     // What is written, whether the font has the accent, what is pressed and whether in Properties, and what comes in.
     for (text, accent, name, pane, added) in [
         ("n\u{f3}h", true, "Add \u{f3}", false, &["oacute"][..]),
-        ("n\u{f3}h", true, "Add \u{f3}", true, &["oacute"]),
+        ("n\u{f3}h", true, "Add Glyph", true, &["oacute"]),
+        ("n\u{f3}h", false, "Add Glyph", true, &["acutecomb", "oacute"]),
         ("n\u{f3}h", false, "Add \u{f3}", false, &["acutecomb", "oacute"]),
-        ("n\u{fe}h", false, "Add \u{fe}", true, &["thorn"]),
+        ("n\u{fe}h", false, "Add Glyph", true, &["thorn"]),
         ("no\u{301}h", false, "Add U+0301", false, &["acutecomb"]),
         ("n\u{fe}o\u{fe}", false, "Add \u{fe}", false, &["thorn"]),
         ("n\u{fe}\u{14b}h", false, "Add \u{fe}", false, &["thorn"]),
         ("n\u{fe}\u{14b}h", false, "Add all 2", false, &["eng", "thorn"]),
-        ("n\u{fe}\u{14b}h", false, "Add all 2", true, &["eng", "thorn"]),
     ] {
         let mut s = font();
         if accent {
@@ -2181,6 +2203,11 @@ fn letters_the_font_lacks_are_added_from_the_text() {
         t.frames.screen(vec2(1440.0, 900.0));
         t.frames(6);
         let names = |t: &TestApp| t.app.session.font().unwrap().glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
+        if pane {
+            // n is 480 wide, and what the font lacks stands behind it.
+            let sign = on_screen(&t, 680.0, 200.0);
+            click(&mut t, sign);
+        }
         let (before, made) = (names(&t), steps(&t));
         let id = button(&mut t, name, pane).unwrap_or_else(|| panic!("no `{name}` for {text}, in Properties: {pane}"));
         assert_eq!((names(&t).len(), steps(&t)), (before.len(), made), "{text}: nothing without a press");

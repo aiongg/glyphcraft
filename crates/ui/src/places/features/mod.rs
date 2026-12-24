@@ -54,7 +54,7 @@ use self::list::Counts;
 use self::rules::Rules;
 use self::suggest::Suggested;
 use self::trial::Trials;
-use super::kit::panel::{self, Choice, List, Number, Turn};
+use super::kit::panel::{self, Choice, List, Number, Text, Turn};
 use super::kit::{self, Icon};
 use super::proof::effects::Effects;
 use super::proof::set::Shapers;
@@ -309,7 +309,10 @@ impl Place for FeaturesPlace {
         let weight = field(all.right() - WEIGHT_FIELD, all.right());
         let size = field(weight.left() - part::S - SIZE_FIELD, weight.left() - part::S);
         let text = field(all.left(), (all.left() + TEXT_FIELD).min(size.left() - part::M));
-        let typed = kit::find(ui, text, cx.slot.with("features text"), words.text.as_str(), &mut self.text, self.wish > 0);
+        let name = words.text.as_str();
+        let take = self.wish > 0;
+        let line = |ui: &mut Ui| Text::new(name, None).placeholder(name).icon(Icon::Type).take(take).live(ui, text, &mut self.text);
+        let typed = ui.push_id(cx.slot.with("features text"), line).inner;
         kit::tip(ui, "features.text", text, &format!("{}  T", words.text.as_str()));
         if typed.has_focus {
             self.wish = 0;

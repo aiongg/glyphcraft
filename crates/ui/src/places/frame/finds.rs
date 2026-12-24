@@ -24,7 +24,7 @@ use crate::places::edit::layers::Peek;
 use crate::places::edit::tool::TOOLS;
 use crate::places::weights::WeightsWords;
 use crate::places::weights::lists::MastersWords;
-use crate::places::{edit, info, release, start, weights};
+use crate::places::{edit, info, start, weights};
 use crate::shell::commands::MODULES;
 use crate::shell::dock::PanelWords;
 
@@ -205,7 +205,7 @@ pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
                 .unless(no_font.clone().filter(|_| def.id != start::DEF.id)),
         );
     }
-    // The list stands in a panel, and a letter without color has none: Edit brings it.
+    // Color layers are listed and added in a panel of Edit.
     let colors = Env::of(ui).words::<ColorWords>();
     let layers = Env::of(ui).words::<PanelWords>();
     let goal = Goal::Place(edit::DEF.id, json!({ "color": "layers" }));
@@ -368,6 +368,11 @@ fn opener(def: &crate::places::edit::frame::panels::PanelDef) -> Option<&'static
         Stands::Window(command) | Stands::More(command) => command,
         _ => None,
     }
+}
+
+/// The panel that `command` opens in place of a row of a menu.
+pub fn panel_of(command: &CommandRef) -> Option<&'static crate::places::edit::frame::panels::PanelDef> {
+    PANELS.iter().find(|def| no_parameters(command) && opener(def).is_some_and(|id| command.id.as_str() == id))
 }
 
 /// The panels of Edit, which are also found by the names of the older panels they stand for. Those that open over the window

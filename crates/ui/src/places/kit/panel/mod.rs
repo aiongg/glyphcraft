@@ -32,7 +32,7 @@ pub mod rows;
 mod tests;
 
 pub use choose::{Choice, List, Segment, Tag, Text, check, check_at, chips, labels, reference, segments, swatch, switch, tags};
-pub use form::{Position, linked, one, pair, position, row, three};
+pub use form::{Position, linked, long, long_row, one, pair, position, row, three};
 pub use frame::{HeadIcon, Kind, Section, banner, body, body_and_foot, flow, foot, tabs, what};
 pub use number::{Number, Slider};
 pub use popover::{DialogPress, FindPick, dialog, dialog_foot, find_list, open, popover, shut};

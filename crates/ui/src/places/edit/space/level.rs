@@ -1,5 +1,5 @@
-//! The room of letters at one height: a line across every text, which the pointer moves up and down, with the room left and
-//! right of the black of each letter where the line crosses it. Letters whose widest part is a serif or a tail are compared
+//! The room of letters at one height: a line across the text in use, which the pointer moves up and down, with the room left
+//! and right of the black of each letter where the line crosses it. Letters whose widest part is a serif or a tail are compared
 //! at their stems this way. The fields of a side go on meaning the whole letter.
 
 use std::cell::RefCell;
@@ -41,20 +41,25 @@ impl Rooms {
     }
 }
 
+/// Whether the line shows, and how high. The tool, its options and Properties share it.
+#[derive(Default)]
+pub struct Height {
+    pub on: bool,
+    /// In thousandths of the em; `None` for half the x-height of each weight.
+    at: Option<f64>,
+}
+
 #[derive(Default)]
 pub(super) struct Level {
-    pub on: bool,
-    /// Its height in thousandths of the em; `None` for half the x-height of each weight.
-    at: Option<f64>,
     /// The line of a text at which the pointer has it.
     pub drag: Option<usize>,
     /// By letter as drawn, and the height on it.
     kept: RefCell<HashMap<(u64, u64), Option<Rooms>>>,
 }
 
-impl Level {
+impl Height {
     /// The height in units of the font at the weight of `view`.
-    pub fn height(&self, view: &View) -> f64 {
+    pub fn of(&self, view: &View) -> f64 {
         let em = view.em();
         if let Some(at) = self.at {
             return (at * em / 1000.0).round();
@@ -70,9 +75,21 @@ impl Level {
         }
     }
 
-    /// What the line finds at a letter; `None` where it does not cross it.
-    pub fn rooms(&self, view: &View, letter: &Letter) -> Option<Rooms> {
-        let y = self.height(view) - letter.y;
+    pub fn save(&self) -> Value {
+        json!({ "on": self.on, "at": self.at })
+    }
+
+    pub fn restore(&mut self, state: Option<&Value>) {
+        let of = |key: &str| state.and_then(|s| s.get(key));
+        self.on = of("on").and_then(Value::as_bool).unwrap_or(false);
+        self.at = of("at").and_then(Value::as_f64).filter(|at| at.is_finite());
+    }
+}
+
+impl Level {
+    /// What the line at `height` finds at a letter; `None` where it does not cross it.
+    pub fn rooms(&self, height: &Height, view: &View, letter: &Letter) -> Option<Rooms> {
+        let y = height.of(view) - letter.y;
         let key = (letter.drawn.id, y.to_bits());
         if let Some(kept) = self.kept.borrow().get(&key) {
             return *kept;
@@ -95,35 +112,26 @@ impl Level {
 
     /// The line of a text at which a press at `at` takes the height line.
     pub fn under(&self, at: Pos2, canvas: &Canvas) -> Option<usize> {
-        if !self.on {
+        if !canvas.height.on {
             return None;
         }
-        let seen = canvas.laid.seen(&canvas.eye);
+        let (seen, used) = (canvas.laid.seen(&canvas.eye), canvas.in_use());
         let far = |(i, line): (usize, &Line)| {
-            let y = canvas.eye.stage(line, 0.0).point(0.0, self.height(&line.view)).y;
+            let y = canvas.eye.stage(line, 0.0).point(0.0, canvas.height.of(&line.view)).y;
             ((y - at.y).abs() <= NEAR).then_some((i, (y - at.y).abs()))
         };
         let lines = canvas.laid.lines.iter().enumerate().skip(seen.start).take(seen.len());
-        lines.filter_map(far).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
+        lines.filter(|(_, line)| Some(line.text) == used).filter_map(far).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i)
     }
 
     /// The pointer took the line to `at`.
-    pub fn pull(&mut self, at: Pos2, canvas: &Canvas) {
+    pub fn pull(&self, at: Pos2, canvas: &mut Canvas) {
         let Some(line) = self.drag.and_then(|i| canvas.laid.lines.get(i)) else { return };
         let stage = canvas.eye.stage(line, 0.0);
         if stage.scale > 0.0 {
-            self.set(f64::from((stage.origin.y - at.y) / stage.scale).round(), &line.view);
+            let view = line.view.clone();
+            canvas.height.set(f64::from((stage.origin.y - at.y) / stage.scale).round(), &view);
         }
-    }
-
-    pub fn save(&self) -> Value {
-        json!({ "on": self.on, "at": self.at })
-    }
-
-    pub fn restore(&mut self, state: Option<&Value>) {
-        let of = |key: &str| state.and_then(|s| s.get(key));
-        self.on = of("on").and_then(Value::as_bool).unwrap_or(false);
-        self.at = of("at").and_then(Value::as_f64).filter(|at| at.is_finite());
     }
 }
 
@@ -135,7 +143,7 @@ impl Space {
             cx.say(words.unknown_number.as_str());
             return;
         };
-        let Some(rooms) = self.level.rooms(&held.view, letter) else { return };
+        let Some(rooms) = self.level.rooms(&canvas.height, &held.view, letter) else { return };
         let to = side_of(&held.drawn, side) + value - rooms.at(side);
         self.enter(side, &number(to).replace('\u{2212}', "-"), canvas, cx, words);
     }

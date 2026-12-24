@@ -51,6 +51,11 @@ const FOOT: f32 = 4.0;
 /// Where the letters stand in a room of this height over the labels; in a lower one they are smaller.
 const FULL: f32 = 64.0;
 const BASELINE: f32 = 46.0;
+/// How long an axis that is animated takes from one end to the other, in seconds, at how many places it stops on the way,
+/// and the time between two looks at the clock.
+const SWEEP: f64 = 2.0;
+const PLACES: f64 = 60.0;
+const FRAME: f64 = 1.0 / 30.0;
 
 /// How the stops share an axis.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -129,8 +134,9 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
     let to = places.with(app, second, |made, cx| {
         let tools = Rect::from_min_max(pos2((row.right() - TOOLS).max(row.left()), row.top() + 1.0), row.max);
         let to = strip(ui, Rect::from_min_max(pos2(row.left(), row.top() + 1.0), pos2(tools.left(), row.bottom())), &bad, &*made, cx);
-        add_style(ui, tools, cx);
-        to
+        let below = add_style(ui, tools, cx);
+        let swept = animate(ui, below, cx, to.is_some());
+        to.or(swept)
     });
     let Some(Some(To { axis, v })) = to else { return };
     let Some(axis) = axis else {
@@ -283,6 +289,7 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
     let part = (over / FULL).clamp(0.2, 1.0);
     let mut to = None;
     let mut dots = Vec::with_capacity(fit);
+    let stacks = made.weight_cluster(&held, cx).is_some();
     for (n, (i, stop)) in axis.stops.iter().enumerate().skip(first).take(fit).enumerate() {
         let on = on(stop.v);
         let cell = Rect::from_min_size(pos2(rect.left() + n as f32 * column, rect.top()), vec2(column, high));
@@ -299,11 +306,19 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
         }
         let names = made.weight_letters(cx);
         let view = stop.weight.map_or_else(|| cx.view.clone(), |weight| cx.view.at(weight));
-        let cluster = stop.weight.and_then(|_| made.weight_cluster(&view, cx));
+        let mut weight = match stop.weight {
+            Some(_) => view.weight().cloned()?,
+            None => weights::moved(&view.doc.font, &held, axis.scale.axis, stop.v),
+        };
+        if stacks && stop.weight.is_none() {
+            // What stands on a letter stands where the drawings of this place have it, not those of the held one.
+            weight.blend = weight.drawn.clone().map_or_else(|| cx.blend(&weight.location), |id| vec![(id, 1.0)]);
+        }
+        let cluster = if stacks { made.weight_cluster(&weight, cx) } else { None };
         let letters = match (&cluster, stop.weight) {
             (Some(_), _) => Line::default(),
             (None, Some(_)) => Line::of(&view, &names),
-            (None, None) => line_at(&view, &weights::moved(&view.doc.font, &held, axis.scale.axis, stop.v), &names),
+            (None, None) => line_at(&view, &weight, &names),
         };
         let width = cluster.as_ref().map_or(letters.width, |c| c.width);
         let scale = (size::WEIGHT_LETTER * part / (view.em() as f32 * 1.14)).min((column - 6.0).max(6.0) / width.max(1.0) as f32);
@@ -313,7 +328,7 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
         let stage = Stage { origin: pos2(cell.center().x - wide / 2.0, cell.top() + BASELINE * part), scale };
         stage.draw(&clip, cx.ink, &letters, |_| ink);
         for (name, x, y) in cluster.iter().flat_map(|c| &c.glyphs) {
-            cx.ink.letter(&clip, &view.get(name), stage.point(*x, *y), scale, ink);
+            cx.ink.letter(&clip, &view.letter_at(&weight, name), stage.point(*x, *y), scale, ink);
         }
         let most = column - ROOM / 2.0;
         let words = if named || stop.short.is_empty() { stop.name.as_str() } else { stop.short.as_str() };
@@ -362,10 +377,16 @@ fn style_here(doc: &Doc, held: &Weight, words: &WeightsWords) -> Option<CommandR
     Some(CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps })))
 }
 
-/// The buttons at the right end.
-fn add_style(ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>) {
-    let (frame, words) = (Env::of(ui).words::<FrameWords>(), Env::of(ui).words::<WeightsWords>());
-    let command = cx.view.weight().and_then(|held| style_here(&cx.view.doc, held, &words));
+/// The command that makes the held place a style, for a button elsewhere; `None` where it is one.
+pub fn new_style(ui: &Ui, cx: &PlaceCx<'_>) -> Option<CommandRef> {
+    let words = Env::of(ui).words::<WeightsWords>();
+    cx.view.weight().and_then(|held| style_here(&cx.view.doc, held, &words))
+}
+
+/// The button at the right end that makes a style of the held weight. Gives the room under it.
+fn add_style(ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>) -> Rect {
+    let frame = Env::of(ui).words::<FrameWords>();
+    let command = new_style(ui, cx);
     let inside = Rect::from_min_max(pos2(rect.left(), (rect.top() + TOP).min(rect.bottom())), rect.max);
     let pressed = part(ui, inside, (cx.slot, "axes tools"), egui::Layout::top_down(Align::Center), |ui| {
         icon_button(ui, Icon::Plus, frame.add_style.as_str(), "", None, command.is_some()).clicked()
@@ -373,6 +394,76 @@ fn add_style(ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>) {
     if let Some(command) = command.filter(|_| pressed) {
         cx.edit(command);
     }
+    Rect::from_min_max(pos2(inside.left(), (inside.top() + size::control()).min(inside.bottom())), inside.max)
+}
+
+/// An axis that goes to its end, to the other one, and back to where it began.
+#[derive(Clone, Debug, PartialEq)]
+struct Sweep {
+    doc: u64,
+    tag: String,
+    /// Where it began, 0 to 1 from the low end to the high one, and when.
+    from: f64,
+    since: f64,
+}
+
+/// Where along the axis a sweep from `from` stands after `passed` seconds; `None` once it is back.
+fn swept(from: f64, passed: f64) -> Option<f64> {
+    let gone = (passed / SWEEP).max(0.0);
+    if !gone.is_finite() || gone >= 2.0 {
+        return None;
+    }
+    let way = (from.clamp(0.0, 1.0) + gone).rem_euclid(2.0);
+    let there = if way > 1.0 { 2.0 - way } else { way };
+    Some((there * PLACES).round() / PLACES)
+}
+
+/// The button that leads the axis used last once along its whole length and back, with everything that follows the held
+/// weight. It ends where it began, or where it is as soon as something else is pressed or an axis is `led` by hand.
+fn animate(ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>, led: bool) -> Option<To> {
+    let words = Env::of(ui).words::<FrameWords>();
+    let id = cx.slot.with("axes animated");
+    let running: Option<Sweep> = ui.data(|d| d.get_temp(id));
+    let doc = std::rc::Rc::clone(&cx.view.doc);
+    let list = scales::of(ui, &doc, cx.focus.weight, &[], "");
+    let far = |axis: &&Axis| {
+        let (low, high) = axis.scale.ends();
+        axis.numbers && high - low > APART
+    };
+    let used: Vec<String> = ui.data(|d| d.get_temp(cx.slot.with("axes used"))).unwrap_or_default();
+    let last = || used.iter().find_map(|tag| list.iter().filter(far).find(|axis| axis.scale.tag == *tag)).or_else(|| list.iter().find(far));
+    let response = part(ui, rect, (cx.slot, "axes animate"), egui::Layout::top_down(Align::Center), |ui| {
+        icon_button(ui, Icon::Play, words.animate.as_str(), "", Some(running.is_some()), last().is_some())
+    });
+    let now = ui.input(|i| i.time);
+    if response.clicked() {
+        let next = last().filter(|_| running.is_none()).map(|axis| {
+            let (low, high) = axis.scale.ends();
+            Sweep { doc: doc.id, tag: axis.scale.tag.clone(), from: (axis.scale.at - low) / (high - low), since: now }
+        });
+        ui.data_mut(|d| {
+            d.remove::<Sweep>(id);
+            if let Some(next) = next {
+                d.insert_temp(id, next);
+            }
+        });
+        ui.ctx().request_repaint();
+        return None;
+    }
+    let sweep = running?;
+    let pressed = ui.input(|i| i.pointer.any_pressed() || i.events.iter().any(|e| matches!(e, egui::Event::Key { pressed: true, .. })));
+    let axis = list.iter().filter(far).find(|axis| axis.scale.tag == sweep.tag);
+    let Some(axis) = axis.filter(|_| sweep.doc == doc.id && !led && (!pressed || response.is_pointer_button_down_on())) else {
+        ui.data_mut(|d| d.remove::<Sweep>(id));
+        return None;
+    };
+    let along = swept(sweep.from, now - sweep.since);
+    if along.is_none() {
+        ui.data_mut(|d| d.remove::<Sweep>(id));
+    }
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(FRAME));
+    let (low, high) = axis.scale.ends();
+    Some(To { axis: Some(axis.scale.axis), v: low + (high - low) * along.unwrap_or(sweep.from) })
 }
 
 #[cfg(test)]
@@ -380,6 +471,14 @@ mod tests {
     use super::*;
 
     const NAMES: [f32; 7] = [52.0, 26.0, 38.0, 41.0, 48.0, 23.0, 49.0];
+
+    #[test]
+    fn an_animated_axis_goes_to_both_ends_and_back_to_where_it_was() {
+        let way: Vec<Option<f64>> = [0.0, 1.0, 2.0, 3.0, 4.0].map(|t| swept(0.5, t)).to_vec();
+        assert_eq!(way, [Some(0.5), Some(1.0), Some(0.5), Some(0.0), None]);
+        assert_eq!((swept(0.0, 2.0), swept(1.0, 2.0)), (Some(1.0), Some(0.0)));
+        assert_eq!((swept(0.25, f64::NAN), swept(0.25, -5.0)), (Some(0.25), Some(0.25)));
+    }
 
     #[test]
     fn all_stops_show_their_names_or_all_their_numbers() {

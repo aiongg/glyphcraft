@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use craft::host::{Host, Picked, ScriptedFiles};
-use egui::{Color32, Event, Modifiers, PointerButton, pos2, vec2};
+use egui::{Color32, Event, Modifiers, PointerButton, vec2};
 use glyphcraft_engine::color::layers::{self as kinds, ColorLayerKind};
 use glyphcraft_engine::color::palette;
 use glyphcraft_model::{Font, GradientKind, Layer, PaletteEntry, Shape, ShapeAttrs};
@@ -16,8 +16,8 @@ use super::{gaps, rows_of};
 use crate::app::APP;
 use crate::canvas::color::swatch::of_shape;
 use crate::places::shared::weights;
-use crate::places::testing::{chord, element, enter, found, go, key, press, rect, started, steps, wheel};
-use crate::testing::{SCREEN, TestApp};
+use crate::places::testing::{choose, chord, element, enter, found, go, key, press, rect, reveal, started, steps};
+use crate::testing::TestApp;
 
 fn at(glyph: &str) -> TestApp {
     let mut t = started();
@@ -47,28 +47,18 @@ fn drawn_on(t: &TestApp, glyph: &str) -> Option<String> {
     glyph.layers.iter().find(|l| l.id == *id).filter(|l| !l.is_master_layer()).map(|l| l.id.clone())
 }
 
-/// Opens the menu of `from` and picks `what`: a control in the window behind the menu may have the same name.
-fn choose(t: &mut TestApp, from: &str, what: &str) {
-    press(t, from);
-    let all = t.ok("ui.elements", json!({"limit": 1000}));
-    let rows = all["elements"].as_array().unwrap().iter().filter(|e| e["role"].as_str().is_some_and(|r| r.starts_with("menuItem")));
-    let row = rows.clone().find(|e| e["label"] == what).unwrap_or_else(|| panic!("no `{what}` among {:?}", rows.collect::<Vec<_>>()));
-    t.ok("ui.click", json!({"element": row["id"]}));
-    t.frames(4);
+/// Adds a color layer with the row `what` of the menu at the bottom of Layers.
+fn add(t: &mut TestApp, what: &str) {
+    choose(t, "Add Color Layer", what);
 }
 
-/// Presses a control of the Layers panel, after scrolling to it.
-fn reach(t: &mut TestApp, name: &str) {
-    for _ in 0..20 {
-        let id = element(t, name);
-        if t.call("ui.click", json!({"element": id}))["ok"] == true {
-            t.frames(4);
-            return;
-        }
-        let over = pos2(rect(t, name).center().x, SCREEN[1] - 100.0);
-        wheel(t, over, -2.0, Modifiers::NONE);
-    }
-    panic!("`{name}` cannot be scrolled to");
+/// Selects the row of Layers that is called `name`, or presses the control with just that name.
+fn on(t: &mut TestApp, name: &str) {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let id = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == name).unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].clone();
+    reveal(t, &id);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
 }
 
 /// The attributes of the first shape of the first color layer at both weights.
@@ -83,7 +73,7 @@ fn attrs(t: &TestApp, glyph: &str) -> [ShapeAttrs; 2] {
 fn the_first_color_layer_has_a_color_in_every_weight_and_one_undo_takes_both_back() {
     let mut t = at("n");
     let done = steps(&t);
-    choose(&mut t, "New layer", "Add color layer");
+    add(&mut t, "Add Color Layer");
     assert_eq!(steps(&t), done + 1);
     let colors = palettes(&t);
     assert_eq!((colors.len(), colors[0].len()), (1, 1));
@@ -92,7 +82,7 @@ fn the_first_color_layer_has_a_color_in_every_weight_and_one_undo_takes_both_bac
         assert_eq!(weight.iter().map(|(_, k)| *k).collect::<Vec<_>>(), [ColorLayerKind::Palette(PaletteEntry::Index(0))]);
     }
     // The next one can be told from it.
-    choose(&mut t, "New layer", "Add color layer");
+    add(&mut t, "Add Color Layer");
     assert_eq!(layers(&t, "n")[1][1].1, ColorLayerKind::Palette(PaletteEntry::Index(1)));
     assert_ne!(palettes(&t)[0][0], palettes(&t)[0][1]);
     chord(&mut t, "z");
@@ -103,9 +93,9 @@ fn the_first_color_layer_has_a_color_in_every_weight_and_one_undo_takes_both_bac
 #[test]
 fn a_color_changes_everywhere_until_a_layer_gets_its_own() {
     let mut t = at("n");
-    choose(&mut t, "New layer", "Add color layer");
+    add(&mut t, "Add Color Layer");
     go(&mut t, json!({"place": "edit", "glyph": "o"}));
-    choose(&mut t, "New layer", "Add color layer");
+    add(&mut t, "Add Color Layer");
     press(&mut t, "Layer color");
     let field = element(&mut t, "Hex color");
     t.ok("ui.click", json!({"element": field}));
@@ -130,7 +120,7 @@ fn a_color_changes_everywhere_until_a_layer_gets_its_own() {
 #[test]
 fn one_draws_on_the_color_layer_and_the_next_letter_ends_it() {
     let mut t = at("n");
-    choose(&mut t, "New layer", "Add color layer");
+    add(&mut t, "Add Color Layer");
     let layer = layers(&t, "n")[0][0].0.id.clone();
     assert_eq!(drawn_on(&t, "n"), Some(layer.clone()), "one draws on it at once");
     let shapes = |t: &TestApp| {
@@ -155,14 +145,14 @@ fn one_draws_on_the_color_layer_and_the_next_letter_ends_it() {
 #[test]
 fn a_weight_that_lacks_a_color_layer_is_named_and_gets_it() {
     let mut t = at("n");
-    choose(&mut t, "New layer", "Add color layer");
+    add(&mut t, "Add Color Layer");
     let bold = layers(&t, "n")[1][0].0.id.clone();
     t.ok("engine.execute", json!({"command": "layers.delete", "params": {"glyphs": ["n"], "layers": [bold]}}));
     t.frames(2);
     let missing = |t: &TestApp| gaps(font(t), font(t).glyph("n").unwrap()).iter().map(|g| (g.weight.clone(), g.missing)).collect::<Vec<_>>();
     assert_eq!(missing(&t), [("Bold".to_string(), 1)]);
-    let steps = gaps(font(&t), font(&t).glyph("n").unwrap()).remove(0).steps;
-    t.ok("engine.execute", json!({"command": "command.batch", "params": {"steps": steps}}));
+    on(&mut t, "Color 1");
+    press(&mut t, "Bold: +1");
     assert_eq!((missing(&t).len(), layers(&t, "n")[1].len()), (0, 1));
 }
 
@@ -190,8 +180,11 @@ fn the_panel_palettes_adds_colors_and_a_dark_palette_with_colors_of_its_own() {
     let mut t = at("n");
     t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.palettes"}}));
     t.frames(4);
-    press(&mut t, "Add Color");
-    press(&mut t, "Add Color");
+    // Without a palette there is nothing to choose, only the way to the first one.
+    assert!(found(&mut t, "Any").is_none() && found(&mut t, "Edit Color").is_none());
+    press(&mut t, "New Palette");
+    assert!(found(&mut t, "New Palette").is_none() && found(&mut t, "Any").is_some());
+    on(&mut t, "Add Color");
     let light = palettes(&t)[0].clone();
     assert!(palettes(&t).len() == 1 && light.len() == 2 && light[0] != light[1], "{light:?}");
 
@@ -225,7 +218,7 @@ fn the_panel_palettes_adds_colors_and_a_dark_palette_with_colors_of_its_own() {
 #[test]
 fn a_new_color_has_a_place_in_every_palette() {
     let mut t = at("n");
-    choose(&mut t, "New layer", "Add color layer");
+    add(&mut t, "Add Color Layer");
     t.ok("engine.execute", json!({"command": "color.generateDarkPalette", "params": {}}));
     t.frames(2);
     press(&mut t, "Layer color");
@@ -236,7 +229,7 @@ fn a_new_color_has_a_place_in_every_palette() {
 #[test]
 fn a_shape_of_a_full_color_layer_gets_a_gradient_in_every_weight_and_a_color_back() {
     let mut t = at("n");
-    choose(&mut t, "New layer", "Add full color");
+    add(&mut t, "Add Full-Color Layer");
     assert!(layers(&t, "n").iter().all(|l| l.iter().map(|(_, k)| *k).eq([ColorLayerKind::FullColor])));
     chord(&mut t, "a");
     t.frames(2);
@@ -265,13 +258,13 @@ fn answering(t: &mut TestApp, answers: Vec<Picked>) {
 #[test]
 fn a_file_layer_comes_with_its_file_and_other_layers_stay_alike_without_it() {
     let mut t = at("n");
-    choose(&mut t, "New layer", "Add color layer");
+    add(&mut t, "Add Color Layer");
     let file = PathBuf::from("/glyphcraft-test/n.svg");
     answering(&mut t, vec![Picked::Cancelled, Picked::Paths(vec![file.clone()])]);
     let done = steps(&t);
-    choose(&mut t, "New layer", "Add SVG…");
+    add(&mut t, "Add SVG Layer…");
     assert_eq!((steps(&t), layers(&t, "n")[0].len()), (done, 1), "a closed file window adds nothing");
-    choose(&mut t, "New layer", "Add SVG…");
+    add(&mut t, "Add SVG Layer…");
     t.frames(4);
     assert_eq!(steps(&t), done + 1);
     for weight in layers(&t, "n") {
@@ -284,7 +277,8 @@ fn a_file_layer_comes_with_its_file_and_other_layers_stay_alike_without_it() {
     t.ok("engine.execute", json!({"command": "layers.delete", "params": {"glyphs": ["n"], "layers": [bold]}}));
     t.frames(2);
     choose(&mut t, "Drawing on", "Color 1");
-    reach(&mut t, "Remove color layer");
+    on(&mut t, "Color 1");
+    press(&mut t, "Delete Layer");
     assert_eq!(layers(&t, "n").map(|l| l.iter().map(|(_, k)| *k).collect::<Vec<_>>()), [vec![ColorLayerKind::Svg], vec![]]);
 }
 
@@ -296,7 +290,7 @@ fn a_file_layer_goes_into_the_font_that_asked() {
         let mut t = at("n");
         let files = Arc::new(ScriptedFiles::held());
         t.app.host = Arc::new(Host::builder(APP).files(files.clone()).build());
-        choose(&mut t, "New layer", "Add SVG…");
+        add(&mut t, "Add SVG Layer…");
         assert_eq!(files.open(), 1);
         let asked = t.app.session.active().unwrap().id;
         t.ok("engine.execute", json!({"command": "file.new", "params": {}}));
@@ -354,9 +348,11 @@ fn artwork_goes_into_the_open_letter() {
 fn a_picture_gets_its_size_in_every_weight() {
     let mut t = at("n");
     answering(&mut t, vec![Picked::Paths(vec![PathBuf::from("/glyphcraft-test/n.png")])]);
-    choose(&mut t, "New layer", "Add picture…");
+    add(&mut t, "Add Bitmap Layer…");
     t.frames(4);
-    reach(&mut t, "Picture size");
+    let (_, kind) = layers(&t, "n")[0][0];
+    let ColorLayerKind::IColor(size) = kind else { panic!("{kind:?}") };
+    on(&mut t, &format!("Picture {size}"));
     enter(&mut t, "Picture size", "64");
     assert!(layers(&t, "n").iter().all(|l| l.iter().map(|(_, k)| *k).eq([ColorLayerKind::IColor(64)])));
 }
@@ -364,7 +360,7 @@ fn a_picture_gets_its_size_in_every_weight() {
 #[test]
 fn a_dragged_stop_changes_the_letter_before_it_is_let_go_and_is_one_step() {
     let mut t = at("n");
-    choose(&mut t, "New layer", "Add full color");
+    add(&mut t, "Add Full-Color Layer");
     chord(&mut t, "a");
     t.frames(2);
     choose(&mut t, "Kind of fill", "Linear");
@@ -390,7 +386,7 @@ fn a_dragged_stop_changes_the_letter_before_it_is_let_go_and_is_one_step() {
 #[test]
 fn a_letter_between_two_drawings_has_its_colors_and_one_without_colors_none() {
     let mut t = at("n");
-    choose(&mut t, "New layer", "Add color layer");
+    add(&mut t, "Add Color Layer");
     let font = Arc::clone(&t.app.session.doc().unwrap().font);
     let row = weights::of(&font, None, &weights::Beside::default());
     let medium = weights::Weight { location: vec![500.0], drawn: None, ..row.weights[0].clone() };
@@ -434,7 +430,7 @@ fn a_right_click_on_a_shape_colors_it_in_every_weight() {
 #[test]
 fn properties_leads_from_the_black_fill_to_the_color_layer_the_letter_has() {
     let mut t = at("n");
-    choose(&mut t, "New layer", "Add color layer");
+    add(&mut t, "Add Color Layer");
     choose(&mut t, "Drawing on", "Black drawing");
     chord(&mut t, "a");
     t.frames(2);
@@ -449,7 +445,7 @@ fn properties_leads_from_the_black_fill_to_the_color_layer_the_letter_has() {
 #[test]
 fn the_colors_of_a_stop_stay_open_until_enter() {
     let mut t = at("n");
-    choose(&mut t, "New layer", "Add full color");
+    add(&mut t, "Add Full-Color Layer");
     chord(&mut t, "a");
     t.frames(2);
     choose(&mut t, "Kind of fill", "Linear");
@@ -481,13 +477,14 @@ fn the_colors_of_a_stop_stay_open_until_enter() {
     assert_eq!(nodes(&t), before, "the points stay as they were");
 }
 
-/// One press on the square at the end of a row opens the colors.
+/// A color layer that is selected in Layers has its colors in Properties.
 #[test]
-fn the_square_of_a_row_opens_its_colors() {
+fn the_color_of_a_selected_layer_is_changed_in_properties() {
     let mut t = at("n");
-    choose(&mut t, "New layer", "Add color layer");
+    add(&mut t, "Add Color Layer");
     assert!(found(&mut t, "Hex color").is_none());
-    reach(&mut t, "Change color");
+    on(&mut t, "Color 1");
+    on(&mut t, "Add Color");
     enter(&mut t, "Hex color", "00aa55");
     assert_eq!(palettes(&t), [["#00AA55FF"]]);
 }
@@ -496,9 +493,9 @@ fn the_square_of_a_row_opens_its_colors() {
 #[test]
 fn a_row_shows_the_layer_of_its_own_letter() {
     let mut t = at("n");
-    choose(&mut t, "New layer", "Add full color");
+    add(&mut t, "Add Full-Color Layer");
     go(&mut t, json!({"place": "edit", "glyph": "o"}));
-    choose(&mut t, "New layer", "Add full color");
+    add(&mut t, "Add Full-Color Layer");
     let font = Arc::clone(&t.app.session.doc().unwrap().font);
     let assets = t.app.session.assets();
     let mut art = Art::default();
@@ -510,4 +507,61 @@ fn a_row_shows_the_layer_of_its_own_letter() {
     });
     assert_eq!(n.0, o.0);
     assert_ne!(n.1, o.1);
+}
+
+/// An SVG file comes in as high as the letters of each weight and is moved and sized in Properties, its sides in proportion.
+#[test]
+fn an_svg_file_is_fitted_to_the_letters_and_has_its_place_in_properties() {
+    let mut t = at("n");
+    let file = std::env::temp_dir().join(format!("glyphcraft-edit-color-{}.svg", std::process::id()));
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 20"><rect width="10" height="20" fill="#f00"/></svg>"##;
+    std::fs::write(&file, svg).unwrap();
+    answering(&mut t, vec![Picked::Paths(vec![file.clone()])]);
+    add(&mut t, "Add SVG Layer…");
+    t.frames(4);
+    let top = |t: &TestApp, m: usize| font(t).metric_pos(&font(t).masters[m], "ascender", 800.0);
+    let placed = |t: &TestApp| {
+        layers(t, "n").map(|l| {
+            let by = l[0].0.info.image.as_ref().unwrap().transform.affine().as_coeffs();
+            [by[0], by[3], by[4], by[5]].map(|v| (v * 1000.0).round() / 1000.0)
+        })
+    };
+    let k = |t: &TestApp, m: usize| (top(t, m) / 20.0 * 1000.0).round() / 1000.0;
+    assert_eq!(placed(&t), [0, 1].map(|m| [k(&t, m), k(&t, m), 0.0, 0.0]));
+    let done = steps(&t);
+    enter(&mut t, "SVG Y", "-50");
+    enter(&mut t, "SVG H", "400");
+    assert_eq!((placed(&t), steps(&t)), ([[20.0, 20.0, 0.0, -50.0]; 2], done + 2));
+    let _ = std::fs::remove_file(file);
+}
+
+#[test]
+fn a_path_of_a_color_layer_gets_a_color_and_a_gradient_in_properties_and_the_font_has_them() {
+    let mut t = at("n");
+    add(&mut t, "Add Full-Color Layer");
+    on(&mut t, "Color 1");
+    chord(&mut t, "a");
+    t.frames(4);
+    assert!(found(&mut t, "Closed").is_some(), "the form of a path, not of the layer");
+
+    let done = steps(&t);
+    press(&mut t, "Fill color");
+    enter(&mut t, "Hex color", "00aa55");
+    t.frames(4);
+    let green = |a: &ShapeAttrs| a.fill_color.as_ref().and_then(|c| of_shape(c, |_| None)).map(|c| c.hex());
+    assert_eq!(attrs(&t, "n").map(|a| green(&a)), [Some("#00AA55FF".to_string()), Some("#00AA55FF".to_string())]);
+    assert_eq!(steps(&t), done + 1);
+    choose(&mut t, "Kind of fill", "Linear");
+    assert!(attrs(&t, "n").iter().all(|a| a.gradient.is_some()));
+    assert_eq!(steps(&t), done + 2);
+
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-color-path-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("color.ttf");
+    t.ok("engine.execute", json!({"command": "file.exportStatic", "params": {"destination": file.to_str().unwrap(), "timestamp": 0}}));
+    let bytes = std::fs::read(&file).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(bytes.windows(4).any(|tag| tag == b"COLR"));
+    // The palette of the font holds the color as blue, green, red, alpha.
+    assert!(bytes.windows(4).any(|color| color == [0x55, 0xaa, 0x00, 0xff]));
 }

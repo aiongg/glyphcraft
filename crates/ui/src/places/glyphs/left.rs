@@ -1,6 +1,5 @@
-//! The left pane of Glyphs: a field to find a letter, a set or a language, the rules that narrow the letters, the letters
-//! by kind, the states, the tags, and the sets and languages with how much of each is drawn. A press with Cmd (Ctrl) shows
-//! one more row along with what shows.
+//! The left pane of Glyphs: a field to find a letter, a set or a language, the letters by kind, the states, the tags, and
+//! the sets and languages with how much of each is drawn. A press with Cmd (Ctrl) shows one more row along with what shows.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -11,7 +10,7 @@ use egui::{Color32, Key, Rect, Response, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::language_list::folded;
 use serde_json::json;
 
-use super::add::Adding;
+use super::add::Source;
 use super::data::{self, Cover, FOUND as FOUND_MOST, Item, Set, Wish};
 use super::{Glyphs, GlyphsWords, fill};
 use crate::app::sidebar::path_value;
@@ -116,7 +115,6 @@ impl Glyphs {
             let _ = focus::request(ui.ctx(), FocusTarget::Id(cx.slot.with("canvas")));
         }
         if typed.entered.is_some() {
-            self.adding = None;
             ui.ctx().request_repaint();
         }
         // The middle takes it, once it has laid out what the field finds.
@@ -128,9 +126,8 @@ impl Glyphs {
             "glyphs.sets",
             |ui| {
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
-                self.rule_rows(ui, cx, &words, &kinds);
-                panel::list(ui, |ui| {
-                    self.letters_of(ui, cx, &kinds);
+                Section::bare(ui, "glyphs.kinds", |ui| {
+                    panel::list(ui, |ui| self.letters_of(ui, cx, &kinds));
                 });
                 self.languages(ui, cx, &words);
                 self.ready(ui, cx, &words);
@@ -160,9 +157,16 @@ impl Glyphs {
         match what {
             // Several chosen letters are the set; else one types or pastes them.
             "set" if self.picked.len() > 1 => self.make_set(words.new_set.as_str(), cx),
-            "set" => self.adding = Some(Adding::default()),
-            "smart" => self.turn_rules(ui),
-            "languages" => self.adding = Some(Adding::default()),
+            // A language or a ready-made set that shows gives the new set its glyphs and its name.
+            "set" if matches!(self.show.set, Set::Language(_) | Set::Ready(_)) && self.show.find.trim().is_empty() => {
+                let names: Vec<Arc<str>> = self.grid.items().map(|item| Arc::clone(item.name())).collect();
+                let kinds = Env::of(ui).words::<LetterWords>();
+                let name = self.set_name(&self.show.set, words, &kinds);
+                Self::make_set_of(&names, Some(&name), words.new_set.as_str(), cx);
+            }
+            "set" => Self::make_set_of(&[], None, words.new_set.as_str(), cx),
+            "smart" => self.open_smart(cx),
+            "languages" => self.open_add(Source::Languages),
             "delete" => {
                 if let Set::Own(path) = self.show.set.clone() {
                     self.remove_set(&path, cx);
@@ -192,7 +196,6 @@ impl Glyphs {
             found.map(|entry| &entry.name).find(|name| self.grid.place_of(name).is_some()).cloned()
         });
         if let Some(name) = name {
-            self.adding = None;
             self.choose_one(&name, cx);
             self.open_chosen(cx);
         }
@@ -215,7 +218,6 @@ impl Glyphs {
         } else {
             self.show.also.push(set);
         }
-        self.adding = None;
         ui.ctx().request_repaint();
     }
 
@@ -378,7 +380,7 @@ impl Glyphs {
             self.pane_act("set", ui, cx, words);
         }
         match asked {
-            Some(("change", path, _)) => self.change_set(&path, ui, cx),
+            Some(("change", path, _)) => self.change_set(&path, cx),
             Some(("keep", path, to)) => self.move_set(&path, to, ui, cx),
             Some(("delete", path, _)) => self.remove_set(&path, cx),
             _ => {}
@@ -392,9 +394,9 @@ impl Glyphs {
         cx.ask("own", "fontView.removeFilter", json!({ "filter": path_value(path) }));
     }
 
-    fn change_set(&mut self, path: &[String], ui: &Ui, cx: &mut PlaceCx<'_>) {
+    fn change_set(&mut self, path: &[String], cx: &mut PlaceCx<'_>) {
         if self.known.own.iter().any(|o| o.path == path && o.rules.is_some()) {
-            self.open_rules(path, ui);
+            self.open_rules(path);
         } else {
             let params = json!({ "filter": path_value(path) });
             cx.run("dialog.open", json!({ "dialog": "dialog.listFilterEditor", "params": params }));
@@ -430,9 +432,7 @@ impl Glyphs {
             });
         });
         if pressed.is_some() {
-            let mut adding = Adding::default();
-            adding.sets_open = true;
-            self.adding = Some(adding);
+            self.open_add(Source::Sets);
             ui.ctx().request_repaint();
         }
         if let Some(set) = go {
@@ -487,7 +487,7 @@ impl Glyphs {
             }
             self.turn_set(set, ui);
         } else if pressed.is_some() {
-            self.adding = Some(Adding::default());
+            self.open_add(Source::Languages);
             ui.ctx().request_repaint();
         }
     }

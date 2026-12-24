@@ -132,7 +132,7 @@ A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), its button in `
 - **Paint** with `under` (between the height lines and the letters), `behind` (letters behind those of the texts, over what
   `under` painted) and `over` (numbers, handles, fields; ids from `cx.slot`). Only lines of `laid.seen(&eye)`. With Space
   held none of them is called.
-- **Panels.** `options`; `right`, the content of Properties while the tool is on; `left` of Kern, the panel Kerning;
+- **Panels.** `options`; `right`, the content of Properties while the tool is on; `left` and `kern` of Kern, the panel Kerning;
   and what the row of weights says.
 - **Letters between those of the texts**, which are no part of them, come from `canvas.surround` (Space: the letters one
   compares with). Such a letter has no items (`Letter::is_around`) and no `Spot`. To find a letter of the text by its name
@@ -162,18 +162,21 @@ The head of `edit/panels/mod.rs` says how to fill one.
 | `with` | the tool that brings it in front of the panels it shares tabs with |
 | `body` | a function of Edit's own, panels of the window with panels, or a button that opens a place |
 | `replaces` | the panels of that window whose place it takes: a command that opens one of them opens this one |
+| `reads` | the panels of that window it shows in a body of its own: it draws their view models, and their commands open and close it |
 | `menu` | the rows behind the three dots at the end of the row of the tabs, over Collapse to Icons and Close Panel, and what a press on one does |
 
 Nothing a panel of that window could do is lost. One whose replacement lacks a part of it is also the content of an entry
 of its own in Window › More; the entry goes once the new panel does all of it.
 
-**What is held, in Properties** (`edit/held/`). Each kind of thing has its section, only while it is held: points and
-handles, corners, the font's own corners and caps, lines, components, anchors. `edit/outline/more.rs` adds the attributes
-of paths with colors and the kept selections.
+**What is selected, in Properties** (`places/properties/`). Each kind of thing has a form, which `edit/panels/properties.rs`
+chooses: a node, a handle, a path, a component, an anchor, a guide, a hint, and with nothing selected the glyph or the master.
+After the form of anything drawn come the curve of a node between masters (`between.rs`) and the colors (`color.rs`). The
+menu of the panel has the stored selections (`edit/panels/stored.rs`).
 
 - What a thing *is* goes to every weight: line or curve, the start point, the kind of a corner, the ends of a line, the
-  name of an anchor. *Numbers* are those of the held weight. A background, a version and a color layer stand for
-  themselves. Corner or smooth goes to every weight while points move there too.
+  component. *Numbers*, and the name of an anchor, are those of the held weight, or with Edit All Masters on of every
+  weight with the same drawing. A background, a version and a color layer stand for themselves. Corner or smooth goes to
+  every weight while points move there too.
 - A corner is a change that stays open: another size or kind starts from the outline as it was, Sharp and Escape take it
   back, and whatever is done elsewhere keeps it. The outline stores the points alone: a corner made earlier can be made
   sharp, and has a size while cutting it again gives the same points. Such a round or open corner gets another size in
@@ -193,23 +196,60 @@ of paths with colors and the kept selections.
 **Text** (`edit/words/`) offers texts: from its field (`/name` for a letter without a character), words of the word lists,
 the sample strings of the settings, and the person's own, kept in the font as `edit.mine` or on this computer. A press
 keeps the held letter, so the rows stay where they are while one tries several. `Lines` (`words/rows.rs`) draws a list of
-texts in the font and asks only for the rows in view. Lists of pairs from a file and Auto Kern on them are in
-Pairs & Phrases, under Window › More.
+texts in the font and asks only for the rows in view. Auto Kern on a list of pairs from a file and
+lists of phrases are in Pairs & Phrases, under Window › More.
 
-**Kerning Preview** (`edit/kern/sheet.rs`) draws every pair that gets the kerning of the held pair, the closest first and
-those that touch in red, with the number of both over them. Two letters whose groups are kerned well can still collide
-when one has an accent; this is where one sees it. A press holds the pair with Kern on; a right click has what Kerning offers
-for one pair, and the exceptions. It is closed at first; A shows and hides it while Kern is on. Of large groups each pass
-measures some thousand pairs more (`Found::go_on`), and the count of touching ones grows until all are measured.
+**Kerning** (`edit/kern/panel.rs`) has three tabs. Its content is the Kerning tool's, whatever tool is on.
+
+- *Pairs* (`list.rs`): a search, which pairs and their order, and each pair with a field for its value and a check. The
+  check is a mark one sets and takes away; a pair one leaves for another gets it too. A value typed or dragged at one of
+  several chosen pairs goes to all of them.
+- *Groups* (`group/`): the glyphs without a group and the groups of a side of the glyphs, found by any member, and under
+  them the glyphs of the chosen one. G brings it in front while Kerning is on. The large view (`group/large.rs`) lies over
+  the canvas and has the same glyphs in a grid, with those of other groups whose side looks the same; the list beside it is
+  the panel's. While it is open it has the keys (`Edit::large_groups`). Glyphs are dragged from both onto a row of the
+  list, with their accented forms unless Alt is held. What becomes of their kerning is in `groups.rs` (`moved`).
+- *Collisions* (`sheet.rs`) draws the pairs that get the kerning of the held pair, the closest first and those that touch in
+  red. Two letters whose groups are kerned well can still collide when one has an accent; this is where one sees it. A
+  press holds the pair with Kerning on, and Properties makes an exception of it. A brings the tab in front. Of large groups
+  each pass measures some thousand pairs more (`Found::go_on`), and the count grows until all are measured.
+
+**The held pair, in Properties** (`edit/kern/form.rs`, called by `properties/p20_pair.rs`): its value, for each of its
+glyphs whether it is kerned with its group or as an exception, the glyphs of the group, and the exceptions of both groups.
 
 **The workspace one begins with:** the rail and Glyphs at the left, with Kerning behind it; Properties over Layers at the
-right; the axes under the canvas. Between the canvas and Properties stands a column of icons: Transform and Text; Preview;
-Palettes, Checks, History and Batch Edit. An icon opens its panel over the canvas (`Stands::Dock`). Compare, Scripts,
+right; the axes under the canvas. Between the canvas and Properties stands a column of icons: Transform, Text, Preview,
+Palettes, Checks, History and Batch Edit. An icon opens its one panel over the canvas (`Stands::Dock`). Compare, Scripts,
 Bitmaps and Tables stand in the Window menu, the older panels there under More. Kern brings Kerning to the front, and the
 next tool puts Glyphs back. Whoever goes back to Glyphs while Kern is on keeps them there, until they press Kerning
 themselves.
 Masters, styles and axes have a screen of their own (`weights/`); `places.go {place: weights, view: axes}` opens one of its
-lists.
+lists. Under Properties it has the glyphs whose masters are not compatible, with what repairs them (`weights/compat.rs`).
+
+**Batch Edit** (`edit/panels/batch.rs`, the recipe and its run in `places/change/`) carries steps out on many glyphs, or on
+copies of them, as one undo step. Selected glyphs are the ones selected in Glyphs while the held glyph is among them, else the
+held one. The run works on a copy of the font on a thread of its own and lands whether the panel shows or not
+(`Batch::tend`); a font that changed meanwhile has it run again. Glyphs that come out open, closed up or no longer
+compatible are counted in the message, which opens them. A recipe is kept on this computer, and Save Recipe writes it as
+JSON.
+
+No glyph is skipped without a word (`change/skipped.rs`). Under Result the panel counts, by their reason, the glyphs nothing
+will come of. After the run, Last Run has the number that changed or were made and the number skipped, and lists the skipped
+ones with the reason; a press on one holds it. A glyph of which only some masters were done is in both numbers, and its row
+names the other masters. The reasons come from three places: `recipe::pairs` for what is left out before the run, the
+`skipped` list of each command and `Step::leaves` for what a step passes by, and a comparison with the font before for what
+the steps did not change. A composite whose base glyph is among the glyphs changes with it and is not listed. A command that
+fails stops the run: the font stays as it is, and the message says why.
+
+**Compare** (`edit/panels/compare.rs`, the comparison in `places/compare/`) sets the font against itself as it was last
+saved, a version a save kept or the font of another file. Search, the Window menu, the menus of Export and Proof and the
+menu row Compare and Merge Version… lead there. While the panel shows, the fonts are compared on a thread of their own, and
+again when the font stands still after a change. One list has the glyphs that differ, then the pairs, then names, heights,
+styles and rules; a row shows the other font's glyph and the font's own, at the master one holds, and names another master
+when the glyph differs only there. Use Other Version takes the selected rows over as one undo step
+(`document.takeFrom`), and a right click has the same at the held master alone. Overlay Glyphs paints the other font's
+glyphs behind those of the texts that differ. The list has the keyboard after a press on it: ↑ and ↓ go on, T takes over,
+Enter opens what a row is about, and Space, held, shows the other font alone on the canvas.
 
 **Preview** (`edit/preview/`) shows the text of the held letter, or words of its own, through the same `lay` as the canvas,
 in a `Stack` of its own at one size: another size only scales the page, and a new text, font or line break lays it out
@@ -222,7 +262,7 @@ places that show and their panes, but nothing of the work: the canvas, its texts
 arrangement as they are (`Place::stays`), and what this computer keeps of the work stands beside all arrangements
 (`frame/work.rs`): own texts, marks, what stands behind, the letters beside in Space. The arrangement comes back after a restart. A kept panel this version does not
 have is left out, and one the kept arrangement does not know takes its first place. An arrangement has a version; one
-without it gives way to the workspace one begins with (`frame/mod.rs`, `VERSION`).
+of another version gives way to the workspace one begins with (`frame/mod.rs`, `VERSION`).
 
 **One mechanism.** `ViewState::workspace` is the arrangement in use, for this dock and for the window with panels;
 `Dock::waits` holds the other one while Edit shows. Every command that opens a panel works in both.
@@ -281,6 +321,11 @@ is set in Font Info.
 A tool writes its part in `Tool::options` with the parts of `bar.rs`; those of the drawing tools are in `outline/bars.rs`.
 What a drawing tool reads from the bar is a field of `ToolOptions` (`tools/src/options.rs`), set by the command
 `tool.options` without an undo step.
+Rapid Pen and Spiro Pen have the kinds of node first: a held key gives its own kind, and the bar shows it meanwhile.
+
+**Held keys** are named nowhere on the canvas. A key a tool reads gets a row in `places/held_keys.rs`, which the Keyboard
+Shortcuts dialog lists under the name of the tool.
+The plain keys of a screen (`Place::key`) stand in the same file, in a group with the name of the screen.
 
 **What shows** is switched at the eye in the options bar (`shows.rs`), by the commands of the View menu. The
 list stays open for several switches; a press elsewhere or Escape closes it. `IDLE_ROWS` are

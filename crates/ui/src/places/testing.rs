@@ -182,6 +182,25 @@ pub fn enter(t: &mut TestApp, field: &str, text: &str) {
     t.frames(3);
 }
 
+/// The number fields called `name`, the highest on the screen first: that of the options bar before that of Properties.
+pub fn numbers(t: &mut TestApp, name: &str) -> Vec<String> {
+    let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": name}));
+    let shown = |e: &&Value| e["label"] == name && e["rect"].is_array();
+    let mut fields: Vec<&Value> = all["elements"].as_array().unwrap().iter().filter(shown).collect();
+    fields.sort_by(|a, b| a["rect"][1].as_f64().unwrap().total_cmp(&b["rect"][1].as_f64().unwrap()));
+    assert!(!fields.is_empty(), "no `{name}` in {all}");
+    fields.into_iter().map(|e| e["id"].as_str().unwrap().to_string()).collect()
+}
+
+/// Types into the field `id`, after a click on it, and enters it.
+pub fn type_into(t: &mut TestApp, id: &str, text: &str) {
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": text}));
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(4);
+}
+
 /// Presses the start of the field `name`, which has no keyboard yet, and types `~`; what the field has then.
 pub fn typed_at_the_start(t: &mut TestApp, name: &str) -> String {
     let field = rect(t, name);
@@ -224,6 +243,16 @@ pub fn element(t: &mut TestApp, name: &str) -> String {
 pub fn press(t: &mut TestApp, name: &str) {
     let id = element(t, name);
     t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
+/// Opens the menu of `from` and picks `what`: a control in the window behind the menu may have the same name.
+pub fn choose(t: &mut TestApp, from: &str, what: &str) {
+    press(t, from);
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let rows = all["elements"].as_array().unwrap().iter().filter(|e| e["role"].as_str().is_some_and(|r| r.starts_with("menuItem")));
+    let row = rows.clone().find(|e| e["label"] == what).unwrap_or_else(|| panic!("no `{what}` among {:?}", rows.collect::<Vec<_>>()));
+    t.ok("ui.click", json!({"element": row["id"]}));
     t.frames(4);
 }
 

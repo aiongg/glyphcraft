@@ -1,34 +1,27 @@
-//! The pane of the drawing tools at the right: what is held, the components and anchors of the letter, the letters that change
-//! with it, faults, and what turns and aligns.
+//! What Properties shows of a glyph that is drawn: its components and anchors, the glyphs that change with it, and faults.
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::{Env, Label};
+use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Align, Align2, Layout, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
-use glyphcraft_tools::{Item, Selection, guide_drag};
+use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
 use super::{Draw, DrawWords, build};
-use crate::app::models::guide_box::GuideBox;
 use crate::app::timing::time;
-use crate::app::{GlyphCraftApp, Msg};
-use crate::panels::transformations;
-use crate::panels::transformations::TransformWords;
-use crate::places::edit::held::{sign_told, signs};
 use crate::places::edit::space::links::{self, Entered};
-use crate::places::kit::{self, Chip, Icon, number, press_on, say};
+use crate::places::kit::{self, Chip, number, press_on};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Order;
 use crate::places::shared::store::Drawn;
 use crate::places::shared::{cell, heading};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, inset};
-use crate::shell::every_weight::{self, EveryWeightWords};
 use crate::shell::masters;
 
 /// Most letters, parts and anchors.
@@ -37,12 +30,8 @@ const PARTS: usize = 24;
 const ANCHORS: usize = 32;
 /// Most points of one kind of fault that are selected at once.
 const FAULTY: usize = 2_000;
-/// Longest name of a guide, in characters.
-const GUIDE_NAME: usize = 256;
 /// The size of letters in the pane, in points per em.
 const LETTER: f32 = 34.0;
-/// A new line is this part of the em wide.
-pub const LINE: f64 = 0.04;
 
 /// The letters that use a letter, and the letter and the order they were read for.
 pub type Users = (Arc<str>, Rc<Order>, Vec<Arc<str>>);
@@ -85,103 +74,12 @@ fn drawings(font: &Font, glyph: &Glyph, shapes: &[usize], like: fn(&Shape) -> bo
     font.masters.iter().filter_map(|m| glyph.layer(&m.id)).filter(fits).map(|l| l.id.clone()).collect()
 }
 
-/// Whether what `targets` names can be given a side of `size`: 0 brings points and anchors to one line, and shapes keep
-/// some width.
-pub fn takes(targets: &Value, size: f64) -> bool {
-    let has = |key: &str| targets.get(key).and_then(Value::as_array).is_some_and(|list| !list.is_empty());
-    let rigid = ["segments", "shapes", "guides", "annotations"].into_iter().any(has);
-    size > 0.0 || (size == 0.0 && !rigid && (has("points") || has("anchors")))
-}
-
 /// Enter in a field gives the keyboard back to the paper: Space, the arrows and the keys of the tools work there at once.
 /// Tab and a press elsewhere went on to where they lead, and a number moved by Up or Down is still being typed.
 pub fn back_to_paper(ui: &Ui, cx: &PlaceCx<'_>, typed: &kit::Typed) {
     if typed.entered.is_some() && typed.has_focus && !typed.stepped {
         let _ = focus::request(ui.ctx(), FocusTarget::Id(cx.slot.with("canvas")));
     }
-}
-
-/// The signs that make one shape of several, or cut one out of the other.
-fn combine(ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    let words = Env::of(ui).words::<TransformWords>();
-    let targets = cx.old_window().models.palette.transform.boolean.clone();
-    let mut act = None;
-    signs(ui, |ui| {
-        for (icon, id, name, tip) in [
-            (Icon::Unite, "transform.booleanUnion", &words.union, &words.union_tip),
-            (Icon::Subtract, "transform.booleanSubtract", &words.subtract, &words.subtract_tip),
-            (Icon::Intersect, "transform.booleanIntersect", &words.intersect, &words.intersect_tip),
-        ] {
-            let told = format!("{}\n{}", name.as_str(), tip.as_str());
-            if sign_told(ui, icon, name.as_str(), &told, targets.is_some()) {
-                act = targets.as_ref().map(|t| t.run(id, json!({})));
-            }
-        }
-    });
-    if let Some(Msg::Run(command)) = act {
-        cx.edit(command);
-    }
-}
-
-/// The signs that bring what is held to one line.
-fn align(ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-    const ICONS: [Icon; 6] = [Icon::AlignLeft, Icon::AlignAcross, Icon::AlignRight, Icon::AlignTop, Icon::AlignDown, Icon::AlignBottom];
-    let words = Env::of(ui).words::<TransformWords>();
-    let model = &cx.old_window().models.palette.transform;
-    let targets = model.targets.clone().filter(|_| model.align);
-    let mut act = None;
-    signs(ui, |ui| {
-        for (icon, (id, _, name)) in ICONS.into_iter().zip(transformations::aligns(&words)) {
-            if sign_told(ui, icon, name.as_str(), name.as_str(), targets.is_some()) {
-                act = targets.as_ref().map(|t| t.run(id, json!({})));
-            }
-        }
-    });
-    if let Some(Msg::Run(command)) = act {
-        cx.edit(command);
-    }
-}
-
-/// Says that the command `id`, which the controls under this line run, changes one weight, while the switch asks for every
-/// one.
-pub fn one_weight(ui: &mut Ui, cx: &mut PlaceCx<'_>, id: &str, words: impl Fn(&EveryWeightWords) -> &Label) {
-    if !every_weight::says_alone(cx.old_window(), id) {
-        return;
-    }
-    let row = ui.allocate_space(vec2(ui.available_width(), size::line(18.0))).1;
-    let said = Env::of(ui).words::<EveryWeightWords>();
-    kit::lay_line(ui, row.left_center(), words(&said).as_str(), font(size::SMALL), Look::of(ui).quiet, row.width());
-}
-
-/// A row with its name at the left. Returns the room at its right, for what is there.
-fn named_row(ui: &mut Ui, name: &str) -> Rect {
-    let row = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
-    ui.add_space(gap::XS);
-    say(ui, row.left_center(), Align2::LEFT_CENTER, name, font(size::TEXT), Look::of(ui).text);
-    Rect::from_min_max(pos2(row.right() - 104.0, row.top()), row.max)
-}
-
-/// A value one can only read.
-pub fn fact(ui: &mut Ui, name: &str, value: &str) {
-    let room = named_row(ui, name);
-    say(ui, room.right_center(), Align2::RIGHT_CENTER, value, font(size::TEXT), Look::of(ui).quiet);
-}
-
-/// A row with a field. Returns what was entered.
-fn typed_row(ui: &mut Ui, cx: &PlaceCx<'_>, name: &str, now: &str) -> Option<String> {
-    let room = named_row(ui, name);
-    kit::typed(ui, room, cx.slot.with(("row", name)), name, now, "", false).entered
-}
-
-/// A row with a number. Returns the one that was entered.
-fn typed_number(ui: &mut Ui, cx: &mut PlaceCx<'_>, name: &str, now: f64, words: &DrawWords) -> Option<f64> {
-    let room = named_row(ui, name);
-    let typed = kit::typed_number(ui, room, cx.slot.with(("row", name)), name, &number(now), "", false);
-    let entered = value(&typed.entered?);
-    if entered.is_none() {
-        cx.say(words.no_number.as_str());
-    }
-    entered
 }
 
 /// A letter with words under it: `at` tells it from others of its name.
@@ -237,23 +135,10 @@ impl Draw {
         let shown = masters::shown_layer(&doc.font, &cx.old_window().view.layers, glyph);
         let Some(layer) = shown else { return };
         self.way_back(ui, cx, layer, &words);
-        time("held", || self.held.show(ui, cx, glyph, layer));
-        // Two shapes can be made one, or one cut out of the other.
-        if layer.shapes.iter().filter(|s| matches!(s, Shape::Path(p) if p.closed)).count() > 1 {
-            cx.section(ui, "combine", words.combine.as_str(), None, false, |ui, cx| {
-                combine(ui, cx);
-            });
-        }
         time("parts", || self.parts(ui, cx, glyph, layer, &words));
         time("anchors", || self.anchors(ui, cx, layer, &words));
         time("changes_with", || self.changes_with(ui, cx, &words));
         time("clean_up", || self.clean_up(ui, cx, glyph, layer, &words));
-        cx.section(ui, "transform", words.transform.as_str(), None, false, |ui, cx| {
-            ui.spacing_mut().item_spacing = vec2(gap::S, gap::S);
-            let GlyphCraftApp { models, sent, .. } = cx.old_window();
-            transformations::body(ui, transformations::Props { model: &models.palette.transform, sent });
-            align(ui, cx);
-        });
         ui.add_space(gap::XL);
     }
 
@@ -274,54 +159,6 @@ impl Draw {
                 let held = Arc::clone(&cx.focus.glyph);
                 self.at_layer = None;
                 cx.run("layers.select", json!({ "glyphs": [&*held], "layer": master }));
-            }
-        });
-    }
-
-    /// The one selected guide: where it is, its angle, its name, whether it measures the letter, and whose it is.
-    pub fn guide(ui: &mut Ui, cx: &mut PlaceCx<'_>, guide: &GuideBox, words: &DrawWords) {
-        cx.section(ui, "guide", words.guide.as_str(), None, false, |ui, cx| {
-            one_weight(ui, cx, "guide.setProperties", |w| &w.alone);
-            if guide.locked {
-                for (name, now) in [("X", guide.x), ("Y", guide.y), (words.guide_angle.as_str(), guide.angle)] {
-                    fact(ui, name, &number(now));
-                }
-                return;
-            }
-            let mut set: Option<Value> = None;
-            // A guide that lies straight is moved up and down, one that stands straight sideways.
-            let straight = guide.angle.rem_euclid(90.0) == 0.0;
-            let lies = guide_drag::lies(guide.angle);
-            for (name, key, now, shown) in [("X", "x", guide.x, !(straight && lies)), ("Y", "y", guide.y, !straight || lies)] {
-                if shown && let Some(to) = typed_number(ui, cx, name, now, words) {
-                    set = Some(json!({ key: to }));
-                }
-            }
-            if guide.angle_locked {
-                fact(ui, words.guide_angle.as_str(), &number(guide.angle));
-            } else if let Some(angle) = typed_number(ui, cx, words.guide_angle.as_str(), guide.angle, words) {
-                set = Some(json!({ "angle": angle }));
-            }
-            if let Some(name) = typed_row(ui, cx, words.guide_name.as_str(), &guide.name) {
-                set = Some(json!({ "name": name.trim().chars().take(GUIDE_NAME).collect::<String>() }));
-            }
-            ui.add_space(gap::XS);
-            if kit::switch(ui, words.guide_measures.as_str(), guide.measurement) {
-                set = Some(json!({ "measurement": !guide.measurement }));
-            }
-            ui.add_space(gap::XS);
-            let whose = [(false, words.guide_here.as_str(), ""), (true, words.guide_every.as_str(), words.guide_every_tip.as_str())];
-            if let Some(every) = kit::segments(ui, guide.global, &whose)
-                && every != guide.global
-            {
-                let mut params = guide.target.with(json!({}));
-                if let Some(params) = params.as_object_mut() {
-                    let one = params.remove("guide");
-                    params.insert("guides".into(), json!([one]));
-                }
-                cx.edit(CommandRef::with_params(if every { "guide.makeGlobal" } else { "guide.makeLocal" }, params));
-            } else if let Some(set) = set {
-                cx.edit(CommandRef::with_params("guide.setProperties", guide.target.with(set)));
             }
         });
     }

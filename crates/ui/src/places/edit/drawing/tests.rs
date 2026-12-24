@@ -5,14 +5,15 @@ use std::rc::Rc;
 
 use craft::behavior::kurbo::Point;
 use glyphcraft_engine::Session;
-use glyphcraft_model::Shape;
+use glyphcraft_model::{Alignment, Layer, Shape};
+use glyphcraft_tools::{Item, Selection};
 use serde_json::{Map, Value, json};
 
 use crate::app::Msg;
 use crate::canvas::camera::Camera;
 use crate::places::edit::texts::RECORD;
 use crate::places::shared::store::View;
-use crate::places::testing::{drag_with_space, element, enter, font, go, key, masters, pinch, reveal, said, show, sides, steps, swipe};
+use crate::places::testing::{chord, drag_with_space, element, enter, font, found, go, key, masters, pinch, reveal, said, show, sides, steps, swipe};
 use crate::testing::TestApp;
 
 /// The window over `session` in Edit, with the letter `glyph` alone on the paper, open for drawing.
@@ -45,11 +46,11 @@ fn press(t: &mut TestApp, name: &str) {
     t.frames(4);
 }
 
-/// Clicks into the highest field `name` of the pane at the right.
+/// Clicks into the highest number `name` of the pane at the right.
 fn click_in_pane(t: &mut TestApp, name: &str) {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let at = |e: &Value, side: usize| e["rect"][side].as_f64().unwrap_or(f64::MIN);
-    let named = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name && e["role"] == "textInput" && at(e, 0) > 1100.0);
+    let named = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name && e["role"] == "spinButton" && at(e, 0) > 1100.0);
     let field = named.min_by(|a, b| at(a, 1).total_cmp(&at(b, 1))).unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].clone();
     reveal(t, &field);
     t.ok("ui.click", json!({"element": field}));
@@ -139,6 +140,8 @@ fn a_stem_takes_the_thickness_one_types_at_it() {
         s.execute("path.addRectangle", &stem).unwrap();
     }
     let mut t = open(s, "l");
+    assert_eq!(found(&mut t, "First stem"), None, "off at the start");
+    press(&mut t, "Show Stems");
     enter(&mut t, "First stem", "110");
     let xs: Vec<f64> = points(&t, "l").iter().map(|(x, _)| *x).collect();
     let (low, high) = xs.iter().fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(*x), b.max(*x)));
@@ -181,7 +184,7 @@ fn an_anchor_is_chosen_in_the_pane() {
     t.frames(4);
     press(&mut t, "top");
     assert!(t.app.tools.selection.anchors.contains("top"));
-    enter_in_pane(&mut t, "X", "215");
+    enter_in_pane(&mut t, "Horizontal position", "215");
     let font = t.app.session.font().unwrap();
     assert_eq!(font.glyph("o").unwrap().layer(&layer).unwrap().anchors[0].x, 215.0);
 }
@@ -386,36 +389,12 @@ fn a_pulled_guide_is_selected_and_can_be_given_to_every_letter() {
     let mut t = high("n");
     let ([top, _], to) = (rulers(&mut t), on_screen(&t, 240.0, 333.0));
     drag(&mut t, top, to);
-    press(&mut t, "Every glyph");
+    press(&mut t, "All glyphs");
     let shared = t.app.session.font().unwrap().masters[0].guides.len();
     assert_eq!((guides(&t).len(), shared), (0, 1));
     press(&mut t, "This glyph");
     key(&mut t, "Delete", json!({}));
     assert_eq!((guides(&t).len(), t.app.session.font().unwrap().masters[0].guides.len()), (0, 0));
-}
-
-#[test]
-fn a_chosen_guide_has_fields_of_its_own() {
-    let mut t = high("n");
-    let ([top, _], to) = (rulers(&mut t), on_screen(&t, 240.0, 333.0));
-    drag(&mut t, top, to);
-    let edge = f64::from(t.app.view.canvas.rect.right());
-    let all = t.ok("ui.elements", json!({"limit": 2000}));
-    let in_pane = |name: &str| {
-        all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name && e["rect"][0].as_f64().is_some_and(|x| x >= edge)).count()
-    };
-    // The old inspector's fields are not there, and a guide that lies has no X.
-    assert_eq!((in_pane("Guide Y"), in_pane("X"), in_pane("Y")), (0, 0, 1));
-    let before = steps(&t);
-    enter_in_pane(&mut t, "Y", "250");
-    enter_in_pane(&mut t, "Angle", "90");
-    assert_eq!((guides(&t), steps(&t)), (vec![(240.0, 250.0, 90.0)], before + 2));
-    enter_in_pane(&mut t, "X", "300");
-    enter_in_pane(&mut t, "Name", "stem");
-    press(&mut t, "Measure along it");
-    let font = t.app.session.font().unwrap();
-    let guide = &font.glyph("n").unwrap().layer(&font.masters[0].id).unwrap().info.guides[0];
-    assert_eq!((guide.x, guide.name.as_deref(), guide.show_measurement), (300.0, Some("stem"), true));
 }
 
 #[test]
@@ -486,7 +465,8 @@ fn the_pointer_tells_what_the_tool_does() {
 #[test]
 fn the_paper_moves_while_a_number_is_typed() {
     let mut t = high("n");
-    click_in_pane(&mut t, "X");
+    chord(&mut t, "a");
+    click_in_pane(&mut t, "Horizontal position");
     let corner = on_screen(&t, 50.0, 500.0);
     swipe(&mut t, corner, egui::vec2(20.0, -30.0));
     let now = on_screen(&t, 50.0, 500.0);
@@ -496,9 +476,12 @@ fn the_paper_moves_while_a_number_is_typed() {
 #[test]
 fn enter_in_a_number_gives_the_keyboard_to_the_paper_and_tab_to_the_next_number() {
     let mut t = high("n");
-    click_in_pane(&mut t, "X");
+    t.ok("engine.execute", json!({"command": "infoBox.setReferencePoint", "params": {"point": "bottomLeft"}}));
+    chord(&mut t, "a");
+    click_in_pane(&mut t, "Horizontal position");
     t.ok("ui.text", json!({"text": "90"}));
     key(&mut t, "Tab", json!({}));
+    t.frames(4);
     t.ok("ui.text", json!({"text": "25"}));
     key(&mut t, "Return", json!({}));
     t.frames(2);
@@ -510,4 +493,294 @@ fn enter_in_a_number_gives_the_keyboard_to_the_paper_and_tab_to_the_next_number(
     let now = on_screen(&t, 90.0, 525.0);
     assert!((now - corner - egui::vec2(40.0, 30.0)).length() < 1.0, "{corner:?} {now:?}");
     assert_eq!(steps(&t), before);
+}
+
+/// n at a master.
+fn layer(t: &TestApp, master: usize) -> &Layer {
+    let font = t.app.session.font().unwrap();
+    font.glyph("n").unwrap().layer(&font.masters[master].id).unwrap()
+}
+
+fn hold(t: &mut TestApp, items: impl IntoIterator<Item = Item>) {
+    t.app.tools.selection = Selection::from_items(items);
+    t.frames(4);
+}
+
+/// Runs a command on n in both masters.
+fn both(t: &mut TestApp, id: &str, params: Value) {
+    for master in masters(&t.app.session) {
+        let mut params = params.clone();
+        params["glyph"] = json!("n");
+        params["layer"] = json!(master);
+        t.ok("engine.execute", json!({"command": id, "params": params}));
+    }
+    t.frames(4);
+}
+
+/// Presses the button `name` in the pane at the right.
+fn tap(t: &mut TestApp, name: &str) {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let fits = |e: &&Value| e["label"] == name && e["rect"][0].as_f64().is_some_and(|x| x > 1100.0);
+    let id = all["elements"].as_array().unwrap().iter().find(fits).unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].clone();
+    reveal(t, &id);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
+/// A letter `name` built of `parts` in both weights, open in Edit.
+fn built(t: &mut TestApp, name: &str, parts: &[&str]) {
+    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": name}}));
+    for part in parts {
+        t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": name, "component": part, "allMasters": true}}));
+    }
+    go(t, json!({"place": "edit", "glyph": name}));
+    t.frames(6);
+}
+
+/// Where a part of a letter stands at each weight, and whether it is placed by hand.
+fn placed(t: &TestApp, glyph: &str, part: usize) -> [((f64, f64), bool); 2] {
+    let font = t.app.session.font().unwrap();
+    [0, 1].map(|w| {
+        let Shape::Component(c) = &font.glyph(glyph).unwrap().layer(&font.masters[w].id).unwrap().shapes[part] else { panic!("no part") };
+        let k = c.affine().as_coeffs();
+        ((k[4], k[5]), c.info.alignment == Alignment::Disabled)
+    })
+}
+
+/// Drags what stands at (x, y) of the open letter to the right and up.
+fn drag_from(t: &mut TestApp, x: f64, y: f64) {
+    let top = t.app.models.canvas.glyph.as_ref().unwrap().ascender;
+    let from = Camera::new(t.app.view.canvas, top).to_screen(Point::new(x, y));
+    drag(t, from, from + egui::vec2(40.0, -30.0));
+}
+
+/// The part that is dragged moves in its weight, as one step.
+#[test]
+fn a_part_beside_another_is_freed_by_a_drag() {
+    let mut t = high("n");
+    built(&mut t, "pair", &["n", "o"]);
+    let (before, was) = (steps(&t), placed(&t, "pair", 1));
+    drag_from(&mut t, 700.0, 400.0);
+    let now = placed(&t, "pair", 1);
+    assert!(now[0].1 && now[0].0.0 > was[0].0.0 && now[0].0.1 > was[0].0.1, "{was:?} {now:?}");
+    assert_eq!((now[1], steps(&t)), (was[1], before + 1));
+}
+
+/// An arrow does what a drag does: it moves a part beside others in its weight, and says why a held one stays.
+#[test]
+fn a_part_follows_the_arrows_as_it_follows_a_drag() {
+    let mut t = high("n");
+    built(&mut t, "pair", &["n", "o"]);
+    let (before, was) = (steps(&t), placed(&t, "pair", 1));
+    hold(&mut t, [Item::Shape(1)]);
+    key(&mut t, "ArrowRight", json!({}));
+    let now = placed(&t, "pair", 1);
+    assert_eq!((now[0], now[1], steps(&t)), (((was[0].0.0 + 1.0, was[0].0.1), true), was[1], before + 1));
+
+    built(&mut t, "alone", &["n"]);
+    let (before, was) = (steps(&t), placed(&t, "alone", 0));
+    hold(&mut t, [Item::Shape(0)]);
+    key(&mut t, "ArrowUp", json!({}));
+    assert_eq!((placed(&t, "alone", 0), steps(&t)), (was, before));
+    assert!(found(&mut t, "Placed for you.").is_some());
+    press(&mut t, "Move it freely");
+    key(&mut t, "ArrowUp", json!({}));
+    let now = placed(&t, "alone", 0);
+    assert_eq!((now[0].0, now[1].0), ((was[0].0.0, was[0].0.1 + 1.0), was[1].0));
+}
+
+/// A mark stays where its anchor holds it, and the pointer says so, with a way out.
+#[test]
+fn a_part_held_by_a_mark_place_says_so_when_it_is_dragged() {
+    let mut t = high("n");
+    both(&mut t, "anchor.add", json!({"name": "top", "x": 200, "y": 500}));
+    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "sign"}}));
+    for master in masters(&t.app.session) {
+        let rect = json!({"glyph": "sign", "layer": master, "x": 150, "y": 520, "width": 100, "height": 80});
+        t.ok("engine.execute", json!({"command": "path.addRectangle", "params": rect}));
+        let anchor = json!({"glyph": "sign", "layer": master, "name": "_top", "x": 200, "y": 520});
+        t.ok("engine.execute", json!({"command": "anchor.add", "params": anchor}));
+    }
+    built(&mut t, "signed", &["n", "sign"]);
+    let (before, was) = (steps(&t), placed(&t, "signed", 1));
+    assert_eq!(was.map(|p| p.0), [(0.0, -20.0); 2]);
+    drag_from(&mut t, 175.0, 560.0);
+    assert_eq!((placed(&t, "signed", 1), steps(&t)), (was, before));
+    assert!(found(&mut t, "Held by top.").is_some());
+    press(&mut t, "Move it freely");
+    assert_eq!((placed(&t, "signed", 1).map(|p| p.1), steps(&t)), ([true, true], before + 1));
+    assert!(found(&mut t, "Held by top.").is_none());
+    drag_from(&mut t, 175.0, 560.0);
+    assert_ne!(placed(&t, "signed", 1)[0].0, was[0].0);
+}
+
+/// Another part in its place, and none, in both weights, as a new part comes into both.
+#[test]
+fn a_part_is_changed_and_deleted_in_both_weights() {
+    let mut t = high("n");
+    t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "n", "component": "o", "allMasters": true}}));
+    t.frames(4);
+    let parts = |t: &TestApp| {
+        let base = |s: &Shape| if let Shape::Component(c) = s { Some(c.glyph.clone()) } else { None };
+        [0, 1].map(|w| layer(t, w).shapes.iter().filter_map(base).collect::<Vec<_>>())
+    };
+    let before = steps(&t);
+    let params = json!({"purpose": "baseGlyph", "glyph": "n", "layer": masters(&t.app.session)[0], "components": [1], "query": "h", "select": "h", "pick": true});
+    t.ok("engine.execute", json!({"command": "editView.chooseGlyph", "params": params}));
+    t.frames(4);
+    assert_eq!((parts(&t), steps(&t)), ([vec!["h".to_string()], vec!["h".to_string()]], before + 1));
+    hold(&mut t, [Item::Shape(1)]);
+    key(&mut t, "Delete", json!({}));
+    t.frames(2);
+    assert_eq!((parts(&t), steps(&t)), ([vec![], vec![]], before + 2));
+    assert!([0, 1].iter().all(|w| layer(&t, *w).shapes.len() == 1) && t.app.tools.selection.is_empty());
+}
+
+/// The words, the lists and the pictures of other weights draw a letter from one store.
+#[test]
+fn what_is_cut_out_is_a_hole_wherever_the_letter_shows() {
+    use craft::behavior::kurbo::Shape as _;
+
+    let mut t = high("n");
+    both(&mut t, "path.addRectangle", json!({"x": 150, "y": 100, "width": 200, "height": 300}));
+    both(&mut t, "path.setMask", json!({"shapes": [1], "mask": true}));
+    let places = t.app.places.as_ref().unwrap();
+    let view = View { doc: Rc::clone(places.doc.as_ref().unwrap()), weight: 0, store: Rc::clone(&places.store) };
+    for weight in 0..view.doc.weights.len() {
+        view.at(weight).get("n");
+    }
+    view.store.fulfil(&mut t.app.session);
+    for weight in 0..view.doc.weights.len() {
+        let drawn = view.at(weight).get("n");
+        let black = |x: f64| drawn.outline.winding(Point::new(x, 250.0)) != 0;
+        assert_eq!((black(100.0), black(250.0), black(400.0)), (true, false, true), "weight {weight}");
+    }
+}
+
+/// A letter that is one open line has its thickness in words, lists and Checks, which draw from one store, and in the small
+/// pictures of Layers.
+#[test]
+fn a_letter_of_one_line_shows_its_thickness_wherever_it_stands() {
+    use craft::behavior::kurbo::Shape as _;
+
+    use crate::places::edit::layers::behind::Behind;
+    use crate::places::shared::store::Drawn;
+
+    let mut t = high("n");
+    t.app
+        .session
+        .edit("one line", |font| {
+            for layer in &mut font.glyph_mut("n")?.layers {
+                if let Some(Shape::Path(path)) = layer.shapes.first_mut() {
+                    path.closed = false;
+                    path.nodes.truncate(2);
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    both(&mut t, "path.setStroke", json!({"shapes": [0], "width": 40}));
+    let ends = points(&t, "n");
+    let ((x0, y0), (x1, y1)) = (ends[0], ends[1]);
+    let middle = Point::new((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    let black = |drawn: &Drawn| drawn.bounds.is_some() && drawn.outline.winding(middle) != 0;
+
+    let places = t.app.places.as_ref().unwrap();
+    let doc = Rc::clone(places.doc.as_ref().unwrap());
+    let weight = doc.weights.iter().position(|w| w.drawn.as_deref() == Some(masters(&t.app.session)[0].as_str())).unwrap();
+    let view = View { doc: Rc::clone(&doc), weight, store: Rc::clone(&places.store) };
+    assert!(black(&view.get("n")), "in words and lists");
+    assert!(black(&Behind::default().outline(&doc.font, "n", &layer(&t, 0).id).unwrap()), "in Layers");
+}
+
+/// A letter with nothing in it says what it can be built from, in the words of a beginner, and brings what is missing.
+#[test]
+fn an_empty_letter_offers_what_it_can_be_built_from() {
+    let mut t = high("n");
+    for name in ["oacute", "o-cy", "zhe-cy"] {
+        t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": name}}));
+    }
+    let at = |t: &mut TestApp, glyph: &str| {
+        go(t, json!({"place": "edit", "glyph": glyph}));
+        t.frames(6);
+        let all = t.ok("ui.elements", json!({"limit": 1000}));
+        let labels = all["elements"].as_array().unwrap().iter().filter_map(|e| e["label"].as_str().map(str::to_string));
+        labels.filter(|l| l.ends_with("and build") || l.starts_with("Build from")).collect::<Vec<_>>()
+    };
+    let parts = |t: &TestApp, glyph: &str| {
+        let font = t.app.session.font().unwrap();
+        let base = |s: &Shape| if let Shape::Component(c) = s { Some(c.glyph.clone()) } else { None };
+        let of = |id: &String| font.glyph(glyph).unwrap().layer(id).unwrap().shapes.iter().filter_map(base).collect::<Vec<_>>();
+        masters(&t.app.session).iter().map(of).collect::<Vec<_>>()
+    };
+    assert!(at(&mut t, "zhe-cy").is_empty(), "nothing is known for it");
+
+    assert_eq!(at(&mut t, "o-cy"), ["Build from o"]);
+    tap(&mut t, "Build from o");
+    assert_eq!(parts(&t, "o-cy"), [["o"], ["o"]]);
+
+    assert_eq!(at(&mut t, "oacute"), ["Add acute accent and build"]);
+    let before = steps(&t);
+    tap(&mut t, "Add acute accent and build");
+    assert_eq!((parts(&t, "oacute"), steps(&t)), (vec![vec!["o".to_string(), "acutecomb".to_string()]; 2], before + 1));
+    assert!(said(&mut t).to_string().contains("acute accent"));
+}
+
+/// A letter built with an accent that is not drawn yet keeps the width of its letter, shows the accent as a small sign
+/// where it will stand, and the message about it opens the accent.
+#[test]
+fn an_accent_that_is_not_drawn_is_a_small_sign_and_the_message_opens_it() {
+    // The letter, its button, the accent, its character, what stands in the box (the accent alone, or its number), and
+    // whether it stands there at every size.
+    for (letter, button, mark, sign, told, always) in [
+        ("oacute", "Add acute accent and build", "acutecomb", '\u{301}', "\u{B4}", true),
+        ("odotbelow", "Add dot below and build", "dotbelowcomb", '\u{323}', "U+0323", false),
+    ] {
+        let mut t = high("n");
+        t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": letter}}));
+        go(&mut t, json!({"place": "edit", "glyph": letter}));
+        t.frames(6);
+        tap(&mut t, button);
+        t.frames(4);
+        let widths = |name: &str| {
+            let font = t.app.session.font().unwrap();
+            masters(&t.app.session).iter().map(|id| font.glyph(name).unwrap().layer(id).unwrap().width).collect::<Vec<_>>()
+        };
+        assert_eq!(widths(letter), widths("o"), "{letter}");
+        let parts = &t.app.models.canvas.glyph.as_ref().unwrap().components;
+        let signs: Vec<_> = parts.iter().filter_map(|part| part.sign.as_ref()).map(|s| (s.character, s.mark)).collect();
+        assert_eq!(signs, [(sign, true)], "{letter}");
+        assert!(!t.frames.texts().iter().any(|run| run.text.ends_with(": empty")), "{letter}");
+        // A number stands only where it can be read: in the box of a large letter, and not in that of a small one.
+        let zoom = |t: &mut TestApp, id: &str| {
+            t.ok("engine.execute", json!({"command": id, "params": {}}));
+            t.frames(3);
+            let glyph = t.app.models.canvas.glyph.as_ref().unwrap();
+            let room = crate::canvas::paint::components::boxes(glyph, t.app.view.canvas)[0];
+            let run = t.frames.texts().iter().find(|run| run.text == told && (always || room.contains(run.rect.center())));
+            assert!(always || run.is_none_or(|run| run.rect.width() <= room.width()), "{letter}: wider than its box");
+            (room.width(), run.is_some())
+        };
+        let (wide, stands) = zoom(&mut t, "view.zoomToActiveLayer");
+        assert!(wide > 60.0 && stands, "{letter}: no {told} in a box of {wide}");
+        let (wide, stands) = (0..40).map(|_| zoom(&mut t, "view.zoomOut")).find(|(wide, _)| *wide < 32.0).unwrap();
+        assert!(wide > 10.0 && stands == always, "{letter}: {told} in a box of {wide}: {stands}");
+
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let open = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Open").unwrap()["id"].clone();
+        t.ok("ui.click", json!({"element": open}));
+        t.frames(6);
+        let shown = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
+        assert_eq!((&shown["place"], &shown["glyph"]), (&json!("edit"), &json!(mark)), "{letter}");
+        assert!(said(&mut t).is_null(), "{letter}");
+    }
+}
+
+/// The list of components has the words of the button over it.
+#[test]
+fn the_list_of_components_is_called_as_its_button() {
+    let mut t = high("n");
+    tap(&mut t, "Add Component\u{2026}");
+    let picker = t.app.view.components.picker.as_ref().unwrap();
+    assert_eq!(picker.title.as_deref(), Some("Add Component"));
 }

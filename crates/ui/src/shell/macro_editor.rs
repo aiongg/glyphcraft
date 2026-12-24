@@ -200,7 +200,7 @@ fn open(app: &mut GlyphCraftApp, path: &str) -> Result<(), String> {
 }
 
 /// Writes the editor to `path` as a macro file.
-fn save(app: &mut GlyphCraftApp, path: &str) -> Result<(), String> {
+pub fn save(app: &mut GlyphCraftApp, path: &str) -> Result<(), String> {
     let state = &app.view.commands.console;
     if line_count(&state.editor) == 0 {
         return Err("the editor holds no steps to save".into());

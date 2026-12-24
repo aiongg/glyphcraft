@@ -7,12 +7,14 @@ label = "Font Info"
 location = "window"
 controls = [
   "search field over every field and parameter",
-  "list of the pages Names, Credits, Lines, Files, Font, Notes and More, with a mark at a page that has something open",
-  "Names, Credits, Lines: the names, the credits and license, the line spacing",
-  "Files: a check per style, what menus show of it, the names in its file",
-  "Font: units, scaling, grid, steps of the arrows, naming, placing of components, file format, font type",
-  "Notes: the note of the font",
-  "More: switch between font, weight and style; one weight or style, or all; the fields and parameters that are set; everything that can be added, with its summary",
+  "list of the pages Font, Names, Credits, Line spacing, Files, Note and All parameters, with a sign at a page that has something open",
+  "Font: units, Scale Font, grid step, subdivision, custom glyph names, automatic alignment, alternates, steps of the arrows, file format, font type",
+  "Names: family name, PostScript name (read only), language; per style its name, the style it is the bold one of and, in a font with slanted styles, the one it is the italic one of",
+  "Credits: designer, manufacturer, website, version, vendor ID; license, copyright, trademark, embedding; license text, license website, designer website, date, description",
+  "Line spacing: two lines of text; ascender, descender, line gap; top and bottom of the clipping in Windows, Fit to Glyphs; the glyphs that are cut off",
+  "Files: the styles, with a sign at names two files share; full name, PostScript name, version text and unique name of a file, and its place in menus",
+  "Note: the note of the font",
+  "All parameters: switch between font, master and style; one master or style, or all; Add Parameter with a search; the fields and parameters that are set, each with its value and a trash can",
 ]
 area = "font-info"
 milestone = "M7"

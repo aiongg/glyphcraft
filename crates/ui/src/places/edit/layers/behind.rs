@@ -208,11 +208,6 @@ impl Behind {
         self.compare.iter().any(|l| l == layer)
     }
 
-    /// The versions shown behind, the last one that was turned on at the end.
-    pub fn compared(&self) -> &[String] {
-        &self.compare
-    }
-
     /// Shows a version behind the drawing or takes it away. One too many takes the place of the first.
     pub fn compare(&mut self, layer: &str, on: bool) {
         self.compare.retain(|l| l != layer);

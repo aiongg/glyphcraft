@@ -3,7 +3,7 @@
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | [`peeks`] | what one can have on the paper with the letter, changing every weight together, and the keys of both |
+//! | [`peeks`] | what one can have on the paper with the letter, changing every weight together |
 //! | [`sight`] | what a click on the paper means |
 //! | [`look`] | the canvas in the colours of the window |
 //! | [`numbers`] | the sides and the width under the letter |
@@ -11,9 +11,9 @@
 //! | [`build`] | what an empty letter can be built from |
 //! | [`rules`] | the rulers, and pulling guides out of them |
 //! | [`stays`] | why a part does not move, at the pointer |
-//! | [`pane`] | the right pane |
+//! | [`pane`] | what Properties shows of a glyph |
 
-mod build;
+pub(crate) mod build;
 mod look;
 mod numbers;
 pub mod pane;
@@ -38,7 +38,6 @@ use glyphcraft_tools::options::Measures;
 use serde_json::{Value, json};
 
 use self::numbers::{Edited, Typing};
-use super::held::Held;
 use super::layers::{self, Layers};
 use crate::app::timing::time;
 use crate::app::{GlyphCraftApp, Msg};
@@ -54,7 +53,6 @@ use crate::shell::masters;
 craft::ui::words! {
     /// The words of the drawing tools.
     pub struct DrawWords {
-        transform: "glyphcraftDraw.transform" = "Transform";
         left: "glyphcraftDraw.left" = "Left side";
         right: "glyphcraftDraw.right" = "Right side";
         width: "glyphcraftDraw.width" = "Width";
@@ -64,7 +62,6 @@ craft::ui::words! {
         make: "glyphcraftDraw.make" = "make {width}";
         no_stem: "glyphcraftDraw.noStem" = "No nodes on both sides";
         no_number: "glyphcraftDraw.noNumber" = "Not a number";
-        no_size: "glyphcraftDraw.noSize" = "A size is more than 0. Only nodes take 0: it brings them to one line.";
         loops: "glyphcraftDraw.loops" = "It follows this one already";
         /// Said of a sum with letters in it that no side can follow.
         kept: "glyphcraftDraw.kept" = "Kept as a number: {value}";
@@ -72,13 +69,6 @@ craft::ui::words! {
         aligned: "glyphcraftDraw.aligned" = "Space comes from {base}";
         space_of: "glyphcraftDraw.spaceOf" = "Space of {letter}";
         add_guide: "glyphcraftDraw.addGuide" = "Add a guide";
-        guide: "glyphcraftDraw.guide" = "Guide";
-        guide_angle: "glyphcraftDraw.guideAngle" = "Angle";
-        guide_name: "glyphcraftDraw.guideName" = "Name";
-        guide_measures: "glyphcraftDraw.guideMeasures" = "Measure along it";
-        guide_here: "glyphcraftDraw.guideHere" = "This glyph";
-        guide_every: "glyphcraftDraw.guideEvery" = "Every glyph";
-        guide_every_tip: "glyphcraftDraw.guideEveryTip" = "Guide in every glyph";
         guide_locked: "glyphcraftDraw.guideLocked" = "This guide is locked";
         /// At the pointer, when a drag does not move a component: `{name}` is an anchor.
         held_by: "glyphcraftDraw.heldBy" = "Held by {name}.";
@@ -87,28 +77,9 @@ craft::ui::words! {
         beside: "glyphcraftDraw.beside" = "{name}";
         between: "glyphcraftDraw.between" = "In-between";
         back_to: "glyphcraftDraw.backTo" = "Back to {weight}";
-        whole: "glyphcraftDraw.whole" = "Whole glyph";
-        one_point: "glyphcraftDraw.onePoint" = "One node";
-        points: "glyphcraftDraw.points" = "{count} nodes";
-        part: "glyphcraftDraw.part" = "Component {name}";
         part_tip: "glyphcraftDraw.partTip" = "Glyph used inside another glyph; it follows changes of the original";
         anchor: "glyphcraftDraw.anchor" = "Anchor: {name}";
         anchor_tip: "glyphcraftDraw.anchorTip" = "Point where a mark attaches to a base glyph";
-        selected: "glyphcraftDraw.selected" = "Selected";
-        mirror_across: "glyphcraftDraw.mirrorAcross" = "Mirror across";
-        mirror_down: "glyphcraftDraw.mirrorDown" = "Mirror down";
-        turn: "glyphcraftDraw.turn" = "Turn by half";
-        lines: "glyphcraftDraw.lines" = "Line or outline";
-        thickness: "glyphcraftDraw.thickness" = "Thickness";
-        as_line: "glyphcraftDraw.asLine" = "Add thickness";
-        no_line: "glyphcraftDraw.noLine" = "Remove thickness";
-        to_outline: "glyphcraftDraw.toOutline" = "Turn into outline";
-        end_flat: "glyphcraftDraw.endFlat" = "Flat";
-        end_round: "glyphcraftDraw.endRound" = "Round";
-        end_square: "glyphcraftDraw.endSquare" = "Square";
-        cut_out: "glyphcraftDraw.cutOut" = "Cut out";
-        cut_out_tip: "glyphcraftDraw.cutOutTip" = "A hole in the shapes behind it: keeps both shapes. Subtract makes one shape.";
-        make_part: "glyphcraftDraw.makePart" = "Make a component";
         parts: "glyphcraftDraw.parts" = "Components";
         add_part: "glyphcraftDraw.addPart" = "Add Component\u{2026}";
         build: "glyphcraftDraw.build" = "Build from components";
@@ -131,7 +102,6 @@ craft::ui::words! {
         tidy: "glyphcraftDraw.tidy" = "Tidy outline";
         extremes: "glyphcraftDraw.extremes" = "Add Extremes";
         merge: "glyphcraftDraw.merge" = "Remove Overlap";
-        combine: "glyphcraftDraw.combine" = "Combine shapes";
     }
 }
 
@@ -152,8 +122,6 @@ pub struct Draw {
     canvas: Option<Id>,
     /// The thickness of the strokes shows.
     stems: bool,
-    /// What the sections of what is held keep.
-    held: Held,
     /// A number on the paper is a field; `true` until it has the keyboard.
     entry: Option<(Typing, bool)>,
     /// Tab (`true`) or Shift+Tab ended the typing of this number in this pass.
@@ -185,8 +153,7 @@ impl Default for Draw {
             clean: false,
             types: false,
             canvas: None,
-            stems: true,
-            held: Held::default(),
+            stems: false,
             entry: None,
             tabbed: None,
             over: false,
@@ -433,7 +400,6 @@ impl Draw {
     pub fn settle(&mut self) {
         self.guide = None;
         self.stays = None;
-        self.held.settle();
     }
 
     pub fn save(&self) -> Value {

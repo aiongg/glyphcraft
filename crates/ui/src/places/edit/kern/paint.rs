@@ -1,8 +1,9 @@
-//! What Kern paints: a band for every kerned gap, the held gap with its value, the gap a press would take, the other places of its pair, and where a
-//! letter kerns without its group.
+//! What Kern paints in the line in use: a field in every kerned gap with its value under it, the held gap in more color with
+//! what there is to say about it, the gap a press would take, and where a letter kerns without its group.
 
+use craft::behavior::kurbo::Point;
 use craft::ui::runtime::env::Env;
-use egui::{Align2, CursorIcon, Painter, Rect, Stroke, Ui, pos2, vec2};
+use egui::{Align2, CursorIcon, Painter, Pos2, Rangef, Rect, Stroke, Ui, Vec2, pos2, vec2};
 
 use super::super::Canvas;
 use super::super::lay::{Gap, Line};
@@ -10,26 +11,40 @@ use super::reading::{joined, reads, to_left};
 use super::values::{alone, letter};
 use super::{BY_CODE, Kern, KernToolWords, call, drawings_beside, fill, locked, pair_of, signed, value};
 use crate::places::PlaceCx;
-use crate::places::kit::text::say_on;
 use crate::places::kit::{self, Icon, lay, press, say};
 use crate::places::shared::ink::Ink;
-use crate::places::shared::line::{Side, Stage};
+use crate::places::shared::line::Side;
 use crate::places::tokens::{Look, bold, font, gap, size};
 
-/// Half the least width of the band that shows which gap a press would take, in points.
-const GHOST: f32 = 3.0;
+/// How much of its color the field of a kerned gap has, and that of the held one.
+const FIELD: f32 = 0.14;
+const CHOSEN: f32 = 0.35;
+/// The least width of such a field, and that of an empty gap which a press would take, in points.
+const THIN: f32 = 1.5;
+const GHOST: f32 = 6.0;
+
+/// How far under a line the values stand, and under them what is said about the held one, in points.
+const LOW: f32 = 10.0;
+const ROW: f32 = 16.0;
+/// The least room between two values, and what a press takes around one.
+const APART: f32 = 3.0;
+const AROUND: Vec2 = vec2(4.0, 2.0);
 
 /// Most letters painted behind each letter of the pair, and how much of their color shows: where letters of both groups
 /// lie over each other it is darker.
 const BEHIND: usize = 80;
 const FAINT: f32 = 0.45;
 
-/// The top and the foot of the letters of a line, in units.
-fn levels(line: &Line) -> (f64, f64) {
-    let em = line.view.em();
-    let top = line.heights.iter().map(|h| h.y).reduce(f64::max).unwrap_or(em * 0.74);
-    let foot = line.heights.iter().map(|h| h.y).reduce(f64::min).unwrap_or(em * -0.26);
-    (top, foot)
+/// The top and the foot of a line on the screen.
+fn high(canvas: &Canvas, line: &Line) -> Rangef {
+    let y = |y: f64| canvas.eye.to_screen(Point::new(line.left, y)).y;
+    Rangef::new(y(line.top), y(line.bottom))
+}
+
+/// The middle of the value of a gap on the screen.
+fn value_at(canvas: &Canvas, line: &Line, gap: &Gap) -> Pos2 {
+    let stage = canvas.eye.stage(line, 0.0);
+    pos2((stage.x(gap.from) + stage.x(gap.to)) / 2.0, high(canvas, line).max + LOW)
 }
 
 impl Canvas {
@@ -49,43 +64,56 @@ impl Canvas {
 impl Kern {
     pub(super) fn bands(&self, painter: &Painter, look: &Look, canvas: &Canvas) {
         let held = self.target(canvas);
-        for (l, line) in canvas.laid.lines.iter().enumerate().skip(canvas.laid.seen(&canvas.eye).start).take(canvas.laid.seen(&canvas.eye).len()) {
-            let stage = canvas.eye.stage(line, 0.0);
-            let (top, foot) = levels(line);
-            let (top, foot) = (stage.point(0.0, top).y, stage.point(0.0, foot).y);
+        let across = canvas.eye.paper.x_range();
+        let (seen, used) = (canvas.laid.seen(&canvas.eye), canvas.in_use());
+        let mut low = Vec::new();
+        let lines = canvas.laid.lines.iter().enumerate().skip(seen.start).take(seen.len());
+        for (l, line) in lines.filter(|(_, line)| Some(line.text) == used) {
+            let (stage, high) = (canvas.eye.stage(line, 0.0), high(canvas, line));
+            let chosen = held.as_ref().filter(|t| t.line == l);
+            // The value of the held gap is written over the letters ([`Kern::at_gap`]). The others give way to it.
+            let first = chosen.and_then(|t| line.gaps.get(t.gap).map(|gap| (t, gap))).map(|(t, gap)| {
+                let galley = lay(painter, &signed(value(&t.view, &t.pair)), bold(size::CAPTION), look.hold);
+                Rect::from_center_size(value_at(canvas, line, gap), galley.size())
+            });
+            let mut last: Option<Rect> = None;
             for (i, beside) in line.gaps.iter().enumerate() {
-                let Some(pair) = pair_of(line, i) else { continue };
                 let (from, to) = (stage.x(beside.from), stage.x(beside.to));
-                let (low, high) = (from.min(to), from.max(to));
-                if beside.kern != 0.0 {
-                    let band = Rect::from_x_y_ranges(low..=high.max(low + 1.5), top..=foot);
-                    painter.rect_filled(band, 0.0, if beside.kern < 0.0 { look.side } else { look.wider });
+                if from.max(to) < across.min || from.min(to) > across.max {
+                    continue;
                 }
-                let on = held.as_ref().is_some_and(|t| (t.line, t.gap) == (l, i));
-                if !on && self.ghost == Some((l, i)) {
-                    let middle = (from + to) / 2.0;
-                    if beside.kern == 0.0 {
-                        let band = Rect::from_x_y_ranges(low.min(middle - GHOST)..=high.max(middle + GHOST), top..=foot);
-                        painter.rect_filled(band, 0.0, look.side_rest);
+                let Some(pair) = pair_of(line, i) else { continue };
+                let middle = (from + to) / 2.0;
+                let (on, kerned) = (chosen.is_some_and(|t| t.gap == i), beside.kern != 0.0);
+                let ghost = !on && self.ghost == Some((l, i));
+                if on || kerned || ghost {
+                    let wide = (to - from).abs().max(if ghost && !kerned { GHOST } else { THIN });
+                    let field = Rect::from_x_y_ranges(middle - wide / 2.0..=middle + wide / 2.0, high);
+                    let [.., wider] = look.marks;
+                    let colour = if beside.kern > 0.0 { wider } else { look.hold };
+                    painter.rect_filled(field, 0.0, colour.gamma_multiply(if on { CHOSEN } else { FIELD }));
+                }
+                if ghost || (kerned && !on && !self.bare) {
+                    let galley = lay(painter, &signed(value(&line.view, &pair)), font(size::CAPTION), look.quiet);
+                    let rect = Rect::from_center_size(value_at(canvas, line, beside), galley.size());
+                    let near = rect.expand2(vec2(APART, 0.0));
+                    if ![first, last].into_iter().flatten().any(|other| other.intersects(near)) {
+                        painter.galley(rect.min, galley, look.quiet);
+                        low.push(((l, i), rect.expand2(AROUND)));
+                        last = Some(rect);
                     }
-                    painter.vline(middle, top..=foot + 4.0, Stroke::new(1.0, look.quiet));
-                    let text = signed(value(&line.view, &pair));
-                    say_on(painter, pos2(middle, foot + 16.0), Align2::CENTER_CENTER, &text, font(size::SMALL), look.quiet);
-                }
-                if on {
-                    painter.vline((from + to) / 2.0, top..=foot + 4.0, Stroke::new(1.5, look.hold));
-                } else if held.as_ref().is_some_and(|t| t.pair == pair) {
-                    painter.hline(low - 3.0..=high + 3.0, foot + 2.0, Stroke::new(2.0, look.pale));
                 }
                 let own = alone(&line.view, &pair);
+                let dot = pos2(middle, high.min + 5.0);
                 if own.left || own.right {
-                    painter.circle_filled(pos2((from + to) / 2.0, top - 4.0), 2.5, look.warn);
+                    painter.circle_filled(dot, 2.5, look.warn);
                 }
                 if canvas.by_code(line, beside).is_some() {
-                    painter.circle_stroke(pos2((from + to) / 2.0, top - 4.0), 3.5, Stroke::new(1.0, look.quiet));
+                    painter.circle_stroke(dot, 3.5, Stroke::new(1.0, look.quiet));
                 }
             }
         }
+        self.low.replace(low);
     }
 
     /// The letters that move with the held pair, behind it: those of the left letter end where it ends, those of the right
@@ -113,25 +141,16 @@ impl Kern {
         let Some(beside) = line.gaps.get(t.gap) else { return };
         let words = Env::of(ui).words::<KernToolWords>();
         let look = Look::of(ui);
-        let stage: Stage = canvas.eye.stage(line, 0.0);
-        let at = pos2((stage.x(beside.from) + stage.x(beside.to)) / 2.0, stage.point(0.0, levels(line).1).y + 16.0);
+        let at = value_at(canvas, line, beside);
         if !canvas.eye.paper.contains(at) {
             return;
         }
         if reads(&t.view, &t.pair).is_none() {
             self.typing = None;
-            say(ui, at, Align2::CENTER_CENTER, "–", font(size::TEXT), look.quiet);
+            say(ui, at, Align2::CENTER_CENTER, "–", font(size::CAPTION), look.quiet);
             return;
         }
-        let shown = value(&t.view, &t.pair);
-        let text = signed(shown);
-        let colour = if shown < 0.0 {
-            look.hold
-        } else if shown > 0.0 {
-            look.warn
-        } else {
-            look.quiet
-        };
+        let text = signed(value(&t.view, &t.pair));
         if let Some(fresh) = self.typing {
             let field = Rect::from_center_size(at, vec2(84.0, 28.0));
             let id = cx.slot.with(("kern value at gap", t.line, t.gap));
@@ -157,8 +176,8 @@ impl Kern {
             }
             return;
         }
-        let galley = lay(ui.painter(), &text, bold(size::TITLE), colour);
-        let rect = Rect::from_center_size(at, vec2(galley.size().x + 14.0, 24.0));
+        let galley = lay(ui.painter(), &text, bold(size::CAPTION), look.hold);
+        let rect = Rect::from_center_size(at, galley.size() + 2.0 * AROUND);
         let name = format!("{text} at the gap");
         let from = locked(&t.view);
         let response = press(ui, rect, cx.slot.with("kern number"), &name, from.is_none());
@@ -166,9 +185,7 @@ impl Kern {
             Some(from) => response.on_hover_text(fill(words.locked.as_str(), "weight", from)),
             None => response.on_hover_cursor(CursorIcon::Text),
         };
-        let edge = if from.is_none() && response.hovered() { look.control_edge(true) } else { look.control_edge(false) };
-        ui.painter().rect(rect, look.radius_chip, look.paper, edge, egui::StrokeKind::Inside);
-        ui.painter().galley(rect.center() - galley.size() / 2.0, galley, colour);
+        ui.painter().galley(rect.center() - galley.size() / 2.0, galley, look.hold);
         if response.clicked() {
             self.finish(cx);
             self.typing = Some(true);
@@ -196,9 +213,10 @@ impl Kern {
                 notes.push((None, words.touch.as_str().to_string(), look.bad));
             }
         }
-        let mut x = rect.right() + gap::S;
+        // Under the values of the gaps beside it.
+        let mut x = rect.left();
         for (icon, note, colour) in notes {
-            let at = pos2(x, at.y);
+            let at = pos2(x, at.y + ROW);
             let stands = match icon {
                 Some(icon) => kit::mark(ui, at, icon, &note, colour),
                 None => say(ui, at, Align2::LEFT_CENTER, &note, font(size::SMALL), colour),

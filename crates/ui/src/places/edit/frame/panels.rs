@@ -14,7 +14,6 @@ use craft::ui::runtime::env::Label;
 use egui::Ui;
 
 use super::super::{Edit, panels as files};
-use super::bodies;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::MenuRow;
 use crate::places::tokens::{part, size};
@@ -37,6 +36,8 @@ pub struct PanelDef {
     pub with: Option<&'static str>,
     /// Old panels whose place it takes, beside those of [`Body::Old`]: their commands open this one.
     pub replaces: &'static [PanelId],
+    /// Old panels it shows in a body of its own: it draws their view models, and their commands open and close it.
+    pub reads: &'static [PanelId],
     pub body: Body,
     /// The rows behind the three dots at its tab, over Close Panel, and what a press on one does.
     pub menu: fn(&Edit, &Ui) -> Vec<MenuRow>,
@@ -78,17 +79,20 @@ pub enum Body {
 pub const TOOLS: PanelId = PanelId::Own("edit.tools");
 pub const LETTERS: PanelId = PanelId::Own("edit.letters");
 pub const PAIRS: PanelId = PanelId::Own("edit.pairs");
-pub const PREVIEW: PanelId = PanelId::Own("edit.kerningPreview");
 pub const PROPERTIES: PanelId = PanelId::Own("edit.properties");
 pub const LAYERS: PanelId = PanelId::Own("edit.layers");
 pub const WEIGHTS: PanelId = PanelId::Own("edit.weights");
 
-/// The panels of the column of icons, in its groups from top to bottom. Preview is wider than the others, and a group has
-/// one width.
-const DOCKED: [&[PanelId]; 3] = [
-    &[files::transform::DEF.panel(), files::text::DEF.panel()],
-    &[files::preview::DEF.panel()],
-    &[files::palettes::DEF.panel(), files::checks::DEF.panel(), files::history::DEF.panel(), files::batch::DEF.panel()],
+/// The panels of the column of icons from top to bottom. Each is a group of its own: an icon opens its group, with a tab for
+/// every panel in it.
+const DOCKED: [PanelId; 7] = [
+    files::transform::DEF.panel(),
+    files::text::DEF.panel(),
+    files::preview::DEF.panel(),
+    files::palettes::DEF.panel(),
+    files::checks::DEF.panel(),
+    files::history::DEF.panel(),
+    files::batch::DEF.panel(),
 ];
 /// How wide Preview opens.
 const PREVIEW_WIDTH: f32 = 640.0;
@@ -113,7 +117,6 @@ pub const PANELS: &[PanelDef] = &[
     files::scripts::DEF,
     files::bitmaps::DEF,
     files::tables::DEF,
-    PanelDef::new("edit.kerningPreview", |w| &w.edit_kerning_preview, |w| &w.edit_kerning_preview_for, "kerning", Stands::Narrow, Body::Own(bodies::kerning_preview)),
     PanelDef::new("edit.usedIn", |w| &w.edit_used_in, |w| &w.edit_used_in_for, "part", Stands::Narrow, Body::Old(&[PanelId::RelatedGlyphs])),
     PanelDef::new("edit.marks", |w| &w.edit_marks, |w| &w.edit_marks_for, "marks", Stands::Narrow, Body::Opens("marks")),
     PanelDef::new("edit.modules", |w| &w.edit_modules, |w| &w.edit_modules_for, "setup", Stands::More(None), Body::Old(&[PanelId::Modules])),
@@ -133,7 +136,7 @@ pub const PANELS: &[PanelDef] = &[
 
 /// The panels of the column of icons.
 pub fn docked() -> impl Iterator<Item = PanelId> {
-    DOCKED.iter().flat_map(|group| group.iter().copied())
+    DOCKED.into_iter()
 }
 
 /// The panel `id`, when it is one of Edit's.
@@ -156,7 +159,7 @@ impl PanelDef {
         stands: Stands,
         body: Body,
     ) -> PanelDef {
-        PanelDef { id, name, purpose, icon, stands, with: None, replaces: &[], body, menu: no_rows, picked: nothing }
+        PanelDef { id, name, purpose, icon, stands, with: None, replaces: &[], reads: &[], body, menu: no_rows, picked: nothing }
     }
 
     /// The button of the tool that brings it in front ([`PanelDef::with`]).
@@ -168,6 +171,10 @@ impl PanelDef {
         PanelDef { replaces: old, ..self }
     }
 
+    pub const fn reads(self, old: &'static [PanelId]) -> PanelDef {
+        PanelDef { reads: old, ..self }
+    }
+
     pub const fn menu(self, menu: fn(&Edit, &Ui) -> Vec<MenuRow>, picked: fn(&mut Edit, &'static str, &mut PlaceCx<'_>)) -> PanelDef {
         PanelDef { menu, picked, ..self }
     }
@@ -176,11 +183,11 @@ impl PanelDef {
         PanelId::Own(self.id)
     }
 
-    /// The old panels it shows.
+    /// The old panels it shows, as they are or in a body of its own.
     pub fn old(&self) -> &'static [PanelId] {
         match self.body {
             Body::Old(panels) => panels,
-            _ => &[],
+            _ => self.reads,
         }
     }
 
@@ -217,12 +224,12 @@ pub fn shows_old(workspace: &Workspace<PanelId>, panel: PanelId) -> bool {
 pub fn default_workspace() -> Workspace<PanelId> {
     let rail = Column::new(vec![Group::new(vec![TOOLS], 0)]).with_steps(1);
     let left = Column::new(vec![Group::new(vec![LETTERS, PAIRS], 0)]).with_width(size::LEFT);
-    let group = |panels: &&[PanelId]| {
-        let mut group = Group::new(panels.to_vec(), 0);
-        group.flyout_width = panels.contains(&files::preview::DEF.panel()).then_some(PREVIEW_WIDTH);
+    let group = |panel: PanelId| {
+        let mut group = Group::new(vec![panel], 0);
+        group.flyout_width = (panel == files::preview::DEF.panel()).then_some(PREVIEW_WIDTH);
         group
     };
-    let icons = Column::new(DOCKED.iter().map(group).collect()).with_width(size::RIGHT).with_iconic(true);
+    let icons = Column::new(docked().map(group).collect()).with_width(size::RIGHT).with_iconic(true);
     let right = Column::new(vec![Group::new(vec![PROPERTIES], 0), Group::new(vec![LAYERS], 0)]).with_width(size::RIGHT);
     let canvas = Node::tabs(vec![PanelId::Document], 0);
     let end = Node::dock(DockEdge::End, vec![icons, right]);

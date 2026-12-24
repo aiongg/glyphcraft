@@ -19,9 +19,12 @@
 //! 5. Set `READY` to `true`, and take what the place showed before out in the same change.
 //!
 //! What several forms show (spacing, handles, position) stands in the file of the first of them as a `pub(super)` function.
+//! What follows the form of anything drawn ([`between`], [`color`]) comes by itself.
 //! Another kind of thing is a variant of [`Thing`], a file, and a line in `forms!`.
 
 pub mod arrange;
+pub mod between;
+pub mod color;
 mod corners;
 pub mod hand;
 pub mod l05_range;
@@ -58,7 +61,12 @@ pub mod p28_groups;
 pub mod p29_style;
 pub mod p30_axis;
 pub mod p31_feature;
+#[cfg(test)]
+mod paths_tests;
 mod shapes;
+mod stroke;
+#[cfg(test)]
+mod things_tests;
 
 use std::sync::Arc;
 
@@ -67,6 +75,7 @@ use glyphcraft_model::{Glyph, Shape};
 
 use super::PlaceCx;
 use super::edit::Canvas;
+use super::edit::kern::Kern;
 use super::edit::texts::TextId;
 use super::kit::panel;
 use super::shared::line::Side;
@@ -154,12 +163,25 @@ pub struct Of<'a> {
     pub thing: &'a Thing,
     /// The canvas, in Edit.
     pub canvas: Option<&'a mut Canvas>,
+    /// The Kerning tool, in Edit.
+    pub kern: Option<&'a mut Kern>,
 }
 
 impl<'a> Of<'a> {
     /// `thing` in a place without the canvas of Edit.
     pub fn new(thing: &'a Thing) -> Of<'a> {
-        Of { thing, canvas: None }
+        Of { thing, canvas: None, kern: None }
+    }
+}
+
+/// What stands after the form of a thing in the drawing: how a node travels between masters, and the colors.
+fn after(ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
+    let whole = matches!(of.thing, Thing::Glyph(_) | Thing::Composite(_) | Thing::Color(_));
+    let nodes = matches!(of.thing, Thing::Corner | Thing::Smooth | Thing::EveryMaster | Thing::Handle | Thing::Nodes);
+    let drawn = whole || nodes || matches!(of.thing, Thing::Path | Thing::OpenPath | Thing::Paths);
+    if let Some(canvas) = of.canvas.as_deref_mut().filter(|_| drawn) {
+        between::show(ui, cx);
+        color::show(ui, canvas, cx);
     }
 }
 
@@ -178,6 +200,7 @@ macro_rules! forms {
                 match thing {
                     $(Thing::$thing { .. } => self.$file.show(ui, of, cx),)*
                 }
+                after(ui, of, cx);
             }
         }
 
@@ -232,10 +255,20 @@ forms! {
 }
 
 impl Properties {
+    /// The field of the name of `glyph` takes the keyboard when its form shows next.
+    pub fn rename(&mut self, glyph: &Glyph) {
+        match Thing::of_glyph(glyph) {
+            Thing::Composite(_) => self.p03_composite.rename(),
+            _ => self.p02_glyph.rename(),
+        }
+    }
+
     /// Call it in every pass before asking what is selected on `canvas`. A node that a command gave another number is selected
     /// again, and a corner whose kind is being tried stays the thing that shows although its node is no more.
     pub fn tend(&mut self, ui: &Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) -> Option<Thing> {
         self.p05_smooth.tend(ui, cx);
+        self.p07_handle.tend(ui, cx);
+        self.p21_every_master.tend(ui, cx);
         self.p04_corner.tend(ui, canvas, cx).then_some(Thing::Corner)
     }
 
@@ -243,6 +276,22 @@ impl Properties {
     pub fn settle(&mut self) {
         self.p04_corner.settle();
         self.p05_smooth.settle();
+    }
+
+    /// The rows of `thing` behind the three dots of the panel.
+    pub fn menu(&self, thing: &Thing, ui: &Ui) -> Vec<panel::MenuRow> {
+        match thing {
+            Thing::Component => self.p11_component.menu.rows(ui),
+            Thing::Smart => self.p12_smart.menu.rows(ui),
+            _ => Vec::new(),
+        }
+    }
+
+    /// One of the rows of [`Properties::menu`] was picked.
+    pub fn picked(id: &str, of: &Of<'_>, cx: &mut PlaceCx<'_>) {
+        if matches!(of.thing, Thing::Component | Thing::Smart) {
+            p11_component::picked(id, of, cx);
+        }
     }
 
     /// Shows the form of `of.thing` over the room of `ui`, scrolling. `false`, and nothing shown, while the form is not

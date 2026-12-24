@@ -12,7 +12,7 @@
 //! The checks run on a copy of the font on a thread of their own (`release::work`), again when the font stood still for
 //! a moment, and examine only the drawings that changed ([`glyphcraft_engine::AuditMemory`]). The whole font is looked at
 //! while the list shows; the sign asks for the held letter alone. Those that need the finished files compile them, so
-//! they run when one asks, and in Release.
+//! they run when one asks.
 //!
 //! In a large font ([`found::large`]) nothing but the held letter is looked at before somebody presses Check Again, and
 //! again after each change of the font; Fix All is not tried there.
@@ -29,6 +29,7 @@ pub mod found;
 mod list;
 mod plain;
 pub mod repairs;
+pub mod unattached;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -656,7 +657,7 @@ impl Checks {
                         in_grid(self.label(kind), &names, cx);
                     }
                     Repair::Letters => cx.go("glyphs", json!({})),
-                    _ if LINES.contains(&kind.check.as_str()) => cx.go("release", json!({ "page": "lines" })),
+                    _ if LINES.contains(&kind.check.as_str()) => cx.fire(CommandRef::with_params("font.info", json!({ "page": "lines" }))),
                     _ => {
                         let field = kind.field.as_deref().unwrap_or_default();
                         cx.fire(CommandRef::with_params("font.info", json!({ "tab": font_info_tab(field), "field": field })));

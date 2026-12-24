@@ -9,7 +9,7 @@ use craft::ui::testing::input::key_press;
 use egui::{Key, Modifiers, PointerButton, pos2};
 use serde_json::{Value, json};
 
-use crate::places::testing::{drag, element, enter, go, key, masters, press, rect, said, started, steps, window};
+use crate::places::testing::{choose, drag, element, enter, go, key, masters, press, rect, said, started, steps, window};
 use crate::places::{Place, PlaceCx};
 use crate::testing::TestApp;
 
@@ -186,9 +186,9 @@ fn after_the_font_menu_enter_opens_the_letter_and_no_menu() {
     }
 }
 
-/// Close closes the page to add letters and not the font behind it; the next one is the font's.
+/// Close closes the dialog that adds letters and not the font behind it; the next one is the font's.
 #[test]
-fn close_leaves_the_page_to_add_letters_before_the_font() {
+fn close_closes_the_dialog_that_adds_letters_before_the_font() {
     let mut t = window();
     go(&mut t, json!({"place": "glyphs"}));
     let close = |t: &mut TestApp| {
@@ -201,7 +201,7 @@ fn close_leaves_the_page_to_add_letters_before_the_font() {
     t.frames(3);
     let shows = |t: &mut TestApp| {
         let all = t.ok("ui.elements", json!({"limit": 2000}));
-        all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "A set, a language, or the glyphs")
+        all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "Characters, /names or A–Z")
     };
     assert!(shows(&mut t));
     assert_eq!(close(&mut t), fonts);
@@ -684,10 +684,10 @@ fn work_that_does_not_fit_is_said_once() {
 fn enter_in_a_field_ends_the_typing_and_the_next_one_is_the_places() {
     let mut t = started();
     let place = |t: &mut TestApp| t.ok("ui.inspect", json!({}))["places"]["first"]["place"].clone();
-    go(&mut t, json!({"place": "change", "ready": "ending", "names": ["n", "o"]}));
-    enter(&mut t, "Name ending", "ss01");
-    assert_eq!(place(&mut t), json!("change"));
-    key(&mut t, "Enter", json!({}));
+    go(&mut t, json!({"place": "weights", "glyph": "n"}));
+    enter(&mut t, "Width Bold", "520");
+    assert_eq!(place(&mut t), json!("weights"));
+    key(&mut t, "D", json!({}));
     t.frames(3);
     assert_eq!(place(&mut t), json!("edit"));
 }
@@ -719,7 +719,6 @@ fn every_place_that_leads_to_drawing_opens_the_letter_in_edit_and_escape_leads_b
         ("weights", json!({"glyph": "o", "view": "letter"}), Asks::Key("D"), "o"),
         ("weights", json!({"glyph": "h", "view": "word"}), Asks::Key("D"), "h"),
         ("weights", json!({"glyph": "o", "view": "styles"}), Asks::Key("D"), "o"),
-        ("change", json!({"glyph": "n", "ready": "sides", "names": ["n", "o"]}), Asks::Key("Enter"), "n"),
         ("marks", json!({"glyph": "acutecomb", "page": "marks"}), Asks::Key("Enter"), "acutecomb"),
         // The anchor of a base glyph: the glyph under the marks.
         ("marks", json!({"glyph": "n", "spot": "top"}), Asks::Key("Enter"), "n"),
@@ -975,17 +974,16 @@ fn the_row_goes_along_when_the_held_drawing_moves_to_another_width() {
     assert_eq!((held.drawn.as_deref(), held.location.as_slice()), (Some("m04"), [900.0, 60.0].as_slice()));
 }
 
-/// The word people type leads to the color layers, also in a letter that has none.
+/// The word people type leads to the panel that adds color layers, also in a letter that has none.
 #[test]
 fn search_leads_from_color_to_the_color_layers() {
     let mut t = started();
     let names = answers(&mut t, "color");
     assert!(names.iter().any(|n| n.starts_with("Color layers")), "{names:?}");
     key(&mut t, "Return", json!({}));
-    // The panel scrolls to the list.
-    t.frames(30);
+    t.frames(6);
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
     let before = steps(&t);
-    press(&mut t, "Color this glyph");
+    choose(&mut t, "Add Color Layer", "Add Color Layer");
     assert_eq!(steps(&t), before + 1);
 }

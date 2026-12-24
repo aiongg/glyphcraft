@@ -22,7 +22,7 @@ use super::hand::Hand;
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{IconButton, Kind, Number, Section, Segment, Turn, follow, pair, segments, what};
-use crate::places::shared::store::Doc;
+use crate::places::shared::doc::Doc;
 
 craft::ui::words! {
     /// The words of the forms of a node and of a handle.
@@ -90,7 +90,7 @@ craft::ui::words! {
 }
 
 /// The longest a handle can be made here, in font units.
-const LONGEST: f64 = 100_000.0;
+pub(super) const LONGEST: f64 = 100_000.0;
 /// How near a node must be to where it was to be the same one, in font units.
 const NEAR: f64 = 0.01;
 /// Passes in which a command may still change the font.
@@ -150,8 +150,12 @@ pub(super) fn is_end(path: &Path, node: usize) -> bool {
 }
 
 /// Whether the angle of the handles of `node` is fixed: a smooth node beside a line.
-pub(super) fn is_bound(path: &Path, node: usize) -> bool {
-    path.nodes.get(node).is_some_and(|n| n.smooth) && beside(path, node).any(|seg| seg.is_line())
+fn is_bound(path: &Path, node: usize) -> bool {
+    path.nodes.get(node).is_some_and(|n| n.smooth) && is_beside_line(path, node)
+}
+
+pub(super) fn is_beside_line(path: &Path, node: usize) -> bool {
+    beside(path, node).any(|seg| seg.is_line())
 }
 
 /// The segments that end or begin at `node`.
@@ -190,14 +194,22 @@ impl Grip {
     }
 }
 
-/// The node to select again once a command has given the nodes other numbers.
+/// How a node is found again.
+enum Mark {
+    /// By where it stands, once a command has given the nodes other numbers.
+    At(Point),
+    /// By its number, once a command has moved it or selected another one.
+    Number(usize),
+}
+
+/// The node or handle to select again after a command.
 struct Again {
     doc: Rc<Doc>,
     glyph: String,
     layer: String,
     side: LayerSide,
     shape: usize,
-    at: Point,
+    mark: Mark,
     left: u8,
 }
 
@@ -226,7 +238,11 @@ impl Nodes {
         let doc = Rc::clone(&cx.view.doc);
         let layer = doc.font.glyph(&again.glyph).and_then(|glyph| glyph.layer(&again.layer));
         let Some(path) = layer.and_then(|layer| layer.parts(again.side).path(again.shape)) else { return };
-        if let Some(node) = path.nodes.iter().position(|n| n.on_curve() && n.point().distance(again.at) < NEAR) {
+        let node = match again.mark {
+            Mark::At(at) => path.nodes.iter().position(|n| n.on_curve() && n.point().distance(at) < NEAR),
+            Mark::Number(node) => (node < path.nodes.len()).then_some(node),
+        };
+        if let Some(node) = node {
             cx.old_window().tools.selection = Selection::from_items([Item::Point(again.shape, node)]);
             ui.ctx().request_repaint();
         }
@@ -234,20 +250,30 @@ impl Nodes {
 
     /// The node `at` stays selected over the command that runs now.
     pub(super) fn keep(&mut self, hand: &Hand, at: (usize, usize)) {
-        let Some(node) = hand.path(at.0).and_then(|path| path.nodes.get(at.1)) else { return };
+        if let Some(node) = hand.path(at.0).and_then(|path| path.nodes.get(at.1)) {
+            self.mark(hand, at.0, Mark::At(node.point()));
+        }
+    }
+
+    /// The node or handle `at` stays selected over the command that runs now, which adds and removes none.
+    pub(super) fn keep_number(&mut self, hand: &Hand, at: (usize, usize)) {
+        self.mark(hand, at.0, Mark::Number(at.1));
+    }
+
+    fn mark(&mut self, hand: &Hand, shape: usize, mark: Mark) {
         self.again = Some(Again {
             doc: Rc::clone(&hand.doc),
             glyph: hand.glyph.clone(),
             layer: hand.layer_id.clone(),
             side: hand.side,
-            shape: at.0,
-            at: node.point(),
+            shape,
+            mark,
             left: PATIENCE,
         });
     }
 
-    /// Corner or smooth, line or curve, and the start node. With `masters`, the ones that are checked in P21, only the first
-    /// goes there: the others would make drawings that don't blend.
+    /// Corner or smooth, line or curve, and the start node. With `masters`, the ones that are checked in P21, corner or
+    /// smooth goes there; what adds or takes away nodes goes to all, so that the drawings still blend.
     pub(super) fn kind(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, hand: &Hand, at: (usize, usize), (off, masters): (bool, Option<&[String]>)) {
         let words = Env::of(ui).words::<NodeWords>();
         let Some((path, node)) = hand.path(at.0).and_then(|path| Some((path, path.nodes.get(at.1)?))) else { return };
@@ -257,28 +283,27 @@ impl Nodes {
         let first = path.nodes.iter().position(Node::on_curve) == Some(at.1);
         let pulls = between_lines(path, at.1);
         let off = off || is_still(hand, at);
-        let alone = masters.is_some();
         let (kind, curve, start) = Section::bare(ui, "node.kind", |ui| {
             let ([left, right], slot) = pair(ui);
             let kinds = [
                 Segment::icon(false, Icon::NodeCorner, words.corner.as_str()).key("Enter").off(off),
-                Segment::icon(true, Icon::NodeSmooth, words.smooth.as_str()).key("Enter").off(off || (alone && pulls)),
+                Segment::icon(true, Icon::NodeSmooth, words.smooth.as_str()).key("Enter").off(off),
             ];
             let kind = segments(ui, left, Some(node.smooth), &kinds);
-            let none = off || alone || sides.is_empty();
+            let none = off || sides.is_empty();
             let curves = [
                 Segment::icon(false, Icon::Straight, words.line.as_str()).off(none),
                 Segment::icon(true, Icon::Curved, words.curve.as_str()).off(none),
             ];
             let curve = segments(ui, right, (straight != curved).then_some(curved), &curves);
-            let start = IconButton::new(Icon::NodeStart, words.start.as_str()).on(first && path.closed).off(off || alone || !path.closed);
+            let start = IconButton::new(Icon::NodeStart, words.start.as_str()).on(first && path.closed).off(off || !path.closed);
             (kind, curve, start.show(ui, slot).clicked() && !first)
         });
         if let Some(smooth) = kind {
             self.keep(hand, at);
             let to = if smooth { "smooth" } else { "corner" };
             let extra = json!({ "points": [[at.0, at.1]], "to": to });
-            match masters {
+            match masters.filter(|_| !(smooth && pulls)) {
                 Some(masters) => cx.edit(on_masters(hand, words.node_type.as_str(), masters, "path.toggleNodeType", &extra)),
                 // Both handles come at once where there is none yet.
                 None => cx.run(if smooth && pulls { "path.convertNodes" } else { "path.toggleNodeType" }, hand.own(&extra)),

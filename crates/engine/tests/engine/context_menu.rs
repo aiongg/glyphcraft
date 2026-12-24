@@ -136,10 +136,11 @@ fn the_clicked_object_picks_the_section_and_becomes_the_selection() {
     let node = menu(&mut s, json!({"object": {"kind": "node", "shape": 0, "node": 2}}));
     assert_eq!(sections(&node)[0], "canvas.node");
     assert_eq!(node["selection"]["points"], json!([[0, 2]]));
-    // A segment: the segment section, both end nodes selected, Insert Node near the click.
+    // A segment: the segment section, both end nodes selected, Add Node near the click.
     let seg = menu(&mut s, json!({"object": {"kind": "segment", "shape": 0, "node": 2}, "at": [200.0, 350.0]}));
     assert_eq!(sections(&seg)[0], "canvas.segment");
     assert_eq!(seg["selection"]["points"], json!([[0, 1], [0, 2]]));
+    assert_eq!(item(&seg, "path.insertNode").unwrap()["label"], "Add Node");
     assert_eq!(item(&seg, "path.insertNode").unwrap()["params"]["near"], json!([200.0, 350.0]));
     // A node of a path whose nodes are all selected: the path section.
     let all = json!({"points": [[0, 0], [0, 1], [0, 2], [0, 3]]});

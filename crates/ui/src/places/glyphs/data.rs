@@ -197,14 +197,14 @@ impl Set {
     }
 }
 
-/// How the letters of a section are sorted. By a column is what the table does.
+/// How the letters are sorted: by kind and alphabet, or in one list. By a column is what the table does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sort {
     #[default]
     Alphabet,
     Unicode,
     Name,
-    /// The order of the glyphs in the file, in one list.
+    /// The order of the glyphs in the file.
     Font,
 }
 
@@ -214,8 +214,6 @@ pub struct Showing {
     pub set: Set,
     /// More sets that show with it.
     pub also: Vec<Set>,
-    /// Rules that narrow what shows.
-    pub rules: Option<Rc<RuleTree>>,
     pub find: String,
     /// The accented letters stand beside the letter they are made of.
     pub beside: bool,
@@ -450,13 +448,6 @@ fn own_sets(filters: &[Filter], given: &[Filter], path: &[String], depth: usize,
     }
 }
 
-/// The person's own lists of letters on this computer. Every font sees them. A set that fills itself needs a font.
-pub fn on_computer(session: &Session) -> Vec<OwnSet> {
-    let mut lists = all_on_computer(session);
-    lists.retain(|o| o.rules.is_none());
-    lists
-}
-
 /// The person's own sets on this computer. One that fills itself comes without its letters.
 fn all_on_computer(session: &Session) -> Vec<OwnSet> {
     let stored = session.settings().reserved::<Vec<Filter>>(Reserved::Filters).ok().flatten().unwrap_or_default();
@@ -491,9 +482,9 @@ fn asks_blend(tree: &RuleTree) -> bool {
     })
 }
 
-/// The letters `rules` find, layer rules read at `master`; why not when a rule can't be read as it stands.
-fn found_by(cx: &mut PlaceCx<'_>, rules: &RuleTree, master: Option<&str>) -> Result<Vec<String>, String> {
-    let asked = json!({ "rules": rules.to_json(), "master": master, "knownCompatibility": !asks_blend(rules) });
+/// The letters `rules` find; why not when a rule can't be read as it stands.
+pub(super) fn found_by(cx: &mut PlaceCx<'_>, rules: &RuleTree) -> Result<Vec<String>, String> {
+    let asked = json!({ "rules": rules.to_json(), "knownCompatibility": !asks_blend(rules) });
     let found = cx.query("fontView.queryGlyphs", &asked)?;
     Ok(found.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect())
 }
@@ -649,8 +640,6 @@ pub struct Known {
     pub stale: Rc<HashSet<Arc<str>>>,
     /// The font they were looked up in.
     linked: Option<Arc<Font>>,
-    /// Why the rules that narrow the grid can't be read, while they can't.
-    pub unread: Option<String>,
     /// What the rules of the own sets found, and in which font.
     filled: Vec<(RuleTree, Vec<String>)>,
     filled_in: Option<Arc<Font>>,
@@ -856,7 +845,7 @@ impl Known {
                 set.names.clone_from(names);
                 continue;
             }
-            set.names = found_by(cx, rules, None).unwrap_or_default();
+            set.names = found_by(cx, rules).unwrap_or_default();
             self.filled.push((rules.clone(), set.names.clone()));
         }
     }
@@ -887,7 +876,12 @@ impl Known {
     /// the computer's stands back, so an undo loses nothing. Out of it, it becomes a set of this computer, unless the
     /// one that stood back is the same.
     pub fn moved(&self, path: &[String]) -> Option<(Value, Vec<String>)> {
-        let own = self.own.iter().find(|o| o.path == path)?;
+        self.own.iter().find(|o| o.path == path).map(|own| self.moved_set(own))
+    }
+
+    /// [`Known::moved`] for the set at the path of `own` with the name and the rules `own` has.
+    pub(super) fn moved_set(&self, own: &OwnSet) -> (Value, Vec<String>) {
+        let path = own.path.as_slice();
         let add = |name: &str, more: Value| {
             let (command, mut params) = match &own.rules {
                 Some(rules) => ("fontView.addSmartFilter", json!({ "name": name, "rules": rules.to_json() })),
@@ -900,14 +894,14 @@ impl Known {
         };
         if shelf_of(path) == Shelf::Computer {
             let steps = json!([add(&own.name, json!({ "folder": FONT_FILTERS }))]);
-            return Some((steps, vec![FONT_FILTERS.to_string(), own.name.clone()]));
+            return (steps, vec![FONT_FILTERS.to_string(), own.name.clone()]);
         }
         let remove = json!({ "command": "fontView.removeFilter", "params": { "filter": path_value(path) } });
         if let Some(same) = self.hidden.iter().find(|h| h.name == own.name && h.rules == own.rules && (own.rules.is_some() || h.names == own.names)) {
-            return Some((json!([remove]), same.path.clone()));
+            return (json!([remove]), same.path.clone());
         }
         let name = unique_name(&self.taken, &own.name);
-        Some((json!([add(&name, json!({})), remove]), vec!["filters".to_string(), name]))
+        (json!([add(&name, json!({})), remove]), vec!["filters".to_string(), name])
     }
 
     /// What the glyph data and the font say about the letter `name`.
@@ -937,6 +931,19 @@ impl Known {
             }
         }
         out
+    }
+
+    /// What comes out when `wishes` are added: each with its joined forms, and with the marks it is built from when the font
+    /// lacks only these.
+    pub fn plan_of(&mut self, cx: &PlaceCx<'_>, wishes: Vec<Rc<Wish>>) -> Plan {
+        let mut names: HashSet<Arc<str>> = HashSet::new();
+        let mut all: Vec<Rc<Wish>> = Vec::with_capacity(wishes.len());
+        for wish in wishes {
+            let marks: Option<Vec<Rc<Wish>>> =
+                wish.away.iter().map(|part| self.wish_named(cx, part).filter(|part| part.kind == Kind::Mark)).collect();
+            all.extend(marks.unwrap_or_default().into_iter().chain([wish]).filter(|wish| names.insert(Arc::clone(&wish.name))));
+        }
+        Plan::of(self.with_forms(cx, all))
     }
 
     /// The letter for a code point the font lacks.
@@ -1044,27 +1051,17 @@ impl Known {
         }
     }
 
-    /// The letters of `show`, in sections. `master` is the drawing whose widths sort them.
-    pub fn sections(&mut self, cx: &mut PlaceCx<'_>, show: &Showing, master: Option<&str>, words: &GlyphsWords, kinds: &LetterWords) -> Vec<Section> {
+    /// The letters of `show`, in sections.
+    pub fn sections(&mut self, cx: &mut PlaceCx<'_>, show: &Showing, words: &GlyphsWords, kinds: &LetterWords) -> Vec<Section> {
         let doc = Rc::clone(&cx.view.doc);
         let mut out = self.listed(cx, &doc, show, words, kinds);
         if show.find.trim().is_empty() && !show.also.is_empty() {
             out = self.together(cx, &doc, show, out, words, kinds);
         }
-        self.unread = None;
-        if let Some(rules) = &show.rules {
-            match found_by(cx, rules, master) {
-                Ok(found) => {
-                    let found: HashSet<Arc<str>> = found.into_iter().map(Arc::from).collect();
-                    out = narrowed(out, &found, kinds);
-                }
-                Err(why) => self.unread = Some(why),
-            }
-        }
+        // What a search finds stands with the best first.
         if show.find.trim().is_empty() {
-            out = missing_apart(out, show, words, kinds);
+            out = sorted(missing_apart(out, show, words, kinds), &doc.font, show.sort, words);
         }
-        sorted(&mut out, &doc.font, show.sort, words);
         out
     }
 
@@ -1220,14 +1217,6 @@ fn cleaned(sections: Vec<Section>, kinds: &LetterWords) -> Vec<Section> {
     out
 }
 
-/// Only the letters in `found`; those the font lacks have nothing a rule could look at.
-fn narrowed(mut sections: Vec<Section>, found: &HashSet<Arc<str>>, kinds: &LetterWords) -> Vec<Section> {
-    for section in &mut sections {
-        section.items.retain(|i| matches!(i, Item::Has(name) if found.contains(name)));
-    }
-    cleaned(sections, kinds)
-}
-
 /// The letters the font lacks in a group of their own: before those it has where one language or set shows, else after
 /// the last section. One that was asked not to show them has none.
 fn missing_apart(sections: Vec<Section>, show: &Showing, words: &GlyphsWords, kinds: &LetterWords) -> Vec<Section> {
@@ -1267,34 +1256,36 @@ fn missing_apart(sections: Vec<Section>, show: &Showing, words: &GlyphsWords, ki
     out
 }
 
-/// Sorts the letters inside their sections; the order of the file is one list.
-fn sorted(sections: &mut Vec<Section>, font: &Font, sort: Sort, words: &GlyphsWords) {
-    match sort {
-        Sort::Alphabet => {}
-        Sort::Name => {
-            for section in sections {
-                section.items.sort_by(|a, b| a.name().cmp(b.name()));
-            }
-        }
-        Sort::Unicode => {
-            let code = |i: &Item| match i {
-                Item::Has(name) => font.glyph(name).and_then(|g| g.unicodes.first().copied()),
-                Item::Lacks(wish) => wish.code,
-            };
-            for section in sections {
-                section.items.sort_by_key(|i| {
-                    let code = code(i);
-                    (code.is_none(), code)
-                });
-            }
-        }
-        Sort::Font => {
-            let at: HashMap<&str, usize> = font.glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
-            let mut all: Vec<Item> = std::mem::take(sections).into_iter().flat_map(|s| s.items).collect();
-            all.sort_by_key(|i| at.get(&**i.name()).copied().unwrap_or(usize::MAX));
-            sections.push(Section::new(words.all_in_font.as_str(), all));
+/// The letters in another order than by kind: one list of those the font has. The missing ones keep their group and its place.
+fn sorted(sections: Vec<Section>, font: &Font, sort: Sort, words: &GlyphsWords) -> Vec<Section> {
+    if sort == Sort::Alphabet {
+        return sections;
+    }
+    let lacking = |s: &Section| s.has == 0 && !s.items.is_empty();
+    let first = sections.first().is_some_and(lacking);
+    let (mut lacks, mut has): (Vec<Section>, Vec<Section>) = sections.into_iter().partition(lacking);
+    if has.len() > 1 {
+        has = vec![Section::new(words.title.as_str(), once_each(has.into_iter().flat_map(|s| s.items).collect()))];
+    }
+    let code = |i: &Item| match i {
+        Item::Has(name) => font.glyph(name).and_then(|g| g.unicodes.first().copied()),
+        Item::Lacks(wish) => wish.code,
+    };
+    let mut at: HashMap<&str, usize> = HashMap::new();
+    if sort == Sort::Font {
+        at.extend(font.glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)));
+    }
+    for section in lacks.iter_mut().chain(&mut has) {
+        match sort {
+            Sort::Alphabet => {}
+            Sort::Unicode => section.items.sort_by_cached_key(|i| code(i).unwrap_or(u32::MAX)),
+            Sort::Name => section.items.sort_by(|a, b| a.name().cmp(b.name())),
+            Sort::Font => section.items.sort_by_cached_key(|i| at.get(&**i.name()).copied().unwrap_or(usize::MAX)),
         }
     }
+    let (mut out, rest) = if first { (lacks, has) } else { (has, lacks) };
+    out.extend(rest);
+    out
 }
 
 /// Each letter once, where it stands first: a glyph with two characters of a language would stand there twice.

@@ -1,7 +1,7 @@
 //! What the fields of the right pane show for one letter or for many, and the commands behind them. A change goes to all
 //! of the letters in one undo step.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -18,6 +18,7 @@ use crate::places::edit::space::sides::sum;
 use crate::places::kit::number;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
+use crate::places::shared::store::{Drawn, View};
 use crate::places::shared::weights::Weight;
 
 /// What stands in a field whose letters differ.
@@ -34,14 +35,9 @@ pub fn same<T: PartialEq>(mut values: impl Iterator<Item = T>) -> Option<T> {
 /// What letters have in common; `None` where they differ. A text is empty where none is set.
 #[derive(Default)]
 pub struct Common {
-    pub groups: [Option<String>; 2],
     pub kind: Option<KindOf>,
     pub script: Option<String>,
-    pub direction: Option<String>,
-    pub sort_name: Option<String>,
-    pub file_name: Option<String>,
     pub export: Option<bool>,
-    pub note: Option<String>,
     /// Every tag of one of them, with how many have it.
     pub tags: Vec<(String, usize)>,
 }
@@ -58,14 +54,9 @@ impl Common {
             *tags.entry(tag.as_str()).or_default() += 1;
         }
         Common {
-            groups: [same(glyphs.iter().map(|g| text(&g.kern_groups.left))), same(glyphs.iter().map(|g| text(&g.kern_groups.right)))],
             kind: same(props().map(|p| p.map_or(KindOf::Other, |p| KindOf::read(p.category.value.as_deref(), p.case.value.as_deref())))),
             script: same(props().map(|p| p.map(|p| text(&p.script.value)).unwrap_or_default())),
-            direction: same(props().map(|p| p.map(|p| text(&p.direction.value)).unwrap_or_default())),
-            sort_name: same(props().map(|p| p.map(|p| text(&p.sort_name.value)).unwrap_or_default())),
-            file_name: same(props().map(|p| p.map(|p| text(&p.production_name.value)).unwrap_or_default())),
             export: same(glyphs.iter().map(|g| g.export)),
-            note: same(glyphs.iter().map(|g| g.info.note.clone())),
             tags: tags.into_iter().map(|(tag, count)| (tag.to_string(), count)).collect(),
         }
     }
@@ -101,7 +92,7 @@ pub fn batch(label: &str, steps: &[Value]) -> CommandRef {
 }
 
 /// The names of `letters`' undo step.
-fn label_of(names: &[Arc<str>], doc: &Doc, words: &GlyphsWords) -> String {
+pub fn label_of(names: &[Arc<str>], doc: &Doc, words: &GlyphsWords) -> String {
     let who = match names {
         [one] => doc.show(one),
         many => fill(words.letters.as_str(), "count", &many.len().to_string()),
@@ -167,11 +158,30 @@ fn followers(font: &Font, all: &Links, movers: &[Arc<str>], side: Side, masters:
     links::widths(font, all, movers, &behind, masters, steps);
 }
 
+/// The font as it is when a side or a width changes: each value of a drag states the whole change from it.
+pub struct Start {
+    view: View,
+    links: Links,
+    drawn: HashMap<Arc<str>, Rc<Drawn>>,
+}
+
+impl Start {
+    pub fn of(names: &[Arc<str>], cx: &PlaceCx<'_>) -> Start {
+        let drawn = names.iter().map(|name| (Arc::clone(name), cx.view.get(name))).collect();
+        Start { view: cx.view.clone(), links: Links::read(&cx.view.doc.font), drawn }
+    }
+
+    /// Gives `field` of `names` the number `value` at the held weight, as [`set_room`] does.
+    pub fn put(&self, names: &[Arc<str>], field: Field, value: f64, label: &str) -> CommandRef {
+        let steps = self.view.weight().map(|weight| number_steps(self, weight, names, field, value));
+        batch(label, &steps.unwrap_or_default())
+    }
+}
+
 /// The steps that give `field` of every letter the number `value` at the held weight. A number takes a side off what it
 /// followed; at the other weights it keeps the room it has.
-fn number_steps(cx: &PlaceCx<'_>, all: &Links, weight: &Weight, names: &[Arc<str>], field: Field, value: f64) -> Vec<Value> {
-    let doc = Rc::clone(&cx.view.doc);
-    let font = &doc.font;
+fn number_steps(from: &Start, weight: &Weight, names: &[Arc<str>], field: Field, value: f64) -> Vec<Value> {
+    let (font, all) = (&from.view.doc.font, &from.links);
     let sources: Vec<&str> = weight.sources().collect();
     let mut movers = settable(font, names, &sources);
     let side = if field == Field::Left { Side::Left } else { Side::Right };
@@ -200,7 +210,7 @@ fn number_steps(cx: &PlaceCx<'_>, all: &Links, weight: &Weight, names: &[Arc<str
     } else {
         // A weight between drawings moves each drawing it is made of by as much.
         for name in &movers {
-            let drawn = cx.view.get(name);
+            let drawn = from.drawn.get(name).cloned().unwrap_or_else(|| from.view.get(name));
             let delta = value
                 - match field {
                     Field::Left => drawn.left(),
@@ -226,7 +236,8 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
     let font = &doc.font;
     let Some(weight) = cx.view.weight().cloned() else { return };
     let label = label_of(names, &doc, words);
-    let all = Links::read(font);
+    let from = Start::of(names, cx);
+    let all = &from.links;
     let side = if field == Field::Left { Side::Left } else { Side::Right };
     let letter = |n: &str| -> Option<Arc<str>> {
         let one = n.chars().next().filter(|_| n.chars().count() == 1).and_then(|c| doc.letter(c)).cloned();
@@ -234,7 +245,7 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
     };
     let read = if field == Field::Width { links::read_width(text, letter) } else { links::read(text, side, letter) };
     if let Some(Entered::Value(value)) = read {
-        let steps = number_steps(cx, &all, &weight, names, field, value);
+        let steps = number_steps(&from, &weight, names, field, value);
         if !steps.is_empty() {
             cx.edit(batch(&label, &steps));
         }
@@ -247,10 +258,10 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
         free.retain(|name| !all.loops(name, (field != Field::Width).then_some(side), to));
         if !free.is_empty() {
             cx.edit(if field == Field::Width {
-                links::hold_width(font, &all, &free, &key, &label)
+                links::hold_width(font, all, &free, &key, &label)
             } else {
                 let sides: Vec<Edge> = free.into_iter().map(|name| (name, side)).collect();
-                links::hold(font, &all, &sides, &key, &label)
+                links::hold(font, all, &sides, &key, &label)
             });
             cx.say(fill(words.follows.as_str(), "letter", &doc.show(&to.0)));
             return;
@@ -259,7 +270,7 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
     // A sum with letters that no key holds counts now.
     let counts = text.contains(char::is_alphabetic) && !read.as_ref().is_some_and(Entered::is_bare);
     if let Some(value) = counts.then(|| sum(font, &weight, field, text, letter)).flatten() {
-        let steps = number_steps(cx, &all, &weight, names, field, value);
+        let steps = number_steps(&from, &weight, names, field, value);
         if !steps.is_empty() {
             cx.edit(batch(&label, &steps));
         }
@@ -280,7 +291,7 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
             steps.push(set_step(field, &strings(&there), master, json!(sum)));
         }
     }
-    followers(font, &all, names, side, &masters, &mut steps);
+    followers(font, all, names, side, &masters, &mut steps);
     if !steps.is_empty() {
         cx.edit(batch(&label, &steps));
     }

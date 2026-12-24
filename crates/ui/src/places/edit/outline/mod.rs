@@ -3,7 +3,6 @@
 //! the text.
 
 mod bars;
-mod more;
 mod options;
 
 use std::rc::Rc;
@@ -27,7 +26,7 @@ use crate::places::edit::drawing::{Draw, select_tool, selects};
 use crate::places::kit::{self, Icon};
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, gap, size};
-use crate::places::{PlaceCx, Press, inset};
+use crate::places::{PlaceCx, Press, inset, properties};
 
 /// Letters can be drawn from this many points per em on the screen on: their points can still be told apart. Smaller
 /// ones stay filled, and a press comes near to them.
@@ -428,9 +427,6 @@ impl Tool for Outline {
     }
 
     fn right(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        if matches!(self.button, Some("hint" | "interpolate")) {
-            options::values(ui, cx);
-        }
         if canvas.held().is_some_and(|(_, letter)| letter.missing.is_none()) {
             if canvas.layers.color.here(cx, Look::of(ui)).is_some_and(|here| !here.layers().is_empty()) {
                 inset(ui, gap::L, |ui| {
@@ -438,17 +434,9 @@ impl Tool for Outline {
                     ui.horizontal(|ui| canvas.layers.color.drawn_on(ui, "pane", cx));
                 });
             }
-            canvas.layers.color.fill(ui, cx);
-            // In a font without color the way to it stands under what one needs all day.
-            let any = canvas.layers.color.any(ui, cx);
-            if any {
-                canvas.layers.color.black_fill(ui, cx);
-            }
+            kit::panel::flow(ui, "outline", |ui| properties::between::show(ui, cx));
+            properties::color::show(ui, canvas, cx);
             self.draw.pane(ui, cx);
-            if !any {
-                canvas.layers.color.black_fill(ui, cx);
-            }
-            more::show(ui, cx);
         }
     }
 

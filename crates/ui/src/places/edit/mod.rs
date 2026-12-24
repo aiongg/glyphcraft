@@ -32,11 +32,10 @@ pub mod drawing;
 pub mod eye;
 pub mod frame;
 pub mod hand;
-pub mod held;
 pub mod hit;
 pub mod kern;
 mod label;
-mod lacks;
+pub mod lacks;
 pub mod lay;
 pub mod layers;
 pub mod outline;
@@ -60,7 +59,6 @@ use std::sync::Arc;
 use craft::behavior::kurbo::{Affine, Point, Rect as Area};
 use craft::behavior::overlay::Side;
 use craft::keymap::{Chord, Mods};
-use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::layers::ShapeIdx;
 use egui::{Align2, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2, vec2};
@@ -313,6 +311,8 @@ pub struct Canvas {
     painted: Option<(LayerId, Range<usize>)>,
     /// What the Layers panel and the drawing share.
     pub layers: layers::Layers,
+    /// The line that measures the room of letters, for the tool Spacing and for Properties.
+    pub height: space::Height,
     /// Whether a text has letters with colors, as it was laid out.
     colors: Option<(Rc<Laid>, TextId, bool)>,
     /// The signs of the characters the font lacks, of the texts as they were laid out ([`cell::sign_of`]).
@@ -417,7 +417,7 @@ impl Canvas {
     }
 
     /// The person changes something about a line: an offered one is theirs from then on. Returns whether it was offered.
-    fn adopt(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> bool {
+    pub fn adopt(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> bool {
         let offered = self.strip_id() == Some(id);
         if offered {
             self.keep(cx);
@@ -427,7 +427,7 @@ impl Canvas {
     }
 
     /// Gives a line another size or line spacing: an undo step, the whole of a drag one.
-    fn measure(&mut self, id: TextId, size: f32, lead: f32, cx: &mut PlaceCx<'_>) {
+    pub fn measure(&mut self, id: TextId, size: f32, lead: f32, cx: &mut PlaceCx<'_>) {
         let offered = self.adopt(id, cx);
         self.stay();
         if offered {
@@ -1082,7 +1082,7 @@ impl Canvas {
     }
 
     /// A copy of a line under it, in use. `None` when the canvas is full.
-    fn double_text(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> Option<TextId> {
+    pub fn double_text(&mut self, id: TextId, cx: &mut PlaceCx<'_>) -> Option<TextId> {
         self.adopt(id, cx);
         let depth = depth(cx);
         let new = self.stack.twice(depth, id)?;
@@ -1515,6 +1515,11 @@ impl Edit {
         spaces.then_some(&space::both_sides as Caption<'static>)
     }
 
+    /// The Kerning tool while the large view of its groups lies over the canvas.
+    fn large_groups(&mut self) -> Option<&mut kern::Kern> {
+        frame::bodies::kern(&mut self.tools).filter(|kern| kern.large())
+    }
+
     fn tool_on(&self) -> Option<&dyn Tool> {
         self.tools.get(self.on).map(|tool| &**tool)
     }
@@ -1530,6 +1535,9 @@ impl Edit {
 
     /// Chooses the tool behind a button.
     fn choose(&mut self, button: &'static str, cx: &mut PlaceCx<'_>) {
+        if let Some(kern) = self.large_groups() {
+            kern.close_large();
+        }
         let Some(at) = TOOLS.iter().position(|tool| tool.buttons.iter().any(|b| b.id == button)) else { return };
         if at != self.on {
             cx.commit();
@@ -1792,6 +1800,25 @@ impl Edit {
     }
 }
 
+/// The keys under which a file that was chosen for a panel comes to [`Edit::take_file`].
+pub const IMPORT_TEXTS: &str = "importTexts";
+pub const SAVE_PICTURE: &str = "savePicture";
+
+impl Edit {
+    /// Hands a file one chose to the panel that asked for it. Whether there was one: nothing else changes then.
+    fn take_file(&mut self, at: &Value, cx: &mut PlaceCx<'_>) -> bool {
+        let file = |key: &str| at.get(key).and_then(Value::as_str).map(std::path::PathBuf::from);
+        if let Some(path) = file(IMPORT_TEXTS) {
+            self.text_panel.import(&path, cx);
+        } else if let Some(path) = file(SAVE_PICTURE) {
+            self.preview.write(&path, cx);
+        } else {
+            return false;
+        }
+        true
+    }
+}
+
 impl Place for Edit {
     fn has_foot(&self) -> bool {
         true
@@ -1834,9 +1861,16 @@ impl Place for Edit {
     fn middle(&mut self, ui: &mut Ui, paper: &Response, cx: &mut PlaceCx<'_>) {
         self.late = false;
         self.begin(cx);
+        self.panels.batch.batch.tend(ui, cx);
+        self.panels.compare.tend(ui, cx);
         self.canvas.eye.paper = ui.max_rect();
         self.canvas.edge = if cx.old_window().view.display.rulers { rulers::band() } else { 0.0 };
         self.canvas.paper = Some(paper.id);
+        let Edit { tools, canvas, .. } = self;
+        if let Some(kern) = frame::bodies::kern(tools).filter(|kern| kern.large()) {
+            kern.large_view(ui, canvas, cx);
+            return;
+        }
         // Type text from a menu or Search is this place's Text tool; today's canvas goes on selecting under it.
         if cx.old_window().view.tool == TEXT_TOOL {
             cx.run(SELECT_TOOL, json!({ "tool": "select" }));
@@ -1893,6 +1927,7 @@ impl Place for Edit {
             tool.under(&painter, look, &self.canvas);
             tool.behind(&painter, look, ink, &self.canvas);
         }
+        self.panels.compare.behind(ui, &painter, &self.canvas, cx);
         time("colors", || self.canvas.find_colors(look, cx));
         self.canvas.find_signs(cx);
         time("letters", || self.canvas.paint_letters(&painter, look, ink, open));
@@ -1916,10 +1951,10 @@ impl Place for Edit {
             let boxes = glyph.map(|g| components::boxes(g, app.view.canvas)).unwrap_or_default();
             self.checks.sign(ui, corner, (self.canvas.desk(), &boxes), cx);
         }
+        self.panels.compare.over(ui, &self.canvas, cx);
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        self.lacks.right(ui, &self.canvas, cx);
         self.tool(|tool, canvas| tool.right(ui, canvas, cx));
         pane::this_text(ui, &mut self.canvas, cx);
     }
@@ -1941,8 +1976,14 @@ impl Place for Edit {
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        if let Some(kern) = self.large_groups() {
+            return kern.large_key(ui, press, cx);
+        }
         let chord = press.mods.command || press.mods.ctrl;
         if chord && press.key == Key::Z && self.canvas.undo(press.mods.shift, cx) {
+            return true;
+        }
+        if self.panels.compare.key(press, cx) {
             return true;
         }
         let Edit { tools, canvas, .. } = self;
@@ -1995,7 +2036,11 @@ impl Place for Edit {
     }
 
     fn let_go(&mut self, cx: &mut PlaceCx<'_>) -> bool {
-        // Escape comes here from the canvas, which hears it first, and from [`Place::key`]. [`Place::keys`] says what it does.
+        // Escape comes here from the canvas, which hears it first, and from [`Place::key`].
+        if let Some(kern) = self.large_groups() {
+            kern.leave_large(cx);
+            return true;
+        }
         if self.leads_back(cx) {
             return false;
         }
@@ -2015,14 +2060,25 @@ impl Place for Edit {
     }
 
     fn close_page(&mut self) -> bool {
+        if let Some(kern) = self.large_groups() {
+            kern.close_large();
+            return true;
+        }
         self.tool(|tool, _| tool.close_page()).unwrap_or(false)
     }
 
     fn select_all(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        if let Some(kern) = self.large_groups() {
+            kern.select_group(cx);
+            return true;
+        }
         self.tool(|tool, canvas| tool.select_all(canvas, cx)).unwrap_or(false)
     }
 
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
+        if self.take_file(at, cx) {
+            return;
+        }
         // What one held in the place one comes from, before the font's text begins here with a letter of its own.
         // The letter the window begins with by itself is nobody's choice.
         let before = Arc::clone(&cx.focus.glyph);
@@ -2059,9 +2115,23 @@ impl Place for Edit {
         if let Some(lead) = at.get("color").and_then(Value::as_str).and_then(color::Lead::of) {
             self.canvas.layers.color.lead_to(lead);
         }
+        if ["with", "path"].iter().any(|key| at.get(*key).is_some_and(Value::is_string)) {
+            self.panels.compare.open(at, cx);
+        }
+        // Whatever else is asked for shows on the canvas.
+        if let Some(kern) = frame::bodies::kern(&mut self.tools) {
+            match at.get("groups").and_then(Value::as_str) {
+                Some(glyph) => kern.show_groups(glyph, crate::places::shared::line::Side::Left, cx),
+                None => kern.close_large(),
+            }
+        }
     }
 
     fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> bool {
+        if let Some(kern) = self.large_groups() {
+            kern.zoom_large(what.factor());
+            return true;
+        }
         let middle = self.canvas.eye.paper.center();
         match what {
             Move::In | Move::Out => {
@@ -2117,8 +2187,22 @@ impl Place for Edit {
             self.checks.answer(out, cx);
             return;
         }
+        if tag == kern::group::shapes::TAG {
+            if let Some(kern) = frame::bodies::kern(&mut self.tools) {
+                kern.shaped(out, cx);
+            }
+            return;
+        }
         if tag == lacks::TAG {
             self.lacks.answer(out, cx);
+            return;
+        }
+        if tag == super::change::TAG {
+            self.panels.batch.batch.answer(out, cx);
+            return;
+        }
+        if tag == super::compare::TAG {
+            self.panels.compare.answer(out);
             return;
         }
         if tag == layers::TAG {
@@ -2130,7 +2214,7 @@ impl Place for Edit {
 
     fn save(&self) -> Value {
         let tools: Map<String, Value> = TOOLS.iter().zip(&self.tools).map(|(def, tool)| (def.id.to_string(), tool.save())).collect();
-        json!({ "tool": self.button, "faces": self.faces, "tools": tools, "textPanel": self.text_panel.save(), "preview": self.preview.save() })
+        json!({ "tool": self.button, "faces": self.faces, "tools": tools, "height": self.canvas.height.save(), "textPanel": self.text_panel.save(), "preview": self.preview.save(), "letters": self.letters.save() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -2139,6 +2223,10 @@ impl Place for Edit {
         }
         if let Some(preview) = state.get("preview") {
             self.preview.restore(preview);
+        }
+        self.canvas.height.restore(state.get("height"));
+        if let Some(letters) = state.get("letters") {
+            self.letters.restore(letters);
         }
         for (def, tool) in TOOLS.iter().zip(&mut self.tools) {
             if let Some(state) = state.get("tools").and_then(|t| t.get(def.id)) {
@@ -2170,6 +2258,8 @@ impl Place for Edit {
         work.push(("edit.own", self.text_panel.own()));
         work.extend(self.canvas.layers.save().get_mut("behind").map(|behind| ("edit.behind", behind.take())));
         work.extend(self.preview.work());
+        work.push(self.panels.batch.work());
+        work.push(self.panels.compare.work());
         work
     }
 
@@ -2179,8 +2269,9 @@ impl Place for Edit {
             "edit.texts" => {}
             "edit.own" => self.text_panel.take_own(value),
             "edit.behind" => self.canvas.layers.restore(&json!({ "behind": value })),
-            "edit.preview" => self.preview.take_words(value),
             "edit.previewWeight" => self.preview.take_weight(value),
+            panels::batch::WORK => self.panels.batch.batch.take_kept(value),
+            panels::compare::WORK => self.panels.compare.take_work(value),
             _ => self.tools.iter_mut().for_each(|tool| tool.take_work(part, value)),
         }
     }

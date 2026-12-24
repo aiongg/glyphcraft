@@ -23,6 +23,7 @@ glyphcraft-spacing.workspace = true
 glyphcraft-textlayout.workspace = true
 glyphcraft-craft-ext.workspace = true
 glyphcraft-host.workspace = true
+glyphcraft-imagery.workspace = true
 glyphcraft-io-pdf.workspace = true
 base64.workspace = true
 craft = { workspace = true, features = ["ui-app", "keymap", "menu", "tracked", "settings", "platform", "quit", "automation", "color-ui", "window", "theme-store"] }
@@ -31,6 +32,7 @@ eframe.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 log.workspace = true
+unicode-normalization.workspace = true
 
 # The system file pickers and the OS clipboard: native only (craft's clipboard backend does not
 # build for wasm32).

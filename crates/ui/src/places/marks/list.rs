@@ -15,7 +15,8 @@ use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, HeadIcon, MenuRow, Row, Section, Segment};
 use crate::places::kit::{self, Icon, say};
 use crate::places::shared::cell;
-use crate::places::tokens::{Look, bold, gap, size};
+use crate::places::shared::weights::Weight;
+use crate::places::tokens::{Look, bold, gap, part, size};
 
 /// How many base glyphs stand beside each other, and how high their row is.
 const ACROSS: usize = 5;
@@ -121,30 +122,50 @@ impl Marks {
             return;
         }
         let mut anchors: Vec<Option<Arc<str>>> = marks.iter().map(|(at, _)| at.clone()).collect();
-        anchors.sort_by_key(|at| (at.is_none(), at.as_deref() != Some("top"), at.as_deref() != Some("bottom"), at.clone()));
+        anchors.sort_by_key(|at| (at.is_none(), at.as_deref().map(cells::rank), at.clone()));
         anchors.dedup();
-        let look = Look::of(ui);
-        for at in anchors {
-            let head = at.as_deref().unwrap_or(words.no_anchor.as_str());
-            panel::over_list(ui, head, "");
-            panel::list(ui, |ui| {
-                for (_, mark) in marks.iter().filter(|(a, _)| *a == at) {
-                    let lack = self.lack(known, mark);
-                    let count = if lack > 0 { lack.to_string() } else { String::new() };
-                    let (view, ink) = (&cx.view, cx.ink);
-                    let paint = |ui: &Ui, room: Rect| {
-                        let look = Look::of(ui);
-                        cell::fitted(ui.painter(), look, view, ink, mark, (room, room.height() / view.em() as f32), look.ink);
-                    };
-                    let mut row = Row::new(("marks.mark", mark), mark).paint(PICTURE, &paint).quiet(&count).on(mark == chosen);
-                    if lack > 0 {
-                        row = row.sign(Icon::Warning, look.warn, words.missing_anchors.as_str());
+        let Some(weight) = cx.view.weight().cloned() else { return };
+        Section::bare(ui, "marks.rows", |ui| {
+            for at in anchors {
+                let head = at.as_deref().unwrap_or(words.no_anchor.as_str());
+                anchor_head(ui, head);
+                panel::list(ui, |ui| {
+                    for (_, mark) in marks.iter().filter(|(a, _)| *a == at) {
+                        self.mark_row(ui, cx, words, known, &weight, mark, mark == chosen);
                     }
-                    if row.show(ui).1.is_some() {
-                        self.choose(mark, cx);
-                    }
-                }
-            });
+                });
+            }
+        });
+    }
+
+    /// One mark: its picture, its name, and how many base glyphs lack its anchor.
+    #[allow(clippy::too_many_arguments)]
+    fn mark_row(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords, known: &Known, weight: &Weight, mark: &Arc<str>, on: bool) {
+        let lack = self.lack(known, weight, mark);
+        let count = lack.to_string();
+        let wide = if lack > 0 { kit::mark_width(ui, &count) } else { 0.0 };
+        let (view, ink) = (&cx.view, cx.ink);
+        let paint = |ui: &Ui, room: Rect| {
+            let look = Look::of(ui);
+            cell::fitted(ui.painter(), look, view, ink, mark, (room, room.height() / view.em() as f32), look.ink);
+        };
+        let sign = |ui: &Ui, room: Rect| {
+            kit::mark(ui, room.left_center(), Icon::Warning, &count, Look::of(ui).warn);
+            kit::controls::tip(ui, ("marks.lack", mark), room, words.missing_anchors.as_str());
+        };
+        let mut row = Row::new(("marks.mark", mark), mark).paint(PICTURE, &paint).on(on);
+        if lack > 0 {
+            row = row.end(wide, &sign);
+        }
+        let (response, turn) = row.show(ui);
+        if turn.is_some() {
+            self.choose(mark, cx);
+        }
+        let case = format!("{mark}.case");
+        let has = mark.ends_with(".case") || cx.view.doc.font.glyph(&case).is_some();
+        let rows = [MenuRow::new("case", words.add_case.as_str()).off(has)];
+        if panel::context_menu(ui, &response, mark, &rows) == Some("case") {
+            cx.ask("case", "glyph.duplicateGlyph", json!({ "glyphs": [&**mark], "suffix": "case" }));
         }
     }
 
@@ -261,8 +282,26 @@ impl Marks {
         repair
     }
 
-    /// The row of a mark in the grid's font: how many base glyphs lack its anchor.
-    fn lack(&mut self, known: &Known, mark: &str) -> usize {
-        self.lacking.count(known, mark)
+    /// How many cells of `mark` lack the anchor at this weight.
+    fn lack(&mut self, known: &Known, weight: &Weight, mark: &Arc<str>) -> usize {
+        if let Some((at, counts)) = &self.counts
+            && *at == weight.location
+            && let Some(count) = counts.get(mark)
+        {
+            return *count;
+        }
+        let count = cells::missing(known, weight, &mut self.lacking, mark);
+        let counts = self.counts.take().filter(|(at, _)| *at == weight.location);
+        let (at, mut counts) = counts.unwrap_or_else(|| (weight.location.clone(), Default::default()));
+        counts.insert(Arc::clone(mark), count);
+        self.counts = Some((at, counts));
+        count
     }
+}
+
+/// The words over the marks of one anchor, behind the sign of an anchor.
+fn anchor_head(ui: &mut Ui, name: &str) {
+    let look = Look::of(ui);
+    let rect = ui.allocate_space(vec2(ui.available_width(), part::over_list())).1;
+    kit::mark(ui, rect.left_center(), Icon::Anchor, name, look.quiet);
 }

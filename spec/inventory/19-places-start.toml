@@ -2,9 +2,9 @@
 # Date:   2026-12-24
 
 [[behavior]]
-id = "places.start.sets"
+id = "places.start"
 area = "ui-chrome"
 milestone = "M5"
-summary = "New font in Start makes a font with the basic letters in one press. Sets and Languages opens a page with the ready-made glyph sets and the user's own list filters of this computer in one list and all languages in the other, each with its number of letters, and under each ready-made set a line with the languages it covers or the signs it has. Any number of them can be picked; the button says how many letters they have together, each counted once, and makes the font with file.newFromGlyphSets. A language brings its letters, marks, figures, punctuation and the space. The search finds sets and languages by name, languages by their own name and code too, and Enter takes the first. The font opens in Glyphs, as every font without a drawn letter does, and follows the languages picked. Escape closes the page and forgets the picks."
+summary = "New Font in Start makes a font with the basic letters with file.new, shows it in Glyphs and opens the dialog Add Glyphs over it, where one types characters or takes languages and ready-made glyph sets; without it the font stays with the basic letters. The recent fonts, with the open ones first, show their family names in their own letters, or a sample text that is typed above them, at a size from 16 to 96 points; both are kept on this computer. A font that is not read yet, that cannot be read or lacks the letters shows the words in the face of the window."
 ref = "docs/ui-places.md"
 status = "inferred"

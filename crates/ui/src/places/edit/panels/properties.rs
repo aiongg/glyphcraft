@@ -5,33 +5,63 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use egui::Ui;
+use glyphcraft_engine::color::layers::kind;
 use glyphcraft_model::{Layer, LayerSide, NodeKind, Path, Shape};
 use glyphcraft_tools::{Selection, attachment};
 
 use super::super::Edit;
 use super::super::frame::bodies;
 use super::super::frame::panels::{Body, PanelDef, Stands};
+use super::stored::Stored;
+use crate::canvas::color::knobs::selected_paths;
 use crate::places::PlaceCx;
+use crate::places::kit::panel::MenuRow;
 use crate::places::properties::{Of, Properties, Thing};
 use crate::shell::dock::PanelId;
 use crate::shell::{every_weight, masters};
 
 pub const DEF: PanelDef =
-    PanelDef::new("edit.properties", |w| &w.edit_properties, |w| &w.edit_properties_for, "settings", Stands::Right, Body::Own(show)).replaces(&[
-        PanelId::GlyphMetrics,
-        PanelId::InfoBox,
-        PanelId::Stroke,
-        PanelId::Attributes,
-        PanelId::SmartComponent,
-        PanelId::AnchorContext,
-        PanelId::Selections,
-        PanelId::Measurements,
-    ]);
+    PanelDef::new("edit.properties", |w| &w.edit_properties, |w| &w.edit_properties_for, "settings", Stands::Right, Body::Own(show))
+        .replaces(&[
+            PanelId::GlyphMetrics,
+            PanelId::InfoBox,
+            PanelId::Stroke,
+            PanelId::Attributes,
+            PanelId::SmartComponent,
+            PanelId::AnchorContext,
+            PanelId::Selections,
+            PanelId::Measurements,
+        ])
+        .menu(rows, picked);
 
 /// What the panel keeps from pass to pass.
 #[derive(Default)]
 pub struct State {
     forms: Properties,
+    /// What showed last, which the rows behind the three dots are for.
+    shown: Option<Thing>,
+    stored: Stored,
+}
+
+fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {
+    let State { forms, shown, stored } = &edit.panels.properties;
+    let mut rows = shown.as_ref().map(|thing| forms.menu(thing, ui)).unwrap_or_default();
+    let stored = stored.rows(ui);
+    if !(rows.is_empty() || stored.is_empty()) {
+        rows.push(MenuRow::Line);
+    }
+    rows.extend(stored);
+    rows
+}
+
+fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
+    let Edit { panels, canvas, tools, .. } = edit;
+    if panels.properties.stored.picked(id, cx) {
+        return;
+    }
+    if let Some(thing) = &panels.properties.shown {
+        Properties::picked(id, &Of { thing, canvas: Some(canvas), kern: bodies::kern(tools) }, cx);
+    }
 }
 
 impl State {
@@ -44,34 +74,61 @@ impl State {
 fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let open = edit.panels.properties.forms.tend(ui, &edit.canvas, cx);
     let thing = open.unwrap_or_else(|| selected(edit, cx));
-    let Edit { panels, canvas, .. } = edit;
-    if !panels.properties.forms.show(ui, &mut Of { thing: &thing, canvas: Some(canvas) }, cx) {
+    let Edit { panels, canvas, tools, .. } = edit;
+    panels.properties.stored.read(canvas, cx);
+    if !panels.properties.forms.show(ui, &mut Of { thing: &thing, canvas: Some(canvas), kern: bodies::kern(tools) }, cx) {
         bodies::properties(edit, ui, cx);
     }
+    edit.panels.properties.shown = Some(thing);
 }
 
-/// What is selected: what the tool that is on works on, else a row of Layers, else what is selected in the drawing, else the
-/// glyph.
+/// What is selected: what the tool that is on works on, else a line as a whole, else a row of Layers, else what is selected
+/// in the drawing, else the glyph.
 fn selected(edit: &Edit, cx: &mut PlaceCx<'_>) -> Thing {
     if let Some(thing) = edit.tool_on().and_then(|tool| tool.thing(&edit.canvas)) {
         return thing;
     }
-    let Some((_, letter)) = edit.canvas.held() else { return Thing::Master };
+    let Some((_, letter)) = edit.canvas.held() else { return edit.canvas.whole_line().map_or(Thing::Master, Thing::Line) };
     if let Some(lacks) = letter.missing {
         return Thing::Missing(lacks.to_string().into());
     }
-    if let Some(row) = &edit.canvas.layers.selected {
+    let name = Arc::clone(&letter.name);
+    // Paths selected on a full-color layer have their own forms, also while the row of the layer is selected.
+    if let Some(row) = &edit.canvas.layers.selected
+        && !on_color_path(row, &name, cx)
+    {
         return row.clone();
     }
-    let name = Arc::clone(&letter.name);
     let doc = Rc::clone(&cx.view.doc);
     let Some(glyph) = doc.font.glyph(&name) else { return Thing::Missing(name) };
     let app = cx.old_window();
     let every = every_weight::on(app);
+    // The instructions of the tool Hint for TrueType are no part of the selection.
+    if app.models.palette.info_box.tt.is_some() {
+        return Thing::Hint;
+    }
     let side = if app.view.edit_background { LayerSide::Background } else { LayerSide::Foreground };
     let smart = !app.models.palette.smart.components.is_empty();
     let layer = masters::shown_layer(&doc.font, &app.view.layers, glyph);
+    // Nor is the picture under the drawing. The one of a color layer shows with the glyph.
+    if app.tools.image && layer.is_some_and(|layer| kind(layer).is_none()) {
+        return Thing::Picture;
+    }
+    // A version, a color layer and the background are changed on their own.
+    let every = every && side == LayerSide::Foreground && doc.font.masters.len() > 1 && layer.is_some_and(Layer::is_master_layer);
     layer.and_then(|layer| in_drawing(layer, side, &app.tools.selection, every, smart)).unwrap_or_else(|| Thing::of_glyph(glyph))
+}
+
+/// Whether `row` is the full-color layer the canvas draws on, with a path of it selected.
+fn on_color_path(row: &Thing, glyph: &str, cx: &mut PlaceCx<'_>) -> bool {
+    let Thing::Color(id) = row else { return false };
+    let doc = Rc::clone(&cx.view.doc);
+    let app = cx.old_window();
+    let Some(glyph) = doc.font.glyph(glyph) else { return false };
+    let Some(layer) = masters::shown_layer(&doc.font, &app.view.layers, glyph).filter(|l| l.id == *id && l.info.attrs.full_color) else {
+        return false;
+    };
+    selected_paths(&app.tools.selection).iter().any(|nth| matches!(layer.shapes.get(*nth), Some(Shape::Path(_))))
 }
 
 /// What `selection` is in `layer`; `None` when nothing is selected there. `every`: changes go to all masters. `smart`: the

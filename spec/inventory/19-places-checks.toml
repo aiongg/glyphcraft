@@ -21,7 +21,7 @@ status = "inferred"
 id = "places.edit.checksBackground"
 area = "qa"
 milestone = "M5"
-summary = "The checks run away from the window on a copy of the font, once it stood still for half a second, and the layer checks examine only glyphs that changed or whose components did. The whole font is checked while the list shows. Checks of the finished files run when one asks for the files in the list, and in Release. In a font with more than 20,000 drawings only the held glyph is checked before somebody presses Check Again."
+summary = "The checks run away from the window on a copy of the font, once it stood still for half a second, and the layer checks examine only glyphs that changed or whose components did. The whole font is checked while the list shows. Checks of the finished files run when one asks for the files in the list, and in Export. In a font with more than 20,000 drawings only the held glyph is checked before somebody presses Check Again."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 

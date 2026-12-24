@@ -256,7 +256,9 @@ impl Checks {
         let letter = if one && !pairs { row.letters.first().copied() } else { None };
         let mut icons = vec![HeadIcon::new("fix", Icon::Fix, words.fix.as_str()).off(self.fixable(row) == 0)];
         if !row.ignored() {
-            icons.push(HeadIcon::new("ignore", Icon::Close, words.ignore.as_str()).off(one && pairs));
+            // The engine keeps no ignore list for a check of the window.
+            let own = kind.check == super::unattached::CHECK;
+            icons.push(HeadIcon::new("ignore", Icon::Close, words.ignore.as_str()).off(one && pairs || own));
         }
         if self.ignored && kind.ignored > 0 {
             icons.push(HeadIcon::new("unignore", Icon::Reset, words.unignore.as_str()).off(one && pairs));

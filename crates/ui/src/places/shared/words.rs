@@ -51,8 +51,6 @@ const LONGEST: usize = 15;
 const LETTERS: usize = 8;
 /// A text that saved windows can hold although nobody typed it.
 const NOT_TYPED: &str = "hamburgefonstiv";
-/// The width of the picker, in points.
-pub const PICKER: f32 = 190.0;
 
 craft::ui::words! {
     /// The words of the picker.
@@ -390,14 +388,9 @@ impl Words {
         words.into_iter().filter(|word| seen.insert(word.clone())).take(TEXT).collect()
     }
 
-    /// The choice of the list, [`PICKER`] points wide: Automatic, the languages, the person's own lists, and the way to
+    /// The choice of the list, `width` points wide: Automatic, the languages, the person's own lists, and the way to
     /// where one edits them. Returns whether another list was chosen.
-    pub fn picker(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) -> bool {
-        self.picker_in(ui, cx, PICKER)
-    }
-
-    /// [`Words::picker`], `width` points wide.
-    pub fn picker_in(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, width: f32) -> bool {
+    pub fn picker(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, width: f32) -> bool {
         self.refresh(cx.app.session.settings(), &cx.view.doc, cx.languages.now());
         let words = Env::of(ui).words::<PickerWords>();
         let entry = |id: &str, name: &str| {

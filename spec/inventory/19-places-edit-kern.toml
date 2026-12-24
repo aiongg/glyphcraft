@@ -5,14 +5,43 @@
 id = "places.edit.kern"
 area = "spacing-kerning"
 milestone = "M5"
-summary = "With Kern, every kerned gap of every text shows its band and any gap can be dragged, moved with the arrows or given a typed value, in the weight of its line. The pointer shows the gap a press would take, from the middle of one letter to the middle of the next, with its value. The pane Properties shows both letters with the value between them and under each letter how many move with it; a press there kerns the letter alone, beginning with the value it has, or gives it back to its group, each as one step. The letters of both groups stand in two columns, those with a value of their own marked, and can be changed, with the number of letters and values that changes shown first; a value that feature code adds opens Features; the panel Pairs lists pairs and offers one in a word."
+summary = "With Kern, every kerned gap of the line in use is a field with its value under it, in one color where the letters come closer and in another where they go apart; the held gap has more color and a bold value. Of values that would stand over each other only the first shows. A press on a gap or on its value holds it, also in a line that is not in use, and any gap can be dragged, moved with the arrows or given a typed value, in the weight of its line. In the line in use the pointer shows the gap a press would take, from the middle of one letter to the middle of the next, with its value. The options bar has the pair and its value, both to type, the way to the pair before and after it, and a switch that leaves only the value of the held gap. Q and E kern the left or the right letter alone, beginning with the value it has, or give it back to its group, each as one step. A value that feature code adds stands under that of the pair; the panel Kerning lists pairs and offers one in a word."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
 [[behavior]]
-id = "places.edit.kerningPreview"
+id = "places.edit.pairForm"
+area = "spacing-kerning"
+milestone = "M5"
+summary = "Properties of a held kerning pair has its value on a slider and in a field, the way to the pair before and after it, and for the first and the second glyph whether it is kerned with its group or as an exception. Under each stand the name of the group, its number of glyphs and the glyphs; a press on one puts it in the place of the glyph of the pair. Add Line with Group Members begins a line with the pair of every glyph of the group. The exceptions of the two groups stand in a list, each with its value; a press holds one and the trash can deletes it, as one step."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.kerningCollisions"
 area = "ui-chrome"
 milestone = "M5"
-summary = "The panel Kerning Preview draws every pair that gets the kerning of the held pair, at its weight, the closest first and those that touch in red, with the number of all and of those that touch over them. Letters that join may touch. A pair with a value of its own shows it. A press holds the pair on the canvas with Kern on. A right click kerns one letter of the pair alone or with its group again, copies and deletes the kerning, and opens automatic kerning and kerning to a distance for it. With no pair held the panel says so. A shows and hides the panel while Kern is on. In large groups the pairs come a part at a time, and the number that touch follows."
+summary = "The tab Collisions of the panel Kerning draws the pairs that get the kerning of the held pair, at its weight, the closest first and those that touch in red: only those that touch, those that stand near as well, or all, with their number. Letters that join may touch. A pair with a value of its own shows it. A press holds the pair on the canvas with Kerning on. With no pair held the tab says so. A brings the tab in front while Kerning is on. In large groups the pairs come a part at a time. Update measures them anew."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = ["Two letters stand near each other within 3 % of the em."]
+
+[[behavior]]
+id = "places.edit.kernGroups"
+area = "spacing-kerning"
+milestone = "M5"
+summary = "The tab Groups of the panel Kerning lists, for the left or the right side of the glyphs, first the glyphs without a group and then every group with its glyphs and their number. A search finds a group by its name or any member. Cmd chooses several groups to join. Under the list stand the name of the group, its number of glyphs and the glyphs; one or several of them are dragged onto a row of the list, onto No Group or onto New Group. Accented forms go with their letter, unless Alt is held or their accent changes that side, as a horn does on the right. A right click on a group renames it, shows it in the grid, sets a line with every member, copies it to the other side or deletes it. Every move is one undo step."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+guesses = [
+  "In its new group a glyph has the kerning of that group; its own exceptions stay. A group that loses its last glyph goes with its pairs. A new group of glyphs that have one gets a copy of its pairs. Out of every group a glyph keeps the kerning it had, as pairs of its own.",
+  "An accented form goes with its letter when it is as wide, and on the left side also when it begins where the letter does. On the right side a horn and a caron written as an apostrophe keep it from going along.",
+]
+
+[[behavior]]
+id = "places.edit.kernGroupsLarge"
+area = "spacing-kerning"
+milestone = "M5"
+summary = "The large view of a kerning group lies over the canvas at the held weight, with the list of the groups beside it. Its bar has the name of the group in a field that renames it in every pair, the parts Members, Overlay and Pairs, and the size of the glyphs from 24 to 200 points, which Cmd and the wheel change too. Members shows the glyphs of the group, accented forms after their letter, and under them up to 16 glyphs of other groups or of none whose side differs from that of the first glyph by at most 1.5 % of the em; a press on one takes it in. Selected glyphs are dragged onto a group, moved by a list with search, or taken out with Delete. It opens from the tab Groups and from Properties of a glyph, of several and of a pair, and closes with Esc."
 ref = "docs/ui-canvas.md"
 status = "inferred"
