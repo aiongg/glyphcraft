@@ -16,7 +16,8 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **The further axes of the strip** take every text along to another width or slant (`At::find`): a text keeps how heavy it is.
 - **One line is in use** (`Canvas::in_use`): that of the held letter, or with the caret. A band, an edge at the left and its
   label in the accent show it. (On the screen a text is called a line; Enter breaks it in two and Backspace at its beginning joins it to the one
-  over it, `Stack::split` and `Stack::join`; a pasted text keeps its rows in one line.) A click beside its letters or on its
+  over it, `Stack::split` and `Stack::join`; each row of a pasted text becomes a line too, `Stack::part`, as
+  far as the canvas has room.) A click beside its letters or on its
   label selects it as a whole (`Canvas::whole_line`): Backspace deletes it, Ctrl D copies it, Enter puts the caret at its end.
   A click beside all lines deselects (`Canvas::deselect`): then none is in use.
 - **A press in Glyphs follows one rule** with every tool, the same as typing (`Canvas::pick`): the caret takes the letter; else
@@ -32,6 +33,8 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   that of the row at the bottom, so it is the same for all lines; of more than three axes the label has those that stand away
   from where the font starts from. On a view that is zoomed in, the label stands as near to the
   first row as without a zoom. A name of a height that would meet a label or another name is left out.
+- **The zoom** stands at the lower left in percent, with Fit Glyph beside it (`zoom.rs`): at 100 % a line has the size its label
+  says.
 - **The first look** (`Canvas::settle_in`). A font without texts shows a word of its own script, as large as the paper takes
   it, and a save leaves no trace of it until somebody writes (`Stack::made`). Texts somebody made keep their size. Either
   stands in the middle of the paper, or begins at its edge when it is larger. Another size of the window or width of the paper fits both
@@ -41,11 +44,9 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   features or language. That is the caret while one types, else the held letter; where neither shows, the middle of what
   shows of the text. Change a look with `Canvas::look`, which sees to it.
 - **A letter opened from another place** is wholly in sight. The zoom stays, unless the letter is larger than the paper.
-- **Ctrl 0** shows the held letter, then its whole line, then all texts where there are more lines. The line with the keys
-  names the next one.
-- **The line with the keys** has the held keys of the tool that is on, as its code reads them (`outline/keys.rs` for the
-  drawing tools). Escape stands there with what it does next: it ends a path that was begun or takes a measured line away
-  (`Toolbox::open`), and only then puts the tool down.
+- **Ctrl 0** shows the held letter, then its whole line, then all texts where there are more lines.
+- **Escape** ends a path that was begun or takes a measured line away (`Toolbox::open`), and only then puts the tool down.
+- **The row at the bottom** of the window has the zoom in percent and Fit Glyph (`zoom.rs`), and nothing else.
 - **A letter without a picture** never leaves a silent gap. One that is not drawn yet has the sign of the window's font,
   pale, on the baseline and as high as the font's own heights say; one whose drawings do not blend has a warning sign.
 
@@ -129,7 +130,7 @@ A folder in `edit/` with a `DEF`, a line in `TOOLS` (`tool.rs`), its button in `
 - **Paint** with `under` (between the height lines and the letters), `behind` (letters behind those of the texts, over what
   `under` painted) and `over` (numbers, handles, fields; ids from `cx.slot`). Only lines of `laid.seen(&eye)`. With Space
   held none of them is called.
-- **Panels.** `options`; `right`, the content of Properties while the tool is on; `left` of Kern, the panel Kerning; `keys`,
+- **Panels.** `options`; `right`, the content of Properties while the tool is on; `left` of Kern, the panel Kerning;
   and what the row of weights says.
 - **Letters between those of the texts**, which are no part of them, come from `canvas.surround` (Space: the letters one
   compares with). Such a letter has no items (`Letter::is_around`) and no `Spot`. To find a letter of the text by its name
