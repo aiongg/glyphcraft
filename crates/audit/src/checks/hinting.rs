@@ -1129,7 +1129,7 @@ pub(crate) fn zones_overlap_in_source(ctx: &SourceCtx<'_>, params: &Params<'_>, 
                             "zones-overlap",
                             format!(
                                 "In master {}, the alignment zones {} to {} and {} to {} {how}.",
-                                master.name,
+                                font.master_label(master),
                                 num(a.0),
                                 num(a.1),
                                 num(b.0),
@@ -1145,7 +1145,7 @@ pub(crate) fn zones_overlap_in_source(ctx: &SourceCtx<'_>, params: &Params<'_>, 
                 sink.push(
                     Hit::new(
                         "zone-without-metric",
-                        format!("In master {}, the alignment zone {} to {} contains no metric line.", master.name, num(a.0), num(a.1)),
+                        format!("In master {}, the alignment zone {} to {} contains no metric line.", font.master_label(master), num(a.0), num(a.1)),
                     )
                     .data("bottom", a.0)
                     .data("top", a.1)
@@ -1165,7 +1165,7 @@ pub(crate) fn stems_undefined(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &mut Si
             sink.push(
                 Hit::new(
                     "no-horizontal-stems",
-                    format!("Master {} defines no horizontal standard stem (crossbars, serifs), so the autohinter has no width to normalise horizontal stems to.", master.name),
+                    format!("Master {} defines no horizontal standard stem (crossbars, serifs), so the autohinter has no width to normalise horizontal stems to.", font.master_label(master)),
                 )
                 .place(master_at(master)),
             );
@@ -1176,7 +1176,7 @@ pub(crate) fn stems_undefined(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &mut Si
                     "no-vertical-stems",
                     format!(
                         "Master {} defines no vertical standard stem, so the autohinter has no width to normalise vertical stems to.",
-                        master.name
+                        font.master_label(master)
                     ),
                 )
                 .place(master_at(master)),

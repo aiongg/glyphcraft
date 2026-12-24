@@ -331,7 +331,7 @@ pub(crate) fn prepare_variable<'f>(
     if let Some(master) = font.masters.iter().find(|m| m.params.get(SCALE_TO_UPM).is_some()) {
         notes.push(format!(
             "the {SCALE_TO_UPM} parameter of the master {} was not used: a variable font has one size, which its variable font setting or the font gives",
-            master.name
+            font.master_label(master)
         ));
     }
     let autohinting = autohinting_asked(&levels, &mut notes) || extra.iter().any(|text| autohinting_name(text));

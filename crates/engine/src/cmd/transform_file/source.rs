@@ -350,8 +350,9 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
         if whole && m != IDENTITY {
             let follow = matches!(o.widths, Widths::Transform) || (matches!(o.widths, Widths::Auto) && m[1] == 0.0);
             let mut unsettled = 0usize;
-            for master in std::sync::Arc::make_mut(&mut font.masters) {
-                let what = format!("master `{}`", master.name);
+            let labels: Vec<String> = font.masters.iter().map(|m| font.master_label(m).to_string()).collect();
+            for (master, label) in std::sync::Arc::make_mut(&mut font.masters).iter_mut().zip(&labels) {
+                let what = format!("master `{label}`");
                 // Where the edges of all glyphs move alike, any glyph's widths place the guides.
                 let alike = if follow { None } else { edges_alike(&before, &font.glyphs, &master.id, m[0]) };
                 let widths = (!follow).then(|| alike.unwrap_or((0.0, 0.0)));
