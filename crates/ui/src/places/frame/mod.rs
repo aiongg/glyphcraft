@@ -55,8 +55,6 @@ craft::ui::words! {
         panes: "glyphcraftFrame.panes" = "Panes on or off";
         setup: "glyphcraftFrame.setup" = "Setup";
         search: "glyphcraftFrame.search" = "Search";
-        no_font: "glyphcraftFrame.noFont" = "No font is open";
-        open_font: "glyphcraftFrame.openFont" = "Open…";
         weights: "glyphcraftFrame.weights" = "Weights";
         axis: "glyphcraftFrame.axis" = "Weight";
         width_left: "glyphcraftFrame.widthLeft" = "Width of the left pane";
@@ -146,7 +144,12 @@ pub struct Places {
     pub second: Option<Slot>,
     /// Which slot the keys go to: the second when `true`.
     pub on_second: bool,
+    /// The font; without one the window shows Start.
     pub doc: Option<Rc<Doc>>,
+    /// What Start reads in place of a font.
+    nothing: Rc<Doc>,
+    /// The place Start stands in for while no font is open.
+    before: Option<&'static str>,
     pub store: Rc<Store>,
     pub ink: Ink,
     pub search: search::Search,
@@ -189,6 +192,8 @@ impl Places {
             setup: None,
             on_second: false,
             doc: None,
+            nothing: Rc::new(Doc::none()),
+            before: None,
             store: Rc::default(),
             ink: Ink::default(),
             search: Default::default(),
@@ -233,6 +238,9 @@ impl Places {
     pub fn arrangement(&self) -> Arrangement {
         let mut window = self.window.clone();
         self.first.save_into(&mut window.first);
+        if let Some(before) = self.before {
+            window.first.place = before.to_string();
+        }
         match (&self.second, window.second.as_mut()) {
             (Some(slot), Some(setup)) => slot.save_into(setup),
             _ => window.second = None,
@@ -278,7 +286,9 @@ impl Places {
     /// The places the bar shows for the font.
     pub fn shown(&self) -> impl Iterator<Item = &'static PlaceDef> + '_ {
         let facts = self.doc.as_ref().map(|d| d.facts.clone()).unwrap_or_default();
-        super::PLACES.iter().filter(move |d| self.window.shown.get(d.id).copied().unwrap_or_else(|| (d.shows)(&facts)))
+        let start = super::start::DEF.id;
+        let some = self.doc.is_some();
+        super::PLACES.iter().filter(move |d| some || d.id == start).filter(move |d| self.window.shown.get(d.id).copied().unwrap_or_else(|| (d.shows)(&facts)))
     }
 
     /// Whether the app's old view models must follow the font now.
@@ -302,6 +312,10 @@ impl Places {
 
     /// Shows `place` in a slot, at a thing.
     pub fn go(&mut self, app: &mut GlyphCraftApp, second: bool, place: &'static str, at: &Value) {
+        if self.doc.is_none() {
+            // Everything but Start waits for a font.
+            return;
+        }
         self.settle(app);
         let slot = if second { self.second.as_mut() } else { Some(&mut self.first) };
         let Some(slot) = slot else { return };
@@ -383,7 +397,11 @@ impl Places {
         place: &'static str,
         f: impl FnOnce(&mut dyn Place, &mut PlaceCx<'_>) -> R,
     ) -> Option<R> {
-        let doc = Rc::clone(self.doc.as_ref()?);
+        let doc = match &self.doc {
+            Some(doc) => Rc::clone(doc),
+            None if place == super::start::DEF.id => Rc::clone(&self.nothing),
+            None => return None,
+        };
         let linked = self.linked();
         let active = self.on_second == second;
         let slot = if second { self.second.as_mut()? } else { &mut self.first };
@@ -447,6 +465,26 @@ impl Places {
         Some(out)
     }
 
+    /// Without a font the window shows Start. A font that opens, `other` than the one before, leads on: to the place
+    /// that showed before Start, or to the letters.
+    fn start_or_go_on(&mut self, other: bool) {
+        let start = super::start::DEF.id;
+        let Some(doc) = &self.doc else {
+            if self.first.place != start {
+                self.before = Some(self.first.place);
+                self.first.show(start);
+            }
+            self.on_second = false;
+            return;
+        };
+        if other && self.first.place == start {
+            let before = self.before.take().filter(|id| doc.facts.letters && *id != start);
+            self.first.show(before.unwrap_or(super::glyphs::DEF.id));
+            self.old_models_due = true;
+        }
+        self.before = None;
+    }
+
     /// Reads the font again when it changed, and keeps the held letter and weight inside it.
     pub fn read(&mut self, app: &mut GlyphCraftApp) {
         let doc = Doc::read(&mut app.session, self.doc.as_ref());
@@ -455,6 +493,7 @@ impl Places {
             _ => true,
         };
         let old = std::mem::replace(&mut self.doc, doc);
+        self.start_or_go_on(other);
         let Some(doc) = self.doc.clone() else { return };
         if other {
             self.store = Rc::default();
@@ -543,17 +582,13 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let look = Look::of(ui);
     let whole = ui.max_rect();
     ui.painter().rect_filled(whole, 0.0, look.pane);
-    if places.doc.is_none() {
-        no_font(ui, whole, app);
-        return;
-    }
     let (mut rest, line) = split_bottom(whole, size::KEYS);
     if let Some(notice) = crate::app::open_report::notice(app) {
         let (row, below) = split_top(rest, NOTICE);
         rest = below;
         kit::part(ui, row, "notice", egui::Layout::top_down(egui::Align::Min), |ui| crate::shell::bars::notice(ui, &notice, &mut app.sent));
     }
-    let two = places.second.is_some() && !places.window.bare;
+    let two = places.second.is_some() && !places.window.bare && places.doc.is_some();
     if two {
         let (first, second) = divide(rest, places.window.beside, places.window.share);
         slot::show(ui, first, places, app, false);
@@ -614,21 +649,6 @@ pub(super) fn split_bottom(rect: Rect, height: f32) -> (Rect, Rect) {
 pub(super) fn split_top(rect: Rect, height: f32) -> (Rect, Rect) {
     let at = (rect.top() + height).min(rect.bottom());
     (Rect::from_min_max(rect.min, pos2(rect.right(), at)), Rect::from_min_max(pos2(rect.left(), at), rect.max))
-}
-
-fn no_font(ui: &mut Ui, whole: Rect, app: &mut GlyphCraftApp) {
-    let words = Env::of(ui).words::<FrameWords>();
-    let look = Look::of(ui);
-    ui.painter().rect_filled(whole, 0.0, look.paper);
-    let at = whole.center() - vec2(0.0, 40.0);
-    kit::say(ui, at, Align2::CENTER_CENTER, words.no_font.as_str(), bold(size::TITLE), look.text);
-    let button = Rect::from_center_size(at + vec2(0.0, 40.0), vec2(120.0, 30.0));
-    let pressed = kit::part(ui, button, "open", egui::Layout::top_down(egui::Align::Center), |ui| {
-        kit::button(ui, words.open_font.as_str(), true, true).clicked()
-    });
-    if pressed {
-        app.fire(CommandRef::new("file.open"));
-    }
 }
 
 /// The keys that nothing took: the place's first, then the window's.
@@ -703,8 +723,10 @@ fn key_line(ui: &mut Ui, line: Rect, places: &mut Places, app: &mut GlyphCraftAp
     if clean.get() {
         return;
     }
-    hints.push(Hint::new("\\", words.key_panes.as_str()));
-    if places.active().place != super::glyphs::DEF.id {
+    if places.active().place != super::start::DEF.id {
+        hints.push(Hint::new("\\", words.key_panes.as_str()));
+    }
+    if places.active().place != super::glyphs::DEF.id && places.doc.is_some() {
         hints.push(Hint::new("Esc", words.key_all.as_str()));
     }
     let inside = Rect::from_min_max(line.min + vec2(gap::L, 1.0), line.max - vec2(gap::L, 0.0));

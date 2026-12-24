@@ -71,6 +71,9 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             let place = super::def(id).ok_or("there is no such place")?.id;
             with(app, |places, app| {
                 places.read(app);
+                if places.doc.is_none() && place != super::start::DEF.id {
+                    return Err("no font is open".to_string());
+                }
                 let second = p.get("second").and_then(Value::as_bool).unwrap_or(false);
                 if second && places.second.is_none() {
                     places.beside(Some((place, arrange::Beside::Right)));
@@ -105,6 +108,15 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         }),
         other => Err(format!("unknown command {other}")),
     }
+}
+
+/// Shows Start, for the command that opens the Start Window of the window with panels.
+pub fn start(app: &mut GlyphCraftApp) -> Result<(), String> {
+    with(app, |places, app| {
+        places.read(app);
+        places.go(app, false, super::start::DEF.id, &Value::Null);
+        Ok(())
+    })
 }
 
 /// Runs `f` on the new window's state.

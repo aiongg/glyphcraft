@@ -1,0 +1,99 @@
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+use serde_json::{Value, json};
+
+use crate::places::testing::{element, go, key, started};
+use crate::testing::TestApp;
+
+/// The window as it opens without a font.
+fn empty() -> TestApp {
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    t.frames(3);
+    t
+}
+
+fn place(t: &mut TestApp) -> Value {
+    t.ok("ui.inspect", json!({}))["places"]["first"]["place"].clone()
+}
+
+fn fonts(t: &TestApp) -> usize {
+    t.app.session.documents().len()
+}
+
+fn click(t: &mut TestApp, name: &str) {
+    let id = element(t, name);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
+#[test]
+fn the_window_opens_at_start_and_a_new_font_leads_to_its_letters() {
+    for way in ["New font", "N"] {
+        let mut t = empty();
+        assert_eq!((place(&mut t), fonts(&t)), (json!("start"), 0));
+        assert!(!t.app.view.start.open, "no Start Window over it");
+        if way == "N" { key(&mut t, "n", json!({})) } else { click(&mut t, way) }
+        t.frames(4);
+        assert_eq!((place(&mut t), fonts(&t)), (json!("glyphs"), 1), "{way}");
+    }
+}
+
+#[test]
+fn closing_the_last_font_returns_to_start_and_the_next_one_to_the_place_before() {
+    let mut t = started();
+    assert_eq!(place(&mut t), json!("space"));
+    t.ok("engine.execute", json!({"command": "file.close", "params": {"force": true}}));
+    t.frames(3);
+    assert_eq!((place(&mut t), fonts(&t)), (json!("start"), 0));
+    t.app.session = crate::places::testing::font();
+    t.frames(3);
+    assert_eq!(place(&mut t), json!("space"));
+}
+
+#[test]
+fn an_open_font_and_a_recent_file_are_listed_and_open() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-start-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut t = started();
+    t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": dir.join("Mine.glyphcraft")}}));
+    t.ok("engine.execute", json!({"command": "file.close", "params": {}}));
+    t.frames(3);
+    click(&mut t, "Mine");
+    assert_eq!((place(&mut t), fonts(&t)), (json!("space"), 1));
+    go(&mut t, json!({"place": "start"}));
+    assert_eq!(place(&mut t), json!("start"), "one can look at Start with a font open");
+    key(&mut t, "Enter", json!({}));
+    assert_eq!((place(&mut t), fonts(&t)), (json!("glyphs"), 1), "the open font is the first of the list");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Every way to a place, and every control of the bar, without a font.
+#[test]
+fn nothing_needs_a_font_that_is_not_there() {
+    let mut t = empty();
+    for d in crate::places::PLACES {
+        let reply = t.call("engine.execute", json!({"command": "places.go", "params": {"place": d.id}}));
+        assert_eq!(reply["ok"], d.id == "start", "{}: {reply}", d.id);
+        t.frames(2);
+        assert_eq!(place(&mut t), json!("start"));
+    }
+    for name in ["g", "d", "s", "k", "1", "Escape", "Backslash", "ArrowDown", "Enter", "Tab"] {
+        key(&mut t, name, json!({}));
+        assert_eq!((place(&mut t), fonts(&t)), (json!("start"), 0), "{name}");
+    }
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": {"first": {"place": "kern"}, "second": {"place": "draw"}}}}));
+    t.frames(3);
+    assert_eq!(place(&mut t), json!("start"));
+    t.ok("engine.execute", json!({"command": "file.new", "params": {}}));
+    t.frames(3);
+    assert_eq!(place(&mut t), json!("glyphs"), "a font without a drawn letter has nothing to kern");
+}
+
+#[test]
+fn the_start_window_command_goes_to_start() {
+    let mut t = started();
+    t.ok("engine.execute", json!({"command": "window.startWindow", "params": {}}));
+    t.frames(3);
+    assert_eq!(place(&mut t), json!("start"));
+    assert!(!t.app.view.start.open);
+}

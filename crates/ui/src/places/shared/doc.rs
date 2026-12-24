@@ -95,6 +95,27 @@ impl Doc {
         Some(Rc::new(Doc { id, revision, font, title, modified, can_undo, can_redo, weights, start, order, kerning, facts, map }))
     }
 
+    /// What stands for a font where none is open: no letters, no weights.
+    pub fn none() -> Doc {
+        let mut font = Font::new("");
+        font.glyphs = Default::default();
+        Doc {
+            id: 0,
+            revision: 0,
+            map: Rc::new(Charmap::new(&font)),
+            font: Arc::new(font),
+            title: String::new(),
+            modified: false,
+            can_undo: false,
+            can_redo: false,
+            weights: Rc::default(),
+            start: 0,
+            order: Rc::default(),
+            kerning: None,
+            facts: Facts::default(),
+        }
+    }
+
     /// The letters of `text`: characters, and `/name` for a glyph without one. What the font lacks is left out.
     pub fn letters(&self, text: &str) -> Vec<Arc<str>> {
         let Ok((items, _)) = parse_prefix(&self.map, text, MAX_TEXT) else { return Vec::new() };
