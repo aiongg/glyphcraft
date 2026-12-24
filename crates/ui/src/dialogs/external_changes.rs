@@ -15,7 +15,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::table::Table;
-use egui::Ui;
+use egui::{Ui, Vec2, vec2};
 use serde_json::{Value, json};
 
 use super::windows;
@@ -46,8 +46,10 @@ craft::ui::words! {
     }
 }
 
-/// Rows the lists show before they scroll: the dialog body scrolls too, so the lists must be capped.
-const LIST_ROWS: u16 = 12;
+/// Rows the lists show together before they scroll: the dialog body scrolls too, so the lists must be capped.
+const LIST_ROWS: u16 = 10;
+/// The size the review opens at, in points: the rows above, a glyph's text among them, stand in it whole.
+const REVIEW_SIZE: Vec2 = vec2(560.0, 540.0);
 /// The footer button positions `FormDialog` reports.
 const OK: usize = 0;
 const FIRST_EXTRA: usize = 2;
@@ -173,12 +175,14 @@ impl ExternalDialog {
         let fonts: Vec<Entry<usize>> = self.state.fonts.iter().enumerate().map(|(at, f)| Entry::new(at, f.title.clone())).collect();
         let note = self.state.note.clone();
         let text = self.state.text.clone();
+        // The glyph's text takes half of the rows, so both lists stay in view.
+        let rows = if text.is_some() { LIST_ROWS / 2 } else { LIST_ROWS };
         let mut activated = None;
         let ExternalDialog { items, ticked, font, open, .. } = self;
         let list: &[(String, Item)] = items;
         let mut value = false;
         let shown = FormDialog::new(words.title.clone(), Bind::bound(&mut value))
-            .shaped(windows::form(ui, "externalChanges"))
+            .shaped(windows::listing(ui, "externalChanges.review", REVIEW_SIZE))
             .opened(Bind::bound(open))
             .ok_label(words.accept_selected.clone())
             .cancel_label(words.reject_all.clone())
@@ -195,7 +199,7 @@ impl ExternalDialog {
                 let positions: Vec<usize> = (0..list.len()).collect();
                 let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(list.get(*at).map_or_else(String::new, |(_, i)| i.label.clone())));
                 let out = Table::<usize>::new(words.items.clone(), columns)
-                    .max_rows(LIST_ROWS)
+                    .max_rows(rows)
                     .select(SelectMode::Multi)
                     .selection(Bind::bound(&mut *ticked))
                     .empty(words.none.clone())
@@ -214,9 +218,9 @@ impl ExternalDialog {
                         ColumnSpec::new(OP, words.op.clone(), ColumnWidth::Content),
                         ColumnSpec::new(LINE, words.line.clone(), ColumnWidth::Content),
                     ];
-                    let rows: Vec<usize> = (0..lines.len()).collect();
-                    let source = keyed(&rows, |at| *at).with_text(|at| Cow::Owned(lines.get(*at).map_or_else(String::new, |(_, t)| t.clone())));
-                    let _ = Table::<usize>::new(words.text_list.clone(), columns).max_rows(LIST_ROWS).show_items(ui, &source, &mut |at, icx| {
+                    let positions: Vec<usize> = (0..lines.len()).collect();
+                    let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(lines.get(*at).map_or_else(String::new, |(_, t)| t.clone())));
+                    let _ = Table::<usize>::new(words.text_list.clone(), columns).max_rows(rows).show_items(ui, &source, &mut |at, icx| {
                         let Some((op, line)) = lines.get(*at) else { return ListRow::new("") };
                         ListRow::new(op.clone()).cells(icx.cells()).cell(LINE, line.clone())
                     });
@@ -257,7 +261,12 @@ impl StackDialog for ExternalDialog {
             return Some(DialogResult::Ok(Vec::new()));
         }
         let words = Env::of(ui).words::<ExternalChangesWords>();
-        if self.state.reviewing { self.review(ui, &words) } else { self.question(ui, &words) }
+        if self.state.reviewing {
+            // Under an id of its own: with the question's, which has the same title, it would keep that one's small window.
+            ui.push_id("review", |ui| self.review(ui, &words)).inner
+        } else {
+            self.question(ui, &words)
+        }
     }
 }
 
@@ -295,3 +304,8 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         None => {}
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+#[path = "external_changes_tests.rs"]
+mod tests;

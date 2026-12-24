@@ -122,6 +122,12 @@ pub fn shapes_outline(font: &Font, shapes: &[Shape], master: &str) -> Result<Vec
     composer.shapes(shapes, 0, None)
 }
 
+/// The whole number of units a line needs to be away so that nothing which reaches `distance` crosses it. What is left of
+/// the arithmetic of a curve is no part of a unit.
+pub fn outward(distance: f64) -> f64 {
+    (distance - 1e-6).ceil()
+}
+
 /// [`shown_layer_outline`] of `glyph`'s layer of `master`; empty when it has none.
 pub fn shown_outline(font: &Font, glyph: &Glyph, master: &str) -> Result<BezPath, ModelError> {
     glyph.layer(master).map_or_else(|| Ok(BezPath::new()), |layer| shown_layer_outline(font, glyph, layer))

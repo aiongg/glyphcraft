@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::super::Edit;
 use super::super::tool::TOOLS;
 use super::EditPanelWords;
+use crate::app::names;
 use crate::places::kit;
 use crate::places::tokens::gap;
 use crate::places::{Place, PlaceCx, def, inset};
@@ -70,7 +71,7 @@ pub fn history(_: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let (undo, redo) = match cx.old_window().session.active() {
         Some(doc) => {
             let labels = |steps: &[glyphcraft_engine::HistoryEntry]| -> Vec<Arc<str>> {
-                steps.iter().rev().take(STEPS).map(|step| Arc::clone(&step.label)).collect()
+                steps.iter().rev().take(STEPS).map(|step| names::step(&step.label).into()).collect()
             };
             (labels(&doc.history.undo), labels(&doc.history.redo))
         }

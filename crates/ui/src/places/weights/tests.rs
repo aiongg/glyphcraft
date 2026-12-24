@@ -1,12 +1,12 @@
 //! Weights, driven the way a person or an agent does.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use egui::{CursorIcon, PointerButton, pos2, vec2};
 use glyphcraft_model::{Node, NodeKind, Path, Shape};
 use serde_json::json;
 
 use crate::places::testing::{
-    chord, drag, drag_with_space, element, enter, go, hover, key, masters, pinch, rect, said, sides, started, steps, swipe, two_axes,
+    chord, drag, drag_with_space, element, enter, go, hover, key, masters, pinch, rect, reveal, said, sides, started, steps, swipe, two_axes,
 };
 use crate::testing::TestApp;
 
@@ -106,15 +106,62 @@ fn letters_to_repair_and_to_look_at_are_parted_as_in_checks() {
     }
 }
 
-#[test]
-fn a_drawing_with_other_points_begins_again_from_the_others() {
-    let mut t = started();
+/// The window in Weights at o, whose Bold has a shape more than its Regular.
+fn with_another_shape(mut t: TestApp) -> TestApp {
     let bold = masters(&t.app.session)[1].clone();
     t.app.session.execute("path.addRectangle", &json!({"glyph": "o", "layer": bold, "x": 0, "y": 0, "width": 20, "height": 20})).unwrap();
     go(&mut t, json!({"place": "weights", "glyph": "o"}));
-    click(&mut t, "Begin again from the other weights");
+    t
+}
+
+/// How wide the only box of a letter is in each drawing, with its sides.
+fn boxes(t: &TestApp, glyph: &str) -> Vec<(f64, f64, f64)> {
     let font = t.app.session.font().unwrap();
-    assert!(font.glyph("o").unwrap().layers.iter().all(|l| l.shapes.len() == 1));
+    let one = |l: &glyphcraft_model::Layer| {
+        let [Shape::Path(path)] = l.shapes.as_slice() else { panic!("not one box: {:?}", l.shapes) };
+        let xs = || path.nodes.iter().map(|n| n.x);
+        let (left, right) = (xs().fold(f64::MAX, f64::min), xs().fold(f64::MIN, f64::max));
+        (right - left, left, l.width - right)
+    };
+    font.glyph(glyph).unwrap().layers.iter().map(one).collect()
+}
+
+/// The boxes of the font are too wide for strokes, so nothing says how its Bold differs.
+#[test]
+fn a_drawing_that_would_begin_again_as_a_copy_is_asked_about_first() {
+    let mut t = with_another_shape(started());
+    let before = steps(&t);
+    click(&mut t, "Begin again from the other weights");
+    assert_eq!(steps(&t), before);
+    click(&mut t, "Cancel");
+    assert!(!shows(&mut t, "Begin with a copy"));
+    click(&mut t, "Begin again from the other weights");
+    click(&mut t, "Begin with a copy");
+    assert_eq!(steps(&t), before + 1);
+    let [light, bold] = boxes(&t, "o")[..] else { panic!("two drawings") };
+    assert_eq!(light, bold);
+}
+
+/// l is 40 units thick in Regular and 200 in Bold, with the same room at its left and 160 less at its right. A Bold o
+/// that begins again from a Regular one of 60 units changes as l does.
+#[test]
+fn a_bold_that_begins_again_is_as_bold_as_the_letters_that_blend() {
+    let mut t = started();
+    let ids = masters(&t.app.session);
+    for (layer, width) in ids.iter().zip([40, 200]) {
+        let s = &mut t.app.session;
+        s.execute("path.addRectangle", &json!({"glyph": "l", "layer": layer, "x": 50, "y": 0, "width": width, "height": 700})).unwrap();
+        s.execute("spacing.setWidth", &json!({"glyphs": ["l"], "layer": layer, "value": 400})).unwrap();
+        s.execute("edit.delete", &json!({"glyph": "o", "layer": layer, "shapes": [0]})).unwrap();
+        s.execute("path.addRectangle", &json!({"glyph": "o", "layer": layer, "x": 90, "y": 0, "width": 60, "height": 500})).unwrap();
+        s.execute("spacing.setWidth", &json!({"glyphs": ["o"], "layer": layer, "value": 400})).unwrap();
+    }
+    t.app.session.execute("glyph.setUnicodes", &json!({"glyphs": ["l"], "unicodes": ["006C"]})).unwrap();
+    let mut t = with_another_shape(t);
+    let before = steps(&t);
+    click(&mut t, "Begin again from the other weights");
+    assert_eq!(steps(&t), before + 1);
+    assert_eq!(boxes(&t, "o"), [(60.0, 90.0, 250.0), (220.0, 90.0, 90.0)]);
 }
 
 #[test]
@@ -216,6 +263,28 @@ fn a_style_goes_where_the_stem_is_as_thick_as_one_wants() {
     assert!(said(&mut t).to_string().contains("nowhere 250 units"));
 }
 
+/// Places that are only shown are what Undo takes back first, with its key and its button; the work before them stays.
+#[test]
+fn undo_takes_back_proposed_places_before_anything_else() {
+    let mut t = styles_of_l();
+    enter(&mut t, "Name of the style", "Middle");
+    let done = steps(&t);
+    let name = |t: &TestApp| t.app.session.font().unwrap().instances[0].name.clone();
+    for button in [false, true] {
+        enter(&mut t, "Stem of l", "80");
+        assert!(shows(&mut t, "Take these places"));
+        if button {
+            click(&mut t, "Undo");
+        } else {
+            chord(&mut t, "z");
+        }
+        assert!(!shows(&mut t, "Take these places"));
+        assert_eq!((steps(&t), name(&t).as_str(), medium(&t)), (done, "Middle", 500.0));
+    }
+    chord(&mut t, "z");
+    assert_eq!(name(&t), "Medium");
+}
+
 #[test]
 fn styles_take_even_steps_when_one_agrees() {
     let mut t = styles_of_l();
@@ -283,8 +352,8 @@ fn the_bold_button_leads_to_the_style_chosen_for_it() {
     assert_eq!(super::family::bold_of(t.app.session.font().unwrap(), 0), None);
 }
 
-#[test]
-fn a_font_with_one_weight_gets_a_second_one() {
+/// The list of styles of a font with one drawing, without axes and styles.
+fn one_drawing() -> TestApp {
     let mut t = started();
     for (command, params) in [
         ("font.instance.remove", json!({"instances": [0]})),
@@ -293,9 +362,59 @@ fn a_font_with_one_weight_gets_a_second_one() {
     ] {
         t.app.session.execute(command, &params).unwrap();
     }
-    let before = steps(&t);
     go(&mut t, json!({"place": "weights", "glyph": "n"}));
     click(&mut t, "Styles");
+    t
+}
+
+#[test]
+fn a_second_weight_keeps_the_side_spaces_where_one_asks_for_it() {
+    let mut t = one_drawing();
+    click(&mut t, "Keep the side spaces");
+    click(&mut t, "Heavier: Bold");
+    let [light, bold] = boxes(&t, "n")[..] else { panic!("two drawings") };
+    assert!(bold.0 > light.0 && (bold.1, bold.2) == (light.1, light.2), "{light:?} {bold:?}");
+}
+
+/// Until its first style a font writes every drawing, and after it only styles.
+#[test]
+fn the_first_style_of_a_font_brings_one_for_every_drawing() {
+    let mut t = started();
+    t.app.session.execute("font.instance.remove", &json!({"instances": [0]})).unwrap();
+    go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "styles"}));
+    let before = steps(&t);
+    click(&mut t, "Add a weight");
+    click(&mut t, "In between");
+    let styles: Vec<_> = t.app.session.font().unwrap().instances.iter().map(|i| (i.name.clone(), i.location[0])).collect();
+    assert_eq!(styles, [("Regular".to_string(), 100.0), ("Bold".to_string(), 900.0), ("Medium".to_string(), 500.0)]);
+    assert_eq!(steps(&t), before + 1);
+}
+
+/// Narrow has one drawing: the Bold calculated there becomes a style, and so does a drawing that has none.
+#[test]
+fn a_place_without_a_style_is_made_one() {
+    let mut t = started();
+    t.app.session = two_axes();
+    t.app.session.execute("font.master.remove", &json!({"masters": [{"id": "m04"}]})).unwrap();
+    t.frames(3);
+    go(&mut t, json!({"place": "weights", "glyph": "n", "axes": {"wdth": 75}, "weight": 2}));
+    click(&mut t, "Make it a style");
+    click(&mut t, "Styles");
+    click(&mut t, "Style Narrow Regular");
+    click(&mut t, "Make it a style");
+    let styles: Vec<_> = t.app.session.font().unwrap().instances.iter().skip(1).map(|i| (i.name.clone(), i.location.clone())).collect();
+    assert_eq!(styles, [("Narrow Bold".to_string(), vec![900.0, 75.0]), ("Narrow Regular".to_string(), vec![100.0, 75.0])]);
+    assert!(!shows(&mut t, "Make it a style"));
+    let details = json!(element(&mut t, "Every detail of the styles"));
+    reveal(&mut t, &details);
+    click(&mut t, "Every detail of the styles");
+    assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
+}
+
+#[test]
+fn a_font_with_one_weight_gets_a_second_one() {
+    let mut t = one_drawing();
+    let before = steps(&t);
     click(&mut t, "Heavier: Bold");
     let font = t.app.session.font().unwrap().clone();
     assert_eq!(font.axes.iter().map(|a| a.tag.as_str()).collect::<Vec<_>>(), ["wght"]);
@@ -327,6 +446,8 @@ fn the_weight_axis_goes_with_its_styles() {
     click(&mut t, "Take Weight out");
     let font = t.app.session.font().unwrap();
     assert_eq!((font.axes.len(), font.masters.len(), font.instances.len()), (0, 1, 0));
+    // n, o, h and H were drawn in Bold.
+    assert!(said(&mut t).to_string().contains("4 drawings of Bold are gone. Undo brings them back."));
     assert_eq!(steps(&t), before + 1);
 }
 

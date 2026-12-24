@@ -449,7 +449,6 @@ fn feature_picker_adds_the_selected_feature_and_cancel_adds_nothing() {
         { "tag": "xalt", "name": "Not aalt" },
     ] }));
     assert_eq!(picker.selection.items, vec![0], "no other one stands in for a tag that is typed in full");
-    picker = FeaturePicker::default();
     let answered = |press: &'static str| {
         let dialog = Rc::new(RefCell::new(FeaturePicker::default()));
         dialog.borrow_mut().fill(&json!({ "features": [{ "tag": "smcp", "name": "Small Capitals", "canGenerate": true }] }));

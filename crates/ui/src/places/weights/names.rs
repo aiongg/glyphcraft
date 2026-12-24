@@ -1,6 +1,7 @@
 //! The usual names of weights and the numbers that go with them.
 
-use glyphcraft_model::{Font, axes};
+pub use glyphcraft_engine::cmd::variation_tools::width_class;
+use glyphcraft_model::Font;
 
 /// The standard weights.
 pub const USUAL: [(f64, &str); 9] = [
@@ -20,14 +21,8 @@ pub fn class_of(name: &str) -> Option<f64> {
     USUAL.iter().find(|(_, usual)| usual.eq_ignore_ascii_case(name)).map(|(class, _)| *class)
 }
 
-/// The width class, 1 to 9, nearest to a width in percent of the normal one.
-pub fn width_class(percent: f64) -> u8 {
-    let far = |class: u8| axes::width_class_value(f64::from(class)).map_or(f64::INFINITY, |v| (v - percent).abs());
-    (1..=9).min_by(|a, b| far(*a).total_cmp(&far(*b))).unwrap_or(5)
-}
-
 /// Whether a style or a drawing of the font is called `name`.
-fn taken(font: &Font, name: &str) -> bool {
+pub fn taken(font: &Font, name: &str) -> bool {
     font.instances.iter().any(|i| i.name.eq_ignore_ascii_case(name)) || font.masters.iter().any(|m| font.master_name(m).eq_ignore_ascii_case(name))
 }
 

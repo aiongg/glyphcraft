@@ -197,11 +197,14 @@ pub fn title(ui: &mut Ui, words: &str) {
 /// The height of the row of a set with its line, before [`size::row`].
 pub const SET_ROW: f32 = 48.0;
 
-/// Writes a set into its row `rect`, from `left` to `right`: its name, and below it the line `about` it.
-pub fn write(ui: &Ui, rect: Rect, (left, right): (f32, f32), name: &str, about: &str, colour: Color32) {
-    let (middle, apart) = (rect.center().y, rect.height() * 0.19);
-    kit::lay_line(ui, pos2(left, middle - apart), name, font(size::TEXT), colour, right - left);
-    kit::lay_line(ui, pos2(left, middle + apart), about, font(size::SMALL), Look::of(ui).quiet, right - left);
+/// Writes a set into its row `rect`, from `left`: its name with `end` at the right, and below them the line `about` it, which
+/// has the whole width.
+pub fn write(ui: &Ui, rect: Rect, left: f32, (name, end): (&str, &str), about: &str, colour: Color32) {
+    let look = Look::of(ui);
+    let (right, middle, apart) = (rect.right() - gap::S, rect.center().y, rect.height() * 0.19);
+    let end = say(ui, pos2(right, middle - apart), Align2::RIGHT_CENTER, end, font(size::SMALL), look.quiet);
+    kit::lay_line(ui, pos2(left, middle - apart), name, font(size::TEXT), colour, end.left() - gap::S - left);
+    kit::lay_line(ui, pos2(left, middle + apart), about, font(size::SMALL), look.quiet, right - left);
 }
 
 /// Draws those of `count` rows that one sees, for a long list among other things in a scroll area. Each is `high`.

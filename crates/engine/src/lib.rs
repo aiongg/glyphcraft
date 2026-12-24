@@ -902,6 +902,18 @@ impl Session {
         doc.history.undo.last().map(|h| (h.label.as_ref(), h.font.as_ref(), doc.revision))
     }
 
+    /// Calls the active document's newest undo step `label`, when it is the one that began at `revision`: what the person
+    /// pressed may say it better than the command. Not while a batch or an interaction is open.
+    pub fn name_newest_step(&mut self, revision: u64, label: &str) {
+        if self.batch.is_some() || self.interaction.is_some() {
+            return;
+        }
+        let step = self.doc_mut().ok().and_then(|doc| doc.history.undo.last_mut());
+        if let Some(step) = step.filter(|step| step.revision == revision) {
+            step.label = label.into();
+        }
+    }
+
     /// Puts the message about dropped undo steps ([`push_undo`]) in the event log: at once outside a command, else
     /// when the running command is kept.
     pub(crate) fn note_dropped(&mut self, message: String) {
@@ -1350,6 +1362,8 @@ impl Session {
             return r;
         }
         self.docs.iter_mut().for_each(|doc| doc.includes.begin_command());
+        // Read before the command runs: it may rename or remove what is chosen.
+        let marked = (record && spec.journal).then(|| cmd::macro_chosen::mark(self.font().ok()?, &self.extensions, id, params)).flatten();
         // Snapshot for rollback. It copies pointers and labels, no glyph data, but it does walk
         // each document's history, so queries (which change nothing) skip it.
         let snapshot = spec.journal.then(|| {
@@ -1385,7 +1399,7 @@ impl Session {
             Ok(v)
         });
         if record {
-            self.extensions.after_command(id, params, spec.journal, &result);
+            self.extensions.after_command(id, params, spec.journal, &result, marked);
         }
         if let Ok(reply) = &result {
             cmd::note_export(self, reply, &written.files);
@@ -1623,13 +1637,14 @@ impl Session {
             }
         }
         text_session::follow_glyphs(doc, &it.before, &it.renames);
+        let marked = it.last.as_ref().and_then(|(id, params)| cmd::macro_chosen::mark(&it.before, &self.extensions, id, params));
         if let Some(dropped) = push_undo(doc, it.label, it.before, it.revision, it.renames, budget) {
             self.note_dropped(dropped);
         }
         if let Some(entry) = it.last {
             // The interaction counts as one top-level command, its last preview's: the command
             // log and a running macro recording see it once.
-            self.extensions.after_command(&entry.0, &entry.1, true, &Ok(Value::Null));
+            self.extensions.after_command(&entry.0, &entry.1, true, &Ok(Value::Null), marked);
             self.journal.push(entry);
             if self.journal.len() > JOURNAL_LIMIT {
                 let extra = self.journal.len() - JOURNAL_LIMIT;

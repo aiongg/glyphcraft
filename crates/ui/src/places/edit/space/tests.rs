@@ -503,6 +503,27 @@ fn at_the_h_of_oho(size: u32) -> TestApp {
     t
 }
 
+/// The keys Search shows with "Increase Left Sidebearing" and its kin: 1 unit and 10, of the side they are named for, whichever
+/// one is held; a run of them is one step. Off the Mac the right side has Home and End.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn the_keys_of_the_spacing_commands_work_on_the_held_letter() {
+    let mut t = opened("o");
+    let (o, before) = (sides(&t, "o", 0), steps(&t));
+    key(&mut t, "Tab", json!({}));
+    key(&mut t, "ArrowLeft", json!({"cmd": true}));
+    key(&mut t, "ArrowLeft", json!({"cmd": true, "shift": true}));
+    key(&mut t, "ArrowRight", json!({"cmd": true}));
+    assert_eq!(sides(&t, "o", 0), (o.0 + 10.0, o.1 + 10.0), "the left side");
+    key(&mut t, "End", json!({"cmd": true, "shift": true}));
+    key(&mut t, "Home", json!({"cmd": true}));
+    assert_eq!(sides(&t, "o", 0), (o.0 + 10.0, o.1 + 19.0), "the right side");
+    key(&mut t, "End", json!({"alt": true}));
+    assert_eq!(sides(&t, "o", 0), (o.0 + 11.0, o.1 + 19.0), "the drawing inside its width");
+    run_over(&mut t);
+    assert_eq!(steps(&t), before + 3);
+}
+
 /// The letters between the letters of a text take room on its lines and are no part of it: nothing holds them, the arrows
 /// pass over them, and the text stays as it was typed.
 #[test]

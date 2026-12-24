@@ -674,6 +674,10 @@ impl Tool for Kern {
         }
     }
 
+    fn close_page(&mut self) -> bool {
+        std::mem::take(&mut self.page.open)
+    }
+
     fn leave(&mut self, _: &mut Canvas, _: &mut PlaceCx<'_>) {
         self.fresh();
         self.asked = None;

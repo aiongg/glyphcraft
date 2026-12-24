@@ -2,13 +2,15 @@
 //! Plan: `docs/plans/M13.md` § 3 (decision D8, running and recording), § 4 › M13.7.
 //!
 //! Format (JSON, at most [`MAX_MACRO_BYTES`]):
-//! `{"format": "glyphcraft.macro", "version": 1 | 2, "title", "description", "args": {name: spec},
-//! "requires": [module ids], "steps": [{"command", "params"}]}`. A value `{"$arg": "name"}`
+//! `{"format": "glyphcraft.macro", "version": 1 | 2 | 3, "title", "description", "args": {name: spec},
+//! "requires": [module ids], "scope": {"glyphs", "category", "layers"}, "steps": [{"command", "params"}]}`. A value `{"$arg": "name"}`
 //! anywhere in a step's params is replaced by the argument; `glyphs` and `layers` are built-in
 //! arguments the shell fills from the selection. In version 2 a value
 //! `{"$step": n, "pointer": "/json/pointer"}` takes what step `n`, an earlier one, returned
-//! ([`StepRef`]); in version 1 it is an ordinary object. No conditionals or loops. A reader refuses
-//! a newer `version`, and a macro that uses no step result is written as version 1.
+//! ([`StepRef`]); in version 1 it is an ordinary object. In version 3 a parameter
+//! `{"$chosen": word}` is what is chosen as the macro runs ([`CHOSEN_WORDS`], `cmd/macro_chosen.rs`).
+//! No conditionals or loops. A reader refuses a newer `version`, and a macro is written as the lowest
+//! version that holds it.
 //!
 //! Running (`script.run`, in `cmd/script.rs`): [`Macro::resolve`] resolves every step's command
 //! id (renamed ids through their aliases, decision 0004 item 8) and every placeholder first, so
@@ -24,7 +26,8 @@
 //!
 //! Recording (`script.recordMacro`): while a [`Recording`] is set in the session's
 //! `ExtensionState`, the hook in `Session::execute` hands it every successful font-changing
-//! command (queries, shell commands, undo and redo are excluded).
+//! command (queries, shell commands, undo and redo are excluded). A target that is what the host says
+//! is chosen (`ExtensionState::choice`) is written as `$chosen`, not by name.
 //!
 //! The Macros folder: the desktop app calls [`poll`] when it gains focus and every
 //! [`FOLDER_POLL_MS`](crate::extensions::FOLDER_POLL_MS); it compares the folder's
@@ -47,7 +50,34 @@ use crate::extensions::{ExtensionState, FileStamp, FolderStamps, MAX_FOLDER_FILE
 /// The `format` value of a macro file.
 pub const MACRO_FORMAT: &str = "glyphcraft.macro";
 /// The newest macro format version this build reads and the one it writes.
-pub const MACRO_FORMAT_VERSION: u32 = 2;
+pub const MACRO_FORMAT_VERSION: u32 = 3;
+/// The first version whose step results are references, and the first that knows what is chosen.
+const STEP_RESULTS_VERSION: u32 = 2;
+const CHOSEN_VERSION: u32 = 3;
+/// The words of `{"$chosen": word}`: the chosen letters (`glyph`: one after the other), their layer and weight, the
+/// parts chosen in the edited letter, and `chosen`: all of it, for a step that runs another macro.
+pub const CHOSEN_WORDS: &[&str] = &[
+    "glyph",
+    "glyphs",
+    "layer",
+    "layers",
+    "master",
+    "side",
+    "points",
+    "segments",
+    "shapes",
+    "anchors",
+    "guides",
+    "annotations",
+    "hints",
+    "corners",
+    "caps",
+    "segmentComponents",
+    "brushes",
+    "extraNodes",
+    "image",
+    "chosen",
+];
 /// Most bytes (as JSON) of step results one top-level macro run copies into later steps.
 pub const MAX_REFERENCED_BYTES: usize = 64 << 20;
 /// The file name extension of macros (without the dot).
@@ -71,6 +101,10 @@ pub const MAX_RECORDED_BYTES: usize = 64 << 20;
 pub const MAX_MACRO_RUN_STEPS: usize = 1_000_000;
 /// Most bytes of macro files one top-level macro run reads, nested macros included.
 pub const MAX_MACRO_RUN_BYTES: usize = 256 << 20;
+/// The end of a refusal that asks for a choice.
+pub(crate) const CHOOSE_FIRST: &str = "choose them first";
+/// The command that runs several as one step.
+pub(crate) const BATCH: &str = "command.batch";
 /// The arguments the shell fills from its selection without a declaration.
 pub const BUILT_IN_ARGS: &[&str] = &["glyphs", "layers"];
 /// Most module ids in `requires` (as many as can be installed).
@@ -136,6 +170,14 @@ pub enum MacroError {
     BadReference { step: usize, why: String },
     #[error("argument `{0}`: {1}")]
     BadArg(String, String),
+    #[error("step {step}: {why}")]
+    BadChosen { step: usize, why: String },
+    #[error("nothing is chosen: choose letters first")]
+    NothingChosen,
+    #[error("the font has no letter of the category {0}")]
+    EmptyCategory(String),
+    #[error("step {step} works on {what} of a letter: open one and {CHOOSE_FIRST}")]
+    PartNotChosen { step: usize, what: &'static str },
     #[error("macros nested more than {MAX_MACRO_NESTING} deep")]
     Nesting,
     #[error("the macro `{0}` runs itself")]
@@ -181,6 +223,57 @@ pub struct Macro {
     pub steps: Vec<Step>,
     /// The steps use earlier steps' results (format version 2): `{"$step": …}` is a reference.
     pub step_results: bool,
+    /// The steps name what is chosen (format version 3): `{"$chosen": …}` stands for it.
+    pub chosen: bool,
+    /// The letters and drawings an action set was made for; `None` runs on what is chosen.
+    pub scope: Option<Scope>,
+}
+
+/// Which letters and drawings a saved action set runs on.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Scope {
+    #[serde(default)]
+    pub glyphs: GlyphScope,
+    /// The category of [`GlyphScope::Category`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub category: String,
+    #[serde(default)]
+    pub layers: LayerScope,
+}
+
+impl Scope {
+    /// Whether it is what is chosen: the chosen letters in the layer in hand.
+    pub fn is_choice(&self) -> bool {
+        (self.glyphs, self.layers) == (GlyphScope::Selection, LayerScope::Active)
+    }
+}
+
+/// The letters of a [`Scope`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GlyphScope {
+    /// The edited letter, else the first chosen one.
+    Shown,
+    /// The chosen letters, else the edited one.
+    #[default]
+    Selection,
+    /// The letters of [`Scope::category`].
+    Category,
+    /// Every letter.
+    Font,
+}
+
+/// The drawings of a [`Scope`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LayerScope {
+    /// The one in hand.
+    #[default]
+    Active,
+    /// That one and every layer marked visible.
+    Visible,
+    /// Every master.
+    Masters,
 }
 
 /// One `{"$step": n, "pointer": "…"}` of a step's params.
@@ -214,6 +307,8 @@ struct MacroFile {
     #[serde(default)]
     requires: Vec<String>,
     #[serde(default)]
+    scope: Option<Scope>,
+    #[serde(default)]
     steps: Vec<Step>,
 }
 
@@ -240,8 +335,18 @@ impl Macro {
         if file.requires.len() > MAX_MACRO_REQUIRES {
             return Err(MacroError::Limit(format!("required modules ({}; at most {MAX_MACRO_REQUIRES})", file.requires.len())));
         }
-        let step_results = file.version >= 2 && uses_step_results(&file.steps);
-        Ok(Macro { title: file.title, description: file.description, args: file.args, requires: file.requires, steps: file.steps, step_results })
+        let step_results = file.version >= u64::from(STEP_RESULTS_VERSION) && uses_step_results(&file.steps);
+        let chosen = file.version >= u64::from(CHOSEN_VERSION) && uses_chosen(&file.steps);
+        Ok(Macro {
+            title: file.title,
+            description: file.description,
+            args: file.args,
+            requires: file.requires,
+            steps: file.steps,
+            step_results,
+            chosen,
+            scope: file.scope,
+        })
     }
 
     /// A macro given as a JSON object, as `script.run` and `script.saveActionSet` take one inline:
@@ -259,15 +364,24 @@ impl Macro {
 
     /// The macro as file JSON, with the current format and the lowest version that holds it.
     pub fn to_json(&self) -> Value {
-        json!({
+        let version = match (self.chosen, self.step_results) {
+            (true, _) => CHOSEN_VERSION,
+            (false, true) => STEP_RESULTS_VERSION,
+            (false, false) => 1,
+        };
+        let mut out = json!({
             "format": MACRO_FORMAT,
-            "version": if self.step_results { MACRO_FORMAT_VERSION } else { 1 },
+            "version": version,
             "title": self.title,
             "description": self.description,
             "args": self.args,
             "requires": self.requires,
             "steps": self.steps,
-        })
+        });
+        if let (Some(scope), Value::Object(map)) = (&self.scope, &mut out) {
+            map.insert("scope".into(), json!(scope));
+        }
+        out
     }
 
     /// The steps ready to run: every command id resolved (aliases included) and every
@@ -315,8 +429,8 @@ impl Macro {
     }
 
     /// Checks what can be checked without arguments: every command id resolves and may be a
-    /// step, every placeholder names a declared or built-in argument and every step reference an
-    /// earlier step.
+    /// step, every placeholder names a declared or built-in argument, every step reference an
+    /// earlier step and every `$chosen` something that can be chosen.
     pub fn check(&self) -> Result<(), MacroError> {
         self.check_limits()?;
         for (i, step) in self.steps.iter().enumerate() {
@@ -325,6 +439,9 @@ impl Macro {
             check_placeholders(&step.params, &self.args, n, 0)?;
             if self.step_results {
                 step_references(command, &step.params, n)?;
+            }
+            if self.chosen {
+                check_chosen(command, &step.params, n)?;
             }
         }
         Ok(())
@@ -357,6 +474,9 @@ impl Macro {
             let command = step_command(&step.command, n, commands)?;
             if self.step_results {
                 step_references(command, &step.params, n)?;
+            }
+            if self.chosen {
+                check_chosen(command, &step.params, n)?;
             }
             let mut params = match &step.params {
                 Value::Null => Value::Object(Map::new()),
@@ -480,7 +600,7 @@ fn own_size(v: &Value) -> usize {
 }
 
 /// The JSON values in `v` (itself included), each counted as [`own_size`], up to `cap`.
-fn count_values(v: &Value, cap: usize) -> usize {
+pub(crate) fn count_values(v: &Value, cap: usize) -> usize {
     let mut n = 0usize;
     let mut stack = vec![v];
     while let Some(v) = stack.pop() {
@@ -592,16 +712,65 @@ fn check_placeholders(value: &Value, declared: &Map<String, Value>, step: usize,
 
 /// Whether any step holds a `$step` key.
 pub(crate) fn uses_step_results(steps: &[Step]) -> bool {
+    uses_key(steps, "$step")
+}
+
+/// Whether any step holds a `$chosen` key.
+pub(crate) fn uses_chosen(steps: &[Step]) -> bool {
+    uses_key(steps, "$chosen")
+}
+
+fn uses_key(steps: &[Step], key: &str) -> bool {
     let mut stack: Vec<&Value> = steps.iter().map(|s| &s.params).collect();
     while let Some(v) = stack.pop() {
         match v {
-            Value::Object(map) if map.contains_key("$step") => return true,
+            Value::Object(map) if map.contains_key(key) => return true,
             Value::Object(map) => stack.extend(map.values()),
             Value::Array(items) => stack.extend(items.iter()),
             _ => {}
         }
     }
     false
+}
+
+/// The word of `{"$chosen": word}`, if `value` is one.
+pub(crate) fn chosen_word(value: &Value) -> Option<&str> {
+    let map = value.as_object().filter(|map| map.len() == 1)?;
+    map.get("$chosen")?.as_str()
+}
+
+/// Refuses a `$chosen` in the params of step `n` that stands for nothing: one with an unknown word, or one that is not a
+/// parameter of the step or of a step of its batch.
+fn check_chosen(command: &str, params: &Value, n: usize) -> Result<(), MacroError> {
+    let bad = |why: String| MacroError::BadChosen { step: n, why };
+    let Value::Object(map) = params else { return Ok(()) };
+    if command == BATCH {
+        for step in map.get("steps").and_then(Value::as_array).into_iter().flatten() {
+            let inner = step.get("command").and_then(Value::as_str).unwrap_or_default();
+            // A batch in a batch is not looked into.
+            if inner != BATCH {
+                check_chosen(inner, step.get("params").unwrap_or(&Value::Null), n)?;
+            }
+        }
+        return Ok(());
+    }
+    for (key, value) in map {
+        match value {
+            Value::Object(v) if v.contains_key("$chosen") => match chosen_word(value) {
+                Some(word) if CHOSEN_WORDS.contains(&word) => {}
+                _ => return Err(bad(format!("`$chosen` is one of {}", CHOSEN_WORDS.join(", ")))),
+            },
+            // A macro given to the step has its own.
+            _ if holds_macro(command, key, value) => {}
+            _ if uses_chosen_value(value) => return Err(bad(format!("`$chosen` stands for a whole parameter, not inside `{key}`"))),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn uses_chosen_value(value: &Value) -> bool {
+    uses_chosen(std::slice::from_ref(&Step { command: String::new(), params: value.clone() }))
 }
 
 /// The step references in the params of step `n` (counted from 1), which runs `command`. The
@@ -711,6 +880,9 @@ pub(crate) fn fill_references(
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Recording {
     pub steps: Vec<Step>,
+    /// The letters the font had as the recording began. One made since keeps its name in the steps: a run makes it
+    /// again.
+    pub letters: Option<std::collections::HashSet<String>>,
     /// Recording reached [`MAX_RECORDED_STEPS`] or [`MAX_RECORDED_BYTES`] and stopped taking
     /// steps.
     pub full: bool,
@@ -744,7 +916,8 @@ impl Recording {
 
     /// The recorded steps as a macro titled `title`.
     pub fn finish(self, title: &str) -> Macro {
-        Macro { title: title.to_string(), steps: self.steps, ..Macro::default() }
+        let chosen = uses_chosen(&self.steps);
+        Macro { title: title.to_string(), steps: self.steps, chosen, ..Macro::default() }
     }
 }
 
@@ -924,7 +1097,7 @@ mod tests {
         let m = Macro::parse(br#"{"format": "glyphcraft.macro", "version": 1}"#).unwrap();
         assert!(m.steps.is_empty());
         assert_eq!(Macro::parse(m.to_json().to_string().as_bytes()).unwrap(), m);
-        assert!(matches!(Macro::parse(br#"{"format": "glyphcraft.macro", "version": 3}"#), Err(MacroError::NewerVersion(3))));
+        assert!(matches!(Macro::parse(br#"{"format": "glyphcraft.macro", "version": 4}"#), Err(MacroError::NewerVersion(4))));
     }
 
     #[test]

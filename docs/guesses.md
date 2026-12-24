@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4597 guesses on 2141 rows (923 of them live commands).**
+**4598 guesses on 2141 rows (923 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -80,7 +80,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `document.setDisplayStrings` | M0 | inferred | yes | Setting display strings is not an undo step and does not mark an unmodified document modified, as the stored tab texts are view state the reference app saves with the file; the window's edited mark after typing in a tab of the reference app settles it. |
 | `commands.resolveTargets` | M3 | inferred | yes | The refusal wording is ours, the one the window shows. |
 | `commands.resolveTargets` | M3 | inferred | yes | A text item's layer is passed by the caller; an item that names a layer its glyph lacks acts on the current master. |
-| `commands.resolveTargets` | M3 | inferred | yes | From Font View a filter run gets the current master's layer as `layers`, as from the text selection; a macro gets `layers` only from the edit view. |
+| `commands.resolveTargets` | M3 | inferred | yes | From Font View a filter run gets the current master's layer as `layers`, as from the text selection. |
 | `commands.resolveTargets` | M3 | inferred | yes | The canvas hint and Instructor targets (selected hints, instructions) are not part of it; the edit view gives only the selection's object lists. |
 | `file.pickerRequest` | M1 | inferred | yes | Save of a compiled font offers a native file, not a compiled one: Save never writes a compiled font. |
 | `file.pickerRequest` | M1 | inferred | yes | The Link Font and export destination pickers are titled `Link Font` and `Export Destination`; no source names them. |
@@ -124,7 +124,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `file.newFromGlyphSets` | M4 | handbook | yes | The new document keeps New's drawn .notdef first and adds no other glyph than the sets'; glyphs follow the default sort order. Settled by observing a new document from the reference's chooser. |
 | `glyphData.glyphSets` | M4 | inferred | yes | A script id that stands for several Unicode scripts (`kana`) or none (`math`) reads as the id with a capital (`Kana`, `Math`). Settled by observing the reference's script names in its chooser. |
 | `file.save` | M1 | handbook | yes | The save chooser offers one filter with every source extension, and the chosen extension picks the format (no extension: the native format); the reference's format pop-up in its save sheet is documented but its layout is not observed. |
-| `file.saveAs` | M1 | handbook | yes | Save As offers one filter with every source extension and no format or version pop-up, so the extension picks the format; the reference's save sheet picks the format from a pop-up, which observing it would let us match. |
+| `file.saveAs` | M1 | handbook | yes | Save As offers a file type for each source format, the document's own first, and gives the name the ending of the chosen one; an ending of another format typed by hand wins. It has no version pop-up; observing the reference's save sheet would let us match it. |
 | `file.saveAs` | M1 | handbook | yes | Converting between .glyphs versions writes keys this app does not read unchanged into the new version, rewrites hints between version 2's brace strings and the lists of versions 3 and 4, and leaves out (and reports) shapes kept in a syntax the new version does not share. |
 | `file.saveAs` | M1 | handbook | yes | A UFO 2 is written with the default layer alone; the reference may keep other layers some other way. |
 | `file.saveAs` | M1 | handbook | yes | Replacing an existing .designspace in the save chooser also replaces the UFOs that file names, but not other UFOs beside it, which stop the save; what the reference does with a master file already in the folder is not observed. |
@@ -2879,6 +2879,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `view.showReporter` | M13 | inferred | yes | A reporter that fails is not run again until its layer, scale or module changes, and its error is written at the top left of the canvas; the reference's handling of a failing reporter is not documented. |
 | `view.showReporter` | M13 | inferred | yes | Reporters run with their default parameters; there is no form for reporter parameters. |
 | `script.recordMacro` | M13 | inferred | yes | In the window, Record Macro is one row: it starts a recording and then has a check mark; chosen again it asks for a name and saves the macro, discards the recording or goes on recording. |
+| `script.recordMacro` | M13 | inferred | yes | One of several chosen letters keeps its name when a command changed it alone, and so does a letter the recorded steps make. Our own choice: the reference has no recorder. |
 | `script.recordMacro` | M13 | inferred | yes | A recording also stops taking steps once their parameters reach 64 MiB as JSON, and says so as for the step limit. Our own limit: the reference has no recorder. |
 | `menus.dynamicRows` | M10 | inferred | yes | At most 512 rows are listed per section; the rest are left out. |
 | `pluginManager.scriptsLoadWithoutRelaunch` (behavior) | M13 | inferred | – | Folders are checked by comparing file names, sizes and modification times when the window regains focus and every 5 seconds, rather than with an operating-system file watcher, so the same code works on every platform; a reference behaviour is not involved. |
@@ -4365,7 +4366,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `file.print` | M13 | docs | yes | The ladder has 15 sizes from 72 to 4 points (72, 60, 48, 36, 30, 24, 18, 14, 12, 10, 9, 8, 7, 6, 4); the reference names its ends only. |
 | `file.print` | M13 | docs | yes | The waterfall and the one-glyph-per-page layouts take the Font View selection, or every glyph (the proof's own sample for the waterfall) when nothing is selected; the reference prints the selection. |
 | `file.print` | M13 | docs | yes | Pages default to US Letter, upright, with a title line; a page larger than the printer's paper is shrunk onto it. |
-| `file.print` | M13 | docs | yes | The reference app's own printing has not been looked at; no shortcut is bound. |
+| `file.print` | M13 | docs | yes | The reference app's own printing has not been looked at; Cmd+P is the platforms' key for it. |
 | `hint.tt.editInstructions` | M13 | docs | yes | The command has no menu item, since the app has no Hints menu; it runs from the command search, the console and agents. Adding a Hints menu would settle where it goes. |
 | `hint.tt.setAssembly` | M13 | docs | yes | A call's function number is known only when a push sits just before the call, as hand-written programs put it; other calls only need the font programs to define some function. A program that computes its numbers would need the interpreter to check, and nothing in the secondary reference says it checks at all. |
 | `hint.tt.setAssembly` | M13 | docs | yes | Without `master`, fpgm and prep text goes to every master and the font-level parameter is removed, as opening a hinted font stores them on every master; the secondary reference has a single font, so nothing settles it there. |

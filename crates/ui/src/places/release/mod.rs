@@ -62,19 +62,19 @@ fn title(ui: &Ui) -> String {
 /// The parts of a release, in the order one does them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Page {
+    #[default]
     Letters,
     Checks,
     Lines,
     Names,
     Credits,
-    #[default]
     Files,
 }
 
 impl Page {
     const ALL: [Page; 6] = [Page::Letters, Page::Checks, Page::Lines, Page::Names, Page::Credits, Page::Files];
 
-    /// Its name in saved setups and on the control channel.
+    /// Its name on the control channel.
     fn id(self) -> &'static str {
         match self {
             Page::Letters => "letters",
@@ -179,11 +179,12 @@ pub struct Release {
 }
 
 impl Release {
-    /// Starts afresh when another font came.
+    /// Starts afresh, on the first page, when another font came.
     fn enter(&mut self, cx: &mut PlaceCx<'_>) {
         let id = cx.view.doc.id;
         if self.doc != Some(id) {
             self.doc = Some(id);
+            self.page = Page::default();
             self.pages = Pages::default();
             self.letters = letters::Letters::default();
             self.files.enter(cx);
@@ -332,7 +333,7 @@ impl Place for Release {
     }
 
     fn save(&self) -> Value {
-        json!({ "page": self.page.id(), "files": self.files.save() })
+        json!({ "files": self.files.save() })
     }
 
     fn returns(&self) -> bool {
@@ -340,9 +341,6 @@ impl Place for Release {
     }
 
     fn restore(&mut self, state: &Value) {
-        if let Some(page) = state.get("page").and_then(Value::as_str).and_then(Page::of) {
-            self.page = page;
-        }
         if let Some(files) = state.get("files") {
             self.files.restore(files);
         }

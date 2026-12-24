@@ -2,7 +2,7 @@
 //! (`app/file_questions.rs`): the files by name, Write, Font Only and Cancel. An answer posts `window.fileQuestion`.
 
 use craft::theme::variant::Tone;
-use craft::ui::contract::{Bind, Props as _, Show as _};
+use craft::ui::contract::{Bind, Show as _};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::display::Text;
 use craft::ui::patterns::form_dialogs::FormDialog;

@@ -4,6 +4,7 @@
 use craft::behavior::kurbo::Point;
 use egui::{Event, Key, Modifiers, Rect, pos2, vec2};
 use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Shape;
 use glyphcraft_textlayout::Item;
 
 use serde_json::json;
@@ -11,7 +12,7 @@ use serde_json::json;
 use super::eye::Eye;
 use super::texts::{At, Own, RECORD, Stack, Text, followed};
 use crate::places::shared::rulers;
-use crate::places::testing::{chord, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, sides, steps, window};
+use crate::places::testing::{chord, drag_with_space, enter, font, found, go, kept, key, masters, press, rect, sides, steps, swipe, window};
 use crate::testing::TestApp;
 
 fn items(text: &str) -> Vec<Item> {
@@ -111,6 +112,23 @@ fn draws(t: &mut TestApp) -> bool {
 
 fn held(t: &TestApp) -> String {
     t.app.places.as_ref().unwrap().first.focus.glyph.to_string()
+}
+
+/// A menu that opens in another place points the old window at the letter held there. Edit, which showed h last, opens at h
+/// all the same and does not go to that letter.
+#[test]
+fn edit_opens_at_the_letter_it_showed_last_after_work_on_another() {
+    let mut t = edit();
+    go(&mut t, json!({"place": "edit", "glyph": "h"}));
+    t.frames(4);
+    go(&mut t, json!({"place": "space", "glyph": "n"}));
+    let mut places = t.app.places.take().unwrap();
+    places.menus_open(&mut t.app);
+    t.app.places = Some(places);
+    assert_eq!(t.app.view.glyph.as_deref(), Some("n"));
+    go(&mut t, json!({"place": "edit", "glyph": "h"}));
+    t.frames(4);
+    assert_eq!((held(&t).as_str(), t.app.view.glyph.as_deref()), ("h", Some("h")));
 }
 
 #[test]
@@ -887,12 +905,70 @@ fn the_numbers_of_two_stems_never_cover_each_other_or_a_small_letter() {
     assert!(first.right() < last.left(), "{first:?} {last:?}");
 }
 
+/// The numbers under a letter take the click under a tool that draws, too: the width is typed and no shape begins.
+#[test]
+fn a_number_under_the_letter_is_typed_whatever_tool_is_on() {
+    for name in ["v", "o", "p"] {
+        let mut t = edit_of(with_text("n", 400.0));
+        key(&mut t, name, json!({}));
+        let before = steps(&t);
+        let number = rect(&mut t, "Width").center();
+        assert!(number.y > on_screen(&t, 0.0, 0.0).y, "it stands under the letter");
+        click(&mut t, number);
+        chord(&mut t, "a");
+        t.ok("ui.text", json!({"text": "600"}));
+        key(&mut t, "Return", json!({}));
+        t.frames(3);
+        assert_eq!((sides(&t, "n", 0), steps(&t)), ((50.0, 600.0), before + 1), "{name}");
+    }
+}
+
+/// A click with the pen on an outline adds a point there, in every weight, and begins no path.
+#[test]
+fn a_pen_click_on_the_outline_adds_a_point_in_every_weight() {
+    let mut t = edit_of(with_text("n", 400.0));
+    let nodes = |t: &TestApp| -> Vec<Vec<usize>> {
+        let glyph = t.app.session.font().unwrap().glyph("n").unwrap();
+        let count = |shape: &Shape| if let Shape::Path(path) = shape { Some(path.nodes.len()) } else { None };
+        glyph.layers.iter().map(|layer| layer.shapes.iter().filter_map(count).collect()).collect()
+    };
+    assert_eq!(nodes(&t), [vec![4], vec![4]]);
+    let before = steps(&t);
+    key(&mut t, "p", json!({}));
+    let at = on_screen(&t, 250.0, 500.0);
+    click(&mut t, at);
+    assert_eq!((nodes(&t), steps(&t)), (vec![vec![5], vec![5]], before + 1));
+    chord(&mut t, "z");
+    assert_eq!(nodes(&t), [vec![4], vec![4]]);
+}
+
+/// Show All Masters leaves the word as it is: the weights of the held letter stand over it, each with its name, and the
+/// one that is held is drawn in its own weight.
+#[test]
+fn all_masters_stand_over_the_word_which_stays() {
+    let mut t = edit_of(with_text("noh", 200.0));
+    go(&mut t, json!({"place": "edit", "glyph": "o"}));
+    t.frames(4);
+    let named = |t: &TestApp| ["Light", "Bold"].map(|name| t.frames.texts().iter().filter(|run| run.text == name).count());
+    let (before, had) = (steps(&t), named(&t));
+    t.ok("engine.execute", json!({"command": "edit.showAllMasters", "params": {}}));
+    t.frames(8);
+    assert_eq!((written(&t), held(&t), steps(&t)), (vec!["noh".to_string()], "o".to_string(), before));
+    assert!(found(&mut t, "Keep").is_some(), "it is offered over the texts");
+    let focus = t.app.places.as_ref().unwrap().first.focus.clone();
+    assert_eq!(named(&t), had.map(|count| count + 1), "each line has its name");
+    assert_eq!((&*focus.glyph, focus.weight), ("o", 0));
+    press(&mut t, "Close");
+    assert_eq!((written(&t), held(&t)), (vec!["noh".to_string()], "o".to_string()));
+    let bad = json!({"command": "edit.showAllMasters", "params": {"glyph": "nothing"}});
+    assert!(t.error("engine.execute", bad).contains("nothing"), "a letter the font lacks");
+}
+
 /// A part of a letter opens as itself, also where the text joins it with the letter before it.
 #[test]
 fn an_accent_opens_from_the_letter_that_has_it() {
-    let mut t = edit_of(crate::places::testing::font_of(&[0x6E, 0x301, 0x144], &[]));
-    go(&mut t, json!({"place": "edit", "glyph": "uni0144"}));
-    t.frames(6);
+    let mut t = opened(crate::places::testing::font_of(&[0x6E, 0x301, 0x144], &[]), json!({"place": "edit", "glyph": "uni0144"}));
+    t.frames(4);
     assert_eq!(held(&t), "uni0144");
     t.ok("engine.execute", json!({"command": "component.editBaseGlyph", "params": {"glyph": "uni0301"}}));
     t.frames(8);
@@ -989,6 +1065,33 @@ fn escape_lets_go_and_stays() {
     assert!(draws(&mut t));
 }
 
+/// With Select, Escape closes the strip and leaves the texts and their letter.
+#[test]
+fn escape_closes_the_strip() {
+    let mut t = edit_of(with_text("no", 200.0));
+    go(&mut t, json!({"place": "edit", "glyph": "H"}));
+    t.frames(4);
+    assert!(found(&mut t, "Keep").is_some());
+    key(&mut t, "Escape", json!({}));
+    t.frames(4);
+    assert!(found(&mut t, "Keep").is_none());
+    assert_eq!((written(&t), held(&t)), (vec!["no".to_string()], "n".to_string()));
+    assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
+}
+
+/// The numbers under the held letter go out of sight with it, above and below.
+#[test]
+fn the_numbers_go_with_a_letter_that_is_out_of_sight() {
+    for by in [-3000.0, 3000.0] {
+        let mut t = edit_of(with_text("n", 200.0));
+        assert!(found(&mut t, "Width").is_some());
+        let at = on_screen(&t, 250.0, 250.0);
+        swipe(&mut t, at, vec2(0.0, by));
+        t.frames(3);
+        assert!(found(&mut t, "Width").is_none(), "scrolled by {by}");
+    }
+}
+
 /// A click beside the held letter leaves it open; the one next to it opens with a click on its black, or with two beside it.
 #[test]
 fn the_next_letter_opens_with_a_click_on_it_or_two_beside_it() {
@@ -1047,4 +1150,20 @@ fn typing_begins_a_text_of_ones_own() {
     t.ok("ui.text", json!({"text": "o"}));
     t.frames(3);
     assert_eq!(written(&t), ["nn", "o"]);
+}
+
+/// With Select, Ctrl and an arrow move what is chosen by the step the font sets, and the line with the keys says how far.
+#[test]
+fn the_line_with_the_keys_says_how_far_the_arrows_move() {
+    let mut t = edit();
+    t.ok("engine.execute", json!({"command": "font.settings.set", "params": {"keyboardIncrementShift": 25, "keyboardIncrementCmd": 250}}));
+    t.frames(3);
+    let before = sides(&t, "n", 0).0;
+    chord(&mut t, "a");
+    key(&mut t, "ArrowRight", json!({"cmd": true}));
+    key(&mut t, "ArrowLeft", json!({"shift": true}));
+    assert_eq!(sides(&t, "n", 0).0, before + 225.0);
+    for step in ["25", "250"] {
+        assert!(t.frames.texts().iter().any(|run| run.text == step), "{step}");
+    }
 }

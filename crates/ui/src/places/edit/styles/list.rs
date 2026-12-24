@@ -16,7 +16,7 @@ use crate::places::kit::{self, number, say};
 use crate::places::release::files::exports_check;
 use crate::places::shared::doc::Doc;
 use crate::places::tokens::{Look, bold, font, gap, size};
-use crate::places::weights::add::{self, Which};
+use crate::places::weights::add::{self, Sides, Which};
 use crate::places::weights::family::{self, Family, Kept, Stays, Style};
 use crate::places::weights::stem::Stems;
 use crate::places::weights::styles::{beside, typed_number};
@@ -66,7 +66,7 @@ enum Act {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Add {
-    Weight(Which),
+    Weight((Which, Sides)),
     Here,
     Font,
 }
@@ -392,7 +392,7 @@ impl List {
 /// Runs what a control gave, or says why the style stays as it is.
 fn run(cx: &mut PlaceCx<'_>, page: Page<'_>, done: Result<Option<CommandRef>, Stays>) {
     match done {
-        Ok(Some(command)) => cx.edit(command),
+        Ok(Some(command)) => family::edit(cx, command, page.words),
         Ok(None) => {}
         Err(stays) => cx.say(stays.text(page.words)),
     }

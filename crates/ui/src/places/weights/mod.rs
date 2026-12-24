@@ -12,6 +12,7 @@
 //! | [`between`] | any place between the drawings: the slider, and making the place a style |
 //! | [`pane`] | the right pane |
 //! | [`faults`] | the letters that do not blend and those that may turn between the drawings, with what puts them right |
+//! | [`again`] | beginning a drawing again from the other weights |
 //! | [`edit`] | the commands that change a letter in one weight or in every weight |
 //! | [`axis`] | places on the axis of the row of weights |
 //! | [`stem`] | how thick a letter is |
@@ -19,6 +20,7 @@
 //! | [`names`] | the usual names of weights |
 
 pub mod add;
+pub mod again;
 pub mod axis;
 pub mod between;
 pub mod columns;
@@ -41,6 +43,8 @@ use egui::{Align2, Key, Response, Ui, vec2};
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
+use self::add::Sides;
+use self::again::Again;
 use self::columns::Column;
 use self::family::Kept;
 use self::faults::Faults;
@@ -77,6 +81,8 @@ craft::ui::words! {
         only: "glyphcraftWeights.only" = "only this letter";
         calculated: "glyphcraftWeights.calculated" = "calculated";
         drawn: "glyphcraftWeights.drawn" = "drawn";
+        /// Of a drawing no style is made of, in a font with styles.
+        drawn_only: "glyphcraftWeights.drawnOnly" = "drawn, becomes no file";
         draw_here: "glyphcraftWeights.drawHere" = "Draw it here";
         stem: "glyphcraftWeights.stem" = "Stem";
         left: "glyphcraftWeights.left" = "Left";
@@ -135,11 +141,22 @@ craft::ui::words! {
         repair_start: "glyphcraftWeights.repairStart" = "Begin at the same point";
         repair_order: "glyphcraftWeights.repairOrder" = "Take the same order";
         repair_again: "glyphcraftWeights.repairAgain" = "Begin again from the other weights";
+        /// Asked before a drawing begins again as a copy, where the font doesn't say how it differs.
+        copy_note: "glyphcraftWeights.copyNote" = "{weight} will look like {other} until you draw it.";
+        copy_go: "glyphcraftWeights.copyGo" = "Begin with a copy";
+        copy_leave: "glyphcraftWeights.copyLeave" = "Cancel";
         open_draw: "glyphcraftWeights.openDraw" = "Open it in Edit";
         styles: "glyphcraftWeights.styles" = "Styles";
         add_weight: "glyphcraftWeights.addWeight" = "Add a weight";
         heavier: "glyphcraftWeights.heavier" = "Heavier: {name}";
         lighter: "glyphcraftWeights.lighter" = "Lighter: {name}";
+        /// Behind either of them, in a menu.
+        with_sides: "glyphcraftWeights.withSides" = "{weight}, with the same side spaces";
+        /// The two ways a second drawing can begin.
+        sides_give: "glyphcraftWeights.sidesGive" = "Keep the widths";
+        sides_give_tip: "glyphcraftWeights.sidesGiveTip" = "Strokes take room from the side spaces. A letter with several stems still changes its width a little.";
+        sides_stay: "glyphcraftWeights.sidesStay" = "Keep the side spaces";
+        sides_stay_tip: "glyphcraftWeights.sidesStayTip" = "Letters get as much wider or narrower as their strokes change";
         in_between: "glyphcraftWeights.inBetween" = "In between: {name}";
         /// The undo step of a weight that is added.
         add_step: "glyphcraftWeights.addStep" = "Add {name}";
@@ -179,6 +196,11 @@ craft::ui::words! {
         /// In the row of a style: what the Bold button of an app gives.
         bold_gives: "glyphcraftWeights.boldGives" = "Bold: {name}";
         take_out: "glyphcraftWeights.takeOut" = "Take {name} out";
+        /// Said when drawings went with a style or an axis, or a style is calculated from now on.
+        gone_one: "glyphcraftWeights.goneOne" = "1 drawing of {weight} is gone. Undo brings it back.";
+        gone_many: "glyphcraftWeights.goneMany" = "{count} drawings of {weight} are gone. Undo brings them back.";
+        /// Instead of the names of more weights than fit there.
+        gone_weights: "glyphcraftWeights.goneWeights" = "{count} weights";
         axes: "glyphcraftWeights.axes" = "Axes";
         axis_name: "glyphcraftWeights.axisName" = "Name of the axis";
         axis_out: "glyphcraftWeights.axisOut" = "Take {axis} out, with its styles";
@@ -282,12 +304,18 @@ pub struct Weights {
     links: Option<(Arc<Font>, Rc<Links>)>,
     family: Kept,
     chosen: Option<Chosen>,
+    /// What becomes of the side spaces in a second drawing.
+    sides: Sides,
     /// Places for styles that wait to be taken.
     proposal: Option<Proposal>,
     /// The list of styles scrolls to the chosen one.
     follow: bool,
     faults: Faults,
     stems: Stems,
+    /// How the drawing that doesn't blend begins again, for one state of the font, and its layer.
+    again: Option<(Arc<Font>, Arc<str>, String, Rc<Again>)>,
+    /// The letter whose drawing is to begin again as a copy, while that is asked.
+    asked: Option<Arc<str>>,
     /// The plain letters shown beside the held one.
     beside: Option<(Arc<Font>, Arc<str>, Vec<char>)>,
 }
@@ -313,10 +341,13 @@ impl Default for Weights {
             links: None,
             family: Kept::default(),
             chosen: None,
+            sides: Sides::Give,
             proposal: None,
             follow: false,
             faults: Faults::default(),
             stems: Stems::default(),
+            again: None,
+            asked: None,
             beside: None,
         }
     }
@@ -446,6 +477,8 @@ impl Place for Weights {
         }
         if now == Show::Between {
             self.place_controls(ui, cx, &words);
+        } else {
+            self.style_here(ui, cx, &words);
         }
         if self.shows_styles() || single {
             self.add_button(ui, cx, &words);
@@ -570,6 +603,7 @@ impl Place for Weights {
                 self.settle();
             }
             Key::Escape if self.shows_styles() && self.proposal.is_some() => self.proposal = None,
+            Key::Escape if self.asked.is_some() => self.asked = None,
             _ => return false,
         }
         true
@@ -591,6 +625,16 @@ impl Place for Weights {
             self.pan.ask(what);
         }
         letters
+    }
+
+    /// Places that are only proposed go first; the font is as it was before them.
+    fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
+        self.check_proposal(cx);
+        !redo && self.shows_styles() && self.proposal.take().is_some()
+    }
+
+    fn undoes(&self) -> bool {
+        self.shows_styles() && self.proposal.is_some()
     }
 
     fn settle(&mut self) {

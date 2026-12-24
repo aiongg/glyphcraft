@@ -109,6 +109,33 @@ pub fn hit_test_with_corners(scene: &Scene, view: &View, pos: Point, tolerance: 
     hit(scene, view, pos, tolerance, true)
 }
 
+/// The segment nearest to `pos` within `tol` font units, and how far away it is.
+fn nearest_segment(scene: &Scene, pos: Point, tol: f64) -> Option<(f64, HitResult)> {
+    let mut nearest: Option<(f64, HitResult)> = None;
+    for (shape, path) in scene.paths() {
+        let locked = scene.locked || path.info.locked;
+        for seg in segments(shape, path) {
+            if !near_box(pos, seg.bounds, tol) {
+                continue;
+            }
+            let Some((d, t, at)) = seg.nearest(pos) else { continue };
+            if d <= tol && nearest.as_ref().is_none_or(|(bd, _)| d < *bd) {
+                let hit = Hit::Segment { shape, node: seg.end, start: seg.start, t, line: seg.is_line() };
+                nearest = Some((d, HitResult { hit, at, locked }));
+            }
+        }
+    }
+    nearest
+}
+
+/// The segment under `pos`, also where a handle or an anchor lies over it.
+pub fn segment_test(scene: &Scene, view: &View, pos: Point, tolerance: f64) -> Option<HitResult> {
+    if !finite(pos) {
+        return None;
+    }
+    nearest_segment(scene, pos, view.units(tolerance)).map(|(_, hit)| hit)
+}
+
 fn hit(scene: &Scene, view: &View, pos: Point, tolerance: f64, selecting: bool) -> Option<HitResult> {
     if !finite(pos) {
         return None;
@@ -166,20 +193,7 @@ fn hit(scene: &Scene, view: &View, pos: Point, tolerance: f64, selecting: bool) 
         return Some(hit);
     }
 
-    let mut nearest: Option<(f64, HitResult)> = None;
-    for (shape, path) in scene.paths() {
-        let locked = scene.locked || path.info.locked;
-        for seg in segments(shape, path) {
-            if !near_box(pos, seg.bounds, tol) {
-                continue;
-            }
-            let Some((d, t, at)) = seg.nearest(pos) else { continue };
-            if d <= tol && nearest.as_ref().is_none_or(|(bd, _)| d < *bd) {
-                let hit = Hit::Segment { shape, node: seg.end, start: seg.start, t, line: seg.is_line() };
-                nearest = Some((d, HitResult { hit, at, locked }));
-            }
-        }
-    }
+    let nearest = nearest_segment(scene, pos, tol);
     if selecting
         && let Some((hint, d, at)) = crate::attachment::nearest(scene, pos, tol)
         && nearest.as_ref().is_none_or(|(sd, _)| d <= *sd)

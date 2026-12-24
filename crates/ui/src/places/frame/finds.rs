@@ -16,11 +16,14 @@ use serde_json::json;
 use super::Places;
 use super::other_words;
 use super::search::{Goal, SearchWords};
-use crate::app::{GlyphCraftApp, menu_alternates, menu_labels, plain_text};
+use crate::app::{GlyphCraftApp, menu_alternates, menu_labels, names, plain_text};
+use crate::canvas::text::input::TEXT_MODE;
 use crate::places::edit::color::ColorWords;
 use crate::places::edit::frame::panels::{PANELS, Stands};
+use crate::places::edit::styles::StylesWords;
 use crate::places::edit::tool::TOOLS;
-use crate::places::{edit, info, release, start};
+use crate::places::weights::WeightsWords;
+use crate::places::{edit, info, release, start, weights};
 use crate::shell::commands::MODULES;
 use crate::shell::dock::PanelWords;
 
@@ -39,6 +42,8 @@ pub struct Thing {
     words: Vec<String>,
     /// What else it is called.
     others: Vec<String>,
+    /// What means this thing first ([`other_words::leading`]).
+    first: Vec<String>,
     also: Vec<String>,
     /// The words of what it does.
     about: Vec<String>,
@@ -76,6 +81,7 @@ impl Thing {
             goal,
             words,
             others: Vec::new(),
+            first: Vec::new(),
             also: Vec::new(),
             about: Vec::new(),
         }
@@ -90,6 +96,14 @@ impl Thing {
 
     fn called_all<'a>(self, names: impl IntoIterator<Item = &'a str>) -> Thing {
         names.into_iter().fold(self, Thing::called)
+    }
+
+    /// The thing `id`, which others call by other names and some words mean first.
+    fn known_as(self, id: &str) -> Thing {
+        let first = other_words::leading(id);
+        let mut thing = self.called_all(other_words::of(id)).called_all(first.iter().copied());
+        thing.first.extend(first.into_iter().map(folded));
+        thing
     }
 
     /// The words `text` stand near it, such as the heading over it: they find it with a word of its name.
@@ -116,7 +130,7 @@ impl Thing {
     /// How well it answers what was typed, from 0 (it is called that) to 6; `None` when it does not.
     pub fn rank(&self, typed: &Typed) -> Option<u8> {
         let text = typed.text.as_str();
-        if self.phrase == text {
+        if self.phrase == text || self.first.iter().any(|f| f == text) {
             return Some(0);
         }
         if self.phrase.starts_with(text) || self.others.iter().any(|o| o == text) {
@@ -174,7 +188,7 @@ pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
         let id = format!("place.{}", def.id);
         out.push(
             Thing::new((def.title)(ui), words.place.as_str(), Goal::Place(def.id, serde_json::Value::Null))
-                .called_all(other_words::of(&id))
+                .known_as(&id)
                 .with_key(def.key.map(|key| key.symbol_or_name().to_string()))
                 .unless(no_font.clone().filter(|_| def.id != start::DEF.id)),
         );
@@ -188,18 +202,25 @@ pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
             .called_all(other_words::of("edit.layers.color"))
             .unless(no_font.clone()),
     );
+    let heights = Env::of(ui).words::<StylesWords>();
+    let goal = Goal::Place(edit::DEF.id, json!({ "styles": "heights" }));
+    out.push(Thing::new(heights.heights.as_str(), layers.edit_styles.as_str(), goal).known_as("edit.styles.heights").unless(no_font.clone()));
+    let title = (weights::DEF.title)(ui);
+    let letter = Env::of(ui).words::<WeightsWords>();
+    let goal = Goal::Place(weights::DEF.id, json!({ "view": "letter" }));
+    out.push(Thing::new(letter.letter.as_str(), title, goal).known_as("weights.letter").unless(no_font.clone()));
     let title = (release::DEF.title)(ui);
     for (page, name) in release::pages(ui) {
         let goal = Goal::Place(release::DEF.id, json!({ "page": page }));
         out.push(Thing::new(name, title.clone(), goal).near(&title).unless(no_font.clone()));
     }
-    commands(app, &mut out);
+    commands(ui, app, &mut out);
     panels(ui, app, &words, no_font.as_ref(), &mut out);
     for button in TOOLS.iter().flat_map(|tool| tool.buttons) {
         let goal = Goal::Place(edit::DEF.id, json!({ "tool": button.id }));
         let key = Some(crate::places::kit::controls::shortcut(ui.ctx(), &button.keys()));
         let id = format!("tool.{}", button.id);
-        let thing = Thing::new((button.name)(ui), words.tool.as_str(), goal).called_all(other_words::of(&id));
+        let thing = Thing::new((button.name)(ui), words.tool.as_str(), goal).known_as(&id);
         out.push(thing.near("tool").with_key(key).unless(no_font.clone()));
     }
     for entry in info::entries(ui) {
@@ -207,6 +228,8 @@ pub fn all(ui: &Ui, places: &Places, app: &GlyphCraftApp) -> Vec<Thing> {
         out.push(field_of(&entry, under).unless(no_font.clone()));
     }
     settings(&words, &mut out);
+    // Of equally good answers the first one is chosen.
+    out.sort_by_key(|thing| thing.first.is_empty());
     out
 }
 
@@ -219,7 +242,7 @@ pub fn field_of(entry: &info::Entry, under: String) -> Thing {
 }
 
 /// The rows of the menus, then the commands without a row that need nothing told: those with a key or a dialog.
-fn commands(app: &GlyphCraftApp, out: &mut Vec<Thing>) {
+fn commands(ui: &Ui, app: &GlyphCraftApp, out: &mut Vec<Thing>) {
     let mut seen: Vec<&str> = SKIPPED.to_vec();
     seen.extend(crate::places::edit::frame::REPLACED_ROWS);
     for id in PANELS.iter().filter_map(opener) {
@@ -237,7 +260,7 @@ fn commands(app: &GlyphCraftApp, out: &mut Vec<Thing>) {
         }
         seen.push(id);
         let why = (!item.enabled).then(|| reason(app, id, &item.label, item.tooltip.as_deref()));
-        out.push(command(app, item.label.clone(), under.clone(), item.command.clone()).unless(why));
+        out.push(command(ui, app, item.label.clone(), under.clone(), item.command.clone()).unless(why));
     }
     let allowed = app.catalog.allowed();
     let mut add = |id: &'static str, label: &'static str, menu: &[&str], keyed: bool| {
@@ -246,8 +269,10 @@ fn commands(app: &GlyphCraftApp, out: &mut Vec<Thing>) {
             return;
         }
         let label = menu_labels::label(id, label, &[]);
+        let label = names::label(id, &label);
+        let menu: Vec<_> = menu.iter().map(|part| names::words(part)).collect();
         let why = (!allowed.contains(id)).then(|| reason(app, id, &label, None));
-        out.push(command(app, label.to_string(), menu.join(" › "), CommandRef::new(id)).unless(why));
+        out.push(command(ui, app, label.to_string(), menu.join(" › "), CommandRef::new(id)).unless(why));
     };
     for spec in glyphcraft_engine::cmd::command_specs() {
         add(spec.id, spec.label, spec.menu, spec.shortcut.is_some());
@@ -274,17 +299,25 @@ fn items<'a>(nodes: &'a [Node], under: &str, out: &mut Vec<(&'a Item, String)>) 
     }
 }
 
-fn command(app: &GlyphCraftApp, name: String, under: String, command: CommandRef) -> Thing {
+fn command(ui: &Ui, app: &GlyphCraftApp, name: String, mut under: String, command: CommandRef) -> Thing {
     let id = command.id.as_str().to_string();
     let engine = glyphcraft_engine::find_command(&id).map(|spec| (spec.label, spec.shortcut));
     let own = || crate::shell::commands::find(&id).map(|(_, own)| (own.label, own.shortcut));
     let known = engine.or_else(own);
     let plain = no_parameters(&command);
     // A row that gives its command a word has no key: the key is the plain command's.
-    let key = known.filter(|_| plain).and_then(|(_, built_in)| app.catalog.shortcut(&id, built_in));
+    let mut key = known.filter(|_| plain).and_then(|(_, built_in)| app.catalog.shortcut(&id, built_in));
+    // The keys of the older text mode do nothing in this window, but for those Space has: they stand with its name.
+    if glyphcraft_engine::find_command(&id).is_some_and(|spec| spec.when == Some(TEXT_MODE)) {
+        if edit::space::has_key(app.catalog.custom(), &id) {
+            under = Env::of(ui).words::<edit::EditWords>().space.as_str().to_string();
+        } else {
+            key = None;
+        }
+    }
     let mut thing = Thing::new(name, under.clone(), Goal::Command(command)).near(&under).with_key(key);
     if plain {
-        thing = thing.called_all(other_words::of(&id));
+        thing = thing.known_as(&id);
         if let Some((label, _)) = known {
             thing = thing.called(label);
         }

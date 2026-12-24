@@ -19,6 +19,7 @@ use super::fields::{self, Common, DIFFER, batch, step};
 use super::menu::{Like, parts_of, users_of};
 use super::{Glyphs, GlyphsWords, fill, strings};
 use crate::places::kit::{self, Chip, number, press, say};
+use crate::places::shared::heading;
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::line::Side;
 use crate::places::shared::mine;
@@ -245,13 +246,6 @@ fn dots(ui: &mut Ui, rect: Rect, now: Option<Option<usize>>) -> Option<Option<us
     set
 }
 
-/// A row for a name, and the room of the dots at its end.
-fn name_room(ui: &mut Ui) -> (Rect, Rect) {
-    let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
-    let at = rect.right() - 80.0;
-    (Rect::from_min_max(rect.min, pos2(at - gap::XS, rect.bottom())), Rect::from_min_max(pos2(at, rect.top()), rect.max))
-}
-
 /// Words one can press to type over them; returns where they end and whether they were pressed.
 fn typed_over(ui: &Ui, x: f32, room: Rect, id: Id, name: &str, words: &str, title: bool) -> (f32, bool) {
     let look = Look::of(ui);
@@ -336,7 +330,7 @@ impl Glyphs {
         let now = font_now.glyph(shown).and_then(|g| mark_of(g.info.color.as_ref()));
         let mut set = None;
         inset(ui, gap::L, |ui| {
-            let (room, marks) = name_room(ui);
+            let (room, marks) = heading::rooms(ui, size::control());
             if let Some(Edit { what, fresh, .. }) = edit {
                 let text = match what {
                     What::Name => name.to_string(),
@@ -602,7 +596,7 @@ impl Glyphs {
         let mut set = None;
         ui.add_space(gap::M);
         inset(ui, gap::L, |ui| {
-            let (room, marks) = name_room(ui);
+            let (room, marks) = heading::rooms(ui, size::control());
             // What one changes goes to the letters the font has: they are counted apart from those it lacks.
             let count = match (real.len(), absent.len()) {
                 (has, 0) => has.to_string(),

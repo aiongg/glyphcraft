@@ -110,7 +110,7 @@ fn checks_and_files_lead_to_each_other() {
     wait(&mut t, "Files not checked");
     assert!(!there(&mut t, "No faults"));
     click(&mut t, "Files not checked");
-    wait(&mut t, "Match their points");
+    wait(&mut t, "o: Bold has other points than Regular");
     click(&mut t, "All checks");
     wait(&mut t, "Files not checked");
 }
@@ -132,19 +132,23 @@ fn the_audit_report_opens_over_the_page_one_is_on() {
 }
 
 #[test]
-fn letters_that_do_not_match_are_named_and_can_be_matched() {
+fn letters_that_do_not_match_are_named_with_what_is_wrong_and_lead_to_the_repair() {
     let dir = folder("stops");
     let mut t = unmatched();
     go(&mut t, json!({"place": "release", "page": "files", "folder": dir}));
     wait(&mut t, "Files: To settle first: 1");
-    assert!(there(&mut t, "Match their points"));
+    let why = "o: Bold has other points than Regular";
+    assert!(there(&mut t, why) && !there(&mut t, "Match their points"), "no order makes them match");
     // The letter leads to its drawing.
     click(&mut t, "o");
     let shown = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
     assert_eq!((&shown["place"], &shown["glyph"]), (&json!("edit"), &json!("o")));
     key(&mut t, "Escape", json!({}));
     // Escape leads back to the page.
-    wait(&mut t, "Match their points");
+    wait(&mut t, why);
+    click(&mut t, why);
+    let shown = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
+    assert_eq!((&shown["place"], &shown["glyph"]), (&json!("weights"), &json!("o")));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -295,7 +299,7 @@ fn empty_letters_are_asked_about_and_can_be_left_out() {
     wait(&mut t, "Write 3 files");
     let before = steps(&t);
     click(&mut t, "Write 3 files");
-    assert!(there(&mut t, "Empty letters: "));
+    assert!(t.frames.texts().iter().any(|run| run.text.starts_with("Empty letters: ")));
     assert!(files(&dir).is_empty(), "nothing is written before the answer");
     click(&mut t, "Leave them out");
     wait(&mut t, "Files: Files written: 3");

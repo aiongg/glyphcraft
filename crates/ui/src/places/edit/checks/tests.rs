@@ -113,7 +113,7 @@ fn a_fault_shows_with_its_letters_leads_there_and_is_repaired_in_one_step() {
     assert_eq!(&*focus(&t), "o", "a press on the picture holds its letter");
     let before = steps(&t);
     press(&mut t, &format!("Fix, {FAULT}"));
-    assert!(closed(&t, "n") && closed(&t, "o"));
+    assert!(wait(&mut t, |t| closed(t, "n") && closed(t, "o")));
     assert_eq!(steps(&t), before + 1);
     assert!(wait(&mut t, |t| found(t, FAULT).is_none()), "what is repaired leaves the list");
 }

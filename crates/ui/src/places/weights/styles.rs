@@ -10,7 +10,7 @@ use egui::{Align, Align2, Id, Layout, Rect, ScrollArea, Ui, Vec2, pos2, vec2};
 use glyphcraft_model::{Font, axes};
 use serde_json::json;
 
-use super::add::{self, Which};
+use super::add::{self, Sides, Which};
 use super::family::{self, Family, Style};
 use super::word::between;
 use super::{Mode, Weights, WeightsWords, fill};
@@ -81,6 +81,22 @@ impl Weights {
         self.family.of(&cx.view.doc)
     }
 
+    /// The button that makes a style of the calculated weight one holds, where the row has one without: beside the only
+    /// drawing of another width.
+    pub(super) fn style_here(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
+        let held = cx.focus.weight;
+        if cx.view.doc.font.axes.is_empty() || cx.view.doc.weights.get(held).is_none_or(|w| w.drawn.is_some()) {
+            return;
+        }
+        let family = self.family(cx);
+        let Some((name, command)) = add::here(&cx.view.doc, &family, held, words) else { return };
+        let tip = fill(words.add_step.as_str(), "name", &name);
+        if kit::button(ui, words.make_style.as_str(), false, true).on_hover_text(tip).clicked() {
+            self.finish(cx);
+            cx.edit(command);
+        }
+    }
+
     /// The place in the list of the style one works on: the chosen one, while no other weight is held since.
     fn chosen(&self, cx: &PlaceCx<'_>, family: &Family) -> Option<usize> {
         let held = cx.focus.weight;
@@ -117,7 +133,7 @@ impl Weights {
     /// The button that adds a weight, with what one can add.
     pub(super) fn add_button(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
         let choices = add::choices(&cx.view.doc, cx.focus.weight, words);
-        let choices: Vec<Choice<Which>> = choices.into_iter().map(|(which, text)| Choice::new(which, text)).collect();
+        let choices: Vec<Choice<(Which, Sides)>> = choices.into_iter().map(|(which, text)| Choice::new(which, text)).collect();
         if choices.is_empty() {
             return;
         }
@@ -128,7 +144,7 @@ impl Weights {
         }
     }
 
-    fn add(&mut self, cx: &mut PlaceCx<'_>, which: Which, words: &WeightsWords) {
+    fn add(&mut self, cx: &mut PlaceCx<'_>, which: (Which, Sides), words: &WeightsWords) {
         let (plan, command) = match add::ready(&cx.view, which, cx.focus.weight, &self.stems, words) {
             Some(Ok(ready)) => ready,
             Some(Err(why)) => return cx.say(why),
@@ -156,6 +172,8 @@ impl Weights {
         let lines = family.styles.first().is_some_and(|first| family.styles.iter().any(|s| !family.in_line(first, s)));
         let mut picked: Option<(usize, bool)> = None;
         let mut adds: Option<Which> = None;
+        let mut sides = self.sides;
+        let styled = add::has_styles(&doc.font);
         kit::part(ui, paper, "styles", Layout::top_down(Align::Min), |ui| {
             ScrollArea::vertical().id_salt("styles").auto_shrink([false, false]).show(ui, |ui| {
                 pan::pages(ui, cx);
@@ -193,7 +211,14 @@ impl Weights {
                             let now = self.stem_at(cx, &style.weight).map_or_else(|| "–".to_string(), |v| number(v.round()));
                             (fill(&fill(words.stem_goes.as_str(), "now", &now), "then", &number(to.stem.round())), look.hold)
                         }
-                        None => (if drawn { words.drawn.as_str() } else { words.calculated.as_str() }.to_string(), look.quiet),
+                        None => {
+                            let note = match (drawn, style.instance) {
+                                (true, None) if styled => &words.drawn_only,
+                                (true, _) => &words.drawn,
+                                (false, _) => &words.calculated,
+                            };
+                            (note.as_str().to_string(), look.quiet)
+                        }
                     };
                     kit::text::lay_line(ui, pos2(left, y + 9.0), &note, font(size::SMALL), colour, NAMES - gap::S);
                     let end = left + NAMES + NUMBER;
@@ -224,6 +249,12 @@ impl Weights {
                         let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
                         kit::text::lay_line(ui, rect.left_center(), words.one_weight.as_str(), font(size::TEXT), look.text, rect.width());
                         ui.add_space(gap::S);
+                        let ways = [
+                            (Sides::Give, words.sides_give.as_str(), words.sides_give_tip.as_str()),
+                            (Sides::Stay, words.sides_stay.as_str(), words.sides_stay_tip.as_str()),
+                        ];
+                        sides = kit::segments(ui, sides, &ways).unwrap_or(sides);
+                        ui.add_space(gap::S);
                         ui.horizontal(|ui| {
                             for (which, text) in [(Which::Heavier, &words.heavier), (Which::Lighter, &words.lighter)] {
                                 let Some(plan) = add::plan(&doc, which, cx.focus.weight) else { continue };
@@ -238,8 +269,9 @@ impl Weights {
                 ui.add_space(gap::XL);
             });
         });
+        self.sides = sides;
         if let Some(which) = adds {
-            self.add(cx, which, words);
+            self.add(cx, (which, sides), words);
         }
         let Some((style, twice)) = picked.and_then(|(i, twice)| Some((family.styles.get(i)?, twice))) else { return };
         self.choose(cx, style);
@@ -314,6 +346,14 @@ impl Weights {
                 }
             }
             ui.add_space(gap::S);
+            // A drawing without a style, in a font where only the styles become files.
+            if style.weight.drawn.is_some()
+                && add::has_styles(&doc.font)
+                && let Some((_, command)) = style.row.and_then(|row| add::here(&doc, &family, row, words))
+                && kit::row(ui, None, words.make_style.as_str(), "", false).clicked()
+            {
+                todo = Some(command);
+            }
             if kit::row(ui, None, &fill(words.take_out.as_str(), "name", &style.weight.name), "", false).clicked() {
                 match family::take_out(&doc, &family, style, &label) {
                     Ok(command) => todo = Some(command),
@@ -322,6 +362,7 @@ impl Weights {
             }
         });
         let mut fires: Option<CommandRef> = None;
+        let mut details = false;
         cx.section(ui, "axes", words.axes.as_str(), None, false, |ui, cx| {
             for (i, axis) in doc.font.axes.iter().enumerate() {
                 let rect = ui.allocate_space(vec2(ui.available_width(), size::control() + gap::XS)).1;
@@ -356,13 +397,11 @@ impl Weights {
             if !doc.font.axes.is_empty() && kit::row(ui, None, words.axis_points.as_str(), "", false).clicked() {
                 fires = Some(CommandRef::new("axisMappings.showDialog"));
             }
-            if kit::row(ui, None, words.all_details.as_str(), "", false).clicked() {
-                fires = Some(CommandRef::with_params("font.info", json!({ "tab": "exports" })));
-            }
+            details = kit::row(ui, None, words.all_details.as_str(), "", false).clicked();
         });
         if let Some(command) = todo {
             self.finish(cx);
-            cx.edit(command);
+            family::edit(cx, command, words);
         }
         if let Some(text) = said {
             cx.say(text);
@@ -370,6 +409,10 @@ impl Weights {
         if let Some(command) = fires {
             self.finish(cx);
             cx.fire(command);
+        }
+        if details {
+            self.finish(cx);
+            cx.go(crate::places::edit::DEF.id, json!({ "styles": "list" }));
         }
     }
 

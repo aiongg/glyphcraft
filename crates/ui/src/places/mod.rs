@@ -50,6 +50,7 @@ use serde_json::{Value, json};
 
 use crate::app::{GlyphCraftApp, Msg, Preview};
 use crate::shell::line_work::LinesNow;
+use edit::checks::repairs::{Pressed, Repairs};
 use kit::Hint;
 use shared::doc::Facts;
 use shared::ink::Ink;
@@ -206,6 +207,16 @@ pub trait Place {
         false
     }
 
+    /// Close was asked for: a page that lies over the place closes, and the font stays open. `true` when there was one.
+    fn close_page(&mut self) -> bool {
+        false
+    }
+
+    /// Print was asked for. `true` when the place prints what it shows, in its next pass.
+    fn print_page(&mut self) -> bool {
+        false
+    }
+
     /// Select All was asked for. `true` when the place chose what it has.
     fn select_all(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         let _ = cx;
@@ -238,6 +249,12 @@ pub trait Place {
     /// Undo or Redo was asked for. `true` when the place had a step of its own to take back, which comes before the font's.
     fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
         let _ = (redo, cx);
+        false
+    }
+
+    /// Whether [`Place::undo`] has something to take back that the font knows nothing of, so that Undo works in a font
+    /// without steps too.
+    fn undoes(&self) -> bool {
         false
     }
 
@@ -327,6 +344,9 @@ pub struct Seen {
     pub layer: Option<String>,
     /// The button of the tool Edit opens with; `None`: Select.
     pub tool: Option<&'static str>,
+    /// The place on every axis, in design units, of a style that the row of weights does not have where it stands: the row
+    /// goes there. `None`: the held weight.
+    pub place: Option<Vec<f64>>,
 }
 
 impl Seen {
@@ -346,6 +366,9 @@ pub struct Question {
     pub tag: &'static str,
     pub command: CommandRef,
 }
+
+/// Where an [`Ask::Go`] has the row of weights stand before the place opens ([`Seen::place`]).
+const STAND: &str = "stand";
 
 /// What a place asks of the window.
 #[derive(Clone, Debug, PartialEq)]
@@ -389,6 +412,7 @@ pub struct PlaceCx<'a> {
     folded: &'a dyn Fn(&str) -> bool,
     /// The change that is open, by the slot that began it.
     change: &'a mut Option<Id>,
+    repairs: &'a mut Repairs,
     /// The open change ended without the place saying so.
     ended: bool,
     app: &'a mut GlyphCraftApp,
@@ -412,6 +436,18 @@ impl PlaceCx<'_> {
         self.end();
         let command = CommandRef::with_params(id, params);
         self.app.sent.push(Msg::Ask(Question { slot: self.slot, place: self.place, tag, command }));
+    }
+
+    /// Has faults repaired on a copy of the font beside the window. The frame puts the result in as one undo step, wherever
+    /// one is then, unless the font changed meanwhile.
+    pub fn repair(&mut self, pressed: Pressed) {
+        self.end();
+        self.repairs.press(self.app, pressed);
+    }
+
+    /// The repairs that are under way.
+    pub fn repairs(&self) -> &Repairs {
+        self.repairs
     }
 
     /// What an engine query says now. Commands that change something are refused: they go through [`PlaceCx::run`].
@@ -520,6 +556,9 @@ impl PlaceCx<'_> {
         }
         if let Some(layer) = seen.layer {
             at["layer"] = json!(layer);
+        }
+        if let Some(place) = seen.place {
+            at[STAND] = json!(place);
         }
         self.go(if draws { draw::DEF.id } else { edit::DEF.id }, at);
     }
@@ -648,6 +687,6 @@ pub fn inset<R>(ui: &mut Ui, side: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
 }
 
 #[cfg(test)]
-mod panels_tests;
+pub(crate) mod panels_tests;
 #[cfg(test)]
 pub mod testing;

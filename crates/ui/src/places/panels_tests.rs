@@ -42,7 +42,7 @@ fn opens(panel: PanelId) -> Vec<(&'static str, Value)> {
     }
 }
 
-fn open(t: &mut TestApp, panel: PanelId) {
+pub(crate) fn open(t: &mut TestApp, panel: PanelId) {
     for (command, params) in opens(panel) {
         t.ok("engine.execute", json!({"command": command, "params": params}));
     }
@@ -55,7 +55,7 @@ fn opened(t: &TestApp, panel: PanelId) -> bool {
 
 /// The window of `panel`: its box, with the names of what is in it.
 fn window(t: &mut TestApp, panel: PanelId) -> Option<(Rect, Vec<Value>)> {
-    let title = panel.title(&PanelWords::english()).as_str().to_string();
+    let title = crate::app::names::words(panel.title(&PanelWords::english()).as_str()).into_owned();
     let found = t.ok("ui.elements", json!({"limit": 2000}))["elements"].as_array().cloned().unwrap();
     // An element without a rect is not on screen.
     let rect = |e: &Value| {

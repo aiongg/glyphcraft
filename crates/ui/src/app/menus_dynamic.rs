@@ -34,6 +34,8 @@ use crate::shell::font_view::SET_STRIKE;
 pub const RUN_FILTER: &str = "plugin.runFilter";
 /// The command a macro's row runs.
 pub const RUN_MACRO: &str = "script.run";
+/// The commands that run the last macro again.
+pub const RUN_AGAIN: [&str; 2] = ["script.rerunLast", "script.repeatLastAction"];
 /// The command a reporter's row runs.
 pub const SHOW_REPORTER: &str = "view.showReporter";
 /// The command a format module's Export row runs.
@@ -199,28 +201,39 @@ fn reporter_rows(session: &Session, reporters: &[String]) -> Vec<Row> {
         .collect()
 }
 
-/// A filter or macro row's command with the selection's targets added, when its parameters name none: the targets a
-/// menu command gets (Font View's selected glyphs in its master, or the edited glyph and layer with the selected
-/// nodes). A macro takes them as `glyphs`, and in Edit View their layer as `layers`. Any other command is returned as
-/// it is. With no glyph chosen ([`GlyphCraftApp::targets_chosen`]) a macro runs without targets and a filter refuses.
+/// Whether the command `id` runs a macro, an action set or macro text.
+pub fn runs_macro(id: &str) -> bool {
+    [RUN_MACRO, super::menu_lists::RUN_SET, crate::shell::macro_editor::RUN_TEXT].contains(&id) || RUN_AGAIN.contains(&id)
+}
+
+/// A filter or macro row's command with the selection's targets added, when its parameters name none. A macro gets
+/// what is chosen as `chosen` ([`targets::choice`]), also when that is nothing: it says itself when it needs letters.
+/// A filter gets the targets a menu command gets (Font View's selected glyphs in its master, or the edited glyph and
+/// layer with the selected nodes), and refuses with no glyph chosen ([`GlyphCraftApp::targets_chosen`]). Any other
+/// command is returned as it is.
 pub fn fill_targets(app: &mut GlyphCraftApp, command: CommandRef) -> Result<CommandRef, String> {
-    let is_macro = command.id == RUN_MACRO || command.id == super::menu_lists::RUN_SET || command.id == crate::shell::macro_editor::RUN_TEXT;
+    let is_macro = runs_macro(&command.id);
     if !is_macro && command.id != RUN_FILTER {
         return Ok(command);
     }
-    let Value::Object(mut params) = command.params.clone() else { return Ok(command) };
-    if ["glyph", "glyphs", "layer", "layers"].iter().any(|k| params.contains_key(*k)) {
+    let mut params = match &command.params {
+        Value::Object(params) => params.clone(),
+        // Running the last macro again takes no parameters.
+        Value::Null if RUN_AGAIN.contains(&command.id.as_str()) => Map::new(),
+        _ => return Ok(command),
+    };
+    if ["glyph", "glyphs", "layer", "layers", "chosen"].iter().any(|k| params.contains_key(*k)) {
         return Ok(command);
     }
+    if is_macro {
+        params.insert("chosen".into(), targets::choice(app));
+        return Ok(CommandRef::with_params(command.id, Value::Object(params)));
+    }
     if !app.targets_chosen() {
-        return if is_macro { Ok(command) } else { Err(super::select_glyph_first(&command.id)) };
+        return Err(super::select_glyph_first(&command.id));
     }
     let found = app.with_targets(CommandRef::new(RUN_FILTER));
     let mut sets = targets::target_sets(&found, RUN_FILTER);
-    if is_macro {
-        params.extend(macro_targets(&sets));
-        return Ok(CommandRef::with_params(command.id, Value::Object(params)));
-    }
     let Some(spec) = glyphcraft_engine::find_command(RUN_FILTER) else { return Ok(command) };
     match sets.pop() {
         Some(only) if sets.is_empty() => {
@@ -241,28 +254,6 @@ pub fn fill_targets(app: &mut GlyphCraftApp, command: CommandRef) -> Result<Comm
     }
 }
 
-/// The arguments a macro gets from a filter's targets: the edited glyph and its layer as one-item lists, or the
-/// selected glyphs alone, each once.
-fn macro_targets(sets: &[Map<String, Value>]) -> Map<String, Value> {
-    let mut out = Map::new();
-    if let Some(one) = sets.first()
-        && let Some(glyph) = one.get("glyph")
-    {
-        out.insert("glyphs".into(), json!([glyph]));
-        if let Some(layer) = one.get("layer") {
-            out.insert("layers".into(), json!([layer]));
-        }
-        return out;
-    }
-    let named = sets.iter().filter_map(|set| set.get("glyphs").and_then(Value::as_array)).flatten();
-    let mut seen = std::collections::HashSet::new();
-    let glyphs: Vec<&str> = named.filter_map(Value::as_str).filter(|name| seen.insert(*name)).collect();
-    if !glyphs.is_empty() {
-        out.insert("glyphs".into(), json!(glyphs));
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
@@ -270,17 +261,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_macro_in_a_subfolder_is_a_script_submenu_row_and_takes_the_edited_glyph_as_a_list() {
-        let targets = json!({"glyph": "A", "layer": "m01", "points": [[0, 1]]});
-        let Value::Object(targets) = targets else { panic!() };
-        assert_eq!(Value::Object(macro_targets(&[targets])), json!({"glyphs": ["A"], "layers": ["m01"]}));
-        let only = json!({"glyphs": ["A", "B"], "layer": "m01"});
-        let Value::Object(only) = only else { panic!() };
-        assert_eq!(Value::Object(macro_targets(std::slice::from_ref(&only))), json!({"glyphs": ["A", "B"]}));
-        let more = json!({"glyphs": ["B", "C"], "layer": "m02"});
-        let Value::Object(more) = more else { panic!() };
-        assert_eq!(Value::Object(macro_targets(&[only, more])), json!({"glyphs": ["A", "B", "C"]}));
-
+    fn a_macro_in_a_subfolder_is_a_script_submenu_row() {
         let mut out = Vec::new();
         section(&mut out, "Script", Vec::new());
         assert!(out.is_empty(), "an empty section adds no separator");

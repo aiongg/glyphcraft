@@ -40,7 +40,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use egui::{Align2, Id, Key, Layout, Modifiers, Painter, Rect, Response, Ui};
-use glyphcraft_tools::Selection;
+use glyphcraft_tools::{Selection, ToolSettings};
 use serde_json::{Value, json};
 
 use self::behind::Behind;
@@ -212,6 +212,8 @@ type Told = (u64, Arc<str>, Option<String>);
 pub struct Draw {
     letters: Letters,
     told: Option<Told>,
+    /// Another place showed here since then, and may have pointed the old window at its own letter.
+    away: bool,
     word: Word,
     /// The field for a word is open; `true` until it has the keyboard.
     typing: Option<bool>,
@@ -257,6 +259,7 @@ impl Default for Draw {
         Draw {
             letters: Letters::default(),
             told: None,
+            away: false,
             word: Word::default(),
             typing: None,
             centre: 0,
@@ -312,11 +315,13 @@ impl Draw {
         let drawn = |id: Option<&str>| row.iter().position(|w| w.drawn.is_some() && w.drawn.as_deref() == id);
         let master = cx.view.weight().and_then(|w| w.drawn.clone());
         let want = (cx.view.doc.id, Arc::clone(&cx.focus.glyph), master);
+        let away = std::mem::take(&mut self.away);
+        let stands = self.told.as_ref() == Some(&want) && !away;
         let app = cx.old_window();
         let on = app.view.layers.master.clone();
         // Font View in front is Glyphs beside this place, which took the old window for a command at its own weight.
         if !app.view.tabs.font_view_shows()
-            && self.told.as_ref() == Some(&want)
+            && stands
             && on != want.2
             && let Some(on) = on.filter(|id| want.2.is_some() || drawn(Some(id.as_str())).is_some())
         {
@@ -327,14 +332,14 @@ impl Draw {
         }
         let app = cx.old_window();
         let shows = app.session.font().ok().and_then(|f| masters::shown_glyph(f, &app.view)).map(|g| g.name.clone());
-        let moved = !app.view.tabs.font_view_shows() && self.told.as_ref() == Some(&want) && shows.as_deref().is_some_and(|s| *s != *want.1);
+        let moved = !app.view.tabs.font_view_shows() && stands && shows.as_deref().is_some_and(|s| *s != *want.1);
         if moved && let Some(name) = shows {
             // The person went to another letter on the canvas.
             cx.hold(&name);
             self.told = None;
             return;
         }
-        let arrives = app.view.tabs.font_view_shows() || self.told.as_ref() != Some(&want);
+        let arrives = app.view.tabs.font_view_shows() || !stands;
         if arrives {
             super::frame::point(app, &want.1, want.2.as_deref());
             if self.told.as_ref().is_none_or(|told| told.1 != want.1) {
@@ -574,15 +579,17 @@ impl Place for Draw {
         self.thickness(view, &cx.focus.glyph)
     }
 
-    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
+    fn keys(&self, ui: &Ui, cx: &PlaceCx<'_>) -> Vec<Hint> {
         let words = Env::of(ui).words::<DrawWords>();
         if self.types {
             return vec![Hint::new(words.key_type.as_str(), words.key_type_does.as_str()), Hint::new("Esc", words.key_draw.as_str())];
         }
+        let [_, shift, command] = ToolSettings::default().with_font(&cx.view.doc.font).increments;
         let hand = Hint::new(Env::of(ui).words::<pan::PanWords>().drag.as_str(), words.hand.as_str());
         vec![
             Hint::new("\u{2190} \u{2192} \u{2191} \u{2193}", words.key_nudge.as_str()),
-            Hint::new("Shift", "\u{d7}10"),
+            Hint::new("Shift", kit::number(shift)),
+            Hint::new(kit::controls::shortcut(ui.ctx(), "Ctrl"), kit::number(command)),
             Hint::new("Tab", words.key_next.as_str()),
             Hint::new("M B W U", words.key_behind.as_str()),
             Hint::new(words.key_more_keys.as_str(), words.key_more.as_str()),
@@ -616,6 +623,7 @@ impl Place for Draw {
     /// Weights opens a drawing of the letter here: the one of a weight in the row, or one between the weights.
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
         self.entry = None;
+        self.away = true;
         let Some(layer) = at.get("layer").and_then(Value::as_str) else { return };
         if cx.view.doc.font.master(layer).is_ok() {
             self.at_layer = None;

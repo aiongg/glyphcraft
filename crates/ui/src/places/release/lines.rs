@@ -10,7 +10,7 @@ use craft::behavior::kurbo::Shape as _;
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::Session;
-use glyphcraft_engine::cmd::stroke::shown_outline;
+use glyphcraft_engine::cmd::stroke::{outward, shown_outline};
 use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{Font, Master, Metrics, metric};
 use serde_json::{Value, json};
@@ -281,7 +281,7 @@ pub fn page(ui: &mut Ui, cx: &mut PlaceCx<'_>, measured: &mut Measured, fields: 
             }
             return;
         };
-        let (high, low) = (number(reach.high().ceil()), number(-reach.low().ceil()));
+        let (high, low) = (number(outward(reach.high())), number(-outward(reach.low())));
         parts::note(ui, words.reach.fill(&[("low", low.as_str()), ("high", high.as_str())]).as_str());
         let cut = reach.cut(&now.lines);
         if !cut.is_empty() {
@@ -298,8 +298,8 @@ pub fn page(ui: &mut Ui, cx: &mut PlaceCx<'_>, measured: &mut Measured, fields: 
             }
             ui.add_space(gap::S);
             if kit::button(ui, words.make_room.as_str(), false, true).clicked() {
-                lines.top = lines.top.max(reach.high().ceil());
-                lines.bottom = lines.bottom.max(reach.low().ceil());
+                lines.top = lines.top.max(outward(reach.high()));
+                lines.bottom = lines.bottom.max(outward(reach.low()));
                 write = true;
             }
         }

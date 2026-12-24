@@ -212,7 +212,10 @@ impl StackDialog for PreviewAddressDialog {
             .opened(Bind::bound(open))
             .modeless()
             .buttons([FooterButton::new(words.done.clone(), DialogRole::Accept)]);
-        let shown = windows::tool(ui, "ttPreviewAddress", dialog).show(ui, |ui, _| view(ui, state, asked));
+        let shown = windows::tool(ui, "ttPreviewAddress", dialog).show(ui, |ui, _| {
+            windows::note_key(ui);
+            view(ui, state, asked)
+        });
         shown.output.closed.map(|_| DialogResult::Ok(()))
     }
 }

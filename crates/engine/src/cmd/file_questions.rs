@@ -50,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Questions Before a File Command",
             [],
             None,
-            "{command: \"file.open\"|\"file.save\"|\"file.saveAs\"|\"file.exportUfo\", params?: object} what a person is asked before the command runs with params; a request that runs the command itself is not asked. includedFiles (file.save and file.saveAs, before the others): feature files the font includes were changed here and not written, or go along into another folder where a different file has their place; `includes` names them, with conflict for one that changed on disk too and taken for one whose place is taken, which the answer Write replaces, and elsewhere for one the font does not read from where it is now, which is named by its whole path; asked unless includedFiles is given. changedOnDisk (file.save and file.saveAs): the file to be written is the document's own and changed since it was read, asked unless force is true or \"changed\". losses (file.save, file.saveAs, file.exportUfo): the format cannot hold part of the document that its file does not already leave out (the fresh entries of file.lossReport), asked unless strict is given; a UFO format with smart components also offers to draw them as outlines or keep them. newerVersion (file.save and file.saveAs to a .glyphcraft file): the document came from a file of a newer format version, and `keys` of its keys that this version does not know would be left out, asked until an answer sets dropNewer or a save has left them out. collection (file.open): the file is a font collection of several fonts, one answer per member (at most 2000), asked unless face or faces is given; to open several, run each chosen answer. A command that would have nothing to write yet (a Save of a document without a file it can write) asks nothing (file.pickerRequest asks for one). Each answer has the params to run the command with, null to run nothing; ask again with them until no question is left → {command, questions: [{kind: \"includedFiles\"|\"changedOnDisk\"|\"newerVersion\"|\"losses\"|\"collection\", document?, title?, path?, version?, keys?, includes?, file?, format?, losses?, smartComponents?, members?, answers: [{id, label, params}]}]}",
+            "{command: \"file.open\"|\"file.save\"|\"file.saveAs\"|\"file.exportUfo\", params?: object} what a person is asked before the command runs with params; a request that runs the command itself is not asked. includedFiles (file.save and file.saveAs, before the others): feature files the font includes were changed here and not written, or go along into another folder where a different file has their place; `includes` names them, with conflict for one that changed on disk too and taken for one whose place is taken, which the answer Write replaces, and elsewhere for one the font does not read from where it is now, which is named by its whole path; asked unless includedFiles is given. changedOnDisk (file.save and file.saveAs): the file to be written is the document's own and changed since it was read, asked unless force is true or \"changed\". losses (file.save, file.saveAs, file.exportUfo): the format cannot hold part of the document that its file does not already leave out (the fresh entries of file.lossReport), asked unless strict is given; a UFO format with smart components also offers to draw them as outlines or keep them. newerVersion (file.save and file.saveAs to a .glyphcraft file): the document came from a file of a newer format version, and `keys` of its keys that this version does not know would be left out, asked until an answer sets dropNewer or a save has left them out. collection (file.open): the file is a font collection of several fonts, one answer per member (at most 2000), asked unless face or faces is given; to open several, run each chosen answer. A command that would have nothing to write yet (a Save of a document without a file it can write) asks nothing (file.pickerRequest asks for one), and neither does a save the format refuses whatever one answers (several masters into one UFO). Each answer has the params to run the command with, null to run nothing; ask again with them until no question is left → {command, questions: [{kind: \"includedFiles\"|\"changedOnDisk\"|\"newerVersion\"|\"losses\"|\"collection\", document?, title?, path?, version?, keys?, includes?, file?, format?, losses?, smartComponents?, members?, answers: [{id, label, params}]}]}",
             always,
             questions
         ),
@@ -186,6 +186,31 @@ fn collection(s: &mut Session, given: &Map<String, Value>, checked: &Value) -> R
     Ok(Some(json!({ "kind": "collection", "file": file, "members": members, "answers": answers })))
 }
 
+/// The format `command` writes `doc` in, with the parameters `p` and the file `path` they name; `None` while it has no
+/// file to write.
+fn format_of(doc: &crate::DocState, command: &str, p: &Params, path: Option<&Path>) -> Result<Option<crate::io::SaveFormat>> {
+    use crate::io::SaveFormat;
+    Ok(match command {
+        "file.exportUfo" => Some(SaveFormat::Ufo),
+        "file.saveAs" => match p.opt_str("format")? {
+            Some(f) => Some(SaveFormat::parse(f).ok_or_else(|| p.bad(format!("`format`: unknown format `{f}`")))?),
+            None => path.and_then(SaveFormat::of_path),
+        },
+        _ => match path {
+            Some(path) => Some(SaveFormat::of_path(path).unwrap_or(SaveFormat::Native)),
+            None => doc.path.as_ref().and_then(|_| SaveFormat::of_source(doc.file_format())),
+        },
+    })
+}
+
+/// Whether `command`, `file.save` or `file.saveAs`, refuses the active document whatever a person answers: its format
+/// cannot hold the font. Then there is nothing to ask, and the command says why.
+pub fn save_refused(s: &Session, command: &str, params: &Value) -> bool {
+    let (Ok(doc), Ok(p)) = (s.doc(), Params::new("file.questions", params)) else { return false };
+    let path = set(params, "path").and_then(Value::as_str).map(Path::new);
+    format_of(doc, command, &p, path).is_ok_and(|format| format.is_some_and(|f| f.check_font(&doc.font).is_err()))
+}
+
 /// The questions before a Save, Save As or UFO export of the active document.
 fn saving(s: &mut Session, command: &str, given: &Map<String, Value>, checked: &Value) -> Result<Vec<Value>> {
     use crate::io::SaveFormat;
@@ -202,18 +227,10 @@ fn saving(s: &mut Session, command: &str, given: &Map<String, Value>, checked: &
     let export = command == "file.exportUfo";
     // The command takes the document's own file by any name for it.
     let path = set(checked, "path").and_then(Value::as_str).map(|path| super::file::own_spelling(s, PathBuf::from(path)));
-    let format = match command {
-        "file.exportUfo" => Some(SaveFormat::Ufo),
-        "file.saveAs" => match p.opt_str("format")? {
-            Some(f) => Some(SaveFormat::parse(f).ok_or_else(|| p.bad(format!("`format`: unknown format `{f}`")))?),
-            None => path.as_deref().and_then(SaveFormat::of_path),
-        },
-        _ => match &path {
-            Some(path) => Some(SaveFormat::of_path(path).unwrap_or(SaveFormat::Native)),
-            None => doc.path.as_ref().and_then(|_| SaveFormat::of_source(doc.file_format())),
-        },
-    };
-    let Some(format) = format else { return Ok(Vec::new()) };
+    let Some(format) = format_of(doc, command, &p, path.as_deref())? else { return Ok(Vec::new()) };
+    if !export && format.check_font(&doc.font).is_err() {
+        return Ok(Vec::new());
+    }
     let mut base = given.clone();
     if command == "file.save" {
         base.insert("document".into(), json!(id));

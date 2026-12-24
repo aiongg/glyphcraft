@@ -5,6 +5,7 @@
 //! |---|---|
 //! | [`arrange`] | the arrangement as plain data, saved under names |
 //! | [`font_menu`] | the menu under the font's name: every menu of the app, or the open fonts |
+//! | [`close_page`] | Close closes a page that lies over a place before the font |
 //! | [`top`] | the top bar: the font and its menu, the places, save, undo, redo, panes, search |
 //! | [`pane_switches`] | the panes on and off, from the bar, the keys and the View menu |
 //! | [`slot`] | one place with its options row, panes and row of weights |
@@ -19,9 +20,11 @@
 
 pub mod arrange;
 pub mod blend;
+pub mod close_page;
 pub mod finds;
 pub mod font_menu;
 pub mod other_words;
+pub mod own_print;
 pub mod pane_switches;
 pub mod panels;
 pub mod said;
@@ -49,6 +52,7 @@ use glyphcraft_model::axes;
 use serde_json::{Value, json};
 
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
+use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock};
 use super::info;
 use super::kit::{self, Hint};
@@ -227,6 +231,8 @@ pub struct Places {
     pub dock: Dock,
     /// The menu under the font's name shows.
     pub font_menu: bool,
+    /// It was opened by the pointer or F10: once it closes, the keyboard goes from the name to the place.
+    leaves_name: bool,
     /// What the line over the bottom says.
     said: Option<said::Said>,
     /// Where the row of weights stands that ends lowest in this pass.
@@ -235,6 +241,8 @@ pub struct Places {
     status_seen: String,
     /// The change that is open, by the slot that began it.
     change: Option<Id>,
+    /// The repairs one pressed for in Checks.
+    pub(in crate::places) repairs: Repairs,
     /// Replies on their way to the places that asked.
     pub(crate) answers: Vec<(Question, Result<Value, String>)>,
     /// The view models of the old window are read by something that shows, or a command from outside the places ran.
@@ -280,10 +288,12 @@ impl Places {
             info: Default::default(),
             dock: Dock::default(),
             font_menu: false,
+            leaves_name: false,
             said: None,
             weights_row: None,
             status_seen: String::new(),
             change: None,
+            repairs: Repairs::default(),
             answers: Vec::new(),
             old_models_due: true,
             slots_made: 2,
@@ -333,6 +343,16 @@ impl Places {
         let weight = self.doc.as_ref().and_then(|doc| nearest_along(&doc.weights, v, along));
         if let Some(weight) = weight {
             self.with(app, second, |_, cx| cx.hold_weight(weight));
+        }
+    }
+
+    /// Has the row stand at `location` before a place opens at `at`, which then says the weight that is held there.
+    fn stand_for(&mut self, app: &mut GlyphCraftApp, second: bool, location: &Value, at: &mut Value) {
+        let Ok(location) = serde_json::from_value::<Vec<f64>>(location.clone()) else { return };
+        self.stand(app, second, &location);
+        let slot = if second { self.second.as_ref() } else { Some(&self.first) };
+        if let (Some(slot), Some(at)) = (slot, at.as_object_mut()) {
+            at.insert("weight".into(), json!(slot.focus.weight));
         }
     }
 
@@ -428,6 +448,12 @@ impl Places {
         self.second.as_ref().filter(|_| self.on_second).unwrap_or(&self.first)
     }
 
+    /// Whether the place that has the keys takes something back itself, whatever the font has to undo.
+    fn undoes(&self) -> bool {
+        let slot = self.active();
+        slot.made.get(slot.place).is_some_and(|made| made.undoes())
+    }
+
     /// Whether both slots show.
     fn two(&self) -> bool {
         self.second.is_some() && !self.window.bare && self.doc.is_some()
@@ -520,6 +546,11 @@ impl Places {
             return;
         }
         let words = crate::app::plain_text::status(&app.status).into_owned();
+        // A message begins with the label of its command.
+        let words = match words.split_once(": ") {
+            Some((head, rest)) => format!("{}: {rest}", crate::app::names::step(head)),
+            None => words,
+        };
         let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
         self.said = (!words.is_empty()).then(|| said::Said::status(&app.status, words, failed, now));
     }
@@ -603,6 +634,7 @@ impl Places {
                 asks: &mut asks,
                 folded: &folded,
                 change: &mut change,
+                repairs: &mut self.repairs,
                 ended: false,
                 app: &mut *app,
             };
@@ -630,11 +662,18 @@ impl Places {
         }
         for ask in asks {
             match ask {
-                Ask::Go { place: to, at } => {
+                Ask::Go { place: to, mut at } => {
+                    if place == super::info::ID {
+                        // What Font Info leads to shows in the window under it.
+                        self.info = super::info::window::Window::default();
+                    }
                     // A place that shows beside this one is not shown twice: the letter opens there.
                     let beside = to != place && self.other(second) == Some(to);
                     if beside {
                         self.on_second = !second;
+                    }
+                    if let Some(stand) = at.as_object_mut().and_then(|at| at.remove(super::STAND)) {
+                        self.stand_for(app, second != beside, &stand, &mut at);
                     }
                     self.go(app, second != beside, to, &at);
                     if to == super::edit::DEF.id && to != place && !beside && self.returns_to(second, place) {
@@ -750,10 +789,14 @@ impl Places {
 pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let Some(mut places) = app.places.take() else { return };
     let begun = timing::clock();
+    let repaired = timing::time("repairs", || places.repairs.poll(app, ui));
     timing::time("read", || places.read(app));
     timing::time("renew", || places.store.renew(&mut app.session));
     places.deliver(app);
     places.listen(app);
+    if let Some(words) = repaired {
+        places.say(ui.input(|i| i.time), words);
+    }
     places.ink.begin();
     edit_frame::begin(&mut places, app);
     app.places = Some(places);
@@ -922,6 +965,14 @@ fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         let _ = focus::request(&ctx, FocusTarget::Id(places.active().id.with("canvas")));
     }
     let canvas = places.active().id.with("canvas");
+    // The menu under the font's name gives the keyboard back to the name, in a pass after the one it closes in.
+    if places.leaves_name && !places.font_menu {
+        let on_name = ctx.memory(|m| m.focused()) == Some(top::font_name());
+        if on_name {
+            let _ = focus::request(&ctx, FocusTarget::Id(canvas));
+        }
+        places.leaves_name = !on_name && !focus::document_focused(&ctx);
+    }
     // A button that has the keyboard, as the opener of a menu that was closed: Enter and Space press it.
     let on_canvas = focus::document_focused(&ctx) || crate::canvas::text::text_mode(&app.view);
     let focused = ctx.memory(|m| m.focused()).filter(|id| !typing && !on_canvas && !kit::keeps_keys(&ctx, *id));
@@ -979,8 +1030,10 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         places.search.begin();
         return;
     }
-    // The menus' own undo is off until there is a step; a change still open is taken back all the same.
-    if press.mods.command && press.key == Key::Z && !press.mods.shift && !press.mods.alt && app.session.interaction().is_some() {
+    // The menus' own undo is off until there is a step; a change still open, and what a place takes back itself, goes all
+    // the same.
+    let open = app.session.interaction().is_some() || places.undoes();
+    if press.mods.command && press.key == Key::Z && !press.mods.shift && !press.mods.alt && open {
         fire(places, app, CommandRef::new("edit.undo"));
         return;
     }
@@ -991,6 +1044,7 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         Key::F10 if app.native_menu.is_none() => {
             places.menus_open(app);
             places.font_menu = true;
+            places.leaves_name = true;
         }
         Key::Backslash => places.show_panes(None),
         Key::Escape => {
@@ -1080,6 +1134,24 @@ pub fn outside_command(app: &mut GlyphCraftApp) {
     places.point(app);
     places.old_models_due = true;
     app.places = Some(places);
+}
+
+/// `read` with the old window at the letter and weight one holds (a macro being recorded reads the choice from it).
+/// What the places have under way goes on, and Draw beside the place that has the keys gets the old window back.
+pub(crate) fn at_held<R>(app: &mut GlyphCraftApp, read: impl FnOnce(&GlyphCraftApp) -> R) -> R {
+    let Some(mut places) = app.places.take() else { return read(app) };
+    let before = old_window(app);
+    places.point(app);
+    let now = old_window(app);
+    let moved = now != before;
+    places.old_models_due |= moved;
+    let beside_draw = places.active().place != super::draw::DEF.id && places.other(places.on_second) == Some(super::draw::DEF.id);
+    app.places = Some(places);
+    let out = read(app);
+    if moved && beside_draw {
+        give_back(app, Some(now));
+    }
+    out
 }
 
 /// The menu rows are read without a menu that opens (`ui.menu.list`): brings them up to date with the letter and the
@@ -1191,6 +1263,12 @@ pub(super) fn fire(places: &mut Places, app: &mut GlyphCraftApp, command: Comman
         let second = places.on_second && places.second.is_some();
         places.go(app, second, super::compare::DEF.id, &Value::Null);
         return;
+    }
+    if matches!(command.id.as_str(), "edit.undo" | "edit.redo") {
+        let (second, redo) = (places.on_second && places.second.is_some(), command.id == "edit.redo");
+        if places.with(app, second, |place, cx| place.undo(redo, cx)).unwrap_or(false) {
+            return;
+        }
     }
     places.point(app);
     places.old_models_due = true;

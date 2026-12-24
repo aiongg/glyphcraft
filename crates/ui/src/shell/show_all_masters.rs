@@ -1,6 +1,6 @@
 //! Edit › Show All Masters: the edited glyph once per master layer, then once per intermediate and alternate layer, in
 //! the showing tab's text. Each item it inserts has its own layer (`Text::set_layer`), so the canvas draws, spaces and
-//! edits each in that layer.
+//! edits each in that layer. In the window with places the weights stand under each other in the strip of Edit instead.
 
 use craft::ui::runtime::commands::CommandRef;
 use serde_json::{Value, json};
@@ -19,10 +19,13 @@ const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "Show All Masters",
     menu: &["Edit"],
     shortcut: None,
-    params: "{glyph?: name (default: the edited glyph)} insert the glyph into the Edit View tab's text after the edited glyph, once for each of its master layers and then once for each intermediate and alternate layer, in the Layers panel's order; each stands in its own layer, which is the active layer while the cursor is before it. ui.inspect lists the layers under editText.layers",
+    params: "{glyph?: name (default: the edited glyph)} insert the glyph into the Edit View tab's text after the edited glyph, once for each of its master layers and then once for each intermediate and alternate layer, in the Layers panel's order; each stands in its own layer, which is the active layer while the cursor is before it. ui.inspect lists the layers under editText.layers. In the window with places the text stays as it is: the glyph stands over it once for each weight of the row that has a drawing, in a line of its own",
 }];
 
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
+    if app.places.is_some() {
+        return crate::places::commands::every_weight(app, string(&command.params, "glyph")?);
+    }
     if app.view.tabs.font_view_shows() {
         return Err("Show All Masters works in an Edit View tab: open a glyph first".into());
     }

@@ -65,6 +65,7 @@ pub mod kerning_audit;
 pub mod kerning_batch;
 pub mod kerning_questions;
 pub mod languages;
+mod late_text;
 pub mod layers;
 pub mod loss_question;
 pub mod macros;

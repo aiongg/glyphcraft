@@ -138,7 +138,7 @@ pub fn canvas_menu(ui: &mut Ui, opener: &Response, menu: &CanvasMenu, alt: bool)
                 if (item.alternate && !alt) || (replaced && alt) {
                     continue;
                 }
-                let mut entry = Entry::new(item.command, item.label);
+                let mut entry = Entry::new(item.command, item.label.to_string());
                 if let Some(on) = item.checked {
                     entry = entry.checked(on);
                 }
@@ -170,7 +170,7 @@ pub fn canvas_menu(ui: &mut Ui, opener: &Response, menu: &CanvasMenu, alt: bool)
 /// A submenu item of the canvas menu: its values, the one its targets share checked.
 fn choices(ui: &mut Ui, item: &ContextItem) -> Option<Pick> {
     let mut picked = None;
-    let _ = Menu::submenu_row(ui, Label::from(item.label), |ui, _| {
+    let _ = Menu::submenu_row(ui, Label::from(item.label.to_string()), |ui, _| {
         let entries: Vec<MarkedEntry<usize>> =
             item.choices.iter().enumerate().map(|(i, c)| MarkedEntry::new(Entry::new(i, Label::from(c.label.clone())).checked(c.checked))).collect();
         if let Some(i) = marked_entry_rows(ui, &entries) {

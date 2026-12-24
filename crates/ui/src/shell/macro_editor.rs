@@ -157,6 +157,9 @@ fn macro_of(header: &Macro, steps: Vec<Step>, fallback_title: &str) -> Map<Strin
     if !header.requires.is_empty() {
         m.insert("requires".into(), json!(header.requires));
     }
+    if let Some(scope) = &header.scope {
+        m.insert("scope".into(), json!(scope));
+    }
     m.insert("steps".into(), json!(steps));
     m
 }
@@ -172,7 +175,11 @@ fn run_lines(app: &mut GlyphCraftApp, range: Option<(usize, usize)>) -> Result<(
         map.insert("last".into(), json!(last));
     }
     let command = crate::app::menus_dynamic::fill_targets(app, CommandRef::with_params(RUN_TEXT, params))?;
-    app.session.execute(&command.id, &command.params).map(|_| ()).map_err(|e| e.to_string())
+    let reply = app.session.execute(&command.id, &command.params).map_err(|e| e.to_string())?;
+    if let Some(notice) = crate::app::notices::notice(&command.id, &reply) {
+        app.status = notice;
+    }
+    Ok(())
 }
 
 /// Reads the macro file at `path` into the editor.

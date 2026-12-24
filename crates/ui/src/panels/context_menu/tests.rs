@@ -13,7 +13,7 @@ use crate::app::context_menu::{CANVAS, CanvasMenu, ContextItem, GUIDE, NODE, Sec
 fn item(command: &'static str, label: &'static str, enabled: bool) -> ContextItem {
     ContextItem {
         command,
-        label,
+        label: label.into(),
         enabled,
         disabled_reason: (!enabled).then(|| "select two open ends of paths".into()),
         checked: None,

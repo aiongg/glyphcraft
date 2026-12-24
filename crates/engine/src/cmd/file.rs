@@ -471,6 +471,7 @@ fn write_document(
     if outlines && !format.is_ufo() {
         return Err(p.bad("`smartComponents` applies to UFO, UFOZ and designspace files"));
     }
+    format.check_font(&s.doc()?.font)?;
     let assets = s.assets();
     let compress_above = s.settings().get(COMPRESS_ABOVE).ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
     let doc = s.doc()?;

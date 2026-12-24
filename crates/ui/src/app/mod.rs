@@ -17,6 +17,7 @@ pub mod dropped;
 pub mod export_results;
 pub mod file_questions;
 pub mod files;
+pub mod first_name;
 pub mod font_view;
 pub(crate) mod item_targets;
 pub mod menu_alternates;
@@ -28,6 +29,7 @@ pub mod menu_variants;
 pub mod menus_dynamic;
 pub mod models;
 mod msg;
+pub mod names;
 pub mod native_menu;
 pub(crate) mod notices;
 pub mod open;
@@ -612,6 +614,9 @@ impl GlyphCraftApp {
         if self.change_open && ends_change(&msg) {
             self.end_change()?;
         }
+        if !matches!(msg, Msg::View(_)) {
+            targets::note_choice(self, origin == Origin::Person);
+        }
         match msg {
             Msg::Change(step) => self.change(step).map(|()| Value::Null),
             Msg::Ask(question) => {
@@ -675,6 +680,9 @@ impl GlyphCraftApp {
                     crate::shell::tabs::upkeep::store_display_strings(self);
                     crate::places::frame::store_notes(self);
                 }
+                let in_places = origin == Origin::Person && self.catalog.in_places();
+                let first_name = if in_places { first_name::take(&mut self.session, &command.id, &params) } else { None };
+                let began = self.session.active().map(|d| d.revision);
                 let window_text = crate::canvas::text::commands::before_engine(self, &command.id, &mut params);
                 let before = self.session.active().map(|d| (d.id, Arc::clone(&d.font)));
                 let work = if origin == Origin::Control { self.control.work.take() } else { None };
@@ -688,6 +696,9 @@ impl GlyphCraftApp {
                 let reply = match result {
                     Ok(reply) => reply,
                     Err(e) => {
+                        if first_name.is_some() {
+                            first_name::give_back(&mut self.session);
+                        }
                         if origin == Origin::Person {
                             export_results::after_error(self, &command.id, &e);
                         }
@@ -698,6 +709,9 @@ impl GlyphCraftApp {
                         return Err(error);
                     }
                 };
+                if in_places && let (Some(began), Some(name)) = (began, names::said(&command.id, &params)) {
+                    self.session.name_newest_step(began, &name);
+                }
                 crate::shell::switches::mirror(self);
                 if command.id == "font.features.setCode" {
                     typed::settled(self);
@@ -735,6 +749,9 @@ impl GlyphCraftApp {
                 let exported = if origin == Origin::Person { export_results::after_run(self, &command.id, &reply) } else { None };
                 if let Some(notice) = opened.pop().or(exported).or(notice) {
                     self.status = notice;
+                }
+                if let Some(name) = first_name {
+                    self.status = first_name::says(&name);
                 }
                 self.prune_font_view_selection();
                 Ok(reply)
@@ -1145,6 +1162,8 @@ impl ShellApp for GlyphCraftApp {
             // A held tool key fires again on release; the tool stays.
             if fired.phase != FirePhase::Release
                 && !crate::dialogs::windows::closes_window(self, &command, fired.source)
+                && !crate::places::frame::close_page::closes_page(self, &command, fired.source)
+                && !crate::places::frame::own_print::prints_page(self, &command, fired.source)
                 && !clipboard::to_focused_list(self, &command, by_key)
             {
                 self.fire(command);
@@ -1185,6 +1204,10 @@ impl ShellApp for GlyphCraftApp {
             ctx.request_repaint_after(clipboard::READ_POLL);
         }
         timing::time("commands", || crate::control::drain(self));
+        // Dialogs run some commands without a message.
+        if self.session.extensions().recording.is_some() {
+            self.session.extensions_mut().choice = Some(targets::choice(self));
+        }
         if let Some(mut hook) = self.frame_hook.take() {
             if let Some(after) = hook.frame(self) {
                 ctx.request_repaint_after(after);
