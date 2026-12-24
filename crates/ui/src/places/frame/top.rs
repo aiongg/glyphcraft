@@ -128,37 +128,11 @@ fn nav(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, words: &FrameW
     };
     let now = places.first.place;
     let mut go = None;
-    for (i, d) in shown.iter().enumerate() {
-        let before = i.checked_sub(1).and_then(|i| shown.get(i)).and_then(|d| d.group);
-        let after = shown.get(i + 1).and_then(|d| d.group);
+    for d in &shown {
+        ui.add_space(2.0);
         let title = (d.title)(ui);
-        let grouped = d.group.is_some();
-        let (opens, closes) = (grouped && before != d.group, grouped && after != d.group);
-        ui.add_space(if opens {
-            7.0
-        } else if grouped {
-            0.0
-        } else {
-            2.0
-        });
-        if grouped {
-            // The band behind places that belong together.
-            let width = kit::lay(ui.painter(), &title, font(size::TEXT), look.quiet).size().x + 2.0 * side;
-            let rect = Rect::from_min_size(pos2(ui.cursor().left(), ui.max_rect().center().y - size::control() / 2.0), vec2(width, size::control()));
-            let r = look.radius as u8;
-            let corners = egui::CornerRadius {
-                nw: if opens { r } else { 0 },
-                sw: if opens { r } else { 0 },
-                ne: if closes { r } else { 0 },
-                se: if closes { r } else { 0 },
-            };
-            ui.painter().rect_filled(rect, corners, look.band);
-        }
-        if kit::nav_button(ui, &title, d.id, d.id == now, grouped, side).clicked() {
+        if kit::nav_button(ui, &title, d.id, d.id == now, side).clicked() {
             go = Some(d.id);
-        }
-        if closes {
-            ui.add_space(5.0);
         }
     }
     ui.add_space(2.0);

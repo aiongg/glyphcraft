@@ -14,11 +14,11 @@ use serde_json::{Map, Value, json};
 
 use super::arrange::Arrangement;
 use crate::places::compare;
+use crate::places::edit::kern::seen;
 use crate::places::edit::texts::MAX_TEXTS;
 use crate::places::edit::words::MOST as MAX_OWN;
-use crate::places::kern::seen;
 use crate::places::marks::looked;
-use crate::places::{Place, def};
+use crate::places::{Place, def, moved};
 
 /// What is kept when both sides have a part, and when it is too large.
 #[derive(Clone, Copy)]
@@ -69,9 +69,6 @@ pub const PARTS: &[Part] = &[
     part("edit.preview", &[("edit", "/preview/words")], 12 * KB, Rule::Last),
     part("edit.previewWeight", &[("edit", "/preview/weight")], 2 * KB, Rule::Last),
     part("kern.seen", &[("edit", "/tools/kern/seen"), ("kern", "/seen")], 48 * KB, Rule::Marks(seen::join)),
-    part("kern.own", &[("kern", "/own")], 12 * KB, Rule::Last),
-    part("draw.word", &[("draw", "/word")], 12 * KB, Rule::Last),
-    part("space.own", &[("space", "/own")], 12 * KB, Rule::Last),
     part("marks.looked", &[("marks", "/sheet/looked")], 40 * KB, Rule::Marks(looked::join)),
     part("features.text", &[("features", "/text")], 12 * KB, Rule::Last),
     part("weights.text", &[("weights", "/text")], 12 * KB, Rule::Last),
@@ -82,6 +79,19 @@ pub const PARTS: &[Part] = &[
     part("release.formats", &[("release", "/files/formats")], KB, Rule::Last),
     part("release.folders", &[("release", "/files/folders")], 56 * KB, Rule::Each),
 ];
+
+/// The texts one typed in the places Edit took over: their names among the parts, and where they stood in the state of the
+/// place. They are among the person's own texts now.
+const TYPED: [(&str, &str, &str); 3] = [("space.own", "space", "/own"), ("kern.own", "kern", "/own"), ("draw.word", "draw", "/word")];
+/// The text Kern began with, which nobody typed.
+const KERN_FIRST: &str = "Tomorrow AVAILABLE Type";
+
+/// `text`, typed in one of these places, as a part of the work. `None` when nobody typed it.
+fn typed(text: &Value) -> Option<Found> {
+    let text = text.as_str().filter(|text| !text.trim().is_empty() && *text != KERN_FIRST)?;
+    let part = PARTS.iter().find(|part| part.name == "edit.own")?;
+    Some(Found { part, value: json!([text]) })
+}
 
 const fn sum(parts: &[Part]) -> usize {
     match parts {
@@ -208,6 +218,7 @@ impl Work {
                 work.add(part, value);
             }
         }
+        work.take_over(TYPED.iter().filter_map(|(name, ..)| typed(value.get(*name)?)).collect());
         work
     }
 
@@ -395,7 +406,7 @@ pub struct Found {
 }
 
 /// Takes the work out of the states of `window`: files of windows that kept it there have it, and a command that hands
-/// over what `ui.inspect` gave.
+/// over what `ui.inspect` gave. The states of the places Edit took over go.
 pub fn lift(window: &mut Arrangement) -> Vec<Found> {
     let mut found = Vec::new();
     for slot in std::iter::once(&mut window.first).chain(window.second.as_mut()) {
@@ -405,6 +416,10 @@ pub fn lift(window: &mut Arrangement) -> Vec<Found> {
                 found.extend(value.map(|value| Found { part, value }));
             }
         }
+        for (_, place, at) in TYPED {
+            found.extend(slot.states.get(place).and_then(|state| typed(state.pointer(at)?)));
+        }
+        slot.states.retain(|place, _| moved::tool(place).is_none());
     }
     found
 }
@@ -445,7 +460,7 @@ pub fn whole(id: &str, made: &dyn Place) -> Value {
 }
 
 /// Puts `value` into `state` at the JSON pointer `at`.
-fn put(state: &mut Value, at: &str, value: Value) {
+pub fn put(state: &mut Value, at: &str, value: Value) {
     let mut here = state;
     for key in at.split('/').skip(1) {
         if !here.is_object() {
@@ -482,14 +497,14 @@ mod tests {
 
     /// What a window writes, with a small value in every part.
     fn stored() -> Value {
-        let window = json!({ "first": { "place": "kern", "states": { "kern": { "mode": "own" } } }, "share": 0.3 });
+        let window = json!({ "first": { "place": "marks", "states": { "marks": { "mode": "table" } } }, "share": 0.3 });
         let work: Map<String, Value> = PARTS.iter().map(|part| (part.name.to_string(), values(part).0)).collect();
         Setups::read(&json!({
             "last": window,
             "named": [{ "name": "One", "window": window }, { "name": "Two", "window": window }],
             "work": work,
             "languages": { "fonts": [{ "font": "/a", "languages": ["thai/th"] }], "used": [] },
-            "places": [{ "file": "/a", "place": "kern" }],
+            "places": [{ "file": "/a", "place": "marks" }],
         }))
         .write()
     }
@@ -625,10 +640,10 @@ mod tests {
         let work = &written["work"];
         let words: Vec<&str> = work["edit.texts"]["texts"].as_array().unwrap().iter().map(|text| text["text"].as_str().unwrap()).collect();
         assert_eq!(words, ["zebra", "quagga"]);
-        assert_eq!(work["edit.own"], json!(["hoho", "nono"]));
+        assert_eq!(work["edit.own"], json!(["hoho", "noh", "Tomato", "nono"]), "with what was typed in Space and Kern");
         assert_eq!(work["edit.beside"], json!({ "Latin.lower": ["n", "o"] }));
         assert_eq!(work["kern.seen"], json!("FOne\n2\ta\tw\n1\ta\ty\nFTwo\n3\to\to\n"), "those of the workspace are joined, and older");
-        assert_eq!((&work["kern.own"], &work["space.own"], &work["edit.preview"]), (&json!("Tomato"), &json!("noh"), &json!("nono")));
+        assert_eq!(work["edit.preview"], json!("nono"));
         let arranged = format!("{}{}", written["last"], written["named"]);
         for gone in ["zebra", "hoho", "noh", "nono", "Tomato", "Old", "old"] {
             assert!(!arranged.contains(&format!("\"{gone}")), "{gone} in {arranged}");
@@ -637,21 +652,21 @@ mod tests {
 
         let window = read.last.as_ref().map(Arrangement::read).unwrap();
         let mut places = Places::of(window, read);
-        assert_eq!((places.first.place, places.second.as_ref().unwrap().place, places.window.first.left.width), ("space", "edit", 300.0));
+        assert_eq!((places.first.place, places.second.as_ref().unwrap().place, places.window.first.left.width), ("edit", "edit", 300.0));
         let state = whole("edit", places.first.made["edit"].as_ref());
         assert_eq!(
             (&state["tool"], &state["styles"]["page"], &state["textPanel"]["own"]),
-            (&json!("text"), &json!("axes"), &json!(["hoho", "nono"]))
+            (&json!("space"), &json!("axes"), &json!(["hoho", "noh", "Tomato", "nono"])),
+            "Space was open"
         );
         assert_eq!((&state["textPanel"]["inFont"], &state["tools"]["space"]["numbers"]), (&json!(true), &json!(true)));
-        assert_eq!((&places.stored_value()["work"], &places.stored_value()["places"]), (work, &old["places"]));
+        assert_eq!((&places.stored_value()["work"], &places.stored_value()["places"]), (work, &json!([{ "file": "/a", "place": "edit" }])));
 
         // The workspace opens with its place and what it shows, and leaves the work.
         let kerning = places.setups.find("Kerning").unwrap();
         places.arrange(kerning);
-        assert_eq!((places.first.place, places.window.share, places.second.is_none()), ("kern", 0.3, true));
-        let state = whole("kern", places.first.made["kern"].as_ref());
-        assert_eq!((&state["mode"], &state["own"]), (&json!("groups"), &json!("Tomato")));
+        assert_eq!((places.first.place, places.window.share, places.second.is_none()), ("edit", 0.3, true));
+        assert_eq!(whole("edit", places.first.made["edit"].as_ref())["tool"], json!("kern"));
         assert_eq!(places.stored_value()["work"], *work);
     }
 
@@ -673,7 +688,7 @@ mod tests {
             assert!(takes <= part.limit, "{}: {takes}", part.name);
             assert!(takes + 64 > part.limit || matches!(part.rule, Rule::Marks(_)), "{}: {takes}", part.name);
         }
-        setups.places = (0..1000).map(|i| json!({ "file": format!("/{i}/{}", "x".repeat(900)), "place": "kern" })).collect();
+        setups.places = (0..1000).map(|i| json!({ "file": format!("/{i}/{}", "x".repeat(900)), "place": "edit" })).collect();
         let fonts: Value = (0..1000).map(|i| json!({ "font": format!("/{i}/{}", "x".repeat(900)), "languages": ["thai/th"] })).collect();
         setups.languages = json!({ "fonts": fonts, "used": [] });
         let mut window = Arrangement::default();
@@ -688,7 +703,7 @@ mod tests {
         assert_eq!((read.named.len(), read.write()), (saved, setups.write()));
 
         // One that is far too large is kept with its places alone.
-        window.folded = (0..1000).map(|i| format!("kern/{i}{}", "x".repeat(50))).collect();
+        window.folded = (0..1000).map(|i| format!("marks/{i}{}", "x".repeat(50))).collect();
         assert!(size(&window.clone().kept(MAX_LAST)) <= MAX_LAST);
         assert_eq!(Arrangement::read(&window.kept(MAX_LAST)).first.place, "edit");
     }
@@ -697,7 +712,7 @@ mod tests {
     fn taking_and_saving_a_workspace_leaves_the_work() {
         let texts = json!({ "texts": [{ "text": "zebra", "features": [] }] });
         let work = json!({ "edit.texts": texts, "edit.own": ["hoho"], "kern.seen": "FOne\n1\ta\tb\n", "proof.texts": { "own": "noh" } });
-        for second in [Value::Null, json!({ "place": "edit" }), json!({ "place": "kern" })] {
+        for second in [Value::Null, json!({ "place": "edit" }), json!({ "place": "marks" })] {
             let window = Arrangement::read(&json!({ "first": { "place": "edit" }, "second": second }));
             let mut places = Places::of(window, Setups::read(&json!({ "work": work })));
             assert_eq!(places.stored_value()["work"], work, "{second}");
@@ -709,7 +724,7 @@ mod tests {
             // Each side adds something, and one takes a text out.
             places.first.made.get_mut("edit").unwrap().take_work("edit.own", &json!(["nono"]));
             let side = places.second.as_mut().unwrap_or(&mut places.first);
-            side.made.get_mut("kern").unwrap().take_work("kern.seen", &json!("FOne\n2\ta\tc\n"));
+            side.made.get_mut("edit").unwrap().take_work("kern.seen", &json!("FOne\n2\ta\tc\n"));
             let now = places.stored_value()["work"].clone();
             assert_eq!(now["edit.own"], json!(["nono"]), "{second}");
             assert!(["a\tb", "a\tc"].iter().all(|pair| now["kern.seen"].as_str().unwrap().contains(pair)), "{now}");
@@ -726,7 +741,7 @@ mod tests {
     fn a_side_that_opens_later_has_the_work_and_leaves_it() {
         use crate::places::frame::arrange::Beside;
 
-        for begins_with in ["proof", "space"] {
+        for begins_with in ["proof", "marks"] {
             let window = Arrangement::read(&json!({ "first": { "place": "proof" } }));
             let mut places = Places::of(window, Setups::default());
             let typed = |slot: &mut crate::places::frame::Slot, texts: Value| slot.made.get_mut("proof").unwrap().take_work("proof.texts", &texts);

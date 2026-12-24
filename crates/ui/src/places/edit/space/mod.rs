@@ -3,19 +3,20 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`sides`] | what a side can do, and the commands that move it |
+//! | [`links`], [`alike`] | which side follows which, and letters with a side alike |
 //! | [`compare`] | the two letters one compares with |
 //! | [`between`] | the letters it puts between those of the texts |
 //! | [`agree`] | the sides that no longer have the room of what they follow |
 //! | [`level`] | the line that measures the room of letters at a height |
 //! | [`paint`] | the sides and numbers on the canvas |
 //! | [`pane`] | the options row and the page of the right pane |
-//!
-//! Which side follows which is read and changed with [`crate::places::space::links`].
 
 mod agree;
+pub mod alike;
 mod between;
 pub mod compare;
 mod level;
+pub mod links;
 mod paint;
 mod pane;
 pub mod sides;
@@ -40,6 +41,7 @@ use self::agree::Off;
 use self::between::Between;
 use self::compare::Compare;
 use self::level::Level;
+use self::links::{Entered, Links};
 use self::paint::Low;
 use self::sides::{Base, Kind};
 use super::lay::{Letter, Line};
@@ -53,8 +55,13 @@ use crate::places::shared::line::Side;
 use crate::places::shared::store::{Drawn, View};
 use crate::places::shared::weights::Weight;
 use crate::places::shared::words::Words;
-use crate::places::space::links::{self, Entered, Links};
 use crate::places::{PlaceCx, Press};
+
+/// Both sides of the letter `name`, for the list of letters.
+pub fn both_sides(view: &View, name: &str) -> String {
+    let letter = view.get(name);
+    format!("{}  {}", number(letter.left()), number(letter.right()))
+}
 
 pub const DEF: ToolDef = ToolDef {
     id: "space",
@@ -88,10 +95,10 @@ craft::ui::words! {
         same_right: "glyphcraftEditSpace.sameRight" = "Same right side";
         followers: "glyphcraftEditSpace.followers" = "Followers";
         stop: "glyphcraftEditSpace.stop" = "Stop following";
-        add: "glyphcraftEditSpace.add" = "Add letters";
+        add: "glyphcraftEditSpace.add" = "Add glyphs";
         compare: "glyphcraftEditSpace.compare" = "Compare between";
-        compare_first: "glyphcraftEditSpace.compareFirst" = "First letter to compare with";
-        compare_second: "glyphcraftEditSpace.compareSecond" = "Second letter to compare with";
+        compare_first: "glyphcraftEditSpace.compareFirst" = "First glyph to compare with";
+        compare_second: "glyphcraftEditSpace.compareSecond" = "Second glyph to compare with";
         show_line: "glyphcraftEditSpace.showLine" = "Show the line";
         words: "glyphcraftEditSpace.words" = "Words";
         words_with: "glyphcraftEditSpace.wordsWith" = "Words with {letter}";
@@ -111,12 +118,12 @@ craft::ui::words! {
         space_of: "glyphcraftEditSpace.spaceOf" = "Space of {letter}";
         followed: "glyphcraftEditSpace.followed" = "Follow {letter}";
         released: "glyphcraftEditSpace.released" = "{letter} on its own";
-        unknown: "glyphcraftEditSpace.unknown" = "No such letter";
+        unknown: "glyphcraftEditSpace.unknown" = "No such glyph";
         /// The switch of the small numbers under all letters.
-        numbers: "glyphcraftEditSpace.numbers" = "Numbers under letters";
+        numbers: "glyphcraftEditSpace.numbers" = "Numbers under glyphs";
         /// The choice of the letters that stand before and after every letter of the texts, what it reads while there are none,
         /// and its row for none.
-        between: "glyphcraftEditSpace.between" = "Letters between";
+        between: "glyphcraftEditSpace.between" = "Glyphs between";
         between_off: "glyphcraftEditSpace.betweenOff" = "Between";
         between_none: "glyphcraftEditSpace.betweenNone" = "None";
         /// The switch of the line that measures at a height, the field for that height, and the two numbers of the held
@@ -138,8 +145,8 @@ craft::ui::words! {
         key_left: "glyphcraftEditSpace.keyLeft" = "left side";
         /// While a number is typed.
         key_number: "glyphcraftEditSpace.keyNumber" = "next number";
-        key_next: "glyphcraftEditSpace.keyNext" = "next letter";
-        key_follow: "glyphcraftEditSpace.keyFollow" = "follow a letter";
+        key_next: "glyphcraftEditSpace.keyNext" = "next glyph";
+        key_follow: "glyphcraftEditSpace.keyFollow" = "follow a glyph";
     }
 }
 
@@ -732,7 +739,7 @@ impl Space {
         if self.change.is_none() && (self.alike.revision, self.alike.weight) != now {
             self.alike = Alike { revision: now.0, weight: now.1, kept: HashMap::new() };
         }
-        let found = || Rc::new(crate::places::space::alike::alike(&held.view, links, &held.name, side));
+        let found = || Rc::new(alike::alike(&held.view, links, &held.name, side));
         Rc::clone(self.alike.kept.entry((Arc::clone(&held.name), side)).or_insert_with(found))
     }
 

@@ -15,11 +15,11 @@ craft::ui::words! {
     /// What shows on the canvas.
     pub struct ShowWords {
         title: "glyphcraftEditShows.title" = "Show on canvas";
-        points: "glyphcraftEditShows.points" = "Points";
-        indexes: "glyphcraftEditShows.indexes" = "Point numbers";
+        points: "glyphcraftEditShows.points" = "Nodes";
+        indexes: "glyphcraftEditShows.indexes" = "Node numbers";
         guides: "glyphcraftEditShows.guides" = "Guides";
-        anchors: "glyphcraftEditShows.anchors" = "Mark places";
-        /// Every mark that can stand at the chosen mark place.
+        anchors: "glyphcraftEditShows.anchors" = "Anchors";
+        /// Every mark that can stand at the chosen anchor.
         all_marks: "glyphcraftEditShows.allMarks" = "All marks there";
         hints: "glyphcraftEditShows.hints" = "Hints";
         /// The comb on the curves.
@@ -33,7 +33,7 @@ craft::ui::words! {
         notes: "glyphcraftEditShows.notes" = "Notes";
         heights: "glyphcraftEditShows.heights" = "Height lines";
         /// The command that fits the held letter, and after that all texts, into the canvas.
-        zoom_letter: "glyphcraftEditShows.zoomLetter" = "Zoom to letter";
+        zoom_letter: "glyphcraftEditShows.zoomLetter" = "Zoom to glyph";
         /// The sides and the width under the letter.
         numbers: "glyphcraftEditShows.numbers" = "Sides and width";
     }

@@ -18,6 +18,7 @@ use serde_json::json;
 use super::data::Set;
 use super::{Glyphs, GlyphsWords};
 use crate::app::sidebar::path_value;
+use crate::dialogs::sidebar_filters::new_set_name;
 use crate::places::kit::{self, Icon};
 use crate::places::shared::letters::LetterWords;
 use crate::places::shared::mine::Shelf;
@@ -58,23 +59,23 @@ craft::ui::words! {
         since: "glyphcraftRules.since" = "Changed since";
         name: "glyphcraftRules.name" = "Name";
         paths: "glyphcraftRules.paths" = "Number of outlines";
-        parts: "glyphcraftRules.parts" = "Number of parts";
+        parts: "glyphcraftRules.parts" = "Number of components";
         tag: "glyphcraftRules.tag" = "Tag";
         script: "glyphcraftRules.script" = "Script";
         kind: "glyphcraftRules.kind" = "Kind";
         case: "glyphcraftRules.case" = "Case";
         in_files: "glyphcraftRules.inFiles" = "In the files";
         code: "glyphcraftRules.code" = "Has a code";
-        composed: "glyphcraftRules.composed" = "Made of parts";
+        composed: "glyphcraftRules.composed" = "Has components";
         hints: "glyphcraftRules.hints" = "Hints";
         ps_hints: "glyphcraftRules.psHints" = "PostScript hints";
         tt_hints: "glyphcraftRules.ttHints" = "TrueType hints";
-        corners: "glyphcraftRules.corners" = "Corner parts";
+        corners: "glyphcraftRules.corners" = "Corner components";
         anchors: "glyphcraftRules.anchors" = "Anchors";
-        with_part: "glyphcraftRules.withPart" = "Built from";
-        own_data: "glyphcraftRules.ownData" = "Own letter data";
+        with_part: "glyphcraftRules.withPart" = "Component";
+        own_data: "glyphcraftRules.ownData" = "Own glyph data";
         notes: "glyphcraftRules.notes" = "Notes on the drawing";
-        aligned: "glyphcraftRules.aligned" = "Parts aligned";
+        aligned: "glyphcraftRules.aligned" = "Components aligned";
         follows: "glyphcraftRules.follows" = "A side follows";
         stale: "glyphcraftRules.stale" = "Out of step";
         lost: "glyphcraftRules.lost" = "Follows nothing";
@@ -556,7 +557,7 @@ impl Glyphs {
             ui.ctx().request_repaint();
         } else if keep {
             // The dialog asks for the name.
-            let mut params = json!({ "rules": tree.to_json() });
+            let mut params = json!({ "name": new_set_name(&cx.old_window().session), "rules": tree.to_json() });
             if self.sets_in == Shelf::Font {
                 put(&mut params, "folder", json!(FONT_FILTERS));
             }

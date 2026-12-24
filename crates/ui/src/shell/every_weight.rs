@@ -11,7 +11,7 @@
 //! | `Alone` | it changes the edited weight only, and its control says so ([`says_alone`]) |
 //!
 //! The canvas tools ask for `matchLayers` themselves where they need it (`glyphcraft_tools::all_layers`). Space, Marks and
-//! Weights have choices of their own for how many weights they change, so the switch counts in Edit and Draw, and in the
+//! Weights have choices of their own for how many weights they change, so the switch counts in Edit, and in the
 //! window without places.
 
 use craft::ui::runtime::commands::CommandRef;
@@ -151,7 +151,7 @@ pub fn follows(id: &str) -> Option<Follows> {
 
 /// Whether what a person does in a letter goes to every weight now.
 pub fn on(app: &GlyphCraftApp) -> bool {
-    let here = app.places.as_ref().is_none_or(|places| matches!(places.active().place, "edit" | "draw"));
+    let here = app.places.as_ref().is_none_or(|places| places.active().place == crate::places::edit::DEF.id);
     here && app.view.display.match_when_editing
 }
 

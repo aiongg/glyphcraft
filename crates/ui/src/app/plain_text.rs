@@ -198,7 +198,7 @@ mod tests {
         assert_eq!(status("path.insertNodeAt: path.insertNodeAt: no"), "Insert Node at Coordinate: no");
         assert_eq!(message("path.insertNodeAt: the segment does not reach x = 5"), "the segment does not reach x = 5");
         assert_eq!(status("Saved: a.glyphs"), "Saved: a.glyphs");
-        let nothing = "Mirror: nothing is chosen: choose letters first";
+        let nothing = "Mirror: nothing is chosen: choose glyphs first";
         assert_eq!(status(&format!("script.run: script.run: {nothing}")), nothing, "a macro has its own name");
     }
 

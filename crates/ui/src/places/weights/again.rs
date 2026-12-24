@@ -18,11 +18,11 @@ use serde_json::{Value, json};
 
 use super::axis::APART;
 use super::edit::{batch, step};
+use crate::places::edit::space::links::Links;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Kind;
 use crate::places::shared::store::Drawn;
-use crate::places::space::links::Links;
 
 /// The tag of the command that begins a drawing again.
 pub(super) const AGAIN: &str = "again";

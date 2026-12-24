@@ -149,11 +149,11 @@ Nothing a panel of that window could do is lost. One whose replacement lacks a p
 of its own in Window › More; the entry goes once the new panel does all of it.
 
 **What is held, in Properties** (`edit/held/`). Each kind of thing has its section, only while it is held: points and
-handles, corners, the font's own corners and caps, lines, parts, mark places. `edit/outline/more.rs` adds the attributes
+handles, corners, the font's own corners and caps, lines, components, anchors. `edit/outline/more.rs` adds the attributes
 of paths with colors and the kept selections.
 
 - What a thing *is* goes to every weight: line or curve, the start point, the kind of a corner, the ends of a line, the
-  name of a mark place. *Numbers* are those of the held weight. A sketch, a version and a color layer stand for
+  name of an anchor. *Numbers* are those of the held weight. A sketch, a version and a color layer stand for
   themselves. Corner or smooth goes to every weight while points move there too.
 - A corner is a change that stays open: another size or kind starts from the outline as it was, Sharp and Escape take it
   back, and whatever is done elsewhere keeps it. The outline stores the points alone: a corner made earlier can be made
@@ -176,6 +176,12 @@ the sample strings of the settings, and the person's own, kept in the font as `e
 keeps the held letter, so the rows stay where they are while one tries several. `Lines` (`words/rows.rs`) draws a list of
 texts in the font and asks only for the rows in view. Lists of pairs from a file and Auto Kern on them are in
 Pairs & Phrases, under Window › More.
+
+**Kerning Preview** (`edit/kern/sheet.rs`) draws every pair that gets the kerning of the held pair, the closest first and
+those that touch in red, with the number of both over them. Two letters whose groups are kerned well can still collide
+when one has an accent; this is where one sees it. A press holds the pair with Kern on; a right click has what Pairs offers
+for one pair, and the exceptions. It is closed at first; A shows and hides it while Kern is on. Of large groups each pass
+measures some thousand pairs more (`Found::go_on`), and the count of touching ones grows until all are measured.
 
 **The workspace one begins with:** the rail and Letters at the left, with Pairs behind it; Properties over Layers at the
 right; the weights under the canvas. Kern brings Pairs to the front, and the next tool puts Letters back. Whoever goes
@@ -250,7 +256,7 @@ the rows of that menu that do nothing here and are left out.
 **Another letter** opens with a click on its black, or a double click in its room. A single click beside the held letter
 only lets go of its points.
 
-**A chosen mark place** shows the outline of one mark, the one that stands there in the text or else a common one, and
+**A chosen anchor** shows the outline of one mark, the one that stands there in the text or else a common one, and
 nothing while one drags. "All marks there" at the eye (`view.showMarkCloud`) shows all of them at once.
 
 **A letter asked for** opens as itself: where the font's features take it apart or give it another form, the text offered

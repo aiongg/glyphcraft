@@ -92,7 +92,7 @@ craft::ui::words! {
         /// Status lines.
         failed: template "glyphcraftTtDebugger.failed" = "Step {step}: {error}";
         hinting_off: "glyphcraftTtDebugger.hintingOff" = "The font's programs turn hinting off at this size; the glyph program does not run.";
-        finished: template "glyphcraftTtDebugger.finished" = "Finished after {step} steps";
+        finished: template "glyphcraftTtDebugger.finished" = "Finished at step {step}";
         next: template "glyphcraftTtDebugger.next" = "Step {step}, call depth {depth}: next {instruction} at {pc}{place}";
         in_program: template "glyphcraftTtDebugger.inProgram" = " in the {program} program";
     }

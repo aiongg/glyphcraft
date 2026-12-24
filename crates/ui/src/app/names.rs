@@ -34,22 +34,51 @@ pub const WORDS: &[(&str, &str)] = &[
     ("Audit Report", "Check Report"),
     ("Audit", "Checks"),
     ("Backup Layer", "Version"),
+];
+
+/// Plain words for the terms of a name: Search finds a thing by them too.
+const PLAIN: &[(&str, &str)] = &[
     ("Components", "Parts"),
+    ("components", "parts"),
     ("Component", "Part"),
+    ("component", "part"),
     ("Anchors", "Mark Places"),
+    ("anchors", "mark places"),
     ("Anchor", "Mark Place"),
+    ("anchor", "mark place"),
     ("Glyphs", "Letters"),
+    ("glyphs", "letters"),
     ("Glyph", "Letter"),
+    ("glyph", "letter"),
+    ("Nodes", "Points"),
+    ("nodes", "points"),
+    ("Node", "Point"),
+    ("node", "point"),
+    ("Background", "Sketch"),
+    ("background", "sketch"),
 ];
 
 /// `text` in the words of [`WORDS`].
 pub fn words(text: &str) -> Cow<'_, str> {
+    replaced(text, WORDS)
+}
+
+/// `name` in plain words, where it has a term of [`PLAIN`].
+pub fn plain(name: &str) -> Option<String> {
+    match replaced(name, PLAIN) {
+        Cow::Owned(plain) => Some(plain),
+        Cow::Borrowed(_) => None,
+    }
+}
+
+/// `text` with the words of `table` in place of theirs.
+fn replaced<'a>(text: &'a str, table: &[(&str, &str)]) -> Cow<'a, str> {
     let mut out = String::new();
     let mut rest = text;
     let mut begins = true;
     let mut changed = false;
     while let Some(first) = rest.chars().next() {
-        let found = WORDS.iter().filter(|_| begins).find_map(|(theirs, ours)| {
+        let found = table.iter().filter(|_| begins).find_map(|(theirs, ours)| {
             let after = rest.strip_prefix(theirs)?;
             after.chars().next().is_none_or(|c| !c.is_alphanumeric()).then_some((ours, after))
         });

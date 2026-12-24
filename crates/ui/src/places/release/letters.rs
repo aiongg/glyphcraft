@@ -20,12 +20,12 @@ use crate::places::{PlaceCx, Seen};
 craft::ui::words! {
     /// The words of the page Letters.
     pub struct LettersWords {
-        title: "glyphcraftReleaseLetters.title" = "Letters";
-        about: template "glyphcraftReleaseLetters.about" = "The font has {n} letters and signs.";
+        title: "glyphcraftReleaseLetters.title" = "Glyphs";
+        about: template "glyphcraftReleaseLetters.about" = "Glyphs in the font: {n}.";
         /// After it, when some are left out.
         kept_out: template "glyphcraftReleaseLetters.keptOut" = "{n} of them stay out of the files.";
         empty: "glyphcraftReleaseLetters.empty" = "Still empty";
-        empty_about: "glyphcraftReleaseLetters.emptyAbout" = "These letters have no drawing. People who type them see a blank. Press one to draw it.";
+        empty_about: "glyphcraftReleaseLetters.emptyAbout" = "These glyphs have no drawing. People who type them see a blank. Press one to draw it.";
         state_empty: template "glyphcraftReleaseLetters.stateEmpty" = "Still empty: {n}";
         counting: "glyphcraftReleaseLetters.counting" = "Looking which languages it can write…";
         writes: "glyphcraftReleaseLetters.writes" = "Languages it can write";
@@ -33,8 +33,8 @@ craft::ui::words! {
         nearly_about: "glyphcraftReleaseLetters.nearlyAbout" = "A few letters are missing. Press a language to see which.";
         lacks: template "glyphcraftReleaseLetters.lacks" = "{n} missing";
         none: "glyphcraftReleaseLetters.none" = "No language is complete yet.";
-        add: "glyphcraftReleaseLetters.add" = "Add these letters";
-        add_about: "glyphcraftReleaseLetters.addAbout" = "Letters with accents are put together from their parts where the font has them. The others are added empty, for you to draw.";
+        add: "glyphcraftReleaseLetters.add" = "Add these glyphs";
+        add_about: "glyphcraftReleaseLetters.addAbout" = "Letters with accents are built from components where the font has the base glyph and the mark. The others are added empty, for you to draw.";
         more: template "glyphcraftReleaseLetters.more" = "and {n} more";
         state: template "glyphcraftReleaseLetters.state" = "Languages: {n}";
         state_unknown: "glyphcraftReleaseLetters.stateUnknown" = "Which languages it can write";

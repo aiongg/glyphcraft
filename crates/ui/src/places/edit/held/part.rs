@@ -1,5 +1,5 @@
-//! A part: how large, how slanted and how turned it is, whether its mark places put it where it stands, and the
-//! properties of a part that has some.
+//! A component: how large, how slanted and how turned it is, whether its anchors put it where it stands, and the
+//! properties of a component that has some.
 
 use craft::ui::runtime::commands::CommandRef;
 use egui::Ui;
@@ -14,7 +14,7 @@ use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::info_box_component_state;
 use crate::panels::smart_component::value_command;
 use crate::places::PlaceCx;
-use crate::places::draw::pane::wide;
+use crate::places::edit::drawing::pane::wide;
 use crate::places::kit::{self, Icon};
 use crate::places::tokens::{Look, font, gap, size};
 
@@ -186,7 +186,7 @@ fn states(ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>, part: &ComponentBo
     ui.add_space(gap::XS);
 }
 
-/// The mark place of the letter before it that the part hangs on.
+/// The anchor of the component before it that this one attaches to.
 fn hangs(ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>, part: &ComponentBox) {
     let words = here.words;
     let choices = part.anchors.iter().map(|name| (name.clone(), name.clone())).collect();
@@ -200,7 +200,7 @@ fn hangs(ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>, part: &ComponentBox
     cx.edit(here.each(words.hangs_on.as_str(), &layers, "component.setAnchor", &json!({ "components": part.components, "anchor": anchor })));
 }
 
-/// The properties of a part that has some, each with a slider.
+/// The properties of a component that has some, each with a slider.
 fn smart(ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>) {
     let model = SmartModel::clone(&cx.old_window().models.palette.smart);
     if model.components.is_empty() {

@@ -41,7 +41,7 @@ fn fields(session: &mut glyphcraft_engine::Session, targets: &Map<String, Value>
             "name",
             "Name of the new glyph",
             MAX_NAME_LEN,
-            "the glyph that receives the selected shapes; a name starting with an underscore makes a part that does not export",
+            "the glyph that receives the selected shapes; a name starting with an underscore makes a glyph that does not export",
         )
     }])
 }

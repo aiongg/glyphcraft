@@ -105,7 +105,7 @@ craft::ui::words! {
         /// Gives the selected shapes of a black drawing a color.
         color_shape: "glyphcraftEditColor.colorShape" = "Color shape";
         /// Adds the first color layer of a letter.
-        color_letter: "glyphcraftEditColor.colorLetter" = "Color this letter";
+        color_letter: "glyphcraftEditColor.colorLetter" = "Color this glyph";
         stops: "glyphcraftEditColor.stops" = "Gradient colors";
         stroke: "glyphcraftEditColor.stroke" = "Stroke";
         stroke_color: "glyphcraftEditColor.strokeColor" = "Stroke color";

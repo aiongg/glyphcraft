@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use super::{LABELS, NAMES, WORDS, label, said, step, words};
+use super::{LABELS, NAMES, WORDS, label, plain, said, step, words};
 use crate::app::Msg;
 use crate::places::testing::{go, window};
 use crate::testing::TestApp;
@@ -26,11 +26,14 @@ fn rows(t: &mut TestApp) -> BTreeMap<String, Vec<(String, String)>> {
 #[test]
 fn whole_words_are_replaced_once_and_the_dots_stay() {
     assert_eq!(words("Show Font View"), "Show Glyphs", "what a line gives is not looked up again");
-    assert_eq!(words("Add Component (all masters)…"), "Add Part (all masters)…");
+    assert_eq!(words("Add Component (all masters)…"), "Add Component (all masters)…");
     assert_eq!(words("Glyphwise Reanchor"), "Glyphwise Reanchor");
     assert_eq!(label("dialog.auditKerningExceptions", "Audit Kerning Exceptions…"), "Check Kerning Exceptions…");
     assert_eq!(step("Set Font Info"), "Font Info");
-    assert_eq!(step("Add Component"), "Add Part");
+    assert_eq!(step("Edit Base Glyph"), "Edit Base Glyph");
+    assert_eq!(plain("Set Anchors for All Masters").as_deref(), Some("Set Mark Places for All Masters"));
+    assert_eq!(plain("Whole glyph").as_deref(), Some("Whole letter"));
+    assert_eq!(plain("Reanchor"), None);
 }
 
 /// A line of the table that names no command, or a word a longer line would never let through, does nothing.
@@ -54,10 +57,9 @@ fn the_bar_and_search_say_the_same() {
             continue;
         }
         for (way, name) in rows {
-            // `Glyphs` is the name of a place, too.
             let left = |text: &str| {
                 let spaced = format!(" {} ", text.replace(|c: char| !c.is_alphanumeric(), " "));
-                WORDS.iter().any(|(theirs, _)| *theirs != "Glyphs" && spaced.contains(&format!(" {theirs} ")))
+                WORDS.iter().any(|(theirs, _)| spaced.contains(&format!(" {theirs} ")))
             };
             assert!(!left(name) && !left(way), "{command}: {way} {name}");
         }
@@ -66,7 +68,7 @@ fn the_bar_and_search_say_the_same() {
     t.frames(3);
     let theirs = rows(&mut t);
     assert_eq!(theirs["glyph.addComponent"][0].1, "Add Component…");
-    assert_eq!(ours["glyph.addComponent"][0].1, "Add Part…");
+    assert_eq!(ours["glyph.addComponent"][0].1, "Add Component…");
     for (id, name) in NAMES {
         for (_, row) in ours.get(*id).into_iter().flatten() {
             assert_eq!(row.trim_end_matches('…'), *name, "{id}");

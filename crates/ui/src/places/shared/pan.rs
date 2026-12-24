@@ -4,7 +4,7 @@
 //! hand or the middle button and the commands of the View menu, and [`Pan::place`] says where the letters stand after
 //! them. All that hangs on the [`Stage`] follows: numbers, bands, handles and what a press hits.
 //!
-//! Draw has the canvas of the family, which does the same by itself.
+//! Edit has an eye of its own (`edit::eye`), and the canvas of the family under its drawing tools.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::RangeInclusive;

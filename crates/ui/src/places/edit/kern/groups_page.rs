@@ -11,12 +11,11 @@ use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side as Stored
 use serde_json::{Value, json};
 
 use super::super::Canvas;
+use super::groups::{Groups, from_shapes};
 use super::pane::wrapped;
+use super::reading::measured;
+use super::values;
 use super::{Kern, KernToolWords, call, fill, signed};
-use crate::places::kern::group_page::GroupPage;
-use crate::places::kern::groups::{Groups, from_shapes};
-use crate::places::kern::reading::measured;
-use crate::places::kern::values;
 use crate::places::kit::{self, Chip, Icon};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Kind;
@@ -47,13 +46,65 @@ struct Kerned {
     with: HashMap<String, Vec<Partner>>,
 }
 
+/// A group, and its letters in the order of the font.
+struct Card {
+    name: String,
+    letters: Vec<Arc<str>>,
+}
+
+/// The groups of one side.
+struct Cards {
+    font: Arc<Font>,
+    side: Side,
+    cards: Vec<Card>,
+}
+
 /// The state of the page.
-#[derive(Default)]
 pub struct Page {
     pub open: bool,
-    groups: GroupPage,
+    /// The letter of a pair the groups are for: the first has its right side at the gap.
+    side: Side,
+    cards: Option<Rc<Cards>>,
     find: String,
     kerned: Option<Rc<Kerned>>,
+}
+
+impl Default for Page {
+    fn default() -> Self {
+        Page { open: false, side: Side::Left, cards: None, find: String::new(), kerned: None }
+    }
+}
+
+impl Page {
+    fn cards(&mut self, view: &View) -> Rc<Cards> {
+        if let Some(kept) = &self.cards
+            && kept.side == self.side
+            && Arc::ptr_eq(&kept.font, &view.doc.font)
+        {
+            return Rc::clone(kept);
+        }
+        let cards = Rc::new(read(view, self.side));
+        self.cards = Some(Rc::clone(&cards));
+        cards
+    }
+}
+
+fn read(view: &View, side: Side) -> Cards {
+    let doc = &view.doc;
+    let facing = values::group_side(side);
+    let mut cards: Vec<Card> = Vec::new();
+    let mut at: HashMap<&str, usize> = HashMap::new();
+    for entry in &doc.order.entries {
+        let Some(group) = doc.font.glyph(&entry.name).and_then(|glyph| facing.of(&glyph.kern_groups)) else { continue };
+        let place = *at.entry(group).or_insert_with(|| {
+            cards.push(Card { name: group.to_string(), letters: Vec::new() });
+            cards.len() - 1
+        });
+        if let Some(card) = cards.get_mut(place) {
+            card.letters.push(Arc::clone(&entry.name));
+        }
+    }
+    Cards { font: Arc::clone(&doc.font), side, cards }
 }
 
 fn kerned(font: &Font, side: GroupSide, master: &str) -> HashMap<String, Vec<Partner>> {
@@ -90,8 +141,8 @@ impl Kern {
     pub(super) fn all_groups(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<KernToolWords>();
         let look = Look::of(ui);
-        let cards = self.page.groups.cards(&cx.view);
-        let side = self.page.groups.side;
+        let cards = self.page.cards(&cx.view);
+        let side = self.page.side;
         let facing_side = values::group_side(side);
         let font_now = Arc::clone(&cx.view.doc.font);
         let master = cx.view.weight().and_then(|w| w.nearest()).unwrap_or_default().to_string();
@@ -121,7 +172,7 @@ impl Kern {
                 (Side::Right, words.left_short.as_str(), words.left_sides.as_str()),
             ];
             if let Some(side) = kit::segments(ui, side, &choices) {
-                self.page.groups.show(side);
+                self.page.side = side;
             }
             ui.add_space(gap::S);
             let rect = ui.allocate_space(vec2(ui.available_width(), 30.0)).1;

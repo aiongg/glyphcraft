@@ -50,7 +50,7 @@ craft::ui::words! {
         descender: "glyphcraftHeights.descender" = "descender";
         baseline: "glyphcraftHeights.baseline" = "baseline";
         slant: "glyphcraftHeights.slant" = "slant";
-        some_letters: "glyphcraftHeights.someLetters" = "Some letters";
+        some_letters: "glyphcraftHeights.someLetters" = "Some glyphs";
         add_height: "glyphcraftHeights.addHeight" = "Add height";
         other: "glyphcraftHeights.other" = "Other…";
         edit: "glyphcraftHeights.edit" = "Edit…";
@@ -62,7 +62,7 @@ craft::ui::words! {
         stem_more: template "glyphcraftHeights.stemMore" = "Stem: {name}";
         vertical: "glyphcraftHeights.vertical" = "Vertical";
         horizontal: "glyphcraftHeights.horizontal" = "Horizontal";
-        letters: "glyphcraftHeights.letters" = "Letters…";
+        letters: "glyphcraftHeights.letters" = "Glyphs…";
         add_stem: "glyphcraftHeights.addStem" = "Add stem";
         new_stem: "glyphcraftHeights.newStem" = "New stem";
         zones: "glyphcraftHeights.zones" = "Other zones";

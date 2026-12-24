@@ -62,14 +62,14 @@ craft::ui::words! {
         make: "glyphcraftEditFeatures.make" = "Make a rule";
         kind: "glyphcraftEditFeatures.kind" = "Kind";
         form: "glyphcraftEditFeatures.form" = "Another form";
-        join: "glyphcraftEditFeatures.join" = "Join letters";
-        split: "glyphcraftEditFeatures.split" = "Split a letter";
+        join: "glyphcraftEditFeatures.join" = "Join glyphs";
+        split: "glyphcraftEditFeatures.split" = "Split a glyph";
         choice: "glyphcraftEditFeatures.choice" = "Choice of forms";
-        beside: "glyphcraftEditFeatures.beside" = "Beside certain letters";
+        beside: "glyphcraftEditFeatures.beside" = "Beside certain glyphs";
         not: "glyphcraftEditFeatures.not" = "Not here";
         feature: "glyphcraftEditFeatures.feature" = "Feature";
         only: "glyphcraftEditFeatures.only" = "For language";
-        letters: "glyphcraftEditFeatures.letters" = "Letters";
+        letters: "glyphcraftEditFeatures.letters" = "Glyphs";
         /// The letters that stand before, and those that stand after.
         before: "glyphcraftEditFeatures.before" = "After";
         after: "glyphcraftEditFeatures.after" = "Before";
@@ -80,7 +80,7 @@ craft::ui::words! {
         trying: "glyphcraftEditFeatures.trying" = "Trying";
         works: "glyphcraftEditFeatures.works" = "Works";
         refused: "glyphcraftEditFeatures.refused" = "Does not work";
-        lacks_letters: "glyphcraftEditFeatures.lacksLetters" = "Letters missing";
+        lacks_letters: "glyphcraftEditFeatures.lacksLetters" = "Glyphs missing";
         lacks_form: "glyphcraftEditFeatures.lacksForm" = "Form missing";
         lacks_beside: "glyphcraftEditFeatures.lacksBeside" = "Neighbor missing";
         lacks_glyph: "glyphcraftEditFeatures.lacksGlyph" = "Not in font: {letter}";

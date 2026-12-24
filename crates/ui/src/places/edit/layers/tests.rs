@@ -43,9 +43,9 @@ fn a_version_is_kept_in_every_weight_as_one_step() {
 #[test]
 fn the_drawing_goes_into_the_sketch_and_the_sketch_is_emptied() {
     let mut t = at_n();
-    press(&mut t, "Copy to sketch");
+    press(&mut t, "Copy to background");
     assert_eq!(sketched(&t), 1);
-    press(&mut t, "Empty sketch");
+    press(&mut t, "Empty background");
     assert_eq!(sketched(&t), 0);
     chord(&mut t, "z");
     assert_eq!(sketched(&t), 1);
@@ -68,7 +68,7 @@ fn a_color_layer_is_added_in_one_step_and_leaves_the_drawing() {
 fn letters_typed_behind_change_nothing_in_the_font_and_are_kept() {
     let mut t = at_n();
     let (done, listed) = (steps(&t), named(&mut t, "h"));
-    enter(&mut t, "Add letters", "oh");
+    enter(&mut t, "Add glyphs", "oh");
     assert_eq!(steps(&t), done);
     let saved = json!({"behind": [
         {"from": "here", "letter": "o", "on": true, "tint": 0, "edge": "stem"},

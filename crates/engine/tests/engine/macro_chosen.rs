@@ -94,9 +94,9 @@ fn a_run_with_nothing_chosen_says_so_and_changes_nothing() {
     let placeholder = json!({"title": "Widen", "steps": [{"command": "spacing.setWidth", "params": {"glyphs": {"$arg": "glyphs"}, "value": 640}}]});
     for chosen in [json!({"front": "fontView"}), json!({"front": "editView"}), json!({"front": "editView", "editedGlyph": "gone"})] {
         let error = refused(&mut s, "script.run", json!({"macro": recorded, "chosen": chosen}));
-        assert!(error.ends_with("Mirror: nothing is chosen: choose letters first"), "{chosen}: {error}");
+        assert!(error.ends_with("Mirror: nothing is chosen: choose glyphs first"), "{chosen}: {error}");
         let error = refused(&mut s, "script.run", json!({"macro": placeholder, "chosen": chosen}));
-        assert!(error.ends_with("Widen: nothing is chosen: choose letters first"), "{chosen}: {error}");
+        assert!(error.ends_with("Widen: nothing is chosen: choose glyphs first"), "{chosen}: {error}");
     }
     assert!(refused(&mut s, "script.run", json!({"macro": recorded})).contains("nothing is chosen"));
 }
@@ -163,7 +163,7 @@ fn chosen_points_are_recorded_as_the_chosen_points() {
 
     for chosen in [editing("L", &regular), json!({"front": "fontView", "glyphs": ["L"]})] {
         let error = refused(&mut s, "script.run", json!({"macro": recorded, "chosen": chosen}));
-        assert!(error.contains("Mirror: ") && error.ends_with("works on points of a letter: open one and choose them first"), "{error}");
+        assert!(error.contains("Mirror: ") && error.ends_with("works on points of a glyph: open one and choose them first"), "{error}");
     }
 }
 
@@ -264,7 +264,7 @@ fn a_saved_action_set_runs_on_the_letters_and_drawings_it_was_made_for() {
     for (scope, why) in [
         (json!({"glyphs": "shown"}), "nothing is chosen"),
         (json!({"glyphs": "selection", "layers": "masters"}), "nothing is chosen"),
-        (json!({"glyphs": "category", "category": "Nothing"}), "no letter of the category Nothing"),
+        (json!({"glyphs": "category", "category": "Nothing"}), "no glyph of the category Nothing"),
     ] {
         let set = saved_set(&mut s, "none", scope);
         let error = refused(&mut s, "script.runActionSet", json!({"set": set, "chosen": {"front": "fontView"}}));

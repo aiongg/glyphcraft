@@ -252,7 +252,7 @@ fn a_recorded_macro_acts_on_the_chosen_letters_from_the_menu() {
     app.fire(row.command);
     app.drain();
     let said = crate::app::plain_text::status(&app.status).into_owned();
-    assert_eq!(said, "Turn: nothing is chosen: choose letters first");
+    assert_eq!(said, "Turn: nothing is chosen: choose glyphs first");
     assert_eq!(font(&app), now);
 
     let old = json!({"title": "Old", "steps": [{"command": "transform.mirrorHorizontal", "params": {"glyph": "A"}}]});

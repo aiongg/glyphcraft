@@ -15,7 +15,7 @@ use crate::places::shared::ink::Ink;
 use crate::places::shared::store::Drawn;
 use crate::places::tokens::Look;
 
-/// Most weights drawn behind the letter, and most outlines of versions kept.
+/// Most weights drawn behind the letter, and most outlines of the letter as it was that are kept.
 const WEIGHTS: usize = 24;
 const KEPT: usize = 32;
 
@@ -50,21 +50,19 @@ pub struct Behind {
     pub weights: bool,
     /// The letter as the file has it.
     pub saved: bool,
-    /// A version of the letter, by its layer.
-    pub version: Option<String>,
     pub picture: bool,
     kept: Vec<Kept>,
 }
 
 impl Default for Behind {
     fn default() -> Self {
-        Behind { letter: None, weights: false, saved: false, version: None, picture: true, kept: Vec::new() }
+        Behind { letter: None, weights: false, saved: false, picture: true, kept: Vec::new() }
     }
 }
 
 impl Behind {
     /// The letter `letter` of `font` as its layer `layer` has it.
-    pub fn outline(&mut self, font: &Arc<Font>, letter: &Arc<str>, layer: &str) -> Option<Rc<Drawn>> {
+    fn outline(&mut self, font: &Arc<Font>, letter: &Arc<str>, layer: &str) -> Option<Rc<Drawn>> {
         let same = |k: &&Kept| Arc::ptr_eq(&k.font, font) && k.letter == *letter && k.layer == layer;
         if let Some(kept) = self.kept.iter().find(same) {
             return Some(Rc::clone(&kept.drawn));
@@ -79,9 +77,8 @@ impl Behind {
         Some(drawn)
     }
 
-    /// What of the letter is gone with another one: its versions.
+    /// What of the letter is gone with another one.
     pub fn leave(&mut self) {
-        self.version = None;
         self.kept.clear();
     }
 
@@ -103,20 +100,12 @@ impl Behind {
             out.extend(others.map(|i| Thing { drawn: cx.view.at(i).get(&held), by: 0.0, fill: None, line }));
         }
         let master = cx.view.weight().and_then(|w| w.drawn.clone());
-        let line = Some(Stroke::new(1.25, look.bad));
         if self.saved
             && let Some(master) = &master
             && let Some(saved) = cx.saved_font()
             && let Some(drawn) = self.outline(&saved, &held, master)
         {
-            out.push(Thing { drawn, by: 0.0, fill: None, line });
-        }
-        if let Some(version) = self.version.clone() {
-            let font = Arc::clone(&cx.view.doc.font);
-            match self.outline(&font, &held, &version) {
-                Some(drawn) => out.push(Thing { drawn, by: 0.0, fill: None, line }),
-                None => self.version = None,
-            }
+            out.push(Thing { drawn, by: 0.0, fill: None, line: Some(Stroke::new(1.25, look.bad)) });
         }
         out
     }

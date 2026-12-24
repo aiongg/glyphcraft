@@ -122,7 +122,7 @@ fn edit_opens_at_the_letter_it_showed_last_after_work_on_another() {
     let mut t = edit();
     go(&mut t, json!({"place": "edit", "glyph": "h"}));
     t.frames(4);
-    go(&mut t, json!({"place": "space", "glyph": "n"}));
+    go(&mut t, json!({"place": "weights", "glyph": "n"}));
     let mut places = t.app.places.take().unwrap();
     places.menus_open(&mut t.app);
     t.app.places = Some(places);
@@ -258,7 +258,7 @@ fn a_word_nobody_wrote_goes_when_the_other_canvas_has_a_text() {
     assert_eq!(joined(&[], &alone, &Value::Null), alone);
 }
 
-/// The window with Edit on one side and Space on the other, over [`font`] in a file in `dir`, and with
+/// The window with Edit on one side and Weights on the other, over [`font`] in a file in `dir`, and with
 /// `two` a second font beside it. `hoho` is typed on the first or the `second` side.
 fn typed_in(dir: &std::path::Path, two: bool, second: bool) -> TestApp {
     let mut t = window();
@@ -267,7 +267,7 @@ fn typed_in(dir: &std::path::Path, two: bool, second: bool) -> TestApp {
         open_another(&mut t);
         run(&mut t, "document.activate", json!({"index": 0}));
     }
-    let (first, other) = if second { ("space", "edit") } else { ("edit", "space") };
+    let (first, other) = if second { ("weights", "edit") } else { ("edit", "weights") };
     go(&mut t, json!({"place": first, "glyph": "n"}));
     go(&mut t, json!({"place": other, "glyph": "n", "second": true}));
     t.frames(4);
@@ -338,7 +338,7 @@ fn typed_and_left(two: bool, tag: &str) {
             } else {
                 run(t, "document.activate", json!({"index": 1}));
             }
-            go(t, json!({"place": "kern", "second": second}));
+            go(t, json!({"place": "marks", "second": second}));
             run(t, "document.activate", json!({"index": 0}));
             run(t, "file.save", json!({"strict": false}));
         }),
@@ -715,14 +715,14 @@ fn zooming_by_key_goes_to_the_held_letter() {
     // The o ends the line, which takes the width of the paper.
     let (line, _, right) = zoom(&mut t, "view.zoomToActiveLayer");
     assert!(line < size && right > 0.88 && right < 0.97, "{line}, to {right}");
-    assert!(says(&t, "whole letter"));
+    assert!(says(&t, "whole glyph"));
     assert!((zoom(&mut t, "view.zoomToActiveLayer").0 - size).abs() < 0.01, "one line has no third view");
     assert_eq!(held(&t), "o");
 
     // Several lines have a view of all of them, after that of the line.
     let mut t = edit_of(with_text("hnhnhn\nno\noh", 60.0));
     let mut sizes = Vec::new();
-    for next in ["whole line", "all texts", "whole letter"] {
+    for next in ["whole line", "all texts", "whole glyph"] {
         sizes.push(zoom(&mut t, "view.zoomToActiveLayer").0);
         assert!(says(&t, next), "{next}");
     }
@@ -1303,7 +1303,7 @@ fn truetype_instructions_go_to_the_selected_points() {
     let size = ["−", "+"].map(|name| rect(&mut t, name));
     assert!(size[0].center().y == size[1].center().y && size[1].bottom() < intent.center().y, "{size:?} {intent:?}");
     assert!(intent.right() <= 1280.0, "inside the panel: {intent:?}");
-    assert!(found(&mut t, "Whole letter").is_some(), "the held letter keeps its sections");
+    assert!(found(&mut t, "Whole glyph").is_some(), "the held letter keeps its sections");
     t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]);
     t.frames(2);
     press(&mut t, "Snap");
@@ -1370,7 +1370,7 @@ fn the_view_menu_says_what_the_eye_says() {
     let mut t = edit();
     let bar = |t: &mut TestApp| t.ok("ui.menu.list", json!({})).to_string();
     let shown = bar(&mut t);
-    assert!(shown.contains("\"Mark places\"") && !shown.contains("\"Show Anchors\""));
+    assert!(shown.contains("\"Anchors\"") && !shown.contains("\"Show Anchors\""));
     for id in super::shows::IDLE_ROWS {
         assert!(!shown.contains(&format!("\"{id}\"")), "{id}");
     }

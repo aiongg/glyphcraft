@@ -24,12 +24,12 @@ use super::super::{Canvas, item};
 use super::chosen::{Chosen, Keys};
 use super::idle::{Found, IdlePair};
 use super::many::Common;
+use super::pairs::{Sort, Which, place, scripts};
+use super::reading::{self, Reading, Script, to_left};
+use super::seen::State;
 use super::tidy::{Clean, Part, Take};
+use super::values::{self, Pair};
 use super::{Kern, KernToolWords, has_value, show, signed, value};
-use crate::places::kern::pairs::{Sort, Which, place, scripts};
-use crate::places::kern::reading::{self, Reading, Script, to_left};
-use crate::places::kern::seen::State;
-use crate::places::kern::values::{self, Pair};
 use crate::places::kit::{self, Icon, press_on, say};
 use crate::places::shared::cell;
 use crate::places::shared::line::{Line, Stage};
@@ -55,7 +55,7 @@ type MadeFrom = (Rc<Vec<Pair>>, Arc<Font>, usize);
 /// A count of looked-at rows and what it was made for: the list, a number of its state, the font and the count.
 type Counted = (Rc<Vec<Pair>>, u64, Arc<Font>, usize);
 
-/// What the panel holds beside [`crate::places::kern::pairs::Pairs`].
+/// What the panel holds beside [`super::pairs::Pairs`].
 #[derive(Default)]
 pub struct List {
     by_value: bool,

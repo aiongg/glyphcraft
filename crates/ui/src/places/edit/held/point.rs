@@ -14,7 +14,7 @@ use crate::app::Msg;
 use crate::app::models::palette::{SelectionKind, Targets};
 use crate::panels::widgets;
 use crate::places::PlaceCx;
-use crate::places::draw::pane::{add_part, fact, takes};
+use crate::places::edit::drawing::pane::{add_part, fact, takes};
 use crate::places::kit::{self, Icon, icon, number, press_on, say};
 use crate::places::tokens::{Look, font, gap, size};
 
@@ -158,7 +158,12 @@ impl Held {
     /// What is held: its kind, its corner, where it stands and how large it is.
     pub(super) fn thing(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>, points: &Points) {
         let head = self.head(cx, here, points);
-        cx.section(ui, "thing", &head, None, false, |ui, cx| {
+        let tip = match &here.info.selection {
+            Some(s) if self.cut.is_none() && s.anchor.is_some() => here.draw.anchor_tip.as_str(),
+            Some(_) if self.cut.is_none() && here.info.component.as_ref().is_some_and(|c| c.base.is_some()) => here.draw.part_tip.as_str(),
+            _ => "",
+        };
+        cx.told_section(ui, "thing", (head.as_str(), tip), None, |ui, cx| {
             if self.cut.is_some() || !points.segs.is_empty() || !points.on.is_empty() {
                 kinds(ui, cx, here, points);
                 self.corners(ui, cx, here, points);
@@ -486,7 +491,7 @@ fn nine(ui: &mut Ui, name: &str, now: &str) -> Option<&'static str> {
     picked
 }
 
-/// Two numbers of a part that is placed by its mark places can only be read.
+/// Two numbers of a component that is placed by its anchors can only be read.
 pub(super) fn cell_or_read(ui: &mut Ui, cx: &mut PlaceCx<'_>, rect: Rect, name: &str, now: Option<f64>, free: bool, here: &Here<'_>) -> Option<f64> {
     if free {
         return cell(ui, cx, rect, name, now, here);

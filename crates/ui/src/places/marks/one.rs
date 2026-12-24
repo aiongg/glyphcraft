@@ -10,7 +10,7 @@ use craft::behavior::kurbo::Vec2;
 use egui::{Key, Pos2, Rect, Response, Stroke, Ui, pos2, vec2};
 use glyphcraft_model::metric as kinds;
 
-use super::badge::{Badge, anchor, fact};
+use super::badge::{Badge, anchor, fact, fact_line};
 use super::edit::{self, Mover, Reach};
 use super::grid::Sign;
 use super::grip::{Axis, Hand, LINE, Numbers};
@@ -19,13 +19,13 @@ use super::shaped::{Shape, State};
 use super::sheet::shown;
 use super::stand::{Piece, Point, Side, Stand, changed};
 use super::{Marks, MarksWords, Mode, SIZE, fill, note, table};
+use crate::places::edit::space::links::{self, Entered};
 use crate::places::kit::{self, Chip, Icon, press_on};
 use crate::places::shared::cell;
 use crate::places::shared::line::{Cluster, Stage};
 use crate::places::shared::pan::{Scene, key};
 use crate::places::shared::store::View;
 use crate::places::shared::weights::Weight;
-use crate::places::space::links::{self, Entered};
 use crate::places::tokens::{Look, bold, gap, size};
 use crate::places::{PlaceCx, Press, inset};
 use glyphcraft_engine::cmd::text_preview_lines::LineText;
@@ -556,7 +556,8 @@ impl Marks {
         let (mut choose, mut remove) = (None, false);
         cx.section(ui, "marks moves", words.moves.as_str(), None, false, |ui, cx| {
             if self.choices(open, cx).is_empty() {
-                fact(ui, Icon::Warning, words.not_here.as_str(), "");
+                let line = fact_line(ui, Icon::Warning, words.not_here.as_str(), "");
+                kit::tip(ui, "no anchor", line, words.anchor_tip.as_str());
             } else {
                 choose = self.moves(ui, cx, open, now, words);
             }
@@ -566,7 +567,8 @@ impl Marks {
             let there = point.as_ref().and_then(|p| Some((p, spots(&p.glyph).into_iter().find(|s| s.name == p.spot)?)));
             if let Some((point, spot)) = there {
                 let sign = words.sign(&open.known, &point.spot);
-                anchor(ui, cx, Icon::Anchor, &point.spot, sign, &format!("{}, {}", kit::number(spot.x), kit::number(spot.y)));
+                let line = anchor(ui, cx, Icon::Anchor, &point.spot, sign, &format!("{}, {}", kit::number(spot.x), kit::number(spot.y)));
+                kit::tip(ui, "anchor", line, words.anchor_tip.as_str());
                 if now == Some(Side::Letter) {
                     remove = kit::button(ui, words.remove.as_str(), true, true).clicked();
                 }

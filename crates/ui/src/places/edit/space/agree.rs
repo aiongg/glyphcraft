@@ -9,13 +9,13 @@ use glyphcraft_model::Font;
 use glyphcraft_spacing::{evaluate, glyph_metric, in_sync_with};
 
 use super::super::Canvas;
+use super::links;
 use super::{Space, SpaceToolWords, fill, held};
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
 use crate::places::shared::weights::Weight;
-use crate::places::space::links;
 
 /// The sides that were looked at, by letter and weight, each with the room it should have where that is not the one it has.
 #[derive(Default)]

@@ -66,12 +66,12 @@ craft::ui::words! {
         /// The place's name in the bar.
         title: "glyphcraftFeatures.title" = "Features";
         text: "glyphcraftFeaturesPlace.text" = "Type a text to try a feature on";
-        size: "glyphcraftFeaturesPlace.size" = "Size of the letters";
+        size: "glyphcraftFeaturesPlace.size" = "Size of the glyphs";
         add: "glyphcraftFeaturesPlace.add" = "Add a feature";
         in_font: "glyphcraftFeaturesPlace.inFont" = "In this font";
         ready: "glyphcraftFeaturesPlace.ready" = "Ready for this font";
         shared: "glyphcraftFeaturesPlace.shared" = "Shared code";
-        lists: "glyphcraftFeaturesPlace.lists" = "Lists of letters";
+        lists: "glyphcraftFeaturesPlace.lists" = "Lists of glyphs";
         /// Shared code without a name, by what it holds.
         unnamed: "glyphcraftFeaturesPlace.unnamed" = "Code without a name";
         unnamed_files: "glyphcraftFeaturesPlace.unnamedFiles" = "Included files";
@@ -90,15 +90,15 @@ craft::ui::words! {
         without: "glyphcraftFeaturesPlace.without" = "Without {feature}";
         with: "glyphcraftFeaturesPlace.with" = "With {feature}";
         /// `{count}` is more than one.
-        changes: "glyphcraftFeaturesPlace.changes" = "With {feature}: {count} letters change";
-        change: "glyphcraftFeaturesPlace.change" = "With {feature}: one letter changes";
+        changes: "glyphcraftFeaturesPlace.changes" = "With {feature}: {count} glyphs change";
+        change: "glyphcraftFeaturesPlace.change" = "With {feature}: one glyph changes";
         nothing: "glyphcraftFeaturesPlace.nothing" = "With {feature}: nothing changes in this text";
         off: "glyphcraftFeaturesPlace.off" = "{feature} is switched off in this font";
         /// Over the rules of Standard Ligatures: the letter `{joined}` is in it only under the name `{single}`.
         by_name: "glyphcraftFeaturesPlace.byName" = "{joined} would be on by default as {single}";
         rename: "glyphcraftFeaturesPlace.rename" = "Rename to {single}";
         reading: "glyphcraftFeaturesPlace.reading" = "Reading the features…";
-        broken: "glyphcraftFeaturesPlace.broken" = "The code has an error: the letters follow the rules as they last worked";
+        broken: "glyphcraftFeaturesPlace.broken" = "The code has an error: the glyphs follow the rules as they last worked";
         /// Beside the name of code the app writes.
         automatic: "glyphcraftFeaturesPlace.automatic" = "Written for you, and kept up to date";
         by_hand: "glyphcraftFeaturesPlace.byHand" = "Write it yourself";
@@ -112,7 +112,7 @@ craft::ui::words! {
     }
 }
 
-pub const DEF: PlaceDef = PlaceDef { id: "features", title, key: None, group: None, shows: true, make: || Box::new(FeaturesPlace::default()) };
+pub const DEF: PlaceDef = PlaceDef { id: "features", title, key: None, shows: true, make: || Box::new(FeaturesPlace::default()) };
 
 fn title(ui: &Ui) -> String {
     Env::of(ui).words::<FeaturesWords>().title.as_str().to_string()

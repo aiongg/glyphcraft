@@ -1,4 +1,4 @@
-//! A mark place: its name with the usual ones at hand, and where it stands, as numbers or as formulas that follow the
+//! An anchor: its name with the usual ones at hand, and where it stands, as numbers or as formulas that follow the
 //! letter.
 
 use craft::ui::contract::{Entry, Trigger};
@@ -13,7 +13,7 @@ use super::{Held, Here, NAME, airy, batch, step};
 use crate::app::GlyphCraftApp;
 use crate::panels::anchor_context;
 use crate::places::PlaceCx;
-use crate::places::draw::pane::{back_to_paper, value};
+use crate::places::edit::drawing::pane::{back_to_paper, value};
 use crate::places::kit::{self, Icon, number, say};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::shell::dock::PanelWords;
@@ -26,7 +26,7 @@ fn has(layer: &Layer, name: &str) -> bool {
 }
 
 impl Held {
-    /// The mark place `name`, which is held alone.
+    /// The anchor `name`, which is held alone.
     pub(super) fn mark(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, here: &Here<'_>, name: &str) {
         self.name(ui, cx, here, name);
         let formulas = here.info.anchor.as_ref().filter(|b| b.anchor == name);
@@ -94,7 +94,7 @@ impl Held {
     }
 }
 
-/// The context in which a mark place counts, for one whose name begins with `*`.
+/// The context in which an anchor counts, for one whose name begins with `*`.
 pub fn context(ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let model = &cx.old_window().models.palette.anchor_context;
     if model.anchor.is_none() || model.targets.is_none() {

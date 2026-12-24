@@ -72,7 +72,8 @@ impl Thing {
         let name = name.into();
         let mut words = Vec::new();
         words_of(&name, &mut words);
-        Thing {
+        let plain = names::plain(&name);
+        let thing = Thing {
             phrase: folded(name.trim_end_matches('…')),
             name,
             under: under.into(),
@@ -84,7 +85,8 @@ impl Thing {
             first: Vec::new(),
             also: Vec::new(),
             about: Vec::new(),
-        }
+        };
+        thing.called_all(plain.as_deref())
     }
 
     /// It is also called `name`.

@@ -181,7 +181,7 @@ fn shown(v: Option<&Value>) -> Option<String> {
 /// A glyph row's side: width, paths, nodes, components and anchors.
 fn glyph_summary(o: &Map<String, Value>) -> String {
     let n = |k: &str| o.get(k).map(number_text).unwrap_or_default();
-    let mut parts = vec![format!("width {}", n("width")), format!("{} paths", n("paths")), format!("{} nodes", n("nodes"))];
+    let mut parts = vec![format!("width {}", n("width")), format!("paths {}", n("paths")), format!("nodes {}", n("nodes"))];
     let list = |k: &str| o.get(k).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let components: Vec<&str> = list("components").iter().filter_map(Value::as_str).collect();
     if !components.is_empty() {

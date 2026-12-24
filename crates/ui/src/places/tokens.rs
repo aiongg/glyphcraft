@@ -44,8 +44,6 @@ pub struct Look {
     pub edge: Color32,
     /// A control under the pointer, and the track of segments.
     pub hover: Color32,
-    /// The band behind the places that belong together (Draw, Space, Kern).
-    pub band: Color32,
     /// What you hold: the accent.
     pub hold: Color32,
     /// Behind what you hold.
@@ -104,7 +102,6 @@ pub const LIGHT: Look = Look {
     split: rgb(0xc9ced3),
     edge: rgb(0xd3d7db),
     hover: rgb(0xe4e7ea),
-    band: rgb(0xf0f2f3),
     hold: rgb(0x1a5fd6),
     soft: rgb(0xdbe7fc),
     on_hold: rgb(0xffffff),
@@ -144,7 +141,6 @@ pub const DARK: Look = Look {
     split: rgb(0x454a50),
     edge: rgb(0x43484e),
     hover: rgb(0x303438),
-    band: rgb(0x2d3033),
     hold: rgb(0x6ea3ff),
     soft: rgb(0x223555),
     on_hold: rgb(0x0d1a30),

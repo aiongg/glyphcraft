@@ -11,7 +11,7 @@ use serde_json::json;
 
 use super::clear_of;
 use super::found::large;
-use crate::places::testing::{element, found, go, press, rect, started, steps};
+use crate::places::testing::{found, go, press, rect, started, steps};
 use crate::shell::dock::PanelId;
 use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 use crate::testing::TestApp;
@@ -111,7 +111,7 @@ fn a_large_font_is_checked_only_when_one_asks() {
     assert!(!large(t.app.session.font().unwrap()));
     t.app
         .session
-        .edit("very many letters", |font| {
+        .edit("very many glyphs", |font| {
             for i in 0..10_000 {
                 font.add_glyph(&format!("many{i:05}"), vec![], 500.0)?;
             }
@@ -196,9 +196,9 @@ fn letters_without_a_drawing_are_one_line_and_no_fault() {
     open(&mut t);
     let count = crate::places::release::letters::empty(&t.app.session).len();
     assert!(count > 1);
-    assert!(wait(&mut t, |t| found(t, &format!("{count} letters are empty")).is_some()));
+    assert!(wait(&mut t, |t| found(t, &format!("{count} glyphs are empty")).is_some()));
     assert!(found(&mut t, "Empty glyphs").is_none());
-    press(&mut t, &format!("{count} letters are empty"));
+    press(&mut t, &format!("{count} glyphs are empty"));
     t.frames(3);
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "glyphs");
 }
@@ -227,7 +227,9 @@ fn the_sign_at_the_held_letter_counts_its_faults_and_opens_the_list() {
     // The list is about the held letter: h, which has no such fault, has none in it.
     go(&mut t, json!({"place": "edit", "glyph": "h"}));
     assert!(found(&mut t, FAULT).is_none());
-    let _ = element(&mut t, "Letter");
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let here = |e: &serde_json::Value| e["label"] == "Glyph" && !e["role"].as_str().is_some_and(|role| role.starts_with("menuItem"));
+    assert!(all["elements"].as_array().unwrap().iter().any(here), "the choice stays");
 }
 
 /// The sign at the held letter stands off the boxes of parts to draw: right of them, else left, else where it was.
@@ -273,8 +275,8 @@ fn a_missing_letter_in_the_code_leads_to_its_line() {
     t.app.view.font_info.features.selected = vec![key(&t, "ss01")];
     go(&mut t, json!({"place": "edit", "glyph": "n", "tool": "select"}));
     open(&mut t);
-    assert!(wait(&mut t, |t| found(t, "Feature code names a missing letter").is_some()));
-    press(&mut t, "Feature code names a missing letter");
+    assert!(wait(&mut t, |t| found(t, "Feature code names a missing glyph").is_some()));
+    press(&mut t, "Feature code names a missing glyph");
     t.frames(8);
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "features");
     let view = &t.app.view.font_info.features;

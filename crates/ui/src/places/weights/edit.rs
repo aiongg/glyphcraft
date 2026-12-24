@@ -5,11 +5,11 @@ use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::columns::{Column, Source};
+use crate::places::edit::space::links::{self, Links};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
 use crate::places::shared::weights::Weight;
-use crate::places::space::links::{self, Links};
 
 pub(super) fn step(command: &str, params: Value) -> Value {
     json!({ "command": command, "params": params })

@@ -13,7 +13,7 @@ use super::{Held, Here, MIXED, choice, number_row, paths, row};
 use crate::app::Msg;
 use crate::app::models::palette::StrokeModel;
 use crate::places::PlaceCx;
-use crate::places::draw::pane::{LINE, back_to_paper, one_weight, value, wide};
+use crate::places::edit::drawing::pane::{LINE, back_to_paper, one_weight, value, wide};
 use crate::places::kit::{self, number};
 use crate::places::tokens::gap;
 

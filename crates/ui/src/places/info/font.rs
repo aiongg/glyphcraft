@@ -17,17 +17,17 @@ craft::ui::words! {
     pub struct FontPageWords {
         title: "glyphcraftInfoFont.title" = "Font";
         units: "glyphcraftInfoFont.units" = "Units";
-        scale: "glyphcraftInfoFont.scale" = "Scale letters to";
+        scale: "glyphcraftInfoFont.scale" = "Scale glyphs to";
         wrong: "glyphcraftInfoFont.wrong" = "A number";
         grid: "glyphcraftInfoFont.grid" = "Grid";
         subdivision: "glyphcraftInfoFont.subdivision" = "Subdivision";
         shift: "glyphcraftInfoFont.shift" = "Arrow with Shift";
         command: "glyphcraftInfoFont.command" = "Arrow with Cmd";
         ctrl: "glyphcraftInfoFont.ctrl" = "Arrow with Ctrl";
-        letters: "glyphcraftInfoFont.letters" = "Letters";
+        letters: "glyphcraftInfoFont.letters" = "Glyphs";
         own_names: "glyphcraftInfoFont.ownNames" = "Own glyph names";
-        by_hand: "glyphcraftInfoFont.byHand" = "Parts placed by hand";
-        alternates: "glyphcraftInfoFont.alternates" = "Alternates beside letters";
+        by_hand: "glyphcraftInfoFont.byHand" = "Components placed by hand";
+        alternates: "glyphcraftInfoFont.alternates" = "Alternates beside base glyph";
         file: "glyphcraftInfoFont.file" = "File";
         format: "glyphcraftInfoFont.format" = "File format";
         format_2: "glyphcraftInfoFont.format2" = "Version 2";

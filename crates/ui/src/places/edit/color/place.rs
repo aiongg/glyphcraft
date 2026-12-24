@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::{ColorWords, Colors, name_of};
 use crate::places::PlaceCx;
-use crate::places::draw::pane::{back_to_paper, value};
+use crate::places::edit::drawing::pane::{back_to_paper, value};
 use crate::places::edit::layers::{batch, step};
 use crate::places::kit;
 use crate::places::tokens::{Look, font, gap, size};

@@ -38,22 +38,21 @@ use crate::places::tokens::{Look, font, gap, size};
 craft::ui::words! {
     /// The words of the Layers panel of Edit.
     pub struct PaneWords {
-        this_letter: "glyphcraftCanvasLayers.thisLetter" = "This letter";
+        this_letter: "glyphcraftCanvasLayers.thisLetter" = "This glyph";
         drawing: "glyphcraftCanvasLayers.drawing" = "Drawing: {weight}";
-        parts_only: "glyphcraftCanvasLayers.partsOnly" = "made of parts";
+        parts_only: "glyphcraftCanvasLayers.partsOnly" = "made of components";
         empty: "glyphcraftCanvasLayers.empty" = "nothing drawn";
         no_drawing: "glyphcraftCanvasLayers.noDrawing" = "No drawing: {weight}";
         calculated: "glyphcraftCanvasLayers.calculated" = "Calculated from these weights";
         add_between: "glyphcraftCanvasLayers.addBetween" = "Add in-between";
         add_alternate: "glyphcraftCanvasLayers.addAlternate" = "Add alternate";
-        sketch: "glyphcraftCanvasLayers.sketch" = "Sketch";
-        sketch_note: "glyphcraftCanvasLayers.sketchNote" = "background";
-        copy_to_sketch: "glyphcraftCanvasLayers.copyToSketch" = "Copy to sketch";
-        move_to_sketch: "glyphcraftCanvasLayers.moveToSketch" = "Move to sketch";
+        sketch: "glyphcraftCanvasLayers.sketch" = "Background";
+        copy_to_sketch: "glyphcraftCanvasLayers.copyToSketch" = "Copy to background";
+        move_to_sketch: "glyphcraftCanvasLayers.moveToSketch" = "Move to background";
         move_back: "glyphcraftCanvasLayers.moveBack" = "Move to drawing";
         copy_back: "glyphcraftCanvasLayers.copyBack" = "Copy to drawing";
-        exchange: "glyphcraftCanvasLayers.exchange" = "Swap with sketch";
-        empty_sketch: "glyphcraftCanvasLayers.emptySketch" = "Empty sketch";
+        exchange: "glyphcraftCanvasLayers.exchange" = "Swap with background";
+        empty_sketch: "glyphcraftCanvasLayers.emptySketch" = "Empty background";
         versions: "glyphcraftCanvasLayers.versions" = "Saved versions";
         keep: "glyphcraftCanvasLayers.keep" = "Keep version";
         version: "glyphcraftCanvasLayers.version" = "Version {number}";
@@ -61,10 +60,10 @@ craft::ui::words! {
         all: "glyphcraftCanvasLayers.all" = "All {count}";
         fewer: "glyphcraftCanvasLayers.fewer" = "Fewer";
         /// Takes the whole letter from a version, in every weight.
-        use_letter: "glyphcraftCanvasLayers.useLetter" = "Use for the letter";
+        use_letter: "glyphcraftCanvasLayers.useLetter" = "Use for the glyph";
         /// Takes only the chosen points from a version.
-        use_points: "glyphcraftCanvasLayers.usePoints" = "Use for {count} points";
-        use_point: "glyphcraftCanvasLayers.usePoint" = "Use for 1 point";
+        use_points: "glyphcraftCanvasLayers.usePoints" = "Use for {count} nodes";
+        use_point: "glyphcraftCanvasLayers.usePoint" = "Use for 1 node";
         /// Puts a version on the canvas, to look at it or to draw in it, and goes back from there.
         open_version: "glyphcraftCanvasLayers.openVersion" = "Open version";
         back_to_drawing: "glyphcraftCanvasLayers.backToDrawing" = "Back to drawing";
@@ -91,25 +90,26 @@ craft::ui::words! {
         to_version: "glyphcraftCanvasLayers.toVersion" = "Version";
         delete: "glyphcraftCanvasLayers.delete" = "Delete";
         remove_drawing: "glyphcraftCanvasLayers.removeDrawing" = "Delete drawing";
-        shapes: "glyphcraftCanvasLayers.shapes" = "Shapes and parts";
+        shapes: "glyphcraftCanvasLayers.shapes" = "Shapes and components";
         path: "glyphcraftCanvasLayers.path" = "Shape {number}";
         /// Beside a shape.
-        points: "glyphcraftCanvasLayers.points" = "{count} points";
-        part: "glyphcraftCanvasLayers.part" = "Part: {name}";
+        points: "glyphcraftCanvasLayers.points" = "{count} nodes";
+        point: "glyphcraftCanvasLayers.point" = "1 node";
+        part: "glyphcraftCanvasLayers.part" = "Component: {name}";
         image: "glyphcraftCanvasLayers.image" = "Image";
         every_weight: "glyphcraftCanvasLayers.everyWeight" = "Every weight";
         behind: "glyphcraftCanvasLayers.behind" = "Behind";
-        type_letters: "glyphcraftCanvasLayers.typeLetters" = "Add letters";
+        type_letters: "glyphcraftCanvasLayers.typeLetters" = "Add glyphs";
         unknown: "glyphcraftCanvasLayers.unknown" = "Not in font: {name}";
         full: "glyphcraftCanvasLayers.full" = "Take one out first";
-        same: "glyphcraftCanvasLayers.same" = "Same letter";
+        same: "glyphcraftCanvasLayers.same" = "Same glyph";
         other_weights: "glyphcraftCanvasLayers.otherWeights" = "Other weights";
         saved: "glyphcraftCanvasLayers.saved" = "Last saved";
         /// In its place for a font whose file is only read, such as a compiled one.
         as_opened: "glyphcraftCanvasLayers.asOpened" = "As opened";
         from_font: "glyphcraftCanvasLayers.fromFont" = "From {font}";
         font_file: "glyphcraftCanvasLayers.fontFile" = "Font file";
-        gone: "glyphcraftCanvasLayers.gone" = "no such letter";
+        gone: "glyphcraftCanvasLayers.gone" = "no such glyph";
         closed: "glyphcraftCanvasLayers.closed" = "font closed";
         unreadable: "glyphcraftCanvasLayers.unreadable" = "cannot be read";
         line_up: "glyphcraftCanvasLayers.lineUp" = "Align";
@@ -118,8 +118,8 @@ craft::ui::words! {
         center: "glyphcraftCanvasLayers.center" = "Center";
         right: "glyphcraftCanvasLayers.right" = "Right side";
         take_out: "glyphcraftCanvasLayers.takeOut" = "Take out";
-        draw_it: "glyphcraftCanvasLayers.drawIt" = "Draw this letter";
-        other_letter: "glyphcraftCanvasLayers.otherLetter" = "Another letter";
+        draw_it: "glyphcraftCanvasLayers.drawIt" = "Draw this glyph";
+        other_letter: "glyphcraftCanvasLayers.otherLetter" = "Another glyph";
         similar: "glyphcraftCanvasLayers.similar" = "Similar shapes";
         picture: "glyphcraftCanvasLayers.picture" = "Picture";
         picture_note: "glyphcraftCanvasLayers.pictureNote" = "in font";

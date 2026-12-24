@@ -120,7 +120,7 @@ fn a_drag_of_the_mark_moves_the_chosen_anchor_as_one_step() {
     assert_eq!(steps(&t), before + 1);
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(4);
-    press(&mut t, "Acute accent on every letter");
+    press(&mut t, "Acute accent on every glyph");
     drag(&mut t, PointerButton::Primary, from, from + vec2(44.0, -22.0));
     assert_eq!((at(&t, "n", "top", 0), at(&t, "acutecomb", "_top", 0)), (Some((250.0, 500.0)), Some((0.0, 450.0))));
 }
@@ -143,9 +143,9 @@ fn the_letters_without_the_anchor_get_it_in_every_weight() {
 #[test]
 fn an_anchor_is_taken_out_in_every_weight_and_given_back() {
     let mut t = started();
-    press(&mut t, "Remove mark place");
+    press(&mut t, "Remove Anchor");
     assert!((0..2).all(|m| at(&t, "n", "top", m).is_none()));
-    press(&mut t, "Add mark place");
+    press(&mut t, "Add Anchor");
     assert!((0..2).all(|m| at(&t, "n", "top", m).is_some()));
 }
 
@@ -289,10 +289,10 @@ fn a_font_whose_marks_sit_nowhere_offers_the_next_step() {
         run(&mut t, "path.addRectangle", json!({"glyph": "acutecomb", "layer": layer, "x": 0, "y": 560, "width": 80, "height": 80}));
     }
     let before = steps(&t);
-    press(&mut t, "Add usual places");
+    press(&mut t, "Add usual anchors");
     assert_eq!(steps(&t), before + 1);
     assert!((0..2).all(|m| at(&t, "acutecomb", "_top", m).is_some() && at(&t, "n", "top", m).is_some()));
-    assert_eq!(found(&mut t, "Add usual places"), None);
+    assert_eq!(found(&mut t, "Add usual anchors"), None);
 }
 
 /// The dot of o͘ made of the dot above asks for the place of its own kind, not for that of its part. A UFO passes on
@@ -502,8 +502,8 @@ fn a_press_on_a_cell_holds_the_combination_and_leads_to_the_anchor_that_holds_it
 fn a_cell_without_an_anchor_gets_one_in_every_weight() {
     let mut t = accented();
     go(&mut t, json!({"place": "marks", "page": "combinations"}));
-    press(&mut t, "o\u{301}, no mark place");
-    press(&mut t, "Add mark place");
+    press(&mut t, "o\u{301}, no anchor");
+    press(&mut t, "Add Anchor");
     assert!((0..2).all(|m| at(&t, "o", "top", m).is_some()));
     t.frames(4);
     element(&mut t, "All marks above");
@@ -631,7 +631,7 @@ fn an_accent_that_stands_alone_is_not_opened_on_a_letter() {
     element(&mut t, "Height 540");
     go(&mut t, json!({"place": "marks", "page": "missing"}));
     press(&mut t, "o");
-    element(&mut t, "Add mark place");
+    element(&mut t, "Add Anchor");
     go(&mut t, json!({"place": "marks", "glyph": "grave", "spot": "_top"}));
     assert!(found(&mut t, "All combinations").is_none() && found(&mut t, "Where it sits").is_none());
     assert!(found(&mut t, "Stack it with").is_none(), "no accent like it is in the font");
@@ -825,7 +825,7 @@ fn a_letter_of_parts_gets_the_anchor_a_ufo_does_not_pass_on() {
     let one = json!({"place": "marks", "glyph": "edotbelow", "spot": "top"});
     let mut t = dotted(SourceFormat::Native);
     go(&mut t, one.clone());
-    assert_eq!((lack(&t), found(&mut t, "Add mark place")), (None, None));
+    assert_eq!((lack(&t), found(&mut t, "Add Anchor")), (None, None));
 
     let mut t = dotted(SourceFormat::Designspace);
     // At one weight only, not the one lines are shaped at.
@@ -837,9 +837,9 @@ fn a_letter_of_parts_gets_the_anchor_a_ufo_does_not_pass_on() {
     go(&mut t, one);
     assert_eq!(lack(&t).as_deref(), Some("edotbelow top"));
     let before = steps(&t);
-    press(&mut t, "Add mark place");
+    press(&mut t, "Add Anchor");
     assert_eq!((at(&t, "edotbelow", "top", lacks), at(&t, "edotbelow", "top", there)), (Some((200.0, 600.0)), Some((210.0, 610.0))));
-    assert_eq!((lack(&t), steps(&t), found(&mut t, "Add mark place")), (None, before + 1, None));
+    assert_eq!((lack(&t), steps(&t), found(&mut t, "Add Anchor")), (None, before + 1, None));
 }
 
 /// What was looked at before a letter got its anchors in another place is not kept.
@@ -848,11 +848,11 @@ fn a_combination_follows_anchors_given_elsewhere() {
     let mut t = dotted(glyphcraft_model::SourceFormat::Designspace);
     let page = json!({"place": "marks", "page": "one"});
     go(&mut t, json!({"place": "marks", "glyph": "edotbelow", "spot": "top"}));
-    element(&mut t, "Add mark place");
+    element(&mut t, "Add Anchor");
     go(&mut t, json!({"place": "edit", "glyph": "edotbelow"}));
     give(&mut t, "edotbelow", "top", 200.0, 600.0);
     go(&mut t, page);
-    assert_eq!(found(&mut t, "Add mark place"), None);
+    assert_eq!(found(&mut t, "Add Anchor"), None);
     element(&mut t, "All marks above");
 }
 
@@ -964,7 +964,7 @@ fn a_dot_that_stays_under_a_mark_is_shown_and_taken_off() {
         assert_eq!(found(&mut t, "i\u{301}, keeps its dot").is_some(), acute, "{case}");
         assert_eq!(found(&mut t, "i\u{30D}, keeps its dot").is_some(), button.is_some(), "{case}");
         press(&mut t, "i\u{30D}");
-        for name in [TAKE, "Go to Glyphs", "Go to Features", "Add mark place"] {
+        for name in [TAKE, "Go to Glyphs", "Go to Features", "Add Anchor"] {
             assert_eq!(found(&mut t, name).is_some(), button == Some(name), "{case}: {name}");
         }
         let Some(button) = button else { continue };

@@ -41,7 +41,7 @@ the pages; a mark stands at a page with something open.
 |---|---|
 | Names, Credits, Lines | the pages of Release, drawn by the same code (`release::Pages`) |
 | Files | every style with the check that makes it a file (`release::files::exports_check`), and the names in its file |
-| Font | units, grid, steps of the arrows, naming, placing of parts, file format |
+| Font | units, grid, steps of the arrows, naming, placing of components, file format |
 | Notes | the note of the font |
 | More | every other field and parameter of the font, of a weight or a style, or of all of them; under what is set, all that can be added |
 

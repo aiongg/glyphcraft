@@ -50,40 +50,40 @@ craft::ui::words! {
         /// The place's name in the bar.
         title: "glyphcraftChange.title" = "Change";
         // Which letters.
-        which: "glyphcraftChange.which" = "Which letters";
-        all: "glyphcraftChange.all" = "All letters";
-        chosen: "glyphcraftChange.chosen" = "Chosen letters";
-        typed: "glyphcraftChange.typed" = "Typed letters";
-        type_here: "glyphcraftChange.typeHere" = "Type letters, or /name";
-        nothing: "glyphcraftChange.nothing" = "Choose which letters to change";
-        nothing_made: "glyphcraftChange.nothingMade" = "No new letters come of these";
+        which: "glyphcraftChange.which" = "Which glyphs";
+        all: "glyphcraftChange.all" = "All glyphs";
+        chosen: "glyphcraftChange.chosen" = "Chosen glyphs";
+        typed: "glyphcraftChange.typed" = "Typed glyphs";
+        type_here: "glyphcraftChange.typeHere" = "Type characters, or /name";
+        nothing: "glyphcraftChange.nothing" = "Choose which glyphs to change";
+        nothing_made: "glyphcraftChange.nothingMade" = "No new glyphs come of these";
         // Seeing it.
         over: "glyphcraftChange.over" = "Over";
-        over_tip: "glyphcraftChange.overTip" = "The letter as it is, as a line over the changed one";
+        over_tip: "glyphcraftChange.overTip" = "The glyph as it is, as a line over the changed one";
         beside: "glyphcraftChange.beside" = "Beside";
         beside_tip: "glyphcraftChange.besideTip" = "Before and after beside each other";
         after: "glyphcraftChange.after" = "After";
-        after_tip: "glyphcraftChange.afterTip" = "Only the changed letters";
-        size: "glyphcraftChange.size" = "Size of the letters";
+        after_tip: "glyphcraftChange.afterTip" = "Only the changed glyphs";
+        size: "glyphcraftChange.size" = "Size of the glyphs";
         /// `{count}` is how many.
         look_at: "glyphcraftChange.lookAt" = "{count} to look at";
         // Doing it.
-        change_one: "glyphcraftChange.changeOne" = "Change 1 letter";
-        change_many: "glyphcraftChange.changeMany" = "Change {count} letters";
-        make_one: "glyphcraftChange.makeOne" = "Make 1 letter";
-        make_many: "glyphcraftChange.makeMany" = "Make {count} letters";
+        change_one: "glyphcraftChange.changeOne" = "Change 1 glyph";
+        change_many: "glyphcraftChange.changeMany" = "Change {count} glyphs";
+        make_one: "glyphcraftChange.makeOne" = "Make 1 glyph";
+        make_many: "glyphcraftChange.makeMany" = "Make {count} glyphs";
         working: "glyphcraftChange.working" = "Working: {percent}%";
         stop: "glyphcraftChange.stop" = "Stop";
         stopped: "glyphcraftChange.stopped" = "Stopped. Nothing changed.";
         moved: "glyphcraftChange.moved" = "The font changed meanwhile. Nothing was done.";
-        changed: "glyphcraftChange.changed" = "Letters changed: {count}";
-        made: "glyphcraftChange.made" = "New letters: {count}";
+        changed: "glyphcraftChange.changed" = "Glyphs changed: {count}";
+        made: "glyphcraftChange.made" = "New glyphs: {count}";
         undo_note: "glyphcraftChange.undoNote" = "Undo takes it back in one step.";
         show_them: "glyphcraftChange.showThem" = "Show them in Glyphs";
         go_on: "glyphcraftChange.goOn" = "Change them again";
         // The ready changes.
-        new_letters: "glyphcraftChange.newLetters" = "New letters";
-        same_letters: "glyphcraftChange.sameLetters" = "The same letters";
+        new_letters: "glyphcraftChange.newLetters" = "New glyphs";
+        same_letters: "glyphcraftChange.sameLetters" = "The same glyphs";
         own: "glyphcraftChange.own" = "Own change";
         small_caps: "glyphcraftChange.smallCaps" = "Small capitals";
         small_figures: "glyphcraftChange.smallFigures" = "Raised and lowered";
@@ -100,7 +100,7 @@ craft::ui::words! {
         steps: "glyphcraftChange.steps" = "Steps";
         add_step: "glyphcraftChange.addStep" = "Add a step";
         remove_step: "glyphcraftChange.removeStep" = "Remove this step";
-        no_steps: "glyphcraftChange.noSteps" = "Add what should happen to the letters.";
+        no_steps: "glyphcraftChange.noSteps" = "Add what should happen to the glyphs.";
         size_step: "glyphcraftChange.sizeStep" = "Size";
         width_step: "glyphcraftChange.widthStep" = "Width";
         thickness_step: "glyphcraftChange.thicknessStep" = "Thickness";
@@ -129,8 +129,8 @@ craft::ui::words! {
         of_stem: "glyphcraftChange.ofStem" = "% of the stem";
         // What it makes.
         makes: "glyphcraftChange.makes" = "Makes";
-        makes_same: "glyphcraftChange.makesSame" = "Same letters";
-        makes_new: "glyphcraftChange.makesNew" = "New letters";
+        makes_same: "glyphcraftChange.makesSame" = "Same glyphs";
+        makes_new: "glyphcraftChange.makesNew" = "New glyphs";
         ending: "glyphcraftChange.ending" = "Name ending";
         bad_ending: "glyphcraftChange.badEnding" = "An ending has letters, figures, _ and -, as .sc or .alt";
         height: "glyphcraftChange.height" = "Height";
@@ -141,7 +141,7 @@ craft::ui::words! {
         raised: "glyphcraftChange.raised" = "Raised by";
         there: "glyphcraftChange.there" = "There already, stay as drawn: {count}";
         draw_again: "glyphcraftChange.drawAgain" = "Draw these again too";
-        drawn: "glyphcraftChange.drawn" = "Built from other letters, become drawings of their own: {count}";
+        drawn: "glyphcraftChange.drawn" = "Built from other glyphs, become drawings of their own: {count}";
         locked: "glyphcraftChange.locked" = "Locked, stay as they are: {count}";
         left_out: "glyphcraftChange.leftOut" = "Left out: {count}";
         take_back: "glyphcraftChange.takeBack" = "Take them back in";
@@ -157,7 +157,7 @@ craft::ui::words! {
         leave_out: "glyphcraftChange.leaveOut" = "Leave it out";
         take_in: "glyphcraftChange.takeIn" = "Take it in";
         in_edit: "glyphcraftChange.inEdit" = "Open in Edit";
-        key_walk: "glyphcraftChange.keyWalk" = "go through the letters";
+        key_walk: "glyphcraftChange.keyWalk" = "go through the glyphs";
         key_out: "glyphcraftChange.keyOut" = "leave out or take in";
         key_next: "glyphcraftChange.keyNext" = "next to look at";
         key_draw: "glyphcraftChange.keyDraw" = "draw";
@@ -168,7 +168,6 @@ pub const DEF: PlaceDef = PlaceDef {
     id: "change",
     title: |ui| Env::of(ui).words::<ChangeWords>().title.as_str().to_string(),
     key: None,
-    group: None,
     // The bar has no room for it by itself: Search, Glyphs and the list of places lead here.
     shows: false,
     make: || Box::new(Change::default()),

@@ -51,13 +51,13 @@ use self::faults::Faults;
 use self::stem::Stems;
 use self::steps::Proposal;
 use self::styles::{ADDED, Chosen};
+use super::edit::space::links::Links;
 use super::kit::{self, Hint, number, press, say};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
 use super::shared::pan::{self, Move, Pan, Sizes};
 use super::shared::store::View;
 use super::shared::words::{Words, typed};
-use super::space::links::Links;
 use super::tokens::{Look, bold, gap, size};
 use super::{Place, PlaceCx, PlaceDef, Press};
 
@@ -66,7 +66,7 @@ craft::ui::words! {
     pub struct WeightsWords {
         /// The place's name in the bar.
         title: "glyphcraftWeights.title" = "Weights";
-        letter: "glyphcraftWeights.letter" = "One letter";
+        letter: "glyphcraftWeights.letter" = "One glyph";
         word: "glyphcraftWeights.word" = "A word";
         text: "glyphcraftWeights.text" = "Word";
         drawings: "glyphcraftWeights.drawings" = "Drawings";
@@ -78,7 +78,7 @@ craft::ui::words! {
         place: "glyphcraftWeights.place" = "Place between the drawings";
         place_number: "glyphcraftWeights.placeNumber" = "Weight of this place";
         make_style: "glyphcraftWeights.makeStyle" = "Make it a style";
-        only: "glyphcraftWeights.only" = "only this letter";
+        only: "glyphcraftWeights.only" = "only this glyph";
         calculated: "glyphcraftWeights.calculated" = "calculated";
         drawn: "glyphcraftWeights.drawn" = "drawn";
         /// Of a drawing no style is made of, in a font with styles.
@@ -89,29 +89,29 @@ craft::ui::words! {
         width: "glyphcraftWeights.width" = "Width";
         right: "glyphcraftWeights.right" = "Right";
         no_number: "glyphcraftWeights.noNumber" = "Type a number";
-        no_letters: "glyphcraftWeights.noLetters" = "No letters yet";
+        no_letters: "glyphcraftWeights.noLetters" = "No glyphs yet";
         /// The undo step of a change to one letter.
         change_of: "glyphcraftWeights.changeOf" = "Weights of {letter}";
         goes_to: "glyphcraftWeights.goesTo" = "A change goes to";
         this_weight: "glyphcraftWeights.thisWeight" = "This weight";
         every_weight: "glyphcraftWeights.everyWeight" = "Every weight";
         every_tip: "glyphcraftWeights.everyTip" = "Every drawing changes by as much";
-        this_letter: "glyphcraftWeights.thisLetter" = "This letter";
-        draw_only: "glyphcraftWeights.drawOnly" = "Draw only this letter in {weight}";
+        this_letter: "glyphcraftWeights.thisLetter" = "This glyph";
+        draw_only: "glyphcraftWeights.drawOnly" = "Draw only this glyph in {weight}";
         calculate: "glyphcraftWeights.calculate" = "Calculate it again in {weight}";
         same_width: "glyphcraftWeights.sameWidth" = "Same width as in {weight}";
         same_already: "glyphcraftWeights.sameAlready" = "It has this width in every drawing";
         thickness: "glyphcraftWeights.thickness" = "Thickness";
         /// On the button in the options row, with the number of letters.
-        repair_one: "glyphcraftWeights.repairOne" = "1 letter to repair";
-        repair_many: "glyphcraftWeights.repairMany" = "{count} letters to repair";
-        repair_tip: "glyphcraftWeights.repairTip" = "Go to the next letter to repair";
-        to_repair: "glyphcraftWeights.toRepair" = "Letters to repair";
+        repair_one: "glyphcraftWeights.repairOne" = "1 glyph to repair";
+        repair_many: "glyphcraftWeights.repairMany" = "{count} glyphs to repair";
+        repair_tip: "glyphcraftWeights.repairTip" = "Go to the next glyph to repair";
+        to_repair: "glyphcraftWeights.toRepair" = "Glyphs to repair";
         /// As [`WeightsWords::repair_one`], for letters that blend and may turn on the way.
-        look_one: "glyphcraftWeights.lookOne" = "1 letter to look at";
-        look_many: "glyphcraftWeights.lookMany" = "{count} letters to look at";
-        look_tip: "glyphcraftWeights.lookTip" = "Go to the next letter to look at";
-        to_look: "glyphcraftWeights.toLook" = "Letters to look at";
+        look_one: "glyphcraftWeights.lookOne" = "1 glyph to look at";
+        look_many: "glyphcraftWeights.lookMany" = "{count} glyphs to look at";
+        look_tip: "glyphcraftWeights.lookTip" = "Go to the next glyph to look at";
+        to_look: "glyphcraftWeights.toLook" = "Glyphs to look at";
         to_look_note: "glyphcraftWeights.toLookNote" = "They blend and stop no file. Some may turn or break between the weights.";
         fault: "glyphcraftWeights.fault" = "Does not blend";
         /// The title over what may go wrong between two drawings that blend.
@@ -120,23 +120,23 @@ craft::ui::words! {
         show_between: "glyphcraftWeights.showBetween" = "Show it in between";
         /// Instead of a weight's name, for a drawing of one letter between the weights.
         single: "glyphcraftWeights.single" = "The drawing in between";
-        fault_points: "glyphcraftWeights.faultPoints" = "{weight} has other points than {other}.";
+        fault_points: "glyphcraftWeights.faultPoints" = "{weight} has other nodes than {other}.";
         fault_undrawn: "glyphcraftWeights.faultUndrawn" = "{weight} is not drawn yet.";
-        fault_shapes: "glyphcraftWeights.faultShapes" = "{weight} has {count} shapes, {other} has {others}.";
-        fault_parts: "glyphcraftWeights.faultParts" = "{weight} is not built of the same parts as {other}.";
+        fault_shapes: "glyphcraftWeights.faultShapes" = "Shapes in {weight}: {count}, in {other}: {others}.";
+        fault_parts: "glyphcraftWeights.faultParts" = "{weight} is not built of the same components as {other}.";
         fault_order: "glyphcraftWeights.faultOrder" = "The shapes of {weight} stand in another order than in {other}.";
-        fault_start: "glyphcraftWeights.faultStart" = "An outline of {weight} begins at another point than in {other}.";
+        fault_start: "glyphcraftWeights.faultStart" = "An outline of {weight} begins at another node than in {other}.";
         fault_reverse: "glyphcraftWeights.faultReverse" = "An outline of {weight} runs the other way than in {other}.";
         fault_anchor: "glyphcraftWeights.faultAnchor" = "Not every drawing has the anchor {anchor}.";
         fault_anchors: "glyphcraftWeights.faultAnchors" = "{weight} has other anchors than {other}.";
         /// The title over a point that is smooth in the drawings and not between them.
         fault_between: "glyphcraftWeights.faultBetween" = "Breaks between the drawings";
-        fault_kink: "glyphcraftWeights.faultKink" = "A point is smooth in {weight} and in {other}, and turns by {angle}° between them.";
+        fault_kink: "glyphcraftWeights.faultKink" = "A node is smooth in {weight} and in {other}, and turns by {angle}° between them.";
         smooth: "glyphcraftWeights.smooth" = "Smooth it in every drawing";
         smooth_by: "glyphcraftWeights.smoothBy" = "The drawings change by {units} units at most";
         smooth_not: "glyphcraftWeights.smoothNot" = "No small change makes it smooth. It needs your eye, in Edit.";
         show_kink: "glyphcraftWeights.showKink" = "Show where it is worst";
-        repair_start: "glyphcraftWeights.repairStart" = "Begin at the same point";
+        repair_start: "glyphcraftWeights.repairStart" = "Begin at the same node";
         repair_order: "glyphcraftWeights.repairOrder" = "Take the same order";
         repair_again: "glyphcraftWeights.repairAgain" = "Begin again from the other weights";
         /// Asked before a drawing begins again as a copy, where the font doesn't say how it differs.
@@ -151,7 +151,7 @@ craft::ui::words! {
         /// Said once a drawing began again as more than a copy.
         began_again: "glyphcraftWeights.beganAgain" = "{weight} is made from the other weights now.";
         /// Why no drawing can begin again.
-        again_alone: "glyphcraftWeights.againAlone" = "No other weight of this letter is drawn.";
+        again_alone: "glyphcraftWeights.againAlone" = "No other weight of this glyph is drawn.";
         again_apart: "glyphcraftWeights.againApart" = "The other weights do not blend with each other. Put those right first.";
         open_draw: "glyphcraftWeights.openDraw" = "Open it in Edit";
         styles: "glyphcraftWeights.styles" = "Styles";
@@ -162,13 +162,13 @@ craft::ui::words! {
         with_sides: "glyphcraftWeights.withSides" = "{weight}, with the same side spaces";
         /// The two ways a second drawing can begin.
         sides_give: "glyphcraftWeights.sidesGive" = "Keep the widths";
-        sides_give_tip: "glyphcraftWeights.sidesGiveTip" = "Every letter stays as wide as it is. Strokes take their room inside the letter and beside it. A side that follows another letter can end a few units off, and setting it right changes the width again.";
+        sides_give_tip: "glyphcraftWeights.sidesGiveTip" = "Every glyph stays as wide as it is. Strokes take their room inside the glyph and beside it. A side that follows another glyph can end a few units off, and setting it right changes the width again.";
         sides_stay: "glyphcraftWeights.sidesStay" = "Keep the side spaces";
-        sides_stay_tip: "glyphcraftWeights.sidesStayTip" = "Letters get as much wider or narrower as their strokes change";
+        sides_stay_tip: "glyphcraftWeights.sidesStayTip" = "Glyphs get as much wider or narrower as their strokes change";
         in_between: "glyphcraftWeights.inBetween" = "In between: {name}";
         /// The undo step of a weight that is added.
         add_step: "glyphcraftWeights.addStep" = "Add {name}";
-        too_many: "glyphcraftWeights.tooMany" = "A second weight can be begun here for up to {count} letters";
+        too_many: "glyphcraftWeights.tooMany" = "A second weight can be begun here for up to {count} glyphs";
         one_weight: "glyphcraftWeights.oneWeight" = "This font has one drawing. A second one makes every weight between them.";
         /// What a row of the list of styles is called for those who hear it.
         style_row: "glyphcraftWeights.styleRow" = "Style {name}";
@@ -190,7 +190,7 @@ craft::ui::words! {
         by_ratio: "glyphcraftWeights.byRatio" = "Same ratio";
         by_ratio_tip: "glyphcraftWeights.byRatioTip" = "From style to style the stem grows by the same part of itself";
         steps_even: "glyphcraftWeights.stepsEven" = "The steps are even already";
-        steps_none: "glyphcraftWeights.stepsNone" = "This letter has no even steps between the drawings";
+        steps_none: "glyphcraftWeights.stepsNone" = "This glyph has no even steps between the drawings";
         take_places: "glyphcraftWeights.takePlaces" = "Take these places";
         leave_places: "glyphcraftWeights.leavePlaces" = "Leave them as they are";
         calculated_choice: "glyphcraftWeights.calculatedChoice" = "Calculated";
@@ -217,7 +217,7 @@ craft::ui::words! {
         all_details: "glyphcraftWeights.allDetails" = "Every detail of the styles…";
         key_style: "glyphcraftWeights.keyStyle" = "style";
         key_weight: "glyphcraftWeights.keyWeight" = "weight";
-        key_letter: "glyphcraftWeights.keyLetter" = "letter";
+        key_letter: "glyphcraftWeights.keyLetter" = "glyph";
         key_repair: "glyphcraftWeights.keyRepair" = "next to repair";
         key_all: "glyphcraftWeights.keyAll" = "change every weight";
         key_draw: "glyphcraftWeights.keyDraw" = "draw";
@@ -228,7 +228,6 @@ pub const DEF: PlaceDef = PlaceDef {
     id: "weights",
     title: |ui| Env::of(ui).words::<WeightsWords>().title.as_str().to_string(),
     key: None,
-    group: None,
     // A font with one weight can get a second one here.
     shows: true,
     make: || Box::new(Weights::default()),

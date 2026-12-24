@@ -50,13 +50,13 @@ craft::ui::words! {
         more: template "glyphcraftReleaseFiles.more" = "and {n} more";
         left_out: template "glyphcraftReleaseFiles.leftOut" = "Not among them: {styles}";
         stops: "glyphcraftReleaseFiles.stops" = "What stops it";
-        blend: "glyphcraftReleaseFiles.blend" = "The outlines of these letters do not match from weight to weight, so the styles between the drawings cannot be made, nor all weights in one file. Press a letter to draw it.";
+        blend: "glyphcraftReleaseFiles.blend" = "The outlines of these glyphs do not match from weight to weight, so the styles between the drawings cannot be made, nor all weights in one file. Press a glyph to draw it.";
         /// A letter and what keeps it from matching.
         why: template "glyphcraftReleaseFiles.why" = "{letter}: {why}";
         /// Under the button that repairs some of them.
-        fix_note: "glyphcraftReleaseFiles.fixNote" = "Puts the shapes and first points of these letters in the same order in all weights. No outline changes, and you can undo it. Some may still turn between the weights: Weights shows them under Letters to look at.";
+        fix_note: "glyphcraftReleaseFiles.fixNote" = "Puts the shapes and first nodes of these glyphs in the same order in all weights. No outline changes, and you can undo it. Some may still turn between the weights: Weights shows them under Glyphs to look at.";
         /// Asked before files are written: letters without a drawing, which show as blanks where people type them.
-        empty: template "glyphcraftReleaseFiles.empty" = "Empty letters: {n}";
+        empty: template "glyphcraftReleaseFiles.empty" = "Empty glyphs: {n}";
         write_anyway: "glyphcraftReleaseFiles.writeAnyway" = "Write anyway";
         leave_out: "glyphcraftReleaseFiles.leaveOut" = "Leave them out";
         /// Some of the empty letters can't be left out: hand-written feature code names them.

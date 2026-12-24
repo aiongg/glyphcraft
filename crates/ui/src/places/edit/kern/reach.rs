@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use glyphcraft_model::Font;
 
+use super::values::{self, Pair};
 use super::{Kern, Target};
-use crate::places::kern::values::{self, Pair};
 use crate::places::shared::line::Side;
 
 /// The letters of one side of the pair.

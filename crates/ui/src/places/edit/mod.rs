@@ -17,6 +17,7 @@
 //! | [`styles`] | the Styles panel: the styles, heights and axes of the font |
 //! | [`words`] | the panel Text: words, samples and own texts for the canvas |
 //! | [`preview`] | the panel Preview: the text at hand small |
+//! | [`drawing`] | the canvas of the drawing tools, inside a text |
 //! | [`outline`], [`typing`], [`space`], [`kern`], [`hand`] | the tools |
 //!
 //! [`Canvas`] is what every tool works on, [`Edit`] the place: it lays the canvas out, paints it, and hands events to the
@@ -24,6 +25,7 @@
 
 pub mod checks;
 pub mod color;
+pub mod drawing;
 pub mod eye;
 pub mod features;
 pub mod frame;
@@ -79,7 +81,7 @@ use super::proof::lacking;
 use super::shared::cell;
 use super::shared::doc::{Doc, MAX_TEXT};
 use super::shared::ink::Ink;
-use super::shared::letters::Letters;
+use super::shared::letters::{Caption, Letters};
 use super::shared::line::Stage;
 use super::shared::pan::{self, Move};
 use super::shared::rulers;
@@ -150,7 +152,7 @@ craft::ui::words! {
         /// What Escape does with the held letter.
         let_go: "glyphcraftEdit.letGo" = "let go";
         /// What Ctrl 0 shows next: the held letter, the line it is in, or all texts of the canvas.
-        whole_letter: "glyphcraftEdit.wholeLetter" = "whole letter";
+        whole_letter: "glyphcraftEdit.wholeLetter" = "whole glyph";
         whole_line: "glyphcraftEdit.wholeLine" = "whole line";
         all_texts: "glyphcraftEdit.allTexts" = "all texts";
     }
@@ -160,7 +162,6 @@ pub const DEF: PlaceDef = PlaceDef {
     id: "edit",
     title: |ui| Env::of(ui).words::<EditWords>().title.as_str().to_string(),
     key: Some(Key::E),
-    group: Some("letters"),
     shows: true,
     make: || Box::new(Edit::default()),
 };
@@ -1359,6 +1360,12 @@ impl Edit {
         Some(f(tool.as_mut(), &mut self.canvas))
     }
 
+    /// What stands under a letter in the list of letters: both sides while Space is on.
+    fn letter_note(&self) -> Option<Caption<'static>> {
+        let spaces = TOOLS.get(self.on).is_some_and(|tool| tool.id == space::DEF.id);
+        spaces.then_some(&space::both_sides as Caption<'static>)
+    }
+
     fn tool_on(&self) -> Option<&dyn Tool> {
         self.tools.get(self.on).map(|tool| &**tool)
     }
@@ -1719,7 +1726,8 @@ impl Place for Edit {
             return;
         }
         let held = Arc::clone(&cx.focus.glyph);
-        if let Some(name) = self.letters.show(ui, &cx.view, cx.ink, &held, None) {
+        let note = self.letter_note();
+        if let Some(name) = self.letters.show(ui, &cx.view, cx.ink, &held, note) {
             self.tool(|tool, canvas| tool.pick(&name, canvas, cx));
         }
     }
