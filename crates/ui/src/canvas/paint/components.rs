@@ -6,7 +6,7 @@
 //! | component aligned horizontally only | the same in `component_shiftable` |
 //! | component placed by hand | the same in `component_manual` |
 //! | selected component or placeholder | its outline wider, in the tools' `selection` (`components.clickSelects`) |
-//! | empty base glyph that has a character | a box with the character in it, `component_to_draw` |
+//! | empty base glyph that has a character | a box with the character in it, `component_to_draw`; its number, where the window's font does not have it, in `component_to_draw_number`, when the box has room |
 //! | any other empty base layer, missing base glyph, circular reference | a crossed box with a label, `component_placeholder` (`components.placeholder*`) |
 //! | corner or cap component | a wide, faint band along the outline fitting it put in, `attachment_band` (`corner.highlightAndSelection`); a cap's band leaves out the stem's two sides |
 //! | selected corner component | the band in `attachment_band_selected` |
@@ -18,16 +18,22 @@
 //! The projection resolves outlines per engine revision, so composites follow a base glyph while it is being
 //! edited (`components.liveUpdateFromBaseGlyph`).
 
+use craft::behavior::CanvasView;
 use egui::{Align2, Color32, FontId, Rect, Shape, Stroke};
+use glyphcraft_geom::Point;
 
+use super::super::camera::Camera;
 use super::super::layers::PaintCx;
 use super::{fill_shapes, outline_shapes, screen};
-use crate::app::models::canvas::{ComponentMark, PartSign, Placeholder, State};
+use crate::app::models::canvas::{ComponentMark, EditedGlyph, PartSign, Placeholder, State};
 use crate::places::shared::cell;
 
 /// Most outline elements the light fills of one glyph's components cover; components past it show their outline alone.
 /// Filling takes time in proportion to it, every frame.
 const MAX_FILLED_ELEMENTS: usize = 1500;
+
+/// Most boxes [`boxes`] gives: what stands on the canvas is moved off them one by one, in every frame.
+const MAX_BOXES: usize = 100;
 
 pub fn paint(cx: &PaintCx<'_>) {
     cx.painter.extend(shapes(cx));
@@ -51,17 +57,27 @@ pub fn paint(cx: &PaintCx<'_>) {
 }
 
 /// Writes the character of a part that is not drawn yet in its box: a letter on the lower edge, which is its baseline, a
-/// mark or a number in the middle.
+/// mark in the middle, and a number there as large as a label, in a box that has room for it.
 fn paint_sign(cx: &PaintCx<'_>, sign: &PartSign, corners: [[f64; 2]; 4]) {
     let Some(points) = corners.iter().map(|p| screen(cx, *p)).collect::<Option<Vec<_>>>() else { return };
     let room = Rect::from_points(&points);
     let (size, colour) = ((sign.em * cx.camera.scale()) as f32, cx.tokens.component_to_draw);
     let written = cell::boxed(cx.painter, sign.character);
-    if sign.mark || cell::is_number(&written) {
+    if cell::is_number(&written) {
+        cell::put_number(cx.painter, &written, room, cx.tokens.label_size, cx.tokens.component_to_draw_number);
+    } else if sign.mark {
         cell::put_middle(cx.painter, &written, room, size, colour);
     } else {
         cell::put_sign(cx.painter, &written, room.center_bottom(), size, room.width(), colour);
     }
+}
+
+/// The boxes of the parts of `glyph` that have nothing to draw, on the screen of `view`.
+pub fn boxes(glyph: &EditedGlyph, view: CanvasView) -> Vec<Rect> {
+    let camera = Camera::new(view, glyph.ascender);
+    let corners = glyph.components.iter().filter_map(|mark| mark.placeholder);
+    let boxes = corners.map(|corners| Rect::from_points(&corners.map(|[x, y]| camera.to_screen(Point::new(x, y)))));
+    boxes.filter(|room| room.is_finite()).take(MAX_BOXES).collect()
 }
 
 /// The components drawn, with whether each is selected: all of them, or only the selected ones while the background is

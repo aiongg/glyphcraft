@@ -442,7 +442,7 @@ guesses = ["A weight that is drawn, but not in the held letter, gives way to the
 id = "places.edit.firstWord"
 area = "ui-chrome"
 milestone = "M5"
-summary = "A font without texts of its own is shown with a word in its main script whose letters are all drawn; while nothing is drawn, any of its words. A script without a list of words has one word of its own, and without a word the first drawn letters stand side by side, ligatures and wide forms left out. The word is not saved with the font once there is a text somebody wrote."
+summary = "A font without texts of its own is shown with a word in its main script whose letters are all drawn; while nothing is drawn, any of its words. A script without a list of words has one word of its own, and without a word the first drawn letters stand side by side, ligatures and wide forms left out. The word is fitted to the canvas, again when the window gets another size, until somebody moves or zooms the view. The word is not saved with the font once there is a text somebody wrote."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 

@@ -26,7 +26,7 @@ use super::order::{self, Kind};
 use super::scripts::is_drawn;
 use super::store::{Drawn, View};
 use crate::places::kit::text::{lay, number};
-use crate::places::tokens::{Look, font, size};
+use crate::places::tokens::{Look, font, gap, size};
 
 /// How large a sign is in a cell without a baseline, of the height of the cell.
 const SIGN: f32 = 0.6;
@@ -208,6 +208,17 @@ pub fn put_middle(painter: &Painter, sign: &str, room: Rect, size: f32, colour: 
     let mut shape = TextShape::new(Pos2::ZERO, galley, colour);
     shape.transform(TSTransform::new(room.center().to_vec2() - ink.center().to_vec2() * by, by));
     painter.add(shape);
+}
+
+/// Writes the `number` of a character in the middle of `room`, `size` points per em, where the room has air around it at that
+/// size. A smaller one could not be read: the room stays empty.
+pub fn put_number(painter: &Painter, number: &str, room: Rect, size: f32, colour: Color32) {
+    let room = room.shrink(gap::XS);
+    let (galley, by) = laid(painter, number, size, colour);
+    let ink = galley.mesh_bounds;
+    if ink.width() * by <= room.width() && ink.height() * by <= room.height() {
+        put_middle(painter, number, room, size, colour);
+    }
 }
 
 /// Writes `sign` on the baseline of its cell, no wider than the cell.
