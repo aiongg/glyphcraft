@@ -1,20 +1,26 @@
 //! `cargo xtask glyphsets`: the sources of the built-in language and glyph-set data.
 //!
-//! The pins are in `xtask/glyphsets.toml`. `--fetch` downloads the Unicode CLDR locale files and
-//! the Google Fonts glyph sets at their commits (a sparse, blob-less git fetch of the listed
+//! The pins are in `xtask/glyphsets.toml`. `--fetch` downloads the Unicode CLDR locale files, the
+//! Google Fonts language data and the Google Fonts glyph sets at their commits (a sparse, blob-less git fetch of the listed
 //! paths, as `glyphdata --fetch` does) into `data-sources/glyphsets/` (git-ignored). `--generate`
 //! builds `crates/glyphdata/data/sets.bin` and writes the licence notices beside it. The sources
 //! stay out of `corpus/` because the corpus tests read every `.glyphs` file there, and the glyph
 //! set files are lists, not fonts.
 //!
-//! Languages: every CLDR locale whose file has its own main exemplar set (`<exemplarCharacters>`
-//! without a `type` or `alt`), parsed as a UnicodeSet. Strings such as `{dž}` add each of their
-//! characters and are also kept as sequences, with their uppercase form. CLDR lists letters in lowercase, so each character's uppercase form is added when it
-//! is a single character (the Georgian Mtavruli capitals excepted: Georgian text does not use
-//! them as an uppercase). A language is listed under the glyph database's script that most of its
-//! characters belong to (characters of the Unicode scripts Common and Inherited do not count). Its
-//! English name comes from `en.xml`: the longest leading run of subtags with a language name, then
-//! the script, region and variant names in brackets.
+//! Languages: every CLDR locale whose file, in `common/main` or `exemplars/main`, has its own main
+//! exemplar set (`<exemplarCharacters>` without a `type` or `alt`), parsed as a UnicodeSet. Strings
+//! such as `{dž}` add each of their characters and are also kept as sequences, with their uppercase
+//! form. CLDR lists letters in lowercase, so each character's uppercase form is added when it is a
+//! single character ([`capital`]). The `auxiliary`, `numbers` and `punctuation` sets are kept beside
+//! the letters. A language is listed under the glyph database's script that most of its characters
+//! belong to (characters of the Unicode scripts Common and Inherited do not count); a letter of
+//! another script is left out unless the pins name it.
+//! Its English name comes from `en.xml`: the longest leading run of subtags with a language name,
+//! then the script, region and variant names in brackets; the language subtag registry names the
+//! languages `en.xml` does not. Its own name comes from its own file.
+//!
+//! The entries of the Google Fonts language data the pins list are read the same way, from the
+//! textproto fields `base`, `auxiliary`, `marks`, `numerals`, `punctuation` and `autonym`.
 //!
 //! Glyph sets: each `data/results/glyphs/<file>.glyphs` listed in the pins, read for every glyph's
 //! name and code point.
@@ -24,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use glyphcraft_glyphdata::GlyphData;
-use glyphcraft_glyphdata::sets::{GlyphSet, Language, SetGlyph, Sets};
+use glyphcraft_glyphdata::sets::{GlyphSet, Language, SetGlyph, Sets, capital, marks_of};
 use toml::Table;
 
 use crate::glyphdata::GitPin;
@@ -39,6 +45,12 @@ pub struct SetPin {
 
 pub struct Pins {
     pub cldr: GitPin,
+    /// The Google Fonts language data.
+    pub languages: GitPin,
+    /// The entries used of it, by file name without `.textproto`.
+    pub entries: Vec<String>,
+    /// The letters of another script a language really writes, `*` for all.
+    pub other_scripts: BTreeMap<String, String>,
     pub cldr_release: String,
     pub glyphsets: GitPin,
     pub sets: Vec<SetPin>,
@@ -90,7 +102,29 @@ pub fn pins(root: &Path) -> Result<Pins, String> {
     if sets.is_empty() {
         return Err(format!("{TOML}: no [[set]]"));
     }
-    Ok(Pins { cldr: git_pin(&t, "cldr")?, cldr_release, glyphsets: git_pin(&t, "glyphsets")?, sets })
+    let entries: Vec<String> = t
+        .get("languages")
+        .and_then(|l| l.get("entries"))
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
+    if entries.is_empty() || entries.iter().any(|e| e.is_empty() || !e.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
+        return Err(format!("{TOML}: [languages] needs entries, each a file name of letters, digits and `_`"));
+    }
+    let other_scripts = t
+        .get("letters_of_other_scripts")
+        .and_then(|v| v.as_table())
+        .map(|t| t.iter().filter_map(|(id, v)| Some((id.clone(), v.as_str()?.to_string()))).collect())
+        .unwrap_or_default();
+    Ok(Pins {
+        cldr: git_pin(&t, "cldr")?,
+        languages: git_pin(&t, "languages")?,
+        entries,
+        other_scripts,
+        cldr_release,
+        glyphsets: git_pin(&t, "glyphsets")?,
+        sets,
+    })
 }
 
 pub fn dir(root: &Path) -> PathBuf {
@@ -112,8 +146,11 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
 }
 
 fn fetch_git(dir: &Path, pin: &GitPin) -> Result<(), String> {
-    if dir.is_dir() && git(dir, &["rev-parse", "HEAD"]).ok().as_deref() == Some(pin.commit.as_str()) {
-        return Ok(());
+    let mut sparse = vec!["sparse-checkout", "set", "--no-cone"];
+    sparse.extend(pin.paths.iter().map(String::as_str));
+    if dir.join(".git").exists() && git(dir, &["rev-parse", "HEAD"]).ok().as_deref() == Some(pin.commit.as_str()) {
+        // The pins may name more paths than at the last fetch.
+        return git(dir, &sparse).map(|_| ());
     }
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     if !dir.join(".git").exists() {
@@ -122,9 +159,7 @@ fn fetch_git(dir: &Path, pin: &GitPin) -> Result<(), String> {
     }
     eprintln!("fetching {} at {}…", pin.repo, &pin.commit[..12]);
     git(dir, &["fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", &pin.commit])?;
-    let mut args = vec!["sparse-checkout", "set", "--no-cone"];
-    args.extend(pin.paths.iter().map(String::as_str));
-    git(dir, &args)?;
+    git(dir, &sparse)?;
     git(dir, &["checkout", "-q", "--detach", "FETCH_HEAD"])?;
     Ok(())
 }
@@ -247,7 +282,23 @@ fn display_names(xml: &str, section: &str, tag: &str) -> BTreeMap<String, String
     out
 }
 
-/// English display names from CLDR's `en.xml`.
+/// The first name of each language in the language subtag registry, by subtag. Records are parted by `%%`; a line that
+/// begins with two spaces goes on with the one before.
+fn registry_names(text: &str) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for record in text.split("%%") {
+        let joined = record.replace("\r\n", "\n").replace("\n  ", " ");
+        let field = |name: &str| joined.lines().find_map(|l| l.strip_prefix(name)).map(str::trim).filter(|v| !v.is_empty());
+        if field("Type:") == Some("language")
+            && let (Some(tag), Some(name)) = (field("Subtag:"), field("Description:"))
+        {
+            out.insert(tag.to_string(), name.to_string());
+        }
+    }
+    out
+}
+
+/// English display names from CLDR's `en.xml`, with the registry's for the languages it does not name.
 struct Names {
     languages: BTreeMap<String, String>,
     scripts: BTreeMap<String, String>,
@@ -256,10 +307,12 @@ struct Names {
 }
 
 impl Names {
-    fn read(en_xml: &str) -> Names {
+    fn read(en_xml: &str, registry: &str) -> Names {
         let xml = strip_comments(en_xml);
+        let mut languages = registry_names(registry);
+        languages.extend(display_names(&xml, "languages", "language"));
         Names {
-            languages: display_names(&xml, "languages", "language"),
+            languages,
             scripts: display_names(&xml, "scripts", "script"),
             territories: display_names(&xml, "territories", "territory"),
             variants: display_names(&xml, "variants", "variant"),
@@ -405,19 +458,10 @@ fn unicode_strings(text: &str) -> Result<BTreeSet<String>, String> {
     Ok(out)
 }
 
-/// The single-character uppercase form, when it differs. Georgian Mtavruli is left out.
-fn uppercase(c: char) -> Option<char> {
-    let mut up = c.to_uppercase();
-    match (up.next(), up.next()) {
-        (Some(u), None) if u != c && !(0x1C90..=0x1CBF).contains(&(u as u32)) => Some(u),
-        _ => None,
-    }
-}
-
 /// The strings with the uppercase form of each added.
 fn with_uppercase_strings(strings: &BTreeSet<String>) -> Vec<String> {
     let mut out = strings.clone();
-    out.extend(strings.iter().map(|s| s.chars().map(|c| uppercase(c).unwrap_or(c)).collect::<String>()));
+    out.extend(strings.iter().map(|s| s.chars().map(|c| capital(c).unwrap_or(c)).collect::<String>()));
     out.into_iter().collect()
 }
 
@@ -426,7 +470,7 @@ fn with_uppercase(set: &BTreeSet<u32>) -> Vec<u32> {
     let mut out = set.clone();
     for &cp in set {
         let Some(c) = char::from_u32(cp) else { continue };
-        if let Some(u) = uppercase(c) {
+        if let Some(u) = capital(c) {
             out.insert(u as u32);
         }
     }
@@ -455,49 +499,259 @@ fn script_of(data: &GlyphData, characters: &[u32]) -> Option<String> {
 /// Characters, and strings of several characters.
 type Exemplars = (BTreeSet<u32>, BTreeSet<String>);
 
-/// The main exemplar set of a locale file: its characters and strings, `None` when it has none
-/// of its own.
-fn main_exemplars(xml: &str) -> Result<Option<Exemplars>, String> {
-    let xml = strip_comments(xml);
-    let Some((_, text)) = elements(&xml, "exemplarCharacters").into_iter().find(|(a, _)| !a.contains_key("type") && !a.contains_key("alt")) else {
+/// An exemplar set of a locale file, the main one for `None`: its characters and strings, `None`
+/// when it has none of its own.
+fn exemplars(xml: &str, kind: Option<&str>) -> Result<Option<Exemplars>, String> {
+    let of_kind = |a: &BTreeMap<String, String>| a.get("type").map(String::as_str) == kind && !a.contains_key("alt");
+    let Some((_, text)) = elements(xml, "exemplarCharacters").into_iter().find(|(a, _)| of_kind(a)) else {
         return Ok(None);
     };
     // `↑↑↑` means "inherited from the parent locale".
-    if text.trim() == "\u{2191}\u{2191}\u{2191}" {
+    if text.trim() == "\u{2191}\u{2191}\u{2191}" || text.trim().is_empty() {
         return Ok(None);
     }
     let set = unicode_set(&text)?;
     Ok(if set.is_empty() { None } else { Some((set, unicode_strings(&text)?)) })
 }
 
-fn languages(root: &Path, data: &GlyphData, notes: &mut Vec<String>) -> Result<Vec<Language>, String> {
-    let main = dir(root).join("cldr/common/main");
-    let names = Names::read(&read(&main.join("en.xml"))?);
-    let mut files: Vec<PathBuf> = std::fs::read_dir(&main)
-        .map_err(|e| format!("{}: {e} (run `cargo xtask glyphsets --fetch`)", main.display()))?
+/// What a source says of a language's letters and signs.
+#[derive(Default)]
+struct Written {
+    main: Exemplars,
+    extra: Exemplars,
+    /// Marks the source names beside the letters.
+    marks: BTreeSet<u32>,
+    figures: BTreeSet<u32>,
+    punctuation: BTreeSet<u32>,
+}
+
+/// Puts a language together. `None`, with a note, when no script can be told from its letters.
+fn language(
+    data: &GlyphData,
+    other_scripts: &BTreeMap<String, String>,
+    (id, name, own_name): (String, String, String),
+    mut written: Written,
+    notes: &mut Vec<String>,
+) -> Option<Language> {
+    let characters: Vec<u32> = written.main.0.iter().copied().collect();
+    let Some(script) = script_of(data, &characters).filter(|s| is_script_id(s)) else {
+        notes.push(format!("{id}: no script for its characters, left out"));
+        return None;
+    };
+    let kept = other_scripts.get(&id).map(String::as_str).unwrap_or_default();
+    if kept != "*" {
+        let own: BTreeSet<&str> = characters
+            .iter()
+            .filter(|c| script_of(data, &[**c]).as_deref() == Some(script.as_str()))
+            .filter_map(|c| data.unicode_script(*c))
+            .collect();
+        let stray = |c: u32| {
+            let of = data.unicode_script(c).unwrap_or("Unknown");
+            !matches!(of, "Common" | "Inherited" | "Unknown") && !own.contains(of) && !kept.chars().any(|k| u32::from(k) == c)
+        };
+        let strays: String = characters.iter().filter(|c| stray(**c)).filter_map(|c| char::from_u32(*c)).collect();
+        if !strays.is_empty() {
+            notes.push(format!("{id}: letters of another script left out: {strays}"));
+            written.main.0.retain(|c| !stray(*c));
+            written.main.1.retain(|s| !s.chars().any(|c| stray(u32::from(c))));
+        }
+    }
+    let characters = with_uppercase(&written.main.0);
+    let sequences = with_uppercase_strings(&written.main.1);
+    let mut marks: BTreeSet<u32> = marks_of(data, &characters).into_iter().collect();
+    marks.extend(&written.marks);
+    let has: BTreeSet<u32> = characters.iter().copied().collect();
+    Some(Language {
+        id,
+        name,
+        own_name,
+        script,
+        marks: marks.into_iter().collect(),
+        extra: with_uppercase(&written.extra.0).into_iter().filter(|c| !has.contains(c)).collect(),
+        extra_sequences: with_uppercase_strings(&written.extra.1).into_iter().filter(|s| !sequences.contains(s)).collect(),
+        figures: written.figures.into_iter().collect(),
+        punctuation: written.punctuation.into_iter().collect(),
+        characters,
+        sequences,
+    })
+}
+
+fn is_script_subtag(subtag: &str) -> bool {
+    subtag.len() == 4 && subtag.starts_with(|c: char| c.is_ascii_uppercase())
+}
+
+/// The name of a locale in its own language: from its file, else from the file of the locale it
+/// is a region or variant of.
+fn own_name(main: &Path, locale: &str) -> String {
+    let mut file = locale;
+    loop {
+        if let Ok(xml) = std::fs::read_to_string(main.join(format!("{file}.xml"))) {
+            let names = display_names(&strip_comments(&xml), "languages", "language");
+            let mut key = locale;
+            loop {
+                if let Some(name) = names.get(key).filter(|n| !n.contains('\u{2191}')) {
+                    return name.clone();
+                }
+                match key.rsplit_once('_') {
+                    Some((shorter, _)) => key = shorter,
+                    None => break,
+                }
+            }
+        }
+        match file.rsplit_once('_') {
+            Some((shorter, last)) if !is_script_subtag(last) => file = shorter,
+            _ => return String::new(),
+        }
+    }
+}
+
+fn xml_files(folder: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(folder)
+        .map_err(|e| format!("{}: {e} (run `cargo xtask glyphsets --fetch`)", folder.display()))?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|e| e == "xml"))
         .collect();
     files.sort();
-    let mut out = Vec::new();
-    for path in files {
-        let Some(locale) = path.file_stem().and_then(|s| s.to_str()).map(str::to_string) else { continue };
-        if locale == "root" {
-            continue;
+    Ok(files)
+}
+
+/// The values of the string fields of a textproto file, by name, in order. Nested messages are not
+/// told apart: the names of the fields read here stand in one message only.
+fn textproto_strings(text: &str) -> BTreeMap<String, Vec<String>> {
+    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('"') {
+        let key = rest[..at]
+            .trim_end()
+            .strip_suffix(':')
+            .map(|k| k.rsplit(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).next().unwrap_or_default().to_string());
+        let mut value = String::new();
+        let mut chars = rest[at + 1..].char_indices();
+        let mut end = rest.len();
+        while let Some((i, c)) = chars.next() {
+            match c {
+                '"' => {
+                    end = at + 1 + i + 1;
+                    break;
+                }
+                '\\' => match chars.next() {
+                    Some((_, 'n')) => value.push('\n'),
+                    Some((_, other)) => value.push(other),
+                    None => {}
+                },
+                c => value.push(c),
+            }
         }
-        let Some((set, strings)) = main_exemplars(&read(&path)?).map_err(|e| format!("{locale}.xml: {e}"))? else { continue };
-        let characters = with_uppercase(&set);
-        let Some(script) = script_of(data, &characters).filter(|s| is_script_id(s)) else {
-            notes.push(format!("{locale}: no script for its characters, left out"));
-            continue;
+        rest = &rest[end..];
+        // A string without a name goes on with the one before; no field read here is written so.
+        if let Some(key) = key {
+            out.entry(key).or_default().push(value);
+        }
+    }
+    out
+}
+
+/// The letters of a textproto exemplar field: words between spaces, those of several characters in
+/// braces, marks on a dotted circle.
+fn listed(text: &str) -> Exemplars {
+    let mut out = Exemplars::default();
+    for word in text.split_whitespace() {
+        let word: String = match word.strip_prefix('{').and_then(|w| w.strip_suffix('}')) {
+            Some(inner) if !inner.is_empty() => inner,
+            _ => word,
+        }
+        .chars()
+        .filter(|c| *c != '\u{25CC}')
+        .collect();
+        out.0.extend(word.chars().map(u32::from));
+        if word.chars().count() > 1 {
+            out.1.insert(word);
+        }
+    }
+    out
+}
+
+fn languages(root: &Path, pins: &Pins, data: &GlyphData, notes: &mut Vec<String>) -> Result<Vec<Language>, String> {
+    let cldr = dir(root).join("cldr");
+    let main = cldr.join("common/main");
+    let registry = pins.cldr.paths.iter().find(|p| p.ends_with("/language-subtag-registry")).ok_or(format!("{TOML}: no registry"))?;
+    let names = Names::read(&read(&main.join("en.xml"))?, &read(&cldr.join(registry.trim_start_matches('/')))?);
+    let mut out: Vec<Language> = Vec::new();
+    for (folder, whole) in [(main.clone(), true), (cldr.join("exemplars/main"), false)] {
+        for path in xml_files(&folder)? {
+            let Some(locale) = path.file_stem().and_then(|s| s.to_str()).map(str::to_string) else { continue };
+            let id = locale.replace('_', "-");
+            if locale == "root" || out.iter().any(|l| l.id == id) {
+                continue;
+            }
+            let xml = strip_comments(&read(&path)?);
+            let letters = match exemplars(&xml, None) {
+                Ok(Some(letters)) => letters,
+                Ok(None) => continue,
+                Err(e) if whole => return Err(format!("{locale}.xml: {e}")),
+                Err(e) => {
+                    notes.push(format!("{id}: left out: {e}"));
+                    continue;
+                }
+            };
+            let mut other = |kind: &str| {
+                exemplars(&xml, Some(kind)).unwrap_or_else(|e| {
+                    notes.push(format!("{id}: its {kind} set is left out: {e}"));
+                    None
+                })
+            };
+            let written = Written {
+                main: letters,
+                extra: other("auxiliary").unwrap_or_default(),
+                marks: BTreeSet::new(),
+                figures: other("numbers").unwrap_or_default().0,
+                punctuation: other("punctuation").unwrap_or_default().0,
+            };
+            out.extend(language(data, &pins.other_scripts, (id, names.english(&locale), own_name(&main, &locale)), written, notes));
+        }
+    }
+    let folder = dir(root).join("lang/Lib/gflanguages/data/languages");
+    let mut entries = Vec::new();
+    for entry in &pins.entries {
+        let fields = textproto_strings(&read(&folder.join(format!("{entry}.textproto")))?);
+        let first = |key: &str| fields.get(key).and_then(|v| v.first()).cloned().unwrap_or_default();
+        let (tag, script) = (first("language"), first("script"));
+        if tag.is_empty() || first("base").is_empty() || first("source").is_empty() {
+            return Err(format!("{entry}: no language, letters or source"));
+        }
+        entries.push((tag, script, fields));
+    }
+    let tags: Vec<String> = out.iter().map(|l| l.id.clone()).chain(entries.iter().map(|e| e.0.clone())).collect();
+    for (tag, script, fields) in entries {
+        let first = |key: &str| fields.get(key).and_then(|v| v.first()).cloned().unwrap_or_default();
+        // The script stands in the id where the language has another entry.
+        let others = tags.iter().filter(|t| t.split('-').next() == Some(tag.as_str())).count();
+        let locale = if others > 1 { format!("{tag}_{script}") } else { tag };
+        let id = locale.replace('_', "-");
+        if out.iter().any(|l| l.id == id) {
+            return Err(format!("{id}: CLDR has it, take it out of the entries in {TOML}"));
+        }
+        let own = first("autonym");
+        let written = Written {
+            main: listed(&first("base")),
+            extra: listed(&first("auxiliary")),
+            marks: listed(&first("marks")).0,
+            figures: listed(&first("numerals")).0,
+            punctuation: listed(&first("punctuation")).0,
         };
-        out.push(Language {
-            id: locale.replace('_', "-"),
-            name: names.english(&locale),
-            script,
-            characters,
-            sequences: with_uppercase_strings(&strings),
-        });
+        // Brackets hold an English remark (`Kanuri (Latin)`), not the language's own name.
+        let own = if own.contains('(') { String::new() } else { own };
+        out.extend(language(data, &pins.other_scripts, (id, names.english(&locale), own), written, notes));
+    }
+    // Two languages of one name are told apart by their codes.
+    let mut count: BTreeMap<String, usize> = BTreeMap::new();
+    for l in &out {
+        *count.entry(l.name.clone()).or_default() += 1;
+    }
+    for l in &mut out {
+        if count.get(&l.name).is_some_and(|n| *n > 1) {
+            l.name = format!("{} [{}]", l.name, l.id);
+        }
     }
     out.sort_by(|a, b| (&a.script, &a.name, &a.id).cmp(&(&b.script, &b.name, &b.id)));
     Ok(out)
@@ -586,11 +840,18 @@ fn glyph_sets(root: &Path, pins: &Pins, data: &GlyphData, notes: &mut Vec<String
 fn notices(root: &Path, pins: &Pins) -> Result<Vec<(&'static str, String)>, String> {
     let d = dir(root);
     let cldr = format!(
-        "Unicode CLDR ({}), {} (commit {}): the exemplar characters and English display names of common/main.\n\n{}\n",
+        "Unicode CLDR ({}), {} (commit {}): the exemplar characters of common/main and exemplars/main and the display names of common/main.\n\n{}\n",
         pins.cldr.repo,
         pins.cldr_release,
         pins.cldr.commit,
         read(&d.join("cldr/LICENSE"))?.trim()
+    );
+    let languages = format!(
+        "Google Fonts language data ({}), Lib/gflanguages/data/languages at commit {}: the letters of the entries \
+         xtask/glyphsets.toml lists.\n\n{}\n",
+        pins.languages.repo,
+        pins.languages.commit,
+        read(&d.join("lang/LICENSE.txt"))?.trim()
     );
     let glyphsets = format!(
         "Google Fonts glyph sets ({}), data/results/glyphs at commit {}. Their characters come from gflanguages \
@@ -599,19 +860,22 @@ fn notices(root: &Path, pins: &Pins) -> Result<Vec<(&'static str, String)>, Stri
         pins.glyphsets.commit,
         read(&d.join("glyphsets/LICENSE"))?.trim()
     );
-    Ok(vec![("LICENSE-CLDR.txt", cldr), ("LICENSE-glyphsets.txt", glyphsets)])
+    Ok(vec![("LICENSE-CLDR.txt", cldr), ("LICENSE-gflanguages.txt", languages), ("LICENSE-glyphsets.txt", glyphsets)])
 }
 
 fn generate(root: &Path, pins: &Pins) -> Result<(), String> {
     let d = dir(root);
     check_head(&d, "cldr", &pins.cldr)?;
+    check_head(&d, "lang", &pins.languages)?;
     check_head(&d, "glyphsets", &pins.glyphsets)?;
     let data = GlyphData::new().map_err(|e| e.to_string())?;
     let mut notes = Vec::new();
-    let languages = languages(root, &data, &mut notes)?;
+    let languages = languages(root, pins, &data, &mut notes)?;
     let glyph_sets = glyph_sets(root, pins, &data, &mut notes)?;
-    let meta =
-        format!("cldr={} {} {}\nglyphsets={} {}\n", pins.cldr.repo, pins.cldr_release, pins.cldr.commit, pins.glyphsets.repo, pins.glyphsets.commit);
+    let meta = format!(
+        "cldr={} {} {}\nlanguages={} {}\nglyphsets={} {}\n",
+        pins.cldr.repo, pins.cldr_release, pins.cldr.commit, pins.languages.repo, pins.languages.commit, pins.glyphsets.repo, pins.glyphsets.commit
+    );
     let sets = Sets { meta, languages, glyph_sets };
     let blob = sets.write()?;
     // The reader must accept what was written.
@@ -630,6 +894,7 @@ fn generate(root: &Path, pins: &Pins) -> Result<(), String> {
     let characters: usize = sets.languages.iter().map(|l| l.characters.len()).sum();
     let set_glyphs: std::collections::HashSet<&SetGlyph> = sets.glyph_sets.iter().flat_map(|s| s.glyphs.iter()).collect();
     println!("  {:<28} {}", "languages", sets.languages.len());
+    println!("  {:<28} {}", "with an own name", sets.languages.iter().filter(|l| !l.own_name.is_empty()).count());
     println!("  {:<28} {}", "scripts with languages", per_script.len());
     println!("  {:<28} {}", "language characters", characters);
     println!("  {:<28} {}", "glyph sets", sets.glyph_sets.len());
@@ -649,6 +914,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     let mut did = false;
     if args.contains(&"--fetch") {
         fetch_git(&dir(root).join("cldr"), &pins.cldr)?;
+        fetch_git(&dir(root).join("lang"), &pins.languages)?;
         fetch_git(&dir(root).join("glyphsets"), &pins.glyphsets)?;
         println!("language and glyph-set sources are in {}", dir(root).display());
         did = true;
@@ -684,14 +950,38 @@ mod tests {
             <localeDisplayNames><languages><language type="sr">Serbian</language><language type="zh_Hant">Traditional Chinese</language>
             <language type="sr" alt="short">Srb</language></languages><scripts><script type="Latn">Latin</script></scripts>
             <territories><territory type="BA">Bosnia &amp; Herzegovina</territory></territories><variants></variants></localeDisplayNames></ldml>"#;
-        let names = Names::read(en);
+        let registry = "File-Date: 2026-01-01\n%%\nType: language\nSubtag: xyz\nDescription: Long\n  Name\nDescription: Other\n%%\nType: language\nSubtag: sr\nDescription: Not this\n%%\nType: script\nSubtag: xx\nDescription: No\n";
+        let names = Names::read(en, registry);
+        assert_eq!(names.english("xyz_Latn"), "Long Name (Latin)");
         assert_eq!(names.english("sr_Latn_BA"), "Serbian (Latin, Bosnia & Herzegovina)");
         assert_eq!(names.english("zh_Hant"), "Traditional Chinese");
         assert_eq!(names.english("xx"), "xx");
         let locale = r#"<characters><exemplarCharacters type="auxiliary">[q]</exemplarCharacters><exemplarCharacters draft="contributed">[a ä]</exemplarCharacters></characters>"#;
-        assert_eq!(main_exemplars(locale).unwrap(), Some((['a' as u32, 'ä' as u32].into_iter().collect(), BTreeSet::new())));
+        assert_eq!(exemplars(locale, None).unwrap(), Some((['a' as u32, 'ä' as u32].into_iter().collect(), BTreeSet::new())));
         let strings = unicode_strings(r"[a {a\u0308} {dž} {q}]").unwrap();
         assert_eq!(with_uppercase_strings(&strings), ["A\u{308}", "DŽ", "a\u{308}", "dž"]);
-        assert_eq!(main_exemplars("<exemplarCharacters>↑↑↑</exemplarCharacters>").unwrap(), None);
+        assert_eq!(exemplars("<exemplarCharacters>↑↑↑</exemplarCharacters>", None).unwrap(), None);
+    }
+
+    #[test]
+    fn textproto_letters_are_read_and_letters_of_another_script_left_out() {
+        let text =
+            "language: \"xx\"\nexemplar_chars {\n  base: \"a {a\u{301}} {ng} ʼ γ\"\n  marks: \"\u{25CC}\u{300}\"\n}\nsource: \"A \\\"book\\\"\"\n";
+        let fields = textproto_strings(text);
+        assert_eq!(fields["source"], ["A \"book\""]);
+        let data = GlyphData::new().unwrap();
+        let build = |kept: &BTreeMap<String, String>, notes: &mut Vec<String>| {
+            let written = Written { main: listed(&fields["base"][0]), marks: listed(&fields["marks"][0]).0, ..Written::default() };
+            language(&data, kept, ("xx".into(), "Test".into(), String::new()), written, notes).unwrap()
+        };
+        let mut notes = Vec::new();
+        let l = build(&BTreeMap::new(), &mut notes);
+        assert_eq!(l.script, "latin");
+        assert_eq!(l.sequences, ["A\u{301}", "NG", "a\u{301}", "ng"]);
+        assert_eq!(l.marks, [0x300, 0x301]);
+        assert!(!l.characters.contains(&0x3B3) && l.characters.contains(&0x2BC), "{:?}", l.characters);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        let kept = BTreeMap::from([("xx".to_string(), "γ".to_string())]);
+        assert!(build(&kept, &mut notes).characters.contains(&0x3B3));
     }
 }
