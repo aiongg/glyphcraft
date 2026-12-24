@@ -13,6 +13,7 @@
 //! - All or nothing: when a part is missing from the font the result is
 //!   [`ComponentsError::MissingParts`] naming every missing part, and nothing is built.
 //!   `Ok(None)` means no rule decomposes the name.
+//! - [`twin_of`] names the letter of the same shape in another script, for a letter without parts.
 //! - [`composite_glyph`] builds the glyph: one master layer per master holding the parts as
 //!   components, aligned ([`crate::align`]). It does not add the glyph to the font.
 //!
@@ -45,6 +46,13 @@ const CCC_ATTACHED_ABOVE_RIGHT: u8 = 216;
 /// The combining class of marks above, which take the dot off i and j.
 const CCC_ABOVE: u8 = 230;
 
+/// Letters of several scripts that have the same shape in nearly every design, the one the others are made from first.
+/// Pairs that are often drawn apart (K and К, v and ν, u and υ) are not here.
+const TWINS: &[&str] = &[
+    "AΑА", "BΒВ", "CϹС", "EΕЕ", "HΗН", "IΙІӀ", "JЈ", "KΚ", "MΜМ", "NΝ", "OΟО", "PΡР", "QԚ", "SЅ", "TΤТ", "WԜ", "XΧХ", "YΥ", "ZΖ", "aа", "cϲс", "eе",
+    "hһ", "iі", "jј", "oοо", "pр", "qԛ", "sѕ", "wԝ", "xх", "yу", "ƏӘ", "əә", "ÆӔ", "æӕ", "ΓГ", "ΠП", "μµ",
+];
+
 /// Where a part list came from; the suffix and mark-ligature rules differ.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -71,6 +79,25 @@ pub fn components_for(font: &Font, data: &GlyphData, name: &str) -> Result<Optio
 /// has a part, the part's default name where it does not.
 pub fn composition_of(font: &Font, data: &GlyphData, name: &str) -> Result<Option<Vec<String>>, ComponentsError> {
     parts_of(font, data, name, true)
+}
+
+/// The glyph of `font` that has the shape of `name` in another script: Latin o for the Cyrillic and the Greek o. For
+/// a name with a suffix it is the one with the same suffix. Only a drawn glyph that is not itself made of `name` counts,
+/// and one the letter is the model of only while `name` has nothing drawn.
+pub fn twin_of(font: &Font, data: &GlyphData, name: &str) -> Option<String> {
+    let (base, suffix) = data.split_suffix(name);
+    let own: Vec<u32> = if suffix.is_none() { font.glyph(name).map(|g| g.unicodes.clone()).unwrap_or_default() } else { Vec::new() };
+    let code = own.first().copied().or_else(|| data.lookup(base, &own).unicode.map(|u| u.value)).and_then(char::from_u32)?;
+    let twins = TWINS.iter().find(|twins| twins.contains(code))?;
+    let at = twins.chars().position(|c| c == code)?;
+    let drawn = |g: &Glyph| g.layers.iter().any(|l| l.is_master_layer() && !l.shapes.is_empty());
+    let begun = font.glyph(name).is_some_and(|g| drawn(g));
+    twins.chars().enumerate().filter(|(i, _)| *i < at || (*i > at && !begun)).find_map(|(_, c)| {
+        let glyph = font.glyphs.iter().find(|g| g.unicodes.contains(&u32::from(c)))?;
+        let twin = suffixed(&glyph.name, suffix);
+        let fits = font.glyph(&twin).is_some_and(|g| drawn(g)) && path_to(font, &twin, name).is_none();
+        fits.then_some(twin)
+    })
 }
 
 fn parts_of(font: &Font, data: &GlyphData, name: &str, lenient: bool) -> Result<Option<Vec<String>>, ComponentsError> {
