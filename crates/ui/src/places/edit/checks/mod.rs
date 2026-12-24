@@ -27,7 +27,7 @@ use egui::{Context, Pos2, Rect, StrokeKind, Ui, pos2, vec2};
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
-use self::found::{About, Found, Kind, Repair, Scope};
+use self::found::{About, Found, Kind, KindKey, Profiles, Repair, Scope};
 use self::list::{List, ListKey, Row};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, Icon};
@@ -80,6 +80,14 @@ craft::ui::words! {
         weights: "glyphcraftChecks.weights" = "Weights";
         letters: "glyphcraftChecks.letters" = "Letters";
         files: "glyphcraftChecks.files" = "Names and files";
+        /// What makes no file wrong: overlaps, points off the grid, near misses, taste.
+        details: "glyphcraftChecks.details" = "Details";
+        /// Some of the font files could not be made, so nothing is known of them.
+        unmade: "glyphcraftChecks.unmade" = "Files not checked";
+        /// Leads to the page Files, which says what stops them and has the repair.
+        stops: "glyphcraftChecks.stops" = "What stops the files";
+        /// From the audit report to the list.
+        back: "glyphcraftChecks.back" = "Back";
     }
 }
 
@@ -129,13 +137,17 @@ enum Act {
     Go(Arc<Kind>, Option<usize>),
     /// All of a kind, or the letters named.
     Fix(Arc<Kind>, Option<Vec<usize>>),
-    /// Everything the list shows that can be repaired without changing how a letter looks.
+    /// Every fault the list shows that can be repaired without changing how a letter looks; the details stay.
     FixSafe,
     Ignore(Arc<Kind>, Option<usize>),
     Unignore(Arc<Kind>, Option<usize>),
     /// The letters of a kind, in Glyphs.
     Letters(Arc<Kind>),
-    Open(String, About),
+    Open(KindKey),
+    /// The audit report, where the list is.
+    Report,
+    /// What stops the files, in Release.
+    Files,
 }
 
 /// The checks of one place.
@@ -147,15 +159,19 @@ pub struct Checks {
     files: Checked<At, Answer>,
     /// The font whose files somebody asked to be checked.
     asked: Option<At>,
+    /// The audit report shows in place of the list, in Release.
+    report: bool,
     /// Only the held letter.
     here: bool,
     ignored: bool,
     least: Severity,
     list: Option<(ListKey, Rc<List>)>,
+    /// The sets of checks to choose from, of the font as it was then.
+    profiles: Option<(At, Profiles)>,
     /// The kinds that show all their letters.
-    open: HashSet<(String, About)>,
+    open: HashSet<KindKey>,
     /// How high a kind stands, so that those out of sight are not drawn, and the width and the list it was at.
-    heights: HashMap<(String, About), f32>,
+    heights: HashMap<KindKey, f32>,
     laid: Option<(f32, ListKey)>,
     waits: Vec<Wait>,
     wanted: Option<Wanted>,
@@ -199,12 +215,30 @@ impl Checks {
         }
     }
 
-    /// How many faults and warnings the font has; `None` before the first look.
+    /// The sets of checks one can choose from, and the font's own, which is known before any check ran.
+    fn profiles(&mut self, cx: &mut PlaceCx<'_>) -> Profiles {
+        let at = now(cx);
+        if let Some((of, profiles)) = &self.profiles
+            && *of == at
+        {
+            return profiles.clone();
+        }
+        let profiles = cx.query("audit.profile.list", &json!({})).map(|list| Profiles::read(&list)).unwrap_or_default();
+        self.profiles = Some((at, profiles.clone()));
+        profiles
+    }
+
+    /// How many faults the font has, without the details; `None` before the first look.
     pub fn count(&self, cx: &PlaceCx<'_>) -> Option<usize> {
         let id = cx.view.doc.id;
-        let of = |found: &Found| found.kinds.iter().filter(|kind| kind.worst >= Severity::Warn).map(|kind| kind.count).sum::<usize>();
+        let of = |found: &Found| found.kinds.iter().filter(|kind| kind.fault()).map(|kind| kind.count).sum::<usize>();
         let (_, whole) = known(&self.whole, id)?;
         Some(of(whole) + known(&self.files, id).map_or(0, |(_, files)| of(files)))
+    }
+
+    /// Why some files could not be checked, as far as they were asked for.
+    fn unmade(&self, cx: &PlaceCx<'_>) -> &[String] {
+        known(&self.files, cx.view.doc.id).map(|(_, found)| found.unmade.as_slice()).unwrap_or_default()
     }
 
     /// The list as it shows, made once for each answer and choice.
@@ -300,8 +334,9 @@ impl Checks {
                 cx.run("audit.unignoreIssue", params);
             }
             Act::Letters(kind) => show_letters(&kind, cx),
-            Act::Open(check, about) => {
-                let key = (check, about);
+            Act::Report => self.report = true,
+            Act::Files => cx.go("release", json!({ "page": "files" })),
+            Act::Open(key) => {
                 self.heights.remove(&key);
                 if !self.open.remove(&key) {
                     self.open.insert(key);
@@ -390,7 +425,7 @@ impl Checks {
         }
     }
 
-    /// How many faults and warnings the letter `glyph` has of those one sees while drawing, and the worst.
+    /// How many faults the letter `glyph` has of those one repairs in it, and the worst. Details don't count.
     fn of_letter(&mut self, glyph: &Arc<str>, listed: bool, cx: &PlaceCx<'_>) -> Option<(usize, Severity)> {
         let id = cx.view.doc.id;
         let whole = known(&self.whole, id).filter(|_| listed || self.whole.fresh(&now(cx)));
@@ -404,8 +439,8 @@ impl Checks {
             return Some((c.count, c.worst));
         }
         let (mut count, mut worst) = (0, Severity::Info);
-        for kind in found.kinds.iter().filter(|kind| kind.repair.while_drawing() && kind.about == About::Letters) {
-            for letter in kind.letters.iter().filter(|l| l.name == *glyph && !l.ignored && l.worst >= Severity::Warn) {
+        for kind in found.kinds.iter().filter(|kind| kind.fault() && kind.repair.while_drawing() && kind.about == About::Letters) {
+            for letter in kind.letters.iter().filter(|l| l.name == *glyph && !l.ignored) {
                 count += letter.count;
                 worst = worst.max(letter.worst);
             }

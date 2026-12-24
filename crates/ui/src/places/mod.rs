@@ -479,9 +479,14 @@ impl PlaceCx<'_> {
 
     /// A section that is folded until the person opens it, for what one seldom needs.
     pub fn folded_section(&mut self, ui: &mut Ui, id: &'static str, head: &str, add: impl FnOnce(&mut Ui, &mut Self)) {
+        self.folded_count(ui, id, head, None, add);
+    }
+
+    /// [`PlaceCx::folded_section`] with a number at its title.
+    pub fn folded_count(&mut self, ui: &mut Ui, id: &'static str, head: &str, count: Option<usize>, add: impl FnOnce(&mut Ui, &mut Self)) {
         // The window keeps the sections that are not as they began: here the open ones.
         let open = (self.folded)(id);
-        self.fold(ui, id, (head, None, false), !open, !open, add);
+        self.fold(ui, id, (head, count, false), !open, !open, add);
     }
 
     /// `pressed`: what the window keeps of the section once its title was pressed.
