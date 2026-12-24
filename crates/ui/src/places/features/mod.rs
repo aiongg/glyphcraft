@@ -43,12 +43,11 @@ use craft::ui::runtime::env::Env;
 use egui::{Key, Response, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
-use self::arrange::{Pane, PaneWords};
+use self::arrange::Pane;
 use self::files::Files;
 use self::line::Shown;
 use self::rules::Rules;
-use self::words::RuleWords;
-use super::kit::{self, Hint};
+use super::kit;
 use super::proof::effects::Effects;
 use super::proof::set::Shapers;
 use super::shared::order::{Flow, Order};
@@ -106,9 +105,6 @@ craft::ui::words! {
         remove: "glyphcraftFeaturesPlace.remove" = "Remove";
         /// An error in the code; `{line}` is its line.
         problem: "glyphcraftFeaturesPlace.problem" = "Line {line}: {message}";
-        key_next: "glyphcraftFeaturesPlace.keyNext" = "next feature";
-        key_type: "glyphcraftFeaturesPlace.keyType" = "type a text";
-        key_add: "glyphcraftFeaturesPlace.keyAdd" = "add a feature";
     }
 }
 
@@ -328,40 +324,6 @@ impl Place for FeaturesPlace {
         if self.rules.waits() {
             ui.ctx().request_repaint();
         }
-    }
-
-    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
-        let words = Env::of(ui).words::<FeaturesWords>();
-        let rules = Env::of(ui).words::<RuleWords>();
-        if self.rules.draft.is_some() {
-            return vec![Hint::new("Enter", rules.key_keep.as_str()), Hint::new("Esc", rules.key_back.as_str())];
-        }
-        let mut hints = Vec::new();
-        if self.rules.chosen.is_some() {
-            hints.push(Hint::new("↑ ↓", rules.key_rule.as_str()));
-            hints.push(Hint::new("Enter", rules.key_change.as_str()));
-            hints.push(Hint::new("Del", rules.key_out.as_str()));
-            hints.push(Hint::new("Alt ↑ ↓", rules.key_order.as_str()));
-            hints.push(Hint::new("Esc", rules.key_back.as_str()));
-        } else {
-            hints.push(Hint::new("↑ ↓", words.key_next.as_str()));
-        }
-        if self.files.chosen.is_none() {
-            if self.rules.chosen.is_none() {
-                hints.push(Hint::new("→", rules.key_rule.as_str()));
-            }
-            hints.push(Hint::new("N", rules.key_make.as_str()));
-            hints.push(Hint::new("C", rules.key_code.as_str()));
-        }
-        hints.push(Hint::new("T", words.key_type.as_str()));
-        hints.push(Hint::new("A", words.key_add.as_str()));
-        let pane = Env::of(ui).words::<PaneWords>();
-        hints.push(Hint::new("/", pane.key_find.as_str()));
-        if self.files.chosen.is_none() && self.rules.chosen.is_none() {
-            hints.push(Hint::new("F2", pane.key_rename.as_str()));
-            hints.push(Hint::new("Alt ↑ ↓", pane.key_order.as_str()));
-        }
-        hints
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {

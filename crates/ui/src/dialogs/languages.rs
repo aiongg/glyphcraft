@@ -53,7 +53,7 @@ const MAX_SEARCH: usize = 64;
 craft::ui::words! {
     /// The words of the Languages section.
     pub struct LanguagesWords {
-        note: "glyphcraftLanguages.note" = "Glyphs, Marks and Release use these letters to tell what a font still lacks. What you change here holds for every font on this computer.";
+        note: "glyphcraftLanguages.note" = "Glyphs, Marks and Export use these letters to tell what a font still lacks. What you change here holds for every font on this computer.";
         search: "glyphcraftLanguages.search" = "Search by name or code";
         languages: "glyphcraftLanguages.languages" = "Languages";
         nothing: "glyphcraftLanguages.nothing" = "No language has this name. Add Language adds it.";

@@ -10,6 +10,7 @@ use super::FrameWords;
 use super::blend::Bad;
 use crate::places::kit::text::{lay_line, number};
 use crate::places::kit::{Icon, controls, icon, icon_button, part, press};
+use crate::places::shared::axis_names;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::turned;
 use crate::places::shared::weights::{self, APART, Scale};
@@ -59,14 +60,11 @@ fn called(axis: &glyphcraft_model::Axis, shown: f64) -> String {
     label.map_or_else(|| format!("{}{}", number(shown), unit(&axis.tag)), |label| label.name.clone())
 }
 
-fn title(axis: &glyphcraft_model::Axis) -> String {
-    if axis.name.is_empty() { axis.tag.clone() } else { axis.name.clone() }
-}
-
 /// The axes of the font while the weight `held` is held, the one of the row first. `plain` names the row of a font without
 /// axes.
-pub fn of(doc: &Doc, held: usize, bad: &[Bad], plain: &str) -> Vec<Axis> {
+pub fn of(ui: &Ui, doc: &Doc, held: usize, bad: &[Bad], plain: &str) -> Vec<Axis> {
     let font: &Font = &doc.font;
+    let title = |axis: &glyphcraft_model::Axis| axis_names::called(ui, &axis.tag, &axis.name);
     let mut out = Vec::new();
     if let Some(scale) = weights::run(font, &doc.weights, (doc.along, doc.passing), held, doc.start) {
         let named = doc.along.and_then(|along| font.axes.get(along));

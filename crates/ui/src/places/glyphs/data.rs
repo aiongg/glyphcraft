@@ -165,6 +165,8 @@ pub enum Set {
     /// Changed on the last day anything was.
     Changed,
     Off,
+    /// Nothing drawn.
+    Empty,
     /// A language, by [`key_of`].
     Language(String),
     /// A ready-made set, by its id.
@@ -180,14 +182,14 @@ pub enum Set {
 impl Set {
     /// Whether the list changes with facts of the letters, not only with the letters there are.
     pub fn follows_facts(&self) -> bool {
-        matches!(self, Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Stale | Set::Tag(_))
+        matches!(self, Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Empty | Set::Stale | Set::Tag(_))
     }
 
     /// Sets of one group add up when they show together; those of several groups narrow each other.
     fn group(&self) -> u8 {
         match self {
             Set::All | Set::Kind(_) | Set::Shown(_) => 0,
-            Set::Missing | Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Stale => 1,
+            Set::Missing | Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Empty | Set::Stale => 1,
             Set::Tag(_) => 2,
             Set::Ready(_) | Set::Own(_) => 3,
             Set::Language(_) => 4,
@@ -195,12 +197,15 @@ impl Set {
     }
 }
 
-/// How the letters of a section are sorted.
+/// How the letters of a section are sorted. By a column is what the table does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sort {
     #[default]
     Alphabet,
-    Width,
+    Unicode,
+    Name,
+    /// The order of the glyphs in the file, in one list.
+    Font,
 }
 
 /// What the grid is asked to show.
@@ -215,6 +220,8 @@ pub struct Showing {
     /// The accented letters stand beside the letter they are made of.
     pub beside: bool,
     pub sort: Sort,
+    /// Letters the font lacks stay out.
+    pub hide_missing: bool,
 }
 
 impl Showing {
@@ -246,6 +253,8 @@ pub struct Facts {
     pub marks: [usize; 3],
     pub noted: usize,
     pub off: usize,
+    /// Glyphs with no outline and no component in any drawing, the blanks left out.
+    pub empty: usize,
     /// The last day a letter changed, as `2026-12-24`, and how many did.
     pub day: Option<String>,
     pub changed: usize,
@@ -258,6 +267,11 @@ fn day_of(change: Option<&String>) -> Option<&str> {
     change.and_then(|t| t.get(..10)).filter(|t| t.chars().all(|c| c.is_ascii_digit() || c == '-'))
 }
 
+/// Whether nothing is drawn in a glyph that should have something.
+fn is_empty(glyph: &Glyph) -> bool {
+    glyph.layers.iter().all(|l| l.shapes.is_empty()) && !glyph.unicodes.first().is_some_and(|c| blank(*c))
+}
+
 impl Facts {
     fn of(doc: &Doc) -> Facts {
         let mut facts = Facts::default();
@@ -268,6 +282,7 @@ impl Facts {
             }
             facts.noted += usize::from(!glyph.info.note.trim().is_empty());
             facts.off += usize::from(!glyph.export);
+            facts.empty += usize::from(is_empty(glyph));
             for tag in glyph.info.tags.iter() {
                 *facts.tags.entry(tag.to_string()).or_default() += 1;
             }
@@ -1046,15 +1061,10 @@ impl Known {
                 Err(why) => self.unread = Some(why),
             }
         }
-        if show.sort == Sort::Width {
-            let width = |i: &Item| match i {
-                Item::Has(name) => width_of(&doc.font, name, master),
-                Item::Lacks(_) => f64::INFINITY,
-            };
-            for section in &mut out {
-                section.items.sort_by(|a, b| width(a).total_cmp(&width(b)));
-            }
+        if show.find.trim().is_empty() {
+            out = missing_apart(out, show, words, kinds);
         }
+        sorted(&mut out, &doc.font, show.sort, words);
         out
     }
 
@@ -1120,15 +1130,14 @@ impl Known {
             Set::All => self.by_kind(doc, show.beside, None, kinds),
             Set::Kind(kind) => self.by_kind(doc, false, Some(*kind), kinds),
             Set::Missing => {
-                let (made, drawn): (Vec<_>, Vec<_>) = self.missing.iter().cloned().partition(|w| w.made);
-                let lacks = |l: Vec<Rc<Wish>>| -> Vec<Item> { l.into_iter().map(Item::Lacks).collect() };
-                let mut out = vec![Section::new(words.from_parts.as_str(), lacks(made)), Section::new(words.to_draw.as_str(), lacks(drawn))];
-                out.retain(|s| !s.items.is_empty());
-                if out.is_empty() { one(words.nothing_missing.as_str(), Vec::new()) } else { out }
+                let lacks: Vec<Item> = self.missing.iter().cloned().map(Item::Lacks).collect();
+                let title = if lacks.is_empty() { words.nothing_missing.as_str() } else { words.missing_group.as_str() };
+                vec![Section::new(title, lacks)]
             }
             Set::Mark(mark) => one(kinds.mark(*mark), has(&|g| mark_of(g.info.color.as_ref()) == Some(*mark))),
             Set::Noted => one(words.noted.as_str(), has(&|g| !g.info.note.trim().is_empty())),
             Set::Off => one(words.off.as_str(), has(&|g| !g.export)),
+            Set::Empty => one(words.empty.as_str(), has(&is_empty)),
             Set::Stale => {
                 let stale = Rc::clone(&self.stale);
                 one(words.stale.as_str(), has(&|g| stale.contains(g.name.as_str())))
@@ -1217,6 +1226,75 @@ fn narrowed(mut sections: Vec<Section>, found: &HashSet<Arc<str>>, kinds: &Lette
         section.items.retain(|i| matches!(i, Item::Has(name) if found.contains(name)));
     }
     cleaned(sections, kinds)
+}
+
+/// The letters the font lacks in a group of their own: before those it has where one language or set shows, else after
+/// the last section. One that was asked not to show them has none.
+fn missing_apart(sections: Vec<Section>, show: &Showing, words: &GlyphsWords, kinds: &LetterWords) -> Vec<Section> {
+    let alone = show.also.is_empty();
+    let listed = alone && matches!(show.set, Set::Language(_) | Set::Ready(_) | Set::Own(_));
+    if show.set == Set::Missing && alone {
+        return sections;
+    }
+    let mut lacks = Vec::new();
+    let mut there = Vec::with_capacity(sections.len());
+    for section in sections {
+        let (has, lacking): (Vec<Item>, Vec<Item>) = section.items.into_iter().partition(|i| matches!(i, Item::Has(_)));
+        lacks.extend(lacking);
+        if !has.is_empty() {
+            there.push(Section::new(section.title, has));
+        }
+    }
+    let lacks = if show.hide_missing { Vec::new() } else { once_each(lacks) };
+    let mut out = Vec::with_capacity(there.len() + 1);
+    if listed {
+        let has: Vec<Item> = there.into_iter().flat_map(|s| s.items).collect();
+        if !lacks.is_empty() {
+            out.push(Section::new(words.missing_group.as_str(), lacks));
+        }
+        if !has.is_empty() {
+            out.push(Section::new(words.present.as_str(), has));
+        }
+    } else {
+        out = there;
+        if !lacks.is_empty() {
+            out.push(Section::new(words.missing_group.as_str(), lacks));
+        }
+    }
+    if out.is_empty() {
+        out.push(Section::new(kinds.empty.as_str(), Vec::new()));
+    }
+    out
+}
+
+/// Sorts the letters inside their sections; the order of the file is one list.
+fn sorted(sections: &mut Vec<Section>, font: &Font, sort: Sort, words: &GlyphsWords) {
+    match sort {
+        Sort::Alphabet => {}
+        Sort::Name => {
+            for section in sections {
+                section.items.sort_by(|a, b| a.name().cmp(b.name()));
+            }
+        }
+        Sort::Unicode => {
+            let code = |i: &Item| match i {
+                Item::Has(name) => font.glyph(name).and_then(|g| g.unicodes.first().copied()),
+                Item::Lacks(wish) => wish.code,
+            };
+            for section in sections {
+                section.items.sort_by_key(|i| {
+                    let code = code(i);
+                    (code.is_none(), code)
+                });
+            }
+        }
+        Sort::Font => {
+            let at: HashMap<&str, usize> = font.glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
+            let mut all: Vec<Item> = std::mem::take(sections).into_iter().flat_map(|s| s.items).collect();
+            all.sort_by_key(|i| at.get(&**i.name()).copied().unwrap_or(usize::MAX));
+            sections.push(Section::new(words.all_in_font.as_str(), all));
+        }
+    }
 }
 
 /// Each letter once, where it stands first: a glyph with two characters of a language would stand there twice.

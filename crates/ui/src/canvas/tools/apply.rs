@@ -48,7 +48,7 @@ fn settings(session: &Session, font: &Font, app: &GlyphCraftApp) -> ToolSettings
         .map_or(glyphcraft_tools::rapid::DEFAULT_TENSION, |m| glyphcraft_engine::cmd::tension::master_tension(font, &m.id));
     ToolSettings {
         hit_tolerance: f64::from(t.hit_tolerance),
-        snap_distance: f64::from(t.snap_distance),
+        snap_distance: if app.tools.options.snap { f64::from(t.snap_distance) } else { 0.0 },
         drag_threshold: f64::from(t.drag_threshold),
         bounding_box: app.view.display.bounding_box,
         reference: app.view.palette.transform.point.filter(|p| p.iter().all(|v| v.is_finite())).map(|[x, y]| Point::new(x, y)),
@@ -63,10 +63,10 @@ fn settings(session: &Session, font: &Font, app: &GlyphCraftApp) -> ToolSettings
     .with_drag_aids(|id| session.settings().get(id).ok())
 }
 
-/// The inner edges of the rulers Edit has at two sides of the canvas; the window with panels has none.
+/// The inner edges of the rulers at two sides of the canvas of Edit, while they show; the window with panels has none.
 fn rulers(app: &GlyphCraftApp) -> Option<Rulers> {
     let edge = app.view.canvas.rect.min + egui::Vec2::splat(crate::places::shared::rulers::band());
-    (app.places.is_some() && edge.is_finite()).then(|| Rulers { left: f64::from(edge.x), top: f64::from(edge.y) })
+    (app.places.is_some() && app.view.display.rulers && edge.is_finite()).then(|| Rulers { left: f64::from(edge.x), top: f64::from(edge.y) })
 }
 
 /// What a Select tool has at `pos` (font units).
@@ -297,6 +297,14 @@ pub fn apply(app: &mut GlyphCraftApp, out: Output) -> Vec<String> {
             _ => None,
         };
         let msg = match action {
+            // In Edit the options bar has the size of the shape a click makes.
+            Action::Run { invocation } if invocation.id == crate::dialogs::primitive_measurements::CLICK && app.places.is_some() => {
+                match crate::dialogs::primitive_measurements::sized(&invocation.params, app.tools.options.shape_width, app.tools.options.shape_height)
+                {
+                    Some(command) => Msg::Run(command),
+                    None => continue,
+                }
+            }
             // A Primitives click asks for the shape's size before anything runs.
             Action::Run { invocation } if invocation.id == crate::dialogs::primitive_measurements::CLICK => {
                 if let Err(e) = crate::dialogs::primitive_measurements::open_for_click(app, &invocation.params) {

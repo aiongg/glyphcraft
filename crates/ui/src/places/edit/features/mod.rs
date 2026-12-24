@@ -21,7 +21,7 @@ use std::time::Duration;
 use craft::ui::runtime::env::Env;
 use egui::{Rect, ScrollArea, Ui, Vec2, pos2, vec2};
 use glyphcraft_textlayout::Item;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use self::held::Changes;
 use self::list::Act;
@@ -43,7 +43,6 @@ use crate::shell::font_info_tabs::select_entries;
 craft::ui::words! {
     /// The words of the panel Features.
     pub struct EditFeaturesWords {
-        features: "glyphcraftEditFeatures.features" = "Features";
         language: "glyphcraftEditFeatures.language" = "Language";
         /// The language goes by the letters.
         automatic: "glyphcraftEditFeatures.automatic" = "Automatic";
@@ -89,7 +88,7 @@ craft::ui::words! {
 
 /// Features the shaper leaves alone until a text asks for them, although no reader switches them.
 const ASKED: [&str; 7] = ["aalt", "size", "vert", "vrt2", "vkrn", "rtlm", "rtla"];
-/// Most tags the button in the options row names.
+/// Most features a tooltip names.
 const NAMED: usize = 3;
 
 /// The answer to the command that keeps a rule.
@@ -327,30 +326,6 @@ impl Features {
                 }
             }
         }
-    }
-}
-
-/// The button in the options row: what the text at hand has on or off beyond the defaults. It opens the panel.
-pub fn button(ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) {
-    let words = Env::of(ui).words::<EditFeaturesWords>();
-    let look = Look::of(ui);
-    let Some(hand) = Hand::of(canvas) else { return };
-    let mut says = hand.features.iter().take(NAMED).map(String::as_str).collect::<Vec<_>>().join(" ").replace('-', "\u{2212}");
-    if hand.features.len() > NAMED {
-        says.push_str(&format!(" +{}", hand.features.len() - NAMED));
-    }
-    let wide = (kit::mark_width(ui, &says) + 2.0 * gap::S).max(size::icon_button());
-    let rect = ui.allocate_space(vec2(wide, size::control())).1;
-    let name = if says.is_empty() { words.features.as_str().to_string() } else { format!("{}: {says}", words.features.as_str()) };
-    let response = kit::press(ui, rect, cx.slot.with("text features"), &name, true);
-    if response.hovered() {
-        ui.painter().rect_filled(rect, look.radius, look.hover);
-    }
-    kit::controls::focus_ring(ui, &response, rect, look);
-    let left = rect.center().x - kit::mark_width(ui, &says) / 2.0;
-    kit::mark(ui, pos2(left, rect.center().y), Icon::Joined, &says, if says.is_empty() { look.icon } else { look.hold });
-    if response.on_hover_text(words.features.as_str()).clicked() {
-        cx.run("window.togglePanel", json!({ "panel": "edit.features", "show": true }));
     }
 }
 

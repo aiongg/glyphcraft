@@ -48,6 +48,7 @@ use crate::scene::Scene;
 use crate::segment::segments;
 use crate::selection::{Item, Selection};
 use crate::snap::{Moving, snap};
+use crate::stroked::{self, stroked};
 use crate::tool::{Context, Tool};
 use crate::view::View;
 
@@ -359,6 +360,8 @@ struct Placing {
     shapes: usize,
     /// The drawn curves are quadratic.
     quadratic: bool,
+    /// The thickness of the stroke a new path gets.
+    stroke: Option<f64>,
     sent: Option<Value>,
 }
 
@@ -375,7 +378,9 @@ impl Placing {
         match &self.kind {
             Kind::Start { .. } => {
                 let node = json!({"x": h.node.x, "y": h.node.y, "smooth": h.smooth});
-                Invocation::new("path.addPath", params(&self.base, json!({"closed": false, "nodes": [node]})))
+                let add = Invocation::new("path.addPath", params(&self.base, json!({"closed": false, "nodes": [node]})));
+                // The nodes that follow join this path, and take its stroke.
+                stroked(add, &self.base, m, self.stroke)
             }
             Kind::Append { d, end } => {
                 let hs = off_curves(*end, d.pending, h.inn, h.node, quadratic);
@@ -502,19 +507,22 @@ pub struct DrawTool {
 impl DrawTool {
     /// Brings the drawing in line with the scene: another edit, an undo or a redo may have
     /// changed its path. Ends it when the path is gone.
-    fn refresh(&mut self, scene: &Scene) {
+    fn refresh(&mut self, cx: &Context<'_>) {
+        let scene = cx.scene;
         match self.drawing.and_then(|d| self.follow(scene, d)) {
             Some((d, end, other)) => self.resume(d, Some(end), Some(other), scene.layer.shapes.len()),
             None => self.stop(),
         }
-        self.quadratic = self.draws_quadratic(scene);
+        self.quadratic = self.draws_quadratic(cx);
     }
 
-    /// Whether the next segment is quadratic: as the curves of the path being drawn, else as the layer's new curves.
-    fn draws_quadratic(&self, scene: &Scene) -> bool {
+    /// Whether the next segment is quadratic: as the curves of the path being drawn, else as was chosen, else as the layer's new curves.
+    fn draws_quadratic(&self, cx: &Context<'_>) -> bool {
+        let scene = cx.scene;
         self.drawing
             .and_then(|d| scene.layer.shapes.get(d.shape))
             .and_then(|shape| glyphcraft_model::curve_type::quadratic_curves(std::slice::from_ref(shape)))
+            .or(cx.settings.options.quadratic)
             .unwrap_or_else(|| scene.draws_quadratic())
     }
 
@@ -560,7 +568,7 @@ impl DrawTool {
     /// `Backspace` while drawing: the last node goes, and the drawing goes on from the one before.
     /// `None` when something else is selected.
     fn remove_last(&mut self, cx: &Context<'_>) -> Option<Output> {
-        self.refresh(cx.scene);
+        self.refresh(cx);
         let d = self.drawing?;
         let own = Selection::from_items([Item::Point(d.shape, d.end_index())]);
         if !(cx.selection.is_empty() || *cx.selection == own) {
@@ -669,8 +677,8 @@ impl DrawTool {
         self.space = false;
         self.sign = None;
         let scene = cx.scene;
-        self.refresh(scene);
-        let quadratic = self.draws_quadratic(scene);
+        self.refresh(cx);
+        let quadratic = self.draws_quadratic(cx);
         let base = Selection::new().targets(scene);
         let shapes = scene.layer.shapes.len();
         if let Some(near) = self.done_at.take()
@@ -686,6 +694,7 @@ impl DrawTool {
             base: base.clone(),
             shapes,
             quadratic,
+            stroke: stroked::pen(&cx.settings),
             sent: None,
         };
         let placing = match self.aim(cx, ev.pos) {
@@ -763,7 +772,7 @@ impl DrawTool {
                     self.stop();
                 }
                 self.resume(d, Some(h.node), self.other_pos, cx.scene.layer.shapes.len());
-                self.refresh(cx.scene);
+                self.refresh(cx);
                 out.push(select_point(d.shape, d.end_index()));
             }
             Gesture::Placing(mut p) => {
@@ -911,7 +920,7 @@ impl Tool for DrawTool {
             PointerKind::Move => {
                 self.hover = Some(ev.pos);
                 if matches!(self.gesture, Gesture::Idle) {
-                    self.refresh(cx.scene);
+                    self.refresh(cx);
                     self.done_at = self.done_at.filter(|at| self.is_near(cx, *at, ev.pos));
                     self.sign = self.sign_at(cx, ev.pos);
                 }

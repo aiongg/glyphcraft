@@ -22,7 +22,8 @@
 //!   version 3 form, which the version 2 and UFO writers convert from.
 //! - [`palette_info`] and [`color_names`] read what only the version 4 form stores: palette names,
 //!   background styles (`light`, `dark`) and colour names, which `CPAL` version 1 writes as
-//!   palette types and labels. [`store_dark`] stores a palette for dark backgrounds in that form.
+//!   palette types and labels. [`store_info`] writes a palette's name and styles in that form, and
+//!   [`store_dark`] those of a new palette for dark backgrounds.
 //! - Pure functions; an edit that fails returns an error and changes nothing.
 
 use glyphcraft_model::plist::{Array, Dict, Layout, Num, Number, Str, Value};
@@ -279,20 +280,45 @@ fn cut_name(text: &str) -> String {
 }
 
 /// The `Color Palettes` value that stores `palettes`, whose last palette was just appended, with
-/// that palette named `name` and marked for dark backgrounds. The value takes the version 4 form,
-/// the only one that records background styles: a version 4 `previous` keeps its other keys, a
-/// version 2 or 3 one is converted.
+/// that palette named `name` and marked for dark backgrounds.
 pub fn store_dark(previous: Option<&Value>, palettes: &Palettes, name: &str) -> Value {
+    let info = PaletteInfo { name: Some(name.to_string()), light: false, dark: true };
+    store_info(previous, palettes, palettes.palettes().len().saturating_sub(1), &info)
+}
+
+/// The `Color Palettes` value that stores `palettes`, with palette `index` named and marked as
+/// `info` says; what `info` leaves out is taken away. The value takes the version 4 form, the
+/// only one that records either: a version 4 `previous` keeps its other keys, a version 2 or 3
+/// one is converted.
+pub fn store_info(previous: Option<&Value>, palettes: &Palettes, index: usize, info: &PaletteInfo) -> Value {
     let v4 = previous.filter(|v| form(v) == Some(Form::V4));
     let mut value = store(v4, palettes, Change::Colors, Form::V4);
+    let before = palette_info(&value).into_iter().nth(index).unwrap_or_default();
     if let Value::Dict(top) = &mut value
         && let Some(Value::Array(list)) = top.get_mut("palettes")
-        && let Some(Value::Dict(last)) = list.items.last_mut()
+        && let Some(Value::Dict(palette)) = list.items.get_mut(index)
     {
-        last.insert("name", Value::String(Str::new(name)));
-        last.insert("backgroundStyle", compact(vec![Value::String(Str::new("dark"))]));
+        if before.name != info.name {
+            set_or_remove(palette, "name", info.name.as_deref().map(|name| Value::String(Str::new(name))));
+        }
+        if (before.light, before.dark) != (info.light, info.dark) {
+            let styles: Vec<Value> = [("light", info.light), ("dark", info.dark)]
+                .into_iter()
+                .filter(|(_, on)| *on)
+                .map(|(style, _)| Value::String(Str::new(style)))
+                .collect();
+            set_or_remove(palette, "backgroundStyle", (!styles.is_empty()).then(|| compact(styles)));
+        }
     }
     value
+}
+
+fn set_or_remove(dict: &mut Dict, key: &str, value: Option<Value>) {
+    if let Some(value) = value {
+        dict.insert(key, value);
+    } else if let Some(at) = dict.entries.iter().position(|(k, _)| k.as_str() == key) {
+        dict.remove_at(at);
+    }
 }
 
 /// How a `Color Palettes` value is stored.

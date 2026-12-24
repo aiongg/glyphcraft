@@ -1,19 +1,150 @@
-//! A mark on a glyph (card P27, [`Thing::Mark`](super::Thing::Mark)).
+//! A mark on a glyph (card P27, [`Thing::Mark`](super::Thing::Mark)): the anchor of the base glyph, which is the held one,
+//! and the anchor of the mark.
 
-use egui::Ui;
+use std::sync::Arc;
 
-use super::Of;
-use crate::places::PlaceCx;
+use craft::ui::runtime::env::Env;
+use egui::{Rect, Ui};
 
-/// The form shows. Until then the place shows what it did before.
-pub const READY: bool = false;
+use super::{Of, Thing};
+use crate::places::kit::Icon;
+use crate::places::kit::panel::{self, Button, HeadIcon, Kind, Number, Section, Strip, StripPick, Turn};
+use crate::places::marks::MarksWords;
+use crate::places::marks::cells;
+use crate::places::marks::edit::{self, Grab};
+use crate::places::marks::known::{Keeper, Known, live};
+use crate::places::marks::ready::whole;
+use crate::places::shared::cell;
+use crate::places::shared::weights::Weight;
+use crate::places::tokens::Look;
+use crate::places::{PlaceCx, Seen};
+
+pub const READY: bool = true;
+
+/// The undo step of an anchor that moves.
+const MOVE: &str = "Move Anchor";
 
 /// What the form keeps from pass to pass.
 #[derive(Default)]
-pub struct Form {}
+pub struct Form {
+    keeper: Keeper,
+    /// The anchor as it was when a number of it was taken.
+    grab: Option<Grab>,
+}
 
 impl Form {
     pub fn show(&mut self, ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
-        let _ = (ui, of, cx);
+        let Thing::Mark(mark) = of.thing else { return };
+        let words = Env::of(ui).words::<MarksWords>();
+        let base = Arc::clone(&cx.focus.glyph);
+        let Some(known) = self.keeper.get(cx, cx.app.session.interaction().is_some()) else { return };
+        let Some(weight) = cx.view.weight().cloned() else { return };
+        let on = known.compose(&weight, &[Arc::clone(&base), Arc::clone(mark)]).and_then(|puts| puts.into_iter().nth(1)).and_then(|put| put.on);
+        // Without the anchor on the base glyph: the one it is listed as lacking.
+        let (at, by) = match on {
+            Some(on) => (on.at, on.by),
+            None => {
+                let script = known.bound(mark).cloned();
+                let sits = cells::sits_at(&known, mark);
+                let lacks = sits.iter().find(|at| known.lacking(at, script.as_ref()).contains(&base));
+                let Some(at) = lacks.or_else(|| sits.first()).cloned() else { return };
+                let by: Arc<str> = format!("_{at}").into();
+                (at, by)
+            }
+        };
+        let shown = composed(&known, cx, &base, mark).unwrap_or_else(|| Arc::clone(&base));
+        let (view, ink) = (&cx.view, cx.ink);
+        let paint = |ui: &Ui, room: Rect| {
+            let look = Look::of(ui);
+            cell::fitted(ui.painter(), look, view, ink, &shown, (room, room.height() / view.em() as f32), look.ink);
+        };
+        panel::what(ui, Kind::Paint(&paint), &shown, &at, Vec::new());
+
+        self.anchor(ui, cx, &words, &known, &weight, "p27.base", &base, &at);
+        self.anchor(ui, cx, &words, &known, &weight, "p27.mark", mark, &by);
+
+        let names: Vec<Arc<str>> = cells::listed(&known)
+            .iter()
+            .filter(|m| cells::sits_at(&known, m).contains(&at))
+            .filter_map(|m| composed(&known, cx, &base, &cells::form(&known, m, &base)))
+            .collect();
+        if !names.is_empty() {
+            let title = words.marks_section.as_str().replace("{glyph}", &base);
+            Section::new("p27.marks", &title).show(ui, cx, |ui, cx| {
+                if let Some(StripPick::Glyph(name)) = Strip::new("p27.strip", &names).on(Some(&shown)).wrap().show(ui, &cx.view, cx.ink) {
+                    cx.open_in_edit(Seen::letter(&name));
+                }
+            });
+        }
+        let label = words.edit_glyph.as_str().replace("{glyph}", &base);
+        Section::bare(ui, "p27.edit", |ui| {
+            let room = panel::one(ui);
+            if Button::new(&label).show(ui, room).clicked() {
+                cx.open_in_edit(Seen::letter(&base));
+            }
+        });
     }
+
+    /// The section of the anchor `spot` of `glyph`: its place, or a plus while the glyph has none.
+    #[allow(clippy::too_many_arguments)]
+    fn anchor(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut PlaceCx<'_>,
+        words: &MarksWords,
+        known: &Known,
+        weight: &Weight,
+        id: &'static str,
+        glyph: &Arc<str>,
+        spot: &Arc<str>,
+    ) {
+        let here = live(&cx.view.doc.font, &known.data, weight, glyph).into_iter().find(|s| s.name == *spot);
+        let title = words.anchor_section.as_str().replace("{glyph}", glyph);
+        let mut section = Section::new(id, &title).empty(here.is_none());
+        if here.is_none() {
+            section = section.icon(HeadIcon::new("add", Icon::Plus, words.give_one.as_str()));
+        }
+        let grab = &mut self.grab;
+        let pressed = section.show(ui, cx, |ui, cx| {
+            let Some(here) = &here else { return };
+            let ([x, y], _) = panel::pair(ui);
+            let turns = [
+                (Number::new(words.horizontal.as_str(), Some(here.x.round())).letter("X").show(ui, x), here.x, true),
+                (Number::new(words.vertical.as_str(), Some(here.y.round())).letter("Y").show(ui, y), here.y, false),
+            ];
+            for (turn, was, across) in turns {
+                let Some(turn) = turn else { continue };
+                if matches!(turn, Turn::Begin | Turn::Put(_)) {
+                    *grab = Grab::of(known, &cx.view.doc.font, weight, glyph, spot);
+                }
+                let Some(held) = grab.as_ref() else { continue };
+                let from = if across { held.x } else { held.y };
+                // A field that was not changed says what it showed.
+                if matches!(turn, Turn::Put(to) if to == was.round()) {
+                    continue;
+                }
+                panel::follow(cx, MOVE, turn, |to| {
+                    let by = to - from;
+                    if across { held.moved(by, 0.0, MOVE) } else { held.moved(0.0, by, MOVE) }
+                });
+            }
+        });
+        if pressed == Some("add")
+            && let Some(command) = edit::give(known, std::slice::from_ref(glyph), spot, words.give_one.as_str())
+        {
+            cx.edit(command);
+        }
+    }
+}
+
+/// The glyph of the font that is `base` with `mark`, where Unicode has one character for both.
+fn composed_of(known: &Known, cx: &PlaceCx<'_>, base: &str, mark: &str) -> Option<Arc<str>> {
+    let code = |name: &str| known.order.entry(name).and_then(|e| e.code);
+    let c = whole(&known.data, &[code(base)?, code(mark)?])?;
+    cx.view.doc.letter(c).cloned()
+}
+
+/// [`composed_of`], also for the form of a mark for capitals, which has no character of its own.
+fn composed(known: &Known, cx: &PlaceCx<'_>, base: &str, mark: &str) -> Option<Arc<str>> {
+    composed_of(known, cx, base, mark).or_else(|| composed_of(known, cx, base, mark.strip_suffix(".case")?))
 }

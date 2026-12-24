@@ -91,8 +91,8 @@ as a user, or in a container, that can reach only those files.
   second, and the request fails with `input cancelled`.
 - One thing is confined for the person too while a root is set, because a request can read it in the
   window: what the window works out by itself, such as previews, placed pictures, the check of feature
-  code, what stops the files in Release and the results in Checks. Linked files and included feature
-  code outside the read root count as missing there. So Release may offer no Write button, to the
+  code, what stops the files in Export and the results in Checks. Linked files and included feature
+  code outside the read root count as missing there. So Export may offer no button to write, to the
   person either, for a font whose code includes files outside the read root: its own check cannot
   read them. File › Export… writes such a font for the person.
 - A link in an open document that points outside the read root is treated as a missing file when

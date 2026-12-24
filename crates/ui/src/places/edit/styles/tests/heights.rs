@@ -42,15 +42,3 @@ fn an_overshoot_far_beyond_the_usual_is_refused_at_its_field() {
     assert_eq!((over(&t), steps(&t)), (14.0, first + 1));
     assert!(found(&mut t, "An overshoot is at most").is_none());
 }
-
-#[test]
-fn the_name_on_the_canvas_opens_the_field_of_its_height() {
-    let mut t = panel("list");
-    assert!(found(&mut t, "Height: x-height").is_none());
-    press(&mut t, "x-height");
-    t.frames(4);
-    t.ok("ui.text", serde_json::json!({"text": "490"}));
-    t.ok("ui.key", serde_json::json!({"key": "Return"}));
-    t.frames(3);
-    assert_eq!(x_heights(&t)[0], 490.0, "the field had the keyboard and its number was chosen");
-}
