@@ -1,6 +1,24 @@
 //! What a result of the checks means for the font files that are written: whether something in them is wrong, or the
 //! drawing is only not as tidy as it could be. Whoever counts faults asks here, so that all count the same.
 
+use glyphcraft_compile::var::stat::states_no_labels;
+use glyphcraft_model::Font;
+
+/// How the files are written, as far as a grade depends on it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Writing {
+    /// The single styles are written with their overlaps.
+    pub overlaps_stay: bool,
+    /// The source is a designspace without labels, so `STAT` names none of the instances ([`states_no_labels`]).
+    pub no_labels: bool,
+}
+
+impl Writing {
+    pub fn of(font: &Font, overlaps_stay: bool) -> Writing {
+        Writing { overlaps_stay, no_labels: states_no_labels(font) }
+    }
+}
+
 /// What a result means for the files that are written, by the check that made it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AuditGrade {
@@ -14,17 +32,16 @@ pub enum AuditGrade {
 }
 
 impl AuditGrade {
-    /// The grade of a result of `check`, by its id with or without `check.` in front. `overlaps_stay`: the single styles
-    /// are written with their overlaps. A check that isn't named here makes a fault when its result is a failure
-    /// (`failed`).
-    pub fn of(check: &str, failed: bool, overlaps_stay: bool) -> AuditGrade {
+    /// The grade of a result of `check`, by its id with or without `check.` in front. A check that isn't named here
+    /// makes a fault when its result is a failure (`failed`).
+    pub fn of(check: &str, failed: bool, writing: Writing) -> AuditGrade {
         match check.strip_prefix("check.").unwrap_or(check) {
             "variations.pathCount" | "variations.nodeCount" | "variations.nodeTypeMismatch" | "variations.componentMismatch" => AuditGrade::Stop,
             "metrics.negativeAdvance" | "layout.undefinedGlyphInFeatures" | "sources.designspaceLoads" => AuditGrade::Stop,
             // A counter that fills in, and a part that draws nothing.
             "outlines.pathDirection" | "components.emptyBase" => AuditGrade::Fault,
             "outlines.overlap" | "outlines.duplicateContour" | "components.overlap" | "components.duplicate" => {
-                if overlaps_stay {
+                if writing.overlaps_stay {
                     AuditGrade::Fault
                 } else {
                     AuditGrade::Detail
@@ -32,6 +49,8 @@ impl AuditGrade {
             }
             // The export takes these apart.
             "components.nested" | "components.transformed" => AuditGrade::Detail,
+            // The file says what its source states.
+            "variations.statCoversInstances" if writing.no_labels => AuditGrade::Detail,
             _ if failed => AuditGrade::Fault,
             _ => AuditGrade::Detail,
         }
@@ -40,13 +59,18 @@ impl AuditGrade {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use glyphcraft_model::plist::{Number, Value};
+    use glyphcraft_model::{Axis, AxisLabel, LocationLabel, Param, SourceFormat};
+
     use super::*;
 
     #[test]
     fn a_fault_is_what_makes_the_files_wrong() {
         const FAIL: bool = true;
         const WARN: bool = false;
-        let of = |check: &str, failed| AuditGrade::of(check, failed, false);
+        let of = |check: &str, failed| AuditGrade::of(check, failed, Writing::default());
         let details = ["outlines.overlap", "outlines.coincidentPoints", "outlines.nodesOffGrid", "anchors.missing", "variations.wrongStartPoint"];
         for check in details {
             assert_eq!(of(&format!("check.{check}"), WARN), AuditGrade::Detail, "{check}");
@@ -59,6 +83,37 @@ mod tests {
         assert_eq!(of("check.variations.nodeCount", FAIL), AuditGrade::Stop);
         assert_eq!(of("variations.nodeCount", FAIL), AuditGrade::Stop);
         assert_eq!((of("somebody.elses", FAIL), of("somebody.elses", WARN)), (AuditGrade::Fault, AuditGrade::Detail));
-        assert_eq!(AuditGrade::of("check.outlines.overlap", WARN, true), AuditGrade::Fault, "a style written with its overlaps");
+        let overlapping = Writing { overlaps_stay: true, ..Writing::default() };
+        assert_eq!(AuditGrade::of("check.outlines.overlap", WARN, overlapping), AuditGrade::Fault, "a style written with its overlaps");
+    }
+
+    /// Our own export of a designspace without labels names no instance in `STAT`, as the designspace has it.
+    #[test]
+    fn styles_without_a_name_in_stat_are_a_detail_only_of_a_designspace_without_labels() {
+        const CHECK: &str = "check.variations.statCoversInstances";
+        assert!(glyphcraft_audit::CHECKS.iter().any(|c| c.id == CHECK));
+        let axis = Axis { tag: "wght".into(), ..Axis::default() };
+        let mut bare = Font::new("Slice");
+        bare.source.format = SourceFormat::Designspace;
+        bare.axes = Arc::new(vec![axis]);
+        let change = |edit: fn(&mut Font)| {
+            let mut font = bare.clone();
+            edit(&mut font);
+            font
+        };
+        let cases = [
+            ("no labels", bare.clone(), AuditGrade::Detail),
+            ("a label of an axis", change(|f| Arc::make_mut(&mut f.axes)[0].labels.push(AxisLabel::default())), AuditGrade::Fault),
+            ("a label of a location", change(|f| Arc::make_mut(&mut f.info).location_labels.push(LocationLabel::default())), AuditGrade::Fault),
+            (
+                "no table",
+                change(|f| Arc::make_mut(&mut f.info).params.0.push(Param::new("Export STAT Table", Value::Number(Number::int(0))))),
+                AuditGrade::Fault,
+            ),
+            ("a font of our own", change(|f| f.source.format = SourceFormat::Native), AuditGrade::Fault),
+        ];
+        for (name, font, grade) in cases {
+            assert_eq!(AuditGrade::of(CHECK, true, Writing::of(&font, false)), grade, "{name}");
+        }
     }
 }
