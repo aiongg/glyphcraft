@@ -75,7 +75,7 @@ somebody wrote.
 Typing, a size or a weight chosen to look at something must not mark a font as changed, nor stand between two undo steps
 of a drawing. So the texts are a note of the font (`edit.texts`): the window puts them there before a save and before Edit,
 its side of the window or the window goes (`frame/notes.rs`), and they travel with the font from its next save. That holds
-for every open font one typed in, not only for the one that shows. `Place::save` keeps them on this computer too, for
+for every open font one typed in, not only for the one that shows. `Place::work` keeps them on this computer too, for
 fonts that have none.
 
 Edit on both sides of the window can show one font. What the font holds then follows one rule (`texts::joined`), by what
@@ -195,7 +195,8 @@ replace, written font files, one line at many sizes, vertical text.
 
 **Workspaces** are arrangements kept under a name (`frame/arrange.rs`), in Window › Workspace. One holds the panels, the
 places that show and their panes, but nothing of the work: the canvas, its texts and their undo go over into the next
-arrangement as they are (`Place::stays`). The arrangement comes back after a restart. A kept panel this version does not
+arrangement as they are (`Place::stays`), and what this computer keeps of the work stands beside all arrangements
+(`frame/work.rs`): own texts, marks, what stands behind, the letters beside in Space. The arrangement comes back after a restart. A kept panel this version does not
 have is left out, and one the kept arrangement does not know takes its first place.
 
 **One mechanism.** `ViewState::workspace` is the arrangement in use, for this dock and for the window with panels;
