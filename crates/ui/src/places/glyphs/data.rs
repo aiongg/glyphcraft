@@ -17,6 +17,7 @@ use super::GlyphsWords;
 use crate::app::sidebar::{path_value, unique_name};
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
+use crate::places::shared::language_list::{key_of, plain_id};
 use crate::places::shared::languages::MAX_FOLLOWED;
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::mine::Shelf;
@@ -194,16 +195,9 @@ pub struct Cover {
     pub undrawn: usize,
 }
 
-/// How a language is named in what is kept: `latin/de`.
-pub fn key_of(language: &Entry) -> String {
-    format!("{}/{}", language.script, language.id)
-}
-
-/// The language of a key without its script, region and variant: `latin/sw-KE` is `sw`. One the person added stands for
-/// itself.
+/// The language of a key without its script, region and variant: `latin/sw-KE` is `sw`.
 fn language_of(key: &str) -> &str {
-    let id = key.split_once('/').map_or(key, |(_, id)| id);
-    if id.starts_with("own-") { id } else { id.split('-').next().unwrap_or(id) }
+    plain_id(key.split_once('/').map_or(key, |(_, id)| id))
 }
 
 fn cover(doc: &Doc, language: &Entry, drawn: &HashSet<u32>) -> Cover {
@@ -219,16 +213,9 @@ pub fn drawn_in(font: &Font) -> HashSet<u32> {
     font.glyphs.iter().filter(|g| is_drawn(g)).flat_map(|g| g.unicodes.iter().copied()).collect()
 }
 
-/// What the font has of each of `languages`: those it nearly has first, the ones it has last.
+/// What the font has of each of `languages`, in their order.
 pub fn covers_of(doc: &Doc, languages: &[Entry], drawn: &HashSet<u32>) -> Vec<Cover> {
-    let mut every: Vec<Cover> = languages.iter().map(|l| cover(doc, l, drawn)).filter(|c| !c.all.is_empty()).collect();
-    let place = |c: &Cover| match c.undrawn {
-        0 => (2, 0),
-        few if few.saturating_mul(2) < c.all.len() => (0, few),
-        _ => (1, 0),
-    };
-    every.sort_by(|a, b| place(a).cmp(&place(b)).then_with(|| a.name.cmp(&b.name)));
-    every
+    languages.iter().map(|l| cover(doc, l, drawn)).collect()
 }
 
 /// The languages of one script that the font has or nearly has.
@@ -275,9 +262,8 @@ impl<'a> Script<'a> {
 /// need more than the first: a font with every Czech letter also has English and Swahili, but it is Czech that says what
 /// the font was drawn for.
 ///
-/// Nowhere else does the number of speakers count: every list of languages goes by what the font has, then by name.
-/// Here that order fails. Hundreds of languages need only the letters a to z, so the eight places would go to the first
-/// names of the alphabet.
+/// By name alone the eight places would go to the first of the alphabet: hundreds of languages need only the letters a
+/// to z. The full list, which goes by speakers too but not by what is drawn, is [`crate::places::shared::language_list`].
 pub fn suggested(every: &[Cover]) -> Vec<String> {
     // Of the variants the font has, else nearly has, the plainest stands for the language.
     let variant = |c: &Cover| (c.undrawn > 0, c.key.matches('-').count(), Reverse(c.all.len()), c.undrawn);
@@ -512,7 +498,7 @@ impl Known {
         wish
     }
 
-    /// Every language there is, with what the font has of it: the nearly complete ones first ([`covers_of`]).
+    /// What the font has of every language there is, in the order of `Session::languages`.
     pub fn languages(&mut self, cx: &mut PlaceCx<'_>) -> Rc<Vec<Cover>> {
         if let Some(every) = &self.every {
             return Rc::clone(every);

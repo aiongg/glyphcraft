@@ -10,7 +10,8 @@
 //! | [`store`] | a letter's outline, width and sides at a weight, kept until the letter changes; [`store::View`] |
 //! | [`line`] | a line of letters with kerning: where each stands, what a point hits |
 //! | [`ink`] | filling letters, kept as meshes |
-//! | [`languages`] | the languages the person chose for each font |
+//! | [`language_list`] | the one list of languages every place shows: its order, "More languages", the search |
+//! | [`languages`] | the languages the person chose for each font, and the ones used last |
 //! | [`letters`] | the list of letters of the left pane, which draws only what is in view |
 //! | [`pan`] | moving and zooming the letters on the paper by hand |
 //! | [`mine`] | what a person made, in this font or on this computer: reading, changing, and the choice between the two |
@@ -21,6 +22,7 @@
 pub mod doc;
 pub mod heading;
 pub mod ink;
+pub mod language_list;
 pub mod languages;
 pub mod letters;
 pub mod line;
