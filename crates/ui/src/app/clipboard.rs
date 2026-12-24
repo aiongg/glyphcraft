@@ -133,6 +133,8 @@ pub enum PasteKind {
     Special,
     /// To the caret in a text of the window with places.
     Text,
+    /// Copied glyphs into the font, whatever the canvas holds.
+    Glyphs,
     /// Copied attributes onto the selected paths or nodes.
     Attributes,
     /// Copied glyphs after the content of the edited glyph.
@@ -263,7 +265,7 @@ fn in_font_view(app: &GlyphCraftApp) -> bool {
 }
 
 /// Font View's master: the current master (`view.selectMaster`).
-fn font_view_master(app: &GlyphCraftApp) -> Option<String> {
+pub(crate) fn font_view_master(app: &GlyphCraftApp) -> Option<String> {
     let font = app.session.font().ok()?;
     crate::shell::masters::current_master(font, &app.view.layers).map(|m| m.id.clone())
 }
@@ -362,7 +364,10 @@ pub fn paste_msg(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) -> Result
         }
         return Ok(Msg::Shell(CommandRef::with_params("dialog.open", json!({"dialog": "dialog.pasteSpecial", "params": params}))));
     }
-    if app.font_view_shows() && glyphs {
+    if kind == PasteKind::Glyphs && !glyphs {
+        return Err("Paste: the clipboard holds no copied glyphs to add to the font".into());
+    }
+    if glyphs && (kind == PasteKind::Glyphs || app.font_view_shows()) {
         return Ok(Msg::run(PASTE, json!({ "text": text })));
     }
     if app.font_view_shows() && in_font_view(app) {

@@ -323,6 +323,14 @@ pub fn paste_text(app: &mut GlyphCraftApp, text: &str) {
 /// Copy, Cut, Delete and Paste while a caret stands in a text of a place are about that text. Returns whether they were.
 fn edits_text(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     let id = command.id.as_str();
+    // The menu of the panel Glyphs names the glyphs it is about: they come before a caret in a line.
+    if command.params.get("glyphs").is_some() {
+        let pastes = id == "edit.paste" && ["json", "svg", "pdf", "text"].iter().all(|k| command.params.get(k).is_none_or(Value::is_null));
+        if pastes {
+            app.clipboard.request = Some(PasteKind::Glyphs);
+        }
+        return pastes;
+    }
     match id {
         "edit.copy" | "edit.cut" | "edit.delete" => {
             let Some(text) = at_keys(app, |place, cx| place.copy_text(id != "edit.copy", cx)).flatten() else { return false };
