@@ -355,6 +355,32 @@ fn the_names_of_the_heights_stand_clear_of_the_rulers() {
 }
 
 #[test]
+fn a_letter_at_the_edge_covers_no_name_of_a_height() {
+    let mut t = in_word("n", "hhhnhhh");
+    let inside = t.app.view.canvas.rect.left() + crate::places::shared::rulers::band();
+    // A stem of an h, wherever it stands, passes under the names at one of these places.
+    let mut covered = 0;
+    for _ in 0..12 {
+        t.app.view.canvas.center.x += 12.0 / t.app.view.canvas.zoom;
+        t.frames(2);
+        t.frames.record_paint();
+        t.frame();
+        let mut paint = t.frames.take_paint().unwrap();
+        paint.textures_delta.clear();
+        let shapes: Vec<_> = paint.shapes.iter().map(|s| &s.shape).collect();
+        let name = shapes.iter().position(|s| matches!(s, egui::Shape::Text(w) if w.galley.job.text.eq_ignore_ascii_case("baseline")));
+        let name = name.unwrap();
+        let place = shapes[name].visual_bounding_rect();
+        assert!(place.left() >= inside);
+        assert!(matches!(shapes[name - 1], egui::Shape::Rect(ground) if ground.rect.contains_rect(place.shrink(1.0))), "it has a ground");
+        let letter = |s: &&&egui::Shape| matches!(s, egui::Shape::Mesh(_) | egui::Shape::Path(_)) && s.visual_bounding_rect().intersects(place);
+        covered += shapes[..name].iter().filter(letter).count();
+        assert_eq!(shapes[name..].iter().filter(letter).count(), 0, "no letter is painted over it");
+    }
+    assert!(covered > 0, "a letter was behind the name");
+}
+
+#[test]
 fn a_guide_follows_the_pointer_out_of_each_ruler_whatever_tool_is_on() {
     for tool in ["v", "p", "h"] {
         let mut t = at("n");
