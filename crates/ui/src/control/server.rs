@@ -329,12 +329,12 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
                 settle(&mut server, incoming.request, result, app.control.queued);
             }
             Answer::Elements => server.elements.push((incoming, motion::now(), 0)),
-            Answer::Screenshot(path) => {
+            Answer::Screenshot(path, window) => {
                 server.next_token = server.next_token.wrapping_add(1);
                 let settle = settle_ms(ctx.global_style().animation_time);
                 let mut params = ScreenshotParams::default();
                 params.path = path;
-                server.channel.settle(incoming.request, Reply::screenshot(server.next_token, params, ViewportId::ROOT), None, settle);
+                server.channel.settle(incoming.request, Reply::screenshot(server.next_token, params, window), None, settle);
             }
             Answer::Wait(wait) => {
                 let token = Arc::clone(&incoming.token);

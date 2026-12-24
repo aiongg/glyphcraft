@@ -18,6 +18,7 @@ use craft::ui::table::Table;
 use egui::Ui;
 use serde_json::{Value, json};
 
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::external_changes::{COMMAND, ExternalChanges, Item, Line};
 
@@ -140,6 +141,7 @@ impl ExternalDialog {
         let note = self.state.note.clone();
         let mut value = false;
         let shown = FormDialog::new(words.title.clone(), Bind::bound(&mut value))
+            .shaped(windows::question(ui))
             .opened(Bind::bound(&mut self.open))
             .ok_label(words.update_all.clone())
             .cancel_label(words.reject_all.clone())
@@ -176,6 +178,7 @@ impl ExternalDialog {
         let list: &[(String, Item)] = items;
         let mut value = false;
         let shown = FormDialog::new(words.title.clone(), Bind::bound(&mut value))
+            .shaped(windows::form(ui, "externalChanges"))
             .opened(Bind::bound(open))
             .ok_label(words.accept_selected.clone())
             .cancel_label(words.reject_all.clone())

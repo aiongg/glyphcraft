@@ -32,6 +32,7 @@ use craft::ui::text::TextField;
 use egui::Ui;
 use serde_json::{Value, json};
 
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::start::{self, NEW_FROM_GLYPH_SETS, SHOW_AT_LAUNCH};
 
@@ -288,6 +289,7 @@ impl StackDialog for StartDialog {
         let StartDialog { model, outbox, open, .. } = self;
         let mut value = false;
         let shown = FormDialog::new(words.title.clone(), Bind::bound(&mut value))
+            .shaped(windows::form(ui, "startWindow"))
             .opened(Bind::bound(open))
             .ok_label(ok)
             .ok_enabled(enabled)

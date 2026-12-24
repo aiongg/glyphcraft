@@ -14,6 +14,7 @@ use craft::ui::runtime::env::Env;
 use craft::ui::sections::{DialogRole, FooterButton};
 use egui::Ui;
 
+use super::windows;
 use crate::app::console::About;
 use crate::app::{APP, GlyphCraftApp};
 use crate::panels::widgets;
@@ -172,10 +173,10 @@ impl StackDialog for AboutDialog {
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
         let words = Env::of(ui).words::<AboutWords>();
         let about = &self.about;
-        let shown = Dialog::new(words.title.clone())
+        let dialog = Dialog::new(words.title.clone())
             .opened(Bind::bound(&mut self.open))
-            .buttons([FooterButton::new(words.close.clone(), DialogRole::Accept)])
-            .show(ui, |ui, _| view(ui, about));
+            .buttons([FooterButton::new(words.close.clone(), DialogRole::Accept)]);
+        let shown = windows::question(ui)(dialog).show(ui, |ui, _| view(ui, about));
         shown.output.closed.map(|_| DialogResult::Ok(()))
     }
 }

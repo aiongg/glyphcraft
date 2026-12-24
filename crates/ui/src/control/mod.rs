@@ -149,10 +149,10 @@ enum Input {
 enum Answer {
     /// The reply, now.
     Reply(Result<Value, String>),
-    /// A screenshot of the window, written to the path (already checked against the roots) or returned inline. The
+    /// A screenshot of one window, written to the path (already checked against the roots) or returned inline. The
     /// web build takes no screenshots.
     #[cfg(not(target_arch = "wasm32"))]
-    Screenshot(Option<String>),
+    Screenshot(Option<String>, egui::ViewportId),
     /// A `ui.wait`: the reply goes out once the frames have passed or the window is idle. Only the listener reads it.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Wait(wait::Wait),
@@ -172,7 +172,7 @@ pub fn handle(app: &mut GlyphCraftApp, request: &Value) -> Value {
     let answered = match answer(app, method, &params) {
         Answer::Reply(result) => reply(result),
         #[cfg(not(target_arch = "wasm32"))]
-        Answer::Screenshot(_) => reply(Err("ui.screenshot: this app has no window to capture (ui.render draws glyphs without one)".into())),
+        Answer::Screenshot(..) => reply(Err("ui.screenshot: this app has no window to capture (ui.render draws glyphs without one)".into())),
         Answer::Wait(_) => reply(Err("ui.wait: this app answers each request at once and draws no frames to wait for".into())),
         // The host draws its own frames between requests: what they showed is what there is.
         Answer::Elements => reply(run(app, method, &params)),
@@ -206,8 +206,8 @@ fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
     file_access::confine(roots.as_ref(), || {
         #[cfg(not(target_arch = "wasm32"))]
         if method == "ui.screenshot" {
-            return match screenshot::path(params) {
-                Ok(path) => Answer::Screenshot(path),
+            return match screenshot::path(params).and_then(|path| Ok((path, window_input::named(app, params)?))) {
+                Ok((path, window)) => Answer::Screenshot(path, window),
                 Err(e) => Answer::Reply(Err(format!("ui.screenshot: {e}"))),
             };
         }

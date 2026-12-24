@@ -749,7 +749,7 @@ pub(super) fn split_top(rect: Rect, height: f32) -> (Rect, Rect) {
 /// The keys that nothing took: the place's first, then the window's.
 fn window_keys(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let ctx = ui.ctx().clone();
-    if places.search.open || ctx.memory(|m| m.top_modal_layer().is_some()) {
+    if places.search.open || crate::dialogs::windows::modal_open(&ctx) {
         return;
     }
     let second = places.on_second && places.second.is_some();

@@ -15,6 +15,7 @@ use craft::ui::table::Table;
 use egui::Ui;
 use serde_json::{Value, json};
 
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::font_info::{InfoDialog, Target};
 
@@ -115,9 +116,11 @@ impl StackDialog for FieldPicker {
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Self::Result>> {
         let words = Env::of(ui).words::<FieldPickerWords>();
         let FieldPicker { choices, error, selection, open, .. } = self;
-        let shown = FormDialog::new(words.title.clone(), Bind::bound(selection)).opened(Bind::bound(open)).ok_label(words.add.clone()).show(
-            ui,
-            |ui, _, selection| {
+        let shown = FormDialog::new(words.title.clone(), Bind::bound(selection))
+            .shaped(windows::form(ui, "fieldPicker"))
+            .opened(Bind::bound(open))
+            .ok_label(words.add.clone())
+            .show(ui, |ui, _, selection| {
                 match (choices.as_deref(), error.as_deref()) {
                     (_, Some(error)) => {
                         Text::new(error.to_string()).show(ui);
@@ -149,8 +152,7 @@ impl StackDialog for FieldPicker {
                     }
                 }
                 !selection.items.is_empty()
-            },
-        );
+            });
         match (shown.accepted, shown.closed) {
             (Some(selection), _) => Some(DialogResult::Ok((self.target.clone(), self.picked(&selection)))),
             (None, Some(_)) => Some(DialogResult::Cancel),

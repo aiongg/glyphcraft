@@ -131,7 +131,7 @@ pub struct Pan {
 /// The pointer over the bare paper `rect`: no menu, dialog or panel lies between.
 fn over(ui: &Ui, rect: Rect) -> Option<Pos2> {
     let at = ui.input(|i| i.pointer.latest_pos()).filter(|p| rect.contains(*p))?;
-    let modal = ui.ctx().memory(|m| m.top_modal_layer().is_some());
+    let modal = crate::dialogs::windows::modal_open(ui.ctx());
     let covered = ui.ctx().layer_id_at(at).is_some_and(|l| l.order != Order::Background);
     (!modal && !covered).then_some(at)
 }
@@ -146,7 +146,7 @@ pub fn pinch(ui: &Ui, rect: Rect) -> Option<f32> {
 /// Page Up and Page Down scroll the list `ui` stands in, while no field has the keyboard.
 pub fn pages(ui: &Ui, cx: &PlaceCx<'_>) {
     let paper = cx.slot.with("canvas");
-    let elsewhere = ui.ctx().memory(|m| m.top_modal_layer().is_some() || m.focused().is_some_and(|id| id != paper));
+    let elsewhere = crate::dialogs::windows::modal_open(ui.ctx()) || ui.ctx().memory(|m| m.focused().is_some_and(|id| id != paper));
     if !cx.active || elsewhere {
         return;
     }

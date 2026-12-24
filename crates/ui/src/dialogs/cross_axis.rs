@@ -33,6 +33,7 @@ use glyphcraft_engine::cmd::cross_axis::{CrossAxisMapping, CrossAxisMappings, ma
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 
@@ -259,14 +260,21 @@ impl StackDialog for CrossAxisDialog {
         self.id
     }
 
+    fn modeless(&self) -> bool {
+        true
+    }
+
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<()>> {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
         let words = Env::of(ui).words::<CrossAxisWords>();
         let CrossAxisDialog { model, draft, outbox, open, .. } = self;
-        let shown =
-            Dialog::new(words.title.clone()).opened(Bind::bound(open)).modeless().resizable(true).show(ui, |ui, _| view(ui, model, draft, outbox));
+        let dialog = Dialog::new(words.title.clone()).opened(Bind::bound(open)).modeless().resizable(true);
+        let shown = windows::tool(ui, "crossAxisMappings", dialog).show(ui, |ui, cx| {
+            view(ui, model, draft, outbox);
+            windows::close_on_escape(ui, cx);
+        });
         shown.output.closed.map(|_| DialogResult::Ok(()))
     }
 }

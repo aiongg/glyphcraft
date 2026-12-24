@@ -17,7 +17,9 @@ use std::sync::Arc;
 use craft::keymap::keymap::Overrides;
 use craft::menu::{ItemKind, MenuBar, Row};
 use craft::ui::contract::Tracked;
-use craft::ui::runtime::commands::{AppCatalog, Binding, CommandDef, CommandInput, CommandKind, CommandRef, CommandState, CommandStates, Scope};
+use craft::ui::runtime::commands::{
+    AppCatalog, Binding, CommandDef, CommandInput, CommandKind, CommandRef, CommandState, CommandStates, ModalRule, Scope,
+};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::CommandSpec;
 use glyphcraft_engine::menu_layout::{Placed, arrange};
@@ -427,6 +429,10 @@ fn engine_def(spec: &CommandSpec) -> CommandDef {
     let shortcut = shortcut.map(|text| built_in(spec.id, text, Platform::here()));
     if let Some(binding) = shortcut.and_then(|text| Binding::parse(text).ok()) {
         def = def.with_default(binding);
+    }
+    if spec.id == crate::dialogs::windows::CLOSE {
+        // It closes the dialog's own window (`dialogs::windows::closes_window`).
+        def = def.with_modal(ModalRule::InDialogs);
     }
     def
 }

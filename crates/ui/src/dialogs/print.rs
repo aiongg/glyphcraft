@@ -38,6 +38,7 @@ use glyphcraft_engine::cmd::proof::{self, KeptBuild};
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::widgets::{self, labelled};
 use crate::shell::commands::{Module, UiCommand};
@@ -930,10 +931,8 @@ impl StackDialog for PrintDialog {
         }
         let words = Env::of(ui).words::<PrintWords>();
         let PrintDialog { model, preview, printer, outbox, open, .. } = self;
-        let shown = Dialog::new(words.title.clone())
-            .opened(Bind::bound(open))
-            .buttons([FooterButton::new(words.done.clone(), DialogRole::Accept)])
-            .show(ui, |ui, _| view(ui, model, preview, printer, outbox));
+        let dialog = Dialog::new(words.title.clone()).opened(Bind::bound(open)).buttons([FooterButton::new(words.done.clone(), DialogRole::Accept)]);
+        let shown = windows::dialog(ui, "print", dialog).show(ui, |ui, _| view(ui, model, preview, printer, outbox));
         shown.output.closed.map(|_| DialogResult::Ok(()))
     }
 }

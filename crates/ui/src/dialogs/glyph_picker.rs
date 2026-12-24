@@ -37,6 +37,7 @@ use egui::Ui;
 use glyphcraft_engine::model::attach;
 use serde_json::{Map, Value, json};
 
+use super::windows;
 use crate::app::models::Stamp;
 use crate::app::models::components::{caps_on_nodes, corners_on_nodes, segments_on_nodes, selected_components};
 use crate::app::{GlyphCraftApp, Msg};
@@ -548,9 +549,11 @@ impl StackDialog for GlyphPicker {
         let positions: Vec<usize> = (0..shown.results.len()).collect();
         let lead = shown.selected.as_ref().and_then(|s| shown.results.iter().position(|r| &r.name == s));
         let mut selection = lead.map_or_else(Selection::default, Selection::single);
-        let out = FormDialog::new(title, Bind::bound(&mut selection)).opened(Bind::bound(open)).ok_label(words.choose.clone()).show(
-            ui,
-            |ui, _, selection| {
+        let out = FormDialog::new(title, Bind::bound(&mut selection))
+            .shaped(windows::form(ui, "glyphPicker"))
+            .opened(Bind::bound(open))
+            .ok_label(words.choose.clone())
+            .show(ui, |ui, _, selection| {
                 let typed = TextField::search(words.search.clone(), Bind::given(shown.query.clone())).show(ui);
                 if let Some(q) = typed.events.value().filter(|q| **q != shown.query) {
                     intent.query = Some(q.chars().take(MAX_QUERY_CHARS).collect());
@@ -576,8 +579,7 @@ impl StackDialog for GlyphPicker {
                         });
                 }
                 !selection.items.is_empty()
-            },
-        );
+            });
         let picked = |s: &Selection<usize>| s.items.first().and_then(|at| shown.results.get(*at)).map(|r| r.name.clone());
         if let Some(name) = picked(&selection).filter(|n| Some(n) != shown.selected.as_ref()) {
             intent.highlight = Some(name);

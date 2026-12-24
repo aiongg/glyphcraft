@@ -25,6 +25,7 @@ use craft::ui::text::TextField;
 use egui::Ui;
 use serde_json::{Map, Value, json};
 
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::kerning_window::format_value;
 use crate::shell::kerning_window::{Conflict, Question};
@@ -96,6 +97,7 @@ impl StackDialog for RenameGroup {
         let this_pair = FooterButton::new(words.this_pair.clone(), DialogRole::Other);
         let RenameGroup { to, open, .. } = self;
         let shown = FormDialog::new(words.rename_title.clone(), Bind::bound(to))
+            .shaped(windows::question(ui))
             .opened(Bind::bound(open))
             .ok_label(words.all_pairs.clone())
             .extra_buttons([this_pair])
@@ -156,6 +158,7 @@ impl StackDialog for PasteConflict {
         let PasteConflict { conflicts, count, seen, open, .. } = self;
         let (conflicts, count) = (&*conflicts, *count);
         let shown = FormDialog::new(words.paste_title.clone(), Bind::bound(seen))
+            .shaped(windows::form(ui, "kerningPaste"))
             .opened(Bind::bound(open))
             .ok_label(words.overwrite.clone())
             .extra_buttons([keep])

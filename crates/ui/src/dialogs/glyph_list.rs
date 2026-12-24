@@ -18,6 +18,7 @@ use glyphcraft_engine::fontinfo::{names, value as fv};
 use serde_json::{Value, json};
 
 use super::os2_bits::stored_value;
+use super::windows;
 use crate::app::models::font_info::plain_text;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::font_info::param_value::refusal;
@@ -84,32 +85,35 @@ impl StackDialog for GlyphListDialog {
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Self::Result>> {
         let words = Env::of(ui).words::<GlyphListWords>();
         let GlyphListDialog { name, text, search, glyphs, found: kept, open, .. } = self;
-        let shown = FormDialog::new(name.clone(), Bind::bound(text)).opened(Bind::bound(open)).show(ui, |ui, _, text| {
-            let _ = TextField::new(words.value.clone(), Bind::bound(&mut *text)).lines(LINES).limit(None).show(ui);
-            let _ = TextField::search(words.search.clone(), Bind::bound(&mut *search)).show(ui);
-            if kept.as_ref().is_none_or(|(of, ..)| of.as_str() != search.as_str()) {
-                let (found, more) = matches(glyphs, search);
-                *kept = Some((search.clone(), found.into_iter().map(str::to_string).collect(), more));
-            }
-            let (found, more) = kept.as_ref().map_or((&[][..], false), |(_, found, more)| (found.as_slice(), *more));
-            Stack::new().show(ui, |ui, _| {
-                for glyph in found {
-                    let on = names::mentions(name, text, glyph);
-                    let out = Checkbox::new(Bind::given(on)).label(glyph.clone()).id_salt(("glyph", glyph.as_str())).show(ui);
-                    if let Some(on) = out.events.committed() {
-                        *text = names::with_glyph(name, text, glyph, *on);
-                    }
+        let shown = FormDialog::new(name.clone(), Bind::bound(text)).shaped(windows::form(ui, "glyphList")).opened(Bind::bound(open)).show(
+            ui,
+            |ui, _, text| {
+                let _ = TextField::new(words.value.clone(), Bind::bound(&mut *text)).lines(LINES).limit(None).show(ui);
+                let _ = TextField::search(words.search.clone(), Bind::bound(&mut *search)).show(ui);
+                if kept.as_ref().is_none_or(|(of, ..)| of.as_str() != search.as_str()) {
+                    let (found, more) = matches(glyphs, search);
+                    *kept = Some((search.clone(), found.into_iter().map(str::to_string).collect(), more));
                 }
-            });
-            if more || found.is_empty() {
-                Text::new(if more { words.more.clone() } else { words.none.clone() }).shade(Shade::Muted).show(ui);
-            }
-            let refused = refusal(name, &Value::String(text.clone()));
-            if let Some(message) = &refused {
-                Text::new(message.clone()).tone(craft::theme::variant::Tone::Bad).show(ui);
-            }
-            refused.is_none()
-        });
+                let (found, more) = kept.as_ref().map_or((&[][..], false), |(_, found, more)| (found.as_slice(), *more));
+                Stack::new().show(ui, |ui, _| {
+                    for glyph in found {
+                        let on = names::mentions(name, text, glyph);
+                        let out = Checkbox::new(Bind::given(on)).label(glyph.clone()).id_salt(("glyph", glyph.as_str())).show(ui);
+                        if let Some(on) = out.events.committed() {
+                            *text = names::with_glyph(name, text, glyph, *on);
+                        }
+                    }
+                });
+                if more || found.is_empty() {
+                    Text::new(if more { words.more.clone() } else { words.none.clone() }).shade(Shade::Muted).show(ui);
+                }
+                let refused = refusal(name, &Value::String(text.clone()));
+                if let Some(message) = &refused {
+                    Text::new(message.clone()).tone(craft::theme::variant::Tone::Bad).show(ui);
+                }
+                refused.is_none()
+            },
+        );
         match (shown.accepted, shown.closed) {
             (Some(text), _) => Some(DialogResult::Ok((self.target.clone(), self.name.clone(), self.index, text))),
             (None, Some(_)) => Some(DialogResult::Cancel),

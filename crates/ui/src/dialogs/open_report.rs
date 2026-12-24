@@ -9,6 +9,7 @@ use craft::ui::runtime::env::Env;
 use egui::Ui;
 
 use super::report_list::{self, Line};
+use super::windows;
 use crate::app::{GlyphCraftApp, open_report};
 
 craft::ui::words! {
@@ -55,8 +56,11 @@ impl StackDialog for OpenReportDialog {
         let words = Env::of(ui).words::<OpenReportWords>();
         let OpenReportDialog { title, warnings, seen, open, .. } = self;
         let warnings = &*warnings;
-        let shown =
-            FormDialog::new(words.title.clone(), Bind::bound(seen)).opened(Bind::bound(open)).ok_label(words.close.clone()).show(ui, |ui, _, _| {
+        let shown = FormDialog::new(words.title.clone(), Bind::bound(seen))
+            .shaped(windows::form(ui, "openReport"))
+            .opened(Bind::bound(open))
+            .ok_label(words.close.clone())
+            .show(ui, |ui, _, _| {
                 Text::new(format!("{title} {}", words.message.as_str())).show(ui);
                 let columns = vec![ColumnSpec::new(WARNING, words.warning.clone(), ColumnWidth::Content)];
                 let lines: Vec<Line> = warnings.iter().map(|w| Line::new(w.clone())).collect();

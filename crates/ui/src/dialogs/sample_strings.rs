@@ -33,6 +33,7 @@ use glyphcraft_engine::Session;
 pub use glyphcraft_engine::sample_strings::{Group, MAX_GROUPS, MAX_NAME_CHARS, MAX_STRING_BYTES, MAX_STRINGS, as_text, default_groups};
 use serde_json::{Map, Value, json};
 
+use super::windows;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 
@@ -220,6 +221,7 @@ impl StackDialog for SampleStringsDialog {
         let SampleStringsDialog { strings, pinned, selection, open, picked, .. } = self;
         let before = selection.items.first().copied();
         let shown = FormDialog::new(words.title.clone(), Bind::bound(selection))
+            .shaped(windows::form(ui, "sampleText"))
             .opened(Bind::bound(open))
             .ok_label(words.choose.clone())
             .cancel_label(words.close.clone())

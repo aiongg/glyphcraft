@@ -22,7 +22,7 @@
 //! AppKit.
 
 use craft::keymap::Chord;
-use craft::menu::{Gate, Item, ItemRole, Layout, LayoutOptions, MenuBar, MenuRole, Node, mac_layout};
+use craft::menu::{Gate, Item, ItemRole, Layout, LayoutOptions, MenuBar, MenuRole, ModalRules, Node, mac_layout};
 use craft::ui::runtime::commands::{CommandRef, FireSource, chord, fire, holder, keymap_generation};
 use craft::ui::runtime::windows::WindowHost;
 use egui::Context;
@@ -81,7 +81,8 @@ pub fn install(app: &mut GlyphCraftApp, ctx: &Context) {
     // The Window menu lists the open fonts itself; AppKit would add the one window that holds them.
     let options = craft::menu::mac::MacOptions::default().window_list(false).update_while_open(true);
     app.native_menu = craft::menu::mac::install_with(ctx, &laid_out(&app.catalog.menu, ctx).bar, options);
-    if app.native_menu.is_some() {
+    if let Some(native) = &mut app.native_menu {
+        native.set_modal_rules(ModalRules::default().in_dialogs([crate::dialogs::windows::CLOSE]));
         app.window = Some(ctx.clone());
     } else if cfg!(target_os = "macos") {
         log::warn!("the menu bar could not be put up; the menus are drawn in the window");
