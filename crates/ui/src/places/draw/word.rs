@@ -9,8 +9,8 @@ use glyphcraft_textlayout::{Item, Text};
 use crate::app::GlyphCraftApp;
 use crate::canvas::text;
 use crate::places::shared::doc::Doc;
-use crate::places::shared::order::Order;
 use crate::places::shared::everyday as words;
+use crate::places::shared::order::Order;
 
 /// Most words to choose from.
 const GIVEN: usize = 12;
