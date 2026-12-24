@@ -160,3 +160,38 @@ fn a_live_text_takes_the_keyboard_and_gives_what_is_typed_before_enter() {
     fixture.key(Key::Escape, Modifiers::NONE).settle();
     assert_eq!(given.borrow().last().map(String::as_str), Some("old"));
 }
+
+#[test]
+fn enter_breaks_the_line_of_a_long_text_and_leaving_it_enters_all() {
+    let (mut fixture, given) = shown(|ui| {
+        let rect = long(ui, 3);
+        let license = Text::new("License", Some("")).lines(3).show(ui, rect);
+        let rect = one(ui);
+        Text::new("Link", Some("")).show(ui, rect);
+        license
+    });
+    let field = fixture.by_label("License").unwrap();
+    assert!(field.rect.height() > 2.0 * part::field(), "{:?}", field.rect);
+    fixture.click(&field).settle();
+    fixture.type_text("one").key(Key::Enter, Modifiers::NONE).type_text("two").settle();
+    assert!(given.borrow().is_empty(), "Enter does not enter it");
+    let other = fixture.by_label("Link").unwrap();
+    fixture.click(&other).settle();
+    assert_eq!(*given.borrow(), ["one\ntwo"]);
+}
+
+#[test]
+fn a_list_with_a_search_opens_at_its_value_and_enter_takes_the_first_one_found() {
+    let (mut fixture, given) = shown(|ui| {
+        let choices: Vec<Choice<usize>> = (0..150).map(|nth| Choice::new(nth, format!("Language {nth}")).note(format!("L{nth:03}"))).collect();
+        let rect = one(ui);
+        List::new("Script", Some(&120), &choices).find("Find Language").show(ui, rect)
+    });
+    let list = fixture.by_label("Script").unwrap();
+    fixture.click(&list).settle();
+    assert!(fixture.by_label("Language 120").is_some() && fixture.by_label("Language 3").is_none());
+    fixture.type_text("l007").settle();
+    fixture.key(Key::Enter, Modifiers::NONE).settle();
+    assert_eq!(*given.borrow(), [7]);
+    assert!(fixture.by_label("Find Language").is_none(), "it closed");
+}
