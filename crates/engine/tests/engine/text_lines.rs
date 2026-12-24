@@ -10,7 +10,7 @@ use std::time::Instant;
 use glyphcraft_compile::preview::{PreviewKind, instance_layout_font_of, layout_font_with};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::preview_line::Place;
-use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk, lines};
+use glyphcraft_engine::cmd::text_preview_lines::{LineText, LinesAsk, lines, lines_before, lines_now};
 use glyphcraft_engine::live_lines::builds;
 use glyphcraft_engine::model::plist::Value;
 use glyphcraft_engine::model::{
@@ -226,6 +226,39 @@ fn a_live_line_is_the_full_builds_line() {
         }
         check(&mut s, &format!("{what}, undone"));
         assert_eq!(builds(&s), edited, "{what}: a side on top and undo take no build");
+    }
+}
+
+/// While a font is built after an edit, a line stands as the last one shaped it: joined, with its marks, at the widths of
+/// now. A line that font cannot show is left out.
+#[test]
+fn until_the_next_build_a_line_stands_as_the_last_one_shaped_it() {
+    let mut s = Session::new();
+    s.add_document(font(), None).unwrap();
+    let text = |t: &str| LineText::Text(t.into());
+    let ask = |place: Place| LinesAsk::new(vec![text("fi\u{301}"), text("AVT"), text("OW")], place);
+    assert_eq!(lines_before(&mut s, &ask(Place::Master("thin".into()))).unwrap(), vec![None, None, None], "nothing was built yet");
+    for place in places() {
+        lines(&mut s, &ask(place)).unwrap();
+    }
+    s.edit("a new letter, a wider one and one less", |f| {
+        f.glyphs.push(glyph("T", Some('T'), 500.0, &[]));
+        for l in &mut f.glyphs.get_mut("f_i").unwrap().layers {
+            l.width += 40.0;
+        }
+        f.glyphs.get_mut("W").unwrap().name = "W.new".into();
+        Ok(())
+    })
+    .unwrap();
+    let mut before = |place: &Place| {
+        assert!(lines_now(&mut s, &ask(place.clone())).unwrap().is_err(), "{place:?}: the edit takes a build");
+        lines_before(&mut s, &ask(place.clone())).unwrap()
+    };
+    let before: Vec<_> = places().iter().map(&mut before).collect();
+    for (place, before) in places().into_iter().zip(before) {
+        assert!(before[1].is_none() && before[2].is_none(), "{place:?}: a letter it lacks, and one that is gone");
+        let after = lines(&mut s, &ask(place.clone())).unwrap();
+        assert_eq!(places_of(&[before[0].clone().unwrap()]), places_of(&after.lines[..1]), "{place:?}");
     }
 }
 
