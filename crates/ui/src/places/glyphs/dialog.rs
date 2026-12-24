@@ -1,5 +1,5 @@
 //! The dialogs of Glyphs: Add Glyphs ([`super::add`]), New Smart Set ([`super::rules`]) and Rename Glyphs
-//! ([`super::rename`]). One is open at a time, in a window of its own where the app opens windows, else over the place.
+//! ([`super::rename`]). The dialogs of the kerning groups are shown by [`show`] as well. One is open at a time, in a window of its own where the app opens windows, else over the place.
 //!
 //! The body of a dialog may run twice in a pass, so it changes nothing but the texts of its fields and gives back what the
 //! hand did.
@@ -27,7 +27,7 @@ pub(super) enum Open {
 
 /// Shows the dialog called `title`, kept under `id` and `wide` points wide inside. Gives what `body` gave, and whether its
 /// cross or Escape closed it.
-pub(super) fn show<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, mut body: impl FnMut(&mut Ui) -> R) -> (Option<R>, bool) {
+pub(in crate::places) fn show<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, mut body: impl FnMut(&mut Ui) -> R) -> (Option<R>, bool) {
     let dialog = Dialog::new(title.to_string()).id_salt(id).opened(Bind::given(true)).fills_os_window().title_rule(false);
     let shown = windows::dialog(ui, id, dialog).show(ui, |ui, cx| {
         // A window of its own can be made wider.
@@ -48,7 +48,7 @@ pub(super) fn live(ui: &mut Ui, rect: Rect, name: &str, text: &mut String, take:
 }
 
 /// A box on paper with an edge, for the rows or the glyphs a dialog shows.
-pub(super) fn paper<R>(ui: &mut Ui, margin: i8, add: impl FnOnce(&mut Ui) -> R) -> R {
+pub(in crate::places) fn paper<R>(ui: &mut Ui, margin: i8, add: impl FnOnce(&mut Ui) -> R) -> R {
     let look = Look::of(ui);
     let frame = Frame::new().fill(look.paper).stroke(Stroke::new(1.0, look.edge)).corner_radius(look.radius).inner_margin(Margin::same(margin));
     let show = |ui: &mut Ui| {
@@ -59,7 +59,7 @@ pub(super) fn paper<R>(ui: &mut Ui, margin: i8, add: impl FnOnce(&mut Ui) -> R) 
 }
 
 /// Says why the engine did not do what the dialog asked for.
-pub(super) fn refusal(ui: &mut Ui, why: &str) {
+pub(in crate::places) fn refusal(ui: &mut Ui, why: &str) {
     let look = Look::of(ui);
     let laid = ui.painter().layout(why.to_string(), font(part::TEXT), look.bad, ui.available_width());
     let rect = ui.allocate_space(laid.size()).1;
@@ -67,7 +67,7 @@ pub(super) fn refusal(ui: &mut Ui, why: &str) {
 }
 
 /// Writes `words` at the left of the bottom row whose top is `top`, beside its buttons.
-pub(super) fn beside_buttons(ui: &Ui, top: f32, words: &str) {
+pub(in crate::places) fn beside_buttons(ui: &Ui, top: f32, words: &str) {
     let row = ui.min_rect();
     let at = pos2(row.left() + part::DIALOG_SIDE, top + part::dialog_foot() / 2.0);
     kit::lay_line(ui, at, words, font(part::TEXT), Look::of(ui).quiet, row.width() / 2.0);
