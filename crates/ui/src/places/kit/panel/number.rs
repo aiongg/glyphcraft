@@ -16,7 +16,7 @@ use super::super::field::{picked, typed_number};
 use super::super::icon::{self, Icon};
 use super::super::text::{lay_in, say};
 use super::super::{part as room, press};
-use super::{IconButton, MIXED, Turn, faded, field_frame, salted};
+use super::{HELD_EDGE, IconButton, MIXED, Turn, faded, field_frame, salted};
 use crate::places::tokens::{Look, font, part};
 
 /// Passes a field may take to get the keyboard before it is a face again.
@@ -243,9 +243,9 @@ impl<'a> Number<'a> {
             self.sign(ui, rect);
         }
         // craft's field with its own frame out of sight: the frame here has the size and the corners of the kit.
-        let inner = self.inside(rect, signed).shrink(1.0);
+        let inner = self.inside(rect, signed).shrink(HELD_EDGE);
         let typed = room(ui, inner, id.with("clip"), egui::Layout::default(), |ui| {
-            typed_number(ui, inner.expand(2.0), id.with("typed"), self.name, &text, dash, !held)
+            typed_number(ui, inner.expand(HELD_EDGE + 1.0), id.with("typed"), self.name, &text, dash, !held)
         });
         let pass = passes(ui.ctx());
         let next = match (typed.has_focus, held) {

@@ -113,13 +113,16 @@ fn tip(ui: &Ui, response: Response, name: &str, key: &str) -> Response {
     }
 }
 
+/// The edge of a field that has the keyboard. What stands in a field keeps clear of it.
+const HELD_EDGE: f32 = 2.0;
+
 /// The ground and the edge of a field in `rect`: the edge is the accent while the field has the keyboard, red while what is
 /// in it is wrong.
 fn field_frame(ui: &Ui, rect: egui::Rect, (hovered, held, bad, off): (bool, bool, bool, bool)) {
     let look = Look::of(ui);
     let (wide, colour) = match (bad, held, hovered && !off) {
         (true, ..) => (1.0, look.bad),
-        (_, true, _) => (2.0, look.hold),
+        (_, true, _) => (HELD_EDGE, look.hold),
         (.., true) => (1.0, look.track),
         _ => (1.0, look.edge),
     };

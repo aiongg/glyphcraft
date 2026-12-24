@@ -11,7 +11,7 @@ use super::super::icon::{self, Icon};
 use super::super::text::{lay_in, say};
 use super::super::{part as room, press, press_on};
 use super::popover::find_list_at;
-use super::{FindPick, MIXED, Row, faded, field_frame, tip};
+use super::{FindPick, HELD_EDGE, MIXED, Row, faded, field_frame, tip};
 use crate::places::tokens::{AS_IT_IS, Look, bold, font, part, size};
 
 /// One of the values of a [`List`].
@@ -355,8 +355,8 @@ impl<'a> Text<'a> {
             return (Typed::default(), None);
         }
         // craft's field with its own frame out of sight, as in `Number`.
-        let clip = inner.shrink(1.0);
-        let out = room(ui, clip, id.with("clip"), Layout::default(), |ui| field(ui, clip.expand(2.0), id.with("typed")));
+        let clip = inner.shrink(HELD_EDGE);
+        let out = room(ui, clip, id.with("clip"), Layout::default(), |ui| field(ui, clip.expand(HELD_EDGE + 1.0), id.with("typed")));
         if out.has_focus != held {
             ui.data_mut(|d| d.insert_temp(id, out.has_focus));
             ui.ctx().request_repaint();
