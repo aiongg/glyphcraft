@@ -23,7 +23,6 @@ use glyphcraft_geom::{PathEl, Point};
 use serde_json::{Map, Value};
 
 use super::layers::PaintCx;
-use super::overlays::tokens::OverlayTokens;
 use crate::app::GlyphCraftApp;
 
 /// Most screen points the shown drawings of one frame flatten into, all paths together.
@@ -145,7 +144,7 @@ pub fn front(cx: &PaintCx<'_>) {
     for shown in reporters {
         paint(cx, &shown.drawing.foreground, &mut budget);
     }
-    let t = OverlayTokens::standard();
+    let t = cx.tokens.overlays;
     let size = cx.tokens.label_size;
     let mut at = cx.rect.left_top() + Vec2::splat(size);
     for shown in reporters {

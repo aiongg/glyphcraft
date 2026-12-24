@@ -3,7 +3,7 @@
 //! | Item | Drawn as |
 //! |---|---|
 //! | selected segment (both ends, or one of its handles, selected) | the segment over the outline, under the nodes, `selection` |
-//! | selected node or handle | ring around it, over the nodes, `selection` |
+//! | selected node or handle | ring around it, over the nodes, `selection`; filled with it where marks have an edge |
 //! | marquee, Zoom tool rectangle | filled rectangle with an edge, `marquee_fill` and `marquee_stroke` |
 //! | lasso | closed line, `marquee_stroke` |
 //! | snapping line, snap target | line and ring, `snap_line` |
@@ -18,8 +18,8 @@ use glyphcraft_geom::{Point, segments as path_segments};
 use glyphcraft_tools::extra_nodes::extra_node_at;
 use glyphcraft_tools::{Overlay, OverlayKind};
 
-use super::tokens::ToolTokens;
 use crate::canvas::layers::PaintCx;
+use crate::canvas::paint::nodes::selected;
 
 /// Points sampled along each piece of a selected segment.
 const SEGMENT_SAMPLES: usize = 24;
@@ -46,7 +46,7 @@ pub fn segment_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     if selection.points.is_empty() || !cx.display.nodes {
         return out;
     }
-    let t = ToolTokens::standard();
+    let t = cx.tokens.tools;
     let stroke = Stroke::new(t.selection_width, t.selection);
     for (index, shape) in glyph.layer.shapes.iter().enumerate() {
         let ModelShape::Path(path) = shape else { continue };
@@ -80,7 +80,7 @@ pub fn selection_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     if !cx.display.nodes {
         return Vec::new();
     }
-    let t = ToolTokens::standard();
+    let t = cx.tokens.tools;
     let stroke = Stroke::new(t.selection_width, t.selection);
     let ring = |at: Pos2| Shape::circle_stroke(at, t.selection_ring_radius, stroke);
     // A selected extra node keeps its address when its paths move apart: it has no ring while they do not cross.
@@ -99,8 +99,14 @@ pub fn selection_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
             ModelShape::Path(p) => p.nodes.get(n),
             _ => None,
         })
-        .map(|node| cx.camera.to_screen(node.point()));
-    nodes.chain(extra).filter(|p| usable(*p)).map(ring).collect()
+        .map(|node| (cx.camera.to_screen(node.point()), node.on_curve(), node.smooth));
+    match &cx.tokens.hollow {
+        Some(mark) => {
+            let full = nodes.filter(|(at, ..)| usable(*at)).map(|(at, on, smooth)| selected(at, on, smooth, cx.tokens, mark));
+            full.chain(extra.filter(|p| usable(*p)).map(ring)).collect()
+        }
+        None => nodes.map(|(at, ..)| at).chain(extra).filter(|p| usable(*p)).map(ring).collect(),
+    }
 }
 
 /// The active tool's overlays, over everything else.
@@ -109,7 +115,7 @@ pub fn paint(cx: &PaintCx<'_>) {
 }
 
 pub fn overlay_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
-    let t = ToolTokens::standard();
+    let t = cx.tokens.tools;
     let to_screen = |p: Point| cx.camera.to_screen(p);
     let mut out = Vec::new();
     for overlay in &cx.tools.overlays {

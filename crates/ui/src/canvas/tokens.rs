@@ -11,6 +11,10 @@ use glyphcraft_engine::color::export;
 use glyphcraft_engine::model::Master;
 use glyphcraft_engine::settings::UserSettings;
 
+use super::overlays::tokens::OverlayTokens;
+use super::text::tokens::TextTokens;
+use super::tools::tokens::ToolTokens;
+
 /// The master custom parameters that colour the canvas while their master is the active one.
 pub const MASTER_BACKGROUND: &str = "Master Background Color";
 pub const MASTER_BACKGROUND_DARK: &str = "Master Background Color Dark";
@@ -110,6 +114,28 @@ pub struct Tokens {
     pub fit_margin: f64,
     /// The Master Compatibility view (`canvas::compatibility`).
     pub compat: CompatTokens,
+    /// The selection and the tools' overlays.
+    pub tools: ToolTokens,
+    /// Guides, grids, measurements, annotations, display aids and audit markers.
+    pub overlays: OverlayTokens,
+    /// The edit view's text.
+    pub text: TextTokens,
+    /// Nodes, handles and anchors as marks with an edge; `None` draws them solid, each kind in its colour.
+    pub hollow: Option<Hollow>,
+}
+
+/// Marks with an edge: a square for a corner, a circle for a smooth node, a small circle for a handle, a diamond for an
+/// anchor, all with the same inside. A selected one is filled with the tools' `selection`, without a ring. The start of
+/// a path, metric lines under a node and its zones are not marked, and the inside of the edited glyph is tinted.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hollow {
+    pub inside: Color32,
+    pub node: Color32,
+    pub handle: Color32,
+    pub node_width: f32,
+    pub handle_width: f32,
+    /// The inside of the edited glyph.
+    pub glyph: Color32,
 }
 
 /// The handle-size steps of `appearance.handleSize` and how much each scales nodes, handles and anchors.
@@ -253,6 +279,10 @@ impl Tokens {
             reference_outline_width: 1.0,
             fit_margin: 0.08,
             compat: CompatTokens::standard(),
+            tools: ToolTokens::standard(),
+            overlays: OverlayTokens::standard(),
+            text: TextTokens::standard(),
+            hollow: None,
         }
     }
 }

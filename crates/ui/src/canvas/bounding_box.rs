@@ -18,7 +18,6 @@ use glyphcraft_tools::bbox::{center, drawn_box, knob_points, selection_box, show
 
 use super::layers::PaintCx;
 use super::paint::screen;
-use super::tools::tokens::ToolTokens;
 use super::tools::{Target, scene, target};
 use crate::app::GlyphCraftApp;
 use crate::shell::palette::OriginMode;
@@ -123,7 +122,7 @@ pub fn paint(cx: &PaintCx<'_>) {
 }
 
 pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
-    let t = ToolTokens::standard();
+    let t = cx.tokens.tools;
     let marks = &cx.tools.marks;
     let mut out = Vec::new();
     let units = 1.0 / cx.camera.scale();

@@ -347,7 +347,7 @@ pub fn paint_selection(cx: &PaintCx<'_>) {
         return;
     }
     let t = ImageTokens::standard();
-    let colour = ToolTokens::standard().selection;
+    let colour = cx.tokens.tools.selection;
     cx.painter.add(Shape::closed_line(points, Stroke::new(t.outline_width, colour)));
     if cx.display.bounding_box {
         for (_, k) in geom.knobs() {

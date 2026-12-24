@@ -16,7 +16,6 @@ use glyphcraft_tools::View;
 use glyphcraft_tools::annotate::{Kind, MARK_RADIUS, arrow_tail, diameter, handle, text_box};
 
 use super::Drawn;
-use super::tokens::OverlayTokens;
 use crate::canvas::layers::PaintCx;
 
 /// Most annotations drawn.
@@ -35,7 +34,7 @@ pub fn annotations(cx: &PaintCx<'_>) {
     let drawn = annotation_shapes(cx);
     drawn.paint(cx);
     // The notes' text, wrapped to their boxes.
-    let t = OverlayTokens::standard();
+    let t = cx.tokens.overlays;
     for (index, a, rect) in note_boxes(cx) {
         if cx.overlays.data.editing == Some(index) {
             continue;
@@ -80,7 +79,7 @@ pub fn annotation_shapes(cx: &PaintCx<'_>) -> Drawn {
     if !cx.display.annotations {
         return out;
     }
-    let t = OverlayTokens::standard();
+    let t = cx.tokens.overlays;
     let v = view(cx);
     let stroke = Stroke::new(t.annotation_width, t.annotation);
     let r = MARK_RADIUS as f32;

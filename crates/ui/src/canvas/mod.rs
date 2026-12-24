@@ -143,6 +143,8 @@ pub struct CanvasProps<'a> {
     pub anchor: &'a mut Option<anchor_editor::AnchorEdit>,
     /// The hint layers' model and state.
     pub hinting: hinting::HintPaint<'a>,
+    /// Scroll bars along the right and bottom edges.
+    pub bars: bool,
 }
 
 /// The arrows with every combination of modifiers are the tool's, also while nothing in the window has the keyboard: the
@@ -184,7 +186,7 @@ pub fn show(ui: &mut Ui, props: &mut CanvasProps<'_>, sent: &mut Vec<Msg>) {
     let compatibility = props.compatibility;
     let tool = &mut *props.tool;
     let mut reply = None;
-    let extent = scroll_bars::extent(document, text::text_rect(text, top, glyph.map_or(0.0, |g| g.descender)), top);
+    let extent = scroll_bars::extent(document, text::text_rect(text, top, glyph.map_or(0.0, |g| g.descender)), top).filter(|_| props.bars);
     let mut scrolled = None;
     let mut shown_by = None;
     let shown = canvas.show(ui, |ui, body| {
