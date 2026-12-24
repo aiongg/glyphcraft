@@ -267,6 +267,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     let doc = s.documents().get(i).ok_or(EngineError::NoDocument)?;
     let (title, was_modified) = (doc.title.clone(), doc.modified());
     let (saved, cur) = (doc.saved.clone(), doc.font.clone());
+    use super::kerning_group_edits::{Along, Version, keep_all_own_values};
     use crate::font_record::same_font_but_notes;
     let alike = crate::stated_placement::comparable;
     let (saved_read, cur_read, disk_read) = (alike(&saved), alike(&cur), alike(&disk));
@@ -283,10 +284,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
         Some(picks) => {
             let mut next = merge(&cur, &disk, &diff, picks);
             warnings.extend(super::merged_layers::settle_places(&cur, &mut next));
-            // Pairs that are the file's were made for the groups of its glyphs.
-            if next.kerning != disk.kerning {
-                super::kerning_group_edits::keep_all_own_values(p.command(), &mut next, &cur, &|_, _| false)?;
-            }
+            keep_all_own_values(p.command(), &mut next, &cur, &Along::Version(&Version::of_same(&disk)))?;
             replace_font(s, i, "Accept External Changes", next)?;
             let accepted = picks.count(&diff);
             (accepted, diff.items().saturating_sub(accepted))

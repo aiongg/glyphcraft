@@ -235,7 +235,9 @@ ending alignment; meant for composites whose marks reach outside the glyph box.
   as an exception, in every master; where it had no such pair it takes the value of the group. (Our
   choice.) Pairs written in the same step belong to the new groups: an import that brings pairs along
   with the groups takes those of the file in the master and the directions they go into, and in the
-  other masters the glyphs keep their own values.
+  other masters the glyphs keep their own values. A glyph or group taken from another version of the
+  font has the value it has there wherever both have the same pairs for it, and a glyph the font lacked
+  has the values of its group.
 - `kerning.newGroups` makes a group of each of many sets of glyphs in one step. `deleteEmptied` of the
   four setters deletes the pairs of a group that loses its last glyph.
 - Renaming is done in the Kerning window (`kerning.renameGroup`, section 3.8).

@@ -181,6 +181,29 @@ fn source_merge_take_all_turns_a_into_b() {
     let base = run(&mut s, "source.diff", json!({ "a": a, "b": a }));
     assert_eq!(base["same"], json!(true));
     assert_eq!(crate::io::open(&a, None).unwrap().0.family_name, "Sample");
+
+    // V goes to the group N, whose pair with A comes before its own with the group of A, in the same master and between two.
+    let pairs = |font: &Font| -> std::collections::BTreeMap<(String, String, String), String> {
+        let firsts = font.kerning.ltr.0.iter().flat_map(|m| m.firsts.iter().map(move |f| (&m.master, f)));
+        let all = firsts.flat_map(|(master, f)| f.seconds.iter().map(move |(s, v)| ((master.clone(), f.first.clone(), s.clone()), v.to_string())));
+        all.collect()
+    };
+    for own_in in ["m01", "m02"] {
+        let mut mine = version_a();
+        for (name, right, left) in [("A", Some("A"), None), ("V", None, Some("O")), ("W", None, Some("N"))] {
+            let (right, left) = (right.map(str::to_string), left.map(str::to_string));
+            set_glyph(&mut mine, name, |g| (g.kern_groups.right, g.kern_groups.left) = (right, left));
+        }
+        mine.kerning = Arc::new(kern(&[("m01", "A", "@MMK_R_N", -70.0), (own_in, "@MMK_L_A", "V", -30.0)]));
+        let mut other = mine.clone();
+        set_glyph(&mut other, "V", |g| g.kern_groups.left = Some("N".into()));
+        save(&mine, &a);
+        save(&other, &b);
+        run(&mut s, "source.merge", json!({ "base": a, "other": b, "take": "all", "output": out }));
+        let merged = crate::io::open(&out, None).unwrap().0;
+        assert_eq!(merged.glyph("V").unwrap().kern_groups.left.as_deref(), Some("N"));
+        assert_eq!(pairs(&merged), pairs(&other), "own pair in {own_in}");
+    }
 }
 
 #[test]

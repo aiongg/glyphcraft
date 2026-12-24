@@ -115,6 +115,37 @@ fn the_documents_own_edits_are_not_listed_and_survive_taking_every_change() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The file puts Y into the group N, whose pair with A comes before the one Y has with the group of A. The document has only
+/// another pair of its own.
+#[test]
+fn taking_every_change_adds_no_kerning_of_its_own() {
+    let (dir, path, _) = saved("groups");
+    let pair = |left: &str, right: &str, value: i32| ("kerning.setPair", json!({ "left": left, "right": right, "value": value }));
+    let start = [
+        ("kerning.setRightGroup", json!({ "glyphs": ["A"], "group": "A" })),
+        ("kerning.setLeftGroup", json!({ "glyphs": ["C"], "group": "N" })),
+        ("kerning.setLeftGroup", json!({ "glyphs": ["Y"], "group": "O" })),
+        pair("A", "@N", -70),
+        pair("@A", "Y", -30),
+        pair("B", "T", -5),
+    ];
+    other_program(&path, &start);
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    let (id, own) = pair("B", "T", -9);
+    run(&mut s, id, own);
+    let before = s.font().unwrap().kerning.clone();
+    let exception = ("kerning.removePair", json!({ "left": "A", "right": "Y" }));
+    other_program(&path, &[("kerning.setLeftGroup", json!({ "glyphs": ["Y"], "group": "N" })), exception]);
+
+    let r = run(&mut s, "file.reviewExternalChanges", json!({ "accept": "all" }));
+    assert_eq!(r["rejected"].as_u64(), Some(0), "{r}");
+    let font = s.font().unwrap();
+    assert_eq!(font.glyph("Y").unwrap().kern_groups.left.as_deref(), Some("N"));
+    assert_eq!(font.kerning, before);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_glyph_both_sides_changed_is_marked_and_rejecting_all_keeps_the_document() {
     let (dir, path, mut s) = saved("conflict");

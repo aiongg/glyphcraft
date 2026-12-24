@@ -18,7 +18,7 @@ use glyphcraft_spacing::{self as spacing, Entry, Field, SIDEBEARING_RANGE, Scope
 use serde_json::{Map, Value, json};
 
 use super::common::LOCKED;
-use super::kerning_group_edits::keep_all_own_values;
+use super::kerning_group_edits::{Along, keep_all_own_values};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -482,7 +482,7 @@ fn import_metrics(s: &mut Session, v: &Value) -> Result<Value> {
             out.insert("kerning".into(), import_kerning(font, &master, &plan));
         }
         if groups {
-            keep_all_own_values(p.command(), font, &before, &replaced(&master, &plan))?;
+            keep_all_own_values(p.command(), font, &before, &Along::Tables(&replaced(&master, &plan)))?;
         }
         if let Some(mode) = mode {
             out.insert("metrics".into(), import_glyph_metrics(font, &master, &source, mode, scope.as_ref(), keep)?);
@@ -1049,7 +1049,7 @@ fn import_kerning_features(s: &mut Session, v: &Value) -> Result<Value> {
         }
         out.insert("kerning".into(), import_kerning(font, &master, &plan));
         if groups {
-            keep_all_own_values(p.command(), font, &before, &replaced(&master, &plan))?;
+            keep_all_own_values(p.command(), font, &before, &Along::Tables(&replaced(&master, &plan)))?;
         }
         out.insert("skipped".into(), json!(doc.skipped));
         Ok(out)

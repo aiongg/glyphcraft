@@ -451,8 +451,15 @@ pub fn joined(entry: &MasterKerning, change: Regrouping<'_>, join: &Join<'_>) ->
 /// A second glyph gets a pair with a single glyph where a pair of its group would now come before the one of its own that
 /// gave the value ([`Rows::applied`]). Pairs the step wrote were meant for the new groups, so none of them is kept that
 /// way, nor is the value of a pair with a group that its other glyph left or came into. The own pairs of a first glyph come
-/// before those of its group anyway.
-pub fn entered(was: &MasterKerning, entry: &MasterKerning, change: Regrouping<'_>, glyphs: &HashSet<&str>) -> Result<MasterKerning, TooMany> {
+/// before those of its group anyway. `settled` is asked with the first and the second glyph and says which values are right
+/// as the step left them.
+pub fn entered(
+    was: &MasterKerning,
+    entry: &MasterKerning,
+    change: Regrouping<'_>,
+    glyphs: &HashSet<&str>,
+    settled: &dyn Fn(&str, &str) -> bool,
+) -> Result<MasterKerning, TooMany> {
     if change.position == Position::First {
         return Ok(entry.clone());
     }
@@ -475,8 +482,8 @@ pub fn entered(was: &MasterKerning, entry: &MasterKerning, change: Regrouping<'_
         let hiding = hiding.entry(group).or_insert_with(|| {
             let row = rows.group_row(Some(group));
             let singles = row.order.iter().filter(|p| !p.is_group() && rows.live(p));
-            let settled = singles.filter(|p| others_before.get(p.name()) == others.get(p.name()));
-            settled.filter_map(|p| Some((p, rows.group_of(p)?, row.get(p)?))).collect()
+            let stayed = singles.filter(|p| others_before.get(p.name()) == others.get(p.name()));
+            stayed.filter_map(|p| Some((p, rows.group_of(p)?, row.get(p)?))).collect()
         });
         let old = earlier.group_row(before.get(glyph).copied());
         compared = compared.saturating_add(hiding.len());
@@ -486,7 +493,7 @@ pub fn entered(was: &MasterKerning, entry: &MasterKerning, change: Regrouping<'_
         for (partner, partner_group, given) in hiding.iter() {
             let Some(value) = own_before.get(partner_group).filter(|v| own.get(partner_group) == Some(*v)) else { continue };
             let by_group = own_before.get(partner).is_none() && old.get(partner).is_none();
-            if by_group && own.get(partner).is_none() && value != *given {
+            if by_group && own.get(partner).is_none() && value != *given && !settled(partner.name(), glyph) {
                 let (first, second) = rows.pair(glyph, partner);
                 writes.push((first, second, Some(value)));
             }
@@ -496,6 +503,19 @@ pub fn entered(was: &MasterKerning, entry: &MasterKerning, change: Regrouping<'_
         }
     }
     Ok(with_writes(entry, &writes))
+}
+
+/// The pairs without those of the groups that lost their last glyph.
+pub fn without_emptied(entry: &MasterKerning, change: Regrouping<'_>) -> MasterKerning {
+    let left: HashSet<&str> = change.changed(change.after).values().copied().collect();
+    let gone: HashSet<&str> = change.changed(change.before).values().copied().filter(|group| !left.contains(group)).collect();
+    let mut kerning = entry.clone();
+    for f in &mut kerning.firsts {
+        let first = f.first.clone();
+        f.seconds.retain(|(second, _)| side_group(change.sides(&first, second).0).is_none_or(|group| !gone.contains(group)));
+    }
+    kerning.firsts.retain(|f| !f.seconds.is_empty());
+    kerning
 }
 
 /// The pairs after the glyphs of `group` left it. With `keep` each two glyphs keep the value that
@@ -594,7 +614,7 @@ struct Crossing<'a> {
 
 impl Crossing<'_> {
     /// The pairs of single glyphs that [`between_masters`] adds, each with the place of its master in `masters`.
-    fn bridges<M: Pairs>(&self, masters: &[&M]) -> Result<Vec<(usize, String, String, f64)>, TooMany> {
+    fn bridges<M: Pairs>(&self, masters: &[&M], settled: &dyn Fn(&str, &str) -> bool) -> Result<Vec<(usize, String, String, f64)>, TooMany> {
         let mut added = Vec::new();
         let mut compared = 0usize;
         for (first, first_group, second_group) in self.wide.iter().copied() {
@@ -609,7 +629,7 @@ impl Crossing<'_> {
             for second in seconds.iter().copied() {
                 let glyph = (false, second);
                 let lost = |m: &&M| m.pair(with_group.0, glyph).is_none() && m.applied(first, glyph) != m.applied(first, with_group.1);
-                if !others.iter().any(lost) {
+                if !others.iter().any(lost) || settled(first, second) {
                     continue;
                 }
                 for (i, master) in masters.iter().enumerate() {
@@ -629,7 +649,7 @@ impl Crossing<'_> {
 /// Adds the pairs that keep the kerning of the glyphs `touched` right between the masters of `table`, and gives how
 /// many each master got, in the order of the table. `shared` are the groups of the glyphs, `own` those of a master
 /// that groups them in its own way. `touched` is asked with a group at `position` and, for a pair of one of its glyphs,
-/// that glyph.
+/// that glyph. Two glyphs that `settled` picks get no pair.
 ///
 /// An instance has the pairs of all its masters. With `a @Y` from one master and `@X b` from another (a in X, b in Y) it
 /// finds `a @Y` first for a and b, which leaves out what `@X b` gives them in the other master. The pair `a b` with the
@@ -641,6 +661,7 @@ pub fn between_masters(
     shared: &SideGroups<'_>,
     position: Position,
     touched: &dyn Fn(&str, Option<&str>) -> bool,
+    settled: &dyn Fn(&str, &str) -> bool,
 ) -> Result<Vec<usize>, TooMany> {
     let mut counts = vec![0usize; table.0.len()];
     let added = {
@@ -673,7 +694,7 @@ pub fn between_masters(
             }
         }
         let all: Vec<&Lookup<'_>> = masters.iter().collect();
-        crossing.bridges(&all)?
+        crossing.bridges(&all, settled)?
     };
     let names: Vec<String> = table.0.iter().map(|m| m.master.clone()).collect();
     let mut writes = Vec::with_capacity(added.len());
