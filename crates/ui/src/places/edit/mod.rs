@@ -10,6 +10,7 @@
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
 //! | [`features`] | the panel Features: what the features of the font do in the text at hand |
 //! | [`frame`] | the dock around the canvas: the rail and the panels |
+//! | [`words`] | the panel Text: words, samples and own texts for the canvas |
 //! | [`outline`], [`typing`], [`space`], [`kern`], [`hand`] | the tools |
 //!
 //! [`Canvas`] is what every tool works on, [`Edit`] the place: it lays the canvas out, paints it, and hands events to the
@@ -30,6 +31,7 @@ pub mod space;
 pub mod texts;
 pub mod tool;
 pub mod typing;
+pub mod words;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -686,6 +688,8 @@ pub struct Edit {
     words: Words,
     /// The panel Features.
     features: features::Features,
+    /// The panel Text.
+    text_panel: words::Panel,
     /// The font the texts are of.
     font: Option<u64>,
     /// The texts this computer keeps for fonts that have none.
@@ -708,6 +712,7 @@ impl Default for Edit {
             letters: Letters::default(),
             words: Words::default(),
             features: features::Features::default(),
+            text_panel: words::Panel::default(),
             font: None,
             kept: Value::Null,
             left: Vec::new(),
@@ -1151,13 +1156,16 @@ impl Place for Edit {
         let made = self.font.is_some() && self.canvas.stack.made();
         let texts = if made { self.canvas.stack.saved() } else { self.kept.clone() };
         let tools: Map<String, Value> = TOOLS.iter().zip(&self.tools).map(|(def, tool)| (def.id.to_string(), tool.save())).collect();
-        json!({ "texts": texts, "tool": self.button, "tools": tools, "layers": self.canvas.layers.save() })
+        json!({ "texts": texts, "tool": self.button, "tools": tools, "layers": self.canvas.layers.save(), "textPanel": self.text_panel.save() })
     }
 
     fn restore(&mut self, state: &Value) {
         self.kept = state.get("texts").cloned().unwrap_or_default();
         if let Some(layers) = state.get("layers") {
             self.canvas.layers.restore(layers);
+        }
+        if let Some(panel) = state.get("textPanel") {
+            self.text_panel.restore(panel);
         }
         for (def, tool) in TOOLS.iter().zip(&mut self.tools) {
             if let Some(state) = state.get("tools").and_then(|t| t.get(def.id)) {

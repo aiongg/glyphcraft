@@ -124,6 +124,7 @@ fn panels_without_a_successor_open_under_more() {
         ("measurements", "edit.measurements"),
         ("dimensions", "edit.dimensions"),
         ("selectionInfo", "edit.names"),
+        ("pairsAndPhrases", "edit.pairLists"),
     ] {
         toggle(&mut t, old);
         assert_eq!(state(&t, PanelId::Own(new)), PanelState::Front, "{old}");
