@@ -1272,31 +1272,36 @@ modules = [
     "dialogs/settings_shortcuts.rs",
     "dialogs/sample_strings.rs",
     "dialogs/word_lists.rs",
+    "dialogs/languages.rs",
     "shell/settings.rs",
     "app/shortcuts.rs",
     "app/appearance.rs",
 ]
-queries = ["settings.get", "settings.listShortcuts", "settings.listSampleStrings", "settings.listWordLists", "settings.exportText"]
+queries = ["settings.get", "settings.listShortcuts", "settings.listSampleStrings", "settings.listWordLists", "settings.listLanguages", "settings.exportText"]
 commands = [
     "editView.setText",
+    "settings.addLanguage",
     "settings.addSampleStringGroup",
     "settings.addWordList",
     "settings.exportShortcuts",
     "settings.importShortcuts",
+    "settings.removeLanguage",
     "settings.removeSampleStringGroup",
     "settings.removeWordList",
     "settings.resetColors",
+    "settings.resetLanguages",
     "settings.resetSampleStrings",
     "settings.resetShortcut",
     "settings.resetTrustedDevices",
     "settings.resetWordLists",
     "settings.set",
+    "settings.setLanguage",
     "settings.setSampleStrings",
     "settings.setWordList",
     "sharing.answerDevice",
 ]
 refresh = ["command"]
-notes = "The app's settings by tab: general, appearance, shortcuts, sample strings and word lists. Settings are not part of a document; settings.* commands change them, so any command event can."
+notes = "The app's settings by tab: general, appearance, shortcuts, sample strings, languages and word lists. Settings are not part of a document; settings.* commands change them, so any command event can."
 
 [[panel]]
 id = "pluginManager"

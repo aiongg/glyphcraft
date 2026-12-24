@@ -21,7 +21,7 @@ pub fn paint(cx: &PaintCx<'_>) {
         let at_y = y(*at);
         cx.painter.line_segment([Pos2::new(rect.left(), at_y), Pos2::new(rect.right(), at_y)], stroke);
         if cx.display.metrics_names {
-            let label = Pos2::new(rect.left() + t.label_gap, at_y - t.label_gap / 2.0);
+            let label = Pos2::new(rect.left() + t.metric_name_inset + t.label_gap, at_y - t.label_gap / 2.0);
             cx.painter.text(
                 label,
                 Align2::LEFT_BOTTOM,

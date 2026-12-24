@@ -412,7 +412,13 @@ pub fn guide_shapes(cx: &PaintCx<'_>) -> Drawn {
             }
         }
         if let Some(name) = g.name.as_deref().filter(|n| !n.is_empty()) {
-            out.label(Pos2::new(left.x + t.label_offset, left.y - 2.0), Align2::LEFT_BOTTOM, name.to_string(), t.guide_name_size, color);
+            out.label(
+                Pos2::new(left.x + cx.tokens.metric_name_inset + t.label_offset, left.y - 2.0),
+                Align2::LEFT_BOTTOM,
+                name.to_string(),
+                t.guide_name_size,
+                color,
+            );
         }
     }
     for (r, ruler) in &data.guide_rulers {

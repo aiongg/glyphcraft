@@ -175,9 +175,10 @@ add formats (`open.compiledFormats`).
 - Composite metrics are tied to their bases through automatic alignment unless the setting
   Disable Automatic Alignment for Imported Files is on (`open.alignsCompositeMetrics`).
   GlyphCraft moves nothing on opening a UFO, designspace or compiled font: a composite that is
-  where alignment puts it (within half a unit) follows its bases, and one that alignment would
-  move or make wider gets its alignment turned off. A UFO gets that written with the first edit
-  of the composite itself, and what the setting switched on is not written.
+  where alignment puts it (within half a unit) follows its bases, one that alignment would only
+  raise or lower is aligned horizontally only, and any other gets its alignment turned off. A UFO
+  gets that written only where opening it again would not work it out, and what the setting
+  switched on is not written.
 - TrueType: quadratic curves and components are kept as they are
   (`open.truetypeKeepsQuadratic`, `open.truetypeKeepsComponents`). Quadratic paths are editable
   but cannot be drawn new; Path › Convert › Convert to Cubic converts selected paths, layers or

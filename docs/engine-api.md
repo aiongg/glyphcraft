@@ -193,12 +193,13 @@ a few builds and remakes the advances, kerning and marks of the glyphs asked for
 `crates/compile/src/live.rs`), so an edit of an outline, a side, an anchor, a component's place or a kerning value, a
 new pair in a script that is kerned, and another place on the axes take no build. A build comes with a new, removed or
 renamed glyph, a new anchor, another kerning group, a removed kerning pair, the first pair of a script and any change
-of the feature code or the font's settings. Undo finds the build before it.
+of the feature code, of a file it includes or of the font's settings. Undo finds the build before it. Included files are
+looked at once per revision of the document.
 
-Some fonts take a build after every edit of a glyph or of the kerning: those whose code has tokens (`$…`) or includes
-files, those with contextual marks or optical bounds, and those whose settings leave out or rename glyphs or filter the
-drawings. Where the drawings, the code or the settings differ from place to place (alternate layers, `condition`,
-variable values, parameters of a master), each place has a build of its own.
+Some fonts take a build after every edit of a glyph or of the kerning: those whose code has tokens (`$…`), those
+with contextual marks or optical bounds, and those whose settings leave out or rename glyphs or filter the drawings.
+Where the drawings, the code or the settings differ from place to place (alternate layers, `condition`, variable values,
+parameters of a master, a designspace rule that swaps glyphs there), the place has a build of its own.
 
 The other panel queries (Font Info rows, Kerning window, Space Center, Text Preview, Master Compatibility,
 hinting, Bitmap editor and more) are in the catalogue under their area's prefix. `spec/panels.toml` lists every panel

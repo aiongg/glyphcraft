@@ -141,6 +141,7 @@ craft::ui::words! {
         raised: "glyphcraftChange.raised" = "Raised by";
         there: "glyphcraftChange.there" = "There already, stay as drawn: {count}";
         draw_again: "glyphcraftChange.drawAgain" = "Draw these again too";
+        drawn: "glyphcraftChange.drawn" = "Built from other letters, become drawings of their own: {count}";
         locked: "glyphcraftChange.locked" = "Locked, stay as they are: {count}";
         left_out: "glyphcraftChange.leftOut" = "Left out: {count}";
         take_back: "glyphcraftChange.takeBack" = "Take them back in";
@@ -177,6 +178,8 @@ pub const DEF: PlaceDef = PlaceDef {
 const SIZES: std::ops::RangeInclusive<f32> = 32.0..=240.0;
 /// So many drawings are changed by the command itself, in the window; more on a thread of their own.
 const BY_COMMAND: usize = 1_500;
+/// So many commands are run again in the window; a change made of more lands as a whole.
+const COMMANDS: usize = 200;
 /// How often a run begins again when the font changed under it.
 const TRIES: u8 = 3;
 
@@ -220,6 +223,8 @@ struct Listed {
     all: Rc<Vec<Pair>>,
     going: Rc<Vec<Pair>>,
     pairs: Pairs,
+    /// How many are built from other letters and become drawings of their own.
+    drawn: usize,
     order: Rc<Order>,
 }
 
@@ -409,13 +414,14 @@ impl Change {
             Some(id) => vec![id.clone()],
             None => doc.font.masters.iter().map(|m| m.id.clone()).collect(),
         };
+        let drawn = if self.recipe.steps.iter().any(steps::Step::needs_outlines) { run::alone(&doc.font, &going) } else { 0 };
         let order = Order { recipe: self.recipe.clone(), masters, sample: run::sample(&going) };
         // The pictures are asked for by the order: an equal one keeps them.
         let order = match &self.listed {
             Some(old) if *old.order == order => Rc::clone(&old.order),
             _ => Rc::new(order),
         };
-        self.listed = Some(Listed { doc: (doc.id, doc.revision), asked, alone, all, going, pairs, order });
+        self.listed = Some(Listed { doc: (doc.id, doc.revision), asked, alone, all, going, pairs, drawn, order });
     }
 
     /// What the grid shows: the letters that change, or the ones that did.
@@ -549,7 +555,7 @@ impl Change {
             return;
         }
         let done = Done { asked: work.asked, pairs: work.pairs, wrong: out.wrong, before: cx.view.doc.revision, after: None };
-        if done.pairs.len().saturating_mul(work.order.masters.len()) <= BY_COMMAND {
+        if out.ran.len() <= COMMANDS && done.pairs.len().saturating_mul(work.order.masters.len()) <= BY_COMMAND {
             // The same commands again, so that they can be recorded and repeated like any others.
             let steps: Vec<Value> = out.ran.iter().map(|(id, params)| json!({ "command": id, "params": params })).collect();
             self.landing = Some(done);

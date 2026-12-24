@@ -136,6 +136,11 @@ fn watch_entries(app: &mut GlyphCraftApp) {
     work.entries = now;
 }
 
+/// Compiles the active document's code in the background once it stands still, without a notice when it is done.
+pub fn want(app: &mut GlyphCraftApp) {
+    app.feature_work.compile_wanted = true;
+}
+
 /// Compiles the active document's current master in the background now: the Features tab's Compile button. A compile
 /// of the same revision and master under way is the one asked for.
 pub fn ask(app: &mut GlyphCraftApp) -> Result<(), String> {

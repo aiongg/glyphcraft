@@ -11,6 +11,8 @@ use serde_json::json;
 use super::axis;
 use super::columns::{self, Column, Source};
 use super::edit::Edit;
+use super::family::same;
+use super::faults::{Fault, What as Broken};
 use super::{Change, Drag, Show, Typing, Weights, WeightsWords, What, fill};
 use crate::places::PlaceCx;
 use crate::places::kit::{self, lay, number, press, say};
@@ -88,7 +90,11 @@ impl Weights {
         self.take(ui, canvas, cx, &cells);
         for cell in &cells {
             self.column(ui, cx, cell, &words);
-            if let Some(fault) = fault.as_ref().filter(|f| cell.column.layer() == Some(f.layer.as_str()))
+            let here = |f: &Fault| match &f.what {
+                Broken::Kink(kink) => same(&cell.column.weight.location, &kink.location),
+                _ => cell.column.layer() == Some(f.layer.as_str()),
+            };
+            if let Some(fault) = fault.as_ref().filter(|f| here(f))
                 && let Some((x, y)) = fault.at
             {
                 ui.painter().circle_stroke(cell.stage.point(x, y), 13.0, Stroke::new(2.0, look.bad));

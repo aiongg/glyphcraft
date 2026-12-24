@@ -1,0 +1,97 @@
+# Source: GlyphCraft's own design (docs/ui-places.md); the reference has no counterpart.
+# Date:   2026-12-24
+
+[[panel]]
+id = "settings.languages"
+label = "Languages"
+location = "window"
+controls = [
+  "search field: a part of a language's name or of its own name, or the start of its code",
+  "list of the languages the search leaves, each with its own name, its script and whether the user added or changed it",
+  "Add Language, Remove Language and Bring Back buttons",
+  "fields of the shown language: name, name in the language, script, letters, marks",
+]
+area = "ui-chrome"
+milestone = "M5"
+summary = "Section of the Settings window with the languages every place knows and the letters each needs, where the user corrects a language or adds one that is missing."
+ref = "docs/ui-places.md"
+status = "inferred"
+notes = "`dialogs/languages.rs`. The built-in languages are those of `crates/glyphdata/data/sets.bin`; the settings keep what the user changed, for every font on the computer."
+
+[[setting]]
+id = "languages.list"
+label = "Languages"
+kind = "string"
+section = "Languages"
+values = ""
+area = "ui-chrome"
+milestone = "M5"
+summary = "What the user changed of the list of languages: letters added to built-in languages and taken out of them, other names, scripts and marks, and languages of the user's own. Stored as structured data ({corrected, own}); the schema's kind list has no such type, hence string."
+ref = "docs/ui-places.md"
+status = "inferred"
+notes = "A reserved settings id: only the language commands write it (`crates/engine-core/src/language_list.rs`). Of a built-in language only the difference is kept, so letters a later version adds to it show with the user's correction."
+
+[[command]]
+id = "settings.listLanguages"
+label = "List Languages"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{language?: id, script?: id, find?: string, letters?: bool, font?: bool}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Lists the languages by name, those built in and the user's own; with the letters, marks, extra letters, figures and punctuation of each on request, and with what the open font has of each, the language it has the largest share of first."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[command]]
+id = "settings.addLanguage"
+label = "Add Language"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{name?: string, ownName?: string, script?: id, letters?: [string], marks?: [string]}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Adds a language of the user's own."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[command]]
+id = "settings.setLanguage"
+label = "Change Language"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{language: id, name?: string, ownName?: string, script?: id, letters?: [string], marks?: [string]}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Replaces the names, the script, the letters or the marks of a language. Of a built-in one only the difference is kept."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[command]]
+id = "settings.removeLanguage"
+label = "Remove Language"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{language: id}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Deletes a language of the user's own. A built-in one cannot be removed."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[command]]
+id = "settings.resetLanguages"
+label = "Restore Built-in Languages"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{language?: id}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Takes back the user's corrections of a built-in language, or of all of them. The user's own languages stay."
+ref = "docs/ui-places.md"
+status = "inferred"

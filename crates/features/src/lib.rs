@@ -91,9 +91,9 @@ mod writers;
 use std::collections::HashMap;
 
 pub use assemble::{Assembly, assemble};
-pub use kern::KernScripts;
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::KernIndex;
+pub use kern::KernScripts;
 pub use source_map::{EntryDiagnostic, EntryKind, EntryRange, EntryRef, OffsetMap, SourceMap};
 pub use target::{AnchorMap, AnchorSource, GlyphMetric, MasterValues, Target, TargetValues};
 use write_fonts::tables::gpos::Gpos;

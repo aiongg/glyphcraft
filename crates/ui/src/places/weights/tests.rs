@@ -1,6 +1,7 @@
 //! Weights, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+use glyphcraft_model::{Node, NodeKind, Path, Shape};
 use serde_json::json;
 
 use crate::places::testing::{element, enter, go, key, masters, said, sides, started, steps};
@@ -94,8 +95,8 @@ fn a_drawing_with_other_points_begins_again_from_the_others() {
 fn a_word_stands_in_every_weight_and_the_arrows_go_through_it() {
     let mut t = weights(0);
     click(&mut t, "A word");
-    // Of the word the font has h, o and n.
-    key(&mut t, "ArrowLeft", json!({}));
+    // Nobody typed a word, and no word has only the letters that are drawn: they stand there themselves, h, n and o.
+    key(&mut t, "ArrowRight", json!({}));
     key(&mut t, "ArrowDown", json!({}));
     let first = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
     assert_eq!((&first["glyph"], &first["weight"]), (&json!("o"), &json!(1)));
@@ -142,6 +143,79 @@ fn a_style_gets_a_name_a_number_and_a_place() {
     enter(&mut t, "Place on the axis", "900");
     assert_eq!(t.app.session.font().unwrap().instances[0].location, vec![600.0]);
     assert_eq!(steps(&t), 3);
+}
+
+/// The list of styles at Medium, with an l whose stem is 40 units wide in Regular and 200 in Bold.
+fn styles_of_l() -> TestApp {
+    let mut t = started();
+    let ids = masters(&t.app.session);
+    for (layer, width) in ids.iter().zip([40, 200]) {
+        t.app.session.execute("path.addRectangle", &json!({"glyph": "l", "layer": layer, "x": 50, "y": 0, "width": width, "height": 700})).unwrap();
+    }
+    t.app.session.execute("glyph.setUnicodes", &json!({"glyphs": ["l"], "unicodes": ["006C"]})).unwrap();
+    go(&mut t, json!({"place": "weights", "glyph": "l", "weight": 1}));
+    click(&mut t, "Styles");
+    t
+}
+
+fn medium(t: &TestApp) -> f64 {
+    t.app.session.font().unwrap().instances[0].location[0]
+}
+
+#[test]
+fn a_style_goes_where_the_stem_is_as_thick_as_one_wants() {
+    let mut t = styles_of_l();
+    let before = steps(&t);
+    enter(&mut t, "Stem of l", "80");
+    assert_eq!((medium(&t), steps(&t)), (500.0, before), "it is only shown");
+    click(&mut t, "Take these places");
+    assert!((medium(&t) - 300.0).abs() <= 1.0, "{}", medium(&t));
+    assert_eq!(steps(&t), before + 1);
+    enter(&mut t, "Stem of l", "250");
+    assert!(said(&mut t).to_string().contains("nowhere 250 units"));
+}
+
+#[test]
+fn styles_take_even_steps_when_one_agrees() {
+    let mut t = styles_of_l();
+    click(&mut t, "Same units");
+    assert!(said(&mut t).to_string().contains("even already"));
+    click(&mut t, "Same ratio");
+    click(&mut t, "Leave them");
+    assert!(!shows(&mut t, "Take these places"));
+    assert_eq!(medium(&t), 500.0);
+    click(&mut t, "Same ratio");
+    click(&mut t, "Take these places");
+    // 40, 89, 200: each 2.24 times the one before.
+    assert!((medium(&t) - 347.0).abs() <= 1.0, "{}", medium(&t));
+}
+
+#[test]
+fn a_point_that_breaks_between_the_drawings_is_found_and_smoothed() {
+    use NodeKind::{Curve, Line, OffCurve};
+    let mut t = started();
+    let light = [(0, 100), (0, 220), (130, 300), (200, 300), (250, 300), (400, 220), (400, 100), (200, 0)];
+    let bold = [(100, 100), (110, 200), (162, 268), (200, 300), (253, 345), (340, 380), (420, 250), (200, 0)];
+    let kinds = [Line, OffCurve, OffCurve, Curve, OffCurve, OffCurve, Curve, Line];
+    t.app
+        .session
+        .edit("bows", |font| {
+            for (layer, points) in font.glyph_mut("o")?.layers.iter_mut().zip([light, bold]) {
+                let nodes = points.iter().zip(kinds).map(|((x, y), kind)| Node::new(f64::from(*x), f64::from(*y), kind)).collect();
+                layer.shapes = vec![Shape::Path(Path::new(true, nodes))];
+            }
+            Ok(())
+        })
+        .unwrap();
+    let before = steps(&t);
+    go(&mut t, json!({"place": "weights", "glyph": "n"}));
+    click(&mut t, "1 letter to repair");
+    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"], json!("o"));
+    assert!(!shows(&mut t, "Show where it is worst"), "it is shown there already");
+    assert!(!shows(&mut t, "Repair 1 at once"), "somebody has to look at it");
+    click(&mut t, "Smooth it in every drawing");
+    assert_eq!(steps(&t), before + 1);
+    assert!(!shows(&mut t, "1 letter to repair"));
 }
 
 #[test]
