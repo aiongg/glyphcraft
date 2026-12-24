@@ -33,21 +33,25 @@ parameter or setting is found without further work.
 
 ## Font Info
 
-`font.info` (Cmd I) opens a window that stays beside the work (`info/window.rs`). At the left are a search over every field and
-the pages; a mark stands at a page with something open.
+`font.info` (Cmd I) opens a window that stays beside the work (`info/window.rs`): the one place for names, credits and line
+spacing. At the left are a search over every field and the pages; a sign stands at a page with something open.
 
 | Page | Holds |
 |---|---|
-| Names, Credits, Lines | the names, the credits and license, the line spacing (`release::Pages`) |
-| Files | every style with the check that makes it a file (`release::files::exports_check`), and the names in its file |
-| Font | units, grid, steps of the arrows, naming, placing of components, file format |
-| Notes | the note of the font |
-| More | every other field and parameter of the font, of a weight or a style, or of all of them; under what is set, all that can be added |
+| Font | units, Scale Font, grid, naming, placing of components, steps of the arrows, file format |
+| Names | the family and the styles, in every language, and which style is the bold or the italic one of which |
+| Credits | who made the font, its version, its license, embedding |
+| Line spacing | the room of a line for every kind of program, and where Windows cuts glyphs off |
+| Files | the names in the file of every style |
+| Note | the note of the font |
+| All parameters | every other field and parameter of the font, of a master or a style, or of all of them, and a list that adds one |
 
-- `font.info {key}` goes to a field, `{page, scope, target}` to the details of a weight or style, `{field}` to what a check
-  names. A new parameter or field of the engine appears on More and in both searches by itself. One with a place on a page of
-  its own needs a row in `OWN` (`info/mod.rs`) and `Fields::reach` where it is drawn.
-- A page runs its commands through `release::parts::Fields`, so that a refusal stands at its field.
+- `font.info {key}` goes to a field, `{page, scope, target}` to the parameters of a master or style, `{field}` to what a check
+  names, `{find}` searches. A new parameter or field of the engine appears on All parameters and in both searches by itself.
+  One with a place on a page of its own needs a row in `OWN` (`info/mod.rs`), and its key in the calls of `info::fields::Fields`
+  where it is drawn. The way to a parameter the font lacks leads to a button that adds it.
+- A page is made of sections of the kit. `Fields` draws a control of the kit with the key of its field and runs its commands, so
+  that a refusal stands at the field; `Fields::unfold` opens the section one is led into.
 - The content is a value of the first slot, like a place that is not in the bar: `cx.ask` and `cx.go` work in it.
 - The panel with tabs opens for `tab: masters`, `exports` and `features`, and from Window › More. It alone has the order of
   parameters, copying and pasting of rows, and As Exported.

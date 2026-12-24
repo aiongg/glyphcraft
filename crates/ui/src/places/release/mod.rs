@@ -3,14 +3,11 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`files`] | the panel Export, the files that will be written, writing them, what came of it |
-//! | [`letters`] | the languages the font can write, and the letters a few more need |
-//! | [`lines`] | the room of a line, and where letters are cut off |
-//! | [`names`] | the family, its styles, what menus show |
-//! | [`credits`] | the version, who made it, what others may do with it |
-//! | [`parts`] | what the pages are made of |
+//! | [`letters`] | the glyphs of the files that have no drawing |
+//! | [`parts`] | words, buttons and bars of the middle |
 //! | [`work`] | exports and checks on threads of their own |
 //!
-//! Font Info shows the names, the credits and the lines ([`Pages`]). The number of errors is that of the panel Checks of
+//! Names, credits and line spacing stand in Font Info (`info`). The number of errors is that of the panel Checks of
 //! Edit (`edit::checks`), with the faults of the files that would be written.
 
 use std::path::PathBuf;
@@ -21,17 +18,10 @@ use egui::{Key, Response, Ui};
 use serde_json::{Value, json};
 
 use super::edit::checks::{Checks, State};
-use super::kit::Hint;
 use super::{Parts, Place, PlaceCx, PlaceDef, Press};
-use names::Named;
-use parts::{Fields, Stand};
-use work::Checked;
 
-pub mod credits;
 pub mod files;
 pub mod letters;
-pub mod lines;
-pub mod names;
 pub mod parts;
 pub mod work;
 
@@ -40,7 +30,6 @@ craft::ui::words! {
     pub struct ReleaseWords {
         /// Its name in the bar and over its panel.
         title: "glyphcraftRelease.title" = "Export";
-        key_export: "glyphcraftRelease.keyExport" = "export the files";
     }
 }
 
@@ -51,56 +40,6 @@ pub const DEF: PlaceDef = PlaceDef { id: "release", title, key: None, shows: tru
 
 fn title(ui: &Ui) -> String {
     Env::of(ui).words::<ReleaseWords>().title.as_str().to_string()
-}
-
-/// Names, Credits and Lines with what they remember of a font: pages of Font Info.
-#[derive(Default)]
-pub struct Pages {
-    pub fields: Fields,
-    names: names::Shown,
-    named: Checked<(u64, u64), Result<Vec<Named>, String>>,
-    lines: lines::Measured,
-}
-
-impl Pages {
-    /// Has the names every style writes worked out, for [`Pages::named`]. Call it in every pass that shows them.
-    pub fn keep(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
-        let now = (cx.view.doc.id, cx.view.doc.revision);
-        self.named.keep(cx, ui.ctx(), &now, "release names", names::read);
-    }
-
-    /// The names every style writes, as far as they are known.
-    pub fn named(&self) -> Option<&[Named]> {
-        known(&self.named)
-    }
-
-    pub fn names(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        names::page(ui, cx, &mut self.names, &mut self.fields, known(&self.named));
-    }
-
-    pub fn credits(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        credits::page(ui, cx, &mut self.fields);
-    }
-
-    pub fn lines(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        lines::page(ui, cx, &mut self.lines, &mut self.fields);
-    }
-
-    pub fn names_stand(&self, ui: &Ui, cx: &PlaceCx<'_>) -> (String, Stand) {
-        names::stand(cx, self.named(), &Env::of(ui).words::<names::NamesWords>())
-    }
-
-    pub fn credits_stand(&self, ui: &Ui, cx: &PlaceCx<'_>) -> (String, Stand) {
-        credits::stand(cx, &Env::of(ui).words::<credits::CreditsWords>())
-    }
-
-    pub fn lines_stand(&self, ui: &Ui, cx: &PlaceCx<'_>) -> (String, Stand) {
-        lines::stand(cx, self.lines.last(), &Env::of(ui).words::<lines::LinesWords>())
-    }
-}
-
-fn known(named: &Checked<(u64, u64), Result<Vec<Named>, String>>) -> Option<&[Named]> {
-    named.last().and_then(|names| names.as_ref().ok()).map(Vec::as_slice)
 }
 
 #[derive(Default)]
@@ -156,10 +95,6 @@ impl Place for Release {
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let errors = self.errors(cx);
         self.files.right(ui, cx, &title(ui), errors);
-    }
-
-    fn keys(&self, ui: &Ui, _: &PlaceCx<'_>) -> Vec<Hint> {
-        vec![Hint::new("Enter", Env::of(ui).words::<ReleaseWords>().key_export.as_str())]
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
