@@ -279,7 +279,10 @@ impl Marks {
             Start::Places => (words.no_font_places.as_str(), words.usual_places.as_str().to_string()),
             Start::Glyphs => (words.no_font_marks.as_str(), words.add_letters.as_str().to_string()),
         };
-        say(ui, at, Align2::CENTER_CENTER, head, bold(size::TITLE), look.quiet);
+        let named = say(ui, at, Align2::CENTER_CENTER, head, bold(size::TITLE), look.quiet);
+        if matches!(start, Start::Places) {
+            kit::tip(ui, "no anchors", named, words.anchor_tip.as_str());
+        }
         say(ui, at + vec2(0.0, 26.0), Align2::CENTER_CENTER, words.what_accents_are.as_str(), font(size::TEXT), look.quiet);
         let place = Rect::from_center_size(at + vec2(0.0, 64.0), vec2(260.0, 32.0));
         let pressed = kit::part(ui, place, "no marks", egui::Layout::top_down(Align::Center), |ui| kit::button(ui, &button, true, true).clicked());

@@ -208,8 +208,9 @@ pub fn size_slider_told(ui: &mut Ui, (name, hint): (&str, &str), value: &mut f32
     changed
 }
 
-/// The title of a section of a pane: it folds the section. Returns whether it was pressed.
-pub fn title(ui: &mut Ui, words: &str, count: Option<usize>, folded: bool, held: bool) -> bool {
+/// The title of a section of a pane: it folds the section. `tip` says what the thing is that it names, and may be empty.
+/// Returns whether it was pressed.
+pub fn title(ui: &mut Ui, words: &str, tip: &str, count: Option<usize>, folded: bool, held: bool) -> bool {
     let look = Look::of(ui);
     let rect = room(ui, ui.available_width(), size::line(20.0));
     let area = Rect::from_min_max(pos2(rect.left() - gap::M - 2.0, rect.top()), rect.max);
@@ -222,7 +223,16 @@ pub fn title(ui: &mut Ui, words: &str, count: Option<usize>, folded: bool, held:
         let at = Rect::from_center_size(pos2(rect.left() - 9.0, rect.center().y), Vec2::splat(size::icon()));
         icon::paint(ui.painter(), at, if folded { Icon::Fold } else { Icon::Down }, size::icon(), look.quiet);
     }
-    response.clicked()
+    let pressed = response.clicked();
+    if !tip.is_empty() {
+        let _ = response.on_hover_text(tip);
+    }
+    pressed
+}
+
+/// Says at the pointer what the thing is that stands in `rect`. `id` tells it from others beside it.
+pub fn tip(ui: &Ui, id: impl std::hash::Hash + std::fmt::Debug, rect: Rect, words: &str) {
+    let _ = ui.interact(rect, ui.scope_id().with(("tip", id)), Sense::hover()).on_hover_text(words);
 }
 
 /// A round mark one can set. Returns whether it was pressed.

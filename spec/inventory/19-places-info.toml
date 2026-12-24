@@ -10,7 +10,7 @@ controls = [
   "list of the pages Names, Credits, Lines, Files, Font, Notes and More, with a mark at a page that has something open",
   "Names, Credits, Lines: the pages of Release",
   "Files: a check per style, what menus show of it, the names in its file",
-  "Font: units, scaling, grid, steps of the arrows, naming, placing of parts, file format, font type",
+  "Font: units, scaling, grid, steps of the arrows, naming, placing of components, file format, font type",
   "Notes: the note of the font",
   "More: switch between font, weight and style; one weight or style, or all; the fields and parameters that are set; everything that can be added, with its summary",
 ]

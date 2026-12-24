@@ -81,19 +81,24 @@ pub fn sign(ui: &Ui, cx: &PlaceCx<'_>, rect: Rect, mark: &str) {
     cell::fitted(ui.painter(), look, &cx.view, cx.ink, mark, (rect.shrink(3.0), most), look.ink);
 }
 
-/// [`fact`] for an anchor: a mark that sits there stands beside a name that says nothing (`m13`).
-pub fn anchor(ui: &mut Ui, cx: &PlaceCx<'_>, icon: Icon, words: &str, mark: Option<&Arc<str>>, end: &str) {
-    let top = ui.cursor().min;
-    fact(ui, icon, words, end);
+/// [`fact`] for an anchor: a mark that sits there stands beside a name that says nothing (`m13`). Returns the line.
+pub fn anchor(ui: &mut Ui, cx: &PlaceCx<'_>, icon: Icon, words: &str, mark: Option<&Arc<str>>, end: &str) -> Rect {
+    let line = fact_line(ui, icon, words, end);
     if let Some(mark) = mark {
         let wide = lay(ui.painter(), words, font(size::TEXT), Look::of(ui).text).size().x;
-        let left = top.x + size::icon() + gap::S + wide + gap::XS;
-        sign(ui, cx, Rect::from_min_size(pos2(left, top.y), vec2(SIGN, size::control())), mark);
+        let left = line.left() + size::icon() + gap::S + wide + gap::XS;
+        sign(ui, cx, Rect::from_min_size(pos2(left, line.top()), vec2(SIGN, size::control())), mark);
     }
+    line
 }
 
 /// A line of a pane: an icon, a short word, and a number at the end.
 pub fn fact(ui: &mut Ui, icon: Icon, words: &str, end: &str) {
+    fact_line(ui, icon, words, end);
+}
+
+/// [`fact`], and where it stands.
+pub fn fact_line(ui: &mut Ui, icon: Icon, words: &str, end: &str) -> Rect {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
     let place = Rect::from_center_size(pos2(rect.left() + size::icon() / 2.0, rect.center().y), vec2(size::icon(), size::icon()));
@@ -101,4 +106,5 @@ pub fn fact(ui: &mut Ui, icon: Icon, words: &str, end: &str) {
     let end = say(ui, rect.right_center(), Align2::RIGHT_CENTER, end, font(size::SMALL), look.quiet);
     let from = pos2(place.right() + gap::S, rect.center().y);
     lay_line(ui, from, words, font(size::TEXT), look.text, end.left() - from.x - gap::S);
+    rect
 }

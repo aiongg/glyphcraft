@@ -635,7 +635,20 @@ impl PlaceCx<'_> {
     /// section while it is open.
     pub fn section(&mut self, ui: &mut Ui, id: &'static str, head: &str, count: Option<usize>, held: bool, add: impl FnOnce(&mut Ui, &mut Self)) {
         let folded = (self.folded)(id);
-        self.fold(ui, id, (head, count, held), folded, !folded, add);
+        self.fold(ui, id, (head, "", count, held), folded, !folded, add);
+    }
+
+    /// [`PlaceCx::section`] whose title names something not everybody knows: `tip` says what it is, and may be empty.
+    pub fn told_section(
+        &mut self,
+        ui: &mut Ui,
+        id: &'static str,
+        (head, tip): (&str, &str),
+        count: Option<usize>,
+        add: impl FnOnce(&mut Ui, &mut Self),
+    ) {
+        let folded = (self.folded)(id);
+        self.fold(ui, id, (head, tip, count, false), folded, !folded, add);
     }
 
     /// A section that is folded until the person opens it, for what one seldom needs.
@@ -647,7 +660,7 @@ impl PlaceCx<'_> {
     pub fn folded_count(&mut self, ui: &mut Ui, id: &'static str, head: &str, count: Option<usize>, add: impl FnOnce(&mut Ui, &mut Self)) {
         // The window keeps the sections that are not as they began: here the open ones.
         let open = (self.folded)(id);
-        self.fold(ui, id, (head, count, false), !open, !open, add);
+        self.fold(ui, id, (head, "", count, false), !open, !open, add);
     }
 
     /// `pressed`: what the window keeps of the section once its title was pressed.
@@ -655,7 +668,7 @@ impl PlaceCx<'_> {
         &mut self,
         ui: &mut Ui,
         id: &'static str,
-        (head, count, held): (&str, Option<usize>, bool),
+        (head, tip, count, held): (&str, &str, Option<usize>, bool),
         folded: bool,
         pressed: bool,
         add: impl FnOnce(&mut Ui, &mut Self),
@@ -663,7 +676,7 @@ impl PlaceCx<'_> {
         ui.push_id(id, |ui| {
             inset(ui, tokens::gap::L, |ui| {
                 ui.add_space(tokens::gap::M + 2.0);
-                if kit::title(ui, head, count, folded, held) {
+                if kit::title(ui, head, tip, count, folded, held) {
                     self.asks.push(Ask::Fold { section: id, folded: pressed });
                 }
                 if !folded {

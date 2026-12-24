@@ -101,7 +101,7 @@ fn drawings(font: &Font, glyph: &Glyph, shapes: &[usize], like: fn(&Shape) -> bo
     font.masters.iter().filter_map(|m| glyph.layer(&m.id)).filter(fits).map(|l| l.id.clone()).collect()
 }
 
-/// Whether what `targets` names can be given a side of `size`: 0 brings points and mark places to one line, and shapes keep
+/// Whether what `targets` names can be given a side of `size`: 0 brings points and anchors to one line, and shapes keep
 /// some width.
 pub fn takes(targets: &Value, size: f64) -> bool {
     let has = |key: &str| targets.get(key).and_then(Value::as_array).is_some_and(|list| !list.is_empty());
@@ -602,7 +602,8 @@ impl Draw {
         }
         let recipe = self.recipe.as_ref().map(|kept| &kept.recipe);
         let chosen = cx.old_window().tools.selection.shapes.clone();
-        cx.section(ui, "parts", words.parts.as_str(), (!parts.is_empty()).then_some(parts.len()), false, |ui, cx| {
+        let title = (words.parts.as_str(), words.part_tip.as_str());
+        cx.told_section(ui, "parts", title, (!parts.is_empty()).then_some(parts.len()), |ui, cx| {
             if parts.is_empty() {
                 // Nothing is drawn yet: an accented letter can be put together from its letter and its accent.
                 if let Some(recipe) = recipe {
@@ -665,7 +666,7 @@ impl Draw {
         let held = Arc::clone(&cx.focus.glyph);
         let chosen: BTreeSet<String> = cx.old_window().tools.selection.anchors.clone();
         let count = (!layer.anchors.is_empty()).then_some(layer.anchors.len());
-        cx.section(ui, "anchors", words.anchors.as_str(), count, false, |ui, cx| {
+        cx.told_section(ui, "anchors", (words.anchors.as_str(), words.anchor_tip.as_str()), count, |ui, cx| {
             for anchor in layer.anchors.iter().take(ANCHORS) {
                 let at = format!("{}, {}", number(anchor.x), number(anchor.y));
                 if kit::row(ui, None, &anchor.name, &at, chosen.contains(&anchor.name)).clicked() {

@@ -101,7 +101,7 @@ craft::ui::words! {
         gone_since: "glyphcraftCompare.goneSince" = "Taken out since then";
         only_here: "glyphcraftCompare.onlyHere" = "Only in this font";
         only_there: "glyphcraftCompare.onlyThere" = "Only in the other font";
-        parts: "glyphcraftCompare.parts" = "Made of a letter that differs";
+        parts: "glyphcraftCompare.parts" = "A component differs";
         anchors: "glyphcraftCompare.anchors" = "Only the anchors";
         codes: "glyphcraftCompare.codes" = "Only the name or the characters";
         all_same: "glyphcraftCompare.allSame" = "Every letter is the same";
@@ -111,7 +111,7 @@ craft::ui::words! {
         is_drawn: "glyphcraftCompare.isDrawn" = "The drawing";
         is_moved: "glyphcraftCompare.isMoved" = "The height it stands at";
         is_space: "glyphcraftCompare.isSpace" = "The space beside it";
-        is_parts: "glyphcraftCompare.isParts" = "A letter it is made of";
+        is_parts: "glyphcraftCompare.isParts" = "A component";
         is_anchors: "glyphcraftCompare.isAnchors" = "The anchors";
         is_codes: "glyphcraftCompare.isCodes" = "The name or the characters";
         differs: "glyphcraftCompare.differs" = "What differs";
@@ -124,7 +124,7 @@ craft::ui::words! {
         only: template "glyphcraftCompare.only" = "Only at {weight}";
         locked: "glyphcraftCompare.locked" = "This letter is locked and stays as it is.";
         along: "glyphcraftCompare.along" = "Comes along";
-        along_note: "glyphcraftCompare.alongNote" = "The letters it is made of differ too.";
+        along_note: "glyphcraftCompare.alongNote" = "Its components differ too.";
         follow: "glyphcraftCompare.follow" = "Changes with it";
         measures: "glyphcraftCompare.measures" = "Measures";
         width: "glyphcraftCompare.width" = "Width";

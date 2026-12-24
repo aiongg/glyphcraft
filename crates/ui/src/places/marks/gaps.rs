@@ -246,7 +246,8 @@ fn by_names(known: &Known) -> Vec<Gap> {
 }
 
 /// The head of a part of the page, with a mark beside a name that says nothing.
-fn head(ui: &mut Ui, cx: &PlaceCx<'_>, text: &str, mark: Option<&Arc<str>>, count: usize) {
+/// A title of the page with its count and, for an anchor, a mark that sits there. Returns where the words stand.
+fn head(ui: &mut Ui, cx: &PlaceCx<'_>, text: &str, mark: Option<&Arc<str>>, count: usize) -> Rect {
     let look = Look::of(ui);
     ui.add_space(gap::L);
     let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
@@ -257,6 +258,7 @@ fn head(ui: &mut Ui, cx: &PlaceCx<'_>, text: &str, mark: Option<&Arc<str>>, coun
         right += gap::XS + SIGN;
     }
     say(ui, pos2(right + gap::S, rect.center().y), Align2::LEFT_CENTER, &count.to_string(), font(size::TEXT), look.quiet);
+    head
 }
 
 /// What was pressed on the page.
@@ -348,7 +350,8 @@ impl Marks {
 fn lacking(ui: &mut Ui, cx: &PlaceCx<'_>, known: &Known, index: usize, gap: &Gap, open: bool, words: &MarksWords) -> Option<Pressed> {
     let count = gap.letters.len();
     let shown = if open { count } else { count.min(SHOWN) };
-    head(ui, cx, &fill(words.lack.as_str(), "place", &words.place(&gap.spot)), words.sign(known, &gap.spot), count);
+    let named = head(ui, cx, &fill(words.lack.as_str(), "place", &words.place(&gap.spot)), words.sign(known, &gap.spot), count);
+    kit::tip(ui, &*gap.spot, named, words.anchor_tip.as_str());
     let list: Vec<Chip> = gap.letters.iter().take(shown).map(|l| Chip { name: Arc::clone(&l.letter), ..Chip::default() }).collect();
     let picked = kit::chips(ui, "letters", &cx.view, cx.ink, &list, LETTER, |_| ());
     if count > shown && others(ui, count - shown, words) {

@@ -115,7 +115,7 @@ craft::ui::words! {
         no_number: "glyphcraftDraw.noNumber" = "Not a number";
         no_size: "glyphcraftDraw.noSize" = "A size is more than 0. Only points take 0: it brings them to one line.";
         loops: "glyphcraftDraw.loops" = "It follows this one already";
-        /// A letter made of parts has the room of its first one, `{base}`.
+        /// A letter made of components has the room of its first one, `{base}`.
         aligned: "glyphcraftDraw.aligned" = "Space comes from {base}";
         space_of: "glyphcraftDraw.spaceOf" = "Space of {letter}";
         add_guide: "glyphcraftDraw.addGuide" = "Add a guide";
@@ -127,7 +127,7 @@ craft::ui::words! {
         guide_every: "glyphcraftDraw.guideEvery" = "Every letter";
         guide_every_tip: "glyphcraftDraw.guideEveryTip" = "Guide in every letter";
         guide_locked: "glyphcraftDraw.guideLocked" = "This guide is locked";
-        /// At the pointer, when a drag does not move a part: `{name}` is a mark place.
+        /// At the pointer, when a drag does not move a component: `{name}` is an anchor.
         held_by: "glyphcraftDraw.heldBy" = "Held by {name}.";
         placed: "glyphcraftDraw.placed" = "Placed for you.";
         move_freely: "glyphcraftDraw.moveFreely" = "Move it freely";
@@ -137,8 +137,10 @@ craft::ui::words! {
         whole: "glyphcraftDraw.whole" = "Whole letter";
         one_point: "glyphcraftDraw.onePoint" = "One point";
         points: "glyphcraftDraw.points" = "{count} points";
-        part: "glyphcraftDraw.part" = "Part {name}";
-        anchor: "glyphcraftDraw.anchor" = "Mark place: {name}";
+        part: "glyphcraftDraw.part" = "Component {name}";
+        part_tip: "glyphcraftDraw.partTip" = "Glyph used inside another glyph; it follows changes of the original";
+        anchor: "glyphcraftDraw.anchor" = "Anchor: {name}";
+        anchor_tip: "glyphcraftDraw.anchorTip" = "Point where a mark attaches to a base glyph";
         selected: "glyphcraftDraw.selected" = "Selected";
         mirror_across: "glyphcraftDraw.mirrorAcross" = "Mirror across";
         mirror_down: "glyphcraftDraw.mirrorDown" = "Mirror down";
@@ -153,22 +155,22 @@ craft::ui::words! {
         end_square: "glyphcraftDraw.endSquare" = "Square";
         cut_out: "glyphcraftDraw.cutOut" = "Cut out";
         cut_out_tip: "glyphcraftDraw.cutOutTip" = "A hole in the shapes behind it: keeps both shapes. Subtract makes one shape.";
-        make_part: "glyphcraftDraw.makePart" = "Make a part";
-        parts: "glyphcraftDraw.parts" = "Parts";
-        add_part: "glyphcraftDraw.addPart" = "Add a part\u{2026}";
-        build: "glyphcraftDraw.build" = "Build from parts";
+        make_part: "glyphcraftDraw.makePart" = "Make a component";
+        parts: "glyphcraftDraw.parts" = "Components";
+        add_part: "glyphcraftDraw.addPart" = "Add Component\u{2026}";
+        build: "glyphcraftDraw.build" = "Build from components";
         build_from: "glyphcraftDraw.buildFrom" = "Build from {name}";
         build_missing: "glyphcraftDraw.buildMissing" = "Add {name} and build";
-        build_one: "glyphcraftDraw.buildOne" = "Add the missing part and build";
-        build_many: "glyphcraftDraw.buildMany" = "Add {count} parts and build";
+        build_one: "glyphcraftDraw.buildOne" = "Add the component and build";
+        build_many: "glyphcraftDraw.buildMany" = "Add {count} components and build";
         build_lacks: "glyphcraftDraw.buildLacks" = "Still to draw: {names}";
-        build_unknown: "glyphcraftDraw.buildUnknown" = "Nothing is known to build it from. Add its parts yourself.";
+        build_unknown: "glyphcraftDraw.buildUnknown" = "Nothing is known to build it from. Add its components yourself.";
         now_draw: "glyphcraftDraw.nowDraw" = "Now draw {names}: it shows here at once";
         open_part: "glyphcraftDraw.openPart" = "Draw {name}";
-        other_part: "glyphcraftDraw.otherPart" = "Take another part\u{2026}";
+        other_part: "glyphcraftDraw.otherPart" = "Change base glyph\u{2026}";
         dissolve: "glyphcraftDraw.dissolve" = "Turn into points";
-        anchors: "glyphcraftDraw.anchors" = "Mark places";
-        usual_anchors: "glyphcraftDraw.usualAnchors" = "Add usual places";
+        anchors: "glyphcraftDraw.anchors" = "Anchors";
+        usual_anchors: "glyphcraftDraw.usualAnchors" = "Add usual anchors";
         versions: "glyphcraftDraw.versions" = "Versions";
         version: "glyphcraftDraw.version" = "Version {number}";
         saved: "glyphcraftDraw.saved" = "Saved";

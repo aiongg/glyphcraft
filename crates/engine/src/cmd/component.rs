@@ -404,7 +404,7 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
         let parts = compose::components_for(&font, &data, name)
             .map_err(|e| components_error(&p, e))?
             .or_else(|| compose::twin_of(&font, &data, name).map(|twin| vec![twin]))
-            .ok_or_else(|| p.bad(format!("no parts are known for `{name}`: add its parts yourself")))?;
+            .ok_or_else(|| p.bad(format!("no components are known for `{name}`: add its components yourself")))?;
         given.extend(first_places::ready_parts(&mut ready, &data, name, &parts).map_err(|e| components_error(&p, e))?);
         let composite = compose::composite_glyph(&ready, &data, name, &parts).map_err(|e| components_error(&p, e))?;
         built.push((name.clone(), parts, composite));
@@ -1298,9 +1298,9 @@ mod tests {
         let mut s = session();
         s.edit("no ring", |f| f.add_glyph("Aring", vec![0xC5], 600.0).map_err(Into::into)).unwrap();
         let e = refused(&mut s, "glyph.createComposite", json!({"glyphs": ["Aacute", "Aring"]}));
-        assert!(e.contains("ringcomb"), "the message names the missing part: {e}");
+        assert!(e.contains("ringcomb"), "the message names the missing component: {e}");
         let e = refused(&mut s, "glyph.createComposite", json!({"glyph": "B"}));
-        assert!(e.contains("add its parts yourself"), "{e}");
+        assert!(e.contains("add its components yourself"), "{e}");
     }
 
     #[test]
@@ -1318,7 +1318,7 @@ mod tests {
         let out = run(&mut s, "glyph.createComposite", json!({"glyphs": ["o-cy", "omicron"]}));
         assert_eq!((&out["glyphs"][0]["components"], &out["glyphs"][1]["components"]), (&json!(["o"]), &json!(["o"])));
         let e = refused(&mut s, "glyph.createComposite", json!({"glyph": "o"}));
-        assert!(e.contains("add its parts yourself"), "a drawn letter is not made of its copies: {e}");
+        assert!(e.contains("add its components yourself"), "a drawn letter is not made of its copies: {e}");
         refused(&mut s, "glyph.createComposite", json!({"glyph": "zhe-cy"}));
     }
 

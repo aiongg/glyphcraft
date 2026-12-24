@@ -1,4 +1,4 @@
-//! What a drag or an arrow cannot move says why, at the pointer or at the part: a part that a mark place holds, or that
+//! What a drag or an arrow cannot move says why, at the pointer or at the part: a component that an anchor holds, or that
 //! is alone in its letter. A button there lets go of it in every weight.
 
 use std::sync::Arc;
@@ -26,7 +26,7 @@ pub struct Stays {
     /// The id of the drawing, and the part's place among its shapes.
     layer: String,
     shape: usize,
-    /// The mark place that holds it; `None` for a part alone in its letter.
+    /// The anchor that holds it; `None` for a component alone in its letter.
     by: Option<String>,
     at: Pos2,
 }
@@ -39,7 +39,7 @@ fn only(app: &GlyphCraftApp) -> Option<usize> {
     }
 }
 
-/// What keeps the unlocked part `shape` of `layer` where it is: the name of a mark place, or that it is alone.
+/// What keeps the unlocked component `shape` of `layer` where it is: the name of an anchor, or that it is alone.
 fn keeper(font: &Font, glyph: &Glyph, layer: &Layer, shape: usize) -> Option<Option<String>> {
     if !matches!(layer.shapes.get(shape), Some(Shape::Component(part)) if !part.info.locked) {
         return None;
