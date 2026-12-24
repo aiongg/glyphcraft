@@ -235,7 +235,7 @@ impl Layers {
         let one = |id: &str| step("layers.rename", json!({ "glyph": glyph.name, "layer": id, "name": name }));
         match key {
             // A version has one name in every master.
-            Key::Version(id) => batch(cx, words.version.as_str(), special::together(glyph, id).iter().map(|l| one(l)).collect()),
+            Key::Version(id) => batch(cx, "Rename Version", special::together(glyph, id).iter().map(|l| one(l)).collect()),
             Key::Free(id) => batch(cx, words.layer.as_str(), vec![one(id)]),
             Key::Group(old) => {
                 let name: Arc<str> = name.into();
