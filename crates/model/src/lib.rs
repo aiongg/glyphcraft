@@ -193,6 +193,12 @@ pub(crate) fn check_name(what: &'static str, name: &str) -> Result<(), ModelErro
     Err(ModelError::BadName { what, problem: problem.to_string() })
 }
 
+/// The family or master name a file states, as a font holds it: none for a name [`Font::check`] refuses, such as one of
+/// blanks alone. A reader keeps what the file says beside it, so that saving leaves it there.
+pub fn stated_name(text: &str) -> &str {
+    if check_name("", text).is_ok() { text } else { "" }
+}
+
 pub(crate) fn in_range(v: f64) -> bool {
     v.is_finite() && v.abs() <= MAX_COORDINATE
 }
