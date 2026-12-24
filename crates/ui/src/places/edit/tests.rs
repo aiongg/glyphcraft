@@ -448,6 +448,9 @@ fn truetype_instructions_go_to_the_selected_points() {
     key(&mut t, "h", json!({"shift": true}));
     press(&mut t, "TrueType");
     assert_eq!(tool(&t), "trueTypeInstructor");
+    let intent = rect(&mut t, "Rendering intent");
+    assert!(intent.right() <= 1280.0, "inside the panel: {intent:?}");
+    assert!(found(&mut t, "Whole letter").is_some(), "the held letter keeps its sections");
     t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]);
     t.frames(2);
     press(&mut t, "Snap");
@@ -496,6 +499,16 @@ fn the_eye_turns_things_on_the_canvas_on_and_off() {
     press(&mut t, "Suggestions");
     assert_eq!(suggested(&t), [true; 4]);
     assert!(steps(&t) == steps(&edit()), "what shows is no change of the font");
+
+    let open = |t: &mut TestApp| found(t, "Tension lines").is_some();
+    assert!(open(&mut t));
+    key(&mut t, "Escape", json!({}));
+    let place = t.app.places.as_ref().unwrap().first.place;
+    assert!(!open(&mut t) && place == "edit", "Escape closes the list and does nothing else");
+    press(&mut t, "Show on canvas");
+    assert!(open(&mut t));
+    key(&mut t, "k", json!({}));
+    assert!(!open(&mut t), "another tool closes it");
 }
 
 /// The menu calls a switch what the eye calls it, and has no rows for tabs, which this window lacks.

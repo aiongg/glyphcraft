@@ -37,7 +37,7 @@ use crate::dialogs::tt::deltas::{self, Outcome};
 craft::ui::words! {
     /// The words of the Instructor's Info box.
     pub struct TtBoxWords {
-        title: "glyphcraftInfoBoxTt.title" = "TrueType Instructor";
+        title: "glyphcraftInfoBoxTt.title" = "TrueType";
         ppm: "glyphcraftInfoBoxTt.ppm" = "PPM";
         smaller: "glyphcraftInfoBoxTt.smaller" = "−";
         smaller_tip: "glyphcraftInfoBoxTt.smallerTip" = "Smaller pixel size (,)";
@@ -98,7 +98,7 @@ pub fn view(ui: &mut Ui, b: &TtBox, sent: &mut Vec<Msg>) {
     let w = Env::of(ui).words::<TtBoxWords>();
     Section::new(w.title.clone()).show(ui, |ui, _| {
         Stack::new().show(ui, |ui, _| {
-            Row::new().show(ui, |ui, _| {
+            Row::new().wrap(true).show(ui, |ui, _| {
                 if Button::new(w.smaller.clone()).tooltip(w.smaller_tip.clone()).enabled(b.ppm > MIN_PPM).show(ui).clicked() {
                     sent.push(shell("hint.tt.decreasePixelSize", json!({})));
                 }
@@ -139,7 +139,7 @@ pub fn view(ui: &mut Ui, b: &TtBox, sent: &mut Vec<Msg>) {
                 sent.extend(on(b, "hint.tt.setStemReference", &b.stems, "stem", json!(stem)));
             }
             if !b.rounded.is_empty() {
-                Row::new().show(ui, |ui, _| {
+                Row::new().wrap(true).show(ui, |ui, _| {
                     let labels = [
                         (&w.round, &w.round),
                         (&w.up, &w.up_tip),

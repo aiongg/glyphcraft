@@ -4,7 +4,7 @@
 use craft::ui::contract::{Bind, ShowContainer as _};
 use craft::ui::popover::Popover;
 use craft::ui::runtime::env::{Env, Label};
-use egui::{Ui, vec2};
+use egui::{Key, Modifiers, Ui, vec2};
 use glyphcraft_engine::view_state::switch_key;
 use serde_json::json;
 
@@ -90,12 +90,16 @@ pub fn menu_name(words: &ShowWords, command: &str) -> Option<String> {
 /// The width of the switches.
 const WIDTH: f32 = 200.0;
 
-/// The button and, while `open`, its switches, which stay until one presses elsewhere.
+/// The button and, while `open`, its switches, which stay until one presses elsewhere, Escape or the key of a tool.
 pub fn eye(ui: &mut Ui, open: &mut bool, cx: &mut PlaceCx<'_>) {
     let words = Env::of(ui).words::<ShowWords>();
     let button = kit::icon_button(ui, Icon::Seen, words.title.as_str(), "", Some(*open), true);
     if button.clicked() {
         *open = !*open;
+    }
+    // The keyboard may be the canvas's, where the popover hears no Escape: it is taken here, before the canvas shows.
+    if *open && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        *open = false;
     }
     if !*open {
         return;
