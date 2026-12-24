@@ -20,7 +20,6 @@
 //! | [`ready_sets`] | the ready-made sets of letters by script, for the lists of Start and Glyphs |
 //! | [`rulers`] | the rulers at the top and the left of a paper, in font units |
 //! | [`scripts`] | the script of a letter and of a font, and the plain letters of a script |
-//! | [`unmatched`] | why two drawings of a glyph don't match, by the cause a person repairs |
 //! | [`words`] | real words that hold a letter or a pair, and the choice of the list they come from |
 
 pub mod axis_names;
@@ -40,6 +39,5 @@ pub mod rulers;
 pub mod scripts;
 pub mod store;
 pub mod turned;
-pub mod unmatched;
 pub mod weights;
 pub mod words;

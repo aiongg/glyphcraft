@@ -272,7 +272,7 @@ pub fn look(session: &mut Session, desk: &Desk, scope: &Scope, memory: Option<Au
     let writing = session.font().map(|font| Writing::of(font, overlaps_stay)).map_err(|e| e.to_string())?;
     let empty: Arc<[Arc<str>]> = letters::empty(session).into();
     let none = empty.iter().cloned().collect();
-    let results = blending::told(report.get("results"), session.font().map_err(|e| e.to_string())?);
+    let results = blending::told(report.get("results"), session, desk)?;
     let mut kinds = kinds(Some(&results), &checks(&listed), writing, &none, letters::drawn(session));
     let apart = match scope {
         Scope::Source => unattached::unattached(session),
