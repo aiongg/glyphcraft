@@ -90,7 +90,7 @@ mod tests {
     fn a_press_beside_the_text_counts_as_one_on_the_nearest_character() {
         let ctx = Context::default();
         let mut out = Vec::new();
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let mut shown = ctx.run_ui(egui::RawInput::default(), |ui| {
             let galley = ui.painter().layout_no_wrap("ab\ncd".into(), FontId::monospace(20.0), Color32::BLACK);
             let (size, end) = (galley.size(), galley.size() + vec2(50.0, 50.0));
             let at = [vec2(-4.0, -3.0), vec2(-4.0, size.y - 2.0), vec2(end.x, 3.0), end];
@@ -98,6 +98,8 @@ mod tests {
             // The placeholder of an empty field.
             out.push(nearest(&galley, end, 0));
         });
+        // Nobody draws this; egui wants to be told that its textures are not needed.
+        shown.textures_delta.clear();
         assert_eq!(out, [0, 3, 2, 5, 0]);
     }
 }
