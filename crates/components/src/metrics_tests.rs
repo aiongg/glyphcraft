@@ -366,7 +366,7 @@ fn a_change_of_a_master_moves_no_part_placed_by_hand() {
             m.extra = extra;
         }),
         ("location", |m| m.location = vec![640.0]),
-        ("nothing", |_| {}),
+        ("names", |m| m.properties.set("familyNames", "Other", false)),
     ];
     let old = placed_by_hand();
     for (what, change) in changes {

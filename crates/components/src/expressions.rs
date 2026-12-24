@@ -274,7 +274,8 @@ fn evaluate_names(mut font: Font, glyphs: &[String]) -> (Font, Vec<ExprFailure>,
 /// Whether something every expression may read ([`lookup`]) changed between `a` and `b`: of a master its metrics, numbers
 /// and guides, of the font info the grid and the parameters.
 fn inputs_changed(a: &Font, b: &Font) -> bool {
-    fn read(f: &Font) -> BTreeMap<&str, (&[MetricValue], &[f64], &[Guide])> {
+    type Named<'a> = (&'a [MetricValue], &'a [f64], &'a [Guide]);
+    fn read(f: &Font) -> BTreeMap<&str, Named<'_>> {
         f.masters.iter().map(|m| (m.id.as_str(), (m.metric_values.as_slice(), m.number_values.as_slice(), m.guides.as_slice()))).collect()
     }
     let grid = |f: &Font| (f.info.settings.grid_length, f.info.settings.grid_sub_division);
