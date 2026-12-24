@@ -112,7 +112,7 @@ fn each_fix_leaves_its_check_silent() {
         ("check.outlines.coincidentPoints", "B", "path.tidyUpPaths"),
         ("check.outlines.flatCurve", "C", "path.tidyUpPaths"),
         ("check.outlines.collinearLines", "D", "path.tidyUpPaths"),
-        ("check.outlines.pathDirection", "E", "path.correctPathDirection"),
+        ("check.outlines.pathDirection", "E", "path.reverseContours"),
         ("check.outlines.missingExtremes", "F", "path.addExtremes"),
         ("check.outlines.openPath", "G", "path.closeOpenPaths"),
         ("check.outlines.startPointPosition", "H", "path.makeNodeFirst"),
@@ -197,9 +197,9 @@ fn results_are_kept_and_fixed_by_id() {
     assert!(again["skipped"][0]["reason"].as_str().unwrap().contains("changed"), "{again}");
 
     // A design-changing fix waits for safeOnly: false.
-    add(&mut s, "E", lines(&[(0.0, 0.0), (0.0, 100.0), (100.0, 100.0), (100.0, 0.0)]), true);
+    add(&mut s, "E", lines(&[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0)]), false);
     let before = font_json(&s);
-    let safe = run(&mut s, "audit.fix", json!({"checks": ["check.outlines.pathDirection"], "glyphs": ["E"]}));
+    let safe = run(&mut s, "audit.fix", json!({"checks": ["check.outlines.openPath"], "glyphs": ["E"]}));
     assert_eq!(safe["applied"], json!([]));
     assert!(safe["skipped"][0]["reason"].as_str().unwrap().contains("safeOnly"), "{safe}");
     assert_eq!(font_json(&s), before);
