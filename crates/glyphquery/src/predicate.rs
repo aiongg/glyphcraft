@@ -24,6 +24,7 @@ use std::fmt;
 
 use glyphcraft_cff::BoundsPen;
 use glyphcraft_geom::{PathSeg, Point};
+use glyphcraft_glyphdata::is_blank;
 use glyphcraft_model::{Alignment, Font, Glyph, GlyphProps, Layer, Shape};
 
 use regex::{Regex, RegexBuilder};
@@ -264,6 +265,9 @@ pub enum Attr {
     LastChange,
     /// The glyph is a corner component: its name begins with `_corner.`.
     IsCornerGlyph,
+    /// The glyph is meant to have no drawing: every character it has is a space, a joiner or another sign that shows
+    /// nothing, or it has none and is a separator.
+    IsBlank,
     /// The characters the glyph stands for: its code point, else those of the parts of its name
     /// before the first dot.
     BaseString,
@@ -425,6 +429,7 @@ const PATHS: &[(&str, Attr)] = &[
     ("mastersCompatible", Attr::MasterCompatible),
     ("lastChange", Attr::LastChange),
     ("isCornerGlyph", Attr::IsCornerGlyph),
+    ("isBlank", Attr::IsBlank),
     ("baseString", Attr::BaseString),
     ("glyphDataEntryString", Attr::GlyphDataEntryString),
     ("hasAlignedWidth", Attr::Flag(Flag::HasAlignedWidth)),
@@ -544,6 +549,7 @@ impl Attr {
             | Attr::HasBackgroundImage
             | Attr::MasterCompatible
             | Attr::IsCornerGlyph
+            | Attr::IsBlank
             | Attr::HasKerningGroups
             | Attr::Flag(_)
             | Attr::Layer(
@@ -990,6 +996,11 @@ impl Test {
             Attr::MasterCompatible => Val::Bool(!env.is_incompatible(&g.name)),
             Attr::LastChange => Val::Date(g.info.last_change.as_deref().and_then(date_key)),
             Attr::IsCornerGlyph => Val::Bool(g.name.starts_with("_corner.")),
+            // The glyph data counts .notdef among the separators, but it is drawn.
+            Attr::IsBlank if g.unicodes.is_empty() => {
+                Val::Bool(g.name != ".notdef" && matches!(s.props(env).category.as_deref(), Some("Separator" | "Space")))
+            }
+            Attr::IsBlank => Val::Bool(g.unicodes.iter().all(|c| is_blank(*c))),
             Attr::BaseString => owned(base_string(g, env)),
             Attr::GlyphDataEntryString => owned(Some(glyph_data_entry(g, s.props(env)))),
             Attr::HasKerningGroups => Val::Bool(!g.kern_groups.is_empty()),
