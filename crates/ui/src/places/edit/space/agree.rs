@@ -1,0 +1,94 @@
+//! Sides out of step: a side that follows another keeps its key when the other one or a drawing changes, and then has
+//! another room than the key gives. The sign says which one that is, and a press on it sets it.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use glyphcraft_model::Font;
+use glyphcraft_spacing::{evaluate, glyph_metric, in_sync_with};
+
+use super::super::Canvas;
+use super::{Space, SpaceToolWords, fill, held};
+use crate::places::PlaceCx;
+use crate::places::shared::doc::Doc;
+use crate::places::shared::line::Side;
+use crate::places::shared::store::View;
+use crate::places::shared::weights::Weight;
+use crate::places::space::links;
+
+/// The sides that were looked at, by letter and weight, each with the room it should have where that is not the one it has.
+#[derive(Default)]
+pub(super) struct Off {
+    doc: Option<Rc<Doc>>,
+    seen: HashMap<(Arc<str>, usize, Side), Option<f64>>,
+}
+
+/// The room that the key of a side gives it at `weight`; `None` where it has that room, or no key.
+pub(super) fn asked(font: &Font, weight: &Weight, name: &str, side: Side) -> Option<f64> {
+    let glyph = font.glyph(name)?;
+    let field = links::field(side);
+    let keyed = links::keyed(font, name, side);
+    let (mut off, mut room) = (false, 0.0);
+    // Between two drawings the room is made of theirs, and one of them out of step is enough.
+    for (master, part) in weight.blend.iter().filter(|(_, part)| part.abs() > 1e-4) {
+        let layer = glyph.layer(master)?;
+        let wrong = keyed.contains(&master.as_str()) && in_sync_with(font, None, glyph, layer, field) == Some(false);
+        let has = if wrong { evaluate(font, name, &layer.id, field) } else { glyph_metric(font, glyph, layer, field) };
+        off |= wrong;
+        room += part * has.ok()??;
+    }
+    off.then_some(room)
+}
+
+impl Space {
+    /// Looks at the sides in sight that follow another, and at those of the held letter in every weight.
+    pub(super) fn find_off(&mut self, canvas: &Canvas, cx: &PlaceCx<'_>) {
+        // While a side moves the signs stay as they are.
+        if self.change.is_some() {
+            return;
+        }
+        let doc = &cx.view.doc;
+        if !self.off.doc.as_ref().is_some_and(|seen| Rc::ptr_eq(seen, doc)) {
+            self.off = Off { doc: Some(Rc::clone(doc)), seen: HashMap::new() };
+        }
+        // Where every letter has one width, a key would change it.
+        if self.mono(cx) {
+            return;
+        }
+        let links = self.links(cx);
+        let mut look = |name: &Arc<str>, at: usize| {
+            let Some(weight) = doc.weights.get(at) else { return };
+            for side in [Side::Left, Side::Right] {
+                if links.of(name, side).is_some() {
+                    self.off.seen.entry((Arc::clone(name), at, side)).or_insert_with(|| asked(&doc.font, weight, name, side));
+                }
+            }
+        };
+        for line in canvas.laid.lines.get(canvas.laid.seen(&canvas.eye)).unwrap_or_default() {
+            for letter in line.letters.iter().filter(|l| l.stands() && l.missing.is_none()) {
+                look(&letter.name, line.view.weight);
+            }
+        }
+        if let Some((_, letter)) = canvas.held().filter(|(_, l)| l.stands() && l.missing.is_none()) {
+            (0..doc.weights.len()).for_each(|at| look(&letter.name, at));
+        }
+    }
+
+    /// The room the side should have, where it has another one.
+    pub(super) fn off(&self, name: &Arc<str>, view: &View, side: Side) -> Option<f64> {
+        self.off.seen.get(&(Arc::clone(name), view.weight, side)).copied().flatten()
+    }
+
+    /// Gives a side of the held letter the room of its key, and the sides that follow it theirs.
+    pub(super) fn agree(&mut self, side: Side, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        self.finish(cx);
+        self.side = side;
+        let Some(held) = held(canvas) else { return };
+        let Some(weight) = held.view.weight() else { return };
+        let links = self.links(cx);
+        let label = fill(words.space_of.as_str(), "letter", &cx.view.doc.show(&held.name));
+        let command = links::agree(&cx.view.doc.font, &links, weight, &held.name, side, &label);
+        cx.edit(command);
+    }
+}

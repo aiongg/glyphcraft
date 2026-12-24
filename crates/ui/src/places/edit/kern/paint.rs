@@ -12,11 +12,17 @@ use crate::places::kern::reading::{joined, reads, to_left};
 use crate::places::kern::values::{alone, letter};
 use crate::places::kit::text::say_on;
 use crate::places::kit::{self, Icon, lay, press, say};
+use crate::places::shared::ink::Ink;
 use crate::places::shared::line::{Side, Stage};
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// Half the least width of the band that shows which gap a press would take, in points.
 const GHOST: f32 = 3.0;
+
+/// Most letters painted behind each letter of the pair, and how much of their color shows: where letters of both groups
+/// lie over each other it is darker.
+const BEHIND: usize = 80;
+const FAINT: f32 = 0.45;
 
 /// The top and the foot of the letters of a line, in units.
 fn levels(line: &Line) -> (f64, f64) {
@@ -78,6 +84,23 @@ impl Kern {
                 if canvas.by_code(line, beside).is_some() {
                     painter.circle_stroke(pos2((from + to) / 2.0, top - 4.0), 3.5, Stroke::new(1.0, look.quiet));
                 }
+            }
+        }
+    }
+
+    /// The letters that move with the held pair, behind it: those of the left letter end where it ends, those of the right
+    /// one begin where it begins.
+    pub(super) fn along(&self, painter: &Painter, look: &Look, ink: &Ink, canvas: &Canvas) {
+        let Some(t) = self.target(canvas).filter(|_| self.behind) else { return };
+        let Some(reach) = self.reach.as_ref().filter(|reach| reach.is_of(&t)) else { return };
+        let Some(line) = canvas.laid.lines.get(t.line) else { return };
+        let Some(beside) = line.gaps.get(t.gap) else { return };
+        let stage = canvas.eye.stage(line, 0.0);
+        for side in [Side::Left, Side::Right] {
+            for name in reach.along(side).take(BEHIND) {
+                let drawn = t.view.get(name);
+                let x = if side == Side::Left { beside.from - drawn.width } else { beside.to };
+                ink.letter(painter, &drawn, stage.point(x, 0.0), stage.scale, look.pale.gamma_multiply(FAINT));
             }
         }
     }

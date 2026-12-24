@@ -48,6 +48,7 @@ use crate::places::kern::seen::{NOTE, Seen};
 use crate::places::kern::values::{self, Alone, Held, Pair};
 use crate::places::kern::words::{self, Found};
 use crate::places::kit::{Hint, Icon, number};
+use crate::places::shared::ink::Ink;
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Flow;
 use crate::places::shared::store::View;
@@ -141,6 +142,8 @@ craft::ui::words! {
         looked: "glyphcraftEditKern.looked" = "Looked at";
         no_pairs: "glyphcraftEditKern.noPairs" = "No pairs";
         more: "glyphcraftEditKern.more" = "More";
+        /// The switch for the letters that move along, pale behind the held pair.
+        behind: "glyphcraftEditKern.behind" = "Groups behind";
         first_values: "glyphcraftEditKern.firstValues" = "First values";
         auto: "glyphcraftEditKern.auto" = "Automatic kerning…";
         distance: "glyphcraftEditKern.distance" = "Kern to distance…";
@@ -312,6 +315,8 @@ pub struct Kern {
     /// Large groups show all their letters.
     unfolded: bool,
     reach: Option<Rc<reach::Reach>>,
+    /// The letters the held pair is kerned with stand pale behind it.
+    behind: bool,
     page: groups_page::Page,
     /// Replies to act on in the next pass: the groups the engine found, and how many pairs got a first value.
     shapes: Option<Value>,
@@ -584,13 +589,16 @@ impl Tool for Kern {
         self.page.open = false;
     }
 
-    fn pass(&mut self, ui: &Ui, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    fn pass(&mut self, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         self.ghost = None;
         self.seen.follow(&cx.view.doc.font);
         if self.shapes.is_some() || self.valued.is_some() {
             self.answered(cx, &Env::of(ui).words::<KernToolWords>());
         }
         self.end_run(ui, cx);
+        if let Some(t) = self.target(canvas).filter(|_| self.behind) {
+            self.reach(&t);
+        }
     }
 
     fn pointer(&mut self, ui: &Ui, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
@@ -690,6 +698,10 @@ impl Tool for Kern {
         self.bands(painter, look, canvas);
     }
 
+    fn behind(&self, painter: &Painter, look: &Look, ink: &Ink, canvas: &Canvas) {
+        self.along(painter, look, ink, canvas);
+    }
+
     fn over(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         self.at_gap(ui, canvas, cx);
     }
@@ -779,7 +791,7 @@ impl Tool for Kern {
     }
 
     fn save(&self) -> Value {
-        json!({ "seen": self.seen.write(), "list": self.list.save() })
+        json!({ "seen": self.seen.write(), "list": self.list.save(), "behind": self.behind })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -789,6 +801,7 @@ impl Tool for Kern {
         if let Some(list) = state.get("list") {
             self.list.restore(list);
         }
+        self.behind = state.get("behind").and_then(Value::as_bool).unwrap_or(false);
     }
 
     fn notes(&mut self, doc: &DocState) -> Vec<(&'static str, Value)> {

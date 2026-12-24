@@ -8,11 +8,13 @@ use glyphcraft_model::{Anchor, Axis, Instance};
 use glyphcraft_spacing::Field;
 use serde_json::{Value, json};
 
+use super::agree;
 use super::compare::Compare;
 use super::sides::{self as rules, Kind};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::weights::Weight;
+use crate::places::space::links;
 use crate::places::testing::*;
 use crate::testing::TestApp;
 
@@ -319,4 +321,65 @@ fn the_pointer_shows_which_side_moves() {
     let edge = close_up(&mut t, "Left of a.alt");
     assert_eq!(hover(&mut t, pos2(edge.x + 4.0, edge.y)), CursorIcon::Default, "its space comes from a");
     assert_eq!(hover(&mut t, pos2(edge.x - 4.0, edge.y)), CursorIcon::ResizeHorizontal, "the letter before it");
+}
+
+/// The h follows the n: once the n has changed by itself the h says what it should have, and a press sets it.
+#[test]
+fn a_side_that_no_longer_follows_is_set_at_its_sign() {
+    let mut t = opened("h");
+    assert!(found(&mut t, "Set to").is_none());
+    let light = masters(&t.app.session)[0].clone();
+    t.ok("engine.execute", json!({"command": "spacing.setLeftSidebearing", "params": {"glyphs": ["n"], "layer": light, "value": 60}}));
+    t.frames(3);
+    let (before, bold) = (steps(&t), sides(&t, "h", 1));
+    assert_eq!(sides(&t, "h", 0).0, 50.0);
+    press(&mut t, "Set to 60");
+    assert_eq!((sides(&t, "h", 0).0, sides(&t, "h", 1)), (60.0, bold));
+    assert_eq!(steps(&t), before + 1);
+    assert!(found(&mut t, "Set to").is_none());
+}
+
+/// An o with a wide foot has less room there than at its middle. A number on the line moves the side by the difference.
+#[test]
+fn the_line_measures_the_room_at_its_height() {
+    let mut s = font();
+    s.execute("path.addRectangle", &json!({"glyph": "o", "x": 20, "y": 0, "width": 460, "height": 100})).unwrap();
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    t.app.session = s;
+    t.frames(2);
+    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "o"}));
+    press(&mut t, "Space at a height");
+    enter(&mut t, "Height in the options row", "300");
+    assert!(found(&mut t, "At 300, left of o 40").is_some());
+    assert!(found(&mut t, "At 300, right of o 30").is_some());
+    enter(&mut t, "At 300, left of o", "45");
+    assert_eq!(sides(&t, "o", 0), (25.0, 495.0));
+    enter(&mut t, "Height in the options row", "50");
+    assert!(found(&mut t, "At 50, left of o 25").is_some());
+    let done = steps(&t);
+    let number = rect(&mut t, "Left of o");
+    let places = (1..100u8).map(|i| pos2(number.center().x, number.top() - 3.0 * f32::from(i)));
+    let line = places.into_iter().find(|at| hover(&mut t, *at) == CursorIcon::ResizeVertical).unwrap();
+    drag(&mut t, PointerButton::Primary, line, pos2(line.x, line.y - 30.0));
+    assert!(found(&mut t, "At 50, left of o").is_none(), "the line went up");
+    assert_eq!((steps(&t), sides(&t, "o", 0)), (done, (25.0, 495.0)));
+}
+
+/// Only the drawings that have a key of their own are brought in line.
+#[test]
+fn a_drawing_without_a_key_is_left_alone() {
+    let mut s = font();
+    let ids = masters(&s);
+    s.edit("no key", |font| {
+        font.glyph_mut("h")?.info.metrics_keys = Default::default();
+        Ok(())
+    })
+    .unwrap();
+    // Two signs: a key of this drawing only.
+    s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["h"], "layer": ids[0], "value": "==n"})).unwrap();
+    s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["n"], "value": 80})).unwrap();
+    let font = s.font().unwrap();
+    assert_eq!(links::keyed(font, "h", Side::Left), [ids[0].as_str()]);
+    let bold = weight(&ids[1]);
+    assert_eq!((agree::asked(font, &weight(&ids[0]), "h", Side::Left), agree::asked(font, &bold, "h", Side::Left)), (Some(80.0), None));
 }

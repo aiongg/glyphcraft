@@ -9,7 +9,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_model::Font;
 use glyphcraft_spacing::keys::{Body, Op};
-use glyphcraft_spacing::{Field, effective_key, parse_stored};
+use glyphcraft_spacing::{Field, effective_key, metrics_source, parse_stored};
 use serde_json::{Value, json};
 
 use crate::places::shared::line::Side;
@@ -160,10 +160,19 @@ fn masters<'f>(font: &'f Font, glyph: &str) -> Vec<&'f str> {
     font.masters.iter().map(|m| m.id.as_str()).filter(|id| glyph.is_some_and(|g| g.layer(id).is_some())).collect()
 }
 
+/// The masters on which a side has a key to bring it in line with: imported fonts have some on single drawings, and a
+/// master with the spacing of another one has none of its own.
+pub fn keyed<'f>(font: &'f Font, name: &str, side: Side) -> Vec<&'f str> {
+    let Some(glyph) = font.glyph(name) else { return Vec::new() };
+    let own = |id: &str| metrics_source(font, id).is_none_or(|from| from.id == id);
+    let has = |id: &str| glyph.layer(id).is_some_and(|layer| effective_key(glyph, layer, field(side)).is_some());
+    font.masters.iter().filter(|m| own(&m.id) && has(&m.id)).map(|m| m.id.as_str()).collect()
+}
+
 /// Brings `sides` in line with what they follow, on the masters `on`.
 fn update(font: &Font, sides: &[Edge], on: &[&str], steps: &mut Vec<Value>) {
     for (name, side) in sides {
-        let has = masters(font, name);
+        let has = keyed(font, name, *side);
         for master in on.iter().filter(|m| has.contains(*m)) {
             steps.push(step("spacing.updateMetricsKey", json!({ "glyph": &**name, "layer": master, "field": field_name(*side) })));
         }
@@ -196,6 +205,16 @@ pub fn shift(font: &Font, links: &Links, weight: &Weight, name: &str, side: Side
         steps.push(step(command, json!({ "glyphs": [name], "layer": master, "amount": delta.abs() })));
     }
     update(font, &behind, &on, &mut steps);
+    batch(label, steps)
+}
+
+/// Brings a side in line with what it follows, then the sides that follow it, in the drawings of `weight`.
+pub fn agree(font: &Font, links: &Links, weight: &Weight, name: &str, side: Side, label: &str) -> CommandRef {
+    let mut sides = vec![(Arc::from(name), side)];
+    sides.extend(links.following(name, side));
+    let on: Vec<&str> = weight.sources().collect();
+    let mut steps = Vec::new();
+    update(font, &sides, &on, &mut steps);
     batch(label, steps)
 }
 

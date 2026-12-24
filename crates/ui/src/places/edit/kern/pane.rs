@@ -120,6 +120,10 @@ impl Kern {
             let rect = ui.allocate_space(vec2(wide, high)).1;
             Self::aside_in(ui, rect, &aside, &t, cx, "row", &words);
         }
+        ui.add_space(gap::M);
+        if kit::icon_button(ui, Icon::Behind, words.behind.as_str(), "", Some(self.behind), true).clicked() {
+            self.behind = !self.behind;
+        }
     }
 
     /// What the sign under a letter says: whether the letter is on its own, and the number. `None` for a letter that has

@@ -51,6 +51,16 @@ impl Reach {
     pub fn at(&self, side: Side) -> &Members {
         if side == Side::Left { &self.left } else { &self.right }
     }
+
+    /// Whether it was counted for the pair at that weight.
+    pub fn is_of(&self, t: &Target) -> bool {
+        self.weight == t.view.weight && self.pair == t.pair
+    }
+
+    /// The letters that move with the one of the pair on a side.
+    pub fn along(&self, side: Side) -> impl Iterator<Item = &Arc<str>> {
+        self.at(side).all.iter().skip(1).filter(|(_, own)| !own).map(|(name, _)| name)
+    }
 }
 
 /// `pair` with `name` for its letter on one side.

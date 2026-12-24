@@ -4,12 +4,16 @@
 //! |---|---|
 //! | [`sides`] | what a side can do, and the commands that move it |
 //! | [`compare`] | the two letters one compares with |
+//! | [`agree`] | the sides that no longer have the room of what they follow |
+//! | [`level`] | the line that measures the room of letters at a height |
 //! | [`paint`] | the sides and numbers on the canvas |
 //! | [`pane`] | the options row and the page of the right pane |
 //!
 //! Which side follows which is read and changed with [`crate::places::space::links`].
 
+mod agree;
 pub mod compare;
+mod level;
 mod paint;
 mod pane;
 pub mod sides;
@@ -26,7 +30,9 @@ use glyphcraft_spacing::Field;
 use glyphcraft_textlayout::Item;
 use serde_json::{Value, json};
 
+use self::agree::Off;
 use self::compare::Compare;
+use self::level::Level;
 use self::sides::{Base, Kind};
 use super::texts::Offer;
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
@@ -91,6 +97,15 @@ craft::ui::words! {
         unknown: "glyphcraftEditSpace.unknown" = "No such letter";
         /// The switch of the small numbers under all letters.
         numbers: "glyphcraftEditSpace.numbers" = "Numbers under letters";
+        /// The switch of the line that measures at a height, the field for that height, and the two numbers of the held
+        /// letter on it.
+        at_height: "glyphcraftEditSpace.atHeight" = "Space at a height";
+        height: "glyphcraftEditSpace.height" = "Height";
+        left_at: "glyphcraftEditSpace.leftAt" = "At {height}, left of {letter}";
+        right_at: "glyphcraftEditSpace.rightAt" = "At {height}, right of {letter}";
+        unknown_number: "glyphcraftEditSpace.unknownNumber" = "Not a number";
+        /// The sign at a side that no longer has the room of the one it follows.
+        set_to: "glyphcraftEditSpace.setTo" = "Set to {value}";
         /// Beside the held letter while a drag changes all its drawings; and what the keys for it do.
         every_weight: "glyphcraftEditSpace.everyWeight" = "every weight";
         alt_drag: "glyphcraftEditSpace.altDrag" = "Alt + drag";
@@ -249,6 +264,8 @@ struct Drag {
 enum Typing {
     Side(Side),
     Width,
+    /// The room at the height of the line that measures.
+    Level(Side),
 }
 
 /// The letters whose side looks like the held one, kept while nothing but a drag happens.
@@ -275,6 +292,8 @@ struct Space {
     words: Words,
     /// Small numbers stand under all letters.
     numbers: bool,
+    off: Off,
+    level: Level,
 }
 
 impl Default for Space {
@@ -291,6 +310,8 @@ impl Default for Space {
             compare: Compare::default(),
             words: Words::default(),
             numbers: false,
+            off: Off::default(),
+            level: Level::default(),
         }
     }
 }
@@ -552,6 +573,7 @@ impl Space {
         let names = [&a, &a, name, &a, &b, name, &b, &b];
         let text = canvas.like(names.into_iter().map(|n| item(&doc, n)).collect(), cx);
         canvas.offer(Offer { by: "space", name: doc.show(name), text, hold: Some(2) }, cx);
+        canvas.want(name, cx);
     }
 
     /// Offers words from the list that hold the held letter.
@@ -615,11 +637,14 @@ impl Tool for Space {
         self.typing = None;
     }
 
-    fn pass(&mut self, ui: &Ui, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    fn pass(&mut self, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         self.ghost = None;
         // A drag that ends outside the window has no drop.
-        if self.drag.is_some() && !ui.input(|i| i.pointer.any_down()) {
-            self.finish(cx);
+        if !ui.input(|i| i.pointer.any_down()) {
+            self.level.drag = None;
+            if self.drag.is_some() {
+                self.finish(cx);
+            }
         }
         // A run of presses ends by itself.
         if let Some(at) = self.change.as_ref().and_then(|c| c.pressed) {
@@ -630,6 +655,7 @@ impl Tool for Space {
                 ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left + 0.01));
             }
         }
+        self.find_off(canvas, cx);
     }
 
     fn pointer(&mut self, ui: &Ui, pointer: &Pointer, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
@@ -637,6 +663,10 @@ impl Tool for Space {
             Phase::Press => {
                 self.finish(cx);
                 self.typing = None;
+                self.level.drag = self.level.under(pointer.at, canvas);
+                if self.level.drag.is_some() {
+                    return;
+                }
                 let Some((at, letter, side)) = side_under(pointer, canvas) else { return };
                 let laid = Rc::clone(&canvas.laid);
                 let Some(line) = laid.lines.get(at) else { return };
@@ -653,6 +683,7 @@ impl Tool for Space {
                 canvas.hold(spot, cx);
                 self.drag = what.map(|what| Drag { what, every, scale: line.scale * canvas.eye.zoom });
             }
+            Phase::Drag if self.level.drag.is_some() => self.level.pull(pointer.at, canvas),
             Phase::Drag => {
                 let Some(drag) = self.drag else { return };
                 let sign = if drag.what == What::Side(Side::Left) { -1.0 } else { 1.0 };
@@ -664,15 +695,20 @@ impl Tool for Space {
                 }
             }
             Phase::Drop | Phase::Click | Phase::Double => {
+                self.level.drag = None;
                 if self.drag.is_some() {
                     self.finish(cx);
                 }
             }
+            Phase::Hover if self.level.under(pointer.at, canvas).is_some() => {}
             Phase::Hover => self.ghost = side_under(pointer, canvas).filter(|at| moves(canvas, *at, true)),
         }
     }
 
     fn cursor(&self, pointer: &Pointer, canvas: &Canvas) -> CursorIcon {
+        if self.level.drag.is_some() || (self.drag.is_none() && self.level.under(pointer.at, canvas).is_some()) {
+            return CursorIcon::ResizeVertical;
+        }
         let over = || side_under(pointer, canvas).is_some_and(|at| moves(canvas, at, pointer.mods.alt));
         let drawing = self.drag.map_or_else(|| on_drawing(pointer, canvas, pointer.mods.alt), |drag| drag.what == What::Drawing);
         if drawing {
@@ -773,6 +809,12 @@ impl Tool for Space {
         format!("{}  {}", number(drawn.left().round()), number(drawn.right().round()))
     }
 
+    fn weight_off(&self, view: &View, canvas: &Canvas) -> bool {
+        let of =
+            |(_, letter): (_, &super::lay::Letter)| [Side::Left, Side::Right].into_iter().any(|side| self.off(&letter.name, view, side).is_some());
+        canvas.held().is_some_and(of)
+    }
+
     fn settle(&mut self) {
         self.change = None;
         self.drag = None;
@@ -788,7 +830,7 @@ impl Tool for Space {
     }
 
     fn save(&self) -> Value {
-        json!({ "compare": self.compare.save(), "words": self.words.choice(), "numbers": self.numbers })
+        json!({ "compare": self.compare.save(), "words": self.words.choice(), "numbers": self.numbers, "level": self.level.save() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -797,6 +839,7 @@ impl Tool for Space {
             self.words.choose(list);
         }
         self.numbers = state.get("numbers").and_then(Value::as_bool).unwrap_or(false);
+        self.level.restore(state.get("level"));
     }
 }
 
