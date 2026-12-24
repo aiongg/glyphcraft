@@ -1,7 +1,8 @@
 //! `selection.setHandleVector` and `selection.setBoxSize`: the Info box's handle and box fields as commands
 //! (`docs/spec/03b-edit-view-display.md` § Info box). A handle is placed by its offset from its node or by its length along
 //! its direction; a selection's bounding box is given a width or height, which scales it about a reference point.
-//! Both measure with `selection.getInfo` and act through `selection.setPosition` and `transform.scale`.
+//! Both measure with `selection.getInfo` and act through `selection.setPosition` and `transform.scale`; a size of 0 aligns
+//! points with each other through the `transform.align…` commands.
 
 use glyphcraft_model::MAX_COORDINATE;
 use serde_json::{Map, Value, json};
@@ -33,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Selection Size",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name], guides?, annotations?, width?: number, height?: number (more than 0), lock?: bool (default false: the other side keeps its size), referencePoint?: \"bottomLeft\" (default) | \"bottom\" | \"bottomRight\" | \"left\" | \"center\" | \"right\" | \"topLeft\" | \"top\" | \"topRight\"} scale the selection about the reference point of its bounding box so the box gets the given width and/or height. With `lock`, give one of them: the other side scales by the same factor. A side of size 0 cannot be given a size → {width, height, scale: {x, y} (percent), referencePoint}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name], guides?, annotations?, width?: number, height?: number (0 or more), lock?: bool (default false: the other side keeps its size), referencePoint?: \"bottomLeft\" (default) | \"bottom\" | \"bottomRight\" | \"left\" | \"center\" | \"right\" | \"topLeft\" | \"top\" | \"topRight\"} scale the selection about the reference point of its bounding box so the box gets the given width and/or height. With `lock`, give one of them: the other side scales by the same factor. A side of size 0 cannot be given a size. A width or height of 0, given alone and for points and anchors only, brings them to one line through the reference point, as transform.alignLeft and its kin do: handles move with their nodes, and `lock` has no effect → {width, height, scale: {x, y} (percent), referencePoint}",
             has_doc,
             set_box_size
         ),
@@ -120,7 +121,7 @@ fn set_handle_vector(s: &mut Session, v: &Value) -> Result<Value> {
 /// `new` over `old` as a percentage, for side `key` of the box.
 fn ratio(p: &Params, key: &str, new: f64, old: Option<f64>) -> Result<f64> {
     if new <= 0.0 {
-        return Err(p.bad(format!("`{key}` must be more than 0, got {new}")));
+        return Err(p.bad(format!("`{key}` must be 0 or more, got {new}")));
     }
     let old = old.filter(|o| *o > 0.0).ok_or_else(|| p.bad(format!("the selection's {key} is 0, so it cannot be scaled to a {key}")))?;
     let percent = new / old * 100.0;
@@ -128,6 +129,35 @@ fn ratio(p: &Params, key: &str, new: f64, old: Option<f64>) -> Result<f64> {
         return Err(p.bad(format!("a {key} of {new} would scale the selection by more than {MAX_SCALE_PERCENT}%")));
     }
     Ok(percent)
+}
+
+/// Brings the points and anchors of `query` to one line, for a side of size 0: to the edge or the centre that `reference`
+/// names.
+fn align_in_line(s: &mut Session, p: &Params, query: Map<String, Value>, size: (Option<f64>, Option<f64>), reference: &str) -> Result<Value> {
+    let across = match size {
+        (Some(_), None) => true,
+        (None, Some(_)) => false,
+        _ => return Err(p.bad("give a side of 0 alone")),
+    };
+    let given = |key: &str| query.get(key).and_then(Value::as_array).is_some_and(|list| !list.is_empty());
+    if ["segments", "shapes", "guides", "annotations"].into_iter().any(given) || !(given("points") || given("anchors")) {
+        return Err(p.bad("only points and anchors can be brought to one line with a size of 0"));
+    }
+    let reference_name = reference.to_lowercase();
+    let command = match (across, reference_name.contains("left"), reference_name.contains("right")) {
+        (true, true, _) => "transform.alignLeft",
+        (true, _, true) => "transform.alignRight",
+        (true, ..) => "transform.alignCenterHorizontal",
+        _ if reference_name.starts_with("top") => "transform.alignTop",
+        _ if reference_name.starts_with("bottom") => "transform.alignBottom",
+        _ => "transform.alignCenterVertical",
+    };
+    s.execute(command, &Value::Object(query.clone()))?;
+    let after = super::node::get_info(s, &Value::Object(query))?;
+    let (x, y) = if across { (0.0, 100.0) } else { (100.0, 0.0) };
+    Ok(json!({
+        "width": after.get("width"), "height": after.get("height"), "scale": { "x": x, "y": y }, "referencePoint": reference,
+    }))
 }
 
 fn set_box_size(s: &mut Session, v: &Value) -> Result<Value> {
@@ -142,6 +172,9 @@ fn set_box_size(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("with `lock`, give `width` or `height`: the other side follows"));
     }
     let query = target_query(&p);
+    if width == Some(0.0) || height == Some(0.0) {
+        return align_in_line(s, &p, query, (width, height), reference);
+    }
     let info = super::node::get_info(s, &Value::Object(query.clone()))?;
     let kx = width.map(|w| ratio(&p, "width", w, number(&info, "width"))).transpose()?;
     let ky = height.map(|h| ratio(&p, "height", h, number(&info, "height"))).transpose()?;

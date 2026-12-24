@@ -132,3 +132,55 @@ fn waterfall_text_in_a_pdf_uses_the_ligature_and_the_features_asked_for() {
     assert_eq!(drawn(Vec::new()), 1, "A V is one ligature glyph");
     assert_eq!(drawn(vec![(*b"liga", 0)]), 2, "with liga off, two glyphs");
 }
+
+/// `A` in one opaque color, `O` as a picture whose left half is clear, everything else black.
+struct Painted;
+
+impl crate::Colors for Painted {
+    fn has(&self, name: &str) -> bool {
+        name == "A" || name == "O"
+    }
+
+    fn drawing(&mut self, name: &str, pixels_per_unit: f64) -> Option<crate::ColorDrawing> {
+        assert!(pixels_per_unit > 0.0);
+        if name == "A" {
+            let segments = [[0.0, 0.0], [500.0, 0.0], [500.0, 900.0]].map(crate::Segment::Line);
+            let segments = std::iter::once(crate::Segment::Move([0.0, 900.0])).chain(segments).chain([crate::Segment::Close]).collect();
+            return Some(crate::ColorDrawing::Fills(vec![crate::ColorFill { segments, color: [0.0, 0.5, 1.0] }]));
+        }
+        let pixels = vec![9, 8, 7, 0, 255, 128, 0, 255];
+        Some(crate::ColorDrawing::Picture(crate::ColorPicture { width: 2, height: 1, pixels, place: [640.0, 0.0, 0.0, 700.0, 0.0, -10.0] }))
+    }
+}
+
+#[test]
+fn letters_with_colors_are_filled_in_them_and_the_others_stay_black() {
+    let options = ProofOptions { format: ProofFormat::Pdf, sheets: vec![Sheet::Text { text: "AVO".into() }], ..ProofOptions::default() };
+    let bytes = font();
+    let pdf = crate::proof_in_color(&bytes, 0, &options, &mut Painted).unwrap();
+    let doc = lopdf::Document::load_mem(&pdf.files[0]).unwrap();
+    let streams: Vec<&lopdf::Stream> = doc.objects.values().filter_map(|o| o.as_stream().ok()).collect();
+    let of = |kind: &[u8]| -> Vec<&lopdf::Stream> {
+        streams.iter().copied().filter(|s| s.dict.get(b"Subtype").and_then(|o| o.as_name()).is_ok_and(|n| n == kind)).collect()
+    };
+    let forms = of(b"Form");
+    assert_eq!(forms.len(), 3, "A, V and O");
+    let operations = |s: &lopdf::Stream| Ops::decode(&s.content).unwrap().operations;
+    let numbers = |values: &[lopdf::Object]| values.iter().map(|v| v.as_float().unwrap()).collect::<Vec<f32>>();
+    let fills: Vec<Vec<f32>> = forms.iter().flat_map(|s| operations(s)).filter(|op| op.operator == "rg").map(|op| numbers(&op.operands)).collect();
+    assert_eq!(fills, [[0.0, 0.5, 1.0]], "only A sets a color of its own");
+    let boxes: Vec<Vec<f32>> = forms.iter().map(|s| numbers(s.dict.get(b"BBox").unwrap().as_array().unwrap())).collect();
+    assert!(boxes.contains(&vec![0.0, 0.0, 500.0, 900.0]), "the form is as large as the colors, not as the black drawing: {boxes:?}");
+    assert!(boxes.contains(&vec![0.0, -10.0, 640.0, 690.0]), "{boxes:?}");
+
+    let images = of(b"Image");
+    assert_eq!(images.len(), 2, "the picture of O and its mask");
+    let picture = images.iter().find(|s| s.dict.has(b"SMask")).unwrap();
+    assert_eq!(picture.decompressed_content().unwrap(), [9, 8, 7, 255, 128, 0]);
+    let mask = images.iter().find(|s| !s.dict.has(b"SMask")).unwrap();
+    assert_eq!(mask.decompressed_content().unwrap(), [0, 255]);
+
+    let black = proof(&bytes, 0, &options).unwrap();
+    let doc = lopdf::Document::load_mem(&black.files[0]).unwrap();
+    assert!(doc.objects.values().filter_map(|o| o.as_stream().ok()).all(|s| !s.dict.has(b"SMask")), "a proof without colors has no picture");
+}

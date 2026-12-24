@@ -19,6 +19,8 @@ glyphcraft-textlayout.workspace = true
 glyphcraft-tables.workspace = true
 skrifa.workspace = true
 pdf-writer.workspace = true
+# Flate for the pictures of a PDF (MIT OR Zlib OR Apache-2.0); pure Rust, builds for wasm32.
+miniz_oxide = "0.8"
 thiserror.workspace = true
 
 [dev-dependencies]

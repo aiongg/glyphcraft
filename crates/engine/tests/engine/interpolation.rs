@@ -217,6 +217,43 @@ fn interpolation_check_compatibility_reports_swapped_shapes_with_the_order_that_
     assert_eq!(fixed["glyphs"], json!([]), "{fixed}");
 }
 
+/// The start points are those Checks finds, and the steps named with them settle them, also in a path that runs the other
+/// way.
+#[test]
+fn interpolation_check_compatibility_reports_start_points_as_the_audit_does() {
+    let thin = || vec![rect(0.0, 100.0)];
+    let black = || layer("black", "black", 700.0, vec![rect(0.0, 300.0)]);
+    let turned = glyph("t", vec![layer("thin", "thin", 500.0, thin()), black()]);
+    let back = glyph("b", vec![layer("thin", "thin", 500.0, thin()), black()]);
+    let mut s = session_with(vec![turned, back]);
+    let good = s.font().unwrap().glyph("t").unwrap().layers.clone();
+    run(&mut s, "path.makeNodeFirst", json!({"glyph": "t", "layer": "black", "point": [0, 2]}));
+    run(&mut s, "path.reverseContours", json!({"glyph": "b", "layer": "black", "shapes": [0]}));
+    let ask = json!({"glyphs": ["n", "t", "b"], "startPoints": true});
+
+    let plain = run(&mut s, "interpolation.checkCompatibility", json!({"glyphs": ["n", "t", "b"]}));
+    assert!(plain["glyphs"].as_array().unwrap().iter().all(|g| g.get("starts").is_none()), "{plain}");
+    let out = run(&mut s, "interpolation.checkCompatibility", ask.clone());
+    assert_eq!(out["incompatible"], json!([]), "the letters blend");
+    let found: Vec<&Value> = out["glyphs"].as_array().unwrap().iter().filter(|g| g["starts"] != json!([])).collect();
+    assert_eq!(found.iter().map(|g| g["glyph"].as_str().unwrap()).collect::<Vec<_>>(), ["t", "b"], "{out}");
+    assert_eq!(found[0]["starts"], json!([{"layerA": "thin", "layerB": "black", "shape": 0, "node": 2, "reverse": false}]));
+    assert_eq!(found[1]["starts"][0]["reverse"], json!(true));
+
+    let audit = run(&mut s, "audit.run", json!({"checks": ["check.variations.wrongStartPoint"], "glyphs": ["n", "t", "b"]}));
+    let mut named: Vec<&str> = audit["results"].as_array().unwrap().iter().map(|r| r["location"]["glyph"].as_str().unwrap()).collect();
+    named.sort_unstable();
+    assert_eq!(named, ["b", "t"], "{audit}");
+
+    let node = found[1]["starts"][0]["node"].clone();
+    run(&mut s, "path.makeNodeFirst", json!({"glyph": "t", "layer": "black", "point": [0, 2]}));
+    run(&mut s, "path.reverseContours", json!({"glyph": "b", "layer": "black", "shapes": [0]}));
+    run(&mut s, "path.makeNodeFirst", json!({"glyph": "b", "layer": "black", "point": [0, node]}));
+    let fixed = run(&mut s, "interpolation.checkCompatibility", ask);
+    assert!(fixed["glyphs"].as_array().unwrap().iter().all(|g| g["starts"] == json!([])), "{fixed}");
+    assert_eq!(s.font().unwrap().glyph("t").unwrap().layers, good);
+}
+
 #[test]
 fn axis_mappings_add_set_nudge_remove_and_convert() {
     let mut s = session();

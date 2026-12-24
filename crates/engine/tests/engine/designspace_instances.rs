@@ -356,13 +356,13 @@ fn feature_code_beside_a_designspace_is_read_by_checks_and_exports() {
 
     let r = run(&mut s, "audit.run", json!({ "scope": ["binary"], "includeIgnored": true }));
     assert!(!r.to_string().contains("could not be compiled"), "{}", r["warnings"]);
-    // The two instances and the variable font, beside the source.
+    // The four instances and the variable font, beside the source.
     let compiled = |r: &Value| r["target"]["fonts"].as_array().unwrap().iter().filter(|f| f["format"] == "ttf").count();
-    assert_eq!(compiled(&r), 3, "{}", r["target"]);
+    assert_eq!(compiled(&r), 5, "{}", r["target"]);
     // The same when the run works on a copy on another thread, as a window's does.
     let mut away = s.detached().unwrap().session();
     let r = run(&mut away, "audit.run", json!({ "scope": ["binary"], "includeIgnored": true }));
-    assert_eq!(compiled(&r), 3, "{}", r["target"]);
+    assert_eq!(compiled(&r), 5, "{}", r["target"]);
 
     let r = run(&mut s, "glyph.listDependencies", json!({ "glyph": "A", "kind": "substitutions" }));
     assert_eq!(r["substitutions"][0]["glyph"], "A.alt", "{r}");
