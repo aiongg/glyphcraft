@@ -347,9 +347,9 @@ impl Shapes {
         }
     }
 
-    /// Whether some of the kept lines stand in for shaped ones.
-    pub fn waits(&self) -> bool {
-        !self.waiting.is_empty()
+    /// The kept lines that stand in for shaped ones.
+    pub fn waiting(&self) -> &HashSet<LineText> {
+        &self.waiting
     }
 
     /// The shape of `text`, if it was asked for.

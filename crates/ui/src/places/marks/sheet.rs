@@ -214,9 +214,9 @@ impl Sheet {
             self.laid_for = Some((Rc::clone(known), weight));
         }
         // What was laid out of lines that stand in for shaped ones goes with them.
-        if self.shapes.waits() {
-            self.laid.clear();
-            self.sums.clear();
+        for line in self.shapes.waiting() {
+            self.laid.remove(line);
+            self.sums.remove(line);
         }
         self.shapes.ask(lines, known, cx);
     }
@@ -631,7 +631,7 @@ impl Marks {
         let title = cx.view.doc.title.clone();
         let line = self.sheet.line();
         if !back
-            && !self.sheet.shapes.waits()
+            && !self.sheet.shapes.waiting().contains(&line)
             && let Some(shape) = self.sheet.shapes.get(&line).filter(|s| s.state == State::Sits)
         {
             let sum = self.sheet.sum(&line, &shape, known, cx);
