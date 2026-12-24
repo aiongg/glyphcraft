@@ -825,7 +825,8 @@ mod tests {
         let picture = |name: &str| Picture::of(&t.app, font, master, name);
         let width = font.glyph("n").and_then(|g| g.layer(master)).map(|l| l.width as f32);
         assert!(matches!(picture("n"), Picture::Drawn(w, contours) if Some(w) == width && contours.len() == 1));
-        assert_eq!((picture("e"), picture("empty.part")), (Picture::Sign("e".into()), Picture::Nothing));
+        assert!(matches!(picture("e"), Picture::Sign(sign, high) if sign == "e" && high > 0.0));
+        assert_eq!(picture("empty.part"), Picture::Nothing);
     }
 
     /// The picker searches as the query changes and a pick posts the purpose's command with the highlighted glyph.

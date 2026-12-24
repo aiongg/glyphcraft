@@ -334,7 +334,9 @@ impl Default for Glyphs {
             pane: pane::Pane::default(),
             adding: None,
             plan: Plan::default(),
+            enter_adds: None,
             found: Finder::default(),
+            words: None,
         }
     }
 }
@@ -477,9 +479,9 @@ impl Glyphs {
             [name] => {
                 let wish = self.wish(&Arc::clone(name), cx)?;
                 let sign = wish.sign();
-                Some(words.enter_adds.fill(&[("letter", if sign.is_empty() { &*wish.name } else { &sign })]))
+                Some(fill(words.enter_adds.as_str(), "letter", if sign.is_empty() { &*wish.name } else { &sign }))
             }
-            more => Some(words.enter_adds_all.fill(&[("count", &more.len().min(data::MAX_WISHES).to_string())])),
+            more => Some(fill(words.enter_adds_all.as_str(), "count", &more.len().min(data::MAX_WISHES).to_string())),
         }
     }
 
@@ -489,8 +491,8 @@ impl Glyphs {
         let added = reply.get("added").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
         match added {
             [] => {}
-            [one] => cx.say_undo(words.was_added.fill(&[("letter", one.as_str().unwrap_or_default())])),
-            more => cx.say_undo(words.were_added.fill(&[("count", &more.len().to_string())])),
+            [one] => cx.say_undo(fill(words.was_added.as_str(), "letter", one.as_str().unwrap_or_default())),
+            more => cx.say_undo(fill(words.were_added.as_str(), "count", &more.len().to_string())),
         }
     }
 
@@ -1110,9 +1112,9 @@ impl Place for Glyphs {
         }
         let style = self.style();
         let stale = Rc::clone(&self.known.stale);
-        let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale };
         // The line about what Enter adds stands under the last letters, or under what one sees of a long list.
         self.enter_adds = self.says_adds(cx, &words);
+        let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale };
         let whole = ui.available_rect_before_wrap();
         let foot = if self.enter_adds.is_some() { ADDS } else { 0.0 };
         let paper = whole.with_max_y((whole.bottom() - foot).max(whole.top()));
@@ -1310,7 +1312,7 @@ impl Place for Glyphs {
                 if name != typed
                     && let Some(words) = &self.words
                 {
-                    cx.say(words.usual_name.fill(&[("name", name), ("typed", typed)]));
+                    cx.say(fill(&fill(words.usual_name.as_str(), "name", name), "typed", typed));
                 }
             }
             "made" => self.say_added(reply, cx),
