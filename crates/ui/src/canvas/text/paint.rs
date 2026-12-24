@@ -2,7 +2,9 @@
 //! selection. With the glyphs: the text's other glyphs and the group members. In front: the text cursor, in text
 //! mode when nothing is selected.
 
-use egui::{Align2, FontId, Pos2, Rect, Shape, Stroke};
+use std::time::Duration;
+
+use egui::{Align2, FontId, Id, Pos2, Rect, Shape, Stroke};
 
 use super::super::layers::PaintCx;
 use super::super::paint::{fill_shapes, outline_shapes};
@@ -68,8 +70,35 @@ pub fn glyph_shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     out
 }
 
+/// The text cursor blinks as the one of a text field: it shows anew whenever it moves.
 pub fn cursor(cx: &PaintCx<'_>) {
-    cx.painter.extend(cursor_shapes(cx));
+    let shapes = cursor_shapes(cx);
+    if shapes.is_empty() {
+        return;
+    }
+    let ctx = cx.painter.ctx();
+    let blink = ctx.global_style().visuals.text_cursor.clone();
+    let now = ctx.input(|i| i.time);
+    let at = (cx.text.cursor, cx.text.origin);
+    let since = ctx.data_mut(|d| {
+        let held = d.get_temp_mut_or(Id::new("glyphcraft.canvas.textCursor"), (at, now));
+        if held.0 != at {
+            *held = (at, now);
+        }
+        (now - held.1).max(0.0)
+    });
+    let (on, off) = (f64::from(blink.on_duration), f64::from(blink.off_duration));
+    let turn = since.rem_euclid((on + off).max(f64::MIN_POSITIVE));
+    let shows = !blink.blink || turn < on;
+    if shows {
+        cx.painter.extend(shapes);
+    }
+    if blink.blink {
+        let wait = if shows { on - turn } else { on + off - turn };
+        if let Ok(wait) = Duration::try_from_secs_f64(wait.max(0.01)) {
+            ctx.request_repaint_after(wait);
+        }
+    }
 }
 
 /// The text cursor.

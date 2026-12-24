@@ -6,7 +6,7 @@ use glyphcraft_model::Shape;
 use serde_json::{Value, json};
 
 use crate::canvas::camera::Camera;
-use crate::places::testing::{element, enter, go, key, masters, sides, started, steps};
+use crate::places::testing::{element, enter, go, key, masters, said, sides, started, steps};
 use crate::testing::TestApp;
 
 /// The window in Draw at `glyph`, once the letter stands where it stays.
@@ -92,14 +92,7 @@ fn a_point_is_dragged_and_nudged_each_as_one_step() {
     let mut t = at("n");
     let before = steps(&t);
     let corner = on_screen(&t, 50.0, 500.0);
-    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
-    t.frame_with(vec![egui::Event::PointerMoved(corner)]);
-    t.frame_with(vec![button(corner, true)]);
-    for by in [10.0, 20.0, 30.0] {
-        t.frame_with(vec![egui::Event::PointerMoved(corner - egui::vec2(by, 0.0))]);
-    }
-    t.frame_with(vec![button(corner - egui::vec2(30.0, 0.0), false)]);
-    t.frames(3);
+    drag(&mut t, corner, corner - egui::vec2(30.0, 0.0));
     let dragged = points(&t, "n");
     assert!(dragged.iter().any(|(x, y)| *x < 40.0 && *y == 500.0), "{dragged:?}");
     assert_eq!(steps(&t), before + 1);
@@ -254,20 +247,205 @@ fn weights_opens_a_drawing_that_stands_beside_the_row() {
     assert_eq!(t.app.models.canvas.glyph.as_ref().unwrap().layer.id, id);
 }
 
-#[test]
-fn a_guide_is_pulled_out_of_a_ruler() {
-    let mut t = at("n");
-    let paper = t.app.view.canvas.rect;
-    let (from, to) = (egui::pos2(paper.center().x, paper.top() + 5.0), on_screen(&t, 240.0, 300.0));
-    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+fn button(pos: egui::Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }
+}
+
+/// Presses at `from` and moves to `to` in small steps, the button still down.
+fn pull(t: &mut TestApp, from: egui::Pos2, to: egui::Pos2) {
     t.frame_with(vec![egui::Event::PointerMoved(from)]);
     t.frame_with(vec![button(from, true)]);
-    for part in [0.3, 0.6, 1.0] {
-        t.frame_with(vec![egui::Event::PointerMoved(from + (to - from) * part)]);
+    for part in 1..=20u8 {
+        t.frame_with(vec![egui::Event::PointerMoved(from + (to - from) * (f32::from(part) / 20.0))]);
     }
+}
+
+fn drag(t: &mut TestApp, from: egui::Pos2, to: egui::Pos2) {
+    pull(t, from, to);
     t.frame_with(vec![button(to, false)]);
     t.frames(3);
+}
+
+/// The place and the angle of each guide of n at the first weight.
+fn guides(t: &TestApp) -> Vec<(f64, f64, f64)> {
     let font = t.app.session.font().unwrap();
     let guides = &font.glyph("n").unwrap().layer(&font.masters[0].id).unwrap().info.guides;
-    assert_eq!(guides.len(), 1);
+    guides.iter().map(|g| (g.x, g.y, g.angle)).collect()
+}
+
+/// A place on the ruler at the top and on the one at the left.
+fn rulers(t: &TestApp) -> [egui::Pos2; 2] {
+    let paper = t.app.view.canvas.rect;
+    [egui::pos2(paper.center().x, paper.top() + 5.0), egui::pos2(paper.left() + 5.0, paper.center().y)]
+}
+
+#[test]
+fn a_guide_follows_the_pointer_out_of_each_ruler_whatever_tool_is_on() {
+    for tool in ["v", "p", "h"] {
+        let mut t = at("n");
+        key(&mut t, tool, json!({}));
+        let on = t.app.view.tool;
+        // Also at another size and after the paper was moved.
+        t.app.view.canvas.zoom *= 0.7;
+        t.app.view.canvas.center.x += 60.0;
+        t.frames(2);
+        let before = steps(&t);
+        let ([top, left], to) = (rulers(&t), on_screen(&t, 640.0, 333.0));
+        pull(&mut t, top, to);
+        t.frame();
+        let shown = guides(&t);
+        assert_eq!((shown.len(), shown[0].1, shown[0].2), (1, 333.0, 0.0), "{tool}: it is there while the button is down");
+        t.frame_with(vec![button(to, false)]);
+        t.frames(3);
+        assert_eq!((guides(&t), steps(&t)), (shown, before + 1), "{tool}");
+        let to = on_screen(&t, 111.0, 250.0);
+        drag(&mut t, left, to);
+        let now = guides(&t);
+        assert_eq!((now.len(), now[1].0, now[1].2), (2, 111.0, 90.0), "{tool}");
+        assert_eq!((steps(&t), t.app.view.tool), (before + 2, on), "{tool}");
+        t.ok("engine.execute", json!({"command": "edit.undo"}));
+        assert_eq!(guides(&t).len(), 1, "{tool}");
+    }
+}
+
+#[test]
+fn a_guide_goes_back_with_escape_and_onto_its_ruler() {
+    let mut t = at("n");
+    let before = steps(&t);
+    let ([top, _], to) = (rulers(&t), on_screen(&t, 240.0, 333.0));
+    pull(&mut t, top, to);
+    t.frame_with(vec![egui::Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }]);
+    t.frame_with(vec![egui::Event::PointerMoved(to + egui::vec2(0.0, 30.0))]);
+    t.frame_with(vec![button(to + egui::vec2(0.0, 30.0), false)]);
+    t.frames(3);
+    assert_eq!((guides(&t).len(), steps(&t), place(&t).0), (0, before, "draw"));
+
+    pull(&mut t, top, to);
+    t.frame_with(vec![egui::Event::PointerMoved(top)]);
+    t.frame();
+    assert!(guides(&t).is_empty(), "gone while the pointer is on the ruler");
+    t.frame_with(vec![button(top, false)]);
+    t.frames(3);
+    assert_eq!((guides(&t).len(), steps(&t)), (0, before));
+}
+
+#[test]
+fn a_guide_is_moved_by_its_line_and_taken_out() {
+    let mut t = at("n");
+    let ([top, _], first) = (rulers(&t), on_screen(&t, 240.0, 333.0));
+    drag(&mut t, top, first);
+    let before = steps(&t);
+    // Beside its knob, over the letter.
+    let (from, to) = (on_screen(&t, 340.0, 333.0), on_screen(&t, 360.0, 420.0));
+    drag(&mut t, from, to);
+    assert_eq!((guides(&t), steps(&t)), (vec![(240.0, 420.0, 0.0)], before + 1), "it moves across itself and does not turn");
+    let from = on_screen(&t, 340.0, 420.0);
+    let away = on_screen(&t, 340.0, 200.0);
+    pull(&mut t, from, away);
+    key(&mut t, "Escape", json!({}));
+    t.frame_with(vec![button(from, false)]);
+    t.frames(3);
+    assert_eq!((guides(&t), steps(&t)), (vec![(240.0, 420.0, 0.0)], before + 1), "Escape puts it back");
+    drag(&mut t, from, top);
+    assert_eq!((guides(&t).len(), steps(&t)), (0, before + 2), "let go on the ruler it is gone");
+    t.ok("engine.execute", json!({"command": "edit.undo"}));
+    t.frames(3);
+    assert_eq!(guides(&t), [(240.0, 420.0, 0.0)]);
+    click(&mut t, from);
+    key(&mut t, "Delete", json!({}));
+    assert!(guides(&t).is_empty());
+}
+
+#[test]
+fn a_pulled_guide_is_selected_and_can_be_given_to_every_letter() {
+    let mut t = high("n");
+    let ([top, _], to) = (rulers(&t), on_screen(&t, 240.0, 333.0));
+    drag(&mut t, top, to);
+    press(&mut t, "Every letter");
+    let shared = t.app.session.font().unwrap().masters[0].guides.len();
+    assert_eq!((guides(&t).len(), shared), (0, 1));
+    press(&mut t, "This letter");
+    key(&mut t, "Delete", json!({}));
+    assert_eq!((guides(&t).len(), t.app.session.font().unwrap().masters[0].guides.len()), (0, 0));
+}
+
+#[test]
+fn a_locked_guide_stays_and_says_so() {
+    let mut t = at("n");
+    let ([top, _], to) = (rulers(&t), on_screen(&t, 240.0, 333.0));
+    drag(&mut t, top, to);
+    let layer = masters(&t.app.session)[0].clone();
+    let lock = json!({"glyph": "n", "layer": layer, "guides": [{"scope": "local", "index": 0}]});
+    t.ok("engine.execute", json!({"command": "guide.lock", "params": lock}));
+    t.frames(3);
+    let before = steps(&t);
+    let (from, to) = (on_screen(&t, 340.0, 333.0), on_screen(&t, 340.0, 420.0));
+    drag(&mut t, from, to);
+    assert_eq!((guides(&t), steps(&t)), (vec![(240.0, 333.0, 0.0)], before));
+    assert!(said(&mut t).to_string().contains("locked"));
+}
+
+#[test]
+fn an_anchor_a_box_and_a_shape_are_dragged_on_the_paper() {
+    let mut t = started();
+    let layer = masters(&t.app.session)[0].clone();
+    let anchor = json!({"glyph": "n", "layer": layer, "name": "top", "x": 200, "y": 600});
+    t.ok("engine.execute", json!({"command": "anchor.add", "params": anchor}));
+    go(&mut t, json!({"place": "draw", "glyph": "n"}));
+    t.frames(6);
+    let before = steps(&t);
+    let (from, to) = (on_screen(&t, 200.0, 600.0), on_screen(&t, 260.0, 640.0));
+    drag(&mut t, from, to);
+    let moved = {
+        let font = t.app.session.font().unwrap();
+        let a = &font.glyph("n").unwrap().layer(&layer).unwrap().anchors[0];
+        (a.x, a.y)
+    };
+    assert_ne!(moved, (200.0, 600.0));
+    assert_eq!(steps(&t), before + 1, "an anchor");
+    let (from, to) = (on_screen(&t, -20.0, -40.0), on_screen(&t, 480.0, 540.0));
+    drag(&mut t, from, to);
+    assert_eq!((t.app.tools.selection.points.len(), steps(&t)), (4, before + 1), "a box around the points");
+    key(&mut t, "o", json!({}));
+    let (from, to) = (on_screen(&t, 100.0, 100.0), on_screen(&t, 300.0, 300.0));
+    drag(&mut t, from, to);
+    let shapes = t.app.session.font().unwrap().glyph("n").unwrap().layer(&layer).unwrap().shapes.len();
+    assert_eq!((shapes, steps(&t)), (2, before + 2), "a rectangle");
+}
+
+#[test]
+fn the_pointer_tells_what_the_tool_does() {
+    use craft::behavior::CursorIcon;
+    let mut t = at("n");
+    let hover = |t: &mut TestApp, x: f64, y: f64| {
+        let at = on_screen(t, x, y);
+        t.frame_with(vec![egui::Event::PointerMoved(at)]);
+        t.frames(2);
+        t.app.tools.view.cursor
+    };
+    let ([top, _], to) = (rulers(&t), on_screen(&t, 240.0, 333.0));
+    drag(&mut t, top, to);
+    assert_eq!(hover(&mut t, 340.0, 333.0), CursorIcon::ResizeVertical, "a guide");
+    assert_eq!(hover(&mut t, 50.0, 500.0), CursorIcon::Move, "a point");
+    assert_eq!(hover(&mut t, 340.0, 200.0), CursorIcon::Default);
+    for (letter, cursor) in [("p", CursorIcon::Crosshair), ("o", CursorIcon::Crosshair), ("h", CursorIcon::Grab), ("t", CursorIcon::Text)] {
+        key(&mut t, letter, json!({}));
+        assert_eq!(hover(&mut t, 340.0, 200.0), cursor, "{letter}");
+    }
+}
+
+#[test]
+fn letters_type_as_soon_as_the_text_tool_is_chosen() {
+    let mut t = in_word("n", "ono");
+    press(&mut t, "Type text");
+    key(&mut t, "h", json!({}));
+    let items = text(&mut t)["items"].clone();
+    assert_eq!(items.as_array().unwrap().len(), 4, "{items}");
+    assert!(items.as_array().unwrap().contains(&json!("h")), "{items}");
 }

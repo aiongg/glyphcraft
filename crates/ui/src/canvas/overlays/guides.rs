@@ -6,6 +6,7 @@
 //! | local guide | line across the canvas, `guide_local` (or the guide's own colour) |
 //! | global guide | the same, `guide_global`; only in the glyphs its filter takes in |
 //! | every guide | faded by `appearance.guideOpacity` |
+//! | selected guide, under `Tokens::hollow` | thicker, in the tools' `selection` |
 //! | guide knob | ring at the guide's position; filled when selected; a padlock when locked |
 //! | guide name | at the guide's left end |
 //! | measurement guide | dots where it crosses the outline, the distance between neighbouring dots |
@@ -394,18 +395,30 @@ pub fn guide_shapes(cx: &PaintCx<'_>) -> Drawn {
             .gamma_multiply(cx.tokens.guide_opacity);
         colors.insert(r, color);
         let Some((left, right, knob)) = guide_line(cx, g, r.scope.into(), glyph.layer.width) else { continue };
-        out.shapes.push(Shape::line_segment([left, right], Stroke::new(t.guide_width, color)));
+        let picked = cx.tools.selection.guides.contains(&r);
+        let stroke = if picked && cx.tokens.hollow.is_some() {
+            Stroke::new(t.guide_width * 1.5, cx.tokens.tools.selection)
+        } else {
+            Stroke::new(t.guide_width, color)
+        };
+        out.shapes.push(Shape::line_segment([left, right], stroke));
         if usable(knob) && cx.rect.contains(knob) {
             if g.locked {
                 out.shapes.extend(padlock(knob, t.guide_knob_radius, color));
-            } else if cx.tools.selection.guides.contains(&r) {
+            } else if picked {
                 out.shapes.push(Shape::circle_filled(knob, t.guide_knob_radius, color));
             } else {
                 out.shapes.push(Shape::circle_stroke(knob, t.guide_knob_radius, Stroke::new(t.guide_width, color)));
             }
         }
         if let Some(name) = g.name.as_deref().filter(|n| !n.is_empty()) {
-            out.label(Pos2::new(left.x + t.label_offset, left.y - 2.0), Align2::LEFT_BOTTOM, name.to_string(), t.guide_name_size, color);
+            out.label(
+                Pos2::new(left.x + cx.tokens.metric_name_inset + t.label_offset, left.y - 2.0),
+                Align2::LEFT_BOTTOM,
+                name.to_string(),
+                t.guide_name_size,
+                color,
+            );
         }
     }
     for (r, ruler) in &data.guide_rulers {

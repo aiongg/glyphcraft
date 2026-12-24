@@ -332,6 +332,32 @@ fn shift_holds_a_drag_to_the_nearer_axis_and_snaps_along_it_only() {
 }
 
 #[test]
+fn beside_rulers_a_guide_moves_by_its_line_and_its_ruler_takes_it() {
+    let mut h = Harness::new(test_layer());
+    // The view has no origin of its own: y = 400 is 400 points above it.
+    h.settings.rulers = Some(Rulers { left: -200.0, top: -400.0 });
+    let mut t = SelectTool::default();
+    let last = |h: &Harness| h.previews().last().cloned().cloned().unwrap();
+    h.pointer(&mut t, Down, 350.0, 300.0, NONE);
+    h.pointer(&mut t, Drag, 370.0, 340.0, NONE);
+    let moved = last(&h);
+    assert_eq!(moved.id, "guide.setProperties");
+    assert_eq!((moved.params["x"].as_f64(), moved.params["y"].as_f64(), moved.params.get("angle")), (Some(0.0), Some(340.0), None));
+    // The left ruler is not its own, the top one is.
+    h.pointer(&mut t, Drag, -250.0, 350.0, NONE);
+    assert_eq!(last(&h).id, "guide.setProperties");
+    h.pointer(&mut t, Drag, 350.0, 410.0, NONE);
+    assert_eq!((last(&h).id.as_str(), &last(&h).params["guides"]), ("guide.remove", &json!([{"scope": "local", "index": 0}])));
+    h.selection.clear();
+    h.pointer(&mut t, Drag, 350.0, 360.0, NONE);
+    assert_eq!((last(&h).id.as_str(), last(&h).params["y"].as_f64()), ("guide.setProperties", Some(360.0)));
+    assert_eq!(h.selection.guides.len(), 1, "back from the ruler it is selected again");
+    h.pointer(&mut t, Up, 350.0, 420.0, NONE);
+    assert_eq!(last(&h).id, "guide.remove");
+    assert_eq!((h.count(|a| matches!(a, Action::Begin { .. })), h.count(|a| matches!(a, Action::Commit))), (1, 1));
+}
+
+#[test]
 fn a_shift_press_adds_to_the_selection_and_drags_it_and_drops_a_selected_object_at_the_release() {
     let mut h = Harness::new(test_layer());
     let mut t = SelectTool::default();

@@ -4,8 +4,11 @@
 //! The press, drags and release of the primary button are the toolbox's `down`, `drag` and `up`; a second press in a
 //! click run adds a `doubleclick` after its `up`. Hover is `move`. Modifier changes while the pointer stands still,
 //! arrows, Enter, Escape, the deletes, the tool letters and Space reach the toolbox as its keys.
+//!
+//! While something else on the canvas has the pointer (a guide on its way out of a ruler), the tools hear nothing: an
+//! input of theirs would end the change that is being made.
 
-use craft::behavior::{CancelReason, PointerButton};
+use craft::behavior::{CancelReason, Cursor, CursorIcon, PointerButton};
 use craft::keymap::{Chord, Key as CKey, Mods};
 use craft::ui::canvas::{CanvasTool, ToolAction, ToolClaims, ToolContext, ToolKey, ToolPath, ToolPointer};
 use craft::ui::primitives::Draw;
@@ -123,6 +126,12 @@ pub struct ToolBridge {
     instructor: bool,
     /// The canvas stands in a place: the tools take [`PLACE_KEYS`].
     in_place: bool,
+    /// The pointer's shape over the canvas.
+    cursor: CursorIcon,
+    /// A button of the pointer is down, or came up in this pass.
+    button_down: bool,
+    /// The press under way is the tool's.
+    pressed: bool,
 }
 
 /// Modifiers of a pointer event. Off the Mac, Control is the command key and also counts as `ctrl`, which suspends
@@ -138,6 +147,11 @@ pub fn key_mods(m: Mods) -> Modifiers {
 }
 
 impl ToolBridge {
+    /// Something else has the pointer.
+    fn elsewhere(&self) -> bool {
+        self.button_down && !self.pressed
+    }
+
     fn post(&mut self, input: ToolInput) {
         if self.sent.len() < super::apply::MAX_POINTER_EVENTS {
             self.sent.push(Msg::Tool(input));
@@ -162,6 +176,10 @@ impl ToolBridge {
 
 impl CanvasTool for ToolBridge {
     fn each_pass(&mut self, cx: &mut ToolContext<'_>) {
+        if self.elsewhere() {
+            // What changed meanwhile is told once the pointer is free.
+            return;
+        }
         if self.space && !cx.held(CKey::Space) {
             self.space = false;
             self.key(Key::Space, key_mods(cx.mods), false);
@@ -174,6 +192,7 @@ impl CanvasTool for ToolBridge {
     }
 
     fn press(&mut self, pointer: &ToolPointer, _cx: &mut ToolContext<'_>) -> ToolAction {
+        self.pressed = true;
         self.pointer(PointerKind::Down, pointer);
         ToolAction::Claimed
     }
@@ -183,6 +202,7 @@ impl CanvasTool for ToolBridge {
     }
 
     fn release(&mut self, pointer: &ToolPointer, _cx: &mut ToolContext<'_>) {
+        self.pressed = false;
         self.pointer(PointerKind::Up, pointer);
         if pointer.clicks == 2 {
             self.pointer(PointerKind::DoubleClick, pointer);
@@ -190,10 +210,13 @@ impl CanvasTool for ToolBridge {
     }
 
     fn hover(&mut self, pointer: &ToolPointer, _cx: &mut ToolContext<'_>) {
-        self.pointer(PointerKind::Move, pointer);
+        if !self.elsewhere() {
+            self.pointer(PointerKind::Move, pointer);
+        }
     }
 
     fn cancel(&mut self, _reason: CancelReason, cx: &mut ToolContext<'_>) {
+        self.pressed = false;
         // The toolbox ends a gesture on Escape.
         self.key(Key::Escape, key_mods(cx.mods), true);
     }
@@ -207,6 +230,9 @@ impl CanvasTool for ToolBridge {
     }
 
     fn key(&mut self, key: &ToolKey, cx: &mut ToolContext<'_>) -> bool {
+        if self.elsewhere() {
+            return true;
+        }
         let mods = key_mods(cx.mods);
         match key {
             ToolKey::Nudge { direction, mods, .. } => {
@@ -240,6 +266,10 @@ impl CanvasTool for ToolBridge {
         // The selection and the toolbox's overlays are canvas layers (`super::overlays`).
     }
 
+    fn cursor(&self, _cx: &ToolContext<'_>) -> Cursor {
+        Cursor::System(self.cursor)
+    }
+
     fn takes(&self, button: PointerButton, _mods: Mods) -> bool {
         button == PointerButton::Primary
     }
@@ -269,5 +299,14 @@ impl ActiveTool for ToolBridge {
 
     fn set_in_place(&mut self, on: bool) {
         self.in_place = on;
+    }
+
+    fn set_cursor(&mut self, cursor: CursorIcon) {
+        self.cursor = cursor;
+    }
+
+    fn set_button_down(&mut self, down: bool) {
+        self.button_down = down;
+        self.pressed &= down;
     }
 }
