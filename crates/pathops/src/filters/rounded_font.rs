@@ -80,7 +80,7 @@ fn master_stems(cx: &Context) -> Result<Vec<f64>, PathOpError> {
     let stems: Vec<f64> = cx.vertical_stems.iter().copied().filter(|v| v.is_finite() && *v > 0.0).map(|v| v.min(MAX_COORDINATE)).collect();
     if stems.is_empty() {
         return Err(PathOpError::Invalid(
-            "Rounded Font needs a vertical stem: give `stem`, or add a vertical stem to the master (Font Info › Masters › Stems)".into(),
+            "Rounded Font needs the width of a vertical stem: give one, or add a vertical stem to the master (Font Info › Masters › Stems)".into(),
         ));
     }
     Ok(stems)
