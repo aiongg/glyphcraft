@@ -271,7 +271,7 @@ impl Panel {
         // The held letter stood in the text that was in the strip until now: another of its kind is held.
         if hold.is_none() && canvas.held().is_none() {
             let laid = Rc::clone(&canvas.laid);
-            let same = |line: &super::lay::Line| line.spot(line.letters.iter().position(|letter| letter.name == before)?);
+            let same = |line: &super::lay::Line| line.spot(line.named(&before)?);
             if let Some(spot) = laid.lines.iter().find_map(same) {
                 canvas.hold(spot, cx);
             }

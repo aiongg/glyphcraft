@@ -99,9 +99,9 @@ fn drawings(font: &Font, glyph: &Glyph, shapes: &[usize], like: fn(&Shape) -> bo
 }
 
 /// Enter in a field gives the keyboard back to the paper: Space, the arrows and the keys of the tools work there at once.
-/// Tab and a press elsewhere went on to where they lead.
+/// Tab and a press elsewhere went on to where they lead, and a number moved by Up or Down is still being typed.
 pub fn back_to_paper(ui: &Ui, cx: &PlaceCx<'_>, typed: &kit::Typed) {
-    if typed.entered.is_some() && typed.has_focus {
+    if typed.entered.is_some() && typed.has_focus && !typed.stepped {
         let _ = focus::request(ui.ctx(), FocusTarget::Id(cx.slot.with("canvas")));
     }
 }
@@ -112,7 +112,7 @@ fn field(ui: &mut Ui, cx: &mut PlaceCx<'_>, rect: Rect, name: &str, now: Option<
     say(ui, rect.left_center(), Align2::LEFT_CENTER, name, font(size::SMALL), look.quiet);
     let room = Rect::from_min_max(pos2(rect.left() + 18.0, rect.top()), rect.max);
     let text = now.map(number).unwrap_or_default();
-    let typed = kit::typed(ui, room, cx.slot.with(("field", name)), name, &text, "", false);
+    let typed = kit::typed_number(ui, room, cx.slot.with(("field", name)), name, &text, "", false);
     back_to_paper(ui, cx, &typed);
     let entered = value(&typed.entered?);
     if entered.is_none() {
@@ -143,7 +143,9 @@ fn typed_row(ui: &mut Ui, cx: &PlaceCx<'_>, name: &str, now: &str) -> Option<Str
 
 /// A row with a number. Returns the one that was entered.
 fn typed_number(ui: &mut Ui, cx: &mut PlaceCx<'_>, name: &str, now: f64, words: &DrawWords) -> Option<f64> {
-    let entered = value(&typed_row(ui, cx, name, &number(now))?);
+    let room = named_row(ui, name);
+    let typed = kit::typed_number(ui, room, cx.slot.with(("row", name)), name, &number(now), "", false);
+    let entered = value(&typed.entered?);
     if entered.is_none() {
         cx.say(words.no_number.as_str());
     }
@@ -449,7 +451,7 @@ impl Draw {
                 say(ui, row.left_center(), Align2::LEFT_CENTER, words.thickness.as_str(), font(size::TEXT), Look::of(ui).text);
                 let room = Rect::from_min_max(pos2(row.right() - 104.0, row.top()), row.max);
                 let now = stroke.width.map(number).unwrap_or_default();
-                let typed = kit::typed(ui, room, cx.slot.with("line width"), words.thickness.as_str(), &now, "", false);
+                let typed = kit::typed_number(ui, room, cx.slot.with("line width"), words.thickness.as_str(), &now, "", false);
                 back_to_paper(ui, cx, &typed);
                 if let Some(text) = typed.entered {
                     match value(&text).filter(|w| *w > 0.0) {

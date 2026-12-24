@@ -329,7 +329,7 @@ impl Colors {
                     self.shape_color(ui, "stroke", words.stroke_color.as_str(), &here, paint, &set, cx);
                 }
                 let room = ui.allocate_space(vec2(FIELD, size::control())).1;
-                let typed = kit::typed(ui, room, cx.slot.with("strokeWidth"), words.stroke_width.as_str(), &kit::number(width), "", false);
+                let typed = kit::typed_number(ui, room, cx.slot.with("strokeWidth"), words.stroke_width.as_str(), &kit::number(width), "", false);
                 if let Some(entered) = typed.entered {
                     match entered.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()) {
                         Some(v) => batch(cx, label, every("attributes.setStrokeWidth", &json!({ "width": v.clamp(0.0, WIDEST) }))),

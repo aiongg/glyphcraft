@@ -215,7 +215,7 @@ impl Preview {
             self.resize(at.exp2());
         }
         let rect = ui.allocate_space(vec2(NUMBER, size::control())).1;
-        let typed = kit::typed(ui, rect, cx.slot.with("preview size"), words.size.as_str(), &self.size.to_string(), "", false);
+        let typed = kit::typed_number(ui, rect, cx.slot.with("preview size"), words.size.as_str(), &self.size.to_string(), "", false);
         if let Some(entered) = typed.entered {
             match entered.trim().parse::<f32>().ok().filter(|v| v.is_finite()) {
                 Some(size) => self.resize(size),

@@ -199,7 +199,7 @@ impl Cell<'_> {
         }
         let mixed = matches!(self.shown, Some(Shown::Mixed(..)));
         let (now, range) = if mixed { ("", text.as_str()) } else { (text.as_str(), "") };
-        let typed = kit::typed(ui, self.rect, self.id, self.name, now, range, self.take);
+        let typed = kit::typed_number(ui, self.rect, self.id, self.name, now, range, self.take);
         if mixed {
             // The field may be too narrow for the range.
             let response = ui.interact(self.rect, self.id.with("range"), Sense::hover());

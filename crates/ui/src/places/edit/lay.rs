@@ -18,8 +18,10 @@ use glyphcraft_textlayout::strings::{self, Look, Reach, Shown, StringGlyph, Stri
 use glyphcraft_textlayout::{Item, PreviewShaper};
 
 use super::eye::Eye;
-use super::texts::{Spot, Stack, Text, TextId};
+use super::item;
+use super::texts::{MAX_LINE, Spot, Stack, Text, TextId};
 use crate::places::PlaceCx;
+use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Flow;
 use crate::places::shared::store::{Drawn, View};
 use crate::shell::line_work::LinesNow;
@@ -30,6 +32,11 @@ const FOOT: f64 = 14.0;
 /// Where lines read from right to left end: those read from left to right begin at 0. A fixed place, so that no text
 /// moves while one types in another.
 pub const COLUMN: f64 = 1_000.0;
+/// Most letters of all lines together with those put around them, which is what the engine lays out in one go.
+const SHOWN: usize = 20_000;
+/// The letters that go before and after a letter of a text, by its name; `None` for one that stands alone. A tool puts them
+/// there ([`super::Canvas::surround`]): they are laid out and shaped with the line, and are no part of its text.
+pub type Around = Rc<dyn Fn(&Doc, &Arc<str>) -> Option<[Arc<str>; 2]>>;
 /// The room of a character the font lacks, in ems.
 const MISSING: f64 = 0.5;
 
@@ -41,7 +48,8 @@ pub struct Letter {
     pub missing: Option<char>,
     /// The glyph at the weight of the line.
     pub drawn: Rc<Drawn>,
-    /// The items of the text it stands for: several for joined letters. Marks have those of their letter.
+    /// The items of the text it stands for: several for joined letters. Marks have those of their letter, and a letter that
+    /// was put around those of the text has none.
     pub items: Range<usize>,
     /// Its origin on the line.
     pub x: f64,
@@ -56,6 +64,11 @@ impl Letter {
     /// Whether it takes room on the line: a mark on a letter has no sides and no gaps.
     pub fn stands(&self) -> bool {
         self.on.is_none() && self.drawn.width > 0.0
+    }
+
+    /// Whether it was put around the letters of the text ([`Around`]). Nothing holds it or changes it there.
+    pub fn is_around(&self) -> bool {
+        self.items.is_empty()
     }
 }
 
@@ -120,6 +133,16 @@ impl Line {
         self.letters.iter().position(|l| l.on.is_none() && l.items.contains(&item))
     }
 
+    /// The first letter of the text from the left that takes room.
+    pub fn first(&self) -> Option<usize> {
+        self.letters.iter().position(|l| l.stands() && !l.is_around())
+    }
+
+    /// The first letter `name` of the text from the left.
+    pub fn named(&self, name: &str) -> Option<usize> {
+        self.letters.iter().position(|l| &*l.name == name && !l.is_around())
+    }
+
     pub fn spot(&self, letter: usize) -> Option<Spot> {
         let item = self.letters.get(letter)?.items.start;
         let nth = self.glyphs_of(item).position(|i| i == letter)?;
@@ -151,7 +174,7 @@ impl Line {
         if let Some(l) = self.find(item).and_then(|i| self.letters.get(i)) {
             return part(l, (item - l.items.start) as f64 / l.items.len().max(1) as f64);
         }
-        let last = self.letters.iter().filter(|l| l.on.is_none() && l.items.end <= item).max_by_key(|l| l.items.end);
+        let last = self.letters.iter().filter(|l| l.on.is_none() && !l.is_around() && l.items.end <= item).max_by_key(|l| l.items.end);
         last.map_or(0.0, |l| part(l, 1.0))
     }
 
@@ -210,29 +233,68 @@ impl Laid {
     }
 }
 
+/// A letter or a character of a line before it is laid out.
+struct Put {
+    item: Item,
+    /// Its place among the items of the text; `None` for one that was put around those.
+    from: Option<usize>,
+}
+
+impl Put {
+    fn glyph<'a>(&'a self, text: &'a Text) -> Option<&'a str> {
+        match (self.from, &self.item) {
+            (Some(at), _) => text.items.item_glyph(at),
+            (None, Item::Glyph { name, .. }) => Some(name),
+            (None, _) => None,
+        }
+    }
+}
+
 /// A line before it is laid out.
 struct Row<'a> {
     text: &'a Text,
     row: usize,
     items: Range<usize>,
+    puts: Vec<Put>,
     weight: usize,
     features: &'a [String],
 }
 
-/// Lays `stack` out. `false` beside it says that it has to be done again in the next pass: a font for shaping is being
+/// Lays `stack` out, with `around` between the letters of the person's texts. An offered text stays as it was offered.
+/// `false` beside it says that it has to be done again in the next pass: a font for shaping is being
 /// built, or letters between two drawings are being made.
-pub fn lay(stack: &Stack, cx: &mut PlaceCx<'_>) -> (Laid, bool) {
+pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Laid, bool) {
     let doc = Rc::clone(&cx.view.doc);
     let of = |text: &'_ Text, row: usize| text.at_of(row).find(&doc.weights).unwrap_or(doc.start);
-    let rows: Vec<Row<'_>> = stack
+    let puts = |text: &'_ Text, items: &Range<usize>| -> Vec<Put> {
+        let own = text.items.items().get(items.clone()).unwrap_or_default();
+        own.iter().cloned().zip(items.clone()).map(|(item, at)| Put { item, from: Some(at) }).collect()
+    };
+    let mut rows: Vec<Row<'_>> = stack
         .texts()
         .flat_map(|text| {
             let rows = text.rows().into_iter().enumerate();
-            rows.map(move |(row, items)| Row { text, row, items, weight: of(text, row), features: text.features_of(row) })
+            rows.map(move |(row, items)| Row { text, row, puts: puts(text, &items), items, weight: of(text, row), features: text.features_of(row) })
         })
         .take(MAX_LINES)
         .collect();
-    let (mut shaped, whole) = shape(&rows, cx);
+    let (mut shaped, mut whole) = shape(&rows, cx);
+    if let Some(around) = around {
+        let offered = stack.strip().map(|offer| offer.text.id);
+        let mut free = SHOWN.saturating_sub(rows.iter().map(|row| row.puts.len()).sum());
+        for (row, shaped) in rows.iter_mut().zip(&shaped).filter(|(row, _)| Some(row.text.id) != offered) {
+            let alone = if shaped.is_none() { Some(plain(row, &cx.view.at(row.weight))) } else { None };
+            let Some(line) = shaped.as_ref().or(alone.as_ref()) else { continue };
+            let puts = surrounded(row, line, around, &doc);
+            let more = puts.len().saturating_sub(row.puts.len());
+            if puts.len() <= MAX_LINE && more <= free {
+                free -= more;
+                row.puts = puts;
+            }
+        }
+        let (again, ready) = shape(&rows, cx);
+        (shaped, whole) = (again, whole && ready);
+    }
     if let Some(trial) = stack.trial()
         && let Some(at) = rows.iter().position(|row| (row.text.id, row.row) == (trial.text, trial.row))
         && let (Some(row), Some(slot)) = (rows.get(at), shaped.get_mut(at))
@@ -294,6 +356,44 @@ pub fn lay(stack: &Stack, cx: &mut PlaceCx<'_>) -> (Laid, bool) {
         (line.top, line.bottom, line.base) = (line.top - up, line.bottom - up, line.base - up);
     }
     (out, whole)
+}
+
+/// What `row` holds with the letters `around` gives before and after each of its letters. `line` is the row as it is shaped:
+/// letters that became one glyph, and marks and what else belongs to a letter, stay together. Between two letters that ask
+/// for the same one it stands once.
+fn surrounded(row: &Row<'_>, line: &StringLine, around: &Around, doc: &Doc) -> Vec<Put> {
+    let mut starts: Vec<usize> = line.glyphs.iter().filter(|g| g.on.is_none()).map(|g| g.item).collect();
+    starts.sort_unstable();
+    starts.dedup();
+    let mut starts = starts.into_iter().peekable();
+    let mut out: Vec<Put> = Vec::with_capacity(row.puts.len() * 3);
+    let mut after: Option<Arc<str>> = None;
+    for (i, put) in row.puts.iter().enumerate() {
+        if starts.next_if_eq(&i).is_some() {
+            let two = put.glyph(row.text).filter(|name| !is_space(doc, put, name)).and_then(|name| around(doc, &Arc::from(name)));
+            let (before, next) = two.map_or((None, None), |[before, next]| (Some(before), Some(next)));
+            let last = after.take();
+            out.extend(
+                last.iter()
+                    .chain(before.iter().filter(|before| last.as_ref() != Some(*before)))
+                    .map(|name| Put { item: item(doc, name), from: None }),
+            );
+            after = next;
+        }
+        out.push(Put { item: put.item.clone(), from: put.from });
+    }
+    out.extend(after.map(|name| Put { item: item(doc, &name), from: None }));
+    out
+}
+
+/// Whether nothing is drawn there because it is a space between words.
+fn is_space(doc: &Doc, put: &Put, name: &str) -> bool {
+    let typed = match &put.item {
+        Item::Glyph { typed, .. } => *typed,
+        _ => None,
+    };
+    let code = || doc.order.entry(name).and_then(|e| e.code).and_then(char::from_u32);
+    typed.or_else(code).is_some_and(|c| c.is_whitespace() || c.is_control())
 }
 
 /// A height of the font at the weight of `view`; without it `or` parts of the em.
@@ -378,26 +478,25 @@ fn tried(row: &Row<'_>, shaper: &PreviewShaper, view: &View) -> StringLine {
 
 /// A line as the engine takes it: by its characters, or by names when one of its letters was given by name.
 fn typed(row: &Row<'_>) -> LineText {
-    let items = row.text.items.items().get(row.items.clone()).unwrap_or_default();
-    let char_of = |item: &Item| match item {
+    let char_of = |put: &Put| match &put.item {
         Item::Glyph { typed, .. } => *typed,
         Item::Missing(c) => Some(*c),
         Item::Placeholder | Item::LineBreak => None,
     };
-    if let Some(text) = items.iter().map(char_of).collect::<Option<String>>() {
+    if let Some(text) = row.puts.iter().map(char_of).collect::<Option<String>>() {
         return LineText::Text(text);
     }
-    let name = |(i, item): (usize, &Item)| match item {
+    let name = |put: &Put| match &put.item {
         Item::Missing(c) => c.to_string(),
-        _ => row.text.items.item_glyph(row.items.start + i).unwrap_or_default().to_string(),
+        _ => put.glyph(row.text).unwrap_or_default().to_string(),
     };
-    LineText::Glyphs(items.iter().enumerate().map(name).collect())
+    LineText::Glyphs(row.puts.iter().map(name).collect())
 }
 
 /// The letters of a line side by side with their kerning, where it could not be shaped or its text is [`Text::plain`].
 fn plain(row: &Row<'_>, view: &View) -> StringLine {
     let flow = |name: &str| view.doc.order.flow(name);
-    let items = row.items.clone().map(|i| (i, row.text.items.item_glyph(i).filter(|n| view.doc.font.glyph(n).is_some())));
+    let items = row.puts.iter().map(|put| put.glyph(row.text).filter(|n| view.doc.font.glyph(n).is_some())).enumerate();
     let mut items: Vec<(usize, Option<&str>)> = items.collect();
     let rtl = row.text.rtl.unwrap_or_else(|| items.iter().filter_map(|(_, n)| *n).map(flow).find(|f| *f != Flow::Either) == Some(Flow::ToLeft));
     if rtl {
@@ -406,14 +505,14 @@ fn plain(row: &Row<'_>, view: &View) -> StringLine {
     let mut line = StringLine { rtl, ..StringLine::default() };
     let mut before: Option<&str> = None;
     for (i, name) in items {
-        let missing = match row.text.items.items().get(i) {
+        let missing = match row.puts.get(i).map(|put| &put.item) {
             Some(Item::Missing(c)) => *c,
             _ => '\u{FFFD}',
         };
         let (shown, advance) =
             name.map_or((Shown::Missing(missing), view.em() * MISSING), |name| (Shown::Glyph(Arc::from(name)), view.get(name).width));
         let x = line.length + before.zip(name).map_or(0.0, |(a, b)| view.kern(a, b));
-        line.glyphs.push(StringGlyph { shown, item: i - row.items.start, x, y: 0.0, advance, on: None });
+        line.glyphs.push(StringGlyph { shown, item: i, x, y: 0.0, advance, on: None });
         line.length = x + advance;
         before = name;
     }
@@ -427,8 +526,15 @@ fn stand(row: &Row<'_>, view: View, shaped: Option<StringLine>) -> Line {
     starts.sort_unstable();
     starts.dedup();
     let items = |from: usize| {
-        let next = starts.get(starts.partition_point(|s| *s <= from)).copied().unwrap_or(row.items.len());
-        row.items.start + from..row.items.start + next.max(from + 1)
+        let next = starts.get(starts.partition_point(|s| *s <= from)).copied().unwrap_or(row.puts.len());
+        let own = |put: &Put| put.from;
+        let mut covered = row.puts.iter().take(next.max(from + 1)).skip(from).filter_map(own);
+        if let Some(first) = covered.next() {
+            return first..covered.next_back().unwrap_or(first) + 1;
+        }
+        // A letter that was put there has the place of the one after it, and none of the items.
+        let at = row.puts.iter().skip(from).find_map(own).unwrap_or(row.items.end);
+        at..at
     };
     let letter = |g: &StringGlyph| {
         let (name, missing, drawn) = match &g.shown {

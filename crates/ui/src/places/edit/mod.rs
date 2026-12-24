@@ -63,7 +63,7 @@ use serde_json::{Map, Value, json};
 use self::eye::Eye;
 use self::frame::rail::{self, SLOTS};
 use self::hit::Hit;
-use self::lay::{Block, Laid, Letter, Line};
+use self::lay::{Around, Block, Laid, Letter, Line};
 use self::texts::{At, Offer, RECORD, SIZES, Spot, Stack, Text, TextId};
 use self::tool::{Phase, Pointer, TOOLS, Tool};
 use super::kit::text::say_on;
@@ -180,6 +180,8 @@ pub struct Canvas {
     pub laid: Rc<Laid>,
     pub eye: Eye,
     held: Option<Spot>,
+    /// What stands between the letters of the texts ([`Canvas::surround`]).
+    around: Option<Around>,
     from: Option<From>,
     /// `laid` need not be made again in the next pass.
     whole: bool,
@@ -258,12 +260,31 @@ impl Canvas {
         let now = self.text().map(|text| text.id);
         let find = |here: bool| {
             let mut lines = laid.lines.iter().filter(|line| (Some(line.text) == now) == here);
-            lines.find_map(|line| Some((line.spot(line.letters.iter().position(|l| &*l.name == name)?)?, line.area())))
+            lines.find_map(|line| Some((line.spot(line.named(name)?)?, line.area())))
         };
         let Some((spot, area)) = find(true).or_else(|| find(false)) else { return false };
         self.hold(spot, cx);
         self.reveal(area);
         true
+    }
+
+    /// Puts letters around every letter of the person's texts, or takes them away. They show and are measured with the lines
+    /// and are no part of the texts: nobody holds them, and nothing is saved of them. A tool that puts them there takes
+    /// them away when it is left. The held letter stays in view.
+    pub fn surround(&mut self, around: Option<Around>, cx: &mut PlaceCx<'_>) {
+        let same = match (&self.around, &around) {
+            (Some(now), Some(new)) => Rc::ptr_eq(now, new),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        (self.around, self.from) = (around, None);
+        self.lay(cx);
+        if let Some(area) = self.held().map(|(line, letter)| letter_area(line, letter)) {
+            self.reveal(area);
+        }
     }
 
     /// Brings a part of the canvas into view, moving as little as needed.
@@ -475,7 +496,7 @@ impl Canvas {
         }
         self.lay(cx);
         if self.held().is_none() {
-            let first = self.laid.lines.iter().find_map(|line| line.spot(line.letters.iter().position(Letter::stands)?));
+            let first = self.laid.lines.iter().find_map(|line| line.spot(line.first()?));
             self.held = None;
             if let Some(spot) = first {
                 self.hold(spot, cx);
@@ -564,7 +585,7 @@ impl Canvas {
         if same && self.whole {
             return;
         }
-        let (laid, whole) = time("text", || lay::lay(&self.stack, cx));
+        let (laid, whole) = time("text", || lay::lay(&self.stack, self.around.as_ref(), cx));
         // Letters between two drawings are made after the pass that asked for them.
         let made_later = laid.lines.iter().any(|line| line.view.weight().is_some_and(|w| w.drawn.is_none()));
         self.whole = whole && (same || !made_later);
@@ -591,7 +612,7 @@ impl Canvas {
         let lines = self.laid.lines.iter().filter(|line| !there || line.text == spot.text);
         let mut near = lines.flat_map(|line| {
             let text = line.text;
-            let letters = line.letters.iter().filter(|letter| letter.stands());
+            let letters = line.letters.iter().filter(|letter| letter.stands() && !letter.is_around());
             letters.map(move |letter| Spot { text, item: letter.items.start, nth: 0 })
         });
         let next = if there { near.min_by_key(|to| to.item.abs_diff(spot.item)) } else { near.next() };
@@ -919,7 +940,7 @@ impl Edit {
         self.canvas = canvas;
         // The tool takes hold of its letter, and today's canvas its drawing tool.
         self.canvas.lay(cx);
-        let first = self.canvas.laid.lines.iter().find_map(|line| line.spot(line.letters.iter().position(Letter::stands)?));
+        let first = self.canvas.laid.lines.iter().find_map(|line| line.spot(line.first()?));
         let glyph = Arc::clone(&cx.focus.glyph);
         // The letter held in the font one comes from is no wish for this one: the one held here before comes back.
         let asked = told.as_ref().is_some_and(|told| *told != glyph && doc.font.glyph(told).is_some());
@@ -1049,7 +1070,9 @@ impl Edit {
                 head.push_str(&weight.name);
             }
             let color = if now == Some(block.text) { look.hold } else { look.quiet };
-            say_on(ui.painter(), Pos2::new(self.canvas.desk().left() + gap::S, y), Align2::LEFT_CENTER, &head, font(size::SMALL), color);
+            let head = kit::text::lay(ui.painter(), &head, font(size::SMALL), color);
+            let at = Align2::LEFT_CENTER.anchor_size(Pos2::new(self.canvas.desk().left() + gap::S, y), head.size());
+            ui.painter().galley(kit::text::beside(ui.ctx(), cx.slot, at).min, head, color);
         }
     }
 
@@ -1065,7 +1088,7 @@ impl Edit {
             }
             // The numbers are to be those of this line.
             if line.view.weight != cx.focus.weight
-                && let Some(spot) = line.letters.iter().position(Letter::stands).and_then(|at| line.spot(at))
+                && let Some(spot) = line.first().and_then(|at| line.spot(at))
             {
                 self.canvas.hold(spot, cx);
             }

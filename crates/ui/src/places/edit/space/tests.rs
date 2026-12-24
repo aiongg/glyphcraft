@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use super::agree;
 use super::compare::Compare;
 use super::sides::{self as rules, Kind};
+use crate::places::edit::texts::RECORD;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::shared::weights::Weight;
@@ -407,4 +408,76 @@ fn tab_goes_from_number_to_number_through_the_word() {
     key(&mut t, "Tab", json!({"shift": true}));
     write(&mut t, "40", "Return", false);
     assert_eq!((sides(&t, "o", 0), sides(&t, "n", 0).0), ((60.0, 520.0), 70.0));
+}
+
+/// Up and Down move the number in a field at once, by 1, 10 and 100; a run of them is one step, also after typing.
+#[test]
+fn up_and_down_move_the_number_in_a_field() {
+    let mut t = opened("o");
+    let into = |t: &mut TestApp, field: &str| {
+        let id = element(t, field);
+        t.ok("ui.click", json!({"element": id}));
+        t.frames(3);
+    };
+    let before = steps(&t);
+    into(&mut t, "Left side value");
+    key(&mut t, "ArrowUp", json!({}));
+    assert_eq!(sides(&t, "o", 0), (41.0, 491.0));
+    key(&mut t, "ArrowUp", json!({"shift": true}));
+    key(&mut t, "ArrowDown", json!({"cmd": true}));
+    assert_eq!(sides(&t, "o", 0), (-49.0, 401.0));
+    key(&mut t, "Return", json!({}));
+    run_over(&mut t);
+    assert_eq!(steps(&t), before + 1);
+    into(&mut t, "Width in the options row");
+    t.ok("ui.text", json!({"text": "500"}));
+    t.frames(2);
+    key(&mut t, "ArrowUp", json!({}));
+    assert_eq!(sides(&t, "o", 0).1, 501.0, "one more than what was typed");
+    let mut t = opened("h");
+    let h = sides(&t, "h", 0);
+    into(&mut t, "Left side value");
+    key(&mut t, "ArrowUp", json!({}));
+    assert_eq!(sides(&t, "h", 0), h, "a letter to follow is no number");
+}
+
+/// The letters between the letters of a text take room on its lines and are no part of it: nothing holds them, the arrows
+/// pass over them, and the text stays as it was typed.
+#[test]
+fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
+    let mut s = font();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "oho", "size": 100}]}})).unwrap();
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    t.app.session = s;
+    t.frames(2);
+    go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "h"}));
+    t.frames(4);
+    let held = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.glyph.to_string();
+    let text = |t: &mut TestApp| t.ok("ui.inspect", json!({}))["places"]["window"]["first"]["states"]["edit"]["texts"].clone();
+    // From the first o to the h.
+    let apart = |t: &mut TestApp| {
+        let h = rect(t, "Left of h").left();
+        key(t, "ArrowUp", json!({}));
+        let o = rect(t, "Left of o").left();
+        key(t, "ArrowDown", json!({}));
+        h - o
+    };
+    let (near, typed) = (apart(&mut t), text(&mut t));
+    press(&mut t, "Letters between");
+    press(&mut t, "n\u{b7}n");
+    // The o is 490 units wide and the h 470: 480 from middle to middle, and one n of 480 more.
+    let far = apart(&mut t);
+    assert!(near > 10.0 && (far - 2.0 * near).abs() < 1.0, "{near} {far}");
+    // The number of a narrow letter begins 45 points before its middle.
+    let number = rect(&mut t, "Left of h");
+    let n = pos2(number.left() + 45.0 - near, number.top() - 30.0);
+    drag(&mut t, PointerButton::Primary, n, pos2(n.x + 1.0, n.y));
+    assert_eq!(held(&t), "h", "a press on the n holds nothing");
+    key(&mut t, "ArrowDown", json!({}));
+    assert_eq!(held(&t), "o");
+    assert_eq!(text(&mut t), typed);
+    key(&mut t, "ArrowUp", json!({}));
+    press(&mut t, "Letters between");
+    press(&mut t, "None");
+    assert!((apart(&mut t) - near).abs() < 1.0);
 }

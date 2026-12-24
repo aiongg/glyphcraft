@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Align2, Color32, FontFamily, FontId, Galley, Painter, Pos2, Rect, Ui};
+use egui::{Align2, Color32, Context, FontFamily, FontId, Galley, Id, Painter, Pos2, Rect, Ui, vec2};
+
+use crate::places::tokens::gap;
 
 /// The semibold face.
 pub fn semibold() -> FontFamily {
@@ -53,6 +55,34 @@ pub fn number(v: f64) -> String {
     let text = if rounded.fract() == 0.0 { format!("{rounded:.0}") } else { format!("{rounded:.1}") };
     let text = if text == "-0" { "0".to_string() } else { text };
     text.replace('-', "\u{2212}")
+}
+
+/// Where the rooms are kept that numbers have on the paper of a slot, with their pass.
+fn rooms(slot: Id) -> Id {
+    slot.with("places.paper.rooms")
+}
+
+/// A number stands in `rect` on the paper of `slot` in this pass: what is painted after it gives way ([`beside`]).
+pub fn take_room(ctx: &Context, slot: Id, rect: Rect) {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| {
+        let (at, taken) = d.get_temp_mut_or_default::<(u64, Vec<Rect>)>(rooms(slot));
+        if *at != pass {
+            (*at, *taken) = (pass, Vec::new());
+        }
+        taken.push(rect);
+    });
+}
+
+/// `rect` moved to the right until it covers none of the numbers on the paper of `slot`.
+pub fn beside(ctx: &Context, slot: Id, mut rect: Rect) -> Rect {
+    let pass = ctx.cumulative_pass_nr();
+    let taken = ctx.data(|d| d.get_temp::<(u64, Vec<Rect>)>(rooms(slot))).filter(|(at, _)| *at == pass).map(|(_, taken)| taken).unwrap_or_default();
+    for _ in 0..taken.len() {
+        let Some(over) = taken.iter().find(|over| over.intersects(rect)) else { break };
+        rect = rect.translate(vec2(over.right() + gap::S - rect.left(), 0.0));
+    }
+    rect
 }
 
 #[cfg(test)]

@@ -47,7 +47,7 @@ pub fn this_text(ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         size_of(ui, canvas);
         let row = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
         let now = format!("{}%", (lead * 100.0).round());
-        let typed = kit::typed(ui, row, cx.slot.with("lead"), words.line_spacing.as_str(), &now, "", false);
+        let typed = kit::typed_number(ui, row, cx.slot.with("lead"), words.line_spacing.as_str(), &now, "", false);
         if let Some(entered) = typed.entered {
             match entered.trim().trim_end_matches('%').trim().parse::<f32>().ok().filter(|v| v.is_finite()) {
                 Some(value) => canvas.stack.look(id, |text| text.lead = (value / 100.0).clamp(*LEADS.start(), *LEADS.end())),

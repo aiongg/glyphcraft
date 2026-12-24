@@ -4,6 +4,7 @@
 //! |---|---|
 //! | [`sides`] | what a side can do, and the commands that move it |
 //! | [`compare`] | the two letters one compares with |
+//! | [`between`] | the letters it puts between those of the texts |
 //! | [`agree`] | the sides that no longer have the room of what they follow |
 //! | [`level`] | the line that measures the room of letters at a height |
 //! | [`paint`] | the sides and numbers on the canvas |
@@ -12,6 +13,7 @@
 //! Which side follows which is read and changed with [`crate::places::space::links`].
 
 mod agree;
+mod between;
 pub mod compare;
 mod level;
 mod paint;
@@ -31,6 +33,7 @@ use glyphcraft_textlayout::Item;
 use serde_json::{Value, json};
 
 use self::agree::Off;
+use self::between::Between;
 use self::compare::Compare;
 use self::level::Level;
 use self::sides::{Base, Kind};
@@ -38,7 +41,7 @@ use super::lay::{Letter, Line};
 use super::texts::Offer;
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, item};
-use crate::places::kit::{Hint, Icon, number};
+use crate::places::kit::{self, Hint, Icon, number};
 use crate::places::shared::doc::{Doc, MAX_TEXT};
 use crate::places::shared::line::Side;
 use crate::places::shared::store::{Drawn, View};
@@ -98,6 +101,11 @@ craft::ui::words! {
         unknown: "glyphcraftEditSpace.unknown" = "No such letter";
         /// The switch of the small numbers under all letters.
         numbers: "glyphcraftEditSpace.numbers" = "Numbers under letters";
+        /// The choice of the letters that stand before and after every letter of the texts, what it reads while there are none,
+        /// and its row for none.
+        between: "glyphcraftEditSpace.between" = "Letters between";
+        between_off: "glyphcraftEditSpace.betweenOff" = "Between";
+        between_none: "glyphcraftEditSpace.betweenNone" = "None";
         /// The switch of the line that measures at a height, the field for that height, and the two numbers of the held
         /// letter on it.
         at_height: "glyphcraftEditSpace.atHeight" = "Space at a height";
@@ -150,9 +158,10 @@ fn letter_of(doc: &Doc, typed: &str) -> Option<Arc<str>> {
     one.or_else(|| doc.font.glyph(typed).map(|g| g.name.as_str().into()))
 }
 
-/// The letters of a line that the font has, in the order one reads.
+/// The letters of the text on a line that the font has, in the order one reads.
 fn reading(line: &Line) -> Vec<usize> {
-    let mut letters: Vec<usize> = line.letters.iter().enumerate().filter(|(_, letter)| letter.missing.is_none()).map(|(i, _)| i).collect();
+    let mut letters: Vec<usize> =
+        line.letters.iter().enumerate().filter(|(_, letter)| letter.missing.is_none() && !letter.is_around()).map(|(i, _)| i).collect();
     if line.to_left {
         letters.reverse();
     }
@@ -189,7 +198,7 @@ fn side_under(pointer: &Pointer, canvas: &Canvas) -> Option<(usize, usize, Side)
     }
     let hit = pointer.hit.as_ref()?;
     let (letter, side) = hit.side.or_else(|| hit.letter.map(|i| (i, hit.half)))?;
-    canvas.laid.lines.get(hit.line)?.letters.get(letter)?;
+    canvas.laid.lines.get(hit.line)?.letters.get(letter).filter(|letter| !letter.is_around())?;
     Some((hit.line, letter, side))
 }
 
@@ -302,8 +311,9 @@ struct Space {
     alike: Alike,
     compare: Compare,
     words: Words,
-    /// Small numbers stand under all letters.
+    /// Small numbers stand under all letters: the room at both sides and the width.
     numbers: bool,
+    between: Between,
     off: Off,
     level: Level,
 }
@@ -322,6 +332,7 @@ impl Default for Space {
             compare: Compare::default(),
             words: Words::default(),
             numbers: false,
+            between: Between::default(),
             off: Off::default(),
             level: Level::default(),
         }
@@ -414,6 +425,59 @@ impl Space {
         });
     }
 
+    /// One more press of a key gives `side` of the held letter `by` units more room; presses that follow each other are one
+    /// step.
+    fn press_by(&mut self, side: Side, by: f64, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        let (held, what) = (held(canvas), What::Side(side));
+        let run = match (&self.change, &held) {
+            (Some(c), Some(h)) if c.pressed.is_some() && c.what == what && c.name == h.name && c.weight == h.view.weight => c.delta,
+            _ => 0.0,
+        };
+        let at = cx.now();
+        self.move_by((what, false), run + by, Some(at), canvas, cx, words);
+    }
+
+    /// What a field for a number of the held letter gave.
+    fn typed_value(&mut self, what: Typing, typed: &kit::Typed, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        let Some(text) = &typed.entered else { return };
+        if typed.stepped {
+            self.step_to(what, text, canvas, cx, words);
+            return;
+        }
+        match what {
+            Typing::Side(side) => self.enter(side, text, canvas, cx, words),
+            Typing::Width => self.enter_width(text, canvas, cx, words),
+            Typing::Level(side) => self.enter_at_height(side, text, canvas, cx, words),
+        }
+    }
+
+    /// Up or Down moved a number of the held letter to `text`: as the arrows that move a side, a run of them is one step.
+    fn step_to(&mut self, what: Typing, text: &str, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        let (Some(held), Some((_, letter))) = (held(canvas), canvas.held()) else { return };
+        let Some(Entered::Value(to)) = links::read(text, self.side, |_| None) else { return };
+        let (side, now) = match what {
+            Typing::Side(side) => (side, side_of(&held.drawn, side)),
+            Typing::Level(side) => {
+                let Some(rooms) = self.level.rooms(&held.view, letter) else { return };
+                (side, rooms.at(side))
+            }
+            Typing::Width if self.has_width(&held, cx) => (Side::Right, held.drawn.width),
+            Typing::Width => {
+                cx.say(words.cannot.as_str());
+                return;
+            }
+        };
+        if what != Typing::Width {
+            self.side = side;
+        }
+        self.press_by(side, to - now, canvas, cx, words);
+    }
+
+    /// Whether the width of the held letter can be given: it is the sum of the letter and its sides.
+    fn has_width(&mut self, held: &Held, cx: &PlaceCx<'_>) -> bool {
+        matches!(self.kind(held, cx), Kind::Free | Kind::Empty)
+    }
+
     /// The room of a side at a master.
     fn room(cx: &PlaceCx<'_>, name: &str, master: &str, side: Side) -> Option<f64> {
         let font = &cx.view.doc.font;
@@ -487,8 +551,7 @@ impl Space {
             cx.say(words.unknown.as_str());
             return;
         };
-        // Where the width is not the sum of the letter and its sides, it cannot be typed.
-        if !matches!(self.kind(&held, cx), Kind::Free | Kind::Empty) {
+        if !self.has_width(&held, cx) {
             cx.say(words.cannot.as_str());
             return;
         }
@@ -685,9 +748,10 @@ impl Tool for Space {
         }
     }
 
-    fn leave(&mut self, _: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    fn leave(&mut self, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         self.finish(cx);
         self.typing = None;
+        canvas.surround(None, cx);
     }
 
     fn pass(&mut self, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
@@ -708,6 +772,7 @@ impl Tool for Space {
                 ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left + 0.01));
             }
         }
+        canvas.surround(self.between.around(&self.compare), cx);
         self.find_off(canvas, cx);
     }
 
@@ -790,13 +855,7 @@ impl Tool for Space {
                 } else {
                     plain
                 };
-                let (held, what) = (held(canvas), What::Side(self.side));
-                let run = match (&self.change, &held) {
-                    (Some(c), Some(h)) if c.pressed.is_some() && c.what == what && c.name == h.name && c.weight == h.view.weight => c.delta,
-                    _ => 0.0,
-                };
-                let at = cx.now();
-                self.move_by((what, false), run + way * sign * units(part, cx.view.em()), Some(at), canvas, cx, &words);
+                self.press_by(self.side, way * sign * units(part, cx.view.em()), canvas, cx, &words);
             }
             Key::ArrowUp => self.next(-1, canvas, cx),
             Key::ArrowDown => self.next(1, canvas, cx),
@@ -847,7 +906,7 @@ impl Tool for Space {
     fn keys(&self, ui: &Ui, _: &Canvas, cx: &PlaceCx<'_>) -> Vec<Hint> {
         let words = Env::of(ui).words::<SpaceToolWords>();
         if self.typing.is_some() {
-            return vec![Hint::new("Tab", words.key_number.as_str())];
+            return vec![Hint::new("Tab", words.key_number.as_str()), Hint::new("↑ ↓", "1"), Hint::new("Shift ↑ ↓", "10")];
         }
         let step = |by: usize| number(STEPS.get(by).map_or(1.0, |part| units(*part, cx.view.em())));
         vec![
@@ -887,7 +946,7 @@ impl Tool for Space {
     }
 
     fn save(&self) -> Value {
-        json!({ "compare": self.compare.save(), "words": self.words.choice(), "numbers": self.numbers, "level": self.level.save() })
+        json!({ "compare": self.compare.save(), "words": self.words.choice(), "numbers": self.numbers, "between": self.between.save(), "level": self.level.save() })
     }
 
     fn restore(&mut self, state: &Value) {
@@ -896,6 +955,7 @@ impl Tool for Space {
             self.words.choose(list);
         }
         self.numbers = state.get("numbers").and_then(Value::as_bool).unwrap_or(false);
+        self.between.restore(state.get("between"));
         self.level.restore(state.get("level"));
     }
 }

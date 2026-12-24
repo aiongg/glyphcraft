@@ -231,7 +231,7 @@ fn entered(ui: &mut Ui, cx: &mut PlaceCx<'_>, rect: Rect, name: &str, now: Optio
     let text = now.map(|n| format!("{}{unit}", number(n))).unwrap_or_default();
     let mixed = if now.is_none() { MIXED } else { "" };
     let id = cx.slot.with(("held", ui.scope_id(), name));
-    let typed = kit::typed(ui, rect, id, name, &text, mixed, false);
+    let typed = kit::typed_number(ui, rect, id, name, &text, mixed, false);
     back_to_paper(ui, cx, &typed);
     let text = typed.entered?;
     let text = text.trim();

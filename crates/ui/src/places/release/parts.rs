@@ -193,9 +193,19 @@ pub fn named(ui: &mut Ui, title: &str, high: f32) -> Rect {
 
 /// A field with its name. Returns what was entered.
 pub fn field(ui: &mut Ui, cx: &PlaceCx<'_>, fields: &mut Fields, field: &Field<'_>) -> Option<String> {
+    entry(ui, cx, fields, field, false)
+}
+
+/// [`field`] for a number, which Up and Down move.
+pub fn number_field(ui: &mut Ui, cx: &PlaceCx<'_>, fields: &mut Fields, field: &Field<'_>) -> Option<String> {
+    entry(ui, cx, fields, field, true)
+}
+
+fn entry(ui: &mut Ui, cx: &PlaceCx<'_>, fields: &mut Fields, field: &Field<'_>, number: bool) -> Option<String> {
     let rect = named(ui, field.title, size::control());
     let take = fields.reach(ui, field.key, rect);
-    let typed = kit::typed(ui, rect, id_of(cx, field.key), field.title, field.text, field.placeholder, take);
+    let show = if number { kit::typed_number } else { kit::typed };
+    let typed = show(ui, rect, id_of(cx, field.key), field.title, field.text, field.placeholder, take);
     if take && typed.has_focus {
         fields.found();
     }

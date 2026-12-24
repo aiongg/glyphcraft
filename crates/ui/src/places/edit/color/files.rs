@@ -107,7 +107,7 @@ impl Colors {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = vec2(gap::S, 0.0);
             let room = ui.allocate_space(vec2(FIELD, size::control())).1;
-            let typed = kit::typed(ui, room, cx.slot.with("pictureSize"), words.picture_size.as_str(), &pixels.to_string(), "", false);
+            let typed = kit::typed_number(ui, room, cx.slot.with("pictureSize"), words.picture_size.as_str(), &pixels.to_string(), "", false);
             let unit = ui.allocate_space(vec2(FIELD, size::control())).1;
             kit::say(ui, unit.left_center(), Align2::LEFT_CENTER, words.pixels.as_str(), font(size::SMALL), Look::of(ui).quiet);
             let Some(entered) = typed.entered else { return };

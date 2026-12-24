@@ -93,7 +93,7 @@ impl Settings {
             for (key, title) in numbers {
                 let now = self.values.get(key).and_then(Value::as_f64).map(|n| n.to_string()).unwrap_or_default();
                 let shown = Field { key, title: title.as_str(), text: &now, placeholder: "" };
-                match parts::field(ui, cx, fields, &shown).map(|text| number(&text)) {
+                match parts::number_field(ui, cx, fields, &shown).map(|text| number(&text)) {
                     Some(Some(n)) => set(fields, cx, key, number_json(n)),
                     Some(None) => fields.refuse(key, words.wrong.as_str()),
                     None => {}

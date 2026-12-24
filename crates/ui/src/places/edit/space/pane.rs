@@ -7,9 +7,10 @@ use craft::ui::runtime::env::Env;
 use egui::{Align2, Id, Rect, StrokeKind, Ui, Vec2, pos2, vec2};
 
 use super::super::Canvas;
+use super::between::Between;
 use super::sides::Kind;
-use super::{Held, Space, SpaceToolWords, fill, held, side_of};
-use crate::places::kit::{self, Chip, Icon, number, press, say};
+use super::{Held, Space, SpaceToolWords, Typing, fill, held, side_of};
+use crate::places::kit::{self, Chip, Icon, Typed, number, press, say};
 use crate::places::shared::line::Side;
 use crate::places::shared::words::PICKER;
 use crate::places::space::links::{self, Entered};
@@ -22,17 +23,19 @@ pub(super) const LINKED: usize = 24;
 const LETTER: f32 = 34.0;
 const FIELD: f32 = 64.0;
 const NARROW: f32 = 190.0;
+/// The width of the choice of the letters between.
+const BETWEEN: f32 = 84.0;
 
-/// A field with words before it; gives what was entered.
-fn labelled(ui: &mut Ui, cx: &PlaceCx<'_>, words: &str, name: &str, text: &str) -> Option<String> {
+/// A field for a number with words before it.
+fn labelled(ui: &mut Ui, cx: &PlaceCx<'_>, words: &str, name: &str, text: &str) -> Typed {
     let look = Look::of(ui);
     let said = kit::lay(ui.painter(), words, font(size::SMALL), look.quiet).size().x;
     let rect = ui.allocate_space(vec2(said + gap::S + FIELD, 28.0)).1;
     say(ui, rect.left_center(), Align2::LEFT_CENTER, words, font(size::SMALL), look.quiet);
     let field = Rect::from_min_max(pos2(rect.right() - FIELD, rect.top()), rect.max);
-    let entered = kit::typed(ui, field, cx.slot.with(("edit space option", name)), name, text, "", false).entered;
+    let typed = kit::typed_number(ui, field, cx.slot.with(("edit space option", name)), name, text, "", false);
     ui.add_space(gap::M);
-    entered
+    typed
 }
 
 pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
@@ -43,9 +46,8 @@ pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             [(Side::Left, words.left_short.as_str(), words.left.as_str()), (Side::Right, words.right_short.as_str(), words.right.as_str())]
         {
             let name = format!("{name} in the options row");
-            if let Some(text) = labelled(ui, cx, label, &name, &Space::reads(cx, &links, &one, side)) {
-                tool.enter(side, &text, canvas, cx, &words);
-            }
+            let typed = labelled(ui, cx, label, &name, &Space::reads(cx, &links, &one, side));
+            tool.typed_value(Typing::Side(side), &typed, canvas, cx, &words);
             if let Some(to) = tool.off(&one.name, &one.view, side) {
                 let room = set_to_size(ui, to);
                 let rect = ui.allocate_space(vec2(room.x, size::control())).1;
@@ -57,9 +59,8 @@ pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
             }
         }
         let name = format!("{} in the options row", words.width.as_str());
-        if let Some(text) = labelled(ui, cx, words.width.as_str(), &name, &number(one.drawn.width.round())) {
-            tool.enter_width(&text, canvas, cx, &words);
-        }
+        let typed = labelled(ui, cx, words.width.as_str(), &name, &number(one.drawn.width.round()));
+        tool.typed_value(Typing::Width, &typed, canvas, cx, &words);
         let (kin, free) = tool.same(&one, cx);
         if kin.len() + free.len() > 1 {
             if together(ui, cx, kin.len(), free.len(), "row", &words) {
@@ -71,6 +72,11 @@ pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
     if kit::icon_button(ui, Icon::Sides, words.numbers.as_str(), "", Some(tool.numbers), true).clicked() {
         tool.numbers = !tool.numbers;
     }
+    let name = held(canvas).map_or_else(|| Arc::clone(&cx.focus.glyph), |one| one.name);
+    let choices = Between::choices(&tool.compare, &cx.view.doc, &name, &words);
+    if let Some(which) = kit::pick(ui, words.between.as_str(), &tool.between.which(), &choices, BETWEEN) {
+        tool.between.choose(which);
+    }
     if kit::icon_button(ui, Icon::Ruler, words.at_height.as_str(), "", Some(tool.level.on), true).clicked() {
         tool.level.on = !tool.level.on;
     }
@@ -79,7 +85,7 @@ pub(super) fn options(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
         let height = number(tool.level.height(&view));
         ui.add_space(gap::S);
         let name = format!("{} in the options row", words.height.as_str());
-        if let Some(text) = labelled(ui, cx, words.height.as_str(), &name, &height) {
+        if let Some(text) = labelled(ui, cx, words.height.as_str(), &name, &height).entered {
             match links::read(&text, Side::Left, |_| None) {
                 Some(Entered::Value(height)) => tool.level.set(height, &view),
                 _ => cx.say(words.unknown_number.as_str()),
@@ -227,7 +233,7 @@ pub(super) fn page(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut 
     for side in [Side::Left, Side::Right] {
         let title = if side == Side::Left { words.left.as_str() } else { words.right.as_str() };
         let to = links.of(&one.name, side).map(|link| Arc::clone(&link.to.0));
-        let (mut entered, mut asked) = (None, None);
+        let (mut typed, mut asked) = (Typed::default(), None);
         inset(ui, gap::L, |ui| {
             ui.add_space(gap::S);
             let (head, field) = halves(ui);
@@ -239,7 +245,7 @@ pub(super) fn page(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut 
             kit::lay_line(ui, head.left_center(), title, bold(size::TEXT), if on { look.hold } else { look.text }, head.width());
             let name = fill(words.value.as_str(), "side", title);
             let text = Space::reads(cx, &links, &one, side);
-            entered = kit::typed(ui, field, cx.slot.with(("edit space value", title)), &name, &text, "", false).entered;
+            typed = kit::typed_number(ui, field, cx.slot.with(("edit space value", title)), &name, &text, "", false);
             if Space::joined(&one, cx, side) {
                 text_in(ui, words.joined.as_str(), look.quiet).on_hover_text(words.joined_tip.as_str());
             }
@@ -257,22 +263,18 @@ pub(super) fn page(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &mut 
             }
             _ => {}
         }
-        if let Some(text) = entered {
-            tool.enter(side, &text, canvas, cx, &words);
-        }
+        tool.typed_value(Typing::Side(side), &typed, canvas, cx, &words);
     }
-    let mut entered = None;
+    let mut typed = Typed::default();
     inset(ui, gap::L, |ui| {
         ui.add_space(gap::S);
         let (head, rect) = halves(ui);
         kit::lay_line(ui, head.left_center(), words.width.as_str(), bold(size::TEXT), look.text, head.width());
         let name = fill(words.value.as_str(), "side", words.width.as_str());
         let text = number(one.drawn.width.round());
-        entered = kit::typed(ui, rect, cx.slot.with("edit space width"), &name, &text, "", false).entered;
+        typed = kit::typed_number(ui, rect, cx.slot.with("edit space width"), &name, &text, "", false);
     });
-    if let Some(text) = entered {
-        tool.enter_width(&text, canvas, cx, &words);
-    }
+    tool.typed_value(Typing::Width, &typed, canvas, cx, &words);
     same(tool, ui, canvas, &one, cx, &words);
     followers(tool, ui, canvas, &one, &kind, cx, &words);
     compare(tool, ui, canvas, &one, cx, &words);
@@ -385,6 +387,7 @@ fn compare(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, one: &Held, cx: &
             match letter {
                 Some(letter) => {
                     tool.compare.set(&doc, &one.name, at, &letter);
+                    tool.between.renew();
                     show = true;
                 }
                 None => cx.say(words.unknown.as_str()),
