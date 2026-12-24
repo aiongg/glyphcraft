@@ -1039,7 +1039,6 @@ sources = [
   "glyphs2/AxisLocationInstanceWithout.glyphs",
   "glyphs2/AxisLocationNonMonotonic.glyphs",
   "glyphs2/AxisLocationOverridesMaster.glyphs",
-  "glyphs2/AxisMappingsBeyondMasters.glyphs",
   "glyphs2/BracketTestFontKerning.glyphs",
   "glyphs2/InstanceMappingBeyondMasters.glyphs",
   "glyphs2/InstanceMappingDecreasing.glyphs",
@@ -1083,6 +1082,14 @@ sources = [
   "sources/Oswald.glyphs",
 ]
 reason = "A `.glyphs` source with instances and no active variable font setting: both references write the axes of `STAT` without values. GlyphCraft derives the values from the instances, and the `ital` axis with them, as it does for a source with a setting (docs/spec/40-compile.md § 4a)."
+
+[[allow]]
+table = "STAT"
+key = "STAT elided fallback name"
+oracle = "fontc"
+ours = "Regular"
+sources = ["glyphs3/WghtVar_Avar_From_Instances.glyphs", "glyphs3/WghtVar_AxisLocation_InstanceOverride.glyphs"]
+reason = "Follows from the values (see above): a table with values from the instances names Regular as its fallback, as fontc's does for a source with a setting. fontc's table without values refers to name ID 2, which is the style of the default master, Bold and Italic here."
 
 # --- Variable fonts: what the two references do not agree on, and what follows from the origin (H.out.2) ---
 # fontc and fontmake disagree on these sources (docs/spec/40-compile.md § 4, "Variable fonts: fontc
@@ -1128,14 +1135,14 @@ reason = "Follows from the instances (see the fvar entry above): fontc writes an
 table = "fvar"
 key = "fvar axis * wdth"
 oracle = "fontc"
-sources = ["glyphs2/BadIndexing.glyphs"]
-reason = "An axis on which every master sits at 100: fontc leaves it out of the font, GlyphCraft keeps it as an axis without extent. fontmake does not build the source."
+sources = ["glyphs2/BadIndexing.glyphs", "variable_fea/VarFeaPointAxis.designspace"]
+reason = "An axis on which every master sits at 100: fontc leaves it out of the font, GlyphCraft keeps it as an axis without extent. fontmake does not build BadIndexing."
 
 [[allow]]
 table = "STAT"
 key = "STAT axis wdth"
 oracle = "fontc"
-sources = ["glyphs2/BadIndexing.glyphs"]
+sources = ["glyphs2/BadIndexing.glyphs", "variable_fea/VarFeaPointAxis.designspace"]
 reason = "Follows from the axis (see the fvar entry above)."
 
 [[allow]]
