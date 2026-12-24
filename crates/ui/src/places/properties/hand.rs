@@ -45,8 +45,9 @@ impl Hand {
         self.font().glyph(&self.glyph).map(|glyph| &**glyph)
     }
 
+    /// The drawing one holds: a master's, a color layer or another drawing of a master.
     pub fn layer(&self) -> Option<&Layer> {
-        self.glyph()?.layer(&self.layer_id)
+        self.glyph()?.layers.iter().find(|layer| layer.id == self.layer_id)
     }
 
     pub fn path(&self, shape: usize) -> Option<&Path> {

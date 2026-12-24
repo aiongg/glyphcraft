@@ -236,7 +236,7 @@ impl Nodes {
             return;
         }
         let doc = Rc::clone(&cx.view.doc);
-        let layer = doc.font.glyph(&again.glyph).and_then(|glyph| glyph.layer(&again.layer));
+        let layer = doc.font.glyph(&again.glyph).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == again.layer));
         let Some(path) = layer.and_then(|layer| layer.parts(again.side).path(again.shape)) else { return };
         let node = match again.mark {
             Mark::At(at) => path.nodes.iter().position(|n| n.on_curve() && n.point().distance(at) < NEAR),
