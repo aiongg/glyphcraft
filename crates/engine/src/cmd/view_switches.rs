@@ -70,6 +70,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "view.showGuides"
         )),
         cmd!(
+            "view.showRulers",
+            "Show Rulers",
+            ["View"],
+            None,
+            "{on?: bool} the rulers at the top and the left of the canvas, which guides are dragged out of (omitted: toggle) → {on: bool}",
+            always,
+            |s, v| flip(s, v, "view.showRulers")
+        ),
+        cmd!(
             "view.showBoundingBox",
             "Show Bounding Box",
             ["View"],

@@ -118,22 +118,28 @@ pub fn masters(s: &Session) -> Vec<String> {
     s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect()
 }
 
-/// The window as `glyphcraft --new-window` opens it, over [`font`], in Weights at n: no tab of the old window is open.
+/// The window as `glyphcraft --new-window` opens it, over [`font`], in Masters at the view of n: no tab of the old window is open.
 pub fn started() -> TestApp {
     let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
     t.app.session = font();
     t.frames(2);
-    go(&mut t, json!({"place": "weights", "glyph": "n"}));
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": "letter"}));
     t
 }
 
-/// The window with places over [`font`], in Weights at n, with a tab of the old window open behind it.
+/// The window with places over [`font`], in Masters at the view of n, with a tab of the old window open behind it.
 pub fn window() -> TestApp {
     let mut t = TestApp::with(font());
     t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
     t.frames(2);
-    go(&mut t, json!({"place": "weights", "glyph": "n"}));
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": "letter"}));
     t
+}
+
+/// Turns on a switch of the View menu, whose command is `id`.
+pub fn show(t: &mut TestApp, id: &str) {
+    t.ok("engine.execute", json!({"command": id, "params": {"on": true}}));
+    t.frames(4);
 }
 
 pub fn go(t: &mut TestApp, params: Value) {

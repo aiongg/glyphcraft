@@ -3,7 +3,6 @@
 
 use std::hash::Hash;
 
-use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Id, Layout, Rect, ScrollArea, Ui, pos2, vec2};
 use glyphcraft_engine::view_state::switch_key;
@@ -37,7 +36,7 @@ const LINE: f32 = 18.0;
 const BESIDE: f32 = 4.0;
 /// The buttons at the right end.
 const COMMON: usize = 5;
-/// The grid a font gets that had none.
+/// The grid of a font that sets none.
 const GRID: f64 = 1.0;
 
 /// The next `wide` points of the bar, as high as a field.
@@ -81,12 +80,12 @@ pub fn icons<T: Copy + PartialEq>(ui: &mut Ui, now: Option<T>, all: &[Segment<'_
     segments(ui, rect, now, all).filter(|to| now != Some(*to))
 }
 
-/// Segments with words, each as wide as the longest of them needs.
-pub fn words<T: Copy + PartialEq>(ui: &mut Ui, now: Option<T>, all: &[(T, &str)]) -> Option<T> {
+/// Segments with words and the key of each, all as wide as the longest of them needs.
+pub fn words<T: Copy + PartialEq>(ui: &mut Ui, now: Option<T>, all: &[(T, &str, &str)]) -> Option<T> {
     let wide = |words: &str| kit::lay(ui.painter(), words, bold(part::TEXT), Look::of(ui).text).size().x;
-    let widest = all.iter().map(|(_, words)| wide(words)).fold(0.0, f32::max).ceil() + 2.0 * INSET;
+    let widest = all.iter().map(|(_, words, _)| wide(words)).fold(0.0, f32::max).ceil() + 2.0 * INSET;
     let rect = room(ui, all.len() as f32 * (widest + 1.0) + 4.0);
-    let all: Vec<Segment<'_, T>> = all.iter().map(|(value, words)| Segment::words(*value, words)).collect();
+    let all: Vec<Segment<'_, T>> = all.iter().map(|(value, words, key)| Segment::words(*value, words).key(key)).collect();
     segments(ui, rect, now, &all).filter(|to| now != Some(*to))
 }
 
@@ -160,10 +159,6 @@ pub fn grid(cx: &PlaceCx<'_>) -> f64 {
     cx.view.doc.font.info.settings.grid_length.unwrap_or(GRID)
 }
 
-pub fn set_grid(to: f64) -> CommandRef {
-    CommandRef::with_params("font.settings.set", json!({ "gridSpacing": to }))
-}
-
 impl Edit {
     /// The bar: what the tool in hand has at the left, and at the right what all have. In a narrow window the left part
     /// scrolls under the right one.
@@ -206,16 +201,8 @@ impl Edit {
                 }
             });
         }
-        let spacing = grid(cx);
-        let kept = cx.slot.with("grid before");
-        if icon(ui, IconButton::new(Icon::GridSnap, words.grid.as_str()).on(spacing > 0.0)) {
-            // Turned on again, the grid is as wide as it was.
-            let to = if spacing > 0.0 { 0.0 } else { ui.data(|d| d.get_temp::<f64>(kept)).unwrap_or(GRID) };
-            if spacing > 0.0 {
-                ui.data_mut(|d| d.insert_temp(kept, spacing));
-            }
-            cx.edit(set_grid(to));
-        }
+        // The grid is the font's, set in Font Info. Turning it off here would change the font.
+        let _ = icon(ui, IconButton::new(Icon::GridSnap, words.grid.as_str()).on(grid(cx) > 0.0).off(true));
         let snap = options(cx).snap;
         if icon(ui, IconButton::new(Icon::Magnet, words.outlines.as_str()).on(snap)) {
             set(cx, "snap", json!(!snap));

@@ -114,8 +114,6 @@ pub const PANELS: &[PanelDef] = &[
     files::bitmaps::DEF,
     files::tables::DEF,
     PanelDef::new("edit.kerningPreview", |w| &w.edit_kerning_preview, |w| &w.edit_kerning_preview_for, "kerning", Stands::Narrow, Body::Own(bodies::kerning_preview)),
-    PanelDef::new("edit.features", |w| &w.edit_features, |w| &w.edit_features_for, "ligature", Stands::Narrow, Body::Own(bodies::features)),
-    PanelDef::new("edit.styles", |w| &w.edit_styles, |w| &w.edit_styles_for, "weights", Stands::Narrow, Body::Own(bodies::styles)).replaces(&[PanelId::Measurements]),
     PanelDef::new("edit.usedIn", |w| &w.edit_used_in, |w| &w.edit_used_in_for, "part", Stands::Narrow, Body::Old(&[PanelId::RelatedGlyphs])),
     PanelDef::new("edit.marks", |w| &w.edit_marks, |w| &w.edit_marks_for, "marks", Stands::Narrow, Body::Opens("marks")),
     PanelDef::new("edit.modules", |w| &w.edit_modules, |w| &w.edit_modules_for, "setup", Stands::More(None), Body::Old(&[PanelId::Modules])),

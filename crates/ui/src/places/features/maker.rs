@@ -5,26 +5,25 @@
 
 use std::sync::Arc;
 
-use craft::ui::contract::Entry as Choice;
 use egui::{Align, Align2, Id, Key, Layout, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_textlayout::shaping::FeatureSetting;
 use glyphcraft_textlayout::strings::{self, Reach, Shown};
 
 use super::book::Part;
 use super::draft::{Draft, Slot, What, is_name};
-use super::fill;
 use super::language;
 use super::picture::Pen;
 use super::rules::{Rules, paragraph, says_refused};
 use super::trial::Want;
 use super::words::{KINDS, RuleWords};
 use crate::places::PlaceCx;
+use crate::places::kit::panel::{Button, Choice, List};
 use crate::places::kit::{self, Icon, lay_line, press, say};
 use crate::places::proof::set::Setting;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::language_list::Listing;
 use crate::places::shared::store::View;
-use crate::places::tokens::{Look, bold, font, gap, size};
+use crate::places::tokens::{Look, bold, font, gap, part, size};
 
 /// The width of a slot, and of the arrow before what the letters become.
 const SLOT: std::ops::RangeInclusive<f32> = 118.0..=300.0;
@@ -38,10 +37,11 @@ const LETTERS: f32 = 28.0;
 const SMALL_LETTERS: f32 = 20.0;
 /// Letters of an offer.
 const FEW: usize = 3;
-/// Most endings and languages listed.
+/// Most endings and languages listed, and how wide the lists of kinds, endings and languages are.
 const MOST: usize = 80;
-/// From this width on the kinds of rules stand beside each other.
-const WIDE: f32 = 860.0;
+const KIND: f32 = 200.0;
+const ENDING: f32 = 240.0;
+const LANGUAGE: f32 = 180.0;
 /// The features that give a letter the form of its place in a word, and those before them.
 const EARLY: [&[u8; 4]; 9] = [b"ccmp", b"locl", b"isol", b"init", b"medi", b"fina", b"med2", b"fin2", b"fin3"];
 /// Most letters whose forms beside each other are looked for.
@@ -89,6 +89,19 @@ pub fn formed(doc: &Doc, setting: &Setting, tag: &str, text: &str) -> Option<Vec
         _ => None,
     };
     if one_each { glyphs.iter().map(name).collect() } else { None }
+}
+
+/// A button with words, as the next thing of a row; whether it was pressed.
+fn press_words(ui: &mut Ui, button: Button<'_>) -> bool {
+    let wide = button.width(ui).min(ui.available_width().max(40.0));
+    let rect = ui.allocate_space(vec2(wide, part::field())).1;
+    button.show(ui, rect).clicked()
+}
+
+/// The room of a list `wide` points wide, as the next thing of a row.
+fn list_room(ui: &mut Ui, wide: f32) -> Rect {
+    let wide = wide.min(ui.available_width().max(40.0));
+    ui.allocate_space(vec2(wide, part::field())).1
 }
 
 /// The words before what a row of offers begins with.
@@ -246,14 +259,9 @@ impl Rules {
             say(ui, rect.left_center(), Align2::LEFT_CENTER, words.kind(now), bold(size::TEXT), look.text);
             return None;
         }
-        let picked = if ui.available_width() >= WIDE {
-            let kinds: Vec<((What, bool), &str, &str)> = KINDS.iter().map(|k| (*k, words.kind(*k), "")).collect();
-            kit::segments(ui, now, &kinds)
-        } else {
-            let kinds: Vec<Choice<(What, bool)>> = KINDS.iter().map(|k| Choice::new(*k, words.kind(*k).to_string())).collect();
-            let width = ui.available_width().min(260.0);
-            kit::pick(ui, words.what.as_str(), &now, &kinds, width)
-        };
+        let kinds: Vec<Choice<(What, bool)>> = KINDS.iter().map(|k| Choice::new(*k, words.kind(*k))).collect();
+        let rect = list_room(ui, KIND);
+        let picked = List::new(words.what.as_str(), Some(&now), &kinds).show(ui, rect);
         picked.map(|(what, beside)| Act::Turn(what, beside))
     }
 
@@ -264,8 +272,7 @@ impl Rules {
             Part::After if at > 0 => words.after_more.as_str(),
             Part::After => words.after.as_str(),
             Part::Input if draft.what == What::Not => words.stay.as_str(),
-            Part::Input if draft.what == What::Join => words.letters.as_str(),
-            Part::Input => words.any_letters.as_str(),
+            Part::Input => words.letters.as_str(),
             Part::Results if draft.what == What::Choice => words.one_of.as_str(),
             Part::Results => words.becomes.as_str(),
         }
@@ -295,7 +302,8 @@ impl Rules {
             for (i, (part, at)) in order.iter().copied().enumerate() {
                 if part == Part::Results && i + results == order.len() {
                     let middle = pos2(x + arrow / 2.0 - gap::S / 2.0, all.top() + CAPTION + size::row(FIELD) / 2.0);
-                    say(ui, middle, Align2::CENTER_CENTER, "→", font(size::TITLE), look.quiet);
+                    let at = Rect::from_center_size(middle, egui::Vec2::splat(size::icon()));
+                    kit::icon::paint(ui.painter(), at, Icon::Becomes, size::icon(), look.icon);
                     x += arrow;
                 }
                 let rect = Rect::from_min_size(pos2(x, all.top()), vec2(width, height));
@@ -392,15 +400,15 @@ impl Rules {
                 let mut choices = vec![Choice::new(String::new(), words.endings.as_str().to_string())];
                 let endings = self.endings.list.iter().take(MOST);
                 choices.extend(endings.map(|(ending, count)| Choice::new(ending.clone(), format!("{ending}  {count}"))));
-                let width = ui.available_width().min(290.0);
-                if let Some(ending) = kit::pick(ui, words.endings.as_str(), &String::new(), &choices, width).filter(|e| !e.is_empty()) {
+                let rect = list_room(ui, ENDING);
+                if let Some(ending) = List::new(words.endings.as_str(), Some(&String::new()), &choices).show(ui, rect).filter(|e| !e.is_empty()) {
                     act = Some(Act::Ending(ending));
                 }
                 return;
             }
             let (part, at) = self.held;
             let forms = draft.joined_forms(doc, part, at);
-            if part != Part::Results && !forms.is_empty() && kit::button(ui, words.joined_forms.as_str(), false, true).clicked() {
+            if part != Part::Results && !forms.is_empty() && press_words(ui, Button::new(words.joined_forms.as_str())) {
                 act = Some(Act::Add(forms));
             }
             if let Some(other) = draft.slots(part).get(at).and_then(|slot| slot.other_reading(doc)) {
@@ -453,8 +461,8 @@ impl Rules {
                 match self.trials.of(want).map(|t| &t.said) {
                     None => says.0 = words.trying.as_str().to_string(),
                     Some(Ok(warnings)) => {
-                        says.0 = words.works.as_str().to_string();
-                        warned.extend(warnings.iter().map(|w| fill(words.warning.as_str(), "why", w)));
+                        says.0 = if draft.takes_over { words.generated.as_str().to_string() } else { String::new() };
+                        warned.extend(warnings.iter().cloned());
                     }
                     Some(Err(message)) => refused = Some(words.refusal(message)),
                 }
@@ -467,15 +475,15 @@ impl Rules {
         }
         ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control() + 2.0), Layout::left_to_right(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = gap::S;
-            let keep = if draft.takes_over { &words.keep_take } else { &words.keep };
-            if kit::button(ui, keep.as_str(), false, command.is_ok() && refused.is_none()).clicked() {
+            let keep = if draft.change.is_some() { &words.keep_change } else { &words.keep };
+            if press_words(ui, Button::new(keep.as_str()).main().key("Enter").off(command.is_err() || refused.is_some())) {
                 act = Some(Act::Keep);
             }
-            if kit::button(ui, words.cancel.as_str(), false, true).clicked() {
+            if press_words(ui, Button::new(words.cancel.as_str()).key("Esc")) {
                 act = Some(Act::Cancel);
             }
             let can_look = matches!(draft.what, What::Join | What::Split | What::Choice) && !draft.beside;
-            if can_look && kit::button(ui, words.beside.as_str(), false, true).clicked() {
+            if can_look && press_words(ui, Button::new(words.beside.as_str())) {
                 act = Some(Act::Turn(draft.what, true));
             }
             act = self.pick_language(ui, draft, &cx.language_list(), words).or(act.take());
@@ -492,10 +500,6 @@ impl Rules {
             ui.add_space(gap::XS);
             paragraph(ui, warning, look.warn);
         }
-        if draft.takes_over {
-            ui.add_space(gap::XS);
-            paragraph(ui, words.generated.as_str(), look.quiet);
-        }
         act
     }
 
@@ -505,14 +509,13 @@ impl Rules {
         let look = Look::of(ui);
         let list = &self.languages.list;
         if draft.change.is_some() {
-            let name = language::name(words, draft.language.as_ref()?, list);
-            let says = fill(words.only_for.as_str(), "language", &name);
+            let says = language::name(words, draft.language.as_ref()?, list);
             let wide = kit::lay(ui.painter(), &says, font(size::TEXT), look.quiet).size().x;
             let rect = ui.allocate_space(vec2(wide, size::control())).1;
             say(ui, rect.left_center(), Align2::LEFT_CENTER, &says, font(size::TEXT), look.quiet);
             return None;
         }
-        if list.is_empty() {
+        if list.is_empty() && draft.language.is_none() {
             return None;
         }
         let place = |(_, tag): &language::Language| {
@@ -524,7 +527,11 @@ impl Rules {
         named.sort();
         let mut choices = vec![Choice::new(None, words.everywhere.as_str().to_string())];
         choices.extend(named.into_iter().map(|(_, name, language)| Choice::new(Some(language), name)));
-        let width = ui.available_width().min(200.0);
-        kit::pick(ui, words.language.as_str(), &draft.language, &choices, width).map(Act::Language)
+        // One that Properties adds is none the code names yet.
+        if let Some(new) = draft.language.as_ref().filter(|l| !list.contains(l)) {
+            choices.push(Choice::new(Some(new.clone()), language::name(words, new, list)));
+        }
+        let rect = list_room(ui, LANGUAGE);
+        List::new(words.language.as_str(), Some(&draft.language), &choices).show(ui, rect).map(Act::Language)
     }
 }

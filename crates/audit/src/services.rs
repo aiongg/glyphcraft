@@ -402,10 +402,11 @@ pub trait AuditServices {
         Err(Unavailable::new("automatic alignment is not available here"))
     }
 
-    /// The anchors the glyph data gives `glyph` (those Set Anchors adds): names with a leading
-    /// underscore on a mark that attaches to other glyphs.
-    fn default_anchors(&self, font: &Font, glyph: &str) -> Result<Vec<String>, Unavailable> {
-        let _ = (font, glyph);
+    /// The anchors the glyph data gives `glyph` on the layer `layer` (those Set Anchors adds), as the font names them:
+    /// names with a leading underscore on a mark that attaches to other glyphs. `here`: the anchors the layer has; one of
+    /// them that does the job of a default stands for it.
+    fn default_anchors(&self, font: &Font, glyph: &str, layer: &str, here: &[String]) -> Result<Vec<String>, Unavailable> {
+        let _ = (font, glyph, layer, here);
         Err(Unavailable::new("the default anchors are not available here"))
     }
 

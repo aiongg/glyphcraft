@@ -25,6 +25,7 @@ use glyphcraft_pathops as po;
 use glyphcraft_spacing::{SIDEBEARING_RANGE, WIDTH_RANGE};
 use serde_json::{Map, Value, json};
 
+use super::arrange::{Arrange, Edge, To};
 use super::attachment_match::{Attached, edit_matched};
 use super::common::{grid, in_range, locked_entry, master_metrics, report_locked};
 use super::mirror_attached;
@@ -168,7 +169,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Left",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], matchLayers?: bool} moves each selected object so its left edge meets the left edge of the selection's box. Objects: each shape, each path whose on-curve nodes are all given (except an open path of two on-curve nodes given alone, which counts as its two ends), each other on-curve node with its handles, each lone handle, each anchor, each guide (by the point it passes through; its angle stays) and each annotation; without target lists, every shape of the layer. Ignores the transformation origin. Fewer than two objects change nothing. A component that automatic alignment would put back elsewhere is taken out of automatic alignment, in the same undo step, and listed in `freed`. `matchLayers: true` makes the same change on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step: each layer's objects line up with each other; guides, annotations and the image change on the edited layer only, and a master or intermediate layer that differs, or holds a locked component or anchor among the targets, is left alone and listed in `skipped` → {glyph, moved: count, message?, freed?: [{glyph, layer, components: [index]}], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], to?: \"selection\" (default) | \"glyph\" | \"heights\", matchLayers?: bool} moves each selected object so its left edge meets the left edge of the selection's box. Objects: each shape, each path whose on-curve nodes are all given (except an open path of two on-curve nodes given alone, which counts as its two ends), each other on-curve node with its handles, each lone handle, each anchor, each guide (by the point it passes through; its angle stays) and each annotation; without target lists, every shape of the layer. Ignores the transformation origin. `to` names the box the objects are brought to, here and in the other align commands: \"selection\" the box around the objects, of which fewer than two change nothing; \"glyph\" from 0 to the advance width and as high as everything drawn on the side; \"heights\" from 0 to the advance width and from the baseline to the x-height, the cap height for an uppercase glyph. A component that automatic alignment would put back elsewhere is taken out of automatic alignment, in the same undo step, and listed in `freed`. `matchLayers: true` makes the same change on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step: each layer's objects line up with each other; guides, annotations and the image change on the edited layer only, and a master or intermediate layer that differs, or holds a locked component or anchor among the targets, is left alone and listed in `skipped` → {glyph, moved: count, message?, freed?: [{glyph, layer, components: [index]}], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             align_left
         )
@@ -178,7 +179,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Horizontal Centers",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} moves each selected object so its horizontal center is the center of the selection's box: they share one vertical axis. Objects as for transform.alignLeft, `matchLayers` and `freed` too → {glyph, moved: count, message?, freed?, matched?, skipped?}",
+            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, to?: \"selection\" (default) | \"glyph\" | \"heights\", matchLayers?: bool} moves each selected object so its horizontal center is the center of the selection's box: they share one vertical axis. Objects as for transform.alignLeft, `matchLayers` and `freed` too → {glyph, moved: count, message?, freed?, matched?, skipped?}",
             has_doc,
             align_center_horizontal
         )
@@ -188,7 +189,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Right",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} moves each selected object so its right edge meets the right edge of the selection's box. Objects as for transform.alignLeft, `matchLayers` and `freed` too → {glyph, moved: count, message?, freed?, matched?, skipped?}",
+            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, to?: \"selection\" (default) | \"glyph\" | \"heights\", matchLayers?: bool} moves each selected object so its right edge meets the right edge of the selection's box. Objects as for transform.alignLeft, `matchLayers` and `freed` too → {glyph, moved: count, message?, freed?, matched?, skipped?}",
             has_doc,
             align_right
         )
@@ -198,7 +199,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Top",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} moves each selected object so its top edge meets the top edge of the selection's box. Objects as for transform.alignLeft, `matchLayers` and `freed` too → {glyph, moved: count, message?, freed?, matched?, skipped?}",
+            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, to?: \"selection\" (default) | \"glyph\" | \"heights\", matchLayers?: bool} moves each selected object so its top edge meets the top edge of the selection's box. Objects as for transform.alignLeft, `matchLayers` and `freed` too → {glyph, moved: count, message?, freed?, matched?, skipped?}",
             has_doc,
             align_top
         )
@@ -208,7 +209,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Vertical Centers",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} moves each selected object so its vertical center is the center of the selection's box: they share one horizontal axis. Objects as for transform.alignLeft, `matchLayers` and `freed` too → {glyph, moved: count, message?, freed?, matched?, skipped?}",
+            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, to?: \"selection\" (default) | \"glyph\" | \"heights\", matchLayers?: bool} moves each selected object so its vertical center is the center of the selection's box: they share one horizontal axis. Objects as for transform.alignLeft, `matchLayers` and `freed` too → {glyph, moved: count, message?, freed?, matched?, skipped?}",
             has_doc,
             align_center_vertical
         )
@@ -218,7 +219,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Bottom",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} moves each selected object so its bottom edge meets the bottom edge of the selection's box. Objects as for transform.alignLeft, `matchLayers` and `freed` too → {glyph, moved: count, message?, freed?, matched?, skipped?}",
+            "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, to?: \"selection\" (default) | \"glyph\" | \"heights\", matchLayers?: bool} moves each selected object so its bottom edge meets the bottom edge of the selection's box. Objects as for transform.alignLeft, `matchLayers` and `freed` too → {glyph, moved: count, message?, freed?, matched?, skipped?}",
             has_doc,
             align_bottom
         )
@@ -1458,16 +1459,6 @@ fn slant_up(s: &mut Session, v: &Value) -> Result<Value> {
 
 // ── Aligning ───────────────────────────────────────────────────────────────────────────────────
 
-#[derive(Clone, Copy)]
-enum Edge {
-    Left,
-    CenterHorizontal,
-    Right,
-    Top,
-    CenterVertical,
-    Bottom,
-}
-
 /// One object the align buttons move as a whole, with its box.
 struct Unit {
     bounds: Rect,
@@ -1547,7 +1538,13 @@ fn align_units(font: &Font, master: &Master, parts: LayerParts, sel: &Selection)
 
 fn align(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Edge) -> Result<Value> {
     let p = Params::new(id, v)?;
-    let t = Targets::parse(&p)?;
+    let to = To::parse(&p)?;
+    arrange(s, &p, label, Arrange::Align(edge, to))
+}
+
+/// Puts the objects that `p` names in the order `how`, as one undo step called `label`.
+pub(super) fn arrange(s: &mut Session, p: &Params, label: &str, how: Arrange) -> Result<Value> {
+    let t = Targets::parse(p)?;
     let font = s.font()?;
     let units = {
         let r = t.resolve(font)?;
@@ -1556,15 +1553,16 @@ fn align(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Edge) 
     if units == 0 {
         return Ok(json!({"glyph": t.glyph, "moved": 0, "message": "Nothing is selected to align."}));
     }
-    if units == 1 {
-        return Ok(json!({"glyph": t.glyph, "moved": 0, "message": "Select at least two objects to align them with each other."}));
+    let (least, message) = how.least();
+    if units < least {
+        return Ok(json!({"glyph": t.glyph, "moved": 0, "message": message}));
     }
-    let (plan, more) = matched(&p, font, &t, |t, r| movable(t, r.parts, r.master).map(|_| ()))?;
+    let (plan, more) = matched(p, font, &t, |t, r| movable(t, r.parts, r.master).map(|_| ()))?;
     let (moved, freed) = s.edit(label, |font| {
-        let (moved, own) = line_up(font, &p, &t, edge)?;
+        let (moved, own) = line_up(font, p, &t, how)?;
         let mut freed: Vec<Value> = own.into_iter().collect();
         for t in &more {
-            freed.extend(line_up(font, &p, t, edge)?.1);
+            freed.extend(line_up(font, p, t, how)?.1);
         }
         Ok((moved, freed))
     })?;
@@ -1573,43 +1571,55 @@ fn align(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Edge) 
     Ok(with_matched(out, plan))
 }
 
-/// Brings the objects `t` names on its layer to `edge` of the box around them. Returns how many moved, and the components
-/// taken out of automatic alignment for it.
-fn line_up(font: &mut Font, p: &Params, t: &Targets, edge: Edge) -> Result<(usize, Option<Value>)> {
+/// The box that [`To`] names for the layer `r`, whose objects lie in the box `own`.
+fn area_of(font: &Font, r: &ResolvedTargets, to: To, own: Rect) -> Rect {
+    let (low, high) = match to {
+        To::Selection => return own,
+        To::Glyph => {
+            let drawn = r.parts.shapes.iter().filter_map(|shape| shape_box(font, &r.master.id, shape)).reduce(|a, b| a.union(b)).unwrap_or(own);
+            (drawn.y0, drawn.y1)
+        }
+        To::Heights => {
+            let m = master_metrics(font, r.master);
+            let top = if super::corner_helpers::is_uppercase(r.glyph) { m.cap_height } else { m.x_height };
+            (font.metric_pos(r.master, metric::BASELINE, 0.0), top)
+        }
+    };
+    Rect::new(0.0, low, r.layer.width, high)
+}
+
+/// Puts the objects `t` names on its layer in the order `how`. Returns how many moved, and the components taken out of
+/// automatic alignment for it.
+fn line_up(font: &mut Font, p: &Params, t: &Targets, how: Arrange) -> Result<(usize, Option<Value>)> {
     let step = grid(font);
-    let (units, master, width) = {
+    let (units, shifts, master, width) = {
         let r = t.resolve(font)?;
-        (align_units(font, r.master, r.parts, &movable(t, r.parts, r.master)?), r.master.id.clone(), r.layer.width)
+        let units = align_units(font, r.master, r.parts, &movable(t, r.parts, r.master)?);
+        let boxes: Vec<Rect> = units.iter().map(|u| u.bounds).collect();
+        let Some(own) = boxes.iter().copied().reduce(|a, b| a.union(b)) else { return Ok((0, None)) };
+        // A layer with fewer objects than it takes, as another master can have, stays as it is.
+        if boxes.len() < how.least().0 {
+            return Ok((0, None));
+        }
+        let shifts = how.shifts(&boxes, area_of(font, &r, how.to(), own));
+        (units, shifts, r.master.id.clone(), r.layer.width)
     };
-    let Some(all) = units.iter().map(|u| u.bounds).reduce(|a, b| a.union(b)) else { return Ok((0, None)) };
-    let centre = |lo: f64, hi: f64| (lo + hi) / 2.0;
-    let shift = |b: Rect| match edge {
-        Edge::Left => Vec2::new(all.x0 - b.x0, 0.0),
-        Edge::CenterHorizontal => Vec2::new(centre(all.x0, all.x1) - centre(b.x0, b.x1), 0.0),
-        Edge::Right => Vec2::new(all.x1 - b.x1, 0.0),
-        Edge::Top => Vec2::new(0.0, all.y1 - b.y1),
-        Edge::CenterVertical => Vec2::new(0.0, centre(all.y0, all.y1) - centre(b.y0, b.y1)),
-        Edge::Bottom => Vec2::new(0.0, all.y0 - b.y0),
-    };
+    let moves = || units.iter().zip(shifts.iter().copied()).filter(|(_, d)| *d != Vec2::ZERO);
     // Handles that are objects of their own stay where the alignment puts them.
     let touched: BTreeSet<NodeRef> = units.iter().flat_map(|u| u.sel.points.iter().copied()).collect();
     let lone: BTreeSet<NodeRef> = units.iter().filter(|u| u.sel.points.len() == 1).flat_map(|u| u.sel.points.iter().copied()).collect();
     let mut moved = t.edit_layer(font, |l| {
         keeping_tangents(l, t.side, &touched, &lone, step, |l| {
             let mut moved = 0usize;
-            for u in units.iter().filter(|u| u.sel.global_guides.is_empty()) {
-                let d = shift(u.bounds);
-                if d != Vec2::ZERO {
-                    apply(p, l, t.side, &u.sel, Affine::translate(d), step)?;
-                    moved += 1;
-                }
+            for (u, d) in moves().filter(|(u, _)| u.sel.global_guides.is_empty()) {
+                apply(p, l, t.side, &u.sel, Affine::translate(d), step)?;
+                moved += 1;
             }
             Ok(moved)
         })
     })?;
     // Global guides belong to the master, not the layer.
-    let global: Vec<(usize, Vec2)> =
-        units.iter().flat_map(|u| u.sel.global_guides.iter().map(move |&i| (i, shift(u.bounds)))).filter(|(_, d)| *d != Vec2::ZERO).collect();
+    let global: Vec<(usize, Vec2)> = moves().flat_map(|(u, d)| u.sel.global_guides.iter().map(move |&i| (i, d))).collect();
     if !global.is_empty() {
         let masters = Arc::make_mut(&mut font.masters);
         let m = masters.iter_mut().find(|x| x.id == master).ok_or_else(|| p.bad(format!("there is no master `{master}`")))?;

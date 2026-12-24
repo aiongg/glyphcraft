@@ -6,7 +6,7 @@
 //! | inside an alignment zone | square, `anchor` |
 //! | elsewhere | circle, `anchor` |
 //! | name starting with `_` | the same shape hollow |
-//! | any, under `Tokens::hollow` | diamond with an edge, `anchor`, and its name; filled when selected |
+//! | any, under `Tokens::hollow` | diamond with an edge and its name at the right, in the colors there; selected: filled, both in `anchor` |
 //! | selected | a ring in the tools' `selection` and the anchor's name (`anchors.selection`) |
 
 use egui::{Align2, Color32, FontId, Rect, Shape, Stroke, StrokeKind, Vec2};
@@ -23,8 +23,8 @@ const MAX_DRAWN_ANCHORS: usize = 10_000;
 /// Most anchor names drawn, and most characters of each.
 const MAX_DRAWN_NAMES: usize = 500;
 const MAX_NAME_CHARS: usize = 120;
-/// How much of its color the name of an anchor has that is not picked.
-const QUIET_NAME: f32 = 0.7;
+/// Between a diamond with an edge and its name, in points.
+const NAME_GAP: f32 = 5.0;
 
 /// Where an anchor sits relative to the metric lines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,7 +62,8 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
         let picked = cx.tools.selection.anchors.contains(&anchor.name);
         if let Some(mark) = &t.hollow {
             let points = vec![at + Vec2::new(0.0, -half), at + Vec2::new(half, 0.0), at + Vec2::new(0.0, half), at + Vec2::new(-half, 0.0)];
-            out.push(Shape::convex_polygon(points, if picked { t.anchor } else { mark.inside }, Stroke::new(mark.node_width, t.anchor)));
+            let (inside, edge) = if picked { (t.anchor, t.anchor) } else { (mark.inside, mark.anchor) };
+            out.push(Shape::convex_polygon(points, inside, Stroke::new(mark.anchor_width, edge)));
         }
         let hollow = anchor.name.starts_with('_');
         let stroke = Stroke::new(t.handle_line_width * 2.0, t.anchor);
@@ -92,10 +93,14 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
         if names < MAX_DRAWN_NAMES {
             names += 1;
             let name: String = anchor.name.chars().take(MAX_NAME_CHARS).collect();
-            let color = if picked { t.anchor } else { t.anchor.gamma_multiply(QUIET_NAME) };
+            let color = t.hollow.as_ref().filter(|_| !picked).map_or(t.anchor, |mark| mark.anchor_name);
             let galley = cx.painter.layout_no_wrap(name, FontId::proportional(t.label_size), color);
-            let corner = at + Vec2::new(tool.selection_ring_radius + t.label_gap, -tool.selection_ring_radius);
-            out.push(Shape::galley(Align2::LEFT_BOTTOM.anchor_size(corner, galley.size()).min, galley, color));
+            let (side, corner) = if t.hollow.is_some() {
+                (Align2::LEFT_CENTER, at + Vec2::new(half + NAME_GAP, 0.0))
+            } else {
+                (Align2::LEFT_BOTTOM, at + Vec2::new(tool.selection_ring_radius + t.label_gap, -tool.selection_ring_radius))
+            };
+            out.push(Shape::galley(side.anchor_size(corner, galley.size()).min, galley, color));
         }
     }
     out

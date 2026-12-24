@@ -21,6 +21,12 @@
 //! What several forms show (spacing, handles, position) stands in the file of the first of them as a `pub(super)` function.
 //! Another kind of thing is a variant of [`Thing`], a file, and a line in `forms!`.
 
+pub mod arrange;
+mod corners;
+pub mod hand;
+mod nodes;
+#[cfg(test)]
+mod nodes_tests;
 pub mod p01_master;
 pub mod p02_glyph;
 pub mod p03_composite;
@@ -51,6 +57,7 @@ pub mod p28_groups;
 pub mod p29_style;
 pub mod p30_axis;
 pub mod p31_feature;
+mod shapes;
 
 use std::sync::Arc;
 
@@ -221,6 +228,19 @@ forms! {
 }
 
 impl Properties {
+    /// Call it in every pass before asking what is selected on `canvas`. A node that a command gave another number is selected
+    /// again, and a corner whose kind is being tried stays the thing that shows although its node is no more.
+    pub fn tend(&mut self, ui: &Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) -> Option<Thing> {
+        self.p05_smooth.tend(ui, cx);
+        self.p04_corner.tend(ui, canvas, cx).then_some(Thing::Corner)
+    }
+
+    /// The change that was open is made: nothing that a form kept for it holds any more.
+    pub fn settle(&mut self) {
+        self.p04_corner.settle();
+        self.p05_smooth.settle();
+    }
+
     /// Shows the form of `of.thing` over the room of `ui`, scrolling. `false`, and nothing shown, while the form is not
     /// [`ready`](Thing::ready).
     pub fn show(&mut self, ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) -> bool {

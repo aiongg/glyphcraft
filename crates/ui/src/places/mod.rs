@@ -135,6 +135,12 @@ pub trait Place {
         let _ = (ui, cx);
     }
 
+    /// The least width of a right pane that is one panel: it has the whole height, scrolls by itself and can have a bottom
+    /// row ([`kit::panel::body_and_foot`]). `None` for a pane the window scrolls.
+    fn right_panel(&self) -> Option<f32> {
+        None
+    }
+
     /// Shows the panel `id` of the window's dock, for the place that has one ([`edit::frame`]).
     fn panel(&mut self, id: &str, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let _ = (id, ui, cx);
@@ -150,12 +156,6 @@ pub trait Place {
         ""
     }
 
-    /// What the row of weights writes beside a weight's name. `view` is the font at that weight.
-    fn weight_note(&self, view: &View, cx: &PlaceCx<'_>) -> String {
-        let _ = (view, cx);
-        String::new()
-    }
-
     /// What the row of weights draws at every weight: the held letter, or the letters this place works on together.
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         vec![Arc::clone(&cx.focus.glyph)]
@@ -165,12 +165,6 @@ pub trait Place {
     fn weight_cluster(&self, view: &View, cx: &PlaceCx<'_>) -> Option<Cluster> {
         let _ = (view, cx);
         None
-    }
-
-    /// Whether what [`Place::weight_note`] says at a weight does not fit the other weights: the row marks it.
-    fn weight_off(&self, view: &View, cx: &PlaceCx<'_>) -> bool {
-        let _ = (view, cx);
-        false
     }
 
     /// A key was pressed. `true` when it was for this place; the window's own keys come after.

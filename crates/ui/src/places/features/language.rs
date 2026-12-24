@@ -3,10 +3,11 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::features::glyph_refs::{Kind, text, tokenize};
-use glyphcraft_model::{Features, Snippet};
+use glyphcraft_model::{Features, Font, Snippet};
 
 use super::fill;
 use super::words::RuleWords;
+use crate::places::shared::scripts;
 
 /// Most languages listed, and the longest code read for them.
 const MOST: usize = 500;
@@ -72,6 +73,26 @@ fn of_entry(entry: &Snippet, out: &mut Vec<Language>) {
     }
 }
 
+/// The language one calls `text`, by its name or its tag: one of `list`, else one of the registry in the script of the
+/// font.
+pub fn find(words: &RuleWords, text: &str, list: &[Language], font: &Font) -> Option<Language> {
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let same = |other: &str| other.eq_ignore_ascii_case(text);
+    if let Some(one) = list.iter().find(|l| same(&name(words, l, list)) || same(if l.1.is_empty() { &l.0 } else { &l.1 })) {
+        return Some(one.clone());
+    }
+    if let Some(script) = glyphcraft_engine::script_tag(text) {
+        return Some((script, String::new()));
+    }
+    let tag = glyphcraft_engine::language_tag(text).or_else(|| glyphcraft_engine::language_name(text).map(|_| text.to_string()))?;
+    let named = list.first().map(|(script, _)| script.clone());
+    let script = named.or_else(|| scripts::main_of(font).and_then(glyphcraft_engine::script_tag));
+    Some((script.unwrap_or_else(|| "latn".to_string()), tag))
+}
+
 /// What a language is called: with its script when `others` holds the same one in another script.
 pub fn name(words: &RuleWords, (script, language): &Language, others: &[Language]) -> String {
     let script_name = glyphcraft_engine::script_name(script).unwrap_or(script);
@@ -98,5 +119,9 @@ mod tests {
         let of = |s: &str, l: &str| (s.to_string(), l.to_string());
         assert_eq!(named(&features), [of("arab", "URD"), of("latn", ""), of("latn", "ROM")]);
         assert_eq!(name(&RuleWords::default(), &of("latn", "ROM"), &[]), "Romanian");
+        let find = |text: &str| find(&RuleWords::default(), text, &named(&features), &Font::new("Test"));
+        assert_eq!(find("urdu"), Some(of("arab", "URD")));
+        assert_eq!(find("Turkish"), Some(of("arab", "TRK")), "in the first script the font names");
+        assert_eq!(find("nothing"), None);
     }
 }

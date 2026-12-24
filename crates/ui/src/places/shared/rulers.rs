@@ -2,13 +2,16 @@
 //! and upwards. They know of no tool and no letter; who shows them says where zero is and how large a unit is.
 //!
 //! The steps are craft's ([`canvas::Rulers::ticks`]). craft's own ruler counts downwards only, which would give the
-//! heights over the baseline a minus sign, so the drawing is done here: a long tick with its number beside it, the digits
-//! of the left ruler under each other, and a dashed mark on both rulers where the pointer is.
+//! heights over the baseline a minus sign, so the drawing is done here: a long tick with its number beside it, those
+//! of the left ruler turned to read upwards, and a dashed mark on both rulers where the pointer is.
+
+use std::f32::consts::FRAC_PI_2;
 
 use craft::behavior::RulerUnits;
 use craft::behavior::kurbo::Point;
 use craft::ui::canvas::{self, TickRule};
 use craft::ui::primitives::TickRank;
+use egui::epaint::TextShape;
 use egui::{Pos2, Rect, Shape, Stroke, Ui, pos2, vec2};
 
 use crate::places::kit;
@@ -20,8 +23,6 @@ const HALF: f32 = 7.0;
 /// From a long tick to its number, and from the upper edge to the numbers of the top ruler.
 const BESIDE: f32 = 2.0;
 const EDGE: f32 = 1.0;
-/// How much closer than their size the digits of the left ruler stand under each other.
-const CLOSER: f32 = 0.5;
 /// The arms of the cross in the corner, and the dashes of the pointer's mark.
 const ARM: f32 = 4.0;
 const DASH: f32 = 1.5;
@@ -101,12 +102,9 @@ impl Rulers {
             let at = painter.round_to_pixel_center(y);
             painter.hline(left.right() - length(rank)..=left.right(), at, stroke);
             if rank == TickRank::Major {
-                let mut under = at + BESIDE;
-                for digit in kit::number(value).chars() {
-                    let digit = kit::lay(&painter, &digit.to_string(), face.clone(), look.text);
-                    painter.galley(pos2(middle - digit.size().x / 2.0, under), digit, look.text);
-                    under += face.size - CLOSER;
-                }
+                let number = kit::lay(&painter, &kit::number(value), face.clone(), look.text);
+                let from = pos2(middle - number.size().y / 2.0, at - BESIDE);
+                painter.add(TextShape::new(from, number, look.text).with_angle(-FRAC_PI_2));
             }
         }
 

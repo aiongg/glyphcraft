@@ -152,17 +152,17 @@ fn a_panel_opened_in_another_place_opens_edit_with_it() {
 #[test]
 fn a_panel_opens_with_the_step_that_leads_to_edit() {
     let mut t = started();
-    go(&mut t, json!({"place": "edit", "styles": "axes"}));
-    assert_eq!(state(&t, PanelId::Own("edit.styles")), PanelState::Front);
+    go(&mut t, json!({"place": "edit", "color": "layers"}));
+    assert_eq!(state(&t, panels::LAYERS), PanelState::Front);
     go(&mut t, json!({"place": "weights"}));
-    assert_eq!(state(&t, PanelId::Own("edit.styles")), PanelState::Hidden, "the panels are Edit's");
+    assert_eq!(state(&t, panels::LAYERS), PanelState::Hidden, "the panels are Edit's");
 }
 
 /// A panel of the column of icons and one over the canvas both leave Properties in front.
 #[test]
 fn opened_panels_never_cover_properties() {
     let mut t = edit();
-    for panel in ["edit.features", "edit.checks", "edit.styles"] {
+    for panel in ["edit.checks", "edit.history"] {
         toggle(&mut t, panel);
         assert!(is_open(&t, panel), "{panel}");
         assert_eq!(state(&t, panels::PROPERTIES), PanelState::Front, "{panel}");
@@ -203,7 +203,7 @@ fn an_old_panel_opens_as_the_one_that_took_its_place() {
     toggle(&mut t, "edit.textPreview");
     assert!(t.app.view.panel_shows(PanelId::TextPreview), "as it was, under More: its view model follows the font");
     toggle(&mut t, "measurements");
-    assert_eq!(state(&t, PanelId::Own("edit.styles")), PanelState::Front);
+    assert_eq!(state(&t, panels::PROPERTIES), PanelState::Front);
 }
 
 /// An arrangement kept before the column of icons gives way to the one Edit begins with.
@@ -321,7 +321,7 @@ fn a_panel_moves_to_the_other_side() {
     t.frames(3);
     assert_eq!(in_front_of(&t.app.view.workspace, panels::LETTERS), Some(panels::PROPERTIES));
     assert_eq!(state(&t, panels::LAYERS), PanelState::Front);
-    assert!(found(&mut t, "Keep version").is_some());
+    assert!(found(&mut t, "New Version").is_some());
 }
 
 /// The three dots are a square at the end of the row of the tabs, and their menu collapses the column of the panel.

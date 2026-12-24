@@ -105,7 +105,7 @@ impl Marks {
         }
     }
 
-    fn set_anchors(&mut self, known: &Known, cx: &mut PlaceCx<'_>) {
+    pub(super) fn set_anchors(&mut self, known: &Known, cx: &mut PlaceCx<'_>) {
         let glyphs: Vec<&str> =
             known.order.entries.iter().filter(|e| cells::is_base(known, &e.name) || known.is_mark(&e.name)).map(|e| &*e.name).collect();
         if !glyphs.is_empty() {
@@ -134,7 +134,7 @@ impl Marks {
                     let (view, ink) = (&cx.view, cx.ink);
                     let paint = |ui: &Ui, room: Rect| {
                         let look = Look::of(ui);
-                        cell::fitted(ui.painter(), &look, view, ink, mark, (room, room.height() / view.em() as f32), look.ink);
+                        cell::fitted(ui.painter(), look, view, ink, mark, (room, room.height() / view.em() as f32), look.ink);
                     };
                     let mut row = Row::new(("marks.mark", mark), mark).paint(PICTURE, &paint).quiet(&count).on(mark == chosen);
                     if lack > 0 {
@@ -179,7 +179,7 @@ impl Marks {
                     }
                     let scale = HIGH * 0.6 / cx.view.em() as f32;
                     let stands = cell::Cell { room, base: room.bottom() - HIGH * 0.28, scale };
-                    cell::letter(ui.painter(), &look, &cx.view, cx.ink, name, stands, look.ink);
+                    cell::letter(ui.painter(), look, &cx.view, cx.ink, name, stands, look.ink);
                     if response.clicked() {
                         self.choose(name, cx);
                     }

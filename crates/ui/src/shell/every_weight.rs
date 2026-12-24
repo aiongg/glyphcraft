@@ -102,6 +102,7 @@ const REPEATED: &[&str] = &[
     "path.toggleNodeType",
     "path.toggleNodeTypeKeepingOutline",
     "smartComponent.setValue",
+    "transform.booleanExclude",
     "transform.booleanIntersect",
     "transform.booleanSubtract",
     "transform.booleanUnion",

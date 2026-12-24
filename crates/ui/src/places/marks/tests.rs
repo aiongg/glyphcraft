@@ -123,3 +123,14 @@ fn the_wheel_with_command_changes_the_size_of_the_glyphs() {
     t.frames(3);
     assert!(rect(&mut t, "acutecomb on n").width() > before.width());
 }
+
+#[test]
+fn an_anchor_missing_in_another_weight_shows_among_the_missing_ones() {
+    let mut t = started();
+    let bold = masters(&t.app.session)[1].clone();
+    run(&mut t, "anchor.remove", json!({"glyph": "n", "layer": bold, "anchors": ["top"]}));
+    go(&mut t, json!({"place": "marks", "page": "missing"}));
+    t.frames(3);
+    assert!(found(&mut t, "acutecomb on n").is_some());
+    assert!(found(&mut t, "acutecomb on o").is_none());
+}

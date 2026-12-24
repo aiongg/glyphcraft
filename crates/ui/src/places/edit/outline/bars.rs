@@ -32,7 +32,7 @@ use crate::app::catalog::SELECT_TOOL;
 use crate::app::models::palette::TransformModel;
 use crate::canvas::{hinting, hoi};
 use crate::places::PlaceCx;
-use crate::places::edit::bar::{self, act, grid, icon, icons, label, line, number, option, set, set_grid, shown, take};
+use crate::places::edit::bar::{self, act, grid, icon, icons, label, line, number, option, set, shown, take};
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Button, Choice, IconButton, List, Number, Segment, Slider, follow};
 use crate::places::shared::turned;
@@ -242,7 +242,8 @@ fn pencil(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
 
 fn thickness(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     let now = bar::options(cx);
-    let reach = [(false, words.at_node.as_str()), (true, words.whole.as_str())];
+    // Shift takes the whole path for one drag.
+    let reach = [(false, words.at_node.as_str(), ""), (true, words.whole.as_str(), "Shift")];
     if let Some(to) = bar::words(ui, Some(now.whole_stroke), &reach) {
         set(cx, "wholeStroke", json!(to));
     }
@@ -262,7 +263,7 @@ fn pixel(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     let name = words.pixel.as_str();
     let field = Number::new(name, Some(grid(cx)).filter(|size| *size > 0.0)).icon(Icon::Pixel).range(1.0..=MAX_GRID);
     if let Some(turn) = number(ui, field.common(&[20.0, 25.0, 50.0, 100.0]), COMMON) {
-        follow(cx, name, turn, set_grid);
+        follow(cx, name, turn, |to| CommandRef::with_params("font.settings.set", json!({ "gridSpacing": to })));
     }
     let forms = [
         Segment::icon(false, Icon::TipSquare, words.square_pixel.as_str()),
@@ -395,7 +396,7 @@ fn notes(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
 }
 
 fn hint(ui: &mut Ui, format: Hints, cx: &mut PlaceCx<'_>, words: &ToolBarWords) -> Option<Pick> {
-    let formats = [(Hints::PostScript, words.postscript.as_str()), (Hints::TrueType, words.truetype.as_str())];
+    let formats = [(Hints::PostScript, words.postscript.as_str(), ""), (Hints::TrueType, words.truetype.as_str(), "")];
     let other = bar::words(ui, Some(format), &formats).map(Pick::Hints);
     line(ui);
     if format == Hints::PostScript {
