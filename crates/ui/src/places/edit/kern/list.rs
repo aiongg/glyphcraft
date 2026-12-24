@@ -130,7 +130,7 @@ impl Kern {
             }
         });
         let list = self.listed(cx);
-        self.head(ui, cx, &list, &words);
+        self.list_head(ui, cx, &list, &words);
         ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), look.rule());
         ui.add_space(1.0);
         if list.is_empty() {
@@ -172,7 +172,7 @@ impl Kern {
     }
 
     /// How many of the list are looked at, with the menu of what can be done to the list.
-    fn head(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, list: &Rc<Vec<Pair>>, words: &KernToolWords) {
+    fn list_head(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, list: &Rc<Vec<Pair>>, words: &KernToolWords) {
         let look = Look::of(ui);
         let version = self.seen.version();
         let font_now = Arc::clone(&cx.view.doc.font);
