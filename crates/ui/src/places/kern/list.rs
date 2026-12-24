@@ -210,7 +210,7 @@ impl Kern {
                 let name = format!("{} {text}", show(&cx.view, pair));
                 let response = press_on(ui, rect, ui.scope_id().with(("pair", i)), &name, true, on);
                 if on || response.hovered() {
-                    ui.painter().rect_filled(rect, size::RADIUS, if on { look.soft } else { look.hover });
+                    ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
                 }
                 let (face, colour) = if on { (bold(size::TEXT), look.hold) } else { (font(size::TEXT), look.quiet) };
                 let end = say(ui, pos2(rect.right() - 11.0, rect.center().y), Align2::RIGHT_CENTER, &text, face, colour);

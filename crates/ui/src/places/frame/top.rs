@@ -56,7 +56,7 @@ fn leading(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     let rect = ui.allocate_space(vec2(width, size::CONTROL)).1;
     let button = press(ui, rect, ui.scope_id().with("font"), words.font_menu.as_str(), true);
     if button.hovered() {
-        ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+        ui.painter().rect_filled(rect, look.radius, look.hover);
     }
     kit::controls::focus_ring(ui, &button, rect, look);
     let name = lay_in(ui.painter(), &title, bold(size::TEXT), look.text, width - 34.0);
@@ -104,7 +104,7 @@ fn nav(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, words: &FrameW
             // The band behind places that belong together.
             let width = kit::lay(ui.painter(), &title, font(size::TEXT), look.quiet).size().x + 2.0 * side;
             let rect = Rect::from_min_size(pos2(ui.cursor().left(), ui.max_rect().center().y - size::CONTROL / 2.0), vec2(width, size::CONTROL));
-            let r = size::RADIUS as u8;
+            let r = look.radius as u8;
             let corners = egui::CornerRadius {
                 nw: if opens { r } else { 0 },
                 sw: if opens { r } else { 0 },
@@ -124,7 +124,7 @@ fn nav(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, words: &FrameW
     let rect = ui.allocate_space(vec2(28.0, size::CONTROL)).1;
     let more = press(ui, rect, ui.scope_id().with("more"), words.places.as_str(), true);
     if more.hovered() {
-        ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+        ui.painter().rect_filled(rect, look.radius, look.hover);
     }
     icon::paint(ui.painter(), rect, Icon::Plus, size::ICON_SMALL, look.quiet);
     let choices: Vec<_> = super::super::PLACES
@@ -188,7 +188,7 @@ fn setup_button(ui: &mut Ui, places: &mut Places, words: &FrameWords) {
     ui.add_space(gap::XS);
     let button = press(ui, rect, ui.scope_id().with("setup"), words.setup.as_str(), true);
     if button.hovered() || places.panel.open {
-        ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+        ui.painter().rect_filled(rect, look.radius, look.hover);
     }
     let icon_at = |x: f32| Rect::from_center_size(pos2(x, rect.center().y), Vec2::splat(size::ICON_SMALL));
     icon::paint(ui.painter(), icon_at(rect.left() + 16.0), Icon::Setup, size::ICON_SMALL, look.icon);
@@ -213,7 +213,7 @@ fn search_button(ui: &mut Ui, places: &mut Places, words: &FrameWords, wide: f32
     ui.add_space(if wide > size::NARROW { gap::S } else { 0.0 });
     let rect = ui.allocate_space(vec2(width, size::CONTROL)).1;
     let button = press(ui, rect, ui.scope_id().with("search"), words.search.as_str(), true);
-    ui.painter().rect(rect, size::RADIUS, look.pane, look.control_edge(button.hovered()), egui::StrokeKind::Outside);
+    ui.painter().rect(rect, look.radius, look.pane, look.control_edge(button.hovered()), egui::StrokeKind::Outside);
     icon::paint(
         ui.painter(),
         Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(16.0)),

@@ -2,8 +2,9 @@
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | [`tokens`] | every colour, distance and size |
-//! | [`theme`] | the same values as a craft theme, for craft's fields, menus and dialogs |
+//! | [`tokens`] | the names of every colour, distance and size, and GlyphCraft's own values |
+//! | [`theme`] | those values as a theme of the family |
+//! | [`looks`] | the colours any theme gives the places |
 //! | [`kit`] | the controls places are made of |
 //! | [`shared`] | the font as places read it, lines of letters, their drawing, the list of letters |
 //! | [`frame`] | the window around the places: top bar, panes, row of weights, keys, search, setups |
@@ -21,6 +22,7 @@ pub mod glyphs;
 pub mod kern;
 pub mod kit;
 pub mod later;
+pub mod looks;
 pub mod proof;
 pub mod release;
 pub mod shared;

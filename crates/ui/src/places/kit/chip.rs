@@ -36,11 +36,11 @@ pub fn chip(ui: &mut Ui, view: &View, ink: &Ink, chip: &Chip, letter: f32) -> Re
     let name = if chip.tip.is_empty() { chip.name.to_string() } else { chip.tip.clone() };
     let response = press_on(ui, rect, ui.scope_id().with(("chip", &chip.name)), &name, true, chip.held);
     if chip.held || response.hovered() {
-        ui.painter().rect_filled(rect, size::RADIUS_CHIP, if chip.held { look.soft } else { look.hover });
+        ui.painter().rect_filled(rect, look.radius_chip, if chip.held { look.soft } else { look.hover });
     }
     if chip.loose {
         let fill = if response.hovered() { look.hover } else { look.paper };
-        ui.painter().rect(rect.shrink(0.5), size::RADIUS_CHIP, fill, look.control_edge(false), egui::StrokeKind::Inside);
+        ui.painter().rect(rect.shrink(0.5), look.radius_chip, fill, look.control_edge(false), egui::StrokeKind::Inside);
     }
     let inside = ui.painter().with_clip_rect(ui.clip_rect().intersect(Rect::from_min_max(rect.min, pos2(rect.max.x, rect.max.y))));
     ink.letter(&inside, &drawn, pos2(rect.center().x - wide / 2.0, rect.top() + letter * 0.72), scale, look.ink);

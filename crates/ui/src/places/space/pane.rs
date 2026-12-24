@@ -136,7 +136,7 @@ impl Space {
             let rect = ui.allocate_space(vec2(28.0, LETTER + 17.0)).1;
             let response = press(ui, rect, ui.scope_id().with(("add", title)), words.add.as_str(), true);
             if response.hovered() {
-                ui.painter().rect_filled(rect, size::RADIUS_CHIP, look.hover);
+                ui.painter().rect_filled(rect, look.radius_chip, look.hover);
             }
             icon::paint(ui.painter(), rect, Icon::Plus, size::ICON_SMALL, look.quiet);
             add = response.on_hover_text(words.add.as_str()).clicked();

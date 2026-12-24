@@ -249,7 +249,7 @@ fn typed_over(ui: &Ui, x: f32, room: Rect, id: Id, name: &str, words: &str, titl
     let rect = Rect::from_min_size(pos2(x - gap::XS, room.top() + 2.0), vec2(galley.size().x + gap::S, room.height() - 4.0));
     let response = press(ui, rect, id, &format!("{name} {words}"), true);
     if response.hovered() {
-        ui.painter().rect_filled(rect, size::RADIUS_CHIP, look.hover);
+        ui.painter().rect_filled(rect, look.radius_chip, look.hover);
     }
     ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(x, room.center().y), galley.size()).min, galley, colour);
     (rect.right(), response.on_hover_text(name).clicked())

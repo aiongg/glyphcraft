@@ -154,7 +154,7 @@ impl Proof {
             let name = effects::name(tag);
             let response = press_on(ui, area, ui.scope_id().with(("feature", tag)), &format!("{name} {tag}"), true, on);
             if response.hovered() {
-                ui.painter().rect_filled(area, size::RADIUS, look.hover);
+                ui.painter().rect_filled(area, look.radius, look.hover);
             }
             kit::controls::focus_ring(ui, &response, area, look);
             track(ui, Rect::from_min_size(pos2(rect.left(), rect.center().y - TRACK.y / 2.0), TRACK), on);

@@ -202,9 +202,9 @@ impl Space {
             }
             let response = press(ui, rect, cx.slot.with(("number", name)), &format!("{name} {text}"), true).on_hover_cursor(CursorIcon::Text);
             if on {
-                ui.painter().rect_filled(rect, size::RADIUS_CHIP, look.hold);
+                ui.painter().rect_filled(rect, look.radius_chip, look.hold);
             } else if response.hovered() {
-                ui.painter().rect_stroke(rect, size::RADIUS_CHIP, look.control_edge(true), egui::StrokeKind::Inside);
+                ui.painter().rect_stroke(rect, look.radius_chip, look.control_edge(true), egui::StrokeKind::Inside);
             }
             ui.painter().galley(rect.center() - galley.size() / 2.0, galley, look.ink);
             if response.clicked() {

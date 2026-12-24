@@ -214,7 +214,7 @@ impl Models {
         canvas::project(&mut self.canvas, &mut self.color_files, cx);
         self.appearance = crate::app::appearance::Appearance::of(cx.session.settings(), cx.view.system_dark);
         let dark = self.appearance.edit_view_dark();
-        self.canvas_tokens = crate::canvas::tokens::Tokens::from_settings(cx.session.settings(), dark);
+        self.canvas_tokens = crate::canvas::tokens::Tokens::in_look(cx.session.settings(), cx.view.look(dark));
         self.canvas_tokens.master_canvas = cx
             .session
             .font()

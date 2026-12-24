@@ -101,7 +101,7 @@ impl FeaturesPlace {
             let id = ui.scope_id().with(("entry", group.kind.name(), index));
             let response = press_on(ui, rect, id, &format!("{title} {}", row.name), true, on);
             if on || response.hovered() {
-                ui.painter().rect_filled(rect, size::RADIUS, if on { look.soft } else { look.hover });
+                ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
             }
             kit::controls::focus_ring(ui, &response, rect, look);
             let left = rect.left() + gap::S;

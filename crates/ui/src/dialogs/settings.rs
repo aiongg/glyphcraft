@@ -3,13 +3,13 @@
 //! `shell/settings.rs`; this module shows it while `ViewState::settings.open` and posts what the person does.
 //!
 //! A change applies at once, so the window behind shows it. OK keeps the changes; Cancel, Escape and the close box put
-//! the settings back as they were when the window opened (`app.settings {cancel: true}`). The switch between the two
-//! window designs waits for OK.
+//! the settings back as they were when the window opened (`app.settings {cancel: true}`). The theme shows at once and is
+//! kept with OK; the switch between the two window designs waits for OK.
 //!
 //! | Section | Body |
 //! |---|---|
 //! | General, Editing, Export | the preferences of the engine's table ([`settings_rows`]); General also opens Settings as Text |
-//! | Appearance | the same, then the light and dark colours ([`settings_appearance`]) |
+//! | Appearance | the theme ([`super::settings_look`]), the same, then the light and dark colours ([`settings_appearance`]) |
 //! | Sample Strings | the groups, plus and minus, the shown group's strings one per line, Default (`settings.*SampleString*`) |
 //! | Word Lists | the lists of words by language and the shown one's words (`super::word_lists`) |
 //! | Sharing | Enable External Preview (`settings.set`), the page's address, the devices waiting with Accept and Refuse (`sharing.answerDevice`), Reset while a device is trusted (`settings.resetTrustedDevices`) |
@@ -44,6 +44,7 @@ use serde_json::{Value, json};
 
 use super::extension_indexes;
 use super::settings_appearance::{self, AppearanceModel};
+use super::settings_look::LookGroup;
 use super::settings_rows::{self, Values, group, note, set};
 use super::word_lists::{self, WordListsModel};
 use crate::app::{GlyphCraftApp, Msg};
@@ -148,7 +149,7 @@ fn shell(id: &str, params: Value) -> Msg {
 }
 
 /// The window's body: the sections at the left, the shown one at the right.
-pub fn body(ui: &mut Ui, model: &SettingsModel, new_index: &mut String, sent: &mut Vec<Msg>) {
+pub fn body(ui: &mut Ui, model: &SettingsModel, look: &mut LookGroup, new_index: &mut String, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<SettingsWords>();
     let _ = Row::new().id_salt("glyphcraftSettings.columns").fill().show(ui, |ui, _| {
         if let Some(picked) = section_list(ui, &model.section, &words) {
@@ -160,7 +161,12 @@ pub fn body(ui: &mut Ui, model: &SettingsModel, new_index: &mut String, sent: &m
         if !OWN_SCROLL.contains(&model.section.as_str()) {
             shown = shown.scroll(Scroll::vertical());
         }
-        let _ = shown.show(ui, |ui, _| section(ui, model, new_index, sent));
+        let _ = shown.show(ui, |ui, _| {
+            if model.section == "appearance" {
+                look.show(ui);
+            }
+            section(ui, model, new_index, sent);
+        });
     });
 }
 
@@ -303,11 +309,21 @@ pub struct SettingsDialog {
     open: bool,
     /// The Extensions section's Add field.
     new_index: String,
+    /// The Appearance section's theme group.
+    look: LookGroup,
 }
 
 impl SettingsDialog {
     pub fn new(model: SettingsModel) -> SettingsDialog {
-        SettingsDialog { id: dialog_id("glyphcraft.settings"), model, outbox: Vec::new(), close: false, open: true, new_index: String::new() }
+        SettingsDialog {
+            id: dialog_id("glyphcraft.settings"),
+            model,
+            outbox: Vec::new(),
+            close: false,
+            open: true,
+            new_index: String::new(),
+            look: LookGroup::default(),
+        }
     }
 }
 
@@ -325,7 +341,7 @@ impl StackDialog for SettingsDialog {
         }
         let words = Env::of(ui).words::<SettingsWords>();
         let title = if cfg!(target_os = "macos") { &words.title } else { &words.title_pc };
-        let SettingsDialog { model, outbox, open, new_index, .. } = self;
+        let SettingsDialog { model, outbox, open, new_index, look, .. } = self;
         let mut value = false;
         let shown = FormDialog::new(title.clone(), Bind::bound(&mut value))
             .opened(Bind::bound(open))
@@ -335,7 +351,7 @@ impl StackDialog for SettingsDialog {
             .collection_body(true)
             .shaped(|dialog| dialog.resizable(true).overlay(|overlay| overlay.size(SIZE).min_size(LEAST)))
             .show(ui, |ui, _, _| {
-                body(ui, model, new_index, outbox);
+                body(ui, model, look, new_index, outbox);
                 true
             });
         shown.closed?;
@@ -376,10 +392,13 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             Some(dialog) => {
                 app.sent.append(&mut dialog.outbox);
                 dialog.model = model;
+                dialog.look.sync(app);
             }
             None if super::queued(app, "app.settings") => {}
             None => {
-                host.open(SettingsDialog::new(model));
+                let mut dialog = SettingsDialog::new(model);
+                dialog.look.sync(app);
+                host.open(dialog);
             }
         }
     }
@@ -586,19 +605,14 @@ mod tests {
         }
     }
 
-    /// Light and dark hold against the system, and the switch between the window designs waits for OK.
+    /// The switch between the window designs waits for OK.
     #[test]
-    fn the_appearance_applies_at_once_and_the_window_design_at_the_end() {
+    fn the_window_design_changes_at_the_end() {
         use crate::testing::TestApp;
 
         let mut t = TestApp::new();
         let run = |t: &mut TestApp, id: &str, params: serde_json::Value| t.ok("engine.execute", json!({"command": id, "params": params}));
         run(&mut t, "app.settings", json!({"section": "appearance"}));
-        for (mode, dark) in [("dark", true), ("light", false)] {
-            run(&mut t, "settings.set", json!({"id": "appearance.mode", "value": mode}));
-            t.frames(3);
-            assert_eq!(t.app.view.system_dark, dark, "{mode}");
-        }
         run(&mut t, "settings.set", json!({"id": "appearance.newWindow", "value": true}));
         t.frames(2);
         assert!(t.app.places.is_none(), "not before OK");

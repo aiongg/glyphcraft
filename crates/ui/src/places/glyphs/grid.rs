@@ -418,7 +418,7 @@ fn letter(ui: &Ui, cx: &PlaceCx<'_>, rect: Rect, i: usize, item: &Item, style: &
     });
     if on || response.hovered() {
         let ground = Rect::from_min_max(rect.min + vec2(1.0, 0.0), rect.max - vec2(1.0, 3.0));
-        ui.painter().rect_filled(ground, size::RADIUS_CHIP, if on { look.soft } else { look.band });
+        ui.painter().rect_filled(ground, look.radius_chip, if on { look.soft } else { look.band });
     }
     let base = rect.top() + style.size * 0.72;
     let mut mark = None;

@@ -835,6 +835,13 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{section?: \"userSettings\" | \"appearance\" | \"editing\" | \"export\" | \"sampleStrings\" | \"wordLists\" | \"sharing\" | \"addons\" | \"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id} open the Settings window (open: false closes it and keeps the changes; cancel: true closes it and puts the settings back as they were when it opened), on a section or else on the section last shown; a section that is not available is refused. group marks a group of the Sample Strings section, list a list of the Word Lists section. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, list, shortcutsOpen}",
     ),
     window(
+        "app.appearance",
+        "Choose Theme",
+        &[],
+        None,
+        "{theme?: name or id, mode?: \"system\" | \"light\" | \"dark\", contrast?: \"system\" | \"standard\" | \"high\", size?: \"compact\" | \"comfortable\", textSize?: \"tiny\" | \"small\" | \"medium\" | \"large\", motion?: \"system\" | \"full\" | \"reduced\", allApps?: bool, sameAsAllApps?: bool} choose the theme and how it is drawn, for GlyphCraft, or with allApps for every app of the family (GlyphCraft's own theme stays with GlyphCraft); sameAsAllApps first drops GlyphCraft's own choice. While the Settings window is open the choice is tried out there until OK or Cancel. ui.inspect reports what shows as appearance: {light, dark, mode, contrast, size, textSize, motion}",
+    ),
+    window(
         "settings.editShortcuts",
         "Edit Shortcuts…",
         &[],

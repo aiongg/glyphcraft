@@ -264,7 +264,7 @@ fn lacking(ui: &mut Ui, adding: &mut Adding, words: &GlyphsWords) {
                     let on = !adding.without.contains(&wish.name);
                     let response = press_on(ui, rect, ui.scope_id().with(("lacks", &wish.name)), &wish.name, true, on);
                     if response.hovered() {
-                        ui.painter().rect_filled(rect, size::RADIUS_CHIP, look.band);
+                        ui.painter().rect_filled(rect, look.radius_chip, look.band);
                     }
                     let ink = if on { look.ink } else { look.pale };
                     say(ui, pos2(rect.center().x, rect.top() + 24.0), Align2::CENTER_CENTER, &wish.sign(), font(SIGN), ink);

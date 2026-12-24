@@ -28,7 +28,7 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, name: &str, key: &str, on: Option<bo
     let look = Look::of(ui);
     let pressed = on == Some(true);
     if pressed || (enabled && response.hovered()) {
-        ui.painter().rect_filled(rect, size::RADIUS, if pressed { look.soft } else { look.hover });
+        ui.painter().rect_filled(rect, look.radius, if pressed { look.soft } else { look.hover });
     }
     focus_ring(ui, &response, rect, look);
     let colour = if pressed { look.hold } else { look.icon };
@@ -56,7 +56,7 @@ pub fn shortcut(ctx: &egui::Context, keys: &str) -> String {
 /// The accent around what holds the keyboard.
 pub fn focus_ring(ui: &Ui, response: &Response, rect: Rect, look: &Look) {
     if response.has_focus() {
-        ui.painter().rect_stroke(rect.expand(1.0), size::RADIUS, Stroke::new(2.0, look.hold), egui::StrokeKind::Outside);
+        ui.painter().rect_stroke(rect.expand(1.0), look.radius, Stroke::new(2.0, look.hold), egui::StrokeKind::Outside);
     }
 }
 
@@ -68,7 +68,7 @@ pub fn button(ui: &mut Ui, words: &str, wide: bool, enabled: bool) -> Response {
     let rect = room(ui, width, size::CONTROL + 2.0);
     let response = press(ui, rect, ui.scope_id().with(("button", words)), words, enabled);
     let active = enabled && response.hovered();
-    ui.painter().rect(rect, size::RADIUS, look.paper, look.control_edge(active), egui::StrokeKind::Inside);
+    ui.painter().rect(rect, look.radius, look.paper, look.control_edge(active), egui::StrokeKind::Inside);
     focus_ring(ui, &response, rect, look);
     let colour = if active { look.hold } else { look.text };
     let galley = lay_in(ui.painter(), words, font(size::TEXT), colour, rect.width() - gap::S);
@@ -83,7 +83,7 @@ pub fn segments<T: Copy + PartialEq>(ui: &mut Ui, now: T, choices: &[(T, &str, &
     let laid: Vec<_> = choices.iter().map(|(_, words, _)| lay(ui.painter(), words, font(size::TEXT), look.quiet)).collect();
     let width: f32 = laid.iter().map(|g| g.size().x + 2.0 * gap::M).sum::<f32>() + 4.0;
     let track = room(ui, width, size::CONTROL);
-    ui.painter().rect_filled(track, size::RADIUS_TRACK, look.hover);
+    ui.painter().rect_filled(track, look.radius_track, look.hover);
     let (mut x, mut picked) = (track.left() + 2.0, None);
     for ((value, words, tip), galley) in choices.iter().zip(&laid) {
         let rect = Rect::from_min_size(pos2(x, track.top() + 2.0), vec2(galley.size().x + 2.0 * gap::M, track.height() - 4.0));
@@ -91,7 +91,7 @@ pub fn segments<T: Copy + PartialEq>(ui: &mut Ui, now: T, choices: &[(T, &str, &
         let on = *value == now;
         let response = press_on(ui, rect, ui.scope_id().with(("segment", *words)), words, true, on);
         if on {
-            ui.painter().rect(rect, size::RADIUS_CHIP, look.paper, look.control_edge(false), egui::StrokeKind::Outside);
+            ui.painter().rect(rect, look.radius_chip, look.paper, look.control_edge(false), egui::StrokeKind::Outside);
         }
         focus_ring(ui, &response, rect, look);
         say(ui, rect.center(), Align2::CENTER_CENTER, words, font(size::TEXT), if on || response.hovered() { look.ink } else { look.quiet });
@@ -111,9 +111,9 @@ pub fn nav_button(ui: &mut Ui, words: &str, id: &str, on: bool, band: bool, side
     let rect = room(ui, wide + 2.0 * side, size::CONTROL);
     let response = press_on(ui, rect, Id::unique(("places.nav", id)), words, true, on);
     if on {
-        ui.painter().rect(rect, size::RADIUS, look.paper, look.control_edge(false), egui::StrokeKind::Outside);
+        ui.painter().rect(rect, look.radius, look.paper, look.control_edge(false), egui::StrokeKind::Outside);
     } else if response.hovered() {
-        ui.painter().rect_filled(rect, size::RADIUS, if band { look.pane } else { look.hover });
+        ui.painter().rect_filled(rect, look.radius, if band { look.pane } else { look.hover });
     }
     focus_ring(ui, &response, rect, look);
     let (face, colour) = if on { (bold(size::TEXT), look.ink) } else { (font(size::TEXT), look.quiet) };
@@ -134,7 +134,7 @@ pub fn pick<T: craft::behavior::Value>(ui: &mut Ui, name: &str, now: &T, choices
         info
     });
     if response.hovered() {
-        ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+        ui.painter().rect_filled(rect, look.radius, look.hover);
     }
     focus_ring(ui, &response, rect, look);
     let galley = lay_in(ui.painter(), &words, bold(size::TEXT), look.text, rect.width() - gap::S - gap::XL);
@@ -197,7 +197,7 @@ pub fn dot(ui: &mut Ui, name: &str, fill: Option<egui::Color32>, on: bool) -> bo
     let rect = room(ui, 20.0, 24.0);
     let response = press_on(ui, rect, ui.scope_id().with(("dot", name)), name, true, on);
     if response.hovered() {
-        ui.painter().rect_filled(rect, size::RADIUS_CHIP, look.hover);
+        ui.painter().rect_filled(rect, look.radius_chip, look.hover);
     }
     ui.painter().circle(rect.center(), 5.0, fill.unwrap_or(look.paper), Stroke::new(1.0, look.edge));
     if on {
@@ -212,7 +212,7 @@ pub fn row(ui: &mut Ui, icon: Option<Icon>, words: &str, end: &str, on: bool) ->
     let rect = room(ui, ui.available_width(), 32.0);
     let response = press_on(ui, rect, ui.scope_id().with(("row", words)), words, true, on);
     if on || response.hovered() {
-        ui.painter().rect_filled(rect, size::RADIUS, if on { look.soft } else { look.hover });
+        ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
     }
     let mut x = rect.left() + gap::S;
     if let Some(icon) = icon {
@@ -234,7 +234,7 @@ pub fn switch(ui: &mut Ui, words: &str, on: bool) -> bool {
     let rect = room(ui, ui.available_width(), 32.0);
     let response = press_on(ui, rect, ui.scope_id().with(("switch", words)), words, true, on);
     if response.hovered() {
-        ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+        ui.painter().rect_filled(rect, look.radius, look.hover);
     }
     say(ui, pos2(rect.left() + gap::S, rect.center().y), Align2::LEFT_CENTER, words, font(size::TEXT), look.text);
     let track = Rect::from_center_size(pos2(rect.right() - gap::S - 13.0, rect.center().y), vec2(26.0, 16.0));

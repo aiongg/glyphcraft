@@ -38,9 +38,6 @@ use crate::shell::extension_manager::LOG_SETTING;
 craft::ui::words! {
     /// The words of the rows that do not come from the engine's table.
     pub struct RowWords {
-        system: "glyphcraftSettingsRows.system" = "System";
-        light: "glyphcraftSettingsRows.light" = "Light";
-        dark: "glyphcraftSettingsRows.dark" = "Dark";
         small: "glyphcraftSettingsRows.small" = "Small";
         regular: "glyphcraftSettingsRows.regular" = "Regular";
         large: "glyphcraftSettingsRows.large" = "Large";
@@ -183,9 +180,6 @@ fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>,
 /// How a choice reads.
 fn choice(value: &str, words: &RowWords) -> Label {
     match value {
-        "system" => words.system.clone(),
-        "light" => words.light.clone(),
-        "dark" => words.dark.clone(),
         "small" => words.small.clone(),
         "regular" => words.regular.clone(),
         "large" => words.large.clone(),
@@ -255,11 +249,11 @@ mod tests {
     fn each_kind_of_control_writes_its_setting() {
         let mut settings = UserSettings::new();
         let (mut fixture, posted) = shown("appearance", values(&settings));
-        let dark = fixture.by_label("Dark").expect("the Dark segment");
-        fixture.click(&dark).settle();
+        let large = fixture.by_label("Large").expect("the Large segment");
+        fixture.click(&large).settle();
         let width = fixture.by_label("Text View Width").expect("the width field");
         fixture.click(&width).key(Key::A, Modifiers::COMMAND).type_text("5000").key(Key::Enter, Modifiers::NONE).settle();
-        assert_eq!(*posted.borrow(), vec![set("appearance.mode", json!("dark")), set("appearance.textViewWidth", json!(5000.0))]);
+        assert_eq!(*posted.borrow(), vec![set("appearance.handleSize", json!("large")), set("appearance.textViewWidth", json!(5000.0))]);
 
         let (mut fixture, posted) = shown("editing", values(&settings));
         let metric = fixture.by_label("Metric Lines").expect("the metric lines box");

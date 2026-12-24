@@ -307,7 +307,7 @@ impl Letters {
                             let response = ui.interact(rect, ui.scope_id().with(cell.entry), Sense::click());
                             response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &*entry.name));
                             if on || response.hovered() {
-                                ui.painter().rect_filled(rect.shrink2(vec2(1.0, 0.5)), size::RADIUS_CHIP, if on { look.soft } else { look.hover });
+                                ui.painter().rect_filled(rect.shrink2(vec2(1.0, 0.5)), look.radius_chip, if on { look.soft } else { look.hover });
                             }
                             let letter = view.get(&entry.name);
                             let wide = letter.width as f32 * scale;

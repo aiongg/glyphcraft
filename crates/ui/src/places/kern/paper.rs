@@ -186,7 +186,7 @@ impl Kern {
         let name = format!("{} {text}", words.value.as_str());
         let response = press(ui, rect, cx.slot.with("kern number"), &name, true).on_hover_cursor(CursorIcon::Text);
         if response.hovered() {
-            ui.painter().rect_stroke(rect, size::RADIUS_CHIP, look.control_edge(true), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(rect, look.radius_chip, look.control_edge(true), egui::StrokeKind::Inside);
         }
         ui.painter().galley(rect.center() - galley.size() / 2.0, galley, colour);
         if touch {
@@ -308,7 +308,7 @@ impl Kern {
                     let name = format!("{} {}", show(&cx.view, &kin.pair), signed(kin.value.round()));
                     let response = press_on(ui, rect, ui.scope_id().with(("kin", i)), &name, true, on);
                     if on || response.hovered() {
-                        ui.painter().rect_filled(rect, size::RADIUS, if on { look.soft } else { look.hover });
+                        ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
                     }
                     let line = Line::of(&cx.view, &[&kin.pair.0, &kin.pair.1]);
                     let x = rect.center().x - line.width as f32 * scale / 2.0;

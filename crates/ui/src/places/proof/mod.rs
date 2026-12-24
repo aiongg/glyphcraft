@@ -277,7 +277,7 @@ fn print_button(ui: &mut Ui, words: &str) -> bool {
     let rect = ui.allocate_space(vec2(wide + size::ICON + gap::S + 2.0 * gap::S, size::CONTROL)).1;
     let response = kit::press(ui, rect, ui.scope_id().with("print"), words, true);
     if response.hovered() {
-        ui.painter().rect_filled(rect, size::RADIUS, look.hover);
+        ui.painter().rect_filled(rect, look.radius, look.hover);
     }
     kit::controls::focus_ring(ui, &response, rect, look);
     let at = egui::Rect::from_center_size(pos2(rect.left() + gap::S + size::ICON / 2.0, rect.center().y), egui::Vec2::splat(size::ICON));

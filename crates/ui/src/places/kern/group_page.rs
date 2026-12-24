@@ -243,7 +243,7 @@ impl Kern {
                     let name = fill(words.group.as_str(), "name", &card.name);
                     let response = press_on(ui, rect, ui.scope_id().with(("group", i)), &name, true, on);
                     if on || response.hovered() {
-                        ui.painter().rect_filled(rect, size::RADIUS, if on { look.soft } else { look.hover });
+                        ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
                     }
                     let edge = if facing == Side::Left { rect.right() - EDGE } else { rect.left() + EDGE };
                     let inside = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));

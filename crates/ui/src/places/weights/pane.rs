@@ -222,7 +222,7 @@ impl Weights {
                 ui.painter().hline(rect.x_range(), rect.top() + 0.5, look.rule());
                 let response = press(ui, rect, ui.scope_id().with(("thickness", name)), name, true);
                 if response.hovered() {
-                    ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), size::RADIUS_CHIP, look.hover);
+                    ui.painter().rect_filled(rect.shrink2(vec2(0.0, 1.0)), look.radius_chip, look.hover);
                 }
                 let letter = cx.view.get(name);
                 let scale = 26.0 / cx.view.em() as f32;

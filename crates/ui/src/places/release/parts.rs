@@ -60,7 +60,7 @@ pub fn main_button(ui: &mut Ui, words: &str, enabled: bool) -> Response {
     let galley = kit::lay(ui.painter(), words, bold(size::TEXT), look.on_hold);
     let rect = ui.allocate_space(vec2(galley.size().x + 2.0 * gap::L, size::CONTROL + gap::XS)).1;
     let response = kit::press(ui, rect, ui.scope_id().with(("main", words)), words, enabled);
-    ui.painter().rect_filled(rect, size::RADIUS, if enabled { look.hold } else { look.track });
+    ui.painter().rect_filled(rect, look.radius, if enabled { look.hold } else { look.track });
     kit::controls::focus_ring(ui, &response, rect, look);
     ui.painter().galley(Align2::CENTER_CENTER.anchor_size(rect.center(), galley.size()).min, galley, look.on_hold);
     response
@@ -166,7 +166,7 @@ pub fn part_row(ui: &mut Ui, name: &str, state: &str, stand: Stand, on: bool) ->
     let rect = ui.allocate_space(vec2(ui.available_width(), 48.0)).1;
     let response = kit::press_on(ui, rect, ui.scope_id().with(("part", name)), &format!("{name}: {state}"), true, on);
     if on || response.hovered() {
-        ui.painter().rect_filled(rect, size::RADIUS, if on { look.soft } else { look.hover });
+        ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
     }
     kit::controls::focus_ring(ui, &response, rect, look);
     mark(ui, pos2(rect.left() + 18.0, rect.center().y), stand);
