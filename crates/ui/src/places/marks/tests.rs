@@ -503,6 +503,31 @@ fn a_letter_moved_as_far_as_it_goes_keeps_a_part_on_the_paper() {
     assert!(gone.is_some_and(|x| x > paper.left() && x < usual.min.x - 200.0), "{gone:?} on {paper:?}");
 }
 
+/// The spacing grave has the anchor of the mark one types, and stands before it in the font. It is never put on a letter:
+/// not from the anchor of the letter, from what is missing, or from its own anchor.
+#[test]
+fn an_accent_that_stands_alone_is_not_opened_on_a_letter() {
+    let mut t = window();
+    mark(&mut t, "grave", "_top", 100.0, 500.0);
+    give(&mut t, "grave", "top", 100.0, 700.0);
+    mark(&mut t, "acutecomb", "_top", 100.0, 500.0);
+    mark(&mut t, "tildecomb", "_top", 100.0, 500.0);
+    give(&mut t, "n", "top", 250.0, 500.0);
+    one(&mut t);
+    let (_, known) = known(&t);
+    assert_eq!(known.marks.iter().map(|m| &**m).collect::<Vec<_>>(), ["grave", "acutecomb", "tildecomb"]);
+    element(&mut t, "All marks above n");
+    element(&mut t, "Height 540");
+    go(&mut t, json!({"place": "marks", "page": "missing"}));
+    press(&mut t, "o");
+    element(&mut t, "Add anchor");
+    go(&mut t, json!({"place": "marks", "glyph": "grave", "spot": "_top"}));
+    assert!(found(&mut t, "All combinations").is_none() && found(&mut t, "Where it sits").is_none());
+    assert!(found(&mut t, "Stack it with").is_none(), "no accent like it is in the font");
+    press(&mut t, "acutecomb");
+    element(&mut t, "Where it sits");
+}
+
 /// A mark newer than the glyph data belongs to the script Unicode gives it: a low Arabic word is not offered on n.
 #[test]
 fn a_mark_the_glyph_data_does_not_list_keeps_to_its_script() {

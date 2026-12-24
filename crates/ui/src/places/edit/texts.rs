@@ -223,6 +223,18 @@ fn features(value: Option<&Value>) -> Option<Vec<String>> {
     Some(list.map(|f| f.chars().take(16).collect()).collect())
 }
 
+/// Where the item at `at` of `old` stands in `new`, which one change in one place made of it: what was before and after
+/// the change stays with its letter. An item that is gone gives the one before it.
+pub fn followed(old: &[Item], new: &[Item], at: usize) -> usize {
+    let same = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    if at < same {
+        return at;
+    }
+    let (rest, now) = (old.get(same..).unwrap_or_default(), new.get(same..).unwrap_or_default());
+    let after = rest.iter().rev().zip(now.iter().rev()).take_while(|(a, b)| a == b).count();
+    if at + after >= old.len() { (at + new.len()).saturating_sub(old.len()) } else { same.saturating_sub(1) }
+}
+
 /// Items as one types them: a glyph without a character as `/name `, a slash as `/ `. [`Doc::items`] reads it.
 pub fn spell(items: &[Item]) -> String {
     let mut out = String::new();

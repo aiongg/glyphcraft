@@ -107,6 +107,8 @@ const NAMES_FROM: f64 = 70.0;
 const NAMES_APART: f32 = 11.0;
 /// The room a thing that is brought into view gets around it, on the canvas.
 const AIR: f64 = 24.0;
+/// The points per em on the screen a letter has after one came near to it.
+const NEAR: f64 = 320.0;
 
 /// What [`Canvas::laid`] was made from.
 struct From {
@@ -145,6 +147,23 @@ impl Canvas {
 
     pub fn held_spot(&self) -> Option<Spot> {
         self.held
+    }
+
+    /// The points an em of a line takes on the screen. What can be done to a letter there hangs on this and not on the
+    /// scale, which says nothing without the units per em.
+    pub fn points(&self, line: &Line) -> f64 {
+        line.view.em() * line.scale * self.eye.zoom
+    }
+
+    /// Zooms in on the held letter, which stays where it is on the screen as far as the paper has room for it.
+    pub fn approach(&mut self) {
+        let Some((line, letter)) = self.held() else { return };
+        let (points, area) = (self.points(line), letter_area(line, letter));
+        let middle = self.eye.to_screen(area.center());
+        if points > 0.0 && points < NEAR {
+            self.eye.grow(NEAR / points, middle);
+        }
+        self.reveal(area);
     }
 
     /// The text one works in: that of the held letter, else the first one.
@@ -296,7 +315,15 @@ impl Canvas {
     /// Takes back or does again a step of the texts, when it is their turn and not the font's.
     pub fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
         let depth = depth(cx);
-        if redo { self.stack.redo(depth) } else { self.stack.undo(depth) }
+        let before = self.held.and_then(|spot| Some((spot, self.stack.get(spot.text)?.items.items().to_vec())));
+        let done = if redo { self.stack.redo(depth) } else { self.stack.undo(depth) };
+        // The held letter is known by its place in the text, which the step may have moved.
+        if let Some((spot, before)) = before.filter(|_| done)
+            && let Some(text) = self.stack.get(spot.text)
+        {
+            self.held = Some(Spot { item: texts::followed(&before, text.items.items(), spot.item), ..spot });
+        }
+        done
     }
 
     /// The weight one holds was changed in the row: the text one works in goes there. A line with a weight of its own
@@ -337,9 +364,37 @@ impl Canvas {
         self.from = Some(From { font: Arc::clone(&doc.font), weights: Rc::clone(&doc.weights), texts: self.stack.revision });
     }
 
+    /// Brings the window to the held letter and the weight of its line, whatever changed them: undo, a feature that joins
+    /// letters, a text that went. When the letter itself is gone, the nearest one of its text is held, or the first of all
+    /// when the text is gone too. While one `types`, the caret may stand on an empty line, and nothing is held.
+    fn agree(&mut self, types: bool, cx: &mut PlaceCx<'_>) {
+        let Some(spot) = self.held else { return };
+        let now = self.held().map(|(line, letter)| (Arc::clone(&letter.name), line.view.weight));
+        if let Some((name, weight)) = now {
+            if weight != cx.focus.weight || (!name.is_empty() && name != cx.focus.glyph) {
+                self.hold(spot, cx);
+            }
+            return;
+        }
+        let there = self.stack.get(spot.text).is_some();
+        if types && there {
+            return;
+        }
+        let lines = self.laid.lines.iter().filter(|line| !there || line.text == spot.text);
+        let mut near = lines.flat_map(|line| {
+            let text = line.text;
+            let letters = line.letters.iter().filter(|letter| letter.stands());
+            letters.map(move |letter| Spot { text, item: letter.items.start, nth: 0 })
+        });
+        let next = if there { near.min_by_key(|to| to.item.abs_diff(spot.item)) } else { near.next() };
+        if let Some(next) = next {
+            self.hold(next, cx);
+        }
+    }
+
     /// Brings the canvas in step with the font and the window, once at the beginning of a pass. Returns the letter the
     /// window went to since the last one.
-    fn follow(&mut self, cx: &mut PlaceCx<'_>) -> Option<Arc<str>> {
+    fn follow(&mut self, types: bool, cx: &mut PlaceCx<'_>) -> Option<Arc<str>> {
         let row = cx.focus.weight;
         if self.told.as_ref().is_some_and(|(_, weight)| *weight != row) {
             self.weigh(row, cx);
@@ -347,6 +402,10 @@ impl Canvas {
         self.lay(cx);
         let glyph = Arc::clone(&cx.focus.glyph);
         let other = self.told.as_ref().is_none_or(|(told, _)| *told != glyph);
+        // Lines that are still being shaped have other letters for a pass, and a change that is open must not end for them.
+        if !other && self.whole && !cx.changing() {
+            self.agree(types, cx);
+        }
         self.tell(cx);
         other.then_some(glyph)
     }
@@ -401,6 +460,12 @@ impl Canvas {
             }
         }
     }
+}
+
+/// The room of a letter on the canvas: its advance, as high as its line.
+fn letter_area(line: &Line, letter: &Letter) -> Area {
+    let x = |x: f64| line.left + x * line.scale;
+    Area::new(x(letter.x), line.top, x(letter.x + letter.drawn.width), line.bottom)
 }
 
 /// The glyph `name` as an item of a text: typed where the font has a character for it, so that it joins its neighbours.
@@ -678,14 +743,14 @@ impl Place for Edit {
             cx.run(SELECT_TOOL, json!({ "tool": "select" }));
             self.choose("text", cx);
         }
-        if let Some(name) = self.canvas.follow(cx) {
+        let types = self.tool_on().is_some_and(|tool| tool.types());
+        if let Some(name) = self.canvas.follow(types, cx) {
             self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
         }
         self.tool(|tool, canvas| tool.pass(ui, canvas, cx));
         if let Some(button) = self.tool_on().and_then(|tool| tool.button()) {
             self.button = button;
         }
-        let types = self.tool_on().is_some_and(|tool| tool.types());
         let here = ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == paper.id);
         if types && here && cx.active {
             self.write(ui, cx);
@@ -779,6 +844,11 @@ impl Place for Edit {
         self.canvas.lay(cx);
         if let Some((_, button)) = at.get("tool").and_then(Value::as_str).and_then(tool::button) {
             self.choose(button.id, cx);
+        }
+        // A font that shows here for the first time began with a letter of its text: the one asked for is brought.
+        let asked = at.get("glyph").and_then(Value::as_str).filter(|name| **name != *cx.focus.glyph && cx.view.doc.font.glyph(name).is_some());
+        if let Some(name) = asked.map(Arc::<str>::from) {
+            self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
         }
         self.tool(|tool, canvas| tool.open(at, canvas, cx));
     }

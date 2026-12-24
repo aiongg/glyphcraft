@@ -3,8 +3,9 @@
 
 use std::sync::Arc;
 
-use egui::{CursorIcon, PointerButton, pos2};
-use glyphcraft_model::Anchor;
+use egui::{CursorIcon, Modifiers, PointerButton, Pos2, pos2};
+use glyphcraft_model::{Anchor, Axis, Instance};
+use glyphcraft_spacing::Field;
 use serde_json::{Value, json};
 
 use super::compare::Compare;
@@ -73,10 +74,7 @@ fn a_typed_number_moves_the_side() {
 #[test]
 fn a_dragged_side_is_one_step() {
     let mut t = opened("n");
-    let at = rect(&mut t, "Left of n").center();
-    pinch(&mut t, at, 4.0);
-    let number = rect(&mut t, "Left of n");
-    let from = pos2(number.left(), number.top() - 40.0);
+    let from = close_up(&mut t, "Left of n");
     let (before, n) = (steps(&t), sides(&t, "n", 0));
     drag(&mut t, PointerButton::Primary, from, pos2(from.x - 40.0, from.y));
     let wider = sides(&t, "n", 0);
@@ -155,18 +153,114 @@ fn what_cannot_be_spaced_says_why() {
     assert_eq!(kind(s.font().unwrap(), "a.alt", true, false), Kind::Aligned("uni0061".into()));
 }
 
-/// Where every letter has one width, a side moves the drawing inside it.
+/// a to z of one width, drawn at Light and Bold with Medium between them.
+fn mono() -> TestApp {
+    let codes: Vec<u32> = (0x61..=0x7A).collect();
+    let mut s = font_of(&codes, &[]);
+    s.edit("a second weight", |font| {
+        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() });
+        let mut bold = font.default_master()?.clone();
+        (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), vec![900.0]);
+        let masters = Arc::make_mut(&mut font.masters);
+        masters[0].location = vec![100.0];
+        masters.push(bold);
+        let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
+        for name in names {
+            let mut g = font.glyph_mut(&name)?;
+            let mut layer = g.layers[0].clone();
+            (layer.id, layer.master) = ("m02".into(), "m02".into());
+            g.layers.push(layer);
+        }
+        Ok(())
+    })
+    .unwrap();
+    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
+    t.app.session = s;
+    t.frames(2);
+    t
+}
+
+/// Where every letter has one width, a side moves the drawing inside it, at every weight.
 #[test]
 fn a_monospaced_letter_keeps_its_width() {
-    let codes: Vec<u32> = (0x61..=0x7A).collect();
-    let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
-    t.app.session = font_of(&codes, &[]);
-    t.frames(2);
+    let mut t = mono();
     go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "uni0061"}));
-    let before = sides(&t, "uni0061", 0);
-    key(&mut t, "ArrowLeft", json!({}));
-    run_over(&mut t);
-    assert_eq!(sides(&t, "uni0061", 0), (before.0 + 1.0, before.1));
+    for (weight, moved) in [("1", [1.0, 0.0]), ("2", [1.0, 1.0]), ("3", [0.0, 1.0])] {
+        key(&mut t, weight, json!({}));
+        let before = [0, 1].map(|master| sides(&t, "uni0061", master));
+        key(&mut t, "ArrowLeft", json!({}));
+        run_over(&mut t);
+        for master in [0, 1] {
+            let (left, width) = before[master];
+            assert_eq!(sides(&t, "uni0061", master), (left + moved[master], width), "weight {weight}, drawing {master}");
+        }
+    }
+    enter(&mut t, "Width in the options row", "600");
+    assert_eq!([0, 1].map(|master| sides(&t, "uni0061", master).1), [500.0, 500.0]);
+}
+
+/// Where the held letter `name` stands with the text large: its left side, over its number.
+fn close_up(t: &mut TestApp, name: &str) -> Pos2 {
+    let at = rect(t, name).center();
+    pinch(t, at, 4.0);
+    let number = rect(t, name);
+    pos2(number.left(), number.top() - 40.0)
+}
+
+/// The drawing of the held letter moves inside its width; a press that only takes a letter moves nothing.
+#[test]
+fn a_drag_on_the_held_letter_moves_its_drawing_inside_the_width() {
+    let mut t = opened("o");
+    let edge = close_up(&mut t, "Left of o");
+    let (before, n, o) = (steps(&t), sides(&t, "n", 0), sides(&t, "o", 0));
+    let from = pos2(edge.x + 90.0, edge.y);
+    drag(&mut t, PointerButton::Primary, from, pos2(from.x + 40.0, from.y));
+    let moved = sides(&t, "o", 0);
+    assert!(moved.0 > o.0 && moved.1 == o.1, "{o:?} {moved:?}");
+    assert_eq!(steps(&t), before + 1);
+    chord(&mut t, "z");
+    assert_eq!(sides(&t, "o", 0), o);
+    let from = pos2(edge.x - 90.0, edge.y);
+    drag(&mut t, PointerButton::Primary, from, pos2(from.x + 40.0, from.y));
+    assert_eq!(sides(&t, "n", 0), n);
+    assert!(found(&mut t, "Left of n").is_some(), "the press held it");
+}
+
+#[test]
+fn a_drag_with_alt_goes_to_every_weight() {
+    let mut t = opened("o");
+    let from = close_up(&mut t, "Left of o");
+    let before = [0, 1].map(|master| sides(&t, "o", master));
+    let done = steps(&t);
+    t.frames.hold(Modifiers::ALT);
+    drag(&mut t, PointerButton::Primary, from, pos2(from.x - 40.0, from.y));
+    t.frames.hold(Modifiers::NONE);
+    t.frames(2);
+    let by = [0, 1].map(|master| sides(&t, "o", master).0 - before[master].0);
+    assert!(by[0] > 0.0 && by[0] == by[1], "{by:?}");
+    assert_eq!(steps(&t), done + 1);
+}
+
+/// A sum of letters sets the number it comes to and follows none of them.
+#[test]
+fn a_typed_sum_counts_with_the_sides_and_widths_of_letters() {
+    let mut t = opened("o");
+    enter(&mut t, "Left side value", "= (n + o) / 2");
+    assert_eq!(sides(&t, "o", 0).0, 45.0);
+    assert!(found(&mut t, "Stop following").is_none());
+    enter(&mut t, "Width in the options row", "=n");
+    assert_eq!(sides(&t, "o", 0).1, sides(&t, "n", 0).1);
+    let s = font();
+    let font = s.font().unwrap();
+    let ids = masters(&s);
+    let blend = vec![(ids[0].clone(), 0.5), (ids[1].clone(), 0.5)];
+    let between = Weight { drawn: None, blend, ..weight(&ids[0]) };
+    let sum = |text: &str| rules::sum(font, &between, Field::Width, text, |n| font.glyph(n).map(|g| g.name.as_str().into()));
+    assert_eq!(sum("n * 2"), Some(1020.0), "480 and 540");
+    for wrong in ["n + q", "n / 0", "(n", ""] {
+        assert_eq!(sum(wrong), None, "{wrong}");
+    }
 }
 
 /// At a weight of its own, only that drawing changes.
@@ -211,23 +305,18 @@ fn a_side_that_follows_is_let_go_at_its_link() {
 #[test]
 fn the_pointer_shows_which_side_moves() {
     let mut t = opened("n");
-    let at = rect(&mut t, "Left of n").center();
-    pinch(&mut t, at, 4.0);
-    let number = rect(&mut t, "Left of n");
-    let edge = pos2(number.left(), number.top() - 40.0);
+    let edge = close_up(&mut t, "Left of n");
     assert_eq!(hover(&mut t, edge), CursorIcon::ResizeHorizontal);
-    assert_eq!(hover(&mut t, pos2(edge.x + 60.0, edge.y)), CursorIcon::Default, "inside the letter");
-    let mut s = font_of(&[0x61], &[]);
+    assert_eq!(hover(&mut t, pos2(edge.x + 60.0, edge.y)), CursorIcon::Move, "the drawing of the held letter");
+    assert_eq!(hover(&mut t, pos2(edge.x - 60.0, edge.y)), CursorIcon::Default, "inside another letter");
+    let mut s = font_of(&[0x61, 0x6E, 0x6F], &[]);
     s.execute("glyph.newGlyph", &json!({"name": "a.alt"})).unwrap();
     s.execute("glyph.addComponent", &json!({"glyph": "a.alt", "component": "uni0061"})).unwrap();
     let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
     t.app.session = s;
     t.frames(2);
     go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "a.alt"}));
-    let at = rect(&mut t, "Left of a.alt").center();
-    pinch(&mut t, at, 4.0);
-    let number = rect(&mut t, "Left of a.alt");
-    let edge = pos2(number.left(), number.top() - 40.0);
+    let edge = close_up(&mut t, "Left of a.alt");
     assert_eq!(hover(&mut t, pos2(edge.x + 4.0, edge.y)), CursorIcon::Default, "its space comes from a");
     assert_eq!(hover(&mut t, pos2(edge.x - 4.0, edge.y)), CursorIcon::ResizeHorizontal, "the letter before it");
 }
