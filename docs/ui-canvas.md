@@ -203,10 +203,11 @@ with Enter or `/`, since T is Text; Q, E, 0, G, A and X stay Kern's.
 
 **Buttons and tools.** Every drawing tool is a button of `outline::DEF`, and stands for a tool of today's canvas
 (`Outline::behind`). Hint has PostScript and TrueType in its options row (`outline/options.rs`): under PostScript the
-canvas selects, with the hints visible for as long as the tool is on. Properties then shows the values of the held hint
-or instruction alone, as it does for the curve of a point with Curve interpolation.
+canvas selects, with the hints visible for as long as the tool is on. Properties then begins with the values of the
+held hint or instruction, as it does with the curve of a point under Curve interpolation; the letter's sections follow.
 
-**What shows** is switched at the eye in the options row (`shows.rs`), by the commands of the View menu. `IDLE_ROWS` are
+**What shows** is switched at the eye in the options row (`shows.rs`), by the commands of the View menu. The
+list stays open for several switches; a press elsewhere, Escape or another tool closes it. `IDLE_ROWS` are
 the rows of that menu that do nothing here and are left out.
 
 **A letter asked for** opens as itself: where the font's features take it apart or give it another form, the text offered
